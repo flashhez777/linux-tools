@@ -1,121 +1,207 @@
-# Restore-Windows-Power-Defaults.ps1
-# Restores Windows built-in power schemes and their settings to Windows defaults.
-# Existing schemes are exported first so custom plans can be imported again if needed.
+#requires -Version 5.1
+<##
+.SYNOPSIS
+    Restores Windows built-in power schemes and their power-setting values.
+.DESCRIPTION
+    Uses powercfg /restoredefaultschemes to restore Windows' built-in power
+    schemes, including visible and hidden settings. Activates the standard
+    Balanced scheme afterwards. Exports every detected scheme and captures
+    policy/configuration diagnostics before making changes.
+
+    This is a power-management reset, not a factory reset of Windows. It does
+    not change BIOS/UEFI, device firmware, OEM utilities, graphics-driver
+    controls, display brightness/refresh-rate preferences, or managed Group
+    Policy/MDM settings. Those sources can override Windows power schemes.
+#>
+
+[CmdletBinding()]
+param(
+    [switch]$SkipConfirmation
+)
 
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 
 if ($env:OS -ne 'Windows_NT') {
     throw 'This script must be run on Windows.'
 }
 
-$powerCfg = Join-Path $env:SystemRoot 'System32\powercfg.exe'
-if (-not (Test-Path -LiteralPath $powerCfg)) {
-    throw "powercfg.exe was not found at: $powerCfg"
+$PowerCfg = Join-Path $env:SystemRoot 'System32\powercfg.exe'
+if (-not (Test-Path -LiteralPath $PowerCfg -PathType Leaf)) {
+    throw "powercfg.exe was not found: $PowerCfg"
 }
 
-# Relaunch elevated when necessary.
-$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$principal = New-Object Security.Principal.WindowsPrincipal($identity)
-if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    $arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $PSCommandPath
-    $currentPowerShell = (Get-Process -Id $PID).Path
-    Start-Process -FilePath $currentPowerShell -ArgumentList $arguments -Verb RunAs
+# Self-elevate when launched without administrative privileges.
+$Identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$Principal = New-Object Security.Principal.WindowsPrincipal($Identity)
+if (-not $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    $PowerShellExe = (Get-Process -Id $PID).Path
+    $ArgumentList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath))
+    if ($SkipConfirmation) { $ArgumentList += '-SkipConfirmation' }
+    Start-Process -FilePath $PowerShellExe -ArgumentList $ArgumentList -Verb RunAs
     exit
 }
 
-Write-Host ''
-Write-Host '==============================================' -ForegroundColor Cyan
-Write-Host '       WINDOWS POWER SETTINGS RESET' -ForegroundColor Cyan
-Write-Host '==============================================' -ForegroundColor Cyan
-Write-Host 'This will restore Windows default power plans.' -ForegroundColor Yellow
-Write-Host 'Custom power plans may be removed. They will be backed up first.' -ForegroundColor Yellow
-Write-Host ''
+function Invoke-PowerCfg {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string[]]$Arguments,
+        [Parameter(Mandatory = $true)]
+        [string]$Operation
+    )
 
-$confirmation = Read-Host 'Type RESET to continue'
-if ($confirmation -cne 'RESET') {
-    Write-Host 'Cancelled. No power settings were changed.' -ForegroundColor Yellow
-    exit 0
-}
-
-$timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$backupRoot = Join-Path $env:ProgramData 'PowerSettingsDefaultReset'
-$backupDirectory = Join-Path $backupRoot $timestamp
-New-Item -ItemType Directory -Path $backupDirectory -Force | Out-Null
-
-# Record the active plan and current scheme list before changing anything.
-$activeBefore = & $powerCfg /getactivescheme 2>&1
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not read the active power scheme: $($activeBefore -join ' ')"
-}
-$activeBefore | Set-Content -LiteralPath (Join-Path $backupDirectory 'ActiveScheme-Before.txt') -Encoding UTF8
-
-$schemeList = & $powerCfg /list 2>&1
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not list power schemes: $($schemeList -join ' ')"
-}
-$schemeList | Set-Content -LiteralPath (Join-Path $backupDirectory 'PowerSchemes-Before.txt') -Encoding UTF8
-
-$schemeText = [string]::Join([Environment]::NewLine, $schemeList)
-$schemeGuids = [regex]::Matches(
-    $schemeText,
-    '(?i)\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b'
-) | ForEach-Object { $_.Value } | Sort-Object -Unique
-
-if (-not $schemeGuids -or $schemeGuids.Count -eq 0) {
-    throw "No power scheme GUIDs were detected. Nothing was reset. Backup information: $backupDirectory"
-}
-
-Write-Host "Backing up $($schemeGuids.Count) power scheme(s)..." -ForegroundColor Cyan
-foreach ($guid in $schemeGuids) {
-    $backupFile = Join-Path $backupDirectory ("PowerScheme-{0}.pow" -f $guid)
-    $exportOutput = & $powerCfg /export $backupFile $guid 2>&1
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $backupFile)) {
-        throw "Backup failed for scheme $guid. Reset was not performed. Details: $($exportOutput -join ' ')"
+    $Output = & $PowerCfg @Arguments 2>&1
+    $ExitCode = $LASTEXITCODE
+    if ($ExitCode -ne 0) {
+        $Details = ($Output | Out-String).Trim()
+        throw "$Operation failed (exit code $ExitCode). $Details"
     }
-    Write-Host "  Backed up: $guid" -ForegroundColor Green
-}
-
-# Preserve a record of the system's power configuration before the reset.
-$queryOutput = & $powerCfg /query 2>&1
-if ($LASTEXITCODE -eq 0) {
-    $queryOutput | Set-Content -LiteralPath (Join-Path $backupDirectory 'ActiveScheme-Settings-Before.txt') -Encoding UTF8
+    return $Output
 }
 
 Write-Host ''
-Write-Host 'Restoring Windows default power schemes...' -ForegroundColor Cyan
-$resetOutput = & $powerCfg /restoredefaultschemes 2>&1
-$resetExitCode = $LASTEXITCODE
-$resetOutput | Set-Content -LiteralPath (Join-Path $backupDirectory 'Reset-Output.txt') -Encoding UTF8
+Write-Host '============================================================' -ForegroundColor Cyan
+Write-Host '       RESTORE WINDOWS POWER-MANAGEMENT DEFAULTS' -ForegroundColor Cyan
+Write-Host '============================================================' -ForegroundColor Cyan
+Write-Host 'This restores Windows built-in power schemes and their settings:' -ForegroundColor Yellow
+Write-Host '  Sleep, hibernate, display/disk timeouts and adaptive brightness' -ForegroundColor Gray
+Write-Host '  Processor limits, boost, cooling and performance policies' -ForegroundColor Gray
+Write-Host '  Battery thresholds, warnings, critical actions and saver settings' -ForegroundColor Gray
+Write-Host '  Power buttons, lid actions, USB, PCIe, wireless and other power settings' -ForegroundColor Gray
+Write-Host ''
+Write-Host 'All existing power schemes will be exported before the reset.' -ForegroundColor Yellow
+Write-Host 'Custom schemes will be removed from the active Windows configuration.' -ForegroundColor Yellow
+Write-Host 'Firmware, OEM software, display brightness/refresh rate and managed policies are outside this reset.' -ForegroundColor DarkYellow
+Write-Host ''
 
-if ($resetExitCode -ne 0) {
-    throw "powercfg /restoredefaultschemes failed with exit code $resetExitCode. Review: $backupDirectory"
+if (-not $SkipConfirmation) {
+    $Confirmation = Read-Host 'Type RESET to continue'
+    if ($Confirmation -cne 'RESET') {
+        Write-Host 'Cancelled. No settings were changed.' -ForegroundColor Yellow
+        exit 0
+    }
 }
 
-# Ensure the standard Windows Balanced scheme is active.
-$balancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
-$activateOutput = & $powerCfg /setactive $balancedGuid 2>&1
+$Timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$BackupRoot = Join-Path $env:ProgramData 'PowerSettingsDefaultReset'
+$BackupDirectory = Join-Path $BackupRoot $Timestamp
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+
+Write-Host "Backup directory: $BackupDirectory" -ForegroundColor Cyan
+
+# Capture OS/device context to explain hardware-specific defaults.
+$OsInfo = Get-CimInstance -ClassName Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture
+$ComputerInfo = Get-CimInstance -ClassName Win32_ComputerSystem | Select-Object Manufacturer, Model, SystemType
+$OsInfo | Format-List | Out-String | Set-Content -LiteralPath (Join-Path $BackupDirectory 'Windows-Version.txt') -Encoding UTF8
+$ComputerInfo | Format-List | Out-String | Set-Content -LiteralPath (Join-Path $BackupDirectory 'Computer-Model.txt') -Encoding UTF8
+
+# Preserve current active scheme, scheme list, sleep capabilities and requests.
+$ActiveBefore = Invoke-PowerCfg -Arguments @('/getactivescheme') -Operation 'Reading active power scheme'
+$ActiveBefore | Set-Content -LiteralPath (Join-Path $BackupDirectory 'ActiveScheme-Before.txt') -Encoding UTF8
+
+$SchemeListBefore = Invoke-PowerCfg -Arguments @('/list') -Operation 'Listing power schemes'
+$SchemeListBefore | Set-Content -LiteralPath (Join-Path $BackupDirectory 'PowerSchemes-Before.txt') -Encoding UTF8
+
+$SleepStates = & $PowerCfg /a 2>&1
+$SleepStates | Set-Content -LiteralPath (Join-Path $BackupDirectory 'AvailableSleepStates-Before.txt') -Encoding UTF8
+
+$PowerRequests = & $PowerCfg /requests 2>&1
+$PowerRequests | Set-Content -LiteralPath (Join-Path $BackupDirectory 'PowerRequests-Before.txt') -Encoding UTF8
+
+# Back up every power scheme. Regex is deliberately a single-quoted PowerShell
+# pattern so the GUID word boundaries remain literal in Windows PowerShell.
+$SchemeText = [string]::Join([Environment]::NewLine, $SchemeListBefore)
+$SchemeGuids = @(
+    [regex]::Matches($SchemeText, '(?i)\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b') |
+        ForEach-Object { $_.Value } |
+        Sort-Object -Unique
+)
+
+if ($SchemeGuids.Count -eq 0) {
+    throw "No power scheme GUIDs were detected. Reset cancelled. Backup information: $BackupDirectory"
+}
+
+Write-Host "Backing up $($SchemeGuids.Count) power scheme(s)..." -ForegroundColor Cyan
+foreach ($Guid in $SchemeGuids) {
+    $SchemeFile = Join-Path $BackupDirectory ("PowerScheme-{0}.pow" -f $Guid)
+    $ExportOutput = & $PowerCfg /export $SchemeFile $Guid 2>&1
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $SchemeFile -PathType Leaf)) {
+        throw "Could not export power scheme $Guid. Reset cancelled. $($ExportOutput | Out-String)"
+    }
+
+    # /qh captures hidden settings as well as visible advanced settings.
+    $SettingsOutput = & $PowerCfg /qh $Guid 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $SettingsOutput | Set-Content -LiteralPath (Join-Path $BackupDirectory ("PowerScheme-{0}-Settings-Before.txt" -f $Guid)) -Encoding UTF8
+    }
+    Write-Host "  Backed up $Guid" -ForegroundColor Green
+}
+
+# Preserve policy keys for diagnosis. Do not delete them: domain/MDM policies
+# may be intentionally managed and can be re-applied by the organization.
+$PolicyKeys = @(
+    @{ Hive = 'HKLM'; Path = 'SOFTWARE\Policies\Microsoft\Power'; Name = 'HKLM-Power-Policies.reg' },
+    @{ Hive = 'HKCU'; Path = 'SOFTWARE\Policies\Microsoft\Power'; Name = 'HKCU-Power-Policies.reg' },
+    @{ Hive = 'HKLM'; Path = 'SOFTWARE\Microsoft\PolicyManager\current\device\Power'; Name = 'HKLM-PolicyManager-Power.reg' }
+)
+$DetectedPolicyKeys = @()
+foreach ($Policy in $PolicyKeys) {
+    $RegistryPath = if ($Policy.Hive -eq 'HKLM') { "Registry::HKEY_LOCAL_MACHINE\$($Policy.Path)" } else { "Registry::HKEY_CURRENT_USER\$($Policy.Path)" }
+    if (Test-Path -LiteralPath $RegistryPath) {
+        $DetectedPolicyKeys += "$($Policy.Hive)\$($Policy.Path)"
+        $RegFile = Join-Path $BackupDirectory $Policy.Name
+        & reg.exe export "$($Policy.Hive)\$($Policy.Path)" $RegFile /y | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Could not export policy key $($Policy.Hive)\$($Policy.Path)."
+        }
+    }
+}
+$DetectedPolicyKeys | Set-Content -LiteralPath (Join-Path $BackupDirectory 'Detected-Power-Policy-Keys.txt') -Encoding UTF8
+
+Write-Host ''
+Write-Host 'Restoring Windows built-in power schemes...' -ForegroundColor Cyan
+$ResetOutput = & $PowerCfg /restoredefaultschemes 2>&1
+$ResetExitCode = $LASTEXITCODE
+$ResetOutput | Set-Content -LiteralPath (Join-Path $BackupDirectory 'RestoreDefaultSchemes-Output.txt') -Encoding UTF8
+if ($ResetExitCode -ne 0) {
+    throw "powercfg /restoredefaultschemes failed (exit code $ResetExitCode). Review: $BackupDirectory"
+}
+
+# Activate the standard Windows Balanced scheme (stable GUID across locales).
+$BalancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
+$ActivateOutput = & $PowerCfg /setactive $BalancedGuid 2>&1
 if ($LASTEXITCODE -ne 0) {
-    throw "Windows schemes were restored, but the Balanced plan could not be activated: $($activateOutput -join ' ')"
+    throw "Default schemes were restored, but Balanced could not be activated. $($ActivateOutput | Out-String)"
 }
 
-# Verify and save the resulting state.
-$schemesAfter = & $powerCfg /list 2>&1
-$activeAfter = & $powerCfg /getactivescheme 2>&1
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not verify the active power scheme. Review: $backupDirectory"
+# Verify the active plan and capture the resulting full (including hidden) settings.
+$SchemeListAfter = Invoke-PowerCfg -Arguments @('/list') -Operation 'Verifying restored power schemes'
+$ActiveAfter = Invoke-PowerCfg -Arguments @('/getactivescheme') -Operation 'Verifying active power scheme'
+$ActiveAfterText = [string]::Join(' ', $ActiveAfter)
+if ($ActiveAfterText -notmatch [regex]::Escape($BalancedGuid)) {
+    throw "Verification failed: Balanced is not active. Review: $BackupDirectory"
 }
-$schemesAfter | Set-Content -LiteralPath (Join-Path $backupDirectory 'PowerSchemes-After.txt') -Encoding UTF8
-$activeAfter | Set-Content -LiteralPath (Join-Path $backupDirectory 'ActiveScheme-After.txt') -Encoding UTF8
 
-$activeAfterText = [string]::Join(' ', $activeAfter)
-if ($activeAfterText -notmatch [regex]::Escape($balancedGuid)) {
-    throw "Verification failed: Balanced is not active. Review: $backupDirectory"
+$SchemeListAfter | Set-Content -LiteralPath (Join-Path $BackupDirectory 'PowerSchemes-After.txt') -Encoding UTF8
+$ActiveAfter | Set-Content -LiteralPath (Join-Path $BackupDirectory 'ActiveScheme-After.txt') -Encoding UTF8
+$RestoredSettings = Invoke-PowerCfg -Arguments @('/qh', $BalancedGuid) -Operation 'Capturing restored Balanced settings'
+$RestoredSettings | Set-Content -LiteralPath (Join-Path $BackupDirectory 'Balanced-Settings-After.txt') -Encoding UTF8
+
+if ($DetectedPolicyKeys.Count -gt 0) {
+    Write-Warning 'Power policy registry keys were detected and preserved. Group Policy/MDM may override some reset values.'
 }
 
 Write-Host ''
-Write-Host 'Power settings reset and verification completed.' -ForegroundColor Green
-Write-Host "Active scheme: $activeAfterText" -ForegroundColor Green
-Write-Host "Backup folder: $backupDirectory" -ForegroundColor Cyan
+Write-Host 'POWER-MANAGEMENT RESET COMPLETED' -ForegroundColor Green
+Write-Host "Active scheme: $ActiveAfterText" -ForegroundColor Green
+Write-Host "Built-in schemes after reset: $($SchemeListAfter -join ' ')" -ForegroundColor Green
+Write-Host "Full backup and before/after reports: $BackupDirectory" -ForegroundColor Cyan
 Write-Host ''
-Write-Host 'A Windows restart is optional; the power scheme change takes effect immediately.' -ForegroundColor Yellow
-Read-Host 'Press Enter to close' | Out-Null
+Write-Host 'This reset covers Windows power-scheme settings, including hidden settings.' -ForegroundColor Yellow
+Write-Host 'It does not reset BIOS/UEFI, OEM tuning apps, graphics drivers, display brightness/refresh rate, or managed policies.' -ForegroundColor Yellow
+Write-Host 'Restart Windows to let all power-management components reload.' -ForegroundColor Yellow
+Write-Host ''
+
+if (-not $SkipConfirmation) {
+    Read-Host 'Press Enter to close' | Out-Null
+}
