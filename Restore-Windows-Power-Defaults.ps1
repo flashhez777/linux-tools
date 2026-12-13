@@ -102,6 +102,9 @@ $ActiveBefore | Set-Content -LiteralPath (Join-Path $BackupDirectory 'ActiveSche
 $SchemeListBefore = Invoke-PowerCfg -Arguments @('/list') -Operation 'Listing power schemes'
 $SchemeListBefore | Set-Content -LiteralPath (Join-Path $BackupDirectory 'PowerSchemes-Before.txt') -Encoding UTF8
 
+$PowerAliases = Invoke-PowerCfg -Arguments @('/aliases') -Operation 'Listing power setting aliases'
+$PowerAliases | Set-Content -LiteralPath (Join-Path $BackupDirectory 'PowerSettingAliases-Before.txt') -Encoding UTF8
+
 $SleepStates = & $PowerCfg /a 2>&1
 $SleepStates | Set-Content -LiteralPath (Join-Path $BackupDirectory 'AvailableSleepStates-Before.txt') -Encoding UTF8
 
@@ -167,29 +170,30 @@ if ($ResetExitCode -ne 0) {
     throw "powercfg /restoredefaultschemes failed (exit code $ResetExitCode). Review: $BackupDirectory"
 }
 
-# Restore the stock visibility of two processor settings that Windows documents
-# as hidden by default. This also undoes prior powercfg -attributes -ATTRIB_HIDE
-# operations that may have exposed them in Advanced Power Options.
+# Restore stock visibility for processor controls documented as hidden by
+# default. PERFEPP1 is discovered by alias rather than assuming a CPU topology
+# or a fixed efficiency-class setting GUID.
 $ProcessorSubgroupGuid = '54533251-82be-4824-96c1-47b60b740d00'
-$StockHiddenProcessorSettings = @(
-    @{ Guid = '36687f9e-e3a5-4dbf-b1dc-15eb381c6863'; Name = 'PERFEPP' },
-    @{ Guid = 'be337238-0d82-4146-a960-4f3749d470c7'; Name = 'PERFBOOSTMODE' }
-)
-foreach ($Setting in $StockHiddenProcessorSettings) {
-    $DefinitionKey = "HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\$ProcessorSubgroupGuid\$($Setting.Guid)"
-    $DefinitionPath = "Registry::HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\$ProcessorSubgroupGuid\$($Setting.Guid)"
-    if (Test-Path -LiteralPath $DefinitionPath) {
-        $AttributeBackup = Join-Path $BackupDirectory ("ProcessorSetting-{0}-Attributes.reg" -f $Setting.Name)
-        & reg.exe export $DefinitionKey $AttributeBackup /y | Out-Null
+$ProcessorSettingsKey = "HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\$ProcessorSubgroupGuid"
+$ProcessorSettingsPath = "Registry::HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\$ProcessorSubgroupGuid"
+if (Test-Path -LiteralPath $ProcessorSettingsPath) {
+    $ProcessorAttributesBackup = Join-Path $BackupDirectory 'Processor-PowerSettings-Visibility-Before.reg'
+    & reg.exe export $ProcessorSettingsKey $ProcessorAttributesBackup /y | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning 'Could not export processor power-setting visibility metadata.'
+    }
+}
+
+$StockHiddenProcessorAliases = @('PERFEPP', 'PERFEPP1', 'PERFBOOSTMODE')
+$PowerAliasesText = [string]::Join([Environment]::NewLine, $PowerAliases)
+foreach ($Alias in $StockHiddenProcessorAliases) {
+    if ($PowerAliasesText -match ( '(?i)\b' + [regex]::Escape($Alias) + '\b' )) {
+        & $PowerCfg /attributes $ProcessorSubgroupGuid $Alias +ATTRIB_HIDE 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Could not export visibility metadata for $($Setting.Name)."
-        }
-        & $PowerCfg /attributes $ProcessorSubgroupGuid $Setting.Guid +ATTRIB_HIDE 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Could not restore the default hidden visibility for $($Setting.Name) on this device."
+            Write-Warning "Could not restore the default hidden visibility for $Alias on this device."
         }
         else {
-            Write-Host "  Restored default hidden visibility: $($Setting.Name)" -ForegroundColor Green
+            Write-Host "  Restored default hidden visibility: $Alias" -ForegroundColor Green
         }
     }
 }
