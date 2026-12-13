@@ -10,7 +10,7 @@
 
     This is a power-management reset, not a factory reset of Windows. It does
     not change BIOS/UEFI, device firmware, OEM utilities, graphics-driver
-    controls, display brightness/refresh-rate preferences, or managed Group
+    controls, manual display brightness/refresh-rate preferences, or managed Group
     Policy/MDM settings. Those sources can override Windows power schemes.
 #>
 
@@ -71,7 +71,7 @@ Write-Host '  Power buttons, lid actions, USB, PCIe, wireless and other power se
 Write-Host ''
 Write-Host 'All existing power schemes will be exported before the reset.' -ForegroundColor Yellow
 Write-Host 'Custom schemes will be removed from the active Windows configuration.' -ForegroundColor Yellow
-Write-Host 'Firmware, OEM software, display brightness/refresh rate and managed policies are outside this reset.' -ForegroundColor DarkYellow
+Write-Host 'Firmware, OEM software, manual display brightness/refresh rate and managed policies are outside this reset.' -ForegroundColor DarkYellow
 Write-Host ''
 
 if (-not $SkipConfirmation) {
@@ -167,6 +167,33 @@ if ($ResetExitCode -ne 0) {
     throw "powercfg /restoredefaultschemes failed (exit code $ResetExitCode). Review: $BackupDirectory"
 }
 
+# Restore the stock visibility of two processor settings that Windows documents
+# as hidden by default. This also undoes prior powercfg -attributes -ATTRIB_HIDE
+# operations that may have exposed them in Advanced Power Options.
+$ProcessorSubgroupGuid = '54533251-82be-4824-96c1-47b60b740d00'
+$StockHiddenProcessorSettings = @(
+    @{ Guid = '36687f9e-e3a5-4dbf-b1dc-15eb381c6863'; Name = 'PERFEPP' },
+    @{ Guid = 'be337238-0d82-4146-a960-4f3749d470c7'; Name = 'PERFBOOSTMODE' }
+)
+foreach ($Setting in $StockHiddenProcessorSettings) {
+    $DefinitionKey = "HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\$ProcessorSubgroupGuid\$($Setting.Guid)"
+    $DefinitionPath = "Registry::HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\$ProcessorSubgroupGuid\$($Setting.Guid)"
+    if (Test-Path -LiteralPath $DefinitionPath) {
+        $AttributeBackup = Join-Path $BackupDirectory ("ProcessorSetting-{0}-Attributes.reg" -f $Setting.Name)
+        & reg.exe export $DefinitionKey $AttributeBackup /y | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Could not export visibility metadata for $($Setting.Name)."
+        }
+        & $PowerCfg /attributes $ProcessorSubgroupGuid $Setting.Guid +ATTRIB_HIDE 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Could not restore the default hidden visibility for $($Setting.Name) on this device."
+        }
+        else {
+            Write-Host "  Restored default hidden visibility: $($Setting.Name)" -ForegroundColor Green
+        }
+    }
+}
+
 # Activate the standard Windows Balanced scheme (stable GUID across locales).
 $BalancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
 $ActivateOutput = & $PowerCfg /setactive $BalancedGuid 2>&1
@@ -197,8 +224,8 @@ Write-Host "Active scheme: $ActiveAfterText" -ForegroundColor Green
 Write-Host "Built-in schemes after reset: $($SchemeListAfter -join ' ')" -ForegroundColor Green
 Write-Host "Full backup and before/after reports: $BackupDirectory" -ForegroundColor Cyan
 Write-Host ''
-Write-Host 'This reset covers Windows power-scheme settings, including hidden settings.' -ForegroundColor Yellow
-Write-Host 'It does not reset BIOS/UEFI, OEM tuning apps, graphics drivers, display brightness/refresh rate, or managed policies.' -ForegroundColor Yellow
+Write-Host 'This reset covers Windows power-scheme settings, including hidden settings, and restores stock visibility for EPP/boost controls.' -ForegroundColor Yellow
+Write-Host 'It does not reset BIOS/UEFI, OEM tuning apps, graphics drivers, manual brightness/refresh rate, or managed policies.' -ForegroundColor Yellow
 Write-Host 'Restart Windows to let all power-management components reload.' -ForegroundColor Yellow
 Write-Host ''
 
