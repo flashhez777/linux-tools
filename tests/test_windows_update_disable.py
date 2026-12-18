@@ -8,7 +8,7 @@ REG = ROOT / "Disable.Automatic.Updates.reg"
 ENGINE = ROOT / "WindowsUpdateDisablePolicyEngine.ps1"
 LAUNCHER = ROOT / "Disable-Windows-Update-Policies.bat"
 RESTORE = ROOT / "Restore-Windows-Update-Disable-Policies.bat"
-README = ROOT / "README-Windows-Update-Disable-Policies.md"
+README = ROOT / "README.md"
 
 
 def registry_value(text: str, key: str, name: str):

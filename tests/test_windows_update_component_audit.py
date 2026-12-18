@@ -4,7 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 AUDIT = ROOT / "Audit-Windows-Update-Components.ps1"
-README = ROOT / "README-Windows-Update-Disable-Policies.md"
+README = ROOT / "README.md"
 
 
 class WindowsUpdateComponentAuditTests(unittest.TestCase):
