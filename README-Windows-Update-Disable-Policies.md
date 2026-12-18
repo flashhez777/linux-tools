@@ -91,3 +91,45 @@ Use the actual directory name under `Backups` in place of the example identifier
 ### Missing-helper recovery
 
 The disable and restore BAT launchers first look for `WindowsUpdateDisablePolicyEngine.ps1` beside the BAT. They verify the file against the SHA-256 digest pinned to the merged release. If it is absent or modified, they download the exact helper from the immutable Git commit over HTTPS with TLS 1.2, verify the SHA-256 digest before use, and cache it at `%ProgramData%\FLASH\Tools\WindowsUpdateDisablePolicyEngine.ps1`. A mismatched download is rejected. This also supports users who downloaded only a BAT file from GitHub instead of the full repository ZIP. The recovery path requires access to `raw.githubusercontent.com`; the full repository ZIP includes the helper and works without that download step.
+
+## Deep component boundary and audit
+
+The disable profile is intentionally policy-based. It sets Configure Automatic Updates to Disabled (NoAutoUpdate=1) and removes the supported Windows Update user scan UX, but it does not deny the execution of Windows system binaries or DLLs. There is no Microsoft-supported universal policy that blocks every Windows Update-related executable, service-hosted DLL, scheduled task, and servicing API while preserving normal Windows servicing and recovery.
+
+Microsoft's service guidance for Windows IoT Enterprise classifies:
+- wuauserv (Windows Update): OK to disable for the specialized IoT fixed-function service-optimization scenario.
+- UsoSvc (Update Orchestrator): **Don't disable**; Windows Update and WSUS depend on it.
+- WaaSMedicSvc (Windows Update Medic): **Don't disable**.
+- BITS: disabling prevents dependent applications, including Windows Update, from automatically downloading data.
+- CryptSvc: **Don't disable**; it supports signature verification, trusted root certificates and program installation.
+
+These service recommendations are scoped to Windows IoT Enterprise and are not an automatic instruction to change services on Windows 11 Pro/Home. Microsoft's general Windows Update guidance recommends the Configure Automatic Updates policy instead of disabling the Windows Update service as the method for turning off automatic updates.
+
+AppLocker DLL rules are not a safe substitute for service policy. Microsoft requires DLL allow rules for every DLL used by every allowed application, including Windows system files, and warns that the DLL collection can reduce performance. Denying service-hosted update DLLs can prevent svchost.exe service groups or other components from loading and can break repair/servicing. WDAC/App Control is a system-wide application-control platform, not a supported Windows Update kill switch.
+
+### Read-only component inventory
+
+Run from an elevated PowerShell prompt:
+
+```powershell
+.\Audit-Windows-Update-Components.ps1
+```
+
+The report is saved under %ProgramData%\FLASH\WindowsUpdateDisable\Audits. It captures:
+- Windows edition/build and computer model.
+- Installed state, start mode, process ID, account, registry start value and executable path for wuauserv, UsoSvc, WaaSMedicSvc, BITS, CryptSvc, DoSvc, and TrustedInstaller.
+- Service-hosted ServiceDll registry values, svchost group, service dependencies and sc.exe trigger information.
+- Scheduled tasks under Windows Update, Update Orchestrator and WaaSMedic task folders, including actions and last/next run times.
+- Running update-related processes and executable paths.
+- Candidate update executables/DLLs present on that specific Windows build, file versions and Authenticode signature state.
+- Local Windows Update, Store and Delivery Optimization policy values and active Code Integrity policy files.
+
+The audit is **read-only with respect to Windows configuration**: it does not change policy, services, tasks, ACLs, binaries or DLL files. It writes one JSON report. The file candidate list is intentionally version-tolerant, not a claim that it enumerates every private Windows implementation detail. Use the actual service DLLs and task actions on the machine before designing additional application-control policy.
+
+### Microsoft references
+
+- [Windows IoT Enterprise — OS updates](https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/os-features/updates) — use Configure Automatic Updates policy to turn off automatic updates; disabling the service is no longer the general supported method.
+- [Windows IoT Enterprise — system service guidance](https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services) — service-specific disable classifications for wuauserv, UsoSvc, WaaSMedicSvc, BITS and CryptSvc.
+- [Update Policy CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-Update) — AllowAutoUpdate=5 means turn off automatic updates; SetDisableUXWUAccess removes the Windows Update scan UX.
+- [AppLocker DLL rules](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/applocker/dll-rules-in-applocker) — DLL allow-rule requirements and performance warning.
+- [AppLocker rule collections](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/applocker/understanding-applocker-rule-collections) — compatibility implications of DLL blocking.
