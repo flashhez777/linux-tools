@@ -49,6 +49,7 @@ function Get-ServiceSnapshot {
     param([Parameter(Mandatory)][string]$Name)
 
     $service = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $Name) -ErrorAction SilentlyContinue
+    $serviceController = Get-Service -Name $Name -ErrorAction SilentlyContinue
     $registryPath = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
     $serviceDll = $null
     $startValue = $null
@@ -121,7 +122,7 @@ function Get-ServiceSnapshot {
         RegistryStartValue = $startValue
         ServiceType = $serviceType
         SvchostGroup = $svchostGroup
-        Dependencies = @($service.ServicesDependedOn | ForEach-Object { $_.Name })
+        Dependencies = @($serviceController.ServicesDependedOn | ForEach-Object { $_.Name })
         ScQueryConfig = $scConfig
         ScTriggerInfo = $scTriggers
     }
@@ -230,6 +231,8 @@ function Get-UpdateFileCandidates {
 }
 
 $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+$osVersionKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+$osVersion = if (Test-Path -LiteralPath $osVersionKey) { Get-ItemProperty -LiteralPath $osVersionKey -ErrorAction SilentlyContinue } else { $null }
 $computer = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue
 $serviceNames = @(
     'wuauserv',
@@ -253,7 +256,7 @@ $processNames = @(
 )
 $processSnapshots = @(
     Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -in $processNames } |
+        Where-Object { ($_.Name -in $processNames) -and ($_.Name -ne 'svchost.exe' -or $_.ProcessId -in @($serviceSnapshots.ProcessId)) } |
         ForEach-Object {
             [pscustomobject]@{
                 Name = [string]$_.Name
@@ -287,6 +290,10 @@ $report = [pscustomobject]@{
         Manufacturer = [string]$computer.Manufacturer
         Model = [string]$computer.Model
         WindowsCaption = [string]$os.Caption
+        ProductName = [string]$osVersion.ProductName
+        EditionID = [string]$osVersion.EditionID
+        DisplayVersion = [string]$osVersion.DisplayVersion
+        UpdateBuildRevision = [string]$osVersion.UBR
         WindowsVersion = [string]$os.Version
         BuildNumber = [string]$os.BuildNumber
         Architecture = [string]$os.OSArchitecture
@@ -297,7 +304,8 @@ $report = [pscustomobject]@{
         ChangesServices = $false
         ChangesRegistry = $false
         ChangesScheduledTasks = $false
-        ChangesFiles = $false
+        ChangesSystemFiles = $false
+        WritesAuditReport = $true
         Notes = @(
             'This report inventories current configuration; it does not disable or block any component.',
             'ServiceDll and executable paths are discovered from the local machine and can vary by Windows build.',
