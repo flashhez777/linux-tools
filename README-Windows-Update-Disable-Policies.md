@@ -86,3 +86,8 @@ Use the actual directory name under `Backups` in place of the example identifier
 - `Disable.Automatic.Updates.reg` — direct-import alternative; no backup or guard.
 - `Restore-Windows-Update-Disable-Policies.bat` — rollback launcher.
 - `tests/test_windows_update_disable.py` — static policy-contract tests; run with `python -m unittest discover -s tests -v`.
+
+
+### Missing-helper recovery
+
+The disable and restore BAT launchers first look for `WindowsUpdateDisablePolicyEngine.ps1` beside the BAT. They verify the file against the SHA-256 digest pinned to the merged release. If it is absent or modified, they download the exact helper from the immutable Git commit over HTTPS with TLS 1.2, verify the SHA-256 digest before use, and cache it at `%ProgramData%\FLASH\Tools\WindowsUpdateDisablePolicyEngine.ps1`. A mismatched download is rejected. This also supports users who downloaded only a BAT file from GitHub instead of the full repository ZIP. The recovery path requires access to `raw.githubusercontent.com`; the full repository ZIP includes the helper and works without that download step.
