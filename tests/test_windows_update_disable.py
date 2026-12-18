@@ -204,6 +204,9 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
         self.assertNotRegex(self.engine, r"(?im)^\s*sc(?:\.exe)?\s+delete\s+")
         self.assertRegex(self.readme, re.compile(r"firewall.*service", re.I | re.S))
         self.assertRegex(self.readme, re.compile(r"does not.*block.*DLL|does not.*block.*executable", re.I | re.S))
+        self.assertIn("Disable-UpdateServices", self.engine)
+        self.assertIn("Disable-UpdateTasks", self.engine)
+        self.assertIn("WaaSMedicSvc", self.engine)
 
     def test_launchers_call_the_power_shell_engine(self):
         self.assertIn("WindowsUpdateDisablePolicyEngine.ps1", self.launcher)
