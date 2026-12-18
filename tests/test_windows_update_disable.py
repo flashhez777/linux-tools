@@ -179,6 +179,20 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
         self.assertIn("Older backups without service/task metadata", self.engine)
         self.assertIn("Restore-UpdateServices", self.engine)
         self.assertIn("Restore-UpdateTasks", self.engine)
+        self.assertIn("$null -eq $Entries -or $Entries.Count -eq 0", self.engine)
+        self.assertIn("Scheduled-task restore verification failed", self.engine)
+
+    def test_restore_reports_partial_protected_service_or_task_recovery(self):
+        self.assertIn("$script:RestoreWarnings", self.engine)
+        self.assertIn("Restore was partial", self.engine)
+        self.assertIn("throw 'Restore was partial.", self.engine)
+        self.assertIn("Restore-UpdateServices -Entries", self.engine)
+        self.assertIn("Restore-UpdateTasks -Entries", self.engine)
+
+    def test_active_update_workers_are_reported_but_not_terminated(self):
+        self.assertIn("Write-ActiveUpdateWorkerStatus", self.engine)
+        self.assertIn("It was not forcibly terminated", self.engine)
+        self.assertNotRegex(self.engine, r"(?im)^\\s*Stop-Process\\b")
 
     def test_engine_adds_service_scoped_outbound_update_blocks(self):
         for service in ("wuauserv", "UsoSvc", "WaaSMedicSvc", "BITS", "DoSvc", "uhssvc", "sedsvc"):
