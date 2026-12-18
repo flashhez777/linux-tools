@@ -367,6 +367,9 @@ function Get-UpdateServiceSnapshot {
         if ([string]$service.State -notin @('Running', 'Stopped')) {
             throw "Service $serviceName is currently in state '$($service.State)'; refusing to create a restore point that cannot faithfully restore this transitional state."
         }
+        if ($startMode -eq 'Disabled' -and [string]$service.State -eq 'Running') {
+            throw "Service $serviceName is running while configured Disabled; refusing to create an incomplete restore point."
+        }
 
         $serviceRegistryPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName
         $delayedAutoStart = Get-RegistryValue -Path $serviceRegistryPath -Name 'DelayedAutoStart'
@@ -379,7 +382,7 @@ function Get-UpdateServiceSnapshot {
         }
     }
 
-    return ,@($snapshot)
+    return $snapshot
 }
 
 function Get-UpdateTaskSnapshot {
@@ -406,7 +409,7 @@ function Get-UpdateTaskSnapshot {
         }
     }
 
-    return ,@($snapshot)
+    return $snapshot
 }
 
 function Set-UpdateServiceStartMode {
@@ -449,29 +452,43 @@ function Write-ActiveUpdateWorkerStatus {
 function Disable-UpdateServices {
     foreach ($entry in $script:ServiceSnapshot) {
         $serviceName = [string]$entry.Name
+
+        # Treat startup configuration and stopping as separate best-effort
+        # operations. A protected startup setting must not prevent a normal
+        # stop request from being attempted, and no dependent service is forced
+        # down on behalf of this profile.
         try {
-            # Change startup configuration through the Service Control Manager,
-            # then stop an active instance. Protected services can reject this;
-            # never take ownership or rewrite their service security descriptors.
             Set-Service -Name $serviceName -StartupType Disabled -ErrorAction Stop
+            Write-Log "Set update-related service startup mode to Disabled: $serviceName"
+        }
+        catch {
+            Write-Log "WARNING: Could not disable startup for update-related service $serviceName. It may be protected by Windows or managed by policy. $($_.Exception.Message)"
+        }
+
+        try {
             $current = Get-Service -Name $serviceName -ErrorAction Stop
             if ($current.Status -ne 'Stopped') {
                 Stop-Service -Name $serviceName -ErrorAction Stop
             }
+        }
+        catch {
+            Write-Log "WARNING: Could not stop update-related service $serviceName without stopping dependent services. $($_.Exception.Message)"
+        }
 
+        try {
             $after = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction Stop
             if ([string]$after.StartMode -ne 'Disabled') {
                 Write-Log "WARNING: Service startup mode did not remain Disabled: $serviceName (actual=$($after.StartMode))."
             }
             elseif ([string]$after.State -ne 'Stopped') {
-                Write-Log "WARNING: Service is configured Disabled but remains $($after.State); a restart or protected-service restriction may apply: $serviceName"
+                Write-Log "WARNING: Service is configured Disabled but remains $($after.State); a protected-service restriction or active dependency may apply: $serviceName"
             }
             else {
                 Write-Log "Disabled and stopped update-related service: $serviceName"
             }
         }
         catch {
-            Write-Log "WARNING: Could not fully disable update-related service $serviceName. It may be protected by Windows or managed by policy. $($_.Exception.Message)"
+            Write-Log "WARNING: Could not verify update-related service state $serviceName. $($_.Exception.Message)"
         }
     }
 }
