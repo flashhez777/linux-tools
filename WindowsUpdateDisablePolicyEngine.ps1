@@ -204,9 +204,9 @@ function Resolve-ServiceExecutablePath {
 }
 
 function Initialize-WindowsUpdateFirewallRules {
-    # Use service-scoped filters on svchost.exe. This restricts outbound
-    # network traffic for the named services without disabling the services
-    # or denying the shared executable/DLL files themselves.
+    # Use service-scoped filters with each service's actual executable path.
+    # This avoids blocking every application hosted by svchost.exe and does not
+    # deny the executable/DLL files themselves.
     Import-Module NetSecurity -ErrorAction Stop
     foreach ($commandName in @('Get-NetFirewallRule', 'Get-NetFirewallServiceFilter', 'Get-NetFirewallApplicationFilter', 'New-NetFirewallRule', 'Set-NetFirewallRule', 'Get-NetFirewallProfile')) {
         if (-not (Get-Command -Name $commandName -ErrorAction SilentlyContinue)) {
