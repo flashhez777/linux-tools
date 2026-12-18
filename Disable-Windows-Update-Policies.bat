@@ -85,6 +85,10 @@ if "%RESULT%"=="0" (
 ) else if "%RESULT%"=="3" (
     echo [SKIPPED] A domain, Entra ID, or WSUS-managed configuration was detected.
     echo [INFO] No registry changes were made.
+) else if "%RESULT%"=="4" (
+    echo [WARNING] The policy/firewall layer was applied, but some update services,
+    echo [WARNING] scheduled tasks, or active update workers remain. Review the log.
+    echo [INFO] A backup is available for rollback with the Restore launcher.
 ) else (
     echo [ERROR] The operation failed. Review the PowerShell output and log.
 )
