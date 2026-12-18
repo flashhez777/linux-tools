@@ -364,6 +364,9 @@ function Get-UpdateServiceSnapshot {
         if ($startMode -notin @('Auto', 'Manual', 'Disabled')) {
             throw "Unsupported startup mode '$startMode' for update-related service $serviceName; refusing to create an incomplete restore point."
         }
+        if ([string]$service.State -notin @('Running', 'Stopped')) {
+            throw "Service $serviceName is currently in state '$($service.State)'; refusing to create a restore point that cannot faithfully restore this transitional state."
+        }
 
         $serviceRegistryPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName
         $delayedAutoStart = Get-RegistryValue -Path $serviceRegistryPath -Name 'DelayedAutoStart'
@@ -453,7 +456,7 @@ function Disable-UpdateServices {
             Set-Service -Name $serviceName -StartupType Disabled -ErrorAction Stop
             $current = Get-Service -Name $serviceName -ErrorAction Stop
             if ($current.Status -ne 'Stopped') {
-                Stop-Service -Name $serviceName -Force -ErrorAction Stop
+                Stop-Service -Name $serviceName -ErrorAction Stop
             }
 
             $after = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction Stop
@@ -530,9 +533,27 @@ function Restore-UpdateServices {
                 }
             }
             elseif (-not [bool]$entry.WasRunning -and $service.Status -eq 'Running') {
-                Stop-Service -Name $serviceName -Force -ErrorAction Stop
+                Stop-Service -Name $serviceName -ErrorAction Stop
             }
-            Write-Log "Restored update service configuration: $serviceName (StartMode=$($entry.StartMode), WasRunning=$($entry.WasRunning))."
+
+            $verified = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction Stop
+            if ([string]$verified.StartMode -ne [string]$entry.StartMode) {
+                throw "Startup-mode restore verification failed for $serviceName (expected=$($entry.StartMode), actual=$($verified.StartMode))."
+            }
+            if ([bool]$entry.WasRunning -and [string]$verified.State -ne 'Running') {
+                throw "Running-state restore verification failed for $serviceName (actual=$($verified.State))."
+            }
+            if (-not [bool]$entry.WasRunning -and [string]$verified.State -ne 'Stopped') {
+                throw "Stopped-state restore verification failed for $serviceName (actual=$($verified.State))."
+            }
+            if ([string]$entry.StartMode -eq 'Auto') {
+                $actualDelayed = Get-RegistryValue -Path ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName) -Name 'DelayedAutoStart'
+                $actualDelayedValue = if ($null -eq $actualDelayed) { 0 } else { [int]$actualDelayed }
+                if ($actualDelayedValue -ne $targetDelayed) {
+                    throw "Delayed-auto-start restore verification failed for $serviceName (expected=$targetDelayed, actual=$actualDelayedValue)."
+                }
+            }
+            Write-Log "Restored and verified update service configuration: $serviceName (StartMode=$($entry.StartMode), WasRunning=$($entry.WasRunning))."
         }
         catch {
             $script:RestoreWarnings += ('Service restore failed: ' + $serviceName)
@@ -543,6 +564,10 @@ function Restore-UpdateServices {
 
 function Restore-UpdateTasks {
     param([object[]]$Entries)
+
+    if ($null -eq $Entries -or $Entries.Count -eq 0) {
+        return
+    }
 
     Import-Module ScheduledTasks -ErrorAction Stop
     foreach ($entry in $Entries) {
@@ -556,6 +581,11 @@ function Restore-UpdateTasks {
             elseif (-not [bool]$entry.WasEnabled -and $isEnabled) {
                 Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
                 Write-Log "Restored originally-disabled update scheduled task: $($entry.TaskPath)$($entry.TaskName)"
+            }
+            $verified = Get-ScheduledTask -TaskName ([string]$entry.TaskName) -TaskPath ([string]$entry.TaskPath) -ErrorAction Stop
+            $verifiedEnabled = ([string]$verified.State -ne 'Disabled')
+            if ($verifiedEnabled -ne [bool]$entry.WasEnabled) {
+                throw "Scheduled-task restore verification failed for $($entry.TaskPath)$($entry.TaskName)."
             }
         }
         catch {
@@ -897,6 +927,7 @@ function Restore-RegistrySnapshot {
         Write-Log "WARNING: Restore was partial. $warningSummary"
         Write-Warning 'Policy state was restored, but one or more service/task states could not be fully restored. Review the log and verify protected components manually.'
         Write-Host '[WARNING] Restore was partial; see the log for service/task details.' -ForegroundColor Yellow
+        throw 'Restore was partial. Registry/firewall rollback completed, but at least one service or task state could not be fully restored.'
     }
     else {
         Write-Host '[SUCCESS] The saved policy, firewall, service and scheduled-task states were restored.'
