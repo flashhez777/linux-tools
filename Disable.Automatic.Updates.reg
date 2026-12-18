@@ -1,20 +1,48 @@
 Windows Registry Editor Version 5.00
 
+; FLASH - Windows Update disable policy profile
+; Direct import only. This bypasses the PowerShell engine's managed-device check,
+; timestamped registry backup, verification and rollback-on-error. Prefer the BAT.
+;
+; WARNING: This blocks Windows Update scans and user-initiated update access.
+; Monthly security updates will not be delivered through Windows Update while
+; these policies are effective. Restore promptly when updates are required.
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate]
+"DisableWindowsUpdateAccess"=dword:00000001
+"DoNotConnectToWindowsUpdateInternetLocations"=dword:00000001
+"SetDisableUXWUAccess"=dword:00000001
+"SetDisablePauseUXAccess"=dword:00000001
+"ExcludeWUDriversInQualityUpdate"=dword:00000001
+"SetAllowOptionalContent"=dword:00000000
+"ManagePreviewBuildsPolicyValue"=dword:00000001
+"AllowTemporaryEnterpriseFeatureControl"=dword:00000000
+"AllowAutoWindowsUpdateDownloadOverMeteredNetwork"=dword:00000000
+; Remove old enablement settings that route the four update classes to WU.
+"BranchReadinessLevel"=-
+"AllowOptionalContent"=-
+"SetPolicyDrivenUpdateSourceForQualityUpdates"=-
+"SetPolicyDrivenUpdateSourceForFeatureUpdates"=-
+"SetPolicyDrivenUpdateSourceForDriverUpdates"=-
+"SetPolicyDrivenUpdateSourceForOtherUpdates"=-
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU]
+"NoAutoUpdate"=dword:00000001
+"AUOptions"=dword:00000001
+"AllowMUUpdateService"=dword:00000000
+"UseUpdateClassPolicySource"=-
+
+; Microsoft Store application auto-update policy (separate from Windows Update).
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\WindowsStore]
 "AutoDownload"=dword:00000002
 
-[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate]
-"ExcludeWUDriversInQualityUpdate"=dword:00000001
-
-[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Device Metadata]
-"PreventDeviceMetadataFromNetwork"=dword:00000001
-
-[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU]
-"AUOptions"=dword:00000002
-"NoAutoUpdate"=dword:00000001
-
+; HTTP-only mode disables peer-to-peer sharing; it does NOT disable downloads.
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization]
 "DODownloadMode"=dword:00000000
+
+; Disable Windows Update driver search as an additional driver-search preference.
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Device Metadata]
+"PreventDeviceMetadataFromNetwork"=dword:00000001
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching]
 "SearchOrderConfig"=dword:00000000
