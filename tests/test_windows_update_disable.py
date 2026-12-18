@@ -181,13 +181,15 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
         self.assertIn("Restore-UpdateTasks", self.engine)
 
     def test_engine_adds_service_scoped_outbound_update_blocks(self):
-        for service in ("wuauserv", "UsoSvc", "WaaSMedicSvc", "BITS", "DoSvc"):
+        for service in ("wuauserv", "UsoSvc", "WaaSMedicSvc", "BITS", "DoSvc", "uhssvc", "sedsvc"):
             with self.subTest(service=service):
                 self.assertIn(service, self.engine)
         self.assertIn("New-NetFirewallRule", self.engine)
         self.assertIn("Direction Outbound", self.engine)
         self.assertIn("Action Block", self.engine)
         self.assertIn("Get-NetFirewallServiceFilter", self.engine)
+        self.assertIn("Get-NetFirewallApplicationFilter", self.engine)
+        self.assertIn("Resolve-ServiceExecutablePath", self.engine)
         self.assertIn("PolicyStore ActiveStore", self.engine)
 
     def test_firewall_rules_are_owned_and_removed_by_restore(self):
