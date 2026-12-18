@@ -28,3 +28,9 @@ Run the BAT launcher as administrator. It skips domain-, Entra-, and WSUS-manage
 
 
 The Windows Update disable and restore launchers can recover a missing helper automatically using a pinned Git commit and SHA-256 verification. Downloading the complete repository ZIP is still recommended.
+
+
+## Windows Update component audit
+
+- [Read-only service, DLL, EXE, task and policy inventory](Audit-Windows-Update-Components.ps1)
+- [Deep component scope and servicing limitations](README-Windows-Update-Disable-Policies.md#deep-component-boundary-and-audit)
