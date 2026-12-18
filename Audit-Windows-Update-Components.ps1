@@ -139,7 +139,7 @@ function Get-UpdateTaskSnapshot {
 
     try {
         $tasks = @(Get-ScheduledTask -ErrorAction Stop | Where-Object {
-            $_.TaskPath -match '\\Microsoft\\Windows\\(UpdateOrchestrator|WindowsUpdate|WaaSMedic)\\'
+            $_.TaskPath -match '\\Microsoft\\Windows\\(UpdateOrchestrator|WindowsUpdate|WaaSMedic|UpdateAssistant)\\'
         })
 
         foreach ($task in $tasks) {
@@ -182,7 +182,8 @@ function Get-UpdateTaskSnapshot {
 function Get-UpdateFileCandidates {
     $directories = @(
         (Join-Path $env:SystemRoot 'System32'),
-        (Join-Path $env:SystemRoot 'SysWOW64')
+        (Join-Path $env:SystemRoot 'SysWOW64'),
+        (Join-Path $env:ProgramFiles 'Microsoft Update Health Tools')
     ) | Where-Object { Test-Path -LiteralPath $_ }
 
     # Version-tolerant candidate names; service DLLs and task actions above
@@ -241,6 +242,8 @@ $serviceNames = @(
     'BITS',
     'CryptSvc',
     'DoSvc',
+    'uhssvc',
+    'sedsvc',
     'TrustedInstaller'
 )
 $serviceSnapshots = @($serviceNames | ForEach-Object { Get-ServiceSnapshot -Name $_ })
@@ -251,6 +254,8 @@ $processNames = @(
     'usocoreworker.exe',
     'MoUsoCoreWorker.exe',
     'WaaSMedicAgent.exe',
+    'uhssvc.exe',
+    'sedsvc.exe',
     'wuauclt.exe',
     'wuapihost.exe'
 )
