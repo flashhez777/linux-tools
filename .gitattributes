@@ -1,0 +1,9 @@
+# Keep helper and test hashes stable across Windows checkouts.
+*.ps1 text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+
+# Windows command and registry files use native Windows line endings.
+*.bat text eol=crlf
+*.reg text eol=crlf
