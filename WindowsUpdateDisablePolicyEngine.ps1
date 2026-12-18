@@ -31,6 +31,7 @@ $script:UpdateTaskRoots = @(
 )
 $script:ServiceSnapshot = @()
 $script:TaskSnapshot = @()
+$script:RestoreWarnings = @()
 $script:FirewallRulePrefix = 'FLASH-WU-Block-'
 $script:FirewallRuleDescription = 'Managed by FLASH Windows Update Disable profile. Removed by the matching restore point.'
 $script:PlannedFirewallRules = @()
@@ -428,6 +429,20 @@ function Set-UpdateServiceStartMode {
     }
 }
 
+function Write-ActiveUpdateWorkerStatus {
+    $processNames = @('UsoClient', 'usocoreworker', 'MoUsoCoreWorker', 'WaaSMedicAgent', 'wuauclt', 'wuapihost', 'uhssvc', 'sedsvc')
+    $active = @()
+    foreach ($processName in $processNames) {
+        $active += @(Get-Process -Name $processName -ErrorAction SilentlyContinue)
+    }
+    foreach ($process in $active) {
+        Write-Log "WARNING: Update-related worker remains active after service/task shutdown: $($process.ProcessName) (PID=$($process.Id)). It was not forcibly terminated."
+    }
+    if ($active.Count -gt 0) {
+        Write-Log 'An update worker may be completing an operation already in progress. Forcibly terminating servicing workers is intentionally avoided.'
+    }
+}
+
 function Disable-UpdateServices {
     foreach ($entry in $script:ServiceSnapshot) {
         $serviceName = [string]$entry.Name
@@ -495,6 +510,7 @@ function Restore-UpdateServices {
         try {
             $current = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction Stop
             if ($null -eq $current) {
+                $script:RestoreWarnings += ('Service missing: ' + $serviceName)
                 Write-Log "WARNING: Service is no longer installed; cannot restore its prior state: $serviceName"
                 continue
             }
@@ -519,6 +535,7 @@ function Restore-UpdateServices {
             Write-Log "Restored update service configuration: $serviceName (StartMode=$($entry.StartMode), WasRunning=$($entry.WasRunning))."
         }
         catch {
+            $script:RestoreWarnings += ('Service restore failed: ' + $serviceName)
             Write-Log "WARNING: Could not fully restore update service $serviceName. $($_.Exception.Message)"
         }
     }
@@ -542,6 +559,7 @@ function Restore-UpdateTasks {
             }
         }
         catch {
+            $script:RestoreWarnings += ('Task restore failed: ' + [string]$entry.TaskPath + [string]$entry.TaskName)
             Write-Log "WARNING: Could not restore update scheduled task $($entry.TaskPath)$($entry.TaskName). $($_.Exception.Message)"
         }
     }
@@ -714,6 +732,8 @@ function Apply-DisablePolicies {
 function Restore-RegistrySnapshot {
     param([string]$RequestedBackupId)
 
+    $script:RestoreWarnings = @()
+
     if (-not (Test-Path -LiteralPath $script:BackupRoot)) {
         throw "No backup directory exists: $script:BackupRoot"
     }
@@ -872,7 +892,15 @@ function Restore-RegistrySnapshot {
 
     Write-Log "Registry state restored from $($folder.FullName)"
     Write-Host ''
-    Write-Host '[SUCCESS] The saved policy state was restored and managed firewall rules were removed.'
+    if ($script:RestoreWarnings.Count -gt 0) {
+        $warningSummary = ($script:RestoreWarnings | Select-Object -Unique) -join '; '
+        Write-Log "WARNING: Restore was partial. $warningSummary"
+        Write-Warning 'Policy state was restored, but one or more service/task states could not be fully restored. Review the log and verify protected components manually.'
+        Write-Host '[WARNING] Restore was partial; see the log for service/task details.' -ForegroundColor Yellow
+    }
+    else {
+        Write-Host '[SUCCESS] The saved policy, firewall, service and scheduled-task states were restored.'
+    }
     Write-Host 'Open Settings > Windows Update and run Check for updates when you are ready.'
 }
 
@@ -908,6 +936,7 @@ try {
                 Apply-DisablePolicies
                 Disable-UpdateTasks
                 Disable-UpdateServices
+                Write-ActiveUpdateWorkerStatus
                 Write-Log "Disable profile applied. Pre-change backup: $backupFolder"
                 Write-Host ''
                 Write-Host '[SUCCESS] The Windows Update disable policy profile was applied and verified.'
