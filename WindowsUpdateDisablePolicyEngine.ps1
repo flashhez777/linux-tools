@@ -15,8 +15,10 @@ $script:BackupRoot = Join-Path $script:Root 'Backups'
 $script:LogFile = Join-Path $script:Root 'WindowsUpdateDisable.log'
 $script:TranscriptFile = Join-Path $script:Root 'WindowsUpdateDisable.transcript.log'
 $script:RegExe = Join-Path $env:SystemRoot 'System32\reg.exe'
+$script:ScExe = Join-Path $env:SystemRoot 'System32\sc.exe'
 if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
     $script:RegExe = Join-Path $env:SystemRoot 'Sysnative\reg.exe'
+    $script:ScExe = Join-Path $env:SystemRoot 'Sysnative\sc.exe'
 }
 $script:MicrosoftUpdateServiceId = '7971f918-a847-4430-9279-4a52d1efe18d'
 $script:FirewallServices = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'BITS', 'DoSvc')
@@ -334,10 +336,11 @@ function Get-UpdateServiceSnapshot {
 
         $serviceRegistryPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName
         $delayedAutoStart = Get-RegistryValue -Path $serviceRegistryPath -Name 'DelayedAutoStart'
+        $delayedAutoStartValue = if ($null -eq $delayedAutoStart) { $null } else { [int]$delayedAutoStart }
         $snapshot += [pscustomobject]@{
             Name = $serviceName
             StartMode = $startMode
-            DelayedAutoStartValue = if ($null -eq $delayedAutoStart) { $null } else { [int]$delayedAutoStart }
+            DelayedAutoStartValue = $delayedAutoStartValue
             WasRunning = ([string]$service.State -eq 'Running')
         }
     }
@@ -402,7 +405,7 @@ function Disable-UpdateServices {
             # Change startup configuration through the Service Control Manager,
             # then stop an active instance. Protected services can reject this;
             # never take ownership or rewrite their service security descriptors.
-            Set-UpdateServiceStartMode -Name $serviceName -StartMode 'Disabled'
+            Set-Service -Name $serviceName -StartupType Disabled -ErrorAction Stop
             $current = Get-Service -Name $serviceName -ErrorAction Stop
             if ($current.Status -ne 'Stopped') {
                 Stop-Service -Name $serviceName -Force -ErrorAction Stop
