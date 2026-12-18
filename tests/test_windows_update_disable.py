@@ -186,6 +186,7 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
         self.assertIn("$script:RestoreWarnings", self.engine)
         self.assertIn("Restore was partial", self.engine)
         self.assertIn("throw 'Restore was partial.", self.engine)
+        self.assertIn("Scheduled-task restore operation failed", self.engine)
         self.assertIn("Restore-UpdateServices -Entries", self.engine)
         self.assertIn("Restore-UpdateTasks -Entries", self.engine)
 
