@@ -201,8 +201,12 @@ function Initialize-WindowsUpdateFirewallRules {
 
         $ruleName = $script:FirewallRulePrefix + $serviceName + '-Outbound'
         $existing = @(Get-NetFirewallRule -Name $ruleName -PolicyStore PersistentStore -ErrorAction SilentlyContinue)
-        if ($existing.Count -gt 1) {
-            throw "Multiple local firewall rules use the reserved name $ruleName."
+        $effectiveExisting = @(Get-NetFirewallRule -Name $ruleName -PolicyStore ActiveStore -ErrorAction SilentlyContinue)
+        if ($existing.Count -gt 1 -or $effectiveExisting.Count -gt 1) {
+            throw "Multiple firewall rules use the reserved name $ruleName."
+        }
+        if ($existing.Count -eq 0 -and $effectiveExisting.Count -gt 0) {
+            throw "An effective firewall policy already uses the reserved name $ruleName; refusing to override it."
         }
         if ($existing.Count -eq 1) {
             if ([string]$existing[0].Description -ne $script:FirewallRuleDescription) {
@@ -211,6 +215,9 @@ function Initialize-WindowsUpdateFirewallRules {
             $serviceFilter = @(Get-NetFirewallServiceFilter -AssociatedNetFirewallRule $existing[0] -ErrorAction Stop)
             if ($serviceFilter.Count -ne 1 -or [string]$serviceFilter[0].Service -ine $serviceName) {
                 throw "The existing FLASH firewall rule has an unexpected service filter: $ruleName."
+            }
+            if ($effectiveExisting.Count -ne 1 -or [string]$effectiveExisting[0].Description -ne $script:FirewallRuleDescription) {
+                throw "The existing local FLASH firewall rule is not present in the effective ActiveStore: $ruleName."
             }
         }
 
