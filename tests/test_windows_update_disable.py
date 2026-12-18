@@ -140,7 +140,7 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
         self.assertIn("WindowsUpdateDisablePolicyEngine.ps1", self.restore)
         self.assertIn("-Mode Restore", self.restore)
 
-    def test_docs_warn_about_security_updates_and_explain_delivery_optimization(self):
+    def test_docs_describe_policy_scope_and_delivery_optimization_accurately(self):
         self.assertRegex(self.readme, re.compile(r"security updates", re.I))
         self.assertRegex(self.readme, re.compile(r"peer[- ]to[- ]peer", re.I))
         self.assertRegex(self.readme, re.compile(r"learn\.microsoft\.com", re.I))
