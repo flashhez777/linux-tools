@@ -22,7 +22,7 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
 }
 $script:MicrosoftUpdateServiceId = '7971f918-a847-4430-9279-4a52d1efe18d'
 $script:FirewallServices = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'BITS', 'DoSvc')
-$script:UpdateServices = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'BITS', 'DoSvc')
+$script:UpdateServices = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'BITS', 'DoSvc', 'uhssvc', 'sedsvc')
 $script:UpdateTaskRoots = @(
     '\Microsoft\Windows\UpdateOrchestrator\',
     '\Microsoft\Windows\WindowsUpdate\',
