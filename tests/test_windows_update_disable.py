@@ -142,6 +142,7 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
         self.assertIn("Direction Outbound", self.engine)
         self.assertIn("Action Block", self.engine)
         self.assertIn("Get-NetFirewallServiceFilter", self.engine)
+        self.assertIn("PolicyStore ActiveStore", self.engine)
 
     def test_firewall_rules_are_owned_and_removed_by_restore(self):
         self.assertIn("ManagedFirewallRuleNames", self.engine)
