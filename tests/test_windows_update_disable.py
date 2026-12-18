@@ -123,16 +123,62 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
         self.assertIn("PartOfDomain", self.engine)
         self.assertIn("AzureAdJoined", self.engine)
 
-    def test_engine_does_not_disable_servicing_services_or_tasks(self):
+    def test_engine_does_not_remove_protected_windows_binaries_or_service_security(self):
         forbidden = (
-            r"Set-Service\s+-Name\s+['\"](?:wuauserv|UsoSvc|WaaSMedicSvc|BITS)['\"]\s+-StartupType\s+Disabled",
-            r"Stop-Service\s+-Name\s+['\"](?:wuauserv|UsoSvc|WaaSMedicSvc|BITS)['\"]",
-            r"Disable-ScheduledTask",
-            r"takeown\s+.*WindowsUpdate",
+            r"takeown\\s+.*WindowsUpdate",
+            r"icacls\\s+.*(?:UsoSvc|WaaSMedicSvc)",
+            r"sc(?:\\.exe)?\\s+sdset\\s+(?:UsoSvc|WaaSMedicSvc)",
+            r"Unregister-ScheduledTask",
+            r"Remove-Item\\s+.*(?:wuaueng|wuapi|wups|usosvc|waasmedic).*\\.(?:dll|exe)",
         )
         for pattern in forbidden:
             with self.subTest(pattern=pattern):
                 self.assertIsNone(re.search(pattern, self.engine, re.I))
+
+    def test_engine_snapshots_and_attempts_to_disable_update_services(self):
+        for service in ("wuauserv", "UsoSvc", "WaaSMedicSvc", "BITS", "DoSvc"):
+            with self.subTest(service=service):
+                self.assertIn(service, self.engine)
+        for required in (
+            "Get-UpdateServiceSnapshot",
+            "Disable-UpdateServices",
+            "Restore-UpdateServices",
+            "Set-Service",
+            "Stop-Service",
+            "ServiceSnapshot",
+            "WasRunning",
+            "StartMode",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, self.engine)
+
+    def test_update_orchestrator_and_medic_tasks_are_snapshotted_disabled_and_restored(self):
+        for task_path in (
+            r"\\Microsoft\\Windows\\UpdateOrchestrator\\",
+            r"\\Microsoft\\Windows\\WindowsUpdate\\",
+            r"\\Microsoft\\Windows\\WaaSMedic\\",
+            r"\\Microsoft\\Windows\\UpdateAssistant\\",
+        ):
+            with self.subTest(task_path=task_path):
+                self.assertIn(task_path, self.engine)
+        for required in (
+            "Get-UpdateTaskSnapshot",
+            "Disable-UpdateTasks",
+            "Restore-UpdateTasks",
+            "TaskSnapshot",
+            "WasEnabled",
+            "Disable-ScheduledTask",
+            "Enable-ScheduledTask",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, self.engine)
+
+    def test_service_and_task_restore_metadata_is_validated_and_backward_compatible(self):
+        self.assertIn("ServiceSnapshot", self.engine)
+        self.assertIn("TaskSnapshot", self.engine)
+        self.assertIn("Older backups without service/task metadata", self.engine)
+        self.assertIn("Restore-UpdateServices", self.engine)
+        self.assertIn("Restore-UpdateTasks", self.engine)
 
     def test_engine_adds_service_scoped_outbound_update_blocks(self):
         for service in ("wuauserv", "UsoSvc", "WaaSMedicSvc", "BITS", "DoSvc"):
