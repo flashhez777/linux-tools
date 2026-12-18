@@ -75,7 +75,7 @@ set "RESULT=%ERRORLEVEL%"
 
 echo.
 if "%RESULT%"=="0" (
-    echo [SUCCESS] The saved registry state was restored.
+    echo [SUCCESS] The saved policy state was restored and managed firewall rules were removed.
     echo [INFO] Open Settings and run Windows Update manually.
 ) else (
     echo [ERROR] Restore did not complete successfully. Review the log.
