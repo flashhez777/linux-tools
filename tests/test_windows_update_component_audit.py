@@ -68,7 +68,7 @@ class WindowsUpdateComponentAuditTests(unittest.TestCase):
         self.assertIn("ChangesServices = $false", self.audit)
         self.assertIn("ChangesRegistry = $false", self.audit)
         self.assertIn("ChangesScheduledTasks = $false", self.audit)
-        self.assertIn("ChangesFiles = $false", self.audit)
+        self.assertIn("ChangesSystemFiles = $false", self.audit)
 
     def test_documentation_explains_supported_policy_boundary_and_audit(self):
         self.assertIn("Audit-Windows-Update-Components.ps1", self.readme)
