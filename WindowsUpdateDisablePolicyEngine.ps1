@@ -872,7 +872,6 @@ function Restore-RegistrySnapshot {
                     throw "Backup manifest contains an unsupported firewall rule name: $name"
                 }
             }
-            Import-Module NetSecurity -ErrorAction Stop
         }
     }
 
@@ -907,7 +906,13 @@ function Restore-RegistrySnapshot {
     }
 
     # Older backups without service/task metadata remain fully compatible.
-    Restore-WindowsUpdateFirewallRules -RuleNames $manifestFirewallNames
+    try {
+        Restore-WindowsUpdateFirewallRules -RuleNames $manifestFirewallNames
+    }
+    catch {
+        $script:RestoreWarnings += 'Firewall restore failed'
+        Write-Log "WARNING: Could not remove all managed Windows Update firewall rules. $($_.Exception.Message)"
+    }
     Restore-UpdateServices -Entries $manifestServiceSnapshot
     Restore-UpdateTasks -Entries $manifestTaskSnapshot
 
