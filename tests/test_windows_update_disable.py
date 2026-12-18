@@ -125,11 +125,11 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
 
     def test_engine_does_not_remove_protected_windows_binaries_or_service_security(self):
         forbidden = (
-            r"takeown\\s+.*WindowsUpdate",
-            r"icacls\\s+.*(?:UsoSvc|WaaSMedicSvc)",
-            r"sc(?:\\.exe)?\\s+sdset\\s+(?:UsoSvc|WaaSMedicSvc)",
+            r"takeown\s+.*WindowsUpdate",
+            r"icacls\s+.*(?:UsoSvc|WaaSMedicSvc)",
+            r"sc(?:\.exe)?\s+sdset\s+(?:UsoSvc|WaaSMedicSvc)",
             r"Unregister-ScheduledTask",
-            r"Remove-Item\\s+.*(?:wuaueng|wuapi|wups|usosvc|waasmedic).*\\.(?:dll|exe)",
+            r"Remove-Item\s+.*(?:wuaueng|wuapi|wups|usosvc|waasmedic).*\.(?:dll|exe)",
         )
         for pattern in forbidden:
             with self.subTest(pattern=pattern):
@@ -154,10 +154,10 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
 
     def test_update_orchestrator_and_medic_tasks_are_snapshotted_disabled_and_restored(self):
         for task_path in (
-            r"\\Microsoft\\Windows\\UpdateOrchestrator\\",
-            r"\\Microsoft\\Windows\\WindowsUpdate\\",
-            r"\\Microsoft\\Windows\\WaaSMedic\\",
-            r"\\Microsoft\\Windows\\UpdateAssistant\\",
+            r"\Microsoft\Windows\UpdateOrchestrator\",
+            r"\Microsoft\Windows\WindowsUpdate\",
+            r"\Microsoft\Windows\WaaSMedic\",
+            r"\Microsoft\Windows\UpdateAssistant\",
         ):
             with self.subTest(task_path=task_path):
                 self.assertIn(task_path, self.engine)
@@ -199,8 +199,8 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
     def test_firewall_rules_are_service_scoped_not_binary_deny_rules(self):
         self.assertIn("-Service $entry.Service", self.engine)
         self.assertNotIn("AppLocker", self.engine)
-        self.assertNotIn("Set-Service", self.engine)
-        self.assertNotIn("Disable-ScheduledTask", self.engine)
+        self.assertNotIn("Unregister-ScheduledTask", self.engine)
+        self.assertNotIn("Remove-WindowsCapability", self.engine)
         self.assertRegex(self.readme, re.compile(r"firewall.*service", re.I | re.S))
         self.assertRegex(self.readme, re.compile(r"does not.*block.*DLL|does not.*block.*executable", re.I | re.S))
 
