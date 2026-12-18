@@ -13,3 +13,15 @@ FLASH Windows Update enables Windows Update, Microsoft Update, Store auto-update
 - [Package instructions, Insider enrollment, privacy and limitations](README-Windows-Update-Policies.md)
 
 Run the BAT launcher as administrator. It backs up registry settings and skips domain-, Entra-, or WSUS-managed devices. Finish linking your eligible Microsoft account and selecting Experimental / Future Platforms in Windows Settings. Leaving Future Platforms may require a clean Windows installation.
+
+## Windows Update Disable Profile
+
+A separate, reversible profile for disabling Windows Update automatic servicing and user scan access. It also disables Store automatic app updates, removes a pre-existing Microsoft Update registration (with rollback), disables Delivery Optimization peer sharing, and applies driver-search and device-metadata restrictions. **This blocks security updates and is not recommended as a permanent configuration.** It does not disable Windows Update services, scheduled tasks, or repair components.
+
+- [Disable launcher](Disable-Windows-Update-Policies.bat)
+- [Disable policy registry file](Disable.Automatic.Updates.reg)
+- [PowerShell policy, backup, verification and rollback engine](WindowsUpdateDisablePolicyEngine.ps1)
+- [Restore launcher](Restore-Windows-Update-Disable-Policies.bat)
+- [Disable profile documentation, limitations and Microsoft references](README-Windows-Update-Disable-Policies.md)
+
+Run the BAT launcher as administrator. It skips domain-, Entra-, and WSUS-managed devices, backs up affected registry trees, verifies the applied settings, and automatically attempts rollback on failure. Restore the snapshot before resuming Windows Update. Direct REG import bypasses these safety checks.
