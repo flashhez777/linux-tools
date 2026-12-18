@@ -525,6 +525,21 @@ function Restore-RegistrySnapshot {
         }
     }
 
+    # Validate optional firewall metadata before changing any registry key.
+    $manifestFirewallNames = @()
+    if ($null -ne $manifest.PSObject.Properties['ManagedFirewallRuleNames']) {
+        $manifestFirewallNames = @($manifest.ManagedFirewallRuleNames)
+        if ($manifestFirewallNames.Count -gt 0) {
+            $allowedFirewallNames = @($script:FirewallServices | ForEach-Object { $script:FirewallRulePrefix + $_ + '-Outbound' })
+            foreach ($name in $manifestFirewallNames) {
+                if ([string]$name -notin $allowedFirewallNames) {
+                    throw "Backup manifest contains an unsupported firewall rule name: $name"
+                }
+            }
+            Import-Module NetSecurity -ErrorAction Stop
+        }
+    }
+
     # Validate every manifest entry and export before changing any registry key.
     foreach ($entry in $entries) {
         $entryKey = [string]$entry.Key
