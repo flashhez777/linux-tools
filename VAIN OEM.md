@@ -7,3 +7,6 @@ is for vain tools on using them without actually applying vain playbook
 ****but rather use vain playbook cuz it optimize entire OS of telemetry removal, scheduling, power policy etc...****
 
 shoutout : Piotrek, flashhez(flash)
+
+https://github.com/flashhez
+https://github.com/P467121
