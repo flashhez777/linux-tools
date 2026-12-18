@@ -37,10 +37,12 @@ For each service present on the PC, the engine creates a local Windows Firewall 
 | Service | Purpose of restriction | Important scope |
 |---|---|---|
 | `wuauserv` | Blocks outbound traffic from Windows Update service identity. | Core Windows Update network path. |
-| `UsoSvc` | Blocks outbound traffic from Update Orchestrator. | Does not disable the orchestrator service or its scheduled tasks. |
-| `WaaSMedicSvc` | Blocks outbound traffic from Windows Update Medic. | Does not disable Medic repair or protected service startup. |
+| `UsoSvc` | Blocks outbound traffic from Update Orchestrator. | Service startup and UpdateOrchestrator tasks are also disabled on a best-effort basis below. |
+| `WaaSMedicSvc` | Blocks outbound traffic from Windows Update Medic. | Service startup and WaaSMedic tasks are also disabled on a best-effort basis below. |
 | `BITS` | Blocks outbound traffic from Background Intelligent Transfer Service. | **Affects every application using BITS**, not only Windows Update. |
 | `DoSvc` | Blocks outbound traffic from Delivery Optimization. | Can affect other Microsoft content transfers that use Delivery Optimization. |
+| `uhssvc` | Blocks outbound traffic from Microsoft Update Health Service. | Optional service; only added when installed and its executable path can be resolved. |
+| `sedsvc` | Blocks outbound traffic from Windows Remediation Service. | Optional service; only added when installed and its executable path can be resolved. |
 
 The rules are named `FLASH-WU-Block-<service>-Outbound`, verified after creation, and listed in the backup manifest. Restore removes only those exact local rules whose ownership description matches this tool. Existing rules with a reserved name but a different description are never overwritten. Services that are not installed are skipped; the core `wuauserv` service must exist or the operation aborts before changing registry policy.
 
@@ -62,9 +64,9 @@ The engine attempts to set the following installed services to **Disabled** and 
 | `uhssvc` | Microsoft Update Health Service | Optional; processed only when installed. |
 | `sedsvc` | Windows Remediation Service | Optional; processed only when installed. |
 
-It also disables enabled tasks in these dedicated folders when present: `\\Microsoft\\Windows\\UpdateOrchestrator\\`, `\\Microsoft\\Windows\\WindowsUpdate\\`, `\\Microsoft\\Windows\\WaaSMedic\\`, and `\\Microsoft\\Windows\\UpdateAssistant\\`. Running matching tasks are asked to stop before disablement. Tasks and service registrations are **not deleted**.
+It also disables enabled tasks in these dedicated folders when present: `\Microsoft\\Windows\\UpdateOrchestrator\\`, `\Microsoft\\Windows\\WindowsUpdate\\`, `\Microsoft\\Windows\\WaaSMedic\\`, and `\Microsoft\\Windows\\UpdateAssistant\\`. Running matching tasks are asked to stop before disablement. Tasks and service registrations are **not deleted**.
 
-Each backup stores service startup mode, delayed-auto-start state and whether each service was running, plus the prior enabled/disabled state of each matching task. Restore re-applies those original states. Older backups without service/task metadata remain supported. If Windows denies a protected service or task change, the operation continues where possible and records a warning in `%ProgramData%\\FLASH\\WindowsUpdateDisable\\WindowsUpdateDisable.log`.
+Each backup stores service startup mode, delayed-auto-start state and whether each service was running, plus the prior enabled/disabled state of each matching task. Restore re-applies those original states. Older backups without service/task metadata remain supported. If Windows denies a protected service or task change, the operation continues where possible and records a warning in `%ProgramData%\FLASH\WindowsUpdateDisable\WindowsUpdateDisable.log`.
 
 The engine also removes stale update-source and preview-channel values written by this repository's enablement package, including the four `SetPolicyDrivenUpdateSourceFor*` selectors and `BranchReadinessLevel`. It also removes a previously registered Microsoft Update service when present; its original registration state is saved in the manifest and restored during rollback. The `AllowMUUpdateService=0` policy alone does not remove a service that was already registered. These enablement values do not disable updates themselves and could conflict with this profile. The `DoNotConnectToWindowsUpdateInternetLocations` policy is retained for compatibility with the documented intranet-update scenario, but it does not independently block public Windows Update traffic on an ordinary unmanaged PC with no intranet update service configured.
 
@@ -76,7 +78,8 @@ Run `Disable-Windows-Update-Policies.bat` as Administrator. The launcher calls `
 2. Exports the affected registry trees before writing anything.
 3. Applies the policies and verifies critical values by reading them back.
 4. Automatically attempts to restore the saved snapshot if application or verification fails.
-5. Writes a log and a PowerShell transcript under `%ProgramData%\FLASH\WindowsUpdateDisable`.
+5. Best-effort stops/disables update-related services and disables matching Update/Orchestrator/Medic/Assistant scheduled tasks after saving their original states.
+6. Writes a log and a PowerShell transcript under `%ProgramData%\FLASH\WindowsUpdateDisable`.
 
 The tool can be run again after its own successful application, but each run creates a new timestamped snapshot. It does not create startup tasks, scheduled re-apply tasks, new services, service triggers, or background persistence. Each snapshot records original registry, firewall, service and scheduled-task states.
 
@@ -107,7 +110,8 @@ Use the actual directory name under `Backups` in place of the example identifier
 - It does **not** disable Cryptographic Services, TrustedInstaller, the servicing stack, CBS, DISM or SFC. Those components are used by application installation, Windows feature servicing, integrity checks and repair. Microsoft's servicing-stack documentation describes these dependencies. Deleting update executables, DLLs, service registry trees or component-store manifests can leave servicing, SFC/DISM and future repair operations broken, and Windows servicing may recreate files anyway.
 - It does not block DLL loading or executable launch. It does **not** deny execution of `.exe` files or loading of `.dll` files. There is no safe universal deny list for Windows Update binaries: Windows components share system hosts and libraries. Microsoft AppLocker DLL enforcement requires allow rules for every DLL used by every allowed application, including Windows system files, and checks each DLL load. A deny policy for guessed update DLLs can break unrelated Windows components and recovery.
 - This profile cannot guarantee that every local update API, offline package install, repair operation, component-specific update or third-party updater is disabled. Windows can recreate/repair protected services or tasks, and Group Policy/MDM can reapply configuration. Service/task results must be checked in the log and validated on the target Windows build.
-- BITS and Delivery Optimization are shared services. Blocking their outbound traffic can disrupt non-update applications that depend on them.
+- BITS and Delivery Optimization are shared services. Blocking their outbound traffic and disabling them can disrupt non-update applications that depend on them.
+- Active update-worker processes and an installation already in progress are not forcibly terminated. The engine does not kill arbitrary `MoUsoCoreWorker`, `TiWorker`, `TrustedInstaller`, or servicing processes because terminating an in-flight component transaction can damage servicing state. The audit tool can show remaining processes.
 
 
 - The tool does **not** disable `wuauserv`, `UsoSvc`, `WaaSMedicSvc`, `BITS`, Cryptographic Services, or other Windows servicing services.
