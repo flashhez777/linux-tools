@@ -136,7 +136,7 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
                 self.assertIsNone(re.search(pattern, self.engine, re.I))
 
     def test_engine_snapshots_and_attempts_to_disable_update_services(self):
-        for service in ("wuauserv", "UsoSvc", "WaaSMedicSvc", "BITS", "DoSvc"):
+        for service in ("wuauserv", "UsoSvc", "WaaSMedicSvc", "BITS", "DoSvc", "uhssvc", "sedsvc"):
             with self.subTest(service=service):
                 self.assertIn(service, self.engine)
         for required in (
@@ -201,6 +201,7 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
         self.assertNotIn("AppLocker", self.engine)
         self.assertNotIn("Unregister-ScheduledTask", self.engine)
         self.assertNotIn("Remove-WindowsCapability", self.engine)
+        self.assertNotRegex(self.engine, r"(?im)^\s*sc(?:\.exe)?\s+delete\s+")
         self.assertRegex(self.readme, re.compile(r"firewall.*service", re.I | re.S))
         self.assertRegex(self.readme, re.compile(r"does not.*block.*DLL|does not.*block.*executable", re.I | re.S))
 
