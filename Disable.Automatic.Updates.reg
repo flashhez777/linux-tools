@@ -4,9 +4,11 @@ Windows Registry Editor Version 5.00
 ; Direct import only. This bypasses the PowerShell engine's managed-device check,
 ; timestamped registry backup, verification and rollback-on-error. Prefer the BAT.
 ;
-; WARNING: This blocks Windows Update scans and user-initiated update access.
-; Monthly security updates will not be delivered through Windows Update while
-; these policies are effective. Restore promptly when updates are required.
+; WARNING: NoAutoUpdate=1 disables Automatic Updates. Additional settings
+; restrict supported Windows Update UI/access paths. This is not a service kill
+; switch and cannot guarantee every servicing/API path is blocked. Restore before
+; installing updates. DoNotConnectToWindowsUpdateInternetLocations is applicable
+; when the device is configured to use an intranet update service.
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate]
 "DisableWindowsUpdateAccess"=dword:00000001
