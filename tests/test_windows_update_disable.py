@@ -134,6 +134,29 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
             with self.subTest(pattern=pattern):
                 self.assertIsNone(re.search(pattern, self.engine, re.I))
 
+    def test_engine_adds_service_scoped_outbound_update_blocks(self):
+        for service in ("wuauserv", "UsoSvc", "WaaSMedicSvc", "BITS", "DoSvc"):
+            with self.subTest(service=service):
+                self.assertIn(service, self.engine)
+        self.assertIn("New-NetFirewallRule", self.engine)
+        self.assertIn("Direction Outbound", self.engine)
+        self.assertIn("Action Block", self.engine)
+        self.assertIn("Get-NetFirewallServiceFilter", self.engine)
+
+    def test_firewall_rules_are_owned_and_removed_by_restore(self):
+        self.assertIn("ManagedFirewallRuleNames", self.engine)
+        self.assertIn("Remove-NetFirewallRule", self.engine)
+        self.assertIn("PersistentStore", self.engine)
+        self.assertIn("FLASH-WU-Block-", self.engine)
+
+    def test_firewall_rules_are_service_scoped_not_binary_deny_rules(self):
+        self.assertIn("-Service $entry.Service", self.engine)
+        self.assertNotIn("AppLocker", self.engine)
+        self.assertNotIn("Set-Service", self.engine)
+        self.assertNotIn("Disable-ScheduledTask", self.engine)
+        self.assertRegex(self.readme, re.compile(r"firewall.*service", re.I | re.S))
+        self.assertRegex(self.readme, re.compile(r"does not.*block.*DLL|does not.*block.*executable", re.I | re.S))
+
     def test_launchers_call_the_power_shell_engine(self):
         self.assertIn("WindowsUpdateDisablePolicyEngine.ps1", self.launcher)
         self.assertIn("-Mode Disable", self.launcher)
