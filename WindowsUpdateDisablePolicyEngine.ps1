@@ -21,7 +21,7 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
     $script:ScExe = Join-Path $env:SystemRoot 'Sysnative\sc.exe'
 }
 $script:MicrosoftUpdateServiceId = '7971f918-a847-4430-9279-4a52d1efe18d'
-$script:FirewallServices = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'BITS', 'DoSvc')
+$script:FirewallServices = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'BITS', 'DoSvc', 'uhssvc', 'sedsvc')
 $script:UpdateServices = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'BITS', 'DoSvc', 'uhssvc', 'sedsvc')
 $script:UpdateTaskRoots = @(
     '\Microsoft\Windows\UpdateOrchestrator\',
@@ -190,23 +190,45 @@ function Set-MicrosoftUpdateRegistration {
     }
 }
 
+function Resolve-ServiceExecutablePath {
+    param([Parameter(Mandatory)][string]$ImagePath)
+
+    $expanded = [Environment]::ExpandEnvironmentVariables($ImagePath.Trim())
+    if ($expanded -match '^"([^"]+)"') {
+        return $Matches[1]
+    }
+    if ($expanded -match '^(.*?\.exe)(?:\s|$)') {
+        return $Matches[1].Trim()
+    }
+    throw "Could not safely parse a service executable path: $ImagePath"
+}
+
 function Initialize-WindowsUpdateFirewallRules {
     # Use service-scoped filters on svchost.exe. This restricts outbound
     # network traffic for the named services without disabling the services
     # or denying the shared executable/DLL files themselves.
     Import-Module NetSecurity -ErrorAction Stop
-    foreach ($commandName in @('Get-NetFirewallRule', 'Get-NetFirewallServiceFilter', 'New-NetFirewallRule', 'Set-NetFirewallRule', 'Get-NetFirewallProfile')) {
+    foreach ($commandName in @('Get-NetFirewallRule', 'Get-NetFirewallServiceFilter', 'Get-NetFirewallApplicationFilter', 'New-NetFirewallRule', 'Set-NetFirewallRule', 'Get-NetFirewallProfile')) {
         if (-not (Get-Command -Name $commandName -ErrorAction SilentlyContinue)) {
             throw "Required Windows Firewall cmdlet is unavailable: $commandName"
         }
     }
 
     $script:PlannedFirewallRules = @()
-    $svchostPath = Join-Path $env:SystemRoot 'System32\svchost.exe'
     foreach ($serviceName in $script:FirewallServices) {
-        $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+        $service = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction SilentlyContinue
         if ($null -eq $service) {
             Write-Log "Firewall restriction skipped because service is not installed: $serviceName"
+            continue
+        }
+        try {
+            $serviceProgram = Resolve-ServiceExecutablePath -ImagePath ([string]$service.PathName)
+            if (-not (Test-Path -LiteralPath $serviceProgram -PathType Leaf)) {
+                throw "Service executable does not exist: $serviceProgram"
+            }
+        }
+        catch {
+            Write-Log "WARNING: Could not establish the executable path for firewall restriction $serviceName. $($_.Exception.Message)"
             continue
         }
 
@@ -227,6 +249,10 @@ function Initialize-WindowsUpdateFirewallRules {
             if ($serviceFilter.Count -ne 1 -or [string]$serviceFilter[0].Service -ine $serviceName) {
                 throw "The existing FLASH firewall rule has an unexpected service filter: $ruleName."
             }
+            $applicationFilter = @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $existing[0] -ErrorAction Stop)
+            if ($applicationFilter.Count -ne 1 -or [string]$applicationFilter[0].Program -ine $serviceProgram) {
+                throw "The existing FLASH firewall rule has an unexpected program filter: $ruleName."
+            }
             if ($effectiveExisting.Count -ne 1 -or [string]$effectiveExisting[0].Description -ne $script:FirewallRuleDescription) {
                 throw "The existing local FLASH firewall rule is not present in the effective ActiveStore: $ruleName."
             }
@@ -236,7 +262,7 @@ function Initialize-WindowsUpdateFirewallRules {
             Name = $ruleName
             Service = $serviceName
             DisplayName = ('FLASH - Block outbound {0} traffic' -f $serviceName)
-            Program = $svchostPath
+            Program = $serviceProgram
         }
     }
 
@@ -286,6 +312,10 @@ function Add-WindowsUpdateFirewallRules {
         $effectiveServiceFilter = @(Get-NetFirewallServiceFilter -AssociatedNetFirewallRule $effective -ErrorAction Stop)
         if ($effectiveServiceFilter.Count -ne 1 -or [string]$effectiveServiceFilter[0].Service -ine [string]$entry.Service) {
             throw "Effective firewall service-filter verification failed for $($entry.Service)."
+        }
+        $effectiveApplicationFilter = @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $effective -ErrorAction Stop)
+        if ($effectiveApplicationFilter.Count -ne 1 -or [string]$effectiveApplicationFilter[0].Program -ine [string]$entry.Program) {
+            throw "Effective firewall application-filter verification failed for $($entry.Service)."
         }
     }
     Write-Log 'Outbound Windows Update service firewall rules passed read-back verification.'
