@@ -629,6 +629,18 @@ function Restore-UpdateServices {
                 Set-UpdateServiceStartMode -Name $serviceName -StartMode ([string]$entry.StartMode) -DelayedAutoStartValue $targetDelayed
             }
 
+            # Restore the separately stored delayed-auto-start flag exactly;
+            # sc.exe config controls StartMode but may leave this value behind.
+            $serviceRegistryPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName
+            if ($null -eq $entry.DelayedAutoStartValue) {
+                if ($null -ne (Get-RegistryValue -Path $serviceRegistryPath -Name 'DelayedAutoStart')) {
+                    Remove-ItemProperty -LiteralPath $serviceRegistryPath -Name 'DelayedAutoStart' -ErrorAction Stop
+                }
+            }
+            else {
+                New-ItemProperty -LiteralPath $serviceRegistryPath -Name 'DelayedAutoStart' -Value ([int]$entry.DelayedAutoStartValue) -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+            }
+
             $service = Get-Service -Name $serviceName -ErrorAction Stop
             if ([bool]$entry.WasRunning -and $service.Status -ne 'Running') {
                 if ([string]$entry.StartMode -ne 'Disabled') {
@@ -939,6 +951,10 @@ function Restore-RegistrySnapshot {
     $manifestServiceSnapshot = @()
     if ($null -ne $manifest.PSObject.Properties['ServiceSnapshot']) {
         $manifestServiceSnapshot = @($manifest.ServiceSnapshot)
+        $manifestServiceNames = @($manifestServiceSnapshot | ForEach-Object { [string]$_.Name })
+        if (@($manifestServiceNames | Sort-Object -Unique).Count -ne $manifestServiceSnapshot.Count) {
+            throw 'Backup manifest contains duplicate update-service snapshot entries.'
+        }
         foreach ($entry in $manifestServiceSnapshot) {
             if ([string]$entry.Name -notin $script:UpdateServices -or
                 [string]$entry.StartMode -notin @('Auto', 'Manual', 'Disabled') -or
@@ -954,6 +970,10 @@ function Restore-RegistrySnapshot {
     $manifestTaskSnapshot = @()
     if ($null -ne $manifest.PSObject.Properties['TaskSnapshot']) {
         $manifestTaskSnapshot = @($manifest.TaskSnapshot)
+        $manifestTaskIds = @($manifestTaskSnapshot | ForEach-Object { ([string]$_.TaskPath) + '|' + ([string]$_.TaskName) })
+        if (@($manifestTaskIds | Sort-Object -Unique).Count -ne $manifestTaskSnapshot.Count) {
+            throw 'Backup manifest contains duplicate update-task snapshot entries.'
+        }
         foreach ($entry in $manifestTaskSnapshot) {
             $taskPath = [string]$entry.TaskPath
             $taskName = [string]$entry.TaskName
@@ -990,6 +1010,13 @@ function Restore-RegistrySnapshot {
     $manifestFirewallStates = @()
     if ($null -ne $manifest.PSObject.Properties['ManagedFirewallRuleStates']) {
         $manifestFirewallStates = @($manifest.ManagedFirewallRuleStates)
+        if ($manifestFirewallStates.Count -ne $manifestFirewallNames.Count) {
+            throw 'Backup manifest has an incomplete Windows Firewall rule-state list.'
+        }
+        $firewallStateNames = @($manifestFirewallStates | ForEach-Object { [string]$_.Name })
+        if (@($firewallStateNames | Sort-Object -Unique).Count -ne $manifestFirewallStates.Count) {
+            throw 'Backup manifest contains duplicate Windows Firewall rule-state entries.'
+        }
         foreach ($state in $manifestFirewallStates) {
             $stateName = [string]$state.Name
             $stateService = [string]$state.Service
