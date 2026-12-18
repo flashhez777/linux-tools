@@ -258,6 +258,17 @@ function Add-WindowsUpdateFirewallRules {
         if ($serviceFilter.Count -ne 1 -or [string]$serviceFilter[0].Service -ine [string]$entry.Service) {
             throw "Firewall service-filter verification failed for $($entry.Service)."
         }
+
+        # PersistentStore confirms the local rule was saved; ActiveStore confirms
+        # it is visible in the effective merged firewall policy.
+        $effective = Get-NetFirewallRule -Name $entry.Name -PolicyStore ActiveStore -ErrorAction SilentlyContinue
+        if ($null -eq $effective -or -not [bool]$effective.Enabled -or [string]$effective.Action -ne 'Block' -or [string]$effective.Direction -ne 'Outbound') {
+            throw "Firewall rule is not present and enabled in the effective ActiveStore: $($entry.Name). Local firewall-rule merging may be disabled by policy."
+        }
+        $effectiveServiceFilter = @(Get-NetFirewallServiceFilter -AssociatedNetFirewallRule $effective -ErrorAction Stop)
+        if ($effectiveServiceFilter.Count -ne 1 -or [string]$effectiveServiceFilter[0].Service -ine [string]$entry.Service) {
+            throw "Effective firewall service-filter verification failed for $($entry.Service)."
+        }
     }
     Write-Log 'Outbound Windows Update service firewall rules passed read-back verification.'
 }
@@ -547,7 +558,19 @@ function Restore-RegistrySnapshot {
     # Backups created before firewall enforcement do not contain this optional
     # property; they remain compatible and restore registry state only.
     if ($null -ne $manifest.PSObject.Properties['ManagedFirewallRuleNames']) {
-        Restore-WindowsUpdateFirewallRules -RuleNames @($manifest.ManagedFirewallRuleNames)
+        $manifestFirewallNames = @($manifest.ManagedFirewallRuleNames)
+        if ($manifestFirewallNames.Count -gt 0) {
+            # Validate the optional extension and required module before
+            # mutating any registry key during restore.
+            $allowedFirewallNames = @($script:FirewallServices | ForEach-Object { $script:FirewallRulePrefix + $_ + '-Outbound' })
+            foreach ($name in $manifestFirewallNames) {
+                if ([string]$name -notin $allowedFirewallNames) {
+                    throw "Backup manifest contains an unsupported firewall rule name: $name"
+                }
+            }
+            Import-Module NetSecurity -ErrorAction Stop
+        }
+        Restore-WindowsUpdateFirewallRules -RuleNames $manifestFirewallNames
     }
 
     if ($manifest.MicrosoftUpdateWasRegistered -is [bool]) {
