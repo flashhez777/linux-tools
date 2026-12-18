@@ -16,7 +16,7 @@ Run the BAT launcher as administrator. It backs up registry settings and skips d
 
 ## Windows Update Disable Profile
 
-A separate, reversible profile for disabling Windows Update automatic servicing and user scan access. It also disables Store automatic app updates, removes a pre-existing Microsoft Update registration (with rollback), disables Delivery Optimization peer sharing, and applies driver-search and device-metadata restrictions. **This blocks security updates and is not recommended as a permanent configuration.** It does not disable Windows Update services, scheduled tasks, or repair components.
+A separate, reversible profile that disables Automatic Updates through `NoAutoUpdate=1` and restricts the supported Windows Update user interface. It also disables Store automatic app updates, removes a pre-existing Microsoft Update registration (with rollback), disables Delivery Optimization peer sharing, and applies driver-search and device-metadata restrictions. **Normal automatic security-update delivery is suspended while active.** This is not a service kill switch and does not guarantee every component-specific update path is blocked. It does not disable Windows Update services, scheduled tasks, or repair components.
 
 - [Disable launcher](Disable-Windows-Update-Policies.bat)
 - [Disable policy registry file](Disable.Automatic.Updates.reg)
