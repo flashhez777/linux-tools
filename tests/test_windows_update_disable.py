@@ -166,8 +166,8 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
         self.assertIn("-Mode Restore", self.restore)
 
     def test_both_launchers_recover_a_missing_or_modified_helper(self):
-        pinned_commit = "41f0e9da1bdcda414124b29b996363f2b090239e"
-        pinned_sha256 = "afc92649207c45f9e93285240bd316c68512140561def844d6d2497b1c572268"
+        pinned_commit = "feee9b5666852e558ccd722d9e2ea5760ba6f543"
+        pinned_sha256 = "c9674fefe8a88fc8975ac273a1cd69b2cda7f78a342726029ce0b12d42a2265d"
         self.assertEqual(hashlib.sha256(ENGINE.read_bytes()).hexdigest(), pinned_sha256)
         expected_url = (
             "https://raw.githubusercontent.com/flashhez777/windows-tools/"
