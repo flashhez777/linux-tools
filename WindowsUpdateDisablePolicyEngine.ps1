@@ -941,7 +941,13 @@ function Restore-RegistrySnapshot {
         Write-Log "WARNING: Could not remove all managed Windows Update firewall rules. $($_.Exception.Message)"
     }
     Restore-UpdateServices -Entries $manifestServiceSnapshot
-    Restore-UpdateTasks -Entries $manifestTaskSnapshot
+    try {
+        Restore-UpdateTasks -Entries $manifestTaskSnapshot
+    }
+    catch {
+        $script:RestoreWarnings += 'Scheduled-task restore operation failed'
+        Write-Log "WARNING: Could not restore all Windows Update scheduled tasks. $($_.Exception.Message)"
+    }
 
     if ($manifest.MicrosoftUpdateWasRegistered -is [bool]) {
         if (-not (Set-MicrosoftUpdateRegistration -Registered ([bool]$manifest.MicrosoftUpdateWasRegistered))) {
