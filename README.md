@@ -25,3 +25,6 @@ A separate, reversible profile that disables Automatic Updates through `NoAutoUp
 - [Disable profile documentation, limitations and Microsoft references](README-Windows-Update-Disable-Policies.md)
 
 Run the BAT launcher as administrator. It skips domain-, Entra-, and WSUS-managed devices, backs up affected registry trees, verifies the applied settings, and automatically attempts rollback on failure. Restore the snapshot before resuming Windows Update. Direct REG import bypasses these safety checks.
+
+
+The Windows Update disable and restore launchers can recover a missing helper automatically using a pinned Git commit and SHA-256 verification. Downloading the complete repository ZIP is still recommended.

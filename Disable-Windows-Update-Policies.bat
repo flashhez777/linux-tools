@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
 title FLASH - Disable Windows Update Policies
 color 1F
@@ -9,15 +9,15 @@ echo  ============================================================
 echo   FLASH - Disable Windows Update Policies
 echo  ============================================================
 echo.
-echo  This applies machine-wide Windows Update restrictions, disables
-echo  Store automatic app updates, and disables Delivery Optimization
-echo  peer sharing. A registry backup is created before any changes.
+echo  Applies reversible machine-wide Windows Update restrictions.
+echo  Store automatic app updates and Delivery Optimization peer sharing
+echo  are also disabled. A registry backup is created before any changes.
 echo.
-echo  WARNING: Windows security and quality updates will be blocked.
+echo  WARNING: Automatic security and feature update delivery is suspended.
 echo  Use Restore-Windows-Update-Disable-Policies.bat to roll back.
 echo.
 
-:: Request elevation without changing Windows Update services or tasks.
+:: Request elevation first so the protected ProgramData cache is writable.
 fltmc >nul 2>&1
 if errorlevel 1 (
     echo [INFO] Administrator permission is required. Requesting UAC...
@@ -26,13 +26,53 @@ if errorlevel 1 (
     exit /b
 )
 
-set "ENGINE=%~dp0WindowsUpdateDisablePolicyEngine.ps1"
+:: Prefer a package-local helper. All helper copies are SHA-256 verified.
+:: A missing helper is recovered from the immutable merged release commit.
+set "FLASH_ENGINE_SHA256=afc92649207c45f9e93285240bd316c68512140561def844d6d2497b1c572268"
+set "FLASH_ENGINE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/41f0e9da1bdcda414124b29b996363f2b090239e/WindowsUpdateDisablePolicyEngine.ps1"
+set "FLASH_ENGINE_LOCAL=%~dp0WindowsUpdateDisablePolicyEngine.ps1"
+set "FLASH_ENGINE_CACHE=%ProgramData%\FLASH\Tools\WindowsUpdateDisablePolicyEngine.ps1"
+set "ENGINE=%FLASH_ENGINE_LOCAL%"
+
+if exist "%ENGINE%" goto :VERIFY_LOCAL
+set "ENGINE=%FLASH_ENGINE_CACHE%"
+goto :VERIFY_CACHE
+
+:VERIFY_LOCAL
+set "FLASH_ENGINE_CHECK=%ENGINE%"
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $hash=Get-FileHash -LiteralPath $env:FLASH_ENGINE_CHECK -Algorithm SHA256 -ErrorAction Stop; if ($hash.Hash -ieq $env:FLASH_ENGINE_SHA256) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
+if not errorlevel 1 goto :RUN_ENGINE
+echo [WARN] Local helper failed SHA-256 verification. Switching to the pinned release copy.
+set "ENGINE=%FLASH_ENGINE_CACHE%"
+
+:VERIFY_CACHE
+if not exist "%ENGINE%" goto :DOWNLOAD_ENGINE
+set "FLASH_ENGINE_CHECK=%ENGINE%"
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $hash=Get-FileHash -LiteralPath $env:FLASH_ENGINE_CHECK -Algorithm SHA256 -ErrorAction Stop; if ($hash.Hash -ieq $env:FLASH_ENGINE_SHA256) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
+if not errorlevel 1 goto :RUN_ENGINE
+echo [WARN] Cached helper failed SHA-256 verification. Re-downloading it.
+del /f /q "%ENGINE%" >nul 2>&1
+
+:DOWNLOAD_ENGINE
+echo [INFO] Retrieving the verified Windows Update policy engine...
+set "FLASH_ENGINE_TARGET=%ENGINE%"
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $target=$env:FLASH_ENGINE_TARGET; $temp=$target+'.download'; try { [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $parent=Split-Path -Parent $target; New-Item -ItemType Directory -Path $parent -Force | Out-Null; Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue; Invoke-WebRequest -Uri $env:FLASH_ENGINE_URL -OutFile $temp -UseBasicParsing -ErrorAction Stop; $hash=Get-FileHash -LiteralPath $temp -Algorithm SHA256 -ErrorAction Stop; if ($hash.Hash -ine $env:FLASH_ENGINE_SHA256) { throw 'Downloaded helper failed SHA-256 integrity verification.' }; Move-Item -LiteralPath $temp -Destination $target -Force -ErrorAction Stop; Write-Host 'Verified helper installed.'; exit 0 } catch { Write-Error $_; exit 1 } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }"
+if errorlevel 1 goto :DOWNLOAD_FAILED
+if not exist "%ENGINE%" goto :DOWNLOAD_FAILED
+goto :RUN_ENGINE
+
+:DOWNLOAD_FAILED
+echo [ERROR] Could not download and verify WindowsUpdateDisablePolicyEngine.ps1.
+echo [INFO] Check HTTPS access to raw.githubusercontent.com and try the full repository ZIP.
+pause
+exit /b 2
+
+:RUN_ENGINE
 if not exist "%ENGINE%" (
-    echo [ERROR] Missing helper: WindowsUpdateDisablePolicyEngine.ps1
+    echo [ERROR] Verified helper is still missing: "%ENGINE%"
     pause
     exit /b 2
 )
-
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ENGINE%" -Mode Disable
 set "RESULT=%ERRORLEVEL%"
 
