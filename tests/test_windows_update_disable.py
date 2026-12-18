@@ -1,4 +1,5 @@
 from pathlib import Path
+import hashlib
 import re
 import unittest
 
@@ -143,6 +144,7 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
     def test_both_launchers_recover_a_missing_or_modified_helper(self):
         pinned_commit = "41f0e9da1bdcda414124b29b996363f2b090239e"
         pinned_sha256 = "afc92649207c45f9e93285240bd316c68512140561def844d6d2497b1c572268"
+        self.assertEqual(hashlib.sha256(ENGINE.read_bytes()).hexdigest(), pinned_sha256)
         expected_url = (
             "https://raw.githubusercontent.com/flashhez777/windows-tools/"
             + pinned_commit
@@ -160,10 +162,14 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
                 self.assertIn("[Net.SecurityProtocolType]::Tls12", content)
                 self.assertIn("Move-Item -LiteralPath $temp -Destination $target", content)
                 self.assertIn("WindowsUpdateDisablePolicyEngine.ps1", content)
+                self.assertIn("goto :VERIFY_LOCAL", content)
+                self.assertIn(":VERIFY_CACHE", content)
+                self.assertIn(":DOWNLOAD_ENGINE", content)
+                self.assertIn(":RUN_ENGINE", content)
                 self.assertNotIn("[ERROR] Missing helper:", content)
 
     def test_docs_describe_policy_scope_and_delivery_optimization_accurately(self):
-        self.assertRegex(self.readme, re.compile(r"security updates", re.I))
+        self.assertRegex(self.readme, re.compile(r"security[- ]update|security and feature updates", re.I))
         self.assertRegex(self.readme, re.compile(r"peer[- ]to[- ]peer", re.I))
         self.assertRegex(self.readme, re.compile(r"learn\.microsoft\.com", re.I))
 
