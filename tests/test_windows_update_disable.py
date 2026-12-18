@@ -151,6 +151,9 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
         ):
             with self.subTest(required=required):
                 self.assertIn(required, self.engine)
+        self.assertNotIn("Stop-Service -Name $serviceName -Force", self.engine)
+        self.assertNotIn("return ,@($snapshot)", self.engine)
+        self.assertIn("refusing to create an incomplete restore point", self.engine)
 
     def test_update_orchestrator_and_medic_tasks_are_snapshotted_disabled_and_restored(self):
         for task_path in (
@@ -189,11 +192,13 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
         self.assertIn("Scheduled-task restore operation failed", self.engine)
         self.assertIn("Restore-UpdateServices -Entries", self.engine)
         self.assertIn("Restore-UpdateTasks -Entries", self.engine)
+        self.assertIn("$script:DisableWarnings", self.engine)
+        self.assertIn("$exitCode = 4", self.engine)
 
     def test_active_update_workers_are_reported_but_not_terminated(self):
         self.assertIn("Write-ActiveUpdateWorkerStatus", self.engine)
         self.assertIn("It was not forcibly terminated", self.engine)
-        self.assertNotRegex(self.engine, r"(?im)^\\s*Stop-Process\\b")
+        self.assertNotRegex(self.engine, r"(?im)^\s*Stop-Process\b")
 
     def test_engine_adds_service_scoped_outbound_update_blocks(self):
         for service in ("wuauserv", "UsoSvc", "WaaSMedicSvc", "BITS", "DoSvc", "uhssvc", "sedsvc"):
