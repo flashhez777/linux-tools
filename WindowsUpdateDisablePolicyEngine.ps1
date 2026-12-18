@@ -243,9 +243,14 @@ function Initialize-WindowsUpdateFirewallRules {
         if ($existing.Count -eq 0 -and $effectiveExisting.Count -gt 0) {
             throw "An effective firewall policy already uses the reserved name $ruleName; refusing to override it."
         }
+        $wasPresent = ($existing.Count -eq 1)
+        $wasEnabled = if ($wasPresent) { [bool]$existing[0].Enabled } else { $false }
         if ($existing.Count -eq 1) {
             if ([string]$existing[0].Description -ne $script:FirewallRuleDescription) {
                 throw "A firewall rule already uses the reserved name $ruleName; refusing to overwrite it."
+            }
+            if ([string]$existing[0].Direction -ne 'Outbound' -or [string]$existing[0].Action -ne 'Block') {
+                throw "The existing FLASH firewall rule has unexpected action/direction settings: $ruleName."
             }
             $serviceFilter = @(Get-NetFirewallServiceFilter -AssociatedNetFirewallRule $existing[0] -ErrorAction Stop)
             if ($serviceFilter.Count -ne 1 -or [string]$serviceFilter[0].Service -ine $serviceName) {
@@ -265,6 +270,8 @@ function Initialize-WindowsUpdateFirewallRules {
             Service = $serviceName
             DisplayName = ('FLASH - Block outbound {0} traffic' -f $serviceName)
             Program = $serviceProgram
+            WasPresent = [bool]$wasPresent
+            WasEnabled = [bool]$wasEnabled
         }
     }
 
@@ -324,14 +331,84 @@ function Add-WindowsUpdateFirewallRules {
 }
 
 function Restore-WindowsUpdateFirewallRules {
-    param([object[]]$RuleNames)
+    param(
+        [object[]]$RuleNames,
+        [object[]]$RuleStates
+    )
 
-    if ($null -eq $RuleNames -or $RuleNames.Count -eq 0) {
+    if (($null -eq $RuleNames -or $RuleNames.Count -eq 0) -and
+        ($null -eq $RuleStates -or $RuleStates.Count -eq 0)) {
         return
     }
 
     Import-Module NetSecurity -ErrorAction Stop
+    $allowedServices = @($script:FirewallServices)
     $allowedNames = @($script:FirewallServices | ForEach-Object { $script:FirewallRulePrefix + $_ + '-Outbound' })
+
+    if ($null -ne $RuleStates -and $RuleStates.Count -gt 0) {
+        foreach ($state in $RuleStates) {
+            $name = [string]$state.Name
+            $serviceName = [string]$state.Service
+            if ($name -notin $allowedNames -or
+                $serviceName -notin $allowedServices -or
+                $name -ne ($script:FirewallRulePrefix + $serviceName + '-Outbound')) {
+                throw "Backup manifest contains an unsupported firewall rule state: $name"
+            }
+
+            $existing = @(Get-NetFirewallRule -Name $name -PolicyStore PersistentStore -ErrorAction SilentlyContinue)
+            if ([bool]$state.WasPresent) {
+                if ($existing.Count -ne 1) {
+                    $script:RestoreWarnings += ('Pre-existing firewall rule missing: ' + $name)
+                    Write-Log "WARNING: Pre-existing FLASH firewall rule was missing and could not be restored automatically: $name"
+                    continue
+                }
+
+                $rule = $existing[0]
+                if ([string]$rule.Description -ne $script:FirewallRuleDescription) {
+                    $script:RestoreWarnings += ('Firewall rule ownership changed: ' + $name)
+                    Write-Log "WARNING: Refusing to modify a pre-existing firewall rule whose ownership marker changed: $name"
+                    continue
+                }
+
+                try {
+                    $serviceFilter = @(Get-NetFirewallServiceFilter -AssociatedNetFirewallRule $rule -ErrorAction Stop)
+                    $applicationFilter = @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction Stop)
+                    if ($serviceFilter.Count -ne 1 -or [string]$serviceFilter[0].Service -ine $serviceName -or
+                        $applicationFilter.Count -ne 1 -or [string]$applicationFilter[0].Program -ine [string]$state.Program) {
+                        throw "The pre-existing rule filters no longer match their saved state."
+                    }
+
+                    Set-NetFirewallRule -Name $name -PolicyStore PersistentStore -Enabled ([bool]$state.WasEnabled) -Direction Outbound -Action Block -ErrorAction Stop | Out-Null
+                    $verified = Get-NetFirewallRule -Name $name -PolicyStore PersistentStore -ErrorAction Stop
+                    if ([bool]$verified.Enabled -ne [bool]$state.WasEnabled -or
+                        [string]$verified.Direction -ne 'Outbound' -or [string]$verified.Action -ne 'Block') {
+                        throw "Pre-existing firewall rule restore verification failed."
+                    }
+                    Write-Log "Restored pre-existing FLASH firewall rule state: $name (Enabled=$($state.WasEnabled))."
+                }
+                catch {
+                    $script:RestoreWarnings += ('Pre-existing firewall rule restore failed: ' + $name)
+                    Write-Log "WARNING: Could not restore pre-existing firewall rule $name. $($_.Exception.Message)"
+                }
+                continue
+            }
+
+            foreach ($rule in $existing) {
+                if ([string]$rule.Description -ne $script:FirewallRuleDescription) {
+                    throw "Refusing to remove a firewall rule not owned by this profile: $name"
+                }
+                $rule | Remove-NetFirewallRule -ErrorAction Stop
+            }
+            if (@(Get-NetFirewallRule -Name $name -PolicyStore PersistentStore -ErrorAction SilentlyContinue).Count -ne 0) {
+                throw "Firewall rollback verification failed; rule remains: $name"
+            }
+            Write-Log "Removed FLASH outbound firewall restriction created by this run: $name"
+        }
+        return
+    }
+
+    # Legacy manifests store names only; those rules were created by the older
+    # profile, so remove only rules carrying this tool's ownership description.
     foreach ($ruleName in $RuleNames) {
         $name = [string]$ruleName
         if ($name -notin $allowedNames) {
@@ -350,7 +427,6 @@ function Restore-WindowsUpdateFirewallRules {
         Write-Log "Removed FLASH outbound firewall restriction: $name"
     }
 }
-
 
 function Get-UpdateServiceSnapshot {
     $snapshot = @()
@@ -651,6 +727,15 @@ function Save-RegistrySnapshot {
             Tool = 'FLASH Windows Update Disable Policy Engine'
             MicrosoftUpdateWasRegistered = (Get-MicrosoftUpdateRegistration)
             ManagedFirewallRuleNames = @($script:PlannedFirewallRules | ForEach-Object { [string]$_.Name })
+            ManagedFirewallRuleStates = @($script:PlannedFirewallRules | ForEach-Object {
+                [pscustomobject]@{
+                    Name = [string]$_.Name
+                    Service = [string]$_.Service
+                    Program = [string]$_.Program
+                    WasPresent = [bool]$_.WasPresent
+                    WasEnabled = [bool]$_.WasEnabled
+                }
+            })
             ServiceSnapshot = @($script:ServiceSnapshot)
             TaskSnapshot = @($script:TaskSnapshot)
             Keys = @($entries)
@@ -902,6 +987,23 @@ function Restore-RegistrySnapshot {
         }
     }
 
+    $manifestFirewallStates = @()
+    if ($null -ne $manifest.PSObject.Properties['ManagedFirewallRuleStates']) {
+        $manifestFirewallStates = @($manifest.ManagedFirewallRuleStates)
+        foreach ($state in $manifestFirewallStates) {
+            $stateName = [string]$state.Name
+            $stateService = [string]$state.Service
+            if ($stateName -notin @($script:FirewallServices | ForEach-Object { $script:FirewallRulePrefix + $_ + '-Outbound' }) -or
+                $stateService -notin $script:FirewallServices -or
+                $stateName -ne ($script:FirewallRulePrefix + $stateService + '-Outbound') -or
+                [string]::IsNullOrWhiteSpace([string]$state.Program) -or
+                $state.WasPresent -isnot [bool] -or
+                $state.WasEnabled -isnot [bool]) {
+                throw 'Backup manifest contains invalid Windows Firewall rule-state metadata.'
+            }
+        }
+    }
+
     # Validate every manifest entry and export before changing any registry key.
     foreach ($entry in $entries) {
         $entryKey = [string]$entry.Key
@@ -934,7 +1036,7 @@ function Restore-RegistrySnapshot {
 
     # Older backups without service/task metadata remain fully compatible.
     try {
-        Restore-WindowsUpdateFirewallRules -RuleNames $manifestFirewallNames
+        Restore-WindowsUpdateFirewallRules -RuleNames $manifestFirewallNames -RuleStates $manifestFirewallStates
     }
     catch {
         $script:RestoreWarnings += 'Firewall restore failed'
