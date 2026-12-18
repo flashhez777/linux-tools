@@ -10,8 +10,9 @@ echo   FLASH - Disable Windows Update Policies
 echo  ============================================================
 echo.
 echo  Applies reversible machine-wide Windows Update restrictions.
-echo  Store automatic app updates and Delivery Optimization peer sharing
-echo  are also disabled. A registry backup is created before any changes.
+echo  Store automatic app updates are disabled and outbound network traffic
+echo  is blocked for Windows Update, Orchestrator, Medic, BITS and DoSvc.
+echo  A registry and firewall-rule restore point is created before changes.
 echo.
 echo  WARNING: Automatic security and feature update delivery is suspended.
 echo  Use Restore-Windows-Update-Disable-Policies.bat to roll back.
