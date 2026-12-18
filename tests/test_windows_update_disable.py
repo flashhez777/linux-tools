@@ -157,10 +157,10 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
 
     def test_update_orchestrator_and_medic_tasks_are_snapshotted_disabled_and_restored(self):
         for task_path in (
-            r"\Microsoft\Windows\UpdateOrchestrator\",
-            r"\Microsoft\Windows\WindowsUpdate\",
-            r"\Microsoft\Windows\WaaSMedic\",
-            r"\Microsoft\Windows\UpdateAssistant\",
+            "\\Microsoft\\Windows\\UpdateOrchestrator\\",
+            "\\Microsoft\\Windows\\WindowsUpdate\\",
+            "\\Microsoft\\Windows\\WaaSMedic\\",
+            "\\Microsoft\\Windows\\UpdateAssistant\\",
         ):
             with self.subTest(task_path=task_path):
                 self.assertIn(task_path, self.engine)
