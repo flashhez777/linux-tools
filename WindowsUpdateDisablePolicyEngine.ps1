@@ -32,6 +32,7 @@ $script:UpdateTaskRoots = @(
 $script:ServiceSnapshot = @()
 $script:TaskSnapshot = @()
 $script:RestoreWarnings = @()
+$script:DisableWarnings = @()
 $script:FirewallRulePrefix = 'FLASH-WU-Block-'
 $script:FirewallRuleDescription = 'Managed by FLASH Windows Update Disable profile. Removed by the matching restore point.'
 $script:PlannedFirewallRules = @()
@@ -442,6 +443,7 @@ function Write-ActiveUpdateWorkerStatus {
         $active += @(Get-Process -Name $processName -ErrorAction SilentlyContinue)
     }
     foreach ($process in $active) {
+        $script:DisableWarnings += ('Update worker remains active: ' + [string]$process.ProcessName + ' PID ' + [string]$process.Id)
         Write-Log "WARNING: Update-related worker remains active after service/task shutdown: $($process.ProcessName) (PID=$($process.Id)). It was not forcibly terminated."
     }
     if ($active.Count -gt 0) {
@@ -478,16 +480,19 @@ function Disable-UpdateServices {
         try {
             $after = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction Stop
             if ([string]$after.StartMode -ne 'Disabled') {
+                $script:DisableWarnings += ('Service startup remains enabled: ' + $serviceName)
                 Write-Log "WARNING: Service startup mode did not remain Disabled: $serviceName (actual=$($after.StartMode))."
             }
-            elseif ([string]$after.State -ne 'Stopped') {
-                Write-Log "WARNING: Service is configured Disabled but remains $($after.State); a protected-service restriction or active dependency may apply: $serviceName"
+            if ([string]$after.State -ne 'Stopped') {
+                $script:DisableWarnings += ('Service remains active: ' + $serviceName)
+                Write-Log "WARNING: Service remains $($after.State); a protected-service restriction or active dependency may apply: $serviceName"
             }
             else {
                 Write-Log "Disabled and stopped update-related service: $serviceName"
             }
         }
         catch {
+            $script:DisableWarnings += ('Service verification failed: ' + $serviceName)
             Write-Log "WARNING: Could not verify update-related service state $serviceName. $($_.Exception.Message)"
         }
     }
@@ -504,7 +509,10 @@ function Disable-UpdateTasks {
             $task = Get-ScheduledTask -TaskName ([string]$entry.TaskName) -TaskPath ([string]$entry.TaskPath) -ErrorAction Stop
             if ([string]$task.State -eq 'Running') {
                 try { Stop-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null }
-                catch { Write-Log "WARNING: Could not stop currently running update task $($entry.TaskPath)$($entry.TaskName): $($_.Exception.Message)" }
+                catch {
+                    $script:DisableWarnings += ('Task could not be stopped: ' + [string]$entry.TaskPath + [string]$entry.TaskName)
+                    Write-Log "WARNING: Could not stop currently running update task $($entry.TaskPath)$($entry.TaskName): $($_.Exception.Message)"
+                }
             }
 
             Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
@@ -513,10 +521,12 @@ function Disable-UpdateTasks {
                 Write-Log "Disabled update scheduled task: $($entry.TaskPath)$($entry.TaskName)"
             }
             else {
+                $script:DisableWarnings += ('Task remained enabled: ' + [string]$entry.TaskPath + [string]$entry.TaskName)
                 Write-Log "WARNING: Update scheduled task did not remain disabled: $($entry.TaskPath)$($entry.TaskName)"
             }
         }
         catch {
+            $script:DisableWarnings += ('Task disable failed: ' + [string]$entry.TaskPath + [string]$entry.TaskName)
             Write-Log "WARNING: Could not disable update scheduled task $($entry.TaskPath)$($entry.TaskName). It may be protected by Windows or policy. $($_.Exception.Message)"
         }
     }
@@ -986,13 +996,23 @@ try {
             $script:TaskSnapshot = @(Get-UpdateTaskSnapshot)
             $backupFolder = Save-RegistrySnapshot
             try {
+                $script:DisableWarnings = @()
                 Apply-DisablePolicies
                 Disable-UpdateTasks
                 Disable-UpdateServices
                 Write-ActiveUpdateWorkerStatus
                 Write-Log "Disable profile applied. Pre-change backup: $backupFolder"
                 Write-Host ''
-                Write-Host '[SUCCESS] The Windows Update disable policy profile was applied and verified.'
+                if ($script:DisableWarnings.Count -gt 0) {
+                    $disableSummary = ($script:DisableWarnings | Select-Object -Unique) -join '; '
+                    Write-Log "WARNING: Enforcement is partial. $disableSummary"
+                    Write-Warning 'Windows Update policies/firewall restrictions were applied, but one or more services, tasks, or update workers remain active. Review the log and backup before deciding how to proceed.'
+                    Write-Host '[WARNING] Partial enforcement; use the backup to restore and review the log.' -ForegroundColor Yellow
+                    $exitCode = 4
+                }
+                else {
+                    Write-Host '[SUCCESS] Windows Update policies, firewall restrictions, services and scheduled tasks were applied and verified.'
+                }
                 Write-Host "Backup: $backupFolder"
                 Write-Host "Log: $script:LogFile"
                 Write-Host 'Outbound network traffic is blocked for Windows Update, Update Orchestrator, Medic, BITS, and Delivery Optimization services where present.'
