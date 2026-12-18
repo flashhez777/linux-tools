@@ -15,7 +15,7 @@ echo  where Windows permits, plus policies and service-scoped firewall blocks.
 echo  A full policy/service/task/firewall restore point is saved before changes.
 echo.
 echo  WARNING: Automatic security/feature updates are suspended. BITS and DoSvc
- echo  are shared services; protected components may reject disablement.
+echo  are shared services; protected components may reject disablement.
 echo  Use Restore-Windows-Update-Disable-Policies.bat to roll back.
 echo.
 
