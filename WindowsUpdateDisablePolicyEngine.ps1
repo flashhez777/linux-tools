@@ -1017,6 +1017,11 @@ function Restore-RegistrySnapshot {
         if (@($firewallStateNames | Sort-Object -Unique).Count -ne $manifestFirewallStates.Count) {
             throw 'Backup manifest contains duplicate Windows Firewall rule-state entries.'
         }
+        foreach ($stateName in $firewallStateNames) {
+            if ($manifestFirewallNames -notcontains $stateName) {
+                throw "Backup manifest firewall rule-state has no matching rule name: $stateName"
+            }
+        }
         foreach ($state in $manifestFirewallStates) {
             $stateName = [string]$state.Name
             $stateService = [string]$state.Service
@@ -1025,7 +1030,8 @@ function Restore-RegistrySnapshot {
                 $stateName -ne ($script:FirewallRulePrefix + $stateService + '-Outbound') -or
                 [string]::IsNullOrWhiteSpace([string]$state.Program) -or
                 $state.WasPresent -isnot [bool] -or
-                $state.WasEnabled -isnot [bool]) {
+                $state.WasEnabled -isnot [bool] -or
+                (-not [bool]$state.WasPresent -and [bool]$state.WasEnabled)) {
                 throw 'Backup manifest contains invalid Windows Firewall rule-state metadata.'
             }
         }
