@@ -195,6 +195,8 @@ function Get-UpdateFileCandidates {
         'WaaSMedicAgent.exe',
         'wuauclt.exe',
         'wuapihost.exe',
+        'uhssvc.exe',
+        'sedsvc.exe',
         'wuaueng.dll',
         'wuapi.dll',
         'wups.dll',
