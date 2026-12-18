@@ -19,6 +19,10 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
     $script:RegExe = Join-Path $env:SystemRoot 'Sysnative\reg.exe'
 }
 $script:MicrosoftUpdateServiceId = '7971f918-a847-4430-9279-4a52d1efe18d'
+$script:FirewallServices = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'BITS', 'DoSvc')
+$script:FirewallRulePrefix = 'FLASH-WU-Block-'
+$script:FirewallRuleDescription = 'Managed by FLASH Windows Update Disable profile. Removed by the matching restore point.'
+$script:PlannedFirewallRules = @()
 $script:RegistryKeys = @(
     'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate',
     'HKLM\SOFTWARE\Policies\Microsoft\WindowsStore',
@@ -175,6 +179,135 @@ function Set-MicrosoftUpdateRegistration {
     }
 }
 
+function Initialize-WindowsUpdateFirewallRules {
+    # Use service-scoped filters on svchost.exe. This restricts outbound
+    # network traffic for the named services without disabling the services
+    # or denying the shared executable/DLL files themselves.
+    Import-Module NetSecurity -ErrorAction Stop
+    foreach ($commandName in @('Get-NetFirewallRule', 'Get-NetFirewallServiceFilter', 'New-NetFirewallRule', 'Set-NetFirewallRule', 'Get-NetFirewallProfile')) {
+        if (-not (Get-Command -Name $commandName -ErrorAction SilentlyContinue)) {
+            throw "Required Windows Firewall cmdlet is unavailable: $commandName"
+        }
+    }
+
+    $script:PlannedFirewallRules = @()
+    $svchostPath = Join-Path $env:SystemRoot 'System32\svchost.exe'
+    foreach ($serviceName in $script:FirewallServices) {
+        $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+        if ($null -eq $service) {
+            Write-Log "Firewall restriction skipped because service is not installed: $serviceName"
+            continue
+        }
+
+        $ruleName = $script:FirewallRulePrefix + $serviceName + '-Outbound'
+        $existing = @(Get-NetFirewallRule -Name $ruleName -PolicyStore PersistentStore -ErrorAction SilentlyContinue)
+        $effectiveExisting = @(Get-NetFirewallRule -Name $ruleName -PolicyStore ActiveStore -ErrorAction SilentlyContinue)
+        if ($existing.Count -gt 1 -or $effectiveExisting.Count -gt 1) {
+            throw "Multiple firewall rules use the reserved name $ruleName."
+        }
+        if ($existing.Count -eq 0 -and $effectiveExisting.Count -gt 0) {
+            throw "An effective firewall policy already uses the reserved name $ruleName; refusing to override it."
+        }
+        if ($existing.Count -eq 1) {
+            if ([string]$existing[0].Description -ne $script:FirewallRuleDescription) {
+                throw "A firewall rule already uses the reserved name $ruleName; refusing to overwrite it."
+            }
+            $serviceFilter = @(Get-NetFirewallServiceFilter -AssociatedNetFirewallRule $existing[0] -ErrorAction Stop)
+            if ($serviceFilter.Count -ne 1 -or [string]$serviceFilter[0].Service -ine $serviceName) {
+                throw "The existing FLASH firewall rule has an unexpected service filter: $ruleName."
+            }
+            if ($effectiveExisting.Count -ne 1 -or [string]$effectiveExisting[0].Description -ne $script:FirewallRuleDescription) {
+                throw "The existing local FLASH firewall rule is not present in the effective ActiveStore: $ruleName."
+            }
+        }
+
+        $script:PlannedFirewallRules += [pscustomobject]@{
+            Name = $ruleName
+            Service = $serviceName
+            DisplayName = ('FLASH - Block outbound {0} traffic' -f $serviceName)
+            Program = $svchostPath
+        }
+    }
+
+    if ($script:PlannedFirewallRules.Service -notcontains 'wuauserv') {
+        throw 'The Windows Update service (wuauserv) was not found; refusing to apply a partial update lockdown.'
+    }
+
+    try {
+        $disabledProfiles = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { -not [bool]$_.Enabled })
+        if ($disabledProfiles.Count -gt 0) {
+            $names = ($disabledProfiles | ForEach-Object { [string]$_.Name }) -join ', '
+            Write-Log "WARNING: Windows Firewall is disabled for profile(s): $names. Service block rules will not enforce traffic restrictions for those profiles."
+        }
+    }
+    catch {
+        Write-Log "Could not inspect Windows Firewall profile state: $($_.Exception.Message)"
+    }
+}
+
+function Add-WindowsUpdateFirewallRules {
+    foreach ($entry in $script:PlannedFirewallRules) {
+        $existing = @(Get-NetFirewallRule -Name $entry.Name -PolicyStore PersistentStore -ErrorAction SilentlyContinue)
+        if ($existing.Count -eq 0) {
+            $null = New-NetFirewallRule -Name $entry.Name -DisplayName $entry.DisplayName -Description $script:FirewallRuleDescription -Program $entry.Program -Service $entry.Service -Direction Outbound -Action Block -Enabled True -Profile Any -Protocol Any -ErrorAction Stop
+            Write-Log "Created outbound service-scoped firewall block for $($entry.Service)."
+        }
+        else {
+            Set-NetFirewallRule -Name $entry.Name -PolicyStore PersistentStore -Enabled True -Direction Outbound -Action Block -Profile Any -ErrorAction Stop | Out-Null
+            Write-Log "Re-enabled the existing FLASH outbound firewall block for $($entry.Service)."
+        }
+
+        $actual = Get-NetFirewallRule -Name $entry.Name -PolicyStore PersistentStore -ErrorAction Stop
+        if (-not [bool]$actual.Enabled -or [string]$actual.Direction -ne 'Outbound' -or [string]$actual.Action -ne 'Block') {
+            throw "Firewall rule verification failed for service $($entry.Service)."
+        }
+        $serviceFilter = @(Get-NetFirewallServiceFilter -AssociatedNetFirewallRule $actual -ErrorAction Stop)
+        if ($serviceFilter.Count -ne 1 -or [string]$serviceFilter[0].Service -ine [string]$entry.Service) {
+            throw "Firewall service-filter verification failed for $($entry.Service)."
+        }
+
+        # PersistentStore confirms the local rule was saved; ActiveStore confirms
+        # it is visible in the effective merged firewall policy.
+        $effective = Get-NetFirewallRule -Name $entry.Name -PolicyStore ActiveStore -ErrorAction SilentlyContinue
+        if ($null -eq $effective -or -not [bool]$effective.Enabled -or [string]$effective.Action -ne 'Block' -or [string]$effective.Direction -ne 'Outbound') {
+            throw "Firewall rule is not present and enabled in the effective ActiveStore: $($entry.Name). Local firewall-rule merging may be disabled by policy."
+        }
+        $effectiveServiceFilter = @(Get-NetFirewallServiceFilter -AssociatedNetFirewallRule $effective -ErrorAction Stop)
+        if ($effectiveServiceFilter.Count -ne 1 -or [string]$effectiveServiceFilter[0].Service -ine [string]$entry.Service) {
+            throw "Effective firewall service-filter verification failed for $($entry.Service)."
+        }
+    }
+    Write-Log 'Outbound Windows Update service firewall rules passed read-back verification.'
+}
+
+function Restore-WindowsUpdateFirewallRules {
+    param([object[]]$RuleNames)
+
+    if ($null -eq $RuleNames -or $RuleNames.Count -eq 0) {
+        return
+    }
+
+    Import-Module NetSecurity -ErrorAction Stop
+    $allowedNames = @($script:FirewallServices | ForEach-Object { $script:FirewallRulePrefix + $_ + '-Outbound' })
+    foreach ($ruleName in $RuleNames) {
+        $name = [string]$ruleName
+        if ($name -notin $allowedNames) {
+            throw "Backup manifest contains an unsupported firewall rule name: $name"
+        }
+        $existing = @(Get-NetFirewallRule -Name $name -PolicyStore PersistentStore -ErrorAction SilentlyContinue)
+        foreach ($rule in $existing) {
+            if ([string]$rule.Description -ne $script:FirewallRuleDescription) {
+                throw "Refusing to remove a firewall rule not owned by this profile: $name"
+            }
+            $rule | Remove-NetFirewallRule -ErrorAction Stop
+        }
+        if (@(Get-NetFirewallRule -Name $name -PolicyStore PersistentStore -ErrorAction SilentlyContinue).Count -ne 0) {
+            throw "Firewall rollback verification failed; rule remains: $name"
+        }
+        Write-Log "Removed FLASH outbound firewall restriction: $name"
+    }
+}
+
 function Save-RegistrySnapshot {
     New-Item -ItemType Directory -Path $script:BackupRoot -Force | Out-Null
     $stamp = Get-Date -Format 'yyyyMMdd_HHmmss_fff'
@@ -203,6 +336,7 @@ function Save-RegistrySnapshot {
             ComputerName = $env:COMPUTERNAME
             Tool = 'FLASH Windows Update Disable Policy Engine'
             MicrosoftUpdateWasRegistered = (Get-MicrosoftUpdateRegistration)
+            ManagedFirewallRuleNames = @($script:PlannedFirewallRules | ForEach-Object { [string]$_.Name })
             Keys = @($entries)
         }
         $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $folder 'manifest.json') -Encoding UTF8
@@ -306,6 +440,11 @@ function Apply-DisablePolicies {
     Set-PolicyDword -Path $driverPath -Name 'DontSearchWindowsUpdate' -Value 1
     Set-PolicyDword -Path $metadataPath -Name 'PreventDeviceMetadataFromNetwork' -Value 1
 
+    # The firewall layer is installed after registry policies and verified
+    # separately. It blocks network traffic by service identity, not EXE/DLL
+    # loading or service startup.
+    Add-WindowsUpdateFirewallRules
+
     # Verify the policy values most critical to this profile before committing state.
     Assert-PolicyDword -Path $auPath -Name 'NoAutoUpdate' -Expected 1
     Assert-PolicyDword -Path $auPath -Name 'AUOptions' -Expected 1
@@ -393,6 +532,21 @@ function Restore-RegistrySnapshot {
         }
     }
 
+    # Validate optional firewall metadata before changing any registry key.
+    $manifestFirewallNames = @()
+    if ($null -ne $manifest.PSObject.Properties['ManagedFirewallRuleNames']) {
+        $manifestFirewallNames = @($manifest.ManagedFirewallRuleNames)
+        if ($manifestFirewallNames.Count -gt 0) {
+            $allowedFirewallNames = @($script:FirewallServices | ForEach-Object { $script:FirewallRulePrefix + $_ + '-Outbound' })
+            foreach ($name in $manifestFirewallNames) {
+                if ([string]$name -notin $allowedFirewallNames) {
+                    throw "Backup manifest contains an unsupported firewall rule name: $name"
+                }
+            }
+            Import-Module NetSecurity -ErrorAction Stop
+        }
+    }
+
     # Validate every manifest entry and export before changing any registry key.
     foreach ($entry in $entries) {
         $entryKey = [string]$entry.Key
@@ -423,6 +577,9 @@ function Restore-RegistrySnapshot {
         }
     }
 
+    # Older backups have no firewall metadata and remain fully compatible.
+    Restore-WindowsUpdateFirewallRules -RuleNames $manifestFirewallNames
+
     if ($manifest.MicrosoftUpdateWasRegistered -is [bool]) {
         if (-not (Set-MicrosoftUpdateRegistration -Registered ([bool]$manifest.MicrosoftUpdateWasRegistered))) {
             throw 'Registry settings were restored, but the prior Microsoft Update registration state could not be restored.'
@@ -434,7 +591,7 @@ function Restore-RegistrySnapshot {
 
     Write-Log "Registry state restored from $($folder.FullName)"
     Write-Host ''
-    Write-Host '[SUCCESS] The saved registry state has been restored.'
+    Write-Host '[SUCCESS] The saved policy state was restored and managed firewall rules were removed.'
     Write-Host 'Open Settings > Windows Update and run Check for updates when you are ready.'
 }
 
@@ -462,6 +619,7 @@ try {
             $exitCode = 3
         }
         else {
+            Initialize-WindowsUpdateFirewallRules
             $backupFolder = Save-RegistrySnapshot
             try {
                 Apply-DisablePolicies
@@ -470,7 +628,8 @@ try {
                 Write-Host '[SUCCESS] The Windows Update disable policy profile was applied and verified.'
                 Write-Host "Backup: $backupFolder"
                 Write-Host "Log: $script:LogFile"
-                Write-Host 'No Windows Update services or scheduled tasks were disabled.'
+                Write-Host 'Outbound network traffic is blocked for Windows Update, Update Orchestrator, Medic, BITS, and Delivery Optimization services where present.'
+                Write-Host 'Service startup and DLL/EXE loading are not blocked; restore removes the firewall rules and restores policy state.'
                 Write-Host 'A restart may be needed before every Settings UI change is reflected.'
             }
             catch {

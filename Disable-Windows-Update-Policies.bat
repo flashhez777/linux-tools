@@ -10,8 +10,9 @@ echo   FLASH - Disable Windows Update Policies
 echo  ============================================================
 echo.
 echo  Applies reversible machine-wide Windows Update restrictions.
-echo  Store automatic app updates and Delivery Optimization peer sharing
-echo  are also disabled. A registry backup is created before any changes.
+echo  Store automatic app updates are disabled and outbound network traffic
+echo  is blocked for Windows Update, Orchestrator, Medic, BITS and DoSvc.
+echo  A registry and firewall-rule restore point is created before changes.
 echo.
 echo  WARNING: Automatic security and feature update delivery is suspended.
 echo  Use Restore-Windows-Update-Disable-Policies.bat to roll back.
@@ -28,8 +29,8 @@ if errorlevel 1 (
 
 :: Prefer a package-local helper. All helper copies are SHA-256 verified.
 :: A missing helper is recovered from the immutable merged release commit.
-set "FLASH_ENGINE_SHA256=afc92649207c45f9e93285240bd316c68512140561def844d6d2497b1c572268"
-set "FLASH_ENGINE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/41f0e9da1bdcda414124b29b996363f2b090239e/WindowsUpdateDisablePolicyEngine.ps1"
+set "FLASH_ENGINE_SHA256=c9674fefe8a88fc8975ac273a1cd69b2cda7f78a342726029ce0b12d42a2265d"
+set "FLASH_ENGINE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/feee9b5666852e558ccd722d9e2ea5760ba6f543/WindowsUpdateDisablePolicyEngine.ps1"
 set "FLASH_ENGINE_LOCAL=%~dp0WindowsUpdateDisablePolicyEngine.ps1"
 set "FLASH_ENGINE_CACHE=%ProgramData%\FLASH\Tools\WindowsUpdateDisablePolicyEngine.ps1"
 set "ENGINE=%FLASH_ENGINE_LOCAL%"
