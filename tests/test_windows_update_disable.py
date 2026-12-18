@@ -214,6 +214,10 @@ class WindowsUpdateDisableContractTests(unittest.TestCase):
 
     def test_firewall_rules_are_owned_and_removed_by_restore(self):
         self.assertIn("ManagedFirewallRuleNames", self.engine)
+        self.assertIn("ManagedFirewallRuleStates", self.engine)
+        self.assertIn("WasPresent", self.engine)
+        self.assertIn("WasEnabled", self.engine)
+        self.assertIn("pre-existing FLASH firewall rule state", self.engine)
         self.assertIn("Remove-NetFirewallRule", self.engine)
         self.assertIn("PersistentStore", self.engine)
         self.assertIn("FLASH-WU-Block-", self.engine)
