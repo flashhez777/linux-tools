@@ -10,7 +10,7 @@ on:
       - "Restore-Windows-Update-Disable-Policies.bat"
       - "Disable.Automatic.Updates.reg"
       - "tests/test_windows_update_disable.py"
-      - "README-Windows-Update-Disable-Policies.md"
+      - "README.md"
       - ".github/workflows/windows-update-disable-ci.yml"
   push:
     branches: ["**"]
