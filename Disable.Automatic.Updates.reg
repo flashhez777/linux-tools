@@ -5,9 +5,9 @@ Windows Registry Editor Version 5.00
 ; timestamped registry backup, verification and rollback-on-error. Prefer the BAT.
 ;
 ; WARNING: NoAutoUpdate=1 disables Automatic Updates. This REG file applies
-; policy values only; it does not create the service-scoped Windows Firewall
-; outbound blocks installed by the PowerShell engine. It does not block service
-; startup, executable launch, or DLL loading. Restore before installing updates.
+; policy values only; it does not install firewall blocks, disable service
+; startup, or disable scheduled tasks. Use the PowerShell engine for the full
+; reversible shutdown. It does not delete binaries. Restore before installing updates.
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate]
 "DisableWindowsUpdateAccess"=dword:00000001
