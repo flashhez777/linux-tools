@@ -64,7 +64,7 @@ The engine attempts to set the following installed services to **Disabled** and 
 | `uhssvc` | Microsoft Update Health Service | Optional; processed only when installed. |
 | `sedsvc` | Windows Remediation Service | Optional; processed only when installed. |
 
-It also disables enabled tasks in these dedicated folders when present: `\Microsoft\\Windows\\UpdateOrchestrator\\`, `\Microsoft\\Windows\\WindowsUpdate\\`, `\Microsoft\\Windows\\WaaSMedic\\`, and `\Microsoft\\Windows\\UpdateAssistant\\`. Running matching tasks are asked to stop before disablement. Tasks and service registrations are **not deleted**.
+It also disables enabled tasks in these dedicated folders when present: `\Microsoft\Windows\UpdateOrchestrator\`, `\Microsoft\Windows\WindowsUpdate\`, `\Microsoft\Windows\WaaSMedic\`, and `\Microsoft\Windows\UpdateAssistant\`. Running matching tasks are asked to stop before disablement. Tasks and service registrations are **not deleted**.
 
 Each backup stores service startup mode, delayed-auto-start state and whether each service was running, plus the prior enabled/disabled state of each matching task. Restore re-applies those original states. Older backups without service/task metadata remain supported. If Windows denies a protected service or task change, the operation continues where possible and records a warning in `%ProgramData%\FLASH\WindowsUpdateDisable\WindowsUpdateDisable.log`.
 
@@ -114,9 +114,6 @@ Use the actual directory name under `Backups` in place of the example identifier
 - Active update-worker processes and an installation already in progress are not forcibly terminated. The engine does not kill arbitrary `MoUsoCoreWorker`, `TiWorker`, `TrustedInstaller`, or servicing processes because terminating an in-flight component transaction can damage servicing state. The audit tool can show remaining processes.
 
 
-- The tool does **not** disable `wuauserv`, `UsoSvc`, `WaaSMedicSvc`, `BITS`, Cryptographic Services, or other Windows servicing services.
-- It does **not** disable or delete Update Orchestrator, Windows Update, maintenance, or repair scheduled tasks.
-- It does **not** change service ACLs, take ownership of system files, tamper with Windows Update Medic, or install a task that repeatedly reapplies registry values.
 - Group Policy, Intune/MDM, domain policy, Windows edition, and later feature upgrades can override or ignore local policy-backed registry values. A managed device must be changed through its management authority.
 - Microsoft documents that `SetDisableUXWUAccess` only removes the user-facing Check for updates option; background scans, downloads, and installations continue as otherwise configured. `NoAutoUpdate=1` disables Automatic Updates, but this package does not claim to block every servicing API or component-specific update path.
 - Microsoft documents that `DoNotConnectToWindowsUpdateInternetLocations` applies only when the device is configured to use an intranet update service. This launcher skips devices with an existing WSUS configuration and does not create placeholder WSUS server values.
