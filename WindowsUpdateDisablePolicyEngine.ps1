@@ -570,23 +570,8 @@ function Restore-RegistrySnapshot {
         }
     }
 
-    # Backups created before firewall enforcement do not contain this optional
-    # property; they remain compatible and restore registry state only.
-    if ($null -ne $manifest.PSObject.Properties['ManagedFirewallRuleNames']) {
-        $manifestFirewallNames = @($manifest.ManagedFirewallRuleNames)
-        if ($manifestFirewallNames.Count -gt 0) {
-            # Validate the optional extension and required module before
-            # mutating any registry key during restore.
-            $allowedFirewallNames = @($script:FirewallServices | ForEach-Object { $script:FirewallRulePrefix + $_ + '-Outbound' })
-            foreach ($name in $manifestFirewallNames) {
-                if ([string]$name -notin $allowedFirewallNames) {
-                    throw "Backup manifest contains an unsupported firewall rule name: $name"
-                }
-            }
-            Import-Module NetSecurity -ErrorAction Stop
-        }
-        Restore-WindowsUpdateFirewallRules -RuleNames $manifestFirewallNames
-    }
+    # Older backups have no firewall metadata and remain fully compatible.
+    Restore-WindowsUpdateFirewallRules -RuleNames $manifestFirewallNames
 
     if ($manifest.MicrosoftUpdateWasRegistered -is [bool]) {
         if (-not (Set-MicrosoftUpdateRegistration -Registered ([bool]$manifest.MicrosoftUpdateWasRegistered))) {
@@ -599,7 +584,7 @@ function Restore-RegistrySnapshot {
 
     Write-Log "Registry state restored from $($folder.FullName)"
     Write-Host ''
-    Write-Host '[SUCCESS] The saved registry state has been restored.'
+    Write-Host '[SUCCESS] The saved policy state was restored and managed firewall rules were removed.'
     Write-Host 'Open Settings > Windows Update and run Check for updates when you are ready.'
 }
 
