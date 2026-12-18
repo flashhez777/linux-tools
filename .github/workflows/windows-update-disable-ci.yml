@@ -1,0 +1,65 @@
+name: Windows Update disable profile validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "WindowsUpdateDisablePolicyEngine.ps1"
+      - "Audit-Windows-Update-Components.ps1"
+      - "Disable-Windows-Update-Policies.bat"
+      - "Restore-Windows-Update-Disable-Policies.bat"
+      - "Disable.Automatic.Updates.reg"
+      - "tests/test_windows_update_disable.py"
+      - "README-Windows-Update-Disable-Policies.md"
+      - ".github/workflows/windows-update-disable-ci.yml"
+  push:
+    branches: ["**"]
+    paths:
+      - "WindowsUpdateDisablePolicyEngine.ps1"
+      - "Audit-Windows-Update-Components.ps1"
+      - "Disable-Windows-Update-Policies.bat"
+      - "Restore-Windows-Update-Disable-Policies.bat"
+      - "Disable.Automatic.Updates.reg"
+      - "tests/test_windows_update_disable.py"
+      - ".github/workflows/windows-update-disable-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-validation:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Parse PowerShell scripts with Windows PowerShell
+        shell: powershell
+        run: |
+          $files = @(
+            "WindowsUpdateDisablePolicyEngine.ps1",
+            "Audit-Windows-Update-Components.ps1"
+          )
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Join-Path $PWD $file),
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error ("{0}: {1}" -f $file, $_.Message) }
+              throw "PowerShell parsing failed for $file"
+            }
+            Write-Host "Parsed successfully: $file"
+          }
+
+      - name: Run Windows Update disable contract tests
+        shell: powershell
+        run: python -m unittest discover -s tests -v

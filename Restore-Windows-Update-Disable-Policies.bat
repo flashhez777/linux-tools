@@ -25,8 +25,8 @@ if errorlevel 1 (
 
 :: Prefer a package-local helper. All helper copies are SHA-256 verified.
 :: A missing helper is recovered from the immutable merged release commit.
-set "FLASH_ENGINE_SHA256=c9674fefe8a88fc8975ac273a1cd69b2cda7f78a342726029ce0b12d42a2265d"
-set "FLASH_ENGINE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/feee9b5666852e558ccd722d9e2ea5760ba6f543/WindowsUpdateDisablePolicyEngine.ps1"
+set "FLASH_ENGINE_SHA256=bcb4796aefac6bd3f57e5f985d2c30a133dbd00f97798565c86d5386890afd66"
+set "FLASH_ENGINE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/09ad59858b629f5960c91bc3d9ebb937bf97b84d/WindowsUpdateDisablePolicyEngine.ps1"
 set "FLASH_ENGINE_LOCAL=%~dp0WindowsUpdateDisablePolicyEngine.ps1"
 set "FLASH_ENGINE_CACHE=%ProgramData%\FLASH\Tools\WindowsUpdateDisablePolicyEngine.ps1"
 set "ENGINE=%FLASH_ENGINE_LOCAL%"
@@ -75,7 +75,7 @@ set "RESULT=%ERRORLEVEL%"
 
 echo.
 if "%RESULT%"=="0" (
-    echo [SUCCESS] The saved policy state was restored and managed firewall rules were removed.
+    echo [SUCCESS] Saved policy, firewall, service startup and scheduled-task states were restored.
     echo [INFO] Open Settings and run Windows Update manually.
 ) else (
     echo [ERROR] Restore did not complete successfully. Review the log.

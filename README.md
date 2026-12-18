@@ -16,7 +16,7 @@ Run the BAT launcher as administrator. It backs up registry settings and skips d
 
 ## Windows Update Disable Profile
 
-A separate, reversible profile that disables Automatic Updates through `NoAutoUpdate=1`, restricts Windows Update UX, and adds service-scoped outbound firewall blocks for `wuauserv`, `UsoSvc`, `WaaSMedicSvc`, `BITS`, and `DoSvc` where present. It also disables Store automatic app updates, removes a pre-existing Microsoft Update registration (with rollback), and applies Delivery Optimization, driver-search, and device-metadata restrictions. **Normal automatic security-update delivery is suspended while active.** Firewall rules are restored from the saved manifest. The tool does not disable protected services or block `.exe`/`.dll` execution.
+A separate, reversible hard-stop profile that disables Automatic Updates, adds service-scoped firewall blocks, and best-effort stops/disables Windows Update, Update Orchestrator, Medic, BITS, Delivery Optimization, and optional Update Health/Remediation services. It also disables matching Windows Update/Orchestrator/Medic/Assistant scheduled tasks, Store automatic app updates, and applies driver-search and metadata restrictions. Original service/task/firewall/policy state is saved for rollback. **Normal automatic security-update delivery is suspended while active.** Protected services or tasks may reject changes; review the log. It does not delete Windows binaries, service registrations, or the servicing stack.
 
 - [Disable launcher](Disable-Windows-Update-Policies.bat)
 - [Disable policy registry file](Disable.Automatic.Updates.reg)
@@ -24,7 +24,7 @@ A separate, reversible profile that disables Automatic Updates through `NoAutoUp
 - [Restore launcher](Restore-Windows-Update-Disable-Policies.bat)
 - [Disable profile documentation, limitations and Microsoft references](README-Windows-Update-Disable-Policies.md)
 
-Run the BAT launcher as administrator. It skips domain-, Entra-, and WSUS-managed devices, backs up affected registry trees, verifies the applied settings, and automatically attempts rollback on failure. Restore the snapshot before resuming Windows Update. Direct REG import bypasses these safety checks.
+Run the BAT launcher as administrator. It skips domain-, Entra-, and WSUS-managed devices; backs up policy, service, task and firewall state; applies policy restrictions; then attempts to stop/disable update services and matching scheduled tasks. Protected components can refuse changes, so inspect the log. Restore the snapshot before resuming Windows Update. Direct REG import applies policy values only and bypasses the full shutdown.
 
 
 The Windows Update disable and restore launchers can recover a missing helper automatically using a pinned Git commit and SHA-256 verification. Downloading the complete repository ZIP is still recommended.

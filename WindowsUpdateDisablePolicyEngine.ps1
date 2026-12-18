@@ -15,11 +15,24 @@ $script:BackupRoot = Join-Path $script:Root 'Backups'
 $script:LogFile = Join-Path $script:Root 'WindowsUpdateDisable.log'
 $script:TranscriptFile = Join-Path $script:Root 'WindowsUpdateDisable.transcript.log'
 $script:RegExe = Join-Path $env:SystemRoot 'System32\reg.exe'
+$script:ScExe = Join-Path $env:SystemRoot 'System32\sc.exe'
 if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
     $script:RegExe = Join-Path $env:SystemRoot 'Sysnative\reg.exe'
+    $script:ScExe = Join-Path $env:SystemRoot 'Sysnative\sc.exe'
 }
 $script:MicrosoftUpdateServiceId = '7971f918-a847-4430-9279-4a52d1efe18d'
-$script:FirewallServices = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'BITS', 'DoSvc')
+$script:FirewallServices = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'BITS', 'DoSvc', 'uhssvc', 'sedsvc')
+$script:UpdateServices = @('wuauserv', 'UsoSvc', 'WaaSMedicSvc', 'BITS', 'DoSvc', 'uhssvc', 'sedsvc')
+$script:UpdateTaskRoots = @(
+    '\Microsoft\Windows\UpdateOrchestrator\',
+    '\Microsoft\Windows\WindowsUpdate\',
+    '\Microsoft\Windows\WaaSMedic\',
+    '\Microsoft\Windows\UpdateAssistant\'
+)
+$script:ServiceSnapshot = @()
+$script:TaskSnapshot = @()
+$script:RestoreWarnings = @()
+$script:DisableWarnings = @()
 $script:FirewallRulePrefix = 'FLASH-WU-Block-'
 $script:FirewallRuleDescription = 'Managed by FLASH Windows Update Disable profile. Removed by the matching restore point.'
 $script:PlannedFirewallRules = @()
@@ -179,23 +192,45 @@ function Set-MicrosoftUpdateRegistration {
     }
 }
 
+function Resolve-ServiceExecutablePath {
+    param([Parameter(Mandatory)][string]$ImagePath)
+
+    $expanded = [Environment]::ExpandEnvironmentVariables($ImagePath.Trim())
+    if ($expanded -match '^"([^"]+)"') {
+        return $Matches[1]
+    }
+    if ($expanded -match '^(.*?\.exe)(?:\s|$)') {
+        return $Matches[1].Trim()
+    }
+    throw "Could not safely parse a service executable path: $ImagePath"
+}
+
 function Initialize-WindowsUpdateFirewallRules {
-    # Use service-scoped filters on svchost.exe. This restricts outbound
-    # network traffic for the named services without disabling the services
-    # or denying the shared executable/DLL files themselves.
+    # Use service-scoped filters with each service's actual executable path.
+    # This avoids blocking every application hosted by svchost.exe and does not
+    # deny the executable/DLL files themselves.
     Import-Module NetSecurity -ErrorAction Stop
-    foreach ($commandName in @('Get-NetFirewallRule', 'Get-NetFirewallServiceFilter', 'New-NetFirewallRule', 'Set-NetFirewallRule', 'Get-NetFirewallProfile')) {
+    foreach ($commandName in @('Get-NetFirewallRule', 'Get-NetFirewallServiceFilter', 'Get-NetFirewallApplicationFilter', 'New-NetFirewallRule', 'Set-NetFirewallRule', 'Get-NetFirewallProfile')) {
         if (-not (Get-Command -Name $commandName -ErrorAction SilentlyContinue)) {
             throw "Required Windows Firewall cmdlet is unavailable: $commandName"
         }
     }
 
     $script:PlannedFirewallRules = @()
-    $svchostPath = Join-Path $env:SystemRoot 'System32\svchost.exe'
     foreach ($serviceName in $script:FirewallServices) {
-        $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+        $service = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction SilentlyContinue
         if ($null -eq $service) {
             Write-Log "Firewall restriction skipped because service is not installed: $serviceName"
+            continue
+        }
+        try {
+            $serviceProgram = Resolve-ServiceExecutablePath -ImagePath ([string]$service.PathName)
+            if (-not (Test-Path -LiteralPath $serviceProgram -PathType Leaf)) {
+                throw "Service executable does not exist: $serviceProgram"
+            }
+        }
+        catch {
+            Write-Log "WARNING: Could not establish the executable path for firewall restriction $serviceName. $($_.Exception.Message)"
             continue
         }
 
@@ -208,13 +243,22 @@ function Initialize-WindowsUpdateFirewallRules {
         if ($existing.Count -eq 0 -and $effectiveExisting.Count -gt 0) {
             throw "An effective firewall policy already uses the reserved name $ruleName; refusing to override it."
         }
+        $wasPresent = ($existing.Count -eq 1)
+        $wasEnabled = if ($wasPresent) { [bool]$existing[0].Enabled } else { $false }
         if ($existing.Count -eq 1) {
             if ([string]$existing[0].Description -ne $script:FirewallRuleDescription) {
                 throw "A firewall rule already uses the reserved name $ruleName; refusing to overwrite it."
             }
+            if ([string]$existing[0].Direction -ne 'Outbound' -or [string]$existing[0].Action -ne 'Block') {
+                throw "The existing FLASH firewall rule has unexpected action/direction settings: $ruleName."
+            }
             $serviceFilter = @(Get-NetFirewallServiceFilter -AssociatedNetFirewallRule $existing[0] -ErrorAction Stop)
             if ($serviceFilter.Count -ne 1 -or [string]$serviceFilter[0].Service -ine $serviceName) {
                 throw "The existing FLASH firewall rule has an unexpected service filter: $ruleName."
+            }
+            $applicationFilter = @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $existing[0] -ErrorAction Stop)
+            if ($applicationFilter.Count -ne 1 -or [string]$applicationFilter[0].Program -ine $serviceProgram) {
+                throw "The existing FLASH firewall rule has an unexpected program filter: $ruleName."
             }
             if ($effectiveExisting.Count -ne 1 -or [string]$effectiveExisting[0].Description -ne $script:FirewallRuleDescription) {
                 throw "The existing local FLASH firewall rule is not present in the effective ActiveStore: $ruleName."
@@ -225,7 +269,9 @@ function Initialize-WindowsUpdateFirewallRules {
             Name = $ruleName
             Service = $serviceName
             DisplayName = ('FLASH - Block outbound {0} traffic' -f $serviceName)
-            Program = $svchostPath
+            Program = $serviceProgram
+            WasPresent = [bool]$wasPresent
+            WasEnabled = [bool]$wasEnabled
         }
     }
 
@@ -276,19 +322,93 @@ function Add-WindowsUpdateFirewallRules {
         if ($effectiveServiceFilter.Count -ne 1 -or [string]$effectiveServiceFilter[0].Service -ine [string]$entry.Service) {
             throw "Effective firewall service-filter verification failed for $($entry.Service)."
         }
+        $effectiveApplicationFilter = @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $effective -ErrorAction Stop)
+        if ($effectiveApplicationFilter.Count -ne 1 -or [string]$effectiveApplicationFilter[0].Program -ine [string]$entry.Program) {
+            throw "Effective firewall application-filter verification failed for $($entry.Service)."
+        }
     }
     Write-Log 'Outbound Windows Update service firewall rules passed read-back verification.'
 }
 
 function Restore-WindowsUpdateFirewallRules {
-    param([object[]]$RuleNames)
+    param(
+        [object[]]$RuleNames,
+        [object[]]$RuleStates
+    )
 
-    if ($null -eq $RuleNames -or $RuleNames.Count -eq 0) {
+    if (($null -eq $RuleNames -or $RuleNames.Count -eq 0) -and
+        ($null -eq $RuleStates -or $RuleStates.Count -eq 0)) {
         return
     }
 
     Import-Module NetSecurity -ErrorAction Stop
+    $allowedServices = @($script:FirewallServices)
     $allowedNames = @($script:FirewallServices | ForEach-Object { $script:FirewallRulePrefix + $_ + '-Outbound' })
+
+    if ($null -ne $RuleStates -and $RuleStates.Count -gt 0) {
+        foreach ($state in $RuleStates) {
+            $name = [string]$state.Name
+            $serviceName = [string]$state.Service
+            if ($name -notin $allowedNames -or
+                $serviceName -notin $allowedServices -or
+                $name -ne ($script:FirewallRulePrefix + $serviceName + '-Outbound')) {
+                throw "Backup manifest contains an unsupported firewall rule state: $name"
+            }
+
+            $existing = @(Get-NetFirewallRule -Name $name -PolicyStore PersistentStore -ErrorAction SilentlyContinue)
+            if ([bool]$state.WasPresent) {
+                if ($existing.Count -ne 1) {
+                    $script:RestoreWarnings += ('Pre-existing firewall rule missing: ' + $name)
+                    Write-Log "WARNING: Pre-existing FLASH firewall rule was missing and could not be restored automatically: $name"
+                    continue
+                }
+
+                $rule = $existing[0]
+                if ([string]$rule.Description -ne $script:FirewallRuleDescription) {
+                    $script:RestoreWarnings += ('Firewall rule ownership changed: ' + $name)
+                    Write-Log "WARNING: Refusing to modify a pre-existing firewall rule whose ownership marker changed: $name"
+                    continue
+                }
+
+                try {
+                    $serviceFilter = @(Get-NetFirewallServiceFilter -AssociatedNetFirewallRule $rule -ErrorAction Stop)
+                    $applicationFilter = @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction Stop)
+                    if ($serviceFilter.Count -ne 1 -or [string]$serviceFilter[0].Service -ine $serviceName -or
+                        $applicationFilter.Count -ne 1 -or [string]$applicationFilter[0].Program -ine [string]$state.Program) {
+                        throw "The pre-existing rule filters no longer match their saved state."
+                    }
+
+                    Set-NetFirewallRule -Name $name -PolicyStore PersistentStore -Enabled ([bool]$state.WasEnabled) -Direction Outbound -Action Block -ErrorAction Stop | Out-Null
+                    $verified = Get-NetFirewallRule -Name $name -PolicyStore PersistentStore -ErrorAction Stop
+                    if ([bool]$verified.Enabled -ne [bool]$state.WasEnabled -or
+                        [string]$verified.Direction -ne 'Outbound' -or [string]$verified.Action -ne 'Block') {
+                        throw "Pre-existing firewall rule restore verification failed."
+                    }
+                    Write-Log "Restored pre-existing FLASH firewall rule state: $name (Enabled=$($state.WasEnabled))."
+                }
+                catch {
+                    $script:RestoreWarnings += ('Pre-existing firewall rule restore failed: ' + $name)
+                    Write-Log "WARNING: Could not restore pre-existing firewall rule $name. $($_.Exception.Message)"
+                }
+                continue
+            }
+
+            foreach ($rule in $existing) {
+                if ([string]$rule.Description -ne $script:FirewallRuleDescription) {
+                    throw "Refusing to remove a firewall rule not owned by this profile: $name"
+                }
+                $rule | Remove-NetFirewallRule -ErrorAction Stop
+            }
+            if (@(Get-NetFirewallRule -Name $name -PolicyStore PersistentStore -ErrorAction SilentlyContinue).Count -ne 0) {
+                throw "Firewall rollback verification failed; rule remains: $name"
+            }
+            Write-Log "Removed FLASH outbound firewall restriction created by this run: $name"
+        }
+        return
+    }
+
+    # Legacy manifests store names only; those rules were created by the older
+    # profile, so remove only rules carrying this tool's ownership description.
     foreach ($ruleName in $RuleNames) {
         $name = [string]$ruleName
         if ($name -notin $allowedNames) {
@@ -305,6 +425,288 @@ function Restore-WindowsUpdateFirewallRules {
             throw "Firewall rollback verification failed; rule remains: $name"
         }
         Write-Log "Removed FLASH outbound firewall restriction: $name"
+    }
+}
+
+function Get-UpdateServiceSnapshot {
+    $snapshot = @()
+    foreach ($serviceName in $script:UpdateServices) {
+        $service = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction Stop
+        if ($null -eq $service) {
+            Write-Log "Update-related service is not installed; skipping: $serviceName"
+            continue
+        }
+
+        $startMode = [string]$service.StartMode
+        if ($startMode -notin @('Auto', 'Manual', 'Disabled')) {
+            throw "Unsupported startup mode '$startMode' for update-related service $serviceName; refusing to create an incomplete restore point."
+        }
+        if ([string]$service.State -notin @('Running', 'Stopped')) {
+            throw "Service $serviceName is currently in state '$($service.State)'; refusing to create a restore point that cannot faithfully restore this transitional state."
+        }
+        if ($startMode -eq 'Disabled' -and [string]$service.State -eq 'Running') {
+            throw "Service $serviceName is running while configured Disabled; refusing to create an incomplete restore point."
+        }
+
+        $serviceRegistryPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName
+        $delayedAutoStart = Get-RegistryValue -Path $serviceRegistryPath -Name 'DelayedAutoStart'
+        $delayedAutoStartValue = if ($null -eq $delayedAutoStart) { $null } else { [int]$delayedAutoStart }
+        $snapshot += [pscustomobject]@{
+            Name = $serviceName
+            StartMode = $startMode
+            DelayedAutoStartValue = $delayedAutoStartValue
+            WasRunning = ([string]$service.State -eq 'Running')
+        }
+    }
+
+    return $snapshot
+}
+
+function Get-UpdateTaskSnapshot {
+    $snapshot = @()
+    Import-Module ScheduledTasks -ErrorAction Stop
+    $tasks = @(Get-ScheduledTask -ErrorAction Stop)
+    foreach ($task in $tasks) {
+        $taskPath = [string]$task.TaskPath
+        $isUpdateTask = $false
+        foreach ($root in $script:UpdateTaskRoots) {
+            if ($taskPath.StartsWith([string]$root, [StringComparison]::OrdinalIgnoreCase)) {
+                $isUpdateTask = $true
+                break
+            }
+        }
+        if (-not $isUpdateTask) {
+            continue
+        }
+
+        $snapshot += [pscustomobject]@{
+            TaskPath = $taskPath
+            TaskName = [string]$task.TaskName
+            WasEnabled = ([string]$task.State -ne 'Disabled')
+        }
+    }
+
+    return $snapshot
+}
+
+function Set-UpdateServiceStartMode {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][ValidateSet('Auto', 'Manual', 'Disabled')][string]$StartMode,
+        [int]$DelayedAutoStartValue = 0
+    )
+
+    switch ($StartMode) {
+        'Auto' {
+            $startArgument = if ($DelayedAutoStartValue -eq 1) { 'delayed-auto' } else { 'auto' }
+        }
+        'Manual' { $startArgument = 'demand' }
+        'Disabled' { $startArgument = 'disabled' }
+        default { throw "Unsupported service startup mode: $StartMode" }
+    }
+
+    $output = & $script:ScExe config $Name start= $startArgument 2>&1
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        throw "sc.exe config failed for $Name ($StartMode), exit code $exitCode. $($output -join ' ')"
+    }
+}
+
+function Write-ActiveUpdateWorkerStatus {
+    $processNames = @('UsoClient', 'usocoreworker', 'MoUsoCoreWorker', 'WaaSMedicAgent', 'wuauclt', 'wuapihost', 'uhssvc', 'sedsvc')
+    $active = @()
+    foreach ($processName in $processNames) {
+        $active += @(Get-Process -Name $processName -ErrorAction SilentlyContinue)
+    }
+    foreach ($process in $active) {
+        $script:DisableWarnings += ('Update worker remains active: ' + [string]$process.ProcessName + ' PID ' + [string]$process.Id)
+        Write-Log "WARNING: Update-related worker remains active after service/task shutdown: $($process.ProcessName) (PID=$($process.Id)). It was not forcibly terminated."
+    }
+    if ($active.Count -gt 0) {
+        Write-Log 'An update worker may be completing an operation already in progress. Forcibly terminating servicing workers is intentionally avoided.'
+    }
+}
+
+function Disable-UpdateServices {
+    foreach ($entry in $script:ServiceSnapshot) {
+        $serviceName = [string]$entry.Name
+
+        # Treat startup configuration and stopping as separate best-effort
+        # operations. A protected startup setting must not prevent a normal
+        # stop request from being attempted, and no dependent service is forced
+        # down on behalf of this profile.
+        try {
+            Set-Service -Name $serviceName -StartupType Disabled -ErrorAction Stop
+            Write-Log "Set update-related service startup mode to Disabled: $serviceName"
+        }
+        catch {
+            Write-Log "WARNING: Could not disable startup for update-related service $serviceName. It may be protected by Windows or managed by policy. $($_.Exception.Message)"
+        }
+
+        try {
+            $current = Get-Service -Name $serviceName -ErrorAction Stop
+            if ($current.Status -ne 'Stopped') {
+                Stop-Service -Name $serviceName -ErrorAction Stop
+            }
+        }
+        catch {
+            Write-Log "WARNING: Could not stop update-related service $serviceName without stopping dependent services. $($_.Exception.Message)"
+        }
+
+        try {
+            $after = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction Stop
+            if ([string]$after.StartMode -ne 'Disabled') {
+                $script:DisableWarnings += ('Service startup remains enabled: ' + $serviceName)
+                Write-Log "WARNING: Service startup mode did not remain Disabled: $serviceName (actual=$($after.StartMode))."
+            }
+            if ([string]$after.State -ne 'Stopped') {
+                $script:DisableWarnings += ('Service remains active: ' + $serviceName)
+                Write-Log "WARNING: Service remains $($after.State); a protected-service restriction or active dependency may apply: $serviceName"
+            }
+            else {
+                Write-Log "Disabled and stopped update-related service: $serviceName"
+            }
+        }
+        catch {
+            $script:DisableWarnings += ('Service verification failed: ' + $serviceName)
+            Write-Log "WARNING: Could not verify update-related service state $serviceName. $($_.Exception.Message)"
+        }
+    }
+}
+
+function Disable-UpdateTasks {
+    Import-Module ScheduledTasks -ErrorAction Stop
+    foreach ($entry in $script:TaskSnapshot) {
+        if (-not [bool]$entry.WasEnabled) {
+            continue
+        }
+
+        try {
+            $task = Get-ScheduledTask -TaskName ([string]$entry.TaskName) -TaskPath ([string]$entry.TaskPath) -ErrorAction Stop
+            if ([string]$task.State -eq 'Running') {
+                try { Stop-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null }
+                catch {
+                    $script:DisableWarnings += ('Task could not be stopped: ' + [string]$entry.TaskPath + [string]$entry.TaskName)
+                    Write-Log "WARNING: Could not stop currently running update task $($entry.TaskPath)$($entry.TaskName): $($_.Exception.Message)"
+                }
+            }
+
+            Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
+            $after = Get-ScheduledTask -TaskName ([string]$entry.TaskName) -TaskPath ([string]$entry.TaskPath) -ErrorAction Stop
+            if ([string]$after.State -eq 'Disabled') {
+                Write-Log "Disabled update scheduled task: $($entry.TaskPath)$($entry.TaskName)"
+            }
+            else {
+                $script:DisableWarnings += ('Task remained enabled: ' + [string]$entry.TaskPath + [string]$entry.TaskName)
+                Write-Log "WARNING: Update scheduled task did not remain disabled: $($entry.TaskPath)$($entry.TaskName)"
+            }
+        }
+        catch {
+            $script:DisableWarnings += ('Task disable failed: ' + [string]$entry.TaskPath + [string]$entry.TaskName)
+            Write-Log "WARNING: Could not disable update scheduled task $($entry.TaskPath)$($entry.TaskName). It may be protected by Windows or policy. $($_.Exception.Message)"
+        }
+    }
+}
+
+function Restore-UpdateServices {
+    param([object[]]$Entries)
+
+    foreach ($entry in $Entries) {
+        $serviceName = [string]$entry.Name
+        try {
+            $current = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction Stop
+            if ($null -eq $current) {
+                $script:RestoreWarnings += ('Service missing: ' + $serviceName)
+                Write-Log "WARNING: Service is no longer installed; cannot restore its prior state: $serviceName"
+                continue
+            }
+
+            $targetDelayed = if ($null -eq $entry.DelayedAutoStartValue) { 0 } else { [int]$entry.DelayedAutoStartValue }
+            $currentDelayed = Get-RegistryValue -Path ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName) -Name 'DelayedAutoStart'
+            $currentDelayedValue = if ($null -eq $currentDelayed) { 0 } else { [int]$currentDelayed }
+            if ([string]$current.StartMode -ne [string]$entry.StartMode -or
+                ([string]$entry.StartMode -eq 'Auto' -and $currentDelayedValue -ne $targetDelayed)) {
+                Set-UpdateServiceStartMode -Name $serviceName -StartMode ([string]$entry.StartMode) -DelayedAutoStartValue $targetDelayed
+            }
+
+            # Restore the separately stored delayed-auto-start flag exactly;
+            # sc.exe config controls StartMode but may leave this value behind.
+            $serviceRegistryPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName
+            if ($null -eq $entry.DelayedAutoStartValue) {
+                if ($null -ne (Get-RegistryValue -Path $serviceRegistryPath -Name 'DelayedAutoStart')) {
+                    Remove-ItemProperty -LiteralPath $serviceRegistryPath -Name 'DelayedAutoStart' -ErrorAction Stop
+                }
+            }
+            else {
+                New-ItemProperty -LiteralPath $serviceRegistryPath -Name 'DelayedAutoStart' -Value ([int]$entry.DelayedAutoStartValue) -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+            }
+
+            $service = Get-Service -Name $serviceName -ErrorAction Stop
+            if ([bool]$entry.WasRunning -and $service.Status -ne 'Running') {
+                if ([string]$entry.StartMode -ne 'Disabled') {
+                    Start-Service -Name $serviceName -ErrorAction Stop
+                }
+            }
+            elseif (-not [bool]$entry.WasRunning -and $service.Status -eq 'Running') {
+                Stop-Service -Name $serviceName -ErrorAction Stop
+            }
+
+            $verified = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction Stop
+            if ([string]$verified.StartMode -ne [string]$entry.StartMode) {
+                throw "Startup-mode restore verification failed for $serviceName (expected=$($entry.StartMode), actual=$($verified.StartMode))."
+            }
+            if ([bool]$entry.WasRunning -and [string]$verified.State -ne 'Running') {
+                throw "Running-state restore verification failed for $serviceName (actual=$($verified.State))."
+            }
+            if (-not [bool]$entry.WasRunning -and [string]$verified.State -ne 'Stopped') {
+                throw "Stopped-state restore verification failed for $serviceName (actual=$($verified.State))."
+            }
+            if ([string]$entry.StartMode -eq 'Auto') {
+                $actualDelayed = Get-RegistryValue -Path ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName) -Name 'DelayedAutoStart'
+                $actualDelayedValue = if ($null -eq $actualDelayed) { 0 } else { [int]$actualDelayed }
+                if ($actualDelayedValue -ne $targetDelayed) {
+                    throw "Delayed-auto-start restore verification failed for $serviceName (expected=$targetDelayed, actual=$actualDelayedValue)."
+                }
+            }
+            Write-Log "Restored and verified update service configuration: $serviceName (StartMode=$($entry.StartMode), WasRunning=$($entry.WasRunning))."
+        }
+        catch {
+            $script:RestoreWarnings += ('Service restore failed: ' + $serviceName)
+            Write-Log "WARNING: Could not fully restore update service $serviceName. $($_.Exception.Message)"
+        }
+    }
+}
+
+function Restore-UpdateTasks {
+    param([object[]]$Entries)
+
+    if ($null -eq $Entries -or $Entries.Count -eq 0) {
+        return
+    }
+
+    Import-Module ScheduledTasks -ErrorAction Stop
+    foreach ($entry in $Entries) {
+        try {
+            $task = Get-ScheduledTask -TaskName ([string]$entry.TaskName) -TaskPath ([string]$entry.TaskPath) -ErrorAction Stop
+            $isEnabled = ([string]$task.State -ne 'Disabled')
+            if ([bool]$entry.WasEnabled -and -not $isEnabled) {
+                Enable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
+                Write-Log "Re-enabled update scheduled task: $($entry.TaskPath)$($entry.TaskName)"
+            }
+            elseif (-not [bool]$entry.WasEnabled -and $isEnabled) {
+                Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
+                Write-Log "Restored originally-disabled update scheduled task: $($entry.TaskPath)$($entry.TaskName)"
+            }
+            $verified = Get-ScheduledTask -TaskName ([string]$entry.TaskName) -TaskPath ([string]$entry.TaskPath) -ErrorAction Stop
+            $verifiedEnabled = ([string]$verified.State -ne 'Disabled')
+            if ($verifiedEnabled -ne [bool]$entry.WasEnabled) {
+                throw "Scheduled-task restore verification failed for $($entry.TaskPath)$($entry.TaskName)."
+            }
+        }
+        catch {
+            $script:RestoreWarnings += ('Task restore failed: ' + [string]$entry.TaskPath + [string]$entry.TaskName)
+            Write-Log "WARNING: Could not restore update scheduled task $($entry.TaskPath)$($entry.TaskName). $($_.Exception.Message)"
+        }
     }
 }
 
@@ -337,6 +739,17 @@ function Save-RegistrySnapshot {
             Tool = 'FLASH Windows Update Disable Policy Engine'
             MicrosoftUpdateWasRegistered = (Get-MicrosoftUpdateRegistration)
             ManagedFirewallRuleNames = @($script:PlannedFirewallRules | ForEach-Object { [string]$_.Name })
+            ManagedFirewallRuleStates = @($script:PlannedFirewallRules | ForEach-Object {
+                [pscustomobject]@{
+                    Name = [string]$_.Name
+                    Service = [string]$_.Service
+                    Program = [string]$_.Program
+                    WasPresent = [bool]$_.WasPresent
+                    WasEnabled = [bool]$_.WasEnabled
+                }
+            })
+            ServiceSnapshot = @($script:ServiceSnapshot)
+            TaskSnapshot = @($script:TaskSnapshot)
             Keys = @($entries)
         }
         $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $folder 'manifest.json') -Encoding UTF8
@@ -473,6 +886,8 @@ function Apply-DisablePolicies {
 function Restore-RegistrySnapshot {
     param([string]$RequestedBackupId)
 
+    $script:RestoreWarnings = @()
+
     if (-not (Test-Path -LiteralPath $script:BackupRoot)) {
         throw "No backup directory exists: $script:BackupRoot"
     }
@@ -532,6 +947,52 @@ function Restore-RegistrySnapshot {
         }
     }
 
+    # Validate service/task restore metadata before changing any registry key.
+    $manifestServiceSnapshot = @()
+    if ($null -ne $manifest.PSObject.Properties['ServiceSnapshot']) {
+        $manifestServiceSnapshot = @($manifest.ServiceSnapshot)
+        $manifestServiceNames = @($manifestServiceSnapshot | ForEach-Object { [string]$_.Name })
+        if (@($manifestServiceNames | Sort-Object -Unique).Count -ne $manifestServiceSnapshot.Count) {
+            throw 'Backup manifest contains duplicate update-service snapshot entries.'
+        }
+        foreach ($entry in $manifestServiceSnapshot) {
+            if ([string]$entry.Name -notin $script:UpdateServices -or
+                [string]$entry.StartMode -notin @('Auto', 'Manual', 'Disabled') -or
+                $entry.WasRunning -isnot [bool]) {
+                throw 'Backup manifest contains invalid update-service restore metadata.'
+            }
+            if ($null -ne $entry.DelayedAutoStartValue -and [int]$entry.DelayedAutoStartValue -notin @(0, 1)) {
+                throw 'Backup manifest contains an invalid DelayedAutoStart value.'
+            }
+        }
+    }
+
+    $manifestTaskSnapshot = @()
+    if ($null -ne $manifest.PSObject.Properties['TaskSnapshot']) {
+        $manifestTaskSnapshot = @($manifest.TaskSnapshot)
+        $manifestTaskIds = @($manifestTaskSnapshot | ForEach-Object { ([string]$_.TaskPath) + '|' + ([string]$_.TaskName) })
+        if (@($manifestTaskIds | Sort-Object -Unique).Count -ne $manifestTaskSnapshot.Count) {
+            throw 'Backup manifest contains duplicate update-task snapshot entries.'
+        }
+        foreach ($entry in $manifestTaskSnapshot) {
+            $taskPath = [string]$entry.TaskPath
+            $taskName = [string]$entry.TaskName
+            $allowedTaskPath = $false
+            foreach ($root in $script:UpdateTaskRoots) {
+                if ($taskPath.StartsWith([string]$root, [StringComparison]::OrdinalIgnoreCase)) {
+                    $allowedTaskPath = $true
+                    break
+                }
+            }
+            if (-not $allowedTaskPath -or
+                [string]::IsNullOrWhiteSpace($taskName) -or
+                $taskName -match '[\\/:*?"<>|]' -or
+                $entry.WasEnabled -isnot [bool]) {
+                throw 'Backup manifest contains invalid update-task restore metadata.'
+            }
+        }
+    }
+
     # Validate optional firewall metadata before changing any registry key.
     $manifestFirewallNames = @()
     if ($null -ne $manifest.PSObject.Properties['ManagedFirewallRuleNames']) {
@@ -543,7 +1004,36 @@ function Restore-RegistrySnapshot {
                     throw "Backup manifest contains an unsupported firewall rule name: $name"
                 }
             }
-            Import-Module NetSecurity -ErrorAction Stop
+        }
+    }
+
+    $manifestFirewallStates = @()
+    if ($null -ne $manifest.PSObject.Properties['ManagedFirewallRuleStates']) {
+        $manifestFirewallStates = @($manifest.ManagedFirewallRuleStates)
+        if ($manifestFirewallStates.Count -ne $manifestFirewallNames.Count) {
+            throw 'Backup manifest has an incomplete Windows Firewall rule-state list.'
+        }
+        $firewallStateNames = @($manifestFirewallStates | ForEach-Object { [string]$_.Name })
+        if (@($firewallStateNames | Sort-Object -Unique).Count -ne $manifestFirewallStates.Count) {
+            throw 'Backup manifest contains duplicate Windows Firewall rule-state entries.'
+        }
+        foreach ($stateName in $firewallStateNames) {
+            if ($manifestFirewallNames -notcontains $stateName) {
+                throw "Backup manifest firewall rule-state has no matching rule name: $stateName"
+            }
+        }
+        foreach ($state in $manifestFirewallStates) {
+            $stateName = [string]$state.Name
+            $stateService = [string]$state.Service
+            if ($stateName -notin @($script:FirewallServices | ForEach-Object { $script:FirewallRulePrefix + $_ + '-Outbound' }) -or
+                $stateService -notin $script:FirewallServices -or
+                $stateName -ne ($script:FirewallRulePrefix + $stateService + '-Outbound') -or
+                [string]::IsNullOrWhiteSpace([string]$state.Program) -or
+                $state.WasPresent -isnot [bool] -or
+                $state.WasEnabled -isnot [bool] -or
+                (-not [bool]$state.WasPresent -and [bool]$state.WasEnabled)) {
+                throw 'Backup manifest contains invalid Windows Firewall rule-state metadata.'
+            }
         }
     }
 
@@ -577,8 +1067,22 @@ function Restore-RegistrySnapshot {
         }
     }
 
-    # Older backups have no firewall metadata and remain fully compatible.
-    Restore-WindowsUpdateFirewallRules -RuleNames $manifestFirewallNames
+    # Older backups without service/task metadata remain fully compatible.
+    try {
+        Restore-WindowsUpdateFirewallRules -RuleNames $manifestFirewallNames -RuleStates $manifestFirewallStates
+    }
+    catch {
+        $script:RestoreWarnings += 'Firewall restore failed'
+        Write-Log "WARNING: Could not remove all managed Windows Update firewall rules. $($_.Exception.Message)"
+    }
+    Restore-UpdateServices -Entries $manifestServiceSnapshot
+    try {
+        Restore-UpdateTasks -Entries $manifestTaskSnapshot
+    }
+    catch {
+        $script:RestoreWarnings += 'Scheduled-task restore operation failed'
+        Write-Log "WARNING: Could not restore all Windows Update scheduled tasks. $($_.Exception.Message)"
+    }
 
     if ($manifest.MicrosoftUpdateWasRegistered -is [bool]) {
         if (-not (Set-MicrosoftUpdateRegistration -Registered ([bool]$manifest.MicrosoftUpdateWasRegistered))) {
@@ -591,7 +1095,16 @@ function Restore-RegistrySnapshot {
 
     Write-Log "Registry state restored from $($folder.FullName)"
     Write-Host ''
-    Write-Host '[SUCCESS] The saved policy state was restored and managed firewall rules were removed.'
+    if ($script:RestoreWarnings.Count -gt 0) {
+        $warningSummary = ($script:RestoreWarnings | Select-Object -Unique) -join '; '
+        Write-Log "WARNING: Restore was partial. $warningSummary"
+        Write-Warning 'Policy state was restored, but one or more service/task states could not be fully restored. Review the log and verify protected components manually.'
+        Write-Host '[WARNING] Restore was partial; see the log for service/task details.' -ForegroundColor Yellow
+        throw 'Restore was partial. Registry/firewall rollback completed, but at least one service or task state could not be fully restored.'
+    }
+    else {
+        Write-Host '[SUCCESS] The saved policy, firewall, service and scheduled-task states were restored.'
+    }
     Write-Host 'Open Settings > Windows Update and run Check for updates when you are ready.'
 }
 
@@ -620,16 +1133,32 @@ try {
         }
         else {
             Initialize-WindowsUpdateFirewallRules
+            $script:ServiceSnapshot = @(Get-UpdateServiceSnapshot)
+            $script:TaskSnapshot = @(Get-UpdateTaskSnapshot)
             $backupFolder = Save-RegistrySnapshot
             try {
+                $script:DisableWarnings = @()
                 Apply-DisablePolicies
+                Disable-UpdateTasks
+                Disable-UpdateServices
+                Write-ActiveUpdateWorkerStatus
                 Write-Log "Disable profile applied. Pre-change backup: $backupFolder"
                 Write-Host ''
-                Write-Host '[SUCCESS] The Windows Update disable policy profile was applied and verified.'
+                if ($script:DisableWarnings.Count -gt 0) {
+                    $disableSummary = ($script:DisableWarnings | Select-Object -Unique) -join '; '
+                    Write-Log "WARNING: Enforcement is partial. $disableSummary"
+                    Write-Warning 'Windows Update policies/firewall restrictions were applied, but one or more services, tasks, or update workers remain active. Review the log and backup before deciding how to proceed.'
+                    Write-Host '[WARNING] Partial enforcement; use the backup to restore and review the log.' -ForegroundColor Yellow
+                    $exitCode = 4
+                }
+                else {
+                    Write-Host '[SUCCESS] Windows Update policies, firewall restrictions, services and scheduled tasks were applied and verified.'
+                }
                 Write-Host "Backup: $backupFolder"
                 Write-Host "Log: $script:LogFile"
                 Write-Host 'Outbound network traffic is blocked for Windows Update, Update Orchestrator, Medic, BITS, and Delivery Optimization services where present.'
-                Write-Host 'Service startup and DLL/EXE loading are not blocked; restore removes the firewall rules and restores policy state.'
+                Write-Host 'The engine also attempted to disable update services and Update/Orchestrator/Medic/Assistant scheduled tasks. Protected components may reject the change; check the log.'
+                Write-Host 'DLL/EXE files remain intact. Restore re-applies saved service/task states and removes managed firewall rules.'
                 Write-Host 'A restart may be needed before every Settings UI change is reflected.'
             }
             catch {

@@ -10,11 +10,12 @@ echo   FLASH - Disable Windows Update Policies
 echo  ============================================================
 echo.
 echo  Applies reversible machine-wide Windows Update restrictions.
-echo  Store automatic app updates are disabled and outbound network traffic
-echo  is blocked for Windows Update, Orchestrator, Medic, BITS and DoSvc.
-echo  A registry and firewall-rule restore point is created before changes.
+echo  Disables update services and Update/Orchestrator/Medic scheduled tasks
+echo  where Windows permits, plus policies and service-scoped firewall blocks.
+echo  A full policy/service/task/firewall restore point is saved before changes.
 echo.
-echo  WARNING: Automatic security and feature update delivery is suspended.
+echo  WARNING: Automatic security/feature updates are suspended. BITS and DoSvc
+echo  are shared services; protected components may reject disablement.
 echo  Use Restore-Windows-Update-Disable-Policies.bat to roll back.
 echo.
 
@@ -29,8 +30,8 @@ if errorlevel 1 (
 
 :: Prefer a package-local helper. All helper copies are SHA-256 verified.
 :: A missing helper is recovered from the immutable merged release commit.
-set "FLASH_ENGINE_SHA256=c9674fefe8a88fc8975ac273a1cd69b2cda7f78a342726029ce0b12d42a2265d"
-set "FLASH_ENGINE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/feee9b5666852e558ccd722d9e2ea5760ba6f543/WindowsUpdateDisablePolicyEngine.ps1"
+set "FLASH_ENGINE_SHA256=bcb4796aefac6bd3f57e5f985d2c30a133dbd00f97798565c86d5386890afd66"
+set "FLASH_ENGINE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/09ad59858b629f5960c91bc3d9ebb937bf97b84d/WindowsUpdateDisablePolicyEngine.ps1"
 set "FLASH_ENGINE_LOCAL=%~dp0WindowsUpdateDisablePolicyEngine.ps1"
 set "FLASH_ENGINE_CACHE=%ProgramData%\FLASH\Tools\WindowsUpdateDisablePolicyEngine.ps1"
 set "ENGINE=%FLASH_ENGINE_LOCAL%"
@@ -84,6 +85,10 @@ if "%RESULT%"=="0" (
 ) else if "%RESULT%"=="3" (
     echo [SKIPPED] A domain, Entra ID, or WSUS-managed configuration was detected.
     echo [INFO] No registry changes were made.
+) else if "%RESULT%"=="4" (
+    echo [WARNING] The policy/firewall layer was applied, but some update services,
+    echo [WARNING] scheduled tasks, or active update workers remain. Review the log.
+    echo [INFO] A backup is available for rollback with the Restore launcher.
 ) else (
     echo [ERROR] The operation failed. Review the PowerShell output and log.
 )
