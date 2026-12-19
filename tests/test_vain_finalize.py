@@ -80,5 +80,40 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("Installing Firefox", self.apps)
         self.assertNotIn("Installing Chrome", self.apps)
 
+    def test_power_plan_asset_is_verified_and_repaired_before_import(self):
+        self.assertIn("POWERPLAN_GIT_SHA1=5956fa3ec20035ce3e1506f4ba93c86b8942ed7c", self.bat)
+        self.assertIn("Downloading a fresh copy", self.bat)
+
+    def test_power_plan_integrity_and_import_diagnostics_are_present(self):
+        self.assertIn("5956fa3ec20035ce3e1506f4ba93c86b8942ed7c", self.config)
+        self.assertIn("powercfg.exe /import", self.config)
+        self.assertIn("$importExitCode = $LASTEXITCODE", self.config)
+        self.assertIn("powercfg /import failed with exit code", self.config)
+
+    def test_winrt_lock_screen_selects_single_argument_astask_overloads(self):
+        self.assertIn("$_.GetParameters().Count -eq 1", self.config)
+        self.assertIn("IAsyncOperation`1", self.config)
+        self.assertIn("$storageArguments = [object[]]::new(1)", self.config)
+        self.assertIn("$actionArguments = [object[]]::new(1)", self.config)
+
+    def test_start_menu_cleanup_is_recursive_and_noninteractive(self):
+        self.assertIn("$ConfirmPreference = 'None'", self.config)
+        self.assertIn("-Recurse -Force -Confirm:$false", self.config)
+        self.assertIn("Remove-ItemProperty", self.config)
+
+    def test_mobsync_uses_temporary_administrators_acl_not_everyone(self):
+        self.assertIn("takeown.exe /f $mobSync /a", self.config)
+        self.assertIn("icacls.exe $mobSync /grant '*S-1-5-32-544:F'", self.config)
+        self.assertIn("/setowner $mobSyncOriginalOwner", self.config)
+        self.assertNotIn("S-1-1-0:F", self.config)
+        self.assertNotIn("Everyone:F", self.config)
+
+    def test_driver_unblocking_is_limited_to_motw_metadata_and_compactos_is_enabled(self):
+        self.assertIn("Zone.Identifier", self.config)
+        self.assertIn("Unblock-File -LiteralPath", self.config)
+        self.assertIn("$compactExe /CompactOS:always", self.config)
+        self.assertNotIn("bcdedit.exe /set testsigning on", self.config.lower())
+        self.assertNotIn("nointegritychecks on", self.config.lower())
+
 if __name__ == "__main__":
     unittest.main()
