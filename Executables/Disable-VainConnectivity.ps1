@@ -314,20 +314,49 @@ foreach ($device in $deviceCandidates) {
     }
 }
 
+# Disable startup first, then stop only the named services. Do not force-stop
+# unrelated dependent services (for example, Windows Connection Manager).
 foreach ($service in $serviceCandidates) {
     try {
         Set-Service -Name $service.Name -StartupType Disabled -ErrorAction Stop
-        try {
-            Stop-Service -Name $service.Name -Force -ErrorAction Stop
-        } catch {
-            if ((Get-Service -Name $service.Name -ErrorAction SilentlyContinue).Status -ne 'Stopped') { throw }
-        }
-        $disabledServices++
-        Write-VainConnectivityLog ("Disabled service: {0} ({1})" -f $service.Name, $service.DisplayName)
     } catch {
         $failures++
-        Write-VainConnectivityLog ("Could not disable service {0}: {1}" -f $service.Name, $_.Exception.Message) 'WARN'
+        Write-VainConnectivityLog ("Could not disable service startup for {0}: {1}" -f $service.Name, $_.Exception.Message) 'WARN'
     }
+}
+
+$pendingServices = @($serviceCandidates)
+for ($pass = 1; $pass -le 3 -and $pendingServices.Count -gt 0; $pass++) {
+    $nextPendingServices = @()
+    foreach ($service in $pendingServices) {
+        try {
+            $serviceController = Get-Service -Name $service.Name -ErrorAction Stop
+            if ($serviceController.Status -ne 'Stopped') {
+                Stop-Service -Name $service.Name -ErrorAction Stop
+                $serviceController.Refresh()
+                $serviceController.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(5))
+            }
+            $disabledServices++
+            Write-VainConnectivityLog ("Disabled service: {0} ({1})" -f $service.Name, $service.DisplayName)
+        } catch {
+            $current = Get-Service -Name $service.Name -ErrorAction SilentlyContinue
+            if ($current -and $current.Status -eq 'Stopped') {
+                $disabledServices++
+                Write-VainConnectivityLog ("Stopped service: {0} ({1})" -f $service.Name, $service.DisplayName)
+            } else {
+                $nextPendingServices += $service
+            }
+        }
+    }
+    $pendingServices = @($nextPendingServices)
+    if ($pendingServices.Count -gt 0) { Start-Sleep -Milliseconds 250 }
+}
+
+foreach ($service in $pendingServices) {
+    $failures++
+    $current = Get-Service -Name $service.Name -ErrorAction SilentlyContinue
+    $currentState = if ($current) { [string]$current.Status } else { 'Missing' }
+    Write-VainConnectivityLog ("Could not stop targeted service {0}; current state: {1}. It was not force-stopped." -f $service.Name, $currentState) 'WARN'
 }
 
 Write-VainConnectivityLog ("Lockdown finished: adapters={0}, PnP devices={1}, services={2}, warnings={3}" -f $disabledAdapters, $disabledDevices, $disabledServices, $failures)
