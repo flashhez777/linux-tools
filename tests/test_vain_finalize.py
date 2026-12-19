@@ -28,17 +28,30 @@ class VainFinalizeContractTests(unittest.TestCase):
             counts[item["Group"]] = counts.get(item["Group"], 0) + 1
         self.assertEqual(counts, {"01-setup": 20, "06-performance": 109, "03-apps": 273})
 
-    def test_all_required_playbook_files_are_staged(self):
+    def test_all_playbook_assets_and_existing_notepad_method_are_staged(self):
         for file_name in (
-            "vain.pow", "SetFileTypeAssociation.ps1", "user.png", "blank.ico",
-            "RunAsTi.reg", "hosts", "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat",
+            "vain.pow",
+            "SetFileTypeAssociation.ps1",
+            "user.png",
+            "blank.ico",
+            "RunAsTi.reg",
+            "hosts",
+            "wallpaper.jpg",
+            "Apply-VainUserPicture.ps1",
+            "Apply-VainConfiguration.ps1",
+            "Install-VainCommonApps.ps1",
+            "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat",
         ):
             self.assertIn(file_name, self.bat)
+
+    def test_wallpaper_is_checked_against_pinned_git_blob(self):
+        self.assertIn("633142fab00807251f36f4e695ca2b4339ef25cf", self.bat)
+        self.assertIn("Executables/wallpaper.jpg", self.bat) if "Executables/wallpaper.jpg" in self.bat else self.assertIn("wallpaper.jpg", self.bat)
 
     def test_vain_viewer_is_hash_pinned_and_installed_in_vain_folder(self):
         self.assertIn("VainViewer.exe", self.bat)
         self.assertIn(r"C:\Program Files\vain\VainViewer.exe", self.bat)
-        self.assertIn("276B51064757A26940AC6ECDE7ABAC4C6DA1AA948BBd480E881CC3551B1811A8".upper(), self.bat.upper())
+        self.assertIn("276B51064757A26940AC6ECDE7ABAC4C6DA1AA948BBD480E881CC3551B1811A8", self.bat.upper())
         self.assertIn("Vain Viewer.lnk", self.bat)
 
     def test_vain_tools_uses_highest_privilege_logon_task_and_explorer_restart(self):
@@ -47,10 +60,16 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Start-ScheduledTask -TaskName 'Vain Tools'", self.bat)
         self.assertIn("Stop-Process -Force", self.bat)
         self.assertIn("explorer.exe", self.bat)
+        self.assertNotIn("CurrentVersion\\Run", self.bat)
+
+    def test_all_finalization_stages_are_numbered_in_execution_order(self):
+        stages = [int(value) for value in re.findall(r"echo \[(\d+)/17\]", self.bat)]
+        self.assertEqual(stages, list(range(1, 18)))
+        self.assertIn("[DONE] VAIN finalization commands completed.", self.bat)
 
     def test_runasti_and_notepad_plus_plus_methods_are_invoked(self):
-        self.assertIn("reg.exe import", self.bat)
-        self.assertIn("NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat", self.bat)
+        self.assertIn('reg.exe import "%RUNASTI_FILE%"', self.bat)
+        self.assertIn('call "%NPP_INSTALLER%"', self.bat)
 
     def test_common_runtime_packages_and_7zip_are_present(self):
         for item in ("2005", "2008", "2010", "2012", "2013", "2015-2026", "DirectX", "ip7z/7zip"):
