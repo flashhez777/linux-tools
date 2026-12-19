@@ -233,7 +233,45 @@ try {
         if ($knownDeviceIds.ContainsKey($instanceId)) { continue }
 
         $category = $null
-        if ($class -match '(?i)^(SDHost|SD|SDStorageClass)
+        if ($class -match '(?i)^(SDHost|SD|SDStorageClass)$' -or
+            $name -match '(?i)SD Host Controller|Card Reader|Cardreader|Secure Digital|SD/MMC|MMC/SD|Memory Card|UHS[- ]?[I1]|ExpressCard|Multi[- ]Card') {
+            $category = 'SD / Memory Card Reader'
+        } elseif ($class -match '(?i)^(Printer|PrintQueue)$' -or
+            $name -match '(?i)Printer|Print Queue|Microsoft Print to PDF|Microsoft XPS Document Writer') {
+            $category = 'Printer / Print Queue'
+        } elseif ($name -match '(?i)Thunderbolt|USB4') {
+            $category = 'Thunderbolt / USB4'
+        } elseif ($class -match '(?i)^Camera$' -or
+            $name -match '(?i)Webcam|Integrated Camera|IR Camera|Front Camera|Rear Camera|USB Camera|Camera Module') {
+            $category = 'Camera'
+        } elseif ($name -match '(?i)Microphone|Mic Array|Mic In|Mic Device') {
+            $category = 'Microphone / Capture Endpoint'
+        }
+
+        if (-not $category) { continue }
+
+        $wasEnabled = if ($pnpCodes.ContainsKey($instanceId)) {
+            $pnpCodes[$instanceId] -eq 0
+        } else {
+            [string]$device.Status -eq 'OK'
+        }
+
+        if ($wasEnabled) {
+            $deviceCandidates += [pscustomobject]@{
+                InstanceId = $instanceId
+                FriendlyName = $name
+                Class = $class
+                Category = $category
+                WasEnabled = $true
+            }
+            $knownDeviceIds[$instanceId] = $true
+        }
+    }
+} catch {
+    Write-VainConnectivityLog ("Peripheral PnP device enumeration failed: " + $_.Exception.Message) 'WARN'
+}
+
+# Capture matching network interfaces while preserving ordinary wired adapters.
 $adapterCandidates = @()
 try {
     $adapterCandidates = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop |
@@ -267,7 +305,9 @@ $serviceNames = @(
     'RasMan', 'RasAuto', 'SstpSvc', 'IKEEXT', 'PolicyAgent', 'RemoteAccess',
     'SharedAccess', 'icssvc',
     'Spooler', 'Fax', 'PrintNotify', 'PrintWorkflowUserSvc',
-    'FrameServer', 'FrameServerMonitor'
+    'PrintDeviceConfigurationService', 'PrintScanBrokerService',
+    'FrameServer', 'FrameServerMonitor',
+    'TbtService', 'ThunderboltService'
 )
 $serviceCandidates = @()
 try {
@@ -375,490 +415,8 @@ foreach ($service in $pendingServices) {
 
 Write-VainConnectivityLog ("Lockdown finished: adapters={0}, PnP devices={1}, services={2}, warnings={3}" -f $disabledAdapters, $disabledDevices, $disabledServices, $failures)
 Write-VainConnectivityLog ('Restore command: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Restore')
-Write-VainConnectivityLog 'Driver binaries and DriverStore packages are preserved; only adapter devices and targeted services are disabled.'
-Write-VainConnectivityLog 'Wired network adapters and core Windows networking services were not targeted.'
-
-if ($failures -gt 0) {
-    Write-VainConnectivityLog ("Some targets could not be disabled. Review $logFile") 'WARN'
-    exit 1
-}
-
-exit 0
- -or
-            $name -match '(?i)SD Host Controller|Card Reader|Cardreader|Secure Digital|SD/MMC|MMC/SD|Memory Card|UHS[- ]?[I1]|ExpressCard|Multi[- ]Card') {
-            $category = 'SD / Memory Card Reader'
-        } elseif ($class -match '(?i)^(Printer|PrintQueue)
-$adapterCandidates = @()
-try {
-    $adapterCandidates = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop |
-        Where-Object {
-            $identityText = ([string]$_.Name) + ' ' + ([string]$_.InterfaceDescription)
-            $identityText -match '(?i)Wi-?Fi|Wireless|WLAN|802\.11|WAN Miniport|WWAN|Mobile Broadband|Cellular|LTE|Bluetooth|Personal Area Network|\bPAN\b'
-        } |
-        Where-Object { [string]$_.Status -notin @('Disabled', 'Not Present') } |
-        ForEach-Object {
-            $guid = [string]$_.InterfaceGuid
-            if ($guid -and -not $knownAdapterIds.ContainsKey($guid)) {
-                $knownAdapterIds[$guid] = $true
-                [pscustomobject]@{
-                    Name = [string]$_.Name
-                    InterfaceGuid = $guid
-                    InterfaceDescription = [string]$_.InterfaceDescription
-                    Status = [string]$_.Status
-                    WasEnabled = $true
-                }
-            }
-        })
-} catch {
-    Write-VainConnectivityLog ("Network adapter enumeration failed: " + $_.Exception.Message) 'WARN'
-}
-
-# WLAN, cellular/WWAN, Bluetooth and remote-access/VPN services only.
-# Core TCP/IP, DHCP, DNS, NLA, Base Filtering Engine and firewall services remain enabled.
-$serviceNames = @(
-    'WlanSvc', 'WwanSvc',
-    'bthserv', 'BTAGService', 'BthAvctpSvc', 'A2dpSvc', 'BluetoothUserService',
-    'RasMan', 'RasAuto', 'SstpSvc', 'IKEEXT', 'PolicyAgent', 'RemoteAccess',
-    'SharedAccess', 'icssvc'
-)
-$serviceCandidates = @()
-try {
-    $allServices = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
-    foreach ($service in $allServices) {
-        $isNamedTarget = $serviceNames -contains [string]$service.Name
-        $isBluetoothUserService = [string]$service.Name -like 'BluetoothUserService_*'
-        if (($isNamedTarget -or $isBluetoothUserService) -and -not $knownServiceNames.ContainsKey([string]$service.Name)) {
-            $serviceCandidates += [pscustomobject]@{
-                Name = [string]$service.Name
-                DisplayName = [string]$service.DisplayName
-                StartMode = [string]$service.StartMode
-                State = [string]$service.State
-            }
-            $knownServiceNames[[string]$service.Name] = $true
-        }
-    }
-} catch {
-    Write-VainConnectivityLog ("Service enumeration failed: " + $_.Exception.Message) 'WARN'
-}
-
-# Merge only new entries into the original snapshot, then flush it before changes.
-$state.Devices = @(@($state.Devices) + $deviceCandidates)
-$state.Adapters = @(@($state.Adapters) + $adapterCandidates)
-$state.Services = @(@($state.Services) + $serviceCandidates)
-try {
-    Save-VainConnectivityState -State $state
-} catch {
-    Write-VainConnectivityLog ("Could not save restore state; refusing to disable connectivity: " + $_.Exception.Message) 'ERROR'
-    exit 1
-}
-
-$failures = 0
-$disabledDevices = 0
-$disabledAdapters = 0
-$disabledServices = 0
-
-foreach ($adapter in $adapterCandidates) {
-    try {
-        Disable-NetAdapter -Name $adapter.Name -IncludeHidden -Confirm:$false -ErrorAction Stop | Out-Null
-        $disabledAdapters++
-        Write-VainConnectivityLog ("Disabled network adapter: {0} ({1})" -f $adapter.Name, $adapter.InterfaceDescription)
-    } catch {
-        $failures++
-        Write-VainConnectivityLog ("Could not disable network adapter {0}: {1}" -f $adapter.Name, $_.Exception.Message) 'WARN'
-    }
-}
-
-foreach ($device in $deviceCandidates) {
-    try {
-        Disable-PnpDevice -InstanceId $device.InstanceId -Confirm:$false -ErrorAction Stop | Out-Null
-        $disabledDevices++
-        Write-VainConnectivityLog ("Disabled {0} PnP device: {1}" -f $device.Category, $device.FriendlyName)
-    } catch {
-        $failures++
-        Write-VainConnectivityLog ("Could not disable PnP device {0}: {1}" -f $device.FriendlyName, $_.Exception.Message) 'WARN'
-    }
-}
-
-# Disable startup first, then stop only the named services. Do not force-stop
-# unrelated dependent services (for example, Windows Connection Manager).
-foreach ($service in $serviceCandidates) {
-    try {
-        Set-Service -Name $service.Name -StartupType Disabled -ErrorAction Stop
-    } catch {
-        $failures++
-        Write-VainConnectivityLog ("Could not disable service startup for {0}: {1}" -f $service.Name, $_.Exception.Message) 'WARN'
-    }
-}
-
-$pendingServices = @($serviceCandidates)
-for ($pass = 1; $pass -le 3 -and $pendingServices.Count -gt 0; $pass++) {
-    $nextPendingServices = @()
-    foreach ($service in $pendingServices) {
-        try {
-            $serviceController = Get-Service -Name $service.Name -ErrorAction Stop
-            if ($serviceController.Status -ne 'Stopped') {
-                Stop-Service -Name $service.Name -ErrorAction Stop
-                $serviceController.Refresh()
-                $serviceController.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(5))
-            }
-            $disabledServices++
-            Write-VainConnectivityLog ("Disabled service: {0} ({1})" -f $service.Name, $service.DisplayName)
-        } catch {
-            $current = Get-Service -Name $service.Name -ErrorAction SilentlyContinue
-            if ($current -and $current.Status -eq 'Stopped') {
-                $disabledServices++
-                Write-VainConnectivityLog ("Stopped service: {0} ({1})" -f $service.Name, $service.DisplayName)
-            } else {
-                $nextPendingServices += $service
-            }
-        }
-    }
-    $pendingServices = @($nextPendingServices)
-    if ($pendingServices.Count -gt 0) { Start-Sleep -Milliseconds 250 }
-}
-
-foreach ($service in $pendingServices) {
-    $failures++
-    $current = Get-Service -Name $service.Name -ErrorAction SilentlyContinue
-    $currentState = if ($current) { [string]$current.Status } else { 'Missing' }
-    Write-VainConnectivityLog ("Could not stop targeted service {0}; current state: {1}. It was not force-stopped." -f $service.Name, $currentState) 'WARN'
-}
-
-Write-VainConnectivityLog ("Lockdown finished: adapters={0}, PnP devices={1}, services={2}, warnings={3}" -f $disabledAdapters, $disabledDevices, $disabledServices, $failures)
-Write-VainConnectivityLog ('Restore command: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Restore')
-Write-VainConnectivityLog 'Driver binaries and DriverStore packages are preserved; only adapter devices and targeted services are disabled.'
-Write-VainConnectivityLog 'Wired network adapters and core Windows networking services were not targeted.'
-
-if ($failures -gt 0) {
-    Write-VainConnectivityLog ("Some targets could not be disabled. Review $logFile") 'WARN'
-    exit 1
-}
-
-exit 0
- -or
-            $name -match '(?i)Printer|Print Queue|Microsoft Print to PDF|Microsoft XPS Document Writer') {
-            $category = 'Printer / Print Queue'
-        } elseif ($name -match '(?i)Thunderbolt|USB4') {
-            $category = 'Thunderbolt / USB4'
-        } elseif ($class -match '(?i)^Camera
-$adapterCandidates = @()
-try {
-    $adapterCandidates = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop |
-        Where-Object {
-            $identityText = ([string]$_.Name) + ' ' + ([string]$_.InterfaceDescription)
-            $identityText -match '(?i)Wi-?Fi|Wireless|WLAN|802\.11|WAN Miniport|WWAN|Mobile Broadband|Cellular|LTE|Bluetooth|Personal Area Network|\bPAN\b'
-        } |
-        Where-Object { [string]$_.Status -notin @('Disabled', 'Not Present') } |
-        ForEach-Object {
-            $guid = [string]$_.InterfaceGuid
-            if ($guid -and -not $knownAdapterIds.ContainsKey($guid)) {
-                $knownAdapterIds[$guid] = $true
-                [pscustomobject]@{
-                    Name = [string]$_.Name
-                    InterfaceGuid = $guid
-                    InterfaceDescription = [string]$_.InterfaceDescription
-                    Status = [string]$_.Status
-                    WasEnabled = $true
-                }
-            }
-        })
-} catch {
-    Write-VainConnectivityLog ("Network adapter enumeration failed: " + $_.Exception.Message) 'WARN'
-}
-
-# WLAN, cellular/WWAN, Bluetooth and remote-access/VPN services only.
-# Core TCP/IP, DHCP, DNS, NLA, Base Filtering Engine and firewall services remain enabled.
-$serviceNames = @(
-    'WlanSvc', 'WwanSvc',
-    'bthserv', 'BTAGService', 'BthAvctpSvc', 'A2dpSvc', 'BluetoothUserService',
-    'RasMan', 'RasAuto', 'SstpSvc', 'IKEEXT', 'PolicyAgent', 'RemoteAccess',
-    'SharedAccess', 'icssvc'
-)
-$serviceCandidates = @()
-try {
-    $allServices = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
-    foreach ($service in $allServices) {
-        $isNamedTarget = $serviceNames -contains [string]$service.Name
-        $isBluetoothUserService = [string]$service.Name -like 'BluetoothUserService_*'
-        if (($isNamedTarget -or $isBluetoothUserService) -and -not $knownServiceNames.ContainsKey([string]$service.Name)) {
-            $serviceCandidates += [pscustomobject]@{
-                Name = [string]$service.Name
-                DisplayName = [string]$service.DisplayName
-                StartMode = [string]$service.StartMode
-                State = [string]$service.State
-            }
-            $knownServiceNames[[string]$service.Name] = $true
-        }
-    }
-} catch {
-    Write-VainConnectivityLog ("Service enumeration failed: " + $_.Exception.Message) 'WARN'
-}
-
-# Merge only new entries into the original snapshot, then flush it before changes.
-$state.Devices = @(@($state.Devices) + $deviceCandidates)
-$state.Adapters = @(@($state.Adapters) + $adapterCandidates)
-$state.Services = @(@($state.Services) + $serviceCandidates)
-try {
-    Save-VainConnectivityState -State $state
-} catch {
-    Write-VainConnectivityLog ("Could not save restore state; refusing to disable connectivity: " + $_.Exception.Message) 'ERROR'
-    exit 1
-}
-
-$failures = 0
-$disabledDevices = 0
-$disabledAdapters = 0
-$disabledServices = 0
-
-foreach ($adapter in $adapterCandidates) {
-    try {
-        Disable-NetAdapter -Name $adapter.Name -IncludeHidden -Confirm:$false -ErrorAction Stop | Out-Null
-        $disabledAdapters++
-        Write-VainConnectivityLog ("Disabled network adapter: {0} ({1})" -f $adapter.Name, $adapter.InterfaceDescription)
-    } catch {
-        $failures++
-        Write-VainConnectivityLog ("Could not disable network adapter {0}: {1}" -f $adapter.Name, $_.Exception.Message) 'WARN'
-    }
-}
-
-foreach ($device in $deviceCandidates) {
-    try {
-        Disable-PnpDevice -InstanceId $device.InstanceId -Confirm:$false -ErrorAction Stop | Out-Null
-        $disabledDevices++
-        Write-VainConnectivityLog ("Disabled {0} PnP device: {1}" -f $device.Category, $device.FriendlyName)
-    } catch {
-        $failures++
-        Write-VainConnectivityLog ("Could not disable PnP device {0}: {1}" -f $device.FriendlyName, $_.Exception.Message) 'WARN'
-    }
-}
-
-# Disable startup first, then stop only the named services. Do not force-stop
-# unrelated dependent services (for example, Windows Connection Manager).
-foreach ($service in $serviceCandidates) {
-    try {
-        Set-Service -Name $service.Name -StartupType Disabled -ErrorAction Stop
-    } catch {
-        $failures++
-        Write-VainConnectivityLog ("Could not disable service startup for {0}: {1}" -f $service.Name, $_.Exception.Message) 'WARN'
-    }
-}
-
-$pendingServices = @($serviceCandidates)
-for ($pass = 1; $pass -le 3 -and $pendingServices.Count -gt 0; $pass++) {
-    $nextPendingServices = @()
-    foreach ($service in $pendingServices) {
-        try {
-            $serviceController = Get-Service -Name $service.Name -ErrorAction Stop
-            if ($serviceController.Status -ne 'Stopped') {
-                Stop-Service -Name $service.Name -ErrorAction Stop
-                $serviceController.Refresh()
-                $serviceController.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(5))
-            }
-            $disabledServices++
-            Write-VainConnectivityLog ("Disabled service: {0} ({1})" -f $service.Name, $service.DisplayName)
-        } catch {
-            $current = Get-Service -Name $service.Name -ErrorAction SilentlyContinue
-            if ($current -and $current.Status -eq 'Stopped') {
-                $disabledServices++
-                Write-VainConnectivityLog ("Stopped service: {0} ({1})" -f $service.Name, $service.DisplayName)
-            } else {
-                $nextPendingServices += $service
-            }
-        }
-    }
-    $pendingServices = @($nextPendingServices)
-    if ($pendingServices.Count -gt 0) { Start-Sleep -Milliseconds 250 }
-}
-
-foreach ($service in $pendingServices) {
-    $failures++
-    $current = Get-Service -Name $service.Name -ErrorAction SilentlyContinue
-    $currentState = if ($current) { [string]$current.Status } else { 'Missing' }
-    Write-VainConnectivityLog ("Could not stop targeted service {0}; current state: {1}. It was not force-stopped." -f $service.Name, $currentState) 'WARN'
-}
-
-Write-VainConnectivityLog ("Lockdown finished: adapters={0}, PnP devices={1}, services={2}, warnings={3}" -f $disabledAdapters, $disabledDevices, $disabledServices, $failures)
-Write-VainConnectivityLog ('Restore command: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Restore')
-Write-VainConnectivityLog 'Driver binaries and DriverStore packages are preserved; only adapter devices and targeted services are disabled.'
-Write-VainConnectivityLog 'Wired network adapters and core Windows networking services were not targeted.'
-
-if ($failures -gt 0) {
-    Write-VainConnectivityLog ("Some targets could not be disabled. Review $logFile") 'WARN'
-    exit 1
-}
-
-exit 0
- -or
-            $name -match '(?i)Webcam|Integrated Camera|IR Camera|Front Camera|Rear Camera|USB Camera|Camera Module') {
-            $category = 'Camera'
-        } elseif ($name -match '(?i)Microphone|Mic Array|\bMic\b') {
-            $category = 'Microphone / Capture Endpoint'
-        }
-
-        if (-not $category) { continue }
-
-        $wasEnabled = if ($pnpCodes.ContainsKey($instanceId)) {
-            $pnpCodes[$instanceId] -eq 0
-        } else {
-            [string]$device.Status -eq 'OK'
-        }
-
-        if ($wasEnabled) {
-            $deviceCandidates += [pscustomobject]@{
-                InstanceId = $instanceId
-                FriendlyName = $name
-                Class = $class
-                Category = $category
-                WasEnabled = $true
-            }
-            $knownDeviceIds[$instanceId] = $true
-        }
-    }
-} catch {
-    Write-VainConnectivityLog ("Peripheral PnP device enumeration failed: " + $_.Exception.Message) 'WARN'
-}
-
-# Capture matching network interfaces while preserving ordinary wired adapters.
-$adapterCandidates = @()
-try {
-    $adapterCandidates = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop |
-        Where-Object {
-            $identityText = ([string]$_.Name) + ' ' + ([string]$_.InterfaceDescription)
-            $identityText -match '(?i)Wi-?Fi|Wireless|WLAN|802\.11|WAN Miniport|WWAN|Mobile Broadband|Cellular|LTE|Bluetooth|Personal Area Network|\bPAN\b'
-        } |
-        Where-Object { [string]$_.Status -notin @('Disabled', 'Not Present') } |
-        ForEach-Object {
-            $guid = [string]$_.InterfaceGuid
-            if ($guid -and -not $knownAdapterIds.ContainsKey($guid)) {
-                $knownAdapterIds[$guid] = $true
-                [pscustomobject]@{
-                    Name = [string]$_.Name
-                    InterfaceGuid = $guid
-                    InterfaceDescription = [string]$_.InterfaceDescription
-                    Status = [string]$_.Status
-                    WasEnabled = $true
-                }
-            }
-        })
-} catch {
-    Write-VainConnectivityLog ("Network adapter enumeration failed: " + $_.Exception.Message) 'WARN'
-}
-
-# WLAN, cellular/WWAN, Bluetooth and remote-access/VPN services only.
-# Core TCP/IP, DHCP, DNS, NLA, Base Filtering Engine and firewall services remain enabled.
-$serviceNames = @(
-    'WlanSvc', 'WwanSvc',
-    'bthserv', 'BTAGService', 'BthAvctpSvc', 'A2dpSvc', 'BluetoothUserService',
-    'RasMan', 'RasAuto', 'SstpSvc', 'IKEEXT', 'PolicyAgent', 'RemoteAccess',
-    'SharedAccess', 'icssvc'
-)
-$serviceCandidates = @()
-try {
-    $allServices = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
-    foreach ($service in $allServices) {
-        $isNamedTarget = $serviceNames -contains [string]$service.Name
-        $isBluetoothUserService = [string]$service.Name -like 'BluetoothUserService_*'
-        if (($isNamedTarget -or $isBluetoothUserService) -and -not $knownServiceNames.ContainsKey([string]$service.Name)) {
-            $serviceCandidates += [pscustomobject]@{
-                Name = [string]$service.Name
-                DisplayName = [string]$service.DisplayName
-                StartMode = [string]$service.StartMode
-                State = [string]$service.State
-            }
-            $knownServiceNames[[string]$service.Name] = $true
-        }
-    }
-} catch {
-    Write-VainConnectivityLog ("Service enumeration failed: " + $_.Exception.Message) 'WARN'
-}
-
-# Merge only new entries into the original snapshot, then flush it before changes.
-$state.Devices = @(@($state.Devices) + $deviceCandidates)
-$state.Adapters = @(@($state.Adapters) + $adapterCandidates)
-$state.Services = @(@($state.Services) + $serviceCandidates)
-try {
-    Save-VainConnectivityState -State $state
-} catch {
-    Write-VainConnectivityLog ("Could not save restore state; refusing to disable connectivity: " + $_.Exception.Message) 'ERROR'
-    exit 1
-}
-
-$failures = 0
-$disabledDevices = 0
-$disabledAdapters = 0
-$disabledServices = 0
-
-foreach ($adapter in $adapterCandidates) {
-    try {
-        Disable-NetAdapter -Name $adapter.Name -IncludeHidden -Confirm:$false -ErrorAction Stop | Out-Null
-        $disabledAdapters++
-        Write-VainConnectivityLog ("Disabled network adapter: {0} ({1})" -f $adapter.Name, $adapter.InterfaceDescription)
-    } catch {
-        $failures++
-        Write-VainConnectivityLog ("Could not disable network adapter {0}: {1}" -f $adapter.Name, $_.Exception.Message) 'WARN'
-    }
-}
-
-foreach ($device in $deviceCandidates) {
-    try {
-        Disable-PnpDevice -InstanceId $device.InstanceId -Confirm:$false -ErrorAction Stop | Out-Null
-        $disabledDevices++
-        Write-VainConnectivityLog ("Disabled {0} PnP device: {1}" -f $device.Category, $device.FriendlyName)
-    } catch {
-        $failures++
-        Write-VainConnectivityLog ("Could not disable PnP device {0}: {1}" -f $device.FriendlyName, $_.Exception.Message) 'WARN'
-    }
-}
-
-# Disable startup first, then stop only the named services. Do not force-stop
-# unrelated dependent services (for example, Windows Connection Manager).
-foreach ($service in $serviceCandidates) {
-    try {
-        Set-Service -Name $service.Name -StartupType Disabled -ErrorAction Stop
-    } catch {
-        $failures++
-        Write-VainConnectivityLog ("Could not disable service startup for {0}: {1}" -f $service.Name, $_.Exception.Message) 'WARN'
-    }
-}
-
-$pendingServices = @($serviceCandidates)
-for ($pass = 1; $pass -le 3 -and $pendingServices.Count -gt 0; $pass++) {
-    $nextPendingServices = @()
-    foreach ($service in $pendingServices) {
-        try {
-            $serviceController = Get-Service -Name $service.Name -ErrorAction Stop
-            if ($serviceController.Status -ne 'Stopped') {
-                Stop-Service -Name $service.Name -ErrorAction Stop
-                $serviceController.Refresh()
-                $serviceController.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(5))
-            }
-            $disabledServices++
-            Write-VainConnectivityLog ("Disabled service: {0} ({1})" -f $service.Name, $service.DisplayName)
-        } catch {
-            $current = Get-Service -Name $service.Name -ErrorAction SilentlyContinue
-            if ($current -and $current.Status -eq 'Stopped') {
-                $disabledServices++
-                Write-VainConnectivityLog ("Stopped service: {0} ({1})" -f $service.Name, $service.DisplayName)
-            } else {
-                $nextPendingServices += $service
-            }
-        }
-    }
-    $pendingServices = @($nextPendingServices)
-    if ($pendingServices.Count -gt 0) { Start-Sleep -Milliseconds 250 }
-}
-
-foreach ($service in $pendingServices) {
-    $failures++
-    $current = Get-Service -Name $service.Name -ErrorAction SilentlyContinue
-    $currentState = if ($current) { [string]$current.Status } else { 'Missing' }
-    Write-VainConnectivityLog ("Could not stop targeted service {0}; current state: {1}. It was not force-stopped." -f $service.Name, $currentState) 'WARN'
-}
-
-Write-VainConnectivityLog ("Lockdown finished: adapters={0}, PnP devices={1}, services={2}, warnings={3}" -f $disabledAdapters, $disabledDevices, $disabledServices, $failures)
-Write-VainConnectivityLog ('Restore command: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Restore')
-Write-VainConnectivityLog 'Driver binaries and DriverStore packages are preserved; only adapter devices and targeted services are disabled.'
-Write-VainConnectivityLog 'Wired network adapters and core Windows networking services were not targeted.'
+Write-VainConnectivityLog 'Driver binaries and DriverStore packages are preserved; targeted PnP devices are disabled, not uninstalled.'
+Write-VainConnectivityLog 'Wired network adapters, USB controllers and ordinary USB devices are preserved; speaker and playback endpoints and core audio services are preserved. Core Windows networking services remain enabled.'
 
 if ($failures -gt 0) {
     Write-VainConnectivityLog ("Some targets could not be disabled. Review $logFile") 'WARN'
