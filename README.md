@@ -336,5 +336,6 @@ python -m unittest discover -s tests -v
 - Source: [VAIN Playbook 12-finalize.yml](https://github.com/flashhez/Vain-Playbook/blob/df70492bafc522c6adbfa1f077ec2e26d43cb038/Configuration/vain/12-finalize.yml).
 - The script requests Administrator elevation through UAC when launched normally. Approve UAC while signed in to the Windows account whose per-user Vain settings and Desktop shortcut should be configured.
 - It configures file associations, rebuilds performance counters, installs Vain Tools through the official updater, applies Vain Governor and Thread Director registry rules, configures Vain Tools preferences, creates Start Menu shortcuts and a **Vain Toolbox** Desktop shortcut, and registers Vain Tools at startup.
+- It also applies the five machine-wide OEM identity values from [VAIN_OEM_Apply.reg](VAIN_OEM_Apply.reg): Model `VAIN`, Manufacturer `Flashhez`, SupportURL `https://vain.zone`, EditionSubVersion `VAIN`, and RegisteredOrganization `VAIN`. These are issued as `reg.exe add` commands so the batch remains self-contained.
 - **Cleanup warning:** the final stage removes `%SystemDrive%\PerfLogs` and `%SystemDrive%\inetpub` when present, deletes files under `%WINDIR%\Temp`, deletes all Volume Shadow Copies, and clears Windows event logs. Review those actions before running.
 
