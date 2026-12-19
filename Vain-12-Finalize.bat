@@ -257,20 +257,39 @@ if errorlevel 1 (
     exit /b 1
 )
 
-:: Add Vain Tools to machine startup
-powershell.exe -NoLogo -NoProfile -Command "$value=[char]34+'C:\Program Files\vain\Vain Tools.exe'+[char]34; & reg.exe add 'HKLM\Software\Microsoft\Windows\CurrentVersion\Run' /v 'Vain Tools' /t REG_SZ /d $value /f | Out-Null"
+:: Register Vain Tools in Task Scheduler for the current interactive user.
+:: RunLevel Highest sets "Run with highest privileges".
+echo.
+echo [8/10] Registering Vain Tools in Task Scheduler with highest privileges...
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $exe=Join-Path $env:ProgramFiles 'vain\Vain Tools.exe'; if(-not (Test-Path -LiteralPath $exe)){throw ('Vain Tools executable not found: '+$exe)}; $identity=[System.Security.Principal.WindowsIdentity]::GetCurrent().Name; $dir=Split-Path -Path $exe -Parent; $action=New-ScheduledTaskAction -Execute $exe -WorkingDirectory $dir; $trigger=New-ScheduledTaskTrigger -AtLogOn -User $identity; $principal=New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Highest; $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew; Register-ScheduledTask -TaskName 'Vain Tools' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Launch Vain Tools at user logon with highest available privileges.' -Force | Out-Null; $task=Get-ScheduledTask -TaskName 'Vain Tools' -ErrorAction Stop; if($task.Principal.RunLevel -ne 'Highest'){throw 'Task verification failed: RunLevel is not Highest.'}; if($task.Principal.LogonType -notin @('Interactive','InteractiveToken')){throw ('Task verification failed: unexpected logon type '+$task.Principal.LogonType)}; Write-Host ('Registered Vain Tools logon task for '+$identity+' (Highest privileges).')"
+if errorlevel 1 (
+    echo [ERROR] Could not register or verify the Vain Tools scheduled task.
+    pause
+    exit /b 1
+)
 
 :: Cleanup
 echo.
-echo [8/9] Cleaning up (this removes all shadow copies and clears all event logs)...
+echo [9/10] Cleaning up (this removes all shadow copies and clears all event logs)...
 if exist "%SystemDrive%\PerfLogs" rmdir /s /q "%SystemDrive%\PerfLogs"
 if exist "%SystemDrive%\inetpub" rmdir /s /q "%SystemDrive%\inetpub"
 del /f /s /q "%WINDIR%\Temp\*" >nul 2>&1
 vssadmin.exe delete shadows /all /quiet >nul 2>&1
 for /f "delims=" %%i in ('wevtutil.exe el 2^>nul') do wevtutil.exe cl "%%i" >nul 2>&1
 
+:: Restart Windows Explorer after installation/configuration, then launch Vain Tools immediately.
 echo.
-echo [9/9] Finalization commands completed.
+echo [10/10] Restarting Windows Explorer and launching Vain Tools...
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $explorers=Get-Process -Name explorer -ErrorAction SilentlyContinue; if($explorers){$explorers | Stop-Process -Force; $explorers | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue}; Start-Sleep -Seconds 2; Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe'); Start-Sleep -Seconds 4; Start-ScheduledTask -TaskName 'Vain Tools' -ErrorAction Stop; Start-Sleep -Seconds 2; $info=Get-ScheduledTaskInfo -TaskName 'Vain Tools' -ErrorAction Stop; Write-Host ('Vain Tools task launched. Last task result: '+$info.LastTaskResult)"
+if errorlevel 1 (
+    echo [ERROR] Explorer restart or Vain Tools task launch failed.
+    echo [INFO] The scheduled logon task may still be configured. Check Task Scheduler Library - Vain Tools.
+    pause
+    exit /b 1
+)
+
+echo.
+echo [10/10] Finalization commands completed.
 echo.
 pause
 endlocal
