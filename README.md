@@ -399,6 +399,16 @@ python -m unittest discover -s tests -v
 - **Cleanup warning:** the final stage removes `%SystemDrive%\PerfLogs` and `%SystemDrive%\inetpub` when present, deletes files under `%WINDIR%\Temp`, deletes all Volume Shadow Copies, and clears Windows event logs. This can remove restore points and useful diagnostic history.
 - Run from a normal desktop session and approve UAC with the intended user account. Some registry or device settings can be rejected by Windows on particular builds or protected devices; the helper reports failures where possible. The batch has been statically checked against its repository assets, but it has not been executed on a live Windows installation in this session.
 
+#### Finalization reliability and driver/compression behavior
+
+- Power-plan imports verify the pinned `vain.pow` Git-blob SHA-1 before calling `powercfg`; import failures include the native exit code and diagnostic output. A stale or corrupted local `vain.pow` is re-downloaded and verified before configuration proceeds.
+- PowerShell confirmation prompts are disabled for the helper's scripted operations. Start-menu CloudStore cleanup explicitly uses recursive, forced, noninteractive deletion, fixing the previous child-key confirmation prompt.
+- Lock-screen conversion selects the one-parameter WinRT `AsTask` overloads and supplies explicit one-element argument arrays, avoiding reflection parameter-count mismatches.
+- MobSync disablement now uses a temporary local-Administrators-only permission grant, attempts the rename, and restores the original owner plus inherited ACL on the renamed file. It deliberately does **not** grant `Everyone` full control, which would expose a Windows system binary to modification by every local account. Windows Resource Protection or an in-use file can still prevent the rename.
+- Driver handling removes only `Zone.Identifier` (Mark-of-the-Web) metadata from driver package files already in the Windows driver locations. It does not force-load drivers, disable signature enforcement, turn off kernel Code Integrity, or bypass the vulnerable-driver blocklist. A driver rejected by Windows needs a compatible, properly signed vendor package.
+- The script enables Windows `CompactOS:always`, the supported OS-aware method for compressing Windows binaries. It does not recursively force LZX compression over protected system files; that can interfere with servicing, updates, boot and performance. CompactOS status is queried after the operation.
+
+
 
 
 ## Flash VAIN maximum-performance batch conversion
