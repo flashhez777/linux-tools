@@ -154,10 +154,17 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_peripheral_lockdown_targets_sd_printers_thunderbolt_microphones_and_cameras(self):
         for token in ("SDHost", "Card Reader", "Secure Digital", "PrintQueue", "Printer", "Thunderbolt", "USB4", "Microphone", "Webcam", "Camera"):
             self.assertIn(token, self.connectivity)
+        for category in ("SD / Memory Card Reader", "Printer / Print Queue", "Thunderbolt / USB4", "Microphone / Capture Endpoint", "$category = 'Camera'"):
+            self.assertIn(category, self.connectivity)
 
     def test_peripheral_lockdown_disables_print_fax_and_camera_services(self):
         for service in ("Spooler", "Fax", "PrintNotify", "PrintWorkflowUserSvc", "FrameServer", "FrameServerMonitor"):
             self.assertIn(service, self.connectivity)
+
+    def test_peripheral_lockdown_includes_per_user_print_workflow_services(self):
+        self.assertIn("PrintWorkflowUserSvc_*", self.connectivity)
+        self.assertIn("Spooler", self.connectivity)
+        self.assertIn("Fax", self.connectivity)
 
     def test_peripheral_lockdown_preserves_usb_audio_and_driver_packages(self):
         for token in ("USB controllers and ordinary USB devices are preserved", "speaker and playback endpoints are preserved", "DriverStore packages are preserved"):
