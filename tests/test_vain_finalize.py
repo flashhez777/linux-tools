@@ -76,7 +76,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), self.bat.index("Disabling WLAN, WAN and Bluetooth"))
 
     def test_connectivity_lockdown_targets_wireless_wwan_wan_miniports_and_bluetooth(self):
-        for token in ("Wi-Fi", "Wireless", "WAN Miniport", "WWAN", "Mobile Broadband", "Bluetooth"):
+        for token in ("Wi-?Fi", "Wireless", "WAN Miniport", "WWAN", "Mobile Broadband", "Bluetooth"):
             self.assertIn(token, self.connectivity)
         self.assertIn("Get-PnpDevice -Class Net", self.connectivity)
         self.assertIn("Get-PnpDevice -Class Bluetooth", self.connectivity)
