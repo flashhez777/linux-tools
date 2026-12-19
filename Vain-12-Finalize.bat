@@ -35,9 +35,38 @@ echo ============================================================
 echo  VAIN PLAYBOOK - 12 FINALIZE
 echo ============================================================
 
+:: Apply VAIN_OEM_Apply.reg (equivalent registry commands)
+echo.
+echo [1/9] Applying VAIN OEM identity settings...
+reg.exe add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation" /v "Model" /t REG_SZ /d "VAIN" /f >nul
+if errorlevel 1 (
+    echo [ERROR] Failed to set OEMInformation Model.
+    exit /b 1
+)
+reg.exe add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation" /v "Manufacturer" /t REG_SZ /d "Flashhez" /f >nul
+if errorlevel 1 (
+    echo [ERROR] Failed to set OEMInformation Manufacturer.
+    exit /b 1
+)
+reg.exe add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation" /v "SupportURL" /t REG_SZ /d "https://vain.zone" /f >nul
+if errorlevel 1 (
+    echo [ERROR] Failed to set OEMInformation SupportURL.
+    exit /b 1
+)
+reg.exe add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v "EditionSubVersion" /t REG_SZ /d "VAIN" /f >nul
+if errorlevel 1 (
+    echo [ERROR] Failed to set EditionSubVersion.
+    exit /b 1
+)
+reg.exe add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v "RegisteredOrganization" /t REG_SZ /d "VAIN" /f >nul
+if errorlevel 1 (
+    echo [ERROR] Failed to set RegisteredOrganization.
+    exit /b 1
+)
+
 :: Configure File Associations
 echo.
-echo [1/8] Setting file associations...
+echo [2/9] Setting file associations...
 curl.exe -fL --retry 3 --silent --show-error "%FTA_URL%" -o "%FTA_FILE%"
 if errorlevel 1 (
     echo [ERROR] Could not download SetFileTypeAssociation.ps1. Aborting.
@@ -48,19 +77,19 @@ if errorlevel 1 echo [WARNING] File-association helper returned an error.
 
 :: Rebuild Perf Counters
 echo.
-echo [2/8] Rebuilding performance counters...
+echo [3/9] Rebuilding performance counters...
 lodctr.exe /r
 lodctr.exe /r
 winmgmt.exe /resyncperf
 
 :: Disable PrintScreen Snipping shortcut
 echo.
-echo [3/8] Applying keyboard setting...
+echo [4/9] Applying keyboard setting...
 reg.exe add "HKCU\Control Panel\Keyboard" /v "PrintScreenKeyForSnippingEnabled" /t REG_DWORD /d 0 /f >nul
 
 :: Install Vain Tools
 echo.
-echo [4/8] Downloading and installing Vain Tools...
+echo [5/9] Downloading and installing Vain Tools...
 curl.exe -fL --retry 3 --silent --show-error "%UPDATER_URL%" -o "%UPDATER_FILE%"
 if errorlevel 1 (
     echo [ERROR] Could not download VainUpdater.exe. Aborting.
@@ -70,7 +99,7 @@ start "" /wait "%UPDATER_FILE%" /silent
 
 :: Configure Vain Governor - disable boosting for listed background/system processes
 echo.
-echo [5/8] Applying Vain Governor process rules...
+echo [6/9] Applying Vain Governor process rules...
 for %%P in (
     "ApplicationFrameHost.exe"
     "audiodg.exe"
@@ -219,7 +248,7 @@ reg.exe add "HKCU\Software\VainGovernor\Settings" /v "TrayRefreshMs" /t REG_DWOR
 
 :: Create Start Menu shortcuts and an explicit Vain Toolbox Desktop shortcut
 echo.
-echo [6/8] Creating Vain shortcuts, including the Desktop shortcut...
+echo [7/9] Creating Vain shortcuts, including the Desktop shortcut...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $v=Join-Path $env:ProgramFiles 'vain'; $p=Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'; $d=[Environment]::GetFolderPath('Desktop'); $w=New-Object -ComObject WScript.Shell; foreach($n in @('Vain Toolbox','Vain Tools')) { $exe=Join-Path $v ($n+'.exe'); if(Test-Path -LiteralPath $exe) { $l=$w.CreateShortcut((Join-Path $p ($n+'.lnk'))); $l.TargetPath=$exe; $l.WorkingDirectory=$v; $l.Save() } }; $toolbox=Join-Path $v 'Vain Toolbox.exe'; if(!(Test-Path -LiteralPath $toolbox)) { throw ('Vain Toolbox executable was not found: '+$toolbox) }; $shortcut=$w.CreateShortcut((Join-Path $d 'Vain Toolbox.lnk')); $shortcut.TargetPath=$toolbox; $shortcut.WorkingDirectory=$v; $shortcut.Description='Vain Toolbox'; $shortcut.Save(); if(!(Test-Path -LiteralPath (Join-Path $d 'Vain Toolbox.lnk'))) { throw 'Failed to create Vain Toolbox Desktop shortcut.' }; Write-Host ('Created Desktop shortcut: '+(Join-Path $d 'Vain Toolbox.lnk'))"
 if errorlevel 1 (
     echo [ERROR] Could not create the Vain Toolbox Desktop shortcut.
@@ -233,7 +262,7 @@ powershell.exe -NoLogo -NoProfile -Command "$value=[char]34+'C:\Program Files\va
 
 :: Cleanup
 echo.
-echo [7/8] Cleaning up (this removes all shadow copies and clears all event logs)...
+echo [8/9] Cleaning up (this removes all shadow copies and clears all event logs)...
 if exist "%SystemDrive%\PerfLogs" rmdir /s /q "%SystemDrive%\PerfLogs"
 if exist "%SystemDrive%\inetpub" rmdir /s /q "%SystemDrive%\inetpub"
 del /f /s /q "%WINDIR%\Temp\*" >nul 2>&1
@@ -241,7 +270,7 @@ vssadmin.exe delete shadows /all /quiet >nul 2>&1
 for /f "delims=" %%i in ('wevtutil.exe el 2^>nul') do wevtutil.exe cl "%%i" >nul 2>&1
 
 echo.
-echo [8/8] Finalization commands completed.
+echo [9/9] Finalization commands completed.
 echo.
 pause
 endlocal
