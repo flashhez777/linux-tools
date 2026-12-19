@@ -28,7 +28,7 @@ function Save-VainConnectivityState {
     param($State)
     $tempFile = $stateFile + '.tmp'
     $json = $State | ConvertTo-Json -Depth 8
-    [IO.File]::WriteAllText($tempFile, $json, (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText($tempFile, $json, [System.Text.UTF8Encoding]::new($false))
     Move-Item -LiteralPath $tempFile -Destination $stateFile -Force
 }
 
