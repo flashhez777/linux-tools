@@ -399,6 +399,23 @@ python -m unittest discover -s tests -v
 - **Cleanup warning:** the final stage removes `%SystemDrive%\PerfLogs` and `%SystemDrive%\inetpub` when present, deletes files under `%WINDIR%\Temp`, deletes all Volume Shadow Copies, and clears Windows event logs. This can remove restore points and useful diagnostic history.
 - Run from a normal desktop session and approve UAC with the intended user account. Some registry or device settings can be rejected by Windows on particular builds or protected devices; the helper reports failures where possible. The batch has been statically checked against its repository assets, but it has not been executed on a live Windows installation in this session.
 
+#### Final WLAN/WAN/Bluetooth lockdown
+
+The finalization batch now runs `Executables/Disable-VainConnectivity.ps1` as stage **18/18**, after the installers, VainViewer download, shortcuts, scheduled-task registration, and Vain Tools launch are complete.
+
+- It disables matching Wi-Fi/WLAN and Wi-Fi Direct adapters, WWAN/cellular adapters, all detected WAN Miniport devices, Bluetooth PnP devices, and Bluetooth PAN network adapters.
+- It disables the related WLAN/WWAN, Bluetooth, Remote Access, RAS, SSTP and IPsec VPN services when present, including per-user Bluetooth service instances.
+- Ordinary wired network adapters and core Windows networking/firewall services (TCP/IP, DHCP, DNS, NLA, Base Filtering Engine and Windows Defender Firewall) are deliberately left enabled. WAN Miniport shutdown disables VPN, PPPoE and related WAN virtual networking functionality.
+- Before making changes, the helper saves original device, adapter, service-startup and running-state information to `%ProgramData%\Vain\ConnectivityLockdown\state.json`; its execution log is `connectivity.log`. Re-running the helper preserves the original snapshot.
+- **Restore connectivity:** run this from an elevated PowerShell prompt when the helper was staged under ProgramData:
+  ```powershell
+  & "$env:ProgramData\Vain\Assets\Disable-VainConnectivity.ps1" -Restore
+  ```
+  When the repository copy was used directly, run `.Executables\Disable-VainConnectivity.ps1 -Restore` from the repository root instead. Restoration re-enables only devices/adapters that were enabled before lockdown and returns captured services to their previous startup and running states.
+- The script does not delete `.sys`, `.inf`, `.cat` or DriverStore packages. PnP devices and their services are disabled while their signed driver files remain available for Windows servicing and restoration. Windows-protected devices or services can reject a change; those failures are written to the log.
+
+**Connectivity warning:** this final stage will disconnect Wi-Fi, Bluetooth networking, cellular broadband and WAN Miniport/VPN connections. Do not run the batch through a remote session that depends on one of those links. A wired adapter remains enabled by design.
+
 #### Finalization reliability and driver/compression behavior
 
 - Power-plan imports verify the pinned `vain.pow` Git-blob SHA-1 before calling `powercfg`; import failures include the native exit code and diagnostic output. A stale or corrupted local `vain.pow` is re-downloaded and verified before configuration proceeds.
