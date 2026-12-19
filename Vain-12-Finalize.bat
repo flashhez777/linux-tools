@@ -55,7 +55,7 @@ echo ============================================================
 
 :: Prepare VAIN Playbook assets from immutable revisions.
 echo.
-echo [1/16] Preparing VAIN assets...
+echo [1/17] Preparing VAIN assets...
 if not exist "%ASSET_DIR%" md "%ASSET_DIR%" >nul 2>&1
 for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat) do (
     if not exist "%ASSET_DIR%\%%F" (
@@ -90,13 +90,13 @@ if errorlevel 1 (
 
 :: Install common software from 03-apps.yml; no browser-choice branch is selected.
 echo.
-echo [2/16] Installing common VAIN applications and runtimes...
+echo [2/17] Installing common VAIN applications and runtimes...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%COMMON_APPS_HELPER%"
 if errorlevel 1 echo [WARNING] One or more common application installers reported an error.
 
 :: Apply 01-setup.yml, 06-performance.yml and common 03-apps.yml actions.
 echo.
-echo [3/16] Applying VAIN setup, performance and application configuration...
+echo [3/17] Applying VAIN setup, performance and application configuration...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONFIG_HELPER%" -AssetDirectory "%ASSET_DIR%" -WallpaperPath "%WALLPAPER_FILE%"
 if errorlevel 1 (
     echo [ERROR] VAIN configuration helper returned an error.
@@ -106,7 +106,7 @@ if errorlevel 1 (
 
 :: Install blank.ico and configure Explorer's blank icon and .pow import association.
 echo.
-echo [4/16] Installing VAIN Explorer icon and .pow association...
+echo [4/17] Installing VAIN Explorer icon and .pow association...
 copy /y "%BLANKICON_FILE%" "%SystemRoot%\System32\blank.ico" >nul
 if errorlevel 1 (
     echo [ERROR] Could not copy blank.ico into System32.
@@ -125,13 +125,13 @@ if errorlevel 1 (
 
 :: Import the requested RunAsTI context-menu extension.
 echo.
-echo [5/16] Importing RunAsTI context-menu commands...
+echo [5/17] Importing RunAsTI context-menu commands...
 reg.exe import "%RUNASTI_FILE%"
 if errorlevel 1 echo [WARNING] RunAsTi.reg did not import successfully.
 
 :: Apply VAIN OEM identity settings from VAIN_OEM_Apply.reg.
 echo.
-echo [8/16] Applying VAIN OEM identity settings...
+echo [8/17] Applying VAIN OEM identity settings...
 reg.exe add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation" /v "Model" /t REG_SZ /d "VAIN" /f >nul
 if errorlevel 1 (
     echo [ERROR] Failed to set OEMInformation Model.
@@ -160,7 +160,7 @@ if errorlevel 1 (
 
 :: Configure File Associations using the bundled playbook helper.
 echo.
-echo [6/16] Setting VAIN file associations...
+echo [6/17] Setting VAIN file associations...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%FTA_FILE%"
 if errorlevel 1 (
     echo [ERROR] SetFileTypeAssociation.ps1 returned an error.
@@ -170,25 +170,25 @@ if errorlevel 1 (
 
 :: Apply the existing windows-tools Notepad++ installation/configuration method.
 echo.
-echo [7/16] Installing and configuring Notepad++ using windows-tools method...
+echo [7/17] Installing and configuring Notepad++ using windows-tools method...
 call "%NPP_INSTALLER%"
 if errorlevel 1 echo [WARNING] Notepad++ installer/configuration returned an error.
 
 :: Rebuild Perf Counters
 echo.
-echo [9/16] Rebuilding performance counters...
+echo [9/17] Rebuilding performance counters...
 lodctr.exe /r
 lodctr.exe /r
 winmgmt.exe /resyncperf
 
 :: Disable PrintScreen Snipping shortcut
 echo.
-echo [10/16] Applying keyboard setting...
+echo [10/17] Applying keyboard setting...
 reg.exe add "HKCU\Control Panel\Keyboard" /v "PrintScreenKeyForSnippingEnabled" /t REG_DWORD /d 0 /f >nul
 
 :: Install Vain Tools
 echo.
-echo [11/16] Downloading and installing Vain Tools...
+echo [11/17] Downloading and installing Vain Tools...
 curl.exe -fL --retry 3 --silent --show-error "%UPDATER_URL%" -o "%UPDATER_FILE%"
 if errorlevel 1 (
     echo [ERROR] Could not download VainUpdater.exe. Aborting.
@@ -198,7 +198,7 @@ start "" /wait "%UPDATER_FILE%" /silent
 
 :: Configure Vain Governor - disable boosting for listed background/system processes
 echo.
-echo [12/16] Applying Vain Governor process rules...
+echo [12/17] Applying Vain Governor process rules...
 for %%P in (
     "ApplicationFrameHost.exe"
     "audiodg.exe"
@@ -347,7 +347,7 @@ reg.exe add "HKCU\Software\VainGovernor\Settings" /v "TrayRefreshMs" /t REG_DWOR
 
 :: Download VainViewer v1.0.2 and verify the publisher-provided release SHA-256.
 echo.
-echo [12/16] Installing VainViewer into C:\Program Files\vain...
+echo [13/17] Installing VainViewer into C:\Program Files\vain...
 curl.exe -fL --retry 3 --silent --show-error "%VAIN_VIEWER_URL%" -o "%VAIN_VIEWER_TEMP%"
 if errorlevel 1 (
     echo [ERROR] Could not download VainViewer v1.0.2.
@@ -362,7 +362,7 @@ if errorlevel 1 (
 :: Create Start Menu and Desktop links for Vain Tools, Vain Toolbox and Vain Viewer.
 :: This creates Vain Toolbox.lnk, Vain Tools.lnk and Vain Viewer.lnk on the Desktop.
 echo.
-echo [13/16] Creating Vain shortcuts, including Vain Viewer...
+echo [14/17] Creating Vain shortcuts, including Vain Viewer...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $v=$env:VAIN_DIR; $p=Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'; $d=[Environment]::GetFolderPath('Desktop'); $w=New-Object -ComObject WScript.Shell; $apps=@(@{Name='Vain Toolbox';File='Vain Toolbox.exe'},@{Name='Vain Tools';File='Vain Tools.exe'},@{Name='Vain Viewer';File='VainViewer.exe'}); foreach($app in $apps){$exe=Join-Path $v $app.File; if(!(Test-Path -LiteralPath $exe)){throw ('Application executable not found: '+$exe)}; foreach($folder in @($p,$d)){New-Item -Path $folder -ItemType Directory -Force | Out-Null; $link=$w.CreateShortcut((Join-Path $folder ($app.Name+'.lnk'))); $link.TargetPath=$exe; $link.WorkingDirectory=$v; $link.Description=$app.Name; $link.Save(); if(!(Test-Path -LiteralPath (Join-Path $folder ($app.Name+'.lnk')))){throw ('Shortcut creation failed: '+$app.Name)}}}; Write-Host 'Created Vain Tools, Vain Toolbox and Vain Viewer shortcuts on the Desktop and Start Menu.'"
 if errorlevel 1 (
     echo [ERROR] Could not create all Vain Desktop shortcuts.
@@ -379,7 +379,7 @@ if errorlevel 1 (
 :: Register Vain Tools in Task Scheduler for the current interactive user.
 :: RunLevel Highest sets "Run with highest privileges".
 echo.
-echo [14/16] Registering Vain Tools in Task Scheduler with highest privileges...
+echo [15/17] Registering Vain Tools in Task Scheduler with highest privileges...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $exe=Join-Path $env:ProgramFiles 'vain\Vain Tools.exe'; if(-not (Test-Path -LiteralPath $exe)){throw ('Vain Tools executable not found: '+$exe)}; $identity=[System.Security.Principal.WindowsIdentity]::GetCurrent().Name; $dir=Split-Path -Path $exe -Parent; $action=New-ScheduledTaskAction -Execute $exe -WorkingDirectory $dir; $trigger=New-ScheduledTaskTrigger -AtLogOn -User $identity; $principal=New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Highest; $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew; Register-ScheduledTask -TaskName 'Vain Tools' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Launch Vain Tools at user logon with highest available privileges.' -Force | Out-Null; $task=Get-ScheduledTask -TaskName 'Vain Tools' -ErrorAction Stop; if($task.Principal.RunLevel -ne 'Highest'){throw 'Task verification failed: RunLevel is not Highest.'}; if($task.Principal.LogonType -notin @('Interactive','InteractiveToken')){throw ('Task verification failed: unexpected logon type '+$task.Principal.LogonType)}; Write-Host ('Registered Vain Tools logon task for '+$identity+' (Highest privileges).')"
 if errorlevel 1 (
     echo [ERROR] Could not register or verify the Vain Tools scheduled task.
@@ -389,7 +389,7 @@ if errorlevel 1 (
 
 :: Cleanup
 echo.
-echo [15/16] Cleaning up (this removes all shadow copies and clears all event logs)...
+echo [16/17] Cleaning up (this removes all shadow copies and clears all event logs)...
 if exist "%SystemDrive%\PerfLogs" rmdir /s /q "%SystemDrive%\PerfLogs"
 if exist "%SystemDrive%\inetpub" rmdir /s /q "%SystemDrive%\inetpub"
 del /f /s /q "%WINDIR%\Temp\*" >nul 2>&1
@@ -398,7 +398,7 @@ for /f "delims=" %%i in ('wevtutil.exe el 2^>nul') do wevtutil.exe cl "%%i" >nul
 
 :: Restart Windows Explorer after installation/configuration, then launch Vain Tools immediately.
 echo.
-echo [16/16] Restarting Windows Explorer and launching Vain Tools...
+echo [17/17] Restarting Windows Explorer and launching Vain Tools...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $explorers=Get-Process -Name explorer -ErrorAction SilentlyContinue; if($explorers){$explorers | Stop-Process -Force; $explorers | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue}; Start-Sleep -Seconds 2; Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe'); Start-Sleep -Seconds 4; Start-ScheduledTask -TaskName 'Vain Tools' -ErrorAction Stop; Start-Sleep -Seconds 2; $info=Get-ScheduledTaskInfo -TaskName 'Vain Tools' -ErrorAction Stop; Write-Host ('Vain Tools task launched. Last task result: '+$info.LastTaskResult)"
 if errorlevel 1 (
     echo [ERROR] Explorer restart or Vain Tools task launch failed.
@@ -408,7 +408,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo [16/16] Finalization commands completed.
+echo [17/17] Finalization commands completed.
 echo.
 pause
 endlocal
