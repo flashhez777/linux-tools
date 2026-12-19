@@ -71,9 +71,10 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
         self.assertIn("Disable-VainConnectivity.ps1", self.bat)
+        self.assertIn("ASSET_COMMIT=da7cea9e3ed938f6873c23c00fe24d855c045ca4", self.bat)
         self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"', self.bat)
-        self.assertLess(self.bat.index("VainViewer v1.0.2"), self.bat.index("Disabling WLAN, WAN and Bluetooth"))
-        self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), self.bat.index("Disabling WLAN, WAN and Bluetooth"))
+        self.assertLess(self.bat.index("VainViewer v1.0.2"), self.bat.index("Disabling WLAN, WAN, Bluetooth and selected peripheral devices"))
+        self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), self.bat.index("Disabling WLAN, WAN, Bluetooth and selected peripheral devices"))
 
     def test_connectivity_lockdown_targets_wireless_wwan_wan_miniports_and_bluetooth(self):
         for token in ("Wi-?Fi", "Wireless", "WAN Miniport", "WWAN", "Mobile Broadband", "Bluetooth"):
