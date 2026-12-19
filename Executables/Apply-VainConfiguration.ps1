@@ -8,6 +8,8 @@ param(
     [Parameter(Mandatory=$true)][string]$WallpaperPath
 )
 $ErrorActionPreference = 'Continue'
+$ConfirmPreference = 'None'
+$PSDefaultParameterValues['*:Confirm'] = $false
 $script:Applied=0
 $script:Failed=0
 $script:Skipped=0
@@ -120,12 +122,26 @@ foreach ($action in $RegistryKeyActions) {
 foreach ($action in $RegistryActions) { Invoke-VainRegistryValueAction $action }
 
 # 01-setup: import VAIN power scheme, activate it, and remove other schemes.
-# When rerun, switch away from an already-active VAIN plan before replacing its GUID.
+# Validate the exact pinned Git blob before invoking powercfg; this diagnoses
+# stale/truncated local copies instead of reporting only a generic import failure.
 $powerPlan = Join-Path $AssetDirectory 'vain.pow'
 $powerGuid = '01010110-0110-0001-0110-100101101110'
+$expectedPowerPlanGitSha1 = '5956fa3ec20035ce3e1506f4ba93c86b8942ed7c'
 if (Test-Path -LiteralPath $powerPlan) {
     try {
-        $existingSchemes = @(& powercfg.exe /list)
+        $powerPlanBytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $powerPlan -ErrorAction Stop).Path)
+        $gitHeader = [Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $powerPlanBytes.Length) + [char]0)
+        $gitPayload = New-Object byte[] ($gitHeader.Length + $powerPlanBytes.Length)
+        [Array]::Copy($gitHeader, 0, $gitPayload, 0, $gitHeader.Length)
+        [Array]::Copy($powerPlanBytes, 0, $gitPayload, $gitHeader.Length, $powerPlanBytes.Length)
+        $sha1 = [BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($gitPayload)).Replace('-', '').ToLowerInvariant()
+        if ($sha1 -ne $expectedPowerPlanGitSha1) {
+            throw ("vain.pow integrity mismatch. Expected Git blob SHA-1 {0}; got {1}." -f $expectedPowerPlanGitSha1, $sha1)
+        }
+        $powerPlan = (Resolve-Path -LiteralPath $powerPlan -ErrorAction Stop).Path
+
+        $existingSchemes = @(& powercfg.exe /list 2>&1)
+        if ($LASTEXITCODE -ne 0) { throw ("powercfg /list failed: " + ($existingSchemes -join ' ')) }
         $targetExists = $false
         foreach ($line in $existingSchemes) {
             if ($line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})' -and $Matches[1] -eq $powerGuid) {
@@ -133,7 +149,8 @@ if (Test-Path -LiteralPath $powerPlan) {
             }
         }
         if ($targetExists) {
-            $activeBefore = (& powercfg.exe /getactivescheme | Out-String)
+            $activeBefore = (& powercfg.exe /getactivescheme 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 0) { throw ("powercfg /getactivescheme failed: " + $activeBefore) }
             if ($activeBefore -match [regex]::Escape($powerGuid)) {
                 $fallbackGuid = $null
                 foreach ($line in $existingSchemes) {
@@ -143,15 +160,18 @@ if (Test-Path -LiteralPath $powerPlan) {
                     }
                 }
                 if (-not $fallbackGuid) { throw 'Cannot replace the active VAIN plan because no fallback power plan exists.' }
-                & powercfg.exe /setactive $fallbackGuid
-                if ($LASTEXITCODE -ne 0) { throw 'Could not switch away from the currently active VAIN power plan.' }
+                & powercfg.exe /setactive $fallbackGuid 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw ("Could not switch to fallback power plan {0}." -f $fallbackGuid) }
             }
-            & powercfg.exe /delete $powerGuid
+            & powercfg.exe /delete $powerGuid 2>&1 | Out-Null
             if ($LASTEXITCODE -ne 0) { throw 'Could not remove the previous VAIN power plan before re-importing it.' }
         }
-        & powercfg.exe /import $powerPlan $powerGuid
-        if ($LASTEXITCODE -ne 0) { throw 'Could not import vain.pow.' }
-        & powercfg.exe /setactive $powerGuid
+        $importOutput = @(& powercfg.exe /import $powerPlan $powerGuid 2>&1)
+        $importExitCode = $LASTEXITCODE
+        if ($importExitCode -ne 0) {
+            throw ("powercfg /import failed with exit code {0}: {1}" -f $importExitCode, ($importOutput -join ' '))
+        }
+        & powercfg.exe /setactive $powerGuid 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Could not activate the imported VAIN power plan.' }
         foreach ($line in (& powercfg.exe /list)) {
             if ($line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') {
@@ -192,10 +212,27 @@ if (Test-Path -LiteralPath $WallpaperPath) {
             [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime] | Out-Null
             [Windows.System.UserProfile.LockScreen,Windows.System.UserProfile,ContentType=WindowsRuntime] | Out-Null
             $methods = [System.WindowsRuntimeSystemExtensions].GetMethods()
-            $storageMethod = ($methods | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation*' })[0]
-            $actionMethod = ($methods | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]
-            $file = $storageMethod.MakeGenericMethod([Windows.Storage.StorageFile]).Invoke($null,@([Windows.Storage.StorageFile]::GetFileFromPathAsync($wallpaperTarget))).GetAwaiter().GetResult()
-            $actionMethod.Invoke($null,@([Windows.System.UserProfile.LockScreen]::SetImageFileAsync($file))).GetAwaiter().GetResult()
+            $storageMethod = $methods | Where-Object {
+                $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and
+                $_.GetParameters().Count -eq 1 -and
+                $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+            } | Select-Object -First 1
+            $actionMethod = $methods | Where-Object {
+                $_.Name -eq 'AsTask' -and -not $_.IsGenericMethod -and
+                $_.GetParameters().Count -eq 1 -and
+                $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction'
+            } | Select-Object -First 1
+            if (-not $storageMethod -or -not $actionMethod) { throw 'Could not locate the single-argument WinRT AsTask overloads.' }
+
+            $storageArguments = [object[]]::new(1)
+            $storageArguments[0] = [Windows.Storage.StorageFile]::GetFileFromPathAsync($wallpaperTarget)
+            $storageTask = $storageMethod.MakeGenericMethod([Windows.Storage.StorageFile]).Invoke($null, $storageArguments)
+            $file = $storageTask.GetAwaiter().GetResult()
+
+            $actionArguments = [object[]]::new(1)
+            $actionArguments[0] = [Windows.System.UserProfile.LockScreen]::SetImageFileAsync($file)
+            $actionTask = $actionMethod.Invoke($null, $actionArguments)
+            $actionTask.GetAwaiter().GetResult()
         } catch { Write-Warning ("Lock-screen API unavailable in this Windows session: " + $_.Exception.Message) }
     } catch { Write-Warning ("Wallpaper setup failed: " + $_.Exception.Message) }
 }
@@ -243,12 +280,15 @@ try {
         Where-Object { $_.Name -match 'Microsoft.Windows.StartMenuExperienceHost' } |
         ForEach-Object {
             Get-ChildItem (Join-Path $_.FullName 'LocalState') -Filter 'start*.bin' -ErrorAction SilentlyContinue |
-                Remove-Item -Force -ErrorAction SilentlyContinue
+                Remove-Item -Force -Confirm:$false -ErrorAction SilentlyContinue
         }
-    Get-ChildItem 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CloudStore\Store\Cache\DefaultAccount' -Recurse -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match 'start.tilegrid' } |
-        Remove-Item -Force -ErrorAction SilentlyContinue
-    Remove-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Start' -Name Config -Force -ErrorAction SilentlyContinue
+    $startTileCache = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CloudStore\Store\Cache\DefaultAccount'
+    $startTileKeys = @(Get-ChildItem -LiteralPath $startTileCache -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match 'start\.tilegrid' })
+    foreach ($tileKey in $startTileKeys) {
+        Remove-Item -LiteralPath $tileKey.PSPath -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+    }
+    Remove-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Start' -Name Config -Force -Confirm:$false -ErrorAction SilentlyContinue
 } catch { Write-Warning ("Start menu pin cleanup failed: " + $_.Exception.Message) }
 
 # 06-performance: reset HID PowerSettings binary values.
@@ -316,12 +356,88 @@ try {
     & rundll32.exe fthsvc.dll,FthSysprepSpecialize
 } catch { Write-Warning 'Fault Tolerant Heap configuration did not complete.' }
 
-# 06-performance: stop and rename MobSync where Windows permits it.
-try {
-    & taskkill.exe /im mobsync.exe /f 2>$null | Out-Null
-    $mobSync = Join-Path $env:SystemRoot 'System32\mobsync.exe'
-    if (Test-Path -LiteralPath $mobSync) { Rename-Item -LiteralPath $mobSync -NewName 'mobsync.old' -ErrorAction Stop }
-} catch { Write-Warning ("MobSync binary rename was not permitted on this build: " + $_.Exception.Message) }
+# 06-performance: disable MobSync where Windows permits it.
+# Use a temporary local-Administrators-only ACL grant, never grant broad account access.
+# Restore the protected file's inherited ACL and original owner after the rename.
+$mobSync = Join-Path $env:SystemRoot 'System32\mobsync.exe'
+$mobSyncDisabled = Join-Path $env:SystemRoot 'System32\mobsync.exe.vain-disabled'
+if (Test-Path -LiteralPath $mobSyncDisabled) {
+    Write-Host 'MobSync is already disabled by the VAIN rename.'
+} elseif (Test-Path -LiteralPath $mobSync) {
+    $mobSyncOriginalOwner = $null
+    try {
+        & taskkill.exe /im mobsync.exe /f 2>$null | Out-Null
+        $mobSyncAcl = Get-Acl -LiteralPath $mobSync -ErrorAction Stop
+        $mobSyncOriginalOwner = $mobSyncAcl.Owner
+
+        $takeOwnershipOutput = @(& takeown.exe /f $mobSync /a /d Y 2>&1)
+        if ($LASTEXITCODE -ne 0) { throw ("takeown failed: " + ($takeOwnershipOutput -join ' ')) }
+
+        $grantOutput = @(& icacls.exe $mobSync /grant '*S-1-5-32-544:F' /c 2>&1)
+        if ($LASTEXITCODE -ne 0) { throw ("Temporary Administrators ACL grant failed: " + ($grantOutput -join ' ')) }
+
+        Rename-Item -LiteralPath $mobSync -NewName 'mobsync.exe.vain-disabled' -ErrorAction Stop
+
+        $resetOutput = @(& icacls.exe $mobSyncDisabled /reset /c 2>&1)
+        if ($LASTEXITCODE -ne 0) { Write-Warning ("MobSync renamed, but its default ACL reset failed: " + ($resetOutput -join ' ')) }
+        if ($mobSyncOriginalOwner) {
+            $ownerOutput = @(& icacls.exe $mobSyncDisabled /setowner $mobSyncOriginalOwner /c 2>&1)
+            if ($LASTEXITCODE -ne 0) { Write-Warning ("MobSync renamed, but original owner restoration failed: " + ($ownerOutput -join ' ')) }
+        }
+        Write-Host 'MobSync was renamed. The file ACL and owner were restored best-effort.'
+    } catch {
+        if (Test-Path -LiteralPath $mobSync) {
+            & icacls.exe $mobSync /reset /c 2>$null | Out-Null
+            if ($mobSyncOriginalOwner) { & icacls.exe $mobSync /setowner $mobSyncOriginalOwner /c 2>$null | Out-Null }
+        }
+        Write-Warning ("MobSync could not be disabled on this Windows build: " + $_.Exception.Message)
+    }
+} else {
+    Write-Host 'MobSync executable was not present; nothing to disable.'
+}
+
+# Remove only Mark-of-the-Web metadata from installed driver-package files.
+# This does not disable kernel Code Integrity, signature verification, or blocklists.
+$driverRoots = @(
+    (Join-Path $env:SystemRoot 'System32\drivers'),
+    (Join-Path $env:SystemRoot 'System32\DriverStore\FileRepository')
+)
+$unblockedDriverFiles = 0
+foreach ($driverRoot in $driverRoots) {
+    if (Test-Path -LiteralPath $driverRoot) {
+        Get-ChildItem -LiteralPath $driverRoot -File -Recurse -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -in @('.sys', '.inf', '.cat', '.dll') } |
+            ForEach-Object {
+                try {
+                    $zoneStream = Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue
+                    if ($zoneStream) {
+                        Unblock-File -LiteralPath $_.FullName -ErrorAction Stop
+                        $unblockedDriverFiles++
+                    }
+                } catch {
+                    Write-Warning ("Could not remove driver Mark-of-the-Web metadata from {0}: {1}" -f $_.FullName, $_.Exception.Message)
+                }
+            }
+    }
+}
+Write-Host ("Driver package Mark-of-the-Web metadata removed from {0} file(s). Kernel driver signing policy remains enabled." -f $unblockedDriverFiles)
+
+# Use Windows' supported OS-aware compression path. CompactOS compresses OS
+# binaries and leaves Windows responsible for servicing and file eligibility.
+$compactExe = Join-Path $env:SystemRoot 'System32\compact.exe'
+if (Test-Path -LiteralPath $compactExe) {
+    $compactOutput = @(& $compactExe /CompactOS:always 2>&1)
+    $compactExitCode = $LASTEXITCODE
+    if ($compactExitCode -eq 0) {
+        Write-Host 'CompactOS compression enabled for Windows operating-system binaries.'
+        $compactQuery = @(& $compactExe /CompactOS:query 2>&1)
+        Write-Host ($compactQuery -join [Environment]::NewLine)
+    } else {
+        Write-Warning ("CompactOS could not complete (exit {0}): {1}" -f $compactExitCode, ($compactOutput -join ' '))
+    }
+} else {
+    Write-Warning 'compact.exe was not found; CompactOS compression was skipped.'
+}
 
 # 01-setup: close Settings and Shell Experience hosts; Explorer restarts later.
 foreach ($processName in @('SystemSettings','ShellExperienceHost')) {
