@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BAT = ROOT / "Vain-12-Finalize.bat"
 CONFIG_PS = ROOT / "Executables" / "Apply-VainConfiguration.ps1"
 APPS_PS = ROOT / "Executables" / "Install-VainCommonApps.ps1"
+CONNECTIVITY_PS = ROOT / "Executables" / "Disable-VainConnectivity.ps1"
 
 class VainFinalizeContractTests(unittest.TestCase):
     @classmethod
@@ -14,6 +15,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         cls.bat = BAT.read_text(encoding="utf-8")
         cls.config = CONFIG_PS.read_text(encoding="utf-8")
         cls.apps = APPS_PS.read_text(encoding="utf-8")
+        cls.connectivity = CONNECTIVITY_PS.read_text(encoding="utf-8")
 
     def _json_block(self, variable):
         pattern = r"\$" + re.escape(variable) + r"\s*=\s*@'\r?\n(.*?)\r?\n'@"
@@ -63,9 +65,39 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("CurrentVersion\\Run", self.bat)
 
     def test_all_finalization_stages_are_numbered_in_execution_order(self):
-        stages = [int(value) for value in re.findall(r"echo \[(\d+)/17\]", self.bat)]
-        self.assertEqual(stages, list(range(1, 18)))
-        self.assertIn("[DONE] VAIN finalization commands completed.", self.bat)
+        stages = [int(value) for value in re.findall(r"echo \[(\d+)/18\]", self.bat)]
+        self.assertEqual(stages, list(range(1, 19)))
+        self.assertIn("[DONE] VAIN finalization and connectivity lockdown completed.", self.bat)
+
+    def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
+        self.assertIn("Disable-VainConnectivity.ps1", self.bat)
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"', self.bat)
+        self.assertLess(self.bat.index("VainViewer v1.0.2"), self.bat.index("Disabling WLAN, WAN and Bluetooth"))
+        self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), self.bat.index("Disabling WLAN, WAN and Bluetooth"))
+
+    def test_connectivity_lockdown_targets_wireless_wwan_wan_miniports_and_bluetooth(self):
+        for token in ("Wi-Fi", "Wireless", "WAN Miniport", "WWAN", "Mobile Broadband", "Bluetooth"):
+            self.assertIn(token, self.connectivity)
+        self.assertIn("Get-PnpDevice -Class Net", self.connectivity)
+        self.assertIn("Get-PnpDevice -Class Bluetooth", self.connectivity)
+        self.assertIn("Disable-PnpDevice", self.connectivity)
+        self.assertIn("Disable-NetAdapter", self.connectivity)
+
+    def test_connectivity_lockdown_disables_scoped_services(self):
+        for service in ("WlanSvc", "WwanSvc", "bthserv", "BTAGService", "BthAvctpSvc", "RasMan", "RasAuto", "SstpSvc"):
+            self.assertIn(service, self.connectivity)
+        self.assertIn("BluetoothUserService_", self.connectivity)
+        self.assertIn("StartupType Disabled", self.connectivity)
+
+    def test_connectivity_lockdown_has_restore_state_and_preserves_driver_files(self):
+        self.assertIn("[switch]$Restore", self.connectivity)
+        self.assertIn("state.json", self.connectivity)
+        self.assertIn("Enable-PnpDevice", self.connectivity)
+        self.assertIn("Enable-NetAdapter", self.connectivity)
+        self.assertIn("Set-Service", self.connectivity)
+        self.assertIn("driver binaries and DriverStore packages are preserved", self.connectivity)
+        self.assertNotIn("pnputil.exe /delete-driver", self.connectivity.lower())
+        self.assertNotIn("Remove-Item", self.connectivity)
 
     def test_runasti_and_notepad_plus_plus_methods_are_invoked(self):
         self.assertIn('reg.exe import "%RUNASTI_FILE%"', self.bat)
