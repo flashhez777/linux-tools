@@ -1,0 +1,62 @@
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+BAT = ROOT / "Set-Shell-Color1F-SegoeUI.bat"
+ENGINE = ROOT / "WindowsNoirTheme.ps1"
+
+
+class WindowsNoirThemeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.bat = BAT.read_text(encoding="utf-8")
+        cls.engine = ENGINE.read_text(encoding="utf-8")
+
+    def test_batch_runs_adjacent_engine_and_supports_restore(self):
+        self.assertIn("%~dp0WindowsNoirTheme.ps1", self.bat)
+        self.assertIn("-Restore", self.bat)
+        self.assertIn("-ExecutionPolicy Bypass", self.bat)
+        self.assertNotIn("net session", self.bat.lower())
+        self.assertNotIn("runas", self.bat.lower())
+
+    def test_theme_changes_are_scoped_to_current_user(self):
+        self.assertIn("Microsoft.Win32.Registry]::CurrentUser", self.engine)
+        self.assertIn("AppsUseLightTheme", self.engine)
+        self.assertIn("SystemUsesLightTheme", self.engine)
+        self.assertNotIn("Registry]::LocalMachine", self.engine)
+        self.assertNotIn("HKLM\\", self.engine.upper())
+        self.assertNotIn("sc.exe", self.engine.lower())
+        self.assertNotIn("taskkill", self.engine.lower())
+
+    def test_theme_snapshot_restores_only_owned_values(self):
+        self.assertIn("active-backup.json", self.engine)
+        self.assertIn("GetValueKind", self.engine)
+        self.assertIn("SetValue", self.engine)
+        self.assertIn("DeleteValue", self.engine)
+        self.assertIn("[switch]$Restore", self.engine)
+
+    def test_shell_font_uses_documented_nonclient_metrics_api(self):
+        self.assertIn("SystemParametersInfoW", self.engine)
+        self.assertIn("SPI_SETNONCLIENTMETRICS", self.engine)
+        self.assertIn("Yu Gothic UI", self.engine)
+        self.assertIn("Bahnschrift", self.engine)
+        self.assertIn("InstalledFontCollection", self.engine)
+
+    def test_console_theme_is_grayscale_black_on_white(self):
+        self.assertIn("ScreenColors", self.engine)
+        self.assertIn("PopupColors", self.engine)
+        self.assertIn("Cascadia Mono", self.engine)
+        self.assertIn("Consolas", self.engine)
+        self.assertIn("ColorTable", self.engine)
+        self.assertIn("0x0F", self.engine)
+        self.assertIn("0xF0", self.engine)
+
+    def test_script_does_not_replace_desktop_or_restart_explorer(self):
+        lowered = self.engine.lower()
+        self.assertNotIn("wallpaper", lowered)
+        self.assertNotIn("taskkill", lowered)
+        self.assertNotIn("stop-process -name explorer", lowered)
+
+
+if __name__ == "__main__":
+    unittest.main()
