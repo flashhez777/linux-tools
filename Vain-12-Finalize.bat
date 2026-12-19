@@ -117,7 +117,7 @@ if errorlevel 1 (
     echo [ERROR] Could not configure the Explorer Shell Icons override.
     exit /b 1
 )
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$root=[Microsoft.Win32.Registry]::ClassesRoot; $k=$root.CreateSubKey('.pow'); $k.SetValue('','Power Plan',[Microsoft.Win32.RegistryValueKind]::String); $k.SetValue('FriendlyTypeName','Power Plan',[Microsoft.Win32.RegistryValueKind]::String); $k.Dispose(); $k=$root.CreateSubKey('.pow\DefaultIcon'); $k.SetValue('',$env:SystemRoot+'\System32\powercfg.cpl,-202',[Microsoft.Win32.RegistryValueKind]::ExpandString); $k.Dispose(); $k=$root.CreateSubKey('.pow\shell\Import\command'); $cmd='powercfg.exe /import '+[char]34+'%1'+[char]34; $k.SetValue('',$cmd,[Microsoft.Win32.RegistryValueKind]::String); $k.Dispose()"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$root=[Microsoft.Win32.Registry]::ClassesRoot; $k=$root.CreateSubKey('.pow'); $k.SetValue('','Power Plan',[Microsoft.Win32.RegistryValueKind]::String); $k.SetValue('FriendlyTypeName','Power Plan',[Microsoft.Win32.RegistryValueKind]::String); $k.Dispose(); $k=$root.CreateSubKey('.pow\DefaultIcon'); $k.SetValue('',$env:SystemRoot+'\System32\powercfg.cpl,-202',[Microsoft.Win32.RegistryValueKind]::ExpandString); $k.Dispose(); $k=$root.CreateSubKey('.pow\shell\Import\command'); $cmd='powercfg.exe /import '+[char]34+[char]37+'1'+[char]34; $k.SetValue('',$cmd,[Microsoft.Win32.RegistryValueKind]::String); $k.Dispose()"
 if errorlevel 1 (
     echo [ERROR] Could not configure the .pow file association.
     exit /b 1
@@ -408,7 +408,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo [17/17] Finalization commands completed.
+echo [DONE] VAIN finalization commands completed.
 echo.
 pause
 endlocal

@@ -120,25 +120,49 @@ foreach ($action in $RegistryKeyActions) {
 foreach ($action in $RegistryActions) { Invoke-VainRegistryValueAction $action }
 
 # 01-setup: import VAIN power scheme, activate it, and remove other schemes.
+# When rerun, switch away from an already-active VAIN plan before replacing its GUID.
 $powerPlan = Join-Path $AssetDirectory 'vain.pow'
 $powerGuid = '01010110-0110-0001-0110-100101101110'
 if (Test-Path -LiteralPath $powerPlan) {
-    & powercfg.exe /delete $powerGuid 2>$null | Out-Null
-    & powercfg.exe /import $powerPlan $powerGuid
-    if ($LASTEXITCODE -eq 0) {
-        & powercfg.exe /setactive $powerGuid
-        if ($LASTEXITCODE -eq 0) {
-            foreach ($line in (& powercfg.exe /list)) {
-                if ($line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') {
-                    $schemeGuid = $Matches[1]
-                    if ($schemeGuid -ne $powerGuid) { & powercfg.exe /delete $schemeGuid 2>$null | Out-Null }
-                }
+    try {
+        $existingSchemes = @(& powercfg.exe /list)
+        $targetExists = $false
+        foreach ($line in $existingSchemes) {
+            if ($line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})' -and $Matches[1] -eq $powerGuid) {
+                $targetExists = $true
             }
-            $active = (& powercfg.exe /getactivescheme | Out-String)
-            if ($active -notmatch [regex]::Escape($powerGuid)) { Write-Warning 'VAIN power plan was not confirmed as active.' }
-            else { Write-Host 'VAIN power plan imported and activated; other schemes removed.' }
-        } else { Write-Warning 'Could not activate imported VAIN power plan.' }
-    } else { Write-Warning 'Could not import vain.pow.' }
+        }
+        if ($targetExists) {
+            $activeBefore = (& powercfg.exe /getactivescheme | Out-String)
+            if ($activeBefore -match [regex]::Escape($powerGuid)) {
+                $fallbackGuid = $null
+                foreach ($line in $existingSchemes) {
+                    if ($line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})' -and $Matches[1] -ne $powerGuid) {
+                        $fallbackGuid = $Matches[1]
+                        break
+                    }
+                }
+                if (-not $fallbackGuid) { throw 'Cannot replace the active VAIN plan because no fallback power plan exists.' }
+                & powercfg.exe /setactive $fallbackGuid
+                if ($LASTEXITCODE -ne 0) { throw 'Could not switch away from the currently active VAIN power plan.' }
+            }
+            & powercfg.exe /delete $powerGuid
+            if ($LASTEXITCODE -ne 0) { throw 'Could not remove the previous VAIN power plan before re-importing it.' }
+        }
+        & powercfg.exe /import $powerPlan $powerGuid
+        if ($LASTEXITCODE -ne 0) { throw 'Could not import vain.pow.' }
+        & powercfg.exe /setactive $powerGuid
+        if ($LASTEXITCODE -ne 0) { throw 'Could not activate the imported VAIN power plan.' }
+        foreach ($line in (& powercfg.exe /list)) {
+            if ($line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') {
+                $schemeGuid = $Matches[1]
+                if ($schemeGuid -ne $powerGuid) { & powercfg.exe /delete $schemeGuid 2>$null | Out-Null }
+            }
+        }
+        $active = (& powercfg.exe /getactivescheme | Out-String)
+        if ($active -notmatch [regex]::Escape($powerGuid)) { throw 'VAIN power plan was not confirmed as active.' }
+        Write-Host 'VAIN power plan imported and activated; other power schemes removed.'
+    } catch { Write-Warning ("VAIN power-plan setup failed: " + $_.Exception.Message) }
 } else { Write-Warning "vain.pow missing in $AssetDirectory" }
 
 # 01-setup: import the VAIN hosts file and flush DNS.
