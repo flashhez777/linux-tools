@@ -390,3 +390,10 @@ python -m unittest discover -s tests -v
 - It also applies the five machine-wide OEM identity values from [VAIN_OEM_Apply.reg](VAIN_OEM_Apply.reg): Model `VAIN`, Manufacturer `Flashhez`, SupportURL `https://vain.zone`, EditionSubVersion `VAIN`, and RegisteredOrganization `VAIN`. These are issued as `reg.exe add` commands so the batch remains self-contained.
 - **Cleanup warning:** the final stage removes `%SystemDrive%\PerfLogs` and `%SystemDrive%\inetpub` when present, deletes files under `%WINDIR%\Temp`, deletes all Volume Shadow Copies, and clears Windows event logs. Review those actions before running.
 
+
+## Flash VAIN maximum-performance batch conversion
+
+- [Flash-Vain-MaxPerformance.bat](Flash-Vain-MaxPerformance.bat) — batch conversion of four VAIN Playbook configuration stages: Explorer (10-explorer.yml), scheduled tasks (07-scheduled-tasks.yml), debloat (04-debloat.yml), and security (02-security.yml).
+- Sources: [10-explorer.yml](https://github.com/flashhez/Vain-Playbook/blob/main/Configuration/vain/10-explorer.yml), [07-scheduled-tasks.yml](https://github.com/flashhez/Vain-Playbook/blob/main/Configuration/vain/07-scheduled-tasks.yml), [04-debloat.yml](https://github.com/flashhez/Vain-Playbook/blob/main/Configuration/vain/04-debloat.yml), and [02-security.yml](https://github.com/flashhez/Vain-Playbook/blob/main/Configuration/vain/02-security.yml).
+- The Explorer appearance and visual-effects block is excluded. The BAT provides separate menu sections for Explorer, scheduled tasks, debloating, and security, plus an all-sections option.
+- **Caution:** the source configurations include disabling Windows Update and maintenance tasks, removing Windows components and applications, enabling Remote Desktop with weakened authentication settings, and disabling Defender and UAC. Review the selected sections before running; a reboot may be required.
