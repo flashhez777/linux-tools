@@ -31,6 +31,7 @@ set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
 set "FTA_FILE=%ASSET_DIR%\SetFileTypeAssociation.ps1"
 set "POWERPLAN_FILE=%ASSET_DIR%\vain.pow"
+set "POWERPLAN_GIT_SHA1=5956fa3ec20035ce3e1506f4ba93c86b8942ed7c"
 set "USERPIC_FILE=%ASSET_DIR%\user.png"
 set "BLANKICON_FILE=%ASSET_DIR%\blank.ico"
 set "RUNASTI_FILE=%ASSET_DIR%\RunAsTi.reg"
@@ -69,6 +70,23 @@ for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg h
 for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat) do (
     if not exist "%ASSET_DIR%\%%F" (
         echo [ERROR] Required VAIN asset is missing: %%F
+        exit /b 1
+    )
+)
+
+:: Verify the VAIN power-plan asset as a Git blob; refresh stale/corrupt local copies.
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:POWERPLAN_FILE; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:POWERPLAN_GIT_SHA1){exit 1}"
+if errorlevel 1 (
+    echo [WARNING] Local vain.pow is missing or does not match the pinned asset. Downloading a fresh copy...
+    del /f /q "%POWERPLAN_FILE%" >nul 2>&1
+    curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/vain.pow" -o "%POWERPLAN_FILE%"
+    if errorlevel 1 (
+        echo [ERROR] Could not download the pinned vain.pow file.
+        exit /b 1
+    )
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:POWERPLAN_FILE; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:POWERPLAN_GIT_SHA1){throw ('vain.pow Git blob SHA-1 mismatch: '+$sha)}"
+    if errorlevel 1 (
+        echo [ERROR] Downloaded vain.pow failed its integrity check.
         exit /b 1
     )
 )
