@@ -131,7 +131,7 @@ if errorlevel 1 echo [WARNING] RunAsTi.reg did not import successfully.
 
 :: Apply VAIN OEM identity settings from VAIN_OEM_Apply.reg.
 echo.
-echo [8/17] Applying VAIN OEM identity settings...
+echo [6/17] Applying VAIN OEM identity settings...
 reg.exe add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation" /v "Model" /t REG_SZ /d "VAIN" /f >nul
 if errorlevel 1 (
     echo [ERROR] Failed to set OEMInformation Model.
@@ -160,7 +160,7 @@ if errorlevel 1 (
 
 :: Configure File Associations using the bundled playbook helper.
 echo.
-echo [6/17] Setting VAIN file associations...
+echo [7/17] Setting VAIN file associations...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%FTA_FILE%"
 if errorlevel 1 (
     echo [ERROR] SetFileTypeAssociation.ps1 returned an error.
@@ -170,7 +170,7 @@ if errorlevel 1 (
 
 :: Apply the existing windows-tools Notepad++ installation/configuration method.
 echo.
-echo [7/17] Installing and configuring Notepad++ using windows-tools method...
+echo [8/17] Installing and configuring Notepad++ using windows-tools method...
 call "%NPP_INSTALLER%"
 if errorlevel 1 echo [WARNING] Notepad++ installer/configuration returned an error.
 
