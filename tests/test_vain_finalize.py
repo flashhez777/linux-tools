@@ -89,6 +89,10 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("BluetoothUserService_", self.connectivity)
         self.assertIn("StartupType Disabled", self.connectivity)
 
+    def test_connectivity_service_stop_does_not_force_stop_unrelated_dependents(self):
+        self.assertIn("Stop-Service -Name $service.Name -ErrorAction Stop", self.connectivity)
+        self.assertNotIn("Stop-Service -Name $service.Name -Force", self.connectivity)
+
     def test_connectivity_lockdown_has_restore_state_and_preserves_driver_files(self):
         self.assertIn("[switch]$Restore", self.connectivity)
         self.assertIn("state.json", self.connectivity)
