@@ -151,5 +151,24 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("bcdedit.exe /set testsigning on", self.config.lower())
         self.assertNotIn("nointegritychecks on", self.config.lower())
 
+    def test_peripheral_lockdown_targets_sd_printers_thunderbolt_microphones_and_cameras(self):
+        for token in ("SDHost", "Card Reader", "Secure Digital", "PrintQueue", "Printer", "Thunderbolt", "USB4", "Microphone", "Webcam", "Camera"):
+            self.assertIn(token, self.connectivity)
+
+    def test_peripheral_lockdown_disables_print_fax_and_camera_services(self):
+        for service in ("Spooler", "Fax", "PrintNotify", "PrintWorkflowUserSvc", "FrameServer", "FrameServerMonitor"):
+            self.assertIn(service, self.connectivity)
+
+    def test_peripheral_lockdown_preserves_usb_audio_and_driver_packages(self):
+        for token in ("USB controllers and ordinary USB devices are preserved", "speaker and playback endpoints are preserved", "DriverStore packages are preserved"):
+            self.assertIn(token, self.connectivity)
+        self.assertNotIn("Audiosrv", self.connectivity)
+        self.assertNotIn("USB Root Hub", self.connectivity)
+
+    def test_connectivity_restore_captures_all_peripheral_devices(self):
+        self.assertIn("Get-PnpDevice -ErrorAction SilentlyContinue", self.connectivity)
+        self.assertIn("Category = $category", self.connectivity)
+        self.assertIn("Enable-PnpDevice -InstanceId", self.connectivity)
+
 if __name__ == "__main__":
     unittest.main()
