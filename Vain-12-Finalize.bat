@@ -25,7 +25,7 @@ if errorlevel 1 (
 )
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=780dba4a20bd725749316cf6005b089ceb303337"
+set "ASSET_COMMIT=da7cea9e3ed938f6873c23c00fe24d855c045ca4"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
@@ -429,7 +429,7 @@ if errorlevel 1 (
 :: Disable wireless, WAN Miniport, WWAN and Bluetooth connectivity only after all
 :: installation downloads and the Vain Tools launch are complete.
 echo.
-echo [18/18] Disabling WLAN, WAN and Bluetooth devices and services...
+echo [18/18] Disabling WLAN, WAN, Bluetooth and selected peripheral devices/services...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"
 if errorlevel 1 (
     echo [WARNING] Some WLAN/WAN/Bluetooth targets could not be disabled.
