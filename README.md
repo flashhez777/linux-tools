@@ -9,6 +9,7 @@ This README is the repository's **single documentation hub**. The former standal
 - [Windows Update and Insider Experimental enabler](#windows-update-and-insider-experimental-enabler)
 - [Windows Update shutdown and restore profile](#windows-update-shutdown-and-restore-profile)
 - [VAIN OEM apply/revert and credits](#vain-oem-applyrevert-and-credits)
+- [FLASH Noir Windows shell preset](#flash-noir-windows-shell-preset)
 - [Repository files](#repository-files)
 
 > **Profile warning:** The Windows Update enabler and shutdown profile are mutually exclusive configurations. Restore the currently active profile before applying the other. The shutdown profile intentionally suspends normal automatic security-update delivery while active; read its limitations and rollback instructions before using it.
@@ -295,6 +296,56 @@ Related projects and profiles:
 - [Piotrek](https://github.com/P467121)
 
 The VAIN OEM apply/revert files are kept in the repository; this section records their purpose and attribution.
+
+## FLASH Noir Windows shell preset
+
+`Set-Shell-Color1F-SegoeUI.bat` retains its historical filename for compatibility. It now launches `WindowsNoirTheme.ps1` and applies a reversible FLASH Noir black-and-white appearance preset.
+
+### Apply and restore
+
+Run `Set-Shell-Color1F-SegoeUI.bat` normally from the Windows account whose appearance should change. Administrator elevation is not required.
+
+To restore the saved settings, run:
+
+```bat
+Set-Shell-Color1F-SegoeUI.bat RESTORE
+```
+
+The original values are saved at:
+
+`%LOCALAPPDATA%\FLASH\WindowsNoir\active-backup.json`
+
+After a successful restore, the snapshot is retained in the same folder with a `restored-` filename.
+
+### What changes
+
+- Enables Windows' built-in dark color mode for apps and system surfaces, including File Explorer where supported.
+- Disables transparency and accent-color overlays for a cleaner monochrome appearance.
+- Applies a 16-step grayscale palette to the per-user Console Host defaults and existing CMD / Windows PowerShell / PowerShell console profiles. The target is black background with bright white text; popup attributes are reversed for readable selection.
+- Changes the standard Windows non-client fonts through `SystemParametersInfo(SPI_SETNONCLIENTMETRICS)`. It prefers **Yu Gothic UI**, falls back to **Bahnschrift** when installed, and preserves the current font if neither is available. Console text prefers **Cascadia Mono**, with **Consolas** as the fallback.
+
+### Scope and limitations
+
+The launcher and engine write only to the signed-in user's profile. They do not edit machine-wide font substitution, install or replace font files, patch Explorer binaries, modify drivers or services, or require administrator access. The exact registry values and five non-client font structures are backed up before applying; restore puts back values that existed and removes only values/empty keys created by the preset.
+
+The preset intentionally changes the selected appearance controls (dark mode, transparency, accent display, UI non-client fonts, and console appearance). It preserves unrelated personalization such as the desktop image, display scaling, taskbar layout, Start layout, shortcuts, and other Explorer preferences. Some modern Windows 11 Fluent surfaces may continue to use their own Segoe UI typography, because Windows does not expose one supported universal font override for every modern shell component. A sign-out/sign-in may be needed for some legacy surfaces to refresh.
+
+This is a supported-API/current-user appearance preset, not a third-party full shell replacement. Visual details can vary by Windows build and installed fonts. The script does not claim that Windows' appearance APIs can guarantee an identical Explorer skin across every release.
+
+### Tests
+
+Run the static contract tests from the repository root:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### Microsoft references
+
+- [Windows color-mode settings and related registry values](https://learn.microsoft.com/en-us/windows/apps/develop/settings/settings-common)
+- [SystemParametersInfoW and SPI_SETNONCLIENTMETRICS](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow)
+- [NONCLIENTMETRICSW structure](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-nonclientmetricsw)
+- [Windows font substitution guidance](https://learn.microsoft.com/en-us/globalization/input/font-technology)
 
 ## Repository files
 
