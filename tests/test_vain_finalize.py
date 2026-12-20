@@ -949,7 +949,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn(gaming, self.bat)
         self.assertIn(connectivity, self.bat)
         self.assertLess(self.bat.index(gaming), self.bat.index(connectivity))
-        self.assertIn('if errorlevel 1 set "VAIN_RESTORE_FAILED=1"', self.bat)
+        self.assertGreaterEqual(self.bat.count("if errorlevel 1 ("), 2)
+        self.assertGreaterEqual(self.bat.count('set "VAIN_RESTORE_FAILED=1"'), 2)
         self.assertIn("This restores only saved gaming and connectivity state.", self.bat)
         self.assertIn("set \"VAIN_EXIT_CODE=1\"", self.bat)
 
