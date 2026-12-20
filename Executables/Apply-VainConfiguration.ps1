@@ -268,7 +268,7 @@ if (Test-Path -LiteralPath $powerPlan -PathType Leaf) {
 
         # Use a new explicit GUID. This avoids locale-dependent parsing of the
         # import message and bypasses the unreliable local PowerSettings preflight.
-        $powerGuid = [Guid]::NewGuid().ToString('D').ToLowerInvariant()
+        $powerGuid = [Guid]::NewGuid().ToString()
         $importAttempted = $true
         $importOutput = @(& $powerCfgPath /import $powerPlanImportFile $powerGuid 2>&1)
         $importExitCode = $LASTEXITCODE
