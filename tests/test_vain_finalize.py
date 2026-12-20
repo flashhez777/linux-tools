@@ -487,7 +487,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("no other power scheme is available for a safe replacement", self.config)
         self.assertIn("The selected existing VAIN plan disappeared before replacement import", self.config)
         self.assertIn("Verified source copy:", self.config)
-        self.assertIn("Normalized import copy:", self.config)
+        self.assertIn("Import working copy:", self.config)
         self.assertIn("removed {0} unsupported subgroup(s)", self.config)
 
     def test_power_plan_failed_import_keeps_original_plan_without_reimporting_backup(self):
@@ -517,7 +517,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         passthrough = self.config.index("Mode = 'SourcePassthrough'", normalization)
         source_hive_open = self.config.index("$sourceRoot = $baseKey.OpenSubKey($sourceHiveName,$false)", normalization)
         self.assertLess(passthrough, source_hive_open)
-        self.assertIn("$powerCfgPath /import $FilePath", self.config)
+        self.assertIn("$PowerCfgPath /import $FilePath", self.config)
         self.assertIn("$powerCfgPath /query $powerGuid", self.config)
         self.assertIn("$queryGuidCount -lt 2", self.config)
 
