@@ -154,6 +154,46 @@ function Protect-VainConnectivityStateDirectory {
     $script:StateDirectoryProtected = $true
 }
 
+function Protect-VainConnectivityFile {
+    param([Parameter(Mandatory=$true)][string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw ("The VAIN connectivity state file is a reparse point; refusing to trust it: {0}" -f $Path)
+    }
+
+    $administratorsSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+    $systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $acl.SetAccessRuleProtection($true,$false)
+    foreach ($existingRule in @($acl.Access)) {
+        [void]$acl.RemoveAccessRuleSpecific($existingRule)
+    }
+    $acl.SetOwner($administratorsSid)
+    foreach ($sid in @($administratorsSid,$systemSid)) {
+        $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+            $sid,
+            [Security.AccessControl.FileSystemRights]::FullControl,
+            [Security.AccessControl.AccessControlType]::Allow
+        )
+        [void]$acl.AddAccessRule($rule)
+    }
+    Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
+
+    $verified = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    if ($verified.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $administratorsSid.Value) {
+        throw ("Unexpected owner on protected VAIN file: {0}" -f $Path)
+    }
+    $allowed = @($administratorsSid.Value,$systemSid.Value)
+    foreach ($rule in @($verified.Access)) {
+        $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+        if ($sid -notin $allowed -or $rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) {
+            throw ("Unexpected access-control entry on protected VAIN file '{0}': {1}" -f $Path,$rule.IdentityReference)
+        }
+    }
+}
+
 function Get-VainPowerTimeoutSnapshot {
     $active = @(& powercfg.exe /getactivescheme 2>&1)
     if ($LASTEXITCODE -ne 0) { throw ("powercfg /getactivescheme failed: " + ($active -join ' ')) }
@@ -212,20 +252,8 @@ if ([string]::IsNullOrWhiteSpace($env:ProgramData)) {
 try {
     New-Item -Path $stateRoot -ItemType Directory -Force -ErrorAction Stop | Out-Null
     Protect-VainConnectivityStateDirectory -Path $stateRoot
-    if (Test-Path -LiteralPath $stateFile -PathType Leaf) {
-        $existingStateItem = Get-Item -LiteralPath $stateFile -Force -ErrorAction Stop
-        if (($existingStateItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw ("The VAIN connectivity state file is a reparse point; refusing to read it: {0}" -f $stateFile)
-        }
-        $stateAcl = Get-Acl -LiteralPath $stateFile -ErrorAction Stop
-        $stateOwnerSid = $stateAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value
-        $currentUserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        $administratorsSid = 'S-1-5-32-544'
-        $systemSid = 'S-1-5-18'
-        if ($stateOwnerSid -notin @($currentUserSid,$administratorsSid,$systemSid)) {
-            throw ("The existing VAIN state file is owned by an unexpected principal ({0}); refusing to trust it." -f $stateOwnerSid)
-        }
-    }
+    Protect-VainConnectivityFile -Path $stateFile
+    Protect-VainConnectivityFile -Path $logFile
 } catch {
     Write-Error ("Could not secure the VAIN connectivity state directory: " + $_.Exception.Message)
     exit 1
