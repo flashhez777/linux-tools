@@ -46,14 +46,14 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Apply-VainConfiguration.ps1": "7e360f93c7dba771a3e1183f12aeedb4d0ce9ec4",
             "Apply-VainGamingProfile.ps1": "dc39a996a1a7bfeef0250218fc02077bbb4555c2",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
-            "Disable-VainConnectivity.ps1": "7f80e9d499d7e9cc8638266bb24f8b131acdaa90",
+            "Disable-VainConnectivity.ps1": "9afb767a3a75c31f798ec9e0805311923cc0ecb4",
             "Inspect-VainKernelSymbols.js": "b4aae4833a0f96e80cb8af6eb72ce2bd277a8053",
             "Install-VainCommonApps.ps1": "509533c34b0048627fe451bd534bcb7f95289d5b",
             "Invoke-VainDynamicTimerResolution.ps1": "be773b78721f086a4f5a0835a387457a975d87a6",
             "Invoke-VainMemDrain.ps1": "907e2f598d3f573668a6815864fb0dc3881ea532",
             "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "b8bd223d6063ad37fa0a507d84c049e8907a81a0",
             "RunAsTi.reg": "d8523ace2f90cc72aceddee71ae13f782eb9f750",
-            "Remove-VainSetupArtifacts.ps1": "fbacf94a6fce442cf8c3235c4028411619f48cea",
+            "Remove-VainSetupArtifacts.ps1": "59aab838bb2448161b293de4b25caee743ca9640",
             "SetFileTypeAssociation.ps1": "ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc",
             "THIRD-PARTY-NOTICES.txt": "de07b51b845565f3257e8fb27e7017703caaa57b",
             "Verify-VainPlaybookProfiles.ps1": "a3b60566460bb08bbb3a68c881c9ef4161d8f259",
@@ -65,6 +65,20 @@ class VainFinalizeContractTests(unittest.TestCase):
         }
         for name, blob_sha in expected.items():
             self.assertIn(f"'{name}' = '{blob_sha}'", self.asset_verify)
+
+    def test_elevated_finalizer_uses_acl_protected_programdata_assets_and_stage_paths(self):
+        self.assertIn('set "ASSET_DIR=%VAIN_ROOT%\\Assets"', self.bat)
+        self.assertIn('set "ASSET_STAGE_DIR=%VAIN_STAGING_ROOT%\\Vain-12-Finalize-%VAIN_STAGE_ID%"', self.bat)
+        self.assertIn("Set-VainDirectoryAcl $env:ASSET_DIR $true", self.bat)
+        self.assertIn("Set-VainDirectoryAcl $env:ASSET_STAGE_DIR $true", self.bat)
+        self.assertIn("S-1-5-32-544", self.bat)
+        self.assertIn("S-1-5-18", self.bat)
+        self.assertIn("S-1-5-32-545", self.bat)
+        self.assertIn("FileAttributes]::ReparsePoint", self.bat)
+        self.assertNotIn('set "ASSET_DIR=%~dp0Executables"', self.bat)
+        self.assertNotIn('set "ASSET_STAGE_DIR=%TEMP%', self.bat)
+        self.assertIn('set "UPDATER_FILE=%ASSET_STAGE_DIR%\\VainUpdater.exe"', self.bat)
+        self.assertIn('set "VAIN_VIEWER_TEMP=%ASSET_STAGE_DIR%\\VainViewer-v1.0.2.exe"', self.bat)
 
     def test_asset_pipeline_stages_verifies_then_promotes_every_file(self):
         self.assertIn("ASSET_STAGE_DIR", self.bat)
@@ -154,7 +168,6 @@ class VainFinalizeContractTests(unittest.TestCase):
             "TimerResolution.log",
             "MemDrain.log",
             "connectivity.log",
-            "state.restored-*.json",
             "NotepadPlusPlusSetup",
             "Vain-Apps-Install",
             "VainUpdater-*.exe",
@@ -169,6 +182,9 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Rollback snapshots and power-plan exports were removed", self.cleanup)
         self.assertIn("[switch]$PurgeRollbackState", self.cleanup)
         self.assertIn("if ($PurgeRollbackState)", self.cleanup)
+        self.assertIn("active connectivity snapshot", self.cleanup)
+        self.assertNotIn("Remove-VainOwnedPath -LiteralPath (Join-Path $connectivityRoot 'state.json')", self.cleanup)
+        self.assertNotIn("state.restored-*.json", self.cleanup)
 
     def test_finalizer_invokes_cleanup_helper_on_all_exit_paths_and_hash_pins_it(self):
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=", self.bat)
@@ -178,7 +194,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         helper_call = self.bat.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%"', cleanup_label)
         end_local = self.bat.index("endlocal & exit /b", cleanup_label)
         self.assertLess(helper_call, end_local)
-        self.assertIn("'Remove-VainSetupArtifacts.ps1' = 'fbacf94a6fce442cf8c3235c4028411619f48cea'", self.asset_verify)
+        self.assertIn("'Remove-VainSetupArtifacts.ps1' = '59aab838bb2448161b293de4b25caee743ca9640'", self.asset_verify)
 
     def test_standalone_conversion_does_not_require_ame_or_bundle_playbook_package(self):
         self.assertIn("No AME Wizard installation or .apbx package is required", self.readme)
@@ -418,10 +434,10 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=4bea0c8c4c3016a2449e69f1cd129c84341ba576", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=64665b81dfb70e2aee1113094ac5550d67259746", self.bat)
+        self.assertIn("ASSET_COMMIT=1c84af76f1b7a60870ec0ad7e3c7990e52c5d7cd", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=395abe0303c71c1b5adc2d677a9eef2916a24682", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
-        self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
+        self.assertIn("CLEANUP_HELPER_GIT_SHA1=59aab838bb2448161b293de4b25caee743ca9640", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
         self.assertIn('-AssetDirectory "%ASSET_STAGE_DIR%"', self.bat)
         self.assertIn('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"', self.bat)
