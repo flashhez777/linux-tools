@@ -56,19 +56,6 @@ set "PROFILE_VERIFY_HELPER=%ASSET_DIR%\Verify-VainPlaybookProfiles.ps1"
 set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
 set "VAIN_PROFILE_STAGE_DIR=%ASSET_STAGE_DIR%\Configuration\vain"
 set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
-set "CONFIG_HELPER_GIT_SHA1=a277d58e7cd7385a72ab0049b2a56ba77b2fe806"
-set "GAMING_PROFILE_HELPER_GIT_SHA1=a2f0d6fb176b339203efeb5cceb679af967827b8"
-set "TIMER_HELPER_GIT_SHA1=be773b78721f086a4f5a0835a387457a975d87a6"
-set "MEMDRAIN_HELPER_GIT_SHA1=907e2f598d3f573668a6815864fb0dc3881ea532"
-set "KERNEL_SYMBOLS_GIT_SHA1=b4aae4833a0f96e80cb8af6eb72ce2bd277a8053"
-set "CONNECTIVITY_HELPER_GIT_SHA1=96f7c06150dadc057c45930fe31c34ffdec742a4"
-set "PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259"
-set "CONNECTIVITY_HELPER_TEMP=%TEMP%\Disable-VainConnectivity-%RANDOM%-%RANDOM%.ps1"
-set "CONFIG_HELPER_TEMP=%TEMP%\Apply-VainConfiguration-%RANDOM%-%RANDOM%.ps1"
-set "GAMING_HELPER_TEMP=%TEMP%\Apply-VainGamingProfile-%RANDOM%-%RANDOM%.ps1"
-set "TIMER_HELPER_TEMP=%TEMP%\Invoke-VainDynamicTimerResolution-%RANDOM%-%RANDOM%.ps1"
-set "MEMDRAIN_HELPER_TEMP=%TEMP%\Invoke-VainMemDrain-%RANDOM%-%RANDOM%.ps1"
-set "KERNEL_SYMBOLS_TEMP=%TEMP%\Inspect-VainKernelSymbols-%RANDOM%-%RANDOM%.js"
 set "VAIN_TOOLS_COMMIT=9f63f864e092b46ad802d89e65f1481af483a069"
 set "UPDATER_URL=https://raw.githubusercontent.com/flashhez/VainTools/%VAIN_TOOLS_COMMIT%/VainUpdater.exe"
 set "UPDATER_GIT_BLOB_SHA1=64d32fd0e0cd1c6d1393e36a06b6422c03235097"
@@ -226,7 +213,7 @@ if errorlevel 1 (
     echo [ERROR] Could not configure the Explorer Shell Icons override.
     goto :VAIN_FAIL
 )
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$root=[Microsoft.Win32.Registry]::ClassesRoot; $k=$root.CreateSubKey('.pow'); $k.SetValue('','Power Plan',[Microsoft.Win32.RegistryValueKind]::String); $k.SetValue('FriendlyTypeName','Power Plan',[Microsoft.Win32.RegistryValueKind]::String); $k.Dispose(); $k=$root.CreateSubKey('.pow\DefaultIcon'); $k.SetValue('',$env:SystemRoot+'\System32\powercfg.cpl,-202',[Microsoft.Win32.RegistryValueKind]::ExpandString); $k.Dispose(); $k=$root.CreateSubKey('.pow\shell\Import\command'); $cmd='powercfg.exe /import '+[char]34+[char]37+'1'+[char]34; $k.SetValue('',$cmd,[Microsoft.Win32.RegistryValueKind]::String); $k.Dispose()"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $root=[Microsoft.Win32.Registry]::ClassesRoot; foreach($path in @('.pow','.pow\DefaultIcon','.pow\shell\Import\command')){$key=$root.CreateSubKey($path); if(-not $key){throw ('Could not create ClassesRoot registry path '+$path)}; try{switch($path){'.pow'{$key.SetValue('','Power Plan',[Microsoft.Win32.RegistryValueKind]::String);$key.SetValue('FriendlyTypeName','Power Plan',[Microsoft.Win32.RegistryValueKind]::String)};'.pow\DefaultIcon'{$key.SetValue('',$env:SystemRoot+'\System32\powercfg.cpl,-202',[Microsoft.Win32.RegistryValueKind]::ExpandString)};'.pow\shell\Import\command'{$cmd='powercfg.exe /import '+[char]34+[char]37+'1'+[char]34;$key.SetValue('',$cmd,[Microsoft.Win32.RegistryValueKind]::String)}}}finally{$key.Dispose()}}; Write-Host 'The .pow file association was registered.'"
 if errorlevel 1 (
     echo [ERROR] Could not configure the .pow file association.
     goto :VAIN_FAIL
@@ -244,30 +231,14 @@ if errorlevel 1 (
 :: Apply VAIN OEM identity settings from VAIN_OEM_Apply.reg.
 echo.
 echo [6/18] Applying VAIN OEM identity settings...
-reg.exe add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation" /v "Model" /t REG_SZ /d "VAIN" /f >nul
-if errorlevel 1 (
-    echo [ERROR] Failed to set OEMInformation Model.
-    goto :VAIN_FAIL
-)
-reg.exe add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation" /v "Manufacturer" /t REG_SZ /d "Flashhez" /f >nul
-if errorlevel 1 (
-    echo [ERROR] Failed to set OEMInformation Manufacturer.
-    goto :VAIN_FAIL
-)
-reg.exe add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation" /v "SupportURL" /t REG_SZ /d "https://vain.zone" /f >nul
-if errorlevel 1 (
-    echo [ERROR] Failed to set OEMInformation SupportURL.
-    goto :VAIN_FAIL
-)
-reg.exe add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v "EditionSubVersion" /t REG_SZ /d "VAIN" /f >nul
-if errorlevel 1 (
-    echo [ERROR] Failed to set EditionSubVersion.
-    goto :VAIN_FAIL
-)
-reg.exe add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v "RegisteredOrganization" /t REG_SZ /d "VAIN" /f >nul
-if errorlevel 1 (
-    echo [ERROR] Failed to set RegisteredOrganization.
-    goto :VAIN_FAIL
+for %%A in ("HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation|Model|VAIN" "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation|Manufacturer|Flashhez" "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation|SupportURL|https://vain.zone" "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion|EditionSubVersion|VAIN" "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion|RegisteredOrganization|VAIN") do (
+    for /f "tokens=1,2,3 delims=|" %%K in ("%%~A") do (
+        reg.exe add "%%~K" /v "%%~L" /t REG_SZ /d "%%~M" /f >nul
+        if errorlevel 1 (
+            echo [WARNING] Could not set optional VAIN OEM metadata value %%~L.
+            set /a VAIN_WARNINGS+=1
+        )
+    )
 )
 
 :: Configure File Associations using the bundled playbook helper.
@@ -350,7 +321,7 @@ if errorlevel 1 (
     echo [ERROR] Could not download VainViewer v1.0.2.
     goto :VAIN_FAIL
 )
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:VAIN_VIEWER_TEMP; $expected=$env:VAIN_VIEWER_SHA256; $actual=(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash; if($actual -ne $expected){throw ('VainViewer SHA-256 mismatch. Expected '+$expected+' got '+$actual)}; New-Item -Path $env:VAIN_DIR -ItemType Directory -Force | Out-Null; Copy-Item -LiteralPath $f -Destination $env:VAIN_VIEWER_PATH -Force; Write-Host ('VainViewer verified and installed: '+$env:VAIN_VIEWER_PATH)"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $f=$env:VAIN_VIEWER_TEMP; if(-not(Test-Path -LiteralPath $f -PathType Leaf)){throw 'VainViewer download is missing.'}; $expected=$env:VAIN_VIEWER_SHA256; $actual=(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash; if($actual -ne $expected){throw ('VainViewer SHA-256 mismatch. Expected '+$expected+' got '+$actual)}; New-Item -Path $env:VAIN_DIR -ItemType Directory -Force | Out-Null; Copy-Item -LiteralPath $f -Destination $env:VAIN_VIEWER_PATH -Force; if(-not(Test-Path -LiteralPath $env:VAIN_VIEWER_PATH -PathType Leaf)){throw 'VainViewer was not present at the destination after copy.'}; Write-Host ('VainViewer verified and installed: '+$env:VAIN_VIEWER_PATH)"
 if errorlevel 1 (
     echo [ERROR] VainViewer could not be verified or installed.
     goto :VAIN_FAIL
@@ -369,7 +340,7 @@ if errorlevel 1 (
 :: RunLevel Highest sets "Run with highest privileges".
 echo.
 echo [15/18] Registering Vain Tools in Task Scheduler with highest privileges...
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $exe=Join-Path $env:ProgramFiles 'vain\Vain Tools.exe'; if(-not (Test-Path -LiteralPath $exe)){throw ('Vain Tools executable not found: '+$exe)}; $identity=[System.Security.Principal.WindowsIdentity]::GetCurrent().Name; $dir=Split-Path -Path $exe -Parent; $action=New-ScheduledTaskAction -Execute $exe -WorkingDirectory $dir; $trigger=New-ScheduledTaskTrigger -AtLogOn -User $identity; $principal=New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Highest; $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew; Register-ScheduledTask -TaskName 'Vain Tools' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Launch Vain Tools at user logon with highest available privileges.' -Force | Out-Null; $task=Get-ScheduledTask -TaskName 'Vain Tools' -ErrorAction Stop; if($task.Principal.RunLevel -ne 'Highest'){throw 'Task verification failed: RunLevel is not Highest.'}; if($task.Principal.LogonType -notin @('Interactive','InteractiveToken')){throw ('Task verification failed: unexpected logon type '+$task.Principal.LogonType)}; Write-Host ('Registered Vain Tools logon task for '+$identity+' (Highest privileges).')"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $exe=Join-Path $env:VAIN_DIR 'Vain Tools.exe'; if(-not (Test-Path -LiteralPath $exe)){throw ('Vain Tools executable not found: '+$exe)}; $identity=[System.Security.Principal.WindowsIdentity]::GetCurrent().Name; $dir=Split-Path -Path $exe -Parent; $action=New-ScheduledTaskAction -Execute $exe -WorkingDirectory $dir; $trigger=New-ScheduledTaskTrigger -AtLogOn -User $identity; $principal=New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Highest; $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew; Register-ScheduledTask -TaskName 'Vain Tools' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Launch Vain Tools at user logon with highest available privileges.' -Force | Out-Null; $task=Get-ScheduledTask -TaskName 'Vain Tools' -ErrorAction Stop; if($task.Principal.RunLevel -ne 'Highest'){throw 'Task verification failed: RunLevel is not Highest.'}; if($task.Principal.LogonType -notin @('Interactive','InteractiveToken')){throw ('Task verification failed: unexpected logon type '+$task.Principal.LogonType)}; Write-Host ('Registered Vain Tools logon task for '+$identity+' (Highest privileges).')"
 if errorlevel 1 (
     echo [ERROR] Could not register or verify the Vain Tools scheduled task.
     goto :VAIN_FAIL
@@ -462,10 +433,4 @@ if defined ASSET_STAGE_DIR if exist "%ASSET_STAGE_DIR%" rmdir /s /q "%ASSET_STAG
 if defined ASSET_VERIFY_HELPER_TEMP if exist "%ASSET_VERIFY_HELPER_TEMP%" del /f /q "%ASSET_VERIFY_HELPER_TEMP%" >nul 2>&1
 if defined UPDATER_FILE if exist "%UPDATER_FILE%" del /f /q "%UPDATER_FILE%" >nul 2>&1
 if defined VAIN_VIEWER_TEMP if exist "%VAIN_VIEWER_TEMP%" del /f /q "%VAIN_VIEWER_TEMP%" >nul 2>&1
-if defined CONFIG_HELPER_TEMP if exist "%CONFIG_HELPER_TEMP%" del /f /q "%CONFIG_HELPER_TEMP%" >nul 2>&1
-if defined GAMING_HELPER_TEMP if exist "%GAMING_HELPER_TEMP%" del /f /q "%GAMING_HELPER_TEMP%" >nul 2>&1
-if defined TIMER_HELPER_TEMP if exist "%TIMER_HELPER_TEMP%" del /f /q "%TIMER_HELPER_TEMP%" >nul 2>&1
-if defined MEMDRAIN_HELPER_TEMP if exist "%MEMDRAIN_HELPER_TEMP%" del /f /q "%MEMDRAIN_HELPER_TEMP%" >nul 2>&1
-if defined KERNEL_SYMBOLS_TEMP if exist "%KERNEL_SYMBOLS_TEMP%" del /f /q "%KERNEL_SYMBOLS_TEMP%" >nul 2>&1
-if defined CONNECTIVITY_HELPER_TEMP if exist "%CONNECTIVITY_HELPER_TEMP%" del /f /q "%CONNECTIVITY_HELPER_TEMP%" >nul 2>&1
 endlocal & exit /b %VAIN_EXIT_CODE%
