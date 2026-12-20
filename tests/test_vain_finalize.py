@@ -397,5 +397,34 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Category = $category", self.connectivity)
         self.assertIn("Enable-PnpDevice -InstanceId", self.connectivity)
 
+    def test_smart_card_rdp_vmic_and_intel_display_audio_are_targeted_by_instance(self):
+        for token in ("SmartCardReader", "Smart Card Reader", "RDPBUS", "Remote Desktop / RDP", "Hyper-V Integration", "Intel Display Audio", r"\bBTH"):
+            self.assertIn(token, self.connectivity)
+        for service in ("SCardSvr", "ScDeviceEnum", "SCPolicySvc", "TermService", "SessionEnv", "UmRdpService", "vmic"):
+            self.assertIn(service, self.connectivity)
+
+    def test_critical_platform_kernel_drivers_and_security_stack_are_preserved(self):
+        for driver in ("acpipagr", "acpidev", "acpipmi", "acpitime", "acpiex", "wmiacpi", "dptf_acp", "dptf_cpu", "esif_if", "intelpmax", "heci", "battc", "cmbatt", "ucmucsiacpiclient", "mmcss", "compositebus", "umbus", "vid", "ndis"):
+            self.assertIn(driver, self.connectivity.lower())
+        self.assertIn("Preserving platform-critical kernel drivers", self.connectivity)
+        self.assertNotIn("Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled $false", self.connectivity)
+        self.assertNotIn("Set-Service -Name 'MpsSvc'", self.connectivity)
+
+    def test_network_policy_uses_dhcp_dns_netbios_and_saved_restore_state(self):
+        for token in ("94.140.14.14", "94.140.14.15", "Method 'EnableDHCP'", "SetDNSServerSearchOrder", "TcpipNetbiosOptions = [uint32]2", "RegisterThisConnectionsAddress $true", "UseSuffixWhenRegistering $true"):
+            self.assertIn(token, self.connectivity)
+        self.assertIn("NetworkAdapters", self.connectivity)
+        self.assertIn("Method 'SetTcpipNetbios'", self.connectivity)
+        self.assertIn("Method 'EnableStatic'", self.connectivity)
+
+    def test_sleep_hibernation_privacy_and_explorer_changes_have_restore_snapshots(self):
+        for token in ("powercfg.exe /hibernate off", "powercfg.exe /hibernate on", "STANDBYIDLE", "PowerSettings", "AllowTelemetry", "VisualFXSetting", "MinAnimate"):
+            self.assertIn(token, self.connectivity)
+        self.assertIn("Set-VainRegistryValueFromSnapshot", self.connectivity)
+
+    def test_active_physical_ethernet_snapshot_precedes_configuration_changes(self):
+        self.assertLess(self.connectivity.index("Save-VainConnectivityState -State $state"), self.connectivity.index("Set-DnsClientServerAddress"))
+        self.assertLess(self.connectivity.index("Save-VainConnectivityState -State $state"), self.connectivity.index("Disable-PnpDevice -InstanceId $device.InstanceId"))
+
 if __name__ == "__main__":
     unittest.main()
