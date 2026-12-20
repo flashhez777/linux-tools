@@ -1,15 +1,45 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
-title Vain Playbook - 12 Finalize
+title Flash VAIN - Unified Native Setup
 
-:: Converted from flashhez/Vain-Playbook Configuration/vain/12-finalize.yml
-:: Source revision: df70492bafc522c6adbfa1f077ec2e26d43cb038
-:: Automatically request elevation. Approve the UAC prompt while signed in
-:: to the Windows account whose HKCU settings and Desktop should be configured.
-:: If a different administrator account is used for UAC credentials, HKCU will
-:: belong to that administrator account instead of the original standard user.
+:: One AME-style guided entry point implemented entirely in native Batch/PowerShell.
+:: Apply retains the verified 18-stage VAIN finalizer; Restore runs snapshot-backed helpers.
+:: Flash-Vain-MaxPerformance.bat remains a compatibility forwarder.
 
+:: Accept explicit actions so the selected operation survives UAC relaunch.
+set "VAIN_ACTION="
+if /i "%~1"=="--apply" set "VAIN_ACTION=APPLY"
+if /i "%~1"=="--restore" set "VAIN_ACTION=RESTORE"
+if defined VAIN_ACTION goto :VAIN_ACTION_SELECTED
+
+:VAIN_MENU
+cls
+echo.
+echo ============================================================
+echo  FLASH VAIN - UNIFIED NATIVE SETUP
+echo ============================================================
+echo.
+echo  1. Apply the supported VAIN setup
+echo  2. Restore saved gaming and connectivity changes
+echo  3. Exit
+echo.
+echo  One integrated launcher; native Batch and PowerShell only.
+echo.
+choice /c 123 /n /m "Select an action: "
+if errorlevel 3 goto :VAIN_EXIT
+if errorlevel 2 goto :VAIN_SELECT_RESTORE
+if errorlevel 1 goto :VAIN_SELECT_APPLY
+goto :VAIN_MENU
+
+:VAIN_SELECT_RESTORE
+set "VAIN_ACTION=RESTORE"
+goto :VAIN_ACTION_SELECTED
+
+:VAIN_SELECT_APPLY
+set "VAIN_ACTION=APPLY"
+
+:VAIN_ACTION_SELECTED
 fltmc.exe >nul 2>&1
 if errorlevel 1 goto :VAIN_REQUEST_ELEVATION
 goto :VAIN_ADMIN
@@ -18,7 +48,8 @@ goto :VAIN_ADMIN
 echo [INFO] Requesting Administrator privileges through UAC...
 set "VAI_FINALIZE_SCRIPT=%~f0"
 set "VAI_FINALIZE_DIR=%~dp0"
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $a='/d /c ""{0}""' -f $env:VAI_FINALIZE_SCRIPT; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 255 }"
+set "VAI_FINALIZE_ACTION=%VAIN_ACTION%"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $a='/d /c ""{0}" --{1}"' -f $env:VAI_FINALIZE_SCRIPT,$env:VAI_FINALIZE_ACTION; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 255 }"
 set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"
 if "%VAIN_ELEVATED_EXIT%"=="255" goto :VAIN_ELEVATION_CANCELLED
 exit /b %VAIN_ELEVATED_EXIT%
@@ -36,6 +67,9 @@ set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/
 set "VAIN_ROOT=%ProgramData%\Vain"
 set "VAIN_STAGING_ROOT=%VAIN_ROOT%\Staging"
 set "ASSET_DIR=%VAIN_ROOT%\Assets"
+set "GAMING_PROFILE_HELPER=%ASSET_DIR%\Apply-VainGamingProfile.ps1"
+set "CONNECTIVITY_HELPER=%ASSET_DIR%\Disable-VainConnectivity.ps1"
+if /i "%VAIN_ACTION%"=="RESTORE" goto :VAIN_RESTORE
 for /f %%G in ('powershell.exe -NoLogo -NoProfile -Command "[Guid]::NewGuid().ToString()"') do set "VAIN_STAGE_ID=%%G"
 if not defined VAIN_STAGE_ID (
     echo [ERROR] Could not generate a unique VAIN staging identifier.
@@ -54,10 +88,8 @@ set "BLANKICON_FILE=%ASSET_DIR%\blank.ico"
 set "RUNASTI_FILE=%ASSET_DIR%\RunAsTi.reg"
 set "WALLPAPER_FILE=%ASSET_DIR%\wallpaper.jpg"
 set "CONFIG_HELPER=%ASSET_DIR%\Apply-VainConfiguration.ps1"
-set "GAMING_PROFILE_HELPER=%ASSET_DIR%\Apply-VainGamingProfile.ps1"
 set "COMMON_APPS_HELPER=%ASSET_DIR%\Install-VainCommonApps.ps1"
 set "NPP_INSTALLER=%ASSET_DIR%\NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat"
-set "CONNECTIVITY_HELPER=%ASSET_DIR%\Disable-VainConnectivity.ps1"
 set "CLEANUP_HELPER=%ASSET_DIR%\Remove-VainSetupArtifacts.ps1"
 set "CLEANUP_HELPER_GIT_SHA1=55a0e166fb4e2d46dd53214fe5c12743afb392db"
 set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
@@ -393,6 +425,7 @@ if "%VAIN_WARNINGS%"=="0" (
 )
 goto :VAIN_CLEANUP
 
+
 :VAIN_FAIL
 set "VAIN_EXIT_CODE=1"
 echo [ERROR] VAIN finalization stopped. Completed changes may remain; review the output and use component-specific rollback where available.
@@ -408,11 +441,8 @@ if defined CLEANUP_HELPER if exist "%CLEANUP_HELPER%" (
         echo [WARNING] Cleanup helper failed its integrity check; generated VAIN artifacts were not purged.
         if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
     ) else (
-        if "%VAIN_EXIT_CODE%"=="0" (
-            powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%" -AssetDirectory "%ASSET_DIR%" -PurgeRollbackState
-        ) else (
-            powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%" -AssetDirectory "%ASSET_DIR%"
-        )
+        :: Keep the gaming/connectivity snapshots because the unified Restore menu consumes them.
+        powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%" -AssetDirectory "%ASSET_DIR%"
         if errorlevel 1 (
             echo [WARNING] Some VAIN-generated artifacts could not be removed.
             if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
@@ -423,7 +453,7 @@ if defined CLEANUP_HELPER if exist "%CLEANUP_HELPER%" (
     if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
 )
 if "%VAIN_EXIT_CODE%"=="0" (
-    echo [DONE] VAIN finalization completed. Generated VAIN logs, backup state, temporary folders and caches were removed.
+    echo [DONE] VAIN finalization completed. Generated logs, temporary files and caches were cleaned; rollback snapshots were preserved for Restore.
     echo [INFO] Runtime helper assets and the active VAIN power-plan GUID marker were preserved.
 ) else if "%VAIN_EXIT_CODE%"=="2" (
     echo [DONE] VAIN finalization completed with warnings. Temporary files and generated logs/cache were cleaned; rollback snapshots were retained.
@@ -432,3 +462,56 @@ if "%VAIN_EXIT_CODE%"=="0" (
 )
 pause
 endlocal & exit /b %VAIN_EXIT_CODE%
+
+:VAIN_RESTORE
+echo.
+echo ============================================================
+echo  RESTORE SAVED VAIN SETTINGS
+echo ============================================================
+echo.
+echo [INFO] Restoring the gaming profile and connectivity snapshot independently.
+echo [INFO] The second restore is attempted even when the first reports an error.
+set "VAIN_RESTORE_FAILED=0"
+set "VAIN_GAMING_RESTORE_HELPER=%GAMING_PROFILE_HELPER%"
+set "VAIN_CONNECTIVITY_RESTORE_HELPER=%CONNECTIVITY_HELPER%"
+if not exist "%VAIN_GAMING_RESTORE_HELPER%" set "VAIN_GAMING_RESTORE_HELPER=%~dp0Executables\Apply-VainGamingProfile.ps1"
+if not exist "%VAIN_CONNECTIVITY_RESTORE_HELPER%" set "VAIN_CONNECTIVITY_RESTORE_HELPER=%~dp0Executables\Disable-VainConnectivity.ps1"
+
+if exist "%VAIN_GAMING_RESTORE_HELPER%" (
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_GAMING_RESTORE_HELPER%" -Restore
+    if errorlevel 1 (
+        echo [WARNING] Gaming-profile restore failed; its snapshot was retained where possible.
+        set "VAIN_RESTORE_FAILED=1"
+    )
+) else (
+    echo [ERROR] Apply-VainGamingProfile.ps1 is missing from both the runtime cache and the adjacent Executables folder.
+    set "VAIN_RESTORE_FAILED=1"
+)
+
+if exist "%VAIN_CONNECTIVITY_RESTORE_HELPER%" (
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_CONNECTIVITY_RESTORE_HELPER%" -Restore
+    if errorlevel 1 (
+        echo [WARNING] Connectivity restore failed; its snapshot was retained for another attempt.
+        set "VAIN_RESTORE_FAILED=1"
+    )
+) else (
+    echo [ERROR] Disable-VainConnectivity.ps1 is missing from both the runtime cache and the adjacent Executables folder.
+    set "VAIN_RESTORE_FAILED=1"
+)
+
+if "%VAIN_RESTORE_FAILED%"=="0" (
+    echo [DONE] Both snapshot-backed restore operations reported success.
+    set "VAIN_EXIT_CODE=0"
+) else (
+    echo [WARNING] One or more restore operations failed. Keep the saved state files and review the errors above.
+    set "VAIN_EXIT_CODE=1"
+)
+echo [INFO] This restores only saved gaming and connectivity state.
+echo [INFO] It does not uninstall applications or reverse every general Windows, OEM, file-association or power-plan change.
+pause
+goto :VAIN_EXIT
+
+:VAIN_EXIT
+if not defined VAIN_EXIT_CODE set "VAIN_EXIT_CODE=0"
+endlocal & exit /b %VAIN_EXIT_CODE%
+
