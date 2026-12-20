@@ -25,7 +25,7 @@ if errorlevel 1 (
 )
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=fa47e381c163d9b81e22c56fd74fd994d405a7c8"
+set "ASSET_COMMIT=177773e4b8d87002101bcb5319107a2d4e3ce2fe"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
