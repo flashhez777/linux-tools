@@ -517,6 +517,6 @@ Write-Host ("[VAIN] Registry actions: {0} succeeded, {1} failed, {2} skipped by 
 Write-Host '[VAIN] Optional browser-specific taskbar layouts were not selected; no browser-specific taskbar changes were applied.'
 if ($script:Failed -gt 0) { Write-Warning 'Some registry changes were rejected by Windows or protected registry keys; review warnings above.' }
 if ($script:PowerPlanFailed) {
-    Write-Error 'VAIN power-plan import failed. The finalizer must stop; rollback of the previous VAIN plan was attempted where possible.'
+    Write-Error 'VAIN power-plan import failed. The finalizer must stop; rollback was attempted only for a confirmed imported or partially registered scheme.'
     exit 1
 }
