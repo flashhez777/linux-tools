@@ -179,6 +179,7 @@ $powerGuid = $null
 $previousActiveGuid = $null
 $existingVainGuid = $null
 $importAttempted = $false
+$importSucceeded = $false
 $planListAvailable = $false
 $knownVainGuids = @(
     '01010110-0110-0001-0110-100101101110',
@@ -281,6 +282,7 @@ if (Test-Path -LiteralPath $powerPlan -PathType Leaf) {
         if ($importExitCode -ne 0) {
             throw ("powercfg /import failed (exit {0}): {1}" -f $importExitCode,($importOutput -join ' '))
         }
+        $importSucceeded = $true
 
         $renameOutput = @(& $powerCfgPath /changename $powerGuid 'VAIN Playbook' 2>&1)
         if ($LASTEXITCODE -ne 0) {
@@ -331,12 +333,12 @@ if (Test-Path -LiteralPath $powerPlan -PathType Leaf) {
     } catch {
         $script:Failed++
         $script:PowerPlanFailed = $true
-        Write-Warning ("VAIN power-plan setup failed: " + $_.Exception.Message)
+        $powerPlanFailureText = $_.Exception.Message
+        Write-Warning ("VAIN power-plan setup failed: " + $powerPlanFailureText)
 
-        # The old plan is not deleted until all activation/marker checks pass.
-        # On an earlier failure, restore the former active plan and remove only
-        # the GUID generated for this invocation.
-        if ($importAttempted -and $powerGuid) {
+        if ($importSucceeded -and $powerGuid) {
+            # Native import completed. If a later activation or marker step failed,
+            # restore the previous active scheme and remove this imported GUID.
             if ($previousActiveGuid) {
                 $restoreOutput = @(& $powerCfgPath /setactive $previousActiveGuid 2>&1)
                 if ($LASTEXITCODE -ne 0) {
@@ -347,8 +349,37 @@ if (Test-Path -LiteralPath $powerPlan -PathType Leaf) {
             if ($LASTEXITCODE -ne 0) {
                 Write-Warning ("Could not remove newly imported VAIN scheme {0}: {1}" -f $powerGuid,($deleteNewOutput -join ' '))
             }
+        } elseif ($importAttempted -and $powerGuid) {
+            # ERROR_KEY_DELETED is a stale registry-handle condition. Do not issue
+            # further powercfg operations against the same marked-for-deletion key.
+            # A failed import is not proof that the requested GUID was registered.
+            $isKeyDeletedError = $powerPlanFailureText -match '(?i)(0x0*3fa|ERROR_KEY_DELETED|marked for deletion)'
+            if ($isKeyDeletedError) {
+                Write-Warning 'Windows returned ERROR_KEY_DELETED (Win32 1018 / 0x3FA). A registry key used by powercfg is marked for deletion while an existing handle remains open. The import did not succeed, so no /delete rollback was issued for the requested GUID. Restart Windows (Start > Power > Restart) to release outstanding registry handles, then run the finalizer again.'
+            } else {
+                # For other import errors, delete a partial scheme only if /list
+                # proves that this invocation's fresh GUID actually exists.
+                $partialSchemes = @(& $powerCfgPath /list 2>&1)
+                $partialListExitCode = $LASTEXITCODE
+                if ($partialListExitCode -eq 0) {
+                    $partialEntries = @(Get-VainPowerSchemeEntries -Lines $partialSchemes)
+                    $partialGuidExists = @($partialEntries | Where-Object { $_.Guid -eq $powerGuid }).Count -gt 0
+                    if ($partialGuidExists) {
+                        $deletePartialOutput = @(& $powerCfgPath /delete $powerGuid 2>&1)
+                        if ($LASTEXITCODE -ne 0) {
+                            Write-Warning ("A partially registered VAIN scheme {0} was found after failed import but could not be removed: {1}" -f $powerGuid,($deletePartialOutput -join ' '))
+                        } else {
+                            Write-Warning ("Removed partially registered VAIN scheme {0} after failed import." -f $powerGuid)
+                        }
+                    } else {
+                        Write-Host 'The failed import did not register its requested scheme GUID; no rollback delete was necessary.'
+                    }
+                } else {
+                    Write-Warning ("Could not inspect power schemes after failed import (exit {0}); no delete was attempted because the new GUID could not be verified: {1}" -f $partialListExitCode,($partialSchemes -join ' '))
+                }
+            }
         }
-    }
+
 
     if ($powerPlanImportFile -and (Test-Path -LiteralPath $powerPlanImportFile -PathType Leaf)) {
         Remove-Item -LiteralPath $powerPlanImportFile -Force -ErrorAction SilentlyContinue
