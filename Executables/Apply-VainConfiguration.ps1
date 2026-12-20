@@ -116,1073 +116,236 @@ function Invoke-VainRegistryValueAction {
 }
 
 
-# Copy selected power-plan registry nodes without requesting write access to the
-# imported .pow hive. Some exports carry ACLs that deny Administrators write
-# access; rebuilding into a fresh per-user temporary key avoids changing those
-# source ACLs and keeps all edits isolated to the disposable output.
-function Copy-VainPowerPlanRegistryNode {
+function Get-VainGitBlobSha1 {
     [CmdletBinding()]
-    param(
-        [Parameter(Mandatory=$true)][Microsoft.Win32.RegistryKey]$Source,
-        [Parameter(Mandatory=$true)][Microsoft.Win32.RegistryKey]$Destination,
-        [switch]$IncludeChildren
-    )
+    param([Parameter(Mandatory=$true)][byte[]]$Bytes)
 
-    $normalized = 0
-    foreach ($valueName in $Source.GetValueNames()) {
-        $kind = $Source.GetValueKind($valueName)
-        $value = $Source.GetValue(
-            $valueName,
-            $null,
-            [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
-        )
-        if (($valueName -eq 'ACSettingIndex' -or $valueName -eq 'DCSettingIndex') -and
-            $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
-            if (($value -isnot [byte[]]) -or $value.Length -ne 4) {
-                throw ("{0}\{1} has a REG_BINARY index with an invalid length; expected exactly four bytes." -f $Source.Name,$valueName)
-            }
-            $value = [BitConverter]::ToInt32($value,0)
-            $kind = [Microsoft.Win32.RegistryValueKind]::DWord
-            $normalized++
-        }
-        try {
-            $Destination.SetValue($valueName,$value,$kind)
-        } catch {
-            throw ("Could not write normalized value '{0}' under '{1}': {2}" -f $valueName,$Destination.Name,$_.Exception.Message)
-        }
-    }
-
-    if ($IncludeChildren) {
-        foreach ($childName in $Source.GetSubKeyNames()) {
-            $sourceChild = $null
-            $destinationChild = $null
-            try {
-                try {
-                    $sourceChild = $Source.OpenSubKey($childName,$false)
-                } catch {
-                    throw ("Could not read source power-plan key '{0}\{1}': {2}" -f $Source.Name,$childName,$_.Exception.Message)
-                }
-                if (-not $sourceChild) {
-                    throw ("Source power-plan key '{0}\{1}' disappeared while normalizing." -f $Source.Name,$childName)
-                }
-                try {
-                    $destinationChild = $Destination.CreateSubKey($childName)
-                } catch {
-                    throw ("Could not create normalized power-plan key '{0}\{1}': {2}" -f $Destination.Name,$childName,$_.Exception.Message)
-                }
-                if (-not $destinationChild) {
-                    throw ("Could not create normalized power-plan key '{0}\{1}'." -f $Destination.Name,$childName)
-                }
-                $normalized += [int](Copy-VainPowerPlanRegistryNode -Source $sourceChild -Destination $destinationChild -IncludeChildren)
-            } finally {
-                if ($destinationChild) { $destinationChild.Close() }
-                if ($sourceChild) { $sourceChild.Close() }
-            }
-        }
-    }
-    return [int]$normalized
-}
-
-# Rebuild a normalized hive from read-only source data. The imported hive can
-# have ACLs that reject OpenSubKey(...,$true), even in an elevated process.
-# Therefore, never request write access to that hive: copy only locally defined
-# power-setting GUIDs into a fresh HKCU key, then export it with reg.exe save.
-function Invoke-VainPowerPlanCompatibilityNormalization {
-    [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$Path)
-
-    $fullPath = [IO.Path]::GetFullPath($Path)
-    if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
-        throw ("Power-plan compatibility input is missing: {0}" -f $fullPath)
-    }
-    $inputBytes = [IO.File]::ReadAllBytes($fullPath)
-    if ($inputBytes.Length -lt 1024 -or [Text.Encoding]::ASCII.GetString($inputBytes,0,4) -ne 'regf') {
-        throw 'Power-plan compatibility input is not a valid registry-hive file.'
-    }
-
-    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
-        $regExe = Join-Path $env:SystemRoot 'Sysnative\reg.exe'
-    } else {
-        $regExe = Join-Path $env:SystemRoot 'System32\reg.exe'
-    }
-    if (-not (Test-Path -LiteralPath $regExe -PathType Leaf)) {
-        throw ("reg.exe was not found at {0}." -f $regExe)
-    }
-
-    $workingDirectory = [IO.Path]::GetDirectoryName($fullPath)
-    $uniqueId = [Guid]::NewGuid().ToString('N')
-    $hiveWorkingFile = Join-Path $workingDirectory (
-        [IO.Path]::GetFileNameWithoutExtension($fullPath) + '-' + $uniqueId + '.hiv'
-    )
-    $normalizedHiveFile = Join-Path $workingDirectory (
-        [IO.Path]::GetFileNameWithoutExtension($fullPath) + '-normalized-' + $uniqueId + '.hiv'
-    )
-    $sourceHiveName = 'VAINPOWSRC_' + $uniqueId
-    $sourceHivePath = 'HKLM\' + $sourceHiveName
-    $destinationHiveSubKey = 'Software\VAINPOWDST_' + $uniqueId
-    $destinationHivePath = 'HKCU\' + $destinationHiveSubKey
-    $noSubgroupGuid = 'fea3413e-7e05-4911-9a71-700331f1c294'
-    $loaded = $false
-    $baseKey = $null
-    $destinationBaseKey = $null
-    $definitionRoot = $null
-    $defaultSettingsRoot = $null
-    $sourceRoot = $null
-    $destinationRoot = $null
-    $destinationCreated = $false
-    $removedSubgroups = 0
-    $removedSettings = 0
-    $retainedSubgroups = 0
-    $retainedSettings = 0
-    $retainedDefaultSettings = 0
-    $normalizedIndexes = 0
-    $normalizationFailureReason = $null
-    $localDefinitionSubgroupCount = 0
-
+    $header = [Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $Bytes.Length) + [char]0)
+    $payload = New-Object byte[] ($header.Length + $Bytes.Length)
+    [Array]::Copy($header,0,$payload,0,$header.Length)
+    [Array]::Copy($Bytes,0,$payload,$header.Length,$Bytes.Length)
+    $provider = [Security.Cryptography.SHA1]::Create()
     try {
-        try {
-            $registryView = [Microsoft.Win32.RegistryView]::Default
-            if ([Environment]::Is64BitOperatingSystem) {
-                $registryView = [Microsoft.Win32.RegistryView]::Registry64
-            }
-            $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
-                [Microsoft.Win32.RegistryHive]::LocalMachine,
-                $registryView
-            )
-            $definitionCandidates = @('SYSTEM\CurrentControlSet\Control\Power\PowerSettings')
-            $definitionFailureDetails = @()
-            $selectKey = $null
-            try {
-                # CurrentControlSet is normally a registry link. Resolve Select\Current
-                # as a direct ControlSetNNN fallback for images where that link cannot
-                # be opened through the RegistryKey API.
-                $selectKey = $baseKey.OpenSubKey('SYSTEM\Select',$false)
-                if ($selectKey) {
-                    $currentControlSetNumber = [int]$selectKey.GetValue('Current',0)
-                    if ($currentControlSetNumber -gt 0) {
-                        $explicitDefinitionPath = 'SYSTEM\ControlSet{0:D3}\Control\Power\PowerSettings' -f $currentControlSetNumber
-                        if ($definitionCandidates -notcontains $explicitDefinitionPath) {
-                            $definitionCandidates += $explicitDefinitionPath
-                        }
-                    }
-                }
-            } catch {
-                $definitionFailureDetails += ("HKLM\SYSTEM\Select: {0}" -f $_.Exception.Message)
-            } finally {
-                if ($selectKey) { $selectKey.Close() }
-            }
-
-            foreach ($candidatePath in $definitionCandidates) {
-                $definitionOpenError = $null
-                try {
-                    $definitionRoot = $baseKey.OpenSubKey($candidatePath,$false)
-                } catch {
-                    $definitionOpenError = $_.Exception.Message
-                }
-                if ($definitionRoot) {
-                    $definitionPath = $candidatePath
-                    break
-                }
-                if ($definitionOpenError) {
-                    $definitionFailureDetails += ("HKLM\{0}: {1}" -f $candidatePath,$definitionOpenError)
-                } else {
-                    $definitionFailureDetails += ("HKLM\{0}: key not present or not visible" -f $candidatePath)
-                }
-            }
-
-            if (-not $definitionRoot) {
-                $details = if ($definitionFailureDetails.Count -gt 0) { $definitionFailureDetails -join '; ' } else { 'No accessible definition path was found.' }
-                Write-Warning ("Windows power-setting definitions could not be opened. Preserving the verified VAIN .pow data byte-for-byte and deferring compatibility validation to native powercfg.exe. Details: {0}" -f $details)
-                # This is deliberately a pass-through: do not synthesize registry
-                # definitions, drop unknown VAIN setting GUIDs, or rewrite the plan.
-                # powercfg /import and the later full /query are the authoritative
-                # compatibility checks when the local metadata catalog is absent.
-                return [pscustomobject]@{
-                    Mode = 'SourcePassthrough'
-                    DefinitionsAvailable = $false
-                    DefinitionsPath = $null
-                    DefinitionFailureDetails = @($definitionFailureDetails)
-                    PreservedDefaultSubgroups = 0
-                    RemovedSubgroups = 0
-                    RemovedSettings = 0
-                    RetainedSubgroups = 0
-                    RetainedSettings = 0
-                    RetainedDefaultSettings = 0
-                    NormalizedIndexes = 0
-                    FallbackReason = $details
-                    Length = $inputBytes.Length
-                }
-            }
-            Write-Host ("Windows power-setting definitions opened from HKLM\{0}." -f $definitionPath)
-            try {
-                $localDefinitionSubgroupCount = @($definitionRoot.GetSubKeyNames()).Count
-            } catch {
-                throw ("Could not enumerate local Windows power-setting subgroup definitions at HKLM\{0}: {1}" -f $definitionPath,$_.Exception.Message)
-            }
-
-            # Do not mount/unmount the imported .pow hive when the local definition
-            # catalog is absent. In SourcePassthrough mode the original bytes are
-            # passed directly to powercfg, with no temporary HKLM registry mount.
-            [IO.File]::Copy($fullPath,$hiveWorkingFile,$false)
-            $loadOutput = @(& $regExe load $sourceHivePath $hiveWorkingFile 2>&1)
-            $loadExitCode = $LASTEXITCODE
-            if ($loadExitCode -ne 0) {
-                throw ("reg.exe load failed (exit {0}): {1}" -f $loadExitCode,($loadOutput -join ' '))
-            }
-            $loaded = $true
-
-            try {
-                # Read-only source hive: do not ask for write access to VAIN's
-                # imported key, whose exported ACL can deny that access.
-                $sourceRoot = $baseKey.OpenSubKey($sourceHiveName,$false)
-            } catch {
-                throw ("Could not open imported VAIN power-plan hive HKLM\{0} read-only: {1}" -f $sourceHiveName,$_.Exception.Message)
-            }
-            if (-not $sourceRoot) {
-                throw ("The imported VAIN power-plan hive HKLM\{0} could not be opened read-only." -f $sourceHiveName)
-            }
-
-            $destinationBaseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
-                [Microsoft.Win32.RegistryHive]::CurrentUser,
-                $registryView
-            )
-            try {
-                # HKCU\Software gives this process a fresh ACL inherited from
-                # its own profile, independent of the source hive's ACLs.
-                $destinationRoot = $destinationBaseKey.CreateSubKey($destinationHiveSubKey)
-            } catch {
-                throw ("Could not create the temporary HKCU power-plan staging key '{0}': {1}" -f $destinationHiveSubKey,$_.Exception.Message)
-            }
-            if (-not $destinationRoot) {
-                throw ("Could not create the temporary HKCU power-plan staging key '{0}'." -f $destinationHiveSubKey)
-            }
-            $destinationCreated = $true
-
-            # Copy scheme-level values, then examine every child GUID. The source
-            # plan is not limited to Desktop Background and Video: it includes
-            # Disk, Sleep, System Button, Processor, Battery and other subgroups.
-            $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceRoot -Destination $destinationRoot)
-
-            try {
-                # NO_SUBGROUP_GUID describes settings stored directly beneath a
-                # scheme, rather than beneath a subgroup GUID.
-                $defaultSettingsRoot = $definitionRoot.OpenSubKey($noSubgroupGuid,$false)
-            } catch {
-                throw ("Could not read Windows NO_SUBGROUP_GUID definitions '{0}': {1}" -f $noSubgroupGuid,$_.Exception.Message)
-            }
-
-            $sourceChildNames = @($sourceRoot.GetSubKeyNames())
-            foreach ($childName in $sourceChildNames) {
-                $groupDefinition = $null
-                $defaultSettingDefinition = $null
-                $sourceGroup = $null
-                $destinationGroup = $null
-                $defaultSourceSetting = $null
-                $defaultDestinationSetting = $null
-                try {
-                    if ($childName -notmatch '^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') {
-                        $removedSubgroups++
-                        continue
-                    }
-
-                    try {
-                        $groupDefinition = $definitionRoot.OpenSubKey($childName,$false)
-                    } catch {
-                        throw ("Could not read Windows power-setting subgroup definition '{0}': {1}" -f $childName,$_.Exception.Message)
-                    }
-
-                    if ($groupDefinition) {
-                        try {
-                            $sourceGroup = $sourceRoot.OpenSubKey($childName,$false)
-                        } catch {
-                            throw ("Could not read source power-plan subgroup '{0}': {1}" -f $childName,$_.Exception.Message)
-                        }
-                        if (-not $sourceGroup) {
-                            throw ("Source power-plan subgroup '{0}' disappeared while normalizing." -f $childName)
-                        }
-
-                        $destinationGroup = $destinationRoot.CreateSubKey($childName)
-                        if (-not $destinationGroup) {
-                            throw ("Could not create normalized power-plan subgroup '{0}'." -f $childName)
-                        }
-                        $indexesBeforeGroup = $normalizedIndexes
-                        $retainedSettingsBeforeGroup = $retainedSettings
-                        $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceGroup -Destination $destinationGroup)
-
-                        foreach ($settingName in @($sourceGroup.GetSubKeyNames())) {
-                            $settingDefinition = $null
-                            $sourceSetting = $null
-                            $destinationSetting = $null
-                            try {
-                                try {
-                                    $settingDefinition = $groupDefinition.OpenSubKey($settingName,$false)
-                                } catch {
-                                    throw ("Could not read Windows power-setting definition '{0}\{1}': {2}" -f $childName,$settingName,$_.Exception.Message)
-                                }
-                                if (-not $settingDefinition) {
-                                    $removedSettings++
-                                    continue
-                                }
-
-                                try {
-                                    $sourceSetting = $sourceGroup.OpenSubKey($settingName,$false)
-                                } catch {
-                                    throw ("Could not read source power-plan setting '{0}\{1}': {2}" -f $childName,$settingName,$_.Exception.Message)
-                                }
-                                if (-not $sourceSetting) {
-                                    throw ("Source power-plan setting '{0}\{1}' disappeared while normalizing." -f $childName,$settingName)
-                                }
-
-                                $destinationSetting = $destinationGroup.CreateSubKey($settingName)
-                                if (-not $destinationSetting) {
-                                    throw ("Could not create normalized power-plan setting '{0}\{1}'." -f $childName,$settingName)
-                                }
-                                $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceSetting -Destination $destinationSetting -IncludeChildren)
-                                $retainedSettings++
-                            } finally {
-                                if ($destinationSetting) { $destinationSetting.Close() }
-                                if ($sourceSetting) { $sourceSetting.Close() }
-                                if ($settingDefinition) { $settingDefinition.Close() }
-                            }
-                        }
-
-                        if ($retainedSettings -gt $retainedSettingsBeforeGroup) {
-                            $retainedSubgroups++
-                        } else {
-                            # Do not keep a locally defined subgroup as an empty node
-                            # when none of its child setting GUIDs are supported here.
-                            if ($destinationGroup) {
-                                $destinationGroup.Close()
-                                $destinationGroup = $null
-                            }
-                            try {
-                                $destinationRoot.DeleteSubKeyTree($childName,$false)
-                            } catch {
-                                throw ("Could not remove empty normalized subgroup '{0}': {1}" -f $childName,$_.Exception.Message)
-                            }
-                            $normalizedIndexes = $indexesBeforeGroup
-                            $removedSubgroups++
-                        }
-                    } else {
-                        # Some registry exports store NO_SUBGROUP_GUID settings
-                        # directly beneath the scheme root. They are distinct from
-                        # subgroup keys and must be looked up under the special
-                        # NO_SUBGROUP_GUID definition key.
-                        if ($defaultSettingsRoot) {
-                            try {
-                                $defaultSettingDefinition = $defaultSettingsRoot.OpenSubKey($childName,$false)
-                            } catch {
-                                throw ("Could not read Windows default power-setting definition '{0}': {1}" -f $childName,$_.Exception.Message)
-                            }
-                        }
-
-                        if ($defaultSettingDefinition) {
-                            $defaultSourceSetting = $sourceRoot.OpenSubKey($childName,$false)
-                            if (-not $defaultSourceSetting) {
-                                throw ("Source default power setting '{0}' disappeared while normalizing." -f $childName)
-                            }
-                            $defaultDestinationSetting = $destinationRoot.CreateSubKey($childName)
-                            if (-not $defaultDestinationSetting) {
-                                throw ("Could not create normalized default power setting '{0}'." -f $childName)
-                            }
-                            $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $defaultSourceSetting -Destination $defaultDestinationSetting -IncludeChildren)
-                            $retainedDefaultSettings++
-                        } else {
-                            $removedSubgroups++
-                        }
-                    }
-                } finally {
-                    if ($defaultDestinationSetting) { $defaultDestinationSetting.Close() }
-                    if ($defaultSourceSetting) { $defaultSourceSetting.Close() }
-                    if ($defaultSettingDefinition) { $defaultSettingDefinition.Close() }
-                    if ($destinationGroup) { $destinationGroup.Close() }
-                    if ($sourceGroup) { $sourceGroup.Close() }
-                    if ($groupDefinition) { $groupDefinition.Close() }
-                }
-            }
-
-            $usableSettingCount = $retainedSettings + $retainedDefaultSettings
-            if ($usableSettingCount -eq 0) {
-                $normalizationFailureReason = (
-                    "No supported VAIN power-setting subgroup or direct setting matched the local Windows catalogue. Source subgroup keys={0}; local subgroup definitions={1}; supported VAIN subgroups={2}; unsupported subgroups/settings={3}/{4}. The verified source hive remains byte-for-byte unchanged."
-                ) -f $sourceChildNames.Count,$localDefinitionSubgroupCount,$retainedSubgroups,$removedSubgroups,$removedSettings
-                Write-Warning ("VAIN power-plan preflight found no compatible local settings. Refusing to pass an unfiltered plan to native powercfg.exe. {0}" -f $normalizationFailureReason)
-            } else {
-                $destinationRoot.Flush()
-                $saveOutput = @(& $regExe save $destinationHivePath $normalizedHiveFile /y 2>&1)
-                $saveExitCode = $LASTEXITCODE
-                if ($saveExitCode -ne 0) {
-                    throw ("reg.exe save failed (exit {0}) for the normalized HKCU hive: {1}" -f $saveExitCode,($saveOutput -join ' '))
-                }
-                if (-not (Test-Path -LiteralPath $normalizedHiveFile -PathType Leaf)) {
-                    throw 'reg.exe save reported success but did not create the normalized power-plan hive.'
-                }
-            }
-        } finally {
-            if ($destinationRoot) { try { $destinationRoot.Close() } catch {} }
-            if ($sourceRoot) { try { $sourceRoot.Close() } catch {} }
-            if ($defaultSettingsRoot) { try { $defaultSettingsRoot.Close() } catch {} }
-            if ($definitionRoot) { try { $definitionRoot.Close() } catch {} }
-
-            if ($destinationCreated -and $destinationBaseKey) {
-                try {
-                    $destinationBaseKey.DeleteSubKeyTree($destinationHiveSubKey,$false)
-                } catch {
-                    Write-Warning ("Could not remove temporary HKCU power-plan staging key '{0}': {1}" -f $destinationHiveSubKey,$_.Exception.Message)
-                }
-            }
-            if ($destinationBaseKey) { try { $destinationBaseKey.Close() } catch {} }
-            if ($baseKey) { try { $baseKey.Close() } catch {} }
-
-            if ($loaded) {
-                $unloadOutput = @(& $regExe unload $sourceHivePath 2>&1)
-                $unloadExitCode = $LASTEXITCODE
-                if ($unloadExitCode -ne 0) {
-                    throw ("reg.exe unload failed (exit {0}); the temporary source hive may remain mounted at {1}: {2}" -f $unloadExitCode,$sourceHivePath,($unloadOutput -join ' '))
-                }
-                $loaded = $false
-            }
-        }
-
-        if ($normalizationFailureReason) {
-            return [pscustomobject]@{
-                Mode = 'NoCompatibleSettings'
-                DefinitionsAvailable = $true
-                DefinitionsPath = $definitionPath
-                DefinitionFailureDetails = @()
-                PreservedDefaultSubgroups = 0
-                RemovedSubgroups = $removedSubgroups
-                RemovedSettings = $removedSettings
-                RetainedSubgroups = $retainedSubgroups
-                RetainedSettings = $retainedSettings
-                RetainedDefaultSettings = $retainedDefaultSettings
-                NormalizedIndexes = 0
-                FallbackReason = $normalizationFailureReason
-                Length = $inputBytes.Length
-            }
-        }
-
-        $normalizedBytes = [IO.File]::ReadAllBytes($normalizedHiveFile)
-        if ($normalizedBytes.Length -lt 1024 -or [Text.Encoding]::ASCII.GetString($normalizedBytes,0,4) -ne 'regf') {
-            throw 'The normalized power-plan hive failed its post-write validation.'
-        }
-        [IO.File]::Copy($normalizedHiveFile,$fullPath,$true)
+        return [BitConverter]::ToString($provider.ComputeHash($payload)).Replace('-','').ToLowerInvariant()
     } finally {
-        if (-not $loaded -and (Test-Path -LiteralPath $hiveWorkingFile -PathType Leaf)) {
-            Remove-Item -LiteralPath $hiveWorkingFile -Force -ErrorAction SilentlyContinue
-        }
-        if (Test-Path -LiteralPath $normalizedHiveFile -PathType Leaf) {
-            Remove-Item -LiteralPath $normalizedHiveFile -Force -ErrorAction SilentlyContinue
-        }
-    }
-
-    $normalizedBytes = [IO.File]::ReadAllBytes($fullPath)
-    if ($normalizedBytes.Length -lt 1024 -or [Text.Encoding]::ASCII.GetString($normalizedBytes,0,4) -ne 'regf') {
-        throw 'The normalized power-plan hive failed its final validation.'
-    }
-
-    return [pscustomobject]@{
-        Mode = 'Filtered'
-        DefinitionsAvailable = $true
-        DefinitionsPath = $definitionPath
-        RemovedSubgroups = $removedSubgroups
-        RemovedSettings = $removedSettings
-        RetainedSubgroups = $retainedSubgroups
-        RetainedSettings = $retainedSettings
-        RetainedDefaultSettings = $retainedDefaultSettings
-        NormalizedIndexes = $normalizedIndexes
-        FallbackReason = $null
-        Length = $normalizedBytes.Length
+        $provider.Dispose()
     }
 }
 
-Write-Host '[VAIN] Applying common VAIN Playbook registry actions...'
-foreach ($action in $RegistryKeyActions) {
-    try { Invoke-VainRegistryKeyAction $action }
-    catch { $script:Failed++; Write-Warning ("Registry key action failed [{0}] {1}: {2}" -f $action.Group,$action.Path,$_.Exception.Message) }
-}
-foreach ($action in $RegistryActions) { Invoke-VainRegistryValueAction $action }
-
-# 01-setup: import and fully validate the VAIN power scheme.
-# Export an existing VAIN scheme before replacing it. Keep Balanced and every
-# OEM/custom scheme; only the VAIN GUID is replaced by this importer.
 function Get-VainPowerSchemeEntries {
     [CmdletBinding()]
     param([object[]]$Lines)
 
     $entries = @()
     $guidPattern = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}'
+    $lambdaCharacter = [string][char]0x039B
     foreach ($line in $Lines) {
         $text = [string]$line
         $match = [regex]::Match($text,$guidPattern)
         if (-not $match.Success) { continue }
+
         $guid = $match.Value.ToLowerInvariant()
         $suffix = $text.Substring($match.Index + $match.Length).Trim()
-        $schemeName = $suffix -replace '^\(', '' -replace '\)\s*\*?\s*$', ''
+        $schemeName = ($suffix -replace '^\(','') -replace '\)\s*\*?\s*$',''
         $schemeName = $schemeName.Trim()
         $normalizedName = [regex]::Replace($schemeName,'[^A-Za-z0-9\u039B]','').ToUpperInvariant()
-        $lambdaCharacter = [string][char]0x039B
-        $isVain = $normalizedName -in @('VAIN','VAINV14','VAINPLAYBOOK',('V' + $lambdaCharacter + 'IN'),('V' + $lambdaCharacter + 'INV14'))
+        $isVain = $normalizedName -in @(
+            'VAIN',
+            'VAINV14',
+            'VAINPLAYBOOK',
+            ('V' + $lambdaCharacter + 'IN'),
+            ('V' + $lambdaCharacter + 'INV14')
+        )
         $entries += [pscustomobject]@{
             Guid = $guid
             Name = $schemeName
             IsVain = $isVain
-            Line = $text
         }
     }
     return $entries
 }
 
-function Resolve-VainPowerSchemeCandidate {
-    [CmdletBinding()]
-    param(
-        [object[]]$Candidates = @(),
-        [string]$MarkerGuid,
-        [string]$RequestedGuid,
-        [string[]]$KnownGuids = @()
-    )
-
-    $candidateList = @($Candidates | Where-Object { $_ -and $_.Guid } | Sort-Object Guid -Unique)
-    $markerMatches = @()
-    $knownMatches = @()
-    $legacyMatches = @()
-    $canonicalMatches = @()
-    $legacyNameMatches = @()
-
-    if ($MarkerGuid) {
-        $markerMatches = @($candidateList | Where-Object { [string]$_.Guid -eq $MarkerGuid })
-    }
-    if ($KnownGuids.Count -gt 0) {
-        $knownMatches = @($candidateList | Where-Object { $KnownGuids -contains [string]$_.Guid })
-    }
-    if ($RequestedGuid) {
-        $legacyMatches = @($candidateList | Where-Object { [string]$_.Guid -eq $RequestedGuid })
-    }
-    $canonicalMatches = @($candidateList | Where-Object { [string]$_.Name -ieq 'VAIN Playbook' })
-    $legacyNameMatches = @($candidateList | Where-Object { [string]$_.Name -ieq 'VAIN V14' })
-
-    if ($markerMatches.Count -eq 1) {
-        $selected = $markerMatches[0]
-        $reason = 'persisted GUID marker'
-    } elseif ($knownMatches.Count -eq 1) {
-        $selected = $knownMatches[0]
-        $reason = 'explicitly identified prior VAIN scheme GUID'
-    } elseif ($legacyMatches.Count -eq 1) {
-        $selected = $legacyMatches[0]
-        $reason = 'reserved legacy VAIN GUID'
-    } elseif ($canonicalMatches.Count -eq 1) {
-        $selected = $canonicalMatches[0]
-        $reason = 'unique VAIN Playbook display name'
-    } elseif ($legacyNameMatches.Count -eq 1) {
-        $selected = $legacyNameMatches[0]
-        $reason = 'unique legacy VAIN V14 display name (Playbook migration only)'
-    } elseif ($candidateList.Count -eq 1) {
-        $selected = $candidateList[0]
-        $reason = 'only detected VAIN candidate'
-    } else {
-        $selected = $null
-        $reason = if ($candidateList.Count -gt 1) { 'ambiguous VAIN candidates; preserve all' } else { 'no existing VAIN candidate' }
-    }
-
-    $unselected = @()
-    foreach ($candidate in $candidateList) {
-        if (-not $selected -or [string]$candidate.Guid -ne [string]$selected.Guid) {
-            $unselected += [string]$candidate.Guid
-        }
-    }
-
-    return [pscustomobject]@{
-        Guid = if ($selected) { [string]$selected.Guid } else { $null }
-        Reason = $reason
-        Ambiguous = ($candidateList.Count -gt 1 -and -not $selected)
-        CandidateGuids = @($candidateList | ForEach-Object { [string]$_.Guid })
-        UnselectedGuids = @($unselected)
-    }
-}
-
-function Get-VainPowerSchemeGuids {
-    [CmdletBinding()]
-    param([object[]]$Lines)
-
-    $entries = @(Get-VainPowerSchemeEntries -Lines $Lines)
-    return @($entries | ForEach-Object { $_.Guid } | Select-Object -Unique)
-}
-
-# Always omit the optional import GUID so Windows creates a unique scheme identity.
-# Prefer the GUID printed by successful /import output because /list can lag;
-# only fall back to a before/after /list comparison when that output omits it.
-# Windows normally prints the assigned scheme GUID in its successful import output.
-# Prefer that authoritative value: powercfg /list can briefly lag behind /import.
-# Use the before/after list comparison only as a fallback for output that omits it.
-function Invoke-VainPowerSchemeImport {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory=$true)][string]$PowerCfgPath,
-        [Parameter(Mandatory=$true)][string]$FilePath,
-        [Parameter(Mandatory=$true)][string]$RequestedGuid,
-        [string[]]$ExistingGuids = @()
-    )
-
-    $importOutput = @(& $PowerCfgPath /import $FilePath 2>&1)
-    $importExitCode = $LASTEXITCODE
-    $importAttemptCount = 1
-
-    if ($importExitCode -ne 0) {
-        $failedImportText = $importOutput -join ' '
-        $isRegistryKeyDeleted = $failedImportText -match '(?i)(0x0*3fa|ERROR_KEY_DELETED|marked for deletion)'
-        if ($isRegistryKeyDeleted) {
-            # ERROR_KEY_DELETED is a stale/deleted registry-object state, not a
-            # transient import response. A same-process retry cannot revive it.
-            # Check for a partial import once; the outer transaction owns rollback.
-            $postFailureSchemes = @(& $PowerCfgPath /list 2>&1)
-            $postFailureListExitCode = $LASTEXITCODE
-            if ($postFailureListExitCode -ne 0) {
-                Write-Warning ("Could not enumerate power schemes after failed import (exit {0}); skipping automatic retry because a partial import cannot be ruled out: {1}" -f $postFailureListExitCode,($postFailureSchemes -join ' '))
-            } else {
-                $partialGuids = @(Get-VainPowerSchemeGuids -Lines $postFailureSchemes |
-                    Where-Object { $ExistingGuids -notcontains $_ })
-                if ($partialGuids.Count -gt 0) {
-                    Write-Warning ("The failed native import left a newly registered scheme ({0}); automatic retry is disabled so rollback can remove only this invocation's new scheme." -f ($partialGuids -join ', '))
-                } else {
-                    Write-Warning 'powercfg /import returned ERROR_KEY_DELETED (0x3FA); no new scheme was detected. The registry key is already marked for deletion; retrying cannot revive it.'
-                }
-            }
-        }
-    }
-
-    if ($importExitCode -ne 0) {
-        $fileExists = Test-Path -LiteralPath $FilePath -PathType Leaf
-        $fileLength = if ($fileExists) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }
-        $failedImportText = $importOutput -join ' '
-        $registryFailureNote = ''
-        if ($failedImportText -match '(?i)(0x0*3fa|ERROR_KEY_DELETED|marked for deletion)') {
-            $registryFailureNote = ' ERROR_KEY_DELETED (Win32 1018) means Windows is operating on a registry key already marked for deletion. Retrying the import or recreating a same-name key cannot revive an existing handle. This helper will not recreate or overwrite Windows power-scheme registry keys or alter the verified VAIN .pow data. Close registry/system-tuning utilities that may hold the key and reboot to release outstanding handles; if the PowerSettings catalogue remains absent, repair the Windows component store and power configuration before rerunning.'
-        }
-        throw ("powercfg /import with OS-generated GUID failed (exit {0}) after {6} attempt(s). File='{1}'; exists={2}; bytes={3}. Legacy VAIN GUID='{4}'. Native output: {5}.{7}" -f $importExitCode,$FilePath,$fileExists,$fileLength,$RequestedGuid,$failedImportText,$importAttemptCount,$registryFailureNote)
-    }
-
-    $importText = $importOutput -join ' '
-    $reportedGuidPattern = '(?i)\bGUID\s*:\s*\{?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\}?'
-    $reportedGuidMatch = [regex]::Match($importText,$reportedGuidPattern)
-    $listOutput = @()
-    $afterGuids = @()
-    $createdGuids = @()
-    $actualGuid = $null
-
-    if ($reportedGuidMatch.Success) {
-        # The GUID printed by successful /import identifies this invocation's import
-        # even if an immediately-following /list snapshot has not refreshed yet.
-        $actualGuid = $reportedGuidMatch.Groups[1].Value.ToLowerInvariant()
-        if ($ExistingGuids -contains $actualGuid) {
-            throw ("powercfg /import reported GUID {0}, but that GUID was already present before import. Refusing to treat an existing power scheme as newly imported. Existing GUIDs: {1}. Native output: {2}" -f $actualGuid,($ExistingGuids -join ','),$importText)
-        }
-        $createdGuids = @($actualGuid)
-        Write-Host ("Using the new scheme GUID {0} reported directly by successful powercfg /import." -f $actualGuid)
-    } else {
-        # Some localized or older powercfg builds may not include a parseable
-        # GUID in their success text. Fall back to the pre/post /list comparison.
-        $listExitCode = 0
-        for ($attempt = 0; $attempt -lt 6; $attempt++) {
-            if ($attempt -gt 0) { Start-Sleep -Milliseconds 500 }
-            $listOutput = @(& $PowerCfgPath /list 2>&1)
-            $listExitCode = $LASTEXITCODE
-            if ($listExitCode -ne 0) {
-                throw ("Could not enumerate power schemes after import (exit {0}): {1}" -f $listExitCode,($listOutput -join ' '))
-            }
-            $afterGuids = @(Get-VainPowerSchemeGuids -Lines $listOutput)
-            $createdGuids = @($afterGuids | Where-Object { $ExistingGuids -notcontains $_ })
-            if ($createdGuids.Count -gt 0) { break }
-        }
-
-        if ($createdGuids.Count -ne 1) {
-            $fileExists = Test-Path -LiteralPath $FilePath -PathType Leaf
-            $fileLength = if ($fileExists) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }
-            throw ("powercfg /import returned exit code 0, emitted no parseable GUID, and the before/after scheme comparison found {0} new GUID(s). Existing GUIDs: {1}. Current GUIDs: {2}. File='{3}'; exists={4}; bytes={5}. Native output: {6}" -f $createdGuids.Count,($ExistingGuids -join ','),($afterGuids -join ','),$FilePath,$fileExists,$fileLength,$importText)
-        }
-
-        $actualGuid = [string]$createdGuids[0]
-    }
-
-    Write-Host ("Windows-generated scheme GUID {0} adopted for VAIN; legacy/requested GUID was {1}." -f $actualGuid,$RequestedGuid)
-
-    return [pscustomobject]@{
-        Guid = $actualGuid
-        LegacyGuid = $RequestedGuid
-        CreatedGuids = @($createdGuids)
-        ImportOutput = @($importOutput)
-        ListOutput = @($listOutput)
-    }
-}
-
 $powerPlan = Join-Path $AssetDirectory 'vain.pow'
-$powerGuid = '01010110-0110-0001-0110-100101101110'
-$requestedPowerGuid = $powerGuid
-$knownVainGuids = @('e38432d7-2317-4218-8bd1-c13df3d06007')
 $expectedPowerPlanGitSha1 = '5956fa3ec20035ce3e1506f4ba93c86b8942ed7c'
-# Always invoke the native 64-bit powercfg on a 64-bit OS, even when a
-# 32-bit launcher started Windows PowerShell (System32 would be WOW64-redirected).
 if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
     $powerCfgPath = Join-Path $env:SystemRoot 'Sysnative\powercfg.exe'
 } else {
     $powerCfgPath = Join-Path $env:SystemRoot 'System32\powercfg.exe'
 }
 $powerPlanImportDirectory = Join-Path $env:ProgramData 'Vain\PowerPlanImports'
-$powerPlanBackupDirectory = Join-Path $env:ProgramData 'Vain\PowerPlanBackups'
 $powerPlanGuidMarker = Join-Path $powerPlanImportDirectory 'active-vain-guid.txt'
-$powerPlanBackup = Join-Path $powerPlanBackupDirectory ('vain-before-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.pow')
-$hadExistingVainPlan = $false
-$existingVainPlanRemoved = $false
-$importAttempted = $false
-$backupCreated = $false
+$powerPlanImportFile = $null
+$powerGuid = $null
 $previousActiveGuid = $null
-$rollbackActiveGuid = $null
 $existingVainGuid = $null
-$restoredVainGuid = $null
-$schemeGuidsBeforeImport = @()
-$createdPowerGuids = @()
+$importAttempted = $false
+$planListAvailable = $false
+$knownVainGuids = @(
+    '01010110-0110-0001-0110-100101101110',
+    'e38432d7-2317-4218-8bd1-c13df3d06007'
+)
 
-if (Test-Path -LiteralPath $powerPlan) {
+if (Test-Path -LiteralPath $powerPlan -PathType Leaf) {
     try {
-        if (-not (Test-Path -LiteralPath $powerCfgPath)) { throw "powercfg.exe was not found at $powerCfgPath." }
+        if (-not (Test-Path -LiteralPath $powerCfgPath -PathType Leaf)) {
+            throw ("powercfg.exe was not found at {0}." -f $powerCfgPath)
+        }
 
+        # Verify the canonical Vain-Playbook export before passing it to Windows.
         $powerPlan = (Resolve-Path -LiteralPath $powerPlan -ErrorAction Stop).Path
         $powerPlanBytes = [IO.File]::ReadAllBytes($powerPlan)
-        if ($powerPlanBytes.Length -lt 1024) { throw 'vain.pow is unexpectedly small or truncated.' }
-
-        $gitHeader = [Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $powerPlanBytes.Length) + [char]0)
-        $gitPayload = New-Object byte[] ($gitHeader.Length + $powerPlanBytes.Length)
-        [Array]::Copy($gitHeader, 0, $gitPayload, 0, $gitHeader.Length)
-        [Array]::Copy($powerPlanBytes, 0, $gitPayload, $gitHeader.Length, $powerPlanBytes.Length)
-        $sha1Provider = [Security.Cryptography.SHA1]::Create()
-        try {
-            $sha1 = [BitConverter]::ToString($sha1Provider.ComputeHash($gitPayload)).Replace('-', '').ToLowerInvariant()
-        } finally {
-            $sha1Provider.Dispose()
+        if ($powerPlanBytes.Length -lt 1024) {
+            throw 'vain.pow is unexpectedly small or truncated.'
         }
-        if ($sha1 -ne $expectedPowerPlanGitSha1) {
-            throw ("vain.pow integrity mismatch. Expected Git blob SHA-1 {0}; got {1}." -f $expectedPowerPlanGitSha1, $sha1)
+        $sourceSha1 = Get-VainGitBlobSha1 -Bytes $powerPlanBytes
+        if ($sourceSha1 -ne $expectedPowerPlanGitSha1) {
+            throw ("vain.pow Git blob SHA-1 mismatch. Expected {0}; got {1}." -f $expectedPowerPlanGitSha1,$sourceSha1)
         }
 
         if (-not (Test-Path -LiteralPath $powerPlanImportDirectory -PathType Container)) {
             New-Item -Path $powerPlanImportDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
         }
         $powerPlanImportFile = Join-Path $powerPlanImportDirectory ('vain-' + [Guid]::NewGuid().ToString('N') + '.pow')
-        [IO.File]::WriteAllBytes($powerPlanImportFile, $powerPlanBytes)
-        $powerPlanImportFile = [IO.Path]::GetFullPath($powerPlanImportFile)
-        if (-not (Test-Path -LiteralPath $powerPlanImportFile -PathType Leaf)) {
-            throw ("The staged power-plan file does not exist: {0}" -f $powerPlanImportFile)
-        }
+        [IO.File]::WriteAllBytes($powerPlanImportFile,$powerPlanBytes)
         $stagedBytes = [IO.File]::ReadAllBytes($powerPlanImportFile)
-        if ($stagedBytes.Length -ne $powerPlanBytes.Length) {
-            throw ("The staged power-plan file length mismatch. Source={0}, staged={1}." -f $powerPlanBytes.Length, $stagedBytes.Length)
-        }
-        $stagedHeader = [Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $stagedBytes.Length) + [char]0)
-        $stagedPayload = New-Object byte[] ($stagedHeader.Length + $stagedBytes.Length)
-        [Array]::Copy($stagedHeader, 0, $stagedPayload, 0, $stagedHeader.Length)
-        [Array]::Copy($stagedBytes, 0, $stagedPayload, $stagedHeader.Length, $stagedBytes.Length)
-        $stagedShaProvider = [Security.Cryptography.SHA1]::Create()
-        try {
-            $stagedSha1 = [BitConverter]::ToString($stagedShaProvider.ComputeHash($stagedPayload)).Replace('-', '').ToLowerInvariant()
-        } finally {
-            $stagedShaProvider.Dispose()
-        }
+        $stagedSha1 = Get-VainGitBlobSha1 -Bytes $stagedBytes
         if ($stagedSha1 -ne $expectedPowerPlanGitSha1) {
-            throw ("The staged power-plan copy failed Git blob verification. Expected {0}; got {1}." -f $expectedPowerPlanGitSha1, $stagedSha1)
-        }
-        $powerPlanVerifiedFile = $powerPlanImportFile
-        $powerPlanImportFile = Join-Path $powerPlanImportDirectory ('vain-' + [Guid]::NewGuid().ToString('N') + '-normalized.pow')
-        [IO.File]::Copy($powerPlanVerifiedFile,$powerPlanImportFile,$false)
-        $powerPlanImportFile = [IO.Path]::GetFullPath($powerPlanImportFile)
-        $normalization = Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile
-        $importBytes = [IO.File]::ReadAllBytes($powerPlanImportFile)
-        if ($importBytes.Length -lt 1024 -or [Text.Encoding]::ASCII.GetString($importBytes,0,4) -ne 'regf') {
-            throw 'The prepared VAIN power-plan file is missing, truncated or is not a registry hive.'
-        }
-        if ($normalization.Mode -in @('SourcePassthrough','NoCompatibleSettings')) {
-            $passthroughShaProvider = [Security.Cryptography.SHA256]::Create()
-            try {
-                $verifiedSourceSha256 = [BitConverter]::ToString($passthroughShaProvider.ComputeHash($stagedBytes)).Replace('-','').ToLowerInvariant()
-                $importCopySha256 = [BitConverter]::ToString($passthroughShaProvider.ComputeHash($importBytes)).Replace('-','').ToLowerInvariant()
-            } finally {
-                $passthroughShaProvider.Dispose()
-            }
-            if ($importCopySha256 -ne $verifiedSourceSha256) {
-                throw ("The source-preserving VAIN power-plan fallback changed the verified .pow bytes. Source SHA-256={0}; import SHA-256={1}." -f $verifiedSourceSha256,$importCopySha256)
-            }
-        }
-        if ($normalization.Mode -eq 'NoCompatibleSettings') {
-            throw ("Local Windows PowerSettings catalogue has no compatible VAIN subgroups. {0} Repair the Windows component store and power configuration, then reboot and rerun. The verified source .pow was preserved byte-for-byte; the existing power schemes were left untouched (no power scheme was imported, activated or deleted)." -f $normalization.FallbackReason)
+            throw ("Staged vain.pow Git blob SHA-1 mismatch. Expected {0}; got {1}." -f $expectedPowerPlanGitSha1,$stagedSha1)
         }
 
-        Write-Host ("Power-plan source: {0}" -f $powerPlan)
-        Write-Host ("Verified source copy: {0} ({1} bytes, Git blob SHA-1 {2})" -f $powerPlanVerifiedFile, $stagedBytes.Length, $stagedSha1)
-        Write-Host ("Import working copy: {0} ({1} bytes)" -f $powerPlanImportFile, $importBytes.Length)
-        if ($normalization.Mode -eq 'SourcePassthrough') {
-            Write-Host ("Power-plan compatibility pass: mode={0}; original verified .pow content was preserved byte-for-byte; native powercfg.exe will validate support." -f $normalization.Mode)
-            if ($normalization.FallbackReason) {
-                Write-Host ("Power-plan compatibility fallback reason: {0}" -f $normalization.FallbackReason)
-            }
-        } else {
-            Write-Host ("Power-plan compatibility pass: mode=Filtered; retained {0} subgroup setting(s) and {1} direct/default setting(s); removed {2} unsupported subgroup(s) and {3} unsupported setting(s); normalized {4} AC/DC index value(s)." -f $normalization.RetainedSettings,$normalization.RetainedDefaultSettings,$normalization.RemovedSubgroups,$normalization.RemovedSettings,$normalization.NormalizedIndexes)
-        }
-        Write-Host ("Powercfg executable: {0}" -f $powerCfgPath)
+        Write-Host ("Verified canonical VAIN power plan: {0} bytes; Git blob SHA-1 {1}." -f $stagedBytes.Length,$stagedSha1)
 
-        $existingSchemes = @(& $powerCfgPath /list 2>&1)
-        $listExitCode = $LASTEXITCODE
-        if ($listExitCode -ne 0) { throw ("powercfg /list failed (exit {0}): {1}" -f $listExitCode, ($existingSchemes -join ' ')) }
-        $existingEntries = @(Get-VainPowerSchemeEntries -Lines $existingSchemes)
-        $existingGuids = @(Get-VainPowerSchemeGuids -Lines $existingSchemes)
-        $schemeGuidsBeforeImport = @($existingGuids)
-
-        $markerGuid = $null
-        if (Test-Path -LiteralPath $powerPlanGuidMarker -PathType Leaf) {
-            try {
-                $markerGuid = ([IO.File]::ReadAllText($powerPlanGuidMarker)).Trim().ToLowerInvariant()
-                if ($markerGuid -notmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
-                    $markerGuid = $null
-                }
-            } catch {
-                Write-Warning ("Could not read the previous VAIN power-plan GUID marker: {0}" -f $_.Exception.Message)
-            }
-        }
-
-        $existingVainCandidates = @()
-        $powerSchemesRegistryRoot = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
-        foreach ($entry in $existingEntries) {
-            $isVainScheme = [bool]$entry.IsVain
-            $isKnownVainGuid = ($entry.Guid -eq $requestedPowerGuid) -or ($knownVainGuids -contains $entry.Guid) -or ($markerGuid -and $entry.Guid -eq $markerGuid)
-            $descriptionMatches = $false
-            if (-not $isVainScheme -and -not $isKnownVainGuid) {
-                $schemeMetadataPath = Join-Path $powerSchemesRegistryRoot $entry.Guid
-                try {
-                    $schemeMetadata = Get-ItemProperty -LiteralPath $schemeMetadataPath -ErrorAction Stop
-                    $schemeDescription = [string]$schemeMetadata.Description
-                    $descriptionMatches = $schemeDescription -match '(?i)(dsc\.gg/vainn|VAIN\s+LLC)'
-                } catch {
-                    # Some OEM schemes do not expose readable description metadata.
-                }
-            }
-            if ($isKnownVainGuid -or $isVainScheme -or $descriptionMatches) {
-                $alreadyAdded = @($existingVainCandidates | Where-Object { [string]$_.Guid -eq $entry.Guid }).Count -gt 0
-                if (-not $alreadyAdded) {
-                    $evidence = @()
-                    if ($isKnownVainGuid) { $evidence += 'KnownGuid' }
-                    if ($isVainScheme) { $evidence += 'DisplayName' }
-                    if ($descriptionMatches) { $evidence += 'Description' }
-                    $existingVainCandidates += [pscustomobject]@{
-                        Guid = [string]$entry.Guid
-                        Name = [string]$entry.Name
-                        Evidence = @($evidence)
-                    }
-                }
-            }
-        }
-
-        $candidateResolution = Resolve-VainPowerSchemeCandidate -Candidates $existingVainCandidates -MarkerGuid $markerGuid -RequestedGuid $requestedPowerGuid -KnownGuids $knownVainGuids
-        $existingVainGuid = [string]$candidateResolution.Guid
-        if ($existingVainGuid) {
-            $hadExistingVainPlan = $true
-            Write-Host ("Selected existing VAIN scheme {0} ({1}) for backup/replacement." -f $existingVainGuid,$candidateResolution.Reason)
-            if ($candidateResolution.UnselectedGuids.Count -gt 0) {
-                Write-Warning ("Additional VAIN-looking scheme(s) will be preserved rather than deleted without ownership proof. Unselected candidate GUIDs: {0}" -f ($candidateResolution.UnselectedGuids -join ', '))
-            }
-        } elseif ($candidateResolution.Ambiguous) {
-            Write-Warning ("Preserving ambiguous existing VAIN power schemes because neither the saved GUID marker, legacy GUID nor a unique VAIN Playbook/legacy VAIN V14 name identifies one canonical copy. A fresh Windows-generated VAIN plan will be imported; the new GUID marker will identify it for subsequent runs. Unselected candidate GUIDs: {0}" -f ($candidateResolution.CandidateGuids -join ', '))
-        }
-
+        # Remember the active scheme so an unsuccessful import/activation can
+        # put the machine back exactly where it started.
         $activeBefore = @(& $powerCfgPath /getactivescheme 2>&1)
         $activeExitCode = $LASTEXITCODE
-        if ($activeExitCode -ne 0) { throw ("powercfg /getactivescheme failed: " + ($activeBefore -join ' ')) }
-        foreach ($line in $activeBefore) {
-            if ([string]$line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') {
-                $previousActiveGuid = $Matches[1].ToLowerInvariant()
-                break
+        if ($activeExitCode -ne 0) {
+            throw ("powercfg /getactivescheme failed (exit {0}): {1}" -f $activeExitCode,($activeBefore -join ' '))
+        }
+        $activeMatch = [regex]::Match(($activeBefore -join ' '),'(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
+        if (-not $activeMatch.Success) {
+            throw ("Could not identify the currently active power scheme: {0}" -f ($activeBefore -join ' '))
+        }
+        $previousActiveGuid = $activeMatch.Value.ToLowerInvariant()
+
+        # Find one previous VAIN plan to replace. A saved GUID marker is the
+        # strongest ownership signal; otherwise require exactly one VAIN name/GUID.
+        $existingSchemes = @(& $powerCfgPath /list 2>&1)
+        $listExitCode = $LASTEXITCODE
+        if ($listExitCode -eq 0) {
+            $planListAvailable = $true
+            $entries = @(Get-VainPowerSchemeEntries -Lines $existingSchemes)
+            $existingGuids = @($entries | ForEach-Object { $_.Guid })
+
+            $markerGuid = $null
+            if (Test-Path -LiteralPath $powerPlanGuidMarker -PathType Leaf) {
+                try {
+                    $candidateMarker = ([IO.File]::ReadAllText($powerPlanGuidMarker)).Trim().ToLowerInvariant()
+                    if ($candidateMarker -match '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and
+                        $existingGuids -contains $candidateMarker) {
+                        $markerGuid = $candidateMarker
+                    }
+                } catch {
+                    Write-Warning ("Could not read the previous VAIN scheme marker: {0}" -f $_.Exception.Message)
+                }
             }
-        }
-        if (-not $previousActiveGuid) { throw ("Could not identify the active power scheme: " + ($activeBefore -join ' ')) }
-        $rollbackActiveGuid = $previousActiveGuid
 
-        if ($hadExistingVainPlan) {
-            if (-not (Test-Path -LiteralPath $powerPlanBackupDirectory)) {
-                New-Item -Path $powerPlanBackupDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
+            if ($markerGuid) {
+                $existingVainGuid = $markerGuid
+                Write-Host ("Previous VAIN scheme identified by marker: {0}" -f $existingVainGuid)
+            } else {
+                $vainCandidates = @($entries | Where-Object { $_.IsVain -or ($knownVainGuids -contains $_.Guid) })
+                if ($vainCandidates.Count -eq 1) {
+                    $existingVainGuid = [string]$vainCandidates[0].Guid
+                    Write-Host ("Previous VAIN scheme identified: {0} ({1})" -f $existingVainGuid,$vainCandidates[0].Name)
+                } elseif ($vainCandidates.Count -gt 1) {
+                    Write-Warning ("Multiple previous VAIN plans found; preserving them because their ownership is ambiguous: {0}" -f (($vainCandidates | ForEach-Object { $_.Guid }) -join ', '))
+                }
             }
-
-            $exportOutput = @(& $powerCfgPath /export $powerPlanBackup $existingVainGuid 2>&1)
-            $exportExitCode = $LASTEXITCODE
-            if ($exportExitCode -ne 0 -or -not (Test-Path -LiteralPath $powerPlanBackup) -or (Get-Item -LiteralPath $powerPlanBackup).Length -lt 1024) {
-                throw ("Could not export the existing VAIN power plan {0} for rollback (exit {1}): {2}" -f $existingVainGuid,$exportExitCode,($exportOutput -join ' '))
-            }
-            $backupCreated = $true
-            Write-Host ("Existing VAIN power plan backup: {0} (GUID {1})" -f $powerPlanBackup,$existingVainGuid)
-
-            # Keep the original scheme registered throughout the import and
-            # validation transaction. If it is active, it remains the rollback
-            # target; an alternate scheme is not required on single-plan systems.
-            $rollbackActiveGuid = $previousActiveGuid
+        } else {
+            Write-Warning ("Could not list existing schemes before import (exit {0}); the new plan will still be imported, but no old scheme will be deleted: {1}" -f $listExitCode,($existingSchemes -join ' '))
         }
 
-        $schemesBeforeImport = @(& $powerCfgPath /list 2>&1)
-        $beforeImportExitCode = $LASTEXITCODE
-        if ($beforeImportExitCode -ne 0) {
-            throw ("Could not capture power schemes before VAIN import (exit {0}): {1}" -f $beforeImportExitCode,($schemesBeforeImport -join ' '))
-        }
-        $schemeGuidsBeforeImport = @(Get-VainPowerSchemeGuids -Lines $schemesBeforeImport)
-        if ($existingVainGuid -and -not ($schemeGuidsBeforeImport -contains $existingVainGuid)) {
-            throw ("The selected existing VAIN plan disappeared before replacement import: {0}. Refusing to continue without the original rollback target." -f $existingVainGuid)
-        }
-
+        # Use a new explicit GUID. This avoids locale-dependent parsing of the
+        # import message and bypasses the unreliable local PowerSettings preflight.
+        $powerGuid = [Guid]::NewGuid().ToString('D').ToLowerInvariant()
         $importAttempted = $true
-        $importResult = Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanImportFile -RequestedGuid $requestedPowerGuid -ExistingGuids $schemeGuidsBeforeImport
-        $powerGuid = [string]$importResult.Guid
-        $createdPowerGuids = @($importResult.CreatedGuids)
-
-        # Give dynamically-assigned plans a stable ASCII display name so future
-        # runs can identify the VAIN scheme even if the marker file is removed.
-        $renameOutput = @(& $powerCfgPath /changename $powerGuid 'VAIN Playbook' 2>&1)
-        $renameExitCode = $LASTEXITCODE
-        if ($renameExitCode -ne 0) {
-            Write-Warning ("Could not set the VAIN power-plan display name (GUID {0}): {1}" -f $powerGuid,($renameOutput -join ' '))
+        $importOutput = @(& $powerCfgPath /import $powerPlanImportFile $powerGuid 2>&1)
+        $importExitCode = $LASTEXITCODE
+        if ($importExitCode -ne 0) {
+            throw ("powercfg /import failed (exit {0}): {1}" -f $importExitCode,($importOutput -join ' '))
         }
 
-        # Query the complete imported scheme before activating it. This confirms
-        # that powercfg can enumerate its setting tree, not merely its GUID.
-        $queryOutput = @(& $powerCfgPath /query $powerGuid 2>&1)
-        $queryExitCode = $LASTEXITCODE
-        $queryText = $queryOutput -join ' '
-        $queryGuidCount = [regex]::Matches($queryText, '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}').Count
-        if ($queryExitCode -ne 0 -or $queryOutput.Count -eq 0 -or $queryGuidCount -lt 2) {
-            throw ("The imported VAIN plan {0} could not be fully queried (exit {1}): {2}" -f $powerGuid,$queryExitCode,($queryOutput -join ' '))
+        $renameOutput = @(& $powerCfgPath /changename $powerGuid 'VAIN Playbook' 2>&1)
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning ("Imported VAIN plan but could not set its display name: {0}" -f ($renameOutput -join ' '))
         }
 
         $activateOutput = @(& $powerCfgPath /setactive $powerGuid 2>&1)
         $activateExitCode = $LASTEXITCODE
         if ($activateExitCode -ne 0) {
-            throw ("Could not activate imported VAIN power plan {0} (exit {1}): {2}" -f $powerGuid,$activateExitCode,($activateOutput -join ' '))
+            throw ("powercfg /setactive failed for {0} (exit {1}): {2}" -f $powerGuid,$activateExitCode,($activateOutput -join ' '))
         }
+
         $activeAfter = @(& $powerCfgPath /getactivescheme 2>&1)
         $activeAfterExitCode = $LASTEXITCODE
         if ($activeAfterExitCode -ne 0 -or -not (($activeAfter -join ' ') -match [regex]::Escape($powerGuid))) {
-            throw ("VAIN power plan activation could not be confirmed for GUID {0}: {1}" -f $powerGuid,($activeAfter -join ' '))
+            throw ("Could not verify that VAIN scheme {0} is active: {1}" -f $powerGuid,($activeAfter -join ' '))
         }
 
         $markerTemporary = $powerPlanGuidMarker + '.tmp'
         [IO.File]::WriteAllText($markerTemporary,$powerGuid,[Text.Encoding]::ASCII)
         Move-Item -LiteralPath $markerTemporary -Destination $powerPlanGuidMarker -Force -ErrorAction Stop
-        Write-Host ("VAIN power plan imported, queried and activated successfully. GUID={0}; {1} query lines verified." -f $powerGuid,$queryOutput.Count)
-        Write-Host "The original VAIN plan remains installed until the replacement is verified active."
+        Write-Host ("VAIN Playbook imported and activated successfully. GUID={0}" -f $powerGuid)
 
-        # Delete only the selected, ownership-identified previous VAIN scheme,
-        # and only after the new scheme is active and its GUID marker is durable.
-        # Failure to remove the inactive old scheme is non-fatal: the new scheme
-        # remains active and the marker makes the selected plan deterministic.
-        if ($hadExistingVainPlan -and $existingVainGuid -and $existingVainGuid -ne $powerGuid) {
-            try {
-                $deleteOutput = @(& $powerCfgPath /delete $existingVainGuid 2>&1)
-                $deleteExitCode = $LASTEXITCODE
-                if ($deleteExitCode -ne 0) {
-                    Write-Warning ("The new VAIN plan is active, but the previous inactive plan {0} could not be removed (exit {1}): {2}" -f $existingVainGuid,$deleteExitCode,($deleteOutput -join ' '))
-                } else {
-                    $schemesAfterDelete = @(& $powerCfgPath /list 2>&1)
-                    $afterDeleteExitCode = $LASTEXITCODE
-                    if ($afterDeleteExitCode -ne 0) {
-                        Write-Warning ("The previous VAIN plan delete command returned success, but removal could not be verified (exit {0}): {1}" -f $afterDeleteExitCode,($schemesAfterDelete -join ' '))
+        # Only remove the previous VAIN scheme, and only after the new scheme
+        # is active and its marker is safely written. Keep Windows/OEM/custom plans.
+        if ($existingVainGuid -and $existingVainGuid -ne $powerGuid) {
+            $deleteOutput = @(& $powerCfgPath /delete $existingVainGuid 2>&1)
+            $deleteExitCode = $LASTEXITCODE
+            if ($deleteExitCode -ne 0) {
+                Write-Warning ("New VAIN plan is active, but previous VAIN scheme {0} could not be deleted: {1}" -f $existingVainGuid,($deleteOutput -join ' '))
+            } elseif ($planListAvailable) {
+                $schemesAfterDelete = @(& $powerCfgPath /list 2>&1)
+                if ($LASTEXITCODE -eq 0) {
+                    $remainingEntries = @(Get-VainPowerSchemeEntries -Lines $schemesAfterDelete)
+                    if (@($remainingEntries | Where-Object { $_.Guid -eq $existingVainGuid }).Count -eq 0) {
+                        Write-Host ("Previous VAIN scheme {0} deleted." -f $existingVainGuid)
                     } else {
-                        $remainingSchemeGuids = @(Get-VainPowerSchemeGuids -Lines $schemesAfterDelete)
-                        if ($remainingSchemeGuids -notcontains $existingVainGuid) {
-                            $existingVainPlanRemoved = $true
-                            Write-Host ("Previous inactive VAIN scheme {0} removed after successful replacement." -f $existingVainGuid)
-                        } else {
-                            Write-Warning ("The new VAIN plan is active, but the previous inactive scheme {0} remains installed; it was retained rather than risking further changes." -f $existingVainGuid)
-                        }
+                        Write-Warning ("powercfg accepted the delete request, but previous VAIN scheme {0} is still listed." -f $existingVainGuid)
                     }
+                } else {
+                    Write-Warning ("Previous VAIN scheme delete was accepted, but its removal could not be verified: {0}" -f ($schemesAfterDelete -join ' '))
                 }
-            } catch {
-                Write-Warning ("The new VAIN plan is active, but cleanup of the previous inactive scheme {0} failed: {1}" -f $existingVainGuid,$_.Exception.Message)
             }
+        } else {
+            Write-Host 'No uniquely identified previous VAIN scheme required deletion.'
         }
-
-        Write-Host 'Existing Balanced, OEM and custom power schemes were preserved.'
+        Write-Host 'Balanced, OEM and unrelated custom power schemes were preserved.'
     } catch {
-        $powerPlanError = $_.Exception.Message
         $script:Failed++
         $script:PowerPlanFailed = $true
-        Write-Warning ("VAIN power-plan setup failed: " + $powerPlanError)
+        Write-Warning ("VAIN power-plan setup failed: " + $_.Exception.Message)
 
-        # Compare against the immediately-before-import list. Roll back only schemes
-        # created by this invocation; never delete unrelated/Balanced/OEM plans.
-        try {
-            if ($existingVainPlanRemoved -or $importAttempted) {
-                $currentSchemes = @(& $powerCfgPath /list 2>&1)
-                $currentListExitCode = $LASTEXITCODE
-                if ($currentListExitCode -ne 0) {
-                    throw ("Could not enumerate schemes during rollback (exit {0}): {1}" -f $currentListExitCode,($currentSchemes -join ' '))
-                }
-                $currentGuids = @(Get-VainPowerSchemeGuids -Lines $currentSchemes)
-                $unexpectedCreatedGuids = @($currentGuids | Where-Object { $schemeGuidsBeforeImport -notcontains $_ })
-                $cleanupGuids = @($createdPowerGuids + $unexpectedCreatedGuids | Sort-Object -Unique)
-
-                foreach ($createdGuid in $cleanupGuids) {
-                    if ($currentGuids -contains $createdGuid) {
-                        $activeNow = @(& $powerCfgPath /getactivescheme 2>&1)
-                        $activeNowGuid = $null
-                        foreach ($line in $activeNow) {
-                            if ([string]$line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') {
-                                $activeNowGuid = $Matches[1].ToLowerInvariant()
-                                break
-                            }
-                        }
-                        if ($activeNowGuid -eq $createdGuid -and $rollbackActiveGuid -and ($currentGuids -contains $rollbackActiveGuid)) {
-                            $switchBack = @(& $powerCfgPath /setactive $rollbackActiveGuid 2>&1)
-                            if ($LASTEXITCODE -ne 0) {
-                                Write-Warning ("Could not switch away from newly-created scheme {0}: {1}" -f $createdGuid,($switchBack -join ' '))
-                            }
-                        }
-                        $deleteCreatedOutput = @(& $powerCfgPath /delete $createdGuid 2>&1)
-                        if ($LASTEXITCODE -ne 0) {
-                            Write-Warning ("Could not remove newly-created power scheme {0}: {1}" -f $createdGuid,($deleteCreatedOutput -join ' '))
-                        }
-                    }
-                }
-
-                if ($hadExistingVainPlan -and $backupCreated -and $existingVainPlanRemoved -and (Test-Path -LiteralPath $powerPlanBackup)) {
-                    $restoreSchemesBefore = @(& $powerCfgPath /list 2>&1)
-                    $restoreListExit = $LASTEXITCODE
-                    if ($restoreListExit -ne 0) {
-                        throw ("Could not enumerate schemes before restoring the saved VAIN plan: {0}" -f ($restoreSchemesBefore -join ' '))
-                    }
-                    $restoreGuidsBefore = @(Get-VainPowerSchemeGuids -Lines $restoreSchemesBefore)
-                    $restoreResult = Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanBackup -RequestedGuid $existingVainGuid -ExistingGuids $restoreGuidsBefore
-                    $restoredVainGuid = [string]$restoreResult.Guid
-                    $markerTemporary = $powerPlanGuidMarker + '.tmp'
-                    [IO.File]::WriteAllText($markerTemporary,$restoredVainGuid,[Text.Encoding]::ASCII)
-                    Move-Item -LiteralPath $markerTemporary -Destination $powerPlanGuidMarker -Force -ErrorAction Stop
-                    Write-Warning ("Restored the previous VAIN power plan under GUID {0}." -f $restoredVainGuid)
+        # The old plan is not deleted until all activation/marker checks pass.
+        # On an earlier failure, restore the former active plan and remove only
+        # the GUID generated for this invocation.
+        if ($importAttempted -and $powerGuid) {
+            if ($previousActiveGuid) {
+                $restoreOutput = @(& $powerCfgPath /setactive $previousActiveGuid 2>&1)
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Warning ("Could not restore the previous active scheme {0}: {1}" -f $previousActiveGuid,($restoreOutput -join ' '))
                 }
             }
-
-            $restoreActiveGuid = $previousActiveGuid
-            if ($restoredVainGuid -and $previousActiveGuid -eq $existingVainGuid) {
-                $restoreActiveGuid = $restoredVainGuid
+            $deleteNewOutput = @(& $powerCfgPath /delete $powerGuid 2>&1)
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning ("Could not remove newly imported VAIN scheme {0}: {1}" -f $powerGuid,($deleteNewOutput -join ' '))
             }
-            if ($restoreActiveGuid) {
-                $restoreSchemes = @(& $powerCfgPath /list 2>&1)
-                $restoreGuids = @(Get-VainPowerSchemeGuids -Lines $restoreSchemes)
-                if ($restoreGuids -contains $restoreActiveGuid) {
-                    $restoreActiveOutput = @(& $powerCfgPath /setactive $restoreActiveGuid 2>&1)
-                    if ($LASTEXITCODE -ne 0) {
-                        Write-Warning ("Could not restore active scheme {0}: {1}" -f $restoreActiveGuid,($restoreActiveOutput -join ' '))
-                    }
-                } else {
-                    Write-Warning ("The previously active power scheme {0} is not present after rollback." -f $restoreActiveGuid)
-                }
-            }
-
-            if (-not $hadExistingVainPlan -and $existingVainCandidates.Count -eq 0 -and (Test-Path -LiteralPath $powerPlanGuidMarker -PathType Leaf)) {
-                Remove-Item -LiteralPath $powerPlanGuidMarker -Force -ErrorAction SilentlyContinue
-            }
-        } catch {
-            Write-Warning ("Power-plan rollback also reported an error: " + $_.Exception.Message)
         }
+    }
+
+    if ($powerPlanImportFile -and (Test-Path -LiteralPath $powerPlanImportFile -PathType Leaf)) {
+        Remove-Item -LiteralPath $powerPlanImportFile -Force -ErrorAction SilentlyContinue
     }
 } else {
     $script:Failed++
