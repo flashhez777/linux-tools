@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+README_FILE = ROOT / "README.md"
 BAT = ROOT / "Vain-12-Finalize.bat"
 CONFIG_PS = ROOT / "Executables" / "Apply-VainConfiguration.ps1"
 APPS_PS = ROOT / "Executables" / "Install-VainCommonApps.ps1"
@@ -19,6 +20,7 @@ CLEANUP_PS = ROOT / "Executables" / "Remove-VainSetupArtifacts.ps1"
 class VainFinalizeContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.readme = README_FILE.read_text(encoding="utf-8")
         cls.bat = BAT.read_text(encoding="utf-8")
         cls.config = CONFIG_PS.read_text(encoding="utf-8")
         cls.apps = APPS_PS.read_text(encoding="utf-8")
@@ -49,6 +51,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Invoke-VainMemDrain.ps1": "907e2f598d3f573668a6815864fb0dc3881ea532",
             "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "6fe5bdb2c5b325904b9db9319b3f01f54dcdcd74",
             "RunAsTi.reg": "d8523ace2f90cc72aceddee71ae13f782eb9f750",
+            "Remove-VainSetupArtifacts.ps1": "ff02efd44393fd2c62ff3ed93551121404d168f3",
             "SetFileTypeAssociation.ps1": "ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc",
             "THIRD-PARTY-NOTICES.txt": "87cdd4b46bcb38751116854a98bc1614fe0c7c0c",
             "Verify-VainPlaybookProfiles.ps1": "a3b60566460bb08bbb3a68c881c9ef4161d8f259",
@@ -93,15 +96,17 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('if "%VAIN_WARNINGS%"=="0"', self.bat)
         self.assertIn('set "VAIN_EXIT_CODE=2"', self.bat)
 
-    def test_destructive_playbook_cleanup_requires_explicit_opt_in_and_confirmation(self):
-        self.assertIn("/aggressive-cleanup", self.bat)
-        self.assertIn("choice.exe /C YN", self.bat)
-        self.assertIn("vssadmin.exe delete shadows /all /quiet", self.bat)
-        self.assertIn("wevtutil.exe cl", self.bat)
-        cleanup = self.bat.index("echo [16/18]")
-        guarded = self.bat.index('if "%VAIN_AGGRESSIVE_CLEANUP%"=="1"', cleanup)
-        self.assertLess(cleanup, guarded)
-        self.assertIn("Critical event logs and shadow copies are preserved by default", self.bat)
+    def test_scoped_cleanup_is_always_run_and_does_not_clear_system_diagnostics(self):
+        self.assertIn("Remove-VainSetupArtifacts.ps1", self.bat)
+        self.assertIn("-PurgeRollbackState", self.bat)
+        self.assertNotIn("/aggressive-cleanup", self.bat)
+        self.assertNotIn("vssadmin.exe delete shadows", self.bat)
+        self.assertNotIn("wevtutil.exe cl", self.bat)
+        cleanup = self.bat.index(":VAIN_CLEANUP")
+        helper = self.bat.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%"', cleanup)
+        final_exit = self.bat.index("endlocal & exit /b", cleanup)
+        self.assertLess(helper, final_exit)
+        self.assertIn("Windows Event Logs and Volume Shadow Copies are intentionally preserved", self.cleanup)
 
     def test_perf_counter_rebuild_preserves_two_source_runs_and_reports_errors(self):
         self.assertIn("for /l %%I in (1,1,2)", self.bat)
@@ -137,6 +142,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Assets", self.cleanup)
         self.assertIn("Windows Event Logs and Volume Shadow Copies are intentionally preserved", self.cleanup)
         self.assertIn("Rollback snapshots are removed by this cleanup", self.cleanup)
+        self.assertIn("[switch]$PurgeRollbackState", self.cleanup)
+        self.assertIn("if ($PurgeRollbackState)", self.cleanup)
 
     def test_finalizer_invokes_cleanup_helper_on_all_exit_paths_and_hash_pins_it(self):
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=", self.bat)
@@ -200,6 +207,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Inspect-VainKernelSymbols.js",
             "Install-VainCommonApps.ps1",
             "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat",
+            "Remove-VainSetupArtifacts.ps1",
             "Verify-VainPlaybookProfiles.ps1",
         ):
             self.assertIn(file_name, self.bat)
