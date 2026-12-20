@@ -24,6 +24,21 @@ function Split-Reg([string]$Path) {
     }
     [pscustomobject]@{Hive=$hive;SubKey=$parts[1]}
 }
+function Get-RegProviderPath([string]$Path) {
+    $p=Split-Reg $Path
+    if($p.Hive -eq [Microsoft.Win32.RegistryHive]::CurrentUser){
+        $root='Registry::HKEY_CURRENT_USER'
+    }else{
+        $root='Registry::HKEY_LOCAL_MACHINE'
+    }
+    return ($root + '\' + $p.SubKey)
+}
+function Ensure-RegKey([string]$Path) {
+    $providerPath=Get-RegProviderPath $Path
+    if(-not(Test-Path -LiteralPath $providerPath)){
+        $null=New-Item -Path $providerPath -Force -ErrorAction Stop
+    }
+}
 function Get-RegSnapshot([string]$Path,[string]$Name) {
     $p=Split-Reg $Path
     $base=[Microsoft.Win32.RegistryKey]::OpenBaseKey($p.Hive,[Microsoft.Win32.RegistryView]::Default)
@@ -42,10 +57,14 @@ function Get-RegSnapshot([string]$Path,[string]$Name) {
 }
 function Set-Reg([string]$Path,[string]$Name,[string]$Kind,$Data) {
     $p=Split-Reg $Path
+    # Create missing paths through the Windows Registry provider. Then open the
+    # exact hive-relative key with write access instead of relying on a single
+    # nested RegistryKey.CreateSubKey call for every process-specific rule.
+    Ensure-RegKey $Path
     $base=[Microsoft.Win32.RegistryKey]::OpenBaseKey($p.Hive,[Microsoft.Win32.RegistryView]::Default)
     try{
-        $key=$base.CreateSubKey($p.SubKey)
-        if(-not $key){throw "Cannot create registry key $Path"}
+        $key=$base.OpenSubKey($p.SubKey,$true)
+        if(-not $key){throw "Registry key could not be opened writable after creation: $Path"}
         try{
             switch($Kind){
                 'DWord'{$raw=[Convert]::ToUInt32([long]$Data);$value=[BitConverter]::ToInt32([BitConverter]::GetBytes($raw),0);$type=[Microsoft.Win32.RegistryValueKind]::DWord}
@@ -77,6 +96,14 @@ function Save-State($State) {
     $temp=$StatePath+'.tmp'
     [IO.File]::WriteAllText($temp,($State|ConvertTo-Json -Depth 20),(New-Object System.Text.UTF8Encoding($false)))
     Move-Item -LiteralPath $temp -Destination $StatePath -Force
+}
+function Set-StateProperty($State,[string]$Name,$Value) {
+    $property=$State.PSObject.Properties[$Name]
+    if($null -eq $property){
+        $State | Add-Member -MemberType NoteProperty -Name $Name -Value $Value
+    }else{
+        $State.$Name=$Value
+    }
 }
 function Get-TaskSnapshot([string]$Name) {
     try{
@@ -136,7 +163,7 @@ if($Restore){
         try{Restore-RegSnapshot $entry}catch{Write-Warning "Registry rollback failed for $($entry.Path)\$($entry.Name): $($_.Exception.Message)"}
     }
     Restore-VainTasks @($state.TaskSnapshots)
-    $state.RestoredAt=(Get-Date).ToString('o')
+    Set-StateProperty -State $state -Name 'RestoredAt' -Value (Get-Date).ToString('o')
     Save-State $state
     Write-Host "VAIN gaming rules, registry values and scheduled tasks restored from $StatePath"
     Write-Host 'Processor power policy, core parking, BCD timer settings, Hyper-V/VBS, kernel drivers, NIC affinity and security settings were not changed by this helper.'
@@ -186,6 +213,8 @@ if($reuse){
         Version=3
         CreatedAt=(Get-Date).ToString('o')
         RestoredAt=$null
+        AppliedAt=$null
+        Warnings=0
         RegistrySnapshots=$snapshots
         TaskSnapshots=$tasks
         Notes=@(
@@ -215,7 +244,12 @@ foreach($entry in $registryChanges){
             default {([string]$actual.Data -ceq [string]$entry.Data)}
         }
         if(-not $matches){throw 'Registry value read-back did not match the requested data.'}
-    }catch{$failures++;Write-Warning "Registry profile value failed/read-back mismatch $($entry.Path)\$($entry.Name): $($_.Exception.Message)"}
+    }catch{
+        $failures++
+        $exceptionType=$_.Exception.GetType().FullName
+        $exceptionHResult=('0x{0:X8}' -f ([long]$_.Exception.HResult -band 0xFFFFFFFFL))
+        Write-Warning "Registry profile value failed/read-back mismatch $($entry.Path)\$($entry.Name) [Type=$exceptionType; HRESULT=$exceptionHResult]: $($_.Exception.Message)"
+    }
 }
 $build=0
 try{$build=[int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber}catch{}
@@ -224,12 +258,11 @@ if($build -ge 20348){
     catch{$failures++;Write-Warning "GlobalTimerResolutionRequests could not be set: $($_.Exception.Message)"}
 }
 # Ensure the application root exists; per-process rules live under Profiles\1\Rules.
-$threadDirector=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\VainGovernor\ThreadDirector')
-if($threadDirector){$threadDirector.Dispose()}
+Ensure-RegKey 'HKCU\Software\VainGovernor\ThreadDirector'
 try{Register-VainTasks}catch{$script:Warnings++;Write-Warning "VAIN scheduled task creation failed: $($_.Exception.Message)"}
 
-$state.AppliedAt=(Get-Date).ToString('o')
-$state.Warnings=$failures+$script:Warnings
+Set-StateProperty -State $state -Name 'AppliedAt' -Value (Get-Date).ToString('o')
+Set-StateProperty -State $state -Name 'Warnings' -Value ($failures+$script:Warnings)
 Save-State $state
 Write-Host 'VAIN Governor and Vain Tools settings imported from the pinned VAIN Playbook profile.'
 Write-Host 'Thread Director game/background rules are applied; Vain Tools screenshot key is VK_SNAPSHOT (PrtSc/SysRq, key code 44).'
