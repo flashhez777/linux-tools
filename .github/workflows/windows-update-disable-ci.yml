@@ -10,7 +10,16 @@ on:
       - "Restore-Windows-Update-Disable-Policies.bat"
       - "Disable.Automatic.Updates.reg"
       - "tests/test_windows_update_disable.py"
+      - "tests/test_vain_finalize.py"
       - "README.md"
+      - "Vain-12-Finalize.bat"
+      - "Executables/Apply-VainConfiguration.ps1"
+      - "Executables/Apply-VainGamingProfile.ps1"
+      - "Executables/Invoke-VainDynamicTimerResolution.ps1"
+      - "Executables/Invoke-VainMemDrain.ps1"
+      - "Executables/Inspect-VainKernelSymbols.js"
+      - "Executables/Disable-VainConnectivity.ps1"
+      - "Executables/Verify-VainPlaybookProfiles.ps1"
       - ".github/workflows/windows-update-disable-ci.yml"
   push:
     branches: ["**"]
@@ -21,6 +30,16 @@ on:
       - "Restore-Windows-Update-Disable-Policies.bat"
       - "Disable.Automatic.Updates.reg"
       - "tests/test_windows_update_disable.py"
+      - "tests/test_vain_finalize.py"
+      - "README.md"
+      - "Vain-12-Finalize.bat"
+      - "Executables/Apply-VainConfiguration.ps1"
+      - "Executables/Apply-VainGamingProfile.ps1"
+      - "Executables/Invoke-VainDynamicTimerResolution.ps1"
+      - "Executables/Invoke-VainMemDrain.ps1"
+      - "Executables/Inspect-VainKernelSymbols.js"
+      - "Executables/Disable-VainConnectivity.ps1"
+      - "Executables/Verify-VainPlaybookProfiles.ps1"
       - ".github/workflows/windows-update-disable-ci.yml"
 
 permissions:
