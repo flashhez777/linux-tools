@@ -18,13 +18,14 @@ if errorlevel 1 (
     echo [INFO] Requesting Administrator privileges through UAC...
     set "VAI_FINALIZE_SCRIPT=%~f0"
     set "VAI_FINALIZE_DIR=%~dp0"
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { if($env:VAI_FINALIZE_ARGS){$a='/d /c ""{0}" {1}"' -f $env:VAI_FINALIZE_SCRIPT,$env:VAI_FINALIZE_ARGS}else{$a='/d /c ""{0}""' -f $env:VAI_FINALIZE_SCRIPT}; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 1 }"
-    if errorlevel 1 (
-        echo [ERROR] Administrator elevation did not complete successfully.
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { if($env:VAI_FINALIZE_ARGS){$a='/d /c ""{0}" {1}"' -f $env:VAI_FINALIZE_SCRIPT,$env:VAI_FINALIZE_ARGS}else{$a='/d /c ""{0}""' -f $env:VAI_FINALIZE_SCRIPT}; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 255 }"
+    set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"
+    if "%VAIN_ELEVATED_EXIT%"=="255" (
+        echo [ERROR] Administrator elevation was cancelled or failed.
         pause
         exit /b 1
     )
-    exit /b 0
+    exit /b %VAIN_ELEVATED_EXIT%
 )
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
@@ -429,4 +430,5 @@ if defined ASSET_STAGE_DIR if exist "%ASSET_STAGE_DIR%" rmdir /s /q "%ASSET_STAG
 if defined ASSET_VERIFY_HELPER_TEMP if exist "%ASSET_VERIFY_HELPER_TEMP%" del /f /q "%ASSET_VERIFY_HELPER_TEMP%" >nul 2>&1
 if defined UPDATER_FILE if exist "%UPDATER_FILE%" del /f /q "%UPDATER_FILE%" >nul 2>&1
 if defined VAIN_VIEWER_TEMP if exist "%VAIN_VIEWER_TEMP%" del /f /q "%VAIN_VIEWER_TEMP%" >nul 2>&1
+pause
 endlocal & exit /b %VAIN_EXIT_CODE%
