@@ -74,7 +74,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
         self.assertIn("Disable-VainConnectivity.ps1", self.bat)
-        self.assertIn("ASSET_COMMIT=9af5be1ca32dacff18bf154e7a2f85c17e60f956", self.bat)
+        self.assertIn("ASSET_COMMIT=617706c27c5538b2ad3252091bce9615e7e80f68", self.bat)
         self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"', self.bat)
         self.assertLess(self.bat.index("VainViewer v1.0.2"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
         self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
@@ -136,7 +136,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_refreshes_and_git_hash_verifies_cached_configuration_helpers(self):
-        self.assertIn("CONFIG_HELPER_GIT_SHA1=5a2c9222d78a6e40f7c50d06ca6b0e05e066f683", self.bat)
+        self.assertIn("CONFIG_HELPER_GIT_SHA1=1f2ea6b3ddad2a290c422a20f647b655223af908", self.bat)
         self.assertIn("PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Apply-VainConfiguration.ps1" -o "%CONFIG_HELPER_TEMP%"', self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainPlaybookProfiles.ps1" -o "%PROFILE_VERIFY_HELPER_TEMP%"', self.bat)
@@ -161,7 +161,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("RegistryValueKind]::DWord", self.config)
         self.assertIn("reg.exe load", self.config)
         self.assertIn("reg.exe unload", self.config)
-        self.assertIn("Sysnative\\\\reg.exe", self.config)
+        self.assertIn("Sysnative\\reg.exe", self.config)
         self.assertIn("The normalized power-plan hive failed its post-write validation.", self.config)
 
     def test_power_plan_normalization_runs_before_replacing_existing_vain_scheme(self):
