@@ -145,7 +145,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("new power scheme GUID(s)", self.config)
         self.assertIn("active-vain-guid.txt", self.config)
         self.assertIn("$existingVainCandidates", self.config)
-        self.assertIn("'VΛINV14'", self.config)
+        self.assertIn("[char]0x039B", self.config)
+        self.assertIn("/changename $powerGuid 'VAIN V14'", self.config)
         self.assertIn("$markerGuid = ([IO.File]::ReadAllText($powerPlanGuidMarker))", self.config)
         self.assertIn("[IO.File]::WriteAllText($markerTemporary,$powerGuid", self.config)
 
@@ -157,6 +158,9 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$restoredVainGuid = [string]$restoreResult.Guid", self.config)
         self.assertIn("Restored the previous VAIN power plan under GUID", self.config)
         self.assertNotIn("$powerCfgPath /delete $powerGuid 2>&1 | Out-Null", self.config)
+        self.assertIn("$importAttempted = $false", self.config)
+        self.assertIn("$importAttempted = $true", self.config)
+        self.assertIn("if ($existingVainPlanRemoved -or $importAttempted)", self.config)
 
 
 
@@ -233,6 +237,12 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$stagedSha1 -ne $expectedPowerPlanGitSha1", self.config)
         self.assertIn("-FilePath $powerPlanImportFile", self.config)
         self.assertIn("File='{2}'; exists={3}; bytes={4}", self.config)
+
+
+    def test_vain_browser_taskbar_message_is_informational_and_registry_counts_are_separate(self):
+        self.assertIn("Groups: setup=20, performance=109, apps=273.", self.config)
+        self.assertIn("Optional browser-specific taskbar layouts were not selected", self.config)
+        self.assertNotIn("apps=273; browser-specific taskbar layouts omitted", self.config)
 
     def test_power_plan_failure_returns_nonzero_to_the_batch_launcher(self):
         self.assertIn("$script:PowerPlanFailed = $false", self.config)
