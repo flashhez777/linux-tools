@@ -74,7 +74,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
         self.assertIn("Disable-VainConnectivity.ps1", self.bat)
-        self.assertIn("ASSET_COMMIT=bee5a917fc262e359f6308c6ab7c6aec68ba2f3c", self.bat)
+        self.assertIn("ASSET_COMMIT=844528685b7fbabac0d045e77b4fb59bc9997743", self.bat)
         self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"', self.bat)
         self.assertLess(self.bat.index("VainViewer v1.0.2"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
         self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
@@ -150,6 +150,12 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$markerGuid = ([IO.File]::ReadAllText($powerPlanGuidMarker))", self.config)
         self.assertIn("[IO.File]::WriteAllText($markerTemporary,$powerGuid", self.config)
 
+    def test_power_plan_recovery_detects_legacy_vain_scheme_from_read_only_metadata(self):
+        self.assertIn("HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes", self.config)
+        self.assertIn("Get-ItemProperty -LiteralPath $schemeMetadataPath -ErrorAction Stop", self.config)
+        self.assertIn("(dsc\\.gg/vainn|VAIN\\s+LLC)", self.config)
+        self.assertIn("Some OEM schemes do not expose readable description metadata.", self.config)
+
     def test_power_plan_import_rollback_deletes_only_schemes_created_by_this_run(self):
         self.assertIn("$cleanupGuids = @($createdPowerGuids + $unexpectedCreatedGuids | Sort-Object -Unique)", self.config)
         self.assertIn("foreach ($createdGuid in $cleanupGuids)", self.config)
@@ -170,7 +176,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_finalizer_refreshes_and_git_hash_verifies_cached_configuration_helpers(self):
         self.assertIn("ASSET_COMMIT=bee5a917fc262e359f6308c6ab7c6aec68ba2f3c", self.bat)
-        self.assertIn("CONFIG_HELPER_GIT_SHA1=d1ae0794963a13134ea76a0fdeb2f01da359aa7d", self.bat)
+        self.assertIn("CONFIG_HELPER_GIT_SHA1=846b0e0989ddc6ee1c6bc31b8f8dbddc5efadb4d", self.bat)
         self.assertIn("PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Apply-VainConfiguration.ps1" -o "%CONFIG_HELPER_TEMP%"', self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainPlaybookProfiles.ps1" -o "%PROFILE_VERIFY_HELPER_TEMP%"', self.bat)
