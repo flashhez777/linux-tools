@@ -536,8 +536,11 @@ class VainFinalizeContractTests(unittest.TestCase):
         normalizer = self.config[start:end]
         self.assertIn("$noSubgroupGuid = 'fea3413e-7e05-4911-9a71-700331f1c294'", normalizer)
         self.assertIn("$defaultSettingsRoot = $definitionRoot.OpenSubKey($noSubgroupGuid,$false)", normalizer)
-        self.assertIn("foreach ($groupName in @($sourceRoot.GetSubKeyNames()))", normalizer)
-        self.assertIn("$groupDefinition = $definitionRoot.OpenSubKey($groupName,$false)", normalizer)
+        self.assertIn("$sourceChildNames = @($sourceRoot.GetSubKeyNames())", normalizer)
+        self.assertIn("foreach ($childName in $sourceChildNames)", normalizer)
+        self.assertIn("$groupDefinition = $definitionRoot.OpenSubKey($childName,$false)", normalizer)
+        self.assertIn("if ($retainedSettings -gt $retainedSettingsBeforeGroup)", normalizer)
+        self.assertIn("$destinationRoot.DeleteSubKeyTree($childName,$false)", normalizer)
         self.assertIn("$settingDefinition = $groupDefinition.OpenSubKey($settingName,$false)", normalizer)
         self.assertIn("$defaultSettingDefinition = $defaultSettingsRoot.OpenSubKey($childName,$false)", normalizer)
         self.assertNotIn("$groupName.ToLowerInvariant() -notin @(", normalizer)
