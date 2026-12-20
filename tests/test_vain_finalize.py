@@ -235,7 +235,8 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_refreshes_and_git_hash_verifies_cached_configuration_helpers(self):
-        self.assertIn("CONFIG_HELPER_GIT_SHA1=2c483998c25b2b80667ef40b10d72b353a3d2996", self.bat)
+        self.assertIn("ASSET_COMMIT=bfd2ef9fade2c701a4232ae3eee464d7b12a6ced", self.bat)
+        self.assertIn("CONFIG_HELPER_GIT_SHA1=a277d58e7cd7385a72ab0049b2a56ba77b2fe806", self.bat)
         self.assertIn("PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259", self.bat)
         self.assertIn("GAMING_PROFILE_HELPER_GIT_SHA1=ff2de05d005452118f9dba398c62d79a80fe617c", self.bat)
         self.assertIn("TIMER_HELPER_GIT_SHA1=be773b78721f086a4f5a0835a387457a975d87a6", self.bat)
