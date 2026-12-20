@@ -42,7 +42,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
             "Inspect-VainKernelSymbols.js": "b4aae4833a0f96e80cb8af6eb72ce2bd277a8053",
-            "Install-VainCommonApps.ps1": "b7169eb8378a63d7d5c354b0fb518531eef8516e",
+            "Install-VainCommonApps.ps1": "90da0fc5a8ab99064a20879a90c766554512c19c",
             "Invoke-VainDynamicTimerResolution.ps1": "be773b78721f086a4f5a0835a387457a975d87a6",
             "Invoke-VainMemDrain.ps1": "907e2f598d3f573668a6815864fb0dc3881ea532",
             "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "6fe5bdb2c5b325904b9db9319b3f01f54dcdcd74",
@@ -108,7 +108,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertGreaterEqual(self.bat.count("if errorlevel 1"), 4)
 
     def test_shortcut_error_path_is_not_duplicated_and_task_launch_is_verified(self):
-        self.assertEqual(self.bat.count("[ERROR] Could not create all Vain Desktop shortcuts."), 1)
+        self.assertEqual(self.bat.count("[ERROR] Could not create all Vain Desktop and Start Menu shortcuts."), 1)
         self.assertIn("Get-Process -Name 'Vain Tools'", self.bat)
         self.assertIn("The Vain Tools process did not remain running", self.bat)
 
