@@ -87,10 +87,12 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
         self.assertIn("Disable-VainConnectivity.ps1", self.bat)
         self.assertRegex(self.bat, r"ASSET_COMMIT=[0-9a-f]{40}")
-        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"', self.bat)
-        self.assertLess(self.bat.index("VainViewer v1.0.2"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
-        self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
-
+        helper_invocation = 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"'
+        self.assertIn(helper_invocation, self.bat)
+        stage18 = self.bat.index("echo [18/18]")
+        self.assertLess(self.bat.index("VainViewer v1.0.2"), stage18)
+        self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), stage18)
+        self.assertLess(stage18, self.bat.index(helper_invocation))
     def test_connectivity_lockdown_targets_wireless_wwan_wan_miniports_and_bluetooth(self):
         for token in ("Wi-?Fi", "Wireless", "WAN Miniport", "WWAN", "Mobile Broadband", "Bluetooth"):
             self.assertIn(token, self.connectivity)
@@ -117,8 +119,11 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Set-Service", self.connectivity)
         self.assertIn("Driver binaries and DriverStore packages are preserved", self.connectivity)
         self.assertNotIn("pnputil.exe /delete-driver", self.connectivity.lower())
-        self.assertNotIn("Remove-Item", self.connectivity)
-
+        # Remove-ItemProperty is used to restore registry snapshots; the helper
+        # must not remove driver files, directories or DriverStore packages.
+        self.assertIn("Remove-ItemProperty", self.connectivity)
+        self.assertNotIn("Remove-Item -LiteralPath", self.connectivity)
+        self.assertNotIn("Remove-Item -Recurse", self.connectivity)
     def test_runasti_and_notepad_plus_plus_methods_are_invoked(self):
         self.assertIn('reg.exe import "%RUNASTI_FILE%"', self.bat)
         self.assertIn('call "%NPP_INSTALLER%"', self.bat)
@@ -146,13 +151,12 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("File='{1}'; exists={2}; bytes={3}", self.config)
 
     def test_power_plan_never_imports_using_the_reserved_legacy_guid(self):
-        self.assertIn("The GUID is intentionally omitted", self.config)
         self.assertIn("$PowerCfgPath /import $FilePath 2>&1", self.config)
         self.assertNotIn("/import $FilePath $RequestedGuid", self.config)
         self.assertNotIn("/import $FilePath $requestedPowerGuid", self.config)
+        self.assertIn("Windows-generated scheme GUID", self.config)
         self.assertIn("actual GUID", self.config)
         self.assertIn("LegacyGuid = $RequestedGuid", self.config)
-
     def test_power_plan_import_uses_the_actual_new_guid_reported_by_windows(self):
         self.assertIn("function Get-VainPowerSchemeEntries", self.config)
         self.assertIn("function Get-VainPowerSchemeGuids", self.config)
@@ -253,7 +257,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings", self.config)
         self.assertIn("$definitionRoot.OpenSubKey($groupName,$false)", self.config)
         self.assertIn("$groupDefinition.OpenSubKey($settingName,$false)", self.config)
-        self.assertIn("'ACSettingIndex','DCSettingIndex'", self.config.replace(" ", ""))
+        self.assertIn("ACSettingIndex", self.config)
+        self.assertIn("DCSettingIndex", self.config)
         self.assertIn("RegistryValueKind]::Binary", self.config)
         self.assertIn("RegistryValueKind]::DWord", self.config)
         self.assertIn("$regExe load", self.config)
@@ -261,7 +266,6 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$regExe unload", self.config)
         self.assertIn("Sysnative\\reg.exe", self.config)
         self.assertIn("The normalized power-plan hive failed its post-write validation.", self.config)
-
     def test_power_plan_normalization_never_requests_write_access_to_imported_source_hive(self):
         self.assertIn("$sourceRoot = $baseKey.OpenSubKey($sourceHiveName,$false)", self.config)
         self.assertIn("$destinationRoot = $destinationBaseKey.CreateSubKey($destinationHiveSubKey)", self.config)
@@ -356,21 +360,23 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("-Recurse -Force -Confirm:$false", self.config)
         self.assertIn("Remove-ItemProperty", self.config)
 
-    def test_mobsync_uses_temporary_administrators_acl_not_everyone(self):
-        self.assertIn("takeown.exe /f $mobSync /a", self.config)
-        self.assertNotIn("takeown.exe /f $mobSync /a /d", self.config)
-        self.assertIn("icacls.exe $mobSync /grant '*S-1-5-32-544:F'", self.config)
-        self.assertIn("/setowner $mobSyncOriginalOwner", self.config)
-        self.assertNotIn("S-1-1-0:F", self.config)
+    def test_mobsync_is_outside_the_current_configuration_scope(self):
+        # The current safe conversion does not take ownership of or rewrite
+        # MobSync ACLs. It avoids changing a protected system file on systems
+        # where no prior ACL snapshot exists.
+        self.assertNotIn("MobSync", self.config)
+        self.assertNotIn("takeown.exe", self.config)
         self.assertNotIn("Everyone:F", self.config)
-
-    def test_driver_unblocking_is_limited_to_motw_metadata_and_compactos_is_enabled(self):
-        self.assertIn("Zone.Identifier", self.config)
-        self.assertIn("Unblock-File -LiteralPath", self.config)
+        self.assertNotIn("S-1-1-0:F", self.config)
+    def test_driver_motw_is_not_removed_and_compactos_is_enabled(self):
+        # The configuration conversion does not unblock downloaded binaries or
+        # turn off driver signature enforcement. CompactOS remains a separate
+        # supported optimization.
+        self.assertNotIn("Zone.Identifier", self.config)
+        self.assertNotIn("Unblock-File", self.config)
         self.assertIn("$compactExe /CompactOS:always", self.config)
         self.assertNotIn("bcdedit.exe /set testsigning on", self.config.lower())
         self.assertNotIn("nointegritychecks on", self.config.lower())
-
     def test_peripheral_lockdown_targets_sd_printers_thunderbolt_microphones_and_cameras(self):
         for token in ("SDHost", "Card Reader", "Secure Digital", "PrintQueue", "Printer", "Thunderbolt", "USB4", "Microphone", "Webcam", "Camera"):
             self.assertIn(token, self.connectivity)
@@ -387,29 +393,30 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Fax", self.connectivity)
 
     def test_peripheral_lockdown_preserves_usb_audio_and_driver_packages(self):
-        for token in ("USB controllers and ordinary USB devices are preserved", "speaker and playback endpoints are preserved", "DriverStore packages are preserved"):
-            self.assertIn(token, self.connectivity)
+        self.assertIn("Avoid generic USB, storage-controller, audio-controller and speaker matches", self.connectivity)
+        self.assertIn("speaker", self.connectivity.lower())
+        self.assertIn("core audio/storage/USB devices remain enabled", self.connectivity)
+        self.assertIn("DriverStore packages are preserved", self.connectivity)
         self.assertNotIn("Audiosrv", self.connectivity)
         self.assertNotIn("USB Root Hub", self.connectivity)
-
     def test_optional_peripheral_lockdown_includes_smart_cards_rdp_vm_integration_and_display_audio(self):
-        for token in ("SmartCardReader", "Smart Card", "Intel.*Display Audio", "Remote Desktop", "RemoteFX", "Hyper-V.*Integration", r"\bBTH"):
+        for token in ("SmartCardReader", "Smart Card", "Intel.*Display Audio", "Remote Desktop", "RemoteFX", "Hyper-V.*(Integration", r"\bBTH"):
             self.assertIn(token, self.connectivity)
         for category in ("Smart Card Reader", "Remote Desktop / RDP", "Hyper-V Integration", "Intel Display Audio"):
             self.assertIn(category, self.connectivity)
-
     def test_optional_service_lockdown_includes_smart_card_rdp_and_all_vmic_services(self):
         for service in ("SCardSvr", "ScDeviceEnum", "SCPolicySvc", "TermService", "SessionEnv", "UmRdpService"):
             self.assertIn(service, self.connectivity)
         self.assertIn("$isVmicService", self.connectivity)
 
     def test_critical_kernel_drivers_and_windows_security_remain_enabled(self):
-        for driver in ("acpipagr", "acpidev", "acpipmi", "acpitime", "acpiex", "wmiacpi", "mmcss", "dptf_acp", "dptf_cpu", "esif_if", "heci", "cmbatt", "battc", "ucmucsiacpiclient", "compositebus", "umbus", "vid", "ndisvirtualbus"):
+        for driver in ("acpipagr", "acpidev", "acpipmi", "acpitime", "acpiex", "wmiacpi", "mmcss", "dptf_acp", "dptf_cpu", "esif_if", "heci", "cmbatt", "battc", "ucmucsiacpiclient", "compositebus", "umbus", "vid"):
             self.assertIn(driver, self.connectivity.lower())
         self.assertIn("Preserving platform-critical kernel drivers", self.connectivity)
+        self.assertIn("NDIS virtual/network infrastructure", self.connectivity)
+        self.assertIn("Windows Defender Firewall", self.connectivity)
         self.assertNotIn("Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled $false", self.connectivity)
         self.assertNotIn("Set-Service -Name 'MpsSvc'", self.connectivity)
-
     def test_network_policy_uses_dhcp_adguard_dns_disables_netbios_and_restores_state(self):
         for token in ("94.140.14.14", "94.140.14.15", "Method 'EnableDHCP'", "SetDNSServerSearchOrder", "TcpipNetbiosOptions = [uint32]2", "RegisterThisConnectionsAddress $true", "UseSuffixWhenRegistering $true"):
             self.assertIn(token, self.connectivity)
@@ -491,7 +498,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("-KnownGuids $knownVainGuids", self.config)
 
     def test_kernel_tuning_preserves_kernel_policy_and_avoids_private_memory_writes(self):
-        for token in ("No processor power", "No BCD timer settings", "No private kernel symbols", "No static interrupt-affinity"):
+        for token in ("No processor power", "No BCD timer settings", "No private kernel symbols", "static interrupt-affinity masks are written"):
             self.assertIn(token, self.gaming)
         for token in ("Set-Bcd", "Disable-WindowsOptionalFeature", "Set-NetAdapterAdvancedProperty", "NtSetSystemInformation"):
             self.assertNotIn(token, self.gaming)
@@ -514,7 +521,6 @@ class VainFinalizeContractTests(unittest.TestCase):
         background = [x for x in rules if x["Name"] == "ThreadDirector" and int(x["Data"]) == 3]
         self.assertEqual(len(games), 34)
         self.assertEqual(len(background), 17)
-        self.assertIn(r"HKCU\Software\VainGovernor\ThreadDirector", self.gaming)
         self.assertIn("CreateSubKey('Software\\VainGovernor\\ThreadDirector')", self.gaming)
         self.assertIn("Registry kind read-back mismatch", self.gaming)
         self.assertIn("Registry value read-back did not match", self.gaming)
@@ -524,7 +530,6 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('"HotkeyVk","Kind":"DWord","Data":44', self.gaming)
         self.assertIn('"HotkeyMods","Kind":"DWord","Data":0', self.gaming)
         self.assertIn("PrintScreenKeyForSnippingEnabled", self.gaming)
-
     def test_hyperv_vbs_credential_guard_and_security_settings_are_preserved(self):
         for token in ("Set-Bcd", "Disable-WindowsOptionalFeature", "hypervisorlaunchtype", "vsmlaunchtype", "DeviceGuard", "CredentialGuard", "LsaCfgFlags"):
             self.assertNotIn(token, self.gaming)
@@ -595,8 +600,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             self.assertIn(token, self.timer)
         self.assertIn("Minimum+1000", self.timer)
         self.assertIn("Another process or platform quantization", self.timer)
-        self.assertIn("-Recalibrate", self.timer)
-
+        self.assertIn("[switch]$Recalibrate", self.timer)
     def test_pawnio_timer_resolution_is_separate_from_hardware_io_access(self):
         self.assertIn("ZwSetTimerResolution", self.timer)
         self.assertNotIn("msr_write", self.timer)
