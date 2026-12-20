@@ -128,7 +128,14 @@ foreach ($action in $RegistryActions) { Invoke-VainRegistryValueAction $action }
 $powerPlan = Join-Path $AssetDirectory 'vain.pow'
 $powerGuid = '01010110-0110-0001-0110-100101101110'
 $expectedPowerPlanGitSha1 = '5956fa3ec20035ce3e1506f4ba93c86b8942ed7c'
-$powerCfgPath = Join-Path $env:SystemRoot 'System32\powercfg.exe'
+# Always invoke the native 64-bit powercfg on a 64-bit OS, even when a
+# 32-bit launcher started Windows PowerShell (System32 would be WOW64-redirected).
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    $powerCfgPath = Join-Path $env:SystemRoot 'Sysnative\powercfg.exe'
+} else {
+    $powerCfgPath = Join-Path $env:SystemRoot 'System32\powercfg.exe'
+}
+$powerPlanImportDirectory = Join-Path $env:ProgramData 'Vain\PowerPlanImports'
 $powerPlanBackupDirectory = Join-Path $env:ProgramData 'Vain\PowerPlanBackups'
 $powerPlanBackup = Join-Path $powerPlanBackupDirectory ('vain-before-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.pow')
 $hadExistingVainPlan = $false
@@ -158,6 +165,39 @@ if (Test-Path -LiteralPath $powerPlan) {
         if ($sha1 -ne $expectedPowerPlanGitSha1) {
             throw ("vain.pow integrity mismatch. Expected Git blob SHA-1 {0}; got {1}." -f $expectedPowerPlanGitSha1, $sha1)
         }
+
+        # powercfg reports ERROR_FILE_NOT_FOUND for some path/bitness failures
+        # even after another process has successfully read the source file.
+        # Stage a verified copy under a short, absolute ProgramData path.
+        if (-not (Test-Path -LiteralPath $powerPlanImportDirectory -PathType Container)) {
+            New-Item -Path $powerPlanImportDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
+        }
+        $powerPlanImportFile = Join-Path $powerPlanImportDirectory ('vain-' + [Guid]::NewGuid().ToString('N') + '.pow')
+        [IO.File]::WriteAllBytes($powerPlanImportFile, $powerPlanBytes)
+        $powerPlanImportFile = [IO.Path]::GetFullPath($powerPlanImportFile)
+        if (-not (Test-Path -LiteralPath $powerPlanImportFile -PathType Leaf)) {
+            throw ("The staged power-plan file does not exist: {0}" -f $powerPlanImportFile)
+        }
+        $stagedBytes = [IO.File]::ReadAllBytes($powerPlanImportFile)
+        if ($stagedBytes.Length -ne $powerPlanBytes.Length) {
+            throw ("The staged power-plan file length mismatch. Source={0}, staged={1}." -f $powerPlanBytes.Length, $stagedBytes.Length)
+        }
+        $stagedHeader = [Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $stagedBytes.Length) + [char]0)
+        $stagedPayload = New-Object byte[] ($stagedHeader.Length + $stagedBytes.Length)
+        [Array]::Copy($stagedHeader, 0, $stagedPayload, 0, $stagedHeader.Length)
+        [Array]::Copy($stagedBytes, 0, $stagedPayload, $stagedHeader.Length, $stagedBytes.Length)
+        $stagedShaProvider = [Security.Cryptography.SHA1]::Create()
+        try {
+            $stagedSha1 = [BitConverter]::ToString($stagedShaProvider.ComputeHash($stagedPayload)).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $stagedShaProvider.Dispose()
+        }
+        if ($stagedSha1 -ne $expectedPowerPlanGitSha1) {
+            throw ("The staged power-plan copy failed Git blob verification. Expected {0}; got {1}." -f $expectedPowerPlanGitSha1, $stagedSha1)
+        }
+        Write-Host ("Power-plan source: {0}" -f $powerPlan)
+        Write-Host ("Power-plan import copy: {0} ({1} bytes, SHA-1 {2})" -f $powerPlanImportFile, $stagedBytes.Length, $stagedSha1)
+        Write-Host ("Powercfg executable: {0}" -f $powerCfgPath)
 
         $existingSchemes = @(& $powerCfgPath /list 2>&1)
         $listExitCode = $LASTEXITCODE
@@ -223,10 +263,12 @@ if (Test-Path -LiteralPath $powerPlan) {
             $existingVainPlanRemoved = $true
         }
 
-        $importOutput = @(& $powerCfgPath /import $powerPlan $powerGuid 2>&1)
+        $importOutput = @(& $powerCfgPath /import $powerPlanImportFile $powerGuid 2>&1)
         $importExitCode = $LASTEXITCODE
         if ($importExitCode -ne 0) {
-            throw ("powercfg /import failed with exit code {0}: {1}" -f $importExitCode, ($importOutput -join ' '))
+            $stagedExists = Test-Path -LiteralPath $powerPlanImportFile -PathType Leaf
+            $stagedLength = if ($stagedExists) { (Get-Item -LiteralPath $powerPlanImportFile).Length } else { 0 }
+            throw ("powercfg /import failed with exit code {0}. Source='{1}'; import copy='{2}'; copy exists={3}; copy bytes={4}. Native output: {5}" -f $importExitCode, $powerPlan, $powerPlanImportFile, $stagedExists, $stagedLength, ($importOutput -join ' '))
         }
 
         $schemesAfterImport = @(& $powerCfgPath /list 2>&1)

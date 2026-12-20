@@ -133,6 +133,17 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
 
+
+    def test_power_plan_import_uses_verified_programdata_copy_and_native_powercfg(self):
+        self.assertIn("Is64BitOperatingSystem", self.config)
+        self.assertIn("Is64BitProcess", self.config)
+        self.assertIn("'Sysnative\\powercfg.exe'", self.config)
+        self.assertIn("'Vain\\PowerPlanImports'", self.config)
+        self.assertIn("[IO.File]::WriteAllBytes($powerPlanImportFile, $powerPlanBytes)", self.config)
+        self.assertIn("$stagedSha1 -ne $expectedPowerPlanGitSha1", self.config)
+        self.assertIn("/import $powerPlanImportFile $powerGuid", self.config)
+        self.assertIn("copy exists={3}; copy bytes={4}", self.config)
+
     def test_power_plan_failure_returns_nonzero_to_the_batch_launcher(self):
         self.assertIn("$script:PowerPlanFailed = $false", self.config)
         self.assertIn("$script:PowerPlanFailed = $true", self.config)
