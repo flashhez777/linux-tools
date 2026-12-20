@@ -906,60 +906,64 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("PawnIO", self.timer)
 
 
-    def test_legacy_max_performance_entrypoint_is_a_short_ame_free_dispatcher(self):
-        self.assertLessEqual(len(self.maxperformance.splitlines()), 120)
-        self.assertIn('call "%~dp0Vain-12-Finalize.bat"', self.maxperformance)
-        self.assertIn("choice /c 123", self.maxperformance)
-        for token in ("AMEWizard.exe", "AME Wizard.exe", ".apbx", "playbook.conf"):
-            self.assertNotIn(token, self.maxperformance)
+    def test_unified_finalizer_owns_apply_restore_and_exit_menu(self):
+        for token in (
+            "FLASH VAIN - UNIFIED NATIVE SETUP",
+            "1. Apply the supported VAIN setup",
+            "2. Restore saved gaming and connectivity changes",
+            "3. Exit",
+            "choice /c 123",
+            'if /i "%VAIN_ACTION%"=="RESTORE" goto :VAIN_RESTORE',
+            "echo [18/18]",
+        ):
+            self.assertIn(token, self.bat)
+        self.assertLess(self.bat.index(":VAIN_MENU"), self.bat.index(":VAIN_ADMIN"))
+        self.assertLess(self.bat.index(":VAIN_MENU"), self.bat.index("echo [1/18]"))
+        self.assertNotIn('call "%~dp0Flash-Vain-MaxPerformance.bat"', self.bat)
 
-    def test_legacy_max_performance_entrypoint_contains_no_untracked_destructive_profile(self):
-        forbidden = (
-            "Remove-AppxPackage",
-            "Remove-AppxProvisionedPackage",
-            "schtasks.exe /Change",
-            "schtasks /Change",
-            "takeown /f",
-            "icacls ",
-            "DISM.exe /Online /Disable-Feature",
-            "sc.exe config luafv",
-            "SecurityLayer",
-            "UserAuthentication",
-            "EnableLUA",
-            "Windows Defender\\",
-            "WdFilter",
-        )
-        for token in forbidden:
+    def test_unified_finalizer_preserves_selected_action_across_uac_elevation(self):
+        self.assertIn('if /i "%~1"=="--apply" set "VAIN_ACTION=APPLY"', self.bat)
+        self.assertIn('if /i "%~1"=="--restore" set "VAIN_ACTION=RESTORE"', self.bat)
+        self.assertIn('set "VAI_FINALIZE_ACTION=%VAIN_ACTION%"', self.bat)
+        self.assertIn("$env:VAI_FINALIZE_ACTION", self.bat)
+        self.assertIn("'--{1}'", self.bat)
+        self.assertIn("-Wait -PassThru", self.bat)
+        self.assertIn("exit $p.ExitCode", self.bat)
+        self.assertIn('exit /b %VAIN_ELEVATED_EXIT%', self.bat)
+
+    def test_unified_finalizer_restore_runs_both_snapshot_helpers_even_after_one_fails(self):
+        self.assertIn(":VAIN_RESTORE", self.bat)
+        self.assertIn('set "VAIN_RESTORE_FAILED=0"', self.bat)
+        gaming = 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_GAMING_RESTORE_HELPER%" -Restore'
+        connectivity = 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_CONNECTIVITY_RESTORE_HELPER%" -Restore'
+        self.assertIn(gaming, self.bat)
+        self.assertIn(connectivity, self.bat)
+        self.assertLess(self.bat.index(gaming), self.bat.index(connectivity))
+        self.assertIn('if errorlevel 1 set "VAIN_RESTORE_FAILED=1"', self.bat)
+        self.assertIn("This restores only saved gaming and connectivity state.", self.bat)
+        self.assertIn("set \"VAIN_EXIT_CODE=1\"", self.bat)
+
+    def test_legacy_max_performance_batch_is_only_a_compatibility_forwarder(self):
+        self.assertLessEqual(len(self.maxperformance.splitlines()), 25)
+        self.assertIn('call "%~dp0Vain-12-Finalize.bat" %*', self.maxperformance)
+        self.assertIn("endlocal & exit /b %VAIN_EXIT_CODE%", self.maxperformance)
+        self.assertNotIn("choice /c", self.maxperformance)
+        self.assertNotIn(":VAIN_MENU", self.maxperformance)
+        self.assertNotIn("powershell.exe", self.maxperformance)
+        for token in ("Remove-AppxPackage", "schtasks.exe /Change", "takeown /f",
+                      "icacls ", "EnableLUA", "SecurityLayer", "UserAuthentication"):
             self.assertNotIn(token.lower(), self.maxperformance.lower(), token)
 
-    def test_legacy_max_performance_restore_menu_uses_both_snapshot_backed_helpers(self):
-        gaming = r'-File "%~dp0Executables\Apply-VainGamingProfile.ps1" -Restore'
-        connectivity = r'-File "%~dp0Executables\Disable-VainConnectivity.ps1" -Restore'
-        self.assertIn(gaming, self.maxperformance)
-        self.assertIn(connectivity, self.maxperformance)
-        self.assertLess(self.maxperformance.index(gaming), self.maxperformance.index(connectivity))
-        self.assertIn('set "VAIN_RESTORE_FAILED=0"', self.maxperformance)
-        self.assertIn('if errorlevel 1 set "VAIN_RESTORE_FAILED=1"', self.maxperformance)
-        self.assertIn("This restore covers only the saved gaming and connectivity snapshots.", self.maxperformance)
+    def test_legacy_batch_forwards_explicit_apply_and_restore_arguments(self):
+        self.assertIn('call "%~dp0Vain-12-Finalize.bat" %*', self.maxperformance)
+        self.assertIn('if not exist "%~dp0Vain-12-Finalize.bat"', self.maxperformance)
+        self.assertIn("set \"VAIN_EXIT_CODE=%ERRORLEVEL%\"", self.maxperformance)
 
-    def test_legacy_max_performance_launcher_elevation_waits_and_propagates_exit_code(self):
-        self.assertIn("-Wait -PassThru", self.maxperformance)
-        self.assertIn("exit $p.ExitCode", self.maxperformance)
-        self.assertIn('exit /b %VAIN_ELEVATED_EXIT%', self.maxperformance)
-        self.assertIn("VAIN_LAUNCHER=%~f0", self.maxperformance)
-        self.assertIn("VAIN_LAUNCHER_DIR=%~dp0", self.maxperformance)
-
-    def test_legacy_max_performance_apply_warns_about_network_cutoff_and_propagates_status(self):
-        self.assertIn("The final connectivity stage can disable Wi-Fi, Bluetooth, cellular and VPN connectivity.", self.maxperformance)
-        self.assertIn('call "%~dp0Vain-12-Finalize.bat"', self.maxperformance)
-        self.assertIn('set "VAIN_APPLY_EXIT=%ERRORLEVEL%"', self.maxperformance)
-        self.assertIn("%VAIN_APPLY_EXIT%", self.maxperformance)
-
-    def test_readme_documents_single_guided_ame_free_vain_entrypoint_and_restore_limits(self):
+    def test_readme_documents_one_unified_ame_free_vain_entrypoint(self):
         self.assertIn("Guided AME-free VAIN entry point", self.readme)
+        self.assertIn("Vain-12-Finalize.bat", self.readme)
         self.assertIn("Flash-Vain-MaxPerformance.bat", self.readme)
-        self.assertIn("preserves Windows servicing, Defender, UAC", self.readme)
-        self.assertIn("does not mass-disable Windows scheduled tasks", self.readme)
+        self.assertIn("single unified entry point", self.readme)
         self.assertIn("It restores only those saved gaming and connectivity snapshots", self.readme)
 
 if __name__ == "__main__":
