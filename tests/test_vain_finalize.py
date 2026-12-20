@@ -126,27 +126,36 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_power_plan_integrity_and_import_diagnostics_are_present(self):
         self.assertIn("5956fa3ec20035ce3e1506f4ba93c86b8942ed7c", self.config)
-        self.assertIn("$powerCfgPath /import", self.config)
-        self.assertIn("$importExitCode = $LASTEXITCODE", self.config)
-        self.assertIn("powercfg /import failed with exit code", self.config)
+        self.assertIn("function Invoke-VainPowerSchemeImport", self.config)
+        self.assertIn("$PowerCfgPath /import $FilePath $RequestedGuid", self.config)
+        self.assertIn("$primaryExitCode = $LASTEXITCODE", self.config)
+        self.assertIn("powercfg /import with requested GUID", self.config)
+        self.assertIn("File='{2}'; exists={3}; bytes={4}", self.config)
 
     def test_power_plan_import_uses_the_actual_new_guid_reported_by_windows(self):
+        self.assertIn("function Get-VainPowerSchemeEntries", self.config)
         self.assertIn("function Get-VainPowerSchemeGuids", self.config)
         self.assertIn("$requestedPowerGuid = $powerGuid", self.config)
-        self.assertIn("$schemeGuidsBeforeImport = @(Get-VainPowerSchemeGuids", self.config)
-        self.assertIn("$createdPowerGuids = @($importedGuids | Where-Object { $schemeGuidsBeforeImport -notcontains $_ })", self.config)
-        self.assertIn("if ($createdPowerGuids.Count -eq 1)", self.config)
-        self.assertIn("$powerGuid = [string]$createdPowerGuids[0]", self.config)
+        self.assertIn("$schemeGuidsBeforeImport = @(Get-VainPowerSchemeGuids -Lines $schemesBeforeImport)", self.config)
+        self.assertIn("$createdGuids = @($afterGuids | Where-Object { $ExistingGuids -notcontains $_ })", self.config)
+        self.assertIn("if ($createdGuids.Count -ne 1)", self.config)
+        self.assertIn("$powerGuid = [string]$importResult.Guid", self.config)
         self.assertIn("Windows registered the imported VAIN plan under GUID", self.config)
-        self.assertIn("$powerCfgPath /import $powerPlanImportFile 2>&1", self.config)
+        self.assertIn("$PowerCfgPath /import $FilePath 2>&1", self.config)
         self.assertIn("new power scheme GUID(s)", self.config)
+        self.assertIn("active-vain-guid.txt", self.config)
+        self.assertIn("$existingVainCandidates", self.config)
+        self.assertIn("'VΛINV14'", self.config)
+        self.assertIn("$markerGuid = ([IO.File]::ReadAllText($powerPlanGuidMarker))", self.config)
+        self.assertIn("[IO.File]::WriteAllText($markerTemporary,$powerGuid", self.config)
 
     def test_power_plan_import_rollback_deletes_only_schemes_created_by_this_run(self):
         self.assertIn("$cleanupGuids = @($createdPowerGuids + $unexpectedCreatedGuids | Sort-Object -Unique)", self.config)
         self.assertIn("foreach ($createdGuid in $cleanupGuids)", self.config)
         self.assertIn("$powerCfgPath /delete $createdGuid", self.config)
-        self.assertIn("$powerCfgPath /import $powerPlanBackup $requestedPowerGuid", self.config)
-        self.assertIn("The restored VAIN power-plan GUID is absent from powercfg /list", self.config)
+        self.assertIn("Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanBackup -RequestedGuid $existingVainGuid", self.config)
+        self.assertIn("$restoredVainGuid = [string]$restoreResult.Guid", self.config)
+        self.assertIn("Restored the previous VAIN power plan under GUID", self.config)
         self.assertNotIn("$powerCfgPath /delete $powerGuid 2>&1 | Out-Null", self.config)
 
 
@@ -199,8 +208,8 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_power_plan_normalization_runs_before_replacing_existing_vain_scheme(self):
         normalize = self.config.index("Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile")
-        delete_previous = self.config.index("$deleteOutput = @(& $powerCfgPath /delete $powerGuid 2>&1)")
-        import_plan = self.config.index("$importOutput = @(& $powerCfgPath /import $powerPlanImportFile $powerGuid 2>&1)")
+        delete_previous = self.config.index("$deleteOutput = @(& $powerCfgPath /delete $existingVainGuid 2>&1)")
+        import_plan = self.config.index("Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanImportFile")
         self.assertLess(normalize, delete_previous)
         self.assertLess(delete_previous, import_plan)
         self.assertIn("Verified source copy:", self.config)
@@ -222,8 +231,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("'Vain\\PowerPlanImports'", self.config)
         self.assertIn("[IO.File]::WriteAllBytes($powerPlanImportFile, $powerPlanBytes)", self.config)
         self.assertIn("$stagedSha1 -ne $expectedPowerPlanGitSha1", self.config)
-        self.assertIn("/import $powerPlanImportFile $powerGuid", self.config)
-        self.assertIn("copy exists={4}; copy bytes={5}", self.config)
+        self.assertIn("-FilePath $powerPlanImportFile", self.config)
+        self.assertIn("File='{2}'; exists={3}; bytes={4}", self.config)
 
     def test_power_plan_failure_returns_nonzero_to_the_batch_launcher(self):
         self.assertIn("$script:PowerPlanFailed = $false", self.config)
@@ -254,12 +263,12 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("blob {0}", self.profile_verify)
 
     def test_power_plan_import_exports_existing_plan_and_preserves_other_schemes(self):
-        self.assertIn("/export $powerPlanBackup $powerGuid", self.config)
+        self.assertIn("/export $powerPlanBackup $existingVainGuid", self.config)
         self.assertIn(r"Vain\PowerPlanBackups", self.config)
         self.assertIn("/query $powerGuid", self.config)
         self.assertIn("381b4222-f694-41f0-9685-ff5bb260df2e", self.config)
         self.assertIn("Existing Balanced, OEM and custom power schemes were preserved.", self.config)
-        self.assertIn("The saved VAIN power plan could not be re-imported", self.config)
+        self.assertIn("Restored the previous VAIN power plan under GUID", self.config)
         self.assertNotIn("if ($schemeGuid -ne $powerGuid) { & powercfg.exe /delete $schemeGuid", self.config)
 
     def test_winrt_lock_screen_selects_single_argument_astask_overloads(self):
