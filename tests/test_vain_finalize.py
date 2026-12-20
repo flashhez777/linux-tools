@@ -926,7 +926,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('if /i "%~1"=="--restore" set "VAIN_ACTION=RESTORE"', self.bat)
         self.assertIn('set "VAI_FINALIZE_ACTION=%VAIN_ACTION%"', self.bat)
         self.assertIn("$env:VAI_FINALIZE_ACTION", self.bat)
-        self.assertIn("'--{1}'", self.bat)
+        self.assertIn('--{1}"', self.bat)
         self.assertIn("-Wait -PassThru", self.bat)
         self.assertIn("exit $p.ExitCode", self.bat)
         self.assertIn('exit /b %VAIN_ELEVATED_EXIT%', self.bat)
