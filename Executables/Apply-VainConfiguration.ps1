@@ -379,7 +379,7 @@ if (Test-Path -LiteralPath $powerPlan -PathType Leaf) {
                 }
             }
         }
-
+    }
 
     if ($powerPlanImportFile -and (Test-Path -LiteralPath $powerPlanImportFile -PathType Leaf)) {
         Remove-Item -LiteralPath $powerPlanImportFile -Force -ErrorAction SilentlyContinue
