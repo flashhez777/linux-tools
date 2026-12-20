@@ -237,6 +237,8 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
     $retainedDefaultSettings = 0
     $normalizedIndexes = 0
     $normalizationFallbackReason = $null
+    $normalizationFailureReason = $null
+    $localDefinitionSubgroupCount = 0
 
     try {
         try {
@@ -313,6 +315,11 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
                 }
             }
             Write-Host ("Windows power-setting definitions opened from HKLM\{0}." -f $definitionPath)
+            try {
+                $localDefinitionSubgroupCount = @($definitionRoot.GetSubKeyNames()).Count
+            } catch {
+                throw ("Could not enumerate local Windows power-setting subgroup definitions at HKLM\{0}: {1}" -f $definitionPath,$_.Exception.Message)
+            }
 
             # Do not mount/unmount the imported .pow hive when the local definition
             # catalog is absent. In SourcePassthrough mode the original bytes are
@@ -497,10 +504,10 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
 
             $usableSettingCount = $retainedSettings + $retainedDefaultSettings
             if ($usableSettingCount -eq 0) {
-                $normalizationFallbackReason = (
-                    "The local PowerSettings catalog matched zero VAIN settings. Source child keys={0}; unsupported subgroups/settings={1}/{2}. The verified source hive will be passed through unchanged."
-                ) -f $sourceChildNames.Count,$removedSubgroups,$removedSettings
-                Write-Warning ("VAIN compatibility normalization found no usable local settings. Preserving the verified .pow data byte-for-byte and deferring validation to native powercfg.exe. {0}" -f $normalizationFallbackReason)
+                $normalizationFailureReason = (
+                    "The local PowerSettings catalogue matched zero VAIN settings. Source subgroup keys={0}; local subgroup definitions={1}; supported VAIN subgroups={2}; unsupported subgroups/settings={3}/{4}. The verified source hive remains byte-for-byte unchanged."
+                ) -f $sourceChildNames.Count,$localDefinitionSubgroupCount,$retainedSubgroups,$removedSubgroups,$removedSettings
+                Write-Warning ("VAIN power-plan preflight found no compatible local settings. Refusing to pass an unfiltered plan to native powercfg.exe. {0}" -f $normalizationFailureReason)
             } else {
                 $destinationRoot.Flush()
                 $saveOutput = @(& $regExe save $destinationHivePath $normalizedHiveFile /y 2>&1)
@@ -538,9 +545,9 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
             }
         }
 
-        if ($normalizationFallbackReason) {
+        if ($normalizationFailureReason) {
             return [pscustomobject]@{
-                Mode = 'SourcePassthrough'
+                Mode = 'NoCompatibleSettings'
                 DefinitionsAvailable = $true
                 DefinitionsPath = $definitionPath
                 DefinitionFailureDetails = @()
@@ -551,7 +558,7 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
                 RetainedSettings = $retainedSettings
                 RetainedDefaultSettings = $retainedDefaultSettings
                 NormalizedIndexes = 0
-                FallbackReason = $normalizationFallbackReason
+                FallbackReason = $normalizationFailureReason
                 Length = $inputBytes.Length
             }
         }
@@ -717,38 +724,31 @@ function Invoke-VainPowerSchemeImport {
         [string[]]$ExistingGuids = @()
     )
 
-    $maxImportAttempts = 3
-    $importOutput = @()
-    $importExitCode = 1
-    $importAttemptCount = 0
-    for ($attempt = 1; $attempt -le $maxImportAttempts; $attempt++) {
-        $importAttemptCount = $attempt
-        $importOutput = @(& $PowerCfgPath /import $FilePath 2>&1)
-        $importExitCode = $LASTEXITCODE
-        if ($importExitCode -eq 0) { break }
+    $importOutput = @(& $PowerCfgPath /import $FilePath 2>&1)
+    $importExitCode = $LASTEXITCODE
+    $importAttemptCount = 1
 
+    if ($importExitCode -ne 0) {
         $failedImportText = $importOutput -join ' '
         $isRegistryKeyDeleted = $failedImportText -match '(?i)(0x0*3fa|ERROR_KEY_DELETED|marked for deletion)'
-        if (-not $isRegistryKeyDeleted -or $attempt -ge $maxImportAttempts) { break }
-
-        # Do not retry if the failed native import already registered a new plan.
-        # The outer transaction will identify and roll back only invocation-owned GUIDs.
-        $postFailureSchemes = @(& $PowerCfgPath /list 2>&1)
-        $postFailureListExitCode = $LASTEXITCODE
-        if ($postFailureListExitCode -ne 0) {
-            Write-Warning ("Could not enumerate power schemes after failed import (exit {0}); skipping automatic retry because a partial import cannot be ruled out: {1}" -f $postFailureListExitCode,($postFailureSchemes -join ' '))
-            break
+        if ($isRegistryKeyDeleted) {
+            # ERROR_KEY_DELETED is a stale/deleted registry-object state, not a
+            # transient import response. A same-process retry cannot revive it.
+            # Check for a partial import once; the outer transaction owns rollback.
+            $postFailureSchemes = @(& $PowerCfgPath /list 2>&1)
+            $postFailureListExitCode = $LASTEXITCODE
+            if ($postFailureListExitCode -ne 0) {
+                Write-Warning ("Could not enumerate power schemes after failed import (exit {0}); a partial import cannot be ruled out and automatic retry is disabled: {1}" -f $postFailureListExitCode,($postFailureSchemes -join ' '))
+            } else {
+                $partialGuids = @(Get-VainPowerSchemeGuids -Lines $postFailureSchemes |
+                    Where-Object { $ExistingGuids -notcontains $_ })
+                if ($partialGuids.Count -gt 0) {
+                    Write-Warning ("The failed native import left a newly registered scheme ({0}); automatic retry is disabled so rollback can remove only this invocation's new scheme." -f ($partialGuids -join ', '))
+                } else {
+                    Write-Warning 'powercfg /import returned ERROR_KEY_DELETED (0x3FA); no new scheme was detected. The registry key is already marked for deletion; retrying cannot revive it.'
+                }
+            }
         }
-
-        $partialGuids = @(Get-VainPowerSchemeGuids -Lines $postFailureSchemes |
-            Where-Object { $ExistingGuids -notcontains $_ })
-        if ($partialGuids.Count -gt 0) {
-            Write-Warning ("The failed native import left a newly registered scheme ({0}); skipping automatic retry so rollback can remove only this invocation's new scheme." -f ($partialGuids -join ', '))
-            break
-        }
-
-        Write-Warning ("powercfg /import returned ERROR_KEY_DELETED (0x3FA) on attempt {0}/{1}; no new scheme was detected. Retrying after a short delay." -f $attempt,$maxImportAttempts)
-        Start-Sleep -Milliseconds (500 * $attempt)
     }
 
     if ($importExitCode -ne 0) {
@@ -757,7 +757,7 @@ function Invoke-VainPowerSchemeImport {
         $failedImportText = $importOutput -join ' '
         $registryFailureNote = ''
         if ($failedImportText -match '(?i)(0x0*3fa|ERROR_KEY_DELETED|marked for deletion)') {
-            $registryFailureNote = ' ERROR_KEY_DELETED (Win32 1018) means Windows is operating on a registry key already marked for deletion. This helper will not recreate or overwrite Windows power-scheme registry keys or alter the verified VAIN .pow data. Close registry/system-tuning utilities and reboot to release outstanding registry handles; if the PowerSettings catalog remains absent, repair the Windows power configuration before rerunning.'
+            $registryFailureNote = ' ERROR_KEY_DELETED (Win32 1018) means Windows is operating on a registry key already marked for deletion. Retrying the import or recreating a same-name key cannot revive an existing handle. This helper will not recreate or overwrite Windows power-scheme registry keys or alter the verified VAIN .pow data. Close registry/system-tuning utilities that may hold the key and reboot to release outstanding handles; if the PowerSettings catalogue remains absent, repair the Windows component store and power configuration before rerunning.'
         }
         throw ("powercfg /import with OS-generated GUID failed (exit {0}) after {6} attempt(s). File='{1}'; exists={2}; bytes={3}. Legacy VAIN GUID='{4}'. Native output: {5}.{7}" -f $importExitCode,$FilePath,$fileExists,$fileLength,$RequestedGuid,$failedImportText,$importAttemptCount,$registryFailureNote)
     }
@@ -899,7 +899,7 @@ if (Test-Path -LiteralPath $powerPlan) {
         if ($importBytes.Length -lt 1024 -or [Text.Encoding]::ASCII.GetString($importBytes,0,4) -ne 'regf') {
             throw 'The prepared VAIN power-plan file is missing, truncated or is not a registry hive.'
         }
-        if ($normalization.Mode -eq 'SourcePassthrough') {
+        if ($normalization.Mode -in @('SourcePassthrough','NoCompatibleSettings')) {
             $passthroughShaProvider = [Security.Cryptography.SHA256]::Create()
             try {
                 $verifiedSourceSha256 = [BitConverter]::ToString($passthroughShaProvider.ComputeHash($stagedBytes)).Replace('-','').ToLowerInvariant()
@@ -911,6 +911,10 @@ if (Test-Path -LiteralPath $powerPlan) {
                 throw ("The source-preserving VAIN power-plan fallback changed the verified .pow bytes. Source SHA-256={0}; import SHA-256={1}." -f $verifiedSourceSha256,$importCopySha256)
             }
         }
+        if ($normalization.Mode -eq 'NoCompatibleSettings') {
+            throw ("Local Windows PowerSettings catalogue has no compatible VAIN subgroups. {0} Repair the Windows component store and power configuration, then reboot and rerun. The verified source .pow was preserved byte-for-byte; no power scheme was imported, activated or deleted." -f $normalization.FallbackReason)
+        }
+
         Write-Host ("Power-plan source: {0}" -f $powerPlan)
         Write-Host ("Verified source copy: {0} ({1} bytes, Git blob SHA-1 {2})" -f $powerPlanVerifiedFile, $stagedBytes.Length, $stagedSha1)
         Write-Host ("Import working copy: {0} ({1} bytes)" -f $powerPlanImportFile, $importBytes.Length)
