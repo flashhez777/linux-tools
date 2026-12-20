@@ -25,7 +25,7 @@ if errorlevel 1 (
 )
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=bfd2ef9fade2c701a4232ae3eee464d7b12a6ced"
+set "ASSET_COMMIT=e2144e80fdb04a319dd91b316225fdbcd4276232"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
@@ -47,7 +47,7 @@ set "PROFILE_VERIFY_HELPER=%ASSET_DIR%\Verify-VainPlaybookProfiles.ps1"
 set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
 set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
 set "CONFIG_HELPER_GIT_SHA1=a277d58e7cd7385a72ab0049b2a56ba77b2fe806"
-set "GAMING_PROFILE_HELPER_GIT_SHA1=ff2de05d005452118f9dba398c62d79a80fe617c"
+set "GAMING_PROFILE_HELPER_GIT_SHA1=a2f0d6fb176b339203efeb5cceb679af967827b8"
 set "TIMER_HELPER_GIT_SHA1=be773b78721f086a4f5a0835a387457a975d87a6"
 set "MEMDRAIN_HELPER_GIT_SHA1=907e2f598d3f573668a6815864fb0dc3881ea532"
 set "KERNEL_SYMBOLS_GIT_SHA1=b4aae4833a0f96e80cb8af6eb72ce2bd277a8053"
