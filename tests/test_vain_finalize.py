@@ -424,10 +424,17 @@ class VainFinalizeContractTests(unittest.TestCase):
         catch_end = self.config.index("\n    }\n\n    if ($powerPlanImportFile", catch_start)
         rollback = self.config[catch_start:catch_end]
         self.assertIn("if ($importSucceeded -and $powerGuid)", rollback)
-        self.assertIn("Get-VainPowerSchemeEntries -Lines $partialSchemes", rollback)
-        self.assertIn("$partialGuidExists", rollback)
-        self.assertIn("if ($partialGuidExists)", rollback)
-        self.assertNotIn("$powerCfgPath /delete $powerGuid 2>&1)", rollback[:rollback.index("if ($partialGuidExists)")])
+        failed_import_branch = rollback.split("elseif ($importAttempted -and $powerGuid)", 1)[1]
+        self.assertIn("Get-VainPowerSchemeEntries -Lines $partialSchemes", failed_import_branch)
+        self.assertIn("$partialGuidExists", failed_import_branch)
+        self.assertIn("if ($partialGuidExists)", failed_import_branch)
+        self.assertLess(
+            failed_import_branch.index("if ($partialGuidExists)"),
+            failed_import_branch.index("$deletePartialOutput = @(& $powerCfgPath /delete $powerGuid")
+        )
+        key_deleted_branch = failed_import_branch.split("if ($isKeyDeletedError)", 1)[1].split("} else {", 1)[0]
+        self.assertNotIn("$powerCfgPath /delete", key_deleted_branch)
+        self.assertNotIn("$powerCfgPath /setactive", failed_import_branch)
 
     def test_power_plan_failure_returns_nonzero_to_the_batch_launcher(self):
         self.assertIn("$script:PowerPlanFailed = $false", self.config)
