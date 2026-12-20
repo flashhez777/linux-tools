@@ -329,7 +329,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("active-vain-guid.txt", self.config)
         self.assertIn("$existingVainCandidates", self.config)
         self.assertIn("[char]0x039B", self.config)
-        self.assertIn("/changename $powerGuid 'VAIN V14'", self.config)
+        self.assertIn("/changename $powerGuid 'VAIN Playbook'", self.config)
         self.assertIn("$markerGuid = ([IO.File]::ReadAllText($powerPlanGuidMarker))", self.config)
         self.assertIn("[IO.File]::WriteAllText($markerTemporary,$powerGuid", self.config)
 
@@ -772,6 +772,29 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_network_driver_settings_and_irq_affinity_are_not_changed_by_gaming_profile(self):
         for token in ("Set-NetAdapterRss", "Set-NetAdapterAdvancedProperty", "*InterruptModeration", "AssignmentSetOverride", "SetValue('DevicePolicy'"):
             self.assertNotIn(token, self.gaming)
+    def test_vain_oled_palette_uses_exact_pinned_playbook_selectors(self):
+        self.assertIn('"HKCU\\Software\\VainTools\\Theme","Name":"Palette","Kind":"DWord","Data":0', self.gaming)
+        self.assertIn('"HKCU\\Software\\VainGovernor\\Settings","Name":"Theme","Kind":"DWord","Data":0', self.gaming)
+
+    def test_vain_timer_task_repairs_existing_folder_and_verifies_highest_runlevel(self):
+        for token in ("$folderPath=$TaskPath.TrimEnd", "$root.CreateFolder('VAIN',$null)",
+                      "$service.GetFolder($folderPath)", "RunLevel Highest",
+                      "timerRegistered.Principal.RunLevel", "memRegistered.Principal.RunLevel",
+                      "timerRegistered.Actions[0].Arguments", "memRegistered.Actions[0].Arguments",
+                      "TaskRegistrationFailed"):
+            self.assertIn(token, self.gaming)
+
+    def test_registry_setvalue_has_provider_fallback_and_critical_rule_failures_stop(self):
+        for token in ("New-ItemProperty -LiteralPath", "$script:RegistryProviderFallbacks++",
+                      "Registry provider fallback also failed", "$script:CriticalRegistryFailures++",
+                      "Vain Governor per-process rule values failed"):
+            self.assertIn(token, self.gaming)
+
+    def test_no_vain_v14_power_plan_is_downloaded_or_installed_as_canonical(self):
+        self.assertIn("Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
+        self.assertIn("/changename $powerGuid 'VAIN Playbook'", self.config)
+        self.assertIn("legacy VAIN V14 display name", self.config)
+
     def test_dynamic_timer_resolution_is_calibrated_and_foreground_game_ac_gated(self):
         for token in ("ZwQueryTimerResolution", "ZwSetTimerResolution", "GetForegroundWindow", "GetSystemPowerStatus", "Sleep(1)", "timer-calibration.json", "timer-calibration.csv", "Get-TimerIdentity", "CalibrateOnly", "WaitOne(500)", "Wait-VainAcPower"):
             self.assertIn(token, self.timer)
