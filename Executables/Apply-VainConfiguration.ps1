@@ -447,8 +447,120 @@ foreach ($action in $RegistryActions) { Invoke-VainRegistryValueAction $action }
 # 01-setup: import and fully validate the VAIN power scheme.
 # Export an existing VAIN scheme before replacing it. Keep Balanced and every
 # OEM/custom scheme; only the VAIN GUID is replaced by this importer.
+function Get-VainPowerSchemeEntries {
+    [CmdletBinding()]
+    param([object[]]$Lines)
+
+    $entries = @()
+    $guidPattern = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}'
+    foreach ($line in $Lines) {
+        $text = [string]$line
+        $match = [regex]::Match($text,$guidPattern)
+        if (-not $match.Success) { continue }
+        $guid = $match.Value.ToLowerInvariant()
+        $suffix = $text.Substring($match.Index + $match.Length).Trim()
+        $schemeName = $suffix -replace '^\(', '' -replace '\)\s*\*?\s*$', ''
+        $schemeName = $schemeName.Trim()
+        $normalizedName = [regex]::Replace($schemeName,'[^A-Za-z0-9\u039B]','').ToUpperInvariant()
+        $isVain = $normalizedName -in @('VAIN','VAINV14','VΛIN','VΛINV14')
+        $entries += [pscustomobject]@{
+            Guid = $guid
+            Name = $schemeName
+            IsVain = $isVain
+            Line = $text
+        }
+    }
+    return $entries
+}
+
+function Get-VainPowerSchemeGuids {
+    [CmdletBinding()]
+    param([object[]]$Lines)
+
+    $entries = @(Get-VainPowerSchemeEntries -Lines $Lines)
+    return @($entries | ForEach-Object { $_.Guid } | Select-Object -Unique)
+}
+
+# Import with the desired GUID first. Some Windows builds register the scheme
+# with a generated GUID instead; identify the unique scheme added by this call
+# from the before/after list rather than assuming the requested GUID won.
+# If the explicit-GUID call reports success but creates no visible scheme,
+# retry once with Windows' documented auto-GUID behavior.
+function Invoke-VainPowerSchemeImport {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$PowerCfgPath,
+        [Parameter(Mandatory=$true)][string]$FilePath,
+        [Parameter(Mandatory=$true)][string]$RequestedGuid,
+        [string[]]$ExistingGuids = @()
+    )
+
+    $allImportOutput = @()
+    $primaryOutput = @(& $PowerCfgPath /import $FilePath $RequestedGuid 2>&1)
+    $primaryExitCode = $LASTEXITCODE
+    $allImportOutput += $primaryOutput
+    if ($primaryExitCode -ne 0) {
+        throw ("powercfg /import with requested GUID {0} failed (exit {1}): {2}" -f $RequestedGuid,$primaryExitCode,($primaryOutput -join ' '))
+    }
+
+    $listOutput = @()
+    $listExitCode = 0
+    $afterGuids = @()
+    $createdGuids = @()
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        if ($attempt -gt 0) { Start-Sleep -Milliseconds 350 }
+        $listOutput = @(& $PowerCfgPath /list 2>&1)
+        $listExitCode = $LASTEXITCODE
+        if ($listExitCode -ne 0) {
+            throw ("Could not enumerate power schemes after import (exit {0}): {1}" -f $listExitCode,($listOutput -join ' '))
+        }
+        $afterGuids = @(Get-VainPowerSchemeGuids -Lines $listOutput)
+        $createdGuids = @($afterGuids | Where-Object { $ExistingGuids -notcontains $_ })
+        if ($createdGuids.Count -gt 0) { break }
+    }
+
+    if ($createdGuids.Count -eq 0) {
+        Write-Warning ("powercfg accepted the import request but no new scheme appeared for GUID {0}; retrying with an OS-generated GUID." -f $RequestedGuid)
+        $fallbackOutput = @(& $PowerCfgPath /import $FilePath 2>&1)
+        $fallbackExitCode = $LASTEXITCODE
+        $allImportOutput += $fallbackOutput
+        if ($fallbackExitCode -ne 0) {
+            throw ("powercfg /import without an explicit GUID failed (exit {0}): {1}. Initial output: {2}" -f $fallbackExitCode,($fallbackOutput -join ' '),($primaryOutput -join ' '))
+        }
+
+        for ($attempt = 0; $attempt -lt 3; $attempt++) {
+            if ($attempt -gt 0) { Start-Sleep -Milliseconds 350 }
+            $listOutput = @(& $PowerCfgPath /list 2>&1)
+            $listExitCode = $LASTEXITCODE
+            if ($listExitCode -ne 0) {
+                throw ("Could not enumerate power schemes after auto-GUID import (exit {0}): {1}" -f $listExitCode,($listOutput -join ' '))
+            }
+            $afterGuids = @(Get-VainPowerSchemeGuids -Lines $listOutput)
+            $createdGuids = @($afterGuids | Where-Object { $ExistingGuids -notcontains $_ })
+            if ($createdGuids.Count -gt 0) { break }
+        }
+    }
+
+    if ($createdGuids.Count -ne 1) {
+        throw ("powercfg import returned success but produced {0} new power scheme GUID(s). Requested GUID='{1}'. Native import output: {2}. Final powercfg /list output: {3}" -f $createdGuids.Count,$RequestedGuid,($allImportOutput -join ' '),($listOutput -join ' '))
+    }
+
+    $actualGuid = [string]$createdGuids[0]
+    if ($actualGuid -ne $RequestedGuid.ToLowerInvariant()) {
+        Write-Host ("Windows registered the imported VAIN plan under GUID {0} instead of the requested GUID {1}; the actual GUID will be used and saved for future runs." -f $actualGuid,$RequestedGuid)
+    }
+
+    return [pscustomobject]@{
+        Guid = $actualGuid
+        CreatedGuids = @($createdGuids)
+        ImportOutput = @($allImportOutput)
+        ListOutput = @($listOutput)
+    }
+}
+
 $powerPlan = Join-Path $AssetDirectory 'vain.pow'
 $powerGuid = '01010110-0110-0001-0110-100101101110'
+$requestedPowerGuid = $powerGuid
 $expectedPowerPlanGitSha1 = '5956fa3ec20035ce3e1506f4ba93c86b8942ed7c'
 # Always invoke the native 64-bit powercfg on a 64-bit OS, even when a
 # 32-bit launcher started Windows PowerShell (System32 would be WOW64-redirected).
@@ -459,12 +571,17 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
 }
 $powerPlanImportDirectory = Join-Path $env:ProgramData 'Vain\PowerPlanImports'
 $powerPlanBackupDirectory = Join-Path $env:ProgramData 'Vain\PowerPlanBackups'
+$powerPlanGuidMarker = Join-Path $powerPlanImportDirectory 'active-vain-guid.txt'
 $powerPlanBackup = Join-Path $powerPlanBackupDirectory ('vain-before-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.pow')
 $hadExistingVainPlan = $false
 $existingVainPlanRemoved = $false
 $backupCreated = $false
 $previousActiveGuid = $null
 $rollbackActiveGuid = $null
+$existingVainGuid = $null
+$restoredVainGuid = $null
+$schemeGuidsBeforeImport = @()
+$createdPowerGuids = @()
 
 if (Test-Path -LiteralPath $powerPlan) {
     try {
@@ -488,9 +605,6 @@ if (Test-Path -LiteralPath $powerPlan) {
             throw ("vain.pow integrity mismatch. Expected Git blob SHA-1 {0}; got {1}." -f $expectedPowerPlanGitSha1, $sha1)
         }
 
-        # powercfg reports ERROR_FILE_NOT_FOUND for some path/bitness failures
-        # even after another process has successfully read the source file.
-        # Stage a verified copy under a short, absolute ProgramData path.
         if (-not (Test-Path -LiteralPath $powerPlanImportDirectory -PathType Container)) {
             New-Item -Path $powerPlanImportDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
         }
@@ -535,12 +649,38 @@ if (Test-Path -LiteralPath $powerPlan) {
         $existingSchemes = @(& $powerCfgPath /list 2>&1)
         $listExitCode = $LASTEXITCODE
         if ($listExitCode -ne 0) { throw ("powercfg /list failed (exit {0}): {1}" -f $listExitCode, ($existingSchemes -join ' ')) }
+        $existingEntries = @(Get-VainPowerSchemeEntries -Lines $existingSchemes)
+        $existingGuids = @(Get-VainPowerSchemeGuids -Lines $existingSchemes)
+        $schemeGuidsBeforeImport = @($existingGuids)
 
-        $existingGuids = @()
-        foreach ($line in $existingSchemes) {
-            if ([string]$line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') {
-                $existingGuids += $Matches[1].ToLowerInvariant()
+        $markerGuid = $null
+        if (Test-Path -LiteralPath $powerPlanGuidMarker -PathType Leaf) {
+            try {
+                $markerGuid = ([IO.File]::ReadAllText($powerPlanGuidMarker)).Trim().ToLowerInvariant()
+                if ($markerGuid -notmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
+                    $markerGuid = $null
+                }
+            } catch {
+                Write-Warning ("Could not read the previous VAIN power-plan GUID marker: {0}" -f $_.Exception.Message)
             }
+        }
+
+        $existingVainCandidates = @()
+        foreach ($entry in $existingEntries) {
+            if (($entry.Guid -eq $requestedPowerGuid) -or
+                ($markerGuid -and $entry.Guid -eq $markerGuid) -or
+                $entry.IsVain) {
+                if ($existingVainCandidates -notcontains $entry.Guid) {
+                    $existingVainCandidates += $entry.Guid
+                }
+            }
+        }
+        if ($existingVainCandidates.Count -gt 1) {
+            throw ("Multiple possible existing VAIN power schemes were found; refusing to delete any. GUIDs: {0}" -f ($existingVainCandidates -join ', '))
+        }
+        if ($existingVainCandidates.Count -eq 1) {
+            $existingVainGuid = [string]$existingVainCandidates[0]
+            $hadExistingVainPlan = $true
         }
 
         $activeBefore = @(& $powerCfgPath /getactivescheme 2>&1)
@@ -555,27 +695,25 @@ if (Test-Path -LiteralPath $powerPlan) {
         if (-not $previousActiveGuid) { throw ("Could not identify the active power scheme: " + ($activeBefore -join ' ')) }
         $rollbackActiveGuid = $previousActiveGuid
 
-        $hadExistingVainPlan = $existingGuids -contains $powerGuid
         if ($hadExistingVainPlan) {
             if (-not (Test-Path -LiteralPath $powerPlanBackupDirectory)) {
                 New-Item -Path $powerPlanBackupDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
             }
 
-            # powercfg export is the recovery copy for the exact existing VAIN scheme.
-            $exportOutput = @(& $powerCfgPath /export $powerPlanBackup $powerGuid 2>&1)
+            $exportOutput = @(& $powerCfgPath /export $powerPlanBackup $existingVainGuid 2>&1)
             $exportExitCode = $LASTEXITCODE
             if ($exportExitCode -ne 0 -or -not (Test-Path -LiteralPath $powerPlanBackup) -or (Get-Item -LiteralPath $powerPlanBackup).Length -lt 1024) {
-                throw ("Could not export the existing VAIN power plan for rollback (exit {0}): {1}" -f $exportExitCode, ($exportOutput -join ' '))
+                throw ("Could not export the existing VAIN power plan {0} for rollback (exit {1}): {2}" -f $existingVainGuid,$exportExitCode,($exportOutput -join ' '))
             }
             $backupCreated = $true
-            Write-Host ("Existing VAIN power plan backup: {0}" -f $powerPlanBackup)
+            Write-Host ("Existing VAIN power plan backup: {0} (GUID {1})" -f $powerPlanBackup,$existingVainGuid)
 
-            if ($previousActiveGuid -eq $powerGuid) {
+            if ($previousActiveGuid -eq $existingVainGuid) {
                 $balancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
                 if ($existingGuids -contains $balancedGuid) {
                     $rollbackActiveGuid = $balancedGuid
                 } else {
-                    $rollbackActiveGuid = $existingGuids | Where-Object { $_ -ne $powerGuid } | Select-Object -First 1
+                    $rollbackActiveGuid = $existingGuids | Where-Object { $_ -ne $existingVainGuid } | Select-Object -First 1
                 }
                 if (-not $rollbackActiveGuid) {
                     throw 'The existing VAIN plan is active, but no other power scheme is available for a safe replacement.'
@@ -588,57 +726,53 @@ if (Test-Path -LiteralPath $powerPlan) {
                 }
             }
 
-            $deleteOutput = @(& $powerCfgPath /delete $powerGuid 2>&1)
+            $deleteOutput = @(& $powerCfgPath /delete $existingVainGuid 2>&1)
             $deleteExitCode = $LASTEXITCODE
             if ($deleteExitCode -ne 0) {
-                throw ("Could not replace the previous VAIN plan (exit {0}): {1}" -f $deleteExitCode, ($deleteOutput -join ' '))
+                throw ("Could not replace the previous VAIN plan {0} (exit {1}): {2}" -f $existingVainGuid,$deleteExitCode,($deleteOutput -join ' '))
             }
             $existingVainPlanRemoved = $true
         }
 
-        $importOutput = @(& $powerCfgPath /import $powerPlanImportFile $powerGuid 2>&1)
-        $importExitCode = $LASTEXITCODE
-        if ($importExitCode -ne 0) {
-            $stagedExists = Test-Path -LiteralPath $powerPlanImportFile -PathType Leaf
-            $stagedLength = if ($stagedExists) { (Get-Item -LiteralPath $powerPlanImportFile).Length } else { 0 }
-            throw ("powercfg /import failed with exit code {0}. Source='{1}'; verified source copy='{2}'; normalized import copy='{3}'; copy exists={4}; copy bytes={5}. Native output: {6}" -f $importExitCode, $powerPlan, $powerPlanVerifiedFile, $powerPlanImportFile, $stagedExists, $stagedLength, ($importOutput -join ' '))
+        $schemesBeforeImport = @(& $powerCfgPath /list 2>&1)
+        $beforeImportExitCode = $LASTEXITCODE
+        if ($beforeImportExitCode -ne 0) {
+            throw ("Could not capture power schemes before VAIN import (exit {0}): {1}" -f $beforeImportExitCode,($schemesBeforeImport -join ' '))
+        }
+        $schemeGuidsBeforeImport = @(Get-VainPowerSchemeGuids -Lines $schemesBeforeImport)
+        if ($existingVainGuid -and $schemeGuidsBeforeImport -contains $existingVainGuid) {
+            throw ("The previous VAIN power scheme {0} is still present after the delete command; refusing to create a duplicate." -f $existingVainGuid)
         }
 
-        $schemesAfterImport = @(& $powerCfgPath /list 2>&1)
-        $verifyListExitCode = $LASTEXITCODE
-        if ($verifyListExitCode -ne 0) { throw ("Could not verify imported power schemes: " + ($schemesAfterImport -join ' ')) }
-        $importedGuids = @()
-        foreach ($line in $schemesAfterImport) {
-            if ([string]$line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') {
-                $importedGuids += $Matches[1].ToLowerInvariant()
-            }
-        }
-        if ($importedGuids -notcontains $powerGuid) { throw 'powercfg reported success, but the VAIN scheme GUID is absent from powercfg /list.' }
+        $importResult = Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanImportFile -RequestedGuid $requestedPowerGuid -ExistingGuids $schemeGuidsBeforeImport
+        $powerGuid = [string]$importResult.Guid
+        $createdPowerGuids = @($importResult.CreatedGuids)
 
         # Query the complete imported scheme before activating it. This confirms
         # that powercfg can enumerate its setting tree, not merely its GUID.
         $queryOutput = @(& $powerCfgPath /query $powerGuid 2>&1)
         $queryExitCode = $LASTEXITCODE
-        # powercfg output is localized. Validate the structure by requiring
-        # the scheme GUID plus at least one setting GUID, not English labels.
         $queryText = $queryOutput -join ' '
         $queryGuidCount = [regex]::Matches($queryText, '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}').Count
         if ($queryExitCode -ne 0 -or $queryOutput.Count -eq 0 -or $queryGuidCount -lt 2) {
-            throw ("The imported VAIN plan could not be fully queried (exit {0}): {1}" -f $queryExitCode, ($queryOutput -join ' '))
+            throw ("The imported VAIN plan {0} could not be fully queried (exit {1}): {2}" -f $powerGuid,$queryExitCode,($queryOutput -join ' '))
         }
 
         $activateOutput = @(& $powerCfgPath /setactive $powerGuid 2>&1)
         $activateExitCode = $LASTEXITCODE
         if ($activateExitCode -ne 0) {
-            throw ("Could not activate imported VAIN power plan (exit {0}): {1}" -f $activateExitCode, ($activateOutput -join ' '))
+            throw ("Could not activate imported VAIN power plan {0} (exit {1}): {2}" -f $powerGuid,$activateExitCode,($activateOutput -join ' '))
         }
         $activeAfter = @(& $powerCfgPath /getactivescheme 2>&1)
         $activeAfterExitCode = $LASTEXITCODE
         if ($activeAfterExitCode -ne 0 -or -not (($activeAfter -join ' ') -match [regex]::Escape($powerGuid))) {
-            throw ("VAIN power plan activation could not be confirmed: " + ($activeAfter -join ' '))
+            throw ("VAIN power plan activation could not be confirmed for GUID {0}: {1}" -f $powerGuid,($activeAfter -join ' '))
         }
 
-        Write-Host ("VAIN power plan imported, queried and activated successfully. {0} query lines verified." -f $queryOutput.Count)
+        $markerTemporary = $powerPlanGuidMarker + '.tmp'
+        [IO.File]::WriteAllText($markerTemporary,$powerGuid,[Text.Encoding]::ASCII)
+        Move-Item -LiteralPath $markerTemporary -Destination $powerPlanGuidMarker -Force -ErrorAction Stop
+        Write-Host ("VAIN power plan imported, queried and activated successfully. GUID={0}; {1} query lines verified." -f $powerGuid,$queryOutput.Count)
         Write-Host 'Existing Balanced, OEM and custom power schemes were preserved.'
     } catch {
         $powerPlanError = $_.Exception.Message
@@ -646,43 +780,77 @@ if (Test-Path -LiteralPath $powerPlan) {
         $script:PowerPlanFailed = $true
         Write-Warning ("VAIN power-plan setup failed: " + $powerPlanError)
 
-        # Roll back only the VAIN GUID. Never delete unrelated/Balanced/OEM plans.
+        # Compare against the immediately-before-import list. Roll back only schemes
+        # created by this invocation; never delete unrelated/Balanced/OEM plans.
         try {
             if ($existingVainPlanRemoved -or -not $hadExistingVainPlan) {
                 $currentSchemes = @(& $powerCfgPath /list 2>&1)
-                $currentGuids = @()
-                foreach ($line in $currentSchemes) {
-                    if ([string]$line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') {
-                        $currentGuids += $Matches[1].ToLowerInvariant()
-                    }
+                $currentListExitCode = $LASTEXITCODE
+                if ($currentListExitCode -ne 0) {
+                    throw ("Could not enumerate schemes during rollback (exit {0}): {1}" -f $currentListExitCode,($currentSchemes -join ' '))
                 }
-                if ($currentGuids -contains $powerGuid) {
-                    if ($rollbackActiveGuid -and $rollbackActiveGuid -ne $powerGuid) {
-                        & $powerCfgPath /setactive $rollbackActiveGuid 2>&1 | Out-Null
+                $currentGuids = @(Get-VainPowerSchemeGuids -Lines $currentSchemes)
+                $unexpectedCreatedGuids = @($currentGuids | Where-Object { $schemeGuidsBeforeImport -notcontains $_ })
+                $cleanupGuids = @($createdPowerGuids + $unexpectedCreatedGuids | Sort-Object -Unique)
+
+                foreach ($createdGuid in $cleanupGuids) {
+                    if ($currentGuids -contains $createdGuid) {
+                        $activeNow = @(& $powerCfgPath /getactivescheme 2>&1)
+                        $activeNowGuid = $null
+                        foreach ($line in $activeNow) {
+                            if ([string]$line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') {
+                                $activeNowGuid = $Matches[1].ToLowerInvariant()
+                                break
+                            }
+                        }
+                        if ($activeNowGuid -eq $createdGuid -and $rollbackActiveGuid -and $currentGuids -contains $rollbackActiveGuid) {
+                            $switchBack = @(& $powerCfgPath /setactive $rollbackActiveGuid 2>&1)
+                            if ($LASTEXITCODE -ne 0) {
+                                Write-Warning ("Could not switch away from newly-created scheme {0}: {1}" -f $createdGuid,($switchBack -join ' '))
+                            }
+                        }
+                        $deleteCreatedOutput = @(& $powerCfgPath /delete $createdGuid 2>&1)
+                        if ($LASTEXITCODE -ne 0) {
+                            Write-Warning ("Could not remove newly-created power scheme {0}: {1}" -f $createdGuid,($deleteCreatedOutput -join ' '))
+                        }
                     }
-                    & $powerCfgPath /delete $powerGuid 2>&1 | Out-Null
                 }
 
                 if ($hadExistingVainPlan -and $backupCreated -and (Test-Path -LiteralPath $powerPlanBackup)) {
-                    $restoreOutput = @(& $powerCfgPath /import $powerPlanBackup $powerGuid 2>&1)
-                    if ($LASTEXITCODE -ne 0) {
-                        throw ("The saved VAIN power plan could not be re-imported: " + ($restoreOutput -join ' '))
+                    $restoreSchemesBefore = @(& $powerCfgPath /list 2>&1)
+                    $restoreListExit = $LASTEXITCODE
+                    if ($restoreListExit -ne 0) {
+                        throw ("Could not enumerate schemes before restoring the saved VAIN plan: {0}" -f ($restoreSchemesBefore -join ' '))
                     }
+                    $restoreGuidsBefore = @(Get-VainPowerSchemeGuids -Lines $restoreSchemesBefore)
+                    $restoreResult = Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanBackup -RequestedGuid $existingVainGuid -ExistingGuids $restoreGuidsBefore
+                    $restoredVainGuid = [string]$restoreResult.Guid
+                    $markerTemporary = $powerPlanGuidMarker + '.tmp'
+                    [IO.File]::WriteAllText($markerTemporary,$restoredVainGuid,[Text.Encoding]::ASCII)
+                    Move-Item -LiteralPath $markerTemporary -Destination $powerPlanGuidMarker -Force -ErrorAction Stop
+                    Write-Warning ("Restored the previous VAIN power plan under GUID {0}." -f $restoredVainGuid)
                 }
             }
 
             $restoreActiveGuid = $previousActiveGuid
+            if ($restoredVainGuid -and $previousActiveGuid -eq $existingVainGuid) {
+                $restoreActiveGuid = $restoredVainGuid
+            }
             if ($restoreActiveGuid) {
                 $restoreSchemes = @(& $powerCfgPath /list 2>&1)
-                $restoreGuids = @()
-                foreach ($line in $restoreSchemes) {
-                    if ([string]$line -match '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})') {
-                        $restoreGuids += $Matches[1].ToLowerInvariant()
-                    }
-                }
+                $restoreGuids = @(Get-VainPowerSchemeGuids -Lines $restoreSchemes)
                 if ($restoreGuids -contains $restoreActiveGuid) {
-                    & $powerCfgPath /setactive $restoreActiveGuid 2>&1 | Out-Null
+                    $restoreActiveOutput = @(& $powerCfgPath /setactive $restoreActiveGuid 2>&1)
+                    if ($LASTEXITCODE -ne 0) {
+                        Write-Warning ("Could not restore active scheme {0}: {1}" -f $restoreActiveGuid,($restoreActiveOutput -join ' '))
+                    }
+                } else {
+                    Write-Warning ("The previously active power scheme {0} is not present after rollback." -f $restoreActiveGuid)
                 }
+            }
+
+            if (-not $hadExistingVainPlan -and (Test-Path -LiteralPath $powerPlanGuidMarker -PathType Leaf)) {
+                Remove-Item -LiteralPath $powerPlanGuidMarker -Force -ErrorAction SilentlyContinue
             }
         } catch {
             Write-Warning ("Power-plan rollback also reported an error: " + $_.Exception.Message)
