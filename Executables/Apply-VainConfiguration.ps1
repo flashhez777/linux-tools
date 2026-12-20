@@ -500,7 +500,9 @@ function Invoke-VainPowerSchemeImport {
     $primaryExitCode = $LASTEXITCODE
     $allImportOutput += $primaryOutput
     if ($primaryExitCode -ne 0) {
-        throw ("powercfg /import with requested GUID {0} failed (exit {1}): {2}" -f $RequestedGuid,$primaryExitCode,($primaryOutput -join ' '))
+        $fileExists = Test-Path -LiteralPath $FilePath -PathType Leaf
+        $fileLength = if ($fileExists) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }
+        throw ("powercfg /import with requested GUID {0} failed (exit {1}). File='{2}'; exists={3}; bytes={4}. Native output: {5}" -f $RequestedGuid,$primaryExitCode,$FilePath,$fileExists,$fileLength,($primaryOutput -join ' '))
     }
 
     $listOutput = @()
@@ -525,7 +527,9 @@ function Invoke-VainPowerSchemeImport {
         $fallbackExitCode = $LASTEXITCODE
         $allImportOutput += $fallbackOutput
         if ($fallbackExitCode -ne 0) {
-            throw ("powercfg /import without an explicit GUID failed (exit {0}): {1}. Initial output: {2}" -f $fallbackExitCode,($fallbackOutput -join ' '),($primaryOutput -join ' '))
+            $fileExists = Test-Path -LiteralPath $FilePath -PathType Leaf
+            $fileLength = if ($fileExists) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }
+            throw ("powercfg /import without an explicit GUID failed (exit {0}). File='{1}'; exists={2}; bytes={3}. Native output: {4}. Initial output: {5}" -f $fallbackExitCode,$FilePath,$fileExists,$fileLength,($fallbackOutput -join ' '),($primaryOutput -join ' '))
         }
 
         for ($attempt = 0; $attempt -lt 3; $attempt++) {
@@ -1120,7 +1124,8 @@ if (Test-Path -LiteralPath $compactExe) {
 foreach ($processName in @('SystemSettings','ShellExperienceHost')) {
     try { Get-Process -Name $processName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue } catch {}
 }
-Write-Host ("[VAIN] Registry actions: {0} succeeded, {1} failed, {2} skipped by Windows build. Groups: setup=20, performance=109, apps=273; browser-specific taskbar layouts omitted." -f $script:Applied,$script:Failed,$script:Skipped)
+Write-Host ("[VAIN] Registry actions: {0} succeeded, {1} failed, {2} skipped by Windows build. Groups: setup=20, performance=109, apps=273." -f $script:Applied,$script:Failed,$script:Skipped)
+Write-Host '[VAIN] Optional browser-specific taskbar layouts were not selected; no browser-specific taskbar changes were applied.'
 if ($script:Failed -gt 0) { Write-Warning 'Some registry changes were rejected by Windows or protected registry keys; review warnings above.' }
 if ($script:PowerPlanFailed) {
     Write-Error 'VAIN power-plan import failed. The finalizer must stop; rollback of the previous VAIN plan was attempted where possible.'
