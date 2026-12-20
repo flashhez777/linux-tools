@@ -21,6 +21,7 @@ on:
       - "Executables/Disable-VainConnectivity.ps1"
       - "Executables/Verify-VainPlaybookProfiles.ps1"
       - "Executables/Verify-VainAssets.ps1"
+      - "Executables/Remove-VainSetupArtifacts.ps1"
       - "Executables/Install-VainCommonApps.ps1"
       - "Executables/Apply-VainUserPicture.ps1"
       - "Executables/SetFileTypeAssociation.ps1"
@@ -45,6 +46,7 @@ on:
       - "Executables/Disable-VainConnectivity.ps1"
       - "Executables/Verify-VainPlaybookProfiles.ps1"
       - "Executables/Verify-VainAssets.ps1"
+      - "Executables/Remove-VainSetupArtifacts.ps1"
       - "Executables/Install-VainCommonApps.ps1"
       - "Executables/Apply-VainUserPicture.ps1"
       - "Executables/SetFileTypeAssociation.ps1"
@@ -77,6 +79,7 @@ jobs:
             "Executables/Install-VainCommonApps.ps1",
             "Executables/SetFileTypeAssociation.ps1",
             "Executables/Verify-VainAssets.ps1",
+            "Executables/Remove-VainSetupArtifacts.ps1",
             "Executables/Invoke-VainDynamicTimerResolution.ps1",
             "Executables/Invoke-VainMemDrain.ps1",
             "Executables/Disable-VainConnectivity.ps1",
