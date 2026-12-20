@@ -505,7 +505,7 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
             $usableSettingCount = $retainedSettings + $retainedDefaultSettings
             if ($usableSettingCount -eq 0) {
                 $normalizationFailureReason = (
-                    "The local PowerSettings catalogue matched zero VAIN settings. Source subgroup keys={0}; local subgroup definitions={1}; supported VAIN subgroups={2}; unsupported subgroups/settings={3}/{4}. The verified source hive remains byte-for-byte unchanged."
+                    "No supported VAIN power-setting subgroup or direct setting matched the local Windows catalogue. Source subgroup keys={0}; local subgroup definitions={1}; supported VAIN subgroups={2}; unsupported subgroups/settings={3}/{4}. The verified source hive remains byte-for-byte unchanged."
                 ) -f $sourceChildNames.Count,$localDefinitionSubgroupCount,$retainedSubgroups,$removedSubgroups,$removedSettings
                 Write-Warning ("VAIN power-plan preflight found no compatible local settings. Refusing to pass an unfiltered plan to native powercfg.exe. {0}" -f $normalizationFailureReason)
             } else {
@@ -912,7 +912,7 @@ if (Test-Path -LiteralPath $powerPlan) {
             }
         }
         if ($normalization.Mode -eq 'NoCompatibleSettings') {
-            throw ("Local Windows PowerSettings catalogue has no compatible VAIN subgroups. {0} Repair the Windows component store and power configuration, then reboot and rerun. The verified source .pow was preserved byte-for-byte; no power scheme was imported, activated or deleted." -f $normalization.FallbackReason)
+            throw ("Local Windows PowerSettings catalogue has no compatible VAIN subgroups. {0} Repair the Windows component store and power configuration, then reboot and rerun. The verified source .pow was preserved byte-for-byte; the existing power schemes were left untouched (no power scheme was imported, activated or deleted)." -f $normalization.FallbackReason)
         }
 
         Write-Host ("Power-plan source: {0}" -f $powerPlan)
