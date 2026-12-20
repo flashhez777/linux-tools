@@ -46,7 +46,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Apply-VainConfiguration.ps1": "7e360f93c7dba771a3e1183f12aeedb4d0ce9ec4",
             "Apply-VainGamingProfile.ps1": "dc39a996a1a7bfeef0250218fc02077bbb4555c2",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
-            "Disable-VainConnectivity.ps1": "9afb767a3a75c31f798ec9e0805311923cc0ecb4",
+            "Disable-VainConnectivity.ps1": "24fb3a1c36cb30ce373342b05785a8aa91ab08b4",
             "Inspect-VainKernelSymbols.js": "b4aae4833a0f96e80cb8af6eb72ce2bd277a8053",
             "Install-VainCommonApps.ps1": "509533c34b0048627fe451bd534bcb7f95289d5b",
             "Invoke-VainDynamicTimerResolution.ps1": "be773b78721f086a4f5a0835a387457a975d87a6",
@@ -773,6 +773,16 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("CategoryInfo.Category -eq 'ObjectNotFound'", snapshot)
         self.assertIn("throw (", snapshot)
         self.assertNotIn("catch {}", snapshot)
+
+    def test_connectivity_registry_restore_verifies_data_and_removes_only_new_empty_keys(self):
+        self.assertIn("KeyExists=$false", self.connectivity)
+        self.assertIn("KeyExists=$true", self.connectivity)
+        self.assertIn("Registry restore data verification failed", self.connectivity)
+        self.assertIn("Registry restore removal verification failed", self.connectivity)
+        self.assertIn("$key.GetSubKeyNames()", self.connectivity)
+        self.assertIn("originalKeyExisted", self.connectivity)
+        self.assertIn("legacySnapshot", self.connectivity)
+        self.assertIn("Remove-Item -LiteralPath $Snapshot.Path -Force", self.connectivity)
 
     def test_connectivity_restore_keeps_snapshot_when_any_restore_action_fails(self):
         restore = self.connectivity.index("if ($Restore)")
