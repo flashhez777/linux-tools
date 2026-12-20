@@ -502,6 +502,15 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("if (-not $loaded -and (Test-Path -LiteralPath $hiveWorkingFile -PathType Leaf))", self.config)
         self.assertIn("$loaded = $false", self.config)
 
+    def test_power_plan_normalization_falls_back_when_system_definitions_are_unavailable(self):
+        self.assertIn("$definitionCandidates = @('SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings')", self.config)
+        self.assertIn("SYSTEM\\ControlSet{0:D3}\\Control\\Power\\PowerSettings", self.config)
+        self.assertIn("$normalization.Mode -eq 'NativePowercfgFallback'", self.config)
+        self.assertIn("Copy-VainPowerPlanRegistryNode -Source $sourceGroup -Destination $destinationGroup -IncludeChildren", self.config)
+        self.assertIn("deferring compatibility validation to native powercfg.exe", self.config.lower())
+        self.assertIn("$normalization.PreservedDefaultSubgroups", self.config)
+        self.assertNotIn("throw 'Windows power-setting definitions could not be opened", self.config)
+
     def test_power_plan_import_uses_verified_programdata_copy_and_native_powercfg(self):
         self.assertIn("Is64BitOperatingSystem", self.config)
         self.assertIn("Is64BitProcess", self.config)
