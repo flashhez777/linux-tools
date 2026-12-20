@@ -156,6 +156,9 @@ if($Restore){
     foreach($entry in @($state.RegistrySnapshots)){
         try{Restore-RegSnapshot $entry}catch{Write-Warning "Registry rollback failed for $($entry.Path)\$($entry.Name): $($_.Exception.Message)"}
     }
+    if($state.PowerSnapshot){try{Restore-VainGamingCpuPolicy $state.PowerSnapshot}catch{Write-Warning "Processor power rollback failed: $($_.Exception.Message)"}}
+    if($state.WindowsSearchSnapshot){try{Restore-VainWindowsSearch $state.WindowsSearchSnapshot}catch{Write-Warning "Windows Search rollback failed: $($_.Exception.Message)"}}
+    if($state.HypervisorSnapshot){try{Restore-VainHypervisor $state.HypervisorSnapshot}catch{Write-Warning "Hypervisor rollback failed: $($_.Exception.Message)"}}
     Restore-VainTasks @($state.TaskSnapshots)
     $state.RestoredAt=(Get-Date).ToString('o')
     Save-State $state
@@ -179,49 +182,88 @@ if($self -and (Test-Path -LiteralPath $self -PathType Leaf) -and [IO.Path]::GetF
     Copy-Item -LiteralPath $self -Destination $persistent -Force
 }
 
+
 $reuse=$false
 if(Test-Path -LiteralPath $StatePath -PathType Leaf){
     $prior=Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
     if(-not $prior.RestoredAt){$reuse=$true}
 }
+$effectiveRegistryChanges=@($registryChanges)
+if($DisableHyperV){
+    $effectiveRegistryChanges += @(
+        [pscustomobject]@{Path='HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard';Name='EnableVirtualizationBasedSecurity';Kind='DWord';Data=0},
+        [pscustomobject]@{Path='HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard';Name='RequirePlatformSecurityFeatures';Kind='DWord';Data=0},
+        [pscustomobject]@{Path='HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity';Name='Enabled';Kind='DWord';Data=0},
+        [pscustomobject]@{Path='HKLM\SYSTEM\CurrentControlSet\Control\Lsa';Name='LsaCfgFlags';Kind='DWord';Data=0},
+        [pscustomobject]@{Path='HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard';Name='EnableVirtualizationBasedSecurity';Kind='DWord';Data=0},
+        [pscustomobject]@{Path='HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard';Name='LsaCfgFlags';Kind='DWord';Data=0}
+    )
+}
+$build=0
+try{$build=[int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber}catch{}
+if($build -ge 20348){
+    $effectiveRegistryChanges += [pscustomobject]@{Path='HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel';Name='GlobalTimerResolutionRequests';Kind='DWord';Data=1}
+}
 if($reuse){
     $state=$prior
     Write-Host "Reusing original VAIN gaming-profile snapshot at $StatePath"
-}else{
-    $build=0
-    try{$build=[int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber}catch{}
-    $changes=@($registryChanges)
-    if($build -ge 20348){
-        $changes += [pscustomobject]@{Path='HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel';Name='GlobalTimerResolutionRequests';Kind='DWord';Data=1}
+    foreach($property in @('PowerSnapshot','HypervisorSnapshot','WindowsSearchSnapshot')){
+        if($state.PSObject.Properties.Name -notcontains $property){
+            Add-Member -InputObject $state -NotePropertyName $property -NotePropertyValue $null -Force
+        }
     }
-    $work=@()
-    foreach($entry in $changes){$work += [pscustomobject]@{Path=$entry.Path;Name=$entry.Name}}
-    $seen=@{}
+    if($state.PSObject.Properties.Name -notcontains 'RegistrySnapshots'){
+        Add-Member -InputObject $state -NotePropertyName RegistrySnapshots -NotePropertyValue @() -Force
+    }
+}else{
     $snapshots=@()
-    foreach($entry in $work){
-        $key=($entry.Path+'\'+$entry.Name).ToLowerInvariant()
-        if(-not $seen.ContainsKey($key)){$seen[$key]=$true;$snapshots += Get-RegSnapshot $entry.Path $entry.Name}
+    foreach($entry in $effectiveRegistryChanges){
+        $snapshots += Get-RegSnapshot $entry.Path $entry.Name
     }
     $tasks=@((Get-TaskSnapshot $TimerTask),(Get-TaskSnapshot $MemTask))
     $state=[pscustomobject]@{
-        Version=3
+        Version=4
         CreatedAt=(Get-Date).ToString('o')
         RestoredAt=$null
         RegistrySnapshots=$snapshots
         TaskSnapshots=$tasks
+        PowerSnapshot=$null
+        HypervisorSnapshot=$null
+        WindowsSearchSnapshot=$null
         Notes=@(
-            'No processor power, boost, EPP, or core-parking values are changed.',
-            'No BCD timer settings, HPET/TSC policy, Hyper-V/VBS, Credential Guard, or security mitigations are changed.',
+            'CPU policy overrides are AC-only on the verified active VAIN plan; processor minimum state and CPMinCores/CPMaxCores are preserved.',
+            'PERFBOOSTMODE index 2 is Aggressive for non-autonomous CPPC/PEP and behaves like Enabled for autonomous CPPC/PEP.',
+            'Hyper-V/VBS and Windows Search can be disabled only with their explicit profile switches; their prior state is saved for rollback.',
             'No private kernel symbols, kernel function bytes, or static interrupt-affinity masks are written.',
-            'GlobalTimerResolutionRequests is enabled on supported modern Windows builds and its prior value is captured.',
+            'HAGS is disabled through HwSchMode=1; a restart is required and the display driver may override the preference.',
             'Timer precision is calibrated from Sleep(1) measurements; the request is held only for a foreground VAIN game while on AC.'
         )
     }
-    Save-State $state
 }
+$captured=@{}
+foreach($entry in @($state.RegistrySnapshots)){
+    $captured[($entry.Path+'\'+$entry.Name).ToLowerInvariant()]=$true
+}
+foreach($entry in $effectiveRegistryChanges){
+    $key=($entry.Path+'\'+$entry.Name).ToLowerInvariant()
+    if(-not $captured.ContainsKey($key)){
+        $state.RegistrySnapshots += Get-RegSnapshot $entry.Path $entry.Name
+        $captured[$key]=$true
+    }
+}
+if($DisableHyperV -and -not $state.HypervisorSnapshot){
+    $state.HypervisorSnapshot=Get-VainHypervisorSnapshot
+}
+if($DisableWindowsSearch -and -not $state.WindowsSearchSnapshot){
+    $state.WindowsSearchSnapshot=Get-VainWindowsSearchSnapshot
+}
+if($ForceGamingCpuPolicy -and -not $state.PowerSnapshot){
+    $state.PowerSnapshot=Get-VainGamingPowerSnapshot
+}
+Save-State $state
 
 $failures=0
-foreach($entry in $registryChanges){
+foreach($entry in $effectiveRegistryChanges){
     try{
         Set-Reg $entry.Path $entry.Name $entry.Kind $entry.Data
         $actual=Get-RegSnapshot $entry.Path $entry.Name
@@ -238,11 +280,21 @@ foreach($entry in $registryChanges){
         if(-not $matches){throw 'Registry value read-back did not match the requested data.'}
     }catch{$failures++;Write-Warning "Registry profile value failed/read-back mismatch $($entry.Path)\$($entry.Name): $($_.Exception.Message)"}
 }
-$build=0
-try{$build=[int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber}catch{}
-if($build -ge 20348){
-    try{Set-Reg 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel' 'GlobalTimerResolutionRequests' 'DWord' 1}
-    catch{$failures++;Write-Warning "GlobalTimerResolutionRequests could not be set: $($_.Exception.Message)"}
+if($ForceGamingCpuPolicy){
+    try{Invoke-VainGamingCpuPolicy $state.PowerSnapshot}
+    catch{
+        $script:Warnings++
+        Write-Warning "VAIN AC gaming CPU policy could not be applied: $($_.Exception.Message)"
+        try{Restore-VainGamingCpuPolicy $state.PowerSnapshot}catch{}
+    }
+}
+if($DisableHyperV){
+    try{Disable-VainHypervisor $state.HypervisorSnapshot}
+    catch{$script:Warnings++;Write-Warning "Hyper-V/VBS disable step was incomplete: $($_.Exception.Message)"}
+}
+if($DisableWindowsSearch){
+    try{Disable-VainWindowsSearch $state.WindowsSearchSnapshot}
+    catch{$script:Warnings++;Write-Warning "Windows Search disable step was incomplete: $($_.Exception.Message)"}
 }
 # Ensure the application root exists; per-process rules live under Profiles\1\Rules.
 $threadDirector=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\VainGovernor\ThreadDirector')
@@ -257,7 +309,8 @@ Write-Host 'Thread Director game/background rules are applied; Vain Tools screen
 Write-Host 'UI animation and Snap flyout settings are reversible and included in the registry snapshot.'
 Write-Host 'Highest-privilege hidden timer task: logon trigger, per-machine Sleep(1) calibration, request only for a foreground VAIN game on AC.'
 Write-Host 'Highest-privilege hidden MemDrain task: manual-only CombineMemory operation; no periodic working-set or standby-list purge.'
-Write-Host 'Processor power policy, boost mode, EPP, core parking, BCD clock policy, Hyper-V/VBS, Credential Guard, Windows Search, NIC settings and IRQ affinity are preserved.'
+Write-Host 'AC VAIN gaming CPU policy applies only to the marked active plan; minimum processor state and CPMinCores/CPMaxCores are preserved.'
+Write-Host 'Hyper-V/VBS and Windows Search can be disabled through the explicit switches with state-backed restoration; HAGS and window-snap preferences are reversible.'
 Write-Host "Rollback state: $StatePath"
 if($failures -gt 0){Write-Warning "$failures registry profile values failed; review the warnings."}
 ){
