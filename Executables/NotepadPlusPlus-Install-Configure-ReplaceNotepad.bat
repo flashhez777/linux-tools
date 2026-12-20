@@ -4,8 +4,9 @@ setlocal EnableExtensions
 goto :BAT_MAIN
 
 #<POWERSHELL>
-param([switch]$Restore)
+param([switch]$Restore,[switch]$Silent)
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $StateRoot = Join-Path $env:ProgramData 'NotepadPlusPlusSetup'
@@ -553,9 +554,9 @@ Write-Host 'Context menu: Edit with Notepad++ on whitelisted text/code formats o
 if ($ifeoPaths.Count -gt 0) { Write-Host 'Notepad.exe replacement: IFEO debugger configured.' -ForegroundColor Green }
 else { Write-Host 'Notepad.exe replacement: not enabled because the packaged Windows Notepad app is still present.' -ForegroundColor Yellow }
 Write-Host ''
-Write-Host 'Opening Windows Default Apps so you can select Notepad++ for allowed extensions that already have a protected UserChoice.'
+if (-not $Silent) { Write-Host 'Opening Windows Default Apps so you can select Notepad++ for allowed extensions that already have a protected UserChoice.'
 Start-Process 'ms-settings:defaultapps'
-Start-Process -FilePath $exe
+Start-Process -FilePath $exe } else { Write-Host 'Silent mode: skipped the Default Apps UI and did not launch Notepad++.' }
 Write-Host 'To undo this setup later, rerun this same BAT file with /restore.' -ForegroundColor Cyan
 exit 0
 #</POWERSHELL>
@@ -565,6 +566,7 @@ exit 0
 set "SELF=%~f0"
 set "PSARGS="
 if /i "%~1"=="/restore" set "PSARGS=-Restore"
+if /i "%~1"=="/silent" set "PSARGS=-Silent"
 fltmc >nul 2>&1
 if errorlevel 1 (
     echo Requesting Administrator permission...
