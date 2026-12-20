@@ -19,6 +19,7 @@ $ExpectedAssets = [ordered]@{
     'Invoke-VainMemDrain.ps1' = '907e2f598d3f573668a6815864fb0dc3881ea532'
     'NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat' = '6fe5bdb2c5b325904b9db9319b3f01f54dcdcd74'
     'RunAsTi.reg' = 'd8523ace2f90cc72aceddee71ae13f782eb9f750'
+    'Remove-VainSetupArtifacts.ps1' = '7f55f3f97c2b76eb30a74f8a16f21d8a7fa6b531'
     'SetFileTypeAssociation.ps1' = 'ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc'
     'THIRD-PARTY-NOTICES.txt' = '87cdd4b46bcb38751116854a98bc1614fe0c7c0c'
     'Verify-VainPlaybookProfiles.ps1' = 'a3b60566460bb08bbb3a68c881c9ef4161d8f259'
