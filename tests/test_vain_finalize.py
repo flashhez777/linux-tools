@@ -132,6 +132,13 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
 
+
+    def test_power_plan_failure_returns_nonzero_to_the_batch_launcher(self):
+        self.assertIn("$script:PowerPlanFailed = $false", self.config)
+        self.assertIn("$script:PowerPlanFailed = $true", self.config)
+        self.assertIn("if ($script:PowerPlanFailed)", self.config)
+        self.assertIn("exit 1", self.config)
+
     def test_power_plan_query_verification_is_locale_independent(self):
         self.assertIn("$queryGuidCount -lt 2", self.config)
         self.assertIn("[regex]::Matches($queryText", self.config)
