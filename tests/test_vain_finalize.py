@@ -136,7 +136,8 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_refreshes_and_git_hash_verifies_cached_configuration_helpers(self):
-        self.assertIn("CONFIG_HELPER_GIT_SHA1=1f2ea6b3ddad2a290c422a20f647b655223af908", self.bat)
+        self.assertIn("ASSET_COMMIT=0f42d942b149d4de4439413e5c12b34375f08592", self.bat)
+        self.assertIn("CONFIG_HELPER_GIT_SHA1=e8bd95ce2e191d22c4735e9a8cf533f42dbad011", self.bat)
         self.assertIn("PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Apply-VainConfiguration.ps1" -o "%CONFIG_HELPER_TEMP%"', self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainPlaybookProfiles.ps1" -o "%PROFILE_VERIFY_HELPER_TEMP%"', self.bat)
