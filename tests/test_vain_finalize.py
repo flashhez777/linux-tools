@@ -43,7 +43,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "7e360f93c7dba771a3e1183f12aeedb4d0ce9ec4",
+            "Apply-VainConfiguration.ps1": "becd14a5457ff6fea2c1dbf776ea903204f2490c",
             "Apply-VainGamingProfile.ps1": "dc39a996a1a7bfeef0250218fc02077bbb4555c2",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "24fb3a1c36cb30ce373342b05785a8aa91ab08b4",
@@ -377,7 +377,7 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_power_plan_only_removes_a_uniquely_identified_previous_vain_scheme(self):
         self.assertIn("active-vain-guid.txt", self.config)
         self.assertIn("$knownVainGuids", self.config)
-        self.assertIn("$entries | Where-Object { $_.IsVain -or $knownVainGuids -contains $_.Guid }", self.config)
+        self.assertIn("$entries | Where-Object { $_.IsVain -or ($knownVainGuids -contains $_.Guid) }", self.config)
         self.assertIn("if ($vainCandidates.Count -eq 1)", self.config)
         self.assertIn("Multiple previous VAIN plans found; preserving them", self.config)
         self.assertIn("Existing Balanced, OEM and unrelated custom power schemes were preserved.", self.config)
