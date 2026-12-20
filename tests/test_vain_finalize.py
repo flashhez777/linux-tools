@@ -892,10 +892,10 @@ class VainFinalizeContractTests(unittest.TestCase):
             for entry in values
         }
         expected = {
-            (r"hkcu\\software\\vaintools\\screenshots", "hotkeyvk"): 83,
-            (r"hkcu\\software\\vaintools\\screenshots", "hotkeymods"): 12,
-            (r"hkcu\\software\\vaingovernor", "selectedprofile"): 1,
-            (r"hkcu\\software\\vaintoolbox", "theme"): 2,
+            (r"hkcu\software\vaintools\screenshots", "hotkeyvk"): 83,
+            (r"hkcu\software\vaintools\screenshots", "hotkeymods"): 12,
+            (r"hkcu\software\vaingovernor", "selectedprofile"): 1,
+            (r"hkcu\software\vaintoolbox", "theme"): 2,
         }
         for key, value in expected.items():
             self.assertEqual(by_key.get(key), value, f"Playbook setting mismatch: {key}")
