@@ -11,19 +11,24 @@ title Vain Playbook - 12 Finalize
 :: belong to that administrator account instead of the original standard user.
 
 fltmc.exe >nul 2>&1
-if errorlevel 1 (
-    echo [INFO] Requesting Administrator privileges through UAC...
-    set "VAI_FINALIZE_SCRIPT=%~f0"
-    set "VAI_FINALIZE_DIR=%~dp0"
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $a='/d /c ""{0}""' -f $env:VAI_FINALIZE_SCRIPT; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 255 }"
-    set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"
-    if "%VAIN_ELEVATED_EXIT%"=="255" (
-        echo [ERROR] Administrator elevation was cancelled or failed.
-        pause
-        exit /b 1
-    )
-    exit /b %VAIN_ELEVATED_EXIT%
-)
+if errorlevel 1 goto :VAIN_REQUEST_ELEVATION
+goto :VAIN_ADMIN
+
+:VAIN_REQUEST_ELEVATION
+echo [INFO] Requesting Administrator privileges through UAC...
+set "VAI_FINALIZE_SCRIPT=%~f0"
+set "VAI_FINALIZE_DIR=%~dp0"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $a='/d /c ""{0}""' -f $env:VAI_FINALIZE_SCRIPT; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 255 }"
+set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"
+if "%VAIN_ELEVATED_EXIT%"=="255" goto :VAIN_ELEVATION_CANCELLED
+exit /b %VAIN_ELEVATED_EXIT%
+
+:VAIN_ELEVATION_CANCELLED
+echo [ERROR] Administrator elevation was cancelled or failed.
+pause
+exit /b 1
+
+:VAIN_ADMIN
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
 set "ASSET_COMMIT=cf770f9390bbdce55f99b8a186bcaa8d9a7c936d"
