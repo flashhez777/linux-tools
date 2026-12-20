@@ -74,7 +74,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
         self.assertIn("Disable-VainConnectivity.ps1", self.bat)
-        self.assertIn("ASSET_COMMIT=617706c27c5538b2ad3252091bce9615e7e80f68", self.bat)
+        self.assertIn("ASSET_COMMIT=0f42d942b149d4de4439413e5c12b34375f08592", self.bat)
         self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"', self.bat)
         self.assertLess(self.bat.index("VainViewer v1.0.2"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
         self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
@@ -103,7 +103,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Enable-PnpDevice", self.connectivity)
         self.assertIn("Enable-NetAdapter", self.connectivity)
         self.assertIn("Set-Service", self.connectivity)
-        self.assertIn("driver binaries and DriverStore packages are preserved", self.connectivity)
+        self.assertIn("Driver binaries and DriverStore packages are preserved", self.connectivity)
         self.assertNotIn("pnputil.exe /delete-driver", self.connectivity.lower())
         self.assertNotIn("Remove-Item", self.connectivity)
 
@@ -166,7 +166,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("The normalized power-plan hive failed its post-write validation.", self.config)
 
     def test_power_plan_normalization_never_requests_write_access_to_imported_source_hive(self):
-        self.assertIn("$sourceRoot = $baseKey.OpenSubKey($hiveName,$false)", self.config)
+        self.assertIn("$sourceRoot = $baseKey.OpenSubKey($sourceHiveName,$false)", self.config)
         self.assertIn("$destinationRoot = $destinationBaseKey.CreateSubKey($destinationHiveSubKey)", self.config)
         self.assertIn("RegistryHive]::CurrentUser", self.config)
         self.assertIn("$destinationHivePath = 'HKCU\\' + $destinationHiveSubKey", self.config)
@@ -203,7 +203,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("[IO.File]::WriteAllBytes($powerPlanImportFile, $powerPlanBytes)", self.config)
         self.assertIn("$stagedSha1 -ne $expectedPowerPlanGitSha1", self.config)
         self.assertIn("/import $powerPlanImportFile $powerGuid", self.config)
-        self.assertIn("copy exists={3}; copy bytes={4}", self.config)
+        self.assertIn("copy exists={4}; copy bytes={5}", self.config)
 
     def test_power_plan_failure_returns_nonzero_to_the_batch_launcher(self):
         self.assertIn("$script:PowerPlanFailed = $false", self.config)
