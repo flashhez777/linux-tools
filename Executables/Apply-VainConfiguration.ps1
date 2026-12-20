@@ -648,13 +648,16 @@ function Invoke-VainPowerSchemeImport {
         # The outer transaction will identify and roll back only invocation-owned GUIDs.
         $postFailureSchemes = @(& $PowerCfgPath /list 2>&1)
         $postFailureListExitCode = $LASTEXITCODE
-        if ($postFailureListExitCode -eq 0) {
-            $partialGuids = @(Get-VainPowerSchemeGuids -Lines $postFailureSchemes |
-                Where-Object { $ExistingGuids -notcontains $_ })
-            if ($partialGuids.Count -gt 0) {
-                Write-Warning ("The failed native import left a newly registered scheme ({0}); skipping automatic retry so rollback can remove only this invocation's new scheme." -f ($partialGuids -join ', '))
-                break
-            }
+        if ($postFailureListExitCode -ne 0) {
+            Write-Warning ("Could not enumerate power schemes after failed import (exit {0}); skipping automatic retry because a partial import cannot be ruled out: {1}" -f $postFailureListExitCode,($postFailureSchemes -join ' '))
+            break
+        }
+
+        $partialGuids = @(Get-VainPowerSchemeGuids -Lines $postFailureSchemes |
+            Where-Object { $ExistingGuids -notcontains $_ })
+        if ($partialGuids.Count -gt 0) {
+            Write-Warning ("The failed native import left a newly registered scheme ({0}); skipping automatic retry so rollback can remove only this invocation's new scheme." -f ($partialGuids -join ', '))
+            break
         }
 
         Write-Warning ("powercfg /import returned ERROR_KEY_DELETED (0x3FA) on attempt {0}/{1}; no new scheme was detected. Retrying after a short delay." -f $attempt,$maxImportAttempts)
