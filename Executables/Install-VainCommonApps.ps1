@@ -100,4 +100,8 @@ try {
 
 Write-Host ("[VAIN] Common app installation phase completed. Packages with reported failures: {0}." -f $script:Failures)
 Write-Host '[VAIN] Optional browser installs and browser-specific taskbar layouts were not selected.'
+if ($script:Failures -gt 0) {
+    Write-Warning 'One or more common VAIN application packages failed. The caller must report this as a partial installation.'
+    exit 1
+}
 exit 0
