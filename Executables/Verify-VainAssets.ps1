@@ -3,14 +3,16 @@ param(
     [string]$AssetDirectory,
     [string]$FilePath,
     [string]$ExpectedGitBlobSha1,
-    [string]$VainToolsDirectory
+    [string]$VainToolsDirectory,
+    [string]$VainToolsStageDirectory,
+    [switch]$InstallVainToolsComponents
 )
 
 $ErrorActionPreference = 'Stop'
 
 $ExpectedAssets = [ordered]@{
-    'Apply-VainConfiguration.ps1' = '9cca1650711ba7fb47991222fd4980f6db8a1046'
-    'Apply-VainGamingProfile.ps1' = '0ea74138aedce774c2adae55b74820bad47b6ca3'
+    'Apply-VainConfiguration.ps1' = '7eec217a8faa3c2a02ce494523b42fbcba707cbc'
+    'Apply-VainGamingProfile.ps1' = 'dc39a996a1a7bfeef0250218fc02077bbb4555c2'
     'Apply-VainUserPicture.ps1' = '26bb9867c036ff499af58a4869a120a7227fc221'
     'Disable-VainConnectivity.ps1' = '96f7c06150dadc057c45930fe31c34ffdec742a4'
     'Inspect-VainKernelSymbols.js' = 'b4aae4833a0f96e80cb8af6eb72ce2bd277a8053'
@@ -32,6 +34,7 @@ $ExpectedAssets = [ordered]@{
 
 # Release files published in flashhez/VainTools at immutable commit
 # 9f63f864e092b46ad802d89e65f1481af483a069 (Vain Tools 2.0.8).
+$ExpectedVainToolsCommit = '9f63f864e092b46ad802d89e65f1481af483a069'
 $ExpectedVainTools = [ordered]@{
     'CoreMessagingXP.dll' = '0f8393b36923c208b9732d2e82c92c5bbb8a90db'
     'LICENSE.txt' = 'c84ea3f774aa843a74f2d1a8dab12316a4369c75'
@@ -108,8 +111,88 @@ function Assert-GitBlob {
     Write-Host ("[OK] {0} ({1})" -f $Label, $actual)
 }
 
+function Install-VainToolsPinnedComponents {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$StageDirectory,
+        [Parameter(Mandatory=$true)][string]$InstallDirectory
+    )
+
+    $sourceBaseUrl = "https://raw.githubusercontent.com/flashhez/VainTools/$ExpectedVainToolsCommit/vain"
+    $curl = Get-Command curl.exe -ErrorAction Stop
+    $stageRoot = [IO.Path]::GetFullPath($StageDirectory).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    $installRoot = [IO.Path]::GetFullPath($InstallDirectory)
+    New-Item -Path $stageRoot -ItemType Directory -Force | Out-Null
+    New-Item -Path $installRoot -ItemType Directory -Force | Out-Null
+
+    $downloaded = 0
+    foreach ($relativePath in $ExpectedVainTools.Keys) {
+        $segments = @($relativePath -replace '\\','/' -split '/')
+        if ([string]::IsNullOrWhiteSpace($relativePath) -or
+            [IO.Path]::IsPathRooted($relativePath) -or
+            ($segments -contains '..') -or ($segments -contains '.')) {
+            throw ("Unsafe relative path in the pinned Vain Tools manifest: '{0}'." -f $relativePath)
+        }
+
+        $localRelativePath = $relativePath.Replace('/','\')
+        $stagePath = [IO.Path]::GetFullPath((Join-Path $stageRoot $localRelativePath))
+        if (-not $stagePath.StartsWith($stageRoot,[StringComparison]::OrdinalIgnoreCase)) {
+            throw ("Vain Tools staging path escaped its root: {0}" -f $relativePath)
+        }
+        $stageParent = Split-Path -Path $stagePath -Parent
+        New-Item -Path $stageParent -ItemType Directory -Force | Out-Null
+
+        $escapedPath = (($segments | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/')
+        $sourceUrl = $sourceBaseUrl + '/' + $escapedPath
+        $downloadOutput = @(& $curl.Source -fL --retry 3 --silent --show-error --output $stagePath $sourceUrl 2>&1)
+        $downloadExitCode = $LASTEXITCODE
+        if ($downloadExitCode -ne 0) {
+            throw ("Could not download pinned Vain Tools component '{0}' from commit {1} (curl exit {2}): {3}" -f $relativePath,$ExpectedVainToolsCommit,$downloadExitCode,($downloadOutput -join ' '))
+        }
+        Assert-GitBlob -LiteralPath $stagePath -Expected $ExpectedVainTools[$relativePath] -Label ("staged Vain Tools component " + $relativePath)
+        $downloaded++
+    }
+
+    if ($downloaded -ne $ExpectedVainTools.Count) {
+        throw ("Only {0} of {1} pinned Vain Tools components were staged." -f $downloaded,$ExpectedVainTools.Count)
+    }
+
+    # Do not modify the installation directory until all 35 source files have
+    # downloaded and passed their immutable Git blob checks.
+    foreach ($relativePath in $ExpectedVainTools.Keys) {
+        $localRelativePath = $relativePath.Replace('/','\')
+        $stagePath = Join-Path $stageRoot $localRelativePath
+        $targetPath = Join-Path $installRoot $localRelativePath
+        $targetParent = Split-Path -Path $targetPath -Parent
+        New-Item -Path $targetParent -ItemType Directory -Force | Out-Null
+        try {
+            Copy-Item -LiteralPath $stagePath -Destination $targetPath -Force -ErrorAction Stop
+        } catch {
+            throw ("Could not install pinned Vain Tools component '{0}' to '{1}': {2}" -f $relativePath,$targetPath,$_.Exception.Message)
+        }
+    }
+
+    foreach ($relativePath in $ExpectedVainTools.Keys) {
+        $localRelativePath = $relativePath.Replace('/','\')
+        $targetPath = Join-Path $installRoot $localRelativePath
+        Assert-GitBlob -LiteralPath $targetPath -Expected $ExpectedVainTools[$relativePath] -Label ("installed Vain Tools component " + $relativePath)
+    }
+
+    Write-Host ("Downloaded, installed and verified all {0} immutable Vain Tools 2.0.8 components from commit {1}." -f $downloaded,$ExpectedVainToolsCommit)
+}
+
 $targets = 0
 try {
+    if ($InstallVainToolsComponents) {
+        if (-not $VainToolsDirectory) {
+            throw 'VainToolsDirectory is required when InstallVainToolsComponents is selected.'
+        }
+        if (-not $VainToolsStageDirectory) {
+            throw 'VainToolsStageDirectory is required when InstallVainToolsComponents is selected.'
+        }
+        Install-VainToolsPinnedComponents -StageDirectory $VainToolsStageDirectory -InstallDirectory $VainToolsDirectory
+    }
+
     if ($AssetDirectory) {
         if (-not (Test-Path -LiteralPath $AssetDirectory -PathType Container)) {
             throw "VAIN asset staging directory does not exist: $AssetDirectory"

@@ -43,8 +43,8 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "9cca1650711ba7fb47991222fd4980f6db8a1046",
-            "Apply-VainGamingProfile.ps1": "0ea74138aedce774c2adae55b74820bad47b6ca3",
+            "Apply-VainConfiguration.ps1": "7eec217a8faa3c2a02ce494523b42fbcba707cbc",
+            "Apply-VainGamingProfile.ps1": "dc39a996a1a7bfeef0250218fc02077bbb4555c2",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
             "Inspect-VainKernelSymbols.js": "b4aae4833a0f96e80cb8af6eb72ce2bd277a8053",
@@ -75,6 +75,28 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn('if not exist "%ASSET_DIR%\\%%F"', self.bat)
         self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=", self.bat)
 
+    def test_vain_tools_pinned_release_manifest_covers_all_components_and_installs_them(self):
+        manifest_match = re.search(
+            r"\$ExpectedVainTools\s*=\s*\[ordered\]@\{([\s\S]*?)\n\}",
+            self.asset_verify,
+        )
+        self.assertIsNotNone(manifest_match)
+        manifest_items = re.findall(r"'([^']+)'\s*=\s*'([0-9a-f]{40})'", manifest_match.group(1))
+        self.assertEqual(len(manifest_items), 35)
+        manifest_paths = {path.lower().replace("\\", "/") for path, _ in manifest_items}
+        for required in ("vain tools.exe", "vain toolbox.exe", "vain governor.exe",
+                         "vain start.exe", "vainshell.dll", "vainwindows.dll",
+                         "microsoft.windowsappruntime.dll", "third-party-notices.txt",
+                         "license.txt", "en-us/microsoft.ui.xaml.dll.mui"):
+            self.assertIn(required, manifest_paths)
+        self.assertIn("$ExpectedVainToolsCommit = '9f63f864e092b46ad802d89e65f1481af483a069'", self.asset_verify)
+        self.assertIn("function Install-VainToolsPinnedComponents", self.asset_verify)
+        self.assertIn("Assert-GitBlob -LiteralPath $stagePath", self.asset_verify)
+        self.assertIn("Assert-GitBlob -LiteralPath $targetPath", self.asset_verify)
+        self.assertIn("-InstallVainToolsComponents", self.bat)
+        self.assertIn("-VainToolsStageDirectory", self.bat)
+        self.assertIn("35 pinned Vain Tools components", self.bat)
+
     def test_vain_updater_is_immutable_and_blob_verified_before_execution(self):
         self.assertIn("VAIN_TOOLS_COMMIT=9f63f864e092b46ad802d89e65f1481af483a069", self.bat)
         self.assertIn("UPDATER_GIT_BLOB_SHA1=64d32fd0e0cd1c6d1393e36a06b6422c03235097", self.bat)
@@ -86,6 +108,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertLess(verify, launch)
         self.assertIn("Vain Tools.exe", self.asset_verify)
         self.assertIn("Vain Toolbox.exe", self.asset_verify)
+        self.assertIn("-InstallVainToolsComponents", self.bat)
 
     def test_common_apps_helper_returns_failure_when_any_package_failed(self):
         self.assertIn("if ($script:Failures -gt 0)", self.apps)
@@ -394,8 +417,8 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=cf770f9390bbdce55f99b8a186bcaa8d9a7c936d", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=da708b532ca03ac03b0a6b21b31d41a552e257e1", self.bat)
+        self.assertIn("ASSET_COMMIT=de135773668c538ea2da5733584f29c8cb4c3490", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=ab1ccfac276011189bcaa23faed64fdc17a1b9f5", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
@@ -426,9 +449,14 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_uac_wrapper_preserves_child_warning_and_failure_exit_codes(self):
         self.assertIn("exit 255", self.bat)
+        self.assertIn("if errorlevel 1 goto :VAIN_REQUEST_ELEVATION", self.bat)
+        self.assertIn("goto :VAIN_ADMIN", self.bat)
+        self.assertIn(":VAIN_REQUEST_ELEVATION", self.bat)
         self.assertIn('set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"', self.bat)
-        self.assertIn('if "%VAIN_ELEVATED_EXIT%"=="255"', self.bat)
+        self.assertIn('if "%VAIN_ELEVATED_EXIT%"=="255" goto :VAIN_ELEVATION_CANCELLED', self.bat)
         self.assertIn("exit /b %VAIN_ELEVATED_EXIT%", self.bat)
+        elevation = self.bat.split(":VAIN_REQUEST_ELEVATION",1)[1].split(":VAIN_ADMIN",1)[0]
+        self.assertNotRegex(elevation, r"(?m)^\s*if .*\($")
         self.assertIn("pause\nendlocal & exit /b %VAIN_EXIT_CODE%", self.bat)
 
     def test_finalizer_propagates_child_exit_codes_and_cleans_temporary_files(self):
@@ -447,7 +475,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("[IO.File]::Copy($powerPlanVerifiedFile,$powerPlanImportFile,$false)", self.config)
         self.assertIn("Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile", self.config)
         self.assertIn("SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings", self.config)
-        self.assertIn("$definitionRoot.OpenSubKey($groupName,$false)", self.config)
+        self.assertIn("$definitionRoot.OpenSubKey($childName,$false)", self.config)
         self.assertIn("$groupDefinition.OpenSubKey($settingName,$false)", self.config)
         self.assertIn("ACSettingIndex", self.config)
         self.assertIn("DCSettingIndex", self.config)
@@ -488,7 +516,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("The selected existing VAIN plan disappeared before replacement import", self.config)
         self.assertIn("Verified source copy:", self.config)
         self.assertIn("Import working copy:", self.config)
-        self.assertIn("removed {0} unsupported subgroup(s)", self.config)
+        self.assertIn("unsupported subgroup(s)", self.config)
 
     def test_power_plan_failed_import_keeps_original_plan_without_reimporting_backup(self):
         self.assertIn("if ($hadExistingVainPlan -and $backupCreated -and $existingVainPlanRemoved", self.config)
@@ -501,6 +529,32 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("reg.exe save", self.config)
         self.assertIn("if (-not $loaded -and (Test-Path -LiteralPath $hiveWorkingFile -PathType Leaf))", self.config)
         self.assertIn("$loaded = $false", self.config)
+
+    def test_power_plan_normalizer_enumerates_all_supported_subgroups_and_default_settings(self):
+        start = self.config.index("function Invoke-VainPowerPlanCompatibilityNormalization")
+        end = self.config.index("Write-Host '[VAIN] Applying common VAIN Playbook registry actions", start)
+        normalizer = self.config[start:end]
+        self.assertIn("$noSubgroupGuid = 'fea3413e-7e05-4911-9a71-700331f1c294'", normalizer)
+        self.assertIn("$defaultSettingsRoot = $definitionRoot.OpenSubKey($noSubgroupGuid,$false)", normalizer)
+        self.assertIn("$sourceChildNames = @($sourceRoot.GetSubKeyNames())", normalizer)
+        self.assertIn("foreach ($childName in $sourceChildNames)", normalizer)
+        self.assertIn("$groupDefinition = $definitionRoot.OpenSubKey($childName,$false)", normalizer)
+        self.assertIn("if ($retainedSettings -gt $retainedSettingsBeforeGroup)", normalizer)
+        self.assertIn("$destinationRoot.DeleteSubKeyTree($childName,$false)", normalizer)
+        self.assertIn("$settingDefinition = $groupDefinition.OpenSubKey($settingName,$false)", normalizer)
+        self.assertIn("$defaultSettingDefinition = $defaultSettingsRoot.OpenSubKey($childName,$false)", normalizer)
+        self.assertNotIn("$groupName.ToLowerInvariant() -notin @(", normalizer)
+        self.assertNotIn("FriendlyName", normalizer)
+
+    def test_power_plan_normalizer_uses_source_passthrough_when_no_usable_settings_survive(self):
+        start = self.config.index("function Invoke-VainPowerPlanCompatibilityNormalization")
+        end = self.config.index("Write-Host '[VAIN] Applying common VAIN Playbook registry actions", start)
+        normalizer = self.config[start:end]
+        self.assertIn("$usableSettingCount = $retainedSettings + $retainedDefaultSettings", normalizer)
+        self.assertIn("if ($usableSettingCount -eq 0)", normalizer)
+        self.assertIn("Mode = 'SourcePassthrough'", normalizer)
+        self.assertIn("Preserving the verified VAIN .pow data byte-for-byte", normalizer)
+        self.assertNotIn("Compatibility normalization removed all usable power-setting groups or settings; refusing to import an empty plan.", normalizer)
 
     def test_power_plan_normalization_falls_back_when_system_definitions_are_unavailable(self):
         self.assertIn("$definitionCandidates = @('SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings')", self.config)
@@ -770,7 +824,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             self.assertNotIn(token, self.gaming)
         self.assertNotIn("HwSchMode", self.gaming)
         self.assertNotIn("EnableVirtualizationBasedSecurity", self.gaming)
-    def test_thread_director_uses_upstream_game_and_background_rules_and_prtsc(self):
+    def test_thread_director_uses_upstream_game_and_background_rules_and_playbook_hotkey(self):
         values = self._gaming_json_block()
         rules = [x for x in values if x["Path"].lower().startswith(r"hkcu\software\vaingovernor\profiles\1\rules")]
         games = [x for x in rules if x["Name"] == "ThreadDirector" and int(x["Data"]) == 1]
@@ -783,8 +837,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("ToUInt32([long]$Data)", self.gaming)
         self.assertIn("ToUInt32([long]$entry.Data)", self.gaming)
         self.assertIn("2147483648", self.gaming)
-        self.assertIn('"HotkeyVk","Kind":"DWord","Data":44', self.gaming)
-        self.assertIn('"HotkeyMods","Kind":"DWord","Data":0', self.gaming)
+        self.assertIn('"HotkeyVk","Kind":"DWord","Data":83', self.gaming)
+        self.assertIn('"HotkeyMods","Kind":"DWord","Data":12', self.gaming)
         self.assertIn("PrintScreenKeyForSnippingEnabled", self.gaming)
     def test_gaming_profile_registry_paths_are_created_by_registry_provider_before_write_open(self):
         self.assertIn("function Get-RegProviderPath", self.gaming)
@@ -838,6 +892,21 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("VainGovernor\\Settings\\Theme=0", self.readme)
         self.assertIn("docs/VAIN-Noverse-Win-Config.md", self.readme)
         self.assertIn("VAIN Playbook", self.readme)
+
+    def test_vain_tools_registry_settings_match_the_pinned_playbook(self):
+        values = self._gaming_json_block()
+        by_key = {
+            (entry["Path"].lower(), entry["Name"].lower()): entry["Data"]
+            for entry in values
+        }
+        expected = {
+            (r"hkcu\software\vaintools\screenshots", "hotkeyvk"): 83,
+            (r"hkcu\software\vaintools\screenshots", "hotkeymods"): 12,
+            (r"hkcu\software\vaingovernor", "selectedprofile"): 1,
+            (r"hkcu\software\vaintoolbox", "theme"): 2,
+        }
+        for key, value in expected.items():
+            self.assertEqual(by_key.get(key), value, f"Playbook setting mismatch: {key}")
 
     def test_vain_oled_palette_uses_exact_pinned_playbook_selectors(self):
         self.assertRegex(self.gaming, r'"Path":"HKCU\\\\Software\\\\VainTools\\\\Theme","Name":"Palette","Kind":"DWord","Data":0')

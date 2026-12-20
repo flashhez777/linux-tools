@@ -11,29 +11,34 @@ title Vain Playbook - 12 Finalize
 :: belong to that administrator account instead of the original standard user.
 
 fltmc.exe >nul 2>&1
-if errorlevel 1 (
-    echo [INFO] Requesting Administrator privileges through UAC...
-    set "VAI_FINALIZE_SCRIPT=%~f0"
-    set "VAI_FINALIZE_DIR=%~dp0"
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $a='/d /c ""{0}""' -f $env:VAI_FINALIZE_SCRIPT; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 255 }"
-    set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"
-    if "%VAIN_ELEVATED_EXIT%"=="255" (
-        echo [ERROR] Administrator elevation was cancelled or failed.
-        pause
-        exit /b 1
-    )
-    exit /b %VAIN_ELEVATED_EXIT%
-)
+if errorlevel 1 goto :VAIN_REQUEST_ELEVATION
+goto :VAIN_ADMIN
+
+:VAIN_REQUEST_ELEVATION
+echo [INFO] Requesting Administrator privileges through UAC...
+set "VAI_FINALIZE_SCRIPT=%~f0"
+set "VAI_FINALIZE_DIR=%~dp0"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $a='/d /c ""{0}""' -f $env:VAI_FINALIZE_SCRIPT; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 255 }"
+set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"
+if "%VAIN_ELEVATED_EXIT%"=="255" goto :VAIN_ELEVATION_CANCELLED
+exit /b %VAIN_ELEVATED_EXIT%
+
+:VAIN_ELEVATION_CANCELLED
+echo [ERROR] Administrator elevation was cancelled or failed.
+pause
+exit /b 1
+
+:VAIN_ADMIN
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=cf770f9390bbdce55f99b8a186bcaa8d9a7c936d"
+set "ASSET_COMMIT=de135773668c538ea2da5733584f29c8cb4c3490"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
 set "ASSET_STAGE_DIR=%TEMP%\Vain-12-Finalize-%RANDOM%-%RANDOM%"
 set "ASSET_VERIFY_HELPER=%ASSET_DIR%\Verify-VainAssets.ps1"
 set "ASSET_VERIFY_HELPER_TEMP=%TEMP%\Verify-VainAssets-%RANDOM%-%RANDOM%.ps1"
-set "ASSET_VERIFY_HELPER_GIT_SHA1=da708b532ca03ac03b0a6b21b31d41a552e257e1"
+set "ASSET_VERIFY_HELPER_GIT_SHA1=ab1ccfac276011189bcaa23faed64fdc17a1b9f5"
 set "FTA_FILE=%ASSET_DIR%\SetFileTypeAssociation.ps1"
 set "POWERPLAN_FILE=%ASSET_DIR%\vain.pow"
 set "POWERPLAN_STAGE_FILE=%ASSET_STAGE_DIR%\vain.pow"
@@ -53,6 +58,7 @@ set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
 set "VAIN_PROFILE_STAGE_DIR=%ASSET_STAGE_DIR%\Configuration\vain"
 set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
 set "VAIN_TOOLS_COMMIT=9f63f864e092b46ad802d89e65f1481af483a069"
+set "VAIN_TOOLS_STAGE_DIR=%ASSET_STAGE_DIR%\VainTools"
 set "UPDATER_URL=https://raw.githubusercontent.com/flashhez/VainTools/%VAIN_TOOLS_COMMIT%/VainUpdater.exe"
 set "UPDATER_GIT_BLOB_SHA1=64d32fd0e0cd1c6d1393e36a06b6422c03235097"
 set "UPDATER_FILE=%TEMP%\VainUpdater-%RANDOM%-%RANDOM%.exe"
@@ -288,9 +294,9 @@ if errorlevel 1 (
     echo [ERROR] Vain Tools updater failed or did not install all required applications.
     goto :VAIN_FAIL
 )
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_VERIFY_HELPER%" -VainToolsDirectory "%VAIN_DIR%"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_VERIFY_HELPER%" -VainToolsDirectory "%VAIN_DIR%" -VainToolsStageDirectory "%VAIN_TOOLS_STAGE_DIR%" -InstallVainToolsComponents
 if errorlevel 1 (
-    echo [ERROR] Installed Vain Tools files do not match the pinned Vain Tools 2.0.8 release.
+    echo [ERROR] One or more of the 35 pinned Vain Tools components could not be downloaded, installed or verified.
     goto :VAIN_FAIL
 )
 

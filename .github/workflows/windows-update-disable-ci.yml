@@ -11,6 +11,7 @@ on:
       - "Disable.Automatic.Updates.reg"
       - "tests/test_windows_update_disable.py"
       - "tests/test_vain_finalize.py"
+      - "tests/Inspect-VainPowerPlanHive.ps1"
       - "README.md"
       - "Vain-12-Finalize.bat"
       - "Executables/Apply-VainConfiguration.ps1"
@@ -66,6 +67,34 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Inspect the immutable VAIN power-plan hive
+        shell: powershell
+        run: |
+          $source = Join-Path $env:TEMP 'vain-canonical.pow'
+          try {
+            & curl.exe -fL --retry 3 --silent --show-error "https://raw.githubusercontent.com/flashhez/Vain-Playbook/df70492bafc522c6adbfa1f077ec2e26d43cb038/Executables/vain.pow" -o $source
+            if ($LASTEXITCODE -ne 0) { throw 'Could not download the canonical VAIN power-plan asset for the hive-layout test.' }
+            & "$PWD\tests\Inspect-VainPowerPlanHive.ps1" -FilePath $source
+            if ($LASTEXITCODE -ne 0) { throw 'Canonical VAIN power-plan hive inspection failed.' }
+          }
+          finally {
+            if (Test-Path -LiteralPath $source) { Remove-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: Download, install and verify every pinned Vain Tools component
+        shell: powershell
+        run: |
+          $root = Join-Path $env:TEMP ('VainTools-Release-Verification-' + [Guid]::NewGuid().ToString('N'))
+          $stage = Join-Path $root 'stage'
+          $install = Join-Path $root 'install'
+          try {
+            & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$PWD\Executables\Verify-VainAssets.ps1" -VainToolsDirectory $install -VainToolsStageDirectory $stage -InstallVainToolsComponents
+            if ($LASTEXITCODE -ne 0) { throw 'The complete pinned Vain Tools payload did not download, install and verify successfully.' }
+          }
+          finally {
+            if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+          }
 
       - name: Parse PowerShell scripts with Windows PowerShell
         shell: powershell
