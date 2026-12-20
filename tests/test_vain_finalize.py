@@ -74,7 +74,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
         self.assertIn("Disable-VainConnectivity.ps1", self.bat)
-        self.assertIn("ASSET_COMMIT=aabf90bde021e2def3aa3950fcf86aa3cf3be0b6", self.bat)
+        self.assertIn("ASSET_COMMIT=11b0b3dc1ed5e261098d86dda17d1872675d409e", self.bat)
         self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"', self.bat)
         self.assertLess(self.bat.index("VainViewer v1.0.2"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
         self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
