@@ -291,6 +291,7 @@ foreach($entry in $registryChanges){
         if(-not $matches){throw 'Registry value read-back did not match the requested data.'}
     }catch{
         $failures++
+        if($entry.Path -like 'HKCU\Software\VainGovernor\Profiles\1\Rules*'){$script:CriticalRegistryFailures++}
         $exceptionType=$_.Exception.GetType().FullName
         $exceptionHResult=('0x{0:X8}' -f ([long]$_.Exception.HResult -band 0xFFFFFFFFL))
         Write-Warning "Registry profile value failed/read-back mismatch $($entry.Path)\$($entry.Name) [Type=$exceptionType; HRESULT=$exceptionHResult]: $($_.Exception.Message)"
