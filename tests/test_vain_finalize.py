@@ -475,7 +475,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("[IO.File]::Copy($powerPlanVerifiedFile,$powerPlanImportFile,$false)", self.config)
         self.assertIn("Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile", self.config)
         self.assertIn("SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings", self.config)
-        self.assertIn("$definitionRoot.OpenSubKey($groupName,$false)", self.config)
+        self.assertIn("$definitionRoot.OpenSubKey($childName,$false)", self.config)
         self.assertIn("$groupDefinition.OpenSubKey($settingName,$false)", self.config)
         self.assertIn("ACSettingIndex", self.config)
         self.assertIn("DCSettingIndex", self.config)
