@@ -221,10 +221,12 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
     $sourceHivePath = 'HKLM\' + $sourceHiveName
     $destinationHiveSubKey = 'Software\VAINPOWDST_' + $uniqueId
     $destinationHivePath = 'HKCU\' + $destinationHiveSubKey
+    $noSubgroupGuid = 'fea3413e-7e05-4911-9a71-700331f1c294'
     $loaded = $false
     $baseKey = $null
     $destinationBaseKey = $null
     $definitionRoot = $null
+    $defaultSettingsRoot = $null
     $sourceRoot = $null
     $destinationRoot = $null
     $destinationCreated = $false
@@ -232,7 +234,9 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
     $removedSettings = 0
     $retainedSubgroups = 0
     $retainedSettings = 0
+    $retainedDefaultSettings = 0
     $normalizedIndexes = 0
+    $normalizationFallbackReason = $null
 
     try {
         try {
@@ -302,7 +306,9 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
                     RemovedSettings = 0
                     RetainedSubgroups = 0
                     RetainedSettings = 0
+                    RetainedDefaultSettings = 0
                     NormalizedIndexes = 0
+                    FallbackReason = $details
                     Length = $inputBytes.Length
                 }
             }
@@ -346,112 +352,151 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
             }
             $destinationCreated = $true
 
+            # Copy scheme-level values, then examine every child GUID. The source
+            # plan is not limited to Desktop Background and Video: it includes
+            # Disk, Sleep, System Button, Processor, Battery and other subgroups.
             $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceRoot -Destination $destinationRoot)
-            $preservedDefaultSubgroups = 0
-            foreach ($groupName in @($sourceRoot.GetSubKeyNames())) {
+
+            try {
+                # NO_SUBGROUP_GUID describes settings stored directly beneath a
+                # scheme, rather than beneath a subgroup GUID.
+                $defaultSettingsRoot = $definitionRoot.OpenSubKey($noSubgroupGuid,$false)
+            } catch {
+                throw ("Could not read Windows NO_SUBGROUP_GUID definitions '{0}': {1}" -f $noSubgroupGuid,$_.Exception.Message)
+            }
+
+            $sourceChildNames = @($sourceRoot.GetSubKeyNames())
+            foreach ($childName in $sourceChildNames) {
                 $groupDefinition = $null
+                $defaultSettingDefinition = $null
                 $sourceGroup = $null
                 $destinationGroup = $null
+                $defaultSourceSetting = $null
+                $defaultDestinationSetting = $null
                 try {
-                    try {
-                        if ($groupName.ToLowerInvariant() -notin @(
-                '0d7dbae2-4294-402a-ba8e-26777e8488cd',
-                '7516b95f-f776-4464-8c53-06167f40cc99'
-            )) {
-                $preservedDefaultSubgroups++
-                continue
-            }
-            $groupDefinition = $definitionRoot.OpenSubKey($groupName,$false)
-                    } catch {
-                        throw ("Could not read Windows power-setting subgroup definition '{0}': {1}" -f $groupName,$_.Exception.Message)
-                    }
-                    $validGroup = $false
-                    if ($groupDefinition) {
-                        $validGroup = ($groupDefinition.GetValueNames() -contains 'FriendlyName') -and
-                            ($null -ne $groupDefinition.GetValue('FriendlyName',$null))
-                    }
-                    if (-not $validGroup) {
+                    if ($childName -notmatch '^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') {
                         $removedSubgroups++
                         continue
                     }
 
                     try {
-                        $sourceGroup = $sourceRoot.OpenSubKey($groupName,$false)
+                        $groupDefinition = $definitionRoot.OpenSubKey($childName,$false)
                     } catch {
-                        throw ("Could not read source power-plan subgroup '{0}': {1}" -f $groupName,$_.Exception.Message)
+                        throw ("Could not read Windows power-setting subgroup definition '{0}': {1}" -f $childName,$_.Exception.Message)
                     }
-                    if (-not $sourceGroup) {
-                        throw ("Source power-plan subgroup '{0}' disappeared while normalizing." -f $groupName)
-                    }
-                    $destinationGroup = $destinationRoot.CreateSubKey($groupName)
-                    if (-not $destinationGroup) {
-                        throw ("Could not create normalized power-plan subgroup '{0}'." -f $groupName)
-                    }
-                    $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceGroup -Destination $destinationGroup)
-                    $retainedSubgroups++
 
-                    foreach ($settingName in @($sourceGroup.GetSubKeyNames())) {
-                        $settingDefinition = $null
-                        $sourceSetting = $null
-                        $destinationSetting = $null
+                    if ($groupDefinition) {
                         try {
-                            try {
-                                $settingDefinition = $groupDefinition.OpenSubKey($settingName,$false)
-                            } catch {
-                                throw ("Could not read Windows power-setting definition '{0}\{1}': {2}" -f $groupName,$settingName,$_.Exception.Message)
-                            }
-                            $validSetting = $false
-                            if ($settingDefinition) {
-                                $validSetting = ($settingDefinition.GetValueNames() -contains 'FriendlyName') -and
-                                    ($null -ne $settingDefinition.GetValue('FriendlyName',$null))
-                            }
-                            if (-not $validSetting) {
-                                $removedSettings++
-                                continue
-                            }
+                            $sourceGroup = $sourceRoot.OpenSubKey($childName,$false)
+                        } catch {
+                            throw ("Could not read source power-plan subgroup '{0}': {1}" -f $childName,$_.Exception.Message)
+                        }
+                        if (-not $sourceGroup) {
+                            throw ("Source power-plan subgroup '{0}' disappeared while normalizing." -f $childName)
+                        }
 
+                        $destinationGroup = $destinationRoot.CreateSubKey($childName)
+                        if (-not $destinationGroup) {
+                            throw ("Could not create normalized power-plan subgroup '{0}'." -f $childName)
+                        }
+                        $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceGroup -Destination $destinationGroup)
+                        $retainedSubgroups++
+
+                        foreach ($settingName in @($sourceGroup.GetSubKeyNames())) {
+                            $settingDefinition = $null
+                            $sourceSetting = $null
+                            $destinationSetting = $null
                             try {
-                                $sourceSetting = $sourceGroup.OpenSubKey($settingName,$false)
+                                try {
+                                    $settingDefinition = $groupDefinition.OpenSubKey($settingName,$false)
+                                } catch {
+                                    throw ("Could not read Windows power-setting definition '{0}\{1}': {2}" -f $childName,$settingName,$_.Exception.Message)
+                                }
+                                if (-not $settingDefinition) {
+                                    $removedSettings++
+                                    continue
+                                }
+
+                                try {
+                                    $sourceSetting = $sourceGroup.OpenSubKey($settingName,$false)
+                                } catch {
+                                    throw ("Could not read source power-plan setting '{0}\{1}': {2}" -f $childName,$settingName,$_.Exception.Message)
+                                }
+                                if (-not $sourceSetting) {
+                                    throw ("Source power-plan setting '{0}\{1}' disappeared while normalizing." -f $childName,$settingName)
+                                }
+
+                                $destinationSetting = $destinationGroup.CreateSubKey($settingName)
+                                if (-not $destinationSetting) {
+                                    throw ("Could not create normalized power-plan setting '{0}\{1}'." -f $childName,$settingName)
+                                }
+                                $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceSetting -Destination $destinationSetting -IncludeChildren)
+                                $retainedSettings++
+                            } finally {
+                                if ($destinationSetting) { $destinationSetting.Close() }
+                                if ($sourceSetting) { $sourceSetting.Close() }
+                                if ($settingDefinition) { $settingDefinition.Close() }
+                            }
+                        }
+                    } else {
+                        # Some registry exports store NO_SUBGROUP_GUID settings
+                        # directly beneath the scheme root. They are distinct from
+                        # subgroup keys and must be looked up under the special
+                        # NO_SUBGROUP_GUID definition key.
+                        if ($defaultSettingsRoot) {
+                            try {
+                                $defaultSettingDefinition = $defaultSettingsRoot.OpenSubKey($childName,$false)
                             } catch {
-                                throw ("Could not read source power-plan setting '{0}\{1}': {2}" -f $groupName,$settingName,$_.Exception.Message)
+                                throw ("Could not read Windows default power-setting definition '{0}': {1}" -f $childName,$_.Exception.Message)
                             }
-                            if (-not $sourceSetting) {
-                                throw ("Source power-plan setting '{0}\{1}' disappeared while normalizing." -f $groupName,$settingName)
+                        }
+
+                        if ($defaultSettingDefinition) {
+                            $defaultSourceSetting = $sourceRoot.OpenSubKey($childName,$false)
+                            if (-not $defaultSourceSetting) {
+                                throw ("Source default power setting '{0}' disappeared while normalizing." -f $childName)
                             }
-                            $destinationSetting = $destinationGroup.CreateSubKey($settingName)
-                            if (-not $destinationSetting) {
-                                throw ("Could not create normalized power-plan setting '{0}\{1}'." -f $groupName,$settingName)
+                            $defaultDestinationSetting = $destinationRoot.CreateSubKey($childName)
+                            if (-not $defaultDestinationSetting) {
+                                throw ("Could not create normalized default power setting '{0}'." -f $childName)
                             }
-                            $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceSetting -Destination $destinationSetting -IncludeChildren)
-                            $retainedSettings++
-                        } finally {
-                            if ($destinationSetting) { $destinationSetting.Close() }
-                            if ($sourceSetting) { $sourceSetting.Close() }
-                            if ($settingDefinition) { $settingDefinition.Close() }
+                            $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $defaultSourceSetting -Destination $defaultDestinationSetting -IncludeChildren)
+                            $retainedDefaultSettings++
+                        } else {
+                            $removedSubgroups++
                         }
                     }
                 } finally {
+                    if ($defaultDestinationSetting) { $defaultDestinationSetting.Close() }
+                    if ($defaultSourceSetting) { $defaultSourceSetting.Close() }
+                    if ($defaultSettingDefinition) { $defaultSettingDefinition.Close() }
                     if ($destinationGroup) { $destinationGroup.Close() }
                     if ($sourceGroup) { $sourceGroup.Close() }
                     if ($groupDefinition) { $groupDefinition.Close() }
                 }
             }
 
-            if ($retainedSubgroups -eq 0 -or $retainedSettings -eq 0) {
-                throw 'Compatibility normalization removed all usable power-setting groups or settings; refusing to import an empty plan.'
-            }
-            $destinationRoot.Flush()
-            $saveOutput = @(& $regExe save $destinationHivePath $normalizedHiveFile /y 2>&1)
-            $saveExitCode = $LASTEXITCODE
-            if ($saveExitCode -ne 0) {
-                throw ("reg.exe save failed (exit {0}) for the normalized HKCU hive: {1}" -f $saveExitCode,($saveOutput -join ' '))
-            }
-            if (-not (Test-Path -LiteralPath $normalizedHiveFile -PathType Leaf)) {
-                throw 'reg.exe save reported success but did not create the normalized power-plan hive.'
+            $usableSettingCount = $retainedSettings + $retainedDefaultSettings
+            if ($usableSettingCount -eq 0) {
+                $normalizationFallbackReason = (
+                    "The local PowerSettings catalog matched zero VAIN settings. Source child keys={0}; unsupported subgroups/settings={1}/{2}. The verified source hive will be passed through unchanged."
+                ) -f $sourceChildNames.Count,$removedSubgroups,$removedSettings
+                Write-Warning ("VAIN compatibility normalization found no usable local settings. Preserving the verified .pow data byte-for-byte and deferring validation to native powercfg.exe. {0}" -f $normalizationFallbackReason)
+            } else {
+                $destinationRoot.Flush()
+                $saveOutput = @(& $regExe save $destinationHivePath $normalizedHiveFile /y 2>&1)
+                $saveExitCode = $LASTEXITCODE
+                if ($saveExitCode -ne 0) {
+                    throw ("reg.exe save failed (exit {0}) for the normalized HKCU hive: {1}" -f $saveExitCode,($saveOutput -join ' '))
+                }
+                if (-not (Test-Path -LiteralPath $normalizedHiveFile -PathType Leaf)) {
+                    throw 'reg.exe save reported success but did not create the normalized power-plan hive.'
+                }
             }
         } finally {
             if ($destinationRoot) { try { $destinationRoot.Close() } catch {} }
             if ($sourceRoot) { try { $sourceRoot.Close() } catch {} }
+            if ($defaultSettingsRoot) { try { $defaultSettingsRoot.Close() } catch {} }
             if ($definitionRoot) { try { $definitionRoot.Close() } catch {} }
 
             if ($destinationCreated -and $destinationBaseKey) {
@@ -471,6 +516,24 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
                     throw ("reg.exe unload failed (exit {0}); the temporary source hive may remain mounted at {1}: {2}" -f $unloadExitCode,$sourceHivePath,($unloadOutput -join ' '))
                 }
                 $loaded = $false
+            }
+        }
+
+        if ($normalizationFallbackReason) {
+            return [pscustomobject]@{
+                Mode = 'SourcePassthrough'
+                DefinitionsAvailable = $true
+                DefinitionsPath = $definitionPath
+                DefinitionFailureDetails = @()
+                PreservedDefaultSubgroups = 0
+                RemovedSubgroups = $removedSubgroups
+                RemovedSettings = $removedSettings
+                RetainedSubgroups = $retainedSubgroups
+                RetainedSettings = $retainedSettings
+                RetainedDefaultSettings = $retainedDefaultSettings
+                NormalizedIndexes = 0
+                FallbackReason = $normalizationFallbackReason
+                Length = $inputBytes.Length
             }
         }
 
@@ -494,11 +557,16 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
     }
 
     return [pscustomobject]@{
+        Mode = 'Filtered'
+        DefinitionsAvailable = $true
+        DefinitionsPath = $definitionPath
         RemovedSubgroups = $removedSubgroups
         RemovedSettings = $removedSettings
         RetainedSubgroups = $retainedSubgroups
         RetainedSettings = $retainedSettings
+        RetainedDefaultSettings = $retainedDefaultSettings
         NormalizedIndexes = $normalizedIndexes
+        FallbackReason = $null
         Length = $normalizedBytes.Length
     }
 }
@@ -829,9 +897,11 @@ if (Test-Path -LiteralPath $powerPlan) {
         Write-Host ("Import working copy: {0} ({1} bytes)" -f $powerPlanImportFile, $importBytes.Length)
         if ($normalization.Mode -eq 'SourcePassthrough') {
             Write-Host ("Power-plan compatibility pass: mode={0}; original verified .pow content was preserved byte-for-byte; native powercfg.exe will validate support." -f $normalization.Mode)
+            if ($normalization.FallbackReason) {
+                Write-Host ("Power-plan compatibility fallback reason: {0}" -f $normalization.FallbackReason)
+            }
         } else {
-            Write-Host ("Power-plan compatibility pass: mode=Filtered; removed {0} unsupported subgroup(s), removed {1} unsupported setting(s), normalized {2} AC/DC index value(s)." -f $normalization.RemovedSubgroups,$normalization.RemovedSettings,$normalization.NormalizedIndexes)
-            Write-Host ("Preserved {0} Windows-managed CPU/device/interrupt subgroups." -f $preservedDefaultSubgroups)
+            Write-Host ("Power-plan compatibility pass: mode=Filtered; retained {0} subgroup setting(s) and {1} direct/default setting(s); removed {2} unsupported subgroup(s) and {3} unsupported setting(s); normalized {4} AC/DC index value(s)." -f $normalization.RetainedSettings,$normalization.RetainedDefaultSettings,$normalization.RemovedSubgroups,$normalization.RemovedSettings,$normalization.NormalizedIndexes)
         }
         Write-Host ("Powercfg executable: {0}" -f $powerCfgPath)
 
