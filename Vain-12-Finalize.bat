@@ -28,17 +28,19 @@ if errorlevel 1 (
 )
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=dc7081bdf180b328451c8a183765498e00ab3870"
+set "ASSET_COMMIT=33454bc8035fb0a4dd04091729f0302f7822fd12"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
 set "ASSET_STAGE_DIR=%TEMP%\Vain-12-Finalize-%RANDOM%-%RANDOM%"
 set "ASSET_VERIFY_HELPER=%ASSET_DIR%\Verify-VainAssets.ps1"
 set "ASSET_VERIFY_HELPER_TEMP=%TEMP%\Verify-VainAssets-%RANDOM%-%RANDOM%.ps1"
-set "ASSET_VERIFY_HELPER_GIT_SHA1=9f7772f95445369d77eec5d103de2bfd7d652354"
+set "ASSET_VERIFY_HELPER_GIT_SHA1=0ca17b9ba0c42c2bc07c8b16da702e01e5a836c9"
 set "FTA_FILE=%ASSET_DIR%\SetFileTypeAssociation.ps1"
 set "POWERPLAN_FILE=%ASSET_DIR%\vain.pow"
+set "POWERPLAN_STAGE_FILE=%ASSET_STAGE_DIR%\vain.pow"
 set "POWERPLAN_GIT_SHA1=5956fa3ec20035ce3e1506f4ba93c86b8942ed7c"
+set "POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow"
 set "USERPIC_FILE=%ASSET_DIR%\user.png"
 set "BLANKICON_FILE=%ASSET_DIR%\blank.ico"
 set "RUNASTI_FILE=%ASSET_DIR%\RunAsTi.reg"
@@ -119,12 +121,17 @@ if errorlevel 1 (
     goto :VAIN_FAIL
 )
 
-for %%F in (Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Apply-VainUserPicture.ps1 Disable-VainConnectivity.ps1 Inspect-VainKernelSymbols.js Install-VainCommonApps.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat RunAsTi.reg SetFileTypeAssociation.ps1 THIRD-PARTY-NOTICES.txt Verify-VainPlaybookProfiles.ps1 blank.ico hosts user.png vain.pow) do (
+for %%F in (Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Apply-VainUserPicture.ps1 Disable-VainConnectivity.ps1 Inspect-VainKernelSymbols.js Install-VainCommonApps.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat RunAsTi.reg SetFileTypeAssociation.ps1 THIRD-PARTY-NOTICES.txt Verify-VainPlaybookProfiles.ps1 blank.ico hosts user.png) do (
     curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/%%F" -o "%ASSET_STAGE_DIR%\%%F"
     if errorlevel 1 (
         echo [ERROR] Could not download pinned VAIN asset %%F.
         goto :VAIN_FAIL
     )
+)
+curl.exe -fL --retry 3 --silent --show-error "%POWERPLAN_SOURCE_URL%" -o "%POWERPLAN_STAGE_FILE%"
+if errorlevel 1 (
+    echo [ERROR] Could not download vain.pow from the pinned Vain-Playbook repository revision.
+    goto :VAIN_FAIL
 )
 curl.exe -fL --retry 3 --silent --show-error "%WALLPAPER_URL%" -o "%ASSET_STAGE_DIR%\wallpaper.jpg"
 if errorlevel 1 (
@@ -140,6 +147,11 @@ for %%F in (01-setup.yml 02-security.yml 03-apps.yml 04-debloat.yml 05-services.
     )
 )
 
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_VERIFY_HELPER_TEMP%" -FilePath "%POWERPLAN_STAGE_FILE%" -ExpectedGitBlobSha1 "%POWERPLAN_GIT_SHA1%"
+if errorlevel 1 (
+    echo [ERROR] Upstream Vain-Playbook vain.pow failed Git blob verification.
+    goto :VAIN_FAIL
+)
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_VERIFY_HELPER_TEMP%" -AssetDirectory "%ASSET_STAGE_DIR%"
 if errorlevel 1 (
     echo [ERROR] One or more staged VAIN assets failed Git blob verification.
@@ -156,7 +168,7 @@ if errorlevel 1 (
     echo [ERROR] Could not stage the verified VAIN asset verifier.
     goto :VAIN_FAIL
 )
-for %%F in (Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Apply-VainUserPicture.ps1 Disable-VainConnectivity.ps1 Inspect-VainKernelSymbols.js Install-VainCommonApps.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat RunAsTi.reg SetFileTypeAssociation.ps1 THIRD-PARTY-NOTICES.txt Verify-VainPlaybookProfiles.ps1 Verify-VainAssets.ps1 blank.ico hosts user.png vain.pow wallpaper.jpg) do (
+for %%F in (Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Apply-VainUserPicture.ps1 Disable-VainConnectivity.ps1 Inspect-VainKernelSymbols.js Install-VainCommonApps.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat RunAsTi.reg SetFileTypeAssociation.ps1 THIRD-PARTY-NOTICES.txt Verify-VainPlaybookProfiles.ps1 Verify-VainAssets.ps1 blank.ico hosts user.png wallpaper.jpg) do (
     move /y "%ASSET_STAGE_DIR%\%%F" "%ASSET_DIR%\%%F" >nul
     if errorlevel 1 (
         echo [ERROR] Could not promote verified VAIN asset %%F.
@@ -175,6 +187,12 @@ for %%F in (01-setup.yml 02-security.yml 03-apps.yml 04-debloat.yml 05-services.
         goto :VAIN_FAIL
     )
 )
+move /y "%POWERPLAN_STAGE_FILE%" "%POWERPLAN_FILE%" >nul
+if errorlevel 1 (
+    echo [ERROR] Could not install the verified upstream Vain-Playbook power plan.
+    goto :VAIN_FAIL
+)
+echo [INFO] Installed vain.pow directly from Vain-Playbook revision %PLAYBOOK_COMMIT%.
 echo [INFO] Verified all staged assets and official profiles before replacing the cached copies.
 
 :: Install common software from 03-apps.yml; no browser-choice branch is selected.
