@@ -349,98 +349,68 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn('"%ASSET_BASE_URL%/vain.pow"', self.bat)
         self.assertIn('move /y "%POWERPLAN_STAGE_FILE%" "%POWERPLAN_FILE%"', self.bat)
 
-    def test_power_plan_integrity_and_import_diagnostics_are_present(self):
+    def test_power_plan_source_is_hash_verified_then_imported_directly(self):
         self.assertIn("5956fa3ec20035ce3e1506f4ba93c86b8942ed7c", self.config)
-        self.assertIn("function Invoke-VainPowerSchemeImport", self.config)
-        self.assertIn("$PowerCfgPath /import $FilePath 2>&1", self.config)
-        self.assertNotIn("$PowerCfgPath /import $FilePath $RequestedGuid", self.config)
-        self.assertIn("$importExitCode = $LASTEXITCODE", self.config)
-        self.assertIn("powercfg /import with OS-generated GUID", self.config)
-        self.assertIn("File='{1}'; exists={2}; bytes={3}", self.config)
+        self.assertIn("$stagedSha1 -ne $expectedPowerPlanGitSha1", self.config)
+        self.assertIn("$powerCfgPath /import $powerPlanImportFile $powerGuid", self.config)
+        self.assertIn("$powerGuid = [Guid]::NewGuid().ToString()", self.config)
+        self.assertIn("Vain\\PowerPlanImports", self.config)
+        self.assertNotIn("Invoke-VainPowerPlanCompatibilityNormalization", self.config)
+        self.assertNotIn("Copy-VainPowerPlanRegistryNode", self.config)
+        self.assertNotIn("PowerSettings catalogue", self.config)
+        self.assertNotIn("NoCompatibleSettings", self.config)
+        self.assertNotIn("reg.exe load", self.config.lower())
+        self.assertNotIn("reg.exe save", self.config.lower())
 
-    def test_power_plan_never_imports_using_the_reserved_legacy_guid(self):
-        self.assertIn("$PowerCfgPath /import $FilePath 2>&1", self.config)
-        self.assertNotIn("/import $FilePath $RequestedGuid", self.config)
-        self.assertNotIn("/import $FilePath $requestedPowerGuid", self.config)
-        self.assertIn("Windows-generated scheme GUID", self.config)
-        self.assertIn("Windows-generated scheme GUID", self.config)
-        self.assertIn("LegacyGuid = $RequestedGuid", self.config)
-        self.assertIn("LegacyGuid = $RequestedGuid", self.config)
-    def test_power_plan_import_uses_the_actual_new_guid_reported_by_windows(self):
-        self.assertIn("function Get-VainPowerSchemeEntries", self.config)
-        self.assertIn("function Get-VainPowerSchemeGuids", self.config)
-        self.assertIn("$requestedPowerGuid = $powerGuid", self.config)
-        self.assertIn("$schemeGuidsBeforeImport = @(Get-VainPowerSchemeGuids -Lines $schemesBeforeImport)", self.config)
-        self.assertIn("$createdGuids = @($afterGuids | Where-Object { $ExistingGuids -notcontains $_ })", self.config)
-        self.assertIn("if ($createdGuids.Count -ne 1)", self.config)
-        self.assertIn("$powerGuid = [string]$importResult.Guid", self.config)
-        self.assertIn("Windows-generated scheme GUID", self.config)
-        self.assertIn("$PowerCfgPath /import $FilePath 2>&1", self.config)
-        self.assertIn("new GUID(s)", self.config)
+    def test_power_plan_activates_new_scheme_before_deleting_previous_vain_scheme(self):
+        import_plan = self.config.index("$powerCfgPath /import $powerPlanImportFile $powerGuid")
+        activate_plan = self.config.index("$powerCfgPath /setactive $powerGuid")
+        confirm_active = self.config.index("$powerCfgPath /getactivescheme", activate_plan)
+        persist_marker = self.config.index("[IO.File]::WriteAllText($markerTemporary,$powerGuid")
+        delete_previous = self.config.index("$powerCfgPath /delete $existingVainGuid")
+        self.assertLess(import_plan, activate_plan)
+        self.assertLess(activate_plan, confirm_active)
+        self.assertLess(confirm_active, persist_marker)
+        self.assertLess(persist_marker, delete_previous)
+        self.assertIn("if ($existingVainGuid -and $existingVainGuid -ne $powerGuid)", self.config)
+
+    def test_power_plan_only_removes_a_uniquely_identified_previous_vain_scheme(self):
         self.assertIn("active-vain-guid.txt", self.config)
-        self.assertIn("$existingVainCandidates", self.config)
-        self.assertIn("[char]0x039B", self.config)
-        self.assertIn("/changename $powerGuid 'VAIN Playbook'", self.config)
-        self.assertIn("$markerGuid = ([IO.File]::ReadAllText($powerPlanGuidMarker))", self.config)
-        self.assertIn("[IO.File]::WriteAllText($markerTemporary,$powerGuid", self.config)
+        self.assertIn("$knownVainGuids", self.config)
+        self.assertIn("$entries | Where-Object { $_.IsVain -or $knownVainGuids -contains $_.Guid }", self.config)
+        self.assertIn("if ($vainCandidates.Count -eq 1)", self.config)
+        self.assertIn("Multiple previous VAIN plans found; preserving them", self.config)
+        self.assertIn("Existing Balanced, OEM and unrelated custom power schemes were preserved.", self.config)
 
-    def test_power_plan_duplicate_candidates_use_provenance_without_unsafe_deletion(self):
-        self.assertIn("function Resolve-VainPowerSchemeCandidate", self.config)
-        self.assertIn("MarkerGuid", self.config)
-        self.assertIn("RequestedGuid", self.config)
-        self.assertIn("Preserving ambiguous existing VAIN power schemes", self.config)
-        self.assertIn("Unselected candidate GUIDs", self.config)
-        self.assertIn("if (-not $hadExistingVainPlan -and $existingVainCandidates.Count -eq 0", self.config)
-        self.assertNotIn("Multiple possible existing VAIN power schemes were found; refusing to delete any.", self.config)
+    def test_power_plan_failure_restores_previous_active_scheme_and_removes_only_new_guid(self):
+        self.assertIn("if ($importAttempted)", self.config)
+        self.assertIn("$powerCfgPath /setactive $previousActiveGuid", self.config)
+        self.assertIn("$powerCfgPath /delete $powerGuid", self.config)
+        self.assertNotIn("Vain\\PowerPlanBackups", self.config)
+        self.assertNotIn("$powerCfgPath /export", self.config)
+        self.assertNotIn("Invoke-VainPowerSchemeImport", self.config)
 
-    def test_power_plan_duplicate_resolution_prefers_marker_then_legacy_then_unique_name(self):
-        self.assertIn("if ($markerMatches.Count -eq 1)", self.config)
-        self.assertIn("elseif ($legacyMatches.Count -eq 1)", self.config)
-        self.assertIn("elseif ($canonicalMatches.Count -eq 1)", self.config)
-        self.assertIn("elseif ($candidateList.Count -eq 1)", self.config)
-        self.assertIn("Ambiguous = ($candidateList.Count -gt 1 -and -not $selected)", self.config)
+    def test_power_plan_import_uses_verified_programdata_copy_and_native_64_bit_powercfg(self):
+        self.assertIn("Is64BitOperatingSystem", self.config)
+        self.assertIn("Is64BitProcess", self.config)
+        self.assertIn("'Sysnative\\powercfg.exe'", self.config)
+        self.assertIn("'Vain\\PowerPlanImports'", self.config)
+        self.assertIn("[IO.File]::WriteAllBytes($powerPlanImportFile, $powerPlanBytes)", self.config)
+        self.assertIn("$stagedSha1 -ne $expectedPowerPlanGitSha1", self.config)
+        self.assertIn("$powerCfgPath /import $powerPlanImportFile $powerGuid", self.config)
 
-    def test_power_plan_import_prefers_native_guid_when_immediate_list_is_stale(self):
-        import_output = "Imported Power Scheme Successfully. GUID: e38432d7-2317-4218-8bd1-c13df3d06007"
-        existing_guids = ["abc00000-0000-0000-0000-000000000011"]
-        pattern_definition = re.search(r"\$reportedGuidPattern = '([^']+)'", self.config)
-        self.assertIsNotNone(pattern_definition)
-        match = re.search(pattern_definition.group(1), import_output)
-        self.assertIsNotNone(match)
-        reported_guid = match.group(1).lower()
-        self.assertEqual(reported_guid, "e38432d7-2317-4218-8bd1-c13df3d06007")
-        self.assertNotIn(reported_guid, existing_guids)
+    def test_power_plan_activation_is_verified_without_local_catalogue_preflight(self):
+        self.assertIn("$powerCfgPath /setactive $powerGuid", self.config)
+        self.assertIn("$powerCfgPath /getactivescheme", self.config)
+        self.assertIn("[regex]::Escape($powerGuid)", self.config)
+        self.assertNotIn("Local Windows PowerSettings catalogue has no compatible VAIN subgroups", self.config)
+        self.assertNotIn("supported VAIN power-setting subgroup", self.config)
 
-        self.assertIn("$reportedGuidMatch = [regex]::Match($importText,$reportedGuidPattern)", self.config)
-        self.assertIn("if ($reportedGuidMatch.Success)", self.config)
-        self.assertIn("$actualGuid = $reportedGuidMatch.Groups[1].Value.ToLowerInvariant()", self.config)
-        self.assertIn("$createdGuids = @($actualGuid)", self.config)
-        self.assertIn("if ($ExistingGuids -contains $actualGuid)", self.config)
-        self.assertIn("emitted no parseable GUID", self.config)
-
-    def test_power_plan_recovery_detects_legacy_vain_scheme_from_read_only_metadata(self):
-        self.assertIn("HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes", self.config)
-        self.assertIn("Get-ItemProperty -LiteralPath $schemeMetadataPath -ErrorAction Stop", self.config)
-        self.assertIn("(dsc\\.gg/vainn|VAIN\\s+LLC)", self.config)
-        self.assertIn("Some OEM schemes do not expose readable description metadata.", self.config)
-
-    def test_power_plan_import_rollback_deletes_only_schemes_created_by_this_run(self):
-        self.assertIn("$cleanupGuids = @($createdPowerGuids + $unexpectedCreatedGuids | Sort-Object -Unique)", self.config)
-        self.assertIn("foreach ($createdGuid in $cleanupGuids)", self.config)
-        self.assertIn("$powerCfgPath /delete $createdGuid", self.config)
-        self.assertIn("Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanBackup -RequestedGuid $existingVainGuid", self.config)
-        self.assertIn("$restoredVainGuid = [string]$restoreResult.Guid", self.config)
-        self.assertIn("Restored the previous VAIN power plan under GUID", self.config)
-        self.assertNotIn("$powerCfgPath /delete $powerGuid 2>&1 | Out-Null", self.config)
-        self.assertIn("$importAttempted = $false", self.config)
-        self.assertIn("$importAttempted = $true", self.config)
-        self.assertIn("if ($existingVainPlanRemoved -or $importAttempted)", self.config)
-
-
-
-
-
-
+    def test_power_plan_failure_returns_nonzero_to_the_batch_launcher(self):
+        self.assertIn("$script:PowerPlanFailed = $false", self.config)
+        self.assertIn("$script:PowerPlanFailed = $true", self.config)
+        self.assertIn("if ($script:PowerPlanFailed)", self.config)
+        self.assertIn("exit 1", self.config)
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
         self.assertIn("ASSET_COMMIT=72cb0d0927a557b06f1f4acb3fa2625727304026", self.bat)
@@ -494,166 +464,6 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('set "VAIN_EXIT_CODE=2"', self.bat)
         self.assertIn('set "VAIN_EXIT_CODE=1"', self.bat)
 
-    def test_power_plan_import_normalizes_a_rebuilt_copy_against_local_definitions(self):
-        self.assertIn("function Copy-VainPowerPlanRegistryNode", self.config)
-        self.assertIn("function Invoke-VainPowerPlanCompatibilityNormalization", self.config)
-        self.assertIn("$powerPlanVerifiedFile = $powerPlanImportFile", self.config)
-        self.assertIn("[IO.File]::Copy($powerPlanVerifiedFile,$powerPlanImportFile,$false)", self.config)
-        self.assertIn("Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile", self.config)
-        self.assertIn("SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings", self.config)
-        self.assertIn("$definitionRoot.OpenSubKey($childName,$false)", self.config)
-        self.assertIn("$groupDefinition.OpenSubKey($settingName,$false)", self.config)
-        self.assertIn("ACSettingIndex", self.config)
-        self.assertIn("DCSettingIndex", self.config)
-        self.assertIn("RegistryValueKind]::Binary", self.config)
-        self.assertIn("RegistryValueKind]::DWord", self.config)
-        self.assertIn("$regExe load", self.config)
-        self.assertIn("$regExe save", self.config)
-        self.assertIn("$regExe unload", self.config)
-        self.assertIn("Sysnative\\reg.exe", self.config)
-        self.assertIn("The normalized power-plan hive failed its post-write validation.", self.config)
-    def test_power_plan_normalization_never_requests_write_access_to_imported_source_hive(self):
-        self.assertIn("$sourceRoot = $baseKey.OpenSubKey($sourceHiveName,$false)", self.config)
-        self.assertIn("$destinationRoot = $destinationBaseKey.CreateSubKey($destinationHiveSubKey)", self.config)
-        self.assertIn("RegistryHive]::CurrentUser", self.config)
-        self.assertIn("$destinationHivePath = 'HKCU\\' + $destinationHiveSubKey", self.config)
-        self.assertIn("$regExe save $destinationHivePath $normalizedHiveFile /y", self.config)
-        self.assertIn("Copy-VainPowerPlanRegistryNode -Source $sourceSetting -Destination $destinationSetting -IncludeChildren", self.config)
-        self.assertNotIn("$baseKey.OpenSubKey($hiveName,$true)", self.config)
-        self.assertNotIn("$planRoot.OpenSubKey($groupName,$true)", self.config)
-        self.assertNotIn("$groupKey.OpenSubKey($settingName,$true)", self.config)
-        self.assertIn("read-only source hive", self.config.lower())
-
-    def test_power_plan_replacement_imports_and_activates_before_deleting_existing_plan(self):
-        normalize = self.config.index("Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile")
-        export_existing = self.config.index("$powerCfgPath /export $powerPlanBackup $existingVainGuid")
-        import_plan = self.config.index("Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanImportFile")
-        query_plan = self.config.index("$powerCfgPath /query $powerGuid")
-        activate_plan = self.config.index("$powerCfgPath /setactive $powerGuid")
-        persist_marker = self.config.index("[IO.File]::WriteAllText($markerTemporary,$powerGuid")
-        delete_previous = self.config.index("$deleteOutput = @(& $powerCfgPath /delete $existingVainGuid 2>&1)")
-        self.assertLess(normalize, export_existing)
-        self.assertLess(export_existing, import_plan)
-        self.assertLess(import_plan, query_plan)
-        self.assertLess(query_plan, activate_plan)
-        self.assertLess(activate_plan, persist_marker)
-        self.assertLess(persist_marker, delete_previous)
-        self.assertNotIn("no other power scheme is available for a safe replacement", self.config)
-        self.assertIn("The selected existing VAIN plan disappeared before replacement import", self.config)
-        self.assertIn("Verified source copy:", self.config)
-        self.assertIn("Import working copy:", self.config)
-        self.assertIn("unsupported subgroup(s)", self.config)
-
-    def test_power_plan_failed_import_keeps_original_plan_without_reimporting_backup(self):
-        self.assertIn("if ($hadExistingVainPlan -and $backupCreated -and $existingVainPlanRemoved", self.config)
-        self.assertIn("The original VAIN plan remains installed until the replacement is verified active.", self.config)
-
-    def test_power_plan_hive_normalization_uses_temporary_hiv_and_preserves_input_on_failure(self):
-        self.assertIn("'.hiv'", self.config)
-        self.assertIn("[IO.File]::Copy($fullPath,$hiveWorkingFile,$false)", self.config)
-        self.assertIn("[IO.File]::Copy($normalizedHiveFile,$fullPath,$true)", self.config)
-        self.assertIn("reg.exe save", self.config)
-        self.assertIn("if (-not $loaded -and (Test-Path -LiteralPath $hiveWorkingFile -PathType Leaf))", self.config)
-        self.assertIn("$loaded = $false", self.config)
-
-    def test_power_plan_normalizer_enumerates_all_supported_subgroups_and_default_settings(self):
-        start = self.config.index("function Invoke-VainPowerPlanCompatibilityNormalization")
-        end = self.config.index("Write-Host '[VAIN] Applying common VAIN Playbook registry actions", start)
-        normalizer = self.config[start:end]
-        self.assertIn("$noSubgroupGuid = 'fea3413e-7e05-4911-9a71-700331f1c294'", normalizer)
-        self.assertIn("$defaultSettingsRoot = $definitionRoot.OpenSubKey($noSubgroupGuid,$false)", normalizer)
-        self.assertIn("$sourceChildNames = @($sourceRoot.GetSubKeyNames())", normalizer)
-        self.assertIn("foreach ($childName in $sourceChildNames)", normalizer)
-        self.assertIn("$groupDefinition = $definitionRoot.OpenSubKey($childName,$false)", normalizer)
-        self.assertIn("if ($retainedSettings -gt $retainedSettingsBeforeGroup)", normalizer)
-        self.assertIn("$destinationRoot.DeleteSubKeyTree($childName,$false)", normalizer)
-        self.assertIn("$settingDefinition = $groupDefinition.OpenSubKey($settingName,$false)", normalizer)
-        self.assertIn("$defaultSettingDefinition = $defaultSettingsRoot.OpenSubKey($childName,$false)", normalizer)
-        self.assertNotIn("$groupName.ToLowerInvariant() -notin @(", normalizer)
-        self.assertNotIn("FriendlyName", normalizer)
-
-    def test_power_plan_normalizer_marks_zero_compatible_settings_as_unusable(self):
-        start = self.config.index("function Invoke-VainPowerPlanCompatibilityNormalization")
-        end = self.config.index("Write-Host '[VAIN] Applying common VAIN Playbook registry actions", start)
-        normalizer = self.config[start:end]
-        self.assertIn("$usableSettingCount = $retainedSettings + $retainedDefaultSettings", normalizer)
-        self.assertIn("if ($usableSettingCount -eq 0)", normalizer)
-        self.assertIn("Mode = 'NoCompatibleSettings'", normalizer)
-        self.assertIn("No supported VAIN power-setting subgroup or direct setting matched the local Windows catalogue.", normalizer)
-        self.assertIn("DefinitionsAvailable = $true", normalizer)
-
-
-    def test_zero_compatible_power_settings_abort_before_native_import_or_scheme_changes(self):
-        normalize = self.config.index("Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile")
-        refusal = self.config.index("if ($normalization.Mode -eq 'NoCompatibleSettings')", normalize)
-        list_schemes = self.config.index("$existingSchemes = @(& $powerCfgPath /list", refusal)
-        import_plan = self.config.index("Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanImportFile", refusal)
-        self.assertLess(refusal, list_schemes)
-        self.assertLess(refusal, import_plan)
-        self.assertIn("Local Windows PowerSettings catalogue has no compatible VAIN subgroups", self.config)
-        self.assertIn("the existing power schemes were left untouched", self.config.lower())
-
-    def test_power_plan_normalization_falls_back_when_system_definitions_are_unavailable(self):
-        self.assertIn("$definitionCandidates = @('SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings')", self.config)
-        self.assertIn("SYSTEM\\ControlSet{0:D3}\\Control\\Power\\PowerSettings", self.config)
-        self.assertIn("$normalization.Mode -eq 'SourcePassthrough'", self.config)
-        self.assertIn("Mode = 'SourcePassthrough'", self.config)
-        self.assertIn("deferring compatibility validation to native powercfg.exe", self.config.lower())
-        self.assertIn("$importCopySha256 -ne $verifiedSourceSha256", self.config)
-        self.assertIn("The source-preserving VAIN power-plan fallback changed the verified .pow bytes.", self.config)
-        self.assertNotIn("throw 'Windows power-setting definitions could not be opened", self.config)
-
-    def test_missing_power_definitions_bypass_registry_rewrite_and_leave_native_validation_in_control(self):
-        normalization = self.config.index("function Invoke-VainPowerPlanCompatibilityNormalization")
-        passthrough = self.config.index("Mode = 'SourcePassthrough'", normalization)
-        source_hive_open = self.config.index("$sourceRoot = $baseKey.OpenSubKey($sourceHiveName,$false)", normalization)
-        self.assertLess(passthrough, source_hive_open)
-        self.assertIn("$PowerCfgPath /import $FilePath", self.config)
-        self.assertIn("$powerCfgPath /query $powerGuid", self.config)
-        self.assertIn("$queryGuidCount -lt 2", self.config)
-
-    def test_missing_power_definitions_do_not_mount_the_source_hive(self):
-        normalization = self.config.index("function Invoke-VainPowerPlanCompatibilityNormalization")
-        passthrough = self.config.index("Mode = 'SourcePassthrough'", normalization)
-        source_hive_mount = self.config.index("$regExe load $sourceHivePath", normalization)
-        temporary_hive_copy = self.config.index("[IO.File]::Copy($fullPath,$hiveWorkingFile,$false)", normalization)
-        self.assertLess(passthrough, source_hive_mount)
-        self.assertLess(passthrough, temporary_hive_copy)
-        self.assertIn("no temporary hklm registry mount", self.config.lower())
-
-    def test_powercfg_key_deleted_is_not_retried_and_checks_partial_imports(self):
-        start = self.config.index("function Invoke-VainPowerSchemeImport")
-        end = self.config.index("$powerPlan = Join-Path", start)
-        importer = self.config[start:end]
-        self.assertIn("$importAttemptCount = 1", importer)
-        self.assertIn("0x0*3fa|ERROR_KEY_DELETED|marked for deletion", importer)
-        self.assertIn("$partialGuids = @(Get-VainPowerSchemeGuids -Lines $postFailureSchemes |", importer)
-        self.assertIn("if ($partialGuids.Count -gt 0)", importer)
-        self.assertIn("if ($postFailureListExitCode -ne 0)", importer)
-        self.assertIn("skipping automatic retry because a partial import cannot be ruled out", importer.lower())
-        self.assertIn("The registry key is already marked for deletion; retrying cannot revive it.", importer)
-        self.assertIn("$PowerCfgPath /import $FilePath 2>&1", importer)
-        failure_section = importer[:importer.index("$importText = $importOutput -join ' '")]
-        self.assertNotIn("$maxImportAttempts = 3", failure_section)
-        self.assertNotIn("Start-Sleep -Milliseconds", failure_section)
-        self.assertNotIn("$PowerCfgPath /import $FilePath $RequestedGuid", importer)
-
-    def test_powercfg_deleted_key_failure_reports_recovery_without_rewriting_system_keys(self):
-        self.assertIn("ERROR_KEY_DELETED (Win32 1018)", self.config)
-        self.assertIn("will not recreate or overwrite Windows power-scheme registry keys", self.config)
-        self.assertIn("reboot to release outstanding handles", self.config)
-
-    def test_power_plan_import_uses_verified_programdata_copy_and_native_powercfg(self):
-        self.assertIn("Is64BitOperatingSystem", self.config)
-        self.assertIn("Is64BitProcess", self.config)
-        self.assertIn("'Sysnative\\powercfg.exe'", self.config)
-        self.assertIn("'Vain\\PowerPlanImports'", self.config)
-        self.assertIn("[IO.File]::WriteAllBytes($powerPlanImportFile, $powerPlanBytes)", self.config)
-        self.assertIn("$stagedSha1 -ne $expectedPowerPlanGitSha1", self.config)
-        self.assertIn("-FilePath $powerPlanImportFile", self.config)
-        self.assertIn("File='{1}'; exists={2}; bytes={3}", self.config)
-
-
     def test_vain_browser_taskbar_message_is_informational_and_registry_counts_are_separate(self):
         self.assertIn("Groups: setup=20, performance=0, apps=273.", self.config)
         self.assertIn("Optional browser-specific taskbar layouts were not selected", self.config)
@@ -686,15 +496,6 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Verified all {0} VAIN Playbook profiles", self.profile_verify)
         self.assertIn("[Security.Cryptography.SHA1]::Create()", self.profile_verify)
         self.assertIn("blob {0}", self.profile_verify)
-
-    def test_power_plan_import_exports_existing_plan_and_preserves_other_schemes(self):
-        self.assertIn("/export $powerPlanBackup $existingVainGuid", self.config)
-        self.assertIn(r"Vain\PowerPlanBackups", self.config)
-        self.assertIn("/query $powerGuid", self.config)
-        self.assertIn("Existing Balanced, OEM and custom power schemes were preserved.", self.config)
-        self.assertIn("The original VAIN plan remains installed until the replacement is verified active.", self.config)
-        self.assertIn("Restored the previous VAIN power plan under GUID", self.config)
-        self.assertNotIn("if ($schemeGuid -ne $powerGuid) { & powercfg.exe /delete $schemeGuid", self.config)
 
     def test_winrt_lock_screen_selects_single_argument_astask_overloads(self):
         self.assertIn("$_.GetParameters().Count -eq 1", self.config)
