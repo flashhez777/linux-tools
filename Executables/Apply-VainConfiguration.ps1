@@ -116,10 +116,77 @@ function Invoke-VainRegistryValueAction {
 }
 
 
-# Make a verified working copy importable on this Windows build. Power schemes
-# are registry hives; unsupported subgroup/setting GUIDs can make powercfg
-# return ERROR_FILE_NOT_FOUND. Never edit the pinned source asset or the
-# byte-for-byte verified staging copy.
+# Copy selected power-plan registry nodes without requesting write access to the
+# imported .pow hive. Some exports carry ACLs that deny Administrators write
+# access; rebuilding into a fresh per-user temporary key avoids changing those
+# source ACLs and keeps all edits isolated to the disposable output.
+function Copy-VainPowerPlanRegistryNode {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][Microsoft.Win32.RegistryKey]$Source,
+        [Parameter(Mandatory=$true)][Microsoft.Win32.RegistryKey]$Destination,
+        [switch]$IncludeChildren
+    )
+
+    $normalized = 0
+    foreach ($valueName in $Source.GetValueNames()) {
+        $kind = $Source.GetValueKind($valueName)
+        $value = $Source.GetValue(
+            $valueName,
+            $null,
+            [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
+        )
+        if (($valueName -eq 'ACSettingIndex' -or $valueName -eq 'DCSettingIndex') -and
+            $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+            if (($value -isnot [byte[]]) -or $value.Length -ne 4) {
+                throw ("{0}\{1} has a REG_BINARY index with an invalid length; expected exactly four bytes." -f $Source.Name,$valueName)
+            }
+            $value = [BitConverter]::ToInt32($value,0)
+            $kind = [Microsoft.Win32.RegistryValueKind]::DWord
+            $normalized++
+        }
+        try {
+            $Destination.SetValue($valueName,$value,$kind)
+        } catch {
+            throw ("Could not write normalized value '{0}' under '{1}': {2}" -f $valueName,$Destination.Name,$_.Exception.Message)
+        }
+    }
+
+    if ($IncludeChildren) {
+        foreach ($childName in $Source.GetSubKeyNames()) {
+            $sourceChild = $null
+            $destinationChild = $null
+            try {
+                try {
+                    $sourceChild = $Source.OpenSubKey($childName,$false)
+                } catch {
+                    throw ("Could not read source power-plan key '{0}\{1}': {2}" -f $Source.Name,$childName,$_.Exception.Message)
+                }
+                if (-not $sourceChild) {
+                    throw ("Source power-plan key '{0}\{1}' disappeared while normalizing." -f $Source.Name,$childName)
+                }
+                try {
+                    $destinationChild = $Destination.CreateSubKey($childName)
+                } catch {
+                    throw ("Could not create normalized power-plan key '{0}\{1}': {2}" -f $Destination.Name,$childName,$_.Exception.Message)
+                }
+                if (-not $destinationChild) {
+                    throw ("Could not create normalized power-plan key '{0}\{1}'." -f $Destination.Name,$childName)
+                }
+                $normalized += [int](Copy-VainPowerPlanRegistryNode -Source $sourceChild -Destination $destinationChild -IncludeChildren)
+            } finally {
+                if ($destinationChild) { $destinationChild.Close() }
+                if ($sourceChild) { $sourceChild.Close() }
+            }
+        }
+    }
+    return [int]$normalized
+}
+
+# Rebuild a normalized hive from read-only source data. The imported hive can
+# have ACLs that reject OpenSubKey(...,$true), even in an elevated process.
+# Therefore, never request write access to that hive: copy only locally defined
+# power-setting GUIDs into a fresh HKCU key, then export it with reg.exe save.
 function Invoke-VainPowerPlanCompatibilityNormalization {
     [CmdletBinding()]
     param([Parameter(Mandatory=$true)][string]$Path)
@@ -142,18 +209,27 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
         throw ("reg.exe was not found at {0}." -f $regExe)
     }
 
-    # reg load documentation specifies a .hiv file. Edit a disposable hive
-    # copy, then copy the flushed result back to the normalized .pow file.
-    $hiveWorkingFile = Join-Path ([IO.Path]::GetDirectoryName($fullPath)) (
-        [IO.Path]::GetFileNameWithoutExtension($fullPath) + '-' + [Guid]::NewGuid().ToString('N') + '.hiv'
+    $workingDirectory = [IO.Path]::GetDirectoryName($fullPath)
+    $uniqueId = [Guid]::NewGuid().ToString('N')
+    $hiveWorkingFile = Join-Path $workingDirectory (
+        [IO.Path]::GetFileNameWithoutExtension($fullPath) + '-' + $uniqueId + '.hiv'
+    )
+    $normalizedHiveFile = Join-Path $workingDirectory (
+        [IO.Path]::GetFileNameWithoutExtension($fullPath) + '-normalized-' + $uniqueId + '.hiv'
     )
     [IO.File]::Copy($fullPath,$hiveWorkingFile,$false)
-    $hiveName = 'VAINPOW_' + [Guid]::NewGuid().ToString('N')
-    $hivePath = 'HKLM\' + $hiveName
+
+    $sourceHiveName = 'VAINPOWSRC_' + $uniqueId
+    $sourceHivePath = 'HKLM\' + $sourceHiveName
+    $destinationHiveSubKey = 'Software\VAINPOWDST_' + $uniqueId
+    $destinationHivePath = 'HKCU\' + $destinationHiveSubKey
     $loaded = $false
     $baseKey = $null
+    $destinationBaseKey = $null
     $definitionRoot = $null
-    $planRoot = $null
+    $sourceRoot = $null
+    $destinationRoot = $null
+    $destinationCreated = $false
     $removedSubgroups = 0
     $removedSettings = 0
     $retainedSubgroups = 0
@@ -161,7 +237,7 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
     $normalizedIndexes = 0
 
     try {
-        $loadOutput = @(& $regExe load $hivePath $hiveWorkingFile 2>&1)
+        $loadOutput = @(& $regExe load $sourceHivePath $hiveWorkingFile 2>&1)
         $loadExitCode = $LASTEXITCODE
         if ($loadExitCode -ne 0) {
             throw ("reg.exe load failed (exit {0}): {1}" -f $loadExitCode,($loadOutput -join ' '))
@@ -177,86 +253,120 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
                 [Microsoft.Win32.RegistryHive]::LocalMachine,
                 $registryView
             )
-            $definitionRoot = $baseKey.OpenSubKey('SYSTEM\CurrentControlSet\Control\Power\PowerSettings',$false)
-            $planRoot = $baseKey.OpenSubKey($hiveName,$true)
+            try {
+                $definitionRoot = $baseKey.OpenSubKey('SYSTEM\CurrentControlSet\Control\Power\PowerSettings',$false)
+            } catch {
+                throw ("Could not read Windows power-setting definitions at HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerSettings: {0}" -f $_.Exception.Message)
+            }
             if (-not $definitionRoot) {
                 throw 'Windows power-setting definitions could not be opened from HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerSettings.'
             }
-            if (-not $planRoot) {
-                throw ("The temporary power-plan hive HKLM\{0} could not be opened." -f $hiveName)
+            try {
+                # Read-only source hive: do not ask for write access to VAIN's
+                # imported key, whose exported ACL can deny that access.
+                $sourceRoot = $baseKey.OpenSubKey($sourceHiveName,$false)
+            } catch {
+                throw ("Could not open imported VAIN power-plan hive HKLM\{0} read-only: {1}" -f $sourceHiveName,$_.Exception.Message)
+            }
+            if (-not $sourceRoot) {
+                throw ("The imported VAIN power-plan hive HKLM\{0} could not be opened read-only." -f $sourceHiveName)
             }
 
-            $normalizeIndexes = {
-                param([Microsoft.Win32.RegistryKey]$Key)
-                $changed = 0
-                foreach ($valueName in @('ACSettingIndex','DCSettingIndex')) {
-                    if (($Key.GetValueNames() -contains $valueName) -and
-                        $Key.GetValueKind($valueName) -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
-                        $bytes = $Key.GetValue($valueName)
-                        if (($bytes -isnot [byte[]]) -or $bytes.Length -ne 4) {
-                            throw ("{0} has a REG_BINARY index with an invalid length; expected exactly four bytes." -f $valueName)
-                        }
-                        $index = [BitConverter]::ToInt32($bytes,0)
-                        $Key.SetValue($valueName,$index,[Microsoft.Win32.RegistryValueKind]::DWord)
-                        $changed++
-                    }
-                }
-                return $changed
+            $destinationBaseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+                [Microsoft.Win32.RegistryHive]::CurrentUser,
+                $registryView
+            )
+            try {
+                # HKCU\Software gives this process a fresh ACL inherited from
+                # its own profile, independent of the source hive's ACLs.
+                $destinationRoot = $destinationBaseKey.CreateSubKey($destinationHiveSubKey)
+            } catch {
+                throw ("Could not create the temporary HKCU power-plan staging key '{0}': {1}" -f $destinationHiveSubKey,$_.Exception.Message)
             }
+            if (-not $destinationRoot) {
+                throw ("Could not create the temporary HKCU power-plan staging key '{0}'." -f $destinationHiveSubKey)
+            }
+            $destinationCreated = $true
 
-            foreach ($groupName in @($planRoot.GetSubKeyNames())) {
-                $groupDefinition = $definitionRoot.OpenSubKey($groupName,$false)
+            $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceRoot -Destination $destinationRoot)
+            foreach ($groupName in @($sourceRoot.GetSubKeyNames())) {
+                $groupDefinition = $null
+                $sourceGroup = $null
+                $destinationGroup = $null
                 try {
+                    try {
+                        $groupDefinition = $definitionRoot.OpenSubKey($groupName,$false)
+                    } catch {
+                        throw ("Could not read Windows power-setting subgroup definition '{0}': {1}" -f $groupName,$_.Exception.Message)
+                    }
                     $validGroup = $false
                     if ($groupDefinition) {
                         $validGroup = ($groupDefinition.GetValueNames() -contains 'FriendlyName') -and
                             ($null -ne $groupDefinition.GetValue('FriendlyName',$null))
                     }
                     if (-not $validGroup) {
-                        $planRoot.DeleteSubKeyTree($groupName,$false)
                         $removedSubgroups++
                         continue
                     }
 
-                    $retainedSubgroups++
-                    $groupKey = $planRoot.OpenSubKey($groupName,$true)
-                    if (-not $groupKey) {
-                        throw ("Could not open power-setting subgroup {0} for compatibility normalization." -f $groupName)
-                    }
                     try {
-                        $normalizedIndexes += [int](& $normalizeIndexes $groupKey)
-                        foreach ($settingName in @($groupKey.GetSubKeyNames())) {
-                            $settingDefinition = $groupDefinition.OpenSubKey($settingName,$false)
-                            try {
-                                $validSetting = $false
-                                if ($settingDefinition) {
-                                    $validSetting = ($settingDefinition.GetValueNames() -contains 'FriendlyName') -and
-                                        ($null -ne $settingDefinition.GetValue('FriendlyName',$null))
-                                }
-                                if (-not $validSetting) {
-                                    $groupKey.DeleteSubKeyTree($settingName,$false)
-                                    $removedSettings++
-                                    continue
-                                }
+                        $sourceGroup = $sourceRoot.OpenSubKey($groupName,$false)
+                    } catch {
+                        throw ("Could not read source power-plan subgroup '{0}': {1}" -f $groupName,$_.Exception.Message)
+                    }
+                    if (-not $sourceGroup) {
+                        throw ("Source power-plan subgroup '{0}' disappeared while normalizing." -f $groupName)
+                    }
+                    $destinationGroup = $destinationRoot.CreateSubKey($groupName)
+                    if (-not $destinationGroup) {
+                        throw ("Could not create normalized power-plan subgroup '{0}'." -f $groupName)
+                    }
+                    $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceGroup -Destination $destinationGroup)
+                    $retainedSubgroups++
 
-                                $retainedSettings++
-                                $settingKey = $groupKey.OpenSubKey($settingName,$true)
-                                if (-not $settingKey) {
-                                    throw ("Could not open power-setting GUID {0}\{1} for compatibility normalization." -f $groupName,$settingName)
-                                }
-                                try {
-                                    $normalizedIndexes += [int](& $normalizeIndexes $settingKey)
-                                } finally {
-                                    $settingKey.Close()
-                                }
-                            } finally {
-                                if ($settingDefinition) { $settingDefinition.Close() }
+                    foreach ($settingName in @($sourceGroup.GetSubKeyNames())) {
+                        $settingDefinition = $null
+                        $sourceSetting = $null
+                        $destinationSetting = $null
+                        try {
+                            try {
+                                $settingDefinition = $groupDefinition.OpenSubKey($settingName,$false)
+                            } catch {
+                                throw ("Could not read Windows power-setting definition '{0}\{1}': {2}" -f $groupName,$settingName,$_.Exception.Message)
                             }
+                            $validSetting = $false
+                            if ($settingDefinition) {
+                                $validSetting = ($settingDefinition.GetValueNames() -contains 'FriendlyName') -and
+                                    ($null -ne $settingDefinition.GetValue('FriendlyName',$null))
+                            }
+                            if (-not $validSetting) {
+                                $removedSettings++
+                                continue
+                            }
+
+                            try {
+                                $sourceSetting = $sourceGroup.OpenSubKey($settingName,$false)
+                            } catch {
+                                throw ("Could not read source power-plan setting '{0}\{1}': {2}" -f $groupName,$settingName,$_.Exception.Message)
+                            }
+                            if (-not $sourceSetting) {
+                                throw ("Source power-plan setting '{0}\{1}' disappeared while normalizing." -f $groupName,$settingName)
+                            }
+                            $destinationSetting = $destinationGroup.CreateSubKey($settingName)
+                            if (-not $destinationSetting) {
+                                throw ("Could not create normalized power-plan setting '{0}\{1}'." -f $groupName,$settingName)
+                            }
+                            $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceSetting -Destination $destinationSetting -IncludeChildren)
+                            $retainedSettings++
+                        } finally {
+                            if ($destinationSetting) { $destinationSetting.Close() }
+                            if ($sourceSetting) { $sourceSetting.Close() }
+                            if ($settingDefinition) { $settingDefinition.Close() }
                         }
-                    } finally {
-                        $groupKey.Close()
                     }
                 } finally {
+                    if ($destinationGroup) { $destinationGroup.Close() }
+                    if ($sourceGroup) { $sourceGroup.Close() }
                     if ($groupDefinition) { $groupDefinition.Close() }
                 }
             }
@@ -264,32 +374,57 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
             if ($retainedSubgroups -eq 0 -or $retainedSettings -eq 0) {
                 throw 'Compatibility normalization removed all usable power-setting groups or settings; refusing to import an empty plan.'
             }
-            $planRoot.Flush()
+            $destinationRoot.Flush()
+            $saveOutput = @(& $regExe save $destinationHivePath $normalizedHiveFile /y 2>&1)
+            $saveExitCode = $LASTEXITCODE
+            if ($saveExitCode -ne 0) {
+                throw ("reg.exe save failed (exit {0}) for the normalized HKCU hive: {1}" -f $saveExitCode,($saveOutput -join ' '))
+            }
+            if (-not (Test-Path -LiteralPath $normalizedHiveFile -PathType Leaf)) {
+                throw 'reg.exe save reported success but did not create the normalized power-plan hive.'
+            }
         } finally {
-            if ($planRoot) { try { $planRoot.Close() } catch {} }
+            if ($destinationRoot) { try { $destinationRoot.Close() } catch {} }
+            if ($sourceRoot) { try { $sourceRoot.Close() } catch {} }
             if ($definitionRoot) { try { $definitionRoot.Close() } catch {} }
+
+            if ($destinationCreated -and $destinationBaseKey) {
+                try {
+                    $destinationBaseKey.DeleteSubKeyTree($destinationHiveSubKey,$false)
+                } catch {
+                    Write-Warning ("Could not remove temporary HKCU power-plan staging key '{0}': {1}" -f $destinationHiveSubKey,$_.Exception.Message)
+                }
+            }
+            if ($destinationBaseKey) { try { $destinationBaseKey.Close() } catch {} }
             if ($baseKey) { try { $baseKey.Close() } catch {} }
 
             if ($loaded) {
-                $unloadOutput = @(& $regExe unload $hivePath 2>&1)
+                $unloadOutput = @(& $regExe unload $sourceHivePath 2>&1)
                 $unloadExitCode = $LASTEXITCODE
                 if ($unloadExitCode -ne 0) {
-                    throw ("reg.exe unload failed (exit {0}); the temporary hive may remain mounted at {1}: {2}" -f $unloadExitCode,$hivePath,($unloadOutput -join ' '))
+                    throw ("reg.exe unload failed (exit {0}); the temporary source hive may remain mounted at {1}: {2}" -f $unloadExitCode,$sourceHivePath,($unloadOutput -join ' '))
                 }
                 $loaded = $false
             }
         }
 
-        [IO.File]::Copy($hiveWorkingFile,$fullPath,$true)
+        $normalizedBytes = [IO.File]::ReadAllBytes($normalizedHiveFile)
+        if ($normalizedBytes.Length -lt 1024 -or [Text.Encoding]::ASCII.GetString($normalizedBytes,0,4) -ne 'regf') {
+            throw 'The normalized power-plan hive failed its post-write validation.'
+        }
+        [IO.File]::Copy($normalizedHiveFile,$fullPath,$true)
     } finally {
         if (-not $loaded -and (Test-Path -LiteralPath $hiveWorkingFile -PathType Leaf)) {
             Remove-Item -LiteralPath $hiveWorkingFile -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path -LiteralPath $normalizedHiveFile -PathType Leaf) {
+            Remove-Item -LiteralPath $normalizedHiveFile -Force -ErrorAction SilentlyContinue
         }
     }
 
     $normalizedBytes = [IO.File]::ReadAllBytes($fullPath)
     if ($normalizedBytes.Length -lt 1024 -or [Text.Encoding]::ASCII.GetString($normalizedBytes,0,4) -ne 'regf') {
-        throw 'The normalized power-plan hive failed its post-write validation.'
+        throw 'The normalized power-plan hive failed its final validation.'
     }
 
     return [pscustomobject]@{
