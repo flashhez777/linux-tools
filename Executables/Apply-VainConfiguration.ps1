@@ -580,6 +580,7 @@ $powerPlanGuidMarker = Join-Path $powerPlanImportDirectory 'active-vain-guid.txt
 $powerPlanBackup = Join-Path $powerPlanBackupDirectory ('vain-before-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.pow')
 $hadExistingVainPlan = $false
 $existingVainPlanRemoved = $false
+$importAttempted = $false
 $backupCreated = $false
 $previousActiveGuid = $null
 $rollbackActiveGuid = $null
@@ -749,6 +750,7 @@ if (Test-Path -LiteralPath $powerPlan) {
             throw ("The previous VAIN power scheme {0} is still present after the delete command; refusing to create a duplicate." -f $existingVainGuid)
         }
 
+        $importAttempted = $true
         $importResult = Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanImportFile -RequestedGuid $requestedPowerGuid -ExistingGuids $schemeGuidsBeforeImport
         $powerGuid = [string]$importResult.Guid
         $createdPowerGuids = @($importResult.CreatedGuids)
@@ -796,7 +798,7 @@ if (Test-Path -LiteralPath $powerPlan) {
         # Compare against the immediately-before-import list. Roll back only schemes
         # created by this invocation; never delete unrelated/Balanced/OEM plans.
         try {
-            if ($existingVainPlanRemoved -or -not $hadExistingVainPlan) {
+            if ($existingVainPlanRemoved -or $importAttempted) {
                 $currentSchemes = @(& $powerCfgPath /list 2>&1)
                 $currentListExitCode = $LASTEXITCODE
                 if ($currentListExitCode -ne 0) {
