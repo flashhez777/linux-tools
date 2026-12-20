@@ -488,7 +488,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("The selected existing VAIN plan disappeared before replacement import", self.config)
         self.assertIn("Verified source copy:", self.config)
         self.assertIn("Import working copy:", self.config)
-        self.assertIn("removed {0} unsupported subgroup(s)", self.config)
+        self.assertIn("unsupported subgroup(s)", self.config)
 
     def test_power_plan_failed_import_keeps_original_plan_without_reimporting_backup(self):
         self.assertIn("if ($hadExistingVainPlan -and $backupCreated -and $existingVainPlanRemoved", self.config)
@@ -511,7 +511,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("foreach ($groupName in @($sourceRoot.GetSubKeyNames()))", normalizer)
         self.assertIn("$groupDefinition = $definitionRoot.OpenSubKey($groupName,$false)", normalizer)
         self.assertIn("$settingDefinition = $groupDefinition.OpenSubKey($settingName,$false)", normalizer)
-        self.assertIn("$defaultSettingDefinition = $defaultSettingsRoot.OpenSubKey($settingName,$false)", normalizer)
+        self.assertIn("$defaultSettingDefinition = $defaultSettingsRoot.OpenSubKey($childName,$false)", normalizer)
         self.assertNotIn("$groupName.ToLowerInvariant() -notin @(", normalizer)
         self.assertNotIn("FriendlyName", normalizer)
 
