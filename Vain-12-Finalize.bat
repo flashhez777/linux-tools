@@ -25,7 +25,7 @@ if errorlevel 1 (
 )
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=c09d9b2b4243c3d60c62433cd3c2a610773525ac"
+set "ASSET_COMMIT=c2f898e94f8eb1cfd0fb4182f92f2804ee445048"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
@@ -46,8 +46,8 @@ set "CONNECTIVITY_HELPER=%ASSET_DIR%\Disable-VainConnectivity.ps1"
 set "PROFILE_VERIFY_HELPER=%ASSET_DIR%\Verify-VainPlaybookProfiles.ps1"
 set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
 set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
-set "CONFIG_HELPER_GIT_SHA1=2c483998c25b2b80667ef40b10d72b353a3d2996"
-set "GAMING_PROFILE_HELPER_GIT_SHA1=ff2de05d005452118f9dba398c62d79a80fe617c"
+set "CONFIG_HELPER_GIT_SHA1=700d3568c71616cec70c36e88e67bf47f6ca1c09"
+set "GAMING_PROFILE_HELPER_GIT_SHA1=365da01b2d899ccfa0b13df33321e25b567c1fce"
 set "TIMER_HELPER_GIT_SHA1=be773b78721f086a4f5a0835a387457a975d87a6"
 set "MEMDRAIN_HELPER_GIT_SHA1=907e2f598d3f573668a6815864fb0dc3881ea532"
 set "KERNEL_SYMBOLS_GIT_SHA1=b4aae4833a0f96e80cb8af6eb72ce2bd277a8053"
@@ -336,7 +336,7 @@ start "" /wait "%UPDATER_FILE%" /silent
 :: Apply the state-backed VAIN gaming profile, Thread Director rules and scheduled tools.
 echo.
 echo [12/18] Applying VAIN Governor, Thread Director and calibrated timer profile...
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%GAMING_PROFILE_HELPER%"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%GAMING_PROFILE_HELPER%" -DisableHyperV -DisableWindowsSearch -ForceGamingCpuPolicy
 if errorlevel 1 (
     echo [ERROR] VAIN gaming profile could not be applied or verified.
     echo [INFO] Roll back with Apply-VainGamingProfile.ps1 -Restore from an elevated PowerShell session.
