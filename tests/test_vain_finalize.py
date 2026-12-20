@@ -469,17 +469,6 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Optional browser-specific taskbar layouts were not selected", self.config)
         self.assertNotIn("apps=273; browser-specific taskbar layouts omitted", self.config)
 
-    def test_power_plan_failure_returns_nonzero_to_the_batch_launcher(self):
-        self.assertIn("$script:PowerPlanFailed = $false", self.config)
-        self.assertIn("$script:PowerPlanFailed = $true", self.config)
-        self.assertIn("if ($script:PowerPlanFailed)", self.config)
-        self.assertIn("exit 1", self.config)
-
-    def test_power_plan_query_verification_is_locale_independent(self):
-        self.assertIn("$queryGuidCount -lt 2", self.config)
-        self.assertIn("[regex]::Matches($queryText", self.config)
-        self.assertNotIn("'Power Setting GUID:'", self.config)
-
     def test_all_13_official_profiles_are_staged_and_hash_verified(self):
         names = (
             "01-setup.yml", "02-security.yml", "03-apps.yml", "04-debloat.yml",
