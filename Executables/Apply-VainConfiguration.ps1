@@ -482,15 +482,9 @@ function Get-VainPowerSchemeGuids {
     return @($entries | ForEach-Object { $_.Guid } | Select-Object -Unique)
 }
 
-# Import with the desired GUID first. Some Windows builds register the scheme
-# with a generated GUID instead; identify the unique scheme added by this call
-# from the before/after list rather than assuming the requested GUID won.
-# If the explicit-GUID call reports success but creates no visible scheme,
-# retry once with Windows' documented auto-GUID behavior.
-# The GUID is intentionally omitted: Windows generates a unique
-# scheme GUID, avoiding ERROR_ALREADY_EXISTS when an older VAIN plan remains
-# registered under the legacy fixed GUID. The actual GUID is recovered by
-# comparing powercfg /list before and after the import.
+# Always omit the optional import GUID so Windows creates a unique scheme identity.
+# Prefer the GUID printed by successful /import output because /list can lag;
+# only fall back to a before/after /list comparison when that output omits it.
 # Windows normally prints the assigned scheme GUID in its successful import output.
 # Prefer that authoritative value: powercfg /list can briefly lag behind /import.
 # Use the before/after list comparison only as a fallback for output that omits it.
