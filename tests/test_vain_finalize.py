@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 README_FILE = ROOT / "README.md"
 BAT = ROOT / "Vain-12-Finalize.bat"
+MAXPERF_BAT = ROOT / "Flash-Vain-MaxPerformance.bat"
 CONFIG_PS = ROOT / "Executables" / "Apply-VainConfiguration.ps1"
 APPS_PS = ROOT / "Executables" / "Install-VainCommonApps.ps1"
 NPP_INSTALLER = ROOT / "Executables" / "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat"
@@ -23,6 +24,7 @@ class VainFinalizeContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.readme = README_FILE.read_text(encoding="utf-8")
         cls.bat = BAT.read_text(encoding="utf-8")
+        cls.maxperformance = MAXPERF_BAT.read_text(encoding="utf-8")
         cls.config = CONFIG_PS.read_text(encoding="utf-8")
         cls.apps = APPS_PS.read_text(encoding="utf-8")
         cls.npp = NPP_INSTALLER.read_text(encoding="utf-8")
@@ -902,6 +904,63 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("ZwSetTimerResolution", self.timer)
         self.assertNotIn("msr_write", self.timer)
         self.assertNotIn("PawnIO", self.timer)
+
+
+    def test_legacy_max_performance_entrypoint_is_a_short_ame_free_dispatcher(self):
+        self.assertLessEqual(len(self.maxperformance.splitlines()), 120)
+        self.assertIn('call "%~dp0Vain-12-Finalize.bat"', self.maxperformance)
+        self.assertIn("choice /c 123", self.maxperformance)
+        for token in ("AMEWizard.exe", "AME Wizard.exe", ".apbx", "playbook.conf"):
+            self.assertNotIn(token, self.maxperformance)
+
+    def test_legacy_max_performance_entrypoint_contains_no_untracked_destructive_profile(self):
+        forbidden = (
+            "Remove-AppxPackage",
+            "Remove-AppxProvisionedPackage",
+            "schtasks.exe /Change",
+            "schtasks /Change",
+            "takeown /f",
+            "icacls ",
+            "DISM.exe /Online /Disable-Feature",
+            "sc.exe config luafv",
+            "SecurityLayer",
+            "UserAuthentication",
+            "EnableLUA",
+            "Windows Defender\\",
+            "WdFilter",
+        )
+        for token in forbidden:
+            self.assertNotIn(token.lower(), self.maxperformance.lower(), token)
+
+    def test_legacy_max_performance_restore_menu_uses_both_snapshot_backed_helpers(self):
+        gaming = r'-File "%~dp0Executables\Apply-VainGamingProfile.ps1" -Restore'
+        connectivity = r'-File "%~dp0Executables\Disable-VainConnectivity.ps1" -Restore'
+        self.assertIn(gaming, self.maxperformance)
+        self.assertIn(connectivity, self.maxperformance)
+        self.assertLess(self.maxperformance.index(gaming), self.maxperformance.index(connectivity))
+        self.assertIn('set "VAIN_RESTORE_FAILED=0"', self.maxperformance)
+        self.assertIn('if errorlevel 1 set "VAIN_RESTORE_FAILED=1"', self.maxperformance)
+        self.assertIn("This restore covers only the saved gaming and connectivity snapshots.", self.maxperformance)
+
+    def test_legacy_max_performance_launcher_elevation_waits_and_propagates_exit_code(self):
+        self.assertIn("-Wait -PassThru", self.maxperformance)
+        self.assertIn("exit $p.ExitCode", self.maxperformance)
+        self.assertIn('exit /b %VAIN_ELEVATED_EXIT%', self.maxperformance)
+        self.assertIn("VAIN_LAUNCHER=%~f0", self.maxperformance)
+        self.assertIn("VAIN_LAUNCHER_DIR=%~dp0", self.maxperformance)
+
+    def test_legacy_max_performance_apply_warns_about_network_cutoff_and_propagates_status(self):
+        self.assertIn("The final connectivity stage can disable Wi-Fi, Bluetooth, cellular and VPN connectivity.", self.maxperformance)
+        self.assertIn('call "%~dp0Vain-12-Finalize.bat"', self.maxperformance)
+        self.assertIn('set "VAIN_APPLY_EXIT=%ERRORLEVEL%"', self.maxperformance)
+        self.assertIn("%VAIN_APPLY_EXIT%", self.maxperformance)
+
+    def test_readme_documents_single_guided_ame_free_vain_entrypoint_and_restore_limits(self):
+        self.assertIn("Guided AME-free VAIN entry point", self.readme)
+        self.assertIn("Flash-Vain-MaxPerformance.bat", self.readme)
+        self.assertIn("preserves Windows servicing, Defender, UAC", self.readme)
+        self.assertIn("does not mass-disable Windows scheduled tasks", self.readme)
+        self.assertIn("It restores only those saved gaming and connectivity snapshots", self.readme)
 
 if __name__ == "__main__":
     unittest.main()
