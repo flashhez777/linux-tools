@@ -259,7 +259,13 @@ if (Test-Path -LiteralPath $powerPlan -PathType Leaf) {
                     $existingVainGuid = [string]$vainCandidates[0].Guid
                     Write-Host ("Previous VAIN scheme identified: {0} ({1})" -f $existingVainGuid,$vainCandidates[0].Name)
                 } elseif ($vainCandidates.Count -gt 1) {
-                    Write-Warning ("Multiple previous VAIN plans found; preserving them because their ownership is ambiguous: {0}" -f (($vainCandidates | ForEach-Object { $_.Guid }) -join ', '))
+                    $activeVainCandidates = @($vainCandidates | Where-Object { $_.Guid -eq $previousActiveGuid })
+                    if ($activeVainCandidates.Count -eq 1) {
+                        $existingVainGuid = [string]$activeVainCandidates[0].Guid
+                        Write-Host ("Previous active VAIN scheme selected from multiple candidates: {0}" -f $existingVainGuid)
+                    } else {
+                        Write-Warning ("Multiple previous VAIN plans found; preserving them because their ownership is ambiguous: {0}" -f (($vainCandidates | ForEach-Object { $_.Guid }) -join ', '))
+                    }
                 }
             }
         } else {
