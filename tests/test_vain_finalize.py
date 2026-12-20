@@ -321,17 +321,31 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
         self.assertIn("ASSET_COMMIT=33454bc8035fb0a4dd04091729f0302f7822fd12", self.bat)
         self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=0ca17b9ba0c42c2bc07c8b16da702e01e5a836c9", self.bat)
-        self.assertIn("CONFIG_HELPER_GIT_SHA1=a277d58e7cd7385a72ab0049b2a56ba77b2fe806", self.bat)
-        self.assertIn("PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259", self.bat)
-        self.assertIn("GAMING_PROFILE_HELPER_GIT_SHA1=a2f0d6fb176b339203efeb5cceb679af967827b8", self.bat)
-        self.assertIn("TIMER_HELPER_GIT_SHA1=be773b78721f086a4f5a0835a387457a975d87a6", self.bat)
-        self.assertIn("MEMDRAIN_HELPER_GIT_SHA1=907e2f598d3f573668a6815864fb0dc3881ea532", self.bat)
-        self.assertIn("KERNEL_SYMBOLS_GIT_SHA1=b4aae4833a0f96e80cb8af6eb72ce2bd277a8053", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
         self.assertIn('-AssetDirectory "%ASSET_STAGE_DIR%"', self.bat)
         self.assertIn('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"', self.bat)
-        self.assertIn("Apply-VainConfiguration.ps1", self.asset_verify)
-        self.assertIn("Verify-VainPlaybookProfiles.ps1", self.asset_verify)
+        for helper in ("Apply-VainConfiguration.ps1", "Apply-VainGamingProfile.ps1", "Disable-VainConnectivity.ps1", "Install-VainCommonApps.ps1", "Verify-VainPlaybookProfiles.ps1"):
+            self.assertIn(helper, self.asset_verify)
+        for obsolete_pin in ("CONFIG_HELPER_GIT_SHA1=", "GAMING_PROFILE_HELPER_GIT_SHA1=", "PROFILE_VERIFY_HELPER_GIT_SHA1="):
+            self.assertNotIn(obsolete_pin, self.bat)
+
+    def test_finalizer_goto_targets_are_defined_once_and_exit_codes_are_explicit(self):
+        labels = re.findall(r"(?im)^:([A-Za-z0-9_]+)\\s*$", self.bat)
+        normalized = [label.lower() for label in labels]
+        self.assertEqual(len(normalized), len(set(normalized)))
+        gotos = re.findall(r"(?im)^\\s*goto\\s+:([A-Za-z0-9_]+)", self.bat)
+        self.assertTrue(gotos)
+        self.assertEqual(set(x.lower() for x in gotos) - set(normalized), set())
+        self.assertIn("goto :VAIN_FAIL", self.bat)
+        self.assertIn("goto :VAIN_CLEANUP", self.bat)
+        self.assertIn("endlocal & exit /b %VAIN_EXIT_CODE%", self.bat)
+
+    def test_registry_association_and_vainviewer_install_failures_are_detected(self):
+        self.assertIn("$ErrorActionPreference='Stop'; $root=[Microsoft.Win32.Registry]::ClassesRoot", self.bat)
+        self.assertIn("Could not create ClassesRoot registry path", self.bat)
+        self.assertIn("$ErrorActionPreference='Stop'; $f=$env:VAIN_VIEWER_TEMP", self.bat)
+        self.assertIn("VainViewer was not present at the destination after copy.", self.bat)
+        self.assertIn("Could not set optional VAIN OEM metadata value", self.bat)
 
     def test_finalizer_propagates_child_exit_codes_and_cleans_temporary_files(self):
         self.assertIn("goto :VAIN_FAIL", self.bat)
@@ -440,7 +454,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         )
         self.assertIn("PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038", self.bat)
         self.assertIn("raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain", self.bat)
-        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%PROFILE_VERIFY_HELPER%"', self.bat)
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_STAGE_DIR%\\Verify-VainPlaybookProfiles.ps1"', self.bat)
         for name in names:
             self.assertIn(name, self.bat)
             self.assertIn(name, self.profile_verify)
