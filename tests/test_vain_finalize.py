@@ -348,6 +348,13 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("VainViewer was not present at the destination after copy.", self.bat)
         self.assertIn("Could not set optional VAIN OEM metadata value", self.bat)
 
+    def test_uac_wrapper_preserves_child_warning_and_failure_exit_codes(self):
+        self.assertIn("exit 255", self.bat)
+        self.assertIn('set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"', self.bat)
+        self.assertIn('if "%VAIN_ELEVATED_EXIT%"=="255"', self.bat)
+        self.assertIn("exit /b %VAIN_ELEVATED_EXIT%", self.bat)
+        self.assertIn("pause\nendlocal & exit /b %VAIN_EXIT_CODE%", self.bat)
+
     def test_finalizer_propagates_child_exit_codes_and_cleans_temporary_files(self):
         self.assertIn("goto :VAIN_FAIL", self.bat)
         self.assertIn(":VAIN_CLEANUP", self.bat)
