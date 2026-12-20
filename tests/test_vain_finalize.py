@@ -43,7 +43,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "7eec217a8faa3c2a02ce494523b42fbcba707cbc",
+            "Apply-VainConfiguration.ps1": "7e360f93c7dba771a3e1183f12aeedb4d0ce9ec4",
             "Apply-VainGamingProfile.ps1": "dc39a996a1a7bfeef0250218fc02077bbb4555c2",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
@@ -417,8 +417,8 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=de135773668c538ea2da5733584f29c8cb4c3490", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=ab1ccfac276011189bcaa23faed64fdc17a1b9f5", self.bat)
+        self.assertIn("ASSET_COMMIT=4bea0c8c4c3016a2449e69f1cd129c84341ba576", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=64665b81dfb70e2aee1113094ac5550d67259746", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
@@ -546,15 +546,26 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("$groupName.ToLowerInvariant() -notin @(", normalizer)
         self.assertNotIn("FriendlyName", normalizer)
 
-    def test_power_plan_normalizer_uses_source_passthrough_when_no_usable_settings_survive(self):
+    def test_power_plan_normalizer_marks_zero_compatible_settings_as_unusable(self):
         start = self.config.index("function Invoke-VainPowerPlanCompatibilityNormalization")
         end = self.config.index("Write-Host '[VAIN] Applying common VAIN Playbook registry actions", start)
         normalizer = self.config[start:end]
         self.assertIn("$usableSettingCount = $retainedSettings + $retainedDefaultSettings", normalizer)
         self.assertIn("if ($usableSettingCount -eq 0)", normalizer)
-        self.assertIn("Mode = 'SourcePassthrough'", normalizer)
-        self.assertIn("Preserving the verified VAIN .pow data byte-for-byte", normalizer)
-        self.assertNotIn("Compatibility normalization removed all usable power-setting groups or settings; refusing to import an empty plan.", normalizer)
+        self.assertIn("Mode = 'NoCompatibleSettings'", normalizer)
+        self.assertIn("No supported VAIN power-setting subgroup or direct setting matched the local Windows catalogue.", normalizer)
+        self.assertIn("DefinitionsAvailable = $true", normalizer)
+
+
+    def test_zero_compatible_power_settings_abort_before_native_import_or_scheme_changes(self):
+        normalize = self.config.index("Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile")
+        refusal = self.config.index("if ($normalization.Mode -eq 'NoCompatibleSettings')", normalize)
+        list_schemes = self.config.index("$existingSchemes = @(& $powerCfgPath /list", refusal)
+        import_plan = self.config.index("Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanImportFile", refusal)
+        self.assertLess(refusal, list_schemes)
+        self.assertLess(refusal, import_plan)
+        self.assertIn("Local Windows PowerSettings catalogue has no compatible VAIN subgroups", self.config)
+        self.assertIn("the existing power schemes were left untouched", self.config.lower())
 
     def test_power_plan_normalization_falls_back_when_system_definitions_are_unavailable(self):
         self.assertIn("$definitionCandidates = @('SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings')", self.config)
@@ -584,27 +595,27 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertLess(passthrough, temporary_hive_copy)
         self.assertIn("no temporary hklm registry mount", self.config.lower())
 
-    def test_powercfg_import_retries_only_deleted_registry_keys_and_checks_partial_imports(self):
+    def test_powercfg_key_deleted_is_not_retried_and_checks_partial_imports(self):
         start = self.config.index("function Invoke-VainPowerSchemeImport")
         end = self.config.index("$powerPlan = Join-Path", start)
         importer = self.config[start:end]
-        self.assertIn("$maxImportAttempts = 3", importer)
+        self.assertIn("$importAttemptCount = 1", importer)
         self.assertIn("0x0*3fa|ERROR_KEY_DELETED|marked for deletion", importer)
-        self.assertIn("if (-not $isRegistryKeyDeleted -or $attempt -ge $maxImportAttempts) { break }", importer)
         self.assertIn("$partialGuids = @(Get-VainPowerSchemeGuids -Lines $postFailureSchemes |", importer)
         self.assertIn("if ($partialGuids.Count -gt 0)", importer)
-        self.assertLess(importer.index("if ($partialGuids.Count -gt 0)"), importer.index("Start-Sleep -Milliseconds"))
-
         self.assertIn("if ($postFailureListExitCode -ne 0)", importer)
         self.assertIn("skipping automatic retry because a partial import cannot be ruled out", importer.lower())
-        self.assertLess(importer.index("if ($postFailureListExitCode -ne 0)"), importer.index("$partialGuids ="))
+        self.assertIn("The registry key is already marked for deletion; retrying cannot revive it.", importer)
         self.assertIn("$PowerCfgPath /import $FilePath 2>&1", importer)
+        failure_section = importer[:importer.index("$importText = $importOutput -join ' '")]
+        self.assertNotIn("$maxImportAttempts = 3", failure_section)
+        self.assertNotIn("Start-Sleep -Milliseconds", failure_section)
         self.assertNotIn("$PowerCfgPath /import $FilePath $RequestedGuid", importer)
 
     def test_powercfg_deleted_key_failure_reports_recovery_without_rewriting_system_keys(self):
         self.assertIn("ERROR_KEY_DELETED (Win32 1018)", self.config)
         self.assertIn("will not recreate or overwrite Windows power-scheme registry keys", self.config)
-        self.assertIn("reboot to release outstanding registry handles", self.config)
+        self.assertIn("reboot to release outstanding handles", self.config)
 
     def test_power_plan_import_uses_verified_programdata_copy_and_native_powercfg(self):
         self.assertIn("Is64BitOperatingSystem", self.config)
