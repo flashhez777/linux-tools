@@ -130,6 +130,26 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$importExitCode = $LASTEXITCODE", self.config)
         self.assertIn("powercfg /import failed with exit code", self.config)
 
+    def test_power_plan_import_uses_the_actual_new_guid_reported_by_windows(self):
+        self.assertIn("function Get-VainPowerSchemeGuids", self.config)
+        self.assertIn("$requestedPowerGuid = $powerGuid", self.config)
+        self.assertIn("$schemeGuidsBeforeImport = @(Get-VainPowerSchemeGuids", self.config)
+        self.assertIn("$createdPowerGuids = @($importedGuids | Where-Object { $schemeGuidsBeforeImport -notcontains $_ })", self.config)
+        self.assertIn("if ($createdPowerGuids.Count -eq 1)", self.config)
+        self.assertIn("$powerGuid = [string]$createdPowerGuids[0]", self.config)
+        self.assertIn("Windows registered the imported VAIN plan under GUID", self.config)
+        self.assertIn("$powerCfgPath /import $powerPlanImportFile 2>&1", self.config)
+        self.assertIn("new power scheme GUID(s)", self.config)
+
+    def test_power_plan_import_rollback_deletes_only_schemes_created_by_this_run(self):
+        self.assertIn("$cleanupGuids = @($createdPowerGuids + $unexpectedCreatedGuids | Sort-Object -Unique)", self.config)
+        self.assertIn("foreach ($createdGuid in $cleanupGuids)", self.config)
+        self.assertIn("$powerCfgPath /delete $createdGuid", self.config)
+        self.assertIn("$powerCfgPath /import $powerPlanBackup $requestedPowerGuid", self.config)
+        self.assertIn("The restored VAIN power-plan GUID is absent from powercfg /list", self.config)
+        self.assertNotIn("$powerCfgPath /delete $powerGuid 2>&1 | Out-Null", self.config)
+
+
 
 
 
