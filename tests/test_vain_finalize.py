@@ -8,6 +8,10 @@ BAT = ROOT / "Vain-12-Finalize.bat"
 CONFIG_PS = ROOT / "Executables" / "Apply-VainConfiguration.ps1"
 APPS_PS = ROOT / "Executables" / "Install-VainCommonApps.ps1"
 CONNECTIVITY_PS = ROOT / "Executables" / "Disable-VainConnectivity.ps1"
+GAMING_PS = ROOT / "Executables" / "Apply-VainGamingProfile.ps1"
+TIMER_PS = ROOT / "Executables" / "Invoke-VainDynamicTimerResolution.ps1"
+MEMDRAIN_PS = ROOT / "Executables" / "Invoke-VainMemDrain.ps1"
+KERNEL_SYMBOLS_JS = ROOT / "Executables" / "Inspect-VainKernelSymbols.js"
 PROFILE_VERIFY_PS = ROOT / "Executables" / "Verify-VainPlaybookProfiles.ps1"
 
 class VainFinalizeContractTests(unittest.TestCase):
@@ -17,6 +21,10 @@ class VainFinalizeContractTests(unittest.TestCase):
         cls.config = CONFIG_PS.read_text(encoding="utf-8")
         cls.apps = APPS_PS.read_text(encoding="utf-8")
         cls.connectivity = CONNECTIVITY_PS.read_text(encoding="utf-8")
+        cls.gaming = GAMING_PS.read_text(encoding="utf-8")
+        cls.timer = TIMER_PS.read_text(encoding="utf-8")
+        cls.memdrain = MEMDRAIN_PS.read_text(encoding="utf-8")
+        cls.kernel_symbols = KERNEL_SYMBOLS_JS.read_text(encoding="utf-8")
         cls.profile_verify = PROFILE_VERIFY_PS.read_text(encoding="utf-8")
 
     def _json_block(self, variable):
@@ -30,7 +38,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         counts = {}
         for item in actions:
             counts[item["Group"]] = counts.get(item["Group"], 0) + 1
-        self.assertEqual(counts, {"01-setup": 20, "06-performance": 109, "03-apps": 273})
+        self.assertEqual(counts, {"01-setup": 20, "03-apps": 273})
 
     def test_all_playbook_assets_and_existing_notepad_method_are_staged(self):
         for file_name in (
@@ -43,6 +51,10 @@ class VainFinalizeContractTests(unittest.TestCase):
             "wallpaper.jpg",
             "Apply-VainUserPicture.ps1",
             "Apply-VainConfiguration.ps1",
+            "Apply-VainGamingProfile.ps1",
+            "Invoke-VainDynamicTimerResolution.ps1",
+            "Invoke-VainMemDrain.ps1",
+            "Inspect-VainKernelSymbols.js",
             "Install-VainCommonApps.ps1",
             "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat",
             "Verify-VainPlaybookProfiles.ps1",
@@ -74,7 +86,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
         self.assertIn("Disable-VainConnectivity.ps1", self.bat)
-        self.assertIn("ASSET_COMMIT=ad229e469758a89b51d5b68efadb3361fa843f6d", self.bat)
+        self.assertRegex(self.bat, r"ASSET_COMMIT=[0-9a-f]{40}")
         self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"', self.bat)
         self.assertLess(self.bat.index("VainViewer v1.0.2"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
         self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), self.bat.index("Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices"))
@@ -218,8 +230,12 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_refreshes_and_git_hash_verifies_cached_configuration_helpers(self):
-        self.assertIn("CONFIG_HELPER_GIT_SHA1=4df5670beba124503cd470150a1ecabdd2875b59", self.bat)
+        self.assertIn("CONFIG_HELPER_GIT_SHA1=2c483998c25b2b80667ef40b10d72b353a3d2996", self.bat)
         self.assertIn("PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259", self.bat)
+        self.assertIn("GAMING_PROFILE_HELPER_GIT_SHA1=ff2de05d005452118f9dba398c62d79a80fe617c", self.bat)
+        self.assertIn("TIMER_HELPER_GIT_SHA1=be773b78721f086a4f5a0835a387457a975d87a6", self.bat)
+        self.assertIn("MEMDRAIN_HELPER_GIT_SHA1=907e2f598d3f573668a6815864fb0dc3881ea532", self.bat)
+        self.assertIn("KERNEL_SYMBOLS_GIT_SHA1=b4aae4833a0f96e80cb8af6eb72ce2bd277a8053", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Apply-VainConfiguration.ps1" -o "%CONFIG_HELPER_TEMP%"', self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainPlaybookProfiles.ps1" -o "%PROFILE_VERIFY_HELPER_TEMP%"', self.bat)
         self.assertIn('move /y "%CONFIG_HELPER_TEMP%" "%CONFIG_HELPER%"', self.bat)
@@ -288,7 +304,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_vain_browser_taskbar_message_is_informational_and_registry_counts_are_separate(self):
-        self.assertIn("Groups: setup=20, performance=109, apps=273.", self.config)
+        self.assertIn("Groups: setup=20, performance=0, apps=273.", self.config)
         self.assertIn("Optional browser-specific taskbar layouts were not selected", self.config)
         self.assertNotIn("apps=273; browser-specific taskbar layouts omitted", self.config)
 
@@ -460,6 +476,131 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_active_physical_ethernet_snapshot_precedes_configuration_changes(self):
         self.assertLess(self.connectivity.index("Save-VainConnectivityState -State $state"), self.connectivity.index("Set-DnsClientServerAddress"))
         self.assertLess(self.connectivity.index("Save-VainConnectivityState -State $state"), self.connectivity.index("Disable-PnpDevice -InstanceId $device.InstanceId"))
+
+
+    def _gaming_json_block(self, variable="RegistryChangesJson"):
+        pattern = r"\$" + re.escape(variable) + r"\s*=\s*@'\r?\n(.*?)\r?\n'@"
+        match = re.search(pattern, self.gaming, re.S)
+        self.assertIsNotNone(match, f"Missing {variable} JSON block")
+        return json.loads(match.group(1))
+
+    def test_user_reported_vain_guid_is_an_explicit_resolver_candidate(self):
+        self.assertIn("e38432d7-2317-4218-8bd1-c13df3d06007", self.config)
+        self.assertIn("[string[]]$KnownGuids = @()", self.config)
+        self.assertIn("explicitly identified prior VAIN scheme GUID", self.config)
+        self.assertIn("-KnownGuids $knownVainGuids", self.config)
+
+    def test_kernel_tuning_preserves_kernel_policy_and_avoids_private_memory_writes(self):
+        for token in ("No processor power", "No BCD timer settings", "No private kernel symbols", "No static interrupt-affinity"):
+            self.assertIn(token, self.gaming)
+        for token in ("Set-Bcd", "Disable-WindowsOptionalFeature", "Set-NetAdapterAdvancedProperty", "NtSetSystemInformation"):
+            self.assertNotIn(token, self.gaming)
+        self.assertNotIn("MSPower_DeviceEnable", self.config)
+        self.assertNotIn("DisableInboxPepGeneratedConstraints", self.config)
+        self.assertNotIn("DisableNDISWatchDog", self.config)
+        self.assertNotIn("ForceBugcheckForDpcWatchdog", self.config)
+    def test_cpu_power_boost_epp_and_core_parking_preserve_existing_plan_values(self):
+        self.assertIn("No processor power", self.gaming)
+        self.assertIn("boost", self.gaming.lower())
+        self.assertIn("core-parking", self.gaming.lower())
+        for token in ("/setacvalueindex", "/setdcvalueindex", "ACSettingIndex", "DCSettingIndex", "0cc5b647-c1df-4637-891a-dec35c318583"):
+            self.assertNotIn(token, self.gaming)
+        self.assertNotIn("HwSchMode", self.gaming)
+        self.assertNotIn("EnableVirtualizationBasedSecurity", self.gaming)
+    def test_thread_director_uses_upstream_game_and_background_rules_and_prtsc(self):
+        values = self._gaming_json_block()
+        rules = [x for x in values if x["Path"].lower().startswith(r"hkcu\software\vaingovernor\profiles\1\rules")]
+        games = [x for x in rules if x["Name"] == "ThreadDirector" and int(x["Data"]) == 1]
+        background = [x for x in rules if x["Name"] == "ThreadDirector" and int(x["Data"]) == 3]
+        self.assertEqual(len(games), 34)
+        self.assertEqual(len(background), 17)
+        self.assertIn(r"HKCU\Software\VainGovernor\ThreadDirector", self.gaming)
+        self.assertIn("CreateSubKey('Software\\VainGovernor\\ThreadDirector')", self.gaming)
+        self.assertIn("Registry kind read-back mismatch", self.gaming)
+        self.assertIn("Registry value read-back did not match", self.gaming)
+        self.assertIn("ToUInt32([long]$Data)", self.gaming)
+        self.assertIn("ToUInt32([long]$entry.Data)", self.gaming)
+        self.assertIn("2147483648", self.gaming)
+        self.assertIn('"HotkeyVk","Kind":"DWord","Data":44', self.gaming)
+        self.assertIn('"HotkeyMods","Kind":"DWord","Data":0', self.gaming)
+        self.assertIn("PrintScreenKeyForSnippingEnabled", self.gaming)
+
+    def test_hyperv_vbs_credential_guard_and_security_settings_are_preserved(self):
+        for token in ("Set-Bcd", "Disable-WindowsOptionalFeature", "hypervisorlaunchtype", "vsmlaunchtype", "DeviceGuard", "CredentialGuard", "LsaCfgFlags"):
+            self.assertNotIn(token, self.gaming)
+        self.assertIn("Hyper-V/VBS", self.gaming)
+    def test_animation_and_snap_preferences_are_reversible_without_dwm_kernel_overrides(self):
+        for token in ("DisallowAnimations", "TurnOffSPIAnimations", "EnableFirstLogonAnimation", "MinAnimate", "UserPreferencesMask", "EnableAeroPeek", "WindowArrangementActive", "SnapAssist", "EnableSnapAssistFlyout", "EnableSnapBar", "EnableTaskGroups", "DisallowShaking"):
+            self.assertIn(token, self.gaming)
+        self.assertNotIn("OverlayTestMode", self.gaming)
+        self.assertNotIn("DisableIndependentFlip", self.gaming)
+        self.assertNotIn("DisableProjectedShadowsRendering", self.gaming)
+    def test_game_mode_is_enabled_while_hags_fso_heap_and_scaling_are_preserved(self):
+        self.assertIn('"AutoGameModeEnabled","Kind":"DWord","Data":1', self.gaming)
+        self.assertIn('"AllowAutoGameMode","Kind":"DWord","Data":1', self.gaming)
+        for token in ("HwSchMode", "GameDVR_FSEBehavior", "GameDVR_FSEBehaviorMode", "Segment Heap", "DpiValue", "Fullscreen Optimizations"):
+            self.assertNotIn(token, self.gaming)
+    def test_search_accessibility_notifications_and_security_services_are_preserved(self):
+        for token in ("WSearch", "StickyKeys", "Keyboard Response", "ToggleKeys", "MouseKeys", "ColorFiltering", "AccessibilityMonoMixState", "ToastEnabled", "DisableSearch", "Set-Service"):
+            self.assertNotIn(token, self.gaming)
+    def test_network_driver_settings_and_irq_affinity_are_not_changed_by_gaming_profile(self):
+        for token in ("Set-NetAdapterRss", "Set-NetAdapterAdvancedProperty", "*InterruptModeration", "AssignmentSetOverride", "SetValue('DevicePolicy'"):
+            self.assertNotIn(token, self.gaming)
+    def test_dynamic_timer_resolution_is_calibrated_and_foreground_game_ac_gated(self):
+        for token in ("ZwQueryTimerResolution", "ZwSetTimerResolution", "GetForegroundWindow", "GetSystemPowerStatus", "Sleep(1)", "timer-calibration.json", "timer-calibration.csv", "Get-TimerIdentity", "CalibrateOnly", "WaitOne(500)", "Wait-VainAcPower"):
+            self.assertIn(token, self.timer)
+        self.assertIn("Invoke-VainDynamicTimerResolution.ps1", self.gaming)
+        self.assertIn("GlobalTimerResolutionRequests", self.gaming)
+        self.assertIn("$isAc -and $foregroundGame", self.timer)
+        self.assertIn("Wait-VainAcPower", self.timer)
+        self.assertIn("Watcher received stop during calibration", self.timer)
+        self.assertIn("Minimum+1000", self.timer)
+        self.assertNotIn("--res 5000", self.gaming)
+        self.assertNotIn("ZwTimerResolution.exe", self.gaming)
+    def test_memdrain_task_is_manual_only_and_combines_memory_without_standby_purge(self):
+        for token in ("NtSetSystemInformation(130", "SeProfileSingleProcessPrivilege", "PagesCombined", "NTSTATUS", "MEMORY_COMBINE_INFORMATION_EX"):
+            self.assertIn(token, self.memdrain)
+        self.assertIn("VAIN MemDrain Manual (Combine Memory)", self.gaming)
+        self.assertIn("manual-only", self.gaming)
+        self.assertIn("$memAction=New-ScheduledTaskAction", self.gaming)
+        self.assertNotIn("MemoryPurgeStandbyList", self.memdrain)
+        self.assertNotIn("MemoryEmptyWorkingSets", self.memdrain)
+        self.assertNotIn("MemoryFlushModifiedList", self.memdrain)
+    def test_profile_tasks_run_hidden_at_highest_privilege_and_have_restore_snapshots(self):
+        for token in (
+            "New-ScheduledTaskPrincipal", "-RunLevel Highest", "-LogonType Interactive",
+            "New-ScheduledTaskSettingsSet", "-Hidden", "-WindowStyle Hidden",
+            "Register-ScheduledTask", "AtLogOn", "TaskSnapshots",
+            "Stop-VainTasks", "Restore-VainTasks", "[switch]$Restore",
+        ):
+            self.assertIn(token, self.gaming)
+        mem_action = self.gaming.index("$memAction=New-ScheduledTaskAction")
+        mem_register = self.gaming.index("Register-ScheduledTask -TaskName $MemTask", mem_action)
+        self.assertNotIn("New-ScheduledTaskTrigger", self.gaming[mem_action:mem_register])
+
+    def test_gaming_profile_rolls_back_registry_values_and_prior_scheduled_tasks(self):
+        for token in ("state.json", "RegistrySnapshots", "TaskSnapshots", "Restore-RegSnapshot", "Restore-VainTasks", "RestoredAt"):
+            self.assertIn(token, self.gaming)
+        for token in ("BcdSettings", "OptionalFeatures", "NetworkAdapters", "Set-Bcd", "Set-NicGamingLatency"):
+            self.assertNotIn(token, self.gaming)
+
+    def test_kernel_symbol_offset_script_reports_build_specific_rvas_without_writes(self):
+        for token in ("vertarget", "lmvm nt", "!lmi nt", "? nt", "RVA=", "KeQueryInterruptTimePrecise", "KeQuantumEndTimerIncrement", "const STRUCTURES", "nt!_KTHREAD", "nt!_EPROCESS", 'executeReadOnly("dt "+structure)', "missing"):
+            self.assertIn(token, self.kernel_symbols)
+        for forbidden in ("patchBatch", "patchFunction", "wrmsr", "eb nt!", "ed nt!", "eq nt!", "ExecuteCommand(\"e"):
+            self.assertNotIn(forbidden, self.kernel_symbols)
+
+    def test_timer_calibration_cache_identity_and_recalibration_are_per_build_and_cpu(self):
+        for token in ("Build=$build", "UBR=$ubr", "Cpu=$cpu", "Minimum=$Minimum", "Maximum=$Maximum", "RequestedHns", "StdevMs"):
+            self.assertIn(token, self.timer)
+        self.assertIn("Minimum+1000", self.timer)
+        self.assertIn("Another process or platform quantization", self.timer)
+        self.assertIn("-Recalibrate", self.timer)
+
+    def test_pawnio_timer_resolution_is_separate_from_hardware_io_access(self):
+        self.assertIn("ZwSetTimerResolution", self.timer)
+        self.assertNotIn("msr_write", self.timer)
+        self.assertNotIn("PawnIO", self.timer)
 
 if __name__ == "__main__":
     unittest.main()

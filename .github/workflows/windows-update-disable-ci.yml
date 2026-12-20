@@ -43,7 +43,13 @@ jobs:
         run: |
           $files = @(
             "WindowsUpdateDisablePolicyEngine.ps1",
-            "Audit-Windows-Update-Components.ps1"
+            "Audit-Windows-Update-Components.ps1",
+            "Executables/Apply-VainConfiguration.ps1",
+            "Executables/Apply-VainGamingProfile.ps1",
+            "Executables/Invoke-VainDynamicTimerResolution.ps1",
+            "Executables/Invoke-VainMemDrain.ps1",
+            "Executables/Disable-VainConnectivity.ps1",
+            "Executables/Verify-VainPlaybookProfiles.ps1"
           )
           foreach ($file in $files) {
             $tokens = $null
@@ -59,6 +65,16 @@ jobs:
             }
             Write-Host "Parsed successfully: $file"
           }
+
+      - name: Set up Node.js for WinDbg JavaScript syntax validation
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check read-only WinDbg JavaScript syntax
+        shell: powershell
+        run: |
+          node --check Executables/Inspect-VainKernelSymbols.js
 
       - name: Run Windows Update disable contract tests
         shell: powershell

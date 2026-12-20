@@ -25,7 +25,7 @@ if errorlevel 1 (
 )
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=355bc3a170e77538477fddee372547ac4199b4d4"
+set "ASSET_COMMIT=fa47e381c163d9b81e22c56fd74fd994d405a7c8"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
@@ -38,17 +38,27 @@ set "RUNASTI_FILE=%ASSET_DIR%\RunAsTi.reg"
 set "HOSTS_FILE=%ASSET_DIR%\hosts"
 set "WALLPAPER_FILE=%ASSET_DIR%\wallpaper.jpg"
 set "CONFIG_HELPER=%ASSET_DIR%\Apply-VainConfiguration.ps1"
+set "GAMING_PROFILE_HELPER=%ASSET_DIR%\Apply-VainGamingProfile.ps1"
+set "KERNEL_SYMBOLS_FILE=%ASSET_DIR%\Inspect-VainKernelSymbols.js"
 set "COMMON_APPS_HELPER=%ASSET_DIR%\Install-VainCommonApps.ps1"
 set "NPP_INSTALLER=%ASSET_DIR%\NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat"
 set "CONNECTIVITY_HELPER=%ASSET_DIR%\Disable-VainConnectivity.ps1"
 set "PROFILE_VERIFY_HELPER=%ASSET_DIR%\Verify-VainPlaybookProfiles.ps1"
 set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
 set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
-set "CONFIG_HELPER_GIT_SHA1=d6941a8e7e8eba6cc11958cf066cccab930e814b"
+set "CONFIG_HELPER_GIT_SHA1=2c483998c25b2b80667ef40b10d72b353a3d2996"
+set "GAMING_PROFILE_HELPER_GIT_SHA1=ff2de05d005452118f9dba398c62d79a80fe617c"
+set "TIMER_HELPER_GIT_SHA1=be773b78721f086a4f5a0835a387457a975d87a6"
+set "MEMDRAIN_HELPER_GIT_SHA1=907e2f598d3f573668a6815864fb0dc3881ea532"
+set "KERNEL_SYMBOLS_GIT_SHA1=b4aae4833a0f96e80cb8af6eb72ce2bd277a8053"
 set "CONNECTIVITY_HELPER_GIT_SHA1=96f7c06150dadc057c45930fe31c34ffdec742a4"
 set "CONNECTIVITY_HELPER_TEMP=%TEMP%\Disable-VainConnectivity-%RANDOM%.ps1"
 set "PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259"
 set "CONFIG_HELPER_TEMP=%TEMP%\Apply-VainConfiguration-%RANDOM%.ps1"
+set "GAMING_HELPER_TEMP=%TEMP%\Apply-VainGamingProfile-%RANDOM%.ps1"
+set "TIMER_HELPER_TEMP=%TEMP%\Invoke-VainDynamicTimerResolution-%RANDOM%.ps1"
+set "MEMDRAIN_HELPER_TEMP=%TEMP%\Invoke-VainMemDrain-%RANDOM%.ps1"
+set "KERNEL_SYMBOLS_TEMP=%TEMP%\Inspect-VainKernelSymbols-%RANDOM%.js"
 set "PROFILE_VERIFY_HELPER_TEMP=%TEMP%\Verify-VainPlaybookProfiles-%RANDOM%.ps1"
 set "UPDATER_URL=https://raw.githubusercontent.com/flashhez/VainTools/main/VainUpdater.exe"
 set "UPDATER_FILE=%TEMP%\VainUpdater.exe"
@@ -68,7 +78,7 @@ echo ============================================================
 echo.
 echo [1/18] Preparing VAIN assets and all 13 source profiles...
 if not exist "%ASSET_DIR%" md "%ASSET_DIR%" >nul 2>&1
-for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Disable-VainConnectivity.ps1 Verify-VainPlaybookProfiles.ps1) do (
+for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 Inspect-VainKernelSymbols.js Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Disable-VainConnectivity.ps1 Verify-VainPlaybookProfiles.ps1) do (
     if not exist "%ASSET_DIR%\%%F" (
         curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/%%F" -o "%ASSET_DIR%\%%F"
         if errorlevel 1 (
@@ -77,7 +87,7 @@ for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg h
         )
     )
 )
-for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Disable-VainConnectivity.ps1 Verify-VainPlaybookProfiles.ps1) do (
+for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 Inspect-VainKernelSymbols.js Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Disable-VainConnectivity.ps1 Verify-VainPlaybookProfiles.ps1) do (
     if not exist "%ASSET_DIR%\%%F" (
         echo [ERROR] Required VAIN asset is missing: %%F
         exit /b 1
@@ -137,6 +147,35 @@ if errorlevel 1 (
     echo [ERROR] Could not install the verified VAIN profile verifier.
     exit /b 1
 )
+
+:: Refresh and integrity-check the gaming profile, dynamic timer, MemDrain and read-only kernel symbol helpers.
+curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Apply-VainGamingProfile.ps1" -o "%GAMING_HELPER_TEMP%"
+if errorlevel 1 (echo [ERROR] Could not download VAIN gaming profile helper.& exit /b 1)
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:GAMING_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:GAMING_PROFILE_HELPER_GIT_SHA1){throw ('Apply-VainGamingProfile.ps1 Git blob SHA-1 mismatch: '+$sha)}"
+if errorlevel 1 (del /f /q "%GAMING_HELPER_TEMP%" >nul 2>&1 & echo [ERROR] Gaming helper integrity verification failed.& exit /b 1)
+move /y "%GAMING_HELPER_TEMP%" "%GAMING_PROFILE_HELPER%" >nul
+if errorlevel 1 (echo [ERROR] Could not install verified gaming helper.& exit /b 1)
+
+curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Invoke-VainDynamicTimerResolution.ps1" -o "%TIMER_HELPER_TEMP%"
+if errorlevel 1 (echo [ERROR] Could not download VAIN timer helper.& exit /b 1)
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:TIMER_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:TIMER_HELPER_GIT_SHA1){throw ('Invoke-VainDynamicTimerResolution.ps1 Git blob SHA-1 mismatch: '+$sha)}"
+if errorlevel 1 (del /f /q "%TIMER_HELPER_TEMP%" >nul 2>&1 & echo [ERROR] Timer helper integrity verification failed.& exit /b 1)
+move /y "%TIMER_HELPER_TEMP%" "%ASSET_DIR%\Invoke-VainDynamicTimerResolution.ps1" >nul
+if errorlevel 1 (echo [ERROR] Could not install verified timer helper.& exit /b 1)
+
+curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Invoke-VainMemDrain.ps1" -o "%MEMDRAIN_HELPER_TEMP%"
+if errorlevel 1 (echo [ERROR] Could not download VAIN MemDrain helper.& exit /b 1)
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:MEMDRAIN_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:MEMDRAIN_HELPER_GIT_SHA1){throw ('Invoke-VainMemDrain.ps1 Git blob SHA-1 mismatch: '+$sha)}"
+if errorlevel 1 (del /f /q "%MEMDRAIN_HELPER_TEMP%" >nul 2>&1 & echo [ERROR] MemDrain helper integrity verification failed.& exit /b 1)
+move /y "%MEMDRAIN_HELPER_TEMP%" "%ASSET_DIR%\Invoke-VainMemDrain.ps1" >nul
+if errorlevel 1 (echo [ERROR] Could not install verified MemDrain helper.& exit /b 1)
+
+curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Inspect-VainKernelSymbols.js" -o "%KERNEL_SYMBOLS_TEMP%"
+if errorlevel 1 (echo [ERROR] Could not download read-only kernel symbol helper.& exit /b 1)
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:KERNEL_SYMBOLS_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:KERNEL_SYMBOLS_GIT_SHA1){throw ('Inspect-VainKernelSymbols.js Git blob SHA-1 mismatch: '+$sha)}"
+if errorlevel 1 (del /f /q "%KERNEL_SYMBOLS_TEMP%" >nul 2>&1 & echo [ERROR] Kernel symbol helper integrity verification failed.& exit /b 1)
+move /y "%KERNEL_SYMBOLS_TEMP%" "%KERNEL_SYMBOLS_FILE%" >nul
+if errorlevel 1 (echo [ERROR] Could not install verified kernel symbol helper.& exit /b 1)
 
 :: Fetch every official profile from the immutable VAIN Playbook revision.
 :: The upstream licence does not permit this repository to mirror the YAML files.
@@ -280,10 +319,9 @@ lodctr.exe /r
 lodctr.exe /r
 winmgmt.exe /resyncperf
 
-:: Disable PrintScreen Snipping shortcut
+:: Print Screen ownership is configured and snapshotted by the VAIN gaming profile in stage 12.
 echo.
-echo [10/18] Applying keyboard setting...
-reg.exe add "HKCU\Control Panel\Keyboard" /v "PrintScreenKeyForSnippingEnabled" /t REG_DWORD /d 0 /f >nul
+echo [10/18] Preparing Print Screen capture ownership for Vain Tools (applied with rollback in stage 12)...
 
 :: Install Vain Tools
 echo.
@@ -295,154 +333,16 @@ if errorlevel 1 (
 )
 start "" /wait "%UPDATER_FILE%" /silent
 
-:: Configure Vain Governor - disable boosting for listed background/system processes
+:: Apply the state-backed VAIN gaming profile, Thread Director rules and scheduled tools.
 echo.
-echo [12/18] Applying Vain Governor process rules...
-for %%P in (
-    "ApplicationFrameHost.exe"
-    "audiodg.exe"
-    "ctfmon.exe"
-    "Discord.exe"
-    "dllhost.exe"
-    "dwm.exe"
-    "EABackgroundService.exe"
-    "EACefSubProcess.exe"
-    "EADesktop.exe"
-    "EALocalHostSvc.exe"
-    "explorer.exe"
-    "fontdrvhost.exe"
-    "GameInputRedistService.exe"
-    "GameInputSvc.exe"
-    "gamingservices.exe"
-    "gamingservicesnet.exe"
-    "lsass.exe"
-    "msedgewebview2.exe"
-    "MSIAfterburner.exe"
-    "NVDisplay.Container.exe"
-    "NVIDIA Overlay.exe"
-    "PerfWatson2.exe"
-    "rundll32.exe"
-    "RuntimeBroker.exe"
-    "SearchHost.exe"
-    "sihost.exe"
-    "ShellExperienceHost.exe"
-    "ShellHost.exe"
-    "StartMenu.exe"
-    "steam.exe"
-    "steamservice.exe"
-    "steamwebhelper.exe"
-    "svchost.exe"
-    "taskhostw.exe"
-    "Vain Tools.exe"
-    "Vain Governor.exe"
-    "winlogon.exe"
-    "winws.exe"
-    "WMIADAP.exe"
-    "WmiPrvSE.exe"
-) do reg.exe add "HKCU\Software\VainGovernor\Profiles\1\Rules\%%~P" /v "BoostEnabled" /t REG_DWORD /d 0 /f >nul
-
-:: DWM thread priorities
-reg.exe add "HKCU\Software\VainGovernor\Profiles\1\Rules\dwm.exe\Threads\0" /v "MatchDescription" /t REG_SZ /d "DWM Kernel Sensor Thread" /f >nul
-reg.exe add "HKCU\Software\VainGovernor\Profiles\1\Rules\dwm.exe\Threads\0" /v "Priority" /t REG_DWORD /d 15 /f >nul
-reg.exe add "HKCU\Software\VainGovernor\Profiles\1\Rules\dwm.exe\Threads\1" /v "MatchDescription" /t REG_SZ /d "DWM Master Input Thread" /f >nul
-reg.exe add "HKCU\Software\VainGovernor\Profiles\1\Rules\dwm.exe\Threads\1" /v "Priority" /t REG_DWORD /d 15 /f >nul
-
-:: Thread Director: games (1 = Game)
-for %%P in (
-    "aces.exe"
-    "AimLab_tb.exe"
-    "BF2042.exe"
-    "bf6.exe"
-    "cod.exe"
-    "cs2.exe"
-    "deadlock.exe"
-    "DeltaForceClient-Win64-Shipping.exe"
-    "Discovery.exe"
-    "dota2.exe"
-    "EscapeFromTarkov.exe"
-    "FC26.exe"
-    "FortniteClient-Win64-Shipping.exe"
-    "FPSAimTrainer-Win64-Shipping.exe"
-    "HaloInfinite.exe"
-    "HuntGame.exe"
-    "League of Legends.exe"
-    "Marvel-Win64-Shipping.exe"
-    "osu!.exe"
-    "Overwatch.exe"
-    "PioneerGame.exe"
-    "Polaris-Win64-Shipping.exe"
-    "r5apex.exe"
-    "r5apex_dx12.exe"
-    "RainbowSix.exe"
-    "RobloxPlayerBeta.exe"
-    "RocketLeague.exe"
-    "RustClient.exe"
-    "SC2_x64.exe"
-    "StreetFighter6.exe"
-    "tf_win64.exe"
-    "TslGame.exe"
-    "VALORANT-Win64-Shipping.exe"
-    "WorldOfTanks.exe"
-) do reg.exe add "HKCU\Software\VainGovernor\Profiles\1\Rules\%%~P" /v "ThreadDirector" /t REG_DWORD /d 1 /f >nul
-
-:: Thread Director: launchers/background processes (3 = Background)
-for %%P in (
-    "Battle.net.exe"
-    "EpicGamesLauncher.exe"
-    "EpicWebHelper.exe"
-    "LeagueClient.exe"
-    "LeagueClientUx.exe"
-    "LeagueClientUxRender.exe"
-    "Riot Client.exe"
-    "RiotClientServices.exe"
-    "UbisoftConnect.exe"
-    "upc.exe"
-) do reg.exe add "HKCU\Software\VainGovernor\Profiles\1\Rules\%%~P" /v "BoostEnabled" /t REG_DWORD /d 0 /f >nul
-
-for %%P in (
-    "Battle.net.exe"
-    "EpicGamesLauncher.exe"
-    "EpicWebHelper.exe"
-    "LeagueClient.exe"
-    "LeagueClientUx.exe"
-    "LeagueClientUxRender.exe"
-    "Riot Client.exe"
-    "RiotClientServices.exe"
-    "UbisoftConnect.exe"
-    "upc.exe"
-    "EABackgroundService.exe"
-    "EACefSubProcess.exe"
-    "EADesktop.exe"
-    "EALocalHostSvc.exe"
-    "steam.exe"
-    "steamservice.exe"
-    "steamwebhelper.exe"
-) do reg.exe add "HKCU\Software\VainGovernor\Profiles\1\Rules\%%~P" /v "ThreadDirector" /t REG_DWORD /d 3 /f >nul
-
-:: Vain Tools settings
-reg.exe add "HKCU\Software\VainTools\Misc" /v "DwmMmcss" /t REG_DWORD /d 1 /f >nul
-reg.exe add "HKCU\Software\VainTools\Misc" /v "LowLatencyAudio" /t REG_DWORD /d 1 /f >nul
-
-reg.exe add "HKCU\Software\VainTools\Taskbar" /v "Enabled" /t REG_DWORD /d 1 /f >nul
-reg.exe add "HKCU\Software\VainTools\Taskbar" /v "HideSeparator" /t REG_DWORD /d 1 /f >nul
-reg.exe add "HKCU\Software\VainTools\Taskbar" /v "Color" /t REG_DWORD /d 2147483648 /f >nul
-
-reg.exe add "HKCU\Software\VainTools\Screenshots" /v "Enabled" /t REG_DWORD /d 1 /f >nul
-reg.exe add "HKCU\Software\VainTools\Screenshots" /v "SaveToFile" /t REG_DWORD /d 0 /f >nul
-reg.exe add "HKCU\Software\VainTools\Screenshots" /v "SketchMode" /t REG_DWORD /d 0 /f >nul
-reg.exe add "HKCU\Software\VainTools\Screenshots" /v "HotkeyVk" /t REG_DWORD /d 83 /f >nul
-reg.exe add "HKCU\Software\VainTools\Screenshots" /v "HotkeyMods" /t REG_DWORD /d 12 /f >nul
-
-reg.exe add "HKCU\Software\VainTools\Start" /v "Enabled" /t REG_DWORD /d 1 /f >nul
-reg.exe add "HKCU\Software\VainTools\Start" /v "PowerOpen" /t REG_DWORD /d 1 /f >nul
-
-reg.exe add "HKCU\Software\VainTools\Theme" /v "Palette" /t REG_DWORD /d 0 /f >nul
-reg.exe add "HKCU\Software\VainTools\Windows" /v "Enabled" /t REG_DWORD /d 1 /f >nul
-reg.exe add "HKCU\Software\VainGovernor" /v "SelectedProfile" /t REG_DWORD /d 1 /f >nul
-reg.exe add "HKCU\Software\VainToolbox" /v "Theme" /t REG_DWORD /d 2 /f >nul
-reg.exe add "HKCU\Software\VainGovernor\Settings" /v "Theme" /t REG_DWORD /d 0 /f >nul
-reg.exe add "HKCU\Software\VainGovernor\Settings" /v "GuiRefreshMs" /t REG_DWORD /d 400 /f >nul
-reg.exe add "HKCU\Software\VainGovernor\Settings" /v "TrayRefreshMs" /t REG_DWORD /d 3000 /f >nul
+echo [12/18] Applying VAIN Governor, Thread Director and calibrated timer profile...
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%GAMING_PROFILE_HELPER%"
+if errorlevel 1 (
+    echo [ERROR] VAIN gaming profile could not be applied or verified.
+    echo [INFO] Roll back with Apply-VainGamingProfile.ps1 -Restore from an elevated PowerShell session.
+    pause
+    exit /b 1
+)
 
 :: Download VainViewer v1.0.2 and verify the publisher-provided release SHA-256.
 echo.
