@@ -3,11 +3,11 @@ SetLocal EnableDelayedExpansion
 
 REM Settings
 REM Set Interface=Ethernet
-REM Set IP=192.168.1.101
+REM Set IP=192.168.1.200
 REM Set Mask=255.255.255.0
 REM Set Gateway=192.168.1.1
-Set DNS1=86.54.11.11
-Set DNS2=86.54.11.211
+Set DNS1=94.140.14.15
+Set DNS2=94.140.15.16
 
 REM Calculate Any Settings Not Provided Above
 If "%INTERFACE%"=="" For /F "Tokens=3,*" %%I In ('Netsh Int Show Interface ^| Find "Connected"') Do Set Interface=%%J
