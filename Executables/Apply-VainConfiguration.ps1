@@ -487,7 +487,7 @@ function Get-VainPowerSchemeGuids {
 # from the before/after list rather than assuming the requested GUID won.
 # If the explicit-GUID call reports success but creates no visible scheme,
 # retry once with Windows' documented auto-GUID behavior.
-# Always omit the optional GUID argument. Windows then generates a unique
+# The GUID is intentionally omitted: Windows generates a unique
 # scheme GUID, avoiding ERROR_ALREADY_EXISTS when an older VAIN plan remains
 # registered under the legacy fixed GUID. The actual GUID is recovered by
 # comparing powercfg /list before and after the import.
@@ -535,6 +535,7 @@ function Invoke-VainPowerSchemeImport {
 
     return [pscustomobject]@{
         Guid = $actualGuid
+        LegacyGuid = $RequestedGuid
         CreatedGuids = @($createdGuids)
         ImportOutput = @($importOutput)
         ListOutput = @($listOutput)
