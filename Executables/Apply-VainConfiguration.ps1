@@ -525,7 +525,9 @@ function Invoke-VainPowerSchemeImport {
     }
 
     if ($createdGuids.Count -ne 1) {
-        throw ("powercfg /import returned exit code 0 but the before/after scheme comparison found {0} new GUID(s). Existing GUIDs: {1}. Current GUIDs: {2}. File='{3}'; bytes={4}. Native output: {5}" -f $createdGuids.Count,($ExistingGuids -join ','),($afterGuids -join ','),$FilePath,(if (Test-Path -LiteralPath $FilePath -PathType Leaf) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }),($importOutput -join ' '))
+        $fileExists = Test-Path -LiteralPath $FilePath -PathType Leaf
+        $fileLength = if ($fileExists) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }
+        throw ("powercfg /import returned exit code 0 but the before/after scheme comparison found {0} new GUID(s). Existing GUIDs: {1}. Current GUIDs: {2}. File='{3}'; exists={4}; bytes={5}. Native output: {6}" -f $createdGuids.Count,($ExistingGuids -join ','),($afterGuids -join ','),$FilePath,$fileExists,$fileLength,($importOutput -join ' '))
     }
 
     $actualGuid = [string]$createdGuids[0]
