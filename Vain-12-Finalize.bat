@@ -493,11 +493,8 @@ if defined CLEANUP_HELPER if exist "%CLEANUP_HELPER%" (
         echo [WARNING] Cleanup helper failed its integrity check; generated VAIN artifacts were not purged.
         if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
     ) else (
-        if "%VAIN_EXIT_CODE%"=="0" (
-            powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%" -AssetDirectory "%ASSET_DIR%" -PurgeRollbackState
-        ) else (
-            powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%" -AssetDirectory "%ASSET_DIR%"
-        )
+        :: Keep the gaming/connectivity snapshots because the unified Restore menu consumes them.
+        powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%" -AssetDirectory "%ASSET_DIR%"
         if errorlevel 1 (
             echo [WARNING] Some VAIN-generated artifacts could not be removed.
             if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
@@ -508,7 +505,7 @@ if defined CLEANUP_HELPER if exist "%CLEANUP_HELPER%" (
     if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
 )
 if "%VAIN_EXIT_CODE%"=="0" (
-    echo [DONE] VAIN finalization completed. Generated VAIN logs, backup state, temporary folders and caches were removed.
+    echo [DONE] VAIN finalization completed. Generated logs, temporary files and caches were cleaned; rollback snapshots were preserved for Restore.
     echo [INFO] Runtime helper assets and the active VAIN power-plan GUID marker were preserved.
 ) else if "%VAIN_EXIT_CODE%"=="2" (
     echo [DONE] VAIN finalization completed with warnings. Temporary files and generated logs/cache were cleaned; rollback snapshots were retained.
