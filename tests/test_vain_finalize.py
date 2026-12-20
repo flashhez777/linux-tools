@@ -43,7 +43,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "781661234fbcf4585c77402ae9d5d67b1bf05c7f",
+            "Apply-VainConfiguration.ps1": "214716e51059f0593abd4d68e35cb5fbb102c55e",
             "Apply-VainGamingProfile.ps1": "dc39a996a1a7bfeef0250218fc02077bbb4555c2",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "24fb3a1c36cb30ce373342b05785a8aa91ab08b4",
@@ -407,6 +407,35 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("Local Windows PowerSettings catalogue has no compatible VAIN subgroups", self.config)
         self.assertNotIn("supported VAIN power-setting subgroup", self.config)
 
+    def test_powercfg_key_deleted_import_error_skips_cleanup_of_an_unimported_guid(self):
+        self.assertIn("$importSucceeded = $false", self.config)
+        import_call = self.config.index("$importOutput = @(& $powerCfgPath /import $powerPlanImportFile $powerGuid 2>&1)")
+        import_success = self.config.index("$importSucceeded = $true", import_call)
+        self.assertLess(import_call, import_success)
+        failure_start = self.config.index("if ($importSucceeded -and $powerGuid)", self.config.index("} catch {", import_call))
+        self.assertIn("ERROR_KEY_DELETED", self.config[failure_start:])
+        self.assertIn("0x3FA", self.config[failure_start:])
+        self.assertIn("Restart Windows", self.config[failure_start:])
+        self.assertIn("import did not succeed", self.config[failure_start:])
+        self.assertIn("if ($importSucceeded -and $powerGuid)", self.config)
+
+    def test_failed_import_never_deletes_the_requested_guid_without_verifying_partial_registration(self):
+        catch_start = self.config.index("} catch {", self.config.index("$importOutput = @(& $powerCfgPath /import"))
+        catch_end = self.config.index("\n    }\n\n    if ($powerPlanImportFile", catch_start)
+        rollback = self.config[catch_start:catch_end]
+        self.assertIn("if ($importSucceeded -and $powerGuid)", rollback)
+        failed_import_branch = rollback.split("elseif ($importAttempted -and $powerGuid)", 1)[1]
+        self.assertIn("Get-VainPowerSchemeEntries -Lines $partialSchemes", failed_import_branch)
+        self.assertIn("$partialGuidExists", failed_import_branch)
+        self.assertIn("if ($partialGuidExists)", failed_import_branch)
+        self.assertLess(
+            failed_import_branch.index("if ($partialGuidExists)"),
+            failed_import_branch.index("$deletePartialOutput = @(& $powerCfgPath /delete $powerGuid")
+        )
+        key_deleted_branch = failed_import_branch.split("if ($isKeyDeletedError)", 1)[1].split("} else {", 1)[0]
+        self.assertNotIn("$powerCfgPath /delete", key_deleted_branch)
+        self.assertNotIn("$powerCfgPath /setactive", failed_import_branch)
+
     def test_power_plan_failure_returns_nonzero_to_the_batch_launcher(self):
         self.assertIn("$script:PowerPlanFailed = $false", self.config)
         self.assertIn("$script:PowerPlanFailed = $true", self.config)
@@ -414,8 +443,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("exit 1", self.config)
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=71108ea48c42f51936f506419ee3b863e7dc19ed", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=61d8e7f0ff604dda5bdb5c7b8c0b2558d35aa33f", self.bat)
+        self.assertIn("ASSET_COMMIT=5042d7ce60c2e4970433036f82504f134ddc7ed3", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=e6eab4bc400540685b19f82201389f292f18fdab", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=55a0e166fb4e2d46dd53214fe5c12743afb392db", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
