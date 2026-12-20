@@ -449,9 +449,14 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_uac_wrapper_preserves_child_warning_and_failure_exit_codes(self):
         self.assertIn("exit 255", self.bat)
+        self.assertIn("if errorlevel 1 goto :VAIN_REQUEST_ELEVATION", self.bat)
+        self.assertIn("goto :VAIN_ADMIN", self.bat)
+        self.assertIn(":VAIN_REQUEST_ELEVATION", self.bat)
         self.assertIn('set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"', self.bat)
-        self.assertIn('if "%VAIN_ELEVATED_EXIT%"=="255"', self.bat)
+        self.assertIn('if "%VAIN_ELEVATED_EXIT%"=="255" goto :VAIN_ELEVATION_CANCELLED', self.bat)
         self.assertIn("exit /b %VAIN_ELEVATED_EXIT%", self.bat)
+        elevation = self.bat.split(":VAIN_REQUEST_ELEVATION",1)[1].split(":VAIN_ADMIN",1)[0]
+        self.assertNotRegex(elevation, r"(?m)^\s*if .*\($")
         self.assertIn("pause\nendlocal & exit /b %VAIN_EXIT_CODE%", self.bat)
 
     def test_finalizer_propagates_child_exit_codes_and_cleans_temporary_files(self):
