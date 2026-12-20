@@ -36,7 +36,7 @@ echo  1. Apply the supported VAIN setup
 echo  2. Restore saved gaming and connectivity changes
 echo  3. Exit
 echo.
-echo  AME Wizard, .apbx packages and playbook.conf are not used.
+echo  Native Batch/PowerShell setup; no external wizard or package runtime.
 echo.
 choice /c 123 /n /m "Select an action: "
 if errorlevel 3 goto :VAIN_EXIT
