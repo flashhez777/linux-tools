@@ -126,7 +126,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_power_plan_integrity_and_import_diagnostics_are_present(self):
         self.assertIn("5956fa3ec20035ce3e1506f4ba93c86b8942ed7c", self.config)
-        self.assertIn("powercfg.exe /import", self.config)
+        self.assertIn("$powerCfgPath /import", self.config)
         self.assertIn("$importExitCode = $LASTEXITCODE", self.config)
         self.assertIn("powercfg /import failed with exit code", self.config)
 
