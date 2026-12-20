@@ -43,7 +43,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "b9bbfd2116fcba659dcf7c63aa822da03867d397",
+            "Apply-VainConfiguration.ps1": "9cca1650711ba7fb47991222fd4980f6db8a1046",
             "Apply-VainGamingProfile.ps1": "0ea74138aedce774c2adae55b74820bad47b6ca3",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
@@ -394,8 +394,8 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=fcba878e8406ded97ec4affbb182999b7faa80ae", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=e7b4b48272b1719195c63098a015632002e2d306", self.bat)
+        self.assertIn("ASSET_COMMIT=cf770f9390bbdce55f99b8a186bcaa8d9a7c936d", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=da708b532ca03ac03b0a6b21b31d41a552e257e1", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
@@ -520,6 +520,37 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$PowerCfgPath /import $FilePath", self.config)
         self.assertIn("$powerCfgPath /query $powerGuid", self.config)
         self.assertIn("$queryGuidCount -lt 2", self.config)
+
+    def test_missing_power_definitions_do_not_mount_the_source_hive(self):
+        normalization = self.config.index("function Invoke-VainPowerPlanCompatibilityNormalization")
+        passthrough = self.config.index("Mode = 'SourcePassthrough'", normalization)
+        source_hive_mount = self.config.index("$regExe load $sourceHivePath", normalization)
+        temporary_hive_copy = self.config.index("[IO.File]::Copy($fullPath,$hiveWorkingFile,$false)", normalization)
+        self.assertLess(passthrough, source_hive_mount)
+        self.assertLess(passthrough, temporary_hive_copy)
+        self.assertIn("no temporary hklm registry mount", self.config.lower())
+
+    def test_powercfg_import_retries_only_deleted_registry_keys_and_checks_partial_imports(self):
+        start = self.config.index("function Invoke-VainPowerSchemeImport")
+        end = self.config.index("$powerPlan = Join-Path", start)
+        importer = self.config[start:end]
+        self.assertIn("$maxImportAttempts = 3", importer)
+        self.assertIn("0x0*3fa|ERROR_KEY_DELETED|marked for deletion", importer)
+        self.assertIn("if (-not $isRegistryKeyDeleted -or $attempt -ge $maxImportAttempts) { break }", importer)
+        self.assertIn("$partialGuids = @(Get-VainPowerSchemeGuids -Lines $postFailureSchemes |", importer)
+        self.assertIn("if ($partialGuids.Count -gt 0)", importer)
+        self.assertLess(importer.index("if ($partialGuids.Count -gt 0)"), importer.index("Start-Sleep -Milliseconds"))
+
+        self.assertIn("if ($postFailureListExitCode -ne 0)", importer)
+        self.assertIn("skipping automatic retry because a partial import cannot be ruled out", importer.lower())
+        self.assertLess(importer.index("if ($postFailureListExitCode -ne 0)"), importer.index("$partialGuids ="))
+        self.assertIn("$PowerCfgPath /import $FilePath 2>&1", importer)
+        self.assertNotIn("$PowerCfgPath /import $FilePath $RequestedGuid", importer)
+
+    def test_powercfg_deleted_key_failure_reports_recovery_without_rewriting_system_keys(self):
+        self.assertIn("ERROR_KEY_DELETED (Win32 1018)", self.config)
+        self.assertIn("will not recreate or overwrite Windows power-scheme registry keys", self.config)
+        self.assertIn("reboot to release outstanding registry handles", self.config)
 
     def test_power_plan_import_uses_verified_programdata_copy_and_native_powercfg(self):
         self.assertIn("Is64BitOperatingSystem", self.config)
