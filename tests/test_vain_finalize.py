@@ -159,6 +159,22 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$markerGuid = ([IO.File]::ReadAllText($powerPlanGuidMarker))", self.config)
         self.assertIn("[IO.File]::WriteAllText($markerTemporary,$powerGuid", self.config)
 
+    def test_power_plan_duplicate_candidates_use_provenance_without_unsafe_deletion(self):
+        self.assertIn("function Resolve-VainPowerSchemeCandidate", self.config)
+        self.assertIn("MarkerGuid", self.config)
+        self.assertIn("RequestedGuid", self.config)
+        self.assertIn("Preserving ambiguous existing VAIN power schemes", self.config)
+        self.assertIn("Unselected candidate GUIDs", self.config)
+        self.assertIn("if (-not $hadExistingVainPlan -and $existingVainCandidates.Count -eq 0", self.config)
+        self.assertNotIn("Multiple possible existing VAIN power schemes were found; refusing to delete any.", self.config)
+
+    def test_power_plan_duplicate_resolution_prefers_marker_then_legacy_then_unique_name(self):
+        self.assertIn("if ($markerMatches.Count -eq 1)", self.config)
+        self.assertIn("elseif ($legacyMatches.Count -eq 1)", self.config)
+        self.assertIn("elseif ($canonicalMatches.Count -eq 1)", self.config)
+        self.assertIn("elseif ($candidateList.Count -eq 1)", self.config)
+        self.assertIn("Ambiguous = ($candidateList.Count -gt 1 -and -not $selected)", self.config)
+
     def test_power_plan_import_prefers_native_guid_when_immediate_list_is_stale(self):
         import_output = "Imported Power Scheme Successfully. GUID: e38432d7-2317-4218-8bd1-c13df3d06007"
         existing_guids = ["abc00000-0000-0000-0000-000000000011"]

@@ -474,6 +474,60 @@ function Get-VainPowerSchemeEntries {
     return $entries
 }
 
+function Resolve-VainPowerSchemeCandidate {
+    [CmdletBinding()]
+    param(
+        [object[]]$Candidates = @(),
+        [string]$MarkerGuid,
+        [string]$RequestedGuid
+    )
+
+    $candidateList = @($Candidates | Where-Object { $_ -and $_.Guid } | Sort-Object Guid -Unique)
+    $markerMatches = @()
+    $legacyMatches = @()
+    $canonicalMatches = @()
+
+    if ($MarkerGuid) {
+        $markerMatches = @($candidateList | Where-Object { [string]$_.Guid -eq $MarkerGuid })
+    }
+    if ($RequestedGuid) {
+        $legacyMatches = @($candidateList | Where-Object { [string]$_.Guid -eq $RequestedGuid })
+    }
+    $canonicalMatches = @($candidateList | Where-Object { [string]$_.Name -ieq 'VAIN V14' })
+
+    if ($markerMatches.Count -eq 1) {
+        $selected = $markerMatches[0]
+        $reason = 'persisted GUID marker'
+    } elseif ($legacyMatches.Count -eq 1) {
+        $selected = $legacyMatches[0]
+        $reason = 'reserved legacy VAIN GUID'
+    } elseif ($canonicalMatches.Count -eq 1) {
+        $selected = $canonicalMatches[0]
+        $reason = 'unique VAIN V14 display name'
+    } elseif ($candidateList.Count -eq 1) {
+        $selected = $candidateList[0]
+        $reason = 'only detected VAIN candidate'
+    } else {
+        $selected = $null
+        $reason = if ($candidateList.Count -gt 1) { 'ambiguous VAIN candidates; preserve all' } else { 'no existing VAIN candidate' }
+    }
+
+    $unselected = @()
+    foreach ($candidate in $candidateList) {
+        if (-not $selected -or [string]$candidate.Guid -ne [string]$selected.Guid) {
+            $unselected += [string]$candidate.Guid
+        }
+    }
+
+    return [pscustomobject]@{
+        Guid = if ($selected) { [string]$selected.Guid } else { $null }
+        Reason = $reason
+        Ambiguous = ($candidateList.Count -gt 1 -and -not $selected)
+        CandidateGuids = @($candidateList | ForEach-Object { [string]$_.Guid })
+        UnselectedGuids = @($unselected)
+    }
+}
+
 function Get-VainPowerSchemeGuids {
     [CmdletBinding()]
     param([object[]]$Lines)
@@ -669,30 +723,45 @@ if (Test-Path -LiteralPath $powerPlan) {
         $existingVainCandidates = @()
         $powerSchemesRegistryRoot = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
         foreach ($entry in $existingEntries) {
-            $isVainScheme = $entry.IsVain
+            $isVainScheme = [bool]$entry.IsVain
             $isKnownVainGuid = ($entry.Guid -eq $requestedPowerGuid) -or ($markerGuid -and $entry.Guid -eq $markerGuid)
+            $descriptionMatches = $false
             if (-not $isVainScheme -and -not $isKnownVainGuid) {
                 $schemeMetadataPath = Join-Path $powerSchemesRegistryRoot $entry.Guid
                 try {
                     $schemeMetadata = Get-ItemProperty -LiteralPath $schemeMetadataPath -ErrorAction Stop
                     $schemeDescription = [string]$schemeMetadata.Description
-                    $isVainScheme = $schemeDescription -match '(?i)(dsc\.gg/vainn|VAIN\s+LLC)'
+                    $descriptionMatches = $schemeDescription -match '(?i)(dsc\.gg/vainn|VAIN\s+LLC)'
                 } catch {
                     # Some OEM schemes do not expose readable description metadata.
                 }
             }
-            if ($isKnownVainGuid -or $isVainScheme) {
-                if ($existingVainCandidates -notcontains $entry.Guid) {
-                    $existingVainCandidates += $entry.Guid
+            if ($isKnownVainGuid -or $isVainScheme -or $descriptionMatches) {
+                $alreadyAdded = @($existingVainCandidates | Where-Object { [string]$_.Guid -eq $entry.Guid }).Count -gt 0
+                if (-not $alreadyAdded) {
+                    $evidence = @()
+                    if ($isKnownVainGuid) { $evidence += 'KnownGuid' }
+                    if ($isVainScheme) { $evidence += 'DisplayName' }
+                    if ($descriptionMatches) { $evidence += 'Description' }
+                    $existingVainCandidates += [pscustomobject]@{
+                        Guid = [string]$entry.Guid
+                        Name = [string]$entry.Name
+                        Evidence = @($evidence)
+                    }
                 }
             }
         }
-        if ($existingVainCandidates.Count -gt 1) {
-            throw ("Multiple possible existing VAIN power schemes were found; refusing to delete any. GUIDs: {0}" -f ($existingVainCandidates -join ', '))
-        }
-        if ($existingVainCandidates.Count -eq 1) {
-            $existingVainGuid = [string]$existingVainCandidates[0]
+
+        $candidateResolution = Resolve-VainPowerSchemeCandidate -Candidates $existingVainCandidates -MarkerGuid $markerGuid -RequestedGuid $requestedPowerGuid
+        $existingVainGuid = [string]$candidateResolution.Guid
+        if ($existingVainGuid) {
             $hadExistingVainPlan = $true
+            Write-Host ("Selected existing VAIN scheme {0} ({1}) for backup/replacement." -f $existingVainGuid,$candidateResolution.Reason)
+            if ($candidateResolution.UnselectedGuids.Count -gt 0) {
+                Write-Warning ("Additional VAIN-looking scheme(s) will be preserved rather than deleted without ownership proof. Unselected candidate GUIDs: {0}" -f ($candidateResolution.UnselectedGuids -join ', '))
+            }
+        } elseif ($candidateResolution.Ambiguous) {
+            Write-Warning ("Preserving ambiguous existing VAIN power schemes because neither the saved GUID marker, legacy GUID nor a unique VAIN V14 name identifies one canonical copy. A fresh Windows-generated VAIN plan will be imported; the new GUID marker will identify it for subsequent runs. Unselected candidate GUIDs: {0}" -f ($candidateResolution.CandidateGuids -join ', '))
         }
 
         $activeBefore = @(& $powerCfgPath /getactivescheme 2>&1)
@@ -870,7 +939,7 @@ if (Test-Path -LiteralPath $powerPlan) {
                 }
             }
 
-            if (-not $hadExistingVainPlan -and (Test-Path -LiteralPath $powerPlanGuidMarker -PathType Leaf)) {
+            if (-not $hadExistingVainPlan -and $existingVainCandidates.Count -eq 0 -and (Test-Path -LiteralPath $powerPlanGuidMarker -PathType Leaf)) {
                 Remove-Item -LiteralPath $powerPlanGuidMarker -Force -ErrorAction SilentlyContinue
             }
         } catch {
