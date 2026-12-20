@@ -58,7 +58,7 @@ function Get-VainRegistryValueSnapshot {
         $key = Get-Item -LiteralPath $Path -ErrorAction Stop
     } catch {
         if ($_.CategoryInfo.Category -eq 'ObjectNotFound') {
-            return [pscustomobject]@{ Path=$Path; Name=$Name; Exists=$false; Value=$null; Kind=$null }
+            return [pscustomobject]@{ Path=$Path; Name=$Name; KeyExists=$false; Exists=$false; Value=$null; Kind=$null }
         }
         throw ("Could not snapshot registry key '{0}': {1}" -f $Path,$_.Exception.Message)
     }
@@ -66,11 +66,11 @@ function Get-VainRegistryValueSnapshot {
     try {
         $exists = $key.GetValueNames() -contains $Name
         if (-not $exists) {
-            return [pscustomobject]@{ Path=$Path; Name=$Name; Exists=$false; Value=$null; Kind=$null }
+            return [pscustomobject]@{ Path=$Path; Name=$Name; KeyExists=$true; Exists=$false; Value=$null; Kind=$null }
         }
         $value = $key.GetValue($Name,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         $kind = $key.GetValueKind($Name).ToString()
-        return [pscustomobject]@{ Path=$Path; Name=$Name; Exists=$true; Value=$value; Kind=$kind }
+        return [pscustomobject]@{ Path=$Path; Name=$Name; KeyExists=$true; Exists=$true; Value=$value; Kind=$kind }
     } catch {
         throw ("Could not snapshot registry value '{0}\{1}': {2}" -f $Path,$Name,$_.Exception.Message)
     } finally {
@@ -88,18 +88,35 @@ function Set-VainRegistryValueFromSnapshot {
             if ($key.GetValueKind($Snapshot.Name).ToString() -ne [string]$Snapshot.Kind) {
                 throw ("Registry restore type verification failed for '{0}\{1}'." -f $Snapshot.Path,$Snapshot.Name)
             }
+            $actualValue = $key.GetValue($Snapshot.Name,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $actualJson = ConvertTo-Json -InputObject $actualValue -Compress -Depth 8
+            $expectedJson = ConvertTo-Json -InputObject $Snapshot.Value -Compress -Depth 8
+            if ($actualJson -cne $expectedJson) {
+                throw ("Registry restore data verification failed for '{0}\{1}': expected {2}; found {3}." -f $Snapshot.Path,$Snapshot.Name,$expectedJson,$actualJson)
+            }
         } finally { $key.Close() }
     } else {
         $key = $null
+        $keyWasPresent = $false
+        $shouldRemoveEmptyKey = $false
         try {
             $key = Get-Item -LiteralPath $Snapshot.Path -ErrorAction Stop
+            $keyWasPresent = $true
             if ($key.GetValueNames() -contains [string]$Snapshot.Name) {
                 Remove-ItemProperty -LiteralPath $Snapshot.Path -Name $Snapshot.Name -ErrorAction Stop
             }
+            $legacySnapshot = -not $Snapshot.PSObject.Properties['KeyExists']
+            $originalKeyExisted = if ($legacySnapshot) { $true } else { [bool]$Snapshot.KeyExists }
+            $shouldRemoveEmptyKey = (-not $originalKeyExisted) -and
+                (@($key.GetValueNames()).Count -eq 0) -and
+                (@($key.GetSubKeyNames()).Count -eq 0)
         } catch {
             if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
         } finally {
             if ($key) { $key.Close() }
+        }
+        if ($shouldRemoveEmptyKey -and $keyWasPresent) {
+            Remove-Item -LiteralPath $Snapshot.Path -Force -ErrorAction Stop
         }
         if (Test-Path -LiteralPath $Snapshot.Path) {
             $verify = Get-Item -LiteralPath $Snapshot.Path -ErrorAction Stop
