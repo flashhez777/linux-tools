@@ -202,7 +202,7 @@ if ($asset.digest -match '^sha256:([a-fA-F0-9]{64})$') {
     if ($signature.Status -ne 'Valid') { throw "Installer signature validation failed: $($signature.Status)." }
 }
 Write-Host "Installing Notepad++ $($release.tag_name) silently..." -ForegroundColor Cyan
-$install = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+$install = Start-Process -FilePath $installer -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
 Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
 if ($install.ExitCode -ne 0) { throw "Notepad++ installer returned exit code $($install.ExitCode)." }
 
@@ -568,11 +568,11 @@ if /i "%~1"=="/restore" set "PSARGS=-Restore"
 fltmc >nul 2>&1
 if errorlevel 1 (
     echo Requesting Administrator permission...
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:ComSpec -ArgumentList ('/c ""%SELF%"" %*') -Verb RunAs"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:ComSpec -ArgumentList ('/c ""%SELF%"" %*') -Verb RunAs -WindowStyle Hidden"
     exit /b
 )
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$f='%SELF%'; $l=[IO.File]::ReadAllLines($f); $s=[Array]::IndexOf($l,'#<POWERSHELL>'); $e=[Array]::IndexOf($l,'#</POWERSHELL>'); if($s -lt 0 -or $e -le $s){Write-Error 'Embedded setup code was not found.'; exit 2}; $p=Join-Path $env:TEMP ('NppSetup_'+[guid]::NewGuid().ToString('N')+'.ps1'); [IO.File]::WriteAllLines($p,$l[($s+1)..($e-1)],([System.Text.UTF8Encoding]::new($false))); & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p %PSARGS%; $rc=$LASTEXITCODE; Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; exit $rc"
+powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command "$f='%SELF%'; $l=[IO.File]::ReadAllLines($f); $s=[Array]::IndexOf($l,'#<POWERSHELL>'); $e=[Array]::IndexOf($l,'#</POWERSHELL>'); if($s -lt 0 -or $e -le $s){Write-Error 'Embedded setup code was not found.'; exit 2}; $p=Join-Path $env:TEMP ('NppSetup_'+[guid]::NewGuid().ToString('N')+'.ps1'); [IO.File]::WriteAllLines($p,$l[($s+1)..($e-1)],([System.Text.UTF8Encoding]::new($false))); & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p %PSARGS%; $rc=$LASTEXITCODE; Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; exit $rc"
 set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" echo Setup ended with error code %RC%.
 pause
