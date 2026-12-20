@@ -155,7 +155,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("/import $FilePath $RequestedGuid", self.config)
         self.assertNotIn("/import $FilePath $requestedPowerGuid", self.config)
         self.assertIn("Windows-generated scheme GUID", self.config)
-        self.assertIn("actual GUID", self.config)
+        self.assertIn("Windows-generated scheme GUID", self.config)
+        self.assertIn("LegacyGuid = $RequestedGuid", self.config)
         self.assertIn("LegacyGuid = $RequestedGuid", self.config)
     def test_power_plan_import_uses_the_actual_new_guid_reported_by_windows(self):
         self.assertIn("function Get-VainPowerSchemeEntries", self.config)

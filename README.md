@@ -352,7 +352,7 @@ Run the contract tests from the repository root:
 python -m unittest discover -s tests -v
 ```
 
-The Windows GitHub Actions validation job also parses the VAIN PowerShell helpers with Windows PowerShell, checks the read-only WinDbg JavaScript with Node.js, and runs the Python contract suite. VAIN coverage checks pinned helper assets, power-plan ownership resolution, Thread Director rules, timer calibration/task lifetime, manual-only MemDrain behavior, kernel-symbol read-only boundaries, rollback contracts and peripheral/network safety boundaries. These checks validate source contracts and syntax; actual timer behavior, scheduled-task registration and hardware-specific performance still require testing on the target Windows installation.
+The Windows GitHub Actions validation job also parses the VAIN PowerShell helpers with Windows PowerShell, checks the read-only WinDbg JavaScript with Node.js, and runs the Python contract suite. VAIN coverage checks pinned helper assets, Windows-generated power-plan GUID adoption and ownership resolution, Thread Director rules, timer calibration/task lifetime, manual-only MemDrain behavior, kernel-symbol read-only boundaries, rollback contracts and peripheral/network safety boundaries. These checks validate source contracts and syntax; actual timer behavior, scheduled-task registration and hardware-specific performance still require testing on the target Windows installation.
 
 ### Microsoft references
 
