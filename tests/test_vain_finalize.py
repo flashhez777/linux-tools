@@ -127,10 +127,19 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_power_plan_integrity_and_import_diagnostics_are_present(self):
         self.assertIn("5956fa3ec20035ce3e1506f4ba93c86b8942ed7c", self.config)
         self.assertIn("function Invoke-VainPowerSchemeImport", self.config)
-        self.assertIn("$PowerCfgPath /import $FilePath $RequestedGuid", self.config)
-        self.assertIn("$primaryExitCode = $LASTEXITCODE", self.config)
-        self.assertIn("powercfg /import with requested GUID", self.config)
-        self.assertIn("File='{2}'; exists={3}; bytes={4}", self.config)
+        self.assertIn("$PowerCfgPath /import $FilePath 2>&1", self.config)
+        self.assertNotIn("$PowerCfgPath /import $FilePath $RequestedGuid", self.config)
+        self.assertIn("$importExitCode = $LASTEXITCODE", self.config)
+        self.assertIn("powercfg /import with OS-generated GUID", self.config)
+        self.assertIn("File='{1}'; exists={2}; bytes={3}", self.config)
+
+    def test_power_plan_never_imports_using_the_reserved_legacy_guid(self):
+        self.assertIn("GUID is intentionally omitted", self.config)
+        self.assertIn("$PowerCfgPath /import $FilePath 2>&1", self.config)
+        self.assertNotIn("/import $FilePath $RequestedGuid", self.config)
+        self.assertNotIn("/import $FilePath $requestedPowerGuid", self.config)
+        self.assertIn("actual GUID", self.config)
+        self.assertIn("RequestedGuid = $RequestedGuid", self.config)
 
     def test_power_plan_import_uses_the_actual_new_guid_reported_by_windows(self):
         self.assertIn("function Get-VainPowerSchemeEntries", self.config)
