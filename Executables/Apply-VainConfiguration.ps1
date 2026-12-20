@@ -807,30 +807,10 @@ if (Test-Path -LiteralPath $powerPlan) {
             $backupCreated = $true
             Write-Host ("Existing VAIN power plan backup: {0} (GUID {1})" -f $powerPlanBackup,$existingVainGuid)
 
-            if ($previousActiveGuid -eq $existingVainGuid) {
-                $balancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
-                if ($existingGuids -contains $balancedGuid) {
-                    $rollbackActiveGuid = $balancedGuid
-                } else {
-                    $rollbackActiveGuid = $existingGuids | Where-Object { $_ -ne $existingVainGuid } | Select-Object -First 1
-                }
-                if (-not $rollbackActiveGuid) {
-                    throw 'The existing VAIN plan is active, but no other power scheme is available for a safe replacement.'
-                }
-
-                $switchOutput = @(& $powerCfgPath /setactive $rollbackActiveGuid 2>&1)
-                $switchExitCode = $LASTEXITCODE
-                if ($switchExitCode -ne 0) {
-                    throw ("Could not switch temporarily to power scheme {0}: {1}" -f $rollbackActiveGuid, ($switchOutput -join ' '))
-                }
-            }
-
-            $deleteOutput = @(& $powerCfgPath /delete $existingVainGuid 2>&1)
-            $deleteExitCode = $LASTEXITCODE
-            if ($deleteExitCode -ne 0) {
-                throw ("Could not replace the previous VAIN plan {0} (exit {1}): {2}" -f $existingVainGuid,$deleteExitCode,($deleteOutput -join ' '))
-            }
-            $existingVainPlanRemoved = $true
+            # Keep the original scheme registered throughout the import and
+            # validation transaction. If it is active, it remains the rollback
+            # target; an alternate scheme is not required on single-plan systems.
+            $rollbackActiveGuid = $previousActiveGuid
         }
 
         $schemesBeforeImport = @(& $powerCfgPath /list 2>&1)
@@ -839,8 +819,8 @@ if (Test-Path -LiteralPath $powerPlan) {
             throw ("Could not capture power schemes before VAIN import (exit {0}): {1}" -f $beforeImportExitCode,($schemesBeforeImport -join ' '))
         }
         $schemeGuidsBeforeImport = @(Get-VainPowerSchemeGuids -Lines $schemesBeforeImport)
-        if ($existingVainGuid -and ($schemeGuidsBeforeImport -contains $existingVainGuid)) {
-            throw ("The previous VAIN power scheme {0} is still present after the delete command; refusing to create a duplicate." -f $existingVainGuid)
+        if ($existingVainGuid -and -not ($schemeGuidsBeforeImport -contains $existingVainGuid)) {
+            throw ("The selected existing VAIN plan disappeared before replacement import: {0}. Refusing to continue without the original rollback target." -f $existingVainGuid)
         }
 
         $importAttempted = $true
@@ -881,6 +861,38 @@ if (Test-Path -LiteralPath $powerPlan) {
         [IO.File]::WriteAllText($markerTemporary,$powerGuid,[Text.Encoding]::ASCII)
         Move-Item -LiteralPath $markerTemporary -Destination $powerPlanGuidMarker -Force -ErrorAction Stop
         Write-Host ("VAIN power plan imported, queried and activated successfully. GUID={0}; {1} query lines verified." -f $powerGuid,$queryOutput.Count)
+        Write-Host "The original VAIN plan remains installed until the replacement is verified active."
+
+        # Delete only the selected, ownership-identified previous VAIN scheme,
+        # and only after the new scheme is active and its GUID marker is durable.
+        # Failure to remove the inactive old scheme is non-fatal: the new scheme
+        # remains active and the marker makes the selected plan deterministic.
+        if ($hadExistingVainPlan -and $existingVainGuid -and $existingVainGuid -ne $powerGuid) {
+            try {
+                $deleteOutput = @(& $powerCfgPath /delete $existingVainGuid 2>&1)
+                $deleteExitCode = $LASTEXITCODE
+                if ($deleteExitCode -ne 0) {
+                    Write-Warning ("The new VAIN plan is active, but the previous inactive plan {0} could not be removed (exit {1}): {2}" -f $existingVainGuid,$deleteExitCode,($deleteOutput -join ' '))
+                } else {
+                    $schemesAfterDelete = @(& $powerCfgPath /list 2>&1)
+                    $afterDeleteExitCode = $LASTEXITCODE
+                    if ($afterDeleteExitCode -ne 0) {
+                        Write-Warning ("The previous VAIN plan delete command returned success, but removal could not be verified (exit {0}): {1}" -f $afterDeleteExitCode,($schemesAfterDelete -join ' '))
+                    } else {
+                        $remainingSchemeGuids = @(Get-VainPowerSchemeGuids -Lines $schemesAfterDelete)
+                        if ($remainingSchemeGuids -notcontains $existingVainGuid) {
+                            $existingVainPlanRemoved = $true
+                            Write-Host ("Previous inactive VAIN scheme {0} removed after successful replacement." -f $existingVainGuid)
+                        } else {
+                            Write-Warning ("The new VAIN plan is active, but the previous inactive scheme {0} remains installed; it was retained rather than risking further changes." -f $existingVainGuid)
+                        }
+                    }
+                }
+            } catch {
+                Write-Warning ("The new VAIN plan is active, but cleanup of the previous inactive scheme {0} failed: {1}" -f $existingVainGuid,$_.Exception.Message)
+            }
+        }
+
         Write-Host 'Existing Balanced, OEM and custom power schemes were preserved.'
     } catch {
         $powerPlanError = $_.Exception.Message
@@ -924,7 +936,7 @@ if (Test-Path -LiteralPath $powerPlan) {
                     }
                 }
 
-                if ($hadExistingVainPlan -and $backupCreated -and (Test-Path -LiteralPath $powerPlanBackup)) {
+                if ($hadExistingVainPlan -and $backupCreated -and $existingVainPlanRemoved -and (Test-Path -LiteralPath $powerPlanBackup)) {
                     $restoreSchemesBefore = @(& $powerCfgPath /list 2>&1)
                     $restoreListExit = $LASTEXITCODE
                     if ($restoreListExit -ne 0) {
