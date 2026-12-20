@@ -46,14 +46,14 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Apply-VainConfiguration.ps1": "7e360f93c7dba771a3e1183f12aeedb4d0ce9ec4",
             "Apply-VainGamingProfile.ps1": "dc39a996a1a7bfeef0250218fc02077bbb4555c2",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
-            "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
+            "Disable-VainConnectivity.ps1": "24fb3a1c36cb30ce373342b05785a8aa91ab08b4",
             "Inspect-VainKernelSymbols.js": "b4aae4833a0f96e80cb8af6eb72ce2bd277a8053",
             "Install-VainCommonApps.ps1": "509533c34b0048627fe451bd534bcb7f95289d5b",
             "Invoke-VainDynamicTimerResolution.ps1": "be773b78721f086a4f5a0835a387457a975d87a6",
             "Invoke-VainMemDrain.ps1": "907e2f598d3f573668a6815864fb0dc3881ea532",
             "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "b8bd223d6063ad37fa0a507d84c049e8907a81a0",
             "RunAsTi.reg": "d8523ace2f90cc72aceddee71ae13f782eb9f750",
-            "Remove-VainSetupArtifacts.ps1": "fbacf94a6fce442cf8c3235c4028411619f48cea",
+            "Remove-VainSetupArtifacts.ps1": "55a0e166fb4e2d46dd53214fe5c12743afb392db",
             "SetFileTypeAssociation.ps1": "ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc",
             "THIRD-PARTY-NOTICES.txt": "de07b51b845565f3257e8fb27e7017703caaa57b",
             "Verify-VainPlaybookProfiles.ps1": "a3b60566460bb08bbb3a68c881c9ef4161d8f259",
@@ -65,6 +65,25 @@ class VainFinalizeContractTests(unittest.TestCase):
         }
         for name, blob_sha in expected.items():
             self.assertIn(f"'{name}' = '{blob_sha}'", self.asset_verify)
+
+    def test_elevated_finalizer_uses_acl_protected_programdata_assets_and_stage_paths(self):
+        self.assertIn('set "ASSET_DIR=%VAIN_ROOT%\\Assets"', self.bat)
+        self.assertIn('set "ASSET_STAGE_DIR=%VAIN_STAGING_ROOT%\\Vain-12-Finalize-%VAIN_STAGE_ID%"', self.bat)
+        self.assertIn("Set-VainDirectoryAcl $env:ASSET_DIR $true", self.bat)
+        self.assertIn("Set-VainDirectoryAcl $env:ASSET_STAGE_DIR $false", self.bat)
+        self.assertIn("S-1-5-32-544", self.bat)
+        self.assertIn("S-1-5-18", self.bat)
+        self.assertIn("S-1-5-32-545", self.bat)
+        self.assertIn("FileAttributes]::ReparsePoint", self.bat)
+        self.assertIn("Unsafe VAIN profile destination", self.bat)
+        self.assertIn("Reparse point inside VAIN assets", self.bat)
+        self.assertIn("function Set-VainAssetAcl", self.bat)
+        self.assertIn("Set-VainAssetAcl $env:ASSET_DIR", self.bat)
+        self.assertIn("Get-ChildItem -LiteralPath $env:ASSET_DIR -Force -Recurse", self.bat)
+        self.assertNotIn('set "ASSET_DIR=%~dp0Executables"', self.bat)
+        self.assertNotIn('set "ASSET_STAGE_DIR=%TEMP%', self.bat)
+        self.assertIn('set "UPDATER_FILE=%ASSET_STAGE_DIR%\\VainUpdater.exe"', self.bat)
+        self.assertIn('set "VAIN_VIEWER_TEMP=%ASSET_STAGE_DIR%\\VainViewer-v1.0.2.exe"', self.bat)
 
     def test_asset_pipeline_stages_verifies_then_promotes_every_file(self):
         self.assertIn("ASSET_STAGE_DIR", self.bat)
@@ -154,7 +173,6 @@ class VainFinalizeContractTests(unittest.TestCase):
             "TimerResolution.log",
             "MemDrain.log",
             "connectivity.log",
-            "state.restored-*.json",
             "NotepadPlusPlusSetup",
             "Vain-Apps-Install",
             "VainUpdater-*.exe",
@@ -166,9 +184,12 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("active-vain-guid.txt", self.cleanup)
         self.assertIn("Assets", self.cleanup)
         self.assertIn("Windows Event Logs and Volume Shadow Copies are intentionally preserved", self.cleanup)
-        self.assertIn("Rollback snapshots and power-plan exports were removed", self.cleanup)
+        self.assertIn("Power-plan exports and gaming-profile rollback state were removed", self.cleanup)
         self.assertIn("[switch]$PurgeRollbackState", self.cleanup)
         self.assertIn("if ($PurgeRollbackState)", self.cleanup)
+        self.assertIn("active connectivity snapshot", self.cleanup)
+        self.assertNotIn("Remove-VainOwnedPath -LiteralPath (Join-Path $connectivityRoot 'state.json')", self.cleanup)
+        self.assertNotIn("state.restored-*.json", self.cleanup)
 
     def test_finalizer_invokes_cleanup_helper_on_all_exit_paths_and_hash_pins_it(self):
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=", self.bat)
@@ -178,7 +199,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         helper_call = self.bat.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%"', cleanup_label)
         end_local = self.bat.index("endlocal & exit /b", cleanup_label)
         self.assertLess(helper_call, end_local)
-        self.assertIn("'Remove-VainSetupArtifacts.ps1' = 'fbacf94a6fce442cf8c3235c4028411619f48cea'", self.asset_verify)
+        self.assertIn("'Remove-VainSetupArtifacts.ps1' = '55a0e166fb4e2d46dd53214fe5c12743afb392db'", self.asset_verify)
 
     def test_standalone_conversion_does_not_require_ame_or_bundle_playbook_package(self):
         self.assertIn("No AME Wizard installation or .apbx package is required", self.readme)
@@ -297,10 +318,11 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Set-Service", self.connectivity)
         self.assertIn("Driver binaries and DriverStore packages are preserved", self.connectivity)
         self.assertNotIn("pnputil.exe /delete-driver", self.connectivity.lower())
-        # Remove-ItemProperty is used to restore registry snapshots; the helper
-        # must not remove driver files, directories or DriverStore packages.
+        # Registry values and an atomic-write temp file may be removed; driver
+        # binaries, device instances and DriverStore packages must not be deleted.
         self.assertIn("Remove-ItemProperty", self.connectivity)
-        self.assertNotIn("Remove-Item -LiteralPath", self.connectivity)
+        self.assertIn("Remove-Item -LiteralPath $tempFile", self.connectivity)
+        self.assertNotIn("pnputil.exe /delete-driver", self.connectivity.lower())
         self.assertNotIn("Remove-Item -Recurse", self.connectivity)
     def test_runasti_and_notepad_plus_plus_methods_are_invoked(self):
         self.assertIn('reg.exe import "%RUNASTI_FILE%"', self.bat)
@@ -417,10 +439,10 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=4bea0c8c4c3016a2449e69f1cd129c84341ba576", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=64665b81dfb70e2aee1113094ac5550d67259746", self.bat)
+        self.assertIn("ASSET_COMMIT=72cb0d0927a557b06f1f4acb3fa2625727304026", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=ae2f1a3515fe045cd92c60f77b8a60ea3eff9d2b", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
-        self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
+        self.assertIn("CLEANUP_HELPER_GIT_SHA1=55a0e166fb4e2d46dd53214fe5c12743afb392db", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
         self.assertIn('-AssetDirectory "%ASSET_STAGE_DIR%"', self.bat)
         self.assertIn('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"', self.bat)
@@ -744,6 +766,41 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("NetworkAdapters", self.connectivity)
         self.assertIn("SetTcpipNetbios", self.connectivity)
 
+    def test_connectivity_registry_snapshot_does_not_hide_access_errors(self):
+        start = self.connectivity.index("function Get-VainRegistryValueSnapshot")
+        end = self.connectivity.index("function Set-VainRegistryValueFromSnapshot", start)
+        snapshot = self.connectivity[start:end]
+        self.assertIn("CategoryInfo.Category -eq 'ObjectNotFound'", snapshot)
+        self.assertIn("throw (", snapshot)
+        self.assertNotIn("catch {}", snapshot)
+
+    def test_connectivity_registry_restore_verifies_data_and_removes_only_new_empty_keys(self):
+        self.assertIn("KeyExists=$false", self.connectivity)
+        self.assertIn("KeyExists=$true", self.connectivity)
+        self.assertIn("Registry restore data verification failed", self.connectivity)
+        self.assertIn("Registry restore removal verification failed", self.connectivity)
+        self.assertIn("$key.GetSubKeyNames()", self.connectivity)
+        self.assertIn("originalKeyExisted", self.connectivity)
+        self.assertIn("legacySnapshot", self.connectivity)
+        self.assertIn("Remove-Item -LiteralPath $Snapshot.Path -Force", self.connectivity)
+
+    def test_connectivity_restore_keeps_snapshot_when_any_restore_action_fails(self):
+        restore = self.connectivity.index("if ($Restore)")
+        archive = self.connectivity.index("Connectivity restore completed. Original state archived", restore)
+        failure = self.connectivity.index("Connectivity restore had", restore)
+        self.assertLess(archive, failure)
+        self.assertIn("if ($restoreFailures -eq 0)", self.connectivity[restore:failure])
+        self.assertIn("original state file was retained for another restore attempt", self.connectivity)
+
+    def test_connectivity_state_directory_is_acl_protected_and_reparse_points_are_rejected(self):
+        self.assertIn("function Protect-VainConnectivityStateDirectory", self.connectivity)
+        self.assertIn("FileAttributes]::ReparsePoint", self.connectivity)
+        self.assertIn("SetAccessRuleProtection($true,$false)", self.connectivity)
+        self.assertIn("S-1-5-32-544", self.connectivity)
+        self.assertIn("S-1-5-18", self.connectivity)
+        self.assertIn("$script:StateDirectoryProtected = $true", self.connectivity)
+        self.assertIn("refusing to trust it", self.connectivity)
+
     def test_sleep_and_hibernation_disablement_is_state_backed_and_reversible(self):
         for token in ("powercfg.exe /hibernate off", "SUB_SLEEP", "STANDBYIDLE", "PowerSettings", "powercfg.exe /hibernate on"):
             self.assertIn(token, self.connectivity)
@@ -769,6 +826,32 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Preserving platform-critical kernel drivers", self.connectivity)
         self.assertNotIn("Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled $false", self.connectivity)
         self.assertNotIn("Set-Service -Name 'MpsSvc'", self.connectivity)
+
+    def test_ipv6_lockdown_uses_documented_machine_policy_and_snapshots_every_value(self):
+        # Maximum documented DisabledComponents mask is 0xFF (255), not 0xFFFFFFFF.
+        self.assertIn("DisabledComponents", self.connectivity)
+        self.assertIn("Value=255", self.connectivity)
+        self.assertIn("Type='DWord'", self.connectivity)
+        for policy in ("6to4_State", "ISATAP_State", "Teredo_State", "IPHTTPS_ClientState"):
+            self.assertIn(policy, self.connectivity)
+        self.assertIn("PropertyType $change.Type", self.connectivity)
+        self.assertIn("IPv6 policy read-back verification", self.connectivity)
+        self.assertIn("Save-VainConnectivityState -State $state", self.connectivity)
+
+    def test_ipv6_lockdown_does_not_disable_mandatory_tcpip6_driver_or_shared_services(self):
+        # Windows does not support completely removing the IPv6 stack; preserve the
+        # TCP/IP kernel driver, IP Helper, DHCP/DNS, NDIS and firewall infrastructure.
+        for critical in ("Tcpip6.sys", "iphlpsvc", "NDIS", "Base Filtering Engine"):
+            self.assertIn(critical.lower(), self.connectivity.lower())
+        for unsafe in (
+            "Set-Service -Name 'Tcpip6'",
+            "Set-Service -Name 'iphlpsvc'",
+            "Disable-NetAdapterBinding",
+            "sc.exe config tcpip6",
+            "sc.exe delete tcpip6",
+        ):
+            self.assertNotIn(unsafe.lower(), self.connectivity.lower())
+        self.assertIn("IPv6 remains required internally by Windows", self.connectivity)
 
     def test_network_policy_uses_dhcp_dns_netbios_and_saved_restore_state(self):
         for token in ("94.140.14.14", "94.140.14.15", "Method 'EnableDHCP'", "SetDNSServerSearchOrder", "TcpipNetbiosOptions = [uint32]2", "RegisterThisConnectionsAddress $true", "UseSuffixWhenRegistering $true"):

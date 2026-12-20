@@ -31,14 +31,20 @@ exit /b 1
 :VAIN_ADMIN
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=4bea0c8c4c3016a2449e69f1cd129c84341ba576"
+set "ASSET_COMMIT=72cb0d0927a557b06f1f4acb3fa2625727304026"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
-set "ASSET_DIR=%~dp0Executables"
-if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
-set "ASSET_STAGE_DIR=%TEMP%\Vain-12-Finalize-%RANDOM%-%RANDOM%"
+set "VAIN_ROOT=%ProgramData%\Vain"
+set "VAIN_STAGING_ROOT=%VAIN_ROOT%\Staging"
+set "ASSET_DIR=%VAIN_ROOT%\Assets"
+for /f %%G in ('powershell.exe -NoLogo -NoProfile -Command "[Guid]::NewGuid().ToString()"') do set "VAIN_STAGE_ID=%%G"
+if not defined VAIN_STAGE_ID (
+    echo [ERROR] Could not generate a unique VAIN staging identifier.
+    goto :VAIN_FAIL
+)
+set "ASSET_STAGE_DIR=%VAIN_STAGING_ROOT%\Vain-12-Finalize-%VAIN_STAGE_ID%"
 set "ASSET_VERIFY_HELPER=%ASSET_DIR%\Verify-VainAssets.ps1"
-set "ASSET_VERIFY_HELPER_TEMP=%TEMP%\Verify-VainAssets-%RANDOM%-%RANDOM%.ps1"
-set "ASSET_VERIFY_HELPER_GIT_SHA1=64665b81dfb70e2aee1113094ac5550d67259746"
+set "ASSET_VERIFY_HELPER_TEMP=%ASSET_STAGE_DIR%\Verify-VainAssets.download.ps1"
+set "ASSET_VERIFY_HELPER_GIT_SHA1=ae2f1a3515fe045cd92c60f77b8a60ea3eff9d2b"
 set "FTA_FILE=%ASSET_DIR%\SetFileTypeAssociation.ps1"
 set "POWERPLAN_FILE=%ASSET_DIR%\vain.pow"
 set "POWERPLAN_STAGE_FILE=%ASSET_STAGE_DIR%\vain.pow"
@@ -53,7 +59,7 @@ set "COMMON_APPS_HELPER=%ASSET_DIR%\Install-VainCommonApps.ps1"
 set "NPP_INSTALLER=%ASSET_DIR%\NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat"
 set "CONNECTIVITY_HELPER=%ASSET_DIR%\Disable-VainConnectivity.ps1"
 set "CLEANUP_HELPER=%ASSET_DIR%\Remove-VainSetupArtifacts.ps1"
-set "CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea"
+set "CLEANUP_HELPER_GIT_SHA1=55a0e166fb4e2d46dd53214fe5c12743afb392db"
 set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
 set "VAIN_PROFILE_STAGE_DIR=%ASSET_STAGE_DIR%\Configuration\vain"
 set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
@@ -61,11 +67,11 @@ set "VAIN_TOOLS_COMMIT=9f63f864e092b46ad802d89e65f1481af483a069"
 set "VAIN_TOOLS_STAGE_DIR=%ASSET_STAGE_DIR%\VainTools"
 set "UPDATER_URL=https://raw.githubusercontent.com/flashhez/VainTools/%VAIN_TOOLS_COMMIT%/VainUpdater.exe"
 set "UPDATER_GIT_BLOB_SHA1=64d32fd0e0cd1c6d1393e36a06b6422c03235097"
-set "UPDATER_FILE=%TEMP%\VainUpdater-%RANDOM%-%RANDOM%.exe"
+set "UPDATER_FILE=%ASSET_STAGE_DIR%\VainUpdater.exe"
 set "VAIN_DIR=%ProgramFiles%\vain"
 set "VAIN_VIEWER_PATH=%VAIN_DIR%\VainViewer.exe"
 set "VAIN_VIEWER_URL=https://github.com/flashhez/VainViewer/releases/download/v1.0.2/VainViewer.exe"
-set "VAIN_VIEWER_TEMP=%TEMP%\VainViewer-v1.0.2-%RANDOM%-%RANDOM%.exe"
+set "VAIN_VIEWER_TEMP=%ASSET_STAGE_DIR%\VainViewer-v1.0.2.exe"
 set "VAIN_VIEWER_SHA256=276b51064757a26940ac6ecde7abac4c6da1aa948bbd480e881cc3551b1811a8"
 set "WALLPAPER_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/wallpaper.jpg"
 set "VAIN_WARNINGS=0"
@@ -77,14 +83,12 @@ echo ============================================================
 :: Stage fresh immutable assets and profiles away from the live cache.
 echo.
 echo [1/18] Downloading and verifying VAIN assets and all 13 source profiles...
-if not exist "%ASSET_DIR%" md "%ASSET_DIR%" >nul 2>&1
+:: Create isolated ProgramData directories before downloading or executing any helper.
+:: Runtime assets are read/execute for Users but writable only by Administrators/SYSTEM.
+:: Temporary downloads and staging are accessible only to Administrators/SYSTEM.
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $admin=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'); $system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18'); $users=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-545'); function Set-VainDirectoryAcl([string]$path,[bool]$allowUsersRead){ if(Test-Path -LiteralPath $path){$item=Get-Item -LiteralPath $path -Force -ErrorAction Stop; if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw ('Refusing reparse-point directory: '+$path)}; if(-not $item.PSIsContainer){throw ('Expected a directory: '+$path)} } else {New-Item -Path $path -ItemType Directory -Force -ErrorAction Stop | Out-Null}; $acl=Get-Acl -LiteralPath $path -ErrorAction Stop; $acl.SetAccessRuleProtection($true,$false); foreach($entry in @($acl.Access)){[void]$acl.RemoveAccessRuleSpecific($entry)}; $acl.SetOwner($admin); $inherit=[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit; foreach($sid in @($admin,$system)){ $rule=[Security.AccessControl.FileSystemAccessRule]::new($sid,[Security.AccessControl.FileSystemRights]::FullControl,$inherit,[Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow); [void]$acl.AddAccessRule($rule) }; if($allowUsersRead){$rule=[Security.AccessControl.FileSystemAccessRule]::new($users,[Security.AccessControl.FileSystemRights]::ReadAndExecute,$inherit,[Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow);[void]$acl.AddAccessRule($rule)}; Set-Acl -LiteralPath $path -AclObject $acl -ErrorAction Stop; $check=Get-Acl -LiteralPath $path -ErrorAction Stop; if($check.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $admin.Value){throw ('Unexpected directory owner: '+$path)}; foreach($entry in @($check.Access)){ $sid=$entry.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value; $allowed=@($admin.Value,$system.Value); if($allowUsersRead){$allowed+= $users.Value}; if($sid -notin $allowed -or $entry.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow){throw ('Unexpected ACL entry on '+$path+': '+$entry.IdentityReference)} } }; Set-VainDirectoryAcl $env:VAIN_ROOT $true; Set-VainDirectoryAcl $env:ASSET_DIR $true; Set-VainDirectoryAcl $env:VAIN_STAGING_ROOT $false; if(Test-Path -LiteralPath $env:ASSET_STAGE_DIR){throw 'Unique VAIN staging directory already exists; refusing to reuse it.'}; Set-VainDirectoryAcl $env:ASSET_STAGE_DIR $false; $profileRoot=$env:ASSET_DIR; foreach($segment in @('Configuration','vain')){$profileRoot=Join-Path $profileRoot $segment; if(Test-Path -LiteralPath $profileRoot){$child=Get-Item -LiteralPath $profileRoot -Force -ErrorAction Stop; if(($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or -not $child.PSIsContainer){throw ('Unsafe VAIN profile destination: '+$profileRoot)}}else{New-Item -Path $profileRoot -ItemType Directory -Force -ErrorAction Stop | Out-Null}}; foreach($item in @(Get-ChildItem -LiteralPath $env:ASSET_DIR -Force -Recurse -ErrorAction Stop)){if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw ('Reparse point inside VAIN assets: '+$item.FullName)}}; Write-Host 'Protected VAIN runtime, unique staging and profile paths; rejected reparse-point destinations.'"
 if errorlevel 1 (
-    echo [ERROR] Could not create the VAIN asset directory.
-    goto :VAIN_FAIL
-)
-if not exist "%ASSET_STAGE_DIR%" md "%ASSET_STAGE_DIR%" >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Could not create the temporary VAIN staging directory.
+    echo [ERROR] Could not create or secure the VAIN assets and staging directories.
     goto :VAIN_FAIL
 )
 if not exist "%VAIN_PROFILE_STAGE_DIR%" md "%VAIN_PROFILE_STAGE_DIR%" >nul 2>&1
@@ -178,6 +182,14 @@ if errorlevel 1 (
 )
 echo [INFO] Installed vain.pow directly from Vain-Playbook revision %PLAYBOOK_COMMIT%.
 echo [INFO] Verified all staged assets and official profiles before replacing the cached copies.
+
+:: Re-apply strict ACLs to every installed asset and reject reparse points.
+:: Files moved from the staging directory retain the stage ACL until this step.
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $admin=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'); $system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18'); $users=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-545'); function Set-VainAssetAcl([string]$path){$item=Get-Item -LiteralPath $path -Force -ErrorAction Stop; if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw ('Refusing reparse-point asset: '+$path)}; $acl=Get-Acl -LiteralPath $path -ErrorAction Stop; $acl.SetAccessRuleProtection($true,$false); foreach($entry in @($acl.Access)){[void]$acl.RemoveAccessRuleSpecific($entry)}; $acl.SetOwner($admin); foreach($sid in @($admin,$system)){$rule=[Security.AccessControl.FileSystemAccessRule]::new($sid,[Security.AccessControl.FileSystemRights]::FullControl,[Security.AccessControl.AccessControlType]::Allow);[void]$acl.AddAccessRule($rule)}; $rule=[Security.AccessControl.FileSystemAccessRule]::new($users,[Security.AccessControl.FileSystemRights]::ReadAndExecute,[Security.AccessControl.AccessControlType]::Allow);[void]$acl.AddAccessRule($rule); Set-Acl -LiteralPath $path -AclObject $acl -ErrorAction Stop; $check=Get-Acl -LiteralPath $path -ErrorAction Stop; if($check.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $admin.Value){throw ('Unexpected VAIN asset owner: '+$path)}; foreach($entry in @($check.Access)){$sid=$entry.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value; if($sid -notin @($admin.Value,$system.Value,$users.Value) -or $entry.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow){throw ('Unexpected VAIN asset ACL: '+$path+' '+$entry.IdentityReference)}}}; Set-VainAssetAcl $env:ASSET_DIR; $items=@(Get-ChildItem -LiteralPath $env:ASSET_DIR -Force -Recurse -ErrorAction Stop); foreach($item in $items){Set-VainAssetAcl $item.FullName}; Write-Host 'Verified VAIN installed asset tree: Administrators/SYSTEM full control, Users read/execute only.'"
+if errorlevel 1 (
+    echo [ERROR] VAIN installed asset ACL or reparse-point verification failed.
+    goto :VAIN_FAIL
+)
 
 :: Install common software from 03-apps.yml; no browser-choice branch is selected.
 echo.

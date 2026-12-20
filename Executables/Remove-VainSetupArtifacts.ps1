@@ -96,20 +96,18 @@ try {
     if ($PurgeRollbackState) {
         Remove-VainOwnedPath -LiteralPath (Join-Path $vainRoot 'PowerPlanBackups') -AllowedRoot $vainRoot -Description 'VAIN power-plan backup folder'
         Remove-VainOwnedPath -LiteralPath (Join-Path $gamingRoot 'state.json') -AllowedRoot $vainRoot -Description 'VAIN gaming-profile rollback snapshot'
-        Remove-VainOwnedPath -LiteralPath (Join-Path $connectivityRoot 'state.json') -AllowedRoot $vainRoot -Description 'VAIN connectivity rollback snapshot'
+        # Preserve the active connectivity snapshot: it is the only rollback record
+        # for IPv6 policy, adapter/PnP changes, service state and DNS configuration.
+        # It is archived only after Disable-VainConnectivity.ps1 -Restore succeeds.
 
-        if (Test-Path -LiteralPath $connectivityRoot -PathType Container) {
-            $restoredStates = @(Get-ChildItem -LiteralPath $connectivityRoot -File -Filter 'state.restored-*.json' -ErrorAction SilentlyContinue)
-            foreach ($stateFile in $restoredStates) {
-                Remove-VainOwnedPath -LiteralPath $stateFile.FullName -AllowedRoot $vainRoot -Description ("VAIN connectivity restore archive " + $stateFile.Name)
-            }
-        }
+        # Keep prior restore archives for audit; they contain the exact original
+        # connectivity and IPv6 values captured before lockdown.
     }
 
     # The active GUID marker is durable ownership metadata, not a backup:
     # preserve %ProgramData%\Vain\PowerPlanImports\active-vain-guid.txt.
-    # Drop empty generated state directories; non-empty recovery state is kept
-    # unless -PurgeRollbackState was explicitly passed by a completed finalizer.
+    # Drop empty generated state directories. The active ConnectivityLockdown
+    # state is intentionally retained until its explicit restore succeeds.
     foreach ($directory in @($gamingRoot,$connectivityRoot,(Join-Path $vainRoot 'PowerPlanBackups'))) {
         if ((Test-Path -LiteralPath $directory -PathType Container) -and
             -not (Get-ChildItem -LiteralPath $directory -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
@@ -150,7 +148,7 @@ try {
     Write-CleanupStatus 'The active VAIN power-plan GUID marker and runtime helper assets were preserved.'
     Write-CleanupStatus 'Windows Event Logs and Volume Shadow Copies are intentionally preserved.'
     if ($PurgeRollbackState) {
-        Write-CleanupStatus 'Rollback snapshots and power-plan exports were removed; component restore commands no longer have their original state files.'
+        Write-CleanupStatus 'Power-plan exports and gaming-profile rollback state were removed; the active connectivity snapshot and its restore archives were preserved for IPv6/network rollback.'
     } else {
         Write-CleanupStatus 'Rollback snapshots were preserved because this was not a completed finalizer run.'
     }
@@ -161,7 +159,7 @@ try {
     }
 
     Write-CleanupStatus 'Generated VAIN logs, temporary files, profile cache and installer cache were removed.'
-    if ($PurgeRollbackState) { Write-CleanupStatus 'Generated VAIN backup and rollback state was also removed.' }
+    if ($PurgeRollbackState) { Write-CleanupStatus 'Generated power-plan and gaming-profile backups were removed; connectivity rollback state remains available until explicit restore.' }
     exit 0
 }
 catch {
