@@ -51,7 +51,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Invoke-VainMemDrain.ps1": "907e2f598d3f573668a6815864fb0dc3881ea532",
             "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "6fe5bdb2c5b325904b9db9319b3f01f54dcdcd74",
             "RunAsTi.reg": "d8523ace2f90cc72aceddee71ae13f782eb9f750",
-            "Remove-VainSetupArtifacts.ps1": "ff02efd44393fd2c62ff3ed93551121404d168f3",
+            "Remove-VainSetupArtifacts.ps1": "fbacf94a6fce442cf8c3235c4028411619f48cea",
             "SetFileTypeAssociation.ps1": "ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc",
             "THIRD-PARTY-NOTICES.txt": "87cdd4b46bcb38751116854a98bc1614fe0c7c0c",
             "Verify-VainPlaybookProfiles.ps1": "a3b60566460bb08bbb3a68c881c9ef4161d8f259",
@@ -141,7 +141,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("active-vain-guid.txt", self.cleanup)
         self.assertIn("Assets", self.cleanup)
         self.assertIn("Windows Event Logs and Volume Shadow Copies are intentionally preserved", self.cleanup)
-        self.assertIn("Rollback snapshots are removed by this cleanup", self.cleanup)
+        self.assertIn("Rollback snapshots and power-plan exports were removed", self.cleanup)
         self.assertIn("[switch]$PurgeRollbackState", self.cleanup)
         self.assertIn("if ($PurgeRollbackState)", self.cleanup)
 
@@ -153,7 +153,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         helper_call = self.bat.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%"', cleanup_label)
         end_local = self.bat.index("endlocal & exit /b", cleanup_label)
         self.assertLess(helper_call, end_local)
-        self.assertIn("CLEANUP_HELPER_GIT_SHA1=", self.asset_verify)
+        self.assertIn("'Remove-VainSetupArtifacts.ps1' = 'fbacf94a6fce442cf8c3235c4028411619f48cea'", self.asset_verify)
 
     def test_standalone_conversion_does_not_require_ame_or_bundle_playbook_package(self):
         self.assertIn("No AME Wizard installation or .apbx package is required", self.readme)
