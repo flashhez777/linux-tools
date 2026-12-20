@@ -933,8 +933,8 @@ class VainFinalizeContractTests(unittest.TestCase):
             self.assertNotIn(token.lower(), self.maxperformance.lower(), token)
 
     def test_legacy_max_performance_restore_menu_uses_both_snapshot_backed_helpers(self):
-        gaming = r'-File "%~dp0Executables\\Apply-VainGamingProfile.ps1" -Restore'
-        connectivity = r'-File "%~dp0Executables\\Disable-VainConnectivity.ps1" -Restore'
+        gaming = r'-File "%~dp0Executables\Apply-VainGamingProfile.ps1" -Restore'
+        connectivity = r'-File "%~dp0Executables\Disable-VainConnectivity.ps1" -Restore'
         self.assertIn(gaming, self.maxperformance)
         self.assertIn(connectivity, self.maxperformance)
         self.assertLess(self.maxperformance.index(gaming), self.maxperformance.index(connectivity))
