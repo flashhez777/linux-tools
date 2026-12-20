@@ -131,6 +131,12 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("powercfg /import failed with exit code", self.config)
 
 
+
+    def test_power_plan_query_verification_is_locale_independent(self):
+        self.assertIn("$queryGuidCount -lt 2", self.config)
+        self.assertIn("[regex]::Matches($queryText", self.config)
+        self.assertNotIn("'Power Setting GUID:'", self.config)
+
     def test_all_13_official_profiles_are_staged_and_hash_verified(self):
         names = (
             "01-setup.yml", "02-security.yml", "03-apps.yml", "04-debloat.yml",

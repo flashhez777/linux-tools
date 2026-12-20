@@ -243,7 +243,11 @@ if (Test-Path -LiteralPath $powerPlan) {
         # that powercfg can enumerate its setting tree, not merely its GUID.
         $queryOutput = @(& $powerCfgPath /query $powerGuid 2>&1)
         $queryExitCode = $LASTEXITCODE
-        if ($queryExitCode -ne 0 -or $queryOutput.Count -eq 0 -or -not (($queryOutput -join ' ') -match 'Power Setting GUID:')) {
+        # powercfg output is localized. Validate the structure by requiring
+        # the scheme GUID plus at least one setting GUID, not English labels.
+        $queryText = $queryOutput -join ' '
+        $queryGuidCount = [regex]::Matches($queryText, '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}').Count
+        if ($queryExitCode -ne 0 -or $queryOutput.Count -eq 0 -or $queryGuidCount -lt 2) {
             throw ("The imported VAIN plan could not be fully queried (exit {0}): {1}" -f $queryExitCode, ($queryOutput -join ' '))
         }
 
