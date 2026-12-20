@@ -487,16 +487,21 @@ function Resolve-VainPowerSchemeCandidate {
     param(
         [object[]]$Candidates = @(),
         [string]$MarkerGuid,
-        [string]$RequestedGuid
+        [string]$RequestedGuid,
+        [string[]]$KnownGuids = @()
     )
 
     $candidateList = @($Candidates | Where-Object { $_ -and $_.Guid } | Sort-Object Guid -Unique)
     $markerMatches = @()
+    $knownMatches = @()
     $legacyMatches = @()
     $canonicalMatches = @()
 
     if ($MarkerGuid) {
         $markerMatches = @($candidateList | Where-Object { [string]$_.Guid -eq $MarkerGuid })
+    }
+    if ($KnownGuids.Count -gt 0) {
+        $knownMatches = @($candidateList | Where-Object { $KnownGuids -contains [string]$_.Guid })
     }
     if ($RequestedGuid) {
         $legacyMatches = @($candidateList | Where-Object { [string]$_.Guid -eq $RequestedGuid })
@@ -506,6 +511,9 @@ function Resolve-VainPowerSchemeCandidate {
     if ($markerMatches.Count -eq 1) {
         $selected = $markerMatches[0]
         $reason = 'persisted GUID marker'
+    } elseif ($knownMatches.Count -eq 1) {
+        $selected = $knownMatches[0]
+        $reason = 'explicitly identified prior VAIN scheme GUID'
     } elseif ($legacyMatches.Count -eq 1) {
         $selected = $legacyMatches[0]
         $reason = 'reserved legacy VAIN GUID'
@@ -623,6 +631,7 @@ function Invoke-VainPowerSchemeImport {
 $powerPlan = Join-Path $AssetDirectory 'vain.pow'
 $powerGuid = '01010110-0110-0001-0110-100101101110'
 $requestedPowerGuid = $powerGuid
+$knownVainGuids = @('e38432d7-2317-4218-8bd1-c13df3d06007')
 $expectedPowerPlanGitSha1 = '5956fa3ec20035ce3e1506f4ba93c86b8942ed7c'
 # Always invoke the native 64-bit powercfg on a 64-bit OS, even when a
 # 32-bit launcher started Windows PowerShell (System32 would be WOW64-redirected).
@@ -733,7 +742,7 @@ if (Test-Path -LiteralPath $powerPlan) {
         $powerSchemesRegistryRoot = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
         foreach ($entry in $existingEntries) {
             $isVainScheme = [bool]$entry.IsVain
-            $isKnownVainGuid = ($entry.Guid -eq $requestedPowerGuid) -or ($markerGuid -and $entry.Guid -eq $markerGuid)
+            $isKnownVainGuid = ($entry.Guid -eq $requestedPowerGuid) -or ($knownVainGuids -contains $entry.Guid) -or ($markerGuid -and $entry.Guid -eq $markerGuid)
             $descriptionMatches = $false
             if (-not $isVainScheme -and -not $isKnownVainGuid) {
                 $schemeMetadataPath = Join-Path $powerSchemesRegistryRoot $entry.Guid
@@ -761,7 +770,7 @@ if (Test-Path -LiteralPath $powerPlan) {
             }
         }
 
-        $candidateResolution = Resolve-VainPowerSchemeCandidate -Candidates $existingVainCandidates -MarkerGuid $markerGuid -RequestedGuid $requestedPowerGuid
+        $candidateResolution = Resolve-VainPowerSchemeCandidate -Candidates $existingVainCandidates -MarkerGuid $markerGuid -RequestedGuid $requestedPowerGuid -KnownGuids $knownVainGuids
         $existingVainGuid = [string]$candidateResolution.Guid
         if ($existingVainGuid) {
             $hadExistingVainPlan = $true
