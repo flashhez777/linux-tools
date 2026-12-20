@@ -53,7 +53,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Invoke-VainMemDrain.ps1": "907e2f598d3f573668a6815864fb0dc3881ea532",
             "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "b8bd223d6063ad37fa0a507d84c049e8907a81a0",
             "RunAsTi.reg": "d8523ace2f90cc72aceddee71ae13f782eb9f750",
-            "Remove-VainSetupArtifacts.ps1": "59aab838bb2448161b293de4b25caee743ca9640",
+            "Remove-VainSetupArtifacts.ps1": "55a0e166fb4e2d46dd53214fe5c12743afb392db",
             "SetFileTypeAssociation.ps1": "ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc",
             "THIRD-PARTY-NOTICES.txt": "de07b51b845565f3257e8fb27e7017703caaa57b",
             "Verify-VainPlaybookProfiles.ps1": "a3b60566460bb08bbb3a68c881c9ef4161d8f259",
@@ -70,11 +70,16 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('set "ASSET_DIR=%VAIN_ROOT%\\Assets"', self.bat)
         self.assertIn('set "ASSET_STAGE_DIR=%VAIN_STAGING_ROOT%\\Vain-12-Finalize-%VAIN_STAGE_ID%"', self.bat)
         self.assertIn("Set-VainDirectoryAcl $env:ASSET_DIR $true", self.bat)
-        self.assertIn("Set-VainDirectoryAcl $env:ASSET_STAGE_DIR $true", self.bat)
+        self.assertIn("Set-VainDirectoryAcl $env:ASSET_STAGE_DIR $false", self.bat)
         self.assertIn("S-1-5-32-544", self.bat)
         self.assertIn("S-1-5-18", self.bat)
         self.assertIn("S-1-5-32-545", self.bat)
         self.assertIn("FileAttributes]::ReparsePoint", self.bat)
+        self.assertIn("Unsafe VAIN profile destination", self.bat)
+        self.assertIn("Reparse point inside VAIN assets", self.bat)
+        self.assertIn("function Set-VainAssetAcl", self.bat)
+        self.assertIn("Set-VainAssetAcl $env:ASSET_DIR", self.bat)
+        self.assertIn("Get-ChildItem -LiteralPath $env:ASSET_DIR -Force -Recurse", self.bat)
         self.assertNotIn('set "ASSET_DIR=%~dp0Executables"', self.bat)
         self.assertNotIn('set "ASSET_STAGE_DIR=%TEMP%', self.bat)
         self.assertIn('set "UPDATER_FILE=%ASSET_STAGE_DIR%\\VainUpdater.exe"', self.bat)
@@ -179,7 +184,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("active-vain-guid.txt", self.cleanup)
         self.assertIn("Assets", self.cleanup)
         self.assertIn("Windows Event Logs and Volume Shadow Copies are intentionally preserved", self.cleanup)
-        self.assertIn("Rollback snapshots and power-plan exports were removed", self.cleanup)
+        self.assertIn("Power-plan exports and gaming-profile rollback state were removed", self.cleanup)
         self.assertIn("[switch]$PurgeRollbackState", self.cleanup)
         self.assertIn("if ($PurgeRollbackState)", self.cleanup)
         self.assertIn("active connectivity snapshot", self.cleanup)
@@ -194,7 +199,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         helper_call = self.bat.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%"', cleanup_label)
         end_local = self.bat.index("endlocal & exit /b", cleanup_label)
         self.assertLess(helper_call, end_local)
-        self.assertIn("'Remove-VainSetupArtifacts.ps1' = '59aab838bb2448161b293de4b25caee743ca9640'", self.asset_verify)
+        self.assertIn("'Remove-VainSetupArtifacts.ps1' = '55a0e166fb4e2d46dd53214fe5c12743afb392db'", self.asset_verify)
 
     def test_standalone_conversion_does_not_require_ame_or_bundle_playbook_package(self):
         self.assertIn("No AME Wizard installation or .apbx package is required", self.readme)
