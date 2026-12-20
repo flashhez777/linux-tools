@@ -920,6 +920,10 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertLess(self.bat.index(":VAIN_MENU"), self.bat.index(":VAIN_ADMIN"))
         self.assertLess(self.bat.index(":VAIN_MENU"), self.bat.index("echo [1/18]"))
         self.assertNotIn('call "%~dp0Flash-Vain-MaxPerformance.bat"', self.bat)
+        self.assertIn('set "GAMING_PROFILE_HELPER=%ASSET_DIR%\\Apply-VainGamingProfile.ps1"', self.bat)
+        self.assertIn('set "CONNECTIVITY_HELPER=%ASSET_DIR%\\Disable-VainConnectivity.ps1"', self.bat)
+        self.assertLess(self.bat.index("GAMING_PROFILE_HELPER=%ASSET_DIR%"), self.bat.index("goto :VAIN_RESTORE"))
+        self.assertLess(self.bat.index("CONNECTIVITY_HELPER=%ASSET_DIR%"), self.bat.index("goto :VAIN_RESTORE"))
 
     def test_unified_finalizer_preserves_selected_action_across_uac_elevation(self):
         self.assertIn('if /i "%~1"=="--apply" set "VAIN_ACTION=APPLY"', self.bat)
