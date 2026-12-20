@@ -86,6 +86,17 @@ try {
     if ($groups.Count -eq 0) {
         throw 'The canonical VAIN .pow hive contains no top-level GUID subgroups.'
     }
+    $requiredCoreSubgroups = @(
+        '0012ee47-9041-4b5d-9b77-535fba8b1442', # Disk
+        '238c9fa8-0aad-41ed-83f4-97be242c8f20', # Sleep
+        '4f971e89-eebd-4455-a8de-9e59040e7347', # System buttons
+        '54533251-82be-4824-96c1-47b60b740d00'  # Processor
+    )
+    $missingCoreSubgroups = @($requiredCoreSubgroups | Where-Object { $groups.Guid -notcontains $_ })
+    if ($missingCoreSubgroups.Count -gt 0) {
+        throw ("The pinned VAIN hive is missing expected core subgroup(s): {0}" -f ($missingCoreSubgroups -join ', '))
+    }
+
     if (@($groups | Where-Object { $_.SettingCount -gt 0 }).Count -eq 0) {
         throw 'The canonical VAIN .pow hive contains no nested power settings.'
     }
