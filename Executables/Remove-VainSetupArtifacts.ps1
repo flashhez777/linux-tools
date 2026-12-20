@@ -148,7 +148,7 @@ try {
     Write-CleanupStatus 'The active VAIN power-plan GUID marker and runtime helper assets were preserved.'
     Write-CleanupStatus 'Windows Event Logs and Volume Shadow Copies are intentionally preserved.'
     if ($PurgeRollbackState) {
-        Write-CleanupStatus 'Rollback snapshots and power-plan exports were removed; component restore commands no longer have their original state files.'
+        Write-CleanupStatus 'Power-plan exports and gaming-profile rollback state were removed; the active connectivity snapshot and its restore archives were preserved for IPv6/network rollback.'
     } else {
         Write-CleanupStatus 'Rollback snapshots were preserved because this was not a completed finalizer run.'
     }
@@ -159,7 +159,7 @@ try {
     }
 
     Write-CleanupStatus 'Generated VAIN logs, temporary files, profile cache and installer cache were removed.'
-    if ($PurgeRollbackState) { Write-CleanupStatus 'Generated VAIN backup and rollback state was also removed.' }
+    if ($PurgeRollbackState) { Write-CleanupStatus 'Generated power-plan and gaming-profile backups were removed; connectivity rollback state remains available until explicit restore.' }
     exit 0
 }
 catch {
