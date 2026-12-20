@@ -8,6 +8,7 @@ README_FILE = ROOT / "README.md"
 BAT = ROOT / "Vain-12-Finalize.bat"
 CONFIG_PS = ROOT / "Executables" / "Apply-VainConfiguration.ps1"
 APPS_PS = ROOT / "Executables" / "Install-VainCommonApps.ps1"
+NPP_INSTALLER = ROOT / "Executables" / "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat"
 CONNECTIVITY_PS = ROOT / "Executables" / "Disable-VainConnectivity.ps1"
 GAMING_PS = ROOT / "Executables" / "Apply-VainGamingProfile.ps1"
 TIMER_PS = ROOT / "Executables" / "Invoke-VainDynamicTimerResolution.ps1"
@@ -24,6 +25,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         cls.bat = BAT.read_text(encoding="utf-8")
         cls.config = CONFIG_PS.read_text(encoding="utf-8")
         cls.apps = APPS_PS.read_text(encoding="utf-8")
+        cls.npp = NPP_INSTALLER.read_text(encoding="utf-8")
         cls.connectivity = CONNECTIVITY_PS.read_text(encoding="utf-8")
         cls.gaming = GAMING_PS.read_text(encoding="utf-8")
         cls.timer = TIMER_PS.read_text(encoding="utf-8")
@@ -774,7 +776,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             self.assertNotIn(token, self.gaming)
     def test_all_vain_package_downloads_and_installers_use_silent_execution(self):
         for token in ("$ProgressPreference = 'SilentlyContinue'", "-WindowStyle Hidden", "'/silent'"):
-            self.assertIn(token, self.common_apps)
+            self.assertIn(token, self.apps)
         self.assertIn('call "%NPP_INSTALLER%" /silent', self.bat)
         self.assertIn("param([switch]$Restore,[switch]$Silent)", self.npp)
         self.assertIn("if (-not $Silent)", self.npp)
@@ -788,8 +790,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("VAIN Playbook", self.readme)
 
     def test_vain_oled_palette_uses_exact_pinned_playbook_selectors(self):
-        self.assertIn('"HKCU\\Software\\VainTools\\Theme","Name":"Palette","Kind":"DWord","Data":0', self.gaming)
-        self.assertIn('"HKCU\\Software\\VainGovernor\\Settings","Name":"Theme","Kind":"DWord","Data":0', self.gaming)
+        self.assertRegex(self.gaming, r'"Path":"HKCU\\\\Software\\\\VainTools\\\\Theme","Name":"Palette","Kind":"DWord","Data":0')
+        self.assertRegex(self.gaming, r'"Path":"HKCU\\\\Software\\\\VainGovernor\\\\Settings","Name":"Theme","Kind":"DWord","Data":0')
 
     def test_vain_timer_task_repairs_existing_folder_and_verifies_highest_runlevel(self):
         for token in ("$folderPath=$TaskPath.TrimEnd", "$root.CreateFolder('VAIN',$null)",
