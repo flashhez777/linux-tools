@@ -10,15 +10,12 @@ title Vain Playbook - 12 Finalize
 :: If a different administrator account is used for UAC credentials, HKCU will
 :: belong to that administrator account instead of the original standard user.
 
-set "VAI_FINALIZE_ARGS="
-if /i "%~1"=="/aggressive-cleanup" set "VAI_FINALIZE_ARGS=/aggressive-cleanup"
-
 fltmc.exe >nul 2>&1
 if errorlevel 1 (
     echo [INFO] Requesting Administrator privileges through UAC...
     set "VAI_FINALIZE_SCRIPT=%~f0"
     set "VAI_FINALIZE_DIR=%~dp0"
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { if($env:VAI_FINALIZE_ARGS){$a='/d /c ""{0}" {1}"' -f $env:VAI_FINALIZE_SCRIPT,$env:VAI_FINALIZE_ARGS}else{$a='/d /c ""{0}""' -f $env:VAI_FINALIZE_SCRIPT}; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 255 }"
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $a='/d /c ""{0}""' -f $env:VAI_FINALIZE_SCRIPT; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 255 }"
     set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"
     if "%VAIN_ELEVATED_EXIT%"=="255" (
         echo [ERROR] Administrator elevation was cancelled or failed.
@@ -29,14 +26,14 @@ if errorlevel 1 (
 )
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=33454bc8035fb0a4dd04091729f0302f7822fd12"
+set "ASSET_COMMIT=dec01b18b27f7cf78d6fd0085ec464191aa9bde6"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
 set "ASSET_STAGE_DIR=%TEMP%\Vain-12-Finalize-%RANDOM%-%RANDOM%"
 set "ASSET_VERIFY_HELPER=%ASSET_DIR%\Verify-VainAssets.ps1"
 set "ASSET_VERIFY_HELPER_TEMP=%TEMP%\Verify-VainAssets-%RANDOM%-%RANDOM%.ps1"
-set "ASSET_VERIFY_HELPER_GIT_SHA1=0ca17b9ba0c42c2bc07c8b16da702e01e5a836c9"
+set "ASSET_VERIFY_HELPER_GIT_SHA1=abd3dc004bb4bc78fd0aedf7b17f5b4ac91eb6d4"
 set "FTA_FILE=%ASSET_DIR%\SetFileTypeAssociation.ps1"
 set "POWERPLAN_FILE=%ASSET_DIR%\vain.pow"
 set "POWERPLAN_STAGE_FILE=%ASSET_STAGE_DIR%\vain.pow"
@@ -50,6 +47,8 @@ set "GAMING_PROFILE_HELPER=%ASSET_DIR%\Apply-VainGamingProfile.ps1"
 set "COMMON_APPS_HELPER=%ASSET_DIR%\Install-VainCommonApps.ps1"
 set "NPP_INSTALLER=%ASSET_DIR%\NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat"
 set "CONNECTIVITY_HELPER=%ASSET_DIR%\Disable-VainConnectivity.ps1"
+set "CLEANUP_HELPER=%ASSET_DIR%\Remove-VainSetupArtifacts.ps1"
+set "CLEANUP_HELPER_GIT_SHA1=ff02efd44393fd2c62ff3ed93551121404d168f3"
 set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
 set "VAIN_PROFILE_STAGE_DIR=%ASSET_STAGE_DIR%\Configuration\vain"
 set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
@@ -63,11 +62,6 @@ set "VAIN_VIEWER_URL=https://github.com/flashhez/VainViewer/releases/download/v1
 set "VAIN_VIEWER_TEMP=%TEMP%\VainViewer-v1.0.2-%RANDOM%-%RANDOM%.exe"
 set "VAIN_VIEWER_SHA256=276b51064757a26940ac6ecde7abac4c6da1aa948bbd480e881cc3551b1811a8"
 set "WALLPAPER_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/wallpaper.jpg"
-if /i "%~1"=="/aggressive-cleanup" (
-    set "VAIN_AGGRESSIVE_CLEANUP=1"
-) else (
-    set "VAIN_AGGRESSIVE_CLEANUP=0"
-)
 set "VAIN_WARNINGS=0"
 echo.
 echo ============================================================
@@ -105,7 +99,7 @@ if errorlevel 1 (
     goto :VAIN_FAIL
 )
 
-for %%F in (Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Apply-VainUserPicture.ps1 Disable-VainConnectivity.ps1 Inspect-VainKernelSymbols.js Install-VainCommonApps.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat RunAsTi.reg SetFileTypeAssociation.ps1 THIRD-PARTY-NOTICES.txt Verify-VainPlaybookProfiles.ps1 blank.ico hosts user.png) do (
+for %%F in (Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Apply-VainUserPicture.ps1 Disable-VainConnectivity.ps1 Inspect-VainKernelSymbols.js Install-VainCommonApps.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Remove-VainSetupArtifacts.ps1 RunAsTi.reg SetFileTypeAssociation.ps1 THIRD-PARTY-NOTICES.txt Verify-VainPlaybookProfiles.ps1 blank.ico hosts user.png) do (
     curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/%%F" -o "%ASSET_STAGE_DIR%\%%F"
     if errorlevel 1 (
         echo [ERROR] Could not download pinned VAIN asset %%F.
@@ -152,7 +146,7 @@ if errorlevel 1 (
     echo [ERROR] Could not stage the verified VAIN asset verifier.
     goto :VAIN_FAIL
 )
-for %%F in (Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Apply-VainUserPicture.ps1 Disable-VainConnectivity.ps1 Inspect-VainKernelSymbols.js Install-VainCommonApps.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat RunAsTi.reg SetFileTypeAssociation.ps1 THIRD-PARTY-NOTICES.txt Verify-VainPlaybookProfiles.ps1 Verify-VainAssets.ps1 blank.ico hosts user.png wallpaper.jpg) do (
+for %%F in (Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Apply-VainUserPicture.ps1 Disable-VainConnectivity.ps1 Inspect-VainKernelSymbols.js Install-VainCommonApps.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Remove-VainSetupArtifacts.ps1 RunAsTi.reg SetFileTypeAssociation.ps1 THIRD-PARTY-NOTICES.txt Verify-VainPlaybookProfiles.ps1 Verify-VainAssets.ps1 blank.ico hosts user.png wallpaper.jpg) do (
     move /y "%ASSET_STAGE_DIR%\%%F" "%ASSET_DIR%\%%F" >nul
     if errorlevel 1 (
         echo [ERROR] Could not promote verified VAIN asset %%F.
@@ -343,48 +337,12 @@ if errorlevel 1 (
     goto :VAIN_FAIL
 )
 
-:: Irreversible cleanup is opt-in and requires a second interactive confirmation.
+:: Cleanup is scoped to artifacts created by the VAIN conversion. The shared exit path
+:: removes them after stage 18 so it also catches logs created by the timer/connectivity tools.
 echo.
-echo [16/18] Optional destructive VAIN cleanup...
-echo [INFO] Critical event logs and shadow copies are preserved by default.
-if "%VAIN_AGGRESSIVE_CLEANUP%"=="1" (
-    echo [WARNING] This removes PerfLogs, inetpub, Windows Temp files, every shadow copy and all event logs.
-    choice.exe /C YN /D N /T 30 /M "Confirm irreversible cleanup? [Y/N]"
-    if errorlevel 2 (
-        echo [INFO] Destructive cleanup skipped.
-    ) else (
-        if exist "%SystemDrive%\PerfLogs" (
-            rmdir /s /q "%SystemDrive%\PerfLogs"
-            if errorlevel 1 (
-                echo [WARNING] Could not remove %SystemDrive%\PerfLogs.
-                set /a VAIN_WARNINGS+=1
-            )
-        )
-        if exist "%SystemDrive%\inetpub" (
-            rmdir /s /q "%SystemDrive%\inetpub"
-            if errorlevel 1 (
-                echo [WARNING] Could not remove %SystemDrive%\inetpub.
-                set /a VAIN_WARNINGS+=1
-            )
-        )
-        del /f /s /q "%WINDIR%\Temp\*" >nul 2>&1
-        if errorlevel 1 (
-            echo [WARNING] Some Windows Temp files could not be removed.
-            set /a VAIN_WARNINGS+=1
-        )
-        vssadmin.exe delete shadows /all /quiet >nul 2>&1
-        if errorlevel 1 (
-            echo [WARNING] Shadow-copy cleanup failed or no removable shadow copies were present.
-            set /a VAIN_WARNINGS+=1
-        )
-        for /f "delims=" %%i in ('wevtutil.exe el 2^>nul') do (
-            wevtutil.exe cl "%%i" >nul 2>&1
-            if errorlevel 1 set /a VAIN_WARNINGS+=1
-        )
-    )
-) else (
-    echo [INFO] Pass /aggressive-cleanup to request the destructive cleanup option.
-)
+echo [16/18] Preparing VAIN-owned log, backup, temporary and cache cleanup...
+echo [INFO] VAIN-generated logs, rollback exports, profile cache and installer temporary files are removed at final exit.
+echo [INFO] Windows Event Logs and Volume Shadow Copies are preserved.
 
 :: Restart Windows Explorer and verify the interactive Vain Tools process is live.
 echo.
@@ -403,20 +361,16 @@ echo [18/18] Disabling optional peripherals/RDP/VM integration; configuring Ethe
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"
 if errorlevel 1 (
     echo [WARNING] Some peripheral/network/power targets could not be configured.
-    echo [INFO] See "%ProgramData%\Vain\ConnectivityLockdown\connectivity.log".
+    echo [INFO] Connectivity rollback state is retained because this stage was incomplete.
     set /a VAIN_WARNINGS+=1
 ) else (
     echo [INFO] Optional peripheral/RDP/VM integration lockdown and Ethernet policy completed.
 )
-echo [INFO] Wired networking remains enabled. Restore with:
-echo powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%" -Restore
 
 echo.
 if "%VAIN_WARNINGS%"=="0" (
-    echo [DONE] VAIN finalization and connectivity lockdown completed without reported warnings.
     set "VAIN_EXIT_CODE=0"
 ) else (
-    echo [DONE] VAIN finalization completed with %VAIN_WARNINGS% warning(s). Review the output and logs before relying on all components.
     set "VAIN_EXIT_CODE=2"
 )
 goto :VAIN_CLEANUP
@@ -430,5 +384,33 @@ if defined ASSET_STAGE_DIR if exist "%ASSET_STAGE_DIR%" rmdir /s /q "%ASSET_STAG
 if defined ASSET_VERIFY_HELPER_TEMP if exist "%ASSET_VERIFY_HELPER_TEMP%" del /f /q "%ASSET_VERIFY_HELPER_TEMP%" >nul 2>&1
 if defined UPDATER_FILE if exist "%UPDATER_FILE%" del /f /q "%UPDATER_FILE%" >nul 2>&1
 if defined VAIN_VIEWER_TEMP if exist "%VAIN_VIEWER_TEMP%" del /f /q "%VAIN_VIEWER_TEMP%" >nul 2>&1
+if defined CLEANUP_HELPER if exist "%CLEANUP_HELPER%" (
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_VERIFY_HELPER%" -FilePath "%CLEANUP_HELPER%" -ExpectedGitBlobSha1 "%CLEANUP_HELPER_GIT_SHA1%"
+    if errorlevel 1 (
+        echo [WARNING] Cleanup helper failed its integrity check; generated VAIN artifacts were not purged.
+        if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
+    ) else (
+        if "%VAIN_EXIT_CODE%"=="0" (
+            powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%" -AssetDirectory "%ASSET_DIR%" -PurgeRollbackState
+        ) else (
+            powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%" -AssetDirectory "%ASSET_DIR%"
+        )
+        if errorlevel 1 (
+            echo [WARNING] Some VAIN-generated artifacts could not be removed.
+            if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
+        )
+    )
+) else (
+    echo [WARNING] VAIN cleanup helper is missing; only temporary installer files were removed.
+    if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
+)
+if "%VAIN_EXIT_CODE%"=="0" (
+    echo [DONE] VAIN finalization completed. Generated VAIN logs, backup state, temporary folders and caches were removed.
+    echo [INFO] Runtime helper assets and the active VAIN power-plan GUID marker were preserved.
+) else if "%VAIN_EXIT_CODE%"=="2" (
+    echo [DONE] VAIN finalization completed with warnings. Temporary files and generated logs/cache were cleaned; rollback snapshots were retained.
+) else (
+    echo [ERROR] VAIN finalization stopped. Temporary files and generated logs/cache were cleaned; rollback snapshots were retained.
+)
 pause
 endlocal & exit /b %VAIN_EXIT_CODE%
