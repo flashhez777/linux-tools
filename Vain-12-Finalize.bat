@@ -10,12 +10,15 @@ title Vain Playbook - 12 Finalize
 :: If a different administrator account is used for UAC credentials, HKCU will
 :: belong to that administrator account instead of the original standard user.
 
+set "VAI_FINALIZE_ARGS="
+if /i "%~1"=="/aggressive-cleanup" set "VAI_FINALIZE_ARGS=/aggressive-cleanup"
+
 fltmc.exe >nul 2>&1
 if errorlevel 1 (
     echo [INFO] Requesting Administrator privileges through UAC...
     set "VAI_FINALIZE_SCRIPT=%~f0"
     set "VAI_FINALIZE_DIR=%~dp0"
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $p = Start-Process -FilePath $env:ComSpec -ArgumentList ('/d /c ""{0}""' -f $env:VAI_FINALIZE_SCRIPT) -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 1 }"
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { if($env:VAI_FINALIZE_ARGS){$a='/d /c ""{0}" {1}"' -f $env:VAI_FINALIZE_SCRIPT,$env:VAI_FINALIZE_ARGS}else{$a='/d /c ""{0}""' -f $env:VAI_FINALIZE_SCRIPT}; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 1 }"
     if errorlevel 1 (
         echo [ERROR] Administrator elevation did not complete successfully.
         pause
@@ -25,10 +28,14 @@ if errorlevel 1 (
 )
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=e2144e80fdb04a319dd91b316225fdbcd4276232"
+set "ASSET_COMMIT=dc7081bdf180b328451c8a183765498e00ab3870"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
+set "ASSET_STAGE_DIR=%TEMP%\Vain-12-Finalize-%RANDOM%-%RANDOM%"
+set "ASSET_VERIFY_HELPER=%ASSET_DIR%\Verify-VainAssets.ps1"
+set "ASSET_VERIFY_HELPER_TEMP=%TEMP%\Verify-VainAssets-%RANDOM%-%RANDOM%.ps1"
+set "ASSET_VERIFY_HELPER_GIT_SHA1=9f7772f95445369d77eec5d103de2bfd7d652354"
 set "FTA_FILE=%ASSET_DIR%\SetFileTypeAssociation.ps1"
 set "POWERPLAN_FILE=%ASSET_DIR%\vain.pow"
 set "POWERPLAN_GIT_SHA1=5956fa3ec20035ce3e1506f4ba93c86b8942ed7c"
@@ -45,6 +52,7 @@ set "NPP_INSTALLER=%ASSET_DIR%\NotepadPlusPlus-Install-Configure-ReplaceNotepad.
 set "CONNECTIVITY_HELPER=%ASSET_DIR%\Disable-VainConnectivity.ps1"
 set "PROFILE_VERIFY_HELPER=%ASSET_DIR%\Verify-VainPlaybookProfiles.ps1"
 set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
+set "VAIN_PROFILE_STAGE_DIR=%ASSET_STAGE_DIR%\Configuration\vain"
 set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
 set "CONFIG_HELPER_GIT_SHA1=a277d58e7cd7385a72ab0049b2a56ba77b2fe806"
 set "GAMING_PROFILE_HELPER_GIT_SHA1=a2f0d6fb176b339203efeb5cceb679af967827b8"
@@ -52,179 +60,122 @@ set "TIMER_HELPER_GIT_SHA1=be773b78721f086a4f5a0835a387457a975d87a6"
 set "MEMDRAIN_HELPER_GIT_SHA1=907e2f598d3f573668a6815864fb0dc3881ea532"
 set "KERNEL_SYMBOLS_GIT_SHA1=b4aae4833a0f96e80cb8af6eb72ce2bd277a8053"
 set "CONNECTIVITY_HELPER_GIT_SHA1=96f7c06150dadc057c45930fe31c34ffdec742a4"
-set "CONNECTIVITY_HELPER_TEMP=%TEMP%\Disable-VainConnectivity-%RANDOM%.ps1"
 set "PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259"
-set "CONFIG_HELPER_TEMP=%TEMP%\Apply-VainConfiguration-%RANDOM%.ps1"
-set "GAMING_HELPER_TEMP=%TEMP%\Apply-VainGamingProfile-%RANDOM%.ps1"
-set "TIMER_HELPER_TEMP=%TEMP%\Invoke-VainDynamicTimerResolution-%RANDOM%.ps1"
-set "MEMDRAIN_HELPER_TEMP=%TEMP%\Invoke-VainMemDrain-%RANDOM%.ps1"
-set "KERNEL_SYMBOLS_TEMP=%TEMP%\Inspect-VainKernelSymbols-%RANDOM%.js"
-set "PROFILE_VERIFY_HELPER_TEMP=%TEMP%\Verify-VainPlaybookProfiles-%RANDOM%.ps1"
-set "UPDATER_URL=https://raw.githubusercontent.com/flashhez/VainTools/main/VainUpdater.exe"
-set "UPDATER_FILE=%TEMP%\VainUpdater.exe"
-set "VAIN_DIR=C:\Program Files\vain"
-set "VAIN_VIEWER_PATH=C:\Program Files\vain\VainViewer.exe"
+set "CONNECTIVITY_HELPER_TEMP=%TEMP%\Disable-VainConnectivity-%RANDOM%-%RANDOM%.ps1"
+set "CONFIG_HELPER_TEMP=%TEMP%\Apply-VainConfiguration-%RANDOM%-%RANDOM%.ps1"
+set "GAMING_HELPER_TEMP=%TEMP%\Apply-VainGamingProfile-%RANDOM%-%RANDOM%.ps1"
+set "TIMER_HELPER_TEMP=%TEMP%\Invoke-VainDynamicTimerResolution-%RANDOM%-%RANDOM%.ps1"
+set "MEMDRAIN_HELPER_TEMP=%TEMP%\Invoke-VainMemDrain-%RANDOM%-%RANDOM%.ps1"
+set "KERNEL_SYMBOLS_TEMP=%TEMP%\Inspect-VainKernelSymbols-%RANDOM%-%RANDOM%.js"
+set "VAIN_TOOLS_COMMIT=9f63f864e092b46ad802d89e65f1481af483a069"
+set "UPDATER_URL=https://raw.githubusercontent.com/flashhez/VainTools/%VAIN_TOOLS_COMMIT%/VainUpdater.exe"
+set "UPDATER_GIT_BLOB_SHA1=64d32fd0e0cd1c6d1393e36a06b6422c03235097"
+set "UPDATER_FILE=%TEMP%\VainUpdater-%RANDOM%-%RANDOM%.exe"
+set "VAIN_DIR=%ProgramFiles%\vain"
+set "VAIN_VIEWER_PATH=%VAIN_DIR%\VainViewer.exe"
 set "VAIN_VIEWER_URL=https://github.com/flashhez/VainViewer/releases/download/v1.0.2/VainViewer.exe"
-set "VAIN_VIEWER_TEMP=%TEMP%\VainViewer-v1.0.2.exe"
+set "VAIN_VIEWER_TEMP=%TEMP%\VainViewer-v1.0.2-%RANDOM%-%RANDOM%.exe"
 set "VAIN_VIEWER_SHA256=276b51064757a26940ac6ecde7abac4c6da1aa948bbd480e881cc3551b1811a8"
 set "WALLPAPER_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/wallpaper.jpg"
-
+if /i "%~1"=="/aggressive-cleanup" (
+    set "VAIN_AGGRESSIVE_CLEANUP=1"
+) else (
+    set "VAIN_AGGRESSIVE_CLEANUP=0"
+)
+set "VAIN_WARNINGS=0"
 echo.
 echo ============================================================
 echo  VAIN PLAYBOOK - 12 FINALIZE
 echo ============================================================
 
-:: Prepare VAIN Playbook assets from immutable revisions.
+:: Stage fresh immutable assets and profiles away from the live cache.
 echo.
-echo [1/18] Preparing VAIN assets and all 13 source profiles...
+echo [1/18] Downloading and verifying VAIN assets and all 13 source profiles...
 if not exist "%ASSET_DIR%" md "%ASSET_DIR%" >nul 2>&1
-for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 Inspect-VainKernelSymbols.js Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Disable-VainConnectivity.ps1 Verify-VainPlaybookProfiles.ps1) do (
-    if not exist "%ASSET_DIR%\%%F" (
-        curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/%%F" -o "%ASSET_DIR%\%%F"
-        if errorlevel 1 (
-            echo [ERROR] Could not download VAIN asset %%F.
-            exit /b 1
-        )
+if errorlevel 1 (
+    echo [ERROR] Could not create the VAIN asset directory.
+    goto :VAIN_FAIL
+)
+if not exist "%ASSET_STAGE_DIR%" md "%ASSET_STAGE_DIR%" >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] Could not create the temporary VAIN staging directory.
+    goto :VAIN_FAIL
+)
+if not exist "%VAIN_PROFILE_STAGE_DIR%" md "%VAIN_PROFILE_STAGE_DIR%" >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] Could not create the temporary VAIN profile directory.
+    goto :VAIN_FAIL
+)
+
+:: The verifier itself has a separate immutable Git blob pin.
+curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"
+if errorlevel 1 (
+    echo [ERROR] Could not download the pinned VAIN asset verifier.
+    goto :VAIN_FAIL
+)
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:ASSET_VERIFY_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:ASSET_VERIFY_HELPER_GIT_SHA1){throw ('Verify-VainAssets.ps1 Git blob SHA-1 mismatch: '+$sha)}"
+if errorlevel 1 (
+    echo [ERROR] VAIN asset verifier failed its own integrity check.
+    goto :VAIN_FAIL
+)
+
+for %%F in (Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Apply-VainUserPicture.ps1 Disable-VainConnectivity.ps1 Inspect-VainKernelSymbols.js Install-VainCommonApps.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat RunAsTi.reg SetFileTypeAssociation.ps1 THIRD-PARTY-NOTICES.txt Verify-VainPlaybookProfiles.ps1 blank.ico hosts user.png vain.pow) do (
+    curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/%%F" -o "%ASSET_STAGE_DIR%\%%F"
+    if errorlevel 1 (
+        echo [ERROR] Could not download pinned VAIN asset %%F.
+        goto :VAIN_FAIL
     )
 )
-for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 Inspect-VainKernelSymbols.js Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Disable-VainConnectivity.ps1 Verify-VainPlaybookProfiles.ps1) do (
-    if not exist "%ASSET_DIR%\%%F" (
-        echo [ERROR] Required VAIN asset is missing: %%F
-        exit /b 1
-    )
+curl.exe -fL --retry 3 --silent --show-error "%WALLPAPER_URL%" -o "%ASSET_STAGE_DIR%\wallpaper.jpg"
+if errorlevel 1 (
+    echo [ERROR] Could not download the pinned VAIN wallpaper.
+    goto :VAIN_FAIL
 )
 
-:: Refresh the configuration and profile-verifier helpers on every run.
-:: This prevents an old ProgramData/checkout copy from hiding a newer fix.
-echo [INFO] Refreshing pinned VAIN PowerShell helpers...
-curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Apply-VainConfiguration.ps1" -o "%CONFIG_HELPER_TEMP%"
-if errorlevel 1 (
-    echo [ERROR] Could not download the pinned VAIN configuration helper.
-    exit /b 1
-)
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:CONFIG_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:CONFIG_HELPER_GIT_SHA1){throw ('Apply-VainConfiguration.ps1 Git blob SHA-1 mismatch: '+$sha)}"
-if errorlevel 1 (
-    del /f /q "%CONFIG_HELPER_TEMP%" >nul 2>&1
-    echo [ERROR] The downloaded VAIN configuration helper failed integrity verification.
-    exit /b 1
-)
-move /y "%CONFIG_HELPER_TEMP%" "%CONFIG_HELPER%" >nul
-if errorlevel 1 (
-    echo [ERROR] Could not install the verified VAIN configuration helper.
-    exit /b 1
-)
-:: Refresh and integrity-check the connectivity/peripheral helper as well.
-curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Disable-VainConnectivity.ps1" -o "%CONNECTIVITY_HELPER_TEMP%"
-if errorlevel 1 (
-    echo [ERROR] Could not download the pinned VAIN connectivity helper.
-    exit /b 1
-)
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:CONNECTIVITY_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:CONNECTIVITY_HELPER_GIT_SHA1){throw ('Disable-VainConnectivity.ps1 Git blob SHA-1 mismatch: '+$sha)}"
-if errorlevel 1 (
-    del /f /q "%CONNECTIVITY_HELPER_TEMP%" >nul 2>&1
-    echo [ERROR] The downloaded connectivity helper failed integrity verification.
-    exit /b 1
-)
-move /y "%CONNECTIVITY_HELPER_TEMP%" "%CONNECTIVITY_HELPER%" >nul
-if errorlevel 1 (
-    echo [ERROR] Could not install the verified connectivity helper.
-    exit /b 1
-)
-
-curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Verify-VainPlaybookProfiles.ps1" -o "%PROFILE_VERIFY_HELPER_TEMP%"
-if errorlevel 1 (
-    echo [ERROR] Could not download the pinned VAIN profile verifier.
-    exit /b 1
-)
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:PROFILE_VERIFY_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:PROFILE_VERIFY_HELPER_GIT_SHA1){throw ('Verify-VainPlaybookProfiles.ps1 Git blob SHA-1 mismatch: '+$sha)}"
-if errorlevel 1 (
-    del /f /q "%PROFILE_VERIFY_HELPER_TEMP%" >nul 2>&1
-    echo [ERROR] The downloaded VAIN profile verifier failed integrity verification.
-    exit /b 1
-)
-move /y "%PROFILE_VERIFY_HELPER_TEMP%" "%PROFILE_VERIFY_HELPER%" >nul
-if errorlevel 1 (
-    echo [ERROR] Could not install the verified VAIN profile verifier.
-    exit /b 1
-)
-
-:: Refresh and integrity-check the gaming profile, dynamic timer, MemDrain and read-only kernel symbol helpers.
-curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Apply-VainGamingProfile.ps1" -o "%GAMING_HELPER_TEMP%"
-if errorlevel 1 (echo [ERROR] Could not download VAIN gaming profile helper.& exit /b 1)
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:GAMING_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:GAMING_PROFILE_HELPER_GIT_SHA1){throw ('Apply-VainGamingProfile.ps1 Git blob SHA-1 mismatch: '+$sha)}"
-if errorlevel 1 (del /f /q "%GAMING_HELPER_TEMP%" >nul 2>&1 & echo [ERROR] Gaming helper integrity verification failed.& exit /b 1)
-move /y "%GAMING_HELPER_TEMP%" "%GAMING_PROFILE_HELPER%" >nul
-if errorlevel 1 (echo [ERROR] Could not install verified gaming helper.& exit /b 1)
-
-curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Invoke-VainDynamicTimerResolution.ps1" -o "%TIMER_HELPER_TEMP%"
-if errorlevel 1 (echo [ERROR] Could not download VAIN timer helper.& exit /b 1)
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:TIMER_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:TIMER_HELPER_GIT_SHA1){throw ('Invoke-VainDynamicTimerResolution.ps1 Git blob SHA-1 mismatch: '+$sha)}"
-if errorlevel 1 (del /f /q "%TIMER_HELPER_TEMP%" >nul 2>&1 & echo [ERROR] Timer helper integrity verification failed.& exit /b 1)
-move /y "%TIMER_HELPER_TEMP%" "%ASSET_DIR%\Invoke-VainDynamicTimerResolution.ps1" >nul
-if errorlevel 1 (echo [ERROR] Could not install verified timer helper.& exit /b 1)
-
-curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Invoke-VainMemDrain.ps1" -o "%MEMDRAIN_HELPER_TEMP%"
-if errorlevel 1 (echo [ERROR] Could not download VAIN MemDrain helper.& exit /b 1)
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:MEMDRAIN_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:MEMDRAIN_HELPER_GIT_SHA1){throw ('Invoke-VainMemDrain.ps1 Git blob SHA-1 mismatch: '+$sha)}"
-if errorlevel 1 (del /f /q "%MEMDRAIN_HELPER_TEMP%" >nul 2>&1 & echo [ERROR] MemDrain helper integrity verification failed.& exit /b 1)
-move /y "%MEMDRAIN_HELPER_TEMP%" "%ASSET_DIR%\Invoke-VainMemDrain.ps1" >nul
-if errorlevel 1 (echo [ERROR] Could not install verified MemDrain helper.& exit /b 1)
-
-curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Inspect-VainKernelSymbols.js" -o "%KERNEL_SYMBOLS_TEMP%"
-if errorlevel 1 (echo [ERROR] Could not download read-only kernel symbol helper.& exit /b 1)
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:KERNEL_SYMBOLS_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:KERNEL_SYMBOLS_GIT_SHA1){throw ('Inspect-VainKernelSymbols.js Git blob SHA-1 mismatch: '+$sha)}"
-if errorlevel 1 (del /f /q "%KERNEL_SYMBOLS_TEMP%" >nul 2>&1 & echo [ERROR] Kernel symbol helper integrity verification failed.& exit /b 1)
-move /y "%KERNEL_SYMBOLS_TEMP%" "%KERNEL_SYMBOLS_FILE%" >nul
-if errorlevel 1 (echo [ERROR] Could not install verified kernel symbol helper.& exit /b 1)
-
-:: Fetch every official profile from the immutable VAIN Playbook revision.
-:: The upstream licence does not permit this repository to mirror the YAML files.
-echo [INFO] Downloading all 13 official VAIN YAML profiles for local review...
-if not exist "%VAIN_PROFILE_DIR%" md "%VAIN_PROFILE_DIR%" >nul 2>&1
 for %%F in (01-setup.yml 02-security.yml 03-apps.yml 04-debloat.yml 05-services.yml 06-performance.yml 07-scheduled-tasks.yml 08-tweaks.yml 09-privacy.yml 10-explorer.yml 11-system.yml 12-finalize.yml 13-network.yml) do (
-    curl.exe -fL --retry 3 --silent --show-error "%VAIN_PROFILE_BASE_URL%/%%F" -o "%VAIN_PROFILE_DIR%\%%F"
+    curl.exe -fL --retry 3 --silent --show-error "%VAIN_PROFILE_BASE_URL%/%%F" -o "%VAIN_PROFILE_STAGE_DIR%\%%F"
     if errorlevel 1 (
         echo [ERROR] Could not download official VAIN profile %%F.
-        exit /b 1
+        goto :VAIN_FAIL
     )
 )
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%PROFILE_VERIFY_HELPER%" -ProfileDirectory "%VAIN_PROFILE_DIR%"
+
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_VERIFY_HELPER_TEMP%" -AssetDirectory "%ASSET_STAGE_DIR%"
+if errorlevel 1 (
+    echo [ERROR] One or more staged VAIN assets failed Git blob verification.
+    goto :VAIN_FAIL
+)
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_STAGE_DIR%\Verify-VainPlaybookProfiles.ps1" -ProfileDirectory "%VAIN_PROFILE_STAGE_DIR%"
 if errorlevel 1 (
     echo [ERROR] One or more official VAIN YAML profiles failed integrity verification.
-    exit /b 1
+    goto :VAIN_FAIL
 )
 
-:: Verify the VAIN power-plan asset as a Git blob; refresh stale/corrupt local copies.
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:POWERPLAN_FILE; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:POWERPLAN_GIT_SHA1){exit 1}"
+move /y "%ASSET_VERIFY_HELPER_TEMP%" "%ASSET_STAGE_DIR%\Verify-VainAssets.ps1" >nul
 if errorlevel 1 (
-    echo [WARNING] Local vain.pow is missing or does not match the pinned asset. Downloading a fresh copy...
-    del /f /q "%POWERPLAN_FILE%" >nul 2>&1
-    curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/vain.pow" -o "%POWERPLAN_FILE%"
+    echo [ERROR] Could not stage the verified VAIN asset verifier.
+    goto :VAIN_FAIL
+)
+for %%F in (Apply-VainConfiguration.ps1 Apply-VainGamingProfile.ps1 Apply-VainUserPicture.ps1 Disable-VainConnectivity.ps1 Inspect-VainKernelSymbols.js Install-VainCommonApps.ps1 Invoke-VainDynamicTimerResolution.ps1 Invoke-VainMemDrain.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat RunAsTi.reg SetFileTypeAssociation.ps1 THIRD-PARTY-NOTICES.txt Verify-VainPlaybookProfiles.ps1 Verify-VainAssets.ps1 blank.ico hosts user.png vain.pow wallpaper.jpg) do (
+    move /y "%ASSET_STAGE_DIR%\%%F" "%ASSET_DIR%\%%F" >nul
     if errorlevel 1 (
-        echo [ERROR] Could not download the pinned vain.pow file.
-        exit /b 1
-    )
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:POWERPLAN_FILE; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:POWERPLAN_GIT_SHA1){throw ('vain.pow Git blob SHA-1 mismatch: '+$sha)}"
-    if errorlevel 1 (
-        echo [ERROR] Downloaded vain.pow failed its integrity check.
-        exit /b 1
+        echo [ERROR] Could not promote verified VAIN asset %%F.
+        goto :VAIN_FAIL
     )
 )
-
-:: wallpaper.jpg is downloaded from the exact VAIN Playbook source revision.
-if not exist "%WALLPAPER_FILE%" (
-    curl.exe -fL --retry 3 --silent --show-error "%WALLPAPER_URL%" -o "%WALLPAPER_FILE%"
-    if errorlevel 1 (
-        echo [ERROR] Could not download the VAIN wallpaper.
-        exit /b 1
-    )
-)
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:WALLPAPER_FILE; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne '633142fab00807251f36f4e695ca2b4339ef25cf'){throw ('VAIN wallpaper SHA-1 mismatch: '+$sha)}; Write-Host ('Wallpaper verified: '+$sha)"
+if not exist "%VAIN_PROFILE_DIR%" md "%VAIN_PROFILE_DIR%" >nul 2>&1
 if errorlevel 1 (
-    echo [ERROR] VAIN wallpaper integrity verification failed.
-    del /f /q "%WALLPAPER_FILE%" >nul 2>&1
-    exit /b 1
+    echo [ERROR] Could not create the final VAIN profile directory.
+    goto :VAIN_FAIL
 )
+for %%F in (01-setup.yml 02-security.yml 03-apps.yml 04-debloat.yml 05-services.yml 06-performance.yml 07-scheduled-tasks.yml 08-tweaks.yml 09-privacy.yml 10-explorer.yml 11-system.yml 12-finalize.yml 13-network.yml) do (
+    move /y "%VAIN_PROFILE_STAGE_DIR%\%%F" "%VAIN_PROFILE_DIR%\%%F" >nul
+    if errorlevel 1 (
+        echo [ERROR] Could not promote verified VAIN profile %%F.
+        goto :VAIN_FAIL
+    )
+)
+echo [INFO] Verified all staged assets and official profiles before replacing the cached copies.
 
 :: Install common software from 03-apps.yml; no browser-choice branch is selected.
 echo.
