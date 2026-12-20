@@ -11,11 +11,24 @@ $stateRoot = Join-Path $env:ProgramData 'Vain\ConnectivityLockdown'
 $stateFile = Join-Path $stateRoot 'state.json'
 $logFile = Join-Path $stateRoot 'connectivity.log'
 
+$script:StateDirectoryProtected = $false
+
 function Write-VainConnectivityLog {
     param([string]$Message, [string]$Level = 'INFO')
     $line = '[{0}] [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Level, $Message
     Write-Host $line
-    try { Add-Content -LiteralPath $logFile -Value $line -Encoding UTF8 } catch {}
+    if (-not $script:StateDirectoryProtected) { return }
+    try {
+        if (Test-Path -LiteralPath $logFile -PathType Leaf) {
+            $logItem = Get-Item -LiteralPath $logFile -Force -ErrorAction Stop
+            if (($logItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw 'The VAIN connectivity log path is a reparse point.'
+            }
+        }
+        Add-Content -LiteralPath $logFile -Value $line -Encoding UTF8 -ErrorAction Stop
+    } catch {
+        Write-Warning ("Could not safely append to the VAIN connectivity log: " + $_.Exception.Message)
+    }
 }
 
 function Test-VainAdministrator {
@@ -138,6 +151,7 @@ function Protect-VainConnectivityStateDirectory {
             throw ("Unexpected access-control entry on protected VAIN state directory: {0}" -f $rule.IdentityReference)
         }
     }
+    $script:StateDirectoryProtected = $true
 }
 
 function Get-VainPowerTimeoutSnapshot {
@@ -203,9 +217,17 @@ try {
         if (($existingStateItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
             throw ("The VAIN connectivity state file is a reparse point; refusing to read it: {0}" -f $stateFile)
         }
+        $stateAcl = Get-Acl -LiteralPath $stateFile -ErrorAction Stop
+        $stateOwnerSid = $stateAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+        $currentUserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $administratorsSid = 'S-1-5-32-544'
+        $systemSid = 'S-1-5-18'
+        if ($stateOwnerSid -notin @($currentUserSid,$administratorsSid,$systemSid)) {
+            throw ("The existing VAIN state file is owned by an unexpected principal ({0}); refusing to trust it." -f $stateOwnerSid)
+        }
     }
 } catch {
-    Write-VainConnectivityLog ("Could not secure the VAIN connectivity state directory: " + $_.Exception.Message) 'ERROR'
+    Write-Error ("Could not secure the VAIN connectivity state directory: " + $_.Exception.Message)
     exit 1
 }
 
