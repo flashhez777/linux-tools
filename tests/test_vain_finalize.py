@@ -8,6 +8,7 @@ BAT = ROOT / "Vain-12-Finalize.bat"
 CONFIG_PS = ROOT / "Executables" / "Apply-VainConfiguration.ps1"
 APPS_PS = ROOT / "Executables" / "Install-VainCommonApps.ps1"
 CONNECTIVITY_PS = ROOT / "Executables" / "Disable-VainConnectivity.ps1"
+PROFILE_VERIFY_PS = ROOT / "Executables" / "Verify-VainPlaybookProfiles.ps1"
 
 class VainFinalizeContractTests(unittest.TestCase):
     @classmethod
@@ -16,6 +17,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         cls.config = CONFIG_PS.read_text(encoding="utf-8")
         cls.apps = APPS_PS.read_text(encoding="utf-8")
         cls.connectivity = CONNECTIVITY_PS.read_text(encoding="utf-8")
+        cls.profile_verify = PROFILE_VERIFY_PS.read_text(encoding="utf-8")
 
     def _json_block(self, variable):
         pattern = r"\$" + re.escape(variable) + r"\s*=\s*@'\r?\n(.*?)\r?\n'@"
@@ -43,6 +45,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Apply-VainConfiguration.ps1",
             "Install-VainCommonApps.ps1",
             "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat",
+            "Verify-VainPlaybookProfiles.ps1",
         ):
             self.assertIn(file_name, self.bat)
 
@@ -126,6 +129,32 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("powercfg.exe /import", self.config)
         self.assertIn("$importExitCode = $LASTEXITCODE", self.config)
         self.assertIn("powercfg /import failed with exit code", self.config)
+
+
+    def test_all_13_official_profiles_are_staged_and_hash_verified(self):
+        names = (
+            "01-setup.yml", "02-security.yml", "03-apps.yml", "04-debloat.yml",
+            "05-services.yml", "06-performance.yml", "07-scheduled-tasks.yml",
+            "08-tweaks.yml", "09-privacy.yml", "10-explorer.yml",
+            "11-system.yml", "12-finalize.yml", "13-network.yml",
+        )
+        self.assertIn("PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038", self.bat)
+        self.assertIn("raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain", self.bat)
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%PROFILE_VERIFY_HELPER%"', self.bat)
+        for name in names:
+            self.assertIn(name, self.bat)
+            self.assertIn(name, self.profile_verify)
+        self.assertIn("Verified all {0} VAIN Playbook profiles", self.profile_verify)
+        self.assertIn("Git blob SHA-1", self.profile_verify)
+
+    def test_power_plan_import_exports_existing_plan_and_preserves_other_schemes(self):
+        self.assertIn("/export $powerPlanBackup $powerGuid", self.config)
+        self.assertIn(r"Vain\PowerPlanBackups", self.config)
+        self.assertIn("/query $powerGuid", self.config)
+        self.assertIn("381b4222-f694-41f0-9685-ff5bb260df2e", self.config)
+        self.assertIn("Existing Balanced, OEM and custom power schemes were preserved.", self.config)
+        self.assertIn("The saved VAIN power plan could not be re-imported", self.config)
+        self.assertNotIn("if ($schemeGuid -ne $powerGuid) { & powercfg.exe /delete $schemeGuid", self.config)
 
     def test_winrt_lock_screen_selects_single_argument_astask_overloads(self):
         self.assertIn("$_.GetParameters().Count -eq 1", self.config)

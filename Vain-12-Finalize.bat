@@ -25,7 +25,7 @@ if errorlevel 1 (
 )
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=aabf90bde021e2def3aa3950fcf86aa3cf3be0b6"
+set "ASSET_COMMIT=32bcda3ea9c8c2ef7d4d3ffb6c13a247a0e5745d"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
@@ -41,6 +41,9 @@ set "CONFIG_HELPER=%ASSET_DIR%\Apply-VainConfiguration.ps1"
 set "COMMON_APPS_HELPER=%ASSET_DIR%\Install-VainCommonApps.ps1"
 set "NPP_INSTALLER=%ASSET_DIR%\NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat"
 set "CONNECTIVITY_HELPER=%ASSET_DIR%\Disable-VainConnectivity.ps1"
+set "PROFILE_VERIFY_HELPER=%ASSET_DIR%\Verify-VainPlaybookProfiles.ps1"
+set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
+set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
 set "UPDATER_URL=https://raw.githubusercontent.com/flashhez/VainTools/main/VainUpdater.exe"
 set "UPDATER_FILE=%TEMP%\VainUpdater.exe"
 set "VAIN_DIR=C:\Program Files\vain"
@@ -57,9 +60,9 @@ echo ============================================================
 
 :: Prepare VAIN Playbook assets from immutable revisions.
 echo.
-echo [1/18] Preparing VAIN assets...
+echo [1/18] Preparing VAIN assets and all 13 source profiles...
 if not exist "%ASSET_DIR%" md "%ASSET_DIR%" >nul 2>&1
-for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Disable-VainConnectivity.ps1) do (
+for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Disable-VainConnectivity.ps1 Verify-VainPlaybookProfiles.ps1) do (
     if not exist "%ASSET_DIR%\%%F" (
         curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/%%F" -o "%ASSET_DIR%\%%F"
         if errorlevel 1 (
@@ -68,11 +71,28 @@ for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg h
         )
     )
 )
-for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Disable-VainConnectivity.ps1) do (
+for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg hosts Apply-VainConfiguration.ps1 Apply-VainUserPicture.ps1 Install-VainCommonApps.ps1 NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat Disable-VainConnectivity.ps1 Verify-VainPlaybookProfiles.ps1) do (
     if not exist "%ASSET_DIR%\%%F" (
         echo [ERROR] Required VAIN asset is missing: %%F
         exit /b 1
     )
+)
+
+:: Fetch every official profile from the immutable VAIN Playbook revision.
+:: The upstream licence does not permit this repository to mirror the YAML files.
+echo [INFO] Downloading all 13 official VAIN YAML profiles for local review...
+if not exist "%VAIN_PROFILE_DIR%" md "%VAIN_PROFILE_DIR%" >nul 2>&1
+for %%F in (01-setup.yml 02-security.yml 03-apps.yml 04-debloat.yml 05-services.yml 06-performance.yml 07-scheduled-tasks.yml 08-tweaks.yml 09-privacy.yml 10-explorer.yml 11-system.yml 12-finalize.yml 13-network.yml) do (
+    curl.exe -fL --retry 3 --silent --show-error "%VAIN_PROFILE_BASE_URL%/%%F" -o "%VAIN_PROFILE_DIR%\%%F"
+    if errorlevel 1 (
+        echo [ERROR] Could not download official VAIN profile %%F.
+        exit /b 1
+    )
+)
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%PROFILE_VERIFY_HELPER%" -ProfileDirectory "%VAIN_PROFILE_DIR%"
+if errorlevel 1 (
+    echo [ERROR] One or more official VAIN YAML profiles failed integrity verification.
+    exit /b 1
 )
 
 :: Verify the VAIN power-plan asset as a Git blob; refresh stale/corrupt local copies.
