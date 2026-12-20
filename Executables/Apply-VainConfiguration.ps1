@@ -487,6 +487,10 @@ function Get-VainPowerSchemeGuids {
 # from the before/after list rather than assuming the requested GUID won.
 # If the explicit-GUID call reports success but creates no visible scheme,
 # retry once with Windows' documented auto-GUID behavior.
+# Always omit the optional GUID argument. Windows then generates a unique
+# scheme GUID, avoiding ERROR_ALREADY_EXISTS when an older VAIN plan remains
+# registered under the legacy fixed GUID. The actual GUID is recovered by
+# comparing powercfg /list before and after the import.
 function Invoke-VainPowerSchemeImport {
     [CmdletBinding()]
     param(
@@ -496,21 +500,19 @@ function Invoke-VainPowerSchemeImport {
         [string[]]$ExistingGuids = @()
     )
 
-    $allImportOutput = @()
-    $primaryOutput = @(& $PowerCfgPath /import $FilePath $RequestedGuid 2>&1)
-    $primaryExitCode = $LASTEXITCODE
-    $allImportOutput += $primaryOutput
-    if ($primaryExitCode -ne 0) {
+    $importOutput = @(& $PowerCfgPath /import $FilePath 2>&1)
+    $importExitCode = $LASTEXITCODE
+    if ($importExitCode -ne 0) {
         $fileExists = Test-Path -LiteralPath $FilePath -PathType Leaf
         $fileLength = if ($fileExists) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }
-        throw ("powercfg /import with requested GUID {0} failed (exit {1}). File='{2}'; exists={3}; bytes={4}. Native output: {5}" -f $RequestedGuid,$primaryExitCode,$FilePath,$fileExists,$fileLength,($primaryOutput -join ' '))
+        throw ("powercfg /import with OS-generated GUID failed (exit {0}). File='{1}'; exists={2}; bytes={3}. Legacy VAIN GUID='{4}'. Native output: {5}" -f $importExitCode,$FilePath,$fileExists,$fileLength,$RequestedGuid,($importOutput -join ' '))
     }
 
     $listOutput = @()
     $listExitCode = 0
     $afterGuids = @()
     $createdGuids = @()
-    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+    for ($attempt = 0; $attempt -lt 6; $attempt++) {
         if ($attempt -gt 0) { Start-Sleep -Milliseconds 500 }
         $listOutput = @(& $PowerCfgPath /list 2>&1)
         $listExitCode = $LASTEXITCODE
@@ -522,43 +524,17 @@ function Invoke-VainPowerSchemeImport {
         if ($createdGuids.Count -gt 0) { break }
     }
 
-    if ($createdGuids.Count -eq 0) {
-        Write-Warning ("powercfg accepted the import request but no new scheme appeared for GUID {0}; retrying with an OS-generated GUID." -f $RequestedGuid)
-        $fallbackOutput = @(& $PowerCfgPath /import $FilePath 2>&1)
-        $fallbackExitCode = $LASTEXITCODE
-        $allImportOutput += $fallbackOutput
-        if ($fallbackExitCode -ne 0) {
-            $fileExists = Test-Path -LiteralPath $FilePath -PathType Leaf
-            $fileLength = if ($fileExists) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }
-            throw ("powercfg /import without an explicit GUID failed (exit {0}). File='{1}'; exists={2}; bytes={3}. Native output: {4}. Initial output: {5}" -f $fallbackExitCode,$FilePath,$fileExists,$fileLength,($fallbackOutput -join ' '),($primaryOutput -join ' '))
-        }
-
-        for ($attempt = 0; $attempt -lt 5; $attempt++) {
-            if ($attempt -gt 0) { Start-Sleep -Milliseconds 500 }
-            $listOutput = @(& $PowerCfgPath /list 2>&1)
-            $listExitCode = $LASTEXITCODE
-            if ($listExitCode -ne 0) {
-                throw ("Could not enumerate power schemes after auto-GUID import (exit {0}): {1}" -f $listExitCode,($listOutput -join ' '))
-            }
-            $afterGuids = @(Get-VainPowerSchemeGuids -Lines $listOutput)
-            $createdGuids = @($afterGuids | Where-Object { $ExistingGuids -notcontains $_ })
-            if ($createdGuids.Count -gt 0) { break }
-        }
-    }
-
     if ($createdGuids.Count -ne 1) {
-        throw ("powercfg import returned success but produced {0} new power scheme GUID(s). Requested GUID='{1}'. Native import output: {2}. Final powercfg /list output: {3}" -f $createdGuids.Count,$RequestedGuid,($allImportOutput -join ' '),($listOutput -join ' '))
+        throw ("powercfg /import returned exit code 0 but the before/after scheme comparison found {0} new GUID(s). Existing GUIDs: {1}. Current GUIDs: {2}. File='{3}'; bytes={4}. Native output: {5}" -f $createdGuids.Count,($ExistingGuids -join ','),($afterGuids -join ','),$FilePath,(if (Test-Path -LiteralPath $FilePath -PathType Leaf) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }),($importOutput -join ' '))
     }
 
     $actualGuid = [string]$createdGuids[0]
-    if ($actualGuid -ne $RequestedGuid.ToLowerInvariant()) {
-        Write-Host ("Windows registered the imported VAIN plan under GUID {0} instead of the requested GUID {1}; the actual GUID will be used and saved for future runs." -f $actualGuid,$RequestedGuid)
-    }
+    Write-Host ("Windows-generated scheme GUID {0} adopted for VAIN; legacy/requested GUID was {1}." -f $actualGuid,$RequestedGuid)
 
     return [pscustomobject]@{
         Guid = $actualGuid
         CreatedGuids = @($createdGuids)
-        ImportOutput = @($allImportOutput)
+        ImportOutput = @($importOutput)
         ListOutput = @($listOutput)
     }
 }
