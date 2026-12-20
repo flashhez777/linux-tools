@@ -672,10 +672,21 @@ if (Test-Path -LiteralPath $powerPlan) {
         }
 
         $existingVainCandidates = @()
+        $powerSchemesRegistryRoot = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
         foreach ($entry in $existingEntries) {
-            if (($entry.Guid -eq $requestedPowerGuid) -or
-                ($markerGuid -and $entry.Guid -eq $markerGuid) -or
-                $entry.IsVain) {
+            $isVainScheme = $entry.IsVain
+            $isKnownVainGuid = ($entry.Guid -eq $requestedPowerGuid) -or ($markerGuid -and $entry.Guid -eq $markerGuid)
+            if (-not $isVainScheme -and -not $isKnownVainGuid) {
+                $schemeMetadataPath = Join-Path $powerSchemesRegistryRoot $entry.Guid
+                try {
+                    $schemeMetadata = Get-ItemProperty -LiteralPath $schemeMetadataPath -ErrorAction Stop
+                    $schemeDescription = [string]$schemeMetadata.Description
+                    $isVainScheme = $schemeDescription -match '(?i)(dsc\.gg/vainn|VAIN\s+LLC)'
+                } catch {
+                    # Some OEM schemes do not expose readable description metadata.
+                }
+            }
+            if ($isKnownVainGuid -or $isVainScheme) {
                 if ($existingVainCandidates -notcontains $entry.Guid) {
                     $existingVainCandidates += $entry.Guid
                 }
