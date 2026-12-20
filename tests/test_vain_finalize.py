@@ -279,15 +279,29 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("$groupKey.OpenSubKey($settingName,$true)", self.config)
         self.assertIn("read-only source hive", self.config.lower())
 
-    def test_power_plan_normalization_runs_before_replacing_existing_vain_scheme(self):
+    def test_power_plan_replacement_imports_and_activates_before_deleting_existing_plan(self):
         normalize = self.config.index("Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile")
-        delete_previous = self.config.index("$deleteOutput = @(& $powerCfgPath /delete $existingVainGuid 2>&1)")
+        export_existing = self.config.index("$powerCfgPath /export $powerPlanBackup $existingVainGuid")
         import_plan = self.config.index("Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanImportFile")
-        self.assertLess(normalize, delete_previous)
-        self.assertLess(delete_previous, import_plan)
+        query_plan = self.config.index("$powerCfgPath /query $powerGuid")
+        activate_plan = self.config.index("$powerCfgPath /setactive $powerGuid")
+        persist_marker = self.config.index("[IO.File]::WriteAllText($markerTemporary,$powerGuid")
+        delete_previous = self.config.index("$deleteOutput = @(& $powerCfgPath /delete $existingVainGuid 2>&1)")
+        self.assertLess(normalize, export_existing)
+        self.assertLess(export_existing, import_plan)
+        self.assertLess(import_plan, query_plan)
+        self.assertLess(query_plan, activate_plan)
+        self.assertLess(activate_plan, persist_marker)
+        self.assertLess(persist_marker, delete_previous)
+        self.assertNotIn("no other power scheme is available for a safe replacement", self.config)
+        self.assertIn("The selected existing VAIN plan disappeared before replacement import", self.config)
         self.assertIn("Verified source copy:", self.config)
         self.assertIn("Normalized import copy:", self.config)
         self.assertIn("removed {0} unsupported subgroup(s)", self.config)
+
+    def test_power_plan_failed_import_keeps_original_plan_without_reimporting_backup(self):
+        self.assertIn("if ($hadExistingVainPlan -and $backupCreated -and $existingVainPlanRemoved", self.config)
+        self.assertIn("The original VAIN plan remains installed until the replacement is verified active.", self.config)
 
     def test_power_plan_hive_normalization_uses_temporary_hiv_and_preserves_input_on_failure(self):
         self.assertIn("'.hiv'", self.config)
@@ -345,8 +359,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("/export $powerPlanBackup $existingVainGuid", self.config)
         self.assertIn(r"Vain\PowerPlanBackups", self.config)
         self.assertIn("/query $powerGuid", self.config)
-        self.assertIn("381b4222-f694-41f0-9685-ff5bb260df2e", self.config)
         self.assertIn("Existing Balanced, OEM and custom power schemes were preserved.", self.config)
+        self.assertIn("The original VAIN plan remains installed until the replacement is verified active.", self.config)
         self.assertIn("Restored the previous VAIN power plan under GUID", self.config)
         self.assertNotIn("if ($schemeGuid -ne $powerGuid) { & powercfg.exe /delete $schemeGuid", self.config)
 
