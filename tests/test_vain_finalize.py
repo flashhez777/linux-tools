@@ -134,6 +134,17 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
 
+
+    def test_finalizer_refreshes_and_git_hash_verifies_cached_configuration_helpers(self):
+        self.assertIn("CONFIG_HELPER_GIT_SHA1=5a2c9222d78a6e40f7c50d06ca6b0e05e066f683", self.bat)
+        self.assertIn("PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259", self.bat)
+        self.assertIn('"%ASSET_BASE_URL%/Apply-VainConfiguration.ps1" -o "%CONFIG_HELPER_TEMP%"', self.bat)
+        self.assertIn('"%ASSET_BASE_URL%/Verify-VainPlaybookProfiles.ps1" -o "%PROFILE_VERIFY_HELPER_TEMP%"', self.bat)
+        self.assertIn('move /y "%CONFIG_HELPER_TEMP%" "%CONFIG_HELPER%"', self.bat)
+        self.assertIn('move /y "%PROFILE_VERIFY_HELPER_TEMP%" "%PROFILE_VERIFY_HELPER%"', self.bat)
+        self.assertIn("Apply-VainConfiguration.ps1 Git blob SHA-1 mismatch", self.bat)
+        self.assertIn("Verify-VainPlaybookProfiles.ps1 Git blob SHA-1 mismatch", self.bat)
+
     def test_power_plan_import_uses_verified_programdata_copy_and_native_powercfg(self):
         self.assertIn("Is64BitOperatingSystem", self.config)
         self.assertIn("Is64BitProcess", self.config)

@@ -44,6 +44,10 @@ set "CONNECTIVITY_HELPER=%ASSET_DIR%\Disable-VainConnectivity.ps1"
 set "PROFILE_VERIFY_HELPER=%ASSET_DIR%\Verify-VainPlaybookProfiles.ps1"
 set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
 set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
+set "CONFIG_HELPER_GIT_SHA1=5a2c9222d78a6e40f7c50d06ca6b0e05e066f683"
+set "PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259"
+set "CONFIG_HELPER_TEMP=%TEMP%\Apply-VainConfiguration-%RANDOM%.ps1"
+set "PROFILE_VERIFY_HELPER_TEMP=%TEMP%\Verify-VainPlaybookProfiles-%RANDOM%.ps1"
 set "UPDATER_URL=https://raw.githubusercontent.com/flashhez/VainTools/main/VainUpdater.exe"
 set "UPDATER_FILE=%TEMP%\VainUpdater.exe"
 set "VAIN_DIR=C:\Program Files\vain"
@@ -76,6 +80,43 @@ for %%F in (vain.pow SetFileTypeAssociation.ps1 user.png blank.ico RunAsTi.reg h
         echo [ERROR] Required VAIN asset is missing: %%F
         exit /b 1
     )
+)
+
+:: Refresh the configuration and profile-verifier helpers on every run.
+:: This prevents an old ProgramData/checkout copy from hiding a newer fix.
+echo [INFO] Refreshing pinned VAIN PowerShell helpers...
+curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Apply-VainConfiguration.ps1" -o "%CONFIG_HELPER_TEMP%"
+if errorlevel 1 (
+    echo [ERROR] Could not download the pinned VAIN configuration helper.
+    exit /b 1
+)
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:CONFIG_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:CONFIG_HELPER_GIT_SHA1){throw ('Apply-VainConfiguration.ps1 Git blob SHA-1 mismatch: '+$sha)}"
+if errorlevel 1 (
+    del /f /q "%CONFIG_HELPER_TEMP%" >nul 2>&1
+    echo [ERROR] The downloaded VAIN configuration helper failed integrity verification.
+    exit /b 1
+)
+move /y "%CONFIG_HELPER_TEMP%" "%CONFIG_HELPER%" >nul
+if errorlevel 1 (
+    echo [ERROR] Could not install the verified VAIN configuration helper.
+    exit /b 1
+)
+
+curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Verify-VainPlaybookProfiles.ps1" -o "%PROFILE_VERIFY_HELPER_TEMP%"
+if errorlevel 1 (
+    echo [ERROR] Could not download the pinned VAIN profile verifier.
+    exit /b 1
+)
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:PROFILE_VERIFY_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:PROFILE_VERIFY_HELPER_GIT_SHA1){throw ('Verify-VainPlaybookProfiles.ps1 Git blob SHA-1 mismatch: '+$sha)}"
+if errorlevel 1 (
+    del /f /q "%PROFILE_VERIFY_HELPER_TEMP%" >nul 2>&1
+    echo [ERROR] The downloaded VAIN profile verifier failed integrity verification.
+    exit /b 1
+)
+move /y "%PROFILE_VERIFY_HELPER_TEMP%" "%PROFILE_VERIFY_HELPER%" >nul
+if errorlevel 1 (
+    echo [ERROR] Could not install the verified VAIN profile verifier.
+    exit /b 1
 )
 
 :: Fetch every official profile from the immutable VAIN Playbook revision.
