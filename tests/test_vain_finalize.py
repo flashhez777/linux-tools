@@ -14,6 +14,7 @@ MEMDRAIN_PS = ROOT / "Executables" / "Invoke-VainMemDrain.ps1"
 KERNEL_SYMBOLS_JS = ROOT / "Executables" / "Inspect-VainKernelSymbols.js"
 PROFILE_VERIFY_PS = ROOT / "Executables" / "Verify-VainPlaybookProfiles.ps1"
 ASSET_VERIFY_PS = ROOT / "Executables" / "Verify-VainAssets.ps1"
+CLEANUP_PS = ROOT / "Executables" / "Remove-VainSetupArtifacts.ps1"
 
 class VainFinalizeContractTests(unittest.TestCase):
     @classmethod
@@ -28,6 +29,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         cls.kernel_symbols = KERNEL_SYMBOLS_JS.read_text(encoding="utf-8")
         cls.profile_verify = PROFILE_VERIFY_PS.read_text(encoding="utf-8")
         cls.asset_verify = ASSET_VERIFY_PS.read_text(encoding="utf-8")
+        cls.cleanup = CLEANUP_PS.read_text(encoding="utf-8")
 
     def _json_block(self, variable):
         pattern = r"\$" + re.escape(variable) + r"\s*=\s*@'\r?\n(.*?)\r?\n'@"
@@ -111,6 +113,68 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertEqual(self.bat.count("[ERROR] Could not create all Vain Desktop and Start Menu shortcuts."), 1)
         self.assertIn("Get-Process -Name 'Vain Tools'", self.bat)
         self.assertIn("The Vain Tools process did not remain running", self.bat)
+
+    def test_vain_artifact_cleanup_removes_only_known_generated_logs_backups_and_caches(self):
+        for token in (
+            "PowerPlanBackups",
+            "ConnectivityLockdown",
+            "GamingProfile",
+            "timer-calibration.json",
+            "timer-calibration.csv",
+            "TimerResolution.log",
+            "MemDrain.log",
+            "connectivity.log",
+            "state.restored-*.json",
+            "NotepadPlusPlusSetup",
+            "Vain-Apps-Install",
+            "VainUpdater-*.exe",
+            "VainViewer-v1.0.2-*.exe",
+            "Configuration\\vain",
+        ):
+            self.assertIn(token, self.cleanup)
+        self.assertIn("Vain\\PowerPlanImports", self.cleanup)
+        self.assertIn("active-vain-guid.txt", self.cleanup)
+        self.assertIn("Assets", self.cleanup)
+        self.assertIn("Windows Event Logs and Volume Shadow Copies are intentionally preserved", self.cleanup)
+        self.assertIn("Rollback snapshots are removed by this cleanup", self.cleanup)
+
+    def test_finalizer_invokes_cleanup_helper_on_all_exit_paths_and_hash_pins_it(self):
+        self.assertIn("CLEANUP_HELPER_GIT_SHA1=", self.bat)
+        self.assertIn("Remove-VainSetupArtifacts.ps1", self.bat)
+        self.assertIn('if exist "%CLEANUP_HELPER%"', self.bat)
+        cleanup_label = self.bat.index(":VAIN_CLEANUP")
+        helper_call = self.bat.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%"', cleanup_label)
+        end_local = self.bat.index("endlocal & exit /b", cleanup_label)
+        self.assertLess(helper_call, end_local)
+        self.assertIn("CLEANUP_HELPER_GIT_SHA1=", self.asset_verify)
+
+    def test_standalone_conversion_does_not_require_ame_or_bundle_playbook_package(self):
+        self.assertIn("No AME Wizard installation or .apbx package is required", self.readme)
+        self.assertIn("The official YAML profiles are downloaded at runtime", self.readme)
+        for token in ("AMEWizard.exe", "AME Wizard.exe", ".apbx"):
+            self.assertNotIn(token, self.bat)
+
+    def test_native_profile_coverage_and_security_exclusions_are_documented(self):
+        for token in (
+            "01-setup.yml",
+            "02-security.yml",
+            "03-apps.yml",
+            "04-debloat.yml",
+            "05-services.yml",
+            "06-performance.yml",
+            "07-scheduled-tasks.yml",
+            "08-tweaks.yml",
+            "09-privacy.yml",
+            "10-explorer.yml",
+            "11-system.yml",
+            "12-finalize.yml",
+            "13-network.yml",
+            "Defender",
+            "UAC",
+            "CPU mitigations",
+            "not a one-to-one execution of all 13 upstream profiles",
+        ):
+            self.assertIn(token, self.readme)
 
     def test_all_common_playbook_registry_values_are_embedded(self):
         actions = self._json_block("RegistryActionsJson")
