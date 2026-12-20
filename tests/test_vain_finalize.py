@@ -250,7 +250,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("[IO.File]::WriteAllBytes($powerPlanImportFile, $powerPlanBytes)", self.config)
         self.assertIn("$stagedSha1 -ne $expectedPowerPlanGitSha1", self.config)
         self.assertIn("-FilePath $powerPlanImportFile", self.config)
-        self.assertIn("File='{2}'; exists={3}; bytes={4}", self.config)
+        self.assertIn("File='{1}'; exists={2}; bytes={3}", self.config)
 
 
     def test_vain_browser_taskbar_message_is_informational_and_registry_counts_are_separate(self):
