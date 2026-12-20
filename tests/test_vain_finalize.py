@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+README_FILE = ROOT / "README.md"
 BAT = ROOT / "Vain-12-Finalize.bat"
 CONFIG_PS = ROOT / "Executables" / "Apply-VainConfiguration.ps1"
 APPS_PS = ROOT / "Executables" / "Install-VainCommonApps.ps1"
@@ -13,10 +14,13 @@ TIMER_PS = ROOT / "Executables" / "Invoke-VainDynamicTimerResolution.ps1"
 MEMDRAIN_PS = ROOT / "Executables" / "Invoke-VainMemDrain.ps1"
 KERNEL_SYMBOLS_JS = ROOT / "Executables" / "Inspect-VainKernelSymbols.js"
 PROFILE_VERIFY_PS = ROOT / "Executables" / "Verify-VainPlaybookProfiles.ps1"
+ASSET_VERIFY_PS = ROOT / "Executables" / "Verify-VainAssets.ps1"
+CLEANUP_PS = ROOT / "Executables" / "Remove-VainSetupArtifacts.ps1"
 
 class VainFinalizeContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.readme = README_FILE.read_text(encoding="utf-8")
         cls.bat = BAT.read_text(encoding="utf-8")
         cls.config = CONFIG_PS.read_text(encoding="utf-8")
         cls.apps = APPS_PS.read_text(encoding="utf-8")
@@ -26,12 +30,158 @@ class VainFinalizeContractTests(unittest.TestCase):
         cls.memdrain = MEMDRAIN_PS.read_text(encoding="utf-8")
         cls.kernel_symbols = KERNEL_SYMBOLS_JS.read_text(encoding="utf-8")
         cls.profile_verify = PROFILE_VERIFY_PS.read_text(encoding="utf-8")
+        cls.asset_verify = ASSET_VERIFY_PS.read_text(encoding="utf-8")
+        cls.cleanup = CLEANUP_PS.read_text(encoding="utf-8")
 
     def _json_block(self, variable):
         pattern = r"\$" + re.escape(variable) + r"\s*=\s*@'\r?\n(.*?)\r?\n'@"
         match = re.search(pattern, self.config, re.S)
         self.assertIsNotNone(match, f"Missing {variable} JSON block")
         return json.loads(match.group(1))
+
+    def test_every_staged_asset_is_git_blob_pinned(self):
+        expected = {
+            "Apply-VainConfiguration.ps1": "a277d58e7cd7385a72ab0049b2a56ba77b2fe806",
+            "Apply-VainGamingProfile.ps1": "a2f0d6fb176b339203efeb5cceb679af967827b8",
+            "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
+            "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
+            "Inspect-VainKernelSymbols.js": "b4aae4833a0f96e80cb8af6eb72ce2bd277a8053",
+            "Install-VainCommonApps.ps1": "90da0fc5a8ab99064a20879a90c766554512c19c",
+            "Invoke-VainDynamicTimerResolution.ps1": "be773b78721f086a4f5a0835a387457a975d87a6",
+            "Invoke-VainMemDrain.ps1": "907e2f598d3f573668a6815864fb0dc3881ea532",
+            "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "6fe5bdb2c5b325904b9db9319b3f01f54dcdcd74",
+            "RunAsTi.reg": "d8523ace2f90cc72aceddee71ae13f782eb9f750",
+            "Remove-VainSetupArtifacts.ps1": "fbacf94a6fce442cf8c3235c4028411619f48cea",
+            "SetFileTypeAssociation.ps1": "ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc",
+            "THIRD-PARTY-NOTICES.txt": "87cdd4b46bcb38751116854a98bc1614fe0c7c0c",
+            "Verify-VainPlaybookProfiles.ps1": "a3b60566460bb08bbb3a68c881c9ef4161d8f259",
+            "blank.ico": "f6748fae0aa1bae5c7cb2c4000b9ab71dc30a103",
+            "hosts": "f21cae7c27bd451eeac62ebacec18d09006dd7b2",
+            "user.png": "4f29c463d1f869ba28c5d388337fa83322bacea6",
+            "vain.pow": "5956fa3ec20035ce3e1506f4ba93c86b8942ed7c",
+            "wallpaper.jpg": "633142fab00807251f36f4e695ca2b4339ef25cf",
+        }
+        for name, blob_sha in expected.items():
+            self.assertIn(f"'{name}' = '{blob_sha}'", self.asset_verify)
+
+    def test_asset_pipeline_stages_verifies_then_promotes_every_file(self):
+        self.assertIn("ASSET_STAGE_DIR", self.bat)
+        self.assertIn("Verify-VainAssets.ps1", self.bat)
+        verify = self.bat.index('-AssetDirectory "%ASSET_STAGE_DIR%"')
+        promote = self.bat.index('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"')
+        self.assertLess(verify, promote)
+        self.assertNotIn('if not exist "%ASSET_DIR%\\%%F"', self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=", self.bat)
+
+    def test_vain_updater_is_immutable_and_blob_verified_before_execution(self):
+        self.assertIn("VAIN_TOOLS_COMMIT=9f63f864e092b46ad802d89e65f1481af483a069", self.bat)
+        self.assertIn("UPDATER_GIT_BLOB_SHA1=64d32fd0e0cd1c6d1393e36a06b6422c03235097", self.bat)
+        self.assertIn("raw.githubusercontent.com/flashhez/VainTools/%VAIN_TOOLS_COMMIT%/VainUpdater.exe", self.bat)
+        self.assertIn('-ExpectedGitBlobSha1 "%UPDATER_GIT_BLOB_SHA1%"', self.bat)
+        self.assertNotIn("raw.githubusercontent.com/flashhez/VainTools/main/VainUpdater.exe", self.bat)
+        verify = self.bat.index('-ExpectedGitBlobSha1 "%UPDATER_GIT_BLOB_SHA1%"')
+        launch = self.bat.index("Start-Process -FilePath $env:UPDATER_FILE")
+        self.assertLess(verify, launch)
+        self.assertIn("Vain Tools.exe", self.asset_verify)
+        self.assertIn("Vain Toolbox.exe", self.asset_verify)
+
+    def test_common_apps_helper_returns_failure_when_any_package_failed(self):
+        self.assertIn("if ($script:Failures -gt 0)", self.apps)
+        self.assertIn("exit 1", self.apps)
+        self.assertIn("exit 0", self.apps)
+
+    def test_finalizer_aggregates_nonfatal_warnings_in_final_exit_code(self):
+        self.assertIn('set "VAIN_WARNINGS=0"', self.bat)
+        self.assertIn("set /a VAIN_WARNINGS+=1", self.bat)
+        self.assertIn('if "%VAIN_WARNINGS%"=="0"', self.bat)
+        self.assertIn('set "VAIN_EXIT_CODE=2"', self.bat)
+
+    def test_scoped_cleanup_is_always_run_and_does_not_clear_system_diagnostics(self):
+        self.assertIn("Remove-VainSetupArtifacts.ps1", self.bat)
+        self.assertIn("-PurgeRollbackState", self.bat)
+        self.assertNotIn("/aggressive-cleanup", self.bat)
+        self.assertNotIn("vssadmin.exe delete shadows", self.bat)
+        self.assertNotIn("wevtutil.exe cl", self.bat)
+        cleanup = self.bat.index(":VAIN_CLEANUP")
+        helper = self.bat.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%"', cleanup)
+        final_exit = self.bat.index("endlocal & exit /b", cleanup)
+        self.assertLess(helper, final_exit)
+        self.assertIn("Windows Event Logs and Volume Shadow Copies are intentionally preserved", self.cleanup)
+
+    def test_perf_counter_rebuild_preserves_two_source_runs_and_reports_errors(self):
+        self.assertIn("for /l %%I in (1,1,2)", self.bat)
+        self.assertIn("lodctr.exe /r", self.bat)
+        self.assertIn("winmgmt.exe /resyncperf", self.bat)
+        self.assertGreaterEqual(self.bat.count("if errorlevel 1"), 4)
+
+    def test_shortcut_error_path_is_not_duplicated_and_task_launch_is_verified(self):
+        self.assertEqual(self.bat.count("[ERROR] Could not create all Vain Desktop and Start Menu shortcuts."), 1)
+        self.assertIn("Get-Process -Name 'Vain Tools'", self.bat)
+        self.assertIn("The Vain Tools process did not remain running", self.bat)
+
+    def test_vain_artifact_cleanup_removes_only_known_generated_logs_backups_and_caches(self):
+        for token in (
+            "PowerPlanBackups",
+            "ConnectivityLockdown",
+            "GamingProfile",
+            "timer-calibration.json",
+            "timer-calibration.csv",
+            "TimerResolution.log",
+            "MemDrain.log",
+            "connectivity.log",
+            "state.restored-*.json",
+            "NotepadPlusPlusSetup",
+            "Vain-Apps-Install",
+            "VainUpdater-*.exe",
+            "VainViewer-v1.0.2-*.exe",
+            "Configuration\\vain",
+        ):
+            self.assertIn(token, self.cleanup)
+        self.assertIn("Vain\\PowerPlanImports", self.cleanup)
+        self.assertIn("active-vain-guid.txt", self.cleanup)
+        self.assertIn("Assets", self.cleanup)
+        self.assertIn("Windows Event Logs and Volume Shadow Copies are intentionally preserved", self.cleanup)
+        self.assertIn("Rollback snapshots and power-plan exports were removed", self.cleanup)
+        self.assertIn("[switch]$PurgeRollbackState", self.cleanup)
+        self.assertIn("if ($PurgeRollbackState)", self.cleanup)
+
+    def test_finalizer_invokes_cleanup_helper_on_all_exit_paths_and_hash_pins_it(self):
+        self.assertIn("CLEANUP_HELPER_GIT_SHA1=", self.bat)
+        self.assertIn("Remove-VainSetupArtifacts.ps1", self.bat)
+        self.assertIn('if exist "%CLEANUP_HELPER%"', self.bat)
+        cleanup_label = self.bat.index(":VAIN_CLEANUP")
+        helper_call = self.bat.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%"', cleanup_label)
+        end_local = self.bat.index("endlocal & exit /b", cleanup_label)
+        self.assertLess(helper_call, end_local)
+        self.assertIn("'Remove-VainSetupArtifacts.ps1' = 'fbacf94a6fce442cf8c3235c4028411619f48cea'", self.asset_verify)
+
+    def test_standalone_conversion_does_not_require_ame_or_bundle_playbook_package(self):
+        self.assertIn("No AME Wizard installation or .apbx package is required", self.readme)
+        self.assertIn("The official YAML profiles are downloaded at runtime", self.readme)
+        for token in ("AMEWizard.exe", "AME Wizard.exe", ".apbx"):
+            self.assertNotIn(token, self.bat)
+
+    def test_native_profile_coverage_and_security_exclusions_are_documented(self):
+        for token in (
+            "01-setup.yml",
+            "02-security.yml",
+            "03-apps.yml",
+            "04-debloat.yml",
+            "05-services.yml",
+            "06-performance.yml",
+            "07-scheduled-tasks.yml",
+            "08-tweaks.yml",
+            "09-privacy.yml",
+            "10-explorer.yml",
+            "11-system.yml",
+            "12-finalize.yml",
+            "13-network.yml",
+            "Defender",
+            "UAC",
+            "CPU mitigations",
+            "not a one-to-one execution of all 13 upstream profiles",
+        ):
+            self.assertIn(token, self.readme)
 
     def test_all_common_playbook_registry_values_are_embedded(self):
         actions = self._json_block("RegistryActionsJson")
@@ -57,19 +207,21 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Inspect-VainKernelSymbols.js",
             "Install-VainCommonApps.ps1",
             "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat",
+            "Remove-VainSetupArtifacts.ps1",
             "Verify-VainPlaybookProfiles.ps1",
         ):
             self.assertIn(file_name, self.bat)
 
     def test_wallpaper_is_checked_against_pinned_git_blob(self):
-        self.assertIn("633142fab00807251f36f4e695ca2b4339ef25cf", self.bat)
+        self.assertIn("'wallpaper.jpg' = '633142fab00807251f36f4e695ca2b4339ef25cf'", self.asset_verify)
         self.assertIn("Executables/wallpaper.jpg", self.bat) if "Executables/wallpaper.jpg" in self.bat else self.assertIn("wallpaper.jpg", self.bat)
 
     def test_vain_viewer_is_hash_pinned_and_installed_in_vain_folder(self):
         self.assertIn("VainViewer.exe", self.bat)
-        self.assertIn(r"C:\Program Files\vain\VainViewer.exe", self.bat)
+        self.assertIn('set "VAIN_VIEWER_PATH=%VAIN_DIR%\VainViewer.exe"', self.bat)
         self.assertIn("276B51064757A26940AC6ECDE7ABAC4C6DA1AA948BBD480E881CC3551B1811A8", self.bat.upper())
-        self.assertIn("Vain Viewer.lnk", self.bat)
+        self.assertIn("@{Name='Vain Viewer';File='VainViewer.exe'}", self.bat)
+        self.assertIn("$app.Name+'.lnk'", self.bat)
 
     def test_vain_tools_uses_highest_privilege_logon_task_and_explorer_restart(self):
         self.assertIn("-RunLevel Highest", self.bat)
@@ -82,7 +234,8 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_all_finalization_stages_are_numbered_in_execution_order(self):
         stages = [int(value) for value in re.findall(r"echo \[(\d+)/18\]", self.bat)]
         self.assertEqual(stages, list(range(1, 19)))
-        self.assertIn("[DONE] VAIN finalization and connectivity lockdown completed.", self.bat)
+        self.assertIn("[DONE] VAIN finalization completed. Generated VAIN logs, backup state, temporary folders and caches were removed.", self.bat)
+        self.assertIn("VAIN finalization completed with warnings", self.bat)
 
     def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
         self.assertIn("Disable-VainConnectivity.ps1", self.bat)
@@ -137,9 +290,13 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("Installing Firefox", self.apps)
         self.assertNotIn("Installing Chrome", self.apps)
 
-    def test_power_plan_asset_is_verified_and_repaired_before_import(self):
+    def test_power_plan_asset_is_downloaded_from_canonical_playbook_and_verified_before_use(self):
         self.assertIn("POWERPLAN_GIT_SHA1=5956fa3ec20035ce3e1506f4ba93c86b8942ed7c", self.bat)
-        self.assertIn("Downloading a fresh copy", self.bat)
+        self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
+        self.assertIn('"%POWERPLAN_SOURCE_URL%" -o "%POWERPLAN_STAGE_FILE%"', self.bat)
+        self.assertIn('-FilePath "%POWERPLAN_STAGE_FILE%" -ExpectedGitBlobSha1 "%POWERPLAN_GIT_SHA1%"', self.bat)
+        self.assertNotIn('"%ASSET_BASE_URL%/vain.pow"', self.bat)
+        self.assertIn('move /y "%POWERPLAN_STAGE_FILE%" "%POWERPLAN_FILE%"', self.bat)
 
     def test_power_plan_integrity_and_import_diagnostics_are_present(self):
         self.assertIn("5956fa3ec20035ce3e1506f4ba93c86b8942ed7c", self.config)
@@ -234,21 +391,52 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
 
-    def test_finalizer_refreshes_and_git_hash_verifies_cached_configuration_helpers(self):
-        self.assertIn("ASSET_COMMIT=bfd2ef9fade2c701a4232ae3eee464d7b12a6ced", self.bat)
-        self.assertIn("CONFIG_HELPER_GIT_SHA1=a277d58e7cd7385a72ab0049b2a56ba77b2fe806", self.bat)
-        self.assertIn("PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259", self.bat)
-        self.assertIn("GAMING_PROFILE_HELPER_GIT_SHA1=ff2de05d005452118f9dba398c62d79a80fe617c", self.bat)
-        self.assertIn("TIMER_HELPER_GIT_SHA1=be773b78721f086a4f5a0835a387457a975d87a6", self.bat)
-        self.assertIn("MEMDRAIN_HELPER_GIT_SHA1=907e2f598d3f573668a6815864fb0dc3881ea532", self.bat)
-        self.assertIn("KERNEL_SYMBOLS_GIT_SHA1=b4aae4833a0f96e80cb8af6eb72ce2bd277a8053", self.bat)
-        self.assertIn('"%ASSET_BASE_URL%/Apply-VainConfiguration.ps1" -o "%CONFIG_HELPER_TEMP%"', self.bat)
-        self.assertIn('"%ASSET_BASE_URL%/Verify-VainPlaybookProfiles.ps1" -o "%PROFILE_VERIFY_HELPER_TEMP%"', self.bat)
-        self.assertIn('move /y "%CONFIG_HELPER_TEMP%" "%CONFIG_HELPER%"', self.bat)
-        self.assertIn('move /y "%PROFILE_VERIFY_HELPER_TEMP%" "%PROFILE_VERIFY_HELPER%"', self.bat)
-        self.assertIn("Apply-VainConfiguration.ps1 Git blob SHA-1 mismatch", self.bat)
-        self.assertIn("Verify-VainPlaybookProfiles.ps1 Git blob SHA-1 mismatch", self.bat)
+    def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
+        self.assertIn("ASSET_COMMIT=1e357cafffa8df9384002a71d5497d7e888b0b94", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=56d4053442268f4bd1855669961bcf13a0aea1e6", self.bat)
+        self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
+        self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
+        self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
+        self.assertIn('-AssetDirectory "%ASSET_STAGE_DIR%"', self.bat)
+        self.assertIn('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"', self.bat)
+        for helper in ("Apply-VainConfiguration.ps1", "Apply-VainGamingProfile.ps1", "Disable-VainConnectivity.ps1", "Install-VainCommonApps.ps1", "Verify-VainPlaybookProfiles.ps1", "Remove-VainSetupArtifacts.ps1"):
+            self.assertIn(helper, self.asset_verify)
+        for obsolete_pin in ("CONFIG_HELPER_GIT_SHA1=", "GAMING_PROFILE_HELPER_GIT_SHA1=", "PROFILE_VERIFY_HELPER_GIT_SHA1="):
+            self.assertNotIn(obsolete_pin, self.bat)
 
+    def test_finalizer_goto_targets_are_defined_once_and_exit_codes_are_explicit(self):
+        labels = re.findall(r"(?im)^:([A-Za-z0-9_]+)\s*$", self.bat)
+        normalized = [label.lower() for label in labels]
+        self.assertEqual(len(normalized), len(set(normalized)))
+        gotos = re.findall(r"(?im)^\s*goto\s+:([A-Za-z0-9_]+)", self.bat)
+        self.assertTrue(gotos)
+        self.assertEqual(set(x.lower() for x in gotos) - set(normalized), set())
+        self.assertIn("goto :VAIN_FAIL", self.bat)
+        self.assertIn("goto :VAIN_CLEANUP", self.bat)
+        self.assertIn("endlocal & exit /b %VAIN_EXIT_CODE%", self.bat)
+
+    def test_registry_association_and_vainviewer_install_failures_are_detected(self):
+        self.assertIn("$ErrorActionPreference='Stop'; $root=[Microsoft.Win32.Registry]::ClassesRoot", self.bat)
+        self.assertIn("Could not create ClassesRoot registry path", self.bat)
+        self.assertIn("$ErrorActionPreference='Stop'; $f=$env:VAIN_VIEWER_TEMP", self.bat)
+        self.assertIn("VainViewer was not present at the destination after copy.", self.bat)
+        self.assertIn("Could not set optional VAIN OEM metadata value", self.bat)
+
+    def test_uac_wrapper_preserves_child_warning_and_failure_exit_codes(self):
+        self.assertIn("exit 255", self.bat)
+        self.assertIn('set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"', self.bat)
+        self.assertIn('if "%VAIN_ELEVATED_EXIT%"=="255"', self.bat)
+        self.assertIn("exit /b %VAIN_ELEVATED_EXIT%", self.bat)
+        self.assertIn("pause\nendlocal & exit /b %VAIN_EXIT_CODE%", self.bat)
+
+    def test_finalizer_propagates_child_exit_codes_and_cleans_temporary_files(self):
+        self.assertIn("goto :VAIN_FAIL", self.bat)
+        self.assertIn(":VAIN_CLEANUP", self.bat)
+        self.assertIn("if defined ASSET_STAGE_DIR if exist", self.bat)
+        self.assertIn("endlocal & exit /b %VAIN_EXIT_CODE%", self.bat)
+        self.assertIn('if "%VAIN_WARNINGS%"=="0"', self.bat)
+        self.assertIn('set "VAIN_EXIT_CODE=2"', self.bat)
+        self.assertIn('set "VAIN_EXIT_CODE=1"', self.bat)
 
     def test_power_plan_import_normalizes_a_rebuilt_copy_against_local_definitions(self):
         self.assertIn("function Copy-VainPowerPlanRegistryNode", self.config)
@@ -348,7 +536,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         )
         self.assertIn("PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038", self.bat)
         self.assertIn("raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain", self.bat)
-        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%PROFILE_VERIFY_HELPER%"', self.bat)
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_STAGE_DIR%\\Verify-VainPlaybookProfiles.ps1"', self.bat)
         for name in names:
             self.assertIn(name, self.bat)
             self.assertIn(name, self.profile_verify)
@@ -537,7 +725,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         background = [x for x in rules if x["Name"] == "ThreadDirector" and int(x["Data"]) == 3]
         self.assertEqual(len(games), 34)
         self.assertEqual(len(background), 17)
-        self.assertIn("CreateSubKey('Software\\VainGovernor\\ThreadDirector')", self.gaming)
+        self.assertIn("Ensure-RegKey 'HKCU\\Software\\VainGovernor\\ThreadDirector'", self.gaming)
         self.assertIn("Registry kind read-back mismatch", self.gaming)
         self.assertIn("Registry value read-back did not match", self.gaming)
         self.assertIn("ToUInt32([long]$Data)", self.gaming)
@@ -546,6 +734,23 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('"HotkeyVk","Kind":"DWord","Data":44', self.gaming)
         self.assertIn('"HotkeyMods","Kind":"DWord","Data":0', self.gaming)
         self.assertIn("PrintScreenKeyForSnippingEnabled", self.gaming)
+    def test_gaming_profile_registry_paths_are_created_by_registry_provider_before_write_open(self):
+        self.assertIn("function Get-RegProviderPath", self.gaming)
+        self.assertIn("function Ensure-RegKey", self.gaming)
+        self.assertIn("New-Item -Path $providerPath -Force -ErrorAction Stop", self.gaming)
+        self.assertIn("$base.OpenSubKey($p.SubKey,$true)", self.gaming)
+        self.assertNotIn("$base.CreateSubKey($p.SubKey)", self.gaming)
+        self.assertIn("Ensure-RegKey $Path", self.gaming)
+
+    def test_gaming_profile_state_metadata_supports_new_and_legacy_state_objects(self):
+        self.assertIn("function Set-StateProperty", self.gaming)
+        self.assertIn("AppliedAt=$null", self.gaming)
+        self.assertIn("Warnings=0", self.gaming)
+        self.assertIn("Set-StateProperty -State $state -Name 'AppliedAt'", self.gaming)
+        self.assertIn("Set-StateProperty -State $state -Name 'Warnings'", self.gaming)
+        self.assertNotIn("$state.AppliedAt=", self.gaming)
+        self.assertNotIn("$state.Warnings=", self.gaming)
+
     def test_hyperv_vbs_credential_guard_and_security_settings_are_preserved(self):
         for token in ("Set-Bcd", "Disable-WindowsOptionalFeature", "hypervisorlaunchtype", "vsmlaunchtype", "DeviceGuard", "CredentialGuard", "LsaCfgFlags"):
             self.assertNotIn(token, self.gaming)

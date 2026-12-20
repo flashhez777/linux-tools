@@ -1,4 +1,4 @@
-name: Windows Update disable profile validation
+name: Windows Tools and VAIN validation
 
 on:
   pull_request:
@@ -20,6 +20,11 @@ on:
       - "Executables/Inspect-VainKernelSymbols.js"
       - "Executables/Disable-VainConnectivity.ps1"
       - "Executables/Verify-VainPlaybookProfiles.ps1"
+      - "Executables/Verify-VainAssets.ps1"
+      - "Executables/Remove-VainSetupArtifacts.ps1"
+      - "Executables/Install-VainCommonApps.ps1"
+      - "Executables/Apply-VainUserPicture.ps1"
+      - "Executables/SetFileTypeAssociation.ps1"
       - ".github/workflows/windows-update-disable-ci.yml"
   push:
     branches: ["**"]
@@ -40,6 +45,11 @@ on:
       - "Executables/Inspect-VainKernelSymbols.js"
       - "Executables/Disable-VainConnectivity.ps1"
       - "Executables/Verify-VainPlaybookProfiles.ps1"
+      - "Executables/Verify-VainAssets.ps1"
+      - "Executables/Remove-VainSetupArtifacts.ps1"
+      - "Executables/Install-VainCommonApps.ps1"
+      - "Executables/Apply-VainUserPicture.ps1"
+      - "Executables/SetFileTypeAssociation.ps1"
       - ".github/workflows/windows-update-disable-ci.yml"
 
 permissions:
@@ -65,6 +75,11 @@ jobs:
             "Audit-Windows-Update-Components.ps1",
             "Executables/Apply-VainConfiguration.ps1",
             "Executables/Apply-VainGamingProfile.ps1",
+            "Executables/Apply-VainUserPicture.ps1",
+            "Executables/Install-VainCommonApps.ps1",
+            "Executables/SetFileTypeAssociation.ps1",
+            "Executables/Verify-VainAssets.ps1",
+            "Executables/Remove-VainSetupArtifacts.ps1",
             "Executables/Invoke-VainDynamicTimerResolution.ps1",
             "Executables/Invoke-VainMemDrain.ps1",
             "Executables/Disable-VainConnectivity.ps1",
@@ -95,6 +110,6 @@ jobs:
         run: |
           node --check Executables/Inspect-VainKernelSymbols.js
 
-      - name: Run Windows Update disable contract tests
+      - name: Run Windows tools and VAIN contract tests
         shell: powershell
         run: python -m unittest discover -s tests -v
