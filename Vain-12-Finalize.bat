@@ -49,7 +49,7 @@ echo [INFO] Requesting Administrator privileges through UAC...
 set "VAI_FINALIZE_SCRIPT=%~f0"
 set "VAI_FINALIZE_DIR=%~dp0"
 set "VAI_FINALIZE_ACTION=%VAIN_ACTION%"
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $a='/d /c ""{0}"" --{1}' -f $env:VAI_FINALIZE_SCRIPT,$env:VAI_FINALIZE_ACTION; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 255 }"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "try { $a='/d /c ""{0}" --{1}"' -f $env:VAI_FINALIZE_SCRIPT,$env:VAI_FINALIZE_ACTION; $p=Start-Process -FilePath $env:ComSpec -ArgumentList $a -Verb RunAs -WorkingDirectory $env:VAI_FINALIZE_DIR -Wait -PassThru; exit $p.ExitCode } catch { Write-Host ('[ERROR] Elevation was cancelled or failed: ' + $_.Exception.Message); exit 255 }"
 set "VAIN_ELEVATED_EXIT=%ERRORLEVEL%"
 if "%VAIN_ELEVATED_EXIT%"=="255" goto :VAIN_ELEVATION_CANCELLED
 exit /b %VAIN_ELEVATED_EXIT%
