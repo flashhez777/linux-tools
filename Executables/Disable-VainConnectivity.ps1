@@ -26,26 +26,43 @@ function Test-VainAdministrator {
 
 function Save-VainConnectivityState {
     param($State)
-    $tempFile = $stateFile + '.tmp'
-    $json = $State | ConvertTo-Json -Depth 8
-    [IO.File]::WriteAllText($tempFile, $json, [System.Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $tempFile -Destination $stateFile -Force
+    $tempFile = Join-Path $stateRoot ('state-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        $json = $State | ConvertTo-Json -Depth 8
+        [IO.File]::WriteAllText($tempFile, $json, [System.Text.UTF8Encoding]::new($false))
+        Move-Item -LiteralPath $tempFile -Destination $stateFile -Force -ErrorAction Stop
+    } finally {
+        if (Test-Path -LiteralPath $tempFile -PathType Leaf) {
+            Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 function Get-VainRegistryValueSnapshot {
     param([string]$Path,[string]$Name)
-    $exists = $false
-    $value = $null
-    $kind = $null
+    $key = $null
     try {
         $key = Get-Item -LiteralPath $Path -ErrorAction Stop
-        if ($key.GetValueNames() -contains $Name) {
-            $exists = $true
-            $value = $key.GetValue($Name,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-            $kind = $key.GetValueKind($Name).ToString()
+    } catch {
+        if ($_.CategoryInfo.Category -eq 'ObjectNotFound') {
+            return [pscustomobject]@{ Path=$Path; Name=$Name; Exists=$false; Value=$null; Kind=$null }
         }
-    } catch {}
-    return [pscustomobject]@{ Path=$Path; Name=$Name; Exists=$exists; Value=$value; Kind=$kind }
+        throw ("Could not snapshot registry key '{0}': {1}" -f $Path,$_.Exception.Message)
+    }
+
+    try {
+        $exists = $key.GetValueNames() -contains $Name
+        if (-not $exists) {
+            return [pscustomobject]@{ Path=$Path; Name=$Name; Exists=$false; Value=$null; Kind=$null }
+        }
+        $value = $key.GetValue($Name,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $kind = $key.GetValueKind($Name).ToString()
+        return [pscustomobject]@{ Path=$Path; Name=$Name; Exists=$true; Value=$value; Kind=$kind }
+    } catch {
+        throw ("Could not snapshot registry value '{0}\{1}': {2}" -f $Path,$Name,$_.Exception.Message)
+    } finally {
+        if ($key) { $key.Close() }
+    }
 }
 
 function Set-VainRegistryValueFromSnapshot {
@@ -53,8 +70,73 @@ function Set-VainRegistryValueFromSnapshot {
     if ($Snapshot.Exists) {
         New-Item -Path $Snapshot.Path -Force -ErrorAction Stop | Out-Null
         New-ItemProperty -LiteralPath $Snapshot.Path -Name $Snapshot.Name -Value $Snapshot.Value -PropertyType $Snapshot.Kind -Force -ErrorAction Stop | Out-Null
-    } elseif (Test-Path -LiteralPath $Snapshot.Path) {
-        Remove-ItemProperty -LiteralPath $Snapshot.Path -Name $Snapshot.Name -ErrorAction SilentlyContinue
+        $key = Get-Item -LiteralPath $Snapshot.Path -ErrorAction Stop
+        try {
+            if ($key.GetValueKind($Snapshot.Name).ToString() -ne [string]$Snapshot.Kind) {
+                throw ("Registry restore type verification failed for '{0}\{1}'." -f $Snapshot.Path,$Snapshot.Name)
+            }
+        } finally { $key.Close() }
+    } else {
+        $key = $null
+        try {
+            $key = Get-Item -LiteralPath $Snapshot.Path -ErrorAction Stop
+            if ($key.GetValueNames() -contains [string]$Snapshot.Name) {
+                Remove-ItemProperty -LiteralPath $Snapshot.Path -Name $Snapshot.Name -ErrorAction Stop
+            }
+        } catch {
+            if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
+        } finally {
+            if ($key) { $key.Close() }
+        }
+        if (Test-Path -LiteralPath $Snapshot.Path) {
+            $verify = Get-Item -LiteralPath $Snapshot.Path -ErrorAction Stop
+            try {
+                if ($verify.GetValueNames() -contains [string]$Snapshot.Name) {
+                    throw ("Registry restore removal verification failed for '{0}\{1}'." -f $Snapshot.Path,$Snapshot.Name)
+                }
+            } finally { $verify.Close() }
+        }
+    }
+}
+
+function Protect-VainConnectivityStateDirectory {
+    param([Parameter(Mandatory=$true)][string]$Path)
+
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw ("The VAIN connectivity state directory is a reparse point; refusing to trust it: {0}" -f $Path)
+    }
+
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $acl.SetAccessRuleProtection($true,$false)
+    foreach ($existingRule in @($acl.Access)) {
+        [void]$acl.RemoveAccessRuleSpecific($existingRule)
+    }
+
+    $administratorsSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+    $systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+    $acl.SetOwner($administratorsSid)
+    $rights = [Security.AccessControl.FileSystemRights]::FullControl
+    $inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+    $propagation = [Security.AccessControl.PropagationFlags]::None
+    $accessType = [Security.AccessControl.AccessControlType]::Allow
+    foreach ($sid in @($administratorsSid,$systemSid)) {
+        $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid,$rights,$inheritance,$propagation,$accessType)
+        [void]$acl.AddAccessRule($rule)
+    }
+    Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
+
+    $verifiedAcl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $ownerSid = $verifiedAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+    if ($ownerSid -ne $administratorsSid.Value) {
+        throw ("The VAIN connectivity state directory owner was not restricted to Administrators: {0}" -f $ownerSid)
+    }
+    $allowedSids = @($administratorsSid.Value,$systemSid.Value)
+    foreach ($rule in @($verifiedAcl.Access)) {
+        $ruleSid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+        if ($ruleSid -notin $allowedSids -or $rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) {
+            throw ("Unexpected access-control entry on protected VAIN state directory: {0}" -f $rule.IdentityReference)
+        }
     }
 }
 
@@ -109,7 +191,23 @@ if (-not (Test-VainAdministrator)) {
     exit 1
 }
 
-New-Item -Path $stateRoot -ItemType Directory -Force | Out-Null
+if ([string]::IsNullOrWhiteSpace($env:ProgramData)) {
+    Write-Error 'ProgramData is not defined; refusing to create connectivity state.'
+    exit 1
+}
+try {
+    New-Item -Path $stateRoot -ItemType Directory -Force -ErrorAction Stop | Out-Null
+    Protect-VainConnectivityStateDirectory -Path $stateRoot
+    if (Test-Path -LiteralPath $stateFile -PathType Leaf) {
+        $existingStateItem = Get-Item -LiteralPath $stateFile -Force -ErrorAction Stop
+        if (($existingStateItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw ("The VAIN connectivity state file is a reparse point; refusing to read it: {0}" -f $stateFile)
+        }
+    }
+} catch {
+    Write-VainConnectivityLog ("Could not secure the VAIN connectivity state directory: " + $_.Exception.Message) 'ERROR'
+    exit 1
+}
 
 if ($Restore) {
     if (-not (Test-Path -LiteralPath $stateFile)) {
@@ -284,14 +382,16 @@ if ($Restore) {
         }
     }
 
-    $archive = Join-Path $stateRoot ('state.restored-{0}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    Move-Item -LiteralPath $stateFile -Destination $archive -Force
     if ($restoreFailures -eq 0) {
+        $archive = Join-Path $stateRoot ('state.restored-{0}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        Move-Item -LiteralPath $stateFile -Destination $archive -Force -ErrorAction Stop
         Write-VainConnectivityLog ("Connectivity restore completed. Original state archived at $archive")
         exit 0
     }
 
-    Write-VainConnectivityLog ("Connectivity restore completed with $restoreFailures warning(s). See $logFile") 'WARN'
+    # Keep the original snapshot at state.json so a later -Restore run can retry
+    # failed entries. Successful restore operations are idempotent.
+    Write-VainConnectivityLog ("Connectivity restore had $restoreFailures failure(s); the original state file was retained for another restore attempt. See $logFile") 'WARN'
     exit 1
 }
 
@@ -317,17 +417,6 @@ if (Test-Path -LiteralPath $stateFile) {
         DhcpClientService = $null
         RegistryValues = @()
         PowerSettings = $null
-    }
-}
-
-foreach ($property in @(
-    @{Name='NetworkAdapters';Value=@()},
-    @{Name='DhcpClientService';Value=$null},
-    @{Name='RegistryValues';Value=@()},
-    @{Name='PowerSettings';Value=$null}
-)) {
-    if (-not $state.PSObject.Properties[$property.Name]) {
-        $state | Add-Member -NotePropertyName $property.Name -NotePropertyValue $property.Value
     }
 }
 
@@ -628,7 +717,16 @@ if (-not $state.DhcpClientService) {
     }
 }
 
+$ipv6RegistryTargets = @(
+    @{Path='HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters';Name='DisabledComponents'},
+    @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\TCPIP\v6Transition';Name='6to4_State'},
+    @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\TCPIP\v6Transition';Name='ISATAP_State'},
+    @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\TCPIP\v6Transition';Name='Teredo_State'},
+    @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\TCPIP\v6Transition\IPHTTPS\IPHTTPSInterface';Name='IPHTTPS_ClientState'}
+)
+
 $registryTargets = @(
+    $ipv6RegistryTargets
     @{Path='HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server';Name='fDenyTSConnections'},
     @{Path='HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance';Name='fAllowToGetHelp'},
     @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection';Name='AllowTelemetry'},
@@ -674,6 +772,14 @@ try {
 # Disable incoming Remote Desktop and Remote Assistance using documented reversible policy values.
 $failures = 0
 $registryChanges = @(
+    # Local machine policy: disable the complete documented IPv6 feature mask and
+    # Windows IPv6 transition technologies. Windows still requires its internal
+    # IPv6 loopback/core TCP/IP stack; this does not remove Tcpip6.sys.
+    @{Path='HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters';Name='DisabledComponents';Value=255;Type='DWord';Critical=$true},
+    @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\TCPIP\v6Transition';Name='6to4_State';Value='Disabled';Type='String';Critical=$true},
+    @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\TCPIP\v6Transition';Name='ISATAP_State';Value='Disabled';Type='String';Critical=$true},
+    @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\TCPIP\v6Transition';Name='Teredo_State';Value='Disabled';Type='String';Critical=$true},
+    @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\TCPIP\v6Transition\IPHTTPS\IPHTTPSInterface';Name='IPHTTPS_ClientState';Value='Disabled';Type='String';Critical=$true},
     @{Path='HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server';Name='fDenyTSConnections';Value=1;Type='DWord'},
     @{Path='HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance';Name='fAllowToGetHelp';Value=0;Type='DWord'},
     @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection';Name='AllowTelemetry';Value=0;Type='DWord'},
@@ -693,12 +799,48 @@ foreach ($change in $registryChanges) {
     try {
         New-Item -Path $change.Path -Force -ErrorAction Stop | Out-Null
         New-ItemProperty -LiteralPath $change.Path -Name $change.Name -Value $change.Value -PropertyType $change.Type -Force -ErrorAction Stop | Out-Null
-        Write-VainConnectivityLog ("Applied {0}\\{1}." -f $change.Path,$change.Name)
+
+        if ($change.Critical) {
+            $verifyKey = Get-Item -LiteralPath $change.Path -ErrorAction Stop
+            try {
+                $actualValue = $verifyKey.GetValue($change.Name,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                $actualKind = $verifyKey.GetValueKind($change.Name).ToString()
+            } finally { $verifyKey.Close() }
+
+            if ($actualKind -ne [string]$change.Type -or [string]$actualValue -ne [string]$change.Value) {
+                throw ("IPv6 policy read-back verification failed for '{0}\\{1}': expected {2} {3}, found {4} {5}." -f $change.Path,$change.Name,$change.Type,$change.Value,$actualKind,$actualValue)
+            }
+            Write-VainConnectivityLog ("IPv6 policy read-back verification succeeded: {0}\\{1} = {2}." -f $change.Path,$change.Name,$actualValue)
+        } else {
+            Write-VainConnectivityLog ("Applied {0}\\{1}." -f $change.Path,$change.Name)
+        }
     } catch {
         $failures++
         Write-VainConnectivityLog ("Could not apply {0}\\{1}: {2}" -f $change.Path,$change.Name,$_.Exception.Message) 'WARN'
+
+        if ($change.Critical) {
+            $ipv6RestoreFailures = 0
+            foreach ($target in $ipv6RegistryTargets) {
+                $snapshot = @($state.RegistryValues | Where-Object {
+                    [string]$_.Path -eq [string]$target.Path -and [string]$_.Name -eq [string]$target.Name
+                } | Select-Object -First 1)
+                if ($snapshot.Count -eq 0) { continue }
+                try {
+                    Set-VainRegistryValueFromSnapshot -Snapshot $snapshot[0]
+                } catch {
+                    $ipv6RestoreFailures++
+                    Write-VainConnectivityLog ("Could not roll back partially applied IPv6 value {0}\\{1}: {2}" -f $target.Path,$target.Name,$_.Exception.Message) 'ERROR'
+                }
+            }
+            Write-VainConnectivityLog ("Strict IPv6 policy application failed; attempted to restore every IPv6 registry value from the saved snapshot. Rollback failures={0}. Original state remains available at {1}." -f $ipv6RestoreFailures,$stateFile) 'ERROR'
+            exit 1
+        }
     }
 }
+
+Write-VainConnectivityLog 'IPv6 enforcement requested: DisabledComponents=0xFF plus Disabled 6to4, ISATAP, Teredo and IP-HTTPS machine policies.'
+Write-VainConnectivityLog 'IPv6 remains required internally by Windows. Tcpip6.sys, iphlpsvc, TCP/IP, NDIS, DHCP, DNS and Windows Filtering Platform services/drivers are preserved; no adapter binding is forcibly removed.'
+Write-VainConnectivityLog 'A Windows restart is required for DisabledComponents to take full effect. Microsoft warns that the 0xFF configuration can break Routing and Remote Access.'
 
 # Set standby timeouts to Never and disable hibernation/Fast Startup.
 if ($state.PowerSettings) {
@@ -860,6 +1002,7 @@ Write-VainConnectivityLog 'Driver binaries and DriverStore packages are preserve
 Write-VainConnectivityLog 'Preserving platform-critical kernel drivers: ACPI/thermal (acpipagr, acpidev, acpipmi, acpitime, acpiex, wmiacpi), DPTF/Intel power and thermal (dptf_acp, dptf_cpu, esif_if, intelpmax, heci), battery/charging (battc, cmbatt, ucmucsiacpiclient), multimedia scheduling (mmcss), composite/user-mode driver buses (compositebus, umbus), Hyper-V core (vid), and NDIS virtual/network infrastructure.'
 Write-VainConnectivityLog 'Smart-card, RDP, VMIC, BTH/Bluetooth, camera, microphone, Thunderbolt/USB4 and Intel Display Audio PnP instances are disabled selectively; shared software-component devices and driver services are not blanket-disabled.'
 Write-VainConnectivityLog 'Windows Defender Firewall, Base Filtering Engine, Defender, Code Integrity, Secure Boot, UAC, TCP/IP, DNS, DHCP and core audio/storage/USB devices remain enabled.'
+Write-VainConnectivityLog 'The IPv6 mask disables host interface functionality, not the Windows internal IPv6 loopback/core stack; do not disable Tcpip6.sys or the shared IP Helper service.'
 
 if ($failures -gt 0) {
     Write-VainConnectivityLog ("Some targets could not be disabled. Review $logFile") 'WARN'
