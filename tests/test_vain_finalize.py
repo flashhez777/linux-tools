@@ -148,7 +148,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_scoped_cleanup_is_always_run_and_does_not_clear_system_diagnostics(self):
         self.assertIn("Remove-VainSetupArtifacts.ps1", self.bat)
-        self.assertIn("-PurgeRollbackState", self.bat)
+        self.assertNotIn("-PurgeRollbackState", self.bat)
         self.assertNotIn("/aggressive-cleanup", self.bat)
         self.assertNotIn("vssadmin.exe delete shadows", self.bat)
         self.assertNotIn("wevtutil.exe cl", self.bat)
@@ -292,7 +292,7 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_all_finalization_stages_are_numbered_in_execution_order(self):
         stages = [int(value) for value in re.findall(r"echo \[(\d+)/18\]", self.bat)]
         self.assertEqual(stages, list(range(1, 19)))
-        self.assertIn("[DONE] VAIN finalization completed. Generated VAIN logs, backup state, temporary folders and caches were removed.", self.bat)
+        self.assertIn("[DONE] VAIN finalization completed. Generated logs, temporary files and caches were cleaned; rollback snapshots were preserved for Restore.", self.bat)
         self.assertIn("VAIN finalization completed with warnings", self.bat)
 
     def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
