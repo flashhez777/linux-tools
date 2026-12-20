@@ -45,6 +45,8 @@ set "PROFILE_VERIFY_HELPER=%ASSET_DIR%\Verify-VainPlaybookProfiles.ps1"
 set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
 set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
 set "CONFIG_HELPER_GIT_SHA1=7f7717db7a1b378330395cfb4a01ab6bece3df2c"
+set "CONNECTIVITY_HELPER_GIT_SHA1=da3decf641d1a749175052fd4d7e279f112daa78"
+set "CONNECTIVITY_HELPER_TEMP=%TEMP%\Disable-VainConnectivity-%RANDOM%.ps1"
 set "PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259"
 set "CONFIG_HELPER_TEMP=%TEMP%\Apply-VainConfiguration-%RANDOM%.ps1"
 set "PROFILE_VERIFY_HELPER_TEMP=%TEMP%\Verify-VainPlaybookProfiles-%RANDOM%.ps1"
@@ -99,6 +101,23 @@ if errorlevel 1 (
 move /y "%CONFIG_HELPER_TEMP%" "%CONFIG_HELPER%" >nul
 if errorlevel 1 (
     echo [ERROR] Could not install the verified VAIN configuration helper.
+    exit /b 1
+)
+:: Refresh and integrity-check the connectivity/peripheral helper as well.
+curl.exe -fL --retry 3 --silent --show-error "%ASSET_BASE_URL%/Disable-VainConnectivity.ps1" -o "%CONNECTIVITY_HELPER_TEMP%"
+if errorlevel 1 (
+    echo [ERROR] Could not download the pinned VAIN connectivity helper.
+    exit /b 1
+)
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$f=$env:CONNECTIVITY_HELPER_TEMP; $b=[IO.File]::ReadAllBytes($f); $h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0); $p=New-Object byte[] ($h.Length+$b.Length); [Array]::Copy($h,0,$p,0,$h.Length); [Array]::Copy($b,0,$p,$h.Length,$b.Length); $sha=[BitConverter]::ToString(([Security.Cryptography.SHA1]::Create()).ComputeHash($p)).Replace('-','').ToLowerInvariant(); if($sha -ne $env:CONNECTIVITY_HELPER_GIT_SHA1){throw ('Disable-VainConnectivity.ps1 Git blob SHA-1 mismatch: '+$sha)}"
+if errorlevel 1 (
+    del /f /q "%CONNECTIVITY_HELPER_TEMP%" >nul 2>&1
+    echo [ERROR] The downloaded connectivity helper failed integrity verification.
+    exit /b 1
+)
+move /y "%CONNECTIVITY_HELPER_TEMP%" "%CONNECTIVITY_HELPER%" >nul
+if errorlevel 1 (
+    echo [ERROR] Could not install the verified connectivity helper.
     exit /b 1
 )
 
@@ -490,13 +509,13 @@ if errorlevel 1 (
 :: Disable wireless, WAN Miniport, WWAN and Bluetooth connectivity only after all
 :: installation downloads and the Vain Tools launch are complete.
 echo.
-echo [18/18] Disabling WLAN, WAN, Bluetooth, SD, printing, Thunderbolt, microphone and camera devices...
+echo [18/18] Disabling optional peripherals/RDP/VM integration; configuring Ethernet, DNS, sleep and hibernation...
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"
 if errorlevel 1 (
-    echo [WARNING] Some WLAN/WAN/Bluetooth targets could not be disabled.
+    echo [WARNING] Some peripheral/network/power targets could not be configured.
     echo [INFO] See "%ProgramData%\Vain\ConnectivityLockdown\connectivity.log".
 ) else (
-    echo [INFO] WLAN, WAN Miniports, WWAN and Bluetooth lockdown completed.
+    echo [INFO] Optional peripheral/RDP/VM integration lockdown and Ethernet policy completed.
 )
 echo [INFO] Wired networking remains enabled. Restore with:
 echo powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%" -Restore
