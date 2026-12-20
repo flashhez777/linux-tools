@@ -770,6 +770,32 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled $false", self.connectivity)
         self.assertNotIn("Set-Service -Name 'MpsSvc'", self.connectivity)
 
+    def test_ipv6_lockdown_uses_documented_machine_policy_and_snapshots_every_value(self):
+        # Maximum documented DisabledComponents mask is 0xFF (255), not 0xFFFFFFFF.
+        self.assertIn("DisabledComponents", self.connectivity)
+        self.assertIn("Value=255", self.connectivity)
+        self.assertIn("Type='DWord'", self.connectivity)
+        for policy in ("6to4_State", "ISATAP_State", "Teredo_State", "IPHTTPS_ClientState"):
+            self.assertIn(policy, self.connectivity)
+        self.assertIn("PropertyType $change.Type", self.connectivity)
+        self.assertIn("IPv6 policy read-back verification", self.connectivity)
+        self.assertIn("Save-VainConnectivityState -State $state", self.connectivity)
+
+    def test_ipv6_lockdown_does_not_disable_mandatory_tcpip6_driver_or_shared_services(self):
+        # Windows does not support completely removing the IPv6 stack; preserve the
+        # TCP/IP kernel driver, IP Helper, DHCP/DNS, NDIS and firewall infrastructure.
+        for critical in ("Tcpip6.sys", "iphlpsvc", "NDIS", "Base Filtering Engine"):
+            self.assertIn(critical.lower(), self.connectivity.lower())
+        for unsafe in (
+            "Set-Service -Name 'Tcpip6'",
+            "Set-Service -Name 'iphlpsvc'",
+            "Disable-NetAdapterBinding",
+            "sc.exe config tcpip6",
+            "sc.exe delete tcpip6",
+        ):
+            self.assertNotIn(unsafe.lower(), self.connectivity.lower())
+        self.assertIn("IPv6 remains required internally by Windows", self.connectivity)
+
     def test_network_policy_uses_dhcp_dns_netbios_and_saved_restore_state(self):
         for token in ("94.140.14.14", "94.140.14.15", "Method 'EnableDHCP'", "SetDNSServerSearchOrder", "TcpipNetbiosOptions = [uint32]2", "RegisterThisConnectionsAddress $true", "UseSuffixWhenRegistering $true"):
             self.assertIn(token, self.connectivity)
