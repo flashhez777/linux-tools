@@ -145,6 +145,42 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Apply-VainConfiguration.ps1 Git blob SHA-1 mismatch", self.bat)
         self.assertIn("Verify-VainPlaybookProfiles.ps1 Git blob SHA-1 mismatch", self.bat)
 
+
+    def test_power_plan_import_normalizes_only_a_working_copy_against_local_definitions(self):
+        self.assertIn("function Invoke-VainPowerPlanCompatibilityNormalization", self.config)
+        self.assertIn("$powerPlanVerifiedFile = $powerPlanImportFile", self.config)
+        self.assertIn("[IO.File]::Copy($powerPlanVerifiedFile,$powerPlanImportFile,$false)", self.config)
+        self.assertIn("Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile", self.config)
+        self.assertIn("SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings", self.config)
+        self.assertIn("$definitionRoot.OpenSubKey($groupName,$false)", self.config)
+        self.assertIn("$groupDefinition.OpenSubKey($settingName,$false)", self.config)
+        self.assertIn("$planRoot.DeleteSubKeyTree($groupName,$false)", self.config)
+        self.assertIn("$groupKey.DeleteSubKeyTree($settingName,$false)", self.config)
+        self.assertIn("'ACSettingIndex','DCSettingIndex'", self.config.replace(" ", ""))
+        self.assertIn("RegistryValueKind]::Binary", self.config)
+        self.assertIn("RegistryValueKind]::DWord", self.config)
+        self.assertIn("reg.exe load", self.config)
+        self.assertIn("reg.exe unload", self.config)
+        self.assertIn("Sysnative\\\\reg.exe", self.config)
+        self.assertIn("The normalized power-plan hive failed its post-write validation.", self.config)
+
+    def test_power_plan_normalization_runs_before_replacing_existing_vain_scheme(self):
+        normalize = self.config.index("Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile")
+        delete_previous = self.config.index("$deleteOutput = @(& $powerCfgPath /delete $powerGuid 2>&1)")
+        import_plan = self.config.index("$importOutput = @(& $powerCfgPath /import $powerPlanImportFile $powerGuid 2>&1)")
+        self.assertLess(normalize, delete_previous)
+        self.assertLess(delete_previous, import_plan)
+        self.assertIn("Verified source copy:", self.config)
+        self.assertIn("Normalized import copy:", self.config)
+        self.assertIn("removed {0} unsupported subgroup(s)", self.config)
+
+    def test_power_plan_hive_normalization_uses_temporary_hiv_and_preserves_input_on_failure(self):
+        self.assertIn("'.hiv'", self.config)
+        self.assertIn("[IO.File]::Copy($fullPath,$hiveWorkingFile,$false)", self.config)
+        self.assertIn("[IO.File]::Copy($hiveWorkingFile,$fullPath,$true)", self.config)
+        self.assertIn("if (-not $loaded -and (Test-Path -LiteralPath $hiveWorkingFile -PathType Leaf))", self.config)
+        self.assertIn("$loaded = $false", self.config)
+
     def test_power_plan_import_uses_verified_programdata_copy_and_native_powercfg(self):
         self.assertIn("Is64BitOperatingSystem", self.config)
         self.assertIn("Is64BitProcess", self.config)

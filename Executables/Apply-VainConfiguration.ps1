@@ -115,6 +115,193 @@ function Invoke-VainRegistryValueAction {
     }
 }
 
+
+# Make a verified working copy importable on this Windows build. Power schemes
+# are registry hives; unsupported subgroup/setting GUIDs can make powercfg
+# return ERROR_FILE_NOT_FOUND. Never edit the pinned source asset or the
+# byte-for-byte verified staging copy.
+function Invoke-VainPowerPlanCompatibilityNormalization {
+    [CmdletBinding()]
+    param([Parameter(Mandatory=$true)][string]$Path)
+
+    $fullPath = [IO.Path]::GetFullPath($Path)
+    if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
+        throw ("Power-plan compatibility input is missing: {0}" -f $fullPath)
+    }
+    $inputBytes = [IO.File]::ReadAllBytes($fullPath)
+    if ($inputBytes.Length -lt 1024 -or [Text.Encoding]::ASCII.GetString($inputBytes,0,4) -ne 'regf') {
+        throw 'Power-plan compatibility input is not a valid registry-hive file.'
+    }
+
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        $regExe = Join-Path $env:SystemRoot 'Sysnative\reg.exe'
+    } else {
+        $regExe = Join-Path $env:SystemRoot 'System32\reg.exe'
+    }
+    if (-not (Test-Path -LiteralPath $regExe -PathType Leaf)) {
+        throw ("reg.exe was not found at {0}." -f $regExe)
+    }
+
+    # reg load documentation specifies a .hiv file. Edit a disposable hive
+    # copy, then copy the flushed result back to the normalized .pow file.
+    $hiveWorkingFile = Join-Path ([IO.Path]::GetDirectoryName($fullPath)) (
+        [IO.Path]::GetFileNameWithoutExtension($fullPath) + '-' + [Guid]::NewGuid().ToString('N') + '.hiv'
+    )
+    [IO.File]::Copy($fullPath,$hiveWorkingFile,$false)
+    $hiveName = 'VAINPOW_' + [Guid]::NewGuid().ToString('N')
+    $hivePath = 'HKLM\' + $hiveName
+    $loaded = $false
+    $baseKey = $null
+    $definitionRoot = $null
+    $planRoot = $null
+    $removedSubgroups = 0
+    $removedSettings = 0
+    $retainedSubgroups = 0
+    $retainedSettings = 0
+    $normalizedIndexes = 0
+
+    try {
+        $loadOutput = @(& $regExe load $hivePath $hiveWorkingFile 2>&1)
+        $loadExitCode = $LASTEXITCODE
+        if ($loadExitCode -ne 0) {
+            throw ("reg.exe load failed (exit {0}): {1}" -f $loadExitCode,($loadOutput -join ' '))
+        }
+        $loaded = $true
+
+        try {
+            $registryView = [Microsoft.Win32.RegistryView]::Default
+            if ([Environment]::Is64BitOperatingSystem) {
+                $registryView = [Microsoft.Win32.RegistryView]::Registry64
+            }
+            $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+                [Microsoft.Win32.RegistryHive]::LocalMachine,
+                $registryView
+            )
+            $definitionRoot = $baseKey.OpenSubKey('SYSTEM\CurrentControlSet\Control\Power\PowerSettings',$false)
+            $planRoot = $baseKey.OpenSubKey($hiveName,$true)
+            if (-not $definitionRoot) {
+                throw 'Windows power-setting definitions could not be opened from HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerSettings.'
+            }
+            if (-not $planRoot) {
+                throw ("The temporary power-plan hive HKLM\{0} could not be opened." -f $hiveName)
+            }
+
+            $normalizeIndexes = {
+                param([Microsoft.Win32.RegistryKey]$Key)
+                $changed = 0
+                foreach ($valueName in @('ACSettingIndex','DCSettingIndex')) {
+                    if (($Key.GetValueNames() -contains $valueName) -and
+                        $Key.GetValueKind($valueName) -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+                        $bytes = $Key.GetValue($valueName)
+                        if (($bytes -isnot [byte[]]) -or $bytes.Length -ne 4) {
+                            throw ("{0} has a REG_BINARY index with an invalid length; expected exactly four bytes." -f $valueName)
+                        }
+                        $index = [BitConverter]::ToInt32($bytes,0)
+                        $Key.SetValue($valueName,$index,[Microsoft.Win32.RegistryValueKind]::DWord)
+                        $changed++
+                    }
+                }
+                return $changed
+            }
+
+            foreach ($groupName in @($planRoot.GetSubKeyNames())) {
+                $groupDefinition = $definitionRoot.OpenSubKey($groupName,$false)
+                try {
+                    $validGroup = $false
+                    if ($groupDefinition) {
+                        $validGroup = ($groupDefinition.GetValueNames() -contains 'FriendlyName') -and
+                            ($null -ne $groupDefinition.GetValue('FriendlyName',$null))
+                    }
+                    if (-not $validGroup) {
+                        $planRoot.DeleteSubKeyTree($groupName,$false)
+                        $removedSubgroups++
+                        continue
+                    }
+
+                    $retainedSubgroups++
+                    $groupKey = $planRoot.OpenSubKey($groupName,$true)
+                    if (-not $groupKey) {
+                        throw ("Could not open power-setting subgroup {0} for compatibility normalization." -f $groupName)
+                    }
+                    try {
+                        $normalizedIndexes += [int](& $normalizeIndexes $groupKey)
+                        foreach ($settingName in @($groupKey.GetSubKeyNames())) {
+                            $settingDefinition = $groupDefinition.OpenSubKey($settingName,$false)
+                            try {
+                                $validSetting = $false
+                                if ($settingDefinition) {
+                                    $validSetting = ($settingDefinition.GetValueNames() -contains 'FriendlyName') -and
+                                        ($null -ne $settingDefinition.GetValue('FriendlyName',$null))
+                                }
+                                if (-not $validSetting) {
+                                    $groupKey.DeleteSubKeyTree($settingName,$false)
+                                    $removedSettings++
+                                    continue
+                                }
+
+                                $retainedSettings++
+                                $settingKey = $groupKey.OpenSubKey($settingName,$true)
+                                if (-not $settingKey) {
+                                    throw ("Could not open power-setting GUID {0}\{1} for compatibility normalization." -f $groupName,$settingName)
+                                }
+                                try {
+                                    $normalizedIndexes += [int](& $normalizeIndexes $settingKey)
+                                } finally {
+                                    $settingKey.Close()
+                                }
+                            } finally {
+                                if ($settingDefinition) { $settingDefinition.Close() }
+                            }
+                        }
+                    } finally {
+                        $groupKey.Close()
+                    }
+                } finally {
+                    if ($groupDefinition) { $groupDefinition.Close() }
+                }
+            }
+
+            if ($retainedSubgroups -eq 0 -or $retainedSettings -eq 0) {
+                throw 'Compatibility normalization removed all usable power-setting groups or settings; refusing to import an empty plan.'
+            }
+            $planRoot.Flush()
+        } finally {
+            if ($planRoot) { try { $planRoot.Close() } catch {} }
+            if ($definitionRoot) { try { $definitionRoot.Close() } catch {} }
+            if ($baseKey) { try { $baseKey.Close() } catch {} }
+
+            if ($loaded) {
+                $unloadOutput = @(& $regExe unload $hivePath 2>&1)
+                $unloadExitCode = $LASTEXITCODE
+                if ($unloadExitCode -ne 0) {
+                    throw ("reg.exe unload failed (exit {0}); the temporary hive may remain mounted at {1}: {2}" -f $unloadExitCode,$hivePath,($unloadOutput -join ' '))
+                }
+                $loaded = $false
+            }
+        }
+
+        [IO.File]::Copy($hiveWorkingFile,$fullPath,$true)
+    } finally {
+        if (-not $loaded -and (Test-Path -LiteralPath $hiveWorkingFile -PathType Leaf)) {
+            Remove-Item -LiteralPath $hiveWorkingFile -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    $normalizedBytes = [IO.File]::ReadAllBytes($fullPath)
+    if ($normalizedBytes.Length -lt 1024 -or [Text.Encoding]::ASCII.GetString($normalizedBytes,0,4) -ne 'regf') {
+        throw 'The normalized power-plan hive failed its post-write validation.'
+    }
+
+    return [pscustomobject]@{
+        RemovedSubgroups = $removedSubgroups
+        RemovedSettings = $removedSettings
+        RetainedSubgroups = $retainedSubgroups
+        RetainedSettings = $retainedSettings
+        NormalizedIndexes = $normalizedIndexes
+        Length = $normalizedBytes.Length
+    }
+}
+
 Write-Host '[VAIN] Applying common VAIN Playbook registry actions...'
 foreach ($action in $RegistryKeyActions) {
     try { Invoke-VainRegistryKeyAction $action }
@@ -195,8 +382,19 @@ if (Test-Path -LiteralPath $powerPlan) {
         if ($stagedSha1 -ne $expectedPowerPlanGitSha1) {
             throw ("The staged power-plan copy failed Git blob verification. Expected {0}; got {1}." -f $expectedPowerPlanGitSha1, $stagedSha1)
         }
+        $powerPlanVerifiedFile = $powerPlanImportFile
+        $powerPlanImportFile = Join-Path $powerPlanImportDirectory ('vain-' + [Guid]::NewGuid().ToString('N') + '-normalized.pow')
+        [IO.File]::Copy($powerPlanVerifiedFile,$powerPlanImportFile,$false)
+        $powerPlanImportFile = [IO.Path]::GetFullPath($powerPlanImportFile)
+        $normalization = Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile
+        $importBytes = [IO.File]::ReadAllBytes($powerPlanImportFile)
+        if ($importBytes.Length -lt 1024 -or [Text.Encoding]::ASCII.GetString($importBytes,0,4) -ne 'regf') {
+            throw 'The normalized VAIN power-plan file is missing, truncated or is not a registry hive.'
+        }
         Write-Host ("Power-plan source: {0}" -f $powerPlan)
-        Write-Host ("Power-plan import copy: {0} ({1} bytes, SHA-1 {2})" -f $powerPlanImportFile, $stagedBytes.Length, $stagedSha1)
+        Write-Host ("Verified source copy: {0} ({1} bytes, Git blob SHA-1 {2})" -f $powerPlanVerifiedFile, $stagedBytes.Length, $stagedSha1)
+        Write-Host ("Normalized import copy: {0} ({1} bytes)" -f $powerPlanImportFile, $importBytes.Length)
+        Write-Host ("Power-plan compatibility pass: removed {0} unsupported subgroup(s), removed {1} unsupported setting(s), normalized {2} AC/DC index value(s)." -f $normalization.RemovedSubgroups,$normalization.RemovedSettings,$normalization.NormalizedIndexes)
         Write-Host ("Powercfg executable: {0}" -f $powerCfgPath)
 
         $existingSchemes = @(& $powerCfgPath /list 2>&1)
@@ -268,7 +466,7 @@ if (Test-Path -LiteralPath $powerPlan) {
         if ($importExitCode -ne 0) {
             $stagedExists = Test-Path -LiteralPath $powerPlanImportFile -PathType Leaf
             $stagedLength = if ($stagedExists) { (Get-Item -LiteralPath $powerPlanImportFile).Length } else { 0 }
-            throw ("powercfg /import failed with exit code {0}. Source='{1}'; import copy='{2}'; copy exists={3}; copy bytes={4}. Native output: {5}" -f $importExitCode, $powerPlan, $powerPlanImportFile, $stagedExists, $stagedLength, ($importOutput -join ' '))
+            throw ("powercfg /import failed with exit code {0}. Source='{1}'; verified source copy='{2}'; normalized import copy='{3}'; copy exists={4}; copy bytes={5}. Native output: {6}" -f $importExitCode, $powerPlan, $powerPlanVerifiedFile, $powerPlanImportFile, $stagedExists, $stagedLength, ($importOutput -join ' '))
         }
 
         $schemesAfterImport = @(& $powerCfgPath /list 2>&1)
