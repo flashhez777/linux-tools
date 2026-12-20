@@ -161,7 +161,8 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_all_finalization_stages_are_numbered_in_execution_order(self):
         stages = [int(value) for value in re.findall(r"echo \[(\d+)/18\]", self.bat)]
         self.assertEqual(stages, list(range(1, 19)))
-        self.assertIn("[DONE] VAIN finalization and connectivity lockdown completed.", self.bat)
+        self.assertIn("[DONE] VAIN finalization and connectivity lockdown completed without reported warnings.", self.bat)
+        self.assertIn("VAIN finalization completed with", self.bat)
 
     def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
         self.assertIn("Disable-VainConnectivity.ps1", self.bat)
@@ -216,9 +217,13 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("Installing Firefox", self.apps)
         self.assertNotIn("Installing Chrome", self.apps)
 
-    def test_power_plan_asset_is_verified_and_repaired_before_import(self):
+    def test_power_plan_asset_is_downloaded_from_canonical_playbook_and_verified_before_use(self):
         self.assertIn("POWERPLAN_GIT_SHA1=5956fa3ec20035ce3e1506f4ba93c86b8942ed7c", self.bat)
-        self.assertIn("Downloading a fresh copy", self.bat)
+        self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
+        self.assertIn('"%POWERPLAN_SOURCE_URL%" -o "%POWERPLAN_STAGE_FILE%"', self.bat)
+        self.assertIn('-FilePath "%POWERPLAN_STAGE_FILE%" -ExpectedGitBlobSha1 "%POWERPLAN_GIT_SHA1%"', self.bat)
+        self.assertNotIn('"%ASSET_BASE_URL%/vain.pow"', self.bat)
+        self.assertIn('move /y "%POWERPLAN_STAGE_FILE%" "%POWERPLAN_FILE%"', self.bat)
 
     def test_power_plan_integrity_and_import_diagnostics_are_present(self):
         self.assertIn("5956fa3ec20035ce3e1506f4ba93c86b8942ed7c", self.config)
@@ -313,21 +318,29 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
 
-    def test_finalizer_refreshes_and_git_hash_verifies_cached_configuration_helpers(self):
-        self.assertIn("ASSET_COMMIT=e2144e80fdb04a319dd91b316225fdbcd4276232", self.bat)
+    def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
+        self.assertIn("ASSET_COMMIT=33454bc8035fb0a4dd04091729f0302f7822fd12", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=0ca17b9ba0c42c2bc07c8b16da702e01e5a836c9", self.bat)
         self.assertIn("CONFIG_HELPER_GIT_SHA1=a277d58e7cd7385a72ab0049b2a56ba77b2fe806", self.bat)
         self.assertIn("PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259", self.bat)
         self.assertIn("GAMING_PROFILE_HELPER_GIT_SHA1=a2f0d6fb176b339203efeb5cceb679af967827b8", self.bat)
         self.assertIn("TIMER_HELPER_GIT_SHA1=be773b78721f086a4f5a0835a387457a975d87a6", self.bat)
         self.assertIn("MEMDRAIN_HELPER_GIT_SHA1=907e2f598d3f573668a6815864fb0dc3881ea532", self.bat)
         self.assertIn("KERNEL_SYMBOLS_GIT_SHA1=b4aae4833a0f96e80cb8af6eb72ce2bd277a8053", self.bat)
-        self.assertIn('"%ASSET_BASE_URL%/Apply-VainConfiguration.ps1" -o "%CONFIG_HELPER_TEMP%"', self.bat)
-        self.assertIn('"%ASSET_BASE_URL%/Verify-VainPlaybookProfiles.ps1" -o "%PROFILE_VERIFY_HELPER_TEMP%"', self.bat)
-        self.assertIn('move /y "%CONFIG_HELPER_TEMP%" "%CONFIG_HELPER%"', self.bat)
-        self.assertIn('move /y "%PROFILE_VERIFY_HELPER_TEMP%" "%PROFILE_VERIFY_HELPER%"', self.bat)
-        self.assertIn("Apply-VainConfiguration.ps1 Git blob SHA-1 mismatch", self.bat)
-        self.assertIn("Verify-VainPlaybookProfiles.ps1 Git blob SHA-1 mismatch", self.bat)
+        self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
+        self.assertIn('-AssetDirectory "%ASSET_STAGE_DIR%"', self.bat)
+        self.assertIn('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"', self.bat)
+        self.assertIn("Apply-VainConfiguration.ps1", self.asset_verify)
+        self.assertIn("Verify-VainPlaybookProfiles.ps1", self.asset_verify)
 
+    def test_finalizer_propagates_child_exit_codes_and_cleans_temporary_files(self):
+        self.assertIn("goto :VAIN_FAIL", self.bat)
+        self.assertIn(":VAIN_CLEANUP", self.bat)
+        self.assertIn("if defined ASSET_STAGE_DIR if exist", self.bat)
+        self.assertIn("endlocal & exit /b %VAIN_EXIT_CODE%", self.bat)
+        self.assertIn('if "%VAIN_WARNINGS%"=="0"', self.bat)
+        self.assertIn('set "VAIN_EXIT_CODE=2"', self.bat)
+        self.assertIn('set "VAIN_EXIT_CODE=1"', self.bat)
 
     def test_power_plan_import_normalizes_a_rebuilt_copy_against_local_definitions(self):
         self.assertIn("function Copy-VainPowerPlanRegistryNode", self.config)
