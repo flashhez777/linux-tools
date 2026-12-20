@@ -407,6 +407,28 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("Local Windows PowerSettings catalogue has no compatible VAIN subgroups", self.config)
         self.assertNotIn("supported VAIN power-setting subgroup", self.config)
 
+    def test_powercfg_key_deleted_import_error_skips_cleanup_of_an_unimported_guid(self):
+        self.assertIn("$importSucceeded = $false", self.config)
+        import_call = self.config.index("$importOutput = @(& $powerCfgPath /import $powerPlanImportFile $powerGuid 2>&1)")
+        import_success = self.config.index("$importSucceeded = $true", import_call)
+        self.assertLess(import_call, import_success)
+        failure_start = self.config.index("if ($importSucceeded -and $powerGuid)", self.config.index("} catch {", import_call))
+        self.assertIn("ERROR_KEY_DELETED", self.config[failure_start:])
+        self.assertIn("0x3FA", self.config[failure_start:])
+        self.assertIn("Restart Windows", self.config[failure_start:])
+        self.assertIn("import did not succeed", self.config[failure_start:])
+        self.assertIn("if ($importSucceeded -and $powerGuid)", self.config)
+
+    def test_failed_import_never_deletes_the_requested_guid_without_verifying_partial_registration(self):
+        catch_start = self.config.index("} catch {", self.config.index("$importOutput = @(& $powerCfgPath /import"))
+        catch_end = self.config.index("\n    }\n\n    if ($powerPlanImportFile", catch_start)
+        rollback = self.config[catch_start:catch_end]
+        self.assertIn("if ($importSucceeded -and $powerGuid)", rollback)
+        self.assertIn("Get-VainPowerSchemeEntries -Lines $partialSchemes", rollback)
+        self.assertIn("$partialGuidExists", rollback)
+        self.assertIn("if ($partialGuidExists)", rollback)
+        self.assertNotIn("$powerCfgPath /delete $powerGuid 2>&1)", rollback[:rollback.index("if ($partialGuidExists)")])
+
     def test_power_plan_failure_returns_nonzero_to_the_batch_launcher(self):
         self.assertIn("$script:PowerPlanFailed = $false", self.config)
         self.assertIn("$script:PowerPlanFailed = $true", self.config)
