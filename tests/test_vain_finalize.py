@@ -13,6 +13,7 @@ TIMER_PS = ROOT / "Executables" / "Invoke-VainDynamicTimerResolution.ps1"
 MEMDRAIN_PS = ROOT / "Executables" / "Invoke-VainMemDrain.ps1"
 KERNEL_SYMBOLS_JS = ROOT / "Executables" / "Inspect-VainKernelSymbols.js"
 PROFILE_VERIFY_PS = ROOT / "Executables" / "Verify-VainPlaybookProfiles.ps1"
+ASSET_VERIFY_PS = ROOT / "Executables" / "Verify-VainAssets.ps1"
 
 class VainFinalizeContractTests(unittest.TestCase):
     @classmethod
@@ -26,12 +27,90 @@ class VainFinalizeContractTests(unittest.TestCase):
         cls.memdrain = MEMDRAIN_PS.read_text(encoding="utf-8")
         cls.kernel_symbols = KERNEL_SYMBOLS_JS.read_text(encoding="utf-8")
         cls.profile_verify = PROFILE_VERIFY_PS.read_text(encoding="utf-8")
+        cls.asset_verify = ASSET_VERIFY_PS.read_text(encoding="utf-8")
 
     def _json_block(self, variable):
         pattern = r"\$" + re.escape(variable) + r"\s*=\s*@'\r?\n(.*?)\r?\n'@"
         match = re.search(pattern, self.config, re.S)
         self.assertIsNotNone(match, f"Missing {variable} JSON block")
         return json.loads(match.group(1))
+
+    def test_every_staged_asset_is_git_blob_pinned(self):
+        expected = {
+            "Apply-VainConfiguration.ps1": "a277d58e7cd7385a72ab0049b2a56ba77b2fe806",
+            "Apply-VainGamingProfile.ps1": "a2f0d6fb176b339203efeb5cceb679af967827b8",
+            "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
+            "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
+            "Inspect-VainKernelSymbols.js": "b4aae4833a0f96e80cb8af6eb72ce2bd277a8053",
+            "Install-VainCommonApps.ps1": "b7169eb8378a63d7d5c354b0fb518531eef8516e",
+            "Invoke-VainDynamicTimerResolution.ps1": "be773b78721f086a4f5a0835a387457a975d87a6",
+            "Invoke-VainMemDrain.ps1": "907e2f598d3f573668a6815864fb0dc3881ea532",
+            "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "6fe5bdb2c5b325904b9db9319b3f01f54dcdcd74",
+            "RunAsTi.reg": "d8523ace2f90cc72aceddee71ae13f782eb9f750",
+            "SetFileTypeAssociation.ps1": "ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc",
+            "THIRD-PARTY-NOTICES.txt": "87cdd4b46bcb38751116854a98bc1614fe0c7c0c",
+            "Verify-VainPlaybookProfiles.ps1": "a3b60566460bb08bbb3a68c881c9ef4161d8f259",
+            "blank.ico": "f6748fae0aa1bae5c7cb2c4000b9ab71dc30a103",
+            "hosts": "f21cae7c27bd451eeac62ebacec18d09006dd7b2",
+            "user.png": "4f29c463d1f869ba28c5d388337fa83322bacea6",
+            "vain.pow": "5956fa3ec20035ce3e1506f4ba93c86b8942ed7c",
+            "wallpaper.jpg": "633142fab00807251f36f4e695ca2b4339ef25cf",
+        }
+        for name, blob_sha in expected.items():
+            self.assertIn(f"'{name}' = '{blob_sha}'", self.asset_verify)
+
+    def test_asset_pipeline_stages_verifies_then_promotes_every_file(self):
+        self.assertIn("ASSET_STAGE_DIR", self.bat)
+        self.assertIn("Verify-VainAssets.ps1", self.bat)
+        verify = self.bat.index('-AssetDirectory "%ASSET_STAGE_DIR%"')
+        promote = self.bat.index('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"')
+        self.assertLess(verify, promote)
+        self.assertNotIn('if not exist "%ASSET_DIR%\\%%F"', self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=", self.bat)
+
+    def test_vain_updater_is_immutable_and_blob_verified_before_execution(self):
+        self.assertIn("VAIN_TOOLS_COMMIT=9f63f864e092b46ad802d89e65f1481af483a069", self.bat)
+        self.assertIn("UPDATER_GIT_BLOB_SHA1=64d32fd0e0cd1c6d1393e36a06b6422c03235097", self.bat)
+        self.assertIn("raw.githubusercontent.com/flashhez/VainTools/%VAIN_TOOLS_COMMIT%/VainUpdater.exe", self.bat)
+        self.assertIn('-ExpectedGitBlobSha1 "%UPDATER_GIT_BLOB_SHA1%"', self.bat)
+        self.assertNotIn("raw.githubusercontent.com/flashhez/VainTools/main/VainUpdater.exe", self.bat)
+        verify = self.bat.index('-ExpectedGitBlobSha1 "%UPDATER_GIT_BLOB_SHA1%"')
+        launch = self.bat.index("Start-Process -FilePath $env:UPDATER_FILE")
+        self.assertLess(verify, launch)
+        self.assertIn("Vain Tools.exe", self.asset_verify)
+        self.assertIn("Vain Toolbox.exe", self.asset_verify)
+
+    def test_common_apps_helper_returns_failure_when_any_package_failed(self):
+        self.assertIn("if ($script:Failures -gt 0)", self.apps)
+        self.assertIn("exit 1", self.apps)
+        self.assertIn("exit 0", self.apps)
+
+    def test_finalizer_aggregates_nonfatal_warnings_in_final_exit_code(self):
+        self.assertIn('set "VAIN_WARNINGS=0"', self.bat)
+        self.assertIn("set /a VAIN_WARNINGS+=1", self.bat)
+        self.assertIn('if not "%VAIN_WARNINGS%"=="0"', self.bat)
+        self.assertIn("exit /b 2", self.bat)
+
+    def test_destructive_playbook_cleanup_requires_explicit_opt_in_and_confirmation(self):
+        self.assertIn("/aggressive-cleanup", self.bat)
+        self.assertIn("choice.exe /C YN", self.bat)
+        self.assertIn("vssadmin.exe delete shadows /all /quiet", self.bat)
+        self.assertIn("wevtutil.exe cl", self.bat)
+        cleanup = self.bat.index("echo [16/18]")
+        guarded = self.bat.index('if "%VAIN_AGGRESSIVE_CLEANUP%"=="1"', cleanup)
+        self.assertLess(cleanup, guarded)
+        self.assertIn("Critical event logs and shadow copies are preserved by default", self.bat)
+
+    def test_perf_counter_rebuild_preserves_two_source_runs_and_reports_errors(self):
+        self.assertIn("for /l %%I in (1,1,2)", self.bat)
+        self.assertIn("lodctr.exe /r", self.bat)
+        self.assertIn("winmgmt.exe /resyncperf", self.bat)
+        self.assertGreaterEqual(self.bat.count("if errorlevel 1"), 4)
+
+    def test_shortcut_error_path_is_not_duplicated_and_task_launch_is_verified(self):
+        self.assertEqual(self.bat.count("[ERROR] Could not create all Vain Desktop shortcuts."), 1)
+        self.assertIn("Get-Process -Name 'Vain Tools'", self.bat)
+        self.assertIn("The Vain Tools process did not remain running", self.bat)
 
     def test_all_common_playbook_registry_values_are_embedded(self):
         actions = self._json_block("RegistryActionsJson")
