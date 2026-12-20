@@ -8,6 +8,7 @@ README_FILE = ROOT / "README.md"
 BAT = ROOT / "Vain-12-Finalize.bat"
 CONFIG_PS = ROOT / "Executables" / "Apply-VainConfiguration.ps1"
 APPS_PS = ROOT / "Executables" / "Install-VainCommonApps.ps1"
+NPP_INSTALLER = ROOT / "Executables" / "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat"
 CONNECTIVITY_PS = ROOT / "Executables" / "Disable-VainConnectivity.ps1"
 GAMING_PS = ROOT / "Executables" / "Apply-VainGamingProfile.ps1"
 TIMER_PS = ROOT / "Executables" / "Invoke-VainDynamicTimerResolution.ps1"
@@ -24,6 +25,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         cls.bat = BAT.read_text(encoding="utf-8")
         cls.config = CONFIG_PS.read_text(encoding="utf-8")
         cls.apps = APPS_PS.read_text(encoding="utf-8")
+        cls.npp = NPP_INSTALLER.read_text(encoding="utf-8")
         cls.connectivity = CONNECTIVITY_PS.read_text(encoding="utf-8")
         cls.gaming = GAMING_PS.read_text(encoding="utf-8")
         cls.timer = TIMER_PS.read_text(encoding="utf-8")
@@ -41,19 +43,19 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "a277d58e7cd7385a72ab0049b2a56ba77b2fe806",
-            "Apply-VainGamingProfile.ps1": "a2f0d6fb176b339203efeb5cceb679af967827b8",
+            "Apply-VainConfiguration.ps1": "fe716ba84e2698583ed558e6944756e6b88013ba",
+            "Apply-VainGamingProfile.ps1": "0ea74138aedce774c2adae55b74820bad47b6ca3",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
             "Inspect-VainKernelSymbols.js": "b4aae4833a0f96e80cb8af6eb72ce2bd277a8053",
-            "Install-VainCommonApps.ps1": "90da0fc5a8ab99064a20879a90c766554512c19c",
+            "Install-VainCommonApps.ps1": "509533c34b0048627fe451bd534bcb7f95289d5b",
             "Invoke-VainDynamicTimerResolution.ps1": "be773b78721f086a4f5a0835a387457a975d87a6",
             "Invoke-VainMemDrain.ps1": "907e2f598d3f573668a6815864fb0dc3881ea532",
-            "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "6fe5bdb2c5b325904b9db9319b3f01f54dcdcd74",
+            "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "b8bd223d6063ad37fa0a507d84c049e8907a81a0",
             "RunAsTi.reg": "d8523ace2f90cc72aceddee71ae13f782eb9f750",
             "Remove-VainSetupArtifacts.ps1": "fbacf94a6fce442cf8c3235c4028411619f48cea",
             "SetFileTypeAssociation.ps1": "ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc",
-            "THIRD-PARTY-NOTICES.txt": "87cdd4b46bcb38751116854a98bc1614fe0c7c0c",
+            "THIRD-PARTY-NOTICES.txt": "de07b51b845565f3257e8fb27e7017703caaa57b",
             "Verify-VainPlaybookProfiles.ps1": "a3b60566460bb08bbb3a68c881c9ef4161d8f259",
             "blank.ico": "f6748fae0aa1bae5c7cb2c4000b9ab71dc30a103",
             "hosts": "f21cae7c27bd451eeac62ebacec18d09006dd7b2",
@@ -329,7 +331,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("active-vain-guid.txt", self.config)
         self.assertIn("$existingVainCandidates", self.config)
         self.assertIn("[char]0x039B", self.config)
-        self.assertIn("/changename $powerGuid 'VAIN V14'", self.config)
+        self.assertIn("/changename $powerGuid 'VAIN Playbook'", self.config)
         self.assertIn("$markerGuid = ([IO.File]::ReadAllText($powerPlanGuidMarker))", self.config)
         self.assertIn("[IO.File]::WriteAllText($markerTemporary,$powerGuid", self.config)
 
@@ -392,8 +394,8 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=1e357cafffa8df9384002a71d5497d7e888b0b94", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=56d4053442268f4bd1855669961bcf13a0aea1e6", self.bat)
+        self.assertIn("ASSET_COMMIT=de02685fd40c5dd212d3625890b58e16e502602f", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=a71e08405a9d97897ac98dfb3f2f206d18e2e716", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
@@ -772,6 +774,44 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_network_driver_settings_and_irq_affinity_are_not_changed_by_gaming_profile(self):
         for token in ("Set-NetAdapterRss", "Set-NetAdapterAdvancedProperty", "*InterruptModeration", "AssignmentSetOverride", "SetValue('DevicePolicy'"):
             self.assertNotIn(token, self.gaming)
+    def test_all_vain_package_downloads_and_installers_use_silent_execution(self):
+        for token in ("$ProgressPreference = 'SilentlyContinue'", "-WindowStyle Hidden", "'/silent'"):
+            self.assertIn(token, self.apps)
+        self.assertIn('call "%NPP_INSTALLER%" /silent', self.bat)
+        self.assertIn("param([switch]$Restore,[switch]$Silent)", self.npp)
+        self.assertIn("if (-not $Silent)", self.npp)
+        self.assertIn("Invoke-WebRequest", self.npp)
+        self.assertIn("ProgressPreference = 'SilentlyContinue'", self.npp)
+
+    def test_readme_documents_canonical_vain_oled_selectors_and_noverse_decisions(self):
+        self.assertIn("VainTools\\Theme\\Palette=0", self.readme)
+        self.assertIn("VainGovernor\\Settings\\Theme=0", self.readme)
+        self.assertIn("docs/VAIN-Noverse-Win-Config.md", self.readme)
+        self.assertIn("VAIN Playbook", self.readme)
+
+    def test_vain_oled_palette_uses_exact_pinned_playbook_selectors(self):
+        self.assertRegex(self.gaming, r'"Path":"HKCU\\\\Software\\\\VainTools\\\\Theme","Name":"Palette","Kind":"DWord","Data":0')
+        self.assertRegex(self.gaming, r'"Path":"HKCU\\\\Software\\\\VainGovernor\\\\Settings","Name":"Theme","Kind":"DWord","Data":0')
+
+    def test_vain_timer_task_repairs_existing_folder_and_verifies_highest_runlevel(self):
+        for token in ("$folderPath=$TaskPath.TrimEnd", "$root.CreateFolder('VAIN',$null)",
+                      "$service.GetFolder($folderPath)", "RunLevel Highest",
+                      "timerRegistered.Principal.RunLevel", "memRegistered.Principal.RunLevel",
+                      "timerRegistered.Actions[0].Arguments", "memRegistered.Actions[0].Arguments",
+                      "TaskRegistrationFailed"):
+            self.assertIn(token, self.gaming)
+
+    def test_registry_setvalue_has_provider_fallback_and_critical_rule_failures_stop(self):
+        for token in ("New-ItemProperty -LiteralPath", "$script:RegistryProviderFallbacks++",
+                      "Registry provider fallback also failed", "$script:CriticalRegistryFailures++",
+                      "Vain Governor per-process rule values failed"):
+            self.assertIn(token, self.gaming)
+
+    def test_no_vain_v14_power_plan_is_downloaded_or_installed_as_canonical(self):
+        self.assertIn("Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
+        self.assertIn("/changename $powerGuid 'VAIN Playbook'", self.config)
+        self.assertIn("legacy VAIN V14 display name", self.config)
+
     def test_dynamic_timer_resolution_is_calibrated_and_foreground_game_ac_gated(self):
         for token in ("ZwQueryTimerResolution", "ZwSetTimerResolution", "GetForegroundWindow", "GetSystemPowerStatus", "Sleep(1)", "timer-calibration.json", "timer-calibration.csv", "Get-TimerIdentity", "CalibrateOnly", "WaitOne(500)", "Wait-VainAcPower"):
             self.assertIn(token, self.timer)

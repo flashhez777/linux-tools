@@ -3,6 +3,7 @@
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $work = Join-Path $env:TEMP 'Vain-Apps-Install'
 New-Item -Path $work -ItemType Directory -Force | Out-Null
@@ -21,7 +22,7 @@ function Invoke-VainInstaller {
     param([string]$File,[string]$Arguments,[string]$Label)
     if (-not (Test-Path -LiteralPath $File)) { throw "$Label installer is missing: $File" }
     Write-Host "Installing $Label..."
-    $process = Start-Process -FilePath $File -ArgumentList $Arguments -Wait -PassThru
+    $process = Start-Process -FilePath $File -ArgumentList $Arguments -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -notin @(0,3010,1638)) {
         $script:Failures++
         Write-Warning "$Label returned exit code $($process.ExitCode). Continuing with the next package."

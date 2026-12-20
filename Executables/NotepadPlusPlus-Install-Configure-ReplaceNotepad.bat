@@ -4,8 +4,9 @@ setlocal EnableExtensions
 goto :BAT_MAIN
 
 #<POWERSHELL>
-param([switch]$Restore)
+param([switch]$Restore,[switch]$Silent)
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $StateRoot = Join-Path $env:ProgramData 'NotepadPlusPlusSetup'
@@ -202,7 +203,7 @@ if ($asset.digest -match '^sha256:([a-fA-F0-9]{64})$') {
     if ($signature.Status -ne 'Valid') { throw "Installer signature validation failed: $($signature.Status)." }
 }
 Write-Host "Installing Notepad++ $($release.tag_name) silently..." -ForegroundColor Cyan
-$install = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+$install = Start-Process -FilePath $installer -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
 Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
 if ($install.ExitCode -ne 0) { throw "Notepad++ installer returned exit code $($install.ExitCode)." }
 
@@ -553,9 +554,9 @@ Write-Host 'Context menu: Edit with Notepad++ on whitelisted text/code formats o
 if ($ifeoPaths.Count -gt 0) { Write-Host 'Notepad.exe replacement: IFEO debugger configured.' -ForegroundColor Green }
 else { Write-Host 'Notepad.exe replacement: not enabled because the packaged Windows Notepad app is still present.' -ForegroundColor Yellow }
 Write-Host ''
-Write-Host 'Opening Windows Default Apps so you can select Notepad++ for allowed extensions that already have a protected UserChoice.'
+if (-not $Silent) { Write-Host 'Opening Windows Default Apps so you can select Notepad++ for allowed extensions that already have a protected UserChoice.'
 Start-Process 'ms-settings:defaultapps'
-Start-Process -FilePath $exe
+Start-Process -FilePath $exe } else { Write-Host 'Silent mode: skipped the Default Apps UI and did not launch Notepad++.' }
 Write-Host 'To undo this setup later, rerun this same BAT file with /restore.' -ForegroundColor Cyan
 exit 0
 #</POWERSHELL>
@@ -565,14 +566,15 @@ exit 0
 set "SELF=%~f0"
 set "PSARGS="
 if /i "%~1"=="/restore" set "PSARGS=-Restore"
+if /i "%~1"=="/silent" set "PSARGS=-Silent"
 fltmc >nul 2>&1
 if errorlevel 1 (
     echo Requesting Administrator permission...
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:ComSpec -ArgumentList ('/c ""%SELF%"" %*') -Verb RunAs"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:ComSpec -ArgumentList ('/c ""%SELF%"" %*') -Verb RunAs -WindowStyle Hidden"
     exit /b
 )
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$f='%SELF%'; $l=[IO.File]::ReadAllLines($f); $s=[Array]::IndexOf($l,'#<POWERSHELL>'); $e=[Array]::IndexOf($l,'#</POWERSHELL>'); if($s -lt 0 -or $e -le $s){Write-Error 'Embedded setup code was not found.'; exit 2}; $p=Join-Path $env:TEMP ('NppSetup_'+[guid]::NewGuid().ToString('N')+'.ps1'); [IO.File]::WriteAllLines($p,$l[($s+1)..($e-1)],([System.Text.UTF8Encoding]::new($false))); & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p %PSARGS%; $rc=$LASTEXITCODE; Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; exit $rc"
+powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command "$f='%SELF%'; $l=[IO.File]::ReadAllLines($f); $s=[Array]::IndexOf($l,'#<POWERSHELL>'); $e=[Array]::IndexOf($l,'#</POWERSHELL>'); if($s -lt 0 -or $e -le $s){Write-Error 'Embedded setup code was not found.'; exit 2}; $p=Join-Path $env:TEMP ('NppSetup_'+[guid]::NewGuid().ToString('N')+'.ps1'); [IO.File]::WriteAllLines($p,$l[($s+1)..($e-1)],([System.Text.UTF8Encoding]::new($false))); & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p %PSARGS%; $rc=$LASTEXITCODE; Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; exit $rc"
 set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" echo Setup ended with error code %RC%.
 pause

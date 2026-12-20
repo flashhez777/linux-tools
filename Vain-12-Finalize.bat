@@ -26,14 +26,14 @@ if errorlevel 1 (
 )
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=1e357cafffa8df9384002a71d5497d7e888b0b94"
+set "ASSET_COMMIT=de02685fd40c5dd212d3625890b58e16e502602f"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "ASSET_DIR=%~dp0Executables"
 if not exist "%ASSET_DIR%" set "ASSET_DIR=%ProgramData%\Vain\Assets"
 set "ASSET_STAGE_DIR=%TEMP%\Vain-12-Finalize-%RANDOM%-%RANDOM%"
 set "ASSET_VERIFY_HELPER=%ASSET_DIR%\Verify-VainAssets.ps1"
 set "ASSET_VERIFY_HELPER_TEMP=%TEMP%\Verify-VainAssets-%RANDOM%-%RANDOM%.ps1"
-set "ASSET_VERIFY_HELPER_GIT_SHA1=56d4053442268f4bd1855669961bcf13a0aea1e6"
+set "ASSET_VERIFY_HELPER_GIT_SHA1=a71e08405a9d97897ac98dfb3f2f206d18e2e716"
 set "FTA_FILE=%ASSET_DIR%\SetFileTypeAssociation.ps1"
 set "POWERPLAN_FILE=%ASSET_DIR%\vain.pow"
 set "POWERPLAN_STAGE_FILE=%ASSET_STAGE_DIR%\vain.pow"
@@ -244,7 +244,7 @@ if errorlevel 1 (
 :: Apply the existing windows-tools Notepad++ installation/configuration method.
 echo.
 echo [8/18] Installing and configuring Notepad++ using windows-tools method...
-call "%NPP_INSTALLER%"
+call "%NPP_INSTALLER%" /silent
 if errorlevel 1 (
     echo [WARNING] Notepad++ installer/configuration returned an error.
     set /a VAIN_WARNINGS+=1
@@ -283,7 +283,7 @@ if errorlevel 1 (
     echo [ERROR] VainUpdater.exe failed Git blob integrity verification.
     goto :VAIN_FAIL
 )
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=Start-Process -FilePath $env:UPDATER_FILE -ArgumentList '/silent' -Wait -PassThru; if($p.ExitCode -ne 0){throw ('VainUpdater.exe returned exit code '+$p.ExitCode)}; foreach($name in @('Vain Tools.exe','Vain Toolbox.exe','Vain Governor.exe','Vain Start.exe')){$path=Join-Path $env:VAIN_DIR $name; if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw ('Vain Tools installation did not produce '+$path)}}"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=Start-Process -FilePath $env:UPDATER_FILE -ArgumentList '/silent' -WindowStyle Hidden -Wait -PassThru; if($p.ExitCode -ne 0){throw ('VainUpdater.exe returned exit code '+$p.ExitCode)}; foreach($name in @('Vain Tools.exe','Vain Toolbox.exe','Vain Governor.exe','Vain Start.exe')){$path=Join-Path $env:VAIN_DIR $name; if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw ('Vain Tools installation did not produce '+$path)}}"
 if errorlevel 1 (
     echo [ERROR] Vain Tools updater failed or did not install all required applications.
     goto :VAIN_FAIL

@@ -9,10 +9,14 @@ $TimerTask='VAIN Dynamic Timer Resolution'
 $MemTask='VAIN MemDrain Manual (Combine Memory)'
 $TimerAsset='Invoke-VainDynamicTimerResolution.ps1'
 $MemAsset='Invoke-VainMemDrain.ps1'
+# Theme selectors from the pinned Playbook 12-finalize.yml are intentional: VainTools Theme\\Palette=0 and VainGovernor Settings\\Theme=0. Keep the upstream numeric selectors; do not guess an undocumented enum value.
 $RegistryChangesJson=@'
 [{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\ApplicationFrameHost.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\audiodg.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\ctfmon.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\Discord.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\dllhost.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\dwm.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\dwm.exe\\Threads\\0","Name":"MatchDescription","Kind":"String","Data":"DWM Kernel Sensor Thread"},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\dwm.exe\\Threads\\0","Name":"Priority","Kind":"DWord","Data":15},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\dwm.exe\\Threads\\1","Name":"MatchDescription","Kind":"String","Data":"DWM Master Input Thread"},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\dwm.exe\\Threads\\1","Name":"Priority","Kind":"DWord","Data":15},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EABackgroundService.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EACefSubProcess.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EADesktop.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EALocalHostSvc.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\explorer.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\fontdrvhost.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\GameInputRedistService.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\GameInputSvc.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\gamingservices.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\gamingservicesnet.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\lsass.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\msedgewebview2.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\MSIAfterburner.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\NVDisplay.Container.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\NVIDIA Overlay.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\PerfWatson2.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\rundll32.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\RuntimeBroker.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\SearchHost.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\sihost.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\ShellExperienceHost.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\ShellHost.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\StartMenu.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\steam.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\steamservice.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\steamwebhelper.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\svchost.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\taskhostw.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\Vain Tools.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\Vain Governor.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\winlogon.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\winws.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\WMIADAP.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\WmiPrvSE.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\aces.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\AimLab_tb.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\BF2042.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\bf6.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\cod.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\cs2.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\deadlock.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\DeltaForceClient-Win64-Shipping.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\Discovery.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\dota2.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EscapeFromTarkov.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\FC26.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\FortniteClient-Win64-Shipping.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\FPSAimTrainer-Win64-Shipping.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\HaloInfinite.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\HuntGame.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\League of Legends.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\Marvel-Win64-Shipping.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\osu!.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\Overwatch.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\PioneerGame.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\Polaris-Win64-Shipping.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\r5apex.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\r5apex_dx12.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\RainbowSix.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\RobloxPlayerBeta.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\RocketLeague.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\RustClient.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\SC2_x64.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\StreetFighter6.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\tf_win64.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\TslGame.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\VALORANT-Win64-Shipping.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\WorldOfTanks.exe","Name":"ThreadDirector","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\Battle.net.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\Battle.net.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EpicGamesLauncher.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EpicGamesLauncher.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EpicWebHelper.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EpicWebHelper.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\LeagueClient.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\LeagueClient.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\LeagueClientUx.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\LeagueClientUx.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\LeagueClientUxRender.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\LeagueClientUxRender.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\Riot Client.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\Riot Client.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\RiotClientServices.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\RiotClientServices.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\UbisoftConnect.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\UbisoftConnect.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\upc.exe","Name":"BoostEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\upc.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EABackgroundService.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EACefSubProcess.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EADesktop.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\EALocalHostSvc.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\steam.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\steamservice.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainGovernor\\Profiles\\1\\Rules\\steamwebhelper.exe","Name":"ThreadDirector","Kind":"DWord","Data":3},{"Path":"HKCU\\Software\\VainTools\\Misc","Name":"DwmMmcss","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainTools\\Misc","Name":"LowLatencyAudio","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainTools\\Taskbar","Name":"Enabled","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainTools\\Taskbar","Name":"HideSeparator","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainTools\\Taskbar","Name":"Color","Kind":"DWord","Data":2147483648},{"Path":"HKCU\\Software\\VainTools\\Screenshots","Name":"Enabled","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainTools\\Screenshots","Name":"SaveToFile","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainTools\\Screenshots","Name":"SketchMode","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainTools\\Screenshots","Name":"HotkeyVk","Kind":"DWord","Data":44},{"Path":"HKCU\\Software\\VainTools\\Screenshots","Name":"HotkeyMods","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainTools\\Start","Name":"Enabled","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainTools\\Start","Name":"PowerOpen","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainTools\\Theme","Name":"Palette","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainTools\\Windows","Name":"Enabled","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\VainGovernor\\Settings","Name":"Theme","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\VainGovernor\\Settings","Name":"GuiRefreshMs","Kind":"DWord","Data":400},{"Path":"HKCU\\Software\\VainGovernor\\Settings","Name":"TrayRefreshMs","Kind":"DWord","Data":3000},{"Path":"HKCU\\Control Panel\\Keyboard","Name":"PrintScreenKeyForSnippingEnabled","Kind":"DWord","Data":0},{"Path":"HKCU\\SOFTWARE\\Policies\\Microsoft\\Windows\\DWM","Name":"DisallowAnimations","Kind":"DWord","Data":1},{"Path":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DWM","Name":"DisallowAnimations","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer","Name":"TurnOffSPIAnimations","Kind":"DWord","Data":1},{"Path":"HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System","Name":"EnableFirstLogonAnimation","Kind":"DWord","Data":0},{"Path":"HKCU\\Control Panel\\Desktop\\WindowMetrics","Name":"MinAnimate","Kind":"String","Data":"0"},{"Path":"HKCU\\Control Panel\\Desktop","Name":"UserPreferencesMask","Kind":"Binary","Data":"kBIHgBAAAAA="},{"Path":"HKCU\\Software\\Microsoft\\Windows\\DWM","Name":"EnableAeroPeek","Kind":"DWord","Data":0},{"Path":"HKCU\\Control Panel\\Desktop","Name":"WindowArrangementActive","Kind":"String","Data":"1"},{"Path":"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced","Name":"SnapAssist","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced","Name":"EnableSnapAssistFlyout","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced","Name":"EnableSnapBar","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced","Name":"EnableTaskGroups","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced","Name":"DITest","Kind":"DWord","Data":0},{"Path":"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced","Name":"DisallowShaking","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\Policies\\Microsoft\\Windows\\Explorer","Name":"NoWindowMinimizingShortcuts","Kind":"DWord","Data":1},{"Path":"HKCU\\Software\\Microsoft\\GameBar","Name":"AutoGameModeEnabled","Kind":"DWord","Data":1},{"Path":"HKLM\\Software\\Policies\\Microsoft\\Windows\\GameDVR","Name":"AllowAutoGameMode","Kind":"DWord","Data":1}]
 '@
 $script:Warnings=0
+$script:RegistryProviderFallbacks=0
+$script:CriticalRegistryFailures=0
+$script:TaskRegistrationFailed=$false
 
 function Split-Reg([string]$Path) {
     $parts=$Path -split '\\',2
@@ -57,9 +61,10 @@ function Get-RegSnapshot([string]$Path,[string]$Name) {
 }
 function Set-Reg([string]$Path,[string]$Name,[string]$Kind,$Data) {
     $p=Split-Reg $Path
-    # Create missing paths through the Windows Registry provider. Then open the
-    # exact hive-relative key with write access instead of relying on a single
-    # nested RegistryKey.CreateSubKey call for every process-specific rule.
+    # Ensure nested rule keys exist, then use a writable hive-relative handle.
+    # Some Windows/RegistryKey combinations reject SetValue with
+    # ERROR_INVALID_PARAMETER (0x57) for per-process Vain Governor rule paths.
+    # Fall back to the Registry provider using the same type and payload.
     Ensure-RegKey $Path
     $base=[Microsoft.Win32.RegistryKey]::OpenBaseKey($p.Hive,[Microsoft.Win32.RegistryView]::Default)
     try{
@@ -67,15 +72,27 @@ function Set-Reg([string]$Path,[string]$Name,[string]$Kind,$Data) {
         if(-not $key){throw "Registry key could not be opened writable after creation: $Path"}
         try{
             switch($Kind){
-                'DWord'{$raw=[Convert]::ToUInt32([long]$Data);$value=[BitConverter]::ToInt32([BitConverter]::GetBytes($raw),0);$type=[Microsoft.Win32.RegistryValueKind]::DWord}
-                'QWord'{$value=[long]$Data;$type=[Microsoft.Win32.RegistryValueKind]::QWord}
-                'String'{$value=[string]$Data;$type=[Microsoft.Win32.RegistryValueKind]::String}
-                'ExpandString'{$value=[string]$Data;$type=[Microsoft.Win32.RegistryValueKind]::ExpandString}
-                'Binary'{$value=[Convert]::FromBase64String([string]$Data);$type=[Microsoft.Win32.RegistryValueKind]::Binary}
-                'MultiString'{$value=[string[]]@($Data);$type=[Microsoft.Win32.RegistryValueKind]::MultiString}
+                'DWord'{$raw=[Convert]::ToUInt32([long]$Data);$value=[BitConverter]::ToInt32([BitConverter]::GetBytes($raw),0);$type=[Microsoft.Win32.RegistryValueKind]::DWord;$providerType='DWord'}
+                'QWord'{$value=[long]$Data;$type=[Microsoft.Win32.RegistryValueKind]::QWord;$providerType='QWord'}
+                'String'{$value=[string]$Data;$type=[Microsoft.Win32.RegistryValueKind]::String;$providerType='String'}
+                'ExpandString'{$value=[string]$Data;$type=[Microsoft.Win32.RegistryValueKind]::ExpandString;$providerType='ExpandString'}
+                'Binary'{$value=[Convert]::FromBase64String([string]$Data);$type=[Microsoft.Win32.RegistryValueKind]::Binary;$providerType='Binary'}
+                'MultiString'{$value=[string[]]@($Data);$type=[Microsoft.Win32.RegistryValueKind]::MultiString;$providerType='MultiString'}
                 default{throw "Unsupported registry kind $Kind"}
             }
-            $key.SetValue($Name,$value,$type)
+            try{
+                $key.SetValue($Name,$value,$type)
+            }catch{
+                $directError=$_.Exception.Message
+                try{
+                    $providerPath=Get-RegProviderPath $Path
+                    $null=New-ItemProperty -LiteralPath $providerPath -Name $Name -Value $value -PropertyType $providerType -Force -ErrorAction Stop
+                    $script:RegistryProviderFallbacks++
+                    Write-Warning "RegistryKey.SetValue failed for $Path\$Name; Registry provider fallback succeeded. Direct error: $directError"
+                }catch{
+                    throw ("RegistryKey.SetValue failed ({0}); Registry provider fallback also failed ({1})." -f $directError,$_.Exception.Message)
+                }
+            }
         }finally{$key.Dispose()}
     }finally{$base.Dispose()}
 }
@@ -114,11 +131,31 @@ function Get-TaskSnapshot([string]$Name) {
 function Ensure-TaskFolder {
     $service=New-Object -ComObject 'Schedule.Service'
     $service.Connect()
-    $root=$service.GetFolder('\')
-    try{$null=$service.GetFolder($TaskPath)}catch{$null=$root.CreateFolder('VAIN',$null)}
+    $folderPath=$TaskPath.TrimEnd('\')
+    try{
+        $null=$service.GetFolder($folderPath)
+        return
+    }catch{
+        $root=$service.GetFolder('\')
+        try{
+            $null=$root.CreateFolder('VAIN',$null)
+        }catch{
+            # The folder may have been created between GetFolder and
+            # CreateFolder, or a previous run may already own it. Re-check
+            # the exact path before treating ERROR_ALREADY_EXISTS as fatal.
+            try{$null=$service.GetFolder($folderPath)}catch{
+                throw ("Could not create or open Task Scheduler folder {0}: {1}" -f $folderPath,$_.Exception.Message)
+            }
+        }
+    }
+    $null=$service.GetFolder($folderPath)
 }
 function Register-VainTasks {
     Ensure-TaskFolder
+    # Stop and replace only the two VAIN-owned tasks. The original task XML
+    # snapshots were captured before this function runs and remain available
+    # to -Restore.
+    Stop-VainTasks
     $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
     $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
     $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Hidden -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
@@ -128,12 +165,20 @@ function Register-VainTasks {
     foreach($file in @($timerPath,$memPath)){if(-not(Test-Path -LiteralPath $file -PathType Leaf)){throw "Task script missing: $file"}}
     $timerAction=New-ScheduledTaskAction -Execute $powershell -Argument ('-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$timerPath+'"')
     $timerTrigger=New-ScheduledTaskTrigger -AtLogOn -User $user
-    Register-ScheduledTask -TaskName $TimerTask -TaskPath $TaskPath -Action $timerAction -Trigger $timerTrigger -Settings $settings -Principal $principal -Force | Out-Null
+    Register-ScheduledTask -TaskName $TimerTask -TaskPath $TaskPath -Action $timerAction -Trigger $timerTrigger -Settings $settings -Principal $principal -Force -ErrorAction Stop | Out-Null
+    $timerRegistered=Get-ScheduledTask -TaskName $TimerTask -TaskPath $TaskPath -ErrorAction Stop
+    if($timerRegistered.Principal.RunLevel -ne 'Highest'){throw "Timer task $TaskPath$TimerTask was registered without RunLevel Highest."}
+    if($timerRegistered.Actions.Count -lt 1 -or $timerRegistered.Actions[0].Arguments -notmatch [regex]::Escape($timerPath)){throw "Timer task $TaskPath$TimerTask did not retain the expected script action."}
+
     $memAction=New-ScheduledTaskAction -Execute $powershell -Argument ('-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$memPath+'"')
     # Deliberately no trigger: memory combine is a user-invoked, one-shot task.
-    Register-ScheduledTask -TaskName $MemTask -TaskPath $TaskPath -Action $memAction -Settings $settings -Principal $principal -Force | Out-Null
-    try{Start-ScheduledTask -TaskName $TimerTask -TaskPath $TaskPath -ErrorAction Stop}
-    catch{Write-Warning "Timer watcher will start at next logon: $($_.Exception.Message)"}
+    Register-ScheduledTask -TaskName $MemTask -TaskPath $TaskPath -Action $memAction -Settings $settings -Principal $principal -Force -ErrorAction Stop | Out-Null
+    $memRegistered=Get-ScheduledTask -TaskName $MemTask -TaskPath $TaskPath -ErrorAction Stop
+    if($memRegistered.Principal.RunLevel -ne 'Highest'){throw "MemDrain task $TaskPath$MemTask was registered without RunLevel Highest."}
+    if($memRegistered.Actions.Count -lt 1 -or $memRegistered.Actions[0].Arguments -notmatch [regex]::Escape($memPath)){throw "MemDrain task $TaskPath$MemTask did not retain the expected script action."}
+
+    Start-ScheduledTask -TaskName $TimerTask -TaskPath $TaskPath -ErrorAction Stop
+    Write-Host "Verified hidden VAIN timer task for ${user}: highest privileges, logon trigger, calibrated foreground-game timer request."
 }
 function Stop-VainTasks {
     $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -246,6 +291,7 @@ foreach($entry in $registryChanges){
         if(-not $matches){throw 'Registry value read-back did not match the requested data.'}
     }catch{
         $failures++
+        if($entry.Path -like 'HKCU\Software\VainGovernor\Profiles\1\Rules*'){$script:CriticalRegistryFailures++}
         $exceptionType=$_.Exception.GetType().FullName
         $exceptionHResult=('0x{0:X8}' -f ([long]$_.Exception.HResult -band 0xFFFFFFFFL))
         Write-Warning "Registry profile value failed/read-back mismatch $($entry.Path)\$($entry.Name) [Type=$exceptionType; HRESULT=$exceptionHResult]: $($_.Exception.Message)"
@@ -259,7 +305,7 @@ if($build -ge 20348){
 }
 # Ensure the application root exists; per-process rules live under Profiles\1\Rules.
 Ensure-RegKey 'HKCU\Software\VainGovernor\ThreadDirector'
-try{Register-VainTasks}catch{$script:Warnings++;Write-Warning "VAIN scheduled task creation failed: $($_.Exception.Message)"}
+try{Register-VainTasks}catch{$script:Warnings++;$script:TaskRegistrationFailed=$true;Write-Warning "VAIN scheduled task registration/verification failed: $($_.Exception.Message)"}
 
 Set-StateProperty -State $state -Name 'AppliedAt' -Value (Get-Date).ToString('o')
 Set-StateProperty -State $state -Name 'Warnings' -Value ($failures+$script:Warnings)
@@ -271,4 +317,13 @@ Write-Host 'Highest-privilege hidden timer task: logon trigger, per-machine Slee
 Write-Host 'Highest-privilege hidden MemDrain task: manual-only CombineMemory operation; no periodic working-set or standby-list purge.'
 Write-Host 'Processor power policy, boost mode, EPP, core parking, BCD clock policy, Hyper-V/VBS, Credential Guard, Windows Search, NIC settings and IRQ affinity are preserved.'
 Write-Host "Rollback state: $StatePath"
+if($script:RegistryProviderFallbacks -gt 0){Write-Host "Registry provider fallback successfully applied $script:RegistryProviderFallbacks value(s)."}
 if($failures -gt 0){Write-Warning "$failures registry profile values failed; review the warnings."}
+if($script:CriticalRegistryFailures -gt 0){
+    Write-Error "$script:CriticalRegistryFailures Vain Governor per-process rule values failed; Thread Director profile is incomplete."
+    exit 1
+}
+if($script:TaskRegistrationFailed){
+    Write-Error 'The highest-privilege VAIN timer task could not be registered and verified.'
+    exit 1
+}
