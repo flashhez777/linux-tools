@@ -9,15 +9,15 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $ExpectedAssets = [ordered]@{
-    'Apply-VainConfiguration.ps1' = 'c6852866aba2042d48eafaf2deb930af7f928f21'
-    'Apply-VainGamingProfile.ps1' = 'aaa89d98e20a990fa0085bb283266903269f036d'
+    'Apply-VainConfiguration.ps1' = 'fe716ba84e2698583ed558e6944756e6b88013ba'
+    'Apply-VainGamingProfile.ps1' = '0ea74138aedce774c2adae55b74820bad47b6ca3'
     'Apply-VainUserPicture.ps1' = '26bb9867c036ff499af58a4869a120a7227fc221'
     'Disable-VainConnectivity.ps1' = '96f7c06150dadc057c45930fe31c34ffdec742a4'
     'Inspect-VainKernelSymbols.js' = 'b4aae4833a0f96e80cb8af6eb72ce2bd277a8053'
     'Install-VainCommonApps.ps1' = '509533c34b0048627fe451bd534bcb7f95289d5b'
     'Invoke-VainDynamicTimerResolution.ps1' = 'be773b78721f086a4f5a0835a387457a975d87a6'
     'Invoke-VainMemDrain.ps1' = '907e2f598d3f573668a6815864fb0dc3881ea532'
-    'NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat' = 'c17ac26668a43a9031e621149fd395609a0de6b9'
+    'NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat' = 'b8bd223d6063ad37fa0a507d84c049e8907a81a0'
     'RunAsTi.reg' = 'd8523ace2f90cc72aceddee71ae13f782eb9f750'
     'Remove-VainSetupArtifacts.ps1' = 'fbacf94a6fce442cf8c3235c4028411619f48cea'
     'SetFileTypeAssociation.ps1' = 'ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc'
