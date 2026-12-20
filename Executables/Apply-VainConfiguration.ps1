@@ -217,8 +217,6 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
     $normalizedHiveFile = Join-Path $workingDirectory (
         [IO.Path]::GetFileNameWithoutExtension($fullPath) + '-normalized-' + $uniqueId + '.hiv'
     )
-    [IO.File]::Copy($fullPath,$hiveWorkingFile,$false)
-
     $sourceHiveName = 'VAINPOWSRC_' + $uniqueId
     $sourceHivePath = 'HKLM\' + $sourceHiveName
     $destinationHiveSubKey = 'Software\VAINPOWDST_' + $uniqueId
@@ -237,13 +235,6 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
     $normalizedIndexes = 0
 
     try {
-        $loadOutput = @(& $regExe load $sourceHivePath $hiveWorkingFile 2>&1)
-        $loadExitCode = $LASTEXITCODE
-        if ($loadExitCode -ne 0) {
-            throw ("reg.exe load failed (exit {0}): {1}" -f $loadExitCode,($loadOutput -join ' '))
-        }
-        $loaded = $true
-
         try {
             $registryView = [Microsoft.Win32.RegistryView]::Default
             if ([Environment]::Is64BitOperatingSystem) {
@@ -316,6 +307,18 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
                 }
             }
             Write-Host ("Windows power-setting definitions opened from HKLM\{0}." -f $definitionPath)
+
+            # Do not mount/unmount the imported .pow hive when the local definition
+            # catalog is absent. In SourcePassthrough mode the original bytes are
+            # passed directly to powercfg, with no temporary HKLM registry mount.
+            [IO.File]::Copy($fullPath,$hiveWorkingFile,$false)
+            $loadOutput = @(& $regExe load $sourceHivePath $hiveWorkingFile 2>&1)
+            $loadExitCode = $LASTEXITCODE
+            if ($loadExitCode -ne 0) {
+                throw ("reg.exe load failed (exit {0}): {1}" -f $loadExitCode,($loadOutput -join ' '))
+            }
+            $loaded = $true
+
             try {
                 # Read-only source hive: do not ask for write access to VAIN's
                 # imported key, whose exported ACL can deny that access.
@@ -627,12 +630,46 @@ function Invoke-VainPowerSchemeImport {
         [string[]]$ExistingGuids = @()
     )
 
-    $importOutput = @(& $PowerCfgPath /import $FilePath 2>&1)
-    $importExitCode = $LASTEXITCODE
+    $maxImportAttempts = 3
+    $importOutput = @()
+    $importExitCode = 1
+    $importAttemptCount = 0
+    for ($attempt = 1; $attempt -le $maxImportAttempts; $attempt++) {
+        $importAttemptCount = $attempt
+        $importOutput = @(& $PowerCfgPath /import $FilePath 2>&1)
+        $importExitCode = $LASTEXITCODE
+        if ($importExitCode -eq 0) { break }
+
+        $failedImportText = $importOutput -join ' '
+        $isRegistryKeyDeleted = $failedImportText -match '(?i)(0x0*3fa|ERROR_KEY_DELETED|marked for deletion)'
+        if (-not $isRegistryKeyDeleted -or $attempt -ge $maxImportAttempts) { break }
+
+        # Do not retry if the failed native import already registered a new plan.
+        # The outer transaction will identify and roll back only invocation-owned GUIDs.
+        $postFailureSchemes = @(& $PowerCfgPath /list 2>&1)
+        $postFailureListExitCode = $LASTEXITCODE
+        if ($postFailureListExitCode -eq 0) {
+            $partialGuids = @(Get-VainPowerSchemeGuids -Lines $postFailureSchemes |
+                Where-Object { $ExistingGuids -notcontains $_ })
+            if ($partialGuids.Count -gt 0) {
+                Write-Warning ("The failed native import left a newly registered scheme ({0}); skipping automatic retry so rollback can remove only this invocation's new scheme." -f ($partialGuids -join ', '))
+                break
+            }
+        }
+
+        Write-Warning ("powercfg /import returned ERROR_KEY_DELETED (0x3FA) on attempt {0}/{1}; no new scheme was detected. Retrying after a short delay." -f $attempt,$maxImportAttempts)
+        Start-Sleep -Milliseconds (500 * $attempt)
+    }
+
     if ($importExitCode -ne 0) {
         $fileExists = Test-Path -LiteralPath $FilePath -PathType Leaf
         $fileLength = if ($fileExists) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }
-        throw ("powercfg /import with OS-generated GUID failed (exit {0}). File='{1}'; exists={2}; bytes={3}. Legacy VAIN GUID='{4}'. Native output: {5}" -f $importExitCode,$FilePath,$fileExists,$fileLength,$RequestedGuid,($importOutput -join ' '))
+        $failedImportText = $importOutput -join ' '
+        $registryFailureNote = ''
+        if ($failedImportText -match '(?i)(0x0*3fa|ERROR_KEY_DELETED|marked for deletion)') {
+            $registryFailureNote = ' ERROR_KEY_DELETED (Win32 1018) means Windows is operating on a registry key already marked for deletion. This helper will not recreate or overwrite Windows power-scheme registry keys or alter the verified VAIN .pow data. Close registry/system-tuning utilities and reboot to release outstanding registry handles; if the PowerSettings catalog remains absent, repair the Windows power configuration before rerunning.'
+        }
+        throw ("powercfg /import with OS-generated GUID failed (exit {0}) after {6} attempt(s). File='{1}'; exists={2}; bytes={3}. Legacy VAIN GUID='{4}'. Native output: {5}.{7}" -f $importExitCode,$FilePath,$fileExists,$fileLength,$RequestedGuid,$failedImportText,$importAttemptCount,$registryFailureNote)
     }
 
     $importText = $importOutput -join ' '
