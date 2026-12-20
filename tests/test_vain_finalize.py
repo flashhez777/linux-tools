@@ -528,7 +528,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         temporary_hive_copy = self.config.index("[IO.File]::Copy($fullPath,$hiveWorkingFile,$false)", normalization)
         self.assertLess(passthrough, source_hive_mount)
         self.assertLess(passthrough, temporary_hive_copy)
-        self.assertIn("no temporary HKLM registry mount", self.config.lower())
+        self.assertIn("no temporary hklm registry mount", self.config.lower())
 
     def test_powercfg_import_retries_only_deleted_registry_keys_and_checks_partial_imports(self):
         start = self.config.index("function Invoke-VainPowerSchemeImport")
