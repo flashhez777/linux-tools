@@ -89,7 +89,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('set "VAIN_WARNINGS=0"', self.bat)
         self.assertIn("set /a VAIN_WARNINGS+=1", self.bat)
         self.assertIn('if "%VAIN_WARNINGS%"=="0"', self.bat)
-        self.assertIn("exit /b 2", self.bat)
+        self.assertIn('set "VAIN_EXIT_CODE=2"', self.bat)
 
     def test_destructive_playbook_cleanup_requires_explicit_opt_in_and_confirmation(self):
         self.assertIn("/aggressive-cleanup", self.bat)
@@ -148,7 +148,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("VainViewer.exe", self.bat)
         self.assertIn('set "VAIN_VIEWER_PATH=%VAIN_DIR%\VainViewer.exe"', self.bat)
         self.assertIn("276B51064757A26940AC6ECDE7ABAC4C6DA1AA948BBD480E881CC3551B1811A8", self.bat.upper())
-        self.assertIn("Vain Viewer.lnk", self.bat)
+        self.assertIn("@{Name='Vain Viewer';File='VainViewer.exe'}", self.bat)
+        self.assertIn("$app.Name+'.lnk'", self.bat)
 
     def test_vain_tools_uses_highest_privilege_logon_task_and_explorer_restart(self):
         self.assertIn("-RunLevel Highest", self.bat)
