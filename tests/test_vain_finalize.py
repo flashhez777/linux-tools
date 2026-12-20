@@ -41,15 +41,15 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "a277d58e7cd7385a72ab0049b2a56ba77b2fe806",
-            "Apply-VainGamingProfile.ps1": "a2f0d6fb176b339203efeb5cceb679af967827b8",
+            "Apply-VainConfiguration.ps1": "c6852866aba2042d48eafaf2deb930af7f928f21",
+            "Apply-VainGamingProfile.ps1": "14f3dbfee3011e51829dc23e588e3d18b993d73b",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
             "Inspect-VainKernelSymbols.js": "b4aae4833a0f96e80cb8af6eb72ce2bd277a8053",
-            "Install-VainCommonApps.ps1": "90da0fc5a8ab99064a20879a90c766554512c19c",
+            "Install-VainCommonApps.ps1": "509533c34b0048627fe451bd534bcb7f95289d5b",
             "Invoke-VainDynamicTimerResolution.ps1": "be773b78721f086a4f5a0835a387457a975d87a6",
             "Invoke-VainMemDrain.ps1": "907e2f598d3f573668a6815864fb0dc3881ea532",
-            "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "6fe5bdb2c5b325904b9db9319b3f01f54dcdcd74",
+            "NotepadPlusPlus-Install-Configure-ReplaceNotepad.bat": "c17ac26668a43a9031e621149fd395609a0de6b9",
             "RunAsTi.reg": "d8523ace2f90cc72aceddee71ae13f782eb9f750",
             "Remove-VainSetupArtifacts.ps1": "fbacf94a6fce442cf8c3235c4028411619f48cea",
             "SetFileTypeAssociation.ps1": "ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc",
@@ -772,6 +772,15 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_network_driver_settings_and_irq_affinity_are_not_changed_by_gaming_profile(self):
         for token in ("Set-NetAdapterRss", "Set-NetAdapterAdvancedProperty", "*InterruptModeration", "AssignmentSetOverride", "SetValue('DevicePolicy'"):
             self.assertNotIn(token, self.gaming)
+    def test_all_vain_package_downloads_and_installers_use_silent_execution(self):
+        for token in ("$ProgressPreference = 'SilentlyContinue'", "-WindowStyle Hidden", "'/silent'"):
+            self.assertIn(token, self.common_apps)
+        self.assertIn('call "%NPP_INSTALLER%" /silent', self.bat)
+        self.assertIn("param([switch]$Restore,[switch]$Silent)", self.npp)
+        self.assertIn("if (-not $Silent)", self.npp)
+        self.assertIn("Invoke-WebRequest", self.npp)
+        self.assertIn("ProgressPreference = 'SilentlyContinue'", self.npp)
+
     def test_vain_oled_palette_uses_exact_pinned_playbook_selectors(self):
         self.assertIn('"HKCU\\Software\\VainTools\\Theme","Name":"Palette","Kind":"DWord","Data":0', self.gaming)
         self.assertIn('"HKCU\\Software\\VainGovernor\\Settings","Name":"Theme","Kind":"DWord","Data":0', self.gaming)
