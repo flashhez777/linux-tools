@@ -43,7 +43,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "0ba51fa10c14c08750d766d47835eca0896bbc3f",
+            "Apply-VainConfiguration.ps1": "9cca1650711ba7fb47991222fd4980f6db8a1046",
             "Apply-VainGamingProfile.ps1": "0ea74138aedce774c2adae55b74820bad47b6ca3",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
@@ -394,8 +394,8 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=fa2dc0448eae06cdb3602c302869c66328c7f011", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=b52b0b5e58679a60849e811b7fe9034a15a1b746", self.bat)
+        self.assertIn("ASSET_COMMIT=cf770f9390bbdce55f99b8a186bcaa8d9a7c936d", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=da708b532ca03ac03b0a6b21b31d41a552e257e1", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
@@ -540,6 +540,10 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$partialGuids = @(Get-VainPowerSchemeGuids -Lines $postFailureSchemes |", importer)
         self.assertIn("if ($partialGuids.Count -gt 0)", importer)
         self.assertLess(importer.index("if ($partialGuids.Count -gt 0)"), importer.index("Start-Sleep -Milliseconds"))
+
+        self.assertIn("if ($postFailureListExitCode -ne 0)", importer)
+        self.assertIn("skipping automatic retry because a partial import cannot be ruled out", importer.lower())
+        self.assertLess(importer.index("if ($postFailureListExitCode -ne 0)"), importer.index("$partialGuids ="))
         self.assertIn("$PowerCfgPath /import $FilePath 2>&1", importer)
         self.assertNotIn("$PowerCfgPath /import $FilePath $RequestedGuid", importer)
 
