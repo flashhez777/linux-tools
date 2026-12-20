@@ -55,7 +55,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             "RunAsTi.reg": "d8523ace2f90cc72aceddee71ae13f782eb9f750",
             "Remove-VainSetupArtifacts.ps1": "fbacf94a6fce442cf8c3235c4028411619f48cea",
             "SetFileTypeAssociation.ps1": "ac8c0c724f14a0cd82f8b3b95d3730baa29d6ccc",
-            "THIRD-PARTY-NOTICES.txt": "87cdd4b46bcb38751116854a98bc1614fe0c7c0c",
+            "THIRD-PARTY-NOTICES.txt": "de07b51b845565f3257e8fb27e7017703caaa57b",
             "Verify-VainPlaybookProfiles.ps1": "a3b60566460bb08bbb3a68c881c9ef4161d8f259",
             "blank.ico": "f6748fae0aa1bae5c7cb2c4000b9ab71dc30a103",
             "hosts": "f21cae7c27bd451eeac62ebacec18d09006dd7b2",
@@ -395,7 +395,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
         self.assertIn("ASSET_COMMIT=de02685fd40c5dd212d3625890b58e16e502602f", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=56d4053442268f4bd1855669961bcf13a0aea1e6", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=a71e08405a9d97897ac98dfb3f2f206d18e2e716", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
