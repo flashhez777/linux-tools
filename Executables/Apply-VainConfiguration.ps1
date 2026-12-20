@@ -236,7 +236,6 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
     $retainedSettings = 0
     $retainedDefaultSettings = 0
     $normalizedIndexes = 0
-    $normalizationFallbackReason = $null
     $normalizationFailureReason = $null
     $localDefinitionSubgroupCount = 0
 
@@ -738,7 +737,7 @@ function Invoke-VainPowerSchemeImport {
             $postFailureSchemes = @(& $PowerCfgPath /list 2>&1)
             $postFailureListExitCode = $LASTEXITCODE
             if ($postFailureListExitCode -ne 0) {
-                Write-Warning ("Could not enumerate power schemes after failed import (exit {0}); a partial import cannot be ruled out and automatic retry is disabled: {1}" -f $postFailureListExitCode,($postFailureSchemes -join ' '))
+                Write-Warning ("Could not enumerate power schemes after failed import (exit {0}); skipping automatic retry because a partial import cannot be ruled out: {1}" -f $postFailureListExitCode,($postFailureSchemes -join ' '))
             } else {
                 $partialGuids = @(Get-VainPowerSchemeGuids -Lines $postFailureSchemes |
                     Where-Object { $ExistingGuids -notcontains $_ })
