@@ -115,6 +115,9 @@ try {
         }
 
         foreach ($name in $ExpectedAssets.Keys) {
+            # vain.pow is supplied directly by flashhez/Vain-Playbook and verified
+            # with FilePath; the windows-tools cache must never become its source.
+            if ($name -eq 'vain.pow') { continue }
             $path = Join-Path $AssetDirectory $name
             Assert-GitBlob -LiteralPath $path -Expected $ExpectedAssets[$name] -Label $name
             $targets++
