@@ -159,9 +159,9 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("'ACSettingIndex','DCSettingIndex'", self.config.replace(" ", ""))
         self.assertIn("RegistryValueKind]::Binary", self.config)
         self.assertIn("RegistryValueKind]::DWord", self.config)
-        self.assertIn("reg.exe load", self.config)
-        self.assertIn("reg.exe save", self.config)
-        self.assertIn("reg.exe unload", self.config)
+        self.assertIn("$regExe load", self.config)
+        self.assertIn("$regExe save", self.config)
+        self.assertIn("$regExe unload", self.config)
         self.assertIn("Sysnative\\reg.exe", self.config)
         self.assertIn("The normalized power-plan hive failed its post-write validation.", self.config)
 
