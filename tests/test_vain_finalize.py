@@ -146,7 +146,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Verify-VainPlaybookProfiles.ps1 Git blob SHA-1 mismatch", self.bat)
 
 
-    def test_power_plan_import_normalizes_only_a_working_copy_against_local_definitions(self):
+    def test_power_plan_import_normalizes_a_rebuilt_copy_against_local_definitions(self):
+        self.assertIn("function Copy-VainPowerPlanRegistryNode", self.config)
         self.assertIn("function Invoke-VainPowerPlanCompatibilityNormalization", self.config)
         self.assertIn("$powerPlanVerifiedFile = $powerPlanImportFile", self.config)
         self.assertIn("[IO.File]::Copy($powerPlanVerifiedFile,$powerPlanImportFile,$false)", self.config)
@@ -154,15 +155,24 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings", self.config)
         self.assertIn("$definitionRoot.OpenSubKey($groupName,$false)", self.config)
         self.assertIn("$groupDefinition.OpenSubKey($settingName,$false)", self.config)
-        self.assertIn("$planRoot.DeleteSubKeyTree($groupName,$false)", self.config)
-        self.assertIn("$groupKey.DeleteSubKeyTree($settingName,$false)", self.config)
         self.assertIn("'ACSettingIndex','DCSettingIndex'", self.config.replace(" ", ""))
         self.assertIn("RegistryValueKind]::Binary", self.config)
         self.assertIn("RegistryValueKind]::DWord", self.config)
         self.assertIn("reg.exe load", self.config)
+        self.assertIn("reg.exe save", self.config)
         self.assertIn("reg.exe unload", self.config)
         self.assertIn("Sysnative\\reg.exe", self.config)
         self.assertIn("The normalized power-plan hive failed its post-write validation.", self.config)
+
+    def test_power_plan_normalization_never_requests_write_access_to_imported_source_hive(self):
+        self.assertIn("$sourceRoot = $baseKey.OpenSubKey($hiveName,$false)", self.config)
+        self.assertIn("$destinationRoot = $baseKey.CreateSubKey($destinationHiveName)", self.config)
+        self.assertIn("$regExe save $destinationHivePath $normalizedHiveFile /y", self.config)
+        self.assertIn("Copy-VainPowerPlanRegistryNode -Source $sourceSetting -Destination $destinationSetting -IncludeChildren", self.config)
+        self.assertNotIn("$baseKey.OpenSubKey($hiveName,$true)", self.config)
+        self.assertNotIn("$planRoot.OpenSubKey($groupName,$true)", self.config)
+        self.assertNotIn("$groupKey.OpenSubKey($settingName,$true)", self.config)
+        self.assertIn("read-only source hive", self.config.lower())
 
     def test_power_plan_normalization_runs_before_replacing_existing_vain_scheme(self):
         normalize = self.config.index("Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile")
@@ -177,7 +187,8 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_power_plan_hive_normalization_uses_temporary_hiv_and_preserves_input_on_failure(self):
         self.assertIn("'.hiv'", self.config)
         self.assertIn("[IO.File]::Copy($fullPath,$hiveWorkingFile,$false)", self.config)
-        self.assertIn("[IO.File]::Copy($hiveWorkingFile,$fullPath,$true)", self.config)
+        self.assertIn("[IO.File]::Copy($normalizedHiveFile,$fullPath,$true)", self.config)
+        self.assertIn("reg.exe save", self.config)
         self.assertIn("if (-not $loaded -and (Test-Path -LiteralPath $hiveWorkingFile -PathType Leaf))", self.config)
         self.assertIn("$loaded = $false", self.config)
 
