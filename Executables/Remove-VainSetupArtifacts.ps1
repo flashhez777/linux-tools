@@ -106,6 +106,8 @@ try {
         }
     }
 
+    # The active GUID marker is durable ownership metadata, not a backup:
+    # preserve %ProgramData%\Vain\PowerPlanImports\active-vain-guid.txt.
     # Drop empty generated state directories; non-empty recovery state is kept
     # unless -PurgeRollbackState was explicitly passed by a completed finalizer.
     foreach ($directory in @($gamingRoot,$connectivityRoot,(Join-Path $vainRoot 'PowerPlanBackups'))) {
