@@ -399,8 +399,9 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
                         if (-not $destinationGroup) {
                             throw ("Could not create normalized power-plan subgroup '{0}'." -f $childName)
                         }
+                        $indexesBeforeGroup = $normalizedIndexes
+                        $retainedSettingsBeforeGroup = $retainedSettings
                         $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceGroup -Destination $destinationGroup)
-                        $retainedSubgroups++
 
                         foreach ($settingName in @($sourceGroup.GetSubKeyNames())) {
                             $settingDefinition = $null
@@ -437,6 +438,24 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
                                 if ($sourceSetting) { $sourceSetting.Close() }
                                 if ($settingDefinition) { $settingDefinition.Close() }
                             }
+                        }
+
+                        if ($retainedSettings -gt $retainedSettingsBeforeGroup) {
+                            $retainedSubgroups++
+                        } else {
+                            # Do not keep a locally defined subgroup as an empty node
+                            # when none of its child setting GUIDs are supported here.
+                            if ($destinationGroup) {
+                                $destinationGroup.Close()
+                                $destinationGroup = $null
+                            }
+                            try {
+                                $destinationRoot.DeleteSubKeyTree($childName,$false)
+                            } catch {
+                                throw ("Could not remove empty normalized subgroup '{0}': {1}" -f $childName,$_.Exception.Message)
+                            }
+                            $normalizedIndexes = $indexesBeforeGroup
+                            $removedSubgroups++
                         }
                     } else {
                         # Some registry exports store NO_SUBGROUP_GUID settings
