@@ -134,12 +134,12 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("File='{1}'; exists={2}; bytes={3}", self.config)
 
     def test_power_plan_never_imports_using_the_reserved_legacy_guid(self):
-        self.assertIn("GUID is intentionally omitted", self.config)
+        self.assertIn("The GUID is intentionally omitted", self.config)
         self.assertIn("$PowerCfgPath /import $FilePath 2>&1", self.config)
         self.assertNotIn("/import $FilePath $RequestedGuid", self.config)
         self.assertNotIn("/import $FilePath $requestedPowerGuid", self.config)
         self.assertIn("actual GUID", self.config)
-        self.assertIn("RequestedGuid = $RequestedGuid", self.config)
+        self.assertIn("LegacyGuid = $RequestedGuid", self.config)
 
     def test_power_plan_import_uses_the_actual_new_guid_reported_by_windows(self):
         self.assertIn("function Get-VainPowerSchemeEntries", self.config)
@@ -149,9 +149,9 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$createdGuids = @($afterGuids | Where-Object { $ExistingGuids -notcontains $_ })", self.config)
         self.assertIn("if ($createdGuids.Count -ne 1)", self.config)
         self.assertIn("$powerGuid = [string]$importResult.Guid", self.config)
-        self.assertIn("Windows registered the imported VAIN plan under GUID", self.config)
+        self.assertIn("Windows-generated scheme GUID", self.config)
         self.assertIn("$PowerCfgPath /import $FilePath 2>&1", self.config)
-        self.assertIn("new power scheme GUID(s)", self.config)
+        self.assertIn("new GUID(s)", self.config)
         self.assertIn("active-vain-guid.txt", self.config)
         self.assertIn("$existingVainCandidates", self.config)
         self.assertIn("[char]0x039B", self.config)
@@ -184,7 +184,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_refreshes_and_git_hash_verifies_cached_configuration_helpers(self):
-        self.assertIn("CONFIG_HELPER_GIT_SHA1=846b0e0989ddc6ee1c6bc31b8f8dbddc5efadb4d", self.bat)
+        self.assertIn("CONFIG_HELPER_GIT_SHA1=7df7d105da81beee5afd5fc0a968ee1bf68910f2", self.bat)
         self.assertIn("PROFILE_VERIFY_HELPER_GIT_SHA1=a3b60566460bb08bbb3a68c881c9ef4161d8f259", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Apply-VainConfiguration.ps1" -o "%CONFIG_HELPER_TEMP%"', self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainPlaybookProfiles.ps1" -o "%PROFILE_VERIFY_HELPER_TEMP%"', self.bat)
