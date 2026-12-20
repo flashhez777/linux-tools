@@ -53,6 +53,7 @@ set "VAIN_PROFILE_DIR=%ASSET_DIR%\Configuration\vain"
 set "VAIN_PROFILE_STAGE_DIR=%ASSET_STAGE_DIR%\Configuration\vain"
 set "VAIN_PROFILE_BASE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Configuration/vain"
 set "VAIN_TOOLS_COMMIT=9f63f864e092b46ad802d89e65f1481af483a069"
+set "VAIN_TOOLS_STAGE_DIR=%ASSET_STAGE_DIR%\VainTools"
 set "UPDATER_URL=https://raw.githubusercontent.com/flashhez/VainTools/%VAIN_TOOLS_COMMIT%/VainUpdater.exe"
 set "UPDATER_GIT_BLOB_SHA1=64d32fd0e0cd1c6d1393e36a06b6422c03235097"
 set "UPDATER_FILE=%TEMP%\VainUpdater-%RANDOM%-%RANDOM%.exe"
@@ -288,9 +289,9 @@ if errorlevel 1 (
     echo [ERROR] Vain Tools updater failed or did not install all required applications.
     goto :VAIN_FAIL
 )
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_VERIFY_HELPER%" -VainToolsDirectory "%VAIN_DIR%"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_VERIFY_HELPER%" -VainToolsDirectory "%VAIN_DIR%" -VainToolsStageDirectory "%VAIN_TOOLS_STAGE_DIR%" -InstallVainToolsComponents
 if errorlevel 1 (
-    echo [ERROR] Installed Vain Tools files do not match the pinned Vain Tools 2.0.8 release.
+    echo [ERROR] One or more of the 35 pinned Vain Tools components could not be downloaded, installed or verified.
     goto :VAIN_FAIL
 )
 
