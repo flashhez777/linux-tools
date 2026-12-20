@@ -178,7 +178,7 @@ function Register-VainTasks {
     if($memRegistered.Actions.Count -lt 1 -or $memRegistered.Actions[0].Arguments -notmatch [regex]::Escape($memPath)){throw "MemDrain task $TaskPath$MemTask did not retain the expected script action."}
 
     Start-ScheduledTask -TaskName $TimerTask -TaskPath $TaskPath -ErrorAction Stop
-    Write-Host "Verified hidden VAIN timer task for $user: highest privileges, logon trigger, calibrated foreground-game timer request."
+    Write-Host "Verified hidden VAIN timer task for ${user}: highest privileges, logon trigger, calibrated foreground-game timer request."
 }
 function Stop-VainTasks {
     $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
