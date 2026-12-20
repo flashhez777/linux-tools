@@ -46,7 +46,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Apply-VainConfiguration.ps1": "7e360f93c7dba771a3e1183f12aeedb4d0ce9ec4",
             "Apply-VainGamingProfile.ps1": "dc39a996a1a7bfeef0250218fc02077bbb4555c2",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
-            "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
+            "Disable-VainConnectivity.ps1": "7f80e9d499d7e9cc8638266bb24f8b131acdaa90",
             "Inspect-VainKernelSymbols.js": "b4aae4833a0f96e80cb8af6eb72ce2bd277a8053",
             "Install-VainCommonApps.ps1": "509533c34b0048627fe451bd534bcb7f95289d5b",
             "Invoke-VainDynamicTimerResolution.ps1": "be773b78721f086a4f5a0835a387457a975d87a6",
@@ -297,10 +297,11 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Set-Service", self.connectivity)
         self.assertIn("Driver binaries and DriverStore packages are preserved", self.connectivity)
         self.assertNotIn("pnputil.exe /delete-driver", self.connectivity.lower())
-        # Remove-ItemProperty is used to restore registry snapshots; the helper
-        # must not remove driver files, directories or DriverStore packages.
+        # Registry values and an atomic-write temp file may be removed; driver
+        # binaries, device instances and DriverStore packages must not be deleted.
         self.assertIn("Remove-ItemProperty", self.connectivity)
-        self.assertNotIn("Remove-Item -LiteralPath", self.connectivity)
+        self.assertIn("Remove-Item -LiteralPath $tempFile", self.connectivity)
+        self.assertNotIn("pnputil.exe /delete-driver", self.connectivity.lower())
         self.assertNotIn("Remove-Item -Recurse", self.connectivity)
     def test_runasti_and_notepad_plus_plus_methods_are_invoked(self):
         self.assertIn('reg.exe import "%RUNASTI_FILE%"', self.bat)
@@ -743,6 +744,31 @@ class VainFinalizeContractTests(unittest.TestCase):
             self.assertIn(token, self.connectivity)
         self.assertIn("NetworkAdapters", self.connectivity)
         self.assertIn("SetTcpipNetbios", self.connectivity)
+
+    def test_connectivity_registry_snapshot_does_not_hide_access_errors(self):
+        start = self.connectivity.index("function Get-VainRegistryValueSnapshot")
+        end = self.connectivity.index("function Set-VainRegistryValueFromSnapshot", start)
+        snapshot = self.connectivity[start:end]
+        self.assertIn("CategoryInfo.Category -eq 'ObjectNotFound'", snapshot)
+        self.assertIn("throw (", snapshot)
+        self.assertNotIn("catch {}", snapshot)
+
+    def test_connectivity_restore_keeps_snapshot_when_any_restore_action_fails(self):
+        restore = self.connectivity.index("if ($Restore)")
+        archive = self.connectivity.index("Connectivity restore completed. Original state archived", restore)
+        failure = self.connectivity.index("Connectivity restore had", restore)
+        self.assertLess(archive, failure)
+        self.assertIn("if ($restoreFailures -eq 0)", self.connectivity[restore:failure])
+        self.assertIn("original state file was retained for another restore attempt", self.connectivity)
+
+    def test_connectivity_state_directory_is_acl_protected_and_reparse_points_are_rejected(self):
+        self.assertIn("function Protect-VainConnectivityStateDirectory", self.connectivity)
+        self.assertIn("FileAttributes]::ReparsePoint", self.connectivity)
+        self.assertIn("SetAccessRuleProtection($true,$false)", self.connectivity)
+        self.assertIn("S-1-5-32-544", self.connectivity)
+        self.assertIn("S-1-5-18", self.connectivity)
+        self.assertIn("$script:StateDirectoryProtected = $true", self.connectivity)
+        self.assertIn("refusing to trust it", self.connectivity)
 
     def test_sleep_and_hibernation_disablement_is_state_backed_and_reversible(self):
         for token in ("powercfg.exe /hibernate off", "SUB_SLEEP", "STANDBYIDLE", "PowerSettings", "powercfg.exe /hibernate on"):
