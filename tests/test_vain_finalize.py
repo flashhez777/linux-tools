@@ -781,6 +781,12 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Invoke-WebRequest", self.npp)
         self.assertIn("ProgressPreference = 'SilentlyContinue'", self.npp)
 
+    def test_readme_documents_canonical_vain_oled_selectors_and_noverse_decisions(self):
+        self.assertIn("VainTools\\Theme\\Palette=0", self.readme)
+        self.assertIn("VainGovernor\\Settings\\Theme=0", self.readme)
+        self.assertIn("docs/VAIN-Noverse-Win-Config.md", self.readme)
+        self.assertIn("VAIN Playbook", self.readme)
+
     def test_vain_oled_palette_uses_exact_pinned_playbook_selectors(self):
         self.assertIn('"HKCU\\Software\\VainTools\\Theme","Name":"Palette","Kind":"DWord","Data":0', self.gaming)
         self.assertIn('"HKCU\\Software\\VainGovernor\\Settings","Name":"Theme","Kind":"DWord","Data":0', self.gaming)
