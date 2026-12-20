@@ -214,7 +214,24 @@ if ($Restore) {
             if ($null -ne $adapter.RegisterThisConnectionsAddress -and $null -ne $adapter.UseSuffixWhenRegistering) {
                 Set-DnsClient -InterfaceIndex ([uint32]$adapter.InterfaceIndex) -RegisterThisConnectionsAddress ([bool]$adapter.RegisterThisConnectionsAddress) -UseSuffixWhenRegistering ([bool]$adapter.UseSuffixWhenRegistering) -ErrorAction Stop
             }
-            Write-VainConnectivityLog ("Restored IPv4/DNS/NetBIOS state for {0} (ifIndex {1})." -f $adapter.Description,$adapter.InterfaceIndex)
+
+            $adapterName = Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue |
+                Where-Object { [string]$_.InterfaceGuid -eq [string]$adapter.InterfaceGuid } |
+                Select-Object -First 1
+            if ($adapterName) {
+                $pmArgs = @{ Name=[string]$adapterName.Name; NoRestart=$true; ErrorAction='Stop' }
+                foreach ($setting in @('DeviceSleepOnDisconnect','SelectiveSuspend','D0PacketCoalescing')) {
+                    $settingValue = [string]$adapter.$setting
+                    if ($settingValue -in @('Enabled','Disabled')) { $pmArgs[$setting] = $settingValue }
+                }
+                if ($pmArgs.Count -gt 3) {
+                    Set-NetAdapterPowerManagement @pmArgs
+                }
+                if ($null -ne $adapter.RssEnabled) {
+                    Set-NetAdapterRss -Name ([string]$adapterName.Name) -Enabled ([bool]$adapter.RssEnabled) -NoRestart -Confirm:$false -ErrorAction Stop | Out-Null
+                }
+            }
+            Write-VainConnectivityLog ("Restored IPv4/DNS/NetBIOS and supported NIC power/RSS state for {0} (ifIndex {1})." -f $adapter.Description,$adapter.InterfaceIndex)
         } catch {
             $restoreFailures++
             Write-VainConnectivityLog ("Could not restore network configuration for ifIndex {0}: {1}" -f $adapter.InterfaceIndex,$_.Exception.Message) 'WARN'
@@ -565,6 +582,8 @@ try {
         $dnsServers = @()
         if ($dnsOutput.Count -gt 0) { $dnsServers = @($dnsOutput[0].ServerAddresses | Where-Object { $_ }) }
         $dnsClient = Get-DnsClient -InterfaceIndex $index -ErrorAction SilentlyContinue
+        $pm = Get-NetAdapterPowerManagement -Name $adapter.Name -ErrorAction SilentlyContinue | Select-Object -First 1
+        $rss = Get-NetAdapterRss -Name $adapter.Name -ErrorAction SilentlyContinue | Select-Object -First 1
         $networkSnapshots += [pscustomobject]@{
             InterfaceIndex = $index
             Name = [string]$adapter.Name
@@ -579,6 +598,10 @@ try {
             DomainDNSRegistrationEnabled = $configuration.DomainDNSRegistrationEnabled
             RegisterThisConnectionsAddress = if ($dnsClient) { [bool]$dnsClient.RegisterThisConnectionsAddress } else { $null }
             UseSuffixWhenRegistering = if ($dnsClient) { [bool]$dnsClient.UseSuffixWhenRegistering } else { $null }
+            DeviceSleepOnDisconnect = if ($pm) { [string]$pm.DeviceSleepOnDisconnect } else { $null }
+            SelectiveSuspend = if ($pm) { [string]$pm.SelectiveSuspend } else { $null }
+            D0PacketCoalescing = if ($pm) { [string]$pm.D0PacketCoalescing } else { $null }
+            RssEnabled = if ($rss) { [bool]$rss.Enabled } else { $null }
         }
         $knownNetworkIndices[[string]$index] = $true
     }
@@ -612,6 +635,7 @@ $registryTargets = @(
     @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting';Name='DisableWindowsErrorReporting'},
     @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppCompat';Name='AITEnable'},
     @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppCompat';Name='DisableInventory'},
+    @{Path='HKLM:\SYSTEM\CurrentControlSet\Control\Power';Name='EnergyEstimationEnabled'},
     @{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy';Name='TailoredExperiencesWithDiagnosticDataEnabled'},
     @{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects';Name='VisualFXSetting'},
     @{Path='HKCU:\Control Panel\Desktop\WindowMetrics';Name='MinAnimate'},
@@ -656,6 +680,7 @@ $registryChanges = @(
     @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting';Name='DisableWindowsErrorReporting';Value=1;Type='DWord'},
     @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppCompat';Name='AITEnable';Value=0;Type='DWord'},
     @{Path='HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppCompat';Name='DisableInventory';Value=1;Type='DWord'},
+    @{Path='HKLM:\SYSTEM\CurrentControlSet\Control\Power';Name='EnergyEstimationEnabled';Value=0;Type='DWord'},
     @{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy';Name='TailoredExperiencesWithDiagnosticDataEnabled';Value=0;Type='DWord'},
     @{Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects';Name='VisualFXSetting';Value=2;Type='DWord'},
     @{Path='HKCU:\Control Panel\Desktop\WindowMetrics';Name='MinAnimate';Value='0';Type='String'},
@@ -798,6 +823,22 @@ try {
             if ([string]$verifyInterface.Dhcp -ne 'Enabled') { throw 'IPv4 DHCP read-back verification failed.' }
             if (@($verifyDns | Where-Object { $_ -in @('94.140.14.14','94.140.14.15') }).Count -ne 2) { throw 'DNS server read-back verification failed.' }
             if ([int]$verifyConfig.TcpipNetbiosOptions -ne 2) { throw 'NetBIOS-over-TCP/IP read-back verification failed.' }
+
+            # Disable NIC selective sleep/low-power coalescing only where the driver exposes
+            # these supported NetAdapter properties; preserve Wake-on-LAN and other offloads.
+            try {
+                Disable-NetAdapterPowerManagement -Name $adapter.Name -DeviceSleepOnDisconnect -SelectiveSuspend -D0PacketCoalescing -NoRestart -Confirm:$false -ErrorAction Stop | Out-Null
+            } catch {
+                Write-VainConnectivityLog ("NIC power-management properties not supported or not changeable on {0}: {1}" -f $adapter.Name,$_.Exception.Message) 'WARN'
+            }
+            try {
+                $rssCurrent = Get-NetAdapterRss -Name $adapter.Name -ErrorAction Stop | Select-Object -First 1
+                if ($rssCurrent -and -not [bool]$rssCurrent.Enabled) {
+                    Set-NetAdapterRss -Name $adapter.Name -Enabled $true -NoRestart -Confirm:$false -ErrorAction Stop | Out-Null
+                }
+            } catch {
+                Write-VainConnectivityLog ("RSS enablement not supported or not changeable on {0}: {1}" -f $adapter.Name,$_.Exception.Message) 'WARN'
+            }
             $networkApplied++
             Write-VainConnectivityLog ("Configured {0}: DHCP, AdGuard DNS, NetBIOS disabled, DNS suffix registration enabled." -f $adapter.Name)
         } catch {

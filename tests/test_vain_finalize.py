@@ -432,6 +432,15 @@ class VainFinalizeContractTests(unittest.TestCase):
         counter = self.connectivity.index("$failures = 0")
         self.assertLess(counter, policy)
 
+    def test_nic_power_saving_is_disabled_with_supported_cmdlets_and_restored(self):
+        for token in ("Get-NetAdapterPowerManagement", "Disable-NetAdapterPowerManagement", "-DeviceSleepOnDisconnect", "-SelectiveSuspend", "-D0PacketCoalescing", "Set-NetAdapterPowerManagement", "Set-NetAdapterRss"):
+            self.assertIn(token, self.connectivity)
+        self.assertIn("RssEnabled", self.connectivity)
+
+    def test_energy_estimation_telemetry_is_snapshotted_and_disabled(self):
+        self.assertIn("EnergyEstimationEnabled", self.connectivity)
+        self.assertIn("Value=0;Type='DWord'", self.connectivity)
+
     def test_active_physical_ethernet_snapshot_precedes_configuration_changes(self):
         self.assertLess(self.connectivity.index("Save-VainConnectivityState -State $state"), self.connectivity.index("Set-DnsClientServerAddress"))
         self.assertLess(self.connectivity.index("Save-VainConnectivityState -State $state"), self.connectivity.index("Disable-PnpDevice -InstanceId $device.InstanceId"))
