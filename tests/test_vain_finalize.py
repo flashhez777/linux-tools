@@ -234,8 +234,8 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_all_finalization_stages_are_numbered_in_execution_order(self):
         stages = [int(value) for value in re.findall(r"echo \[(\d+)/18\]", self.bat)]
         self.assertEqual(stages, list(range(1, 19)))
-        self.assertIn("[DONE] VAIN finalization and connectivity lockdown completed without reported warnings.", self.bat)
-        self.assertIn("VAIN finalization completed with", self.bat)
+        self.assertIn("[DONE] VAIN finalization completed. Generated VAIN logs, backup state, temporary folders and caches were removed.", self.bat)
+        self.assertIn("VAIN finalization completed with warnings", self.bat)
 
     def test_connectivity_lockdown_is_the_last_stage_after_all_downloads(self):
         self.assertIn("Disable-VainConnectivity.ps1", self.bat)
@@ -392,12 +392,14 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=33454bc8035fb0a4dd04091729f0302f7822fd12", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=0ca17b9ba0c42c2bc07c8b16da702e01e5a836c9", self.bat)
+        self.assertIn("ASSET_COMMIT=1e357cafffa8df9384002a71d5497d7e888b0b94", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=56d4053442268f4bd1855669961bcf13a0aea1e6", self.bat)
+        self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
+        self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
         self.assertIn('-AssetDirectory "%ASSET_STAGE_DIR%"', self.bat)
         self.assertIn('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"', self.bat)
-        for helper in ("Apply-VainConfiguration.ps1", "Apply-VainGamingProfile.ps1", "Disable-VainConnectivity.ps1", "Install-VainCommonApps.ps1", "Verify-VainPlaybookProfiles.ps1"):
+        for helper in ("Apply-VainConfiguration.ps1", "Apply-VainGamingProfile.ps1", "Disable-VainConnectivity.ps1", "Install-VainCommonApps.ps1", "Verify-VainPlaybookProfiles.ps1", "Remove-VainSetupArtifacts.ps1"):
             self.assertIn(helper, self.asset_verify)
         for obsolete_pin in ("CONFIG_HELPER_GIT_SHA1=", "GAMING_PROFILE_HELPER_GIT_SHA1=", "PROFILE_VERIFY_HELPER_GIT_SHA1="):
             self.assertNotIn(obsolete_pin, self.bat)
