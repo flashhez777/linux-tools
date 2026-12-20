@@ -43,7 +43,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "fe716ba84e2698583ed558e6944756e6b88013ba",
+            "Apply-VainConfiguration.ps1": "b9bbfd2116fcba659dcf7c63aa822da03867d397",
             "Apply-VainGamingProfile.ps1": "0ea74138aedce774c2adae55b74820bad47b6ca3",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
@@ -394,8 +394,8 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=de02685fd40c5dd212d3625890b58e16e502602f", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=a71e08405a9d97897ac98dfb3f2f206d18e2e716", self.bat)
+        self.assertIn("ASSET_COMMIT=fcba878e8406ded97ec4affbb182999b7faa80ae", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=e7b4b48272b1719195c63098a015632002e2d306", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
@@ -487,7 +487,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("no other power scheme is available for a safe replacement", self.config)
         self.assertIn("The selected existing VAIN plan disappeared before replacement import", self.config)
         self.assertIn("Verified source copy:", self.config)
-        self.assertIn("Normalized import copy:", self.config)
+        self.assertIn("Import working copy:", self.config)
         self.assertIn("removed {0} unsupported subgroup(s)", self.config)
 
     def test_power_plan_failed_import_keeps_original_plan_without_reimporting_backup(self):
@@ -501,6 +501,25 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("reg.exe save", self.config)
         self.assertIn("if (-not $loaded -and (Test-Path -LiteralPath $hiveWorkingFile -PathType Leaf))", self.config)
         self.assertIn("$loaded = $false", self.config)
+
+    def test_power_plan_normalization_falls_back_when_system_definitions_are_unavailable(self):
+        self.assertIn("$definitionCandidates = @('SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings')", self.config)
+        self.assertIn("SYSTEM\\ControlSet{0:D3}\\Control\\Power\\PowerSettings", self.config)
+        self.assertIn("$normalization.Mode -eq 'SourcePassthrough'", self.config)
+        self.assertIn("Mode = 'SourcePassthrough'", self.config)
+        self.assertIn("deferring compatibility validation to native powercfg.exe", self.config.lower())
+        self.assertIn("$importCopySha256 -ne $verifiedSourceSha256", self.config)
+        self.assertIn("The source-preserving VAIN power-plan fallback changed the verified .pow bytes.", self.config)
+        self.assertNotIn("throw 'Windows power-setting definitions could not be opened", self.config)
+
+    def test_missing_power_definitions_bypass_registry_rewrite_and_leave_native_validation_in_control(self):
+        normalization = self.config.index("function Invoke-VainPowerPlanCompatibilityNormalization")
+        passthrough = self.config.index("Mode = 'SourcePassthrough'", normalization)
+        source_hive_open = self.config.index("$sourceRoot = $baseKey.OpenSubKey($sourceHiveName,$false)", normalization)
+        self.assertLess(passthrough, source_hive_open)
+        self.assertIn("$PowerCfgPath /import $FilePath", self.config)
+        self.assertIn("$powerCfgPath /query $powerGuid", self.config)
+        self.assertIn("$queryGuidCount -lt 2", self.config)
 
     def test_power_plan_import_uses_verified_programdata_copy_and_native_powercfg(self):
         self.assertIn("Is64BitOperatingSystem", self.config)
