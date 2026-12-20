@@ -950,7 +950,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("VAIN_LAUNCHER_DIR=%~dp0", self.maxperformance)
 
     def test_legacy_max_performance_apply_warns_about_network_cutoff_and_propagates_status(self):
-        self.assertIn("Wi-Fi, Bluetooth, cellular and VPN connectivity can be disabled", self.maxperformance)
+        self.assertIn("The final connectivity stage can disable Wi-Fi, Bluetooth, cellular and VPN connectivity.", self.maxperformance)
         self.assertIn('call "%~dp0Vain-12-Finalize.bat"', self.maxperformance)
         self.assertIn('set "VAIN_APPLY_EXIT=%ERRORLEVEL%"', self.maxperformance)
         self.assertIn("%VAIN_APPLY_EXIT%", self.maxperformance)
@@ -958,9 +958,9 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_readme_documents_single_guided_ame_free_vain_entrypoint_and_restore_limits(self):
         self.assertIn("Guided AME-free VAIN entry point", self.readme)
         self.assertIn("Flash-Vain-MaxPerformance.bat", self.readme)
-        self.assertIn("does not disable Defender or UAC", self.readme)
+        self.assertIn("preserves Windows servicing, Defender, UAC", self.readme)
         self.assertIn("does not mass-disable Windows scheduled tasks", self.readme)
-        self.assertIn("restore only the snapshot-backed gaming and connectivity changes", self.readme)
+        self.assertIn("It restores only those saved gaming and connectivity snapshots", self.readme)
 
 if __name__ == "__main__":
     unittest.main()
