@@ -422,6 +422,16 @@ class VainFinalizeContractTests(unittest.TestCase):
             self.assertIn(token, self.connectivity)
         self.assertIn("Set-VainRegistryValueFromSnapshot", self.connectivity)
 
+    def test_reruns_preserve_the_first_network_snapshot(self):
+        self.assertIn("$knownNetworkIndices = @{}", self.connectivity)
+        self.assertIn("if ($knownNetworkIndices.ContainsKey([string]$index)) { continue }", self.connectivity)
+        self.assertIn("$knownNetworkIndices[[string]$index] = $true", self.connectivity)
+
+    def test_warning_counter_is_initialized_before_policy_application(self):
+        policy = self.connectivity.index("$registryChanges = @(")
+        counter = self.connectivity.index("$failures = 0")
+        self.assertLess(counter, policy)
+
     def test_active_physical_ethernet_snapshot_precedes_configuration_changes(self):
         self.assertLess(self.connectivity.index("Save-VainConnectivityState -State $state"), self.connectivity.index("Set-DnsClientServerAddress"))
         self.assertLess(self.connectivity.index("Save-VainConnectivityState -State $state"), self.connectivity.index("Disable-PnpDevice -InstanceId $device.InstanceId"))

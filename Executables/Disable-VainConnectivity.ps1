@@ -530,6 +530,8 @@ try {
 }
 
 # Snapshot active physical Ethernet interfaces before DHCP/DNS/NetBIOS changes.
+$knownNetworkIndices = @{}
+foreach ($item in @($state.NetworkAdapters)) { $knownNetworkIndices[[string]$item.InterfaceIndex] = $true }
 $networkSnapshots = @()
 try {
     $physicalAdapters = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop |
@@ -539,6 +541,7 @@ try {
         })
     foreach ($adapter in $physicalAdapters) {
         $index = [int]$adapter.ifIndex
+        if ($knownNetworkIndices.ContainsKey([string]$index)) { continue }
         $configuration = Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter ("InterfaceIndex = {0}" -f $index) -ErrorAction Stop
         if (-not $configuration) { continue }
 
@@ -577,6 +580,7 @@ try {
             RegisterThisConnectionsAddress = if ($dnsClient) { [bool]$dnsClient.RegisterThisConnectionsAddress } else { $null }
             UseSuffixWhenRegistering = if ($dnsClient) { [bool]$dnsClient.UseSuffixWhenRegistering } else { $null }
         }
+        $knownNetworkIndices[[string]$index] = $true
     }
 } catch {
     Write-VainConnectivityLog ("Could not snapshot physical Ethernet settings: " + $_.Exception.Message) 'WARN'
@@ -644,6 +648,7 @@ try {
 }
 
 # Disable incoming Remote Desktop and Remote Assistance using documented reversible policy values.
+$failures = 0
 $registryChanges = @(
     @{Path='HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server';Name='fDenyTSConnections';Value=1;Type='DWord'},
     @{Path='HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance';Name='fAllowToGetHelp';Value=0;Type='DWord'},
@@ -689,7 +694,6 @@ if ($state.PowerSettings) {
     }
 }
 
-$failures = 0
 $disabledDevices = 0
 $disabledAdapters = 0
 $disabledServices = 0
