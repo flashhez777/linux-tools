@@ -439,10 +439,10 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=1c84af76f1b7a60870ec0ad7e3c7990e52c5d7cd", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=395abe0303c71c1b5adc2d677a9eef2916a24682", self.bat)
+        self.assertIn("ASSET_COMMIT=cd1a51a963952cb94c5d810d9434d60dcc154090", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=7b94e9a91859320a3ece981583c5166719575095", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
-        self.assertIn("CLEANUP_HELPER_GIT_SHA1=59aab838bb2448161b293de4b25caee743ca9640", self.bat)
+        self.assertIn("CLEANUP_HELPER_GIT_SHA1=55a0e166fb4e2d46dd53214fe5c12743afb392db", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
         self.assertIn('-AssetDirectory "%ASSET_STAGE_DIR%"', self.bat)
         self.assertIn('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"', self.bat)
