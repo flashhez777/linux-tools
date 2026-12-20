@@ -330,10 +330,10 @@ class VainFinalizeContractTests(unittest.TestCase):
             self.assertNotIn(obsolete_pin, self.bat)
 
     def test_finalizer_goto_targets_are_defined_once_and_exit_codes_are_explicit(self):
-        labels = re.findall(r"(?im)^:([A-Za-z0-9_]+)\\s*$", self.bat)
+        labels = re.findall(r"(?im)^:([A-Za-z0-9_]+)\s*$", self.bat)
         normalized = [label.lower() for label in labels]
         self.assertEqual(len(normalized), len(set(normalized)))
-        gotos = re.findall(r"(?im)^\\s*goto\\s+:([A-Za-z0-9_]+)", self.bat)
+        gotos = re.findall(r"(?im)^\s*goto\s+:([A-Za-z0-9_]+)", self.bat)
         self.assertTrue(gotos)
         self.assertEqual(set(x.lower() for x in gotos) - set(normalized), set())
         self.assertIn("goto :VAIN_FAIL", self.bat)
