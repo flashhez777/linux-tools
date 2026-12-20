@@ -770,7 +770,19 @@ if (Test-Path -LiteralPath $powerPlan) {
         $normalization = Invoke-VainPowerPlanCompatibilityNormalization -Path $powerPlanImportFile
         $importBytes = [IO.File]::ReadAllBytes($powerPlanImportFile)
         if ($importBytes.Length -lt 1024 -or [Text.Encoding]::ASCII.GetString($importBytes,0,4) -ne 'regf') {
-            throw 'The normalized VAIN power-plan file is missing, truncated or is not a registry hive.'
+            throw 'The prepared VAIN power-plan file is missing, truncated or is not a registry hive.'
+        }
+        if ($normalization.Mode -eq 'SourcePassthrough') {
+            $passthroughShaProvider = [Security.Cryptography.SHA256]::Create()
+            try {
+                $verifiedSourceSha256 = [BitConverter]::ToString($passthroughShaProvider.ComputeHash($stagedBytes)).Replace('-','').ToLowerInvariant()
+                $importCopySha256 = [BitConverter]::ToString($passthroughShaProvider.ComputeHash($importBytes)).Replace('-','').ToLowerInvariant()
+            } finally {
+                $passthroughShaProvider.Dispose()
+            }
+            if ($importCopySha256 -ne $verifiedSourceSha256) {
+                throw ("The source-preserving VAIN power-plan fallback changed the verified .pow bytes. Source SHA-256={0}; import SHA-256={1}." -f $verifiedSourceSha256,$importCopySha256)
+            }
         }
         Write-Host ("Power-plan source: {0}" -f $powerPlan)
         Write-Host ("Verified source copy: {0} ({1} bytes, Git blob SHA-1 {2})" -f $powerPlanVerifiedFile, $stagedBytes.Length, $stagedSha1)
