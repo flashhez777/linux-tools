@@ -502,6 +502,29 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("if (-not $loaded -and (Test-Path -LiteralPath $hiveWorkingFile -PathType Leaf))", self.config)
         self.assertIn("$loaded = $false", self.config)
 
+    def test_power_plan_normalizer_enumerates_all_supported_subgroups_and_default_settings(self):
+        start = self.config.index("function Invoke-VainPowerPlanCompatibilityNormalization")
+        end = self.config.index("Write-Host '[VAIN] Applying common VAIN Playbook registry actions", start)
+        normalizer = self.config[start:end]
+        self.assertIn("$noSubgroupGuid = 'fea3413e-7e05-4911-9a71-700331f1c294'", normalizer)
+        self.assertIn("$defaultSettingsRoot = $definitionRoot.OpenSubKey($noSubgroupGuid,$false)", normalizer)
+        self.assertIn("foreach ($groupName in @($sourceRoot.GetSubKeyNames()))", normalizer)
+        self.assertIn("$groupDefinition = $definitionRoot.OpenSubKey($groupName,$false)", normalizer)
+        self.assertIn("$settingDefinition = $groupDefinition.OpenSubKey($settingName,$false)", normalizer)
+        self.assertIn("$defaultSettingDefinition = $defaultSettingsRoot.OpenSubKey($settingName,$false)", normalizer)
+        self.assertNotIn("$groupName.ToLowerInvariant() -notin @(", normalizer)
+        self.assertNotIn("FriendlyName", normalizer)
+
+    def test_power_plan_normalizer_uses_source_passthrough_when_no_usable_settings_survive(self):
+        start = self.config.index("function Invoke-VainPowerPlanCompatibilityNormalization")
+        end = self.config.index("Write-Host '[VAIN] Applying common VAIN Playbook registry actions", start)
+        normalizer = self.config[start:end]
+        self.assertIn("$usableSettingCount = $retainedSettings + $retainedDefaultSettings", normalizer)
+        self.assertIn("if ($usableSettingCount -eq 0)", normalizer)
+        self.assertIn("Mode = 'SourcePassthrough'", normalizer)
+        self.assertIn("Preserving the verified VAIN .pow data byte-for-byte", normalizer)
+        self.assertNotIn("Compatibility normalization removed all usable power-setting groups or settings; refusing to import an empty plan.", normalizer)
+
     def test_power_plan_normalization_falls_back_when_system_definitions_are_unavailable(self):
         self.assertIn("$definitionCandidates = @('SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings')", self.config)
         self.assertIn("SYSTEM\\ControlSet{0:D3}\\Control\\Power\\PowerSettings", self.config)
