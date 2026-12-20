@@ -88,7 +88,7 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_finalizer_aggregates_nonfatal_warnings_in_final_exit_code(self):
         self.assertIn('set "VAIN_WARNINGS=0"', self.bat)
         self.assertIn("set /a VAIN_WARNINGS+=1", self.bat)
-        self.assertIn('if not "%VAIN_WARNINGS%"=="0"', self.bat)
+        self.assertIn('if "%VAIN_WARNINGS%"=="0"', self.bat)
         self.assertIn("exit /b 2", self.bat)
 
     def test_destructive_playbook_cleanup_requires_explicit_opt_in_and_confirmation(self):
@@ -141,12 +141,12 @@ class VainFinalizeContractTests(unittest.TestCase):
             self.assertIn(file_name, self.bat)
 
     def test_wallpaper_is_checked_against_pinned_git_blob(self):
-        self.assertIn("633142fab00807251f36f4e695ca2b4339ef25cf", self.bat)
+        self.assertIn("'wallpaper.jpg' = '633142fab00807251f36f4e695ca2b4339ef25cf'", self.asset_verify)
         self.assertIn("Executables/wallpaper.jpg", self.bat) if "Executables/wallpaper.jpg" in self.bat else self.assertIn("wallpaper.jpg", self.bat)
 
     def test_vain_viewer_is_hash_pinned_and_installed_in_vain_folder(self):
         self.assertIn("VainViewer.exe", self.bat)
-        self.assertIn(r"C:\Program Files\vain\VainViewer.exe", self.bat)
+        self.assertIn('set "VAIN_VIEWER_PATH=%VAIN_DIR%\VainViewer.exe"', self.bat)
         self.assertIn("276B51064757A26940AC6ECDE7ABAC4C6DA1AA948BBD480E881CC3551B1811A8", self.bat.upper())
         self.assertIn("Vain Viewer.lnk", self.bat)
 
