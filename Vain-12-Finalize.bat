@@ -244,7 +244,7 @@ if errorlevel 1 (
 :: Apply the existing windows-tools Notepad++ installation/configuration method.
 echo.
 echo [8/18] Installing and configuring Notepad++ using windows-tools method...
-call "%NPP_INSTALLER%"
+call "%NPP_INSTALLER%" /silent
 if errorlevel 1 (
     echo [WARNING] Notepad++ installer/configuration returned an error.
     set /a VAIN_WARNINGS+=1
@@ -283,7 +283,7 @@ if errorlevel 1 (
     echo [ERROR] VainUpdater.exe failed Git blob integrity verification.
     goto :VAIN_FAIL
 )
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=Start-Process -FilePath $env:UPDATER_FILE -ArgumentList '/silent' -Wait -PassThru; if($p.ExitCode -ne 0){throw ('VainUpdater.exe returned exit code '+$p.ExitCode)}; foreach($name in @('Vain Tools.exe','Vain Toolbox.exe','Vain Governor.exe','Vain Start.exe')){$path=Join-Path $env:VAIN_DIR $name; if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw ('Vain Tools installation did not produce '+$path)}}"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $p=Start-Process -FilePath $env:UPDATER_FILE -ArgumentList '/silent' -WindowStyle Hidden -Wait -PassThru; if($p.ExitCode -ne 0){throw ('VainUpdater.exe returned exit code '+$p.ExitCode)}; foreach($name in @('Vain Tools.exe','Vain Toolbox.exe','Vain Governor.exe','Vain Start.exe')){$path=Join-Path $env:VAIN_DIR $name; if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw ('Vain Tools installation did not produce '+$path)}}"
 if errorlevel 1 (
     echo [ERROR] Vain Tools updater failed or did not install all required applications.
     goto :VAIN_FAIL
