@@ -471,7 +471,7 @@ function Get-VainPowerSchemeEntries {
         $schemeName = $schemeName.Trim()
         $normalizedName = [regex]::Replace($schemeName,'[^A-Za-z0-9\u039B]','').ToUpperInvariant()
         $lambdaCharacter = [string][char]0x039B
-        $isVain = $normalizedName -in @('VAIN','VAINV14',('V' + $lambdaCharacter + 'IN'),('V' + $lambdaCharacter + 'INV14'))
+        $isVain = $normalizedName -in @('VAIN','VAINV14','VAINPLAYBOOK',('V' + $lambdaCharacter + 'IN'),('V' + $lambdaCharacter + 'INV14'))
         $entries += [pscustomobject]@{
             Guid = $guid
             Name = $schemeName
@@ -496,6 +496,7 @@ function Resolve-VainPowerSchemeCandidate {
     $knownMatches = @()
     $legacyMatches = @()
     $canonicalMatches = @()
+    $legacyNameMatches = @()
 
     if ($MarkerGuid) {
         $markerMatches = @($candidateList | Where-Object { [string]$_.Guid -eq $MarkerGuid })
@@ -506,7 +507,8 @@ function Resolve-VainPowerSchemeCandidate {
     if ($RequestedGuid) {
         $legacyMatches = @($candidateList | Where-Object { [string]$_.Guid -eq $RequestedGuid })
     }
-    $canonicalMatches = @($candidateList | Where-Object { [string]$_.Name -ieq 'VAIN V14' })
+    $canonicalMatches = @($candidateList | Where-Object { [string]$_.Name -ieq 'VAIN Playbook' })
+    $legacyNameMatches = @($candidateList | Where-Object { [string]$_.Name -ieq 'VAIN V14' })
 
     if ($markerMatches.Count -eq 1) {
         $selected = $markerMatches[0]
@@ -519,7 +521,10 @@ function Resolve-VainPowerSchemeCandidate {
         $reason = 'reserved legacy VAIN GUID'
     } elseif ($canonicalMatches.Count -eq 1) {
         $selected = $canonicalMatches[0]
-        $reason = 'unique VAIN V14 display name'
+        $reason = 'unique VAIN Playbook display name'
+    } elseif ($legacyNameMatches.Count -eq 1) {
+        $selected = $legacyNameMatches[0]
+        $reason = 'unique legacy VAIN V14 display name (Playbook migration only)'
     } elseif ($candidateList.Count -eq 1) {
         $selected = $candidateList[0]
         $reason = 'only detected VAIN candidate'
@@ -779,7 +784,7 @@ if (Test-Path -LiteralPath $powerPlan) {
                 Write-Warning ("Additional VAIN-looking scheme(s) will be preserved rather than deleted without ownership proof. Unselected candidate GUIDs: {0}" -f ($candidateResolution.UnselectedGuids -join ', '))
             }
         } elseif ($candidateResolution.Ambiguous) {
-            Write-Warning ("Preserving ambiguous existing VAIN power schemes because neither the saved GUID marker, legacy GUID nor a unique VAIN V14 name identifies one canonical copy. A fresh Windows-generated VAIN plan will be imported; the new GUID marker will identify it for subsequent runs. Unselected candidate GUIDs: {0}" -f ($candidateResolution.CandidateGuids -join ', '))
+            Write-Warning ("Preserving ambiguous existing VAIN power schemes because neither the saved GUID marker, legacy GUID nor a unique VAIN Playbook/legacy VAIN V14 name identifies one canonical copy. A fresh Windows-generated VAIN plan will be imported; the new GUID marker will identify it for subsequent runs. Unselected candidate GUIDs: {0}" -f ($candidateResolution.CandidateGuids -join ', '))
         }
 
         $activeBefore = @(& $powerCfgPath /getactivescheme 2>&1)
