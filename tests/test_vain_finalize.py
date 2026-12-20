@@ -383,7 +383,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Existing Balanced, OEM and unrelated custom power schemes were preserved.", self.config)
 
     def test_power_plan_failure_restores_previous_active_scheme_and_removes_only_new_guid(self):
-        self.assertIn("if ($importAttempted)", self.config)
+        self.assertIn("if ($importAttempted -and $powerGuid)", self.config)
         self.assertIn("$powerCfgPath /setactive $previousActiveGuid", self.config)
         self.assertIn("$powerCfgPath /delete $powerGuid", self.config)
         self.assertNotIn("Vain\\PowerPlanBackups", self.config)
