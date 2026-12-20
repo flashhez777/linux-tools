@@ -43,7 +43,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "fe716ba84e2698583ed558e6944756e6b88013ba",
+            "Apply-VainConfiguration.ps1": "b9bbfd2116fcba659dcf7c63aa822da03867d397",
             "Apply-VainGamingProfile.ps1": "0ea74138aedce774c2adae55b74820bad47b6ca3",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "96f7c06150dadc057c45930fe31c34ffdec742a4",
@@ -395,7 +395,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
         self.assertIn("ASSET_COMMIT=de02685fd40c5dd212d3625890b58e16e502602f", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=a71e08405a9d97897ac98dfb3f2f206d18e2e716", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=e7b4b48272b1719195c63098a015632002e2d306", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
