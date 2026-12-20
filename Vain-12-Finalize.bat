@@ -426,6 +426,43 @@ if "%VAIN_WARNINGS%"=="0" (
 goto :VAIN_CLEANUP
 
 
+:VAIN_FAIL
+set "VAIN_EXIT_CODE=1"
+echo [ERROR] VAIN finalization stopped. Completed changes may remain; review the output and use component-specific rollback where available.
+
+:VAIN_CLEANUP
+if defined ASSET_STAGE_DIR if exist "%ASSET_STAGE_DIR%" rmdir /s /q "%ASSET_STAGE_DIR%" >nul 2>&1
+if defined ASSET_VERIFY_HELPER_TEMP if exist "%ASSET_VERIFY_HELPER_TEMP%" del /f /q "%ASSET_VERIFY_HELPER_TEMP%" >nul 2>&1
+if defined UPDATER_FILE if exist "%UPDATER_FILE%" del /f /q "%UPDATER_FILE%" >nul 2>&1
+if defined VAIN_VIEWER_TEMP if exist "%VAIN_VIEWER_TEMP%" del /f /q "%VAIN_VIEWER_TEMP%" >nul 2>&1
+if defined CLEANUP_HELPER if exist "%CLEANUP_HELPER%" (
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_VERIFY_HELPER%" -FilePath "%CLEANUP_HELPER%" -ExpectedGitBlobSha1 "%CLEANUP_HELPER_GIT_SHA1%"
+    if errorlevel 1 (
+        echo [WARNING] Cleanup helper failed its integrity check; generated VAIN artifacts were not purged.
+        if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
+    ) else (
+        :: Keep the gaming/connectivity snapshots because the unified Restore menu consumes them.
+        powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%" -AssetDirectory "%ASSET_DIR%"
+        if errorlevel 1 (
+            echo [WARNING] Some VAIN-generated artifacts could not be removed.
+            if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
+        )
+    )
+) else (
+    echo [WARNING] VAIN cleanup helper is missing; only temporary installer files were removed.
+    if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
+)
+if "%VAIN_EXIT_CODE%"=="0" (
+    echo [DONE] VAIN finalization completed. Generated logs, temporary files and caches were cleaned; rollback snapshots were preserved for Restore.
+    echo [INFO] Runtime helper assets and the active VAIN power-plan GUID marker were preserved.
+) else if "%VAIN_EXIT_CODE%"=="2" (
+    echo [DONE] VAIN finalization completed with warnings. Temporary files and generated logs/cache were cleaned; rollback snapshots were retained.
+) else (
+    echo [ERROR] VAIN finalization stopped. Temporary files and generated logs/cache were cleaned; rollback snapshots were retained.
+)
+pause
+endlocal & exit /b %VAIN_EXIT_CODE%
+
 :VAIN_RESTORE
 echo.
 echo ============================================================
@@ -478,39 +515,3 @@ goto :VAIN_EXIT
 if not defined VAIN_EXIT_CODE set "VAIN_EXIT_CODE=0"
 endlocal & exit /b %VAIN_EXIT_CODE%
 
-:VAIN_FAIL
-set "VAIN_EXIT_CODE=1"
-echo [ERROR] VAIN finalization stopped. Completed changes may remain; review the output and use component-specific rollback where available.
-
-:VAIN_CLEANUP
-if defined ASSET_STAGE_DIR if exist "%ASSET_STAGE_DIR%" rmdir /s /q "%ASSET_STAGE_DIR%" >nul 2>&1
-if defined ASSET_VERIFY_HELPER_TEMP if exist "%ASSET_VERIFY_HELPER_TEMP%" del /f /q "%ASSET_VERIFY_HELPER_TEMP%" >nul 2>&1
-if defined UPDATER_FILE if exist "%UPDATER_FILE%" del /f /q "%UPDATER_FILE%" >nul 2>&1
-if defined VAIN_VIEWER_TEMP if exist "%VAIN_VIEWER_TEMP%" del /f /q "%VAIN_VIEWER_TEMP%" >nul 2>&1
-if defined CLEANUP_HELPER if exist "%CLEANUP_HELPER%" (
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ASSET_VERIFY_HELPER%" -FilePath "%CLEANUP_HELPER%" -ExpectedGitBlobSha1 "%CLEANUP_HELPER_GIT_SHA1%"
-    if errorlevel 1 (
-        echo [WARNING] Cleanup helper failed its integrity check; generated VAIN artifacts were not purged.
-        if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
-    ) else (
-        :: Keep the gaming/connectivity snapshots because the unified Restore menu consumes them.
-        powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%" -AssetDirectory "%ASSET_DIR%"
-        if errorlevel 1 (
-            echo [WARNING] Some VAIN-generated artifacts could not be removed.
-            if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
-        )
-    )
-) else (
-    echo [WARNING] VAIN cleanup helper is missing; only temporary installer files were removed.
-    if "%VAIN_EXIT_CODE%"=="0" set "VAIN_EXIT_CODE=2"
-)
-if "%VAIN_EXIT_CODE%"=="0" (
-    echo [DONE] VAIN finalization completed. Generated logs, temporary files and caches were cleaned; rollback snapshots were preserved for Restore.
-    echo [INFO] Runtime helper assets and the active VAIN power-plan GUID marker were preserved.
-) else if "%VAIN_EXIT_CODE%"=="2" (
-    echo [DONE] VAIN finalization completed with warnings. Temporary files and generated logs/cache were cleaned; rollback snapshots were retained.
-) else (
-    echo [ERROR] VAIN finalization stopped. Temporary files and generated logs/cache were cleaned; rollback snapshots were retained.
-)
-pause
-endlocal & exit /b %VAIN_EXIT_CODE%
