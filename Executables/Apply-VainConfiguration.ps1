@@ -253,14 +253,69 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
                 [Microsoft.Win32.RegistryHive]::LocalMachine,
                 $registryView
             )
+            $definitionCandidates = @('SYSTEM\CurrentControlSet\Control\Power\PowerSettings')
+            $definitionFailureDetails = @()
+            $selectKey = $null
             try {
-                $definitionRoot = $baseKey.OpenSubKey('SYSTEM\CurrentControlSet\Control\Power\PowerSettings',$false)
+                # CurrentControlSet is normally a registry link. Resolve Select\Current
+                # as a direct ControlSetNNN fallback for images where that link cannot
+                # be opened through the RegistryKey API.
+                $selectKey = $baseKey.OpenSubKey('SYSTEM\Select',$false)
+                if ($selectKey) {
+                    $currentControlSetNumber = [int]$selectKey.GetValue('Current',0)
+                    if ($currentControlSetNumber -gt 0) {
+                        $explicitDefinitionPath = 'SYSTEM\ControlSet{0:D3}\Control\Power\PowerSettings' -f $currentControlSetNumber
+                        if ($definitionCandidates -notcontains $explicitDefinitionPath) {
+                            $definitionCandidates += $explicitDefinitionPath
+                        }
+                    }
+                }
             } catch {
-                throw ("Could not read Windows power-setting definitions at HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerSettings: {0}" -f $_.Exception.Message)
+                $definitionFailureDetails += ("HKLM\SYSTEM\Select: {0}" -f $_.Exception.Message)
+            } finally {
+                if ($selectKey) { $selectKey.Close() }
             }
+
+            foreach ($candidatePath in $definitionCandidates) {
+                $definitionOpenError = $null
+                try {
+                    $definitionRoot = $baseKey.OpenSubKey($candidatePath,$false)
+                } catch {
+                    $definitionOpenError = $_.Exception.Message
+                }
+                if ($definitionRoot) {
+                    $definitionPath = $candidatePath
+                    break
+                }
+                if ($definitionOpenError) {
+                    $definitionFailureDetails += ("HKLM\{0}: {1}" -f $candidatePath,$definitionOpenError)
+                } else {
+                    $definitionFailureDetails += ("HKLM\{0}: key not present or not visible" -f $candidatePath)
+                }
+            }
+
             if (-not $definitionRoot) {
-                throw 'Windows power-setting definitions could not be opened from HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerSettings.'
+                $details = if ($definitionFailureDetails.Count -gt 0) { $definitionFailureDetails -join '; ' } else { 'No accessible definition path was found.' }
+                Write-Warning ("Windows power-setting definitions could not be opened. Preserving the verified VAIN .pow data byte-for-byte and deferring compatibility validation to native powercfg.exe. Details: {0}" -f $details)
+                # This is deliberately a pass-through: do not synthesize registry
+                # definitions, drop unknown VAIN setting GUIDs, or rewrite the plan.
+                # powercfg /import and the later full /query are the authoritative
+                # compatibility checks when the local metadata catalog is absent.
+                return [pscustomobject]@{
+                    Mode = 'SourcePassthrough'
+                    DefinitionsAvailable = $false
+                    DefinitionsPath = $null
+                    DefinitionFailureDetails = @($definitionFailureDetails)
+                    PreservedDefaultSubgroups = 0
+                    RemovedSubgroups = 0
+                    RemovedSettings = 0
+                    RetainedSubgroups = 0
+                    RetainedSettings = 0
+                    NormalizedIndexes = 0
+                    Length = $inputBytes.Length
+                }
             }
+            Write-Host ("Windows power-setting definitions opened from HKLM\{0}." -f $definitionPath)
             try {
                 # Read-only source hive: do not ask for write access to VAIN's
                 # imported key, whose exported ACL can deny that access.
@@ -719,9 +774,13 @@ if (Test-Path -LiteralPath $powerPlan) {
         }
         Write-Host ("Power-plan source: {0}" -f $powerPlan)
         Write-Host ("Verified source copy: {0} ({1} bytes, Git blob SHA-1 {2})" -f $powerPlanVerifiedFile, $stagedBytes.Length, $stagedSha1)
-        Write-Host ("Normalized import copy: {0} ({1} bytes)" -f $powerPlanImportFile, $importBytes.Length)
-        Write-Host ("Power-plan compatibility pass: removed {0} unsupported subgroup(s), removed {1} unsupported setting(s), normalized {2} AC/DC index value(s)." -f $normalization.RemovedSubgroups,$normalization.RemovedSettings,$normalization.NormalizedIndexes)
-            Write-Host ("preserved {0} Windows-managed CPU/device/interrupt subgroups" -f $preservedDefaultSubgroups)
+        Write-Host ("Import working copy: {0} ({1} bytes)" -f $powerPlanImportFile, $importBytes.Length)
+        if ($normalization.Mode -eq 'SourcePassthrough') {
+            Write-Host ("Power-plan compatibility pass: mode={0}; original verified .pow content was preserved byte-for-byte; native powercfg.exe will validate support." -f $normalization.Mode)
+        } else {
+            Write-Host ("Power-plan compatibility pass: mode=Filtered; removed {0} unsupported subgroup(s), removed {1} unsupported setting(s), normalized {2} AC/DC index value(s)." -f $normalization.RemovedSubgroups,$normalization.RemovedSettings,$normalization.NormalizedIndexes)
+            Write-Host ("Preserved {0} Windows-managed CPU/device/interrupt subgroups." -f $preservedDefaultSubgroups)
+        }
         Write-Host ("Powercfg executable: {0}" -f $powerCfgPath)
 
         $existingSchemes = @(& $powerCfgPath /list 2>&1)
