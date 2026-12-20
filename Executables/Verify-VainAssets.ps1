@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $ExpectedAssets = [ordered]@{
-    'Apply-VainConfiguration.ps1' = 'fe716ba84e2698583ed558e6944756e6b88013ba'
+    'Apply-VainConfiguration.ps1' = 'b9bbfd2116fcba659dcf7c63aa822da03867d397'
     'Apply-VainGamingProfile.ps1' = '0ea74138aedce774c2adae55b74820bad47b6ca3'
     'Apply-VainUserPicture.ps1' = '26bb9867c036ff499af58a4869a120a7227fc221'
     'Disable-VainConnectivity.ps1' = '96f7c06150dadc057c45930fe31c34ffdec742a4'
