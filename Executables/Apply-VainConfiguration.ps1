@@ -491,6 +491,9 @@ function Get-VainPowerSchemeGuids {
 # scheme GUID, avoiding ERROR_ALREADY_EXISTS when an older VAIN plan remains
 # registered under the legacy fixed GUID. The actual GUID is recovered by
 # comparing powercfg /list before and after the import.
+# Windows normally prints the assigned scheme GUID in its successful import output.
+# Prefer that authoritative value: powercfg /list can briefly lag behind /import.
+# Use the before/after list comparison only as a fallback for output that omits it.
 function Invoke-VainPowerSchemeImport {
     [CmdletBinding()]
     param(
@@ -508,29 +511,48 @@ function Invoke-VainPowerSchemeImport {
         throw ("powercfg /import with OS-generated GUID failed (exit {0}). File='{1}'; exists={2}; bytes={3}. Legacy VAIN GUID='{4}'. Native output: {5}" -f $importExitCode,$FilePath,$fileExists,$fileLength,$RequestedGuid,($importOutput -join ' '))
     }
 
+    $importText = $importOutput -join ' '
+    $reportedGuidPattern = '(?i)\bGUID\s*:\s*\{?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\}?'
+    $reportedGuidMatch = [regex]::Match($importText,$reportedGuidPattern)
     $listOutput = @()
-    $listExitCode = 0
     $afterGuids = @()
     $createdGuids = @()
-    for ($attempt = 0; $attempt -lt 6; $attempt++) {
-        if ($attempt -gt 0) { Start-Sleep -Milliseconds 500 }
-        $listOutput = @(& $PowerCfgPath /list 2>&1)
-        $listExitCode = $LASTEXITCODE
-        if ($listExitCode -ne 0) {
-            throw ("Could not enumerate power schemes after import (exit {0}): {1}" -f $listExitCode,($listOutput -join ' '))
+    $actualGuid = $null
+
+    if ($reportedGuidMatch.Success) {
+        # The GUID printed by successful /import identifies this invocation's import
+        # even if an immediately-following /list snapshot has not refreshed yet.
+        $actualGuid = $reportedGuidMatch.Groups[1].Value.ToLowerInvariant()
+        if ($ExistingGuids -contains $actualGuid) {
+            throw ("powercfg /import reported GUID {0}, but that GUID was already present before import. Refusing to treat an existing power scheme as newly imported. Existing GUIDs: {1}. Native output: {2}" -f $actualGuid,($ExistingGuids -join ','),$importText)
         }
-        $afterGuids = @(Get-VainPowerSchemeGuids -Lines $listOutput)
-        $createdGuids = @($afterGuids | Where-Object { $ExistingGuids -notcontains $_ })
-        if ($createdGuids.Count -gt 0) { break }
+        $createdGuids = @($actualGuid)
+        Write-Host ("Using the new scheme GUID {0} reported directly by successful powercfg /import." -f $actualGuid)
+    } else {
+        # Some localized or older powercfg builds may not include a parseable
+        # GUID in their success text. Fall back to the pre/post /list comparison.
+        $listExitCode = 0
+        for ($attempt = 0; $attempt -lt 6; $attempt++) {
+            if ($attempt -gt 0) { Start-Sleep -Milliseconds 500 }
+            $listOutput = @(& $PowerCfgPath /list 2>&1)
+            $listExitCode = $LASTEXITCODE
+            if ($listExitCode -ne 0) {
+                throw ("Could not enumerate power schemes after import (exit {0}): {1}" -f $listExitCode,($listOutput -join ' '))
+            }
+            $afterGuids = @(Get-VainPowerSchemeGuids -Lines $listOutput)
+            $createdGuids = @($afterGuids | Where-Object { $ExistingGuids -notcontains $_ })
+            if ($createdGuids.Count -gt 0) { break }
+        }
+
+        if ($createdGuids.Count -ne 1) {
+            $fileExists = Test-Path -LiteralPath $FilePath -PathType Leaf
+            $fileLength = if ($fileExists) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }
+            throw ("powercfg /import returned exit code 0, emitted no parseable GUID, and the before/after scheme comparison found {0} new GUID(s). Existing GUIDs: {1}. Current GUIDs: {2}. File='{3}'; exists={4}; bytes={5}. Native output: {6}" -f $createdGuids.Count,($ExistingGuids -join ','),($afterGuids -join ','),$FilePath,$fileExists,$fileLength,$importText)
+        }
+
+        $actualGuid = [string]$createdGuids[0]
     }
 
-    if ($createdGuids.Count -ne 1) {
-        $fileExists = Test-Path -LiteralPath $FilePath -PathType Leaf
-        $fileLength = if ($fileExists) { (Get-Item -LiteralPath $FilePath).Length } else { 0 }
-        throw ("powercfg /import returned exit code 0 but the before/after scheme comparison found {0} new GUID(s). Existing GUIDs: {1}. Current GUIDs: {2}. File='{3}'; exists={4}; bytes={5}. Native output: {6}" -f $createdGuids.Count,($ExistingGuids -join ','),($afterGuids -join ','),$FilePath,$fileExists,$fileLength,($importOutput -join ' '))
-    }
-
-    $actualGuid = [string]$createdGuids[0]
     Write-Host ("Windows-generated scheme GUID {0} adopted for VAIN; legacy/requested GUID was {1}." -f $actualGuid,$RequestedGuid)
 
     return [pscustomobject]@{

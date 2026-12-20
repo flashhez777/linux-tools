@@ -159,6 +159,24 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$markerGuid = ([IO.File]::ReadAllText($powerPlanGuidMarker))", self.config)
         self.assertIn("[IO.File]::WriteAllText($markerTemporary,$powerGuid", self.config)
 
+    def test_power_plan_import_prefers_native_guid_when_immediate_list_is_stale(self):
+        import_output = "Imported Power Scheme Successfully. GUID: e38432d7-2317-4218-8bd1-c13df3d06007"
+        existing_guids = ["abc00000-0000-0000-0000-000000000011"]
+        pattern = r"(?i)\\bGUID\\s*:\\s*\\{?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\\}?"
+        match = re.search(pattern, import_output)
+        self.assertIsNotNone(match)
+        reported_guid = match.group(1).lower()
+        self.assertEqual(reported_guid, "e38432d7-2317-4218-8bd1-c13df3d06007")
+        self.assertNotIn(reported_guid, existing_guids)
+
+        self.assertIn("$reportedGuidPattern = '(?i)\\bGUID\\s*:\\s*\\{?", self.config)
+        self.assertIn("$reportedGuidMatch = [regex]::Match($importText,$reportedGuidPattern)", self.config)
+        self.assertIn("if ($reportedGuidMatch.Success)", self.config)
+        self.assertIn("$actualGuid = $reportedGuidMatch.Groups[1].Value.ToLowerInvariant()", self.config)
+        self.assertIn("$createdGuids = @($actualGuid)", self.config)
+        self.assertIn("if ($ExistingGuids -contains $actualGuid)", self.config)
+        self.assertIn("emitted no parseable GUID", self.config)
+
     def test_power_plan_recovery_detects_legacy_vain_scheme_from_read_only_metadata(self):
         self.assertIn("HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes", self.config)
         self.assertIn("Get-ItemProperty -LiteralPath $schemeMetadataPath -ErrorAction Stop", self.config)
