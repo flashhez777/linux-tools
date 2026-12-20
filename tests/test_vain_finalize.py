@@ -43,7 +43,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "becd14a5457ff6fea2c1dbf776ea903204f2490c",
+            "Apply-VainConfiguration.ps1": "781661234fbcf4585c77402ae9d5d67b1bf05c7f",
             "Apply-VainGamingProfile.ps1": "dc39a996a1a7bfeef0250218fc02077bbb4555c2",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "24fb3a1c36cb30ce373342b05785a8aa91ab08b4",
@@ -379,6 +379,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$knownVainGuids", self.config)
         self.assertIn("$entries | Where-Object { $_.IsVain -or ($knownVainGuids -contains $_.Guid) }", self.config)
         self.assertIn("if ($vainCandidates.Count -eq 1)", self.config)
+        self.assertIn("$activeVainCandidates = @($vainCandidates | Where-Object { $_.Guid -eq $previousActiveGuid })", self.config)
         self.assertIn("Multiple previous VAIN plans found; preserving them", self.config)
         self.assertIn("Existing Balanced, OEM and unrelated custom power schemes were preserved.", self.config)
 
@@ -413,8 +414,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("exit 1", self.config)
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=ce8d5e7c484ec55558b5941b5c18c98e37687982", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=f1d2ba0ad07af234249cf53357eb5d675e32aa57", self.bat)
+        self.assertIn("ASSET_COMMIT=71108ea48c42f51936f506419ee3b863e7dc19ed", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=61d8e7f0ff604dda5bdb5c7b8c0b2558d35aa33f", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=55a0e166fb4e2d46dd53214fe5c12743afb392db", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
