@@ -36,7 +36,7 @@ set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/
 set "VAIN_ROOT=%ProgramData%\Vain"
 set "VAIN_STAGING_ROOT=%VAIN_ROOT%\Staging"
 set "ASSET_DIR=%VAIN_ROOT%\Assets"
-for /f %%G in ('powershell.exe -NoLogo -NoProfile -Command "[Guid]::NewGuid().ToString('N')" ') do set "VAIN_STAGE_ID=%%G"
+for /f %%G in ('powershell.exe -NoLogo -NoProfile -Command "[Guid]::NewGuid().ToString('N')"') do set "VAIN_STAGE_ID=%%G"
 if not defined VAIN_STAGE_ID (
     echo [ERROR] Could not generate a unique VAIN staging identifier.
     goto :VAIN_FAIL
@@ -83,14 +83,12 @@ echo ============================================================
 :: Stage fresh immutable assets and profiles away from the live cache.
 echo.
 echo [1/18] Downloading and verifying VAIN assets and all 13 source profiles...
-if not exist "%ASSET_DIR%" md "%ASSET_DIR%" >nul 2>&1
+:: Create isolated ProgramData directories before downloading or executing any helper.
+:: Runtime assets are read/execute for Users but writable only by Administrators/SYSTEM.
+:: Temporary downloads and staging are accessible only to Administrators/SYSTEM.
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $admin=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'); $system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18'); $users=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-545'); function Set-VainDirectoryAcl([string]$path,[bool]$allowUsersRead){ if(Test-Path -LiteralPath $path){$item=Get-Item -LiteralPath $path -Force -ErrorAction Stop; if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw ('Refusing reparse-point directory: '+$path)}; if(-not $item.PSIsContainer){throw ('Expected a directory: '+$path)} } else {New-Item -Path $path -ItemType Directory -Force -ErrorAction Stop | Out-Null}; $acl=Get-Acl -LiteralPath $path -ErrorAction Stop; $acl.SetAccessRuleProtection($true,$false); foreach($entry in @($acl.Access)){[void]$acl.RemoveAccessRuleSpecific($entry)}; $acl.SetOwner($admin); $inherit=[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit; foreach($sid in @($admin,$system)){ $rule=[Security.AccessControl.FileSystemAccessRule]::new($sid,[Security.AccessControl.FileSystemRights]::FullControl,$inherit,[Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow); [void]$acl.AddAccessRule($rule) }; if($allowUsersRead){$rule=[Security.AccessControl.FileSystemAccessRule]::new($users,[Security.AccessControl.FileSystemRights]::ReadAndExecute,$inherit,[Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow);[void]$acl.AddAccessRule($rule)}; Set-Acl -LiteralPath $path -AclObject $acl -ErrorAction Stop; $check=Get-Acl -LiteralPath $path -ErrorAction Stop; if($check.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $admin.Value){throw ('Unexpected directory owner: '+$path)}; foreach($entry in @($check.Access)){ $sid=$entry.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value; $allowed=@($admin.Value,$system.Value); if($allowUsersRead){$allowed+= $users.Value}; if($sid -notin $allowed -or $entry.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow){throw ('Unexpected ACL entry on '+$path+': '+$entry.IdentityReference)} } }; Set-VainDirectoryAcl $env:VAIN_ROOT $true; Set-VainDirectoryAcl $env:ASSET_DIR $true; Set-VainDirectoryAcl $env:VAIN_STAGING_ROOT $false; Set-VainDirectoryAcl $env:ASSET_STAGE_DIR $false; Write-Host 'Protected VAIN assets (Administrators/SYSTEM write, Users read/execute) and unique staging directory (Administrators/SYSTEM only).'"
 if errorlevel 1 (
-    echo [ERROR] Could not create the VAIN asset directory.
-    goto :VAIN_FAIL
-)
-if not exist "%ASSET_STAGE_DIR%" md "%ASSET_STAGE_DIR%" >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Could not create the temporary VAIN staging directory.
+    echo [ERROR] Could not create or secure the VAIN assets and staging directories.
     goto :VAIN_FAIL
 )
 if not exist "%VAIN_PROFILE_STAGE_DIR%" md "%VAIN_PROFILE_STAGE_DIR%" >nul 2>&1
