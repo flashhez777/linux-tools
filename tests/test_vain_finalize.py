@@ -262,6 +262,12 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Sysnative\\reg.exe", self.config)
         self.assertIn("The normalized power-plan hive failed its post-write validation.", self.config)
 
+    def test_power_plan_normalization_validates_imported_ac_dc_indexes_against_local_setting_definitions(self):
+        for token in ("PossibleSettingValues", "ValueMin", "ValueMax", "ValueIncrement", "VainPowerPlanRemovedIndexes", "SettingDefinition"):
+            self.assertIn(token, self.config)
+        self.assertIn("-SettingDefinition $settingDefinition", self.config)
+        self.assertIn("removed invalid AC/DC index", self.config)
+
     def test_power_plan_normalization_never_requests_write_access_to_imported_source_hive(self):
         self.assertIn("$sourceRoot = $baseKey.OpenSubKey($sourceHiveName,$false)", self.config)
         self.assertIn("$destinationRoot = $destinationBaseKey.CreateSubKey($destinationHiveSubKey)", self.config)
@@ -554,8 +560,9 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_gaming_cpu_policy_is_ac_only_and_preserves_minimum_and_core_parking(self):
         for token in ("PERFBOOSTMODE", "PERFEPP", "PROCTHROTTLEMAX", "Get-VainGamingPowerSnapshot", "Invoke-VainGamingCpuPolicy", "Restore-VainGamingCpuPolicy", "/setacvalueindex"):
             self.assertIn(token, self.gaming)
-        for token in ("PROCTHROTTLEMIN", "CPMinCores", "CPMaxCores", "/setdcvalueindex"):
+        for token in ("PROCTHROTTLEMIN", "0cc5b647-c1df-4637-891a-dec35c318583", "ea062031-0e34-4ff1-9b6d-eb1059334028", "/setdcvalueindex"):
             self.assertNotIn(token, self.gaming)
+        self.assertIn("CPMinCores/CPMaxCores are preserved", self.gaming)
 
     def test_snap_is_actually_disabled_and_hags_is_off(self):
         values = self._gaming_json_block()
