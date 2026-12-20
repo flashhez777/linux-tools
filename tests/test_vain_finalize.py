@@ -381,7 +381,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("if ($vainCandidates.Count -eq 1)", self.config)
         self.assertIn("$activeVainCandidates = @($vainCandidates | Where-Object { $_.Guid -eq $previousActiveGuid })", self.config)
         self.assertIn("Multiple previous VAIN plans found; preserving them", self.config)
-        self.assertIn("Existing Balanced, OEM and unrelated custom power schemes were preserved.", self.config)
+        self.assertIn("Balanced, OEM and unrelated custom power schemes were preserved.", self.config)
 
     def test_power_plan_failure_restores_previous_active_scheme_and_removes_only_new_guid(self):
         self.assertIn("if ($importAttempted -and $powerGuid)", self.config)
@@ -396,7 +396,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Is64BitProcess", self.config)
         self.assertIn("'Sysnative\\powercfg.exe'", self.config)
         self.assertIn("'Vain\\PowerPlanImports'", self.config)
-        self.assertIn("[IO.File]::WriteAllBytes($powerPlanImportFile, $powerPlanBytes)", self.config)
+        self.assertIn("[IO.File]::WriteAllBytes($powerPlanImportFile,$powerPlanBytes)", self.config)
         self.assertIn("$stagedSha1 -ne $expectedPowerPlanGitSha1", self.config)
         self.assertIn("$powerCfgPath /import $powerPlanImportFile $powerGuid", self.config)
 
@@ -690,11 +690,10 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIsNotNone(match, f"Missing {variable} JSON block")
         return json.loads(match.group(1))
 
-    def test_user_reported_vain_guid_is_an_explicit_resolver_candidate(self):
+    def test_user_reported_vain_guid_is_a_known_legacy_candidate(self):
+        self.assertIn("$knownVainGuids = @(", self.config)
         self.assertIn("e38432d7-2317-4218-8bd1-c13df3d06007", self.config)
-        self.assertIn("[string[]]$KnownGuids = @()", self.config)
-        self.assertIn("explicitly identified prior VAIN scheme GUID", self.config)
-        self.assertIn("-KnownGuids $knownVainGuids", self.config)
+        self.assertIn("$knownVainGuids -contains $_.Guid", self.config)
 
     def test_kernel_tuning_preserves_kernel_policy_and_avoids_private_memory_writes(self):
         for token in ("No processor power", "No BCD timer settings", "No private kernel symbols", "static interrupt-affinity masks are written"):
@@ -818,7 +817,7 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_no_vain_v14_power_plan_is_downloaded_or_installed_as_canonical(self):
         self.assertIn("Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("/changename $powerGuid 'VAIN Playbook'", self.config)
-        self.assertIn("legacy VAIN V14 display name", self.config)
+        self.assertIn("'VAINV14'", self.config)
 
     def test_dynamic_timer_resolution_is_calibrated_and_foreground_game_ac_gated(self):
         for token in ("ZwQueryTimerResolution", "ZwSetTimerResolution", "GetForegroundWindow", "GetSystemPowerStatus", "Sleep(1)", "timer-calibration.json", "timer-calibration.csv", "Get-TimerIdentity", "CalibrateOnly", "WaitOne(500)", "Wait-VainAcPower"):
