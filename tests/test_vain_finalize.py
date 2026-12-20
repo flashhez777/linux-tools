@@ -197,6 +197,12 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("Remove-VainOwnedPath -LiteralPath (Join-Path $connectivityRoot 'state.json')", self.cleanup)
         self.assertNotIn("state.restored-*.json", self.cleanup)
 
+    def test_unified_apply_preserves_snapshots_required_by_the_restore_menu(self):
+        self.assertNotIn("-PurgeRollbackState", self.bat)
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CLEANUP_HELPER%" -AssetDirectory "%ASSET_DIR%"', self.bat)
+        self.assertIn("rollback snapshots were preserved for Restore", self.bat)
+        self.assertIn("gaming and connectivity snapshots", self.readme)
+
     def test_finalizer_invokes_cleanup_helper_on_all_exit_paths_and_hash_pins_it(self):
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=", self.bat)
         self.assertIn("Remove-VainSetupArtifacts.ps1", self.bat)
