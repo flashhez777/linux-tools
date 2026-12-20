@@ -835,7 +835,7 @@ if (Test-Path -LiteralPath $powerPlan) {
 
         # Give dynamically-assigned plans a stable ASCII display name so future
         # runs can identify the VAIN scheme even if the marker file is removed.
-        $renameOutput = @(& $powerCfgPath /changename $powerGuid 'VAIN V14' 2>&1)
+        $renameOutput = @(& $powerCfgPath /changename $powerGuid 'VAIN Playbook' 2>&1)
         $renameExitCode = $LASTEXITCODE
         if ($renameExitCode -ne 0) {
             Write-Warning ("Could not set the VAIN power-plan display name (GUID {0}): {1}" -f $powerGuid,($renameOutput -join ' '))
