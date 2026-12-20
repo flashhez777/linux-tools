@@ -151,7 +151,8 @@ class VainFinalizeContractTests(unittest.TestCase):
             self.assertIn(name, self.bat)
             self.assertIn(name, self.profile_verify)
         self.assertIn("Verified all {0} VAIN Playbook profiles", self.profile_verify)
-        self.assertIn("Git blob SHA-1", self.profile_verify)
+        self.assertIn("[Security.Cryptography.SHA1]::Create()", self.profile_verify)
+        self.assertIn("blob {0}", self.profile_verify)
 
     def test_power_plan_import_exports_existing_plan_and_preserves_other_schemes(self):
         self.assertIn("/export $powerPlanBackup $powerGuid", self.config)
