@@ -20,6 +20,10 @@ on:
       - "Executables/Inspect-VainKernelSymbols.js"
       - "Executables/Disable-VainConnectivity.ps1"
       - "Executables/Verify-VainPlaybookProfiles.ps1"
+      - "Executables/Verify-VainAssets.ps1"
+      - "Executables/Install-VainCommonApps.ps1"
+      - "Executables/Apply-VainUserPicture.ps1"
+      - "Executables/SetFileTypeAssociation.ps1"
       - ".github/workflows/windows-update-disable-ci.yml"
   push:
     branches: ["**"]
@@ -40,6 +44,10 @@ on:
       - "Executables/Inspect-VainKernelSymbols.js"
       - "Executables/Disable-VainConnectivity.ps1"
       - "Executables/Verify-VainPlaybookProfiles.ps1"
+      - "Executables/Verify-VainAssets.ps1"
+      - "Executables/Install-VainCommonApps.ps1"
+      - "Executables/Apply-VainUserPicture.ps1"
+      - "Executables/SetFileTypeAssociation.ps1"
       - ".github/workflows/windows-update-disable-ci.yml"
 
 permissions:
