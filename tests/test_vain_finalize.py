@@ -537,7 +537,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         background = [x for x in rules if x["Name"] == "ThreadDirector" and int(x["Data"]) == 3]
         self.assertEqual(len(games), 34)
         self.assertEqual(len(background), 17)
-        self.assertIn("CreateSubKey('Software\\VainGovernor\\ThreadDirector')", self.gaming)
+        self.assertIn("Ensure-RegKey 'HKCU\\Software\\VainGovernor\\ThreadDirector'", self.gaming)
         self.assertIn("Registry kind read-back mismatch", self.gaming)
         self.assertIn("Registry value read-back did not match", self.gaming)
         self.assertIn("ToUInt32([long]$Data)", self.gaming)
@@ -546,6 +546,23 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('"HotkeyVk","Kind":"DWord","Data":44', self.gaming)
         self.assertIn('"HotkeyMods","Kind":"DWord","Data":0', self.gaming)
         self.assertIn("PrintScreenKeyForSnippingEnabled", self.gaming)
+    def test_gaming_profile_registry_paths_are_created_by_registry_provider_before_write_open(self):
+        self.assertIn("function Get-RegProviderPath", self.gaming)
+        self.assertIn("function Ensure-RegKey", self.gaming)
+        self.assertIn("New-Item -Path $providerPath -Force -ErrorAction Stop", self.gaming)
+        self.assertIn("$base.OpenSubKey($p.SubKey,$true)", self.gaming)
+        self.assertNotIn("$base.CreateSubKey($p.SubKey)", self.gaming)
+        self.assertIn("Ensure-RegKey $Path", self.gaming)
+
+    def test_gaming_profile_state_metadata_supports_new_and_legacy_state_objects(self):
+        self.assertIn("function Set-StateProperty", self.gaming)
+        self.assertIn("AppliedAt=$null", self.gaming)
+        self.assertIn("Warnings=0", self.gaming)
+        self.assertIn("Set-StateProperty -State $state -Name 'AppliedAt'", self.gaming)
+        self.assertIn("Set-StateProperty -State $state -Name 'Warnings'", self.gaming)
+        self.assertNotIn("$state.AppliedAt=", self.gaming)
+        self.assertNotIn("$state.Warnings=", self.gaming)
+
     def test_hyperv_vbs_credential_guard_and_security_settings_are_preserved(self):
         for token in ("Set-Bcd", "Disable-WindowsOptionalFeature", "hypervisorlaunchtype", "vsmlaunchtype", "DeviceGuard", "CredentialGuard", "LsaCfgFlags"):
             self.assertNotIn(token, self.gaming)
