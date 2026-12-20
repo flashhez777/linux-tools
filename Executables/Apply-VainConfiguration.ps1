@@ -462,7 +462,8 @@ function Get-VainPowerSchemeEntries {
         $schemeName = $suffix -replace '^\(', '' -replace '\)\s*\*?\s*$', ''
         $schemeName = $schemeName.Trim()
         $normalizedName = [regex]::Replace($schemeName,'[^A-Za-z0-9\u039B]','').ToUpperInvariant()
-        $isVain = $normalizedName -in @('VAIN','VAINV14','VΛIN','VΛINV14')
+        $lambdaCharacter = [string][char]0x039B
+        $isVain = $normalizedName -in @('VAIN','VAINV14',('V' + $lambdaCharacter + 'IN'),('V' + $lambdaCharacter + 'INV14'))
         $entries += [pscustomobject]@{
             Guid = $guid
             Name = $schemeName
@@ -509,8 +510,8 @@ function Invoke-VainPowerSchemeImport {
     $listExitCode = 0
     $afterGuids = @()
     $createdGuids = @()
-    for ($attempt = 0; $attempt -lt 3; $attempt++) {
-        if ($attempt -gt 0) { Start-Sleep -Milliseconds 350 }
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        if ($attempt -gt 0) { Start-Sleep -Milliseconds 500 }
         $listOutput = @(& $PowerCfgPath /list 2>&1)
         $listExitCode = $LASTEXITCODE
         if ($listExitCode -ne 0) {
@@ -532,8 +533,8 @@ function Invoke-VainPowerSchemeImport {
             throw ("powercfg /import without an explicit GUID failed (exit {0}). File='{1}'; exists={2}; bytes={3}. Native output: {4}. Initial output: {5}" -f $fallbackExitCode,$FilePath,$fileExists,$fileLength,($fallbackOutput -join ' '),($primaryOutput -join ' '))
         }
 
-        for ($attempt = 0; $attempt -lt 3; $attempt++) {
-            if ($attempt -gt 0) { Start-Sleep -Milliseconds 350 }
+        for ($attempt = 0; $attempt -lt 5; $attempt++) {
+            if ($attempt -gt 0) { Start-Sleep -Milliseconds 500 }
             $listOutput = @(& $PowerCfgPath /list 2>&1)
             $listExitCode = $LASTEXITCODE
             if ($listExitCode -ne 0) {
@@ -744,13 +745,21 @@ if (Test-Path -LiteralPath $powerPlan) {
             throw ("Could not capture power schemes before VAIN import (exit {0}): {1}" -f $beforeImportExitCode,($schemesBeforeImport -join ' '))
         }
         $schemeGuidsBeforeImport = @(Get-VainPowerSchemeGuids -Lines $schemesBeforeImport)
-        if ($existingVainGuid -and $schemeGuidsBeforeImport -contains $existingVainGuid) {
+        if ($existingVainGuid -and ($schemeGuidsBeforeImport -contains $existingVainGuid)) {
             throw ("The previous VAIN power scheme {0} is still present after the delete command; refusing to create a duplicate." -f $existingVainGuid)
         }
 
         $importResult = Invoke-VainPowerSchemeImport -PowerCfgPath $powerCfgPath -FilePath $powerPlanImportFile -RequestedGuid $requestedPowerGuid -ExistingGuids $schemeGuidsBeforeImport
         $powerGuid = [string]$importResult.Guid
         $createdPowerGuids = @($importResult.CreatedGuids)
+
+        # Give dynamically-assigned plans a stable ASCII display name so future
+        # runs can identify the VAIN scheme even if the marker file is removed.
+        $renameOutput = @(& $powerCfgPath /changename $powerGuid 'VAIN V14' 2>&1)
+        $renameExitCode = $LASTEXITCODE
+        if ($renameExitCode -ne 0) {
+            Write-Warning ("Could not set the VAIN power-plan display name (GUID {0}): {1}" -f $powerGuid,($renameOutput -join ' '))
+        }
 
         # Query the complete imported scheme before activating it. This confirms
         # that powercfg can enumerate its setting tree, not merely its GUID.
@@ -807,7 +816,7 @@ if (Test-Path -LiteralPath $powerPlan) {
                                 break
                             }
                         }
-                        if ($activeNowGuid -eq $createdGuid -and $rollbackActiveGuid -and $currentGuids -contains $rollbackActiveGuid) {
+                        if ($activeNowGuid -eq $createdGuid -and $rollbackActiveGuid -and ($currentGuids -contains $rollbackActiveGuid)) {
                             $switchBack = @(& $powerCfgPath /setactive $rollbackActiveGuid 2>&1)
                             if ($LASTEXITCODE -ne 0) {
                                 Write-Warning ("Could not switch away from newly-created scheme {0}: {1}" -f $createdGuid,($switchBack -join ' '))
