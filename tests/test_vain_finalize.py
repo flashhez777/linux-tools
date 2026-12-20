@@ -267,6 +267,12 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$regExe unload", self.config)
         self.assertIn("Sysnative\\reg.exe", self.config)
         self.assertIn("The normalized power-plan hive failed its post-write validation.", self.config)
+    def test_power_plan_normalization_validates_imported_ac_dc_indexes_against_local_setting_definitions(self):
+        for token in ("PossibleSettingValues", "ValueMin", "ValueMax", "ValueIncrement", "VainPowerPlanRemovedIndexes", "SettingDefinition"):
+            self.assertIn(token, self.config)
+        self.assertIn("-SettingDefinition $settingDefinition", self.config)
+        self.assertIn("removed {2} invalid AC/DC index(es)", self.config)
+
     def test_power_plan_normalization_never_requests_write_access_to_imported_source_hive(self):
         self.assertIn("$sourceRoot = $baseKey.OpenSubKey($sourceHiveName,$false)", self.config)
         self.assertIn("$destinationRoot = $destinationBaseKey.CreateSubKey($destinationHiveSubKey)", self.config)
@@ -531,24 +537,48 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('"HotkeyVk","Kind":"DWord","Data":44', self.gaming)
         self.assertIn('"HotkeyMods","Kind":"DWord","Data":0', self.gaming)
         self.assertIn("PrintScreenKeyForSnippingEnabled", self.gaming)
-    def test_hyperv_vbs_credential_guard_and_security_settings_are_preserved(self):
-        for token in ("Set-Bcd", "Disable-WindowsOptionalFeature", "hypervisorlaunchtype", "vsmlaunchtype", "DeviceGuard", "CredentialGuard", "LsaCfgFlags"):
-            self.assertNotIn(token, self.gaming)
-        self.assertIn("Hyper-V/VBS", self.gaming)
+    def test_hyperv_vbs_and_credential_guard_optout_is_explicit_and_reversible(self):
+        for token in ("-DisableHyperV", "Get-VainHypervisorSnapshot", "Disable-WindowsOptionalFeature", "hypervisorlaunchtype", "vsmlaunchtype", "DeviceGuard", "LsaCfgFlags", "Restore-VainHypervisor"):
+            self.assertIn(token, self.gaming)
+        for feature in ("Microsoft-Hyper-V-All", "VirtualMachinePlatform", "HypervisorPlatform", "Containers-DisposableClientVM"):
+            self.assertIn(feature, self.gaming)
+        self.assertIn("-DisableHyperV -DisableWindowsSearch -ForceGamingCpuPolicy", self.bat)
     def test_animation_and_snap_preferences_are_reversible_without_dwm_kernel_overrides(self):
         for token in ("DisallowAnimations", "TurnOffSPIAnimations", "EnableFirstLogonAnimation", "MinAnimate", "UserPreferencesMask", "EnableAeroPeek", "WindowArrangementActive", "SnapAssist", "EnableSnapAssistFlyout", "EnableSnapBar", "EnableTaskGroups", "DisallowShaking"):
             self.assertIn(token, self.gaming)
         self.assertNotIn("OverlayTestMode", self.gaming)
         self.assertNotIn("DisableIndependentFlip", self.gaming)
         self.assertNotIn("DisableProjectedShadowsRendering", self.gaming)
-    def test_game_mode_is_enabled_while_hags_fso_heap_and_scaling_are_preserved(self):
+    def test_game_mode_and_hags_disable_are_reversible_while_per_app_items_stay_unforced(self):
         self.assertIn('"AutoGameModeEnabled","Kind":"DWord","Data":1', self.gaming)
         self.assertIn('"AllowAutoGameMode","Kind":"DWord","Data":1', self.gaming)
-        for token in ("HwSchMode", "GameDVR_FSEBehavior", "GameDVR_FSEBehaviorMode", "Segment Heap", "DpiValue", "Fullscreen Optimizations"):
+        values = self._gaming_json_block()
+        hags = [x for x in values if x["Name"] == "HwSchMode"]
+        self.assertEqual(len(hags), 1)
+        self.assertEqual(int(hags[0]["Data"]), 1)
+        for token in ("GameDVR_FSEBehavior", "GameDVR_FSEBehaviorMode", "Segment Heap", "DpiValue", "Fullscreen Optimizations"):
             self.assertNotIn(token, self.gaming)
-    def test_search_accessibility_notifications_and_security_services_are_preserved(self):
-        for token in ("WSearch", "StickyKeys", "Keyboard Response", "ToggleKeys", "MouseKeys", "ColorFiltering", "AccessibilityMonoMixState", "ToastEnabled", "DisableSearch", "Set-Service"):
+    def test_windows_search_can_be_disabled_with_service_state_rollback(self):
+        for token in ("-DisableWindowsSearch", "Get-VainWindowsSearchSnapshot", "Disable-VainWindowsSearch", "Restore-VainWindowsSearch", "WSearch", "DelayedAutoStart"):
+            self.assertIn(token, self.gaming)
+        for token in ("StickyKeys", "Keyboard Response", "ToggleKeys", "MouseKeys", "ColorFiltering", "AccessibilityMonoMixState"):
             self.assertNotIn(token, self.gaming)
+    def test_gaming_cpu_policy_is_ac_only_and_preserves_minimum_and_core_parking(self):
+        for token in ("PERFBOOSTMODE", "PERFEPP", "PROCTHROTTLEMAX", "Get-VainGamingPowerSnapshot", "Invoke-VainGamingCpuPolicy", "Restore-VainGamingCpuPolicy", "/setacvalueindex"):
+            self.assertIn(token, self.gaming)
+        for token in ("PROCTHROTTLEMIN", "0cc5b647-c1df-4637-891a-dec35c318583", "ea062031-0e34-4ff1-9b6d-eb1059334028", "/setdcvalueindex"):
+            self.assertNotIn(token, self.gaming)
+        self.assertIn("CPMinCores/CPMaxCores are preserved", self.gaming)
+
+    def test_snap_is_actually_disabled_and_hags_is_off(self):
+        values = self._gaming_json_block()
+        arrangement = [x for x in values if x["Name"] == "WindowArrangementActive"]
+        self.assertEqual(len(arrangement), 1)
+        self.assertEqual(str(arrangement[0]["Data"]), "0")
+        hags = [x for x in values if x["Name"] == "HwSchMode"]
+        self.assertEqual(len(hags), 1)
+        self.assertEqual(int(hags[0]["Data"]), 1)
+
     def test_network_driver_settings_and_irq_affinity_are_not_changed_by_gaming_profile(self):
         for token in ("Set-NetAdapterRss", "Set-NetAdapterAdvancedProperty", "*InterruptModeration", "AssignmentSetOverride", "SetValue('DevicePolicy'"):
             self.assertNotIn(token, self.gaming)
