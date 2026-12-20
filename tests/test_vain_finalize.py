@@ -360,6 +360,38 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("Audiosrv", self.connectivity)
         self.assertNotIn("USB Root Hub", self.connectivity)
 
+    def test_optional_peripheral_lockdown_includes_smart_cards_rdp_vm_integration_and_display_audio(self):
+        for token in ("SmartCardReader", "Smart Card", "Intel.*Display Audio", "Remote Desktop", "RemoteFX", "Hyper-V.*Integration", r"\bBTH"):
+            self.assertIn(token, self.connectivity)
+        for category in ("Smart Card Reader", "Remote Desktop / RDP", "Hyper-V Integration", "Intel Display Audio"):
+            self.assertIn(category, self.connectivity)
+
+    def test_optional_service_lockdown_includes_smart_card_rdp_and_all_vmic_services(self):
+        for service in ("SCardSvr", "ScDeviceEnum", "SCPolicySvc", "TermService", "SessionEnv", "UmRdpService"):
+            self.assertIn(service, self.connectivity)
+        self.assertIn("$isVmicService", self.connectivity)
+
+    def test_critical_kernel_drivers_and_windows_security_remain_enabled(self):
+        for driver in ("acpipagr", "acpidev", "acpipmi", "acpitime", "acpiex", "wmiacpi", "mmcss", "dptf_acp", "dptf_cpu", "esif_if", "heci", "cmbatt", "battc", "ucmucsiacpiclient", "compositebus", "umbus", "vid", "ndisvirtualbus"):
+            self.assertIn(driver, self.connectivity.lower())
+        self.assertIn("Preserving platform-critical kernel drivers", self.connectivity)
+        self.assertNotIn("Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled $false", self.connectivity)
+        self.assertNotIn("Set-Service -Name 'MpsSvc'", self.connectivity)
+
+    def test_network_policy_uses_dhcp_adguard_dns_disables_netbios_and_restores_state(self):
+        for token in ("94.140.14.14", "94.140.14.15", "Method 'EnableDHCP'", "SetDNSServerSearchOrder", "TcpipNetbiosOptions = [uint32]2", "RegisterThisConnectionsAddress $true", "UseSuffixWhenRegistering $true"):
+            self.assertIn(token, self.connectivity)
+        self.assertIn("NetworkAdapters", self.connectivity)
+        self.assertIn("SetTcpipNetbios", self.connectivity)
+
+    def test_sleep_and_hibernation_disablement_is_state_backed_and_reversible(self):
+        for token in ("powercfg.exe /hibernate off", "SUB_SLEEP", "STANDBYIDLE", "PowerSettings", "powercfg.exe /hibernate on"):
+            self.assertIn(token, self.connectivity)
+
+    def test_network_snapshot_is_persisted_before_network_and_device_changes(self):
+        self.assertLess(self.connectivity.index("Save-VainConnectivityState -State $state"), self.connectivity.index("Set-DnsClientServerAddress"))
+        self.assertLess(self.connectivity.index("Save-VainConnectivityState -State $state"), self.connectivity.index("Disable-PnpDevice -InstanceId $device.InstanceId"))
+
     def test_connectivity_restore_captures_all_peripheral_devices(self):
         self.assertIn("Get-PnpDevice -ErrorAction SilentlyContinue", self.connectivity)
         self.assertIn("Category = $category", self.connectivity)
