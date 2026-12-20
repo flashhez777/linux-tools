@@ -5,7 +5,7 @@ title Flash VAIN - Unified Native Setup
 
 :: One AME-style guided entry point implemented entirely in native Batch/PowerShell.
 :: Apply retains the verified 18-stage VAIN finalizer; Restore runs snapshot-backed helpers.
-:: The compatibility filename Flash-Vain-MaxPerformance.bat forwards here.
+:: Flash-Vain-MaxPerformance.bat remains a compatibility forwarder.
 
 :: Accept explicit actions so the selected operation survives UAC relaunch.
 set "VAIN_ACTION="
@@ -71,59 +71,7 @@ if /i "%VAIN_ACTION%"=="RESTORE" goto :VAIN_RESTORE
 for /f %%G in ('powershell.exe -NoLogo -NoProfile -Command "[Guid]::NewGuid().ToString()"') do set "VAIN_STAGE_ID=%%G"
 if not defined VAIN_STAGE_ID (
     echo [ERROR] Could not generate a unique VAIN staging identifier.
-    goto :VAIN_RESTORE
-echo.
-echo ============================================================
-echo  RESTORE SAVED VAIN SETTINGS
-echo ============================================================
-echo.
-echo [INFO] Restoring the gaming profile and connectivity snapshot independently.
-echo [INFO] The second restore is attempted even when the first reports an error.
-set "VAIN_RESTORE_FAILED=0"
-set "VAIN_GAMING_RESTORE_HELPER=%GAMING_PROFILE_HELPER%"
-set "VAIN_CONNECTIVITY_RESTORE_HELPER=%CONNECTIVITY_HELPER%"
-if not exist "%VAIN_GAMING_RESTORE_HELPER%" set "VAIN_GAMING_RESTORE_HELPER=%~dp0Executables\Apply-VainGamingProfile.ps1"
-if not exist "%VAIN_CONNECTIVITY_RESTORE_HELPER%" set "VAIN_CONNECTIVITY_RESTORE_HELPER=%~dp0Executables\Disable-VainConnectivity.ps1"
-
-if exist "%VAIN_GAMING_RESTORE_HELPER%" (
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_GAMING_RESTORE_HELPER%" -Restore
-    if errorlevel 1 (
-        echo [WARNING] Gaming-profile restore failed; its snapshot was retained where possible.
-        set "VAIN_RESTORE_FAILED=1"
-    )
-) else (
-    echo [ERROR] Apply-VainGamingProfile.ps1 is missing from both the runtime cache and the adjacent Executables folder.
-    set "VAIN_RESTORE_FAILED=1"
-)
-
-if exist "%VAIN_CONNECTIVITY_RESTORE_HELPER%" (
-    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_CONNECTIVITY_RESTORE_HELPER%" -Restore
-    if errorlevel 1 (
-        echo [WARNING] Connectivity restore failed; its snapshot was retained for another attempt.
-        set "VAIN_RESTORE_FAILED=1"
-    )
-) else (
-    echo [ERROR] Disable-VainConnectivity.ps1 is missing from both the runtime cache and the adjacent Executables folder.
-    set "VAIN_RESTORE_FAILED=1"
-)
-
-if "%VAIN_RESTORE_FAILED%"=="0" (
-    echo [DONE] Both snapshot-backed restore operations reported success.
-    set "VAIN_EXIT_CODE=0"
-) else (
-    echo [WARNING] One or more restore operations failed. Keep the saved state files and review the errors above.
-    set "VAIN_EXIT_CODE=1"
-)
-echo [INFO] This restores only saved gaming and connectivity state.
-echo [INFO] It does not uninstall applications or reverse every general Windows, OEM, file-association or power-plan change.
-pause
-goto :VAIN_EXIT
-
-:VAIN_EXIT
-if not defined VAIN_EXIT_CODE set "VAIN_EXIT_CODE=0"
-endlocal & exit /b %VAIN_EXIT_CODE%
-
-:VAIN_FAIL
+    goto :VAIN_FAIL
 )
 set "ASSET_STAGE_DIR=%VAIN_STAGING_ROOT%\Vain-12-Finalize-%VAIN_STAGE_ID%"
 set "ASSET_VERIFY_HELPER=%ASSET_DIR%\Verify-VainAssets.ps1"
@@ -476,6 +424,59 @@ if "%VAIN_WARNINGS%"=="0" (
     set "VAIN_EXIT_CODE=2"
 )
 goto :VAIN_CLEANUP
+
+
+:VAIN_RESTORE
+echo.
+echo ============================================================
+echo  RESTORE SAVED VAIN SETTINGS
+echo ============================================================
+echo.
+echo [INFO] Restoring the gaming profile and connectivity snapshot independently.
+echo [INFO] The second restore is attempted even when the first reports an error.
+set "VAIN_RESTORE_FAILED=0"
+set "VAIN_GAMING_RESTORE_HELPER=%GAMING_PROFILE_HELPER%"
+set "VAIN_CONNECTIVITY_RESTORE_HELPER=%CONNECTIVITY_HELPER%"
+if not exist "%VAIN_GAMING_RESTORE_HELPER%" set "VAIN_GAMING_RESTORE_HELPER=%~dp0Executables\Apply-VainGamingProfile.ps1"
+if not exist "%VAIN_CONNECTIVITY_RESTORE_HELPER%" set "VAIN_CONNECTIVITY_RESTORE_HELPER=%~dp0Executables\Disable-VainConnectivity.ps1"
+
+if exist "%VAIN_GAMING_RESTORE_HELPER%" (
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_GAMING_RESTORE_HELPER%" -Restore
+    if errorlevel 1 (
+        echo [WARNING] Gaming-profile restore failed; its snapshot was retained where possible.
+        set "VAIN_RESTORE_FAILED=1"
+    )
+) else (
+    echo [ERROR] Apply-VainGamingProfile.ps1 is missing from both the runtime cache and the adjacent Executables folder.
+    set "VAIN_RESTORE_FAILED=1"
+)
+
+if exist "%VAIN_CONNECTIVITY_RESTORE_HELPER%" (
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_CONNECTIVITY_RESTORE_HELPER%" -Restore
+    if errorlevel 1 (
+        echo [WARNING] Connectivity restore failed; its snapshot was retained for another attempt.
+        set "VAIN_RESTORE_FAILED=1"
+    )
+) else (
+    echo [ERROR] Disable-VainConnectivity.ps1 is missing from both the runtime cache and the adjacent Executables folder.
+    set "VAIN_RESTORE_FAILED=1"
+)
+
+if "%VAIN_RESTORE_FAILED%"=="0" (
+    echo [DONE] Both snapshot-backed restore operations reported success.
+    set "VAIN_EXIT_CODE=0"
+) else (
+    echo [WARNING] One or more restore operations failed. Keep the saved state files and review the errors above.
+    set "VAIN_EXIT_CODE=1"
+)
+echo [INFO] This restores only saved gaming and connectivity state.
+echo [INFO] It does not uninstall applications or reverse every general Windows, OEM, file-association or power-plan change.
+pause
+goto :VAIN_EXIT
+
+:VAIN_EXIT
+if not defined VAIN_EXIT_CODE set "VAIN_EXIT_CODE=0"
+endlocal & exit /b %VAIN_EXIT_CODE%
 
 :VAIN_FAIL
 set "VAIN_EXIT_CODE=1"
