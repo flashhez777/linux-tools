@@ -31,7 +31,7 @@ exit /b 1
 :VAIN_ADMIN
 
 set "PLAYBOOK_COMMIT=df70492bafc522c6adbfa1f077ec2e26d43cb038"
-set "ASSET_COMMIT=ce8d5e7c484ec55558b5941b5c18c98e37687982"
+set "ASSET_COMMIT=71108ea48c42f51936f506419ee3b863e7dc19ed"
 set "ASSET_BASE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/%ASSET_COMMIT%/Executables"
 set "VAIN_ROOT=%ProgramData%\Vain"
 set "VAIN_STAGING_ROOT=%VAIN_ROOT%\Staging"
@@ -44,7 +44,7 @@ if not defined VAIN_STAGE_ID (
 set "ASSET_STAGE_DIR=%VAIN_STAGING_ROOT%\Vain-12-Finalize-%VAIN_STAGE_ID%"
 set "ASSET_VERIFY_HELPER=%ASSET_DIR%\Verify-VainAssets.ps1"
 set "ASSET_VERIFY_HELPER_TEMP=%ASSET_STAGE_DIR%\Verify-VainAssets.download.ps1"
-set "ASSET_VERIFY_HELPER_GIT_SHA1=f1d2ba0ad07af234249cf53357eb5d675e32aa57"
+set "ASSET_VERIFY_HELPER_GIT_SHA1=61d8e7f0ff604dda5bdb5c7b8c0b2558d35aa33f"
 set "FTA_FILE=%ASSET_DIR%\SetFileTypeAssociation.ps1"
 set "POWERPLAN_FILE=%ASSET_DIR%\vain.pow"
 set "POWERPLAN_STAGE_FILE=%ASSET_STAGE_DIR%\vain.pow"
