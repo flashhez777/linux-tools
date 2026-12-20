@@ -120,7 +120,8 @@ pause
 goto :VAIN_EXIT
 
 :VAIN_EXIT
-endlocal & exit /b 0
+if not defined VAIN_EXIT_CODE set "VAIN_EXIT_CODE=0"
+endlocal & exit /b %VAIN_EXIT_CODE%
 
 :VAIN_FAIL
 )
