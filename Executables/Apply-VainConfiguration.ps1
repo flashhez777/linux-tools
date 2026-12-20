@@ -546,7 +546,7 @@ if (Test-Path -LiteralPath $mobSyncDisabled) {
         $mobSyncAcl = Get-Acl -LiteralPath $mobSync -ErrorAction Stop
         $mobSyncOriginalOwner = $mobSyncAcl.Owner
 
-        $takeOwnershipOutput = @(& takeown.exe /f $mobSync /a /d Y 2>&1)
+        $takeOwnershipOutput = @(& takeown.exe /f $mobSync /a 2>&1)
         if ($LASTEXITCODE -ne 0) { throw ("takeown failed: " + ($takeOwnershipOutput -join ' ')) }
 
         $grantOutput = @(& icacls.exe $mobSync /grant '*S-1-5-32-544:F' /c 2>&1)

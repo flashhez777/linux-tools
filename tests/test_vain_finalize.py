@@ -194,6 +194,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_mobsync_uses_temporary_administrators_acl_not_everyone(self):
         self.assertIn("takeown.exe /f $mobSync /a", self.config)
+        self.assertNotIn("takeown.exe /f $mobSync /a /d", self.config)
         self.assertIn("icacls.exe $mobSync /grant '*S-1-5-32-544:F'", self.config)
         self.assertIn("/setowner $mobSyncOriginalOwner", self.config)
         self.assertNotIn("S-1-1-0:F", self.config)
