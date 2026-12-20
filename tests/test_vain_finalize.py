@@ -166,7 +166,9 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_power_plan_normalization_never_requests_write_access_to_imported_source_hive(self):
         self.assertIn("$sourceRoot = $baseKey.OpenSubKey($hiveName,$false)", self.config)
-        self.assertIn("$destinationRoot = $baseKey.CreateSubKey($destinationHiveName)", self.config)
+        self.assertIn("$destinationRoot = $destinationBaseKey.CreateSubKey($destinationHiveSubKey)", self.config)
+        self.assertIn("RegistryHive]::CurrentUser", self.config)
+        self.assertIn("$destinationHivePath = 'HKCU\\' + $destinationHiveSubKey", self.config)
         self.assertIn("$regExe save $destinationHivePath $normalizedHiveFile /y", self.config)
         self.assertIn("Copy-VainPowerPlanRegistryNode -Source $sourceSetting -Destination $destinationSetting -IncludeChildren", self.config)
         self.assertNotIn("$baseKey.OpenSubKey($hiveName,$true)", self.config)
