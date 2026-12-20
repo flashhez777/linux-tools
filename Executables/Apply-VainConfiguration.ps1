@@ -120,12 +120,64 @@ function Invoke-VainRegistryValueAction {
 # imported .pow hive. Some exports carry ACLs that deny Administrators write
 # access; rebuilding into a fresh per-user temporary key avoids changing those
 # source ACLs and keeps all edits isolated to the disposable output.
+
+function Test-VainPowerSettingIndex {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][Microsoft.Win32.RegistryKey]$SettingDefinition,
+        [Parameter(Mandatory=$true)][UInt64]$Index
+    )
+
+    $possibleValues = $null
+    try {
+        $possibleValues = $SettingDefinition.OpenSubKey('PossibleSettingValues',$false)
+        if ($possibleValues) {
+            $validValues = @()
+            foreach ($possibleName in @($possibleValues.GetSubKeyNames())) {
+                try {
+                    if ($possibleName -match '^0x([0-9a-fA-F]+)$') {
+                        $validValues += [UInt64]::Parse($Matches[1],[Globalization.NumberStyles]::HexNumber)
+                    } elseif ($possibleName -match '^\d+$') {
+                        $validValues += [UInt64]::Parse($possibleName,[Globalization.NumberStyles]::Integer)
+                    }
+                } catch {}
+            }
+            if ($validValues.Count -gt 0) { return ($validValues -contains $Index) }
+        }
+    } catch {
+        return $false
+    } finally {
+        if ($possibleValues) { $possibleValues.Close() }
+    }
+
+    try {
+        $minimumRaw = $SettingDefinition.GetValue('ValueMin',$null)
+        $maximumRaw = $SettingDefinition.GetValue('ValueMax',$null)
+        $incrementRaw = $SettingDefinition.GetValue('ValueIncrement',$null)
+        $hasRange = ($null -ne $minimumRaw) -or ($null -ne $maximumRaw)
+        if (-not $hasRange) { return $true }
+
+        $minimum = if ($null -ne $minimumRaw) { [UInt64]$minimumRaw } else { [UInt64]0 }
+        $maximum = if ($null -ne $maximumRaw) { [UInt64]$maximumRaw } else { [UInt64]::MaxValue }
+        if ($Index -lt $minimum -or $Index -gt $maximum) { return $false }
+
+        if ($null -ne $incrementRaw) {
+            $increment = [UInt64]$incrementRaw
+            if ($increment -gt 0 -and (($Index - $minimum) % $increment) -ne 0) { return $false }
+        }
+        return $true
+    } catch {
+        return $false
+    }
+}
+
 function Copy-VainPowerPlanRegistryNode {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory=$true)][Microsoft.Win32.RegistryKey]$Source,
         [Parameter(Mandatory=$true)][Microsoft.Win32.RegistryKey]$Destination,
-        [switch]$IncludeChildren
+        [switch]$IncludeChildren,
+        [Microsoft.Win32.RegistryKey]$SettingDefinition
     )
 
     $normalized = 0
@@ -136,14 +188,26 @@ function Copy-VainPowerPlanRegistryNode {
             $null,
             [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
         )
-        if (($valueName -eq 'ACSettingIndex' -or $valueName -eq 'DCSettingIndex') -and
-            $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
-            if (($value -isnot [byte[]]) -or $value.Length -ne 4) {
-                throw ("{0}\{1} has a REG_BINARY index with an invalid length; expected exactly four bytes." -f $Source.Name,$valueName)
+        if ($valueName -eq 'ACSettingIndex' -or $valueName -eq 'DCSettingIndex') {
+            if ($kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+                if (($value -isnot [byte[]]) -or $value.Length -ne 4) {
+                    $script:VainPowerPlanRemovedIndexes++
+                    continue
+                }
+                $unsignedIndex = [BitConverter]::ToUInt32([byte[]]$value,0)
+                $value = [BitConverter]::ToInt32([byte[]]$value,0)
+                $kind = [Microsoft.Win32.RegistryValueKind]::DWord
+                $normalized++
+            } elseif ($kind -eq [Microsoft.Win32.RegistryValueKind]::DWord) {
+                $unsignedIndex = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$value),0)
+            } else {
+                $script:VainPowerPlanRemovedIndexes++
+                continue
             }
-            $value = [BitConverter]::ToInt32($value,0)
-            $kind = [Microsoft.Win32.RegistryValueKind]::DWord
-            $normalized++
+            if ($SettingDefinition -and -not (Test-VainPowerSettingIndex -SettingDefinition $SettingDefinition -Index $unsignedIndex)) {
+                $script:VainPowerPlanRemovedIndexes++
+                continue
+            }
         }
         try {
             $Destination.SetValue($valueName,$value,$kind)
@@ -173,7 +237,7 @@ function Copy-VainPowerPlanRegistryNode {
                 if (-not $destinationChild) {
                     throw ("Could not create normalized power-plan key '{0}\{1}'." -f $Destination.Name,$childName)
                 }
-                $normalized += [int](Copy-VainPowerPlanRegistryNode -Source $sourceChild -Destination $destinationChild -IncludeChildren)
+                $normalized += [int](Copy-VainPowerPlanRegistryNode -Source $sourceChild -Destination $destinationChild -IncludeChildren -SettingDefinition $SettingDefinition)
             } finally {
                 if ($destinationChild) { $destinationChild.Close() }
                 if ($sourceChild) { $sourceChild.Close() }
@@ -235,6 +299,16 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
     $retainedSubgroups = 0
     $retainedSettings = 0
     $normalizedIndexes = 0
+    $script:VainPowerPlanRemovedIndexes = 0
+    $preserveInheritedProcessorSettingGuids = @(
+        '0cc5b647-c1df-4637-891a-dec35c318583',
+        'ea062031-0e34-4ff1-9b6d-eb1059334028',
+        '893dee8e-2bef-41e0-89c6-b55d0929964c',
+        'be337238-0d82-4146-a960-4f3749d470c7',
+        '36687f9e-e3a5-4dbf-b1dc-15eb381c6863',
+        '8baa4a8a-14c6-4451-8e8b-14bdbd197537',
+        'bc5038f7-23e0-4960-96da-33abaf5935ec'
+    )
 
     try {
         $loadOutput = @(& $regExe load $sourceHivePath $hiveWorkingFile 2>&1)
@@ -333,6 +407,10 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
                     $retainedSubgroups++
 
                     foreach ($settingName in @($sourceGroup.GetSubKeyNames())) {
+                        if ($preserveInheritedProcessorSettingGuids -contains $settingName.ToLowerInvariant()) {
+                            $removedSettings++
+                            continue
+                        }
                         $settingDefinition = $null
                         $sourceSetting = $null
                         $destinationSetting = $null
@@ -364,7 +442,7 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
                             if (-not $destinationSetting) {
                                 throw ("Could not create normalized power-plan setting '{0}\{1}'." -f $groupName,$settingName)
                             }
-                            $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceSetting -Destination $destinationSetting -IncludeChildren)
+                            $normalizedIndexes += [int](Copy-VainPowerPlanRegistryNode -Source $sourceSetting -Destination $destinationSetting -IncludeChildren -SettingDefinition $settingDefinition)
                             $retainedSettings++
                         } finally {
                             if ($destinationSetting) { $destinationSetting.Close() }
@@ -441,6 +519,7 @@ function Invoke-VainPowerPlanCompatibilityNormalization {
         RetainedSubgroups = $retainedSubgroups
         RetainedSettings = $retainedSettings
         NormalizedIndexes = $normalizedIndexes
+        RemovedIndexes = $script:VainPowerPlanRemovedIndexes
         Length = $normalizedBytes.Length
     }
 }
@@ -715,7 +794,7 @@ if (Test-Path -LiteralPath $powerPlan) {
         Write-Host ("Power-plan source: {0}" -f $powerPlan)
         Write-Host ("Verified source copy: {0} ({1} bytes, Git blob SHA-1 {2})" -f $powerPlanVerifiedFile, $stagedBytes.Length, $stagedSha1)
         Write-Host ("Normalized import copy: {0} ({1} bytes)" -f $powerPlanImportFile, $importBytes.Length)
-        Write-Host ("Power-plan compatibility pass: removed {0} unsupported subgroup(s), removed {1} unsupported setting(s), normalized {2} AC/DC index value(s)." -f $normalization.RemovedSubgroups,$normalization.RemovedSettings,$normalization.NormalizedIndexes)
+        Write-Host ("Power-plan compatibility pass: removed {0} unsupported subgroup(s), removed {1} unsupported setting(s), removed {2} invalid AC/DC index(es), normalized {3} AC/DC index value(s)." -f $normalization.RemovedSubgroups,$normalization.RemovedSettings,$normalization.RemovedIndexes,$normalization.NormalizedIndexes)
             Write-Host ("preserved {0} Windows-managed CPU/device/interrupt subgroups" -f $preservedDefaultSubgroups)
         Write-Host ("Powercfg executable: {0}" -f $powerCfgPath)
 
