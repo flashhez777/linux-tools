@@ -10,9 +10,21 @@ This README is the repository's **single documentation hub**. The former standal
 - [Windows Update shutdown and restore profile](#windows-update-shutdown-and-restore-profile)
 - [VAIN OEM apply/revert and credits](#vain-oem-applyrevert-and-credits)
 - [FLASH Noir Windows shell preset](#flash-noir-windows-shell-preset)
+- [Documentation maintenance](#documentation-maintenance)
 - [Repository files](#repository-files)
 
 > **Profile warning:** The Windows Update enabler and shutdown profile are mutually exclusive configurations. Restore the currently active profile before applying the other. The shutdown profile intentionally suspends normal automatic security-update delivery while active; read its limitations and rollback instructions before using it.
+
+
+## Documentation Maintenance
+
+**Keep this README synchronized with every meaningful repository change.** Whenever a feature, fix, behavior change, compatibility adjustment, installer/build change, safety or rollback behavior, dependency, or supported-platform change is introduced, update the relevant README sections as part of the same change set (preferably the same pull request and commit).
+
+For each change, document the user-visible behavior and scope, affected files or components, prerequisites and supported Windows versions, important side effects or security implications, failure handling and rollback where relevant, and the correct usage or validation steps. Update the contents list when adding a new top-level section. Remove or correct obsolete instructions instead of allowing stale guidance to accumulate.
+
+Documentation must describe the implementation that actually exists. Distinguish tested behavior from static inspection or assumptions; never claim a Windows build, installation, runtime test, or hardware validation succeeded unless it was actually executed and verified. Keep external references current when they are material to the documented behavior.
+
+Before finishing a repository change, review `README.md` against the changed source, tests, scripts, installers, and release assets. A change is not documentation-complete until the README has been updated where needed and its accuracy has been checked.
 
 ## Windows Update and Insider Experimental Enabler
 
