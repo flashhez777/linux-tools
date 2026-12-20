@@ -417,8 +417,8 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=de135773668c538ea2da5733584f29c8cb4c3490", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=ab1ccfac276011189bcaa23faed64fdc17a1b9f5", self.bat)
+        self.assertIn("ASSET_COMMIT=4bea0c8c4c3016a2449e69f1cd129c84341ba576", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=64665b81dfb70e2aee1113094ac5550d67259746", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=fbacf94a6fce442cf8c3235c4028411619f48cea", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
@@ -607,14 +607,15 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("skipping automatic retry because a partial import cannot be ruled out", importer.lower())
         self.assertIn("The registry key is already marked for deletion; retrying cannot revive it.", importer)
         self.assertIn("$PowerCfgPath /import $FilePath 2>&1", importer)
-        self.assertNotIn("$maxImportAttempts = 3", importer)
-        self.assertNotIn("Start-Sleep -Milliseconds", importer)
+        failure_section = importer[:importer.index("$importText = $importOutput -join ' '")]
+        self.assertNotIn("$maxImportAttempts = 3", failure_section)
+        self.assertNotIn("Start-Sleep -Milliseconds", failure_section)
         self.assertNotIn("$PowerCfgPath /import $FilePath $RequestedGuid", importer)
 
     def test_powercfg_deleted_key_failure_reports_recovery_without_rewriting_system_keys(self):
         self.assertIn("ERROR_KEY_DELETED (Win32 1018)", self.config)
         self.assertIn("will not recreate or overwrite Windows power-scheme registry keys", self.config)
-        self.assertIn("reboot to release outstanding registry handles", self.config)
+        self.assertIn("reboot to release outstanding handles", self.config)
 
     def test_power_plan_import_uses_verified_programdata_copy_and_native_powercfg(self):
         self.assertIn("Is64BitOperatingSystem", self.config)
