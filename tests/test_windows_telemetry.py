@@ -162,5 +162,62 @@ class WindowsTelemetryContractTests(unittest.TestCase):
         self.assertIn("Tor Browser", self.readme)
 
 
+    def test_hosts_file_blocklist_is_managed_exact_and_preserves_critical_endpoints(self):
+        self.assertIn("Set-HostsTelemetryBlocklist", self.script)
+        self.assertIn("FLASH WINDOWS TELEMETRY BLOCKLIST", self.script)
+        self.assertIn("WriteAllText", self.script)
+        self.assertIn("ReadAllText", self.script)
+        block = re.search(r"\$telemetryHosts\s*=\s*@\((.*?)\n\s*\)", self.script, re.S)
+        self.assertIsNotNone(block, "The script must declare an explicit telemetry hostname list.")
+        hosts = block.group(1)
+        for endpoint in (
+            "v10.events.data.microsoft.com",
+            "v10c.events.data.microsoft.com",
+            "v10.vortex-win.data.microsoft.com",
+            "watson.telemetry.microsoft.com",
+            "oca.telemetry.microsoft.com",
+            "self.events.data.microsoft.com",
+            "functional.events.data.microsoft.com",
+        ):
+            with self.subTest(endpoint=endpoint):
+                self.assertIn(endpoint, hosts)
+        for protected in (
+            "settings-win.data.microsoft.com",
+            "login.live.com",
+            "windowsupdate.com",
+            "licensing.mp.microsoft.com",
+            "blob.core.windows.net",
+        ):
+            with self.subTest(protected=protected):
+                self.assertNotIn(protected, hosts)
+        self.assertIn("0.0.0.0", self.script)
+        self.assertIn("Clear-DnsClientCache", self.script)
+
+    def test_egress_firewall_rules_are_scoped_to_telemetry_only(self):
+        for required in (
+            "New-NetFirewallRule",
+            "Direction   = 'Outbound'",
+            "Action      = 'Block'",
+            "$ruleParameters['Service'] = $ServiceName",
+            "'DiagTrack'",
+            "'WerSvc'",
+            "CompatTelRunner.exe",
+            "DeviceCensus.exe",
+            "wsqmcons.exe",
+            "Get-NetFirewallApplicationFilter",
+            "Get-NetFirewallServiceFilter",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, self.script)
+        self.assertNotIn("Set-NetFirewallProfile", self.script)
+        self.assertNotIn("DefaultOutboundAction", self.script)
+        self.assertNotIn("-Service 'Any'", self.script)
+
+    def test_network_hardening_is_previewable_and_does_not_create_backup_state(self):
+        self.assertIn("$PSCmdlet.ShouldProcess($hostsFilePath", self.script)
+        self.assertIn("$PSCmdlet.ShouldProcess($firewallTarget", self.script)
+        self.assertIn("No backup, restore point, transcript, log file, or automatic rollback file", self.script)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
