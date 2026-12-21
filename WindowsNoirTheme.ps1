@@ -93,6 +93,29 @@ catch {
     exit 2
 }
 
+function Test-IsAdministrator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Invoke-ElevatedRelaunch {
+    param([switch]$Restore)
+
+    $hostPath = (Get-Process -Id $PID).Path
+    if ([string]::IsNullOrWhiteSpace($hostPath)) {
+        throw 'Could not determine the current PowerShell executable for elevation.'
+    }
+
+    $quotedScriptPath = '"' + $PSCommandPath.Replace('"', '""') + '"'
+    $arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File {0}' -f $quotedScriptPath
+    if ($Restore) { $arguments += ' -Restore' }
+
+    Write-Host '[INFO] FLASH Noir needs administrator access for the system logon and .DEFAULT profile. Requesting UAC elevation...' -ForegroundColor Cyan
+    $child = Start-Process -FilePath $hostPath -ArgumentList $arguments -Verb RunAs -Wait -PassThru
+    exit [int]$child.ExitCode
+}
+
 function Get-InstalledFontNames {
     $collection = New-Object System.Drawing.Text.InstalledFontCollection
     try {
@@ -218,14 +241,38 @@ function Set-NonClientFonts {
     }
 }
 
+function Get-RegistryPathParts {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $separator = $Path.IndexOf('\')
+    if ($separator -lt 1 -or $separator -eq ($Path.Length - 1)) {
+        throw "Invalid registry path '$Path'. Expected a hive and subkey."
+    }
+
+    $hiveName = $Path.Substring(0, $separator).ToUpperInvariant()
+    $subPath = $Path.Substring($separator + 1)
+    switch ($hiveName) {
+        'HKCU' { $root = [Microsoft.Win32.Registry]::CurrentUser }
+        'HKU'  { $root = [Microsoft.Win32.Registry]::Users }
+        'HKLM' { $root = [Microsoft.Win32.Registry]::LocalMachine }
+        default { throw "Unsupported registry hive '$hiveName' in path '$Path'." }
+    }
+
+    return [pscustomobject]@{
+        Hive = $hiveName
+        Root = $root
+        SubPath = $subPath
+    }
+}
+
 function Get-RegistrySnapshot {
     param(
         [string]$Path,
         [string]$Name
     )
 
-    $subPath = $Path -replace '^HKCU\\', ''
-    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($subPath, $false)
+    $parts = Get-RegistryPathParts -Path $Path
+    $key = $parts.Root.OpenSubKey($parts.SubPath, $false)
     if ($null -eq $key) {
         return [pscustomobject]@{
             Path = $Path; Name = $Name; KeyExisted = $false
@@ -273,20 +320,20 @@ function Set-RegistryValue {
         [object]$Value
     )
 
-    $subPath = $Path -replace '^HKCU\\', ''
-    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($subPath)
+    $parts = Get-RegistryPathParts -Path $Path
+    $key = $parts.Root.CreateSubKey($parts.SubPath)
     if ($null -eq $key) {
-        throw "Could not open or create HKCU\$subPath."
+        throw "Could not open or create $($parts.Hive)\$($parts.SubPath)."
     }
 
     try {
         $registryKind = [System.Enum]::Parse([Microsoft.Win32.RegistryValueKind], $Kind)
         switch ($Kind) {
-            'DWord'      { $valueToWrite = [int]$Value }
-            'QWord'      { $valueToWrite = [long]$Value }
-            'Binary'     { $valueToWrite = [byte[]]$Value }
+            'DWord'       { $valueToWrite = [int]$Value }
+            'QWord'       { $valueToWrite = [long]$Value }
+            'Binary'      { $valueToWrite = [byte[]]$Value }
             'MultiString' { $valueToWrite = [string[]]$Value }
-            default      { $valueToWrite = [string]$Value }
+            default       { $valueToWrite = [string]$Value }
         }
         $key.SetValue($Name, $valueToWrite, $registryKind)
     }
@@ -298,8 +345,8 @@ function Set-RegistryValue {
 function Remove-RegistryValue {
     param([string]$Path, [string]$Name)
 
-    $subPath = $Path -replace '^HKCU\\', ''
-    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($subPath, $true)
+    $parts = Get-RegistryPathParts -Path $Path
+    $key = $parts.Root.OpenSubKey($parts.SubPath, $true)
     if ($null -eq $key) { return }
     try {
         $key.DeleteValue($Name, $false)
@@ -444,26 +491,57 @@ function Get-ConfigurationChanges {
 
     $themePath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
     $dwmPath = 'HKCU\Software\Microsoft\Windows\DWM'
-    $colorsPath = 'HKCU\Control Panel\Colors'
+    $defaultDwmPath = 'HKU\.DEFAULT\Software\Microsoft\Windows\DWM'
 
-    # Windows 10/11 app and shell dark mode, with an opaque OLED-friendly base.
-    $changes.Add([pscustomobject]@{ Path = $themePath; Name = 'AppsUseLightTheme'; Kind = 'DWord'; Value = 0 })
-    $changes.Add([pscustomobject]@{ Path = $themePath; Name = 'SystemUsesLightTheme'; Kind = 'DWord'; Value = 0 })
-    $changes.Add([pscustomobject]@{ Path = $themePath; Name = 'EnableTransparency'; Kind = 'DWord'; Value = 0 })
-    $changes.Add([pscustomobject]@{ Path = $themePath; Name = 'ColorPrevalance'; Kind = 'DWord'; Value = 1 })
+    # AveYo's Pitch Black preset keeps shell surfaces at #000000 while retaining
+    # restrained gray interaction/accent slots for hover, links and Settings glyphs.
+    $accentPalette = [byte[]]@(
+        0xB0, 0xB2, 0xB4, 0xFF,
+        0xCC, 0xCE, 0xD0, 0xFF,
+        0x00, 0x00, 0x00, 0xFF,
+        0x90, 0x92, 0x94, 0xFF,
+        0x00, 0x00, 0x00, 0xFF,
+        0x00, 0x00, 0x00, 0xFF,
+        0x00, 0x00, 0x00, 0xFF,
+        0x00, 0x00, 0x00, 0xFF
+    )
+    $accentPaths = @(
+        'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent',
+        'HKU\.DEFAULT\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'
+    )
+    foreach ($path in $accentPaths) {
+        $changes.Add([pscustomobject]@{ Path = $path; Name = 'AccentColorMenu'; Kind = 'DWord'; Value = -16777216 })
+        $changes.Add([pscustomobject]@{ Path = $path; Name = 'StartColorMenu'; Kind = 'DWord'; Value = -16777216 })
+        $changes.Add([pscustomobject]@{ Path = $path; Name = 'AccentPalette'; Kind = 'Binary'; Value = $accentPalette })
+    }
 
-    # Use absolute OLED black for both active and inactive DWM window accents.
-    # Values are opaque AARRGGBB DWORDs represented as signed Int32 values.
-    $accentColor = -16777216        # FF000000
+    # Windows 10/11 app and system dark mode, shown accent color, and opaque shell.
+    $personalizePaths = @(
+        $themePath,
+        'HKU\.DEFAULT\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    )
+    foreach ($path in $personalizePaths) {
+        $changes.Add([pscustomobject]@{ Path = $path; Name = 'AppsUseLightTheme'; Kind = 'DWord'; Value = 0 })
+        $changes.Add([pscustomobject]@{ Path = $path; Name = 'SystemUsesLightTheme'; Kind = 'DWord'; Value = 0 })
+        $changes.Add([pscustomobject]@{ Path = $path; Name = 'ColorPrevalence'; Kind = 'DWord'; Value = 1 })
+        $changes.Add([pscustomobject]@{ Path = $path; Name = 'EnabledBlurBehind'; Kind = 'DWord'; Value = 0 })
+        $changes.Add([pscustomobject]@{ Path = $path; Name = 'EnableTransparency'; Kind = 'DWord'; Value = 0 })
+    }
+
+    # Use absolute OLED black for active and inactive DWM title bars in both
+    # the signed-in user and the system (.DEFAULT) profile.
+    $accentColor = -16777216         # FF000000
     $inactiveAccentColor = -16777216 # FF000000
-    $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorPrevalence'; Kind = 'DWord'; Value = 1 })
-    $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'AccentColor'; Kind = 'DWord'; Value = $accentColor })
-    $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'AccentColorInactive'; Kind = 'DWord'; Value = $inactiveAccentColor })
+    foreach ($path in @($dwmPath, $defaultDwmPath)) {
+        $changes.Add([pscustomobject]@{ Path = $path; Name = 'ColorPrevalence'; Kind = 'DWord'; Value = 1 })
+        $changes.Add([pscustomobject]@{ Path = $path; Name = 'AccentColor'; Kind = 'DWord'; Value = $accentColor })
+        $changes.Add([pscustomobject]@{ Path = $path; Name = 'AccentColorInactive'; Kind = 'DWord'; Value = $inactiveAccentColor })
+    }
     $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorizationColor'; Kind = 'DWord'; Value = $accentColor })
     $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorizationAfterglow'; Kind = 'DWord'; Value = $accentColor })
 
-    # Classic Win32 windows, menus, buttons, dialogs, tooltips and selection surfaces.
-    # RGB strings are also applied live through SetSysColors.
+    # AveYo's three classic interaction colors. Other managed surfaces remain
+    # black and all ordinary text remains white.
     $systemColors = [ordered]@{
         ScrollBar = '0 0 0'
         Background = '0 0 0'
@@ -478,7 +556,7 @@ function Get-ConfigurationChanges {
         ActiveBorder = '0 0 0'
         InactiveBorder = '0 0 0'
         AppWorkspace = '0 0 0'
-        Hilight = '0 0 0'
+        Hilight = '84 86 88'
         HilightText = '255 255 255'
         BtnFace = '0 0 0'
         BtnShadow = '0 0 0'
@@ -490,21 +568,34 @@ function Get-ConfigurationChanges {
         '3DLight' = '0 0 0'
         InfoText = '255 255 255'
         InfoWindow = '0 0 0'
-        HotTrackingColor = '255 255 255'
+        HotTrackingColor = '144 146 148'
         GradientActiveTitle = '0 0 0'
         GradientInactiveTitle = '0 0 0'
-        MenuHilight = '0 0 0'
+        MenuHilight = '204 206 208'
         MenuBar = '0 0 0'
     }
 
-    foreach ($entry in $systemColors.GetEnumerator()) {
-        $changes.Add([pscustomobject]@{
-            Path = $colorsPath
-            Name = $entry.Key
-            Kind = 'String'
-            Value = [string]$entry.Value
-        })
+    foreach ($path in @('HKCU\Control Panel\Colors', 'HKU\.DEFAULT\Control Panel\Colors')) {
+        foreach ($entry in $systemColors.GetEnumerator()) {
+            $changes.Add([pscustomobject]@{
+                Path = $path
+                Name = $entry.Key
+                Kind = 'String'
+                Value = [string]$entry.Value
+            })
+        }
     }
+
+    # Apply AveYo's black Winlogon/Ctrl+Alt+Del surfaces while preserving the
+    # normal lock-screen flow; only its backing colors are changed.
+    $winlogonPath = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+    $systemPolicyPath = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System'
+    $personalizationPolicyPath = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Personalization'
+    $changes.Add([pscustomobject]@{ Path = $winlogonPath; Name = 'Background'; Kind = 'String'; Value = '0 0 0' })
+    $changes.Add([pscustomobject]@{ Path = $systemPolicyPath; Name = 'DisableAcrylicBackgroundOnLogon'; Kind = 'DWord'; Value = 1 })
+    $changes.Add([pscustomobject]@{ Path = $systemPolicyPath; Name = 'DisableLogonBackgroundImage'; Kind = 'DWord'; Value = 1 })
+    $changes.Add([pscustomobject]@{ Path = $personalizationPolicyPath; Name = 'PersonalColors_Background'; Kind = 'String'; Value = '#000000' })
+    $changes.Add([pscustomobject]@{ Path = $personalizationPolicyPath; Name = 'PersonalColors_Accent'; Kind = 'String'; Value = '#000000' })
 
     $fontNames = Get-InstalledFontNames
     $consoleFace = 'Consolas'
@@ -519,7 +610,7 @@ function Get-ConfigurationChanges {
         $changes.Add([pscustomobject]@{ Path = $path; Name = 'FaceName'; Kind = 'String'; Value = $consoleFace })
 
         for ($index = 0; $index -lt 16; $index++) {
-            # A two-color terminal palette: slot 0 is pitch black; every text slot is pure white.
+            # Console palette remains strict black/white; shell accent grays are separate.
             $paletteValue = if ($index -eq 0) { 0x000000 } else { 0xFFFFFF }
             $paletteName = 'ColorTable{0:D2}' -f $index
             $changes.Add([pscustomobject]@{ Path = $path; Name = $paletteName; Kind = 'DWord'; Value = $paletteValue })
@@ -563,12 +654,12 @@ function Restore-RegistrySnapshot {
         }
     }
 
-    # Remove only keys that did not exist before this preset and are now empty.
+    # Remove only empty keys created by the preset, using each entry's original hive.
     # Any unrelated values or subkeys created later are retained.
     $createdPaths = @($Entries | Where-Object { -not $_.KeyExisted } | Select-Object -ExpandProperty Path -Unique | Sort-Object Length -Descending)
     foreach ($createdPath in $createdPaths) {
-        $subPath = $createdPath -replace '^HKCU\\', ''
-        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($subPath, $false)
+        $parts = Get-RegistryPathParts -Path $createdPath
+        $key = $parts.Root.OpenSubKey($parts.SubPath, $false)
         if ($null -eq $key) { continue }
         try {
             $isEmpty = ($key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0)
@@ -577,18 +668,18 @@ function Restore-RegistrySnapshot {
             $key.Close()
         }
         if ($isEmpty) {
-            $lastSeparator = $subPath.LastIndexOf('\')
+            $lastSeparator = $parts.SubPath.LastIndexOf('\')
             if ($lastSeparator -ge 0) {
-                $parentPath = $subPath.Substring(0, $lastSeparator)
-                $leafName = $subPath.Substring($lastSeparator + 1)
-                $parent = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($parentPath, $true)
+                $parentPath = $parts.SubPath.Substring(0, $lastSeparator)
+                $leafName = $parts.SubPath.Substring($lastSeparator + 1)
+                $parent = $parts.Root.OpenSubKey($parentPath, $true)
                 if ($null -ne $parent) {
                     try { $parent.DeleteSubKey($leafName, $false) }
                     finally { $parent.Close() }
                 }
             }
             else {
-                [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey($subPath, $false)
+                $parts.Root.DeleteSubKey($parts.SubPath, $false)
             }
         }
     }
@@ -616,8 +707,8 @@ function Restore-Backup {
     $backup = Get-Content -LiteralPath $script:BackupFile -Raw | ConvertFrom-Json
     Restore-RegistrySnapshot -Entries @($backup.RegistryValues)
 
-    # Version 2 snapshots include the original live COLORREF values. Older v1
-    # snapshots remain compatible and did not change the live system palette.
+    # Version 2 and later snapshots include the original live COLORREF values.
+    # Older v1 snapshots remain compatible and did not change the live palette.
     if ($null -ne $backup.PSObject.Properties['SystemColors']) {
         Set-SystemColors -Colors $backup.SystemColors
     }
@@ -643,7 +734,7 @@ function Save-ThemeBackup {
     if (-not (Test-Path -LiteralPath $script:BackupFile)) {
         New-Item -ItemType Directory -Path $script:DataRoot -Force | Out-Null
         $backup = [ordered]@{
-            Version = 2
+            Version = 3
             CreatedUtc = [DateTime]::UtcNow.ToString('o')
             RegistryValues = @($Configuration.RegistryChanges | ForEach-Object {
                 Get-RegistrySnapshot -Path $_.Path -Name $_.Name
@@ -689,7 +780,7 @@ function Save-ThemeBackup {
                 $backup.NonClientFonts = $FontSnapshot
             }
         }
-        $backup.Version = 2
+        $backup.Version = 3
         Write-Host '[INFO] Existing FLASH Noir restore point was safely upgraded with newly managed settings.'
     }
 
@@ -730,7 +821,7 @@ function Apply-Theme {
         Write-Host '[INFO] Scope: current Windows user; dark apps/system shell, graphite title bars, classic windows, menus, buttons and dialogs.'
         Write-Host '[INFO] Legacy system colors are updated live; console windows use a 16-step grayscale palette.'
         Write-Host '[INFO] Some applications draw their own UI and may require their in-app dark-mode setting.'
-        Write-Host '[INFO] Sign out and back in if any shell surface does not refresh.'
+        Write-Host '[INFO] Sign out and back in to refresh the shell and sign-in surfaces.'
         Write-Host '[INFO] Run this BAT with the argument RESTORE to undo the preset.'
     }
     catch {
@@ -755,8 +846,28 @@ try {
         if ($changeCount -eq 0) {
             throw 'The FLASH Noir configuration builder returned no registry changes.'
         }
-        Write-Host "[PASS] FLASH Noir configuration runtime smoke test completed ($changeCount registry changes)." -ForegroundColor Green
+
+        # Resolve every target hive/subkey without writing to the registry.
+        $seenHives = @{}
+        foreach ($change in $configuration.RegistryChanges) {
+            $parts = Get-RegistryPathParts -Path $change.Path
+            if ($null -eq $parts.Root -or [string]::IsNullOrWhiteSpace($parts.SubPath)) {
+                throw "Invalid registry target generated for '$($change.Path)'."
+            }
+            $seenHives[$parts.Hive] = $true
+        }
+        foreach ($requiredHive in @('HKCU', 'HKU', 'HKLM')) {
+            if (-not $seenHives.ContainsKey($requiredHive)) {
+                throw "The FLASH Noir configuration does not include required hive $requiredHive."
+            }
+        }
+
+        Write-Host "[PASS] FLASH Noir configuration runtime smoke test completed ($changeCount registry changes across HKCU, HKU and HKLM)." -ForegroundColor Green
         exit 0
+    }
+
+    if (-not (Test-IsAdministrator)) {
+        Invoke-ElevatedRelaunch -Restore:$Restore
     }
 
     if ($Restore) {
@@ -764,7 +875,7 @@ try {
     }
     else {
         Write-Host 'FLASH NOIR - full-window OLED appearance' -ForegroundColor White
-        Write-Host 'Scope: current Windows user only; no elevation required.'
+        Write-Host 'Scope: current user plus system shell/logon settings; UAC elevation is requested automatically.'
         Write-Host 'No drivers, services, system files, protected fonts, wallpaper, or Explorer binaries are modified.'
         Apply-Theme
     }
