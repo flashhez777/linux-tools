@@ -14,7 +14,7 @@ This README is the central documentation hub. It describes what each tool change
 **FLASH profile palette:** `#080d1b` midnight navy | `#6ee7f9` cyan | `#8b9bff` periwinkle | `#d18cff` lavender.
 
 
-**Quick access:** [Update profiles](#windows-update-and-insider-experimental-enabler) | [VAIN OEM apply/revert](#vain-oem-applyrevert-and-credits) | [FLASH Noir](#flash-noir-windows-shell-preset) | [Repository files](#repository-files) | [Tests](#tests)
+**Quick access:** [Update profiles](#windows-update-and-insider-experimental-enabler) | [VAIN OEM apply/revert](#vain-oem-applyrevert-and-credits) | [FLASH Noir](#flash-noir-windows-shell-preset) | [Display DPI](#flash-custom-display-dpi-override-70) | [Repository files](#repository-files) | [Tests](#tests)
 
 > **Before applying system changes:** read the scope and rollback notes for the selected profile. The Windows Update enabler and shutdown profile are mutually exclusive. Restore the currently active update profile before applying the other.
 
@@ -25,6 +25,7 @@ This README is the central documentation hub. It describes what each tool change
 - [Windows Update shutdown and restore profile](#windows-update-shutdown-and-restore-profile)
 - [VAIN OEM apply/revert and credits](#vain-oem-applyrevert-and-credits)
 - [FLASH Noir Windows shell preset](#flash-noir-windows-shell-preset)
+- [FLASH custom display DPI override (70%)](#flash-custom-display-dpi-override-70)
 - [Documentation and fork maintenance](#documentation-and-fork-maintenance)
 - [Repository files](#repository-files)
 
@@ -377,6 +378,53 @@ The Windows GitHub Actions validation job parses the PowerShell scripts and runs
 - [NONCLIENTMETRICSW structure](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-nonclientmetricsw) — documents the non-client font structures used by the script.
 - [Windows color-mode settings and related registry values](https://learn.microsoft.com/en-us/windows/apps/develop/settings/settings-common) — Windows app and system dark-mode settings.
 
+## FLASH custom display DPI override (70%)
+
+`Set-Windows-Display-DPI-70.bat` writes a **per-user experimental DPI override** for the signed-in Windows account:
+
+- `HKCU\Control Panel\Desktop\LogPixels = 67` (67 DPI, approximately 69.8% of the 96-DPI baseline).
+- `HKCU\Control Panel\Desktop\Win8DpiScaling = 1` requests one common scale factor for all displays rather than independent per-monitor factors.
+- The script snapshots only those two original registry values before changing them. The snapshot is stored at `%LOCALAPPDATA%\FLASH\DisplayDPI70\original-state.ini`.
+
+### Apply and restore
+
+Run normally, without administrator elevation:
+
+```bat
+Set-Windows-Display-DPI-70.bat
+```
+
+Restore the exact prior values captured by the utility:
+
+```bat
+Set-Windows-Display-DPI-70.bat restore
+```
+
+A sign-out/sign-in is normally needed to reload user DPI settings. The script offers to sign out after applying; choosing No leaves the current session running.
+
+### Important Windows limitation
+
+**70% is below Microsoft's documented supported custom system-scaling range.** Microsoft documents custom LogPixels scaling from 100% to 500%, and its Windows text-size feature ranges from 100% to 225%. The value 67 is therefore a best-effort registry hint, not a supported 70% mode. Windows may ignore it, normalize it to 100%, or behave differently across Windows builds and display drivers.
+
+System DPI scaling also does not force every application to render at the same effective size: DPI-aware applications can manage their own scaling, and per-application High DPI compatibility overrides are separate settings. Windows does not expose a supported universal control that forces every desktop and Store application, every font and every monitor below 100%.
+
+The utility does not edit machine-wide settings, install fonts, change display resolution, or alter per-application compatibility entries. It runs in the current user's context and deliberately does not request administrator or SYSTEM elevation.
+
+### Microsoft references
+
+- [DPI-related APIs and registry settings](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/dpi-related-apis-and-registry-settings?view=windows-11) — LogPixels, Win8DpiScaling, supported scaling modes and DPI-aware applications.
+- [Windows text scaling](https://learn.microsoft.com/en-us/windows/apps/design/input/text-scaling) — native text-size scaling range and behavior.
+
+### Tests
+
+Run the repository contract tests:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+The contract tests inspect the batch script and documentation. Actual effective scaling, especially with the unsupported 70% value, must be validated on the target Windows 10/11 device.
+
 ## Repository files
 
 ### Windows Update enablement
@@ -401,6 +449,7 @@ The Windows GitHub Actions validation job parses the PowerShell scripts and runs
 
 ### Other Windows utilities
 
+- [Experimental 70% display DPI override and restore utility](Set-Windows-Display-DPI-70.bat) — current-user only; includes a scoped original-value snapshot.
 The repository also contains Windows installer/configuration scripts for Python, Helium, Node/FFmpeg, Intel Graphics Command Center, Notepad++, shell defaults and power-plan restoration. The [Flash 7-Zip lean installer](Flash-7Zip-Installer.bat) downloads the latest stable architecture-matched release, verifies its SHA-256 digest before execution, installs quietly, and includes an uninstall option.
 
 ### Tests
