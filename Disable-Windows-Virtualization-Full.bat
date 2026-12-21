@@ -264,15 +264,17 @@ for %%D in (
     UcmUcsiAcpiClient.sys
     intelpmt
     intelpmax
-    Lenovo PM Device
-    Intel(R) Thermal Subsystem - 02F9
-    Programmable interrupt controller
-    System CMOS/real time clock
-    System timer
-    UMBus Root Bus Enumerator
     ndu
     svsvc
 ) do call :ReportProtected "%%~D"
+
+:: Friendly names contain spaces, so check each as a complete argument.
+call :ReportProtected "Lenovo PM Device"
+call :ReportProtected "Intel(R) Thermal Subsystem - 02F9"
+call :ReportProtected "Programmable interrupt controller"
+call :ReportProtected "System CMOS/real time clock"
+call :ReportProtected "System timer"
+call :ReportProtected "UMBus Root Bus Enumerator"
 call :ReportUnknownDriver "W10x64.sys"
 
 echo.
