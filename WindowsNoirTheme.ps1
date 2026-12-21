@@ -452,10 +452,10 @@ function Get-ConfigurationChanges {
     $changes.Add([pscustomobject]@{ Path = $themePath; Name = 'EnableTransparency'; Kind = 'DWord'; Value = 0 })
     $changes.Add([pscustomobject]@{ Path = $themePath; Name = 'ColorPrevalance'; Kind = 'DWord'; Value = 1 })
 
-    # Apply a restrained near-black graphite accent to active and inactive frames.
+    # Use absolute OLED black for both active and inactive DWM window accents.
     # Values are opaque AARRGGBB DWORDs represented as signed Int32 values.
-    $accentColor = -16250870        # FF08080A
-    $inactiveAccentColor = -15198179 # FF18181D
+    $accentColor = -16777216        # FF000000
+    $inactiveAccentColor = -16777216 # FF000000
     $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorPrevalence'; Kind = 'DWord'; Value = 1 })
     $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'AccentColor'; Kind = 'DWord'; Value = $accentColor })
     $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'AccentColorInactive'; Kind = 'DWord'; Value = $inactiveAccentColor })
@@ -467,34 +467,34 @@ function Get-ConfigurationChanges {
     $systemColors = [ordered]@{
         ScrollBar = '0 0 0'
         Background = '0 0 0'
-        ActiveTitle = '8 8 10'
-        InactiveTitle = '15 15 18'
-        Menu = '8 8 10'
+        ActiveTitle = '0 0 0'
+        InactiveTitle = '0 0 0'
+        Menu = '0 0 0'
         Window = '0 0 0'
-        WindowFrame = '40 40 46'
-        MenuText = '238 238 242'
-        WindowText = '242 242 246'
-        TitleText = '248 248 250'
-        ActiveBorder = '30 30 34'
-        InactiveBorder = '24 24 28'
+        WindowFrame = '0 0 0'
+        MenuText = '255 255 255'
+        WindowText = '255 255 255'
+        TitleText = '255 255 255'
+        ActiveBorder = '0 0 0'
+        InactiveBorder = '0 0 0'
         AppWorkspace = '0 0 0'
-        Hilight = '54 54 62'
+        Hilight = '0 0 0'
         HilightText = '255 255 255'
-        BtnFace = '14 14 17'
-        BtnShadow = '38 38 44'
-        GrayText = '128 128 136'
-        BtnText = '238 238 242'
-        InactiveTitleText = '184 184 190'
-        BtnHilight = '72 72 80'
+        BtnFace = '0 0 0'
+        BtnShadow = '0 0 0'
+        GrayText = '255 255 255'
+        BtnText = '255 255 255'
+        InactiveTitleText = '255 255 255'
+        BtnHilight = '0 0 0'
         '3DDkShadow' = '0 0 0'
-        '3DLight' = '54 54 60'
-        InfoText = '245 245 248'
-        InfoWindow = '14 14 17'
-        HotTrackingColor = '220 220 228'
-        GradientActiveTitle = '8 8 10'
-        GradientInactiveTitle = '15 15 18'
-        MenuHilight = '48 48 56'
-        MenuBar = '8 8 10'
+        '3DLight' = '0 0 0'
+        InfoText = '255 255 255'
+        InfoWindow = '0 0 0'
+        HotTrackingColor = '255 255 255'
+        GradientActiveTitle = '0 0 0'
+        GradientInactiveTitle = '0 0 0'
+        MenuHilight = '0 0 0'
+        MenuBar = '0 0 0'
     }
 
     foreach ($entry in $systemColors.GetEnumerator()) {
@@ -519,7 +519,8 @@ function Get-ConfigurationChanges {
         $changes.Add([pscustomobject]@{ Path = $path; Name = 'FaceName'; Kind = 'String'; Value = $consoleFace })
 
         for ($index = 0; $index -lt 16; $index++) {
-            $paletteValue = [int]($index * 0x111111)
+            # A two-color terminal palette: slot 0 is pitch black; every text slot is pure white.
+            $paletteValue = if ($index -eq 0) { 0x000000 } else { 0xFFFFFF }
             $paletteName = 'ColorTable{0:D2}' -f $index
             $changes.Add([pscustomobject]@{ Path = $path; Name = $paletteName; Kind = 'DWord'; Value = $paletteValue })
         }
