@@ -12,7 +12,7 @@ if ([string]::IsNullOrWhiteSpace($env:ProgramData)) {
 
 $script:StateRoot = Join-Path $env:ProgramData 'Vain\WindowsSearch'
 $script:StateFile = Join-Path $script:StateRoot 'state.json'
-$script:BackupRoot = Join-Path $script:StateRoot 'Backups'
+$script:BackupRoot = Join-Path $script:StateRoot 'IndexBackups'
 $script:SearchDataDirectory = Join-Path $env:ProgramData 'Microsoft\Search\Data'
 $script:SearchIndexDirectory = Join-Path $script:SearchDataDirectory 'Applications\Windows'
 $script:Warnings = 0
