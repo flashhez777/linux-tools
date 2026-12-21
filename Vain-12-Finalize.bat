@@ -4,7 +4,7 @@ chcp 65001 >nul
 title Flash VAIN - Unified Native Setup
 
 :: One AME-style guided entry point implemented entirely in native Batch/PowerShell.
-:: Apply retains the verified 18-stage VAIN finalizer; Restore runs snapshot-backed helpers.
+:: Apply runs the 19-stage VAIN finalizer; Restore runs individually verified snapshot-backed helpers.
 :: Flash-Vain-MaxPerformance.bat remains a compatibility forwarder.
 
 :: Accept explicit actions so the selected operation survives UAC relaunch.
@@ -28,7 +28,7 @@ echo  FLASH VAIN - UNIFIED NATIVE SETUP
 echo ============================================================
 echo.
 echo  1. Apply the supported VAIN setup
-echo  2. Restore saved gaming and connectivity changes
+echo  2. Restore saved gaming, connectivity and Windows component changes
 echo  3. Exit
 echo.
 echo  One integrated launcher; native Batch and PowerShell only.
@@ -574,12 +574,13 @@ goto :VAIN_EXIT
 :Copy-VerifiedRestoreHelper
 set "VAIN_VERIFY_SOURCE=%~1"
 set "VAIN_VERIFY_SHA1=%~2"
+set "VAIN_RESTORE_HELPER_ID="
 set "VAIN_RESTORE_STAGE=%VAIN_ROOT%\RestoreStaging"
-for /f %%G in ('powershell.exe -NoLogo -NoProfile -Command "[Guid]::NewGuid().ToString('N')"') do set "VAIN_RESTORE_HELPER_ID=%%G"
+for /f %%G in ('powershell.exe -NoLogo -NoProfile -Command "[Guid]::NewGuid().ToString()"') do set "VAIN_RESTORE_HELPER_ID=%%G"
 if not defined VAIN_RESTORE_HELPER_ID exit /b 1
 set "VAIN_VERIFIED_RESTORE_HELPER=%VAIN_RESTORE_STAGE%\restore-%VAIN_RESTORE_HELPER_ID%.ps1"
 if not exist "%VAIN_VERIFY_SOURCE%" exit /b 1
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; function Get-VainGitBlobSha1([string]$Path){$b=[IO.File]::ReadAllBytes($Path);$h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0);$p=New-Object byte[] ($h.Length+$b.Length);[Array]::Copy($h,0,$p,0,$h.Length);[Array]::Copy($b,0,$p,$h.Length,$b.Length);$a=[Security.Cryptography.SHA1]::Create();try{[BitConverter]::ToString($a.ComputeHash($p)).Replace('-','').ToLowerInvariant()}finally{$a.Dispose()}}; $source=$env:VAIN_VERIFY_SOURCE; $expected=$env:VAIN_VERIFY_SHA1; if((Get-GitBlobSha1 $source) -ne $expected){throw ('Restore helper Git-blob mismatch: '+$source)}; $root=$env:VAIN_RESTORE_STAGE; if(Test-Path -LiteralPath $root){$i=Get-Item -LiteralPath $root -Force;if(($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Restore staging path is a reparse point.'}}else{New-Item -Path $root -ItemType Directory -Force | Out-Null}; $admin=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544');$system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18');$acl=Get-Acl -LiteralPath $root;$acl.SetAccessRuleProtection($true,$false);foreach($e in @($acl.Access)){[void]$acl.RemoveAccessRuleSpecific($e)};$acl.SetOwner($admin);$inherit=[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit;foreach($sid in @($admin,$system)){$rule=[Security.AccessControl.FileSystemAccessRule]::new($sid,[Security.AccessControl.FileSystemRights]::FullControl,$inherit,[Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow);[void]$acl.AddAccessRule($rule)};Set-Acl -LiteralPath $root -AclObject $acl;Copy-Item -LiteralPath $source -Destination $env:VAIN_VERIFIED_RESTORE_HELPER -Force -ErrorAction Stop;if((Get-GitBlobSha1 $env:VAIN_VERIFIED_RESTORE_HELPER) -ne $expected){throw 'The protected restore-helper copy failed its Git-blob verification.'};Write-Host ('Verified and staged restore helper: '+$env:VAIN_VERIFIED_RESTORE_HELPER)"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; function Get-VainGitBlobSha1([string]$Path){$b=[IO.File]::ReadAllBytes($Path);$h=[Text.Encoding]::ASCII.GetBytes(('blob {0}' -f $b.Length)+[char]0);$p=New-Object byte[] ($h.Length+$b.Length);[Array]::Copy($h,0,$p,0,$h.Length);[Array]::Copy($b,0,$p,$h.Length,$b.Length);$a=[Security.Cryptography.SHA1]::Create();try{[BitConverter]::ToString($a.ComputeHash($p)).Replace('-','').ToLowerInvariant()}finally{$a.Dispose()}}; $source=$env:VAIN_VERIFY_SOURCE; $expected=$env:VAIN_VERIFY_SHA1; if((Get-VainGitBlobSha1 $source) -ne $expected){throw ('Restore helper Git-blob mismatch: '+$source)}; $root=$env:VAIN_RESTORE_STAGE; if(Test-Path -LiteralPath $root){$i=Get-Item -LiteralPath $root -Force;if(($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Restore staging path is a reparse point.'}}else{New-Item -Path $root -ItemType Directory -Force | Out-Null}; $admin=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544');$system=[Security.Principal.SecurityIdentifier]::new('S-1-5-18');$acl=Get-Acl -LiteralPath $root;$acl.SetAccessRuleProtection($true,$false);foreach($e in @($acl.Access)){[void]$acl.RemoveAccessRuleSpecific($e)};$acl.SetOwner($admin);$inherit=[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit;foreach($sid in @($admin,$system)){$rule=[Security.AccessControl.FileSystemAccessRule]::new($sid,[Security.AccessControl.FileSystemRights]::FullControl,$inherit,[Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow);[void]$acl.AddAccessRule($rule)};Set-Acl -LiteralPath $root -AclObject $acl;Copy-Item -LiteralPath $source -Destination $env:VAIN_VERIFIED_RESTORE_HELPER -Force -ErrorAction Stop;if((Get-VainGitBlobSha1 $env:VAIN_VERIFIED_RESTORE_HELPER) -ne $expected){throw 'The protected restore-helper copy failed its Git-blob verification.'};Write-Host ('Verified and staged restore helper: '+$env:VAIN_VERIFIED_RESTORE_HELPER)"
 if errorlevel 1 (
     if exist "%VAIN_VERIFIED_RESTORE_HELPER%" del /f /q "%VAIN_VERIFIED_RESTORE_HELPER%" >nul 2>&1
     exit /b 1
