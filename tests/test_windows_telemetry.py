@@ -147,7 +147,7 @@ class WindowsTelemetryContractTests(unittest.TestCase):
 
     def test_edge_privacy_policies_block_tracking_and_personalization(self):
         for required in (
-            "HKLM:\\\\SOFTWARE\\\\Policies\\\\Microsoft\\\\Edge",
+            "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
             "TrackingPrevention'; Value = 3",
             "PersonalizationReportingEnabled'; Value = 0",
             "SearchSuggestEnabled'; Value = 0",
