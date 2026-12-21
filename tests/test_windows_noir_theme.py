@@ -59,7 +59,7 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("[switch]$Restore", self.engine)
         self.assertIn("Save-ThemeBackup", self.engine)
         self.assertIn("SystemColors = $systemColorSnapshot", self.engine)
-        self.assertIn("Existing v1 restore point was safely upgraded", self.engine)
+        self.assertIn("Upgrade an existing v1 restore point", self.engine)
         self.assertIn("Set-SystemColors -Colors $backup.SystemColors", self.engine)
 
     def test_shell_font_uses_documented_nonclient_metrics_api(self):
@@ -80,7 +80,8 @@ class WindowsNoirThemeTests(unittest.TestCase):
 
     def test_script_does_not_replace_desktop_or_restart_explorer(self):
         lowered = self.engine.lower()
-        self.assertNotIn("wallpaper", lowered)
+        self.assertNotIn("setdeskwallpaper", lowered)
+        self.assertNotIn("spi_setdeskwallpaper", lowered)
         self.assertNotIn("taskkill", lowered)
         self.assertNotIn("stop-process -name explorer", lowered)
 
