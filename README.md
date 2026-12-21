@@ -328,16 +328,16 @@ These files are kept for inclusion in a separately maintained AME Wizard `.apbx`
 
 ## FLASH Noir OLED pitch-black full-window theme
 
-`Set-Shell-Color1F-SegoeUI.bat` retains its historical filename for compatibility. It launches `WindowsNoirTheme.ps1` and applies a reversible FLASH Noir **absolute-black OLED** appearance preset to the signed-in Windows user.
+`WindowsNoirTheme.bat` retains its historical filename for compatibility. It launches `WindowsNoirTheme.ps1` and applies a reversible FLASH Noir **absolute-black OLED** appearance preset to the signed-in Windows user.
 
 ### Apply and restore
 
-Run `Set-Shell-Color1F-SegoeUI.bat` from the Windows account whose appearance should change. Administrator elevation is not required.
+Run `WindowsNoirTheme.bat` from the Windows account whose appearance should change. Administrator elevation is not required.
 
 To restore the saved settings:
 
 ~~~bat
-Set-Shell-Color1F-SegoeUI.bat RESTORE
+WindowsNoirTheme.bat RESTORE
 ~~~
 
 The original values are saved at:
