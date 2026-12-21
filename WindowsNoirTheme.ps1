@@ -496,10 +496,10 @@ function Get-ConfigurationChanges {
     # FLASH Noir removes every AveYo gray accent and uses a strict black/white
     # palette: black for every shell surface, white for readable accent glyphs.
     $accentPalette = [byte[]]@(
-        0xFF, 0xFF, 0xFF, 0xFF,
-        0xFF, 0xFF, 0xFF, 0xFF,
+        0xB0, 0xB2, 0xB4, 0xFF,
+        0xCC, 0xCE, 0xD0, 0xFF,
         0x00, 0x00, 0x00, 0xFF,
-        0xFF, 0xFF, 0xFF, 0xFF,
+        0x90, 0x92, 0x94, 0xFF,
         0x00, 0x00, 0x00, 0xFF,
         0x00, 0x00, 0x00, 0xFF,
         0x00, 0x00, 0x00, 0xFF,
@@ -556,7 +556,7 @@ function Get-ConfigurationChanges {
         ActiveBorder = '0 0 0'
         InactiveBorder = '0 0 0'
         AppWorkspace = '0 0 0'
-        Hilight = '0 0 0'
+        Hilight = '84 86 88'
         HilightText = '255 255 255'
         BtnFace = '0 0 0'
         BtnShadow = '0 0 0'
@@ -568,10 +568,10 @@ function Get-ConfigurationChanges {
         '3DLight' = '0 0 0'
         InfoText = '255 255 255'
         InfoWindow = '0 0 0'
-        HotTrackingColor = '255 255 255'
+        HotTrackingColor = '144 146 148'
         GradientActiveTitle = '0 0 0'
         GradientInactiveTitle = '0 0 0'
-        MenuHilight = '0 0 0'
+        MenuHilight = '204 206 208'
         MenuBar = '0 0 0'
     }
 
@@ -596,6 +596,8 @@ function Get-ConfigurationChanges {
     $changes.Add([pscustomobject]@{ Path = $systemPolicyPath; Name = 'DisableLogonBackgroundImage'; Kind = 'DWord'; Value = 1 })
     $changes.Add([pscustomobject]@{ Path = $personalizationPolicyPath; Name = 'PersonalColors_Background'; Kind = 'String'; Value = '#000000' })
     $changes.Add([pscustomobject]@{ Path = $personalizationPolicyPath; Name = 'PersonalColors_Accent'; Kind = 'String'; Value = '#000000' })
+    # Match the uploaded AveYo preset: disable the Windows lock-screen surface.
+    $changes.Add([pscustomobject]@{ Path = $personalizationPolicyPath; Name = 'NoLockScreen'; Kind = 'DWord'; Value = 1 })
 
     $fontNames = Get-InstalledFontNames
     $consoleFace = 'Consolas'
@@ -822,6 +824,7 @@ function Apply-Theme {
         Write-Host '[INFO] Legacy system colors are updated live; console windows use a 16-step grayscale palette.'
         Write-Host '[INFO] Some applications draw their own UI and may require their in-app dark-mode setting.'
         Write-Host '[INFO] Sign out and back in to refresh the shell and sign-in surfaces.'
+        Write-Host '[INFO] AveYo NoLockScreen policy is enabled; Windows may honor it differently by edition/build.'
         Write-Host '[INFO] Run this BAT with the argument RESTORE to undo the preset.'
     }
     catch {
