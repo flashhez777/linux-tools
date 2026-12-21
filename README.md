@@ -14,7 +14,7 @@ This README is the central documentation hub. It describes what each tool change
 **FLASH profile palette:** `#080d1b` midnight navy | `#6ee7f9` cyan | `#8b9bff` periwinkle | `#d18cff` lavender.
 
 
-**Quick access:** [Update profiles](#windows-update-and-insider-experimental-enabler) | [VAIN OEM apply/revert](#vain-oem-applyrevert-and-credits) | [FLASH Noir](#flash-noir-windows-shell-preset) | [Display DPI](#flash-custom-display-dpi-override-70) | [Repository files](#repository-files) | [Tests](#tests)
+**Quick access:** [Update profiles](#windows-update-and-insider-experimental-enabler) | [Telemetry](#windows-telemetry-and-privacy-controls) | [VAIN OEM apply/revert](#vain-oem-applyrevert-and-credits) | [FLASH Noir](#flash-noir-windows-shell-preset) | [Display DPI](#flash-custom-display-dpi-override-70) | [Repository files](#repository-files) | [Tests](#tests)
 
 > **Before applying system changes:** read the scope and rollback notes for the selected profile. The Windows Update enabler and shutdown profile are mutually exclusive. Restore the currently active update profile before applying the other.
 
@@ -23,6 +23,7 @@ This README is the central documentation hub. It describes what each tool change
 
 - [Windows Update and Insider Experimental enabler](#windows-update-and-insider-experimental-enabler)
 - [Windows Update shutdown and restore profile](#windows-update-shutdown-and-restore-profile)
+- [Windows telemetry and privacy controls](#windows-telemetry-and-privacy-controls)
 - [VAIN OEM apply/revert and credits](#vain-oem-applyrevert-and-credits)
 - [FLASH Noir Windows shell preset](#flash-noir-windows-shell-preset)
 - [FLASH custom display DPI override (70%)](#flash-custom-display-dpi-override-70)
@@ -315,6 +316,54 @@ The audit is **read-only with respect to Windows configuration**: it does not ch
 - [AppLocker DLL rules](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/applocker/dll-rules-in-applocker) — DLL allow-rule requirements and performance warning.
 - [AppLocker rule collections](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/applocker/understanding-applocker-rule-collections) — compatibility implications of DLL blocking.
 
+## Windows telemetry and privacy controls
+
+`Disable-Windows-Telemetry.ps1` applies Windows 10/11 privacy and diagnostic-data policies, disables Connected User Experiences and Telemetry (`DiagTrack`) and Windows Error Reporting (`WerSvc`), and turns off selected optional diagnostics and feedback tasks.
+
+### What it configures
+
+- Windows Diagnostic Data policy: `AllowTelemetry=0` on supported Enterprise/Education editions; `AllowTelemetry=1` (Required diagnostic data) on other client editions, including Home and Pro.
+- Customer Experience Improvement Program (CEIP/SQM), Application Impact Telemetry (AIT), and compatibility inventory.
+- Feedback notifications, optional diagnostic log/dump collection, and Windows Error Reporting uploads.
+- Advertising ID, tailored experiences, activity-history upload, app diagnostic-info access, typing/inking personalization, and Start app-launch tracking.
+- Selected Application Experience, CEIP, Disk Diagnostic, Feedback, and Windows Error Reporting scheduled tasks.
+- `DiagTrack` and `WerSvc` services.
+
+### Important limitations and deliberate non-actions
+
+- **Windows Home/Pro cannot be forced to diagnostic-data-off through this policy.** Microsoft documents `AllowTelemetry=0` for supported Enterprise/Education/Server editions; the script sets the minimum Required level (`1`) on other client editions. This reduces optional collection but does not stop every Windows or application connection.
+- No backup, restore point, transcript, log file, or rollback state is created. Changes are applied directly and there is no automatic restore operation.
+- Data already received by Microsoft is not erased by this script. Review **Settings → Privacy & security → Diagnostics & feedback** for the diagnostic-data deletion control where available.
+- Third-party and Microsoft applications can have separate telemetry and connected-experience settings. This script does not claim to disable every application or service's data collection.
+- Windows Update, Update Orchestrator, BITS, Delivery Optimization, Microsoft Defender, Windows Firewall, Microsoft Store, licensing, and the MDM/WAP push service (`dmwappushservice`) are left intact. No hosts-file or endpoint blocks are added.
+- Disabling Windows Error Reporting prevents normal Windows crash-report submissions and can reduce diagnostic information available for troubleshooting.
+- A restart is recommended after applying the policy and service changes.
+
+### Apply
+
+Run the script from an elevated PowerShell session, or launch it normally and approve the UAC prompt:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Disable-Windows-Telemetry.ps1"
+```
+
+Preview supported changes without applying them:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Disable-Windows-Telemetry.ps1" -WhatIf
+```
+
+The script supports Windows PowerShell 5.1 and PowerShell 7 on Windows. It verifies registry values, service startup/running state, and scheduled-task state after attempting each change. Missing tasks and services are skipped; unsupported or protected changes are reported as warnings.
+
+### References
+
+- [privacy.sexy — Windows scripts](https://privacy.sexy/Windows/) — privacy-script catalogue and selected Windows privacy controls.
+- [privacy.sexy source — Windows collection](https://github.com/endpointlabs/privacy/blob/master/src/application/collections/windows.yaml) — upstream reference for CEIP/SQM, AIT, DiagTrack, diagnostic tasks, and Windows Error Reporting.
+- [Microsoft — Windows Privacy Compliance Guide](https://learn.microsoft.com/en-us/windows/privacy/windows-privacy-compliance-guide) — diagnostic data, tailored experiences, advertising ID, activity history, and connected experiences.
+- [Microsoft — System Policy CSP: AllowTelemetry](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system#allowtelemetry) — diagnostic-data levels and edition support.
+- [Reddit — Windows 11 telemetry discussion](https://www.reddit.com/r/Windows11/comments/1ihg7vg/) — community discussion; anecdotal reports are not a substitute for Microsoft's policy documentation.
+- [Reddit — Windows LTSC discussion of AllowTelemetry=0](https://www.reddit.com/r/WindowsLTSC/comments/1gt1hfh/) — community discussion of edition-dependent behavior.
+
 ## VAIN OEM apply/revert and credits
 
 The repository retains exactly these two OEM registry snippets:
@@ -458,6 +507,7 @@ The contract tests inspect the batch script and documentation. Actual effective 
 
 ### Other Windows utilities
 
+- [Windows telemetry and privacy hardening](Disable-Windows-Telemetry.ps1) — Windows 10/11 diagnostic policies, CEIP/AIT, feedback/WER, advertising ID/activity/typing diagnostics, and selected service/task controls. No backups, restore points, or logs are created.
 - [Experimental 70% display DPI override and restore utility](Set-Windows-Display-DPI-70.bat) — current-user only; includes a scoped original-value snapshot.
 - [Disable Windows event sounds and pointer schemes](Windows_None_Sounds_Cursors.bat) — selects No Sounds and the blank (None) pointer scheme; removes other registered schemes.
 The repository also contains Windows installer/configuration scripts for Python, Helium, Node/FFmpeg, Intel Graphics Command Center, Notepad++, shell defaults and power-plan restoration. The [Flash 7-Zip lean installer](Flash-7Zip-Installer.bat) downloads the latest stable architecture-matched release, verifies its SHA-256 digest before execution, installs quietly, and includes an uninstall option.
