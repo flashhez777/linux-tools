@@ -1073,7 +1073,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         for protected in ("\\WindowsApps", "\\WinSxS", "\\System32\\SearchIndexer.exe"):
             self.assertNotIn(protected, self.search)
         self.assertIn("Personal libraries and user files are never deleted", self.search)
-        self.assertIn("Provisioned AppX packages are deliberately retained", self.search)
+        self.assertIn("UWP provisioning is intentionally retained for newly created user profiles", self.search)
         self.assertNotIn("Remove-AppxProvisionedPackage", self.search)
         self.assertNotIn("SearchDataBackupPath", self.search)
 
