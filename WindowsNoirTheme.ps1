@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [switch]$Restore
+    [switch]$Restore,
+    [switch]$ValidateOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -747,6 +748,16 @@ function Apply-Theme {
 }
 
 try {
+    if ($ValidateOnly) {
+        $configuration = Get-ConfigurationChanges
+        $changeCount = @($configuration.RegistryChanges).Count
+        if ($changeCount -eq 0) {
+            throw 'The FLASH Noir configuration builder returned no registry changes.'
+        }
+        Write-Host "[PASS] FLASH Noir configuration runtime smoke test completed ($changeCount registry changes)." -ForegroundColor Green
+        exit 0
+    }
+
     if ($Restore) {
         Restore-Backup
     }
