@@ -11,7 +11,10 @@
     and Windows Error Reporting. It also configures Microsoft Edge tracking and
     browser diagnostic-data policies. The local Search index is deleted after
     WSearch is verified stopped; protected Windows Search executables and DLLs
-    are retained for servicing and system integrity.
+    are retained for servicing and system integrity. A managed hosts-file block
+    covers exact documented diagnostic, Windows Error Reporting, and Online Crash
+    Analysis endpoints, while outbound firewall rules are scoped to telemetry
+    services and dedicated executables.
 
     Windows Enterprise and Education editions support AllowTelemetry=0
     (diagnostic data off). Other client editions are configured to Required
@@ -22,9 +25,11 @@
     Windows Update, Microsoft Defender, Windows Firewall, Microsoft Store,
     activation/licensing, and core networking remain enabled. The WAP push
     service is disabled only on devices not detected as domain/Entra/MDM managed.
-    Microsoft Edge receives strict tracker blocking and opt-out policies. No
-    endpoint-wide firewall or hosts blocking is applied because Microsoft uses
-    shared service/CDN endpoints. Hardware identifiers are not spoofed.
+    Microsoft Edge receives strict tracker blocking and opt-out policies. Network
+    restrictions target exact diagnostic endpoints and telemetry-only services/apps;
+    shared Microsoft sign-in, diagnostics configuration, update, Defender, Store,
+    activation, licensing, and core networking endpoints are deliberately preserved.
+    Hardware identifiers are not spoofed.
 
     No backup, restore point, transcript, log file, or automatic rollback file
     is created. Existing data already uploaded to Microsoft is not deleted.
@@ -179,6 +184,147 @@ function Write-ChangeWarning {
     Write-Host ("[WARN] {0}: {1}" -f $Target, $Message) -ForegroundColor Yellow
 }
 
+
+
+function Set-HostsTelemetryBlocklist {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string[]]$Hosts
+    )
+
+    $beginMarker = '# BEGIN FLASH WINDOWS TELEMETRY BLOCKLIST'
+    $endMarker = '# END FLASH WINDOWS TELEMETRY BLOCKLIST'
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "The Windows hosts file was not found: $Path"
+    }
+
+    $originalContent = [System.IO.File]::ReadAllText($Path)
+    $beginCount = [regex]::Matches($originalContent, '(?m)^' + [regex]::Escape($beginMarker) + '[ \t]*$').Count
+    $endCount = [regex]::Matches($originalContent, '(?m)^' + [regex]::Escape($endMarker) + '[ \t]*$').Count
+
+    if ($beginCount -ne $endCount -or $beginCount -gt 1) {
+        throw 'The FLASH hosts-file markers are incomplete or duplicated. The hosts file was left unchanged.'
+    }
+
+    $remainingContent = $originalContent
+    if ($beginCount -eq 1) {
+        $managedBlockPattern = '(?ms)^' + [regex]::Escape($beginMarker) +
+            '\r?\n.*?^' + [regex]::Escape($endMarker) + '(?:\r?\n|$)'
+        $remainingContent = [regex]::Replace($remainingContent, $managedBlockPattern, '', 1)
+    }
+
+    $blockLines = New-Object 'System.Collections.Generic.List[string]'
+    $blockLines.Add($beginMarker)
+
+    foreach ($hostName in @($Hosts | Sort-Object -Unique)) {
+        if ([string]$hostName -notmatch '^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$') {
+            throw "Invalid telemetry hostname in the managed blocklist: $hostName"
+        }
+
+        # Sinkhole both address families. Do not use wildcard or broad Microsoft domains.
+        $blockLines.Add(('0.0.0.0 {0}' -f $hostName))
+        $blockLines.Add((':: {0}' -f $hostName))
+    }
+
+    $blockLines.Add($endMarker)
+    $newLine = [System.Environment]::NewLine
+    $updatedContent = ($blockLines -join $newLine) + $newLine
+    if (-not [string]::IsNullOrEmpty($remainingContent)) {
+        $updatedContent += $newLine + $remainingContent
+    }
+
+    if ([string]::Equals($originalContent, $updatedContent, [System.StringComparison]::Ordinal)) {
+        return $false
+    }
+
+    [System.IO.File]::WriteAllText(
+        $Path,
+        $updatedContent,
+        (New-Object System.Text.UTF8Encoding -ArgumentList $false)
+    )
+
+    $verifiedContent = [System.IO.File]::ReadAllText($Path)
+    if ($verifiedContent -notmatch '(?m)^' + [regex]::Escape($beginMarker) + '[ \t]*$' -or
+        $verifiedContent -notmatch '(?m)^' + [regex]::Escape($endMarker) + '[ \t]*$') {
+        throw 'Hosts-file marker verification failed after writing.'
+    }
+
+    foreach ($hostName in $Hosts) {
+        $ipv4Entry = '(?im)^0\.0\.0\.0\s+' + [regex]::Escape($hostName) + '\s*$'
+        $ipv6Entry = '(?im)^::\s+' + [regex]::Escape($hostName) + '\s*$'
+        if ($verifiedContent -notmatch $ipv4Entry -or $verifiedContent -notmatch $ipv6Entry) {
+            throw "Hosts-file verification failed for $hostName."
+        }
+    }
+
+    return $true
+}
+
+function Set-TelemetryFirewallRule {
+    param(
+        [Parameter(Mandatory = $true)][string]$RuleName,
+        [Parameter(Mandatory = $true)][string]$DisplayName,
+        [Parameter(Mandatory = $true)][string]$ProgramPath,
+        [string]$ServiceName
+    )
+
+    if (-not (Get-Command -Name New-NetFirewallRule -ErrorAction SilentlyContinue)) {
+        throw 'The NetSecurity firewall cmdlets are unavailable on this Windows installation.'
+    }
+
+    if (-not (Test-Path -LiteralPath $ProgramPath -PathType Leaf)) {
+        throw "Telemetry executable was not found: $ProgramPath"
+    }
+
+    # Replace only the exact rule owned by this script. Other firewall rules are untouched.
+    $existingRule = Get-NetFirewallRule -Name $RuleName -ErrorAction SilentlyContinue
+    if ($null -ne $existingRule) {
+        Remove-NetFirewallRule -Name $RuleName -ErrorAction Stop
+    }
+
+    $ruleParameters = @{
+        Name        = $RuleName
+        DisplayName = $DisplayName
+        Group       = 'FLASH Windows Telemetry Hardening'
+        Description = 'Outbound-only block scoped to a Windows telemetry service or dedicated telemetry executable.'
+        Direction   = 'Outbound'
+        Action      = 'Block'
+        Enabled     = 'True'
+        Profile     = 'Any'
+        Program     = $ProgramPath
+        ErrorAction = 'Stop'
+    }
+
+    # Service scoping prevents this rule from blocking unrelated svchost-hosted services.
+    if (-not [string]::IsNullOrWhiteSpace($ServiceName)) {
+        $ruleParameters['Service'] = $ServiceName
+    }
+
+    New-NetFirewallRule @ruleParameters | Out-Null
+
+    $verifiedRule = Get-NetFirewallRule -Name $RuleName -ErrorAction Stop
+    if ([string]$verifiedRule.Direction -ne 'Outbound' -or
+        [string]$verifiedRule.Action -ne 'Block' -or
+        [string]$verifiedRule.Enabled -ne 'True') {
+        throw "Firewall rule verification failed for $RuleName."
+    }
+
+    $applicationFilter = $verifiedRule | Get-NetFirewallApplicationFilter -ErrorAction Stop
+    if ([string]$applicationFilter.Program -ine $ProgramPath) {
+        throw "Firewall application-filter verification failed for $RuleName."
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($ServiceName)) {
+        $serviceFilter = $verifiedRule | Get-NetFirewallServiceFilter -ErrorAction Stop
+        if ([string]$serviceFilter.Service -ine $ServiceName) {
+            throw "Firewall service-filter verification failed for $RuleName."
+        }
+    }
+
+    return $true
+}
+
 if (-not (Test-IsAdministrator)) {
     Write-Host '[INFO] Administrator permission is required. Requesting elevation...' -ForegroundColor Cyan
     Start-ElevatedCopy
@@ -323,7 +469,7 @@ try {
         Write-Host '[INFO] Windows Search indexing will be disabled; full Search UI policy is not available on this Windows build.' -ForegroundColor Yellow
     }
 
-    Write-Host '[1/4] Applying diagnostic and privacy policies...' -ForegroundColor Cyan
+    Write-Host '[1/6] Applying diagnostic and privacy policies...' -ForegroundColor Cyan
     foreach ($item in $registryPlan) {
         $target = '{0}\{1}' -f $item.Path, $item.Name
         if ($PSCmdlet.ShouldProcess($target, "Set DWORD to $($item.Value)")) {
@@ -339,7 +485,7 @@ try {
     }
 
     Write-Host ''
-    Write-Host '[2/4] Disabling Windows telemetry, search indexing, and diagnostic collector services...' -ForegroundColor Cyan
+    Write-Host '[2/6] Disabling Windows telemetry, search indexing, and diagnostic collector services...' -ForegroundColor Cyan
     # Search indexing and optional diagnostic collector services.
     $serviceNames = @(
         'DiagTrack',
@@ -383,7 +529,7 @@ try {
     }
 
     Write-Host ''
-    Write-Host '[3/4] Disabling optional telemetry, feedback, and Search tasks...' -ForegroundColor Cyan
+    Write-Host '[3/6] Disabling optional telemetry, feedback, and Search tasks...' -ForegroundColor Cyan
     $taskDefinitions = @(
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'Microsoft Compatibility Appraiser' },
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'ProgramDataUpdater' },
@@ -470,7 +616,7 @@ try {
     }
 
     Write-Host ''
-    Write-Host '[4/4] Removing the local Windows Search index database...' -ForegroundColor Cyan
+    Write-Host '[4/6] Removing the local Windows Search index database...' -ForegroundColor Cyan
     try {
         $searchService = Get-CimInstance -ClassName Win32_Service -Filter "Name='WSearch'" -ErrorAction SilentlyContinue
         if ($null -eq $searchService) {
@@ -521,6 +667,153 @@ try {
     }
 
     Write-Host ''
+    Write-Host '[5/6] Blocking exact Windows diagnostic and crash-reporting hostnames...' -ForegroundColor Cyan
+
+    # These are exact endpoints documented by Microsoft for Windows diagnostic data,
+    # Windows Error Reporting, and Online Crash Analysis. Wildcards and shared CDN
+    # storage endpoints are intentionally excluded.
+    $telemetryHosts = @(
+        'v10.events.data.microsoft.com',
+        'v10c.events.data.microsoft.com',
+        'v10.vortex-win.data.microsoft.com',
+        'watson.telemetry.microsoft.com',
+        'umwatsonc.events.data.microsoft.com',
+        'oca.telemetry.microsoft.com',
+        'oca.microsoft.com',
+        'kmwatsonc.events.data.microsoft.com',
+        'self.events.data.microsoft.com',
+        'functional.events.data.microsoft.com',
+        'watson.events.data.microsoft.com',
+        'telecommand.telemetry.microsoft.com'
+    )
+
+    # Do not block settings-win.data.microsoft.com (diagnostic configuration) or
+    # login.live.com (device authentication). Windows Update, Defender, Store,
+    # activation/licensing and shared Azure CDN endpoints are not in this list.
+    $nativeSystemDirectory = Join-Path $env:WINDIR 'System32'
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        $nativeSystemDirectory = Join-Path $env:WINDIR 'Sysnative'
+    }
+    $hostsFilePath = Join-Path $nativeSystemDirectory 'drivers\etc\hosts'
+
+    if ($PSCmdlet.ShouldProcess($hostsFilePath, 'Update the script-owned exact telemetry hosts block')) {
+        try {
+            $hostsChanged = Set-HostsTelemetryBlocklist -Path $hostsFilePath -Hosts $telemetryHosts
+            if ($hostsChanged) {
+                $script:ChangeCount++
+                Write-Host ("[OK] Updated managed hosts block with {0} exact telemetry endpoints." -f $telemetryHosts.Count) -ForegroundColor Green
+            }
+            else {
+                Write-Host '[OK] Managed hosts block is already current.' -ForegroundColor DarkGray
+            }
+
+            try {
+                Clear-DnsClientCache -ErrorAction Stop
+                Write-Host '[OK] Flushed the Windows DNS client cache.' -ForegroundColor Green
+            }
+            catch {
+                Write-ChangeWarning -Target 'DNS client cache' -Message $_.Exception.Message
+            }
+        }
+        catch {
+            Write-ChangeWarning -Target $hostsFilePath -Message $_.Exception.Message
+        }
+    }
+
+    Write-Host ''
+    Write-Host '[6/6] Installing narrowly scoped outbound telemetry firewall rules...' -ForegroundColor Cyan
+
+    $svchostPath = Join-Path $nativeSystemDirectory 'svchost.exe'
+    $serviceFirewallRules = @(
+        [pscustomobject]@{
+            ServiceName = 'DiagTrack'
+            RuleName = 'FLASH-WinTelemetry-Service-DiagTrack'
+            DisplayName = 'FLASH: Block Connected User Experiences and Telemetry'
+        },
+        [pscustomobject]@{
+            ServiceName = 'WerSvc'
+            RuleName = 'FLASH-WinTelemetry-Service-WerSvc'
+            DisplayName = 'FLASH: Block Windows Error Reporting service egress'
+        }
+    )
+
+    foreach ($definition in $serviceFirewallRules) {
+        try {
+            $service = Get-Service -Name $definition.ServiceName -ErrorAction SilentlyContinue
+            if ($null -eq $service) {
+                Write-Host ("[SKIP] Telemetry service not present for firewall rule: {0}" -f $definition.ServiceName) -ForegroundColor DarkGray
+                continue
+            }
+
+            $firewallTarget = '{0} ({1})' -f $definition.DisplayName, $definition.ServiceName
+            if ($PSCmdlet.ShouldProcess($firewallTarget, 'Create an outbound svchost.exe rule scoped to this service')) {
+                try {
+                    Set-TelemetryFirewallRule -RuleName $definition.RuleName -DisplayName $definition.DisplayName -ProgramPath $svchostPath -ServiceName $definition.ServiceName | Out-Null
+                    $script:ChangeCount++
+                    Write-Host ("[OK] Added service-scoped outbound firewall block: {0}" -f $definition.ServiceName) -ForegroundColor Green
+                }
+                catch {
+                    Write-ChangeWarning -Target $definition.ServiceName -Message $_.Exception.Message
+                }
+            }
+        }
+        catch {
+            Write-ChangeWarning -Target $definition.ServiceName -Message $_.Exception.Message
+        }
+    }
+
+    # These dedicated system binaries are used for compatibility inventory and device census.
+    # A missing binary is normal on some Windows builds and is skipped without modifying files.
+    $telemetryExecutableRules = @(
+        [pscustomobject]@{
+            FileName = 'CompatTelRunner.exe'
+            RuleName = 'FLASH-WinTelemetry-CompatTelRunner'
+            DisplayName = 'FLASH: Block Compatibility Telemetry executable'
+        },
+        [pscustomobject]@{
+            FileName = 'DeviceCensus.exe'
+            RuleName = 'FLASH-WinTelemetry-DeviceCensus'
+            DisplayName = 'FLASH: Block Device Census executable'
+        },
+        [pscustomobject]@{
+            FileName = 'wsqmcons.exe'
+            RuleName = 'FLASH-WinTelemetry-wsqmcons'
+            DisplayName = 'FLASH: Block Windows SQM executable'
+        }
+    )
+
+    foreach ($definition in $telemetryExecutableRules) {
+        $programPath = Join-Path $nativeSystemDirectory $definition.FileName
+        if (-not (Test-Path -LiteralPath $programPath -PathType Leaf)) {
+            Write-Host ("[SKIP] Telemetry executable not present: {0}" -f $programPath) -ForegroundColor DarkGray
+            continue
+        }
+
+        if ($PSCmdlet.ShouldProcess($definition.DisplayName, 'Create an outbound application-specific firewall block')) {
+            try {
+                Set-TelemetryFirewallRule -RuleName $definition.RuleName -DisplayName $definition.DisplayName -ProgramPath $programPath | Out-Null
+                $script:ChangeCount++
+                Write-Host ("[OK] Added outbound firewall block for: {0}" -f $definition.FileName) -ForegroundColor Green
+            }
+            catch {
+                Write-ChangeWarning -Target $definition.FileName -Message $_.Exception.Message
+            }
+        }
+    }
+
+    # Report, but never silently enable/disable, the user's firewall profiles.
+    try {
+        $disabledProfiles = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { -not [bool]$_.Enabled })
+        if ($disabledProfiles.Count -gt 0) {
+            $profileNames = ($disabledProfiles | ForEach-Object { [string]$_.Name }) -join ', '
+            Write-ChangeWarning -Target 'Windows Firewall profiles' -Message ("Firewall rules were installed, but these profiles are disabled: {0}" -f $profileNames)
+        }
+    }
+    catch {
+        Write-ChangeWarning -Target 'Windows Firewall status' -Message $_.Exception.Message
+    }
+
+    Write-Host ''
     Write-Host '============================================================' -ForegroundColor Cyan
     Write-Host ("Completed. Successful changes: {0}; warnings: {1}" -f $script:ChangeCount, $script:WarningCount)
     if (-not $securityLevelSupported) {
@@ -529,6 +822,9 @@ try {
     Write-Host 'No backup, restore point, log file, or rollback state was created.'
     Write-Host 'Windows Update, Defender, Firewall, Store, activation and core networking remain enabled.'
     Write-Host 'Location, cross-device sync, clipboard history/roaming and Spotlight are restricted.'
+    Write-Host 'Exact diagnostic/WER/OCA hostnames are sinkholed in a managed hosts-file block.'
+    Write-Host 'Outbound firewall blocks are scoped to DiagTrack/WerSvc and dedicated telemetry executables.'
+    Write-Host 'Diagnostic configuration, sign-in, Windows Update, Defender, Store and activation/licensing endpoints are not blocked.'
     Write-Host 'Windows Search indexing service is disabled; the local index database was cleared when access allowed.'
     Write-Host 'Protected Search executables and System32 libraries were left intact for Windows servicing and OS integrity.'
     Write-Host 'Device identifiers were not spoofed; browser fingerprinting cannot be completely eliminated by Windows policies.'
