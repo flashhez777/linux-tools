@@ -45,7 +45,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_every_staged_asset_is_git_blob_pinned(self):
         expected = {
-            "Apply-VainConfiguration.ps1": "3ea194dc8c8785d8bfd037e7614f2f7699ed97f1",
+            "Apply-VainConfiguration.ps1": "9936382916133b900e29b45fd74fb761489cd461",
             "Apply-VainGamingProfile.ps1": "dc39a996a1a7bfeef0250218fc02077bbb4555c2",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "24fb3a1c36cb30ce373342b05785a8aa91ab08b4",
@@ -451,8 +451,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("exit 1", self.config)
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=fab204e7dc4d9596d5e72346cb7eed29df3e08a7", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=140c817f16ce9c707c68551d88bf51c56bbfe3d0", self.bat)
+        self.assertIn("ASSET_COMMIT=e4939519b92ea22209364fef8da9296ce81ea37b", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=21d60d5a1c299f885412b2bb4e74a0f39464af23", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=55a0e166fb4e2d46dd53214fe5c12743afb392db", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
@@ -1000,6 +1000,29 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("$script:PowerPlanFailed = $true", power_block)
         self.assertNotIn("$script:Failed++", power_block)
         self.assertIn("if ($script:Failed -gt 0) { Write-Warning 'Some registry changes were rejected", self.config)
+
+
+    def test_registry_value_and_key_actions_are_dispatched(self):
+        for token in (
+            "foreach ($action in $RegistryActions)",
+            "Invoke-VainRegistryValueAction -Action $action",
+            "foreach ($action in $RegistryKeyActions)",
+            "Invoke-VainRegistryKeyAction -Action $action",
+            "$RegistrySafetyExclusions",
+            "$script:PolicySkipped",
+        ):
+            self.assertIn(token, self.config)
+
+    def test_registry_dispatch_preserves_code_integrity_and_powershell_audit_policies(self):
+        for token in (
+            "VerifiedAndReputablePolicyState",
+            "HKLM\\SOFTWARE\\Microsoft\\PowerShell\\1\\ShellIds\\Microsoft.PowerShell|ExecutionPolicy",
+            "EnableModuleLogging",
+            "EnableScriptBlockLogging",
+            "EnableScriptBlockInvocationLogging",
+            "security-sensitive entries skipped by policy",
+        ):
+            self.assertIn(token, self.config)
 
 if __name__ == "__main__":
     unittest.main()
