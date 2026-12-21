@@ -122,11 +122,13 @@ REM ============================================================
 REM 1. ENABLE AUTOMATIC DHCP FOR IPv4 ADDRESS AND GATEWAY
 REM ============================================================
 
-Echo [1/9] Enabling Automatic DHCP for IPv4...
+Echo [1/9] Checking and enabling Automatic DHCP for IPv4...
 
-Netsh Interface IPv4 Set Address Name="%INTERFACE%" Source=DHCP
+REM NETSH MAY RETURN A NONZERO EXIT CODE WHEN DHCP IS ALREADY ENABLED.
+REM QUERY THE CURRENT STATE FIRST AND ONLY CHANGE IT WHEN NECESSARY.
+PowerShell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$nic = Get-NetIPInterface -InterfaceAlias '%INTERFACE%' -AddressFamily IPv4 -ErrorAction Stop | Select-Object -First 1; if (-not $nic) { throw 'IPv4 interface was not found.' }; if ($nic.Dhcp -ne 'Enabled') { Set-NetIPInterface -InterfaceIndex $nic.InterfaceIndex -AddressFamily IPv4 -Dhcp Enabled -ErrorAction Stop }; $check = Get-NetIPInterface -InterfaceIndex $nic.InterfaceIndex -AddressFamily IPv4 -ErrorAction Stop; if ($check.Dhcp -ne 'Enabled') { throw 'DHCP did not become enabled.' }; Write-Output 'IPv4 DHCP is enabled.'"
 If ErrorLevel 1 (
-    Echo ERROR: Failed to enable automatic IPv4 DHCP.
+    Echo ERROR: Failed to enable or verify automatic IPv4 DHCP.
     Pause
     Exit /B 4
 )
