@@ -29,7 +29,7 @@ class WindowsSearchDisableContractTests(unittest.TestCase):
     def test_search_folder_tasks_are_disabled_when_present(self):
         self.assertIn("Get-ScheduledTask", self.script)
         self.assertIn("TaskPath -match", self.script)
-        self.assertRegex(self.script, re.compile(r"Windows\\Search", re.I))
+        self.assertIn(r"\\Windows\\(Windows )?Search\\", self.script)
 
     def test_search_binaries_and_system32_libraries_are_not_deleted(self):
         forbidden = (
