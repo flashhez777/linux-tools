@@ -294,7 +294,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("CurrentVersion\\Run", self.bat)
 
     def test_all_finalization_stages_are_numbered_in_execution_order(self):
-        stages = [int(value) for value in re.findall(r"echo \[(\d+)/18\]", self.bat)]
+        stages = [int(value) for value in re.findall(r"echo \[(\d+)/19\]", self.bat)]
         self.assertEqual(stages, list(range(1, 20)))
         self.assertIn("[DONE] VAIN finalization completed. Generated logs, temporary files and caches were cleaned; rollback snapshots were preserved for Restore.", self.bat)
         self.assertIn("VAIN finalization completed with warnings", self.bat)
@@ -1049,7 +1049,8 @@ class VainFinalizeContractTests(unittest.TestCase):
             "-Remove",
             "WSearch",
             "StartupType Disabled",
-            "Search\\Data\\Applications\\Windows",
+            "Microsoft\\Search\\Data",
+            "Applications\\Windows",
             "ComponentDataBackups",
             "Remove-Item -LiteralPath $script:SearchDataDirectory -Recurse -Force",
             "Windows rebuilds the index",
@@ -1087,9 +1088,12 @@ class VainFinalizeContractTests(unittest.TestCase):
 
     def test_restore_hash_verifies_helpers_before_executing_them(self):
         restore = self.bat[self.bat.index(":VAIN_RESTORE"):]
-        verifier = restore.index("Get-VainGitBlobSha1")
+        first_copy = restore.index('call :Copy-VerifiedRestoreHelper "%VAIN_GAMING_RESTORE_HELPER%"')
         first_execute = restore.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_VERIFIED_RESTORE_HELPER%" -Restore')
-        self.assertLess(verifier, first_execute)
+        self.assertLess(first_copy, first_execute)
+        self.assertIn("function Get-VainGitBlobSha1", restore)
+        self.assertIn("Get-VainGitBlobSha1 $source", restore)
+        self.assertIn("Get-VainGitBlobSha1 $env:VAIN_VERIFIED_RESTORE_HELPER", restore)
         for token in (
             "GAMING_PROFILE_HELPER_GIT_SHA1",
             "CONNECTIVITY_HELPER_GIT_SHA1",
