@@ -47,6 +47,8 @@ class WindowsNoirThemeTests(unittest.TestCase):
         ):
             self.assertIn(name, self.engine)
         self.assertIn("Set-SystemColors -Colors $configuration.SystemColors", self.engine)
+        self.assertIn("Control Panel\\Colors", self.engine)
+        self.assertIn("0x031A", self.engine)
         self.assertIn("EnableTransparency", self.engine)
 
     def test_theme_snapshot_restores_only_owned_values_and_migrates_v1(self):
