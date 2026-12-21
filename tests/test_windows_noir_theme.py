@@ -18,7 +18,8 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("if ($ValidateOnly)", self.engine)
         self.assertIn("Get-ConfigurationChanges", self.engine)
         self.assertIn("Get-RegistryPathParts -Path $change.Path", self.engine)
-        self.assertIn("$seenHives.ContainsKey($requiredHive)", self.engine)
+        self.assertIn("$seenHives.ContainsKey('HKCU')", self.engine)
+        self.assertNotIn("$seenHives.ContainsKey('HKLM')", self.engine)
 
     def test_legacy_launcher_name_is_removed(self):
         self.assertFalse((ROOT / "Set-Shell-Color1F-SegoeUI.bat").exists())
@@ -30,12 +31,16 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertNotIn("net session", self.bat.lower())
         self.assertNotIn("runas", self.bat.lower())
 
-    def test_theme_covers_current_default_and_machine_registry_hives(self):
+    def test_restore_engine_supports_legacy_hives_but_new_theme_is_current_user_only(self):
         self.assertIn("[Microsoft.Win32.Registry]::CurrentUser", self.engine)
         self.assertIn("[Microsoft.Win32.Registry]::Users", self.engine)
         self.assertIn("[Microsoft.Win32.Registry]::LocalMachine", self.engine)
         self.assertIn("'HKU\\.DEFAULT\\", self.engine)
         self.assertIn("'HKLM\\", self.engine)
+        config = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
+        config = config.split("function Restore-RegistrySnapshot {", 1)[0]
+        self.assertNotIn("'HKU\\", config)
+        self.assertNotIn("'HKLM\\", config)
         self.assertIn("AppsUseLightTheme", self.engine)
         self.assertIn("SystemUsesLightTheme", self.engine)
         self.assertIn("Start-Process", self.engine)
@@ -43,9 +48,8 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertNotIn("sc.exe", self.engine.lower())
         self.assertNotIn("taskkill", self.engine.lower())
 
-    def test_theme_applies_full_window_oled_palette(self):
+    def test_theme_uses_native_dark_mode_without_global_system_color_override(self):
         for name in (
-            "Control Panel\\Colors",
             "SetSysColors",
             "GetSysColor",
             "ColorPrevalence",
@@ -61,10 +65,16 @@ class WindowsNoirThemeTests(unittest.TestCase):
             "MenuHilight",
         ):
             self.assertIn(name, self.engine)
-        self.assertIn("Set-SystemColors -Colors $configuration.SystemColors", self.engine)
-        self.assertIn("Control Panel\\Colors", self.engine)
-        self.assertIn("0x031A", self.engine)
-        self.assertIn("EnableTransparency", self.engine)
+        config = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
+        config = config.split("function Restore-RegistrySnapshot {", 1)[0]
+        self.assertNotIn("Control Panel\\Colors", config)
+        self.assertNotIn("$systemColors", config)
+        apply = self.engine.split("function Apply-Theme {", 1)[1]
+        apply = apply.split("\ntry {\n    if ($ValidateOnly)", 1)[0]
+        self.assertNotIn("Set-SystemColors -Colors $configuration.SystemColors", apply)
+        self.assertNotIn("Set-NonClientFonts -FaceName", apply)
+        self.assertIn("EnableTransparency", config)
+        self.assertIn("17763", self.engine)
 
     def test_generic_object_list_is_materialized_without_array_subexpression(self):
         configuration = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
@@ -94,42 +104,41 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("Upgrade an existing v1 restore point", self.engine)
         self.assertIn("Set-SystemColors -Colors $backup.SystemColors", self.engine)
 
-    def test_shell_font_uses_documented_nonclient_metrics_api(self):
+    def test_native_dark_apply_does_not_replace_nonclient_fonts(self):
         self.assertIn("SystemParametersInfoW", self.engine)
         self.assertIn("SPI_SETNONCLIENTMETRICS", self.engine)
-        self.assertIn("Segoe UI Variable", self.engine)
-        self.assertIn("Segoe UI", self.engine)
-        self.assertIn("InstalledFontCollection", self.engine)
+        apply = self.engine.split("function Apply-Theme {", 1)[1]
+        apply = apply.split("\ntry {\n    if ($ValidateOnly)", 1)[0]
+        self.assertNotIn("Set-NonClientFonts -FaceName", apply)
+        self.assertNotIn("Get-InstalledFontNames", self.engine)
 
-    def test_noir_system_colors_remove_every_gray_accent(self):
-        palette = self.engine.split("$systemColors = [ordered]@{", 1)[1]
-        palette = palette.split("\n    }", 1)[0]
-        values = set(re.findall(r"= '([0-9 ]+)'", palette))
-        self.assertTrue(values)
-        self.assertLessEqual(values, {"0 0 0", "255 255 255"})
-        for key in ("Background", "Window", "Menu", "BtnFace", "AppWorkspace",
-                    "ActiveTitle", "InactiveTitle", "WindowFrame", "ActiveBorder",
-                    "InactiveBorder", "InfoWindow", "MenuBar"):
-            self.assertRegex(palette, rf"{key} = '0 0 0'")
-        for key in ("WindowText", "MenuText", "TitleText", "BtnText",
-                    "InactiveTitleText", "InfoText"):
-            self.assertRegex(palette, rf"{key} = '255 255 255'")
-        self.assertRegex(palette, r"Hilight = '0 0 0'")
-        self.assertRegex(palette, r"HotTrackingColor = '255 255 255'")
-        self.assertRegex(palette, r"MenuHilight = '0 0 0'")
-        for gray in ("84 86 88", "144 146 148", "204 206 208"):
-            self.assertNotIn(gray, palette)
-        self.assertIn("$accentColor = -16777216", self.engine)
-        self.assertIn("$inactiveAccentColor = -16777216", self.engine)
+    def test_native_dark_mode_leaves_windows_classic_color_table_untouched(self):
+        config = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
+        config = config.split("function Restore-RegistrySnapshot {", 1)[0]
+        self.assertNotIn("Control Panel\\\\Colors", config)
+        self.assertNotIn("HotTrackingColor", config)
+        self.assertNotIn("Hilight", config)
+        self.assertNotIn("MenuHilight", config)
+        self.assertNotIn("SetSysColors", config)
 
+    def test_apply_restores_previous_theme_before_applying_native_dark_mode(self):
+        apply = self.engine.split("function Apply-Theme {", 1)[1]
+        apply = apply.split("\\ntry {\\n    if ($ValidateOnly)", 1)[0]
+        self.assertIn("Test-Path -LiteralPath $script:BackupFile", apply)
+        self.assertIn("Restore-Backup", apply)
+        self.assertIn("Save-ThemeBackup", apply)
+        self.assertLess(apply.index("Restore-Backup"), apply.index("Save-ThemeBackup"))
+        self.assertIn("Windows dark mode is enabled", apply)
 
-    def test_aveyo_shell_palette_covers_taskbar_start_menu_and_default_profile(self):
+    def test_shell_dark_palette_is_black_and_white_for_current_user_only(self):
         for name in ("AccentColorMenu", "StartColorMenu", "AccentPalette",
                      "ColorPrevalence", "AccentColorInactive"):
             self.assertIn(name, self.engine)
         self.assertIn("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent", self.engine)
-        self.assertIn("HKU\\.DEFAULT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent", self.engine)
-        self.assertIn("HKU\\.DEFAULT\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", self.engine)
+        config = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
+        config = config.split("function Restore-RegistrySnapshot {", 1)[0]
+        self.assertIn("'HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Explorer\\\\Accent'", config)
+        self.assertNotIn("'HKU\\", config)
         self.assertIn("$accentPalette = [byte[]]@(", self.engine)
         self.assertIn("Kind = 'Binary'; Value = $accentPalette", self.engine)
         palette = self.engine.split("$accentPalette = [byte[]]@(", 1)[1].split(")", 1)[0]
@@ -143,7 +152,7 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("ColorTable", self.engine)
 
 
-    def test_accent_palette_contains_only_black_and_white_with_black_shell_surfaces(self):
+    def test_accent_palette_contains_only_black_and_white_with_dark_surfaces(self):
         palette = self.engine.split("$accentPalette = [byte[]]@(", 1)[1]
         palette = palette.split(")", 1)[0]
         values = [int(value, 16) for value in re.findall(r"0x([0-9A-Fa-f]{2})", palette)]
@@ -163,16 +172,12 @@ class WindowsNoirThemeTests(unittest.TestCase):
             self.assertNotIn(gray, palette)
         self.assertLessEqual(set(values), {0x00, 0xFF})
 
-    def test_aveyo_logon_and_secure_desktop_backgrounds_are_black(self):
+    def test_native_dark_theme_does_not_change_logon_or_lock_screen_policies(self):
+        config = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
+        config = config.split("function Restore-RegistrySnapshot {", 1)[0]
         for name in ("DisableAcrylicBackgroundOnLogon", "DisableLogonBackgroundImage",
-                     "PersonalColors_Background", "PersonalColors_Accent"):
-            self.assertIn(name, self.engine)
-        self.assertIn("HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", self.engine)
-        self.assertIn("HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", self.engine)
-        self.assertIn("HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Personalization", self.engine)
-        self.assertIn("Background'; Kind = 'String'; Value = '0 0 0'", self.engine)
-        self.assertIn("PersonalColors_Background'; Kind = 'String'; Value = '#000000'", self.engine)
-        self.assertIn("NoLockScreen'; Kind = 'DWord'; Value = 1", self.engine)
+                     "PersonalColors_Background", "PersonalColors_Accent", "NoLockScreen"):
+            self.assertNotIn(name, config)
 
     def test_registry_snapshot_supports_all_managed_hives_and_v3_migration(self):
         self.assertIn("function Get-RegistryPathParts", self.engine)
@@ -183,6 +188,8 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("Version = 3", self.engine)
         self.assertIn("$backup.Version = 3", self.engine)
         self.assertIn("Restore-RegistrySnapshot -Entries @($backup.RegistryValues)", self.engine)
+        self.assertIn("if ($null -ne $backup.PSObject.Properties['SystemColors'])", self.engine)
+        self.assertIn("if ($null -ne $backup.NonClientFonts)", self.engine)
 
     def test_personalize_prevalence_spelling_is_corrected(self):
         self.assertIn("Name = 'ColorPrevalence'", self.engine)
