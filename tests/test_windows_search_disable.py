@@ -19,7 +19,10 @@ class WindowsSearchDisableContractTests(unittest.TestCase):
         self.assertIn("verifiedService.State", self.script)
 
     def test_search_index_databases_are_cleared_after_stopping_service(self):
-        self.assertIn("Microsoft\\Search\\Data\\Applications\\Windows", self.script)
+        # The default root and index directory are composed separately so custom
+        # DataDirectory values can be honoured without hard-coding one full path.
+        self.assertIn("$searchDataRoot = Join-Path $env:ProgramData 'Microsoft\\Search\\Data'", self.script)
+        self.assertIn("$searchIndexDirectory = Join-Path $searchDataRoot 'Applications\\Windows'", self.script)
         for database in ("Windows.edb", "Windows.db", "Windows-gather.db"):
             with self.subTest(database=database):
                 self.assertIn(database, self.script)

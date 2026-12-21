@@ -194,7 +194,7 @@ try {
     $currentVersion = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name EditionID -ErrorAction Stop
     $editionId = [string]$currentVersion.EditionID
 
-    # Microsoft documents diagnostic-data-off (0) for Enterprise and Education.
+    # Microsoft documents the diagnostic-data-off level (AllowTelemetry=0) for Enterprise and Education.
     # On Home/Pro and other client editions, use Required (1).
     $securityLevelSupported = $editionId -match '^(Enterprise|EnterpriseN|EnterpriseS|EnterpriseSN|EnterpriseG|EnterpriseEval|Education|EducationN)$'
     $telemetryLevel = if ($securityLevelSupported) { 0 } else { 1 }

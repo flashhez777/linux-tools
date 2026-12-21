@@ -6,6 +6,9 @@ on:
     paths:
       - "Audit-Windows-Update-Components.ps1"
       - "Disable-Windows-Update-Policies.bat"
+      - "Disable-Windows-Telemetry.ps1"
+      - "tests/test_windows_search_disable.py"
+      - "tests/test_windows_telemetry.py"
       - "Disable.Automatic.Updates.reg"
       - "Enable-Windows-Update-Policies.bat"
       - "Enable-Windows-Update-Policies.reg"
@@ -26,6 +29,9 @@ on:
     paths:
       - "Audit-Windows-Update-Components.ps1"
       - "Disable-Windows-Update-Policies.bat"
+      - "Disable-Windows-Telemetry.ps1"
+      - "tests/test_windows_search_disable.py"
+      - "tests/test_windows_telemetry.py"
       - "Disable.Automatic.Updates.reg"
       - "Enable-Windows-Update-Policies.bat"
       - "Enable-Windows-Update-Policies.reg"
@@ -62,6 +68,7 @@ jobs:
         run: |
           $files = @(
             "Audit-Windows-Update-Components.ps1",
+            "Disable-Windows-Telemetry.ps1",
             "WindowsNoirTheme.ps1",
             "WindowsUpdateDisablePolicyEngine.ps1",
             "WindowsUpdatePolicyEngine.ps1"
