@@ -687,6 +687,58 @@ function Save-ThemeBackup {
     Move-Item -LiteralPath $temporaryBackup -Destination $script:BackupFile -Force
 }
 
+function Restart-Explorer {
+    $explorerPath = Join-Path $env:WINDIR 'explorer.exe'
+    if (-not (Test-Path -LiteralPath $explorerPath -PathType Leaf)) {
+        Write-Warning "Explorer executable was not found at '$explorerPath'; restart was skipped."
+        return $false
+    }
+
+    try {
+        # Stop every existing Explorer process so stale shell surfaces are unloaded.
+        # Windows may automatically start a replacement shell; detect that below.
+        $existingProcesses = @(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue)
+        $existingIds = @($existingProcesses | ForEach-Object { [int]$_.Id })
+        foreach ($processId in $existingIds) {
+            Stop-Process -Id $processId -Force -ErrorAction Stop
+        }
+
+        if ($existingIds.Count -gt 0) {
+            $deadline = (Get-Date).AddSeconds(5)
+            $stillRunning = $true
+            do {
+                $stillRunning = $false
+                foreach ($processId in $existingIds) {
+                    if (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
+                        $stillRunning = $true
+                        break
+                    }
+                }
+                if ($stillRunning) {
+                    Start-Sleep -Milliseconds 100
+                }
+            } while ($stillRunning -and (Get-Date) -lt $deadline)
+
+            if ($stillRunning) {
+                throw 'The previous Explorer process did not exit within five seconds.'
+            }
+        }
+
+        # Do not start a second shell if Windows already restarted Explorer itself.
+        $activeProcesses = @(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue)
+        if ($activeProcesses.Count -eq 0) {
+            Start-Process -FilePath $explorerPath -ErrorAction Stop | Out-Null
+        }
+
+        Write-Host '[SUCCESS] Windows Explorer was restarted to refresh the theme.' -ForegroundColor Green
+        return $true
+    }
+    catch {
+        Write-Warning "The theme settings were applied, but Explorer could not be restarted automatically: $($_.Exception.Message)"
+        return $false
+    }
+}
+
 function Apply-Theme {
     # Old FLASH Noir releases changed system COLORREFs, fonts, HKU\.DEFAULT and
     # HKLM logon policy. Restore that complete snapshot before taking a clean,
@@ -709,6 +761,8 @@ function Apply-Theme {
         # Deliberately do not call SetSysColors or SPI_SETNONCLIENTMETRICS here.
         # Windows keeps its native color table, fonts, classic dialogs and controls.
         Send-ThemeChange
+        Write-Host '[INFO] Restarting Explorer to refresh the native dark theme; open Explorer windows will close.' -ForegroundColor Cyan
+        Restart-Explorer | Out-Null
         Write-Host '[SUCCESS] Native Windows dark mode was applied.' -ForegroundColor Green
         if ($recoveredPrevious) {
             Write-Host '[INFO] Previous FLASH Noir system colors, fonts, .DEFAULT and logon policies were restored before this apply.'
@@ -778,6 +832,8 @@ try {
 
     if ($Restore) {
         Restore-Backup
+        Write-Host '[INFO] Restarting Explorer to refresh the restored appearance; open Explorer windows will close.' -ForegroundColor Cyan
+        Restart-Explorer | Out-Null
     }
     else {
         Write-Host 'FLASH NOIR - native Windows dark appearance' -ForegroundColor White

@@ -405,7 +405,7 @@ The version 3 restore engine preserves original value types and data across HKCU
 - **No global palette override:** it does not overwrite HKCU\Control Panel\Colors, call SetSysColors during apply, force classic Win32 color tables, or modify the console palette.
 - **No font replacement:** it does not change SPI_SETNONCLIENTMETRICS, system fonts or font substitutes.
 - **No machine/logon changes:** it does not modify HKLM, .DEFAULT, Winlogon, lock-screen or sign-in policy values. Any such values left by an earlier FLASH Noir version are restored from its snapshot first.
-- **No theme patching:** it does not replace .msstyles, patch Explorer binaries, inject hooks, install drivers, stop services or restart Explorer.
+- **No theme patching:** it does not replace .msstyles, patch Explorer binaries, inject hooks, install drivers or stop services. It restarts the Explorer shell after a successful apply or explicit restore so the updated appearance is loaded.
 
 ### Compatibility and appearance limits
 
@@ -413,7 +413,7 @@ The native File Explorer dark theme requires **Windows 10 version 1809 (build 17
 
 Windows 10's built-in dark Explorer is intentionally not a pure-black skin: Microsoft uses dark shades for parts of the ribbon, navigation pane, address bar and view surface. This preset selects the native dark theme and black accents, rather than forcing every classic system color to black. That distinction preserves normal text contrast and avoids the global color-table side effects that can make unrelated Windows dialogs or applications unreadable. Pure #000000 on every Explorer surface requires a separate Explorer rendering/theme modification and is not provided by the supported registry dark-mode switch.
 
-Some older dialogs and third-party applications have independent rendering and may remain light. The script does not claim to recolor applications that ignore Windows' native dark-mode settings. Close and reopen File Explorer or sign out and back in after applying.
+Some older dialogs and third-party applications have independent rendering and may remain light. The script does not claim to recolor applications that ignore Windows' native dark-mode settings. Explorer is restarted automatically after applying or restoring the theme; open File Explorer windows close during this refresh, so save active file operations first. Sign out and back in only if other shell surfaces remain stale.
 
 ### Tests
 
