@@ -60,7 +60,12 @@ function Invoke-FlashCommand {
         }
     }
     if ($code -ne 0) {
-        throw "$Label failed with exit code $code. See $logFile"
+        $diagnosticLines = @($output | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Last 12)
+        $diagnosticText = $diagnosticLines -join ' | '
+        if ([string]::IsNullOrWhiteSpace($diagnosticText)) {
+            $diagnosticText = "No command output was captured. See $logFile"
+        }
+        throw "$Label failed with exit code $code. $diagnosticText. Full log: $logFile"
     }
 }
 
@@ -211,7 +216,27 @@ function Install-FlashPythonRuntime {
         }
     }
 
-    Invoke-FlashCommand -FilePath $pythonPath -Arguments @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', 'pip', 'setuptools', 'wheel') -Label "Updating pip, setuptools, and wheel for Python $Version..."
+    # Make this runtime's script entry points available to this installer process.
+    # Python's own interpreter is always invoked by absolute path; no global PATH
+    # or machine-level environment settings are changed.
+    $scriptsDirectory = Join-Path $InstallDirectory 'Scripts'
+    $env:PATH = $scriptsDirectory + ';' + $InstallDirectory + ';' + $env:PATH
+
+    if ($versionMatch.Groups['suffix'].Success) {
+        # pip's current supported-version matrix does not yet include Python 3.16.
+        # Keep the ensurepip-bundled pip on experimental alpha/beta/RC runtimes;
+        # upgrading it here can fail even though the interpreter and bundled pip work.
+        Write-FlashLog "Skipping optional pip/setuptools/wheel upgrades for experimental Python $Version; retaining the pip bundled with this CPython build." 'WARN'
+    }
+    else {
+        try {
+            Invoke-FlashCommand -FilePath $pythonPath -Arguments @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', '--no-warn-script-location', 'pip', 'setuptools', 'wheel') -Label "Updating pip, setuptools, and wheel for Python $Version..."
+        }
+        catch {
+            Write-FlashLog ("Optional packaging-tool upgrade failed for Python {0}; keeping the working bundled pip. Details: {1}" -f $Version, $_.Exception.Message) 'WARN'
+        }
+    }
+
     Invoke-FlashCommand -FilePath $pythonPath -Arguments @('-m', 'pip', '--version') -Label "Verifying pip for Python $Version..."
 
     return $pythonPath
@@ -310,8 +335,7 @@ try {
         throw "The requested development runtime did not verify as a pre-release: $devVersion"
     }
     Write-FlashLog ("Verified development runtime: {0}" -f $devVersion) 'OK'
-    Invoke-FlashCommand -FilePath $devPython -Arguments @('-m', 'ensurepip', '--upgrade') -Label 'Initializing pip in the development Python runtime...'
-    Invoke-FlashCommand -FilePath $devPython -Arguments @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', 'pip', 'setuptools', 'wheel') -Label 'Updating development Python packaging tools...'
+    Invoke-FlashCommand -FilePath $devPython -Arguments @('-m', 'pip', '--version') -Label 'Verifying development Python pip...'
 
     # Python 3.13 is the current ComfyUI compatibility baseline. Keep it separate from
     # the newest experimental CPython build so PyTorch and custom nodes remain usable.
