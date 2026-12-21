@@ -1001,5 +1001,28 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("$script:Failed++", power_block)
         self.assertIn("if ($script:Failed -gt 0) { Write-Warning 'Some registry changes were rejected", self.config)
 
+
+    def test_registry_value_and_key_actions_are_dispatched(self):
+        for token in (
+            "foreach ($action in $RegistryActions)",
+            "Invoke-VainRegistryValueAction -Action $action",
+            "foreach ($action in $RegistryKeyActions)",
+            "Invoke-VainRegistryKeyAction -Action $action",
+            "$RegistrySafetyExclusions",
+            "$script:PolicySkipped",
+        ):
+            self.assertIn(token, self.config)
+
+    def test_registry_dispatch_preserves_code_integrity_and_powershell_audit_policies(self):
+        for token in (
+            "VerifiedAndReputablePolicyState",
+            "HKLM\\\\SOFTWARE\\\\Microsoft\\\\PowerShell\\\\1\\\\ShellIds\\\\Microsoft.PowerShell|ExecutionPolicy",
+            "EnableModuleLogging",
+            "EnableScriptBlockLogging",
+            "EnableScriptBlockInvocationLogging",
+            "security-sensitive entries skipped by policy",
+        ):
+            self.assertIn(token, self.config)
+
 if __name__ == "__main__":
     unittest.main()
