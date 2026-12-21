@@ -532,7 +532,9 @@ function Get-ConfigurationChanges {
     }
 
     return [pscustomobject]@{
-        RegistryChanges = @($changes)
+        # Avoid @($changes): Windows PowerShell 5.1 can throw 'Argument types do not match'
+        # when an array subexpression wraps a New-Object List[object].
+        RegistryChanges = $changes.ToArray()
         SystemColors = $systemColors
         ShellFont = $shellFace
         ConsoleFont = $consoleFace
