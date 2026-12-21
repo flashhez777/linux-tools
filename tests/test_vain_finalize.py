@@ -1024,5 +1024,79 @@ class VainFinalizeContractTests(unittest.TestCase):
         ):
             self.assertIn(token, self.config)
 
+
+    def test_windows_search_helper_is_pinned_and_staged_as_a_first_party_asset(self):
+        for token in (
+            "Disable-VainWindowsSearch.ps1",
+            "SEARCH_HELPER_GIT_SHA1=",
+            "Disable-VainWindowsSearch.ps1",
+        ):
+            self.assertIn(token, self.bat)
+        self.assertIn("'Disable-VainWindowsSearch.ps1' =", self.asset_verify)
+
+    def test_windows_search_removal_uses_dism_service_disable_and_archived_index(self):
+        for token in (
+            "SearchEngine-Client-Package",
+            "Get-WindowsOptionalFeature -Online",
+            "Disable-WindowsOptionalFeature -Online",
+            "-Remove",
+            "WSearch",
+            "StartupType Disabled",
+            "Search\\Data\\Applications\\Windows",
+            "IndexBackups",
+            "state.json",
+            "WasRunning",
+            "DelayedAutoStart",
+            "Enable-WindowsOptionalFeature -Online",
+        ):
+            self.assertIn(token, self.search)
+        for protected in ("\\WindowsApps", "\\WinSxS", "\\System32\\SearchIndexer.exe"):
+            self.assertNotIn(protected, self.search)
+        self.assertIn("Personal libraries and user files are never deleted", self.search)
+
+    def test_windows_search_state_is_included_in_apply_and_restore_menu(self):
+        self.assertIn('set "SEARCH_HELPER=%ASSET_DIR%\\Disable-VainWindowsSearch.ps1"', self.bat)
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SEARCH_HELPER%"', self.bat)
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_SEARCH_RESTORE_HELPER%" -Restore', self.bat)
+        self.assertIn("Windows Search and index state", self.bat)
+        self.assertIn("This restores only saved gaming, connectivity and Windows Search state.", self.bat)
+
+    def test_restore_hash_verifies_helpers_before_executing_them(self):
+        restore = self.bat[self.bat.index(":VAIN_RESTORE"):]
+        verifier = restore.index("Get-VainGitBlobSha1")
+        first_execute = restore.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_GAMING_RESTORE_HELPER%"')
+        self.assertLess(verifier, first_execute)
+        for token in (
+            "GAMING_PROFILE_HELPER_GIT_SHA1",
+            "CONNECTIVITY_HELPER_GIT_SHA1",
+            "SEARCH_HELPER_GIT_SHA1",
+            "Copy-VerifiedRestoreHelper",
+        ):
+            self.assertIn(token, restore)
+
+    def test_unknown_finalizer_arguments_are_rejected_without_falling_into_menu(self):
+        self.assertIn('if not "%~1"=="" goto :VAIN_INVALID_ARGUMENT', self.bat)
+        self.assertIn(":VAIN_INVALID_ARGUMENT", self.bat)
+        self.assertIn("Unsupported VAIN argument", self.bat)
+
+    def test_readme_uses_the_flash_profile_palette_and_documents_search_rollback(self):
+        self.assertIn("assets/flash-windows-tools-banner.svg", self.readme)
+        self.assertIn("#080d1b", self.readme)
+        self.assertIn("#6ee7f9", self.readme)
+        self.assertIn("#8b9bff", self.readme)
+        self.assertIn("#d18cff", self.readme)
+        self.assertIn("Windows Search", self.readme)
+        self.assertIn("SearchEngine-Client-Package", self.readme)
+        self.assertIn("does not delete personal files or Windows system binaries", self.readme)
+
+    def test_windows_tools_banner_svg_is_well_formed_and_uses_profile_palette(self):
+        import xml.etree.ElementTree as ET
+        svg_path = ROOT / "assets" / "flash-windows-tools-banner.svg"
+        root = ET.parse(svg_path).getroot()
+        self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
+        svg_text = svg_path.read_text(encoding="utf-8")
+        for color in ("#080d1b", "#6ee7f9", "#8b9bff", "#d18cff"):
+            self.assertIn(color, svg_text)
+
 if __name__ == "__main__":
     unittest.main()
