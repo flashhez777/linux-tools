@@ -325,57 +325,57 @@ These files are kept for inclusion in a separately maintained AME Wizard `.apbx`
 
 **Credit / acknowledgement:** VAIN_OEM — **Piotrek** and **Flash (flashhez)**.
 
-## FLASH Noir Windows shell preset
+## FLASH Noir OLED full-window theme
 
-`Set-Shell-Color1F-SegoeUI.bat` retains its historical filename for compatibility. It now launches `WindowsNoirTheme.ps1` and applies a reversible FLASH Noir black-and-white appearance preset.
+Set-Shell-Color1F-SegoeUI.bat retains its historical filename for compatibility. It launches WindowsNoirTheme.ps1, which applies a reversible FLASH Noir OLED-black appearance preset to the signed-in Windows user.
 
 ### Apply and restore
 
-Run `Set-Shell-Color1F-SegoeUI.bat` normally from the Windows account whose appearance should change. Administrator elevation is not required.
+Run Set-Shell-Color1F-SegoeUI.bat from the Windows account whose appearance should change. Administrator elevation is not required.
 
 To restore the saved settings, run:
 
-```bat
+~~~bat
 Set-Shell-Color1F-SegoeUI.bat RESTORE
-```
+~~~
 
 The original values are saved at:
 
-`%LOCALAPPDATA%\FLASH\WindowsNoir\active-backup.json`
+%LOCALAPPDATA%\FLASH\WindowsNoir\active-backup.json
 
-After a successful restore, the snapshot is retained in the same folder with a `restored-` filename.
+After a successful restore, the snapshot is retained in the same folder with a restored- filename. Existing version 1 snapshots are upgraded in place: their original values are retained, and the newly managed color values plus the live system color table are added before the updated theme is applied.
 
 ### What changes
 
-- Enables Windows' built-in dark color mode for apps and system surfaces, including File Explorer where supported.
-- Disables transparency and accent-color overlays for a cleaner monochrome appearance.
-- Applies a 16-step grayscale palette to the per-user Console Host defaults and existing CMD / Windows PowerShell / PowerShell console profiles. The target is black background with bright white text; popup attributes are reversed for readable selection.
-- Changes the standard Windows non-client fonts through `SystemParametersInfo(SPI_SETNONCLIENTMETRICS)`. It prefers **Yu Gothic UI**, falls back to **Bahnschrift** when installed, and preserves the current font if neither is available. Console text prefers **Cascadia Mono**, with **Consolas** as the fallback.
+- **Windows app and shell surfaces:** enables Windows dark mode for apps and system surfaces, including Start, taskbar, Settings and File Explorer where supported. Transparency is disabled for a more consistent opaque OLED-black base.
+- **Window frames:** applies a restrained near-black graphite accent to active and inactive title bars and supported window borders.
+- **Classic desktop UI:** sets and live-applies a coordinated system-color palette for supported Win32 windows, menus, buttons, dialogs, tooltips, selection highlights and disabled text. Backgrounds are true black or near-black; text is soft white; controls, separators and selections use carefully differentiated graphite grays.
+- **Windows typography:** uses the installed Segoe UI Variable family when available, with Segoe UI as the fallback, through the documented non-client metrics API. If neither is detected or Windows refuses the update, the current font is preserved.
+- **Console windows:** applies a 16-step grayscale palette to the per-user Console Host defaults and existing CMD / Windows PowerShell / PowerShell console profiles. The target is black background with bright white text; popup attributes are reversed for readable selection. Console text prefers Cascadia Mono, with Consolas as the fallback.
 
 ### Scope and limitations
 
-The launcher and engine write only to the signed-in user's profile. They do not edit machine-wide font substitution, install or replace font files, patch Explorer binaries, modify drivers or services, or require administrator access. The exact registry values and five non-client font structures are backed up before applying; restore puts back values that existed and removes only values/empty keys created by the preset.
+The launcher and engine write only to the signed-in user's profile and update the live system-color table for that user's interactive session. They do not require administrator access, replace the desktop wallpaper, alter cursor or sound schemes, change taskbar layout, patch Explorer binaries, install fonts, modify protected font files, or change machine-wide settings, drivers or services. Every managed registry value is captured before it is changed. The original live system-color values and non-client fonts are also saved. Restore reinstates values that existed, removes only values created by the preset, and removes only keys that were created by the preset and remain empty.
 
-The preset intentionally changes the selected appearance controls (dark mode, transparency, accent display, UI non-client fonts, and console appearance). It preserves unrelated personalization such as the desktop image, display scaling, taskbar layout, Start layout, shortcuts, and other Explorer preferences. Some modern Windows 11 Fluent surfaces may continue to use their own Segoe UI typography, because Windows does not expose one supported universal font override for every modern shell component. A sign-out/sign-in may be needed for some legacy surfaces to refresh.
-
-This is a supported-API/current-user appearance preset, not a third-party full shell replacement. Visual details can vary by Windows build and installed fonts. The script does not claim that Windows' appearance APIs can guarantee an identical Explorer skin across every release.
+This is a broad Windows appearance preset, not a universal third-party window skin. Modern Windows apps generally follow the Windows app/system dark-mode settings; classic desktop apps can use the system-color palette. Some applications render their own controls, use embedded web content, or expose a separate theme preference, and may therefore ignore part of the Windows palette. Visual details also vary across Windows builds. A sign-out/sign-in may be needed for some surfaces to refresh. The script does not use unsupported Explorer patches, protected theme-file replacement, or a high-contrast forced-color mode.
 
 ### Tests
 
 Run the contract tests from the repository root:
 
-```powershell
+~~~powershell
 python -m unittest discover -s tests -v
-```
+~~~
 
-The Windows GitHub Actions validation job parses the Windows Update and shell-theme PowerShell scripts, then runs the Python contract suite. These checks validate source contracts and syntax; actual behavior still requires testing on the target Windows installation.
+The Windows GitHub Actions validation job parses the PowerShell scripts and runs the Python contract suite. These checks validate source contracts and syntax; actual visual behavior still requires testing on the target Windows installation.
 
 ### Microsoft references
 
-- [Windows color-mode settings and related registry values](https://learn.microsoft.com/en-us/windows/apps/develop/settings/settings-common)
-- [SystemParametersInfoW and SPI_SETNONCLIENTMETRICS](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow)
-- [NONCLIENTMETRICSW structure](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-nonclientmetricsw)
-- [Windows font substitution guidance](https://learn.microsoft.com/en-us/globalization/input/font-technology)
+- [SetSysColors function](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setsyscolors) — applies the selected system colors to the current session.
+- [GetSysColor function](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getsyscolor) — reads the current system colors for the reversible snapshot.
+- [SystemParametersInfoW and SPI_SETNONCLIENTMETRICS](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow) — updates legacy window font metrics.
+- [NONCLIENTMETRICSW structure](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-nonclientmetricsw) — documents the non-client font structures used by the script.
+- [Windows color-mode settings and related registry values](https://learn.microsoft.com/en-us/windows/apps/develop/settings/settings-common) — Windows app and system dark-mode settings.
 
 ## Repository files
 

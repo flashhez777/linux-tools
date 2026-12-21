@@ -69,6 +69,14 @@ namespace FlashNoir
         public static extern IntPtr SendMessageTimeout(
             IntPtr hWnd, uint Msg, IntPtr wParam, string lParam,
             uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetSysColors(
+            int cElements, [In] int[] lpaElements, [In] int[] lpaRgbValues);
+
+        [DllImport("user32.dll")]
+        public static extern int GetSysColor(int nIndex);
     }
 }
 '@
@@ -320,18 +328,181 @@ function Get-ConsoleRegistryPaths {
     return @($paths | Select-Object -Unique)
 }
 
+function Get-SystemColorIndexMap {
+    return [ordered]@{
+        ScrollBar = 0
+        Background = 1
+        ActiveTitle = 2
+        InactiveTitle = 3
+        Menu = 4
+        Window = 5
+        WindowFrame = 6
+        MenuText = 7
+        WindowText = 8
+        TitleText = 9
+        ActiveBorder = 10
+        InactiveBorder = 11
+        AppWorkspace = 12
+        Hilight = 13
+        HilightText = 14
+        BtnFace = 15
+        BtnShadow = 16
+        GrayText = 17
+        BtnText = 18
+        InactiveTitleText = 19
+        BtnHilight = 20
+        '3DDkShadow' = 21
+        '3DLight' = 22
+        InfoText = 23
+        InfoWindow = 24
+        HotTrackingColor = 26
+        GradientActiveTitle = 27
+        GradientInactiveTitle = 28
+        MenuHilight = 29
+        MenuBar = 30
+    }
+}
+
+function ConvertTo-ColorRef {
+    param([string]$Value)
+
+    $parts = @($Value.Trim() -split '\s+')
+    if ($parts.Count -ne 3) {
+        throw "Invalid RGB system color '$Value'; expected three space-separated byte values."
+    }
+
+    $red = [int]::Parse($parts[0], [Globalization.CultureInfo]::InvariantCulture)
+    $green = [int]::Parse($parts[1], [Globalization.CultureInfo]::InvariantCulture)
+    $blue = [int]::Parse($parts[2], [Globalization.CultureInfo]::InvariantCulture)
+    foreach ($component in @($red, $green, $blue)) {
+        if ($component -lt 0 -or $component -gt 255) {
+            throw "RGB system color component '$component' is outside the 0-255 range."
+        }
+    }
+
+    # COLORREF stores RGB as 0x00BBGGRR.
+    return [int]($red -bor ($green -shl 8) -bor ($blue -shl 16))
+}
+
+function Get-SystemColorSnapshot {
+    $snapshot = [ordered]@{}
+    $indexMap = Get-SystemColorIndexMap
+    foreach ($entry in $indexMap.GetEnumerator()) {
+        $colorRef = [int][FlashNoir.Native]::GetSysColor([int]$entry.Value)
+        $red = $colorRef -band 0xFF
+        $green = ($colorRef -shr 8) -band 0xFF
+        $blue = ($colorRef -shr 16) -band 0xFF
+        $snapshot[$entry.Key] = "$red $green $blue"
+    }
+    return $snapshot
+}
+
+function Set-SystemColors {
+    param([object]$Colors)
+
+    if ($null -eq $Colors) { return }
+
+    $indices = New-Object 'System.Collections.Generic.List[int]'
+    $rgbValues = New-Object 'System.Collections.Generic.List[int]'
+    $indexMap = Get-SystemColorIndexMap
+
+    foreach ($entry in $indexMap.GetEnumerator()) {
+        $value = $null
+        if ($Colors -is [System.Collections.IDictionary]) {
+            if ($Colors.Contains($entry.Key)) {
+                $value = $Colors[$entry.Key]
+            }
+        }
+        else {
+            $property = $Colors.PSObject.Properties[$entry.Key]
+            if ($null -ne $property) {
+                $value = $property.Value
+            }
+        }
+
+        if ($null -eq $value) { continue }
+        $indices.Add([int]$entry.Value)
+        $rgbValues.Add((ConvertTo-ColorRef -Value ([string]$value)))
+    }
+
+    if ($indices.Count -eq 0) { return }
+
+    $ok = [FlashNoir.Native]::SetSysColors(
+        [int]$indices.Count,
+        [int[]]$indices.ToArray(),
+        [int[]]$rgbValues.ToArray())
+    if (-not $ok) {
+        $win32Error = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        throw "SetSysColors failed with Win32 error $win32Error."
+    }
+}
+
 function Get-ConfigurationChanges {
     $changes = New-Object 'System.Collections.Generic.List[object]'
 
-    # Explorer and supported Windows shell surfaces follow these current-user
-    # dark-mode settings. Other personalization values are left untouched.
     $themePath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
     $dwmPath = 'HKCU\Software\Microsoft\Windows\DWM'
+    $colorsPath = 'HKCU\Control Panel\Colors'
+
+    # Windows 10/11 app and shell dark mode, with an opaque OLED-friendly base.
     $changes.Add([pscustomobject]@{ Path = $themePath; Name = 'AppsUseLightTheme'; Kind = 'DWord'; Value = 0 })
     $changes.Add([pscustomobject]@{ Path = $themePath; Name = 'SystemUsesLightTheme'; Kind = 'DWord'; Value = 0 })
     $changes.Add([pscustomobject]@{ Path = $themePath; Name = 'EnableTransparency'; Kind = 'DWord'; Value = 0 })
-    $changes.Add([pscustomobject]@{ Path = $themePath; Name = 'ColorPrevalance'; Kind = 'DWord'; Value = 0 })
-    $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorPrevalence'; Kind = 'DWord'; Value = 0 })
+    $changes.Add([pscustomobject]@{ Path = $themePath; Name = 'ColorPrevalance'; Kind = 'DWord'; Value = 1 })
+
+    # Apply a restrained near-black graphite accent to active and inactive frames.
+    # Values are opaque AARRGGBB DWORDs represented as signed Int32 values.
+    $accentColor = -16250870        # FF08080A
+    $inactiveAccentColor = -15198179 # FF18181D
+    $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorPrevalence'; Kind = 'DWord'; Value = 1 })
+    $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'AccentColor'; Kind = 'DWord'; Value = $accentColor })
+    $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'AccentColorInactive'; Kind = 'DWord'; Value = $inactiveAccentColor })
+    $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorizationColor'; Kind = 'DWord'; Value = $accentColor })
+    $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorizationAfterglow'; Kind = 'DWord'; Value = $accentColor })
+
+    # Classic Win32 windows, menus, buttons, dialogs, tooltips and selection surfaces.
+    # RGB strings are also applied live through SetSysColors.
+    $systemColors = [ordered]@{
+        ScrollBar = '0 0 0'
+        Background = '0 0 0'
+        ActiveTitle = '8 8 10'
+        InactiveTitle = '15 15 18'
+        Menu = '8 8 10'
+        Window = '0 0 0'
+        WindowFrame = '40 40 46'
+        MenuText = '238 238 242'
+        WindowText = '242 242 246'
+        TitleText = '248 248 250'
+        ActiveBorder = '30 30 34'
+        InactiveBorder = '24 24 28'
+        AppWorkspace = '0 0 0'
+        Hilight = '54 54 62'
+        HilightText = '255 255 255'
+        BtnFace = '14 14 17'
+        BtnShadow = '38 38 44'
+        GrayText = '128 128 136'
+        BtnText = '238 238 242'
+        InactiveTitleText = '184 184 190'
+        BtnHilight = '72 72 80'
+        '3DDkShadow' = '0 0 0'
+        '3DLight' = '54 54 60'
+        InfoText = '245 245 248'
+        InfoWindow = '14 14 17'
+        HotTrackingColor = '220 220 228'
+        GradientActiveTitle = '8 8 10'
+        GradientInactiveTitle = '15 15 18'
+        MenuHilight = '48 48 56'
+        MenuBar = '8 8 10'
+    }
+
+    foreach ($entry in $systemColors.GetEnumerator()) {
+        $changes.Add([pscustomobject]@{
+            Path = $colorsPath
+            Name = $entry.Key
+            Kind = 'String'
+            Value = [string]$entry.Value
+        })
+    }
 
     $fontNames = Get-InstalledFontNames
     $consoleFace = 'Consolas'
@@ -353,7 +524,7 @@ function Get-ConfigurationChanges {
     }
 
     $shellFace = $null
-    foreach ($candidate in @('Yu Gothic UI', 'Bahnschrift')) {
+    foreach ($candidate in @('Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI')) {
         if ($fontNames -contains $candidate) {
             $shellFace = $candidate
             break
@@ -362,6 +533,7 @@ function Get-ConfigurationChanges {
 
     return [pscustomobject]@{
         RegistryChanges = @($changes)
+        SystemColors = $systemColors
         ShellFont = $shellFace
         ConsoleFont = $consoleFace
     }
@@ -419,10 +591,16 @@ function Restore-RegistrySnapshot {
 
 function Send-ThemeChange {
     $result = [IntPtr]::Zero
-    # WM_SETTINGCHANGE / ImmersiveColorSet. This notifies Explorer; it does not
-    # terminate or forcibly restart the user's shell process.
+    $broadcast = [IntPtr]0xffff
+
+    # Broadcast the color-table and immersive-theme changes, then notify top-level
+    # windows that their non-client/theme metrics may need to be repainted.
     [void][FlashNoir.Native]::SendMessageTimeout(
-        [IntPtr]0xffff, 0x001A, [IntPtr]::Zero, 'ImmersiveColorSet', 0x0002, 3000, [ref]$result)
+        $broadcast, 0x001A, [IntPtr]::Zero, 'Control Panel\Colors', 0x0002, 3000, [ref]$result)
+    [void][FlashNoir.Native]::SendMessageTimeout(
+        $broadcast, 0x001A, [IntPtr]::Zero, 'ImmersiveColorSet', 0x0002, 3000, [ref]$result)
+    [void][FlashNoir.Native]::SendMessageTimeout(
+        $broadcast, 0x031A, [IntPtr]::Zero, $null, 0x0002, 3000, [ref]$result)
 }
 
 function Restore-Backup {
@@ -432,6 +610,12 @@ function Restore-Backup {
 
     $backup = Get-Content -LiteralPath $script:BackupFile -Raw | ConvertFrom-Json
     Restore-RegistrySnapshot -Entries @($backup.RegistryValues)
+
+    # Version 2 snapshots include the original live COLORREF values. Older v1
+    # snapshots remain compatible and did not change the live system palette.
+    if ($null -ne $backup.PSObject.Properties['SystemColors']) {
+        Set-SystemColors -Colors $backup.SystemColors
+    }
 
     if ($null -ne $backup.NonClientFonts) {
         Set-NonClientFonts -Snapshot $backup.NonClientFonts
@@ -444,62 +628,113 @@ function Restore-Backup {
     Write-Host "[INFO] Restore snapshot retained at: $archive"
 }
 
-function Apply-Theme {
-    $configuration = Get-ConfigurationChanges
-    $registrySnapshot = @()
-    foreach ($change in $configuration.RegistryChanges) {
-        $registrySnapshot += Get-RegistrySnapshot -Path $change.Path -Name $change.Name
+function Save-ThemeBackup {
+    param(
+        [object]$Configuration,
+        [object]$FontSnapshot
+    )
+
+    $systemColorSnapshot = Get-SystemColorSnapshot
+    if (-not (Test-Path -LiteralPath $script:BackupFile)) {
+        New-Item -ItemType Directory -Path $script:DataRoot -Force | Out-Null
+        $backup = [ordered]@{
+            Version = 2
+            CreatedUtc = [DateTime]::UtcNow.ToString('o')
+            RegistryValues = @($Configuration.RegistryChanges | ForEach-Object {
+                Get-RegistrySnapshot -Path $_.Path -Name $_.Name
+            })
+            NonClientFonts = $FontSnapshot
+            SystemColors = $systemColorSnapshot
+        }
+        Write-Host "[OK] Original settings backed up to: $script:BackupFile"
+    }
+    else {
+        # Upgrade an existing v1 restore point without replacing its original
+        # values. Only newly managed values are appended to that same snapshot.
+        $backup = Get-Content -LiteralPath $script:BackupFile -Raw | ConvertFrom-Json
+        $knownValues = @{}
+        foreach ($entry in @($backup.RegistryValues)) {
+            $knownValues[('{0}|{1}' -f $entry.Path, $entry.Name)] = $true
+        }
+
+        $additionalSnapshots = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($change in $Configuration.RegistryChanges) {
+            $key = '{0}|{1}' -f $change.Path, $change.Name
+            if (-not $knownValues.ContainsKey($key)) {
+                $additionalSnapshots.Add((Get-RegistrySnapshot -Path $change.Path -Name $change.Name))
+                $knownValues[$key] = $true
+            }
+        }
+
+        $backup.RegistryValues = @($backup.RegistryValues) + @($additionalSnapshots.ToArray())
+        $systemColorsProperty = $backup.PSObject.Properties['SystemColors']
+        if ($null -eq $systemColorsProperty) {
+            $backup | Add-Member -MemberType NoteProperty -Name SystemColors -Value $systemColorSnapshot
+        }
+        elseif ($null -eq $backup.SystemColors) {
+            $backup.SystemColors = $systemColorSnapshot
+        }
+
+        $nonClientFontsProperty = $backup.PSObject.Properties['NonClientFonts']
+        if ($null -ne $FontSnapshot -and ($null -eq $nonClientFontsProperty -or $null -eq $backup.NonClientFonts)) {
+            if ($null -eq $nonClientFontsProperty) {
+                $backup | Add-Member -MemberType NoteProperty -Name NonClientFonts -Value $FontSnapshot
+            }
+            else {
+                $backup.NonClientFonts = $FontSnapshot
+            }
+        }
+        $backup.Version = 2
+        Write-Host '[INFO] Existing FLASH Noir restore point was safely upgraded with newly managed settings.'
     }
 
+    $temporaryBackup = "$script:BackupFile.tmp"
+    $backup | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $temporaryBackup -Encoding UTF8
+    Move-Item -LiteralPath $temporaryBackup -Destination $script:BackupFile -Force
+}
+
+function Apply-Theme {
+    $configuration = Get-ConfigurationChanges
     $fontSnapshot = $null
     try {
         $fontSnapshot = Get-NonClientFontSnapshot
     }
     catch {
-        Write-Warning "Windows non-client font metrics are unavailable; the Windows non-client font will be left unchanged. $($_.Exception.Message)"
+        Write-Warning "Windows non-client font metrics are unavailable; the current UI font will be left unchanged. $($_.Exception.Message)"
     }
 
-    if (-not (Test-Path -LiteralPath $script:BackupFile)) {
-        New-Item -ItemType Directory -Path $script:DataRoot -Force | Out-Null
-        $backup = [ordered]@{
-            Version = 1
-            CreatedUtc = [DateTime]::UtcNow.ToString('o')
-            RegistryValues = $registrySnapshot
-            NonClientFonts = $fontSnapshot
-        }
-        $temporaryBackup = "$script:BackupFile.tmp"
-        $backup | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $temporaryBackup -Encoding UTF8
-        Move-Item -LiteralPath $temporaryBackup -Destination $script:BackupFile -Force
-        Write-Host "[OK] Original settings backed up to: $script:BackupFile"
-    }
-    else {
-        Write-Host '[INFO] An active backup already exists; it will be preserved as the original restore point.'
-    }
+    Save-ThemeBackup -Configuration $configuration -FontSnapshot $fontSnapshot
 
     try {
         foreach ($change in $configuration.RegistryChanges) {
             Set-RegistryValue -Path $change.Path -Name $change.Name -Kind $change.Kind -Value $change.Value
         }
 
+        Set-SystemColors -Colors $configuration.SystemColors
+
         if (-not [string]::IsNullOrWhiteSpace($configuration.ShellFont)) {
             Set-NonClientFonts -FaceName $configuration.ShellFont
             Write-Host "[OK] Windows non-client font: $($configuration.ShellFont)"
         }
         else {
-            Write-Warning 'Neither Yu Gothic UI nor Bahnschrift is installed. Existing Windows UI fonts were preserved.'
+            Write-Warning 'No supported Segoe UI family font was detected. Existing Windows UI fonts were preserved.'
         }
 
         Send-ThemeChange
-        Write-Host '[SUCCESS] FLASH Noir black-and-white appearance was applied.' -ForegroundColor Green
-        Write-Host "[INFO] Console font: $($configuration.ConsoleFont)"
-        Write-Host '[INFO] Explorer and supported shell surfaces use Windows dark mode.'
-        Write-Host '[INFO] Sign out and back in if any legacy UI surface does not refresh.'
+        Write-Host '[SUCCESS] FLASH Noir full-window OLED appearance was applied.' -ForegroundColor Green
+        Write-Host '[INFO] Scope: current Windows user; dark apps/system shell, graphite title bars, classic windows, menus, buttons and dialogs.'
+        Write-Host '[INFO] Legacy system colors are updated live; console windows use a 16-step grayscale palette.'
+        Write-Host '[INFO] Some applications draw their own UI and may require their in-app dark-mode setting.'
+        Write-Host '[INFO] Sign out and back in if any shell surface does not refresh.'
         Write-Host '[INFO] Run this BAT with the argument RESTORE to undo the preset.'
     }
     catch {
         Write-Warning "Apply failed; restoring the captured settings. $($_.Exception.Message)"
         $backup = Get-Content -LiteralPath $script:BackupFile -Raw | ConvertFrom-Json
         Restore-RegistrySnapshot -Entries @($backup.RegistryValues)
+        if ($null -ne $backup.PSObject.Properties['SystemColors']) {
+            Set-SystemColors -Colors $backup.SystemColors
+        }
         if ($null -ne $backup.NonClientFonts) {
             Set-NonClientFonts -Snapshot $backup.NonClientFonts
         }
@@ -513,9 +748,9 @@ try {
         Restore-Backup
     }
     else {
-        Write-Host 'FLASH NOIR - Windows shell and console appearance' -ForegroundColor White
+        Write-Host 'FLASH NOIR - full-window OLED appearance' -ForegroundColor White
         Write-Host 'Scope: current Windows user only; no elevation required.'
-        Write-Host 'No drivers, services, system files, protected fonts, or Explorer binaries are modified.'
+        Write-Host 'No drivers, services, system files, protected fonts, wallpaper, or Explorer binaries are modified.'
         Apply-Theme
     }
     exit 0
