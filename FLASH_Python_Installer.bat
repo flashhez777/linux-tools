@@ -1,226 +1,456 @@
 @echo off
 setlocal EnableExtensions
-set "FLASH_PS=%TEMP%\Flash-Python-Installer-%RANDOM%-%RANDOM%.ps1"
-more +16 "%~f0" > "%FLASH_PS%"
-if not exist "%FLASH_PS%" (
-    echo [FLASH ERROR] Could not create the temporary installer worker.
-    pause
+set "FLASH_PS=%TEMP%\FLASH_Python_Installer_%RANDOM%_%RANDOM%.ps1"
+set "FLASH_WORKER_LINE="
+for /f "tokens=1 delims=:" %%N in ('findstr /n /c:"# FLASH_POWERSHELL_WORKER" "%~f0"') do set "FLASH_WORKER_LINE=%%N"
+if not defined FLASH_WORKER_LINE (
+    echo [FLASH ERROR] PowerShell worker marker was not found.
     exit /b 1
 )
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%FLASH_PS%"
+set /a FLASH_SKIP=FLASH_WORKER_LINE-1
+more +%FLASH_SKIP% "%~f0" > "%FLASH_PS%"
+if not exist "%FLASH_PS%" (
+    echo [FLASH ERROR] Could not create the temporary installer worker.
+    exit /b 1
+)
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%FLASH_PS%"
 set "FLASH_EXIT=%ERRORLEVEL%"
 del /q "%FLASH_PS%" >nul 2>&1
-echo.
-if not "%FLASH_EXIT%"=="0" echo [FLASH ERROR] Python installation failed. Exit code: %FLASH_EXIT%
-pause
-endlocal & exit /b %FLASH_EXIT%
-# PowerShell worker starts here
+exit /b %FLASH_EXIT%
+# FLASH_POWERSHELL_WORKER
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-function Write-FlashLine {
-    param([string]$Message)
-    Write-Host "[FLASH] $Message"
+$logDirectory = Join-Path $env:LOCALAPPDATA 'Flash\Logs'
+New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+$logFile = Join-Path $logDirectory 'FLASH_Python_Installer.log'
+
+function Write-FlashLog {
+    param(
+        [Parameter(Mandatory = $true)][string]$Message,
+        [ValidateSet('INFO', 'WARN', 'ERROR', 'OK')][string]$Level = 'INFO'
+    )
+    $line = '[{0}] [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Level, $Message
+    Add-Content -LiteralPath $logFile -Value $line -Encoding UTF8
+    Write-Host ('[FLASH] ' + $Message)
+}
+
+function Invoke-FlashCommand {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [Parameter(Mandatory = $true)][string]$Label
+    )
+    Write-FlashLog $Label
+    $output = & $FilePath @Arguments 2>&1
+    $code = $LASTEXITCODE
+    foreach ($entry in $output) {
+        $text = [string]$entry
+        if (-not [string]::IsNullOrWhiteSpace($text)) {
+            Add-Content -LiteralPath $logFile -Value $text -Encoding UTF8
+        }
+    }
+    if ($code -ne 0) {
+        throw "$Label failed with exit code $code. See $logFile"
+    }
+}
+
+function Get-FlashPowerShellCommand {
+    $candidate = Get-Command 'pymanager.exe' -ErrorAction SilentlyContinue
+    if ($candidate) { return $candidate.Source }
+    $candidate = Get-Command 'pymanager' -ErrorAction SilentlyContinue
+    if ($candidate) { return $candidate.Source }
+    $candidatePath = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\pymanager.exe'
+    if (Test-Path -LiteralPath $candidatePath) { return $candidatePath }
+    return $null
+}
+
+function Install-FlashPythonManager {
+    $manager = Get-FlashPowerShellCommand
+    if ($manager) { return $manager }
+
+    Write-FlashLog 'Installing the official Python install manager silently...'
+    $winget = Get-Command 'winget.exe' -ErrorAction SilentlyContinue
+    $wingetInstalled = $false
+    if ($winget) {
+        & $winget.Source install --id 9NQ7512CXL7T --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity 2>&1 |
+            ForEach-Object { Add-Content -LiteralPath $logFile -Value ([string]$_) -Encoding UTF8 }
+        $wingetInstalled = ($LASTEXITCODE -eq 0)
+        if (-not $wingetInstalled) {
+            Write-FlashLog 'WinGet did not complete successfully; trying the official Python.org MSIX package.' 'WARN'
+        }
+    }
+
+    $env:PATH = (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps') + ';' +
+                (Join-Path $env:LOCALAPPDATA 'Python\bin') + ';' + $env:PATH
+    $manager = Get-FlashPowerShellCommand
+    if ($manager) { return $manager }
+
+    # Fallback: resolve the current manager version and its checksum from Python.org.
+    $windowsPage = Invoke-WebRequest -Uri 'https://www.python.org/downloads/windows/' -UseBasicParsing -TimeoutSec 60
+    $managerVersionMatch = [regex]::Match([string]$windowsPage.Content, '(?i)Python install manager\s+(?<version>\d+\.\d+)')
+    if (-not $managerVersionMatch.Success) {
+        throw 'Could not discover the current Python install manager on python.org, and WinGet was unavailable.'
+    }
+    $managerVersion = $managerVersionMatch.Groups['version'].Value
+    $releaseSlug = 'pymanager-' + ($managerVersion -replace '\.', '')
+    $releaseUrl = 'https://www.python.org/downloads/release/' + $releaseSlug + '/'
+    $releasePage = Invoke-WebRequest -Uri $releaseUrl -UseBasicParsing -TimeoutSec 60
+    $releaseHtml = [string]$releasePage.Content
+    $msixMatch = [regex]::Match($releaseHtml, '(?is)<a\b[^>]*href\s*=\s*["''](?<url>[^"'']+\.msix)["'']')
+    if (-not $msixMatch.Success) { throw 'Could not find the official Python install manager MSIX link.' }
+
+    $msixUrl = ([uri]::new([uri]'https://www.python.org', $msixMatch.Groups['url'].Value)).AbsoluteUri
+    $rowStart = $releaseHtml.LastIndexOf('<tr', $msixMatch.Index, [System.StringComparison]::OrdinalIgnoreCase)
+    $rowEnd = $releaseHtml.IndexOf('</tr>', $msixMatch.Index, [System.StringComparison]::OrdinalIgnoreCase)
+    if ($rowStart -lt 0 -or $rowEnd -lt $rowStart) { throw 'Could not locate the MSIX checksum row on python.org.' }
+    $rowHtml = $releaseHtml.Substring($rowStart, ($rowEnd + 5) - $rowStart)
+    $hashMatch = [regex]::Match($rowHtml, '(?i)(?<first>[0-9a-f]{32})\s+(?<second>[0-9a-f]{32})')
+    if (-not $hashMatch.Success) { throw 'Could not read the Python install manager SHA-256 checksum.' }
+    $expectedHash = ($hashMatch.Groups['first'].Value + $hashMatch.Groups['second'].Value).ToUpperInvariant()
+
+    $downloadPath = Join-Path $env:TEMP ('python-manager-' + $managerVersion + '.msix')
+    Invoke-WebRequest -Uri $msixUrl -OutFile $downloadPath -UseBasicParsing -TimeoutSec 300
+    $actualHash = (Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($actualHash -ne $expectedHash) { throw 'Python install manager MSIX SHA-256 verification failed.' }
+    Add-AppxPackage -Path $downloadPath
+
+    $env:PATH = (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps') + ';' +
+                (Join-Path $env:LOCALAPPDATA 'Python\bin') + ';' + $env:PATH
+    $manager = Get-FlashPowerShellCommand
+    if (-not $manager) { throw 'Python install manager was installed, but pymanager.exe is not available in PATH.' }
+    return $manager
+}
+
+function Get-LatestPythonDevelopmentTag {
+    Write-FlashLog 'Checking python.org for the newest CPython development/pre-release build...'
+    $page = Invoke-WebRequest -Uri 'https://www.python.org/downloads/windows/' -UseBasicParsing -TimeoutSec 60
+    $matches = [regex]::Matches(
+        [string]$page.Content,
+        '(?i)\bPython\s+(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?<stage>rc|b|a)(?<serial>\d+)\b'
+    )
+    $versions = @()
+    foreach ($match in $matches) {
+        $stageRank = 1
+        switch ($match.Groups['stage'].Value.ToLowerInvariant()) {
+            'a'  { $stageRank = 1 }
+            'b'  { $stageRank = 2 }
+            'rc' { $stageRank = 3 }
+        }
+        $versions += [pscustomobject]@{
+            Major = [int]$match.Groups['major'].Value
+            Minor = [int]$match.Groups['minor'].Value
+            Patch = [int]$match.Groups['patch'].Value
+            StageRank = $stageRank
+            Serial = [int]$match.Groups['serial'].Value
+            Version = $match.Value -replace '^.*?Python\s+', ''
+        }
+    }
+    $latest = $versions | Sort-Object -Property @{ Expression = { $_.Major }; Descending = $true }, @{ Expression = { $_.Minor }; Descending = $true }, @{ Expression = { $_.Patch }; Descending = $true }, @{ Expression = { $_.StageRank }; Descending = $true }, @{ Expression = { $_.Serial }; Descending = $true } | Select-Object -First 1
+    if (-not $latest) { throw 'python.org did not publish a discoverable CPython pre-release. No version was guessed.' }
+    return [pscustomobject]@{ Tag = ('{0}.{1}' -f $latest.Major, $latest.Minor); Version = $latest.Version }
+}
+
+function Install-FlashPythonRuntime {
+    param([string]$Manager, [string]$Tag, [string]$Description)
+    Invoke-FlashCommand -FilePath $Manager -Arguments @('install', '--update', '--quiet', $Tag) -Label ("Installing/updating $Description (Python $Tag)...")
+    $listing = & $Manager list --format=exe --one $Tag 2>&1
+    $listCode = $LASTEXITCODE
+    if ($listCode -ne 0) { throw "Could not resolve the installed Python $Tag runtime. See $logFile" }
+    $pythonPath = $null
+    foreach ($entry in $listing) {
+        $candidate = ([string]$entry).Trim().Trim('"')
+        if ($candidate -match '(?i)python\.exe$' -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            $pythonPath = $candidate
+            break
+        }
+    }
+    if (-not $pythonPath) { throw "Python $Tag installed, but its executable path could not be resolved." }
+    return $pythonPath
+}
+
+function Install-FlashComfyRepository {
+    param([string]$TargetDirectory)
+    if (Test-Path -LiteralPath (Join-Path $TargetDirectory 'main.py')) { return }
+
+    if (Test-Path -LiteralPath $TargetDirectory) {
+        $existingItems = @(Get-ChildItem -LiteralPath $TargetDirectory -Force -ErrorAction SilentlyContinue)
+        if ($existingItems.Count -gt 0) {
+            throw "The selected ComfyUI directory exists but is not a ComfyUI checkout: $TargetDirectory. Set FLASH_COMFYUI_DIR to an empty folder or an existing ComfyUI folder."
+        }
+    }
+    else {
+        New-Item -ItemType Directory -Path $TargetDirectory -Force | Out-Null
+    }
+
+    Write-FlashLog 'Downloading the official Comfy-Org/ComfyUI source archive...'
+    $archive = Join-Path $env:TEMP ('ComfyUI-' + [guid]::NewGuid().ToString('N') + '.zip')
+    $extractRoot = Join-Path $env:TEMP ('ComfyUI-' + [guid]::NewGuid().ToString('N'))
+    try {
+        Invoke-WebRequest -Uri 'https://github.com/Comfy-Org/ComfyUI/archive/refs/heads/master.zip' -OutFile $archive -UseBasicParsing -TimeoutSec 300
+        Expand-Archive -LiteralPath $archive -DestinationPath $extractRoot -Force
+        $sourceDirectory = Join-Path $extractRoot 'ComfyUI-master'
+        if (-not (Test-Path -LiteralPath (Join-Path $sourceDirectory 'main.py'))) {
+            throw 'The downloaded ComfyUI source archive did not contain main.py.'
+        }
+        Copy-Item -Path (Join-Path $sourceDirectory '*') -Destination $TargetDirectory -Recurse -Force
+    }
+    finally {
+        Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $extractRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Install-FlashOpenVINOForIntel {
+    param([string]$Python, [string]$ComfyDirectory, [string]$TempDirectory)
+    $nodeDirectory = Join-Path $ComfyDirectory 'custom_nodes\comfyui_openvino'
+    if (-not (Test-Path -LiteralPath $nodeDirectory)) {
+        Write-FlashLog 'Installing the official Intel OpenVINO ComfyUI custom node for compatible Intel iGPUs...'
+        $archive = Join-Path $TempDirectory 'comfyui-openvino.zip'
+        $extract = Join-Path $TempDirectory 'comfyui-openvino'
+        Invoke-WebRequest -Uri 'https://github.com/openvino-dev-samples/comfyui_openvino/archive/refs/heads/main.zip' -OutFile $archive -UseBasicParsing -TimeoutSec 300
+        Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+        $source = Join-Path $extract 'comfyui_openvino-main'
+        New-Item -ItemType Directory -Path (Split-Path -Parent $nodeDirectory) -Force | Out-Null
+        Move-Item -LiteralPath $source -Destination $nodeDirectory
+    }
+
+    $nodeRequirements = Join-Path $nodeDirectory 'requirements.txt'
+    if (-not (Test-Path -LiteralPath $nodeRequirements)) { throw 'The OpenVINO node requirements.txt was not found.' }
+    $requirements = @(Get-Content -LiteralPath $nodeRequirements | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
+    $torchRequirements = @($requirements | Where-Object { $_ -match '^(torch|torchvision|torchaudio)(==|>=|<=|~=|!=)' })
+    $otherRequirements = @($requirements | Where-Object { $_ -notmatch '^(torch|torchvision|torchaudio)(==|>=|<=|~=|!=)' })
+
+    if ($torchRequirements.Count -gt 0) {
+        Invoke-FlashCommand -FilePath $Python -Arguments (@('-m', 'pip', 'install', '--disable-pip-version-check', '--index-url', 'https://download.pytorch.org/whl/cpu') + $torchRequirements) -Label 'Installing the OpenVINO node compatible CPU PyTorch build...'
+    }
+    if ($otherRequirements.Count -gt 0) {
+        $filteredRequirements = Join-Path $TempDirectory 'openvino-node-requirements.txt'
+        [System.IO.File]::WriteAllLines($filteredRequirements, $otherRequirements, [System.Text.Encoding]::UTF8)
+        Invoke-FlashCommand -FilePath $Python -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', '-r', $filteredRequirements) -Label 'Installing OpenVINO runtime and node dependencies...'
+    }
 }
 
 try {
-    Write-FlashLine 'Checking Windows environment and download connectivity...'
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-
-    if (-not $env:LOCALAPPDATA) {
-        throw 'LOCALAPPDATA is unavailable. A normal interactive Windows user session is required.'
+    Write-FlashLog 'Starting silent FLASH Python and ComfyUI setup...'
+    if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA) -or [string]::IsNullOrWhiteSpace($env:USERPROFILE)) {
+        throw 'A normal interactive Windows user profile is required for per-user installation.'
     }
+
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    $osBuild = [int]$os.BuildNumber
+    if ($osBuild -lt 17763) { throw 'Windows 10 version 1809 or newer (or Windows 11) is required.' }
+    $isWindows11 = ($osBuild -ge 22000)
+    Write-FlashLog ("Detected {0}, build {1}." -f $(if ($isWindows11) { 'Windows 11' } else { 'Windows 10' }), $osBuild)
 
     $nativeArchitecture = $env:PROCESSOR_ARCHITEW6432
-    if ([string]::IsNullOrWhiteSpace($nativeArchitecture)) {
-        $nativeArchitecture = $env:PROCESSOR_ARCHITECTURE
+    if ([string]::IsNullOrWhiteSpace($nativeArchitecture)) { $nativeArchitecture = $env:PROCESSOR_ARCHITECTURE }
+    if ($nativeArchitecture -notmatch '^(AMD64|x64)$') {
+        Write-FlashLog "Detected architecture $nativeArchitecture. Python development runtime installation may work, but the ComfyUI PyTorch setup is supported here only on 64-bit x64 Windows; skipping the ComfyUI GPU stack." 'WARN'
+        $manager = Install-FlashPythonManager
+        $dev = Get-LatestPythonDevelopmentTag
+        $null = Install-FlashPythonRuntime -Manager $manager -Tag $dev.Tag -Description 'latest Python development runtime'
+        Write-FlashLog ("Installed latest development Python {0}. ComfyUI setup skipped on this architecture." -f $dev.Version) 'OK'
+        exit 0
     }
 
-    switch -Regex ($nativeArchitecture) {
-        '^ARM64$' {
-            $architectureLabel = 'ARM64'
-            $architectureFile = 'arm64'
-            break
+    $manager = Install-FlashPythonManager
+    $dev = Get-LatestPythonDevelopmentTag
+    $devPython = Install-FlashPythonRuntime -Manager $manager -Tag $dev.Tag -Description ("latest development release {0}" -f $dev.Version)
+    $devVersion = (& $devPython --version 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $devVersion -notmatch '(?i)(a|b|rc)\d+') {
+        throw "The requested development runtime did not verify as a pre-release: $devVersion"
+    }
+    Write-FlashLog ("Verified development runtime: {0}" -f $devVersion) 'OK'
+    Invoke-FlashCommand -FilePath $devPython -Arguments @('-m', 'ensurepip', '--upgrade') -Label 'Initializing pip in the development Python runtime...'
+    Invoke-FlashCommand -FilePath $devPython -Arguments @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', 'pip', 'setuptools', 'wheel') -Label 'Updating development Python packaging tools...'
+
+    # Python 3.13 is the current ComfyUI compatibility baseline. Keep it separate from
+    # the newest experimental CPython build so PyTorch and custom nodes remain usable.
+    $comfyBasePython = Install-FlashPythonRuntime -Manager $manager -Tag '3.13' -Description 'ComfyUI-compatible Python runtime'
+    $comfyPythonVersion = (& $comfyBasePython --version 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'The ComfyUI Python runtime failed its version check.' }
+    Write-FlashLog ("Verified ComfyUI runtime: {0}" -f $comfyPythonVersion) 'OK'
+
+    $videoControllers = @(Get-CimInstance -ClassName Win32_VideoController | Where-Object { $_.Name } )
+    $gpuNames = @($videoControllers | ForEach-Object { [string]$_.Name })
+    if ($gpuNames.Count -eq 0) { $gpuNames = @('Unknown / Microsoft Basic Display Adapter') }
+    foreach ($gpuName in $gpuNames) { Write-FlashLog ("Detected display adapter: {0}" -f $gpuName) }
+
+    $hasNvidia = [bool](@($gpuNames | Where-Object { $_ -match '(?i)nvidia|geforce|quadro|tesla' }).Count)
+    $hasAmd = [bool](@($gpuNames | Where-Object { $_ -match '(?i)amd|radeon' }).Count)
+    $intelNames = @($gpuNames | Where-Object { $_ -match '(?i)intel' })
+    $hasIntel = ($intelNames.Count -gt 0)
+    $hasIntelArc = [bool](@($intelNames | Where-Object { $_ -match '(?i)\bArc\b' }).Count)
+
+    $backend = 'CPU'
+    if ($hasNvidia) {
+        $backend = 'NVIDIA'
+    }
+    elseif ($hasAmd -and $isWindows11) {
+        $backend = 'AMD'
+    }
+    elseif ($hasIntelArc) {
+        $backend = 'INTEL_XPU'
+    }
+    elseif ($hasIntel) {
+        $backend = 'INTEL_OPENVINO'
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:FLASH_BACKEND) -and $env:FLASH_BACKEND -ne 'AUTO') {
+        $requestedBackend = $env:FLASH_BACKEND.Trim().ToUpperInvariant()
+        if ($requestedBackend -notin @('CPU', 'NVIDIA', 'AMD', 'INTEL_XPU', 'INTEL_OPENVINO')) {
+            throw 'FLASH_BACKEND must be AUTO, CPU, NVIDIA, AMD, INTEL_XPU, or INTEL_OPENVINO.'
         }
-        '^(AMD64|x64)$' {
-            $architectureLabel = '64-bit'
-            $architectureFile = 'amd64'
-            break
+        $backend = $requestedBackend
+    }
+    if ($backend -eq 'AMD' -and -not $isWindows11) {
+        throw 'The current official ComfyUI AMD ROCm 10 Windows setup requires Windows 11. Use FLASH_BACKEND=CPU on Windows 10.'
+    }
+    Write-FlashLog ("Selected ComfyUI backend: {0}" -f $backend)
+
+    $comfyDirectory = $env:FLASH_COMFYUI_DIR
+    if ([string]::IsNullOrWhiteSpace($comfyDirectory)) {
+        $candidates = @(
+            (Join-Path $env:USERPROFILE 'ComfyUI'),
+            (Join-Path $env:USERPROFILE 'Desktop\ComfyUI'),
+            (Join-Path $env:USERPROFILE 'Documents\ComfyUI'),
+            (Join-Path $env:USERPROFILE 'ComfyUI_windows_portable\ComfyUI')
+        )
+        $existing = $candidates | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'main.py') } | Select-Object -First 1
+        if ($existing) { $comfyDirectory = $existing } else { $comfyDirectory = $candidates[0] }
+    }
+    $comfyDirectory = [System.IO.Path]::GetFullPath($comfyDirectory)
+    Install-FlashComfyRepository -TargetDirectory $comfyDirectory
+
+    $venvDirectory = Join-Path $comfyDirectory '.venv-flash-py313'
+    $venvPython = Join-Path $venvDirectory 'Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
+        if (Test-Path -LiteralPath $venvDirectory) {
+            throw "The dedicated environment exists but python.exe is missing: $venvDirectory. Remove that incomplete .venv-flash-py313 folder and rerun."
         }
-        '^(x86|i386)$' {
-            $architectureLabel = '32-bit'
-            $architectureFile = 'x86'
-            break
-        }
-        default {
-            throw "Unsupported Windows architecture: $nativeArchitecture"
-        }
+        Invoke-FlashCommand -FilePath $comfyBasePython -Arguments @('-m', 'venv', $venvDirectory) -Label 'Creating an isolated ComfyUI Python 3.13 virtual environment...'
     }
+    $venvVersion = (& $venvPython -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $venvVersion -ne '3.13') { throw "The dedicated ComfyUI environment is not Python 3.13: $venvVersion" }
 
-    Write-FlashLine "Detected Windows architecture: $architectureLabel"
-    Write-FlashLine 'Checking the official Python.org Windows release page...'
-
-    $windowsPage = Invoke-WebRequest -Uri 'https://www.python.org/downloads/windows/' -UseBasicParsing -TimeoutSec 60
-    $windowsHtml = [string]$windowsPage.Content
-    if ([string]::IsNullOrWhiteSpace($windowsHtml)) {
-        throw 'Python.org returned an empty Windows downloads page.'
-    }
-
-    $windowsText = [regex]::Replace($windowsHtml, '(?is)<script\b.*?</script>|<style\b.*?</style>', ' ')
-    $windowsText = [regex]::Replace($windowsText, '<[^>]+>', ' ')
-    $windowsText = [System.Net.WebUtility]::HtmlDecode($windowsText)
-    $latestMatch = [regex]::Match(
-        $windowsText,
-        'Latest\s+Python\s+3\s+Release\s*[-:]\s*Python\s+(?<version>\d+\.\d+\.\d+)',
-        [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
-    )
-
-    if (-not $latestMatch.Success) {
-        throw 'Could not identify the latest stable Python 3 release on python.org. No version was guessed or hard-coded.'
-    }
-
-    $pythonVersion = $latestMatch.Groups['version'].Value
-    $releaseSlug = 'python-' + ($pythonVersion -replace '\.', '')
-    $releaseUrl = "https://www.python.org/downloads/release/$releaseSlug/"
-
-    Write-FlashLine "Latest stable Python release: $pythonVersion"
-    Write-FlashLine 'Retrieving the official release installer and SHA-256 checksum...'
-
-    $releasePage = Invoke-WebRequest -Uri $releaseUrl -UseBasicParsing -TimeoutSec 60
-    $releaseHtml = [string]$releasePage.Content
-    if ([string]::IsNullOrWhiteSpace($releaseHtml)) {
-        throw "Python.org returned an empty release page: $releaseUrl"
-    }
-
-    $installerLabel = "Windows installer ($architectureLabel)"
-    $escapedLabel = [regex]::Escape($installerLabel)
-    $anchorPattern = '(?is)<a\b[^>]*href\s*=\s*["''](?<url>[^"'']+)["''][^>]*>\s*' + $escapedLabel + '\s*</a>'
-    $installerMatch = [regex]::Match($releaseHtml, $anchorPattern)
-
-    if (-not $installerMatch.Success) {
-        throw "The latest stable release does not publish a matching $installerLabel. Installation was stopped."
-    }
-
-    $installerUrl = ([uri]::new([uri]'https://www.python.org', $installerMatch.Groups['url'].Value)).AbsoluteUri
-
-    $rowStart = $releaseHtml.LastIndexOf('<tr', $installerMatch.Index, [System.StringComparison]::OrdinalIgnoreCase)
-    $rowEnd = $releaseHtml.IndexOf('</tr>', $installerMatch.Index, [System.StringComparison]::OrdinalIgnoreCase)
-    if ($rowStart -lt 0 -or $rowEnd -lt $rowStart) {
-        throw 'Could not isolate the official installer checksum row on python.org.'
-    }
-
-    $checksumRow = $releaseHtml.Substring($rowStart, ($rowEnd + 5) - $rowStart)
-    $checksumCells = [regex]::Matches($checksumRow, '(?is)<td\b[^>]*>(?<cell>.*?)</td>')
-    if ($checksumCells.Count -lt 1) {
-        throw 'Could not locate the checksum cell in the official installer row.'
-    }
-
-    # python.org may visually split SHA-256 into two 32-character groups.
-    # Read only the final table cell, remove markup/spacing, then validate its exact length.
-    $checksumCellHtml = $checksumCells[$checksumCells.Count - 1].Groups['cell'].Value
-    $checksumCellText = [regex]::Replace($checksumCellHtml, '<[^>]+>', ' ')
-    $checksumCellText = [System.Net.WebUtility]::HtmlDecode($checksumCellText)
-    $expectedHash = [regex]::Replace($checksumCellText, '[^0-9a-fA-F]', '').ToUpperInvariant()
-
-    if ($expectedHash.Length -ne 64) {
-        throw "Could not extract a valid 64-character SHA-256 checksum from the official release page. Extracted $($expectedHash.Length) hexadecimal characters."
-    }
-
-    $workDirectory = Join-Path $env:TEMP ('Flash-Python-' + [guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $workDirectory -Force | Out-Null
-    $installerPath = Join-Path $workDirectory "python-$pythonVersion-$architectureFile.exe"
+    Invoke-FlashCommand -FilePath $venvPython -Arguments @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', 'pip', 'setuptools', 'wheel') -Label 'Updating pip, setuptools, and wheel...'
 
     try {
-        Write-FlashLine "Downloading Python $pythonVersion from python.org..."
-        Invoke-WebRequest -Uri $installerUrl -OutFile $installerPath -UseBasicParsing -TimeoutSec 300
+        switch ($backend) {
+            'NVIDIA' {
+                $nvidiaText = ($gpuNames | Where-Object { $_ -match '(?i)nvidia|geforce|quadro|tesla' } | Select-Object -First 1)
+                if ($nvidiaText -match '(?i)GTX\s*(?:[4-9]\d{2}|10\d{2})\b') {
+                    Invoke-FlashCommand -FilePath $venvPython -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', 'torch', 'torchvision', 'torchaudio', '--extra-index-url', 'https://download.pytorch.org/whl/cu126') -Label 'Installing stable NVIDIA PyTorch CUDA 12.6 for a legacy GTX GPU...'
+                }
+                else {
+                    Invoke-FlashCommand -FilePath $venvPython -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', 'torch', 'torchvision', 'torchaudio', '--extra-index-url', 'https://download.pytorch.org/whl/cu130') -Label 'Installing stable NVIDIA PyTorch CUDA 13.0...'
+                }
+            }
+            'AMD' {
+                $amdName = ($gpuNames | Where-Object { $_ -match '(?i)amd|radeon' } | Select-Object -First 1)
+                $amdDevice = 'device-all'
+                if ($amdName -match '(?i)RX\s*9070|R9700') { $amdDevice = 'device-gfx1201' }
+                elseif ($amdName -match '(?i)RX\s*9060') { $amdDevice = 'device-gfx1200' }
+                elseif ($amdName -match '(?i)RX\s*7900') { $amdDevice = 'device-gfx1100' }
+                elseif ($amdName -match '(?i)RX\s*(7700|7800)') { $amdDevice = 'device-gfx1101' }
+                elseif ($amdName -match '(?i)RX\s*7600') { $amdDevice = 'device-gfx1102' }
+                elseif ($amdName -match '(?i)Ryzen\s*AI\s*Max') { $amdDevice = 'device-gfx1151' }
+                $amdSpecs = @(
+                    "torch[$amdDevice]==2.13.0+rocm10.0.0",
+                    "torchvision[$amdDevice]==0.28.0+rocm10.0.0",
+                    'torchaudio==2.11.0.2+rocm10.0.0'
+                )
+                Invoke-FlashCommand -FilePath $venvPython -Arguments (@('-m', 'pip', 'install', '--disable-pip-version-check', '--index-url', 'https://stable.repo.amd.com/rocm/whl-next/') + $amdSpecs) -Label ("Installing official AMD ROCm 10 PyTorch packages ($amdDevice)...")
+            }
+            'INTEL_XPU' {
+                Invoke-FlashCommand -FilePath $venvPython -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', 'torch', 'torchvision', 'torchaudio', '--index-url', 'https://download.pytorch.org/whl/xpu') -Label 'Installing Intel Arc native PyTorch XPU packages...'
+            }
+            default {
+                Invoke-FlashCommand -FilePath $venvPython -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', 'torch', 'torchvision', 'torchaudio', '--index-url', 'https://download.pytorch.org/whl/cpu') -Label 'Installing the isolated CPU PyTorch fallback...'
+            }
+        }
+    }
+    catch {
+        if ($backend -eq 'CPU') { throw }
+        Write-FlashLog ("The selected $backend PyTorch backend could not be installed. Falling back to CPU so ComfyUI remains usable. Details: {0}" -f $_.Exception.Message) 'WARN'
+        $backend = 'CPU'
+        Invoke-FlashCommand -FilePath $venvPython -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', 'torch', 'torchvision', 'torchaudio', '--index-url', 'https://download.pytorch.org/whl/cpu') -Label 'Installing CPU PyTorch fallback...'
+    }
 
-        if (-not (Test-Path -LiteralPath $installerPath -PathType Leaf)) {
-            throw 'The Python installer download did not create a file.'
+    $tempDirectory = Join-Path $env:TEMP ('FLASH-Python-Setup-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tempDirectory -Force | Out-Null
+    try {
+        $requirementsFile = Join-Path $comfyDirectory 'requirements.txt'
+        if (-not (Test-Path -LiteralPath $requirementsFile)) { throw 'ComfyUI requirements.txt was not found.' }
+        Invoke-FlashCommand -FilePath $venvPython -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', '-r', $requirementsFile) -Label 'Installing the complete official ComfyUI requirements.txt...'
+
+        # Install the Intel node after ComfyUI requirements so its documented PyTorch
+        # pins are the final versions in this dedicated environment.
+        if ($backend -eq 'INTEL_OPENVINO') {
+            try {
+                Install-FlashOpenVINOForIntel -Python $venvPython -ComfyDirectory $comfyDirectory -TempDirectory $tempDirectory
+            }
+            catch {
+                Write-FlashLog ("OpenVINO node setup did not complete; ComfyUI will remain available in CPU mode. Details: {0}" -f $_.Exception.Message) 'WARN'
+            }
         }
 
-        Write-FlashLine 'Verifying the installer SHA-256 checksum...'
-        $actualHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToUpperInvariant()
-        if ($actualHash -ne $expectedHash) {
-            throw "SHA-256 verification failed. Expected $expectedHash but received $actualHash. The installer will not run."
-        }
-        Write-FlashLine 'SHA-256 verification passed.'
+        Invoke-FlashCommand -FilePath $venvPython -Arguments @('-m', 'pip', 'check') -Label 'Checking the installed Python dependency graph...'
 
-        $signature = Get-AuthenticodeSignature -FilePath $installerPath
-        if ($signature.Status -eq 'Valid') {
-            Write-FlashLine "Authenticode signature is valid: $($signature.SignerCertificate.Subject)"
-        }
-        else {
-            Write-FlashLine "Authenticode status: $($signature.Status). The official python.org SHA-256 checksum matched; continuing."
-        }
+        $torchCheck = & $venvPython -c 'import torch; print("torch=" + torch.__version__); print("cuda=" + str(torch.cuda.is_available())); print("xpu=" + str(hasattr(torch, "xpu") and torch.xpu.is_available()))' 2>&1
+        $torchCheckCode = $LASTEXITCODE
+        foreach ($entry in $torchCheck) { Write-FlashLog ([string]$entry) }
+        if ($torchCheckCode -ne 0) { throw 'PyTorch import/accelerator probe failed.' }
 
-        $versionParts = $pythonVersion.Split('.')
-        $targetDirectory = Join-Path $env:LOCALAPPDATA ("Programs\Python\Python{0}{1}" -f $versionParts[0], $versionParts[1])
-        Write-FlashLine "Installing Python $pythonVersion for the current Windows user..."
+        $backendArgs = ''
+        if ($backend -eq 'CPU' -or $backend -eq 'INTEL_OPENVINO') { $backendArgs = '--cpu' }
+        if ($backend -eq 'INTEL_OPENVINO') { $backendArgs += ' --use-pytorch-cross-attention' }
+        $memoryEnvironment = ''
+        if ($backend -eq 'NVIDIA') { $memoryEnvironment = 'set "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True"' }
 
-        $installerArguments = @(
-            '/quiet',
-            'InstallAllUsers=0',
-            'PrependPath=1',
-            'Include_pip=1',
-            'Include_launcher=1',
-            'InstallLauncherAllUsers=0',
-            'Include_test=0',
-            "TargetDir=`"$targetDirectory`""
+        $launcher = @"
+@echo off
+setlocal EnableExtensions
+cd /d "%~dp0"
+set "PYTHONUTF8=1"
+set "PYTHONUNBUFFERED=1"
+$memoryEnvironment
+set "FLASH_BACKEND_ARGS=$backendArgs"
+set "FLASH_MEMORY_ARGS="
+if /I "%~1"=="LOWVRAM" set "FLASH_MEMORY_ARGS=--lowvram"
+if /I "%~1"=="LOWVRAM" shift
+"%~dp0.venv-flash-py313\Scripts\python.exe" -s "%~dp0main.py" %FLASH_BACKEND_ARGS% %FLASH_MEMORY_ARGS% %*
+endlocal
+"@
+        $launcherPath = Join-Path $comfyDirectory 'FLASH_Run_ComfyUI.bat'
+        [System.IO.File]::WriteAllText($launcherPath, $launcher, [System.Text.Encoding]::ASCII)
+
+        $summary = @(
+            'FLASH Python / ComfyUI environment',
+            ('Development Python: ' + $devVersion),
+            ('ComfyUI Python: ' + $comfyPythonVersion),
+            ('Backend: ' + $backend),
+            ('GPU adapters: ' + ($gpuNames -join '; ')),
+            ('Virtual environment: ' + $venvDirectory),
+            ('Launcher: ' + $launcherPath),
+            ('Low-memory launch: FLASH_Run_ComfyUI.bat LOWVRAM'),
+            ('Log: ' + $logFile)
         )
-
-        $installProcess = Start-Process -FilePath $installerPath -ArgumentList $installerArguments -Wait -PassThru
-        if ($installProcess.ExitCode -notin @(0, 3010)) {
-            throw "The Python installer returned exit code $($installProcess.ExitCode)."
-        }
-
-        $pythonExecutable = Join-Path $targetDirectory 'python.exe'
-        if (-not (Test-Path -LiteralPath $pythonExecutable -PathType Leaf)) {
-            throw "The installer finished, but python.exe was not found at: $pythonExecutable"
-        }
-
-        Write-FlashLine 'Verifying Python and pip...'
-        & $pythonExecutable --version
-        if ($LASTEXITCODE -ne 0) {
-            throw 'The newly installed Python executable failed its version check.'
-        }
-
-        & $pythonExecutable -m ensurepip --upgrade
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Python installed, but ensurepip could not initialize pip.'
-        }
-
-        & $pythonExecutable -m pip --version
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Python installed, but pip verification failed.'
-        }
-
-        Write-FlashLine 'Updating pip to its latest compatible release...'
-        & $pythonExecutable -m pip install --upgrade pip --disable-pip-version-check
-        if ($LASTEXITCODE -ne 0) {
-            Write-FlashLine 'WARNING: pip could not be updated. The bundled pip remains installed.'
-        }
-
-        Write-Host ''
-        Write-Host '[FLASH SUCCESS] Latest stable Python is installed.' -ForegroundColor Green
-        Write-Host "Python: $pythonVersion"
-        Write-Host "Install directory: $targetDirectory"
-        Write-Host 'PATH: Python and Scripts directories were added by the installer for the current user.'
-        if ($installProcess.ExitCode -eq 3010) {
-            Write-Host 'A Windows restart is recommended to complete installation.'
-        }
-        Write-Host 'Open a new terminal and run: python --version'
-        Write-Host 'Run pip with: python -m pip --version'
+        [System.IO.File]::WriteAllLines((Join-Path $comfyDirectory 'FLASH_Python_Environment.txt'), $summary, [System.Text.Encoding]::UTF8)
     }
     finally {
-        if (Test-Path -LiteralPath $workDirectory) {
-            Remove-Item -LiteralPath $workDirectory -Recurse -Force -ErrorAction SilentlyContinue
-        }
+        Remove-Item -LiteralPath $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue
     }
+
+    Write-FlashLog 'Python development runtime and ComfyUI dependencies installed and verified.' 'OK'
+    Write-FlashLog ("ComfyUI folder: {0}" -f $comfyDirectory) 'OK'
+    Write-FlashLog 'Launch ComfyUI with FLASH_Run_ComfyUI.bat. Add LOWVRAM for the low-memory mode.' 'OK'
 }
 catch {
-    Write-Host ''
-    Write-Host "[FLASH ERROR] $($_.Exception.Message)" -ForegroundColor Red
+    Write-FlashLog $_.Exception.Message 'ERROR'
+    Write-FlashLog ("Installation stopped. Diagnostic log: {0}" -f $logFile) 'ERROR'
     exit 1
 }
-
 exit 0
