@@ -10,8 +10,8 @@ Set-StrictMode -Version 2.0
 $script:DataRoot = Join-Path $env:LOCALAPPDATA 'FLASH\WindowsNoir'
 $script:BackupFile = Join-Path $script:DataRoot 'active-backup.json'
 
-# Windows' documented per-user non-client font API. This deliberately avoids
-# machine-wide FontSubstitutes, protected font files, and shell binary patches.
+# Native APIs are retained only to restore snapshots made by older FLASH Noir
+# releases. The current dark-mode apply path does not alter system colors or fonts.
 $nativeSource = @'
 using System;
 using System.Runtime.InteropServices;
@@ -86,7 +86,6 @@ try {
     if (-not ('FlashNoir.Native' -as [type])) {
         Add-Type -TypeDefinition $nativeSource -ErrorAction Stop
     }
-    Add-Type -AssemblyName System.Drawing -ErrorAction Stop
 }
 catch {
     Write-Error "Required Windows/.NET UI components could not be loaded: $($_.Exception.Message)"
@@ -111,19 +110,9 @@ function Invoke-ElevatedRelaunch {
     $arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File {0}' -f $quotedScriptPath
     if ($Restore) { $arguments += ' -Restore' }
 
-    Write-Host '[INFO] FLASH Noir needs administrator access for the system logon and .DEFAULT profile. Requesting UAC elevation...' -ForegroundColor Cyan
+    Write-Host '[INFO] Administrator access is required to restore legacy FLASH Noir values across HKU and HKLM. Requesting UAC elevation...' -ForegroundColor Cyan
     $child = Start-Process -FilePath $hostPath -ArgumentList $arguments -Verb RunAs -Wait -PassThru
     exit [int]$child.ExitCode
-}
-
-function Get-InstalledFontNames {
-    $collection = New-Object System.Drawing.Text.InstalledFontCollection
-    try {
-        return @($collection.Families | ForEach-Object { $_.Name })
-    }
-    finally {
-        $collection.Dispose()
-    }
 }
 
 function Get-NonClientMetrics {
@@ -486,15 +475,24 @@ function Set-SystemColors {
     }
 }
 
+function Test-NativeExplorerDarkModeSupported {
+    $build = [Environment]::OSVersion.Version.Build
+    # Windows 10 version 1809 (build 17763) introduced the supported File Explorer dark theme.
+    if ($build -lt 17763) {
+        throw "Native File Explorer dark mode requires Windows 10 build 17763 or newer. Detected build $build. No settings were changed."
+    }
+}
+
 function Get-ConfigurationChanges {
+    Test-NativeExplorerDarkModeSupported
     $changes = New-Object 'System.Collections.Generic.List[object]'
 
     $themePath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
     $dwmPath = 'HKCU\Software\Microsoft\Windows\DWM'
-    $defaultDwmPath = 'HKU\.DEFAULT\Software\Microsoft\Windows\DWM'
+    $accentPath = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'
 
-    # FLASH Noir removes every gray accent from AveYo's preset and uses a strict
-    # black/white palette: black for shell surfaces, white for accent glyphs.
+    # Keep Windows' native Explorer renderer and original visual style.
+    # This palette changes supported accent slots only: black surfaces, white glyphs.
     $accentPalette = [byte[]]@(
         0xFF, 0xFF, 0xFF, 0xFF,
         0xFF, 0xFF, 0xFF, 0xFF,
@@ -505,135 +503,33 @@ function Get-ConfigurationChanges {
         0x00, 0x00, 0x00, 0xFF,
         0x00, 0x00, 0x00, 0xFF
     )
-    $accentPaths = @(
-        'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent',
-        'HKU\.DEFAULT\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'
-    )
-    foreach ($path in $accentPaths) {
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'AccentColorMenu'; Kind = 'DWord'; Value = -16777216 })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'StartColorMenu'; Kind = 'DWord'; Value = -16777216 })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'AccentPalette'; Kind = 'Binary'; Value = $accentPalette })
+
+    foreach ($entry in @(
+        [pscustomobject]@{ Path = $accentPath; Name = 'AccentColorMenu'; Kind = 'DWord'; Value = -16777216 },
+        [pscustomobject]@{ Path = $accentPath; Name = 'StartColorMenu'; Kind = 'DWord'; Value = -16777216 },
+        [pscustomobject]@{ Path = $accentPath; Name = 'AccentPalette'; Kind = 'Binary'; Value = $accentPalette }
+    )) {
+        $changes.Add($entry)
     }
 
-    # Windows 10/11 app and system dark mode, shown accent color, and opaque shell.
-    $personalizePaths = @(
-        $themePath,
-        'HKU\.DEFAULT\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    )
-    foreach ($path in $personalizePaths) {
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'AppsUseLightTheme'; Kind = 'DWord'; Value = 0 })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'SystemUsesLightTheme'; Kind = 'DWord'; Value = 0 })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'ColorPrevalence'; Kind = 'DWord'; Value = 1 })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'EnabledBlurBehind'; Kind = 'DWord'; Value = 0 })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'EnableTransparency'; Kind = 'DWord'; Value = 0 })
-    }
-
-    # Use absolute OLED black for active and inactive DWM title bars in both
-    # the signed-in user and the system (.DEFAULT) profile.
-    $accentColor = -16777216         # FF000000
-    $inactiveAccentColor = -16777216 # FF000000
-    foreach ($path in @($dwmPath, $defaultDwmPath)) {
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'ColorPrevalence'; Kind = 'DWord'; Value = 1 })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'AccentColor'; Kind = 'DWord'; Value = $accentColor })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'AccentColorInactive'; Kind = 'DWord'; Value = $inactiveAccentColor })
-    }
-    $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorizationColor'; Kind = 'DWord'; Value = $accentColor })
-    $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorizationAfterglow'; Kind = 'DWord'; Value = $accentColor })
-
-    # Strict black/white classic colors. Every gray from the source preset is
-    # replaced: selection surfaces are black and hot-tracking text/icons white.
-    $systemColors = [ordered]@{
-        ScrollBar = '0 0 0'
-        Background = '0 0 0'
-        ActiveTitle = '0 0 0'
-        InactiveTitle = '0 0 0'
-        Menu = '0 0 0'
-        Window = '0 0 0'
-        WindowFrame = '0 0 0'
-        MenuText = '255 255 255'
-        WindowText = '255 255 255'
-        TitleText = '255 255 255'
-        ActiveBorder = '0 0 0'
-        InactiveBorder = '0 0 0'
-        AppWorkspace = '0 0 0'
-        Hilight = '0 0 0'
-        HilightText = '255 255 255'
-        BtnFace = '0 0 0'
-        BtnShadow = '0 0 0'
-        GrayText = '255 255 255'
-        BtnText = '255 255 255'
-        InactiveTitleText = '255 255 255'
-        BtnHilight = '0 0 0'
-        '3DDkShadow' = '0 0 0'
-        '3DLight' = '0 0 0'
-        InfoText = '255 255 255'
-        InfoWindow = '0 0 0'
-        HotTrackingColor = '255 255 255'
-        GradientActiveTitle = '0 0 0'
-        GradientInactiveTitle = '0 0 0'
-        MenuHilight = '0 0 0'
-        MenuBar = '0 0 0'
-    }
-
-    foreach ($path in @('HKCU\Control Panel\Colors', 'HKU\.DEFAULT\Control Panel\Colors')) {
-        foreach ($entry in $systemColors.GetEnumerator()) {
-            $changes.Add([pscustomobject]@{
-                Path = $path
-                Name = $entry.Key
-                Kind = 'String'
-                Value = [string]$entry.Value
-            })
-        }
-    }
-
-    # Apply AveYo's black Winlogon/Ctrl+Alt+Del surfaces while preserving the
-    # normal lock-screen flow; only its backing colors are changed.
-    $winlogonPath = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
-    $systemPolicyPath = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System'
-    $personalizationPolicyPath = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Personalization'
-    $changes.Add([pscustomobject]@{ Path = $winlogonPath; Name = 'Background'; Kind = 'String'; Value = '0 0 0' })
-    $changes.Add([pscustomobject]@{ Path = $systemPolicyPath; Name = 'DisableAcrylicBackgroundOnLogon'; Kind = 'DWord'; Value = 1 })
-    $changes.Add([pscustomobject]@{ Path = $systemPolicyPath; Name = 'DisableLogonBackgroundImage'; Kind = 'DWord'; Value = 1 })
-    $changes.Add([pscustomobject]@{ Path = $personalizationPolicyPath; Name = 'PersonalColors_Background'; Kind = 'String'; Value = '#000000' })
-    $changes.Add([pscustomobject]@{ Path = $personalizationPolicyPath; Name = 'PersonalColors_Accent'; Kind = 'String'; Value = '#000000' })
-    # Match the uploaded AveYo preset: disable the Windows lock-screen surface.
-    $changes.Add([pscustomobject]@{ Path = $personalizationPolicyPath; Name = 'NoLockScreen'; Kind = 'DWord'; Value = 1 })
-
-    $fontNames = Get-InstalledFontNames
-    $consoleFace = 'Consolas'
-    if ($fontNames -contains 'Cascadia Mono') { $consoleFace = 'Cascadia Mono' }
-
-    foreach ($path in (Get-ConsoleRegistryPaths)) {
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'ScreenColors'; Kind = 'DWord'; Value = 0x0F })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'PopupColors'; Kind = 'DWord'; Value = 0xF0 })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'FontFamily'; Kind = 'DWord'; Value = 0x36 })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'FontSize'; Kind = 'DWord'; Value = 0x00100000 })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'FontWeight'; Kind = 'DWord'; Value = 400 })
-        $changes.Add([pscustomobject]@{ Path = $path; Name = 'FaceName'; Kind = 'String'; Value = $consoleFace })
-
-        for ($index = 0; $index -lt 16; $index++) {
-            # Console palette remains strict black/white; shell accent grays are separate.
-            $paletteValue = if ($index -eq 0) { 0x000000 } else { 0xFFFFFF }
-            $paletteName = 'ColorTable{0:D2}' -f $index
-            $changes.Add([pscustomobject]@{ Path = $path; Name = $paletteName; Kind = 'DWord'; Value = $paletteValue })
-        }
-    }
-
-    $shellFace = $null
-    foreach ($candidate in @('Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI')) {
-        if ($fontNames -contains $candidate) {
-            $shellFace = $candidate
-            break
-        }
+    # Per-user dark mode: use Windows' supported native Explorer and app theme.
+    foreach ($entry in @(
+        [pscustomobject]@{ Path = $themePath; Name = 'AppsUseLightTheme'; Kind = 'DWord'; Value = 0 },
+        [pscustomobject]@{ Path = $themePath; Name = 'SystemUsesLightTheme'; Kind = 'DWord'; Value = 0 },
+        [pscustomobject]@{ Path = $themePath; Name = 'ColorPrevalence'; Kind = 'DWord'; Value = 1 },
+        [pscustomobject]@{ Path = $themePath; Name = 'EnabledBlurBehind'; Kind = 'DWord'; Value = 0 },
+        [pscustomobject]@{ Path = $themePath; Name = 'EnableTransparency'; Kind = 'DWord'; Value = 0 },
+        [pscustomobject]@{ Path = $dwmPath; Name = 'ColorPrevalence'; Kind = 'DWord'; Value = 1 },
+        [pscustomobject]@{ Path = $dwmPath; Name = 'AccentColor'; Kind = 'DWord'; Value = -16777216 },
+        [pscustomobject]@{ Path = $dwmPath; Name = 'AccentColorInactive'; Kind = 'DWord'; Value = -16777216 },
+        [pscustomobject]@{ Path = $dwmPath; Name = 'ColorizationColor'; Kind = 'DWord'; Value = -16777216 },
+        [pscustomobject]@{ Path = $dwmPath; Name = 'ColorizationAfterglow'; Kind = 'DWord'; Value = -16777216 }
+    )) {
+        $changes.Add($entry)
     }
 
     return [pscustomobject]@{
-        # Avoid @($changes): Windows PowerShell 5.1 can throw 'Argument types do not match'
-        # when an array subexpression wraps a New-Object List[object].
         RegistryChanges = $changes.ToArray()
-        SystemColors = $systemColors
-        ShellFont = $shellFace
-        ConsoleFont = $consoleFace
     }
 }
 
@@ -792,43 +688,42 @@ function Save-ThemeBackup {
 }
 
 function Apply-Theme {
-    $configuration = Get-ConfigurationChanges
-    $fontSnapshot = $null
-    try {
-        $fontSnapshot = Get-NonClientFontSnapshot
-    }
-    catch {
-        Write-Warning "Windows non-client font metrics are unavailable; the current UI font will be left unchanged. $($_.Exception.Message)"
+    # Old FLASH Noir releases changed system COLORREFs, fonts, HKU\.DEFAULT and
+    # HKLM logon policy. Restore that complete snapshot before taking a clean,
+    # per-user baseline for the native Windows dark theme.
+    $recoveredPrevious = $false
+    if (Test-Path -LiteralPath $script:BackupFile) {
+        Write-Host '[RECOVERY] Restoring the previous FLASH Noir snapshot before applying native dark mode...' -ForegroundColor Yellow
+        Restore-Backup
+        $recoveredPrevious = $true
     }
 
-    Save-ThemeBackup -Configuration $configuration -FontSnapshot $fontSnapshot
+    $configuration = Get-ConfigurationChanges
+    Save-ThemeBackup -Configuration $configuration -FontSnapshot $null
 
     try {
         foreach ($change in $configuration.RegistryChanges) {
             Set-RegistryValue -Path $change.Path -Name $change.Name -Kind $change.Kind -Value $change.Value
         }
 
-        Set-SystemColors -Colors $configuration.SystemColors
-
-        if (-not [string]::IsNullOrWhiteSpace($configuration.ShellFont)) {
-            Set-NonClientFonts -FaceName $configuration.ShellFont
-            Write-Host "[OK] Windows non-client font: $($configuration.ShellFont)"
+        # Deliberately do not call SetSysColors or SPI_SETNONCLIENTMETRICS here.
+        # Windows keeps its native color table, fonts, classic dialogs and controls.
+        Send-ThemeChange
+        Write-Host '[SUCCESS] Native Windows dark mode was applied.' -ForegroundColor Green
+        if ($recoveredPrevious) {
+            Write-Host '[INFO] Previous FLASH Noir system colors, fonts, .DEFAULT and logon policies were restored before this apply.'
         }
         else {
-            Write-Warning 'No supported Segoe UI family font was detected. Existing Windows UI fonts were preserved.'
+            Write-Host '[INFO] No previous FLASH Noir restore snapshot was present; this was a clean first apply.'
         }
-
-        Send-ThemeChange
-        Write-Host '[SUCCESS] FLASH Noir full-window OLED appearance was applied.' -ForegroundColor Green
-        Write-Host '[INFO] Scope: current Windows user; dark apps/system shell, graphite title bars, classic windows, menus, buttons and dialogs.'
-        Write-Host '[INFO] Legacy system colors are updated live; console windows use a 16-step grayscale palette.'
-        Write-Host '[INFO] Some applications draw their own UI and may require their in-app dark-mode setting.'
-        Write-Host '[INFO] Sign out and back in to refresh the shell and sign-in surfaces.'
-        Write-Host '[INFO] AveYo NoLockScreen policy is enabled; Windows may honor it differently by edition/build.'
-        Write-Host '[INFO] Run this BAT with the argument RESTORE to undo the preset.'
+        Write-Host '[INFO] Scope: current Windows user; native Explorer/app dark mode with black accent surfaces and white glyphs.'
+        Write-Host '[INFO] No machine-wide theme, classic system-color table, console palette, non-client fonts, logon policy or lock-screen setting was changed.'
+        Write-Host '[INFO] Windows 10 File Explorer uses its built-in dark visual style; some surfaces intentionally use dark shades rather than pure #000000.'
+        Write-Host '[INFO] Close and reopen File Explorer, or sign out and back in, to refresh all shell surfaces.'
+        Write-Host '[INFO] Run WindowsNoirTheme.bat RESTORE to return to the saved pre-FLASH appearance.'
     }
     catch {
-        Write-Warning "Apply failed; restoring the captured settings. $($_.Exception.Message)"
+        Write-Warning "Apply failed; restoring the clean baseline. $($_.Exception.Message)"
         $backup = Get-Content -LiteralPath $script:BackupFile -Raw | ConvertFrom-Json
         Restore-RegistrySnapshot -Entries @($backup.RegistryValues)
         if ($null -ne $backup.PSObject.Properties['SystemColors']) {
@@ -859,17 +754,25 @@ try {
             }
             $seenHives[$parts.Hive] = $true
         }
-        foreach ($requiredHive in @('HKCU', 'HKU', 'HKLM')) {
-            if (-not $seenHives.ContainsKey($requiredHive)) {
-                throw "The FLASH Noir configuration does not include required hive $requiredHive."
+        if (-not $seenHives.ContainsKey('HKCU')) {
+            throw 'The FLASH Noir native dark-mode configuration must target HKCU.'
+        }
+        foreach ($forbiddenHive in @('HKU', 'HKLM')) {
+            if ($seenHives.ContainsKey($forbiddenHive)) {
+                throw "The new FLASH Noir native dark-mode preset must not write to $forbiddenHive."
             }
         }
 
-        Write-Host "[PASS] FLASH Noir configuration runtime smoke test completed ($changeCount registry changes across HKCU, HKU and HKLM)." -ForegroundColor Green
+        Write-Host "[PASS] FLASH Noir native dark-mode smoke test completed ($changeCount current-user registry changes; no machine or default-profile writes)." -ForegroundColor Green
         exit 0
     }
 
-    if (-not (Test-IsAdministrator)) {
+    if ($Restore -and -not (Test-Path -LiteralPath $script:BackupFile)) {
+        throw "No FLASH Noir backup was found at '$script:BackupFile'."
+    }
+
+    $needsElevation = $Restore -or (Test-Path -LiteralPath $script:BackupFile)
+    if ($needsElevation -and -not (Test-IsAdministrator)) {
         Invoke-ElevatedRelaunch -Restore:$Restore
     }
 
@@ -877,8 +780,8 @@ try {
         Restore-Backup
     }
     else {
-        Write-Host 'FLASH NOIR - full-window OLED appearance' -ForegroundColor White
-        Write-Host 'Scope: current user plus system shell/logon settings; UAC elevation is requested automatically.'
+        Write-Host 'FLASH NOIR - native Windows dark appearance' -ForegroundColor White
+        Write-Host 'Scope: current Windows user; native dark-mode settings only.'
         Write-Host 'No drivers, services, system files, protected fonts, wallpaper, or Explorer binaries are modified.'
         Apply-Theme
     }
