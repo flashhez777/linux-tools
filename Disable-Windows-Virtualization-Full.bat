@@ -16,7 +16,8 @@ title FLASH - Windows Virtualization, Telemetry and Optional Components
 :: SAFETY:
 ::   Intel DPTF/DTT, ACPI, USB-C UCSI, Intel platform power drivers,
 ::   and other hardware-critical drivers are DETECTED and PRESERVED.
-::   This script does not delete driver files or force-remove devices.
+::   Battery, ACPI, thermal, chipset and core system devices are preserved.
+::   Optional PnP devices require individual confirmation and exact-name matches.
 :: =====================================================================
 
 :: Elevate automatically.
@@ -47,7 +48,8 @@ echo.
 echo It will disable Hyper-V/VBS, selected diagnostics, optional services,
 echo and printing components. Bluetooth device disabling is optional.
 echo.
-echo It will PRESERVE Intel DPTF/DTT, ACPI, UCSI, and platform power drivers.
+echo It will PRESERVE battery, ACPI, thermal, chipset and core system devices.
+echo Optional Device Manager targets require individual confirmation.
 echo.
 echo Log:    "%LOG%"
 echo Backup: "%BACKUP%"
@@ -67,6 +69,7 @@ bcdedit.exe /export "%BACKUP%\BCD-before-change" >>"%LOG%" 2>&1
 reg.exe export "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard" "%BACKUP%\DeviceGuard-before.reg" /y >>"%LOG%" 2>&1
 reg.exe export "HKLM\SYSTEM\CurrentControlSet\Control\Lsa" "%BACKUP%\Lsa-before.reg" /y >>"%LOG%" 2>&1
 reg.exe export "HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard" "%BACKUP%\DeviceGuard-Policy-before.reg" /y >>"%LOG%" 2>&1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Get-PnpDevice -ErrorAction SilentlyContinue | Select-Object Status,Class,FriendlyName,InstanceId,Problem,Manufacturer | Export-Csv -LiteralPath '%BACKUP%\PnP-Device-Inventory.csv' -NoTypeInformation -Encoding UTF8; Get-CimInstance Win32_SystemDriver -ErrorAction SilentlyContinue | Select-Object Name,DisplayName,State,StartMode,PathName | Export-Csv -LiteralPath '%BACKUP%\System-Driver-Inventory.csv' -NoTypeInformation -Encoding UTF8" >>"%LOG%" 2>&1
 
 :: ---------------------------------------------------------------------
 :: 2. Disable Hyper-V and virtualization-related services/drivers.
@@ -240,6 +243,8 @@ echo.
 echo [8/8] Checking hardware-critical drivers (detection only)...
 echo These components are deliberately not disabled or removed.
 for %%D in (
+    battc.sys
+    cmbatt.sys
     ACPI
     acpidev
     acpiex
@@ -256,19 +261,46 @@ for %%D in (
     dptf_cpu
     esif_if
     DPST
-    UcmUcsiAcpiClient
+    UcmUcsiAcpiClient.sys
     intelpmt
     intelpmax
-    kdnic
+    Lenovo PM Device
+    Intel(R) Thermal Subsystem - 02F9
+    Programmable interrupt controller
+    System CMOS/real time clock
+    System timer
+    UMBus Root Bus Enumerator
     ndu
     svsvc
 ) do call :ReportProtected "%%~D"
+call :ReportUnknownDriver "W10x64.sys"
 
 echo.
 echo Checking Hyper-V PnP devices...
 call :DisableDevice "NDIS Virtual Network Adapter Enumerator"
 call :DisableDevice "Microsoft Hyper-V Virtualization Infrastructure Driver"
 call :DisableDevice "Microsoft Hypervisor Service"
+
+:: Optional, exact-friendly-name Device Manager targets.
+:: These are not treated as universally useless; each has a dedicated prompt.
+echo.
+echo [OPTIONAL DEVICE MANAGER TARGETS]
+echo The following selections can remove device-specific functionality.
+choice /C YN /N /M "Disable Intel(R) Gaussian Mixture Model - 1911? [Y/N]: "
+if not errorlevel 2 call :DisableDevice "Intel(R) Gaussian Mixture Model - 1911"
+choice /C YN /N /M "Disable Lenovo Fn and Function Keys? Hotkeys may stop working. [Y/N]: "
+if not errorlevel 2 call :DisableDevice "Lenovo Fn and Function Keys"
+choice /C YN /N /M "Disable Lenovo Smart Standby? Sleep/standby behavior may change. [Y/N]: "
+if not errorlevel 2 call :DisableDevice "Lenovo Smart Standby"
+choice /C YN /N /M "Disable Remote Desktop Device Redirector Bus? RDP redirection may stop. [Y/N]: "
+if not errorlevel 2 call :DisableDevice "Remote Desktop Device Redirector Bus"
+choice /C YN /N /M "Disable System speaker device? Legacy system beep may stop. [Y/N]: "
+if not errorlevel 2 call :DisableDevice "System speaker"
+choice /C YN /N /M "Disable Microsoft Kernel Debug Network Adapter (kdnic.sys)? KDNET network debugging will stop. [Y/N]: "
+if not errorlevel 2 (
+    call :DisableDevice "Microsoft Kernel Debug Network Adapter"
+    call :DisableService "kdnic"
+)
 
 :: ---------------------------------------------------------------------
 :: Final report.
@@ -281,8 +313,10 @@ echo.
 echo A Windows restart is required for boot, driver and feature changes.
 echo.
 echo IMPORTANT:
-echo - Intel DPTF/DTT, DPST, ACPI, UCSI and Intel platform power drivers
-echo   were detected only; they were NOT disabled.
+echo - Battery drivers battc.sys/cmbatt.sys, ACPI, DPTF/DTT, DPST, UCSI,
+echo   Intel thermal and core system devices are detected and preserved.
+echo - Lenovo PM Device is preserved; Lenovo identifies it as part of its
+echo   power/battery driver support.
 echo - Disabling DPTF/DTT can cause overheating, instability or shutdowns.
 echo - ACPI is involved in hardware enumeration and power management.
 echo - UCSI supports USB-C connector and power-delivery management.
@@ -293,6 +327,9 @@ echo   features where those optional components are installed.
 echo - Bluetooth devices are disabled only when confirmed above.
 echo.
 echo Service registry backups: "%BACKUP%\Services"
+echo PnP inventory: "%BACKUP%\PnP-Device-Inventory.csv"
+echo Driver inventory: "%BACKUP%\System-Driver-Inventory.csv"
+echo Disabled device snapshot: "%BACKUP%\PnP-DisabledDevices.csv"
 echo BCD and security registry backups: "%BACKUP%"
 echo Log: "%LOG%"
 echo.
@@ -368,23 +405,26 @@ exit /b 0
 
 :DisableDevice
 set "DEVICE=%~1"
-echo [PNP] %DEVICE%
+echo [PNP EXACT MATCH] %DEVICE%
 >>"%LOG%" echo.
->>"%LOG%" echo [PNP DEVICE] %DEVICE%
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$d = Get-PnpDevice -FriendlyName '%DEVICE%' -ErrorAction SilentlyContinue; if ($d) { $d | Disable-PnpDevice -Confirm:$false -ErrorAction SilentlyContinue } else { Write-Output 'Device not present' }" >>"%LOG%" 2>&1
+>>"%LOG%" echo [PNP DEVICE - EXACT FRIENDLY NAME] %DEVICE%
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& { $Name = $args[0]; $Csv = $args[1]; $devs = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -eq $Name }); if ($devs.Count -eq 0) { Write-Output ('[NOT PRESENT - SKIPPED] ' + $Name); return }; foreach ($d in $devs) { [pscustomobject]@{ FriendlyName=$d.FriendlyName; InstanceId=$d.InstanceId; Class=$d.Class; Status=$d.Status; DisabledAt=(Get-Date).ToString('o') } | Export-Csv -LiteralPath $Csv -NoTypeInformation -Append -Encoding UTF8; try { Disable-PnpDevice -InstanceId $d.InstanceId -Confirm:$false -ErrorAction Stop; Write-Output ('[DISABLE REQUESTED] ' + $d.FriendlyName + ' | ' + $d.InstanceId) } catch { Write-Output ('[DISABLE FAILED] ' + $d.FriendlyName + ' | ' + $_.Exception.Message) } } }" "%~1" "%BACKUP%\PnP-DisabledDevices.csv" >>"%LOG%" 2>&1
 exit /b 0
 
 :ReportProtected
 set "ITEM=%~1"
-sc.exe query "%ITEM%" >nul 2>&1
-if errorlevel 1 (
-    echo [PRESERVED / NOT FOUND] %ITEM%
-    >>"%LOG%" echo [PROTECTED DRIVER NOT FOUND] %ITEM%
-) else (
-    echo [PRESERVED] %ITEM%
-    >>"%LOG%" echo [PROTECTED DRIVER DETECTED - NO CHANGE] %ITEM%
-    sc.exe query "%ITEM%" >>"%LOG%" 2>&1
-)
+echo [PROTECTED CHECK] %ITEM%
+>>"%LOG%" echo.
+>>"%LOG%" echo [PROTECTED DRIVER OR DEVICE CHECK] %ITEM%
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$item = '%ITEM%'; $drivers = @(Get-CimInstance Win32_SystemDriver -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $item -or $_.PathName -like ('*' + $item + '*') }); $devices = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -ieq $item }); foreach ($d in $drivers) { Write-Output ('[DRIVER PRESERVED] ' + $d.Name + ' | ' + $d.PathName + ' | ' + $d.State) }; foreach ($d in $devices) { Write-Output ('[DEVICE PRESERVED] ' + $d.FriendlyName + ' | ' + $d.InstanceId + ' | ' + $d.Status) }; if ($drivers.Count -eq 0 -and $devices.Count -eq 0) { Write-Output ('[NOT FOUND BY EXACT NAME/PATH] ' + $item) }" >>"%LOG%" 2>&1
+exit /b 0
+
+:ReportUnknownDriver
+set "ITEM=%~1"
+echo [REVIEW ONLY - UNKNOWN DRIVER] %ITEM% - no changes will be made.
+>>"%LOG%" echo.
+>>"%LOG%" echo [REVIEW ONLY - UNKNOWN DRIVER] %ITEM%
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$item = '%ITEM%'; $drivers = @(Get-CimInstance Win32_SystemDriver -ErrorAction SilentlyContinue | Where-Object { $_.PathName -like ('*' + $item + '*') -or $_.Name -ieq $item }); if ($drivers.Count -gt 0) { $drivers | Format-List Name,DisplayName,State,StartMode,PathName | Out-String | Write-Output } else { Write-Output ('[NOT FOUND IN LOADED SYSTEM DRIVERS] ' + $item) }" >>"%LOG%" 2>&1
 exit /b 0
 
 :RunCommand
