@@ -31,6 +31,12 @@ class WindowsSearchDisableContractTests(unittest.TestCase):
         self.assertIn("TaskPath -match", self.script)
         self.assertIn(r"\\Windows\\(Windows )?Search\\", self.script)
 
+
+    def test_search_ui_is_fully_disabled_by_supported_windows_11_policy(self):
+        self.assertIn("Name = 'DisableSearch'", self.script)
+        self.assertIn("[int]$os.BuildNumber -ge 22621", self.script)
+        self.assertIn("Name = 'SearchboxTaskbarMode'", self.script)
+
     def test_search_binaries_and_system32_libraries_are_not_deleted(self):
         forbidden = (
             r"Remove-Item[^\n]*(?:SearchIndexer|SearchProtocolHost|SearchFilterHost|SearchHost|SearchApp)\.exe",
