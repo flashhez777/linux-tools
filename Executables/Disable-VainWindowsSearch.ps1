@@ -14,6 +14,7 @@ $script:StateRoot = Join-Path $env:ProgramData 'Vain\WindowsSearch'
 $script:StateFile = Join-Path $script:StateRoot 'state.json'
 $script:BackupRoot = Join-Path $script:StateRoot 'Backups'
 $script:SearchDataDirectory = Join-Path $env:ProgramData 'Microsoft\Search\Data'
+$script:SearchIndexDirectory = Join-Path $script:SearchDataDirectory 'Applications\Windows'
 $script:Warnings = 0
 
 $script:OptionalFeatureNames = @(
@@ -554,7 +555,7 @@ function Invoke-Apply {
         }
 
         Write-SearchStatus 'Targeted Windows Search, Windows Media Player and Notepad components are removed or disabled for the current Windows image/user.' 'OK'
-        Write-SearchStatus 'Personal Music/Videos/Documents/Pictures folders, Windows libraries, WindowsApps, WinSxS, shared shell DLLs and protected system binaries were not deleted.'
+        Write-SearchStatus 'Personal libraries and user files are never deleted. Music/Videos/Documents/Pictures, WindowsApps, WinSxS, shared shell DLLs and protected system binaries remain untouched.'
         Write-SearchStatus 'UWP provisioning is intentionally retained for newly created user profiles; current-user app registrations are removed and their app data is archived.'
         if ($state.RestartRequired) {
             Write-SearchStatus 'A Windows restart is required to complete one or more DISM capability/feature changes. All rollback snapshots are retained.' 'WARN'
@@ -568,7 +569,11 @@ function Invoke-Apply {
         $applyError = $_.Exception.Message
         Write-SearchStatus ("Apply failed: {0}" -f $applyError) 'WARN'
         try {
-            $null = Restore-ComponentState -State $state
+            $rollbackPending = Restore-ComponentState -State $state
+            if ($rollbackPending) {
+                Write-SearchStatus 'Automatic rollback is pending a Windows restart; the original snapshot and backups were retained.' 'WARN'
+                return 2
+            }
         }
         catch {
             Write-SearchStatus ("Automatic rollback failed; retain the state and backups under {0}: {1}" -f $script:StateRoot,$_.Exception.Message) 'WARN'
