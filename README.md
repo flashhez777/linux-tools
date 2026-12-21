@@ -14,7 +14,7 @@ This README is the central documentation hub. It describes what each tool change
 **FLASH profile palette:** `#080d1b` midnight navy | `#6ee7f9` cyan | `#8b9bff` periwinkle | `#d18cff` lavender.
 
 
-**Quick access:** [VAIN finalizer](#guided-ame-free-vain-entry-point) | [Windows component cleanup](#windows-search-media-player-and-notepad-removal) · [Update profiles](#windows-update-and-insider-experimental-enabler) · [Repository files](#repository-files) · [Tests](#tests)
+**Quick access:** [VAIN finalizer](#guided-ame-free-vain-entry-point) | [Windows component cleanup](#windows-search-media-player-and-notepad-removal) | [Update profiles](#windows-update-and-insider-experimental-enabler) | [Repository files](#repository-files) | [Tests](#tests)
 
 > **Before applying system changes:** read the scope and rollback notes for the selected profile. The Windows Update enabler and shutdown profile are mutually exclusive. The VAIN connectivity stage disables Wi-Fi, Bluetooth, cellular and WAN/VPN connectivity; do not run it through a remote connection that depends on one of those links.
 
@@ -41,6 +41,17 @@ For each change, document the user-visible behavior and scope, affected files or
 Documentation must describe the implementation that actually exists. Distinguish tested behavior from static inspection or assumptions; never claim a Windows build, installation, runtime test, or hardware validation succeeded unless it was actually executed and verified. Keep external references current when they are material to the documented behavior.
 
 Before finishing a repository change, review `README.md` against the changed source, tests, scripts, installers, and release assets. A change is not documentation-complete until the README has been updated where needed and its accuracy has been checked.
+
+
+### Forking this repository
+
+1. Fork the repository on GitHub and preserve the repository licence and third-party notices.
+2. Review repository-owned identifiers before applying changes: project branding, support URLs, repository owner paths, release URLs, scheduled-task names, and any account-specific defaults.
+3. Keep upstream assets pinned to immutable commits. Do not silently replace a pinned URL with a moving `main` or `master` branch.
+4. When changing a helper downloaded by `Vain-12-Finalize.bat`, calculate its Git blob SHA-1, update the expected hash in `Executables/Verify-VainAssets.ps1`, create a new immutable asset commit containing both files, then update `ASSET_COMMIT` and `ASSET_VERIFY_HELPER_GIT_SHA1` in the launcher and the corresponding test expectations.
+5. Update the tests and documentation in the same pull request. Run `python -m unittest discover -s tests -v` and review the Windows Actions validation before publishing a fork release.
+
+The finalizer's helper manifest is intentionally independent from the upstream VAIN Playbook and Vain Tools pins. A fork that changes the helper, verifier, or either upstream source should use its own reviewed immutable revision and re-check the entire hash chain. Never publish credentials, personal backups, private URLs, or user-specific state files in a fork.
 
 ## Windows Update and Insider Experimental Enabler
 
@@ -549,8 +560,8 @@ Microsoft references: [Features on Demand](https://learn.microsoft.com/en-us/win
 ## Guided AME-free VAIN entry point
 
 - [Vain-12-Finalize.bat](Vain-12-Finalize.bat) is the **single unified entry point**. It owns the guided Apply / Restore / Exit menu, requests Administrator elevation only after an action is selected, carries that action through UAC relaunch, and runs the native Batch/PowerShell workflow.
-- **Apply** runs the existing 19-stage VAIN finalization sequence from the same file: pinned asset/profile staging and verification, the selected supported configuration, application setup, Vain Tools installation and verification, scheduled-task setup, scoped cleanup, and the final connectivity stage.
-- **Restore state retention:** cleanup removes generated logs, temporary files, installer caches, and staging data, but it deliberately does not pass `-PurgeRollbackState`. The gaming-profile and connectivity snapshots needed by the Restore menu remain available after a successful Apply; the Windows Search/media-player/Notepad component snapshot is retained separately.
+- **Apply** runs the 19-stage VAIN finalization sequence from the same file: pinned asset/profile staging and verification, selected supported configuration, application setup, Vain Tools installation and verification, scheduled-task setup, scoped cleanup, stage 18 Windows Search/media-player/Notepad component cleanup, and stage 19 connectivity lockdown.
+- **Restore state retention:** cleanup removes generated logs, temporary files, installer caches, and staging data, but it deliberately does not pass `-PurgeRollbackState`. The gaming and connectivity snapshots needed by the Restore menu remain available after a successful Apply; the gaming-profile and connectivity snapshots are preserved separately from the Windows component snapshot; the Windows Search/media-player/Notepad component snapshot is retained separately.
 - [Flash-Vain-MaxPerformance.bat](Flash-Vain-MaxPerformance.bat) is retained only as a compatibility forwarder. It passes any command-line action to `Vain-12-Finalize.bat` and returns the finalizer's exit code; it contains no separate menu or setup implementation.
 - **AME-free:** no AME Wizard, `.apbx` package, or `playbook.conf` runtime is required. This is a native Batch/PowerShell workflow. Upstream files are source references and verified assets; they are not blindly executed as a complete profile.
 - **Restore** attempts the saved gaming-profile, connectivity and Windows component restores independently, even when one fails. It first uses the protected runtime helpers under `%ProgramData%\Vain\Assets`, then falls back to the adjacent `Executables` directory. It reports failure and retains state for retry. It restores only those saved gaming, connectivity and Windows Search/media-player/Notepad snapshots; it does not uninstall applications or reverse every general Windows, OEM, file-association, or power-plan change.
