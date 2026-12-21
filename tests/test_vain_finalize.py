@@ -454,8 +454,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("exit 1", self.config)
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=378cb6a3ca89c896b141cfc6f3401ba5c2d6a3ac", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=f6eebcead6806297752dc97d6109271ba226a130", self.bat)
+        self.assertIn("ASSET_COMMIT=b78ccca7b5741a7af8213aadb18b568f99d81f67", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=c0237e6f0ef2fef147ddb4575a0224ce7b517c5a", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=55a0e166fb4e2d46dd53214fe5c12743afb392db", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
