@@ -101,14 +101,12 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("Segoe UI", self.engine)
         self.assertIn("InstalledFontCollection", self.engine)
 
-    def test_noir_system_colors_match_aveyo_gray_accent_values_exactly(self):
+    def test_noir_system_colors_remove_every_gray_accent(self):
         palette = self.engine.split("$systemColors = [ordered]@{", 1)[1]
         palette = palette.split("\n    }", 1)[0]
         values = set(re.findall(r"= '([0-9 ]+)'", palette))
         self.assertTrue(values)
-        self.assertLessEqual(values, {
-            "0 0 0", "255 255 255", "84 86 88", "144 146 148", "204 206 208"
-        })
+        self.assertLessEqual(values, {"0 0 0", "255 255 255"})
         for key in ("Background", "Window", "Menu", "BtnFace", "AppWorkspace",
                     "ActiveTitle", "InactiveTitle", "WindowFrame", "ActiveBorder",
                     "InactiveBorder", "InfoWindow", "MenuBar"):
@@ -116,9 +114,11 @@ class WindowsNoirThemeTests(unittest.TestCase):
         for key in ("WindowText", "MenuText", "TitleText", "BtnText",
                     "InactiveTitleText", "InfoText"):
             self.assertRegex(palette, rf"{key} = '255 255 255'")
-        self.assertRegex(palette, r"Hilight = '84 86 88'")
-        self.assertRegex(palette, r"HotTrackingColor = '144 146 148'")
-        self.assertRegex(palette, r"MenuHilight = '204 206 208'")
+        self.assertRegex(palette, r"Hilight = '0 0 0'")
+        self.assertRegex(palette, r"HotTrackingColor = '255 255 255'")
+        self.assertRegex(palette, r"MenuHilight = '0 0 0'")
+        for gray in ("84 86 88", "144 146 148", "204 206 208"):
+            self.assertNotIn(gray, palette)
         self.assertIn("$accentColor = -16777216", self.engine)
         self.assertIn("$inactiveAccentColor = -16777216", self.engine)
 
@@ -135,33 +135,33 @@ class WindowsNoirThemeTests(unittest.TestCase):
         palette = self.engine.split("$accentPalette = [byte[]]@(", 1)[1].split(")", 1)[0]
         palette_values = [int(value, 16) for value in re.findall(r"0x([0-9A-Fa-f]{2})", palette)]
         self.assertEqual(palette_values, [
-            0xB0, 0xB2, 0xB4, 0xFF, 0xCC, 0xCE, 0xD0, 0xFF,
-            0x00, 0x00, 0x00, 0xFF, 0x90, 0x92, 0x94, 0xFF,
+            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+            0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
             0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF,
             0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF,
         ])
         self.assertIn("ColorTable", self.engine)
 
 
-    def test_accent_palette_preserves_all_aveyo_gray_accent_bytes_and_black_surfaces(self):
+    def test_accent_palette_contains_only_black_and_white_with_black_shell_surfaces(self):
         palette = self.engine.split("$accentPalette = [byte[]]@(", 1)[1]
         palette = palette.split(")", 1)[0]
         values = [int(value, 16) for value in re.findall(r"0x([0-9A-Fa-f]{2})", palette)]
         self.assertEqual(len(values), 32)
         expected = [
-            0xB0, 0xB2, 0xB4, 0xFF,  # AveYo gray hover accent
-            0xCC, 0xCE, 0xD0, 0xFF,  # AveYo gray accent color
+            0xFF, 0xFF, 0xFF, 0xFF,  # White hover accent
+            0xFF, 0xFF, 0xFF, 0xFF,  # White accent color
             0x00, 0x00, 0x00, 0xFF,  # Black active titlebar/border
-            0x90, 0x92, 0x94, 0xFF,  # AveYo gray Settings icons
+            0xFF, 0xFF, 0xFF, 0xFF,  # White Settings icons
             0x00, 0x00, 0x00, 0xFF,  # Black Start/Action Center
             0x00, 0x00, 0x00, 0xFF,  # Black taskbar foreground
             0x00, 0x00, 0x00, 0xFF,  # Black taskbar background
             0x00, 0x00, 0x00, 0xFF,  # Black unused slot
         ]
         self.assertEqual(values, expected)
-        self.assertIn("0x90, 0x92, 0x94", palette)
-        self.assertIn("0xB0, 0xB2, 0xB4", palette)
-        self.assertIn("0xCC, 0xCE, 0xD0", palette)
+        for gray in ("0x90, 0x92, 0x94", "0xB0, 0xB2, 0xB4", "0xCC, 0xCE, 0xD0"):
+            self.assertNotIn(gray, palette)
+        self.assertLessEqual(set(values), {0x00, 0xFF})
 
     def test_aveyo_logon_and_secure_desktop_backgrounds_are_black(self):
         for name in ("DisableAcrylicBackgroundOnLogon", "DisableLogonBackgroundImage",
