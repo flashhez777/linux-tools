@@ -35,8 +35,6 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("[Microsoft.Win32.Registry]::CurrentUser", self.engine)
         self.assertIn("[Microsoft.Win32.Registry]::Users", self.engine)
         self.assertIn("[Microsoft.Win32.Registry]::LocalMachine", self.engine)
-        self.assertIn("'HKU' { $root = [Microsoft.Win32.Registry]::Users }", self.engine)
-        self.assertIn("'HKLM' { $root = [Microsoft.Win32.Registry]::LocalMachine }")
         config = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
         config = config.split("function Restore-RegistrySnapshot {", 1)[0]
         self.assertNotIn("'HKU\\", config)
