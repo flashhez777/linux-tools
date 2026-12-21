@@ -992,5 +992,14 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_lock_screen_void_result_does_not_leak_winrt_marker_to_console(self):
         self.assertIn("[void]$actionTask.GetAwaiter().GetResult()", self.config)
 
+
+    def test_power_plan_failures_do_not_pollute_registry_action_summary(self):
+        power_start = self.config.index("$powerPlan = Join-Path $AssetDirectory 'vain.pow'")
+        power_end = self.config.index("# 01-setup: import the VAIN hosts file", power_start)
+        power_block = self.config[power_start:power_end]
+        self.assertIn("$script:PowerPlanFailed = $true", power_block)
+        self.assertNotIn("$script:Failed++", power_block)
+        self.assertIn("if ($script:Failed -gt 0) { Write-Warning 'Some registry changes were rejected", self.config)
+
 if __name__ == "__main__":
     unittest.main()
