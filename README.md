@@ -537,7 +537,7 @@ The VAIN finalizer includes an optional-component cleanup stage for the current 
 
 ### Safety boundary
 
-The helper does **not** delete personal files or Windows system binaries. Personal Documents, Downloads, Pictures, Music or Videos; Windows known-folder libraries; WindowsApps; WinSxS; shared shell DLLs; protected binaries such as SearchIndexer; driver packages; or other unrelated Windows components. It does not recursively purge user profiles, AppRepository, component-store files or broad AppX package families. Shared Windows libraries are not unique to one application and must not be deleted manually.
+The helper does not delete personal files or Windows system binaries. Personal Documents, Downloads, Pictures, Music or Videos; Windows known-folder libraries; WindowsApps; WinSxS; shared shell DLLs; protected binaries such as SearchIndexer; driver packages; or other unrelated Windows components. It does not recursively purge user profiles, AppRepository, component-store files or broad AppX package families. Shared Windows libraries are not unique to one application and must not be deleted manually.
 
 After applying, use **Restore → Windows Search/media-player/Notepad** through the unified VAIN menu. This restores the captured service, feature, capability, app registration and app-data state where Windows still has the required package source. Search will create a fresh index rather than restoring the removed cache.
 
