@@ -326,56 +326,45 @@ These files are kept for inclusion in a separately maintained AME Wizard `.apbx`
 
 **Credit / acknowledgement:** VAIN_OEM — **Piotrek** and **Flash (flashhez)**.
 
-## FLASH Noir OLED pitch-black full-window theme
+## FLASH Noir native Windows dark theme
 
-**WindowsNoirTheme.bat** launches **WindowsNoirTheme.ps1** and applies a reversible FLASH Noir **AveYo-inspired pitch-black shell theme** for Windows 10 and Windows 11.
+**WindowsNoirTheme.bat** launches **WindowsNoirTheme.ps1** and applies the supported, per-user Windows dark appearance to Windows 10/11 while keeping the original Windows visual style and native rendering.
 
-### Apply and restore
+### Recovery-first apply
 
-Run WindowsNoirTheme.bat from the Windows account whose appearance should change. The script automatically requests UAC administrator elevation because the complete preset also configures the system .DEFAULT profile and machine-level sign-in/Ctrl+Alt+Del colors.
+Run WindowsNoirTheme.bat. When a previous FLASH Noir backup exists, the script first restores that snapshot completely, including legacy system colors, non-client fonts, .DEFAULT settings and machine logon/lock-screen policies. It archives the old snapshot, creates a fresh rollback point, then applies the safer native dark-mode settings. This removes stale values from earlier FLASH Noir builds before the new dark mode is enabled.
 
-To restore the saved settings, run:
+To restore the saved pre-FLASH appearance without applying dark mode, run:
 
 ~~~bat
 WindowsNoirTheme.bat RESTORE
 ~~~
 
-The original registry values are saved at:
+The restore point is stored at:
 
 %LOCALAPPDATA%\FLASH\WindowsNoir\active-backup.json
 
-The version 3 restore point records the original value, registry type, key-existence state and registry hive for every managed entry. Existing version 1 and version 2 restore points are migrated without replacing previously captured values. Restore reinstates values across HKCU, HKU\.DEFAULT and HKLM and archives the completed snapshot.
+The version 3 restore engine preserves original value types and data across HKCU, HKU and HKLM, including binary AccentPalette data, live system colors and non-client fonts. Older snapshots are restored and archived before the new per-user preset is created.
 
-### Pitch-black shell palette
+### Dark appearance
 
-This implementation follows the uploaded AveYo “. Pitch Black Theme.reg” shell layout but removes **all gray accent and color values**. It uses only pure black (#000000) and pure white (#FFFFFF):
+- **Windows and apps:** AppsUseLightTheme=0 and SystemUsesLightTheme=0.
+- **File Explorer:** uses Windows' built-in dark renderer, including its ribbon, navigation pane, address bar, context menus and file view where supported by the installed Windows build.
+- **Black accent surfaces:** active/inactive DWM title bars, Explorer accent menu and Start/taskbar accent slots are black (#000000).
+- **Readable foregrounds:** the Explorer accent palette uses white (#FFFFFF) for glyph/hover/accent foreground slots and black for background slots.
+- **No gray accent overrides:** the script does not write gray RGB values or AveYo's gray interaction accents.
+- **No global palette override:** it does not overwrite HKCU\Control Panel\Colors, call SetSysColors during apply, force classic Win32 color tables, or modify the console palette.
+- **No font replacement:** it does not change SPI_SETNONCLIENTMETRICS, system fonts or font substitutes.
+- **No machine/logon changes:** it does not modify HKLM, .DEFAULT, Winlogon, lock-screen or sign-in policy values. Any such values left by an earlier FLASH Noir version are restored from its snapshot first.
+- **No theme patching:** it does not replace .msstyles, patch Explorer binaries, inject hooks, install drivers, stop services or restart Explorer.
 
-- **Taskbar, Start menu and Action Center:** Explorer AccentPalette entries for the Start/Action Center background and taskbar front/background are pure black (#000000).
-- **Window frames and title bars:** AccentColorMenu, StartColorMenu, active DWM accent and inactive DWM accent are opaque black (0xFF000000).
-- **App and system theme:** dark mode enabled, accent-color prevalence enabled, transparency and blur disabled.
-- **AccentPalette:** hover/accent/Settings icon slots are white; title bar, Start, Action Center and taskbar background slots remain black. No gray accent bytes are retained.
-- **Classic Win32 surfaces:** windows, menus, button faces, borders, title bars, information panes and other managed backgrounds are pitch black. Text remains white.
-- **Logon, secure desktop and lock-screen policy:** system Winlogon background is set to 0 0 0; acrylic and the logon background image are disabled; the Personalization policy sets the Ctrl+Alt+Del background and accent to #000000 and applies AveYo's NoLockScreen = 1.
-- **System profile:** corresponding Explorer accent, DWM, dark-mode and classic color settings are also applied to HKEY_USERS\.DEFAULT so the shell preset covers the system sign-in context as in AveYo's preset.
-- **Console:** the 16-entry Console Host palette remains strict black/white: slot 0 is black and slots 1–15 are white; popup attributes are the inverse.
-- **Typography:** uses Segoe UI Variable when installed, with Segoe UI fallback, for the supported non-client font metrics. Console text prefers Cascadia Mono, then Consolas.
+### Compatibility and appearance limits
 
-The uploaded AveYo preset's NoLockScreen = 1 policy is retained. Windows may honor this policy differently depending on edition and build.
+The native File Explorer dark theme requires **Windows 10 version 1809 (build 17763) or newer**. The script checks this before making changes and stops without writing if the build is older.
 
-### Backup, restore and scope
+Windows 10's built-in dark Explorer is intentionally not a pure-black skin: Microsoft uses dark shades for parts of the ribbon, navigation pane, address bar and view surface. This preset selects the native dark theme and black accents, rather than forcing every classic system color to black. That distinction preserves normal text contrast and avoids the global color-table side effects that can make unrelated Windows dialogs or applications unreadable. Pure #000000 on every Explorer surface requires a separate Explorer rendering/theme modification and is not provided by the supported registry dark-mode switch.
 
-Before applying anything, the script snapshots each managed registry value, including its hive, exact value type and whether the key/value existed. Binary values such as AccentPalette are stored losslessly as Base64. On failure it attempts to restore the captured registry values, live system colors and non-client fonts. RESTORE restores all captured hives and retains the completed snapshot as an archive.
-
-The current-user classic system-color table is also updated live through SetSysColors. No Windows services, drivers, system binaries, protected theme files, Explorer binaries or wallpaper are modified. The script does not use a forced high-contrast color scheme.
-
-Modern Fluent/UWP applications and third-party applications can draw their own surfaces and may ignore classic Windows system colors. Windows does not provide a universal supported override that forces every independently-rendered application to #000000; those apps may require their own in-app theme setting. A sign-out/sign-in may be needed for some shell and sign-in surfaces to refresh. The exact appearance is dependent on Windows build and shell implementation, and must be checked on the target Windows installation.
-
-### Reference and attribution
-
-- [AveYo — “. Pitch Black Theme.reg”](https://gist.github.com/AveYo/80fc6677b9f34939e44364880fbf3768) — inspiration and source reference for the Windows shell accent palette, default-profile settings, black title bars, taskbar/Start/Action Center and logon/Ctrl+Alt+Del colors.
-- [SetSysColors function](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setsyscolors) — applies the selected system colors to the current session.
-- [GetSysColor function](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getsyscolor) — reads the current colors for reversible snapshots.
-- [SystemParametersInfoW and SPI_SETNONCLIENTMETRICS](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow) — updates legacy window font metrics.
+Some older dialogs and third-party applications have independent rendering and may remain light. The script does not claim to recolor applications that ignore Windows' native dark-mode settings. Close and reopen File Explorer or sign out and back in after applying.
 
 ### Tests
 
@@ -385,7 +374,7 @@ Run the contract tests:
 python -m unittest discover -s tests -v
 ~~~
 
-Windows CI parses the engine with Windows PowerShell, runs its non-mutating -ValidateOnly configuration smoke test, and runs the repository contract suite. These checks validate implementation and configuration generation; actual appearance still needs to be checked on the target Windows installation.
+Windows CI parses the engine with Windows PowerShell, runs the non-mutating -ValidateOnly configuration smoke test, and runs the repository contract suite. These checks verify script behavior and configuration generation; appearance still needs to be confirmed on the target Windows installation.
 
 ## FLASH custom display DPI override (70%)
 
