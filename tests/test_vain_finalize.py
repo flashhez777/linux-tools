@@ -464,7 +464,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"', self.bat)
         for helper in ("Apply-VainConfiguration.ps1", "Apply-VainGamingProfile.ps1", "Disable-VainConnectivity.ps1", "Install-VainCommonApps.ps1", "Verify-VainPlaybookProfiles.ps1", "Remove-VainSetupArtifacts.ps1"):
             self.assertIn(helper, self.asset_verify)
-        for obsolete_pin in ("CONFIG_HELPER_GIT_SHA1=", "GAMING_PROFILE_HELPER_GIT_SHA1=", "PROFILE_VERIFY_HELPER_GIT_SHA1="):
+        for obsolete_pin in ("CONFIG_HELPER_GIT_SHA1=", "PROFILE_VERIFY_HELPER_GIT_SHA1="):
             self.assertNotIn(obsolete_pin, self.bat)
 
     def test_finalizer_goto_targets_are_defined_once_and_exit_codes_are_explicit(self):
@@ -920,7 +920,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         for token in (
             "FLASH VAIN - UNIFIED NATIVE SETUP",
             "1. Apply the supported VAIN setup",
-            "2. Restore saved gaming and connectivity changes",
+            "2. Restore saved gaming, connectivity and Windows component changes",
             "3. Exit",
             "choice /c 123",
             'if /i "%VAIN_ACTION%"=="RESTORE" goto :VAIN_RESTORE',
@@ -928,7 +928,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         ):
             self.assertIn(token, self.bat)
         self.assertLess(self.bat.index(":VAIN_MENU"), self.bat.index(":VAIN_ADMIN"))
-        self.assertLess(self.bat.index(":VAIN_MENU"), self.bat.index("echo [1/18]"))
+        self.assertLess(self.bat.index(":VAIN_MENU"), self.bat.index("echo [1/19]"))
         self.assertNotIn('call "%~dp0Flash-Vain-MaxPerformance.bat"', self.bat)
         self.assertIn('set "GAMING_PROFILE_HELPER=%ASSET_DIR%\\Apply-VainGamingProfile.ps1"', self.bat)
         self.assertIn('set "CONNECTIVITY_HELPER=%ASSET_DIR%\\Disable-VainConnectivity.ps1"', self.bat)
@@ -936,8 +936,10 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertLess(self.bat.index("CONNECTIVITY_HELPER=%ASSET_DIR%"), self.bat.index("goto :VAIN_RESTORE"))
 
     def test_unified_finalizer_preserves_selected_action_across_uac_elevation(self):
-        self.assertIn('if /i "%~1"=="--apply" set "VAIN_ACTION=APPLY"', self.bat)
-        self.assertIn('if /i "%~1"=="--restore" set "VAIN_ACTION=RESTORE"', self.bat)
+        self.assertIn('if /i "%~1"=="--apply" (', self.bat)
+        self.assertIn('set "VAIN_ACTION=APPLY"', self.bat)
+        self.assertIn('if /i "%~1"=="--restore" (', self.bat)
+        self.assertIn('set "VAIN_ACTION=RESTORE"', self.bat)
         self.assertIn('set "VAI_FINALIZE_ACTION=%VAIN_ACTION%"', self.bat)
         self.assertIn("$env:VAI_FINALIZE_ACTION", self.bat)
         self.assertIn('--{1}"', self.bat)
@@ -948,14 +950,15 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_unified_finalizer_restore_runs_both_snapshot_helpers_even_after_one_fails(self):
         self.assertIn(":VAIN_RESTORE", self.bat)
         self.assertIn('set "VAIN_RESTORE_FAILED=0"', self.bat)
-        gaming = 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_GAMING_RESTORE_HELPER%" -Restore'
-        connectivity = 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_CONNECTIVITY_RESTORE_HELPER%" -Restore'
+        gaming = 'call :Copy-VerifiedRestoreHelper "%VAIN_GAMING_RESTORE_HELPER%" "%GAMING_PROFILE_HELPER_GIT_SHA1%"'
+        connectivity = 'call :Copy-VerifiedRestoreHelper "%VAIN_CONNECTIVITY_RESTORE_HELPER%" "%CONNECTIVITY_HELPER_GIT_SHA1%"'
         self.assertIn(gaming, self.bat)
         self.assertIn(connectivity, self.bat)
         self.assertLess(self.bat.index(gaming), self.bat.index(connectivity))
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_VERIFIED_RESTORE_HELPER%" -Restore', self.bat)
         self.assertGreaterEqual(self.bat.count("if errorlevel 1 ("), 2)
         self.assertGreaterEqual(self.bat.count('set "VAIN_RESTORE_FAILED=1"'), 2)
-        self.assertIn("This restores only saved gaming and connectivity state.", self.bat)
+        self.assertIn("This restores only saved gaming, connectivity and Windows Search/media-player/Notepad state.", self.bat)
         self.assertIn("set \"VAIN_EXIT_CODE=1\"", self.bat)
 
     def test_legacy_max_performance_batch_is_only_a_compatibility_forwarder(self):
@@ -979,7 +982,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Vain-12-Finalize.bat", self.readme)
         self.assertIn("Flash-Vain-MaxPerformance.bat", self.readme)
         self.assertIn("single unified entry point", self.readme)
-        self.assertIn("It restores only those saved gaming and connectivity snapshots", self.readme)
+        self.assertIn("It restores only those saved gaming, connectivity and Windows Search/media-player/Notepad snapshots", self.readme)
 
 
     def test_power_plan_uses_scheme_list_as_baseline_before_querying_active_scheme(self):
@@ -1076,7 +1079,7 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_windows_search_state_is_included_in_apply_and_restore_menu(self):
         self.assertIn('set "SEARCH_HELPER=%ASSET_DIR%\\Disable-VainWindowsSearch.ps1"', self.bat)
         self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SEARCH_HELPER%"', self.bat)
-        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_SEARCH_RESTORE_HELPER%" -Restore', self.bat)
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_VERIFIED_RESTORE_HELPER%" -Restore', self.bat)
         self.assertIn("Windows Search and index state", self.bat)
         self.assertIn("Windows Media Player Legacy/UWP", self.bat)
         self.assertIn("Notepad classic/UWP", self.bat)
@@ -1085,7 +1088,7 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_restore_hash_verifies_helpers_before_executing_them(self):
         restore = self.bat[self.bat.index(":VAIN_RESTORE"):]
         verifier = restore.index("Get-VainGitBlobSha1")
-        first_execute = restore.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_GAMING_RESTORE_HELPER%"')
+        first_execute = restore.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_VERIFIED_RESTORE_HELPER%" -Restore')
         self.assertLess(verifier, first_execute)
         for token in (
             "GAMING_PROFILE_HELPER_GIT_SHA1",
@@ -1121,7 +1124,7 @@ class VainFinalizeContractTests(unittest.TestCase):
 
 
     def test_readme_relative_links_resolve_and_has_no_unescaped_html_placeholders(self):
-        for target in re.findall(r"\\]\\(([^)]+)\\)", self.readme):
+        for target in re.findall(r"\]\(([^)]+)\)", self.readme):
             if target.lower().startswith(("http://","https://","mailto:","#")):
                 continue
             local_path = unquote(target.split("#",1)[0])
