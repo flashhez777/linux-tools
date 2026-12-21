@@ -1,0 +1,50 @@
+name: FLASH Python installer syntax
+
+on:
+  push:
+    paths:
+      - "FLASH_Python_Installer.bat"
+      - ".github/workflows/flash-python-installer-ci.yml"
+  pull_request:
+    paths:
+      - "FLASH_Python_Installer.bat"
+      - ".github/workflows/flash-python-installer-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  powershell-parse:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Parse embedded worker with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $path = "FLASH_Python_Installer.bat"
+          $lines = Get-Content -LiteralPath $path
+          $marker = "# FLASH_POWERSHELL_WORKER"
+          $markerIndex = [Array]::IndexOf($lines, $marker)
+          if ($markerIndex -lt 0) {
+            throw "Embedded PowerShell worker marker is missing."
+          }
+
+          $workerLines = $lines[($markerIndex + 1)..($lines.Length - 1)]
+          $worker = $workerLines -join [Environment]::NewLine
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseInput(
+            $worker,
+            [ref]$tokens,
+            [ref]$parseErrors
+          ) | Out-Null
+
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | ForEach-Object {
+              Write-Error ("Line {0}: {1}" -f $_.Extent.StartLineNumber, $_.Message)
+            }
+            exit 1
+          }
+
+          Write-Host "Embedded PowerShell worker parsed successfully."
