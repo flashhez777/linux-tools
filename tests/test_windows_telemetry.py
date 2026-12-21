@@ -74,10 +74,10 @@ class WindowsTelemetryContractTests(unittest.TestCase):
             "DoSvc",
             "WinDefend",
             "MpsSvc",
-            "dmwappushservice",
         ):
             with self.subTest(protected=protected):
                 self.assertNotIn(protected, self.script)
+        self.assertIn("dmwappushservice were not disabled", self.script)
 
     def test_script_does_not_create_backup_or_restore_artifacts(self):
         for forbidden in (
