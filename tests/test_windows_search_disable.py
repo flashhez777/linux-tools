@@ -25,6 +25,8 @@ class WindowsSearchDisableContractTests(unittest.TestCase):
                 self.assertIn(database, self.script)
         self.assertIn("Remove-Item -LiteralPath", self.script)
         self.assertIn("Search index data directory", self.script)
+        self.assertIn("Name DataDirectory", self.script)
+        self.assertIn("ExpandEnvironmentVariables", self.script)
 
     def test_search_folder_tasks_are_disabled_when_present(self):
         self.assertIn("Get-ScheduledTask", self.script)
