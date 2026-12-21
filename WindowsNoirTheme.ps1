@@ -493,13 +493,13 @@ function Get-ConfigurationChanges {
     $dwmPath = 'HKCU\Software\Microsoft\Windows\DWM'
     $defaultDwmPath = 'HKU\.DEFAULT\Software\Microsoft\Windows\DWM'
 
-    # FLASH Noir removes every AveYo gray accent and uses a strict black/white
-    # palette: black for every shell surface, white for readable accent glyphs.
+    # FLASH Noir removes every gray accent from AveYo's preset and uses a strict
+    # black/white palette: black for shell surfaces, white for accent glyphs.
     $accentPalette = [byte[]]@(
-        0xB0, 0xB2, 0xB4, 0xFF,
-        0xCC, 0xCE, 0xD0, 0xFF,
+        0xFF, 0xFF, 0xFF, 0xFF,
+        0xFF, 0xFF, 0xFF, 0xFF,
         0x00, 0x00, 0x00, 0xFF,
-        0x90, 0x92, 0x94, 0xFF,
+        0xFF, 0xFF, 0xFF, 0xFF,
         0x00, 0x00, 0x00, 0xFF,
         0x00, 0x00, 0x00, 0xFF,
         0x00, 0x00, 0x00, 0xFF,
@@ -540,8 +540,8 @@ function Get-ConfigurationChanges {
     $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorizationColor'; Kind = 'DWord'; Value = $accentColor })
     $changes.Add([pscustomobject]@{ Path = $dwmPath; Name = 'ColorizationAfterglow'; Kind = 'DWord'; Value = $accentColor })
 
-    # Strict black/white classic colors. The gray values in the source preset
-    # (Hilight, HotTrackingColor and MenuHilight) are deliberately removed.
+    # Strict black/white classic colors. Every gray from the source preset is
+    # replaced: selection surfaces are black and hot-tracking text/icons white.
     $systemColors = [ordered]@{
         ScrollBar = '0 0 0'
         Background = '0 0 0'
@@ -556,7 +556,7 @@ function Get-ConfigurationChanges {
         ActiveBorder = '0 0 0'
         InactiveBorder = '0 0 0'
         AppWorkspace = '0 0 0'
-        Hilight = '84 86 88'
+        Hilight = '0 0 0'
         HilightText = '255 255 255'
         BtnFace = '0 0 0'
         BtnShadow = '0 0 0'
@@ -568,10 +568,10 @@ function Get-ConfigurationChanges {
         '3DLight' = '0 0 0'
         InfoText = '255 255 255'
         InfoWindow = '0 0 0'
-        HotTrackingColor = '144 146 148'
+        HotTrackingColor = '255 255 255'
         GradientActiveTitle = '0 0 0'
         GradientInactiveTitle = '0 0 0'
-        MenuHilight = '204 206 208'
+        MenuHilight = '0 0 0'
         MenuBar = '0 0 0'
     }
 
