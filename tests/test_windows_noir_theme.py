@@ -28,12 +28,16 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertNotIn("net session", self.bat.lower())
         self.assertNotIn("runas", self.bat.lower())
 
-    def test_theme_changes_are_scoped_to_current_user(self):
-        self.assertIn("Microsoft.Win32.Registry]::CurrentUser", self.engine)
+    def test_theme_covers_current_default_and_machine_registry_hives(self):
+        self.assertIn("[Microsoft.Win32.Registry]::CurrentUser", self.engine)
+        self.assertIn("[Microsoft.Win32.Registry]::Users", self.engine)
+        self.assertIn("[Microsoft.Win32.Registry]::LocalMachine", self.engine)
+        self.assertIn("'HKU\\.DEFAULT\\", self.engine)
+        self.assertIn("'HKLM\\", self.engine)
         self.assertIn("AppsUseLightTheme", self.engine)
         self.assertIn("SystemUsesLightTheme", self.engine)
-        self.assertNotIn("Registry]::LocalMachine", self.engine)
-        self.assertNotIn("HKLM\\", self.engine.upper())
+        self.assertIn("Start-Process", self.engine)
+        self.assertIn("-Verb RunAs", self.engine)
         self.assertNotIn("sc.exe", self.engine.lower())
         self.assertNotIn("taskkill", self.engine.lower())
 
@@ -95,21 +99,63 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("Segoe UI", self.engine)
         self.assertIn("InstalledFontCollection", self.engine)
 
-    def test_noir_surfaces_are_absolute_black_with_white_text(self):
+    def test_noir_surfaces_are_pitch_black_with_aveyo_interaction_accents(self):
         palette = self.engine.split("$systemColors = [ordered]@{", 1)[1]
         palette = palette.split("\n    }", 1)[0]
         values = set(re.findall(r"= '([0-9 ]+)'", palette))
         self.assertTrue(values)
-        self.assertLessEqual(values, {"0 0 0", "255 255 255"})
+        self.assertLessEqual(values, {
+            "0 0 0", "255 255 255", "84 86 88", "144 146 148", "204 206 208"
+        })
         for key in ("Background", "Window", "Menu", "BtnFace", "AppWorkspace",
                     "ActiveTitle", "InactiveTitle", "WindowFrame", "ActiveBorder",
-                    "InactiveBorder", "InfoWindow", "MenuHilight", "MenuBar"):
+                    "InactiveBorder", "InfoWindow", "MenuBar"):
             self.assertRegex(palette, rf"{key} = '0 0 0'")
-        for key in ("WindowText", "MenuText", "TitleText", "BtnText", "GrayText",
-                    "InactiveTitleText", "InfoText", "HotTrackingColor"):
+        for key in ("WindowText", "MenuText", "TitleText", "BtnText",
+                    "InactiveTitleText", "InfoText"):
             self.assertRegex(palette, rf"{key} = '255 255 255'")
+        self.assertRegex(palette, r"Hilight = '84 86 88'")
+        self.assertRegex(palette, r"HotTrackingColor = '144 146 148'")
+        self.assertRegex(palette, r"MenuHilight = '204 206 208'")
         self.assertIn("$accentColor = -16777216", self.engine)
         self.assertIn("$inactiveAccentColor = -16777216", self.engine)
+
+
+    def test_aveyo_shell_palette_covers_taskbar_start_menu_and_default_profile(self):
+        for name in ("AccentColorMenu", "StartColorMenu", "AccentPalette",
+                     "ColorPrevalence", "AccentColorInactive"):
+            self.assertIn(name, self.engine)
+        self.assertIn("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent", self.engine)
+        self.assertIn("HKU\\.DEFAULT\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent", self.engine)
+        self.assertIn("HKU\\.DEFAULT\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", self.engine)
+        self.assertIn("$accentPalette = [byte[]]@(", self.engine)
+        self.assertIn("Kind = 'Binary'; Value = $accentPalette", self.engine)
+        self.assertIn("ColorTable", self.engine)
+
+    def test_aveyo_logon_and_secure_desktop_backgrounds_are_black(self):
+        for name in ("DisableAcrylicBackgroundOnLogon", "DisableLogonBackgroundImage",
+                     "PersonalColors_Background", "PersonalColors_Accent"):
+            self.assertIn(name, self.engine)
+        self.assertIn("HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", self.engine)
+        self.assertIn("HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", self.engine)
+        self.assertIn("HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Personalization", self.engine)
+        self.assertIn("Background'; Kind = 'String'; Value = '0 0 0'", self.engine)
+        self.assertIn("PersonalColors_Background'; Kind = 'String'; Value = '#000000'", self.engine)
+        self.assertNotIn("NoLockScreen", self.engine)
+
+    def test_registry_snapshot_supports_all_managed_hives_and_v3_migration(self):
+        self.assertIn("function Get-RegistryPathParts", self.engine)
+        self.assertIn("[Microsoft.Win32.Registry]::Users", self.engine)
+        self.assertIn("[Microsoft.Win32.Registry]::LocalMachine", self.engine)
+        self.assertIn("$parts.Root.OpenSubKey", self.engine)
+        self.assertIn("$parts.Root.CreateSubKey", self.engine)
+        self.assertIn("Version = 3", self.engine)
+        self.assertIn("$backup.Version = 3", self.engine)
+        self.assertIn("Restore-RegistrySnapshot -Entries @($backup.RegistryValues)", self.engine)
+
+    def test_personalize_prevalence_spelling_is_corrected(self):
+        self.assertIn("Name = 'ColorPrevalence'", self.engine)
+        self.assertNotIn("Name = 'ColorPrevalance'", self.engine)
 
     def test_console_theme_is_strict_black_and_white(self):
         self.assertIn("ScreenColors", self.engine)
