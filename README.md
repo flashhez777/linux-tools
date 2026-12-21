@@ -1,4 +1,4 @@
-# FLASH — Windows Tools
+# FLASH Windows Tools
 
 ![FLASH Windows Tools banner](assets/flash-windows-tools-banner.svg)
 
@@ -11,7 +11,10 @@
 
 This README is the central documentation hub. It describes what each tool changes, its prerequisites, known trade-offs, verification steps and available rollback paths. Individual scripts and tests remain the source of truth for implementation details.
 
-**Quick access:** [VAIN finalizer](#guided-ame-free-vain-entry-point) · [Windows component cleanup](#windows-search-media-player-and-notepad-removal) · [Update profiles](#windows-update-and-insider-experimental-enabler) · [Repository files](#repository-files) · [Tests](#tests)
+**FLASH profile palette:** `#080d1b` midnight navy | `#6ee7f9` cyan | `#8b9bff` periwinkle | `#d18cff` lavender.
+
+
+**Quick access:** [VAIN finalizer](#guided-ame-free-vain-entry-point) | [Windows component cleanup](#windows-search-media-player-and-notepad-removal) · [Update profiles](#windows-update-and-insider-experimental-enabler) · [Repository files](#repository-files) · [Tests](#tests)
 
 > **Before applying system changes:** read the scope and rollback notes for the selected profile. The Windows Update enabler and shutdown profile are mutually exclusive. The VAIN connectivity stage disables Wi-Fi, Bluetooth, cellular and WAN/VPN connectivity; do not run it through a remote connection that depends on one of those links.
 
@@ -547,7 +550,7 @@ Microsoft references: [Features on Demand](https://learn.microsoft.com/en-us/win
 
 - [Vain-12-Finalize.bat](Vain-12-Finalize.bat) is the **single unified entry point**. It owns the guided Apply / Restore / Exit menu, requests Administrator elevation only after an action is selected, carries that action through UAC relaunch, and runs the native Batch/PowerShell workflow.
 - **Apply** runs the existing 19-stage VAIN finalization sequence from the same file: pinned asset/profile staging and verification, the selected supported configuration, application setup, Vain Tools installation and verification, scheduled-task setup, scoped cleanup, and the final connectivity stage.
-- **Restore state retention:** cleanup removes generated logs, temporary files, installer caches, and staging data, but it deliberately does not pass `-PurgeRollbackState`. The gaming-profile and connectivity snapshots needed by the Restore menu remain available after a successful Apply.
+- **Restore state retention:** cleanup removes generated logs, temporary files, installer caches, and staging data, but it deliberately does not pass `-PurgeRollbackState`. The gaming-profile and connectivity snapshots needed by the Restore menu remain available after a successful Apply; the Windows Search/media-player/Notepad component snapshot is retained separately.
 - [Flash-Vain-MaxPerformance.bat](Flash-Vain-MaxPerformance.bat) is retained only as a compatibility forwarder. It passes any command-line action to `Vain-12-Finalize.bat` and returns the finalizer's exit code; it contains no separate menu or setup implementation.
 - **AME-free:** no AME Wizard, `.apbx` package, or `playbook.conf` runtime is required. This is a native Batch/PowerShell workflow. Upstream files are source references and verified assets; they are not blindly executed as a complete profile.
 - **Restore** attempts the saved gaming-profile, connectivity and Windows component restores independently, even when one fails. It first uses the protected runtime helpers under `%ProgramData%\Vain\Assets`, then falls back to the adjacent `Executables` directory. It reports failure and retains state for retry. It restores only those saved gaming, connectivity and Windows Search/media-player/Notepad snapshots; it does not uninstall applications or reverse every general Windows, OEM, file-association, or power-plan change.
