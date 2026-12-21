@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 
-title FLASH Noir - Pitch Black OLED Theme
+title FLASH Noir - Native Windows Dark Theme
 
 set "ENGINE=%~dp0WindowsNoirTheme.ps1"
 if not exist "%ENGINE%" (
@@ -23,7 +23,7 @@ if not "%RESULT%"=="0" (
     echo [ERROR] FLASH Noir did not complete successfully. Exit code: %RESULT%
 ) else (
     echo.
-    echo [DONE] FLASH Noir operation completed.
+    echo [DONE] FLASH Noir native dark-mode operation completed.
 )
 echo.
 pause
