@@ -63,6 +63,11 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("return $paths.ToArray()", function)
         self.assertNotIn("return @($paths | Select-Object -Unique)", function)
 
+    def test_top_level_error_reports_original_location_and_stack(self):
+        self.assertIn("$failure.InvocationInfo.ScriptLineNumber", self.engine)
+        self.assertIn("$failure.ScriptStackTrace", self.engine)
+        self.assertIn("[FATAL]", self.engine)
+
     def test_theme_snapshot_restores_only_owned_values_and_migrates_v1(self):
         self.assertIn("active-backup.json", self.engine)
         self.assertIn("GetValueKind", self.engine)
