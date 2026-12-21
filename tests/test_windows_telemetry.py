@@ -77,7 +77,8 @@ class WindowsTelemetryContractTests(unittest.TestCase):
         ):
             with self.subTest(protected=protected):
                 self.assertNotIn(protected, self.script)
-        self.assertIn("dmwappushservice were not disabled", self.script)
+        self.assertIn("dmwappushservice", self.script)
+        self.assertIn("managed MDM device", self.script)
 
     def test_script_does_not_create_backup_or_restore_artifacts(self):
         for forbidden in (
@@ -107,6 +108,58 @@ class WindowsTelemetryContractTests(unittest.TestCase):
         self.assertIn("No backup", self.readme)
         self.assertIn("privacy.sexy", self.readme)
         self.assertIn("learn.microsoft.com", self.readme)
+
+    def test_maximum_windows_tracking_and_fingerprint_surface_reduction(self):
+        for required in (
+            "DisableWindowsSpotlightFeatures",
+            "DisableWindowsConsumerFeatures",
+            "DisableCloudOptimizedContent",
+            "DisableSettingSync",
+            "DisableSettingSyncUserOverride",
+            "EnableCdp",
+            "AllowClipboardHistory",
+            "AllowCrossDeviceClipboard",
+            "DisableLocation",
+            "DisableWindowsLocationProvider",
+            "LetAppsAccessLocation",
+            "DisableWebSearch",
+            "ConnectedSearchUseWeb",
+            "CloudServiceSyncEnabled",
+            "AllowDeviceNameInTelemetry",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, self.script)
+
+    def test_device_census_tasks_and_optional_tracking_services_are_disabled(self):
+        for required in (
+            "Device Information",
+            "DeviceCensus",
+            "'CDPSvc'",
+            "'lfsvc'",
+            "Test-IsManagedDevice",
+            "AzureAdJoined",
+            "EnterpriseMgmt",
+            "EnrollmentState",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, self.script)
+        self.assertIn("if (-not $managedDevice) { $serviceNames += 'dmwappushservice' }", self.script)
+
+    def test_edge_privacy_policies_block_tracking_and_personalization(self):
+        for required in (
+            "HKLM:\\\\SOFTWARE\\\\Policies\\\\Microsoft\\\\Edge",
+            "TrackingPrevention'; Value = 3",
+            "PersonalizationReportingEnabled'; Value = 0",
+            "SearchSuggestEnabled'; Value = 0",
+            "UserFeedbackAllowed'; Value = 0",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, self.script)
+
+    def test_docs_distinguish_os_telemetry_from_web_fingerprinting(self):
+        self.assertIn("browser fingerprinting", self.readme.lower())
+        self.assertIn("cannot completely eliminate", self.readme.lower())
+        self.assertIn("Tor Browser", self.readme)
 
 
 if __name__ == "__main__":
