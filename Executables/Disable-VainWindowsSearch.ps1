@@ -12,7 +12,7 @@ if ([string]::IsNullOrWhiteSpace($env:ProgramData)) {
 
 $script:StateRoot = Join-Path $env:ProgramData 'Vain\WindowsSearch'
 $script:StateFile = Join-Path $script:StateRoot 'state.json'
-$script:BackupRoot = Join-Path $script:StateRoot 'IndexBackups'
+$script:BackupRoot = Join-Path $script:StateRoot 'ComponentDataBackups'
 $script:SearchDataDirectory = Join-Path $env:ProgramData 'Microsoft\Search\Data'
 $script:SearchIndexDirectory = Join-Path $script:SearchDataDirectory 'Applications\Windows'
 $script:Warnings = 0
@@ -75,38 +75,37 @@ function Initialize-StateRoot {
             New-Item -Path $directory -ItemType Directory -Force -ErrorAction Stop | Out-Null
         }
         Assert-NotReparsePoint -LiteralPath $directory
-    }
 
-    $admin = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
-    $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-    $acl = Get-Acl -LiteralPath $script:StateRoot -ErrorAction Stop
-    $acl.SetAccessRuleProtection($true,$false)
-    foreach ($entry in @($acl.Access)) {
-        [void]$acl.RemoveAccessRuleSpecific($entry)
-    }
-    $acl.SetOwner($admin)
-    $inherit = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
-    foreach ($sid in @($admin,$system)) {
-        $rule = [Security.AccessControl.FileSystemAccessRule]::new(
-            $sid,[Security.AccessControl.FileSystemRights]::FullControl,$inherit,
-            [Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow
-        )
-        [void]$acl.AddAccessRule($rule)
-    }
-    Set-Acl -LiteralPath $script:StateRoot -AclObject $acl -ErrorAction Stop
-    $check = Get-Acl -LiteralPath $script:StateRoot -ErrorAction Stop
-    if ($check.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $admin.Value) {
-        throw 'The Windows-component rollback directory has an unexpected owner.'
-    }
-    foreach ($entry in @($check.Access)) {
-        $sid = $entry.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
-        if ($sid -notin @($admin.Value,$system.Value) -or
-            $entry.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) {
-            throw ("Unexpected ACL entry in the rollback directory: {0}" -f $entry.IdentityReference)
+        $admin = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+        $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+        $acl = Get-Acl -LiteralPath $directory -ErrorAction Stop
+        $acl.SetAccessRuleProtection($true,$false)
+        foreach ($entry in @($acl.Access)) {
+            [void]$acl.RemoveAccessRuleSpecific($entry)
+        }
+        $acl.SetOwner($admin)
+        $inherit = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+        foreach ($sid in @($admin,$system)) {
+            $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+                $sid,[Security.AccessControl.FileSystemRights]::FullControl,$inherit,
+                [Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow
+            )
+            [void]$acl.AddAccessRule($rule)
+        }
+        Set-Acl -LiteralPath $directory -AclObject $acl -ErrorAction Stop
+        $check = Get-Acl -LiteralPath $directory -ErrorAction Stop
+        if ($check.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $admin.Value) {
+            throw ("The Windows-component rollback directory has an unexpected owner: {0}" -f $directory)
+        }
+        foreach ($entry in @($check.Access)) {
+            $sid = $entry.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+            if ($sid -notin @($admin.Value,$system.Value) -or
+                $entry.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) {
+                throw ("Unexpected ACL entry in the rollback directory '{0}': {1}" -f $directory,$entry.IdentityReference)
+            }
         }
     }
 }
-
 function Write-StateAtomically {
     param([Parameter(Mandatory = $true)][object]$State)
 
@@ -395,25 +394,20 @@ function Restore-ComponentState {
 
     if ($State.SearchDataExisted) {
         try {
-            $backup = [string]$State.SearchDataBackupPath
+            # The old Search database is deliberately deleted as disposable cache.
+            # Restoring Search creates an empty data root; Windows rebuilds the index.
             $target = [string]$State.SearchDataDirectory
-            if (Test-Path -LiteralPath $backup -PathType Container) {
-                Assert-NoReparsePointTree -LiteralPath $backup
-                if (Test-Path -LiteralPath $target -PathType Container) {
-                    Assert-NoReparsePointTree -LiteralPath $target
-                    $quarantine = Join-Path $script:BackupRoot ('post-disable-search-data-' + [Guid]::NewGuid().ToString('N'))
-                    Move-Item -LiteralPath $target -Destination $quarantine -ErrorAction Stop
-                    Write-SearchStatus ("Preserved regenerated Search data in {0}" -f $quarantine)
-                }
-                $parent = Split-Path -Path $target -Parent
-                if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
-                    New-Item -Path $parent -ItemType Directory -Force -ErrorAction Stop | Out-Null
-                }
-                Move-Item -LiteralPath $backup -Destination $target -ErrorAction Stop
+            $parent = Split-Path -Path $target -Parent
+            if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
+                New-Item -Path $parent -ItemType Directory -Force -ErrorAction Stop | Out-Null
             }
+            if (-not (Test-Path -LiteralPath $target -PathType Container)) {
+                New-Item -Path $target -ItemType Directory -Force -ErrorAction Stop | Out-Null
+            }
+            Assert-NotReparsePoint -LiteralPath $target
         }
         catch {
-            $failures.Add(("Windows Search index/database: {0}" -f $_.Exception.Message))
+            $failures.Add(("Windows Search data directory: {0}" -f $_.Exception.Message))
         }
     }
 
@@ -450,8 +444,7 @@ function Invoke-Apply {
         AppxPackages = @(Get-AppxSnapshots)
         SearchDataDirectory = $script:SearchDataDirectory
         SearchDataExisted = (Test-Path -LiteralPath $script:SearchDataDirectory -PathType Container)
-        SearchDataBackupPath = Join-Path $backupFolder 'Search-Data'
-        SearchDataMoved = $false
+        SearchDataRemoved = $false
         RestartRequired = $false
     }
 
@@ -543,10 +536,14 @@ function Invoke-Apply {
         }
 
         if ($state.SearchDataExisted) {
-            Move-Item -LiteralPath $script:SearchDataDirectory -Destination ([string]$state.SearchDataBackupPath) -ErrorAction Stop
-            $state.SearchDataMoved = $true
+            Assert-NoReparsePointTree -LiteralPath $script:SearchDataDirectory
+            Remove-Item -LiteralPath $script:SearchDataDirectory -Recurse -Force -ErrorAction Stop
+            if (Test-Path -LiteralPath $script:SearchDataDirectory) {
+                throw 'The Windows Search data/index directory still exists after removal.'
+            }
+            $state.SearchDataRemoved = $true
             Write-StateAtomically -State $state
-            Write-SearchStatus ("Archived the full Windows Search data/index directory: {0}" -f $state.SearchDataBackupPath)
+            Write-SearchStatus 'Deleted the Windows Search Data directory and index database; no search-index backup is retained.'
         }
 
         $serviceAfter = Get-Service -Name 'WSearch' -ErrorAction SilentlyContinue
