@@ -707,8 +707,8 @@ function Restore-Backup {
     $backup = Get-Content -LiteralPath $script:BackupFile -Raw | ConvertFrom-Json
     Restore-RegistrySnapshot -Entries @($backup.RegistryValues)
 
-    # Version 2 snapshots include the original live COLORREF values. Older v1
-    # snapshots remain compatible and did not change the live system palette.
+    # Version 2 and later snapshots include the original live COLORREF values.
+    # Older v1 snapshots remain compatible and did not change the live palette.
     if ($null -ne $backup.PSObject.Properties['SystemColors']) {
         Set-SystemColors -Colors $backup.SystemColors
     }
@@ -846,7 +846,23 @@ try {
         if ($changeCount -eq 0) {
             throw 'The FLASH Noir configuration builder returned no registry changes.'
         }
-        Write-Host "[PASS] FLASH Noir configuration runtime smoke test completed ($changeCount registry changes)." -ForegroundColor Green
+
+        # Resolve every target hive/subkey without writing to the registry.
+        $seenHives = @{}
+        foreach ($change in $configuration.RegistryChanges) {
+            $parts = Get-RegistryPathParts -Path $change.Path
+            if ($null -eq $parts.Root -or [string]::IsNullOrWhiteSpace($parts.SubPath)) {
+                throw "Invalid registry target generated for '$($change.Path)'."
+            }
+            $seenHives[$parts.Hive] = $true
+        }
+        foreach ($requiredHive in @('HKCU', 'HKU', 'HKLM')) {
+            if (-not $seenHives.ContainsKey($requiredHive)) {
+                throw "The FLASH Noir configuration does not include required hive $requiredHive."
+            }
+        }
+
+        Write-Host "[PASS] FLASH Noir configuration runtime smoke test completed ($changeCount registry changes across HKCU, HKU and HKLM)." -ForegroundColor Green
         exit 0
     }
 
