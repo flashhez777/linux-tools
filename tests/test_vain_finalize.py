@@ -2,6 +2,7 @@ import json
 import re
 import unittest
 from pathlib import Path
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 README_FILE = ROOT / "README.md"
@@ -17,6 +18,7 @@ MEMDRAIN_PS = ROOT / "Executables" / "Invoke-VainMemDrain.ps1"
 KERNEL_SYMBOLS_JS = ROOT / "Executables" / "Inspect-VainKernelSymbols.js"
 PROFILE_VERIFY_PS = ROOT / "Executables" / "Verify-VainPlaybookProfiles.ps1"
 ASSET_VERIFY_PS = ROOT / "Executables" / "Verify-VainAssets.ps1"
+SEARCH_PS = ROOT / "Executables" / "Disable-VainWindowsSearch.ps1"
 CLEANUP_PS = ROOT / "Executables" / "Remove-VainSetupArtifacts.ps1"
 
 class VainFinalizeContractTests(unittest.TestCase):
@@ -35,6 +37,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         cls.kernel_symbols = KERNEL_SYMBOLS_JS.read_text(encoding="utf-8")
         cls.profile_verify = PROFILE_VERIFY_PS.read_text(encoding="utf-8")
         cls.asset_verify = ASSET_VERIFY_PS.read_text(encoding="utf-8")
+        cls.search = SEARCH_PS.read_text(encoding="utf-8")
         cls.cleanup = CLEANUP_PS.read_text(encoding="utf-8")
 
     def _json_block(self, variable):
@@ -49,6 +52,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             "Apply-VainGamingProfile.ps1": "dc39a996a1a7bfeef0250218fc02077bbb4555c2",
             "Apply-VainUserPicture.ps1": "26bb9867c036ff499af58a4869a120a7227fc221",
             "Disable-VainConnectivity.ps1": "24fb3a1c36cb30ce373342b05785a8aa91ab08b4",
+            "Disable-VainWindowsSearch.ps1": "7414a3e75da456b48c53fb1d7ca5ff885d9d3dfb",
             "Inspect-VainKernelSymbols.js": "b4aae4833a0f96e80cb8af6eb72ce2bd277a8053",
             "Install-VainCommonApps.ps1": "509533c34b0048627fe451bd534bcb7f95289d5b",
             "Invoke-VainDynamicTimerResolution.ps1": "be773b78721f086a4f5a0835a387457a975d87a6",
@@ -290,8 +294,8 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertNotIn("CurrentVersion\\Run", self.bat)
 
     def test_all_finalization_stages_are_numbered_in_execution_order(self):
-        stages = [int(value) for value in re.findall(r"echo \[(\d+)/18\]", self.bat)]
-        self.assertEqual(stages, list(range(1, 19)))
+        stages = [int(value) for value in re.findall(r"echo \[(\d+)/19\]", self.bat)]
+        self.assertEqual(stages, list(range(1, 20)))
         self.assertIn("[DONE] VAIN finalization completed. Generated logs, temporary files and caches were cleaned; rollback snapshots were preserved for Restore.", self.bat)
         self.assertIn("VAIN finalization completed with warnings", self.bat)
 
@@ -300,7 +304,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertRegex(self.bat, r"ASSET_COMMIT=[0-9a-f]{40}")
         helper_invocation = 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%CONNECTIVITY_HELPER%"'
         self.assertIn(helper_invocation, self.bat)
-        stage18 = self.bat.index("echo [18/18]")
+        stage18 = self.bat.index("echo [19/19]")
         self.assertLess(self.bat.index("VainViewer v1.0.2"), stage18)
         self.assertLess(self.bat.index("Start-ScheduledTask -TaskName 'Vain Tools'"), stage18)
         self.assertLess(stage18, self.bat.index(helper_invocation))
@@ -451,16 +455,16 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("exit 1", self.config)
 
     def test_finalizer_stages_and_verifies_the_complete_immutable_asset_manifest(self):
-        self.assertIn("ASSET_COMMIT=e4939519b92ea22209364fef8da9296ce81ea37b", self.bat)
-        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=21d60d5a1c299f885412b2bb4e74a0f39464af23", self.bat)
+        self.assertIn("ASSET_COMMIT=b78ccca7b5741a7af8213aadb18b568f99d81f67", self.bat)
+        self.assertIn("ASSET_VERIFY_HELPER_GIT_SHA1=c0237e6f0ef2fef147ddb4575a0224ce7b517c5a", self.bat)
         self.assertIn("POWERPLAN_SOURCE_URL=https://raw.githubusercontent.com/flashhez/Vain-Playbook/%PLAYBOOK_COMMIT%/Executables/vain.pow", self.bat)
         self.assertIn("CLEANUP_HELPER_GIT_SHA1=55a0e166fb4e2d46dd53214fe5c12743afb392db", self.bat)
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
         self.assertIn('-AssetDirectory "%ASSET_STAGE_DIR%"', self.bat)
         self.assertIn('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"', self.bat)
-        for helper in ("Apply-VainConfiguration.ps1", "Apply-VainGamingProfile.ps1", "Disable-VainConnectivity.ps1", "Install-VainCommonApps.ps1", "Verify-VainPlaybookProfiles.ps1", "Remove-VainSetupArtifacts.ps1"):
+        for helper in ("Apply-VainConfiguration.ps1", "Apply-VainGamingProfile.ps1", "Disable-VainConnectivity.ps1", "Disable-VainWindowsSearch.ps1", "Install-VainCommonApps.ps1", "Verify-VainPlaybookProfiles.ps1", "Remove-VainSetupArtifacts.ps1"):
             self.assertIn(helper, self.asset_verify)
-        for obsolete_pin in ("CONFIG_HELPER_GIT_SHA1=", "GAMING_PROFILE_HELPER_GIT_SHA1=", "PROFILE_VERIFY_HELPER_GIT_SHA1="):
+        for obsolete_pin in ("CONFIG_HELPER_GIT_SHA1=", "PROFILE_VERIFY_HELPER_GIT_SHA1="):
             self.assertNotIn(obsolete_pin, self.bat)
 
     def test_finalizer_goto_targets_are_defined_once_and_exit_codes_are_explicit(self):
@@ -916,15 +920,15 @@ class VainFinalizeContractTests(unittest.TestCase):
         for token in (
             "FLASH VAIN - UNIFIED NATIVE SETUP",
             "1. Apply the supported VAIN setup",
-            "2. Restore saved gaming and connectivity changes",
+            "2. Restore saved gaming, connectivity and Windows component changes",
             "3. Exit",
             "choice /c 123",
             'if /i "%VAIN_ACTION%"=="RESTORE" goto :VAIN_RESTORE',
-            "echo [18/18]",
+            "echo [19/19]",
         ):
             self.assertIn(token, self.bat)
         self.assertLess(self.bat.index(":VAIN_MENU"), self.bat.index(":VAIN_ADMIN"))
-        self.assertLess(self.bat.index(":VAIN_MENU"), self.bat.index("echo [1/18]"))
+        self.assertLess(self.bat.index(":VAIN_MENU"), self.bat.index("echo [1/19]"))
         self.assertNotIn('call "%~dp0Flash-Vain-MaxPerformance.bat"', self.bat)
         self.assertIn('set "GAMING_PROFILE_HELPER=%ASSET_DIR%\\Apply-VainGamingProfile.ps1"', self.bat)
         self.assertIn('set "CONNECTIVITY_HELPER=%ASSET_DIR%\\Disable-VainConnectivity.ps1"', self.bat)
@@ -932,8 +936,10 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertLess(self.bat.index("CONNECTIVITY_HELPER=%ASSET_DIR%"), self.bat.index("goto :VAIN_RESTORE"))
 
     def test_unified_finalizer_preserves_selected_action_across_uac_elevation(self):
-        self.assertIn('if /i "%~1"=="--apply" set "VAIN_ACTION=APPLY"', self.bat)
-        self.assertIn('if /i "%~1"=="--restore" set "VAIN_ACTION=RESTORE"', self.bat)
+        self.assertIn('if /i "%~1"=="--apply" (', self.bat)
+        self.assertIn('set "VAIN_ACTION=APPLY"', self.bat)
+        self.assertIn('if /i "%~1"=="--restore" (', self.bat)
+        self.assertIn('set "VAIN_ACTION=RESTORE"', self.bat)
         self.assertIn('set "VAI_FINALIZE_ACTION=%VAIN_ACTION%"', self.bat)
         self.assertIn("$env:VAI_FINALIZE_ACTION", self.bat)
         self.assertIn('--{1}"', self.bat)
@@ -944,14 +950,15 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_unified_finalizer_restore_runs_both_snapshot_helpers_even_after_one_fails(self):
         self.assertIn(":VAIN_RESTORE", self.bat)
         self.assertIn('set "VAIN_RESTORE_FAILED=0"', self.bat)
-        gaming = 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_GAMING_RESTORE_HELPER%" -Restore'
-        connectivity = 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_CONNECTIVITY_RESTORE_HELPER%" -Restore'
+        gaming = 'call :Copy-VerifiedRestoreHelper "%VAIN_GAMING_RESTORE_HELPER%" "%GAMING_PROFILE_HELPER_GIT_SHA1%"'
+        connectivity = 'call :Copy-VerifiedRestoreHelper "%VAIN_CONNECTIVITY_RESTORE_HELPER%" "%CONNECTIVITY_HELPER_GIT_SHA1%"'
         self.assertIn(gaming, self.bat)
         self.assertIn(connectivity, self.bat)
         self.assertLess(self.bat.index(gaming), self.bat.index(connectivity))
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_VERIFIED_RESTORE_HELPER%" -Restore', self.bat)
         self.assertGreaterEqual(self.bat.count("if errorlevel 1 ("), 2)
         self.assertGreaterEqual(self.bat.count('set "VAIN_RESTORE_FAILED=1"'), 2)
-        self.assertIn("This restores only saved gaming and connectivity state.", self.bat)
+        self.assertIn("This restores only saved gaming, connectivity and Windows Search/media-player/Notepad state.", self.bat)
         self.assertIn("set \"VAIN_EXIT_CODE=1\"", self.bat)
 
     def test_legacy_max_performance_batch_is_only_a_compatibility_forwarder(self):
@@ -975,7 +982,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("Vain-12-Finalize.bat", self.readme)
         self.assertIn("Flash-Vain-MaxPerformance.bat", self.readme)
         self.assertIn("single unified entry point", self.readme)
-        self.assertIn("It restores only those saved gaming and connectivity snapshots", self.readme)
+        self.assertIn("It restores only those saved gaming, connectivity and Windows Search/media-player/Notepad snapshots", self.readme)
 
 
     def test_power_plan_uses_scheme_list_as_baseline_before_querying_active_scheme(self):
@@ -1023,6 +1030,114 @@ class VainFinalizeContractTests(unittest.TestCase):
             "security-sensitive entries skipped by policy",
         ):
             self.assertIn(token, self.config)
+
+
+    def test_windows_search_helper_is_pinned_and_staged_as_a_first_party_asset(self):
+        for token in (
+            "Disable-VainWindowsSearch.ps1",
+            "SEARCH_HELPER_GIT_SHA1=",
+            "Disable-VainWindowsSearch.ps1",
+        ):
+            self.assertIn(token, self.bat)
+        self.assertIn("'Disable-VainWindowsSearch.ps1' =", self.asset_verify)
+
+    def test_windows_search_media_notepad_removal_deletes_index_and_keeps_restore_data(self):
+        for token in (
+            "SearchEngine-Client-Package",
+            "Get-WindowsOptionalFeature -Online",
+            "Disable-WindowsOptionalFeature -Online",
+            "-Remove",
+            "WSearch",
+            "StartupType Disabled",
+            "Microsoft\\Search\\Data",
+            "Applications\\Windows",
+            "ComponentDataBackups",
+            "Remove-Item -LiteralPath $script:SearchDataDirectory -Recurse -Force",
+            "Windows rebuilds the index",
+            "state.json",
+            "WasRunning",
+            "DelayedAutoStart",
+            "Enable-WindowsOptionalFeature -Online",
+            "WindowsMediaPlayer",
+            "Media.WindowsMediaPlayer~~~~0.0.12.0",
+            "Microsoft.ZuneMusic",
+            "Microsoft.WindowsMediaPlayer",
+            "Microsoft.WindowsNotepad",
+            "Microsoft.Windows.Notepad.System~~~~0.0.1.0",
+            "Remove-WindowsCapability -Online",
+            "Remove-AppxPackage",
+            "Add-AppxPackage -RegisterByFamilyName",
+            "AppDataBackupPath",
+        ):
+            self.assertIn(token, self.search)
+        for protected in ("\\WindowsApps", "\\WinSxS", "\\System32\\SearchIndexer.exe"):
+            self.assertNotIn(protected, self.search)
+        self.assertIn("Personal libraries and user files are never deleted", self.search)
+        self.assertIn("UWP provisioning is intentionally retained for newly created user profiles", self.search)
+        self.assertNotIn("Remove-AppxProvisionedPackage", self.search)
+        self.assertNotIn("SearchDataBackupPath", self.search)
+
+    def test_windows_search_state_is_included_in_apply_and_restore_menu(self):
+        self.assertIn('set "SEARCH_HELPER=%ASSET_DIR%\\Disable-VainWindowsSearch.ps1"', self.bat)
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SEARCH_HELPER%"', self.bat)
+        self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_VERIFIED_RESTORE_HELPER%" -Restore', self.bat)
+        self.assertIn("Windows Search and index state", self.bat)
+        self.assertIn("Windows Media Player Legacy/UWP", self.bat)
+        self.assertIn("Notepad classic/UWP", self.bat)
+        self.assertIn("This restores only saved gaming, connectivity and Windows Search/media-player/Notepad state.", self.bat)
+
+    def test_restore_hash_verifies_helpers_before_executing_them(self):
+        restore = self.bat[self.bat.index(":VAIN_RESTORE"):]
+        first_copy = restore.index('call :Copy-VerifiedRestoreHelper "%VAIN_GAMING_RESTORE_HELPER%"')
+        first_execute = restore.index('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_VERIFIED_RESTORE_HELPER%" -Restore')
+        self.assertLess(first_copy, first_execute)
+        self.assertIn("function Get-VainGitBlobSha1", restore)
+        self.assertIn("Get-VainGitBlobSha1 $source", restore)
+        self.assertIn("Get-VainGitBlobSha1 $env:VAIN_VERIFIED_RESTORE_HELPER", restore)
+        for token in (
+            "GAMING_PROFILE_HELPER_GIT_SHA1",
+            "CONNECTIVITY_HELPER_GIT_SHA1",
+            "SEARCH_HELPER_GIT_SHA1",
+            "Copy-VerifiedRestoreHelper",
+        ):
+            self.assertIn(token, restore)
+
+    def test_unknown_finalizer_arguments_are_rejected_without_falling_into_menu(self):
+        self.assertIn('if not "%~1"=="" goto :VAIN_INVALID_ARGUMENT', self.bat)
+        self.assertIn(":VAIN_INVALID_ARGUMENT", self.bat)
+        self.assertIn("Unsupported VAIN argument", self.bat)
+
+    def test_readme_uses_the_flash_profile_palette_and_documents_search_rollback(self):
+        self.assertIn("assets/flash-windows-tools-banner.svg", self.readme)
+        self.assertIn("#080d1b", self.readme)
+        self.assertIn("#6ee7f9", self.readme)
+        self.assertIn("#8b9bff", self.readme)
+        self.assertIn("#d18cff", self.readme)
+        self.assertIn("Windows Search", self.readme)
+        self.assertIn("SearchEngine-Client-Package", self.readme)
+        self.assertIn("does not delete personal files or Windows system binaries", self.readme)
+
+    def test_windows_tools_banner_svg_is_well_formed_and_uses_profile_palette(self):
+        import xml.etree.ElementTree as ET
+        svg_path = ROOT / "assets" / "flash-windows-tools-banner.svg"
+        root = ET.parse(svg_path).getroot()
+        self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
+        svg_text = svg_path.read_text(encoding="utf-8")
+        for color in ("#080d1b", "#6ee7f9", "#8b9bff", "#d18cff"):
+            self.assertIn(color, svg_text)
+
+
+    def test_readme_relative_links_resolve_and_has_no_unescaped_html_placeholders(self):
+        for target in re.findall(r"\]\(([^)]+)\)", self.readme):
+            if target.lower().startswith(("http://","https://","mailto:","#")):
+                continue
+            local_path = unquote(target.split("#",1)[0])
+            if local_path:
+                self.assertTrue((ROOT / local_path).exists(), f"Broken README link: {target}")
+        self.assertNotRegex(self.readme, r"<(?:service|file|new-guid)>")
+        self.assertIn("assets/flash-windows-tools-banner.svg", self.readme)
+        self.assertIn("Documentation and fork maintenance", self.readme)
+
 
 if __name__ == "__main__":
     unittest.main()

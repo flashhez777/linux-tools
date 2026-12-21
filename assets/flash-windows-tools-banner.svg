@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="360" viewBox="0 0 1440 360" role="img" aria-labelledby="title desc">
+  <title id="title">FLASH Windows Tools</title>
+  <desc id="desc">A midnight-navy Windows engineering banner with cyan, periwinkle and lavender accents, a subtle technical grid and abstract system-orbit geometry.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#080d1b"/>
+      <stop offset=".54" stop-color="#11162d"/>
+      <stop offset="1" stop-color="#20143a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6ee7f9"/>
+      <stop offset=".52" stop-color="#8b9bff"/>
+      <stop offset="1" stop-color="#d18cff"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="82%" cy="34%" r="62%">
+      <stop offset="0" stop-color="#7355d8" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#7355d8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cyan-glow" cx="14%" cy="100%" r="58%">
+      <stop offset="0" stop-color="#087eaa" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#087eaa" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M36 0H0V36" fill="none" stroke="#b8c5ff" stroke-opacity=".07" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="rule" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6ee7f9" stop-opacity="0"/>
+      <stop offset=".48" stop-color="#8b9bff" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#d18cff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1440" height="360" rx="26" fill="url(#background)"/>
+  <rect width="1440" height="360" rx="26" fill="url(#glow)"/>
+  <rect width="1440" height="360" rx="26" fill="url(#cyan-glow)"/>
+  <rect width="1440" height="360" rx="26" fill="url(#grid)"/>
+
+  <g fill="none" stroke="url(#accent)" opacity=".34">
+    <circle cx="1190" cy="176" r="112" stroke-width="1.5"/>
+    <circle cx="1190" cy="176" r="148" stroke-width="1"/>
+    <circle cx="1190" cy="176" r="185" stroke-width="1" stroke-dasharray="3 11"/>
+    <path d="M970 315C1052 222 1086 90 1250 50S1434 110 1476 166" stroke-width="2"/>
+    <path d="M950 338C1054 264 1130 135 1262 112S1416 166 1470 212" stroke-width="1"/>
+    <path d="M1072 0C1140 90 1215 260 1370 360" stroke-width="1"/>
+  </g>
+
+  <g fill="#9deeff">
+    <circle cx="1044" cy="86" r="3" opacity=".8"/>
+    <circle cx="1312" cy="73" r="4" opacity=".8"/>
+    <circle cx="1242" cy="292" r="3" opacity=".7"/>
+    <circle cx="1408" cy="222" r="2.5" opacity=".75"/>
+  </g>
+
+  <path d="M70 274H820" stroke="url(#rule)" stroke-width="2"/>
+  <path d="M70 282H475" stroke="#8b9bff" stroke-opacity=".22" stroke-width="1"/>
+
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="76" y="82" fill="#9daaf3" font-size="15" font-weight="700" letter-spacing="5">WINDOWS ENGINEERING  /  CONFIGURATION  /  RECOVERY</text>
+    <text x="68" y="184" fill="#f3f5ff" font-size="88" font-weight="800" letter-spacing="-4">FLASH</text>
+    <text x="76" y="224" fill="#c6d0f7" font-size="21" font-weight="600" letter-spacing="2">WINDOWS TOOLS</text>
+    <text x="76" y="322" fill="#a9b5d8" font-size="13" font-weight="600" letter-spacing="3">BUILD  ·  INSPECT  ·  MEASURE  ·  RESTORE</text>
+    <text x="1360" y="322" fill="#a9b5d8" font-size="13" text-anchor="end" letter-spacing="2">FLASHHEZ777</text>
+  </g>
+</svg>
