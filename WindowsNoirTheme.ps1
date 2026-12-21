@@ -747,13 +747,16 @@ try {
             }
             $seenHives[$parts.Hive] = $true
         }
-        foreach ($requiredHive in @('HKCU', 'HKU', 'HKLM')) {
-            if (-not $seenHives.ContainsKey($requiredHive)) {
-                throw "The FLASH Noir configuration does not include required hive $requiredHive."
+        if (-not $seenHives.ContainsKey('HKCU')) {
+            throw 'The FLASH Noir native dark-mode configuration must target HKCU.'
+        }
+        foreach ($forbiddenHive in @('HKU', 'HKLM')) {
+            if ($seenHives.ContainsKey($forbiddenHive)) {
+                throw "The new FLASH Noir native dark-mode preset must not write to $forbiddenHive."
             }
         }
 
-        Write-Host "[PASS] FLASH Noir configuration runtime smoke test completed ($changeCount registry changes across HKCU, HKU and HKLM)." -ForegroundColor Green
+        Write-Host "[PASS] FLASH Noir native dark-mode smoke test completed ($changeCount current-user registry changes; no machine or default-profile writes)." -ForegroundColor Green
         exit 0
     }
 
