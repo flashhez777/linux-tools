@@ -125,6 +125,8 @@ class WindowsNoirThemeTests(unittest.TestCase):
         apply = apply.split("\ntry {\n    if ($ValidateOnly)", 1)[0]
         self.assertIn("Test-Path -LiteralPath $script:BackupFile", apply)
         self.assertIn("Restore-Backup", apply)
+        self.assertIn("$recoveredPrevious = $true", apply)
+        self.assertIn("No previous FLASH Noir restore snapshot was present", apply)
         self.assertIn("Save-ThemeBackup", apply)
         self.assertLess(apply.index("Restore-Backup"), apply.index("Save-ThemeBackup"))
         self.assertIn("Native Windows dark mode was applied.", apply)
