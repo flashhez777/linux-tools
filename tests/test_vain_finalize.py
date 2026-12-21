@@ -462,7 +462,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('"%ASSET_BASE_URL%/Verify-VainAssets.ps1" -o "%ASSET_VERIFY_HELPER_TEMP%"', self.bat)
         self.assertIn('-AssetDirectory "%ASSET_STAGE_DIR%"', self.bat)
         self.assertIn('move /y "%ASSET_STAGE_DIR%\\%%F" "%ASSET_DIR%\\%%F"', self.bat)
-        for helper in ("Apply-VainConfiguration.ps1", "Apply-VainGamingProfile.ps1", "Disable-VainConnectivity.ps1", "Install-VainCommonApps.ps1", "Verify-VainPlaybookProfiles.ps1", "Remove-VainSetupArtifacts.ps1"):
+        for helper in ("Apply-VainConfiguration.ps1", "Apply-VainGamingProfile.ps1", "Disable-VainConnectivity.ps1", "Disable-VainWindowsSearch.ps1", "Install-VainCommonApps.ps1", "Verify-VainPlaybookProfiles.ps1", "Remove-VainSetupArtifacts.ps1"):
             self.assertIn(helper, self.asset_verify)
         for obsolete_pin in ("CONFIG_HELPER_GIT_SHA1=", "PROFILE_VERIFY_HELPER_GIT_SHA1="):
             self.assertNotIn(obsolete_pin, self.bat)
