@@ -10,8 +10,8 @@ Set-StrictMode -Version 2.0
 $script:DataRoot = Join-Path $env:LOCALAPPDATA 'FLASH\WindowsNoir'
 $script:BackupFile = Join-Path $script:DataRoot 'active-backup.json'
 
-# Windows' documented per-user non-client font API. This deliberately avoids
-# machine-wide FontSubstitutes, protected font files, and shell binary patches.
+# Native APIs are retained only to restore snapshots made by older FLASH Noir
+# releases. The current dark-mode apply path does not alter system colors or fonts.
 $nativeSource = @'
 using System;
 using System.Runtime.InteropServices;
@@ -110,7 +110,7 @@ function Invoke-ElevatedRelaunch {
     $arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File {0}' -f $quotedScriptPath
     if ($Restore) { $arguments += ' -Restore' }
 
-    Write-Host '[INFO] FLASH Noir needs administrator access for the system logon and .DEFAULT profile. Requesting UAC elevation...' -ForegroundColor Cyan
+    Write-Host '[INFO] Administrator access is required to restore legacy FLASH Noir values across HKU and HKLM. Requesting UAC elevation...' -ForegroundColor Cyan
     $child = Start-Process -FilePath $hostPath -ArgumentList $arguments -Verb RunAs -Wait -PassThru
     exit [int]$child.ExitCode
 }
