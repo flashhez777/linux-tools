@@ -1,14 +1,27 @@
-# FLASH Windows Tools
+# FLASH — Windows Tools
 
-Windows configuration utilities, update-management profiles, installers and recovery helpers.
+![FLASH Windows Tools banner](assets/flash-windows-tools-banner.svg)
 
-This README is the repository's **single documentation hub**. The former standalone Markdown guides and the VAIN OEM note have been consolidated below so that setup instructions, limitations, Microsoft references and credits stay together.
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%2F%2011-8b9bff?style=for-the-badge&logo=windows11&logoColor=white)
+![PowerShell](https://img.shields.io/badge/PowerShell-Automation-6ee7f9?style=for-the-badge&logo=powershell&logoColor=08111f)
+![Batch](https://img.shields.io/badge/Native-Batch%20%2B%20PowerShell-d18cff?style=for-the-badge)
+![Validation](https://img.shields.io/badge/Validation-Windows%20CI-8b9bff?style=for-the-badge&logo=githubactions&logoColor=white)
+
+**A practical collection of Windows configuration tools, update profiles, native installers, performance helpers and state-aware recovery scripts.**
+
+This README is the central documentation hub. It describes what each tool changes, its prerequisites, known trade-offs, verification steps and available rollback paths. Individual scripts and tests remain the source of truth for implementation details.
+
+**Quick access:** [VAIN finalizer](#guided-ame-free-vain-entry-point) · [Windows component cleanup](#windows-search-media-player-and-notepad-removal) · [Update profiles](#windows-update-and-insider-experimental-enabler) · [Repository files](#repository-files) · [Tests](#tests)
+
+> **Before applying system changes:** read the scope and rollback notes for the selected profile. The Windows Update enabler and shutdown profile are mutually exclusive. The VAIN connectivity stage disables Wi-Fi, Bluetooth, cellular and WAN/VPN connectivity; do not run it through a remote connection that depends on one of those links.
+
 
 ## Contents
 
 - [Windows Update and Insider Experimental enabler](#windows-update-and-insider-experimental-enabler)
 - [Windows Update shutdown and restore profile](#windows-update-shutdown-and-restore-profile)
 - [VAIN OEM apply/revert and credits](#vain-oem-applyrevert-and-credits)
+- [Windows Search, Media Player and Notepad removal](#windows-search-media-player-and-notepad-removal)
 - [FLASH Noir Windows shell preset](#flash-noir-windows-shell-preset)
 - [Documentation maintenance](#documentation-maintenance)
 - [Repository files](#repository-files)
@@ -16,7 +29,7 @@ This README is the repository's **single documentation hub**. The former standal
 > **Profile warning:** The Windows Update enabler and shutdown profile are mutually exclusive configurations. Restore the currently active profile before applying the other. The shutdown profile intentionally suspends normal automatic security-update delivery while active; read its limitations and rollback instructions before using it.
 
 
-## Documentation Maintenance
+## Documentation and fork maintenance
 
 **Keep this README synchronized with every meaningful repository change.** Whenever a feature, fix, behavior change, compatibility adjustment, installer/build change, safety or rollback behavior, dependency, or supported-platform change is introduced, update the relevant README sections as part of the same change set (preferably the same pull request and commit).
 
@@ -143,7 +156,7 @@ For each service present on the PC, the engine creates a local Windows Firewall 
 | `uhssvc` | Blocks outbound traffic from Microsoft Update Health Service. | Optional service; only added when installed and its executable path can be resolved. |
 | `sedsvc` | Blocks outbound traffic from Windows Remediation Service. | Optional service; only added when installed and its executable path can be resolved. |
 
-The rules are named `FLASH-WU-Block-<service>-Outbound`, verified after creation, and listed in the backup manifest with whether each rule already existed and whether it was enabled. Restore removes only rules created by the current run, preserves the original enabled state of pre-existing FLASH rules (including rules from the earlier firewall-only profile), and refuses to modify rules whose ownership description or filters changed. Existing rules with a reserved name but a different description are never overwritten. Services that are not installed are skipped; the core `wuauserv` service must exist or the operation aborts before changing registry policy.
+The rules are named `FLASH-WU-Block-SERVICE-Outbound`, verified after creation, and listed in the backup manifest with whether each rule already existed and whether it was enabled. Restore removes only rules created by the current run, preserves the original enabled state of pre-existing FLASH rules (including rules from the earlier firewall-only profile), and refuses to modify rules whose ownership description or filters changed. Existing rules with a reserved name but a different description are never overwritten. Services that are not installed are skipped; the core `wuauserv` service must exist or the operation aborts before changing registry policy.
 
 These rules block outbound traffic generated by those service identities; they do **not** prevent the services from starting or stop a DLL from being loaded. Windows Firewall must be enabled for the relevant network profile, and Group Policy or another firewall product can override local rules. The engine reports disabled firewall profiles but does not enable the firewall or change global firewall configuration.
 
@@ -456,7 +469,7 @@ Restoration returns the saved registry values and restores any scheduled tasks t
 
 #### Final WLAN/WAN/Bluetooth lockdown
 
-The finalization batch now runs `Executables/Disable-VainConnectivity.ps1` as stage **18/18**, after the installers, VainViewer download, shortcuts, scheduled-task registration, and Vain Tools launch are complete.
+The finalization batch now runs `Executables/Disable-VainConnectivity.ps1` as stage **19/19**, after the installers, VainViewer download, shortcuts, scheduled-task registration, and Vain Tools launch are complete.
 
 - It disables matching Wi-Fi/WLAN and Wi-Fi Direct adapters, WWAN/cellular adapters, all detected WAN Miniport devices, Bluetooth PnP devices, and Bluetooth PAN network adapters.
 - It additionally disables SD/MMC host controllers and identifiable memory-card readers; printer/print-queue devices and print/fax services; Thunderbolt/USB4 devices; camera/webcam devices; and microphone/capture endpoints.
@@ -488,7 +501,7 @@ The finalization batch now runs `Executables/Disable-VainConnectivity.ps1` as st
 
 #### Finalization reliability and driver/compression behavior
 
-- Power-plan handling is deliberately direct. The finalizer verifies the pinned upstream `flashhez/Vain-Playbook` `vain.pow` Git-blob SHA-1, stages a byte-identical copy under `%ProgramData%\Vain\PowerPlanImports`, and passes that file straight to native 64-bit `powercfg.exe` as `powercfg /import <file> <new-guid>`. It does not mount or rewrite the `.pow` hive, enumerate/filter local `PowerSettings` definitions, or normalize settings. After a successful import it names the scheme `VAIN Playbook`, runs `powercfg /setactive <new-guid>`, and confirms the active GUID with `powercfg /getactivescheme`. A marker at `%ProgramData%\Vain\PowerPlanImports\active-vain-guid.txt` records the installed VAIN scheme. Only after activation and successful marker write does it delete the previous VAIN scheme when the marker or a known legacy GUID identifies it, when exactly one VAIN candidate exists, or when the previously active scheme uniquely identifies one of multiple VAIN candidates. Otherwise ambiguous VAIN-looking schemes are preserved. Balanced, OEM and unrelated custom schemes are never selected for deletion. If import succeeds but a later activation/marker step fails, the previous active scheme is restored and only the newly imported GUID is removed. If import fails, the helper does not assume the requested GUID exists: it removes a partial scheme only when `powercfg /list` confirms that exact GUID. For `ERROR_KEY_DELETED` (`0x3FA`, Win32 1018), it issues no further powercfg rollback command against the stale registry state and directs the user to restart Windows to release the outstanding registry-key handles. Microsoft defines this error as an operation on a registry key marked for deletion; an open handle remains invalid even if a new key is later created with the same name ([error code](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1000-1299-), [Microsoft explanation](https://devblogs.microsoft.com/oldnewthing/20240821-46/?p=110160)). The original verified `.pow` remains unchanged. Windows itself decides whether the imported settings are supported; native `powercfg` errors are reported and cause the finalizer to stop. See Microsoft's [`powercfg /import`, `/setactive`, and `/getactivescheme` documentation](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options).
+- Power-plan handling is deliberately direct. The finalizer verifies the pinned upstream `flashhez/Vain-Playbook` `vain.pow` Git-blob SHA-1, stages a byte-identical copy under `%ProgramData%\Vain\PowerPlanImports`, and passes that file straight to native 64-bit `powercfg.exe` as `powercfg /import FILE NEW-GUID`. It does not mount or rewrite the `.pow` hive, enumerate/filter local `PowerSettings` definitions, or normalize settings. After a successful import it names the scheme `VAIN Playbook`, runs `powercfg /setactive NEW-GUID`, and confirms the active GUID with `powercfg /getactivescheme`. A marker at `%ProgramData%\Vain\PowerPlanImports\active-vain-guid.txt` records the installed VAIN scheme. Only after activation and successful marker write does it delete the previous VAIN scheme when the marker or a known legacy GUID identifies it, when exactly one VAIN candidate exists, or when the previously active scheme uniquely identifies one of multiple VAIN candidates. Otherwise ambiguous VAIN-looking schemes are preserved. Balanced, OEM and unrelated custom schemes are never selected for deletion. If import succeeds but a later activation/marker step fails, the previous active scheme is restored and only the newly imported GUID is removed. If import fails, the helper does not assume the requested GUID exists: it removes a partial scheme only when `powercfg /list` confirms that exact GUID. For `ERROR_KEY_DELETED` (`0x3FA`, Win32 1018), it issues no further powercfg rollback command against the stale registry state and directs the user to restart Windows to release the outstanding registry-key handles. Microsoft defines this error as an operation on a registry key marked for deletion; an open handle remains invalid even if a new key is later created with the same name ([error code](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1000-1299-), [Microsoft explanation](https://devblogs.microsoft.com/oldnewthing/20240821-46/?p=110160)). The original verified `.pow` remains unchanged. Windows itself decides whether the imported settings are supported; native `powercfg` errors are reported and cause the finalizer to stop. See Microsoft's [`powercfg /import`, `/setactive`, and `/getactivescheme` documentation](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options).
 - PowerShell confirmation prompts are disabled for the helper's scripted operations. Start-menu CloudStore cleanup explicitly uses recursive, forced, noninteractive deletion, fixing the previous child-key confirmation prompt.
 - Lock-screen conversion selects the one-parameter WinRT `AsTask` overloads and supplies explicit one-element argument arrays, avoiding reflection parameter-count mismatches.
 - MobSync disablement now uses a temporary local-Administrators-only permission grant, attempts the rename, and restores the original owner plus inherited ACL on the renamed file. It deliberately does **not** grant `Everyone` full control, which would expose a Windows system binary to modification by every local account. Windows Resource Protection or an in-use file can still prevent the rename.
@@ -498,14 +511,45 @@ The finalization batch now runs `Executables/Disable-VainConnectivity.ps1` as st
 
 
 
+
+## Windows Search, Media Player and Notepad removal
+
+The VAIN finalizer includes an optional-component cleanup stage for the current Windows image and interactive user. It targets the following separate Windows component identities rather than deleting broad system directories by name:
+
+| Component | Removal path |
+|---|---|
+| Windows Search engine | Disables the `SearchEngine-Client-Package` optional feature when present, stops and disables the `WSearch` service, and deletes the Search data/index directory after stopping the indexer processes. |
+| Windows Media Player Legacy | Disables the `WindowsMediaPlayer` optional feature and the `Media.WindowsMediaPlayer~~~~0.0.12.0` capability when the image exposes them. DISM is asked to remove the optional-feature payload where supported. |
+| Modern Media Player app | Removes current-user registrations for `Microsoft.ZuneMusic` and `Microsoft.WindowsMediaPlayer` when installed. |
+| Classic Notepad | Removes the `Microsoft.Windows.Notepad~~~~0.0.1.0` and `Microsoft.Windows.Notepad.System~~~~0.0.1.0` Features-on-Demand capabilities when present. |
+| Store Notepad | Removes the current-user `Microsoft.WindowsNotepad` app registration when installed. |
+
+### Data retention and restoration
+
+- Before removal, the helper writes a versioned state file under `%ProgramData%\\Vain\\WindowsSearch\\state.json`, including the original Windows Search service startup and running state, optional-feature/capability states, app package identities and per-app data locations.
+- The Windows Search index database is a disposable cache. The full `%ProgramData%\\Microsoft\\Search\\Data` directory is deleted after the service and indexer processes are stopped. Restore recreates an empty data root; Windows rebuilds the index from the underlying sources. The previous index database is not retained, so the rollback does not restore the old index contents.
+- Notepad and Media Player app-data folders are moved into the protected `%ProgramData%\\Vain\\WindowsSearch\\ComponentDataBackups` archive before their current-user app registrations are removed. Restore re-registers the app when its package source is still staged and puts its saved app data back. Newly generated app data is moved into a separate retained archive rather than overwritten.
+- The state and app-data backup directories are protected for Administrators and SYSTEM. A pending DISM operation returns a warning exit code and retains the snapshot; restart Windows before running Restore.
+- The helper removes UWP registrations for the current interactive user. **Provisioned AppX packages are deliberately retained** so that Windows keeps a repair/re-registration source and new user profiles may still receive those apps. This is not a permanent deprovisioning policy for every user on the image.
+- If a Windows build does not expose a named optional feature or capability, that target is reported as absent and the remaining supported targets continue. If DISM refuses payload removal, the helper attempts a normal feature disable and reports that the payload was retained.
+- The Start/Search shell surface may still be visible. This cleanup removes the Search engine/indexing component, not shared Explorer shell code, shared Windows libraries or unrelated Settings UI.
+
+### Safety boundary
+
+The helper does **not** delete personal Documents, Downloads, Pictures, Music or Videos; Windows known-folder libraries; WindowsApps; WinSxS; shared shell DLLs; protected binaries such as SearchIndexer; driver packages; or other unrelated Windows components. It does not recursively purge user profiles, AppRepository, component-store files or broad AppX package families. Shared Windows libraries are not unique to one application and must not be deleted manually.
+
+After applying, use **Restore → Windows Search/media-player/Notepad** through the unified VAIN menu. This restores the captured service, feature, capability, app registration and app-data state where Windows still has the required package source. Search will create a fresh index rather than restoring the removed cache.
+
+Microsoft references: [Features on Demand](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/features-on-demand-non-language-fod), [Add or remove Windows features](https://learn.microsoft.com/en-us/windows/client-management/client-tools/add-remove-hide-features), [Add-AppxPackage](https://learn.microsoft.com/en-us/powershell/module/appx/add-appxpackage), and [Windows Media Player feature configuration](https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remote-desktop-services-vdi-optimize-configuration).
+
 ## Guided AME-free VAIN entry point
 
 - [Vain-12-Finalize.bat](Vain-12-Finalize.bat) is the **single unified entry point**. It owns the guided Apply / Restore / Exit menu, requests Administrator elevation only after an action is selected, carries that action through UAC relaunch, and runs the native Batch/PowerShell workflow.
-- **Apply** runs the existing 18-stage VAIN finalization sequence from the same file: pinned asset/profile staging and verification, the selected supported configuration, application setup, Vain Tools installation and verification, scheduled-task setup, scoped cleanup, and the final connectivity stage.
+- **Apply** runs the existing 19-stage VAIN finalization sequence from the same file: pinned asset/profile staging and verification, the selected supported configuration, application setup, Vain Tools installation and verification, scheduled-task setup, scoped cleanup, and the final connectivity stage.
 - **Restore state retention:** cleanup removes generated logs, temporary files, installer caches, and staging data, but it deliberately does not pass `-PurgeRollbackState`. The gaming-profile and connectivity snapshots needed by the Restore menu remain available after a successful Apply.
 - [Flash-Vain-MaxPerformance.bat](Flash-Vain-MaxPerformance.bat) is retained only as a compatibility forwarder. It passes any command-line action to `Vain-12-Finalize.bat` and returns the finalizer's exit code; it contains no separate menu or setup implementation.
 - **AME-free:** no AME Wizard, `.apbx` package, or `playbook.conf` runtime is required. This is a native Batch/PowerShell workflow. Upstream files are source references and verified assets; they are not blindly executed as a complete profile.
-- **Restore** attempts the saved gaming-profile and connectivity restores independently, even when one fails. It first uses the protected runtime helpers under `%ProgramData%\Vain\Assets`, then falls back to the adjacent `Executables` directory. It reports failure and retains state for retry. It restores only those saved gaming and connectivity snapshots; it does not uninstall applications or reverse every general Windows, OEM, file-association, or power-plan change.
+- **Restore** attempts the saved gaming-profile, connectivity and Windows component restores independently, even when one fails. It first uses the protected runtime helpers under `%ProgramData%\Vain\Assets`, then falls back to the adjacent `Executables` directory. It reports failure and retains state for retry. It restores only those saved gaming, connectivity and Windows Search/media-player/Notepad snapshots; it does not uninstall applications or reverse every general Windows, OEM, file-association, or power-plan change.
 - **Scope:** this remains a selected supported conversion, not a one-to-one execution of all 13 upstream profiles. The finalizer intentionally preserves Windows servicing, Defender, UAC, core networking/firewall services, security mitigations, and critical drivers. It does not mass-disable Windows scheduled tasks or remove broad sets of Windows/AppX packages.
 - **Connectivity warning:** the last Apply stage can disable Wi-Fi, Bluetooth, cellular and WAN/VPN connectivity. Ordinary wired Ethernet is preserved by the connectivity helper. Do not run it over a remote connection that depends on a link being disabled.
 - **Validation:** run `python -m unittest discover -s tests -v` from the repository root. CI parses the PowerShell helpers with Windows PowerShell, verifies the pinned VAIN assets, checks the read-only WinDbg JavaScript, and runs the contract suite. Static/CI validation does not replace testing on the target Windows build and hardware.
