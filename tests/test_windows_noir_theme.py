@@ -43,6 +43,7 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertNotIn("'HKLM\\", config)
         self.assertIn("AppsUseLightTheme", self.engine)
         self.assertIn("SystemUsesLightTheme", self.engine)
+        self.assertIn("Test-NativeExplorerDarkModeSupported", self.engine)
         self.assertIn("Start-Process", self.engine)
         self.assertIn("-Verb RunAs", self.engine)
         self.assertNotIn("sc.exe", self.engine.lower())
@@ -129,6 +130,7 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("Save-ThemeBackup", apply)
         self.assertLess(apply.index("Restore-Backup"), apply.index("Save-ThemeBackup"))
         self.assertIn("Windows dark mode is enabled", apply)
+        self.assertIn("Windows dark mode is enabled", apply)
 
     def test_shell_dark_palette_is_black_and_white_for_current_user_only(self):
         for name in ("AccentColorMenu", "StartColorMenu", "AccentPalette",
@@ -200,11 +202,10 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("PopupColors", self.engine)
         self.assertIn("Cascadia Mono", self.engine)
         self.assertIn("Consolas", self.engine)
-        self.assertIn("ColorTable", self.engine)
-        self.assertIn("0x0F", self.engine)
-        self.assertIn("0xF0", self.engine)
-        self.assertIn("$paletteValue = if ($index -eq 0) { 0x000000 } else { 0xFFFFFF }", self.engine)
-        self.assertNotIn("$index * 0x111111", self.engine)
+        config = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
+        config = config.split("function Restore-RegistrySnapshot {", 1)[0]
+        self.assertNotIn("ColorTable", config)
+        self.assertNotIn("HKCU\\Console", config)
 
     def test_script_does_not_replace_desktop_or_restart_explorer(self):
         lowered = self.engine.lower()
