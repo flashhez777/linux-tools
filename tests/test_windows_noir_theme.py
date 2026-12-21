@@ -219,9 +219,9 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertLess(apply.index("Send-ThemeChange"), apply.index("Restart-Explorer"))
         self.assertIn("Restart-Explorer", apply)
 
-        restore = self.engine.split("if ($Restore) {", 1)[1]
+        restore = self.engine.split("if ($Restore) {\n        Restore-Backup", 1)[1]
         restore = restore.split("\n    }\n    else {", 1)[0]
-        self.assertLess(restore.index("Restore-Backup"), restore.index("Restart-Explorer"))
+        self.assertIn("Restart-Explorer", restore)
 
 
 if __name__ == "__main__":
