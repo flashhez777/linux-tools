@@ -977,5 +977,29 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn("single unified entry point", self.readme)
         self.assertIn("It restores only those saved gaming and connectivity snapshots", self.readme)
 
+
+    def test_power_plan_uses_scheme_list_as_baseline_before_querying_active_scheme(self):
+        list_call = self.config.index("$existingSchemes = @(& $powerCfgPath /list")
+        active_call = self.config.index("$activeBefore = @(& $powerCfgPath /getactivescheme")
+        self.assertLess(list_call, active_call)
+        self.assertIn("IsActive = $isActive", self.config)
+
+    def test_power_plan_import_continues_when_no_active_scheme_exists(self):
+        self.assertIn("$activeEntries = @($entries | Where-Object { $_.IsActive })", self.config)
+        self.assertIn("No active power scheme was reported; continuing without a rollback target.", self.config)
+        self.assertIn("The imported VAIN plan will be activated", self.config)
+
+    def test_lock_screen_void_result_does_not_leak_winrt_marker_to_console(self):
+        self.assertIn("[void]$actionTask.GetAwaiter().GetResult()", self.config)
+
+
+    def test_power_plan_failures_do_not_pollute_registry_action_summary(self):
+        power_start = self.config.index("$powerPlan = Join-Path $AssetDirectory 'vain.pow'")
+        power_end = self.config.index("# 01-setup: import the VAIN hosts file", power_start)
+        power_block = self.config[power_start:power_end]
+        self.assertIn("$script:PowerPlanFailed = $true", power_block)
+        self.assertNotIn("$script:Failed++", power_block)
+        self.assertIn("if ($script:Failed -gt 0) { Write-Warning 'Some registry changes were rejected", self.config)
+
 if __name__ == "__main__":
     unittest.main()

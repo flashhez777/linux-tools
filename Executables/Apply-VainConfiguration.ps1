@@ -145,6 +145,7 @@ function Get-VainPowerSchemeEntries {
         if (-not $match.Success) { continue }
 
         $guid = $match.Value.ToLowerInvariant()
+        $isActive = $text.TrimEnd().EndsWith('*')
         $suffix = $text.Substring($match.Index + $match.Length).Trim()
         $schemeName = ($suffix -replace '^\(','') -replace '\)\s*\*?\s*$',''
         $schemeName = $schemeName.Trim()
@@ -159,6 +160,7 @@ function Get-VainPowerSchemeEntries {
         $entries += [pscustomobject]@{
             Guid = $guid
             Name = $schemeName
+            IsActive = $isActive
             IsVain = $isVain
         }
     }
@@ -216,61 +218,82 @@ if (Test-Path -LiteralPath $powerPlan -PathType Leaf) {
 
         Write-Host ("Verified canonical VAIN power plan: {0} bytes; Git blob SHA-1 {1}." -f $stagedBytes.Length,$stagedSha1)
 
-        # Remember the active scheme so an unsuccessful import/activation can
-        # put the machine back exactly where it started.
+        # Enumerate registered schemes first. /getactivescheme can fail when
+        # Windows has no active plan; the successful /list inventory remains
+        # the authoritative source for registered GUIDs and the active '*' marker.
+        $existingSchemes = @(& $powerCfgPath /list 2>&1)
+        $listExitCode = $LASTEXITCODE
+        if ($listExitCode -ne 0) {
+            throw ("powercfg /list failed (exit {0}): {1}" -f $listExitCode,($existingSchemes -join ' '))
+        }
+        $planListAvailable = $true
+        $entries = @(Get-VainPowerSchemeEntries -Lines $existingSchemes)
+        $existingGuids = @($entries | ForEach-Object { $_.Guid })
+        $activeEntries = @($entries | Where-Object { $_.IsActive })
+        if ($activeEntries.Count -gt 1) {
+            throw ("powercfg /list marked more than one scheme active: {0}" -f (($activeEntries | ForEach-Object { $_.Guid }) -join ', '))
+        }
+        if ($activeEntries.Count -eq 1) {
+            $previousActiveGuid = [string]$activeEntries[0].Guid
+        }
+
+        # Cross-check the /list active marker using /getactivescheme when it
+        # works. When there is no active marker, continue without a rollback
+        # target; the newly imported VAIN plan will be activated and verified.
         $activeBefore = @(& $powerCfgPath /getactivescheme 2>&1)
         $activeExitCode = $LASTEXITCODE
-        if ($activeExitCode -ne 0) {
-            throw ("powercfg /getactivescheme failed (exit {0}): {1}" -f $activeExitCode,($activeBefore -join ' '))
-        }
         $activeMatch = [regex]::Match(($activeBefore -join ' '),'(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
-        if (-not $activeMatch.Success) {
-            throw ("Could not identify the currently active power scheme: {0}" -f ($activeBefore -join ' '))
+        if ($activeExitCode -eq 0) {
+            if (-not $activeMatch.Success) {
+                throw ("Could not identify the currently active power scheme: {0}" -f ($activeBefore -join ' '))
+            }
+            $reportedActiveGuid = $activeMatch.Value.ToLowerInvariant()
+            if ($existingGuids -notcontains $reportedActiveGuid) {
+                throw ("powercfg /getactivescheme reported {0}, but that GUID was not present in the successful /list inventory." -f $reportedActiveGuid)
+            }
+            if ($previousActiveGuid -and $previousActiveGuid -ne $reportedActiveGuid) {
+                throw ("powercfg /getactivescheme reported {0}, but /list marked {1} as active." -f $reportedActiveGuid,$previousActiveGuid)
+            }
+            $previousActiveGuid = $reportedActiveGuid
+        } elseif ($previousActiveGuid) {
+            Write-Warning ("powercfg /getactivescheme failed (exit {0}); using the active marker from /list for rollback: {1}" -f $activeExitCode,($activeBefore -join ' '))
+        } else {
+            Write-Warning ("No active power scheme was reported; continuing without a rollback target. powercfg /getactivescheme exit {0}: {1}" -f $activeExitCode,($activeBefore -join ' '))
+            Write-Host 'The imported VAIN plan will be activated; if setup fails after import, only the newly imported VAIN GUID will be removed.'
         }
-        $previousActiveGuid = $activeMatch.Value.ToLowerInvariant()
 
         # Find one previous VAIN plan to replace. A saved GUID marker is the
         # strongest ownership signal; otherwise require exactly one VAIN name/GUID.
-        $existingSchemes = @(& $powerCfgPath /list 2>&1)
-        $listExitCode = $LASTEXITCODE
-        if ($listExitCode -eq 0) {
-            $planListAvailable = $true
-            $entries = @(Get-VainPowerSchemeEntries -Lines $existingSchemes)
-            $existingGuids = @($entries | ForEach-Object { $_.Guid })
-
-            $markerGuid = $null
-            if (Test-Path -LiteralPath $powerPlanGuidMarker -PathType Leaf) {
-                try {
-                    $candidateMarker = ([IO.File]::ReadAllText($powerPlanGuidMarker)).Trim().ToLowerInvariant()
-                    if ($candidateMarker -match '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and
-                        $existingGuids -contains $candidateMarker) {
-                        $markerGuid = $candidateMarker
-                    }
-                } catch {
-                    Write-Warning ("Could not read the previous VAIN scheme marker: {0}" -f $_.Exception.Message)
+        $markerGuid = $null
+        if (Test-Path -LiteralPath $powerPlanGuidMarker -PathType Leaf) {
+            try {
+                $candidateMarker = ([IO.File]::ReadAllText($powerPlanGuidMarker)).Trim().ToLowerInvariant()
+                if ($candidateMarker -match '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and
+                    $existingGuids -contains $candidateMarker) {
+                    $markerGuid = $candidateMarker
                 }
+            } catch {
+                Write-Warning ("Could not read the previous VAIN scheme marker: {0}" -f $_.Exception.Message)
             }
+        }
 
-            if ($markerGuid) {
-                $existingVainGuid = $markerGuid
-                Write-Host ("Previous VAIN scheme identified by marker: {0}" -f $existingVainGuid)
-            } else {
-                $vainCandidates = @($entries | Where-Object { $_.IsVain -or ($knownVainGuids -contains $_.Guid) })
-                if ($vainCandidates.Count -eq 1) {
-                    $existingVainGuid = [string]$vainCandidates[0].Guid
-                    Write-Host ("Previous VAIN scheme identified: {0} ({1})" -f $existingVainGuid,$vainCandidates[0].Name)
-                } elseif ($vainCandidates.Count -gt 1) {
-                    $activeVainCandidates = @($vainCandidates | Where-Object { $_.Guid -eq $previousActiveGuid })
-                    if ($activeVainCandidates.Count -eq 1) {
-                        $existingVainGuid = [string]$activeVainCandidates[0].Guid
-                        Write-Host ("Previous active VAIN scheme selected from multiple candidates: {0}" -f $existingVainGuid)
-                    } else {
-                        Write-Warning ("Multiple previous VAIN plans found; preserving them because their ownership is ambiguous: {0}" -f (($vainCandidates | ForEach-Object { $_.Guid }) -join ', '))
-                    }
-                }
-            }
+        if ($markerGuid) {
+            $existingVainGuid = $markerGuid
+            Write-Host ("Previous VAIN scheme identified by marker: {0}" -f $existingVainGuid)
         } else {
-            Write-Warning ("Could not list existing schemes before import (exit {0}); the new plan will still be imported, but no old scheme will be deleted: {1}" -f $listExitCode,($existingSchemes -join ' '))
+            $vainCandidates = @($entries | Where-Object { $_.IsVain -or ($knownVainGuids -contains $_.Guid) })
+            if ($vainCandidates.Count -eq 1) {
+                $existingVainGuid = [string]$vainCandidates[0].Guid
+                Write-Host ("Previous VAIN scheme identified: {0} ({1})" -f $existingVainGuid,$vainCandidates[0].Name)
+            } elseif ($vainCandidates.Count -gt 1) {
+                $activeVainCandidates = @($vainCandidates | Where-Object { $_.Guid -eq $previousActiveGuid })
+                if ($activeVainCandidates.Count -eq 1) {
+                    $existingVainGuid = [string]$activeVainCandidates[0].Guid
+                    Write-Host ("Previous active VAIN scheme selected from multiple candidates: {0}" -f $existingVainGuid)
+                } else {
+                    Write-Warning ("Multiple previous VAIN plans found; preserving them because their ownership is ambiguous: {0}" -f (($vainCandidates | ForEach-Object { $_.Guid }) -join ', '))
+                }
+            }
         }
 
         # Use a new explicit GUID. This avoids locale-dependent parsing of the
@@ -331,7 +354,6 @@ if (Test-Path -LiteralPath $powerPlan -PathType Leaf) {
         }
         Write-Host 'Balanced, OEM and unrelated custom power schemes were preserved.'
     } catch {
-        $script:Failed++
         $script:PowerPlanFailed = $true
         $powerPlanFailureText = $_.Exception.Message
         Write-Warning ("VAIN power-plan setup failed: " + $powerPlanFailureText)
@@ -385,7 +407,6 @@ if (Test-Path -LiteralPath $powerPlan -PathType Leaf) {
         Remove-Item -LiteralPath $powerPlanImportFile -Force -ErrorAction SilentlyContinue
     }
 } else {
-    $script:Failed++
     $script:PowerPlanFailed = $true
     Write-Warning "vain.pow missing in $AssetDirectory"
 }
@@ -437,7 +458,7 @@ if (Test-Path -LiteralPath $WallpaperPath) {
             $actionArguments = [object[]]::new(1)
             $actionArguments[0] = [Windows.System.UserProfile.LockScreen]::SetImageFileAsync($file)
             $actionTask = $actionMethod.Invoke($null, $actionArguments)
-            $actionTask.GetAwaiter().GetResult()
+            [void]$actionTask.GetAwaiter().GetResult()
         } catch { Write-Warning ("Lock-screen API unavailable in this Windows session: " + $_.Exception.Message) }
     } catch { Write-Warning ("Wallpaper setup failed: " + $_.Exception.Message) }
 }
