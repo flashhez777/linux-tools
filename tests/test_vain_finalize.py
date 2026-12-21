@@ -1016,7 +1016,7 @@ class VainFinalizeContractTests(unittest.TestCase):
     def test_registry_dispatch_preserves_code_integrity_and_powershell_audit_policies(self):
         for token in (
             "VerifiedAndReputablePolicyState",
-            "HKLM\\\\SOFTWARE\\\\Microsoft\\\\PowerShell\\\\1\\\\ShellIds\\\\Microsoft.PowerShell|ExecutionPolicy",
+            "HKLM\\SOFTWARE\\Microsoft\\PowerShell\\1\\ShellIds\\Microsoft.PowerShell|ExecutionPolicy",
             "EnableModuleLogging",
             "EnableScriptBlockLogging",
             "EnableScriptBlockInvocationLogging",
