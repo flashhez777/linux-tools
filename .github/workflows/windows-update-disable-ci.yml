@@ -11,6 +11,7 @@ on:
       - "Disable.Automatic.Updates.reg"
       - "tests/test_windows_update_disable.py"
       - "tests/test_vain_finalize.py"
+      - "tests/test_vain_services.py"
       - "tests/Inspect-VainPowerPlanHive.ps1"
       - "README.md"
       - "Vain-12-Finalize.bat"
@@ -21,6 +22,7 @@ on:
       - "Executables/Invoke-VainMemDrain.ps1"
       - "Executables/Inspect-VainKernelSymbols.js"
       - "Executables/Disable-VainConnectivity.ps1"
+      - "Executables/Disable-VainServices.ps1"
       - "Executables/Verify-VainPlaybookProfiles.ps1"
       - "Executables/Verify-VainAssets.ps1"
       - "Executables/Remove-VainSetupArtifacts.ps1"
@@ -38,6 +40,7 @@ on:
       - "Disable.Automatic.Updates.reg"
       - "tests/test_windows_update_disable.py"
       - "tests/test_vain_finalize.py"
+      - "tests/test_vain_services.py"
       - "README.md"
       - "Vain-12-Finalize.bat"
       - "Flash-Vain-MaxPerformance.bat"
@@ -47,6 +50,7 @@ on:
       - "Executables/Invoke-VainMemDrain.ps1"
       - "Executables/Inspect-VainKernelSymbols.js"
       - "Executables/Disable-VainConnectivity.ps1"
+      - "Executables/Disable-VainServices.ps1"
       - "Executables/Verify-VainPlaybookProfiles.ps1"
       - "Executables/Verify-VainAssets.ps1"
       - "Executables/Remove-VainSetupArtifacts.ps1"
@@ -114,6 +118,7 @@ jobs:
             "Executables/Invoke-VainDynamicTimerResolution.ps1",
             "Executables/Invoke-VainMemDrain.ps1",
             "Executables/Disable-VainConnectivity.ps1",
+            "Executables/Disable-VainServices.ps1",
             "Executables/Verify-VainPlaybookProfiles.ps1"
           )
           foreach ($file in $files) {
