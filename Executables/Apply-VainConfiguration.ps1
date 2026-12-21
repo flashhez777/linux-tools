@@ -13,6 +13,7 @@ $PSDefaultParameterValues['*:Confirm'] = $false
 $script:Applied=0
 $script:Failed=0
 $script:Skipped=0
+$script:PolicySkipped=0
 $script:PowerPlanFailed = $false
 try { $BuildNumber=[int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber } catch { $BuildNumber=0 }
 $RegistryActionsJson = @'
@@ -114,6 +115,36 @@ function Invoke-VainRegistryValueAction {
         if ($key -and $key -ne $hive) { $key.Dispose() }
     }
 }
+
+# Apply the converted registry profile. Preserve system code-integrity and
+# PowerShell execution/audit policy settings; these are not performance tweaks.
+$RegistrySafetyExclusions = @(
+    'HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy|VerifiedAndReputablePolicyState',
+    'HKLM\\SOFTWARE\\Microsoft\\PowerShell\\1\\ShellIds\\Microsoft.PowerShell|ExecutionPolicy',
+    'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging|EnableModuleLogging',
+    'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging|EnableScriptBlockLogging',
+    'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging|EnableScriptBlockInvocationLogging'
+)
+foreach ($action in $RegistryActions) {
+    $identity = [string]$action.Path + '|' + [string]$action.Name
+    if ($RegistrySafetyExclusions -contains $identity) {
+        $script:PolicySkipped++
+        Write-Host ("Preserving security-sensitive registry policy: {0}" -f $identity)
+        continue
+    }
+    Invoke-VainRegistryValueAction -Action $action
+}
+
+foreach ($action in $RegistryKeyActions) {
+    try {
+        Invoke-VainRegistryKeyAction -Action $action
+        $script:Applied++
+    } catch {
+        $script:Failed++
+        Write-Warning ("Registry key action failed [{0}] {1}: {2}" -f $action.Group,$action.Path,$_.Exception.Message)
+    }
+}
+
 
 
 function Get-VainGitBlobSha1 {
@@ -534,7 +565,7 @@ try {
 foreach ($processName in @('SystemSettings','ShellExperienceHost')) {
     try { Get-Process -Name $processName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue } catch {}
 }
-Write-Host ("[VAIN] Registry actions: {0} succeeded, {1} failed, {2} skipped by Windows build. Groups: setup=20, performance=0, apps=273. Legacy kernel/device performance overrides are handled by the reversible gaming profile." -f $script:Applied,$script:Failed,$script:Skipped)
+Write-Host ("[VAIN] Registry actions: {0} succeeded, {1} failed, {2} skipped by Windows build, {3} security-sensitive entries skipped by policy. Groups: setup=20, performance=0, apps=273. Legacy kernel/device performance overrides are handled by the reversible gaming profile." -f $script:Applied,$script:Failed,$script:Skipped,$script:PolicySkipped)
 Write-Host '[VAIN] Optional browser-specific taskbar layouts were not selected; no browser-specific taskbar changes were applied.'
 if ($script:Failed -gt 0) { Write-Warning 'Some registry changes were rejected by Windows or protected registry keys; review warnings above.' }
 if ($script:PowerPlanFailed) {
