@@ -691,9 +691,11 @@ function Apply-Theme {
     # Old FLASH Noir releases changed system COLORREFs, fonts, HKU\.DEFAULT and
     # HKLM logon policy. Restore that complete snapshot before taking a clean,
     # per-user baseline for the native Windows dark theme.
+    $recoveredPrevious = $false
     if (Test-Path -LiteralPath $script:BackupFile) {
         Write-Host '[RECOVERY] Restoring the previous FLASH Noir snapshot before applying native dark mode...' -ForegroundColor Yellow
         Restore-Backup
+        $recoveredPrevious = $true
     }
 
     $configuration = Get-ConfigurationChanges
@@ -708,7 +710,12 @@ function Apply-Theme {
         # Windows keeps its native color table, fonts, classic dialogs and controls.
         Send-ThemeChange
         Write-Host '[SUCCESS] Native Windows dark mode was applied.' -ForegroundColor Green
-        Write-Host '[INFO] Previous FLASH Noir changes were restored first, including legacy system colors, fonts, .DEFAULT and logon policies.'
+        if ($recoveredPrevious) {
+            Write-Host '[INFO] Previous FLASH Noir system colors, fonts, .DEFAULT and logon policies were restored before this apply.'
+        }
+        else {
+            Write-Host '[INFO] No previous FLASH Noir restore snapshot was present; this was a clean first apply.'
+        }
         Write-Host '[INFO] Scope: current Windows user; native Explorer/app dark mode with black accent surfaces and white glyphs.'
         Write-Host '[INFO] No machine-wide theme, classic system-color table, console palette, non-client fonts, logon policy or lock-screen setting was changed.'
         Write-Host '[INFO] Windows 10 File Explorer uses its built-in dark visual style; some surfaces intentionally use dark shades rather than pure #000000.'
