@@ -79,7 +79,7 @@ set "CONNECTIVITY_HELPER=%ASSET_DIR%\Disable-VainConnectivity.ps1"
 set "SEARCH_HELPER=%ASSET_DIR%\Disable-VainWindowsSearch.ps1"
 set "GAMING_PROFILE_HELPER_GIT_SHA1=dc39a996a1a7bfeef0250218fc02077bbb4555c2"
 set "CONNECTIVITY_HELPER_GIT_SHA1=24fb3a1c36cb30ce373342b05785a8aa91ab08b4"
-set "SEARCH_HELPER_GIT_SHA1=b670be2d58f489e146b2625d2aee6f5da96d8af8"
+set "SEARCH_HELPER_GIT_SHA1=7414a3e75da456b48c53fb1d7ca5ff885d9d3dfb"
 if /i "%VAIN_ACTION%"=="RESTORE" goto :VAIN_RESTORE
 for /f %%G in ('powershell.exe -NoLogo -NoProfile -Command "[Guid]::NewGuid().ToString()"') do set "VAIN_STAGE_ID=%%G"
 if not defined VAIN_STAGE_ID (
