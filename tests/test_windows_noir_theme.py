@@ -57,6 +57,17 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("RegistryChanges = $changes.ToArray()", configuration)
         self.assertNotIn("RegistryChanges = @($changes)", configuration)
 
+    def test_console_registry_paths_do_not_wrap_generic_list_in_pipeline_array(self):
+        function = self.engine.split("function Get-ConsoleRegistryPaths {", 1)[1]
+        function = function.split("function Get-SystemColorIndexMap {", 1)[0]
+        self.assertIn("return $paths.ToArray()", function)
+        self.assertNotIn("return @($paths | Select-Object -Unique)", function)
+
+    def test_top_level_error_reports_original_location_and_stack(self):
+        self.assertIn("$failure.InvocationInfo.ScriptLineNumber", self.engine)
+        self.assertIn("$failure.ScriptStackTrace", self.engine)
+        self.assertIn("[FATAL]", self.engine)
+
     def test_theme_snapshot_restores_only_owned_values_and_migrates_v1(self):
         self.assertIn("active-backup.json", self.engine)
         self.assertIn("GetValueKind", self.engine)
