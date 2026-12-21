@@ -1061,7 +1061,9 @@ class VainFinalizeContractTests(unittest.TestCase):
         self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SEARCH_HELPER%"', self.bat)
         self.assertIn('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%VAIN_SEARCH_RESTORE_HELPER%" -Restore', self.bat)
         self.assertIn("Windows Search and index state", self.bat)
-        self.assertIn("This restores only saved gaming, connectivity and Windows Search state.", self.bat)
+        self.assertIn("Windows Media Player Legacy/UWP", self.bat)
+        self.assertIn("Notepad classic/UWP", self.bat)
+        self.assertIn("This restores only saved gaming, connectivity and Windows Search/media-player/Notepad state.", self.bat)
 
     def test_restore_hash_verifies_helpers_before_executing_them(self):
         restore = self.bat[self.bat.index(":VAIN_RESTORE"):]
