@@ -119,11 +119,11 @@ function Invoke-VainRegistryValueAction {
 # Apply the converted registry profile. Preserve system code-integrity and
 # PowerShell execution/audit policy settings; these are not performance tweaks.
 $RegistrySafetyExclusions = @(
-    'HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy|VerifiedAndReputablePolicyState',
-    'HKLM\\SOFTWARE\\Microsoft\\PowerShell\\1\\ShellIds\\Microsoft.PowerShell|ExecutionPolicy',
-    'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging|EnableModuleLogging',
-    'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging|EnableScriptBlockLogging',
-    'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging|EnableScriptBlockInvocationLogging'
+    'HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy|VerifiedAndReputablePolicyState',
+    'HKLM\SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell|ExecutionPolicy',
+    'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ModuleLogging|EnableModuleLogging',
+    'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging|EnableScriptBlockLogging',
+    'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging|EnableScriptBlockInvocationLogging'
 )
 foreach ($action in $RegistryActions) {
     $identity = [string]$action.Path + '|' + [string]$action.Name
