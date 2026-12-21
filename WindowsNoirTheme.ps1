@@ -325,7 +325,8 @@ function Get-ConsoleRegistryPaths {
             $root.Close()
         }
     }
-    return @($paths | Select-Object -Unique)
+    # Return the List[string] through its typed array API; avoid pipeline wrapping in PS 5.1.
+    return $paths.ToArray()
 }
 
 function Get-SystemColorIndexMap {
@@ -758,6 +759,16 @@ try {
     exit 0
 }
 catch {
-    Write-Error $_.Exception.Message
+    $failure = $_
+    Write-Host "[FATAL] $($failure.Exception.Message)" -ForegroundColor Red
+    if ($null -ne $failure.InvocationInfo) {
+        Write-Host ("[LOCATION] {0}:{1}" -f $failure.InvocationInfo.ScriptName, $failure.InvocationInfo.ScriptLineNumber) -ForegroundColor Yellow
+        if (-not [string]::IsNullOrWhiteSpace($failure.InvocationInfo.Line)) {
+            Write-Host ("[SOURCE] {0}" -f $failure.InvocationInfo.Line.Trim()) -ForegroundColor DarkGray
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($failure.ScriptStackTrace)) {
+        Write-Host "[STACK] $($failure.ScriptStackTrace)" -ForegroundColor DarkGray
+    }
     exit 1
 }
