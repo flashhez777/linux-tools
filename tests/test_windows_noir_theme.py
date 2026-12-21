@@ -123,7 +123,7 @@ class WindowsNoirThemeTests(unittest.TestCase):
 
     def test_apply_restores_previous_theme_before_applying_native_dark_mode(self):
         apply = self.engine.split("function Apply-Theme {", 1)[1]
-        apply = apply.split("\\ntry {\\n    if ($ValidateOnly)", 1)[0]
+        apply = apply.split("\ntry {\n    if ($ValidateOnly)", 1)[0]
         self.assertIn("Test-Path -LiteralPath $script:BackupFile", apply)
         self.assertIn("Restore-Backup", apply)
         self.assertIn("Save-ThemeBackup", apply)
