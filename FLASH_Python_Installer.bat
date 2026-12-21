@@ -2,20 +2,28 @@
 setlocal EnableExtensions
 set "FLASH_PS=%TEMP%\FLASH_Python_Installer_%RANDOM%_%RANDOM%.ps1"
 set "FLASH_WORKER_LINE="
-for /f "tokens=1 delims=:" %%N in ('findstr /n /c:"# FLASH_POWERSHELL_WORKER" "%~f0"') do set "FLASH_WORKER_LINE=%%N"
+for /f "tokens=1 delims=: " %%N in ('findstr /n /r "^# FLASH_POWERSHELL_WORKER$" "%~f0"') do set "FLASH_WORKER_LINE=%%N"
 if not defined FLASH_WORKER_LINE (
     echo [FLASH ERROR] PowerShell worker marker was not found.
+    pause
     exit /b 1
 )
-set /a FLASH_SKIP=FLASH_WORKER_LINE-1
+set /a FLASH_SKIP=FLASH_WORKER_LINE
 more +%FLASH_SKIP% "%~f0" > "%FLASH_PS%"
 if not exist "%FLASH_PS%" (
     echo [FLASH ERROR] Could not create the temporary installer worker.
+    pause
     exit /b 1
 )
-powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%FLASH_PS%"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%FLASH_PS%"
 set "FLASH_EXIT=%ERRORLEVEL%"
 del /q "%FLASH_PS%" >nul 2>&1
+if not "%FLASH_EXIT%"=="0" (
+    echo.
+    echo [FLASH ERROR] Installer exited with code %FLASH_EXIT%.
+    echo Diagnostic log: %LOCALAPPDATA%\Flash\Logs\FLASH_Python_Installer.log
+    pause
+)
 exit /b %FLASH_EXIT%
 # FLASH_POWERSHELL_WORKER
 $ErrorActionPreference = 'Stop'
@@ -57,12 +65,31 @@ function Invoke-FlashCommand {
 }
 
 function Get-FlashPowerShellCommand {
-    $candidate = Get-Command 'pymanager.exe' -ErrorAction SilentlyContinue
-    if ($candidate) { return $candidate.Source }
-    $candidate = Get-Command 'pymanager' -ErrorAction SilentlyContinue
-    if ($candidate) { return $candidate.Source }
-    $candidatePath = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\pymanager.exe'
-    if (Test-Path -LiteralPath $candidatePath) { return $candidatePath }
+    # Prefer the dedicated Python install-manager alias. The legacy py.exe launcher
+    # may also exist and must not shadow the new manager.
+    foreach ($commandName in @('pymanager.exe', 'pymanager')) {
+        $candidate = Get-Command -Name $commandName -CommandType Application -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($candidate) {
+            if ($candidate.Path -and (Test-Path -LiteralPath $candidate.Path -PathType Leaf)) {
+                return $candidate.Path
+            }
+            if ($candidate.Definition -and (Test-Path -LiteralPath $candidate.Definition -PathType Leaf)) {
+                return $candidate.Definition
+            }
+        }
+    }
+
+    $candidatePaths = @(
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\pymanager.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\py.exe')
+    )
+    foreach ($candidatePath in $candidatePaths) {
+        if (Test-Path -LiteralPath $candidatePath -PathType Leaf) {
+            return $candidatePath
+        }
+    }
+
     return $null
 }
 
@@ -71,12 +98,17 @@ function Install-FlashPythonManager {
     if ($manager) { return $manager }
 
     Write-FlashLog 'Installing the official Python install manager silently...'
-    $winget = Get-Command 'winget.exe' -ErrorAction SilentlyContinue
+    $winget = Get-Command -Name 'winget.exe' -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
     $wingetInstalled = $false
     if ($winget) {
-        & $winget.Source install --id 9NQ7512CXL7T --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity 2>&1 |
-            ForEach-Object { Add-Content -LiteralPath $logFile -Value ([string]$_) -Encoding UTF8 }
-        $wingetInstalled = ($LASTEXITCODE -eq 0)
+        $wingetPath = if ($winget.Path) { $winget.Path } else { $winget.Definition }
+        $wingetOutput = & $wingetPath install --id 9NQ7512CXL7T --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity 2>&1
+        $wingetExitCode = $LASTEXITCODE
+        foreach ($entry in $wingetOutput) {
+            Add-Content -LiteralPath $logFile -Value ([string]$entry) -Encoding UTF8
+        }
+        $wingetInstalled = ($wingetExitCode -eq 0)
         if (-not $wingetInstalled) {
             Write-FlashLog 'WinGet did not complete successfully; trying the official Python.org MSIX package.' 'WARN'
         }
@@ -326,14 +358,32 @@ try {
 
     $venvDirectory = Join-Path $comfyDirectory '.venv-flash-py313'
     $venvPython = Join-Path $venvDirectory 'Scripts\python.exe'
-    if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
-        if (Test-Path -LiteralPath $venvDirectory) {
-            throw "The dedicated environment exists but python.exe is missing: $venvDirectory. Remove that incomplete .venv-flash-py313 folder and rerun."
+
+    if (Test-Path -LiteralPath $venvDirectory -PathType Container) {
+        $existingVenvPython = Test-Path -LiteralPath $venvPython -PathType Leaf
+        if (-not $existingVenvPython) {
+            Write-FlashLog 'Removing an incomplete FLASH ComfyUI virtual environment from an interrupted previous run...' 'WARN'
+            Remove-Item -LiteralPath $venvDirectory -Recurse -Force
         }
+        else {
+            $existingVersion = (& $venvPython -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>&1 | Out-String).Trim()
+            $existingVersionExitCode = $LASTEXITCODE
+            if ($existingVersionExitCode -ne 0 -or $existingVersion -ne '3.13') {
+                Write-FlashLog ("Replacing an incompatible or damaged FLASH virtual environment (detected: {0})..." -f $existingVersion) 'WARN'
+                Remove-Item -LiteralPath $venvDirectory -Recurse -Force
+            }
+        }
+    }
+
+    if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
         Invoke-FlashCommand -FilePath $comfyBasePython -Arguments @('-m', 'venv', $venvDirectory) -Label 'Creating an isolated ComfyUI Python 3.13 virtual environment...'
     }
+
     $venvVersion = (& $venvPython -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $venvVersion -ne '3.13') { throw "The dedicated ComfyUI environment is not Python 3.13: $venvVersion" }
+    $venvVersionExitCode = $LASTEXITCODE
+    if ($venvVersionExitCode -ne 0 -or $venvVersion -ne '3.13') {
+        throw "The dedicated ComfyUI environment is not Python 3.13: $venvVersion"
+    }
 
     Invoke-FlashCommand -FilePath $venvPython -Arguments @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', 'pip', 'setuptools', 'wheel') -Label 'Updating pip, setuptools, and wheel...'
 
