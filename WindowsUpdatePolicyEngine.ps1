@@ -62,8 +62,8 @@ function Save-RegistrySnapshot {
 
     $keys = @(
         'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate',
-        'HKLM\SOFTWARE\Policies\Microsoft\WindowsStore',
         'HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection',
+        'HKLM\SOFTWARE\Policies\Microsoft\WindowsStore',
         'HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings',
         'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching',
         'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Device Metadata',
@@ -126,6 +126,7 @@ function Register-MicrosoftUpdate {
     $id = '7971f918-a847-4430-9279-4a52d1efe18d'
     try {
         $manager = New-Object -ComObject 'Microsoft.Update.ServiceManager'
+        $manager.ClientApplicationID = 'FLASH Windows Update Policy'
         $registered = $false
         foreach ($service in $manager.Services) {
             if ([string]$service.ServiceID -eq $id) {
@@ -147,6 +148,47 @@ function Register-MicrosoftUpdate {
     }
 }
 
+function Set-DwordPolicy {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][int]$Value
+    )
+    New-Item -Path $Path -Force | Out-Null
+    New-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -PropertyType DWord -Force | Out-Null
+}
+
+function Verify-UpdatePolicyState {
+    param(
+        [Parameter(Mandatory)][string]$WindowsUpdatePath,
+        [Parameter(Mandatory)][string]$AuPath
+    )
+
+    $expected = @(
+        @{ Path = $WindowsUpdatePath; Name = 'DoNotConnectToWindowsUpdateInternetLocations'; Value = 0 },
+        @{ Path = $WindowsUpdatePath; Name = 'ExcludeWUDriversInQualityUpdate'; Value = 0 },
+        @{ Path = $WindowsUpdatePath; Name = 'AllowOptionalContent'; Value = 1 },
+        @{ Path = $WindowsUpdatePath; Name = 'AllowTemporaryEnterpriseFeatureControl'; Value = 1 },
+        @{ Path = $WindowsUpdatePath; Name = 'ManagePreviewBuilds'; Value = 0 },
+        @{ Path = $WindowsUpdatePath; Name = 'SetPolicyDrivenUpdateSourceForQualityUpdates'; Value = 0 },
+        @{ Path = $WindowsUpdatePath; Name = 'SetPolicyDrivenUpdateSourceForFeatureUpdates'; Value = 0 },
+        @{ Path = $WindowsUpdatePath; Name = 'SetPolicyDrivenUpdateSourceForDriverUpdates'; Value = 0 },
+        @{ Path = $WindowsUpdatePath; Name = 'SetPolicyDrivenUpdateSourceForOtherUpdates'; Value = 0 },
+        @{ Path = $AuPath; Name = 'UseUpdateClassPolicySource'; Value = 1 },
+        @{ Path = $AuPath; Name = 'NoAutoUpdate'; Value = 0 },
+        @{ Path = $AuPath; Name = 'AUOptions'; Value = 4 },
+        @{ Path = $AuPath; Name = 'AllowMUUpdateService'; Value = 1 }
+    )
+
+    foreach ($item in $expected) {
+        $actual = Get-ItemPropertyValue -LiteralPath $item.Path -Name $item.Name -ErrorAction Stop
+        if ([int]$actual -ne [int]$item.Value) {
+            throw "Policy verification failed: $($item.Name) expected $($item.Value), received $actual."
+        }
+        Write-Log "Verified $($item.Name)=$actual"
+    }
+}
+
 function Start-UpdateScan {
     foreach ($serviceName in @('wuauserv', 'bits')) {
         try {
@@ -161,16 +203,6 @@ function Start-UpdateScan {
         } catch {
             Write-Log "Service $serviceName was not started: $($_.Exception.Message)"
         }
-    }
-
-    try {
-        $signInService = Get-Service -Name 'wlidsvc' -ErrorAction Stop
-        if ($signInService.Status -ne 'Running') {
-            Start-Service -Name 'wlidsvc' -ErrorAction Stop
-            Write-Log 'Started Microsoft Account Sign-in Assistant for Insider sign-in support.'
-        }
-    } catch {
-        Write-Log "Microsoft Account Sign-in Assistant could not be started: $($_.Exception.Message)"
     }
 
     try {
@@ -278,6 +310,11 @@ try {
         throw "Registry file not found: $RegistryFile"
     }
 
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+    if ($os.ProductType -ne 1 -or $os.Version -notmatch '^10\.') {
+        throw 'This policy package is intended for Windows 10 and Windows 11 client editions only.'
+    }
+
     Write-Log 'Starting Windows Update enablement.'
     $managed = Test-ManagedUpdateSource
     if ($managed.Managed) {
@@ -293,47 +330,83 @@ try {
 
     $wuPolicy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
     $auPolicy = Join-Path $wuPolicy 'AU'
-    New-Item -Path $wuPolicy -Force | Out-Null
-    New-Item -Path $auPolicy -Force | Out-Null
 
-    # Use public Windows Update for all update classes.
-    # The scan-source gate must be under AU; the four category selectors belong under WindowsUpdate.
-    New-ItemProperty -LiteralPath $wuPolicy -Name 'DoNotConnectToWindowsUpdateInternetLocations' -Value 0 -PropertyType DWord -Force | Out-Null
-    # Route all four update classes from the public Windows Update service (0 = WU, 1 = WSUS).
-    Remove-ItemProperty -LiteralPath $wuPolicy -Name 'UseUpdateClassPolicySource' -ErrorAction SilentlyContinue
-    New-ItemProperty -LiteralPath $auPolicy -Name 'UseUpdateClassPolicySource' -Value 1 -PropertyType DWord -Force | Out-Null
+    # Keep every Windows Update class on the public Microsoft Windows Update
+    # endpoint. The master switch belongs under AU; the four class selectors
+    # belong under WindowsUpdate.
+    Set-DwordPolicy -Path $wuPolicy -Name 'DoNotConnectToWindowsUpdateInternetLocations' -Value 0
+    Set-DwordPolicy -Path $wuPolicy -Name 'DisableWindowsUpdateAccess' -Value 0
+    Set-DwordPolicy -Path $wuPolicy -Name 'ExcludeWUDriversInQualityUpdate' -Value 0
+    Set-DwordPolicy -Path $wuPolicy -Name 'AllowOptionalContent' -Value 1
+    Set-DwordPolicy -Path $wuPolicy -Name 'AllowTemporaryEnterpriseFeatureControl' -Value 1
+    Set-DwordPolicy -Path $wuPolicy -Name 'SetDisableUXWUAccess' -Value 0
+    Set-DwordPolicy -Path $wuPolicy -Name 'SetDisablePauseUXAccess' -Value 0
+    Set-DwordPolicy -Path $wuPolicy -Name 'ManagePreviewBuilds' -Value 0
+    Set-DwordPolicy -Path $auPolicy -Name 'UseUpdateClassPolicySource' -Value 1
+
     foreach ($name in @(
         'SetPolicyDrivenUpdateSourceForQualityUpdates',
         'SetPolicyDrivenUpdateSourceForFeatureUpdates',
         'SetPolicyDrivenUpdateSourceForDriverUpdates',
         'SetPolicyDrivenUpdateSourceForOtherUpdates'
     )) {
-        New-ItemProperty -LiteralPath $wuPolicy -Name $name -Value 0 -PropertyType DWord -Force | Out-Null
+        Set-DwordPolicy -Path $wuPolicy -Name $name -Value 0
     }
-    Write-Log 'Configured all four update classes (Quality, Feature, Driver and Other) to use the public Windows Update endpoint.'
+    Write-Log 'Configured Quality, Feature, Driver and Other update classes to use public Windows Update.'
 
-    # Legacy numeric Canary value. Microsoft transitioned Canary into the
-    # Experimental channel; the current Future Platforms track is the successor path.
-    New-ItemProperty -LiteralPath $wuPolicy -Name 'ManagePreviewBuildsPolicyValue' -Value 2 -PropertyType DWord -Force | Out-Null
-    New-ItemProperty -LiteralPath $wuPolicy -Name 'BranchReadinessLevel' -Value 128 -PropertyType DWord -Force | Out-Null
-    Write-Log 'Enabled Insider preview policy and selected the documented legacy Canary readiness value (128; successor track is Experimental).'
+    # Remove deferrals, pauses and target-version/product pins so eligible
+    # public feature and quality updates are not deliberately held back.
+    foreach ($name in @(
+        'DeferFeatureUpdates',
+        'DeferFeatureUpdatesPeriodInDays',
+        'DeferQualityUpdates',
+        'DeferQualityUpdatesPeriodInDays',
+        'PauseFeatureUpdates',
+        'PauseFeatureUpdatesStartTime',
+        'PauseQualityUpdates',
+        'PauseQualityUpdatesStartTime',
+        'TargetReleaseVersion',
+        'TargetReleaseVersionInfo',
+        'ProductVersion',
+        'BranchReadinessLevel',
+        'ManagePreviewBuildsPolicyValue',
+        'DeferUpgrade',
+        'DeferUpgradePeriod',
+        'DeferUpdatePeriod',
+        'Pause'
+    )) {
+        Remove-ItemProperty -LiteralPath $wuPolicy -Name $name -ErrorAction SilentlyContinue
+    }
+    Write-Log 'Removed update deferrals, pauses, target-release pins and legacy Insider readiness values.'
 
-    # Insider Preview builds require optional diagnostic data.
+    # Automatic daily download and scheduled installation. Automatic restarts
+    # are held while a user is signed in to avoid interrupting active work.
+    Set-DwordPolicy -Path $auPolicy -Name 'NoAutoUpdate' -Value 0
+    Set-DwordPolicy -Path $auPolicy -Name 'AUOptions' -Value 4
+    Set-DwordPolicy -Path $auPolicy -Name 'ScheduledInstallDay' -Value 0
+    Set-DwordPolicy -Path $auPolicy -Name 'ScheduledInstallTime' -Value 3
+    Set-DwordPolicy -Path $auPolicy -Name 'NoAutoRebootWithLoggedOnUsers' -Value 1
+    Set-DwordPolicy -Path $auPolicy -Name 'AllowMUUpdateService' -Value 1
+
+    # The previous version of this helper forced optional diagnostic data for
+    # Insider eligibility. It is not required for normal Windows Update.
     $dataCollection = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'
-    New-Item -Path $dataCollection -Force | Out-Null
-    New-ItemProperty -LiteralPath $dataCollection -Name 'AllowTelemetry' -Value 3 -PropertyType DWord -Force | Out-Null
-    Write-Log 'Enabled optional diagnostic data (AllowTelemetry=3), required for Insider Preview builds.'
+    Remove-ItemProperty -LiteralPath $dataCollection -Name 'AllowTelemetry' -ErrorAction SilentlyContinue
+    Write-Log 'Removed the helper-managed diagnostic-data policy; no Insider telemetry requirement is imposed.'
+
+    Verify-UpdatePolicyState -WindowsUpdatePath $wuPolicy -AuPath $auPolicy
 
     $null = Register-MicrosoftUpdate
     Start-UpdateScan
 
     Write-Log "Apply completed. Pre-change backup: $backupFolder"
     Write-Host ''
-    Write-Host '[SUCCESS] Windows Update and Insider preview policies have been configured.'
-    Write-Host 'A scan was requested; available updates may take time to appear.'
-    Write-Host 'Complete Windows Insider enrollment, link your Microsoft account, and choose Experimental / Future Platforms in Settings.'
-    Write-Host 'Optional diagnostic data is enabled for Insider eligibility. Canary was transitioned into Experimental by Microsoft.'
-    Write-Host 'No deadline-based forced-restart policy was configured.'
+    Write-Host '[SUCCESS] Windows Update policies have been configured.'
+    Write-Host 'Enabled: public Windows Update sources, applicable drivers, Microsoft Update, automatic updates and supported optional updates.'
+    Write-Host 'Future public feature updates are not pinned or deferred by this policy package.'
+    Write-Host 'Windows Insider preview builds are disabled; Microsoft safeguard holds remain enabled.'
+    Write-Host 'Automatic downloads are not forced over metered connections.'
+    Write-Host 'A scan was requested. Available updates may take time to appear.'
     Write-Host "Backup: $backupFolder"
     exit 0
 }

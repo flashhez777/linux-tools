@@ -1,18 +1,20 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title FLASH - Enable Windows Update and Insider Experimental Policies
+title FLASH - Enable Windows Update, Drivers and Microsoft Update
 color 1F
 
 echo.
 echo  ============================================================
-echo   FLASH - Windows Update, Drivers, Microsoft Update, Store and Insider
+echo   FLASH - Enable Windows Update, Drivers and Microsoft Update
 echo  ============================================================
 echo.
-echo  Enables Windows Update, Microsoft Update, Store updates and all four
-echo  public Windows Update scan sources. Also enables Insider Experimental
-echo  (legacy Canary policy) preview builds and optional diagnostic data.
-echo  Preview builds can be unstable and may require a clean reinstall to leave.
+echo  Enables the public Windows Update service for quality, feature,
+echo  driver and other updates. Enables Microsoft Update products,
+echo  supported optional updates, and automatic update installation.
+echo.
+echo  Uses the normal public release channel. It does not enroll this PC
+echo  in Windows Insider preview builds or bypass Microsoft's safeguards.
 echo.
 
 :: Request elevation.
@@ -43,9 +45,8 @@ set "RESULT=%ERRORLEVEL%"
 
 echo.
 if "%RESULT%"=="0" (
-    echo [SUCCESS] Windows Update and Insider preview policies are configured.
-    echo [INFO] Complete Windows Insider account/channel enrollment in Settings.
-    start "" "ms-settings:windowsinsiderprogram"
+    echo [SUCCESS] Windows Update policies have been configured.
+    echo [INFO] A scan was requested. Check Settings for available updates.
     start "" "ms-settings:windowsupdate"
 ) else if "%RESULT%"=="3" (
     echo [SKIPPED] Organization or WSUS management was detected. No changes were made.

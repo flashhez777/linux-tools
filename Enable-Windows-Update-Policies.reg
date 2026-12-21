@@ -1,9 +1,15 @@
 Windows Registry Editor Version 5.00
 
-; FLASH Windows Update enablement policy
-; Windows 10 / Windows 11 client editions.
-; Importing this file directly does not create a backup and bypasses the
-; managed-device detection. For a guarded, backed-up installation, use the BAT launcher.
+; FLASH Windows Update enablement policy.
+; Intended for Windows 10 and Windows 11 client editions.
+;
+; This configures the public Windows Update source for quality, feature,
+; driver and other updates; enables Microsoft Update and supported optional
+; updates; removes update deferrals and target-release pins; and keeps the
+; device on the public release channel rather than Insider preview builds.
+;
+; Directly importing this file bypasses the helper's managed-device check
+; and registry backup. Prefer Enable-Windows-Update-Policies.bat.
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate]
 "DoNotConnectToWindowsUpdateInternetLocations"=dword:00000000
@@ -13,6 +19,11 @@ Windows Registry Editor Version 5.00
 "AllowTemporaryEnterpriseFeatureControl"=dword:00000001
 "SetDisableUXWUAccess"=dword:00000000
 "SetDisablePauseUXAccess"=dword:00000000
+"ManagePreviewBuilds"=dword:00000000
+"SetPolicyDrivenUpdateSourceForQualityUpdates"=dword:00000000
+"SetPolicyDrivenUpdateSourceForFeatureUpdates"=dword:00000000
+"SetPolicyDrivenUpdateSourceForDriverUpdates"=dword:00000000
+"SetPolicyDrivenUpdateSourceForOtherUpdates"=dword:00000000
 "DeferFeatureUpdates"=-
 "DeferFeatureUpdatesPeriodInDays"=-
 "DeferQualityUpdates"=-
@@ -24,12 +35,12 @@ Windows Registry Editor Version 5.00
 "TargetReleaseVersion"=-
 "TargetReleaseVersionInfo"=-
 "ProductVersion"=-
-"ManagePreviewBuildsPolicyValue"=dword:00000002
-"BranchReadinessLevel"=dword:00000080
-"SetPolicyDrivenUpdateSourceForQualityUpdates"=dword:00000000
-"SetPolicyDrivenUpdateSourceForFeatureUpdates"=dword:00000000
-"SetPolicyDrivenUpdateSourceForDriverUpdates"=dword:00000000
-"SetPolicyDrivenUpdateSourceForOtherUpdates"=dword:00000000
+"BranchReadinessLevel"=-
+"ManagePreviewBuildsPolicyValue"=-
+"DeferUpgrade"=-
+"DeferUpgradePeriod"=-
+"DeferUpdatePeriod"=-
+"Pause"=-
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU]
 "UseUpdateClassPolicySource"=dword:00000001
@@ -41,7 +52,7 @@ Windows Registry Editor Version 5.00
 "AllowMUUpdateService"=dword:00000001
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DataCollection]
-"AllowTelemetry"=dword:00000003
+"AllowTelemetry"=-
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\WindowsStore]
 "AutoDownload"=dword:00000004
