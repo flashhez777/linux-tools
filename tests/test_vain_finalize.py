@@ -17,6 +17,7 @@ MEMDRAIN_PS = ROOT / "Executables" / "Invoke-VainMemDrain.ps1"
 KERNEL_SYMBOLS_JS = ROOT / "Executables" / "Inspect-VainKernelSymbols.js"
 PROFILE_VERIFY_PS = ROOT / "Executables" / "Verify-VainPlaybookProfiles.ps1"
 ASSET_VERIFY_PS = ROOT / "Executables" / "Verify-VainAssets.ps1"
+SEARCH_PS = ROOT / "Executables" / "Disable-VainWindowsSearch.ps1"
 CLEANUP_PS = ROOT / "Executables" / "Remove-VainSetupArtifacts.ps1"
 
 class VainFinalizeContractTests(unittest.TestCase):
@@ -35,6 +36,7 @@ class VainFinalizeContractTests(unittest.TestCase):
         cls.kernel_symbols = KERNEL_SYMBOLS_JS.read_text(encoding="utf-8")
         cls.profile_verify = PROFILE_VERIFY_PS.read_text(encoding="utf-8")
         cls.asset_verify = ASSET_VERIFY_PS.read_text(encoding="utf-8")
+        cls.search = SEARCH_PS.read_text(encoding="utf-8")
         cls.cleanup = CLEANUP_PS.read_text(encoding="utf-8")
 
     def _json_block(self, variable):
