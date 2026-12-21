@@ -586,8 +586,8 @@ function Get-ConfigurationChanges {
         }
     }
 
-    # Apply AveYo's black Winlogon/Ctrl+Alt+Del surfaces. Do not set NoLockScreen:
-    # the lock screen remains available; this changes its backing colors only.
+    # Apply AveYo's black Winlogon/Ctrl+Alt+Del surfaces while preserving the
+    # normal lock-screen flow; only its backing colors are changed.
     $winlogonPath = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
     $systemPolicyPath = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System'
     $personalizationPolicyPath = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Personalization'
