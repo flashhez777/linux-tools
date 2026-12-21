@@ -348,19 +348,19 @@ The version 3 restore point records the original value, registry type, key-exist
 
 ### Pitch-black shell palette
 
-This implementation applies the uploaded AveYo “. Pitch Black Theme.reg” preset **including its original gray accent values**, alongside FLASH Noir's reversible full-window color configuration:
+This implementation follows the uploaded AveYo “. Pitch Black Theme.reg” shell layout but removes **all gray accent and color values**. It uses only pure black (#000000) and pure white (#FFFFFF):
 
 - **Taskbar, Start menu and Action Center:** Explorer AccentPalette entries for the Start/Action Center background and taskbar front/background are pure black (#000000).
 - **Window frames and title bars:** AccentColorMenu, StartColorMenu, active DWM accent and inactive DWM accent are opaque black (0xFF000000).
 - **App and system theme:** dark mode enabled, accent-color prevalence enabled, transparency and blur disabled.
-- **AveYo gray accents (preserved exactly):** AccentPalette hover = #B0B2B4, accent = #CCCED0, Settings icons = #909294; classic HotTrackingColor = 144 146 148, Hilight = 84 86 88 and MenuHilight = 204 206 208. The titlebar, Start, Action Center and taskbar backgrounds remain pure black.
+- **AccentPalette:** hover/accent/Settings icon slots are white; title bar, Start, Action Center and taskbar background slots remain black. No gray accent bytes are retained.
 - **Classic Win32 surfaces:** windows, menus, button faces, borders, title bars, information panes and other managed backgrounds are pitch black. Text remains white.
 - **Logon, secure desktop and lock-screen policy:** system Winlogon background is set to 0 0 0; acrylic and the logon background image are disabled; the Personalization policy sets the Ctrl+Alt+Del background and accent to #000000 and applies AveYo's NoLockScreen = 1.
 - **System profile:** corresponding Explorer accent, DWM, dark-mode and classic color settings are also applied to HKEY_USERS\.DEFAULT so the shell preset covers the system sign-in context as in AveYo's preset.
 - **Console:** the 16-entry Console Host palette remains strict black/white: slot 0 is black and slots 1–15 are white; popup attributes are the inverse.
 - **Typography:** uses Segoe UI Variable when installed, with Segoe UI fallback, for the supported non-client font metrics. Console text prefers Cascadia Mono, then Consolas.
 
-The uploaded AveYo preset also sets HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Personalization\\NoLockScreen = 1. FLASH Noir now applies that value too. Windows may honor this policy differently depending on edition and build.
+The uploaded AveYo preset's NoLockScreen = 1 policy is retained. Windows may honor this policy differently depending on edition and build.
 
 ### Backup, restore and scope
 
