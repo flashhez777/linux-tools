@@ -28,18 +28,43 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertNotIn("sc.exe", self.engine.lower())
         self.assertNotIn("taskkill", self.engine.lower())
 
-    def test_theme_snapshot_restores_only_owned_values(self):
+    def test_theme_applies_full_window_oled_palette(self):
+        for name in (
+            "Control Panel\\Colors",
+            "SetSysColors",
+            "GetSysColor",
+            "ColorPrevalence",
+            "AccentColor",
+            "AccentColorInactive",
+            "ActiveTitle",
+            "InactiveTitle",
+            "WindowText",
+            "MenuText",
+            "BtnFace",
+            "BtnText",
+            "InfoWindow",
+            "MenuHilight",
+        ):
+            self.assertIn(name, self.engine)
+        self.assertIn("Set-SystemColors -Colors $configuration.SystemColors", self.engine)
+        self.assertIn("EnableTransparency", self.engine)
+
+    def test_theme_snapshot_restores_only_owned_values_and_migrates_v1(self):
         self.assertIn("active-backup.json", self.engine)
         self.assertIn("GetValueKind", self.engine)
         self.assertIn("SetValue", self.engine)
         self.assertIn("DeleteValue", self.engine)
         self.assertIn("[switch]$Restore", self.engine)
+        self.assertIn("Save-ThemeBackup", self.engine)
+        self.assertIn("SystemColors = $systemColorSnapshot", self.engine)
+        self.assertIn("Existing v1 restore point was safely upgraded", self.engine)
+        self.assertIn("Set-SystemColors -Colors $backup.SystemColors", self.engine)
 
     def test_shell_font_uses_documented_nonclient_metrics_api(self):
         self.assertIn("SystemParametersInfoW", self.engine)
         self.assertIn("SPI_SETNONCLIENTMETRICS", self.engine)
-        self.assertIn("Yu Gothic UI", self.engine)
-        self.assertIn("Bahnschrift", self.engine)
+        self.assertIn("Segoe UI Variable", self.engine)
+        self.assertIn("Segoe UI", self.engine)
         self.assertIn("InstalledFontCollection", self.engine)
 
     def test_console_theme_is_grayscale_black_on_white(self):
