@@ -203,12 +203,25 @@ class WindowsNoirThemeTests(unittest.TestCase):
             self.assertNotIn(name, config)
         self.assertNotIn("HKCU\\\\Console", config)
 
-    def test_script_does_not_replace_desktop_or_restart_explorer(self):
-        lowered = self.engine.lower()
-        self.assertNotIn("setdeskwallpaper", lowered)
-        self.assertNotIn("spi_setdeskwallpaper", lowered)
-        self.assertNotIn("taskkill", lowered)
-        self.assertNotIn("stop-process -name explorer", lowered)
+    def test_script_restarts_explorer_after_apply_and_explicit_restore(self):
+        self.assertNotIn("setdeskwallpaper", self.engine.lower())
+        self.assertNotIn("spi_setdeskwallpaper", self.engine.lower())
+
+        self.assertIn("function Restart-Explorer {", self.engine)
+        restart = self.engine.split("function Restart-Explorer {", 1)[1]
+        restart = restart.split("\nfunction ", 1)[0]
+        self.assertIn("Get-Process -Name 'explorer'", restart)
+        self.assertIn("Stop-Process -Id", restart)
+        self.assertIn("Start-Process -FilePath $explorerPath", restart)
+
+        apply = self.engine.split("function Apply-Theme {", 1)[1]
+        apply = apply.split("\ntry {\n    if ($ValidateOnly)", 1)[0]
+        self.assertLess(apply.index("Send-ThemeChange"), apply.index("Restart-Explorer"))
+        self.assertIn("Restart-Explorer", apply)
+
+        restore = self.engine.split("if ($Restore) {", 1)[1]
+        restore = restore.split("\n    }\n    else {", 1)[0]
+        self.assertLess(restore.index("Restore-Backup"), restore.index("Restart-Explorer"))
 
 
 if __name__ == "__main__":
