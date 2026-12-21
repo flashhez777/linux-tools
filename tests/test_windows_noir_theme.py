@@ -35,8 +35,8 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("[Microsoft.Win32.Registry]::CurrentUser", self.engine)
         self.assertIn("[Microsoft.Win32.Registry]::Users", self.engine)
         self.assertIn("[Microsoft.Win32.Registry]::LocalMachine", self.engine)
-        self.assertIn("'HKU\\.DEFAULT\\", self.engine)
-        self.assertIn("'HKLM\\", self.engine)
+        self.assertIn("'HKU' { $root = [Microsoft.Win32.Registry]::Users }", self.engine)
+        self.assertIn("'HKLM' { $root = [Microsoft.Win32.Registry]::LocalMachine }")
         config = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
         config = config.split("function Restore-RegistrySnapshot {", 1)[0]
         self.assertNotIn("'HKU\\", config)
@@ -129,8 +129,7 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("Restore-Backup", apply)
         self.assertIn("Save-ThemeBackup", apply)
         self.assertLess(apply.index("Restore-Backup"), apply.index("Save-ThemeBackup"))
-        self.assertIn("Windows dark mode is enabled", apply)
-        self.assertIn("Windows dark mode is enabled", apply)
+        self.assertIn("Native Windows dark mode was applied.", apply)
 
     def test_shell_dark_palette_is_black_and_white_for_current_user_only(self):
         for name in ("AccentColorMenu", "StartColorMenu", "AccentPalette",
@@ -151,7 +150,7 @@ class WindowsNoirThemeTests(unittest.TestCase):
             0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF,
             0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF,
         ])
-        self.assertIn("ColorTable", self.engine)
+        self.assertIn("AccentPalette", self.engine)
 
 
     def test_accent_palette_contains_only_black_and_white_with_dark_surfaces(self):
@@ -197,15 +196,12 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("Name = 'ColorPrevalence'", self.engine)
         self.assertNotIn("Name = 'ColorPrevalance'", self.engine)
 
-    def test_console_theme_is_strict_black_and_white(self):
-        self.assertIn("ScreenColors", self.engine)
-        self.assertIn("PopupColors", self.engine)
-        self.assertIn("Cascadia Mono", self.engine)
-        self.assertIn("Consolas", self.engine)
+    def test_native_dark_mode_does_not_modify_console_palette(self):
         config = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
         config = config.split("function Restore-RegistrySnapshot {", 1)[0]
-        self.assertNotIn("ColorTable", config)
-        self.assertNotIn("HKCU\\Console", config)
+        for name in ("ScreenColors", "PopupColors", "FaceName", "ColorTable"):
+            self.assertNotIn(name, config)
+        self.assertNotIn("HKCU\\\\Console", config)
 
     def test_script_does_not_replace_desktop_or_restart_explorer(self):
         lowered = self.engine.lower()
