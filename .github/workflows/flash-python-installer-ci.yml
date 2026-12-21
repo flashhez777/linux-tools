@@ -19,10 +19,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Parse embedded worker with Windows PowerShell 5.1
+      - name: Test batch extraction and parse embedded worker with Windows PowerShell 5.1
         shell: powershell
         run: |
-          $path = "FLASH_Python_Installer.bat"
+          $path = (Resolve-Path "FLASH_Python_Installer.bat").Path
           $lines = Get-Content -LiteralPath $path
           $marker = "# FLASH_POWERSHELL_WORKER"
           $markerIndex = [Array]::IndexOf($lines, $marker)
@@ -30,8 +30,28 @@ jobs:
             throw "Embedded PowerShell worker marker is missing."
           }
 
-          $workerLines = $lines[($markerIndex + 1)..($lines.Length - 1)]
-          $worker = $workerLines -join [Environment]::NewLine
+          $markerLineNumber = $markerIndex + 1
+          $command = 'more +' + $markerLineNumber + ' "' + $path + '"'
+          $extractedLines = @(& $env:ComSpec /d /c $command)
+          if ($LASTEXITCODE -ne 0 -or $extractedLines.Count -eq 0) {
+            throw "The batch file could not extract its embedded PowerShell worker."
+          }
+
+          if ($extractedLines[0].Trim() -eq $marker) {
+            if ($extractedLines.Count -eq 1) {
+              throw "The batch extractor returned only its marker."
+            }
+            $extractedLines = $extractedLines[1..($extractedLines.Count - 1)]
+          }
+
+          $firstCodeLine = $extractedLines |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+            Select-Object -First 1
+          if ($firstCodeLine -notmatch '^\$ErrorActionPreference') {
+            throw ("Batch extraction began in the wrong place. First code line: {0}" -f $firstCodeLine)
+          }
+
+          $worker = $extractedLines -join [Environment]::NewLine
           $tokens = $null
           $parseErrors = $null
           [System.Management.Automation.Language.Parser]::ParseInput(
@@ -47,4 +67,4 @@ jobs:
             exit 1
           }
 
-          Write-Host "Embedded PowerShell worker parsed successfully."
+          Write-Host "Batch extraction and embedded PowerShell syntax checks passed."
