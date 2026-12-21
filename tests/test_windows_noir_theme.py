@@ -51,6 +51,12 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("0x031A", self.engine)
         self.assertIn("EnableTransparency", self.engine)
 
+    def test_generic_object_list_is_materialized_without_array_subexpression(self):
+        configuration = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
+        configuration = configuration.split("function Restore-RegistrySnapshot {", 1)[0]
+        self.assertIn("RegistryChanges = $changes.ToArray()", configuration)
+        self.assertNotIn("RegistryChanges = @($changes)", configuration)
+
     def test_theme_snapshot_restores_only_owned_values_and_migrates_v1(self):
         self.assertIn("active-backup.json", self.engine)
         self.assertIn("GetValueKind", self.engine)
