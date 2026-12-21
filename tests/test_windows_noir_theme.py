@@ -101,14 +101,12 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("Segoe UI", self.engine)
         self.assertIn("InstalledFontCollection", self.engine)
 
-    def test_noir_surfaces_are_pitch_black_with_aveyo_interaction_accents(self):
+    def test_noir_surfaces_are_strict_black_and_white_without_gray_accents(self):
         palette = self.engine.split("$systemColors = [ordered]@{", 1)[1]
         palette = palette.split("\n    }", 1)[0]
         values = set(re.findall(r"= '([0-9 ]+)'", palette))
         self.assertTrue(values)
-        self.assertLessEqual(values, {
-            "0 0 0", "255 255 255", "84 86 88", "144 146 148", "204 206 208"
-        })
+        self.assertLessEqual(values, {"0 0 0", "255 255 255"})
         for key in ("Background", "Window", "Menu", "BtnFace", "AppWorkspace",
                     "ActiveTitle", "InactiveTitle", "WindowFrame", "ActiveBorder",
                     "InactiveBorder", "InfoWindow", "MenuBar"):
@@ -116,9 +114,12 @@ class WindowsNoirThemeTests(unittest.TestCase):
         for key in ("WindowText", "MenuText", "TitleText", "BtnText",
                     "InactiveTitleText", "InfoText"):
             self.assertRegex(palette, rf"{key} = '255 255 255'")
-        self.assertRegex(palette, r"Hilight = '84 86 88'")
-        self.assertRegex(palette, r"HotTrackingColor = '144 146 148'")
-        self.assertRegex(palette, r"MenuHilight = '204 206 208'")
+        self.assertRegex(palette, r"Hilight = '0 0 0'")
+        self.assertRegex(palette, r"HotTrackingColor = '255 255 255'")
+        self.assertRegex(palette, r"MenuHilight = '0 0 0'")
+        self.assertNotIn("84 86 88", palette)
+        self.assertNotIn("144 146 148", palette)
+        self.assertNotIn("204 206 208", palette)
         self.assertIn("$accentColor = -16777216", self.engine)
         self.assertIn("$inactiveAccentColor = -16777216", self.engine)
 
@@ -135,12 +136,33 @@ class WindowsNoirThemeTests(unittest.TestCase):
         palette = self.engine.split("$accentPalette = [byte[]]@(", 1)[1].split(")", 1)[0]
         palette_values = [int(value, 16) for value in re.findall(r"0x([0-9A-Fa-f]{2})", palette)]
         self.assertEqual(palette_values, [
-            0xB0, 0xB2, 0xB4, 0xFF, 0xCC, 0xCE, 0xD0, 0xFF,
-            0x00, 0x00, 0x00, 0xFF, 0x90, 0x92, 0x94, 0xFF,
+            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+            0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
             0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF,
             0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF,
         ])
         self.assertIn("ColorTable", self.engine)
+
+
+    def test_accent_palette_has_no_gray_bytes_and_keeps_all_shell_surfaces_black(self):
+        palette = self.engine.split("$accentPalette = [byte[]]@(", 1)[1]
+        palette = palette.split(")", 1)[0]
+        values = [int(value, 16) for value in re.findall(r"0x([0-9A-Fa-f]{2})", palette)]
+        self.assertEqual(len(values), 32)
+        expected = [
+            0xFF, 0xFF, 0xFF, 0xFF,  # White hover
+            0xFF, 0xFF, 0xFF, 0xFF,  # White accent
+            0x00, 0x00, 0x00, 0xFF,  # Black active titlebar/border
+            0xFF, 0xFF, 0xFF, 0xFF,  # White Settings icons
+            0x00, 0x00, 0x00, 0xFF,  # Black Start/Action Center
+            0x00, 0x00, 0x00, 0xFF,  # Black taskbar foreground
+            0x00, 0x00, 0x00, 0xFF,  # Black taskbar background
+            0x00, 0x00, 0x00, 0xFF,  # Black unused slot
+        ]
+        self.assertEqual(values, expected)
+        self.assertNotIn("0x90, 0x92, 0x94", palette)
+        self.assertNotIn("0xB0, 0xB2, 0xB4", palette)
+        self.assertNotIn("0xCC, 0xCE, 0xD0", palette)
 
     def test_aveyo_logon_and_secure_desktop_backgrounds_are_black(self):
         for name in ("DisableAcrylicBackgroundOnLogon", "DisableLogonBackgroundImage",
