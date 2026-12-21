@@ -591,10 +591,16 @@ function Restore-RegistrySnapshot {
 
 function Send-ThemeChange {
     $result = [IntPtr]::Zero
-    # WM_SETTINGCHANGE / ImmersiveColorSet. This notifies Explorer; it does not
-    # terminate or forcibly restart the user's shell process.
+    $broadcast = [IntPtr]0xffff
+
+    # Broadcast the color-table and immersive-theme changes, then notify top-level
+    # windows that their non-client/theme metrics may need to be repainted.
     [void][FlashNoir.Native]::SendMessageTimeout(
-        [IntPtr]0xffff, 0x001A, [IntPtr]::Zero, 'ImmersiveColorSet', 0x0002, 3000, [ref]$result)
+        $broadcast, 0x001A, [IntPtr]::Zero, 'Control Panel\Colors', 0x0002, 3000, [ref]$result)
+    [void][FlashNoir.Native]::SendMessageTimeout(
+        $broadcast, 0x001A, [IntPtr]::Zero, 'ImmersiveColorSet', 0x0002, 3000, [ref]$result)
+    [void][FlashNoir.Native]::SendMessageTimeout(
+        $broadcast, 0x031A, [IntPtr]::Zero, $null, 0x0002, 3000, [ref]$result)
 }
 
 function Restore-Backup {
@@ -661,11 +667,22 @@ function Save-ThemeBackup {
         }
 
         $backup.RegistryValues = @($backup.RegistryValues) + @($additionalSnapshots.ToArray())
-        if ($null -eq $backup.PSObject.Properties['SystemColors']) {
+        $systemColorsProperty = $backup.PSObject.Properties['SystemColors']
+        if ($null -eq $systemColorsProperty) {
             $backup | Add-Member -MemberType NoteProperty -Name SystemColors -Value $systemColorSnapshot
         }
-        if ($null -eq $backup.PSObject.Properties['NonClientFonts'] -and $null -ne $FontSnapshot) {
-            $backup | Add-Member -MemberType NoteProperty -Name NonClientFonts -Value $FontSnapshot
+        elseif ($null -eq $backup.SystemColors) {
+            $backup.SystemColors = $systemColorSnapshot
+        }
+
+        $nonClientFontsProperty = $backup.PSObject.Properties['NonClientFonts']
+        if ($null -ne $FontSnapshot -and ($null -eq $nonClientFontsProperty -or $null -eq $backup.NonClientFonts)) {
+            if ($null -eq $nonClientFontsProperty) {
+                $backup | Add-Member -MemberType NoteProperty -Name NonClientFonts -Value $FontSnapshot
+            }
+            else {
+                $backup.NonClientFonts = $FontSnapshot
+            }
         }
         $backup.Version = 2
         Write-Host '[INFO] Existing FLASH Noir restore point was safely upgraded with newly managed settings.'
