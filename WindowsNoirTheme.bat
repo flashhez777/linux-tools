@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 
-title FLASH Noir OLED - Full Window Appearance
+title FLASH Noir - Pitch Black OLED Theme
 
 set "ENGINE=%~dp0WindowsNoirTheme.ps1"
 if not exist "%ENGINE%" (

@@ -1,8 +1,9 @@
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-BAT = ROOT / "Set-Shell-Color1F-SegoeUI.bat"
+BAT = ROOT / "WindowsNoirTheme.bat"
 ENGINE = ROOT / "WindowsNoirTheme.ps1"
 
 
@@ -16,6 +17,9 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("[switch]$ValidateOnly", self.engine)
         self.assertIn("if ($ValidateOnly)", self.engine)
         self.assertIn("Get-ConfigurationChanges", self.engine)
+
+    def test_legacy_launcher_name_is_removed(self):
+        self.assertFalse((ROOT / "Set-Shell-Color1F-SegoeUI.bat").exists())
 
     def test_batch_runs_adjacent_engine_and_supports_restore(self):
         self.assertIn("%~dp0WindowsNoirTheme.ps1", self.bat)
@@ -91,7 +95,23 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("Segoe UI", self.engine)
         self.assertIn("InstalledFontCollection", self.engine)
 
-    def test_console_theme_is_grayscale_black_on_white(self):
+    def test_noir_surfaces_are_absolute_black_with_white_text(self):
+        palette = self.engine.split("$systemColors = [ordered]@{", 1)[1]
+        palette = palette.split("\n    }", 1)[0]
+        values = set(re.findall(r"= '([0-9 ]+)'", palette))
+        self.assertTrue(values)
+        self.assertLessEqual(values, {"0 0 0", "255 255 255"})
+        for key in ("Background", "Window", "Menu", "BtnFace", "AppWorkspace",
+                    "ActiveTitle", "InactiveTitle", "WindowFrame", "ActiveBorder",
+                    "InactiveBorder", "InfoWindow", "MenuHilight", "MenuBar"):
+            self.assertRegex(palette, rf"{key} = '0 0 0'")
+        for key in ("WindowText", "MenuText", "TitleText", "BtnText", "GrayText",
+                    "InactiveTitleText", "InfoText", "HotTrackingColor"):
+            self.assertRegex(palette, rf"{key} = '255 255 255'")
+        self.assertIn("$accentColor = -16777216", self.engine)
+        self.assertIn("$inactiveAccentColor = -16777216", self.engine)
+
+    def test_console_theme_is_strict_black_and_white(self):
         self.assertIn("ScreenColors", self.engine)
         self.assertIn("PopupColors", self.engine)
         self.assertIn("Cascadia Mono", self.engine)
@@ -99,6 +119,8 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("ColorTable", self.engine)
         self.assertIn("0x0F", self.engine)
         self.assertIn("0xF0", self.engine)
+        self.assertIn("$paletteValue = if ($index -eq 0) { 0x000000 } else { 0xFFFFFF }", self.engine)
+        self.assertNotIn("$index * 0x111111", self.engine)
 
     def test_script_does_not_replace_desktop_or_restart_explorer(self):
         lowered = self.engine.lower()

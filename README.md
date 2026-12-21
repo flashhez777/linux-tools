@@ -326,57 +326,58 @@ These files are kept for inclusion in a separately maintained AME Wizard `.apbx`
 
 **Credit / acknowledgement:** VAIN_OEM — **Piotrek** and **Flash (flashhez)**.
 
-## FLASH Noir OLED full-window theme
+## FLASH Noir OLED pitch-black full-window theme
 
-Set-Shell-Color1F-SegoeUI.bat retains its historical filename for compatibility. It launches WindowsNoirTheme.ps1, which applies a reversible FLASH Noir OLED-black appearance preset to the signed-in Windows user.
+`WindowsNoirTheme.bat` retains its historical filename for compatibility. It launches `WindowsNoirTheme.ps1` and applies a reversible FLASH Noir **absolute-black OLED** appearance preset to the signed-in Windows user.
 
 ### Apply and restore
 
-Run Set-Shell-Color1F-SegoeUI.bat from the Windows account whose appearance should change. Administrator elevation is not required.
+Run `WindowsNoirTheme.bat` from the Windows account whose appearance should change. Administrator elevation is not required.
 
-To restore the saved settings, run:
+To restore the saved settings:
 
 ~~~bat
-Set-Shell-Color1F-SegoeUI.bat RESTORE
+WindowsNoirTheme.bat RESTORE
 ~~~
 
 The original values are saved at:
 
-%LOCALAPPDATA%\FLASH\WindowsNoir\active-backup.json
+`%LOCALAPPDATA%\FLASH\WindowsNoir\active-backup.json`
 
-After a successful restore, the snapshot is retained in the same folder with a restored- filename. Existing version 1 snapshots are upgraded in place: their original values are retained, and the newly managed color values plus the live system color table are added before the updated theme is applied.
+Existing version 1 and version 2 restore points remain supported. New settings are added without replacing the original captured values.
 
-### What changes
+### Absolute-black appearance
 
-- **Windows app and shell surfaces:** enables Windows dark mode for apps and system surfaces, including Start, taskbar, Settings and File Explorer where supported. Transparency is disabled for a more consistent opaque OLED-black base.
-- **Window frames:** applies a restrained near-black graphite accent to active and inactive title bars and supported window borders.
-- **Classic desktop UI:** sets and live-applies a coordinated system-color palette for supported Win32 windows, menus, buttons, dialogs, tooltips, selection highlights and disabled text. Backgrounds are true black or near-black; text is soft white; controls, separators and selections use carefully differentiated graphite grays.
-- **Windows typography:** uses the installed Segoe UI Variable family when available, with Segoe UI as the fallback, through the documented non-client metrics API. If neither is detected or Windows refuses the update, the current font is preserved.
-- **Console windows:** applies a 16-step grayscale palette to the per-user Console Host defaults and existing CMD / Windows PowerShell / PowerShell console profiles. The target is black background with bright white text; popup attributes are reversed for readable selection. Console text prefers Cascadia Mono, with Consolas as the fallback.
+- **Surface colors:** every managed classic Windows system surface is either pure black (`RGB 0,0,0` / `#000000`) or pure white (`RGB 255,255,255` / `#FFFFFF`). There are no charcoal, graphite, silver or intermediate-gray palette values.
+- **Window frames:** active and inactive DWM accents, title bars, borders and frame colors are pure black.
+- **Menus and controls:** menu, menu bar, window, dialog, button, tooltip and information-window backgrounds are pure black. Selection backgrounds stay black as well.
+- **Text and glyphs:** menu, window, title, button, informational, disabled and hot-tracking text use pure white for contrast.
+- **Console:** the 16-entry Console Host palette is strictly two-color: slot 0 is black and slots 1–15 are white. The default screen uses white text on a black background; popup attributes use the inverse black-on-white combination. No grayscale ramp is generated.
+- **Windows app/system mode:** enables built-in dark mode and disables transparency. The app/system mode setting is retained because many modern Windows surfaces use their own dark rendering instead of classic Win32 system colors.
+- **Typography:** uses Segoe UI Variable when installed, with Segoe UI as fallback, for the supported non-client font metrics. Console text prefers Cascadia Mono, then Consolas.
 
 ### Scope and limitations
 
-The launcher and engine write only to the signed-in user's profile and update the live system-color table for that user's interactive session. They do not require administrator access, replace the desktop wallpaper, alter cursor or sound schemes, change taskbar layout, patch Explorer binaries, install fonts, modify protected font files, or change machine-wide settings, drivers or services. Every managed registry value is captured before it is changed. The original live system-color values and non-client fonts are also saved. Restore reinstates values that existed, removes only values created by the preset, and removes only keys that were created by the preset and remain empty.
+The script writes only to the signed-in user's registry profile and updates that user's live classic system-color table. It snapshots all managed registry values, the original live system colors and non-client fonts before applying changes. Restore reinstates original values, removes only values created by the preset, and retains the restore snapshot as an archive.
 
-This is a broad Windows appearance preset, not a universal third-party window skin. Modern Windows apps generally follow the Windows app/system dark-mode settings; classic desktop apps can use the system-color palette. Some applications render their own controls, use embedded web content, or expose a separate theme preference, and may therefore ignore part of the Windows palette. Visual details also vary across Windows builds. A sign-out/sign-in may be needed for some surfaces to refresh. The script does not use unsupported Explorer patches, protected theme-file replacement, or a high-contrast forced-color mode.
+This preset makes the **supported classic Windows color palette strictly black-and-white**. Modern Fluent/UWP applications and third-party applications can render their own surfaces and may ignore Windows system colors; the built-in Windows dark-mode switch does not provide a universal supported override that forces every independently-rendered application to `#000000`. Those apps may need their own theme setting. A sign-out/sign-in may be needed for some Windows surfaces to refresh. The script does not use a high-contrast forced-color mode, replace protected theme files, patch Explorer binaries, or claim to skin every application.
 
 ### Tests
 
-Run the contract tests from the repository root:
+Run the contract tests:
 
 ~~~powershell
 python -m unittest discover -s tests -v
 ~~~
 
-The Windows GitHub Actions validation job parses the PowerShell scripts and runs the Python contract suite. These checks validate source contracts and syntax; actual visual behavior still requires testing on the target Windows installation.
+Windows CI parses the PowerShell engine, runs its non-mutating `-ValidateOnly` configuration smoke test, and runs the repository contract suite. These checks validate implementation and configuration generation; actual appearance still needs to be checked on the target Windows installation.
 
 ### Microsoft references
 
 - [SetSysColors function](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setsyscolors) — applies the selected system colors to the current session.
-- [GetSysColor function](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getsyscolor) — reads the current system colors for the reversible snapshot.
+- [GetSysColor function](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getsyscolor) — reads the current colors for reversible snapshots.
 - [SystemParametersInfoW and SPI_SETNONCLIENTMETRICS](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow) — updates legacy window font metrics.
-- [NONCLIENTMETRICSW structure](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-nonclientmetricsw) — documents the non-client font structures used by the script.
-- [Windows color-mode settings and related registry values](https://learn.microsoft.com/en-us/windows/apps/develop/settings/settings-common) — Windows app and system dark-mode settings.
+- [Windows color-mode settings](https://learn.microsoft.com/en-us/windows/apps/develop/settings/settings-common) — controls the built-in app and system dark-mode settings.
 
 ## FLASH custom display DPI override (70%)
 
