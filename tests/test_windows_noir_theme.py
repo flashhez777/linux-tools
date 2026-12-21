@@ -17,6 +17,8 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("[switch]$ValidateOnly", self.engine)
         self.assertIn("if ($ValidateOnly)", self.engine)
         self.assertIn("Get-ConfigurationChanges", self.engine)
+        self.assertIn("Get-RegistryPathParts -Path $change.Path", self.engine)
+        self.assertIn("$seenHives.ContainsKey($requiredHive)", self.engine)
 
     def test_legacy_launcher_name_is_removed(self):
         self.assertFalse((ROOT / "Set-Shell-Color1F-SegoeUI.bat").exists())
@@ -130,6 +132,14 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("HKU\\.DEFAULT\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", self.engine)
         self.assertIn("$accentPalette = [byte[]]@(", self.engine)
         self.assertIn("Kind = 'Binary'; Value = $accentPalette", self.engine)
+        palette = self.engine.split("$accentPalette = [byte[]]@(", 1)[1].split(")", 1)[0]
+        palette_values = [int(value, 16) for value in re.findall(r"0x([0-9A-Fa-f]{2})", palette)]
+        self.assertEqual(palette_values, [
+            0xB0, 0xB2, 0xB4, 0xFF, 0xCC, 0xCE, 0xD0, 0xFF,
+            0x00, 0x00, 0x00, 0xFF, 0x90, 0x92, 0x94, 0xFF,
+            0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF,
+            0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF,
+        ])
         self.assertIn("ColorTable", self.engine)
 
     def test_aveyo_logon_and_secure_desktop_backgrounds_are_black(self):
