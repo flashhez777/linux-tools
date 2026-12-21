@@ -7,9 +7,11 @@
     Applies Windows 10/11 privacy policies for diagnostic data, CEIP/SQM,
     application compatibility, feedback, advertising ID, activity history,
     input personalization, location, Windows Spotlight, consumer suggestions,
-    settings/clipboard sync, connected-device experiences, Windows Search, and
-    Windows Error Reporting. It also configures Microsoft Edge tracking and
-    browser diagnostic-data policies.
+    settings/clipboard sync, connected-device experiences, Windows Search indexing,
+    and Windows Error Reporting. It also configures Microsoft Edge tracking and
+    browser diagnostic-data policies. The local Search index is deleted after
+    WSearch is verified stopped; protected Windows Search executables and DLLs
+    are retained for servicing and system integrity.
 
     Windows Enterprise and Education editions support AllowTelemetry=0
     (diagnostic data off). Other client editions are configured to Required
@@ -307,7 +309,7 @@ try {
         [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'DoNotTrack'; Value = 1 }
     )
 
-    Write-Host '[1/3] Applying diagnostic and privacy policies...' -ForegroundColor Cyan
+    Write-Host '[1/4] Applying diagnostic and privacy policies...' -ForegroundColor Cyan
     foreach ($item in $registryPlan) {
         $target = '{0}\{1}' -f $item.Path, $item.Name
         if ($PSCmdlet.ShouldProcess($target, "Set DWORD to $($item.Value)")) {
@@ -323,8 +325,18 @@ try {
     }
 
     Write-Host ''
-    Write-Host '[2/3] Disabling Windows telemetry and error-reporting services...' -ForegroundColor Cyan
-    $serviceNames = @('DiagTrack', 'WerSvc', 'CDPSvc', 'lfsvc')
+    Write-Host '[2/4] Disabling Windows telemetry, search indexing, and diagnostic collector services...' -ForegroundColor Cyan
+    # Search indexing and optional diagnostic collector services.
+    $serviceNames = @(
+        'DiagTrack',
+        'WerSvc',
+        'CDPSvc',
+        'lfsvc',
+        'WSearch',
+        'diagnosticshub.standardcollector.service',
+        'diagsvc',
+        'wercplsupport'
+    )
     if (-not $managedDevice) { $serviceNames += 'dmwappushservice' }
 
     foreach ($serviceName in $serviceNames) {
@@ -357,7 +369,7 @@ try {
     }
 
     Write-Host ''
-    Write-Host '[3/3] Disabling optional telemetry and feedback scheduled tasks...' -ForegroundColor Cyan
+    Write-Host '[3/4] Disabling optional telemetry, feedback, and Search tasks...' -ForegroundColor Cyan
     $taskDefinitions = @(
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'Microsoft Compatibility Appraiser' },
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'ProgramDataUpdater' },
@@ -405,6 +417,83 @@ try {
         }
     }
 
+    # Disable all scheduled tasks that belong to Windows Search's own task folders.
+    # This avoids hard-coding task names that differ between Windows builds.
+    try {
+        $searchTasks = @(Get-ScheduledTask -ErrorAction Stop |
+            Where-Object {
+                $_.TaskPath -match '\\Microsoft\\Windows\\(Windows )?Search\\'
+            })
+
+        foreach ($searchTask in $searchTasks) {
+            $searchTaskLabel = '{0}{1}' -f $searchTask.TaskPath, $searchTask.TaskName
+            try {
+                if ([string]$searchTask.State -eq 'Disabled') {
+                    Write-Host ("[OK] Already disabled Search task: {0}" -f $searchTaskLabel) -ForegroundColor DarkGray
+                    continue
+                }
+
+                if ($PSCmdlet.ShouldProcess($searchTaskLabel, 'Disable Windows Search scheduled task')) {
+                    Disable-ScheduledTask -InputObject $searchTask -ErrorAction Stop | Out-Null
+                    $verifiedSearchTask = Get-ScheduledTask -TaskPath $searchTask.TaskPath -TaskName $searchTask.TaskName -ErrorAction Stop
+                    if ([string]$verifiedSearchTask.State -ne 'Disabled') {
+                        throw 'Search scheduled-task verification failed.'
+                    }
+                    $script:ChangeCount++
+                    Write-Host ("[OK] Disabled Search task: {0}" -f $searchTaskLabel) -ForegroundColor Green
+                }
+            }
+            catch {
+                Write-ChangeWarning -Target $searchTaskLabel -Message $_.Exception.Message
+            }
+        }
+        if ($searchTasks.Count -eq 0) {
+            Write-Host '[SKIP] No Windows Search-folder scheduled tasks were registered.' -ForegroundColor DarkGray
+        }
+    }
+    catch {
+        Write-ChangeWarning -Target 'Windows Search scheduled tasks' -Message $_.Exception.Message
+    }
+
+    Write-Host ''
+    Write-Host '[4/4] Removing the local Windows Search index database...' -ForegroundColor Cyan
+    try {
+        $searchService = Get-CimInstance -ClassName Win32_Service -Filter "Name='WSearch'" -ErrorAction SilentlyContinue
+        if ($null -eq $searchService) {
+            Write-Host '[SKIP] Windows Search service is not present.' -ForegroundColor DarkGray
+        }
+        elseif ([string]$searchService.StartMode -ne 'Disabled' -or [string]$searchService.State -eq 'Running') {
+            Write-ChangeWarning -Target 'Search index data directory' -Message 'The WSearch service is not confirmed stopped and disabled; index files were left untouched.'
+        }
+        else {
+            $searchIndexDirectory = Join-Path $env:ProgramData 'Microsoft\Search\Data\Applications\Windows'
+            if (-not (Test-Path -LiteralPath $searchIndexDirectory -PathType Container)) {
+                Write-Host '[SKIP] No local Windows Search index directory was found.' -ForegroundColor DarkGray
+            }
+            else {
+                $indexItems = @(Get-ChildItem -LiteralPath $searchIndexDirectory -Force -ErrorAction Stop)
+                foreach ($indexItem in $indexItems) {
+                    if ($PSCmdlet.ShouldProcess($indexItem.FullName, 'Delete local Windows Search index data (no backup)')) {
+                        Remove-Item -LiteralPath $indexItem.FullName -Recurse -Force -ErrorAction Stop
+                        $script:ChangeCount++
+                        Write-Host ("[OK] Removed local Search index data: {0}" -f $indexItem.Name) -ForegroundColor Green
+                    }
+                }
+
+                $remainingIndexItems = @(Get-ChildItem -LiteralPath $searchIndexDirectory -Force -ErrorAction Stop)
+                if ($remainingIndexItems.Count -gt 0) {
+                    Write-ChangeWarning -Target 'Search index data directory' -Message ("{0} item(s) remain; access may be restricted." -f $remainingIndexItems.Count)
+                }
+                else {
+                    Write-Host '[OK] Local Windows Search index directory is empty.' -ForegroundColor Green
+                }
+            }
+        }
+    }
+    catch {
+        Write-ChangeWarning -Target 'Search index data directory' -Message $_.Exception.Message
+    }
+
     Write-Host ''
     Write-Host '============================================================' -ForegroundColor Cyan
     Write-Host ("Completed. Successful changes: {0}; warnings: {1}" -f $script:ChangeCount, $script:WarningCount)
@@ -413,7 +502,9 @@ try {
     }
     Write-Host 'No backup, restore point, log file, or rollback state was created.'
     Write-Host 'Windows Update, Defender, Firewall, Store, activation and core networking remain enabled.'
-    Write-Host 'Location, cross-device sync, clipboard history/roaming, Spotlight and Search web suggestions are restricted.'
+    Write-Host 'Location, cross-device sync, clipboard history/roaming and Spotlight are restricted.'
+    Write-Host 'Windows Search indexing service is disabled; the local index database was cleared when access allowed.'
+    Write-Host 'Protected Search executables and System32 libraries were left intact for Windows servicing and OS integrity.'
     Write-Host 'Device identifiers were not spoofed; browser fingerprinting cannot be completely eliminated by Windows policies.'
     Write-Host 'Restart Windows to reload all applicable policies.'
     Write-Host 'Previously uploaded Microsoft diagnostic data is not removed by this script.'
