@@ -348,12 +348,12 @@ The version 3 restore point records the original value, registry type, key-exist
 
 ### Pitch-black shell palette
 
-This implementation follows the current AveYo “. Pitch Black Theme.reg” approach for the Windows shell surfaces:
+This implementation uses the uploaded AveYo “. Pitch Black Theme.reg” as its shell-layout reference, but removes its gray accent values to produce a strict black-and-white Explorer and shell palette:
 
 - **Taskbar, Start menu and Action Center:** Explorer AccentPalette entries for the Start/Action Center background and taskbar front/background are pure black (#000000).
 - **Window frames and title bars:** AccentColorMenu, StartColorMenu, active DWM accent and inactive DWM accent are opaque black (0xFF000000).
 - **App and system theme:** dark mode enabled, accent-color prevalence enabled, transparency and blur disabled.
-- **Interaction accents:** AveYo's restrained gray accent slots are retained for hover, accent and Settings glyphs. The classic interaction colors are Hilight = 84 86 88, HotTrackingColor = 144 146 148 and MenuHilight = 204 206 208. These are interaction/selection accents, not gray window or shell backgrounds.
+- **No gray accent palette:** every gray in the uploaded AveYo preset is removed. Hover, accent and Settings glyph slots are white; title bars, selections, taskbar, Start, Action Center and all managed window backgrounds are pure black. Classic Hilight and MenuHilight are black, and HotTrackingColor is white. In particular, the screenshot's #909294 / RGB 144,146,148 color is no longer written anywhere in the FLASH Noir palette.
 - **Classic Win32 surfaces:** windows, menus, button faces, borders, title bars, information panes and other managed backgrounds are pitch black. Text remains white.
 - **Logon and secure desktop:** system Winlogon background is set to 0 0 0; acrylic and the logon background image are disabled; the Personalization policy sets the Ctrl+Alt+Del background and accent to #000000.
 - **System profile:** corresponding Explorer accent, DWM, dark-mode and classic color settings are also applied to HKEY_USERS\.DEFAULT so the shell preset covers the system sign-in context as in AveYo's preset.
