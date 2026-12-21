@@ -316,53 +316,72 @@ The audit is **read-only with respect to Windows configuration**: it does not ch
 - [AppLocker DLL rules](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/applocker/dll-rules-in-applocker) — DLL allow-rule requirements and performance warning.
 - [AppLocker rule collections](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/windows-defender-application-control/applocker/understanding-applocker-rule-collections) — compatibility implications of DLL blocking.
 
-## Windows telemetry and privacy controls
+## Windows telemetry, tracking and privacy hardening
 
-`Disable-Windows-Telemetry.ps1` applies Windows 10/11 privacy and diagnostic-data policies, disables Connected User Experiences and Telemetry (`DiagTrack`) and Windows Error Reporting (`WerSvc`), and turns off selected optional diagnostics and feedback tasks.
+`Disable-Windows-Telemetry.ps1` is the repository's maximum supported Windows 10/11 privacy-hardening profile. It applies system policies, disables selected telemetry and optional tracking services/tasks, restricts location and cross-device data flows, and configures Microsoft Edge's privacy policies.
 
 ### What it configures
 
-- Windows Diagnostic Data policy: `AllowTelemetry=0` on supported Enterprise/Education editions; `AllowTelemetry=1` (Required diagnostic data) on other client editions, including Home and Pro.
-- Customer Experience Improvement Program (CEIP/SQM), Application Impact Telemetry (AIT), and compatibility inventory.
-- Feedback notifications, optional diagnostic log/dump collection, and Windows Error Reporting uploads.
-- Advertising ID, tailored experiences, activity-history upload, app diagnostic-info access, typing/inking personalization, and Start app-launch tracking.
-- Selected Application Experience, CEIP, Disk Diagnostic, Feedback, and Windows Error Reporting scheduled tasks.
-- `DiagTrack` and `WerSvc` services.
+- **Windows diagnostics:** edition-aware `AllowTelemetry`; CEIP/SQM, Application Impact Telemetry, compatibility inventory, device-name disclosure, optional diagnostic logs/dumps, feedback prompts, and Windows Error Reporting upload/consent.
+- **Telemetry services and tasks:** disables `DiagTrack`, `WerSvc`, Connected Devices Platform (`CDPSvc`), and Geolocation (`lfsvc`) where present; disables Application Experience, CEIP, Device Information/DeviceCensus, Disk Diagnostic, Feedback, Autochk proxy, and Windows Error Reporting tasks.
+- **Advertising and personalization:** disables the Windows advertising ID, tailored experiences, Start app-launch tracking, online input personalization, activity feed upload, Windows Spotlight, consumer suggestions, and cloud-optimized content.
+- **Location and Search:** turns off Windows location and the Windows Location Provider, denies Windows app access to location, disables location scripting, Cortana integration, location-aware Search, and web Search suggestions.
+- **Connected-device and cloud sync:** disables Connected Devices Platform experiences, Windows clipboard history and cross-device clipboard sync, Windows settings sync, and Messaging cloud sync.
+- **Microsoft Edge:** applies `DiagnosticData=0`, `PersonalizationReportingEnabled=0`, `TrackingPrevention=3` (Strict), disables search suggestions and Edge feedback, blocks third-party cookies, and enables the Do Not Track signal.
 
-### Important limitations and deliberate non-actions
+### Edition and browser limitations
 
-- **Windows Home/Pro cannot be forced to diagnostic-data-off through this policy.** Microsoft documents `AllowTelemetry=0` for supported Enterprise/Education/Server editions; the script sets the minimum Required level (`1`) on other client editions. This reduces optional collection but does not stop every Windows or application connection.
-- No backup, restore point, transcript, log file, or rollback state is created. Changes are applied directly and there is no automatic restore operation.
-- Data already received by Microsoft is not erased by this script. Review **Settings → Privacy & security → Diagnostics & feedback** for the diagnostic-data deletion control where available.
-- Third-party and Microsoft applications can have separate telemetry and connected-experience settings. This script does not claim to disable every application or service's data collection.
-- Windows Update, Update Orchestrator, BITS, Delivery Optimization, Microsoft Defender, Windows Firewall, Microsoft Store, licensing, and the MDM/WAP push service (`dmwappushservice`) are left intact. No hosts-file or endpoint blocks are added.
-- Disabling Windows Error Reporting prevents normal Windows crash-report submissions and can reduce diagnostic information available for troubleshooting.
-- A restart is recommended after applying the policy and service changes.
+- **Windows Enterprise and Education:** the script uses `AllowTelemetry=0` where Microsoft supports diagnostic-data-off.
+- **Windows Home and Pro:** the script uses `AllowTelemetry=1` (Required diagnostic data), the minimum supported diagnostic level on these client editions. Windows cannot be forced to the unsupported diagnostic-data-off level on Home/Pro by setting a registry value. Required diagnostic data remains.
+- Microsoft's Edge `DiagnosticData=0` policy is not supported on Windows 10. Microsoft documents separate Edge diagnostic-data handling for Windows 10 22H2+ and Windows 11 23H2+ in the European Economic Area; on unsupported configurations, the Edge setting may be ignored or the Windows diagnostic policy remains authoritative.
+- **Strict Edge tracking prevention** blocks known trackers and many additional trackers, but it does not prevent every website or first-party service from collecting data. The Do Not Track signal is a request that sites may ignore.
+- **Browser/device fingerprinting cannot completely be eliminated by Windows policies.** Websites can combine IP address, browser version, operating system, fonts, language, time zone, screen dimensions, graphics hardware, canvas/WebGL behavior, and other exposed characteristics. The script does not spoof `MachineGuid`, Windows Product ID, SMBIOS/BIOS serials, hardware UUIDs, or network MAC addresses. Arbitrarily changing identifiers can break activation, application licensing, device management, networking, or updates—and can make a configuration more unique rather than less identifiable. Use a browser designed to reduce fingerprintability (for example Tor Browser) or its built-in fingerprinting protections for browser-layer defense.
+- Other browsers and third-party applications have separate telemetry controls. The script does not rewrite every browser profile or every installed application's settings.
+
+### Functionality trade-offs and deliberate non-actions
+
+- Disabling location prevents location-aware apps, Find My Device, and automatic location-based time-zone features from working normally.
+- Disabling Connected Devices Platform, clipboard history/roaming, and settings sync affects Phone Link, Nearby Sharing, cross-device clipboard, and Windows settings synchronization.
+- Disabling Spotlight/consumer experiences removes Windows promotional recommendations and suggestions.
+- Disabling Windows Error Reporting reduces crash-report submissions and some diagnostic information available for troubleshooting.
+- The WAP push routing service (`dmwappushservice`) is disabled only when the device is not detected as domain-, Entra-, or MDM-managed. It is preserved on managed devices to avoid interfering with device-management workflows. Detection is best-effort; review the output before using this on organizational hardware.
+- Windows Update, Update Orchestrator, BITS, Delivery Optimization, Microsoft Defender, Windows Firewall, Microsoft Store, activation/licensing, and core networking remain enabled.
+- No telemetry hosts file, DNS sinkhole, or blanket firewall endpoint block is created. Microsoft uses shared service and CDN endpoints; broad blocking can break Windows Update, Defender, Store, activation, sign-in, and other essential services.
+- No backup, restore point, transcript, log file, or automatic rollback state is created. Changes are applied directly. Settings already uploaded to Microsoft or another service are not deleted.
 
 ### Apply
 
-Run the script from an elevated PowerShell session, or launch it normally and approve the UAC prompt:
+Run from an elevated PowerShell session, or launch normally and approve the UAC prompt:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Disable-Windows-Telemetry.ps1"
 ```
 
-Preview supported changes without applying them:
+Preview the supported operations without applying them:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Disable-Windows-Telemetry.ps1" -WhatIf
 ```
 
-The script supports Windows PowerShell 5.1 and PowerShell 7 on Windows. It verifies registry values, service startup/running state, and scheduled-task state after attempting each change. Missing tasks and services are skipped; unsupported or protected changes are reported as warnings.
+The script supports Windows PowerShell 5.1 and PowerShell 7 on Windows. It verifies registry values, service startup/running state, and scheduled-task state after attempting each change. Missing tasks and services are skipped; unsupported or protected changes are reported as warnings. Restart Windows after applying the settings.
 
 ### References
 
-- [privacy.sexy — Windows scripts](https://privacy.sexy/Windows/) — privacy-script catalogue and selected Windows privacy controls.
-- [privacy.sexy source — Windows collection](https://github.com/endpointlabs/privacy/blob/master/src/application/collections/windows.yaml) — upstream reference for CEIP/SQM, AIT, DiagTrack, diagnostic tasks, and Windows Error Reporting.
-- [Microsoft — Windows Privacy Compliance Guide](https://learn.microsoft.com/en-us/windows/privacy/windows-privacy-compliance-guide) — diagnostic data, tailored experiences, advertising ID, activity history, and connected experiences.
-- [Microsoft — System Policy CSP: AllowTelemetry](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system#allowtelemetry) — diagnostic-data levels and edition support.
-- [Reddit — Windows 11 telemetry discussion](https://www.reddit.com/r/Windows11/comments/1ihg7vg/) — community discussion; anecdotal reports are not a substitute for Microsoft's policy documentation.
-- [Reddit — Windows LTSC discussion of AllowTelemetry=0](https://www.reddit.com/r/WindowsLTSC/comments/1gt1hfh/) — community discussion of edition-dependent behavior.
+- [privacy.sexy — Windows scripts](https://privacy.sexy/Windows/) — source catalogue for Windows privacy and OS data-collection controls.
+- [privacy.sexy source — Windows collection](https://github.com/endpointlabs/privacy/blob/master/src/application/collections/windows.yaml) — upstream reference for CEIP/SQM, AIT, DiagTrack, Device Census, compatibility tasks, and Windows Error Reporting.
+- [Microsoft — System Policy CSP: AllowTelemetry](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system#allowtelemetry) — diagnostic-data levels, edition support, and the Required-data floor.
+- [Microsoft — Privacy Policy CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy) — advertising ID, input personalization, app location, activity feed, and cross-device clipboard policies.
+- [Microsoft — System Policy CSP: AllowLocation](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system#allowlocation) — Force Location Off policy.
+- [Microsoft — ADMX Sensors policies](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-sensors) — location and location-scripting policy mappings.
+- [Microsoft — Experience Policy CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience) — clipboard history and Windows Spotlight/consumer experience policies.
+- [Microsoft — EnableCDP policy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-grouppolicy) — cross-device experience policy.
+- [Microsoft — manage connections from Windows components to Microsoft services](https://learn.microsoft.com/en-us/windows/privacy/manage-connections-from-windows-operating-system-components-to-microsoft-services) — Windows service and settings controls, including settings sync.
+- [Microsoft Edge — Tracking prevention](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/trackingprevention) — Strict mode behavior and compatibility trade-offs.
+- [Microsoft Edge — enterprise privacy settings](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-enterprise-privacy-settings) — Edge diagnostic-data policies and EEA behavior.
+- [Microsoft Edge — PersonalizationReportingEnabled](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/personalizationreportingenabled) — controls sending browsing data for personalization.
+- [EFF — Cover Your Tracks: browser fingerprinting](https://coveryourtracks.eff.org/about) — explains fingerprint signals and why they are difficult to fully defeat.
+- [EFF — fingerprinting self-defense](https://coveryourtracks.eff.org/self-defense) — browser-level defenses and the risks of unusual custom configurations.
+- [Reddit — 2026 Windows 11 telemetry/ads/AI discussion](https://www.reddit.com/r/PowerShell/comments/1u3a043/made_a_powershell_script_that_strips_telemetry/) — community implementation example; community reports are anecdotal, not authoritative policy documentation.
 
 ## VAIN OEM apply/revert and credits
 
