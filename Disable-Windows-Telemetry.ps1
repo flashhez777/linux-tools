@@ -1,22 +1,28 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Disables optional Windows telemetry and hardens built-in privacy diagnostics.
+    Applies maximum supported Windows telemetry, tracking, connected-experience, and privacy hardening.
 
 .DESCRIPTION
-    Applies Windows 10 and Windows 11 policy settings for diagnostic data,
-    CEIP/SQM, Application Compatibility telemetry, feedback prompts, tailored
-    experiences, advertising ID, activity history, app diagnostic access,
-    handwriting/typing personalization, and Windows Error Reporting.
+    Applies Windows 10/11 privacy policies for diagnostic data, CEIP/SQM,
+    application compatibility, feedback, advertising ID, activity history,
+    input personalization, location, Windows Spotlight, consumer suggestions,
+    settings/clipboard sync, connected-device experiences, Windows Search, and
+    Windows Error Reporting. It also configures Microsoft Edge tracking and
+    browser diagnostic-data policies.
 
     Windows Enterprise and Education editions support AllowTelemetry=0
     (diagnostic data off). Other client editions are configured to Required
-    diagnostic data (AllowTelemetry=1); Windows Home/Pro cannot be forced to
-    the unsupported diagnostic-data-off level by this policy.
+    diagnostic data (AllowTelemetry=1). Required data cannot be disabled on
+    Home/Pro by this policy. No script can guarantee that all Windows services,
+    installed apps, websites, or network observers stop collecting information.
 
-    This script does not disable Windows Update, Microsoft Defender, Windows
-    Firewall, Microsoft Store, licensing, or MDM/WAP push services. It does not
-    block Microsoft endpoints or remove Windows system binaries.
+    Windows Update, Microsoft Defender, Windows Firewall, Microsoft Store,
+    activation/licensing, and core networking remain enabled. The WAP push
+    service is disabled only on devices not detected as domain/Entra/MDM managed.
+    Microsoft Edge receives strict tracker blocking and opt-out policies. No
+    endpoint-wide firewall or hosts blocking is applied because Microsoft uses
+    shared service/CDN endpoints. Hardware identifiers are not spoofed.
 
     No backup, restore point, transcript, log file, or automatic rollback file
     is created. Existing data already uploaded to Microsoft is not deleted.
@@ -87,6 +93,61 @@ function Start-ElevatedCopy {
     }
 }
 
+
+function Test-IsManagedDevice {
+    # Preserve WAP push where it may be required by domain, Entra, or MDM/Intune.
+    try {
+        $computerSystem = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+        if ([bool]$computerSystem.PartOfDomain) { return $true }
+    }
+    catch {
+        # Continue with independent enrollment checks.
+    }
+
+    $dsregCommand = Join-Path $env:WINDIR 'System32\dsregcmd.exe'
+    if (Test-Path -LiteralPath $dsregCommand -PathType Leaf) {
+        try {
+            $joinStatus = (& $dsregCommand /status 2>$null | Out-String)
+            if ($joinStatus -match '(?im)^\s*AzureAdJoined\s*:\s*YES') { return $true }
+        }
+        catch {
+            # Continue with MDM enrollment checks.
+        }
+    }
+
+    try {
+        $enrollmentRoot = 'HKLM:\SOFTWARE\Microsoft\Enrollments'
+        if (Test-Path -LiteralPath $enrollmentRoot) {
+            foreach ($enrollmentKey in @(Get-ChildItem -LiteralPath $enrollmentRoot -ErrorAction SilentlyContinue)) {
+                try {
+                    $enrollment = Get-ItemProperty -LiteralPath $enrollmentKey.PSPath -ErrorAction Stop
+                    if ([int]$enrollment.EnrollmentState -eq 1 -and
+                        -not [string]::IsNullOrWhiteSpace([string]$enrollment.ProviderID)) {
+                        return $true
+                    }
+                }
+                catch {
+                    # Some enrollment subkeys are metadata-only.
+                }
+            }
+        }
+    }
+    catch {
+        # Continue with the scheduled-task enrollment check.
+    }
+
+    try {
+        $mdmTasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue |
+            Where-Object { $_.TaskPath -like '\Microsoft\Windows\EnterpriseMgmt\*' })
+        if ($mdmTasks.Count -gt 0) { return $true }
+    }
+    catch {
+        # Inability to inspect the task store is not proof of an unmanaged device.
+    }
+
+    return $false
+}
+
 function Set-RegistryDword {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
@@ -135,6 +196,7 @@ try {
     # On Home/Pro and other client editions, use Required (1).
     $securityLevelSupported = $editionId -match '^(Enterprise|EnterpriseN|EnterpriseS|EnterpriseSN|EnterpriseG|EnterpriseEval|Education|EducationN)$'
     $telemetryLevel = if ($securityLevelSupported) { 0 } else { 1 }
+    $managedDevice = Test-IsManagedDevice
 
     Write-Host ''
     Write-Host '============================================================' -ForegroundColor Cyan
@@ -148,7 +210,14 @@ try {
     else {
         Write-Host '[INFO] Diagnostic policy: Required only (AllowTelemetry=1; minimum supported client level)' -ForegroundColor Yellow
     }
-    Write-Host '[INFO] Windows Update, Defender, Firewall, Store and MDM services are left intact.'
+    Write-Host '[INFO] Windows Update, Defender, Firewall, Store, activation and core networking remain enabled.'
+    if ($managedDevice) {
+        Write-Host '[INFO] Managed MDM device detected. The WAP push management service will be preserved.' -ForegroundColor Yellow
+    }
+    else {
+        Write-Host '[INFO] Unmanaged device detected. Optional WAP push routing will also be disabled.'
+    }
+    Write-Host '[INFO] Edge receives Strict tracking prevention and data-collection opt-outs.'
     Write-Host '[INFO] No backup, restore point or log file will be created.'
     Write-Host ''
 
@@ -188,7 +257,54 @@ try {
         [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting'; Name = 'Disabled'; Value = 1 },
         [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'; Name = 'Disabled'; Value = 1 },
         [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'; Name = 'DontSendAdditionalData'; Value = 1 },
-        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'; Name = 'LoggingDisabled'; Value = 1 }
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'; Name = 'LoggingDisabled'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\Consent'; Name = 'DefaultConsent'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\Consent'; Name = 'DefaultOverrideBehavior'; Value = 1 },
+
+        # Diagnostic-data policy mirrors used by Windows components and 32-bit apps.
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection'; Name = 'AllowTelemetry'; Value = $telemetryLevel },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Policies\DataCollection'; Name = 'AllowTelemetry'; Value = $telemetryLevel },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'AllowDeviceNameInTelemetry'; Value = 0 },
+
+        # Remove consumer experiences, Spotlight suggestions, and cloud-optimized content.
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent'; Name = 'DisableWindowsConsumerFeatures'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent'; Name = 'DisableWindowsSpotlightFeatures'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent'; Name = 'DisableCloudOptimizedContent'; Value = 1 },
+
+        # Disable system and app location access, including the Windows location provider.
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors'; Name = 'DisableLocation'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors'; Name = 'DisableWindowsLocationProvider'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors'; Name = 'DisableLocationScripting'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy'; Name = 'LetAppsAccessLocation'; Value = 2 },
+
+        # Stop cross-device discovery, activity sync, and clipboard roaming.
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'EnableCdp'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'AllowClipboardHistory'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'AllowCrossDeviceClipboard'; Value = 0 },
+
+        # Disable roaming of Windows settings to Microsoft account-linked devices.
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync'; Name = 'DisableSettingSync'; Value = 2 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SettingSync'; Name = 'DisableSettingSyncUserOverride'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKCU:\SOFTWARE\Microsoft\Messaging'; Name = 'CloudServiceSyncEnabled'; Value = 0 },
+
+        # Suppress web search suggestions and location-based Search integration.
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'; Name = 'AllowCortana'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'; Name = 'AllowSearchToUseLocation'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'; Name = 'DisableWebSearch'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'; Name = 'ConnectedSearchUseWeb'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'; Name = 'ConnectedSearchUseWebOverMeteredConnections'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'BingSearchEnabled'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'CortanaConsent'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'IsDynamicSearchBoxEnabled'; Value = 0 },
+
+        # Microsoft Edge: opt out of diagnostic/personalization collection and use Strict tracking prevention.
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'DiagnosticData'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'PersonalizationReportingEnabled'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'TrackingPrevention'; Value = 3 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'SearchSuggestEnabled'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'UserFeedbackAllowed'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'BlockThirdPartyCookies'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'DoNotTrack'; Value = 1 }
     )
 
     Write-Host '[1/3] Applying diagnostic and privacy policies...' -ForegroundColor Cyan
@@ -208,7 +324,9 @@ try {
 
     Write-Host ''
     Write-Host '[2/3] Disabling Windows telemetry and error-reporting services...' -ForegroundColor Cyan
-    $serviceNames = @('DiagTrack', 'WerSvc')
+    $serviceNames = @('DiagTrack', 'WerSvc', 'CDPSvc', 'lfsvc')
+    if (-not $managedDevice) { $serviceNames += 'dmwappushservice' }
+
     foreach ($serviceName in $serviceNames) {
         try {
             $service = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction SilentlyContinue
@@ -245,6 +363,7 @@ try {
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'ProgramDataUpdater' },
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'AitAgent' },
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'StartupAppTask' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Device Information\'; TaskName = 'Device' },
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Autochk\'; TaskName = 'Proxy' },
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Customer Experience Improvement Program\'; TaskName = 'Consolidator' },
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Customer Experience Improvement Program\'; TaskName = 'KernelCeipTask' },
@@ -292,7 +411,9 @@ try {
         Write-Host 'LIMITATION: This Windows edition retains Required diagnostic data.' -ForegroundColor Yellow
     }
     Write-Host 'No backup, restore point, log file, or rollback state was created.'
-    Write-Host 'Windows Update, Defender, Firewall, Store, and dmwappushservice were not disabled.'
+    Write-Host 'Windows Update, Defender, Firewall, Store, activation and core networking remain enabled.'
+    Write-Host 'Location, cross-device sync, clipboard history/roaming, Spotlight and Search web suggestions are restricted.'
+    Write-Host 'Device identifiers were not spoofed; browser fingerprinting cannot be completely eliminated by Windows policies.'
     Write-Host 'Restart Windows to reload all applicable policies.'
     Write-Host 'Previously uploaded Microsoft diagnostic data is not removed by this script.'
     Write-Host '============================================================' -ForegroundColor Cyan
