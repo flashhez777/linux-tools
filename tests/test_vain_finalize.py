@@ -923,7 +923,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             "3. Exit",
             "choice /c 123",
             'if /i "%VAIN_ACTION%"=="RESTORE" goto :VAIN_RESTORE',
-            "echo [18/18]",
+            "echo [19/19]",
         ):
             self.assertIn(token, self.bat)
         self.assertLess(self.bat.index(":VAIN_MENU"), self.bat.index(":VAIN_ADMIN"))
