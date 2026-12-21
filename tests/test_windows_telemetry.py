@@ -192,6 +192,11 @@ class WindowsTelemetryContractTests(unittest.TestCase):
                 self.assertNotIn(protected, hosts)
         self.assertIn("0.0.0.0", self.script)
         self.assertIn("Clear-DnsClientCache", self.script)
+        self.assertIn("$updatedContent += $remainingContent", self.script)
+        self.assertNotIn("$updatedContent += $newLine + $remainingContent", self.script)
+        self.assertIn("[regex]::Replace($remainingContent, $managedBlockPattern, '')", self.script)
+        self.assertNotIn("[regex]::Replace($remainingContent, $managedBlockPattern, '', 1)", self.script)
+
 
     def test_egress_firewall_rules_are_scoped_to_telemetry_only(self):
         for required in (
