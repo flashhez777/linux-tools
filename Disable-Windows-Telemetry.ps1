@@ -211,7 +211,7 @@ function Set-HostsTelemetryBlocklist {
     if ($beginCount -eq 1) {
         $managedBlockPattern = '(?ms)^' + [regex]::Escape($beginMarker) +
             '\r?\n.*?^' + [regex]::Escape($endMarker) + '(?:\r?\n|$)'
-        $remainingContent = [regex]::Replace($remainingContent, $managedBlockPattern, '', 1)
+        $remainingContent = [regex]::Replace($remainingContent, $managedBlockPattern, '')
     }
 
     $blockLines = New-Object 'System.Collections.Generic.List[string]'
@@ -231,7 +231,7 @@ function Set-HostsTelemetryBlocklist {
     $newLine = [System.Environment]::NewLine
     $updatedContent = ($blockLines -join $newLine) + $newLine
     if (-not [string]::IsNullOrEmpty($remainingContent)) {
-        $updatedContent += $newLine + $remainingContent
+        $updatedContent += $remainingContent
     }
 
     if ([string]::Equals($originalContent, $updatedContent, [System.StringComparison]::Ordinal)) {
