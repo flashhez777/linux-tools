@@ -298,6 +298,7 @@ try {
         [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'BingSearchEnabled'; Value = 0 },
         [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'CortanaConsent'; Value = 0 },
         [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'IsDynamicSearchBoxEnabled'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'; Name = 'SearchboxTaskbarMode'; Value = 0 },
 
         # Microsoft Edge: opt out of diagnostic/personalization collection and use Strict tracking prevention.
         [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'DiagnosticData'; Value = 0 },
@@ -308,6 +309,19 @@ try {
         [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'BlockThirdPartyCookies'; Value = 1 },
         [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; Name = 'DoNotTrack'; Value = 1 }
     )
+
+    if ([string]$os.Caption -match 'Windows 11' -and [int]$os.BuildNumber -ge 22621) {
+        # Microsoft Search policy: fully disables the Search UI entry points on Windows 11 22H2+.
+        $registryPlan += [pscustomobject]@{
+            Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'
+            Name = 'DisableSearch'
+            Value = 1
+        }
+        Write-Host '[INFO] Windows 11 Search UI disablement policy is supported on this build.'
+    }
+    else {
+        Write-Host '[INFO] Windows Search indexing will be disabled; full Search UI policy is not available on this Windows build.' -ForegroundColor Yellow
+    }
 
     Write-Host '[1/4] Applying diagnostic and privacy policies...' -ForegroundColor Cyan
     foreach ($item in $registryPlan) {
