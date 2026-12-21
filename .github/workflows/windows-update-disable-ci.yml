@@ -81,6 +81,11 @@ jobs:
             Write-Host "Parsed successfully: $file"
           }
 
+      - name: Smoke-test FLASH Noir configuration builder without changing settings
+        shell: powershell
+        run: |
+          powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\WindowsNoirTheme.ps1 -ValidateOnly
+
       - name: Run Windows tools contract tests
         shell: powershell
         run: python -m unittest discover -s tests -v
