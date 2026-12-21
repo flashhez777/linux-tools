@@ -480,9 +480,19 @@ try {
             Write-ChangeWarning -Target 'Search index data directory' -Message 'The WSearch service is not confirmed stopped and disabled; index files were left untouched.'
         }
         else {
-            # Windows 10 uses Windows.edb; Windows 11 uses Windows.db and Windows-gather.db.
-            # Associated Search transaction, checkpoint, and temporary index files are in this same directory.
-            $searchIndexDirectory = Join-Path $env:ProgramData 'Microsoft\Search\Data\Applications\Windows'
+            # Windows 10 commonly uses Windows.edb; Windows 11 uses Windows.db / Windows-gather.db.
+            # Remove the entire index subdirectory, including version-specific databases and sidecar logs.
+            # Honour a custom Windows Search DataDirectory when configured; otherwise use the default.
+            $searchDataRoot = $null
+            $searchSettings = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows Search' -Name DataDirectory -ErrorAction SilentlyContinue
+            if ($null -ne $searchSettings -and
+                -not [string]::IsNullOrWhiteSpace([string]$searchSettings.DataDirectory)) {
+                $searchDataRoot = [Environment]::ExpandEnvironmentVariables([string]$searchSettings.DataDirectory).Trim().TrimEnd('\')
+            }
+            if ([string]::IsNullOrWhiteSpace($searchDataRoot)) {
+                $searchDataRoot = Join-Path $env:ProgramData 'Microsoft\Search\Data'
+            }
+            $searchIndexDirectory = Join-Path $searchDataRoot 'Applications\Windows'
             if (-not (Test-Path -LiteralPath $searchIndexDirectory -PathType Container)) {
                 Write-Host '[SKIP] No local Windows Search index directory was found.' -ForegroundColor DarkGray
             }
