@@ -212,7 +212,7 @@ try {
     }
     Write-Host '[INFO] Windows Update, Defender, Firewall, Store, activation and core networking remain enabled.'
     if ($managedDevice) {
-        Write-Host '[INFO] Managed MDM device detected. The WAP push management service will be preserved.' -ForegroundColor Yellow
+        Write-Host '[INFO] managed MDM device detected. The WAP push management service will be preserved.' -ForegroundColor Yellow
     }
     else {
         Write-Host '[INFO] Unmanaged device detected. Optional WAP push routing will also be disabled.'
@@ -363,6 +363,7 @@ try {
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'ProgramDataUpdater' },
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'AitAgent' },
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'StartupAppTask' },
+        # DeviceCensus.exe system inventory/telemetry task.
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Device Information\'; TaskName = 'Device' },
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Autochk\'; TaskName = 'Proxy' },
         [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Customer Experience Improvement Program\'; TaskName = 'Consolidator' },
