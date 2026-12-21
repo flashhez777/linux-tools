@@ -3,7 +3,7 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-BAT = ROOT / "Set-Shell-Color1F-SegoeUI.bat"
+BAT = ROOT / "WindowsNoirTheme.bat"
 ENGINE = ROOT / "WindowsNoirTheme.ps1"
 
 
@@ -17,6 +17,9 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("[switch]$ValidateOnly", self.engine)
         self.assertIn("if ($ValidateOnly)", self.engine)
         self.assertIn("Get-ConfigurationChanges", self.engine)
+
+    def test_legacy_launcher_name_is_removed(self):
+        self.assertFalse((ROOT / "Set-Shell-Color1F-SegoeUI.bat").exists())
 
     def test_batch_runs_adjacent_engine_and_supports_restore(self):
         self.assertIn("%~dp0WindowsNoirTheme.ps1", self.bat)
