@@ -2,6 +2,7 @@ import json
 import re
 import unittest
 from pathlib import Path
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 README_FILE = ROOT / "README.md"
@@ -1037,7 +1038,7 @@ class VainFinalizeContractTests(unittest.TestCase):
             self.assertIn(token, self.bat)
         self.assertIn("'Disable-VainWindowsSearch.ps1' =", self.asset_verify)
 
-    def test_windows_search_removal_uses_dism_service_disable_and_archived_index(self):
+    def test_windows_search_media_notepad_removal_deletes_index_and_keeps_restore_data(self):
         for token in (
             "SearchEngine-Client-Package",
             "Get-WindowsOptionalFeature -Online",
@@ -1053,11 +1054,24 @@ class VainFinalizeContractTests(unittest.TestCase):
             "WasRunning",
             "DelayedAutoStart",
             "Enable-WindowsOptionalFeature -Online",
+            "WindowsMediaPlayer",
+            "Media.WindowsMediaPlayer~~~~0.0.12.0",
+            "Microsoft.ZuneMusic",
+            "Microsoft.WindowsMediaPlayer",
+            "Microsoft.WindowsNotepad",
+            "Microsoft.Windows.Notepad.System~~~~0.0.1.0",
+            "Remove-WindowsCapability -Online",
+            "Remove-AppxPackage",
+            "Add-AppxPackage -RegisterByFamilyName",
+            "AppDataBackupPath",
         ):
             self.assertIn(token, self.search)
         for protected in ("\\WindowsApps", "\\WinSxS", "\\System32\\SearchIndexer.exe"):
             self.assertNotIn(protected, self.search)
         self.assertIn("Personal libraries and user files are never deleted", self.search)
+        self.assertIn("Provisioned AppX packages are deliberately retained", self.search)
+        self.assertNotIn("Remove-AppxProvisionedPackage", self.search)
+        self.assertNotIn("SearchDataBackupPath", self.search)
 
     def test_windows_search_state_is_included_in_apply_and_restore_menu(self):
         self.assertIn('set "SEARCH_HELPER=%ASSET_DIR%\\Disable-VainWindowsSearch.ps1"', self.bat)
@@ -1104,6 +1118,19 @@ class VainFinalizeContractTests(unittest.TestCase):
         svg_text = svg_path.read_text(encoding="utf-8")
         for color in ("#080d1b", "#6ee7f9", "#8b9bff", "#d18cff"):
             self.assertIn(color, svg_text)
+
+
+    def test_readme_relative_links_resolve_and_has_no_unescaped_html_placeholders(self):
+        for target in re.findall(r"\\]\\(([^)]+)\\)", self.readme):
+            if target.lower().startswith(("http://","https://","mailto:","#")):
+                continue
+            local_path = unquote(target.split("#",1)[0])
+            if local_path:
+                self.assertTrue((ROOT / local_path).exists(), f"Broken README link: {target}")
+        self.assertNotRegex(self.readme, r"<(?:service|file|new-guid)>")
+        self.assertIn("assets/flash-windows-tools-banner.svg", self.readme)
+        self.assertIn("Documentation and fork maintenance", self.readme)
+
 
 if __name__ == "__main__":
     unittest.main()
