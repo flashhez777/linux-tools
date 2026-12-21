@@ -1,32 +1,39 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-  Applies Windows 10/11 privacy policies and disables common optional telemetry tasks.
+    Disables optional Windows telemetry and hardens built-in privacy diagnostics.
 
 .DESCRIPTION
-  This script minimizes Windows diagnostic/feedback collection. It does not claim
-  to eliminate every data exchange: Windows Home/Pro continue sending required
-  diagnostic data, and Microsoft/third-party apps can have separate telemetry.
+    Applies Windows 10 and Windows 11 policy settings for diagnostic data,
+    CEIP/SQM, Application Compatibility telemetry, feedback prompts, tailored
+    experiences, advertising ID, activity history, app diagnostic access,
+    handwriting/typing personalization, and Windows Error Reporting.
 
-  A dated backup of all modified registry values, service states, and scheduled-task
-  states is saved under %ProgramData%\WinTelemetryPrivacy. Use -RestoreFrom with the
-  generated state.json file to revert the changes made by this script.
+    Windows Enterprise and Education editions support AllowTelemetry=0
+    (diagnostic data off). Other client editions are configured to Required
+    diagnostic data (AllowTelemetry=1); Windows Home/Pro cannot be forced to
+    the unsupported diagnostic-data-off level by this policy.
+
+    This script does not disable Windows Update, Microsoft Defender, Windows
+    Firewall, Microsoft Store, licensing, or MDM/WAP push services. It does not
+    block Microsoft endpoints or remove Windows system binaries.
+
+    No backup, restore point, transcript, log file, or automatic rollback file
+    is created. Existing data already uploaded to Microsoft is not deleted.
 
 .NOTES
-  Run in an elevated PowerShell session. Windows PowerShell 5.1 and PowerShell 7
-  on Windows are supported. A restart is recommended after applying the settings.
+    Run elevated. Supports Windows PowerShell 5.1 and PowerShell 7 on Windows.
+    Restart Windows after applying the settings.
 #>
 
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
-param(
-    [switch]$NoRestorePoint,
-    [switch]$DisableDmwappushService,
-    [switch]$KeepErrorReporting,
-    [string]$RestoreFrom
-)
+param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+$script:ChangeCount = 0
+$script:WarningCount = 0
 
 function Test-IsAdministrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -39,75 +46,44 @@ function Start-ElevatedCopy {
         throw 'Save this script as a .ps1 file before running it.'
     }
 
-    $powerShellExe = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
-        $nativePowerShell = Join-Path $env:WINDIR 'Sysnative\WindowsPowerShell\v1.0\powershell.exe'
-        if (Test-Path -LiteralPath $nativePowerShell) { $powerShellExe = $nativePowerShell }
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        $powerShellExe = Join-Path $PSHOME 'pwsh.exe'
     }
-    if (-not (Test-Path -LiteralPath $powerShellExe)) {
-        throw 'Windows PowerShell 5.1 could not be located for the elevated process.'
-    }
-
-    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath))
-    if ($NoRestorePoint) { $arguments += '-NoRestorePoint' }
-    if ($DisableDmwappushService) { $arguments += '-DisableDmwappushService' }
-    if ($KeepErrorReporting) { $arguments += '-KeepErrorReporting' }
-    if ($RestoreFrom) { $arguments += @('-RestoreFrom', ('"{0}"' -f $RestoreFrom)) }
-    if ($WhatIfPreference) { $arguments += '-WhatIf' }
-    if ($PSBoundParameters.ContainsKey('Confirm')) { $arguments += '-Confirm' }
-
-    Start-Process -FilePath $powerShellExe -Verb RunAs -ArgumentList ($arguments -join ' ')
-}
-
-function Write-Log {
-    param([Parameter(Mandatory = $true)][string]$Message)
-    $line = '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
-    Write-Host $line
-    if ($script:LogFile) {
-        Add-Content -LiteralPath $script:LogFile -Value $line -Encoding UTF8
-    }
-}
-
-function Get-RegistryRootAndSubPath {
-    param([Parameter(Mandatory = $true)][string]$Path)
-    if ($Path.StartsWith('HKLM:\', [StringComparison]::OrdinalIgnoreCase)) {
-        return [pscustomobject]@{ Root = [Microsoft.Win32.Registry]::LocalMachine; SubPath = $Path.Substring(6) }
-    }
-    if ($Path.StartsWith('HKCU:\', [StringComparison]::OrdinalIgnoreCase)) {
-        return [pscustomobject]@{ Root = [Microsoft.Win32.Registry]::CurrentUser; SubPath = $Path.Substring(6) }
-    }
-    throw "Unsupported registry path: $Path"
-}
-
-function Get-RegistryValueSnapshot {
-    param(
-        [Parameter(Mandatory = $true)][string]$Path,
-        [Parameter(Mandatory = $true)][string]$Name
-    )
-
-    $parts = Get-RegistryRootAndSubPath -Path $Path
-    $key = $null
-    $exists = $false
-    $value = $null
-    $kind = 'DWord'
-    try {
-        $key = $parts.Root.OpenSubKey($parts.SubPath)
-        if ($null -ne $key -and $key.GetValueNames() -contains $Name) {
-            $exists = $true
-            $value = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-            $kind = $key.GetValueKind($Name).ToString()
+    else {
+        $powerShellExe = Join-Path $PSHOME 'powershell.exe'
+        if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+            $nativePowerShell = Join-Path $env:WINDIR 'Sysnative\WindowsPowerShell\v1.0\powershell.exe'
+            if (Test-Path -LiteralPath $nativePowerShell) {
+                $powerShellExe = $nativePowerShell
+            }
         }
     }
-    finally {
-        if ($null -ne $key) { $key.Dispose() }
+
+    if (-not (Test-Path -LiteralPath $powerShellExe -PathType Leaf)) {
+        throw "PowerShell executable was not found: $powerShellExe"
     }
 
-    [pscustomobject]@{
-        Path   = $Path
-        Name   = $Name
-        Exists = $exists
-        Value  = $value
-        Kind   = $kind
+    $argumentParts = @(
+        '-NoProfile'
+        '-ExecutionPolicy'
+        'Bypass'
+        '-File'
+        ('"{0}"' -f $PSCommandPath)
+    )
+    if ($WhatIfPreference) {
+        $argumentParts += '-WhatIf'
+    }
+    if ($PSBoundParameters.ContainsKey('Confirm')) {
+        $argumentParts += '-Confirm'
+    }
+
+    try {
+        $process = Start-Process -FilePath $powerShellExe -Verb RunAs -ArgumentList ($argumentParts -join ' ') -Wait -PassThru -ErrorAction Stop
+        exit [int]$process.ExitCode
+    }
+    catch {
+        Write-Error ("Elevation was cancelled or failed: {0}" -f $_.Exception.Message)
+        exit 1
     }
 }
 
@@ -117,301 +93,216 @@ function Set-RegistryDword {
         [Parameter(Mandatory = $true)][string]$Name,
         [Parameter(Mandatory = $true)][int]$Value
     )
-    New-Item -Path $Path -Force | Out-Null
-    New-ItemProperty -LiteralPath $Path -Name $Name -PropertyType DWord -Value $Value -Force | Out-Null
-}
 
-function Restore-RegistryValue {
-    param([Parameter(Mandatory = $true)]$Entry)
-
-    $parts = Get-RegistryRootAndSubPath -Path ([string]$Entry.Path)
-    if (-not [bool]$Entry.Exists) {
-        $key = $null
-        try {
-            $key = $parts.Root.OpenSubKey($parts.SubPath, $true)
-            if ($null -ne $key) { $key.DeleteValue([string]$Entry.Name, $false) }
-        }
-        finally {
-            if ($null -ne $key) { $key.Dispose() }
-        }
-        return
+    if (-not (Test-Path -LiteralPath $Path)) {
+        New-Item -Path $Path -Force -ErrorAction Stop | Out-Null
     }
 
-    $restoreValue = $Entry.Value
-    $kind = [Microsoft.Win32.RegistryValueKind]([Enum]::Parse([Microsoft.Win32.RegistryValueKind], [string]$Entry.Kind))
-    switch ($kind.ToString()) {
-        'DWord'      { $restoreValue = [int]$restoreValue }
-        'QWord'      { $restoreValue = [long]$restoreValue }
-        'MultiString'{ $restoreValue = [string[]]$restoreValue }
-        'Binary'     { $restoreValue = [byte[]]$restoreValue }
-        default      { $restoreValue = [string]$restoreValue }
-    }
+    New-ItemProperty -LiteralPath $Path -Name $Name -PropertyType DWord -Value $Value -Force -ErrorAction Stop | Out-Null
 
-    $key = $null
-    try {
-        $key = $parts.Root.CreateSubKey($parts.SubPath)
-        $key.SetValue([string]$Entry.Name, $restoreValue, $kind)
-    }
-    finally {
-        if ($null -ne $key) { $key.Dispose() }
+    $readBack = Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction Stop
+    $actualValue = [int]$readBack.PSObject.Properties[$Name].Value
+    if ($actualValue -ne $Value) {
+        throw "Verification failed: expected $Path\$Name=$Value, read $actualValue."
     }
 }
 
-function Restore-State {
-    param([Parameter(Mandatory = $true)][string]$StateFile)
-
-    if (-not (Test-Path -LiteralPath $StateFile -PathType Leaf)) {
-        throw "Backup state file not found: $StateFile"
-    }
-
-    $state = Get-Content -LiteralPath $StateFile -Raw -Encoding UTF8 | ConvertFrom-Json
-    foreach ($entry in @($state.Registry)) {
-            try {
-                Restore-RegistryValue -Entry $entry
-                Write-Log "Restored registry value: $($entry.Path)\$($entry.Name)"
-            }
-            catch {
-                Write-Log "ERROR restoring registry value $($entry.Path)\$($entry.Name): $($_.Exception.Message)"
-            }
-        }
-
-        foreach ($entry in @($state.Services)) {
-            try {
-                $service = Get-Service -Name ([string]$entry.Name) -ErrorAction Stop
-                $startupType = switch ([string]$entry.StartMode) {
-                    'Auto'     { 'Automatic' }
-                    'Manual'   { 'Manual' }
-                    'Disabled' { 'Disabled' }
-                    default    { 'Manual' }
-                }
-                Set-Service -Name $service.Name -StartupType $startupType
-                if ([bool]$entry.WasRunning) {
-                    Start-Service -Name $service.Name -ErrorAction Stop
-                }
-                else {
-                    Stop-Service -Name $service.Name -Force -ErrorAction SilentlyContinue
-                }
-                Write-Log "Restored service: $($entry.Name) (startup=$startupType, running=$($entry.WasRunning))"
-            }
-            catch {
-                Write-Log "ERROR restoring service $($entry.Name): $($_.Exception.Message)"
-            }
-        }
-
-        foreach ($entry in @($state.Tasks)) {
-            try {
-                $task = Get-ScheduledTask -TaskPath ([string]$entry.Path) -TaskName ([string]$entry.Name) -ErrorAction Stop
-                if ([bool]$entry.WasDisabled) {
-                    Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
-                }
-                else {
-                    Enable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
-                }
-                Write-Log "Restored scheduled task: $($entry.Path)$($entry.Name)"
-            }
-            catch {
-                Write-Log "ERROR restoring task $($entry.Path)$($entry.Name): $($_.Exception.Message)"
-            }
-        }
-    Write-Log 'Restore operation finished. Restart Windows to ensure all policies are reloaded.'
+function Write-ChangeWarning {
+    param(
+        [Parameter(Mandatory = $true)][string]$Target,
+        [Parameter(Mandatory = $true)][string]$Message
+    )
+    $script:WarningCount++
+    Write-Host ("[WARN] {0}: {1}" -f $Target, $Message) -ForegroundColor Yellow
 }
 
 if (-not (Test-IsAdministrator)) {
-    Write-Host 'Administrator permission is required. Requesting elevation...'
+    Write-Host '[INFO] Administrator permission is required. Requesting elevation...' -ForegroundColor Cyan
     Start-ElevatedCopy
-    exit
-}
-
-$script:LogFile = $null
-
-if ($RestoreFrom) {
-    $restoreLogDirectory = Join-Path $env:ProgramData 'WinTelemetryPrivacy'
-    if (-not (Test-Path -LiteralPath $restoreLogDirectory)) {
-        New-Item -Path $restoreLogDirectory -ItemType Directory -Force | Out-Null
-    }
-    $script:LogFile = Join-Path $restoreLogDirectory ('Restore_{0}.log' -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
-    if ($PSCmdlet.ShouldProcess($RestoreFrom, 'Restore previous Windows telemetry/privacy settings')) {
-        Restore-State -StateFile $RestoreFrom
-    }
     return
 }
 
-$os = Get-CimInstance -ClassName Win32_OperatingSystem
-if ([string]$os.Caption -notmatch 'Windows 10|Windows 11') {
-    throw "This script targets Windows 10 and Windows 11. Detected: $($os.Caption)"
-}
-
-# Microsoft only supports the Security/diagnostic-data-off level on eligible
-# Enterprise, Education, and IoT editions. Home/Pro are configured to Required.
-$securityLevelSupported = [string]$os.Caption -match '(?i)Enterprise|Education|IoT'
-$telemetryLevel = if ($securityLevelSupported) { 0 } else { 1 }
-
-$registryPlan = @(
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'AllowTelemetry'; Value = $telemetryLevel },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'DoNotShowFeedbackNotifications'; Value = 1 },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'LimitDiagnosticLogCollection'; Value = 1 },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'LimitDumpCollection'; Value = 1 },
-
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppCompat'; Name = 'AITEnable'; Value = 0 },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppCompat'; Name = 'DisableInventory'; Value = 1 },
-
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent'; Name = 'DisableWindowsConsumerFeatures'; Value = 1 },
-    [pscustomobject]@{ Path = 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent'; Name = 'DisableTailoredExperiencesWithDiagnosticData'; Value = 1 },
-
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo'; Name = 'DisabledByGroupPolicy'; Value = 1 },
-    [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo'; Name = 'Enabled'; Value = 0 },
-
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'EnableActivityFeed'; Value = 0 },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'PublishUserActivities'; Value = 0 },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'UploadUserActivities'; Value = 0 },
-
-    # Keep local Windows Search working, but prevent web results and location use.
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'; Name = 'AllowCortana'; Value = 0 },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'; Name = 'AllowSearchToUseLocation'; Value = 0 },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'; Name = 'DisableWebSearch'; Value = 1 },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'; Name = 'ConnectedSearchUseWeb'; Value = 0 },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search'; Name = 'ConnectedSearchUseWebOverMeteredConnections'; Value = 0 },
-    [pscustomobject]@{ Path = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'; Name = 'DisableSearchBoxSuggestions'; Value = 1 },
-
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\InputPersonalization'; Name = 'AllowInputPersonalization'; Value = 0 },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\HandwritingErrorReports'; Name = 'PreventHandwritingErrorReports'; Value = 1 },
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\TabletPC'; Name = 'PreventHandwritingDataSharing'; Value = 1 },
-
-    [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy'; Name = 'LetAppsGetDiagnosticInfo'; Value = 2 },
-
-    [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Siuf\Rules'; Name = 'NumberOfSIUFInPeriod'; Value = 0 },
-    [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Siuf\Rules'; Name = 'PeriodInNanoSeconds'; Value = 0 }
-)
-
-if (-not $KeepErrorReporting) {
-    $registryPlan += [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting'; Name = 'Disabled'; Value = 1 }
-}
-
-$taskDefinitions = @(
-    [pscustomobject]@{ Path = '\Microsoft\Windows\Application Experience\'; Name = 'Microsoft Compatibility Appraiser' },
-    [pscustomobject]@{ Path = '\Microsoft\Windows\Application Experience\'; Name = 'ProgramDataUpdater' },
-    [pscustomobject]@{ Path = '\Microsoft\Windows\Autochk\'; Name = 'Proxy' },
-    [pscustomobject]@{ Path = '\Microsoft\Windows\Customer Experience Improvement Program\'; Name = 'Consolidator' },
-    [pscustomobject]@{ Path = '\Microsoft\Windows\Customer Experience Improvement Program\'; Name = 'UsbCeip' },
-    [pscustomobject]@{ Path = '\Microsoft\Windows\Customer Experience Improvement Program\'; Name = 'BthSQM' },
-    [pscustomobject]@{ Path = '\Microsoft\Windows\DiskDiagnostic\'; Name = 'Microsoft-Windows-DiskDiagnosticDataCollector' },
-    [pscustomobject]@{ Path = '\Microsoft\Windows\Feedback\Siuf\'; Name = 'DmClient' },
-    [pscustomobject]@{ Path = '\Microsoft\Windows\Feedback\Siuf\'; Name = 'DmClientOnScenarioDownload' },
-    [pscustomobject]@{ Path = '\Microsoft\Windows\PI\'; Name = 'Sqm-Tasks' }
-)
-if (-not $KeepErrorReporting) {
-    $taskDefinitions += [pscustomobject]@{ Path = '\Microsoft\Windows\Windows Error Reporting\'; Name = 'QueueReporting' }
-}
-
-$serviceNames = @('DiagTrack')
-if (-not $KeepErrorReporting) { $serviceNames += 'WerSvc' }
-if ($DisableDmwappushService) { $serviceNames += 'dmwappushservice' }
-
-if ($PSCmdlet.ShouldProcess('This Windows installation', 'Apply telemetry and privacy hardening')) {
-    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-    $backupDirectory = Join-Path (Join-Path $env:ProgramData 'WinTelemetryPrivacy') ("Backup_{0}" -f $stamp)
-    New-Item -Path $backupDirectory -ItemType Directory -Force | Out-Null
-    $script:LogFile = Join-Path $backupDirectory 'Apply.log'
-    $stateFile = Join-Path $backupDirectory 'state.json'
-
-    $registrySnapshot = foreach ($item in $registryPlan) {
-        Get-RegistryValueSnapshot -Path $item.Path -Name $item.Name
+try {
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+    if ([string]$os.Caption -notmatch 'Windows 10|Windows 11' -or [int]$os.ProductType -ne 1) {
+        throw "This script targets Windows 10/11 client editions. Detected: $($os.Caption)"
     }
 
-    $serviceSnapshot = foreach ($serviceName in $serviceNames) {
-        $service = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction SilentlyContinue
-        if ($null -ne $service) {
-            [pscustomobject]@{
-                Name       = $service.Name
-                StartMode  = $service.StartMode
-                WasRunning = ([string]$service.State -eq 'Running')
-            }
-        }
-    }
+    $currentVersion = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name EditionID -ErrorAction Stop
+    $editionId = [string]$currentVersion.EditionID
 
-    $taskSnapshot = foreach ($definition in $taskDefinitions) {
-        try {
-            $task = Get-ScheduledTask -TaskPath $definition.Path -TaskName $definition.Name -ErrorAction Stop
-            [pscustomobject]@{
-                Path        = $definition.Path
-                Name        = $definition.Name
-                WasDisabled = ([string]$task.State -eq 'Disabled')
-            }
-        }
-        catch {
-            # Tasks vary by Windows build and edition; missing tasks are skipped.
-        }
-    }
+    # Microsoft documents diagnostic-data-off (0) for Enterprise and Education.
+    # On Home/Pro and other client editions, use Required (1).
+    $securityLevelSupported = $editionId -match '^(Enterprise|EnterpriseN|EnterpriseS|EnterpriseSN|EnterpriseG|EnterpriseEval|Education|EducationN)$'
+    $telemetryLevel = if ($securityLevelSupported) { 0 } else { 1 }
 
-    $state = [pscustomobject]@{
-        Created   = (Get-Date).ToString('o')
-        OS        = [string]$os.Caption
-        Registry  = @($registrySnapshot)
-        Services  = @($serviceSnapshot)
-        Tasks     = @($taskSnapshot)
-    }
-    $state | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $stateFile -Encoding UTF8
-
-    Write-Log "Backup saved: $stateFile"
-    Write-Log "Detected edition: $($os.Caption)"
+    Write-Host ''
+    Write-Host '============================================================' -ForegroundColor Cyan
+    Write-Host ' FLASH | WINDOWS TELEMETRY & PRIVACY HARDENING' -ForegroundColor Cyan
+    Write-Host '============================================================' -ForegroundColor Cyan
+    Write-Host ("[INFO] Operating system : {0}" -f $os.Caption)
+    Write-Host ("[INFO] Edition ID       : {0}" -f $editionId)
     if ($securityLevelSupported) {
-        Write-Log 'Diagnostic-data policy: Security level (0), supported by this edition.'
+        Write-Host '[INFO] Diagnostic policy: Off (AllowTelemetry=0; supported edition)' -ForegroundColor Green
     }
     else {
-        Write-Log 'Diagnostic-data policy: Required level (1). Windows Home/Pro do not support diagnostic-data-off.'
+        Write-Host '[INFO] Diagnostic policy: Required only (AllowTelemetry=1; minimum supported client level)' -ForegroundColor Yellow
     }
+    Write-Host '[INFO] Windows Update, Defender, Firewall, Store and MDM services are left intact.'
+    Write-Host '[INFO] No backup, restore point or log file will be created.'
+    Write-Host ''
 
-    if (-not $NoRestorePoint) {
-        try {
-            Checkpoint-Computer -Description 'Before Windows telemetry privacy hardening' -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
-            Write-Log 'System Restore point created.'
-        }
-        catch {
-            Write-Log "System Restore point was not created (continuing): $($_.Exception.Message)"
-        }
-    }
-    else {
-        Write-Log 'System Restore point skipped by -NoRestorePoint.'
-    }
+    $registryPlan = @(
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'AllowTelemetry'; Value = $telemetryLevel },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'DoNotShowFeedbackNotifications'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'LimitDiagnosticLogCollection'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'; Name = 'LimitDumpCollection'; Value = 1 },
 
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\SQMClient\Windows'; Name = 'CEIPEnable'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppCompat'; Name = 'AITEnable'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppCompat'; Name = 'DisableInventory'; Value = 1 },
+
+        [pscustomobject]@{ Path = 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent'; Name = 'DisableTailoredExperiencesWithDiagnosticData'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy'; Name = 'TailoredExperiencesWithDiagnosticDataEnabled'; Value = 0 },
+
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo'; Name = 'DisabledByGroupPolicy'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo'; Name = 'Enabled'; Value = 0 },
+
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'EnableActivityFeed'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'PublishUserActivities'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'; Name = 'UploadUserActivities'; Value = 0 },
+
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\InputPersonalization'; Name = 'AllowInputPersonalization'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\InputPersonalization'; Name = 'RestrictImplicitTextCollection'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\InputPersonalization'; Name = 'RestrictImplicitInkCollection'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\HandwritingErrorReports'; Name = 'PreventHandwritingErrorReports'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\TabletPC'; Name = 'PreventHandwritingDataSharing'; Value = 1 },
+
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy'; Name = 'LetAppsGetDiagnosticInfo'; Value = 2 },
+
+        [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Siuf\Rules'; Name = 'NumberOfSIUFInPeriod'; Value = 0 },
+        [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Siuf\Rules'; Name = 'PeriodInNanoSeconds'; Value = 0 },
+
+        [pscustomobject]@{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Name = 'Start_TrackProgs'; Value = 0 },
+
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting'; Name = 'Disabled'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'; Name = 'Disabled'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'; Name = 'DontSendAdditionalData'; Value = 1 },
+        [pscustomobject]@{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'; Name = 'LoggingDisabled'; Value = 1 }
+    )
+
+    Write-Host '[1/3] Applying diagnostic and privacy policies...' -ForegroundColor Cyan
     foreach ($item in $registryPlan) {
-        try {
-            Set-RegistryDword -Path $item.Path -Name $item.Name -Value $item.Value
-            Write-Log "Set DWORD: $($item.Path)\$($item.Name) = $($item.Value)"
-        }
-        catch {
-            Write-Log "ERROR setting $($item.Path)\$($item.Name): $($_.Exception.Message)"
+        $target = '{0}\{1}' -f $item.Path, $item.Name
+        if ($PSCmdlet.ShouldProcess($target, "Set DWORD to $($item.Value)")) {
+            try {
+                Set-RegistryDword -Path $item.Path -Name $item.Name -Value $item.Value
+                $script:ChangeCount++
+                Write-Host ("[OK] {0} = {1}" -f $target, $item.Value) -ForegroundColor Green
+            }
+            catch {
+                Write-ChangeWarning -Target $target -Message $_.Exception.Message
+            }
         }
     }
 
+    Write-Host ''
+    Write-Host '[2/3] Disabling Windows telemetry and error-reporting services...' -ForegroundColor Cyan
+    $serviceNames = @('DiagTrack', 'WerSvc')
     foreach ($serviceName in $serviceNames) {
         try {
-            Set-Service -Name $serviceName -StartupType Disabled -ErrorAction Stop
-            Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
-            Write-Log "Disabled service: $serviceName"
+            $service = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction SilentlyContinue
+            if ($null -eq $service) {
+                Write-Host ("[SKIP] Service not present: {0}" -f $serviceName) -ForegroundColor DarkGray
+                continue
+            }
+
+            if ($PSCmdlet.ShouldProcess($serviceName, 'Set startup type to Disabled and stop service')) {
+                Set-Service -Name $serviceName -StartupType Disabled -ErrorAction Stop
+                Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue
+
+                $verifiedService = Get-CimInstance -ClassName Win32_Service -Filter ("Name='{0}'" -f $serviceName) -ErrorAction Stop
+                if ([string]$verifiedService.StartMode -ne 'Disabled') {
+                    throw "Service startup mode verification failed (actual: $($verifiedService.StartMode))."
+                }
+                if ([string]$verifiedService.State -eq 'Running') {
+                    throw 'Service startup is disabled, but the service is still running.'
+                }
+
+                $script:ChangeCount++
+                Write-Host ("[OK] Disabled service: {0}" -f $serviceName) -ForegroundColor Green
+            }
         }
         catch {
-            Write-Log "Could not disable service ${serviceName}: $($_.Exception.Message)"
+            Write-ChangeWarning -Target $serviceName -Message $_.Exception.Message
         }
     }
+
+    Write-Host ''
+    Write-Host '[3/3] Disabling optional telemetry and feedback scheduled tasks...' -ForegroundColor Cyan
+    $taskDefinitions = @(
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'Microsoft Compatibility Appraiser' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'ProgramDataUpdater' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'AitAgent' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Application Experience\'; TaskName = 'StartupAppTask' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Autochk\'; TaskName = 'Proxy' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Customer Experience Improvement Program\'; TaskName = 'Consolidator' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Customer Experience Improvement Program\'; TaskName = 'KernelCeipTask' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Customer Experience Improvement Program\'; TaskName = 'UsbCeip' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Customer Experience Improvement Program\'; TaskName = 'BthSQM' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\DiskDiagnostic\'; TaskName = 'Microsoft-Windows-DiskDiagnosticDataCollector' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Feedback\Siuf\'; TaskName = 'DmClient' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Feedback\Siuf\'; TaskName = 'DmClientOnScenarioDownload' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\PI\'; TaskName = 'Sqm-Tasks' },
+        [pscustomobject]@{ TaskPath = '\Microsoft\Windows\Windows Error Reporting\'; TaskName = 'QueueReporting' }
+    )
 
     foreach ($definition in $taskDefinitions) {
+        $taskLabel = '{0}{1}' -f $definition.TaskPath, $definition.TaskName
         try {
-            $task = Get-ScheduledTask -TaskPath $definition.Path -TaskName $definition.Name -ErrorAction Stop
-            if ([string]$task.State -ne 'Disabled') {
-                Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
+            $task = Get-ScheduledTask -TaskPath $definition.TaskPath -TaskName $definition.TaskName -ErrorAction SilentlyContinue
+            if ($null -eq $task) {
+                Write-Host ("[SKIP] Task not present: {0}" -f $taskLabel) -ForegroundColor DarkGray
+                continue
             }
-            Write-Log "Disabled telemetry task: $($definition.Path)$($definition.Name)"
+            if ([string]$task.State -eq 'Disabled') {
+                Write-Host ("[OK] Already disabled: {0}" -f $taskLabel) -ForegroundColor DarkGray
+                continue
+            }
+
+            if ($PSCmdlet.ShouldProcess($taskLabel, 'Disable scheduled task')) {
+                Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
+                $verifiedTask = Get-ScheduledTask -TaskPath $definition.TaskPath -TaskName $definition.TaskName -ErrorAction Stop
+                if ([string]$verifiedTask.State -ne 'Disabled') {
+                    throw 'Scheduled-task state verification failed.'
+                }
+                $script:ChangeCount++
+                Write-Host ("[OK] Disabled task: {0}" -f $taskLabel) -ForegroundColor Green
+            }
         }
         catch {
-            # Not present on this build, already inaccessible, or protected by Windows.
+            Write-ChangeWarning -Target $taskLabel -Message $_.Exception.Message
         }
     }
 
-    Write-Log 'Completed. Restart Windows to reload all applicable policies.'
     Write-Host ''
-    Write-Host 'BACKUP / UNDO:' -ForegroundColor Cyan
-    Write-Host $stateFile
-    Write-Host 'To restore the saved settings, run:'
-    Write-Host ('  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" -RestoreFrom "{1}"' -f $PSCommandPath, $stateFile)
+    Write-Host '============================================================' -ForegroundColor Cyan
+    Write-Host ("Completed. Successful changes: {0}; warnings: {1}" -f $script:ChangeCount, $script:WarningCount)
+    if (-not $securityLevelSupported) {
+        Write-Host 'LIMITATION: This Windows edition retains Required diagnostic data.' -ForegroundColor Yellow
+    }
+    Write-Host 'No backup, restore point, log file, or rollback state was created.'
+    Write-Host 'Windows Update, Defender, Firewall, Store, and dmwappushservice were not disabled.'
+    Write-Host 'Restart Windows to reload all applicable policies.'
+    Write-Host 'Previously uploaded Microsoft diagnostic data is not removed by this script.'
+    Write-Host '============================================================' -ForegroundColor Cyan
+
+    if ($script:WarningCount -gt 0) {
+        exit 2
+    }
+    exit 0
+}
+catch {
+    Write-Error ("Telemetry hardening failed: {0}" -f $_.Exception.Message)
+    exit 1
 }
