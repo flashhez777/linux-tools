@@ -210,7 +210,7 @@ choice /C YN /N /M "Disable Bluetooth services AND Bluetooth PnP devices? [Y/N]:
 if errorlevel 2 goto :SkipBluetooth
 call :DisableService "bthserv"
 call :DisableServicePattern "BluetoothUserService*"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$d = Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue; if ($d) { $d | Disable-PnpDevice -Confirm:$false -ErrorAction Continue } else { Write-Output 'No Bluetooth PnP devices found.' }" >>"%LOG%" 2>&1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$d = Get-PnpDevice -Class Bluetooth -PresentOnly -ErrorAction SilentlyContinue; if ($d) { $d | Disable-PnpDevice -Confirm:$false -ErrorAction Continue } else { Write-Output 'No present Bluetooth PnP devices found.' }" >>"%LOG%" 2>&1
 echo [BLUETOOTH] Disable request completed; see log for device-level results.
 >>"%LOG%" echo [BLUETOOTH] Requested disabling Bluetooth class devices.
 :SkipBluetooth
@@ -407,10 +407,12 @@ exit /b 0
 
 :DisableDevice
 set "DEVICE=%~1"
+set "FLASH_DEVICE_NAME=%~1"
+set "FLASH_DEVICE_CSV=%BACKUP%\PnP-DisabledDevices.csv"
 echo [PNP EXACT MATCH] %DEVICE%
 >>"%LOG%" echo.
 >>"%LOG%" echo [PNP DEVICE - EXACT FRIENDLY NAME] %DEVICE%
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& { $Name = $args[0]; $Csv = $args[1]; $devs = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -eq $Name }); if ($devs.Count -eq 0) { Write-Output ('[NOT PRESENT - SKIPPED] ' + $Name); return }; foreach ($d in $devs) { [pscustomobject]@{ FriendlyName=$d.FriendlyName; InstanceId=$d.InstanceId; Class=$d.Class; Status=$d.Status; DisabledAt=(Get-Date).ToString('o') } | Export-Csv -LiteralPath $Csv -NoTypeInformation -Append -Encoding UTF8; try { Disable-PnpDevice -InstanceId $d.InstanceId -Confirm:$false -ErrorAction Stop; Write-Output ('[DISABLE REQUESTED] ' + $d.FriendlyName + ' | ' + $d.InstanceId) } catch { Write-Output ('[DISABLE FAILED] ' + $d.FriendlyName + ' | ' + $_.Exception.Message) } } }" "%~1" "%BACKUP%\PnP-DisabledDevices.csv" >>"%LOG%" 2>&1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$Name = $env:FLASH_DEVICE_NAME; $Csv = $env:FLASH_DEVICE_CSV; $devs = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -eq $Name }); if ($devs.Count -eq 0) { Write-Output ('[NOT PRESENT - SKIPPED] ' + $Name); exit 0 }; foreach ($d in $devs) { $row = [pscustomobject]@{ FriendlyName=$d.FriendlyName; InstanceId=$d.InstanceId; Class=$d.Class; Status=$d.Status; DisabledAt=(Get-Date).ToString('o') }; if (Test-Path -LiteralPath $Csv) { $row | Export-Csv -LiteralPath $Csv -NoTypeInformation -Append -Encoding UTF8 } else { $row | Export-Csv -LiteralPath $Csv -NoTypeInformation -Encoding UTF8 }; try { Disable-PnpDevice -InstanceId $d.InstanceId -Confirm:$false -ErrorAction Stop; Write-Output ('[DISABLE REQUESTED] ' + $d.FriendlyName + ' | ' + $d.InstanceId) } catch { Write-Output ('[DISABLE FAILED] ' + $d.FriendlyName + ' | ' + $_.Exception.Message) } }" >>"%LOG%" 2>&1
 exit /b 0
 
 :ReportProtected
