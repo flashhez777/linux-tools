@@ -12,6 +12,11 @@ class WindowsNoirThemeTests(unittest.TestCase):
         cls.bat = BAT.read_text(encoding="utf-8")
         cls.engine = ENGINE.read_text(encoding="utf-8")
 
+    def test_configuration_runtime_smoke_mode_is_available(self):
+        self.assertIn("[switch]$ValidateOnly", self.engine)
+        self.assertIn("if ($ValidateOnly)", self.engine)
+        self.assertIn("Get-ConfigurationChanges", self.engine)
+
     def test_batch_runs_adjacent_engine_and_supports_restore(self):
         self.assertIn("%~dp0WindowsNoirTheme.ps1", self.bat)
         self.assertIn("-Restore", self.bat)
