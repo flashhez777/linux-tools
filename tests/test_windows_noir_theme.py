@@ -19,7 +19,7 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("Get-ConfigurationChanges", self.engine)
         self.assertIn("Get-RegistryPathParts -Path $change.Path", self.engine)
         self.assertIn("$seenHives.ContainsKey('HKCU')", self.engine)
-        self.assertNotIn("$seenHives.ContainsKey('HKLM')", self.engine)
+        self.assertIn("$forbiddenHive", self.engine)
 
     def test_legacy_launcher_name_is_removed(self):
         self.assertFalse((ROOT / "Set-Shell-Color1F-SegoeUI.bat").exists())
@@ -138,7 +138,7 @@ class WindowsNoirThemeTests(unittest.TestCase):
         self.assertIn("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent", self.engine)
         config = self.engine.split("function Get-ConfigurationChanges {", 1)[1]
         config = config.split("function Restore-RegistrySnapshot {", 1)[0]
-        self.assertIn("'HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Explorer\\\\Accent'", config)
+        self.assertIn("$accentPath = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent'", config)
         self.assertNotIn("'HKU\\", config)
         self.assertIn("$accentPalette = [byte[]]@(", self.engine)
         self.assertIn("Kind = 'Binary'; Value = $accentPalette", self.engine)
