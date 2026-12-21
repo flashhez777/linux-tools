@@ -145,7 +145,8 @@ function Get-VainPowerSchemeEntries {
         if (-not $match.Success) { continue }
 
         $guid = $match.Value.ToLowerInvariant()
-        $isActive = $text -match '\*\s*
+        $isActive = $text.TrimEnd().EndsWith('*')
+        $suffix = $text.Substring($match.Index + $match.Length).Trim()
         $schemeName = ($suffix -replace '^\(','') -replace '\)\s*\*?\s*$',''
         $schemeName = $schemeName.Trim()
         $normalizedName = [regex]::Replace($schemeName,'[^A-Za-z0-9\u039B]','').ToUpperInvariant()
@@ -264,38 +265,35 @@ if (Test-Path -LiteralPath $powerPlan -PathType Leaf) {
         # Find one previous VAIN plan to replace. A saved GUID marker is the
         # strongest ownership signal; otherwise require exactly one VAIN name/GUID.
         $markerGuid = $null
-            if (Test-Path -LiteralPath $powerPlanGuidMarker -PathType Leaf) {
-                try {
-                    $candidateMarker = ([IO.File]::ReadAllText($powerPlanGuidMarker)).Trim().ToLowerInvariant()
-                    if ($candidateMarker -match '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and
-                        $existingGuids -contains $candidateMarker) {
-                        $markerGuid = $candidateMarker
-                    }
-                } catch {
-                    Write-Warning ("Could not read the previous VAIN scheme marker: {0}" -f $_.Exception.Message)
+        if (Test-Path -LiteralPath $powerPlanGuidMarker -PathType Leaf) {
+            try {
+                $candidateMarker = ([IO.File]::ReadAllText($powerPlanGuidMarker)).Trim().ToLowerInvariant()
+                if ($candidateMarker -match '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and
+                    $existingGuids -contains $candidateMarker) {
+                    $markerGuid = $candidateMarker
                 }
+            } catch {
+                Write-Warning ("Could not read the previous VAIN scheme marker: {0}" -f $_.Exception.Message)
             }
+        }
 
-            if ($markerGuid) {
-                $existingVainGuid = $markerGuid
-                Write-Host ("Previous VAIN scheme identified by marker: {0}" -f $existingVainGuid)
-            } else {
-                $vainCandidates = @($entries | Where-Object { $_.IsVain -or ($knownVainGuids -contains $_.Guid) })
-                if ($vainCandidates.Count -eq 1) {
-                    $existingVainGuid = [string]$vainCandidates[0].Guid
-                    Write-Host ("Previous VAIN scheme identified: {0} ({1})" -f $existingVainGuid,$vainCandidates[0].Name)
-                } elseif ($vainCandidates.Count -gt 1) {
-                    $activeVainCandidates = @($vainCandidates | Where-Object { $_.Guid -eq $previousActiveGuid })
-                    if ($activeVainCandidates.Count -eq 1) {
-                        $existingVainGuid = [string]$activeVainCandidates[0].Guid
-                        Write-Host ("Previous active VAIN scheme selected from multiple candidates: {0}" -f $existingVainGuid)
-                    } else {
-                        Write-Warning ("Multiple previous VAIN plans found; preserving them because their ownership is ambiguous: {0}" -f (($vainCandidates | ForEach-Object { $_.Guid }) -join ', '))
-                    }
+        if ($markerGuid) {
+            $existingVainGuid = $markerGuid
+            Write-Host ("Previous VAIN scheme identified by marker: {0}" -f $existingVainGuid)
+        } else {
+            $vainCandidates = @($entries | Where-Object { $_.IsVain -or ($knownVainGuids -contains $_.Guid) })
+            if ($vainCandidates.Count -eq 1) {
+                $existingVainGuid = [string]$vainCandidates[0].Guid
+                Write-Host ("Previous VAIN scheme identified: {0} ({1})" -f $existingVainGuid,$vainCandidates[0].Name)
+            } elseif ($vainCandidates.Count -gt 1) {
+                $activeVainCandidates = @($vainCandidates | Where-Object { $_.Guid -eq $previousActiveGuid })
+                if ($activeVainCandidates.Count -eq 1) {
+                    $existingVainGuid = [string]$activeVainCandidates[0].Guid
+                    Write-Host ("Previous active VAIN scheme selected from multiple candidates: {0}" -f $existingVainGuid)
+                } else {
+                    Write-Warning ("Multiple previous VAIN plans found; preserving them because their ownership is ambiguous: {0}" -f (($vainCandidates | ForEach-Object { $_.Guid }) -join ', '))
                 }
             }
-        } else {
-            Write-Warning ("Could not list existing schemes before import (exit {0}); the new plan will still be imported, but no old scheme will be deleted: {1}" -f $listExitCode,($existingSchemes -join ' '))
         }
 
         # Use a new explicit GUID. This avoids locale-dependent parsing of the
