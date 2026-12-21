@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,7 +95,7 @@ class WindowsNoirThemeTests(unittest.TestCase):
     def test_noir_surfaces_are_absolute_black_with_white_text(self):
         palette = self.engine.split("$systemColors = [ordered]@{", 1)[1]
         palette = palette.split("\n    }", 1)[0]
-        values = set(__import__("re").findall(r"= '([0-9 ]+)'", palette))
+        values = set(re.findall(r"= '([0-9 ]+)'", palette))
         self.assertTrue(values)
         self.assertLessEqual(values, {"0 0 0", "255 255 255"})
         for key in ("Background", "Window", "Menu", "BtnFace", "AppWorkspace",
