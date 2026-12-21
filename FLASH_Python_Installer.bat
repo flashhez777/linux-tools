@@ -64,104 +64,10 @@ function Invoke-FlashCommand {
     }
 }
 
-function Get-FlashPowerShellCommand {
-    # Prefer the dedicated Python install-manager alias. The legacy py.exe launcher
-    # may also exist and must not shadow the new manager.
-    foreach ($commandName in @('pymanager.exe', 'pymanager')) {
-        $candidate = Get-Command -Name $commandName -CommandType Application -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-        if ($candidate) {
-            if ($candidate.Path -and (Test-Path -LiteralPath $candidate.Path -PathType Leaf)) {
-                return $candidate.Path
-            }
-            if ($candidate.Definition -and (Test-Path -LiteralPath $candidate.Definition -PathType Leaf)) {
-                return $candidate.Definition
-            }
-        }
-    }
-
-    $candidatePaths = @(
-        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\pymanager.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\py.exe')
-    )
-    foreach ($candidatePath in $candidatePaths) {
-        if (Test-Path -LiteralPath $candidatePath -PathType Leaf) {
-            return $candidatePath
-        }
-    }
-
-    return $null
-}
-
-function Install-FlashPythonManager {
-    $manager = Get-FlashPowerShellCommand
-    if ($manager) { return $manager }
-
-    Write-FlashLog 'Installing the official Python install manager silently...'
-    $winget = Get-Command -Name 'winget.exe' -CommandType Application -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    $wingetInstalled = $false
-    if ($winget) {
-        $wingetPath = if ($winget.Path) { $winget.Path } else { $winget.Definition }
-        $wingetOutput = & $wingetPath install --id 9NQ7512CXL7T --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity 2>&1
-        $wingetExitCode = $LASTEXITCODE
-        foreach ($entry in $wingetOutput) {
-            Add-Content -LiteralPath $logFile -Value ([string]$entry) -Encoding UTF8
-        }
-        $wingetInstalled = ($wingetExitCode -eq 0)
-        if (-not $wingetInstalled) {
-            Write-FlashLog 'WinGet did not complete successfully; trying the official Python.org MSIX package.' 'WARN'
-        }
-    }
-
-    $env:PATH = (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps') + ';' +
-                (Join-Path $env:LOCALAPPDATA 'Python\bin') + ';' + $env:PATH
-    $manager = Get-FlashPowerShellCommand
-    if ($manager) { return $manager }
-
-    # Fallback: resolve the current manager version and its checksum from Python.org.
-    $windowsPage = Invoke-WebRequest -Uri 'https://www.python.org/downloads/windows/' -UseBasicParsing -TimeoutSec 60
-    $managerVersionMatch = [regex]::Match([string]$windowsPage.Content, '(?i)Python install manager\s+(?<version>\d+\.\d+)')
-    if (-not $managerVersionMatch.Success) {
-        throw 'Could not discover the current Python install manager on python.org, and WinGet was unavailable.'
-    }
-    $managerVersion = $managerVersionMatch.Groups['version'].Value
-    $releaseSlug = 'pymanager-' + ($managerVersion -replace '\.', '')
-    $releaseUrl = 'https://www.python.org/downloads/release/' + $releaseSlug + '/'
-    $releasePage = Invoke-WebRequest -Uri $releaseUrl -UseBasicParsing -TimeoutSec 60
-    $releaseHtml = [string]$releasePage.Content
-    $msixMatch = [regex]::Match($releaseHtml, '(?is)<a\b[^>]*href\s*=\s*["''](?<url>[^"'']+\.msix)["'']')
-    if (-not $msixMatch.Success) { throw 'Could not find the official Python install manager MSIX link.' }
-
-    $msixUrl = ([uri]::new([uri]'https://www.python.org', $msixMatch.Groups['url'].Value)).AbsoluteUri
-    $rowStart = $releaseHtml.LastIndexOf('<tr', $msixMatch.Index, [System.StringComparison]::OrdinalIgnoreCase)
-    $rowEnd = $releaseHtml.IndexOf('</tr>', $msixMatch.Index, [System.StringComparison]::OrdinalIgnoreCase)
-    if ($rowStart -lt 0 -or $rowEnd -lt $rowStart) { throw 'Could not locate the MSIX checksum row on python.org.' }
-    $rowHtml = $releaseHtml.Substring($rowStart, ($rowEnd + 5) - $rowStart)
-    $hashMatch = [regex]::Match($rowHtml, '(?i)(?<first>[0-9a-f]{32})\s+(?<second>[0-9a-f]{32})')
-    if (-not $hashMatch.Success) { throw 'Could not read the Python install manager SHA-256 checksum.' }
-    $expectedHash = ($hashMatch.Groups['first'].Value + $hashMatch.Groups['second'].Value).ToUpperInvariant()
-
-    $downloadPath = Join-Path $env:TEMP ('python-manager-' + $managerVersion + '.msix')
-    Invoke-WebRequest -Uri $msixUrl -OutFile $downloadPath -UseBasicParsing -TimeoutSec 300
-    $actualHash = (Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash.ToUpperInvariant()
-    if ($actualHash -ne $expectedHash) { throw 'Python install manager MSIX SHA-256 verification failed.' }
-    Add-AppxPackage -Path $downloadPath
-
-    $env:PATH = (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps') + ';' +
-                (Join-Path $env:LOCALAPPDATA 'Python\bin') + ';' + $env:PATH
-    $manager = Get-FlashPowerShellCommand
-    if (-not $manager) { throw 'Python install manager was installed, but pymanager.exe is not available in PATH.' }
-    return $manager
-}
-
 function Get-LatestPythonDevelopmentTag {
     Write-FlashLog 'Checking python.org for the newest CPython development/pre-release build...'
     $page = Invoke-WebRequest -Uri 'https://www.python.org/downloads/windows/' -UseBasicParsing -TimeoutSec 60
-    $matches = [regex]::Matches(
-        [string]$page.Content,
-        '(?i)\bPython\s+(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?<stage>rc|b|a)(?<serial>\d+)\b'
-    )
+    $matches = [regex]::Matches([string]$page.Content, '(?i)\bPython\s+(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?<stage>rc|b|a)(?<serial>\d+)\b')
     $versions = @()
     foreach ($match in $matches) {
         $stageRank = 1
@@ -179,26 +85,135 @@ function Get-LatestPythonDevelopmentTag {
             Version = $match.Value -replace '^.*?Python\s+', ''
         }
     }
+
     $latest = $versions | Sort-Object -Property @{ Expression = { $_.Major }; Descending = $true }, @{ Expression = { $_.Minor }; Descending = $true }, @{ Expression = { $_.Patch }; Descending = $true }, @{ Expression = { $_.StageRank }; Descending = $true }, @{ Expression = { $_.Serial }; Descending = $true } | Select-Object -First 1
-    if (-not $latest) { throw 'python.org did not publish a discoverable CPython pre-release. No version was guessed.' }
-    return [pscustomobject]@{ Tag = ('{0}.{1}' -f $latest.Major, $latest.Minor); Version = $latest.Version }
+    if (-not $latest) {
+        throw 'python.org did not publish a discoverable CPython pre-release. No version was guessed.'
+    }
+
+    return [pscustomobject]@{ Version = $latest.Version }
+}
+
+function Get-LatestComfyPythonVersion {
+    Write-FlashLog 'Checking python.org for the newest stable Python 3.13 runtime supported by ComfyUI...'
+    $page = Invoke-WebRequest -Uri 'https://www.python.org/downloads/windows/' -UseBasicParsing -TimeoutSec 60
+    $matches = [regex]::Matches([string]$page.Content, '(?i)\bPython\s+3\.13\.(?<patch>\d+)\b')
+    $patches = @()
+    foreach ($match in $matches) {
+        $patches += [int]$match.Groups['patch'].Value
+    }
+
+    if ($patches.Count -eq 0) {
+        throw 'Could not discover a stable Python 3.13 release on python.org.'
+    }
+
+    $latestPatch = ($patches | Sort-Object -Descending | Select-Object -First 1)
+    return ('3.13.{0}' -f $latestPatch)
 }
 
 function Install-FlashPythonRuntime {
-    param([string]$Manager, [string]$Tag, [string]$Description)
-    Invoke-FlashCommand -FilePath $Manager -Arguments @('install', '--update', '--quiet', $Tag) -Label ("Installing/updating $Description (Python $Tag)...")
-    $listing = & $Manager list --format=exe --one $Tag 2>&1
-    $listCode = $LASTEXITCODE
-    if ($listCode -ne 0) { throw "Could not resolve the installed Python $Tag runtime. See $logFile" }
-    $pythonPath = $null
-    foreach ($entry in $listing) {
-        $candidate = ([string]$entry).Trim().Trim('"')
-        if ($candidate -match '(?i)python\.exe$' -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
-            $pythonPath = $candidate
-            break
+    param(
+        [Parameter(Mandatory = $true)][string]$Version,
+        [Parameter(Mandatory = $true)][string]$InstallDirectory,
+        [Parameter(Mandatory = $true)][string]$Description
+    )
+
+    $versionMatch = [regex]::Match($Version, '^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?<suffix>(?:a|b|rc)\d+)?$')
+    if (-not $versionMatch.Success) {
+        throw "Invalid Python release version from python.org: $Version"
+    }
+
+    $majorMinor = '{0}.{1}' -f $versionMatch.Groups['major'].Value, $versionMatch.Groups['minor'].Value
+    $numericVersion = '{0}.{1}.{2}' -f $versionMatch.Groups['major'].Value, $versionMatch.Groups['minor'].Value, $versionMatch.Groups['patch'].Value
+    $manifestUrl = "https://www.python.org/ftp/python/$numericVersion/windows-$Version.json"
+
+    Write-FlashLog "Reading official Python release manifest for $Description ($Version)..."
+    $manifestResponse = Invoke-WebRequest -Uri $manifestUrl -UseBasicParsing -TimeoutSec 60
+    $manifest = ([string]$manifestResponse.Content) | ConvertFrom-Json
+
+    $runtimeId = "pythoncore-$majorMinor-64"
+    $runtime = @($manifest.versions | Where-Object { $_.id -eq $runtimeId } | Select-Object -First 1)
+    if ($runtime.Count -eq 0) {
+        throw "The official Python release manifest does not contain $runtimeId for $Version."
+    }
+
+    $packageUrl = [string]$runtime[0].url
+    $expectedHash = [string]$runtime[0].hash.sha256
+    if ([string]::IsNullOrWhiteSpace($packageUrl) -or $expectedHash -notmatch '^[0-9a-fA-F]{64}$') {
+        throw "The Python release manifest has a missing download URL or invalid SHA-256 for $Version."
+    }
+
+    $InstallDirectory = [System.IO.Path]::GetFullPath($InstallDirectory)
+    $parentDirectory = Split-Path -Parent $InstallDirectory
+    New-Item -ItemType Directory -Path $parentDirectory -Force | Out-Null
+
+    $downloadPath = Join-Path $env:TEMP ("FLASH-Python-$Version-$([guid]::NewGuid().ToString('N')).zip")
+    $extractDirectory = Join-Path $env:TEMP ("FLASH-Python-Extract-$([guid]::NewGuid().ToString('N'))")
+
+    try {
+        Write-FlashLog "Downloading $Description directly from python.org..."
+        Invoke-WebRequest -Uri $packageUrl -OutFile $downloadPath -UseBasicParsing -TimeoutSec 600
+
+        Write-FlashLog "Verifying official Python $Version SHA-256..."
+        $actualHash = (Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash
+        if ($actualHash -ne $expectedHash) {
+            throw "Python $Version SHA-256 verification failed. Expected $expectedHash, received $actualHash."
+        }
+
+        if (Test-Path -LiteralPath $InstallDirectory) {
+            Remove-Item -LiteralPath $InstallDirectory -Recurse -Force
+        }
+        New-Item -ItemType Directory -Path $InstallDirectory -Force | Out-Null
+        New-Item -ItemType Directory -Path $extractDirectory -Force | Out-Null
+
+        Write-FlashLog "Extracting verified Python $Version runtime..."
+        Expand-Archive -LiteralPath $downloadPath -DestinationPath $extractDirectory -Force
+        $extractedPython = Join-Path $extractDirectory 'python.exe'
+        if (-not (Test-Path -LiteralPath $extractedPython -PathType Leaf)) {
+            throw "The official Python runtime archive did not contain python.exe at its root: $packageUrl"
+        }
+
+        Copy-Item -Path (Join-Path $extractDirectory '*') -Destination $InstallDirectory -Recurse -Force
+    }
+    finally {
+        Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $extractDirectory -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    $pythonPath = Join-Path $InstallDirectory 'python.exe'
+    if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
+        throw "Python $Version extraction failed; python.exe is missing from $InstallDirectory."
+    }
+
+    $versionOutput = (& $pythonPath --version 2>&1 | Out-String).Trim()
+    $versionExitCode = $LASTEXITCODE
+    if ($versionExitCode -ne 0 -or $versionOutput -notmatch [regex]::Escape($Version)) {
+        throw "Extracted Python runtime version check failed. Expected $Version, received: $versionOutput"
+    }
+    Write-FlashLog "Verified $versionOutput." 'OK'
+
+    Write-FlashLog "Bootstrapping pip for Python $Version..."
+    $ensurePipOutput = & $pythonPath -m ensurepip --upgrade 2>&1
+    $ensurePipExitCode = $LASTEXITCODE
+    foreach ($entry in $ensurePipOutput) {
+        Add-Content -LiteralPath $logFile -Value ([string]$entry) -Encoding UTF8
+    }
+
+    if ($ensurePipExitCode -ne 0) {
+        Write-FlashLog 'ensurepip is not available in this runtime. Using the official PyPA get-pip bootstrap...' 'WARN'
+        $getPipPath = Join-Path $env:TEMP ("FLASH-get-pip-$([guid]::NewGuid().ToString('N')).py")
+        try {
+            Invoke-WebRequest -Uri 'https://bootstrap.pypa.io/get-pip.py' -OutFile $getPipPath -UseBasicParsing -TimeoutSec 180
+            Invoke-FlashCommand -FilePath $pythonPath -Arguments @($getPipPath, '--disable-pip-version-check') -Label "Bootstrapping pip for Python $Version..."
+        }
+        finally {
+            Remove-Item -LiteralPath $getPipPath -Force -ErrorAction SilentlyContinue
         }
     }
-    if (-not $pythonPath) { throw "Python $Tag installed, but its executable path could not be resolved." }
+
+    Invoke-FlashCommand -FilePath $pythonPath -Arguments @('-m', 'pip', 'install', '--upgrade', '--disable-pip-version-check', 'pip', 'setuptools', 'wheel') -Label "Updating pip, setuptools, and wheel for Python $Version..."
+    Invoke-FlashCommand -FilePath $pythonPath -Arguments @('-m', 'pip', '--version') -Label "Verifying pip for Python $Version..."
+
     return $pythonPath
 }
 
@@ -280,16 +295,16 @@ try {
     if ([string]::IsNullOrWhiteSpace($nativeArchitecture)) { $nativeArchitecture = $env:PROCESSOR_ARCHITECTURE }
     if ($nativeArchitecture -notmatch '^(AMD64|x64)$') {
         Write-FlashLog "Detected architecture $nativeArchitecture. Python development runtime installation may work, but the ComfyUI PyTorch setup is supported here only on 64-bit x64 Windows; skipping the ComfyUI GPU stack." 'WARN'
-        $manager = Install-FlashPythonManager
         $dev = Get-LatestPythonDevelopmentTag
-        $null = Install-FlashPythonRuntime -Manager $manager -Tag $dev.Tag -Description 'latest Python development runtime'
+        $devDirectory = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python-Development'
+        $null = Install-FlashPythonRuntime -Version $dev.Version -InstallDirectory $devDirectory -Description 'latest Python development runtime'
         Write-FlashLog ("Installed latest development Python {0}. ComfyUI setup skipped on this architecture." -f $dev.Version) 'OK'
         exit 0
     }
 
-    $manager = Install-FlashPythonManager
     $dev = Get-LatestPythonDevelopmentTag
-    $devPython = Install-FlashPythonRuntime -Manager $manager -Tag $dev.Tag -Description ("latest development release {0}" -f $dev.Version)
+    $devDirectory = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python-Development'
+    $devPython = Install-FlashPythonRuntime -Version $dev.Version -InstallDirectory $devDirectory -Description 'latest Python development runtime'
     $devVersion = (& $devPython --version 2>&1 | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $devVersion -notmatch '(?i)(a|b|rc)\d+') {
         throw "The requested development runtime did not verify as a pre-release: $devVersion"
@@ -300,7 +315,9 @@ try {
 
     # Python 3.13 is the current ComfyUI compatibility baseline. Keep it separate from
     # the newest experimental CPython build so PyTorch and custom nodes remain usable.
-    $comfyBasePython = Install-FlashPythonRuntime -Manager $manager -Tag '3.13' -Description 'ComfyUI-compatible Python runtime'
+    $comfyPythonRelease = Get-LatestComfyPythonVersion
+    $comfyPythonDirectory = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313'
+    $comfyBasePython = Install-FlashPythonRuntime -Version $comfyPythonRelease -InstallDirectory $comfyPythonDirectory -Description 'ComfyUI-compatible Python runtime'
     $comfyPythonVersion = (& $comfyBasePython --version 2>&1 | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'The ComfyUI Python runtime failed its version check.' }
     Write-FlashLog ("Verified ComfyUI runtime: {0}" -f $comfyPythonVersion) 'OK'
