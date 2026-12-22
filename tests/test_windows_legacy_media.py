@@ -138,6 +138,48 @@ class WindowsLegacyMediaTests(unittest.TestCase):
     def test_does_not_attempt_to_install_windows_media_player_as_a_capability(self):
         self.assertNotIn("NamePattern 'Media.WindowsMediaPlayer*'", self.script)
 
+    def test_uses_inbox_dism_for_optional_features_without_dism_powershell_module(self):
+        lowered = self.script.lower()
+        self.assertIn("function invoke-dismcommand", lowered)
+        self.assertIn("function get-dismoptionalfeaturestate", lowered)
+        self.assertIn("/get-featureinfo", lowered)
+        self.assertIn("/enable-feature", lowered)
+        self.assertIn("dism.exe", lowered)
+        self.assertNotIn("import-module dism", lowered)
+        self.assertNotIn("get-windowsoptionalfeature", lowered)
+        self.assertNotIn("enable-windowsoptionalfeature", lowered)
+
+    def test_has_wmp_feature_and_capability_fallback_for_windows_10_and_11(self):
+        self.assertIn("Media.WindowsMediaPlayer~~~~0.0.12.0", self.script)
+        self.assertIn("WindowsMediaPlayer", self.script)
+        self.assertIn("function Get-OnlineWindowsCapabilities", self.script)
+        self.assertIn("function Enable-WindowsMediaFeatures", self.script)
+        self.assertIn("Media.MediaFeaturePack", self.script)
+        self.assertIn("Windows Media Player Legacy is not available", self.script)
+
+    def test_netfx3_can_use_matching_windows_installation_media(self):
+        self.assertIn("$NetFx3SourcePath", self.script)
+        self.assertIn("/Source:", self.script)
+        self.assertIn("/LimitAccess", self.script)
+        self.assertIn("NetFx3SourcePath", self.readme)
+
+    def test_photo_viewer_registry_registration_falls_back_to_current_user(self):
+        self.assertIn("function Register-WindowsPhotoViewerForScope", self.script)
+        self.assertIn("function Register-WindowsMediaPlayerForScope", self.script)
+        self.assertIn("HKCU:\\Software\\Classes", self.script)
+        self.assertIn("PhotoViewerRegistryScope", self.script)
+        self.assertIn("CurrentUser", self.script)
+        self.assertIn("OpenSubKey($subKey, $true)", self.script)
+
+    def test_machine_default_associations_only_use_machine_registered_progids(self):
+        self.assertIn("PhotoViewerRegistryScope -eq 'Machine'", self.script)
+        self.assertIn("MediaPlayerRegistryScope -eq 'Machine'", self.script)
+
+    def test_windows_version_detection_supports_build_based_servicing(self):
+        self.assertIn("CurrentBuild", self.script)
+        self.assertIn("Windows 11 26H1", self.script)
+        self.assertIn("Windows 10 and Windows 11", self.readme)
+
     def test_uses_only_official_microsoft_legacy_directx_package(self):
         self.assertIn(
             "https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe",
