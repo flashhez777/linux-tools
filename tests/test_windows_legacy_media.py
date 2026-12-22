@@ -69,7 +69,7 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("/Import-DefaultAppAssociations", self.script)
         self.assertIn("DefaultAssociations.xml", self.script)
         self.assertIn("new user profiles", self.script.lower())
-        self.assertIn("at sign-in", self.readme.lower())
+        self.assertIn("at sign-in for every user", self.readme.lower())
 
     def test_registry_writes_use_the_explicit_64_bit_machine_view(self):
         self.assertIn("RegistryKey]::OpenBaseKey", self.script)
