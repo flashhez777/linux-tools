@@ -82,7 +82,7 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("processname", lowered)
         self.assertIn("exit code", lowered)
         self.assertIn("start-process", lowered)
-        self.assertIn("could not start process", lowered)
+        self.assertIn("could not start process or wait for process", lowered)
 
     def test_console_pauses_after_fatal_failure(self):
         self.assertIn("function wait-forfailureacknowledgement", self.script.lower())
@@ -96,6 +96,17 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("wait-forfailureacknowledgement", lowered)
         self.assertIn("if ($script:failures.count -gt 0)", lowered)
         self.assertIn("exit 1", lowered)
+
+    def test_unattended_mode_can_disable_the_failure_pause(self):
+        self.assertIn("$env:FLASH_NO_FAILURE_PAUSE -eq '1'", self.script)
+        self.assertIn("FLASH_NO_FAILURE_PAUSE=1", self.readme)
+
+    def test_child_processes_use_the_checked_process_runner(self):
+        self.assertIn("DISM Add-Capability", self.script)
+        self.assertIn("DISM Import-DefaultAppAssociations", self.script)
+        self.assertIn("DirectX June 2010 package extraction", self.script)
+        self.assertIn("DirectX June 2010 runtime setup", self.script)
+        self.assertEqual(self.script.count("Start-Process @startParameters"), 1)
 
     def test_uses_only_official_microsoft_legacy_directx_package(self):
         self.assertIn(
