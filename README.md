@@ -535,7 +535,7 @@ On **Windows Pro, Enterprise, Education and supported IoT Enterprise editions**,
 
 HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\System\\DefaultAssociationsConfiguration
 
-Windows applies the configured default associations at user sign-in. Sign out and sign back in after running the script. This is the documented device-level policy route; it does not edit protected per-user UserChoice hashes.
+Windows applies the configured default associations at sign-in for every user who signs in to the PC. Sign out and sign back in after running the script. This is the documented device-level policy route; it does not edit protected per-user UserChoice hashes.
 
 On **Windows Home**, Microsoft does not list the machine-level policy as supported. DISM imports the associations into the online image for **new user profiles on their first sign-in**. Existing Home user profiles must select Windows Photo Viewer and Windows Media Player Legacy in Settings > Apps > Default apps. The script opens Default Apps on these unsupported-policy editions unless -SkipDefaultAppsSettings is supplied.
 
