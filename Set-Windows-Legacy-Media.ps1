@@ -344,7 +344,6 @@ function Enable-WindowsMediaFeatures {
     }
 
     if (-not $windowsMediaPlayerReady) {
-        # A Windows N installation can expose the player only after its Media Feature Pack is serviced.
         Add-WarningMessage 'Windows Media Player Legacy was not confirmed as an enabled optional feature. Check Media Feature Pack state and rerun after any required restart.'
     }
     return [pscustomobject]@{
@@ -804,141 +803,25 @@ try {
     catch { Add-WarningMessage ("Could not enumerate Windows capabilities: {0}" -f $_.Exception.Message) }
 
     $mediaPackInstalled = $false
-    if ($editionId -match 'N
-    if (-not $photoViewerReady) {
-        Add-Failure 'Windows Photo Viewer is missing or could not be registered. Image defaults will not be assigned to an unavailable viewer.'
-    }
-    $mediaPlayerReady = $false
-    if ($wmpReady) { $mediaPlayerReady = Register-WindowsMediaPlayerLegacy }
-
-    if (-not $SkipLegacyDirectX) { [void](Install-LegacyDirectXRuntime) }
-    else { Write-Host '[FLASH] Legacy DirectX redistributable installation skipped by request.' -ForegroundColor Yellow }
-
-    $imageAssociations = if ($photoViewerReady) { Get-ImageAssociationMap } else { [ordered]@{} }
-    $videoAssociations = if ($mediaPlayerReady) { Get-VideoAssociationMap } else { [ordered]@{} }
-    if ($imageAssociations.Count -gt 0 -or $videoAssociations.Count -gt 0) {
-        [void](Set-SystemWideDefaultAssociations -ImageAssociations $imageAssociations -VideoAssociations $videoAssociations -EditionId $editionId)
-    }
-
-    Write-Section 'Default application policy'
-    if ($editionId -match '^(Professional|Enterprise|Education|IoTEnterprise|EnterpriseS|IoTEnterpriseS)') {
-        Write-Host '[FLASH] System-wide defaults are configured and will be applied when users next sign in.' -ForegroundColor Green
-    }
-    else {
-        Write-Host '[FLASH] This Windows edition does not support the documented machine-wide association policy. DISM import covers new profiles; configure defaults for existing users in Settings.' -ForegroundColor Yellow
-        if (-not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
-            if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for this user to select default apps')) {
-                try { Start-Process 'ms-settings:defaultapps' -ErrorAction Stop }
-                catch { Add-WarningMessage ("Could not open Windows Default Apps settings: {0}" -f $_.Exception.Message) }
-            }
-        }
-    }
-    if ($script:RestartRequired) {
-        Write-Host '[FLASH] Restart Windows before relying on newly installed media components. Then sign out and back in to apply default associations.' -ForegroundColor Yellow
-    }
-
-    Write-Section 'Result'
-    if ($script:RestartRequired) {
-        Write-Host '[FLASH] A Windows restart is required to complete one or more installations.' -ForegroundColor Yellow
-    }
-    else { Write-Host '[FLASH] No servicing restart was reported.' -ForegroundColor Green }
-    Write-Host ("[FLASH] Log saved to: {0}" -f $logPath) -ForegroundColor DarkGray
-    if ($script:Warnings.Count -gt 0) { Write-Host ("[FLASH] Warnings: {0}" -f $script:Warnings.Count) -ForegroundColor Yellow }
-    if ($script:Failures.Count -gt 0) {
-        Write-Host ("[FLASH] Failed operations: {0}" -f $script:Failures.Count) -ForegroundColor Red
-        foreach ($failure in $script:Failures) { Write-Host ("  - {0}" -f $failure) -ForegroundColor Red }
-        Wait-ForFailureAcknowledgement
-        exit 1
-    }
-    Write-Host '[FLASH] Setup tasks completed. Verify the desired defaults in Windows Settings.' -ForegroundColor Green
-    exit 0
-}
-catch {
-    Add-Failure ("Unexpected installer failure in the main workflow: {0}" -f $_.Exception.Message)
-    if ($_.ScriptStackTrace) { Write-Host ("[FLASH] Stack: {0}" -f $_.ScriptStackTrace) -ForegroundColor DarkGray }
-    if ($logPath) { Write-Host ("[FLASH] See log: {0}" -f $logPath) -ForegroundColor DarkGray }
-    Wait-ForFailureAcknowledgement
-    exit 1
-}
-finally {
-    if ($script:TranscriptStarted) { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }
-}
-) {
+    if ($editionId -match 'N$') {
         Write-Section 'Checking the Windows N-edition Media Feature Pack'
+        $mediaPackBefore = @($capabilities | Where-Object { $_.Name -like 'Media.MediaFeaturePack*' })
+        $mediaPackWasInstalled = ($mediaPackBefore.Count -gt 0 -and $mediaPackBefore[0].State -eq 'Installed')
         $mediaPackInstalled = Install-WindowsCapabilitiesByPattern -Capabilities $capabilities -NamePattern 'Media.MediaFeaturePack*' -FriendlyName 'Media Feature Pack'
         if (-not $mediaPackInstalled) {
             Add-Failure 'This is a Windows N edition but Media Feature Pack was not found or could not be installed. Use Settings > Apps > Optional features.'
         }
         else {
-            $script:RestartRequired = $true
+            if (-not $mediaPackWasInstalled) { $script:RestartRequired = $true }
             $capabilities = @(Get-WindowsCapability -Online -ErrorAction SilentlyContinue)
         }
     }
 
     $mediaFeatureState = Enable-WindowsMediaFeatures
     $wmpReady = [bool]$mediaFeatureState.WindowsMediaPlayer
-    if (-not $wmpReady -and $editionId -match 'N
-    if (-not $photoViewerReady) {
-        Add-Failure 'Windows Photo Viewer is missing or could not be registered. Image defaults will not be assigned to an unavailable viewer.'
-    }
-    $mediaPlayerReady = $false
-    if ($wmpReady) { $mediaPlayerReady = Register-WindowsMediaPlayerLegacy }
-
-    if (-not $SkipLegacyDirectX) { [void](Install-LegacyDirectXRuntime) }
-    else { Write-Host '[FLASH] Legacy DirectX redistributable installation skipped by request.' -ForegroundColor Yellow }
-
-    $imageAssociations = if ($photoViewerReady) { Get-ImageAssociationMap } else { [ordered]@{} }
-    $videoAssociations = if ($mediaPlayerReady) { Get-VideoAssociationMap } else { [ordered]@{} }
-    if ($imageAssociations.Count -gt 0 -or $videoAssociations.Count -gt 0) {
-        [void](Set-SystemWideDefaultAssociations -ImageAssociations $imageAssociations -VideoAssociations $videoAssociations -EditionId $editionId)
-    }
-
-    Write-Section 'Default application policy'
-    if ($editionId -match '^(Professional|Enterprise|Education|IoTEnterprise|EnterpriseS|IoTEnterpriseS)') {
-        Write-Host '[FLASH] System-wide defaults are configured and will be applied when users next sign in.' -ForegroundColor Green
-    }
-    else {
-        Write-Host '[FLASH] This Windows edition does not support the documented machine-wide association policy. DISM import covers new profiles; configure defaults for existing users in Settings.' -ForegroundColor Yellow
-        if (-not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
-            if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for this user to select default apps')) {
-                try { Start-Process 'ms-settings:defaultapps' -ErrorAction Stop }
-                catch { Add-WarningMessage ("Could not open Windows Default Apps settings: {0}" -f $_.Exception.Message) }
-            }
-        }
-    }
-    if ($script:RestartRequired) {
-        Write-Host '[FLASH] Restart Windows before relying on newly installed media components. Then sign out and back in to apply default associations.' -ForegroundColor Yellow
-    }
-
-    Write-Section 'Result'
-    if ($script:RestartRequired) {
-        Write-Host '[FLASH] A Windows restart is required to complete one or more installations.' -ForegroundColor Yellow
-    }
-    else { Write-Host '[FLASH] No servicing restart was reported.' -ForegroundColor Green }
-    Write-Host ("[FLASH] Log saved to: {0}" -f $logPath) -ForegroundColor DarkGray
-    if ($script:Warnings.Count -gt 0) { Write-Host ("[FLASH] Warnings: {0}" -f $script:Warnings.Count) -ForegroundColor Yellow }
-    if ($script:Failures.Count -gt 0) {
-        Write-Host ("[FLASH] Failed operations: {0}" -f $script:Failures.Count) -ForegroundColor Red
-        foreach ($failure in $script:Failures) { Write-Host ("  - {0}" -f $failure) -ForegroundColor Red }
-        Wait-ForFailureAcknowledgement
-        exit 1
-    }
-    Write-Host '[FLASH] Setup tasks completed. Verify the desired defaults in Windows Settings.' -ForegroundColor Green
-    exit 0
-}
-catch {
-    Add-Failure ("Unexpected installer failure in the main workflow: {0}" -f $_.Exception.Message)
-    if ($_.ScriptStackTrace) { Write-Host ("[FLASH] Stack: {0}" -f $_.ScriptStackTrace) -ForegroundColor DarkGray }
-    if ($logPath) { Write-Host ("[FLASH] See log: {0}" -f $logPath) -ForegroundColor DarkGray }
-    Wait-ForFailureAcknowledgement
-    exit 1
-}
-finally {
-    if ($script:TranscriptStarted) { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }
-}
- -and $mediaPackInstalled) {
-        Add-WarningMessage 'The Media Feature Pack is installed or pending restart. Windows Media Player Legacy can be registered after the restart.'
-        if ($script:RestartRequired) { $wmpReady = $true }
+    if (-not $wmpReady -and $editionId -match 'N$' -and $mediaPackInstalled -and $script:RestartRequired) {
+        Add-WarningMessage 'The Media Feature Pack is installed and a restart is pending. Windows Media Player Legacy will be checked again after restart.'
+        $wmpReady = $true
     }
     if (-not $wmpReady) {
         Add-Failure 'Windows Media Player Legacy is not available or could not be enabled from this Windows image.'
