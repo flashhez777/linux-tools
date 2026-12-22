@@ -181,7 +181,12 @@ function Register-WindowsPhotoViewer {
         return $false
     }
 
-    $extensions = @('.bmp', '.dib', '.gif', '.jfif', '.jpe', '.jpeg', '.jpg', '.png', '.tif', '.tiff')
+    # Register the image formats exposed by Windows' built-in WIC codecs.
+    # This includes bitmap, GIF, ICO, JPEG, JPEG XR/HD Photo, PNG, TIFF and DDS.
+    $extensions = @(
+        '.bmp', '.dib', '.gif', '.ico', '.jfif', '.jpe', '.jpeg',
+        '.jpg', '.jxr', '.png', '.tif', '.tiff', '.wdp', '.dds'
+    )
     $capabilitiesPath = 'HKLM:\SOFTWARE\Microsoft\Windows Photo Viewer\Capabilities'
     $associationsPath = Join-Path $capabilitiesPath 'FileAssociations'
     $registeredApplicationsPath = 'HKLM:\SOFTWARE\RegisteredApplications'
