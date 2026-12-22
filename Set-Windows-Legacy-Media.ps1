@@ -43,6 +43,78 @@ function Test-IsAdministrator {
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
+function Wait-ForFailureAcknowledgement {
+    if ($env:FLASH_NO_FAILURE_PAUSE -eq '1') {
+        Write-Host '[FLASH] Failure pause disabled by FLASH_NO_FAILURE_PAUSE=1.' -ForegroundColor DarkGray
+        return
+    }
+    try {
+        Write-Host ''
+        Write-Host '[FLASH] The operation failed. The error details and log path are shown above.' -ForegroundColor Red
+        [void](Read-Host -Prompt 'Press Enter to close this window')
+    }
+    catch {
+        Write-Warning ("Could not pause for acknowledgement: {0}" -f $_.Exception.Message)
+    }
+}
+function Invoke-CheckedProcess {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [Parameter(Mandatory = $true)][string[]]$ArgumentList,
+        [Parameter(Mandatory = $true)][string]$ProcessName,
+        [string]$RedirectStandardOutput,
+        [string]$RedirectStandardError,
+        [int[]]$AllowedExitCodes = @(0),
+        [int[]]$RestartExitCodes = @(3010, 1641),
+        [switch]$NoNewWindow,
+        [switch]$RunAsAdministrator
+    )
+
+    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) {
+        Add-Failure ("Could not start process '{0}': executable was not found at '{1}'." -f $ProcessName, $FilePath)
+        return $null
+    }
+
+    try {
+        $startParameters = @{
+            FilePath = $FilePath
+            ArgumentList = $ArgumentList
+            Wait = $true
+            PassThru = $true
+            ErrorAction = 'Stop'
+        }
+        if ($NoNewWindow) { $startParameters.NoNewWindow = $true }
+        if ($RunAsAdministrator) { $startParameters.Verb = 'RunAs' }
+        if ($RedirectStandardOutput) { $startParameters.RedirectStandardOutput = $RedirectStandardOutput }
+        if ($RedirectStandardError) { $startParameters.RedirectStandardError = $RedirectStandardError }
+
+        Write-Host ("[FLASH] Starting process: {0}" -f $ProcessName) -ForegroundColor DarkGray
+        $process = Start-Process @startParameters
+        if ($null -eq $process) {
+            Add-Failure ("Process '{0}' did not return a process result." -f $ProcessName)
+            return $null
+        }
+    }
+    catch {
+        Add-Failure ("Could not start or wait for process '{0}' (executable: '{1}'): {2}" -f $ProcessName, $FilePath, $_.Exception.Message)
+        return $null
+    }
+
+    $exitCode = [int]$process.ExitCode
+    if ($RestartExitCodes -contains $exitCode) {
+        $script:RestartRequired = $true
+        Write-Host ("[FLASH] Process '{0}' completed with exit code {1}; a restart is required." -f $ProcessName, $exitCode) -ForegroundColor Yellow
+        return $process
+    }
+    if ($AllowedExitCodes -notcontains $exitCode) {
+        Add-Failure ("Process '{0}' exited with code {1}. Executable: '{2}'. Arguments: {3}" -f $ProcessName, $exitCode, $FilePath, ($ArgumentList -join ' '))
+        return $null
+    }
+
+    Write-Host ("[FLASH] Process '{0}' completed successfully (exit code {1})." -f $ProcessName, $exitCode) -ForegroundColor Green
+    return $process
+}
 function Start-ElevatedRelaunch {
     if ($WhatIfPreference) {
         Write-Host '[FLASH] -WhatIf is active. No elevation or changes were performed.' -ForegroundColor Yellow
@@ -58,7 +130,11 @@ function Start-ElevatedRelaunch {
     if ($SkipLegacyDirectX) { $childArguments += '-SkipLegacyDirectX' }
     if ($SkipDefaultAppsSettings) { $childArguments += '-SkipDefaultAppsSettings' }
     Write-Host '[FLASH] Requesting administrator permission...' -ForegroundColor Cyan
-    $child = Start-Process -FilePath $powerShellExe -ArgumentList $childArguments -Verb RunAs -Wait -PassThru
+    $child = Invoke-CheckedProcess -FilePath $powerShellExe -ArgumentList $childArguments -ProcessName 'Elevated FLASH media installer' -RunAsAdministrator
+    if ($null -eq $child) {
+        Wait-ForFailureAcknowledgement
+        exit 1
+    }
     exit $child.ExitCode
 }
 function Set-RegistryValue {
@@ -239,7 +315,8 @@ function Invoke-DismCapabilityInstall {
     try {
         $arguments = @('/Online', '/Add-Capability', ('/CapabilityName:{0}' -f $CapabilityName), '/NoRestart', '/English')
         Write-Host ("[FLASH] Installing capability with inbox DISM: {0}" -f $CapabilityName) -ForegroundColor Cyan
-        $process = Start-Process -FilePath $dismExecutable -ArgumentList $arguments -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -ErrorAction Stop
+        $process = Invoke-CheckedProcess -FilePath $dismExecutable -ArgumentList $arguments -ProcessName ("DISM Add-Capability: {0}" -f $CapabilityName) -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -AllowedExitCodes @(0, 3010, 1641)
+        if ($null -eq $process) { throw ("DISM could not install capability '{0}'. See the process error above." -f $CapabilityName) }
 
         $outputLines = @()
         if (Test-Path -LiteralPath $stdoutPath) { $outputLines += @(Get-Content -LiteralPath $stdoutPath -ErrorAction SilentlyContinue) }
@@ -423,7 +500,8 @@ function Invoke-DismDefaultAssociationsImport {
     $stderrPath = Join-Path $env:TEMP ("FLASH-DISM-Associations-{0}.stderr.log" -f $PID)
     try {
         $arguments = @('/Online', ('/Import-DefaultAppAssociations:"{0}"' -f $XmlPath), '/English')
-        $process = Start-Process -FilePath $dismExecutable -ArgumentList $arguments -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -ErrorAction Stop
+        $process = Invoke-CheckedProcess -FilePath $dismExecutable -ArgumentList $arguments -ProcessName 'DISM Import-DefaultAppAssociations' -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -AllowedExitCodes @(0)
+        if ($null -eq $process) { throw 'DISM default-association import failed. See the process error above.' }
         $lines = @()
         if (Test-Path -LiteralPath $stdoutPath) { $lines += @(Get-Content -LiteralPath $stdoutPath -ErrorAction SilentlyContinue) }
         if (Test-Path -LiteralPath $stderrPath) { $lines += @(Get-Content -LiteralPath $stderrPath -ErrorAction SilentlyContinue) }
@@ -529,14 +607,13 @@ function Install-LegacyDirectXRuntime {
             $signer = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { 'unknown' }
             throw ("Microsoft signature verification failed (status: {0}; signer: {1})." -f $signature.Status, $signer)
         }
-        $extractArguments = '/Q /T:"{0}"' -f $extractDirectory
-        $extractProcess = Start-Process -FilePath $installerPath -ArgumentList $extractArguments -Wait -PassThru
-        if ($extractProcess.ExitCode -ne 0) { throw ("DirectX extraction exited with code {0}." -f $extractProcess.ExitCode) }
+        $extractArguments = @('/Q', ('/T:{0}' -f $extractDirectory))
+        $extractProcess = Invoke-CheckedProcess -FilePath $installerPath -ArgumentList $extractArguments -ProcessName 'DirectX June 2010 package extraction' -AllowedExitCodes @(0)
+        if ($null -eq $extractProcess) { return $false }
         $dxSetup = Get-ChildItem -LiteralPath $extractDirectory -Filter 'DXSETUP.exe' -File -Recurse -ErrorAction Stop | Select-Object -First 1
         if (-not $dxSetup) { throw 'DXSETUP.exe was not present after extracting the Microsoft package.' }
-        $installProcess = Start-Process -FilePath $dxSetup.FullName -ArgumentList '/silent' -Wait -PassThru
-        if ($installProcess.ExitCode -eq 3010) { $script:RestartRequired = $true }
-        elseif ($installProcess.ExitCode -ne 0) { throw ("DirectX setup exited with code {0}." -f $installProcess.ExitCode) }
+        $installProcess = Invoke-CheckedProcess -FilePath $dxSetup.FullName -ArgumentList @('/silent') -ProcessName 'DirectX June 2010 runtime setup' -AllowedExitCodes @(0, 3010, 1641)
+        if ($null -eq $installProcess) { return $false }
         Write-Host '[FLASH] Microsoft DirectX legacy side-by-side runtime installation completed.' -ForegroundColor Green
         return $true
     }
@@ -562,7 +639,11 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
         if ($SkipLegacyDirectX) { $hostArguments += '-SkipLegacyDirectX' }
         if ($SkipDefaultAppsSettings) { $hostArguments += '-SkipDefaultAppsSettings' }
         if ($WhatIfPreference) { $hostArguments += '-WhatIf' }
-        $hostProcess = Start-Process -FilePath $windowsPowerShell -ArgumentList $hostArguments -Wait -PassThru
+        $hostProcess = Invoke-CheckedProcess -FilePath $windowsPowerShell -ArgumentList $hostArguments -ProcessName 'Windows PowerShell 5.1 servicing host'
+        if ($null -eq $hostProcess) {
+            Wait-ForFailureAcknowledgement
+            exit 1
+        }
         exit $hostProcess.ExitCode
     }
     throw 'Windows PowerShell 5.1 could not be located. Run this script using Windows PowerShell.'
@@ -649,7 +730,8 @@ try {
         Write-Host '[FLASH] This Windows edition does not support the documented machine-wide association policy. DISM import covers new profiles; configure defaults for existing users in Settings.' -ForegroundColor Yellow
         if (-not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
             if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for this user to select default apps')) {
-                Start-Process 'ms-settings:defaultapps'
+                try { Start-Process 'ms-settings:defaultapps' -ErrorAction Stop }
+                catch { Add-WarningMessage ("Could not open Windows Default Apps settings: {0}" -f $_.Exception.Message) }
             }
         }
     }
@@ -667,14 +749,17 @@ try {
     if ($script:Failures.Count -gt 0) {
         Write-Host ("[FLASH] Failed operations: {0}" -f $script:Failures.Count) -ForegroundColor Red
         foreach ($failure in $script:Failures) { Write-Host ("  - {0}" -f $failure) -ForegroundColor Red }
+        Wait-ForFailureAcknowledgement
         exit 1
     }
     Write-Host '[FLASH] Setup tasks completed. Verify the desired defaults in Windows Settings.' -ForegroundColor Green
     exit 0
 }
 catch {
-    Add-Failure $_.Exception.Message
-    Write-Host ("[FLASH] See log: {0}" -f $logPath) -ForegroundColor DarkGray
+    Add-Failure ("Unexpected installer failure in the main workflow: {0}" -f $_.Exception.Message)
+    if ($_.ScriptStackTrace) { Write-Host ("[FLASH] Stack: {0}" -f $_.ScriptStackTrace) -ForegroundColor DarkGray }
+    if ($logPath) { Write-Host ("[FLASH] See log: {0}" -f $logPath) -ForegroundColor DarkGray }
+    Wait-ForFailureAcknowledgement
     exit 1
 }
 finally {
