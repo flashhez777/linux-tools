@@ -211,7 +211,7 @@ function Install-WindowsCapabilitiesByPattern {
             }
         }
         catch {
-            Add-Failure ("Could not install {0} capability '{1}': {2}" -f $FriendlyName, $capability.Name, $_.Exception.Message)
+            Add-WarningMessage ("Could not install {0} capability '{1}' through DISM: {2}" -f $FriendlyName, $capability.Name, $_.Exception.Message)
             $allReady = $false
         }
     }
@@ -633,26 +633,48 @@ try {
     }
 
     $wmpCapabilities = @($capabilities | Where-Object { $_.Name -like 'Media.WindowsMediaPlayer*' })
+    $wmpReady = $false
     if ($wmpCapabilities.Count -gt 0) {
         $wmpReady = Install-WindowsCapabilitiesByPattern -Capabilities $capabilities -NamePattern 'Media.WindowsMediaPlayer*' -FriendlyName 'Windows Media Player Legacy'
     }
-    else { $wmpReady = Enable-OptionalWindowsFeature -FeatureName 'WindowsMediaPlayer' }
-    if (-not $wmpReady) { Add-Failure 'Windows Media Player Legacy is not available or could not be installed from this Windows image.' }
+    if (-not $wmpReady) {
+        Write-Section 'Trying the Windows Media Player optional-feature fallback'
+        $wmpReady = Enable-OptionalWindowsFeature -FeatureName 'WindowsMediaPlayer'
+    }
+    if (-not $wmpReady) {
+        Add-Failure 'Windows Media Player Legacy is not available or could not be installed from this Windows image.'
+    }
 
-    if (-not (Register-WindowsPhotoViewer)) { Add-Failure 'Windows Photo Viewer could not be registered on this Windows image.' }
+    $photoViewerReady = Register-WindowsPhotoViewer
+    if (-not $photoViewerReady) {
+        Add-Failure 'Windows Photo Viewer is missing or could not be registered. Image defaults will not be assigned to an unavailable viewer.'
+    }
+    $mediaPlayerReady = $false
+    if ($wmpReady) { $mediaPlayerReady = Register-WindowsMediaPlayerLegacy }
+
     if (-not $SkipLegacyDirectX) { [void](Install-LegacyDirectXRuntime) }
     else { Write-Host '[FLASH] Legacy DirectX redistributable installation skipped by request.' -ForegroundColor Yellow }
 
-    Write-Section 'Default application selection'
-    Write-Host '[FLASH] Windows protects per-user default-app choices. Photo Viewer is registered, but file associations are not forced.' -ForegroundColor Yellow
-    Write-Host '[FLASH] In Default apps, select Photo Viewer for image extensions and Windows Media Player Legacy for audio/video extensions.' -ForegroundColor Yellow
-    if (-not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
-        if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for manual default-app selection')) {
-            Start-Process 'ms-settings:defaultapps'
+    $imageAssociations = if ($photoViewerReady) { Get-ImageAssociationMap } else { [ordered]@{} }
+    $videoAssociations = if ($mediaPlayerReady) { Get-VideoAssociationMap } else { [ordered]@{} }
+    if ($imageAssociations.Count -gt 0 -or $videoAssociations.Count -gt 0) {
+        [void](Set-SystemWideDefaultAssociations -ImageAssociations $imageAssociations -VideoAssociations $videoAssociations -EditionId $editionId)
+    }
+
+    Write-Section 'Default application policy'
+    if ($editionId -match '^(Professional|Enterprise|Education|IoTEnterprise|EnterpriseS|IoTEnterpriseS)') {
+        Write-Host '[FLASH] System-wide defaults are configured by Windows policy and will be applied at the next user sign-in.' -ForegroundColor Green
+    }
+    else {
+        Write-Host '[FLASH] This Windows edition does not support the documented machine-wide association policy. DISM import covers new profiles; configure defaults for existing users in Settings.' -ForegroundColor Yellow
+        if (-not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
+            if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for this user to select default apps')) {
+                Start-Process 'ms-settings:defaultapps'
+            }
         }
     }
-    elseif ($script:RestartRequired) {
-        Write-Host '[FLASH] Restart Windows first; then open Settings > Apps > Default apps.' -ForegroundColor Yellow
+    if ($script:RestartRequired) {
+        Write-Host '[FLASH] Restart Windows before relying on newly installed media components. Then sign out and back in to apply default associations.' -ForegroundColor Yellow
     }
 
     Write-Section 'Result'
