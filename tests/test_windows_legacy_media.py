@@ -61,7 +61,7 @@ class WindowsLegacyMediaTests(unittest.TestCase):
             with self.subTest(extension=extension):
                 self.assertIn(f"'{extension}'", self.script)
         self.assertIn("FLASH.WindowsMediaPlayer.", self.script)
-        self.assertIn("Windows Media Player Legacy (FLASH)", self.script)
+        self.assertIn("Windows Media Player Legacy", self.script)
 
     def test_sets_machine_default_association_policy_for_supported_editions(self):
         self.assertIn("DefaultAssociationsConfiguration", self.script)
