@@ -39,6 +39,17 @@ class WindowsLegacyMediaTests(unittest.TestCase):
                 self.assertIn(f"'{extension}'", self.script)
                 self.assertIn(f"`{extension}`", self.readme)
 
+    def test_installs_capabilities_through_native_dism(self):
+        lowered = self.script.lower()
+        self.assertIn("function invoke-dismcapabilityinstall", lowered)
+        self.assertIn("dism.exe", lowered)
+        self.assertIn("/add-capability", lowered)
+        self.assertIn("/norestart", lowered)
+        self.assertIn("redirectstandardoutput", lowered)
+        self.assertIn("redirectstandarderror", lowered)
+        self.assertIn("exitcode", lowered)
+        self.assertNotIn("add-windowscapability -online", lowered)
+
     def test_uses_only_official_microsoft_legacy_directx_package(self):
         self.assertIn(
             "https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe",
