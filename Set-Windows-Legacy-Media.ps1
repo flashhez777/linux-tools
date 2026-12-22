@@ -245,6 +245,113 @@ function Enable-OptionalWindowsFeature {
         return $false
     }
 }
+function Install-NetFx3Framework {
+    param([Parameter(Mandatory = $true)][int]$WindowsBuild)
+
+    Write-Section 'Enabling .NET Framework 3.5'
+    if ($WindowsBuild -lt 28000) {
+        Write-Host ("[FLASH] Windows build {0}: using the built-in NetFx3 Windows feature." -f $WindowsBuild) -ForegroundColor DarkGray
+        return (Enable-OptionalWindowsFeature -FeatureName 'NetFx3')
+    }
+
+    # Windows 11 26H1 (build 28000) removed NetFx3 from Features on Demand.
+    # Microsoft's version-specific standalone installer is required instead.
+    $downloadUrl = 'https://go.microsoft.com/fwlink/?LinkID=2337635'
+    if (-not $script:CommandRuntime.ShouldProcess($downloadUrl, 'Download and install the Microsoft .NET Framework 3.5 standalone installer')) {
+        return $false
+    }
+
+    $workDirectory = Join-Path $env:TEMP ('FLASH-NetFx35-{0}' -f $PID)
+    $installerPath = Join-Path $workDirectory 'NDP35-26H1-Setup.exe'
+    try {
+        New-Item -Path $workDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        Write-Host '[FLASH] Downloading the official Microsoft .NET Framework 3.5 installer for Windows 11 26H1+...' -ForegroundColor Cyan
+        Invoke-WebRequest -Uri $downloadUrl -OutFile $installerPath -UseBasicParsing -MaximumRedirection 10 -ErrorAction Stop
+
+        $download = Get-Item -LiteralPath $installerPath -ErrorAction Stop
+        if ($download.Length -lt 1MB -or $download.Length -gt 250MB) {
+            throw ("Unexpected .NET Framework 3.5 installer size: {0} bytes." -f $download.Length)
+        }
+        $signature = Get-AuthenticodeSignature -FilePath $installerPath
+        if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+            $signer = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { 'unknown' }
+            throw ("Microsoft signature verification failed for .NET Framework 3.5 (status: {0}; signer: {1})." -f $signature.Status, $signer)
+        }
+
+        $process = Invoke-CheckedProcess -FilePath $installerPath -ArgumentList @('/q') -ProcessName '.NET Framework 3.5 standalone installer' -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641)
+        if ($null -eq $process) { return $false }
+
+        $netFxRegistryPath = 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5'
+        $netFxInstalled = $false
+        try {
+            $netFxState = Get-ItemProperty -LiteralPath $netFxRegistryPath -Name 'Install' -ErrorAction Stop
+            $netFxInstalled = ([int]$netFxState.Install -eq 1)
+        }
+        catch {
+            if ($script:RestartRequired) {
+                Add-WarningMessage '.NET Framework 3.5 installation requested a restart; registry verification is deferred until the next run.'
+                return $true
+            }
+            throw ("Could not verify .NET Framework 3.5 installation from '{0}': {1}" -f $netFxRegistryPath, $_.Exception.Message)
+        }
+        if (-not $netFxInstalled) {
+            if ($script:RestartRequired) {
+                Add-WarningMessage '.NET Framework 3.5 installation is pending completion after restart.'
+                return $true
+            }
+            throw 'The Microsoft .NET Framework 3.5 installer exited successfully, but Windows does not report .NET 3.5 as installed.'
+        }
+        Write-Host '[FLASH] .NET Framework 3.5 installed and verified.' -ForegroundColor Green
+        return $true
+    }
+    catch {
+        Add-Failure ("Could not install .NET Framework 3.5: {0}" -f $_.Exception.Message)
+        return $false
+    }
+    finally {
+        if (Test-Path -LiteralPath $workDirectory) {
+            Remove-Item -LiteralPath $workDirectory -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+function Enable-WindowsMediaFeatures {
+    Write-Section 'Enabling Windows Media Features and Windows Media Player Legacy'
+    $desiredFeatures = @('MediaPlayback', 'WindowsMediaPlayer')
+    $availableFeatures = @()
+    try {
+        $featureCatalog = @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)
+        $availableFeatures = @($featureCatalog | Where-Object { $_.FeatureName -in $desiredFeatures })
+    }
+    catch {
+        Add-Failure ("Could not enumerate Windows optional media features: {0}" -f $_.Exception.Message)
+        return [pscustomobject]@{ MediaPlayback = $false; WindowsMediaPlayer = $false }
+    }
+
+    foreach ($featureName in $desiredFeatures) {
+        if (-not ($availableFeatures | Where-Object { $_.FeatureName -eq $featureName })) {
+            Add-WarningMessage ("Windows media optional feature '{0}' is not present in this edition/image." -f $featureName)
+        }
+    }
+
+    $mediaPlaybackReady = $false
+    $windowsMediaPlayerReady = $false
+    if ($availableFeatures | Where-Object { $_.FeatureName -eq 'MediaPlayback' }) {
+        $mediaPlaybackReady = Enable-OptionalWindowsFeature -FeatureName 'MediaPlayback'
+    }
+    if ($availableFeatures | Where-Object { $_.FeatureName -eq 'WindowsMediaPlayer' }) {
+        $windowsMediaPlayerReady = Enable-OptionalWindowsFeature -FeatureName 'WindowsMediaPlayer'
+    }
+
+    if (-not $windowsMediaPlayerReady) {
+        # A Windows N installation can expose the player only after its Media Feature Pack is serviced.
+        Add-WarningMessage 'Windows Media Player Legacy was not confirmed as an enabled optional feature. Check Media Feature Pack state and rerun after any required restart.'
+    }
+    return [pscustomobject]@{
+        MediaPlayback = $mediaPlaybackReady
+        WindowsMediaPlayer = $windowsMediaPlayerReady
+    }
+}
 function Install-WindowsCapabilitiesByPattern {
     param(
         [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Capabilities,
@@ -679,36 +786,162 @@ try {
     $editionId = [string]$windowsVersion.EditionID
     Write-Host ("[FLASH] Detected edition: {0}; build: {1}" -f $editionId, $windowsVersion.CurrentBuild) -ForegroundColor DarkGray
 
-    Write-Section 'Enabling DirectPlay'
+    $netFx35Ready = Install-NetFx3Framework -WindowsBuild ([int]$windowsVersion.CurrentBuild)
+    if (-not $netFx35Ready) {
+        Add-Failure '.NET Framework 3.5 is not installed or could not be enabled on this Windows build.'
+    }
+
+    Write-Section 'Enabling Windows Legacy Components'
+    if (-not (Enable-OptionalWindowsFeature -FeatureName 'LegacyComponents')) {
+        Add-WarningMessage 'The Legacy Components parent feature is not available or could not be enabled.'
+    }
     if (-not (Enable-OptionalWindowsFeature -FeatureName 'DirectPlay')) {
         Add-Failure 'DirectPlay is not enabled and could not be enabled on this Windows image.'
     }
 
-    Write-Section 'Restoring Windows Media Player Legacy'
     $capabilities = @()
     try { $capabilities = @(Get-WindowsCapability -Online -ErrorAction Stop) }
-    catch { Add-WarningMessage ("Could not enumerate Windows capabilities; will try optional-feature path: {0}" -f $_.Exception.Message) }
+    catch { Add-WarningMessage ("Could not enumerate Windows capabilities: {0}" -f $_.Exception.Message) }
 
-    if ($editionId -match 'N$') {
+    $mediaPackInstalled = $false
+    if ($editionId -match 'N
+    if (-not $photoViewerReady) {
+        Add-Failure 'Windows Photo Viewer is missing or could not be registered. Image defaults will not be assigned to an unavailable viewer.'
+    }
+    $mediaPlayerReady = $false
+    if ($wmpReady) { $mediaPlayerReady = Register-WindowsMediaPlayerLegacy }
+
+    if (-not $SkipLegacyDirectX) { [void](Install-LegacyDirectXRuntime) }
+    else { Write-Host '[FLASH] Legacy DirectX redistributable installation skipped by request.' -ForegroundColor Yellow }
+
+    $imageAssociations = if ($photoViewerReady) { Get-ImageAssociationMap } else { [ordered]@{} }
+    $videoAssociations = if ($mediaPlayerReady) { Get-VideoAssociationMap } else { [ordered]@{} }
+    if ($imageAssociations.Count -gt 0 -or $videoAssociations.Count -gt 0) {
+        [void](Set-SystemWideDefaultAssociations -ImageAssociations $imageAssociations -VideoAssociations $videoAssociations -EditionId $editionId)
+    }
+
+    Write-Section 'Default application policy'
+    if ($editionId -match '^(Professional|Enterprise|Education|IoTEnterprise|EnterpriseS|IoTEnterpriseS)') {
+        Write-Host '[FLASH] System-wide defaults are configured and will be applied when users next sign in.' -ForegroundColor Green
+    }
+    else {
+        Write-Host '[FLASH] This Windows edition does not support the documented machine-wide association policy. DISM import covers new profiles; configure defaults for existing users in Settings.' -ForegroundColor Yellow
+        if (-not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
+            if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for this user to select default apps')) {
+                try { Start-Process 'ms-settings:defaultapps' -ErrorAction Stop }
+                catch { Add-WarningMessage ("Could not open Windows Default Apps settings: {0}" -f $_.Exception.Message) }
+            }
+        }
+    }
+    if ($script:RestartRequired) {
+        Write-Host '[FLASH] Restart Windows before relying on newly installed media components. Then sign out and back in to apply default associations.' -ForegroundColor Yellow
+    }
+
+    Write-Section 'Result'
+    if ($script:RestartRequired) {
+        Write-Host '[FLASH] A Windows restart is required to complete one or more installations.' -ForegroundColor Yellow
+    }
+    else { Write-Host '[FLASH] No servicing restart was reported.' -ForegroundColor Green }
+    Write-Host ("[FLASH] Log saved to: {0}" -f $logPath) -ForegroundColor DarkGray
+    if ($script:Warnings.Count -gt 0) { Write-Host ("[FLASH] Warnings: {0}" -f $script:Warnings.Count) -ForegroundColor Yellow }
+    if ($script:Failures.Count -gt 0) {
+        Write-Host ("[FLASH] Failed operations: {0}" -f $script:Failures.Count) -ForegroundColor Red
+        foreach ($failure in $script:Failures) { Write-Host ("  - {0}" -f $failure) -ForegroundColor Red }
+        Wait-ForFailureAcknowledgement
+        exit 1
+    }
+    Write-Host '[FLASH] Setup tasks completed. Verify the desired defaults in Windows Settings.' -ForegroundColor Green
+    exit 0
+}
+catch {
+    Add-Failure ("Unexpected installer failure in the main workflow: {0}" -f $_.Exception.Message)
+    if ($_.ScriptStackTrace) { Write-Host ("[FLASH] Stack: {0}" -f $_.ScriptStackTrace) -ForegroundColor DarkGray }
+    if ($logPath) { Write-Host ("[FLASH] See log: {0}" -f $logPath) -ForegroundColor DarkGray }
+    Wait-ForFailureAcknowledgement
+    exit 1
+}
+finally {
+    if ($script:TranscriptStarted) { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }
+}
+) {
         Write-Section 'Checking the Windows N-edition Media Feature Pack'
         $mediaPackInstalled = Install-WindowsCapabilitiesByPattern -Capabilities $capabilities -NamePattern 'Media.MediaFeaturePack*' -FriendlyName 'Media Feature Pack'
         if (-not $mediaPackInstalled) {
             Add-Failure 'This is a Windows N edition but Media Feature Pack was not found or could not be installed. Use Settings > Apps > Optional features.'
         }
-        else { $capabilities = @(Get-WindowsCapability -Online -ErrorAction Stop) }
+        else {
+            $script:RestartRequired = $true
+            $capabilities = @(Get-WindowsCapability -Online -ErrorAction SilentlyContinue)
+        }
     }
 
-    $wmpCapabilities = @($capabilities | Where-Object { $_.Name -like 'Media.WindowsMediaPlayer*' })
-    $wmpReady = $false
-    if ($wmpCapabilities.Count -gt 0) {
-        $wmpReady = Install-WindowsCapabilitiesByPattern -Capabilities $capabilities -NamePattern 'Media.WindowsMediaPlayer*' -FriendlyName 'Windows Media Player Legacy'
+    $mediaFeatureState = Enable-WindowsMediaFeatures
+    $wmpReady = [bool]$mediaFeatureState.WindowsMediaPlayer
+    if (-not $wmpReady -and $editionId -match 'N
+    if (-not $photoViewerReady) {
+        Add-Failure 'Windows Photo Viewer is missing or could not be registered. Image defaults will not be assigned to an unavailable viewer.'
+    }
+    $mediaPlayerReady = $false
+    if ($wmpReady) { $mediaPlayerReady = Register-WindowsMediaPlayerLegacy }
+
+    if (-not $SkipLegacyDirectX) { [void](Install-LegacyDirectXRuntime) }
+    else { Write-Host '[FLASH] Legacy DirectX redistributable installation skipped by request.' -ForegroundColor Yellow }
+
+    $imageAssociations = if ($photoViewerReady) { Get-ImageAssociationMap } else { [ordered]@{} }
+    $videoAssociations = if ($mediaPlayerReady) { Get-VideoAssociationMap } else { [ordered]@{} }
+    if ($imageAssociations.Count -gt 0 -or $videoAssociations.Count -gt 0) {
+        [void](Set-SystemWideDefaultAssociations -ImageAssociations $imageAssociations -VideoAssociations $videoAssociations -EditionId $editionId)
+    }
+
+    Write-Section 'Default application policy'
+    if ($editionId -match '^(Professional|Enterprise|Education|IoTEnterprise|EnterpriseS|IoTEnterpriseS)') {
+        Write-Host '[FLASH] System-wide defaults are configured and will be applied when users next sign in.' -ForegroundColor Green
+    }
+    else {
+        Write-Host '[FLASH] This Windows edition does not support the documented machine-wide association policy. DISM import covers new profiles; configure defaults for existing users in Settings.' -ForegroundColor Yellow
+        if (-not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
+            if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for this user to select default apps')) {
+                try { Start-Process 'ms-settings:defaultapps' -ErrorAction Stop }
+                catch { Add-WarningMessage ("Could not open Windows Default Apps settings: {0}" -f $_.Exception.Message) }
+            }
+        }
+    }
+    if ($script:RestartRequired) {
+        Write-Host '[FLASH] Restart Windows before relying on newly installed media components. Then sign out and back in to apply default associations.' -ForegroundColor Yellow
+    }
+
+    Write-Section 'Result'
+    if ($script:RestartRequired) {
+        Write-Host '[FLASH] A Windows restart is required to complete one or more installations.' -ForegroundColor Yellow
+    }
+    else { Write-Host '[FLASH] No servicing restart was reported.' -ForegroundColor Green }
+    Write-Host ("[FLASH] Log saved to: {0}" -f $logPath) -ForegroundColor DarkGray
+    if ($script:Warnings.Count -gt 0) { Write-Host ("[FLASH] Warnings: {0}" -f $script:Warnings.Count) -ForegroundColor Yellow }
+    if ($script:Failures.Count -gt 0) {
+        Write-Host ("[FLASH] Failed operations: {0}" -f $script:Failures.Count) -ForegroundColor Red
+        foreach ($failure in $script:Failures) { Write-Host ("  - {0}" -f $failure) -ForegroundColor Red }
+        Wait-ForFailureAcknowledgement
+        exit 1
+    }
+    Write-Host '[FLASH] Setup tasks completed. Verify the desired defaults in Windows Settings.' -ForegroundColor Green
+    exit 0
+}
+catch {
+    Add-Failure ("Unexpected installer failure in the main workflow: {0}" -f $_.Exception.Message)
+    if ($_.ScriptStackTrace) { Write-Host ("[FLASH] Stack: {0}" -f $_.ScriptStackTrace) -ForegroundColor DarkGray }
+    if ($logPath) { Write-Host ("[FLASH] See log: {0}" -f $logPath) -ForegroundColor DarkGray }
+    Wait-ForFailureAcknowledgement
+    exit 1
+}
+finally {
+    if ($script:TranscriptStarted) { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }
+}
+ -and $mediaPackInstalled) {
+        Add-WarningMessage 'The Media Feature Pack is installed or pending restart. Windows Media Player Legacy can be registered after the restart.'
+        if ($script:RestartRequired) { $wmpReady = $true }
     }
     if (-not $wmpReady) {
-        Write-Section 'Trying the Windows Media Player optional-feature fallback'
-        $wmpReady = Enable-OptionalWindowsFeature -FeatureName 'WindowsMediaPlayer'
-    }
-    if (-not $wmpReady) {
-        Add-Failure 'Windows Media Player Legacy is not available or could not be installed from this Windows image.'
+        Add-Failure 'Windows Media Player Legacy is not available or could not be enabled from this Windows image.'
     }
 
     $photoViewerReady = Register-WindowsPhotoViewer
