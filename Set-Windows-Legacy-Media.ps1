@@ -7,8 +7,10 @@
   installs the Media Feature Pack on Windows N editions when available, registers the inbox
   Windows Photo Viewer, and optionally installs Microsoft's June 2010 DirectX side-by-side runtime.
 
-  Windows 10/11 require user interaction to set per-user default applications. This script
-  does not write protected UserChoice registry data or manufacture association hashes.
+  Registers machine-wide application capabilities and file handlers. On supported Windows
+  editions it configures Microsoft's device-level default-associations policy; DISM image
+  import provisions defaults for new user profiles on editions without that policy.
+  It does not write protected per-user UserChoice registry data or manufacture hashes.
 #>
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
 param([switch]$SkipLegacyDirectX, [switch]$SkipDefaultAppsSettings)
@@ -381,7 +383,7 @@ function Register-WindowsMediaPlayerLegacy {
         Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationName' -Value 'Windows Media Player Legacy'
         Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationDescription' -Value 'Play supported video files using Windows Media Player Legacy.'
         Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationIcon' -Value ('"{0}",0' -f $playerExe)
-        Set-RegistryString -Path $registeredApplicationsPath -Name 'Windows Media Player Legacy (FLASH)' -Value 'Software\FLASH\WindowsMediaPlayerLegacy\Capabilities'
+        Set-RegistryString -Path $registeredApplicationsPath -Name 'Windows Media Player Legacy' -Value 'Software\FLASH\WindowsMediaPlayerLegacy\Capabilities'
 
         $applicationPath = Join-Path $classesRoot 'Applications\wmplayer.exe'
         Set-RegistryString -Path $applicationPath -Name 'FriendlyAppName' -Value 'Windows Media Player Legacy'
