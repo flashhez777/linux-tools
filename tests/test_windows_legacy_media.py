@@ -114,6 +114,9 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("FeatureName 'NetFx3'", self.script)
         self.assertIn("CurrentBuild", self.script)
         self.assertIn("28000", self.script)
+        self.assertIn("Windows 11 26H1", self.readme)
+        self.assertIn("MediaPlayback", self.readme)
+        self.assertIn("LegacyComponents", self.readme)
 
     def test_uses_microsoft_standalone_netfx3_installer_on_windows_11_26h1(self):
         self.assertIn("https://go.microsoft.com/fwlink/?LinkID=2337635", self.script)
