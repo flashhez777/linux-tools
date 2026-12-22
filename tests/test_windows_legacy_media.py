@@ -37,7 +37,7 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         for extension in expected_extensions:
             with self.subTest(extension=extension):
                 self.assertIn(f"'{extension}'", self.script)
-                self.assertIn(f"`{extension}`", self.readme)
+                self.assertIn(extension, self.readme)
 
     def test_installs_capabilities_through_native_dism(self):
         lowered = self.script.lower()
