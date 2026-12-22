@@ -1,0 +1,53 @@
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "Set-Windows-Legacy-Media.ps1"
+README = ROOT / "README.md"
+WORKFLOW = ROOT / ".github" / "workflows" / "windows-update-disable-ci.yml"
+
+
+class WindowsLegacyMediaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.script = SCRIPT.read_text(encoding="utf-8")
+        cls.readme = README.read_text(encoding="utf-8")
+        cls.workflow = WORKFLOW.read_text(encoding="utf-8")
+
+    def test_enables_directplay_and_legacy_windows_media_player(self):
+        self.assertIn("FeatureName 'DirectPlay'", self.script)
+        self.assertIn("FeatureName 'WindowsMediaPlayer'", self.script)
+        self.assertIn("Media.WindowsMediaPlayer", self.script)
+        self.assertIn("Media.MediaFeaturePack", self.script)
+
+    def test_registers_windows_photo_viewer_without_forcing_user_defaults(self):
+        self.assertIn("PhotoViewer.FileAssoc.Tiff", self.script)
+        self.assertIn("Windows Photo Viewer", self.script)
+        self.assertIn("FileAssociations", self.script)
+        self.assertIn("ms-settings:defaultapps", self.script)
+        lowered = self.script.lower()
+        self.assertNotIn(r"hkcu:\software\microsoft\windows\currentversion\explorer\fileexts", lowered)
+        self.assertNotIn("set-userchoice", lowered)
+
+    def test_uses_only_official_microsoft_legacy_directx_package(self):
+        self.assertIn(
+            "https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe",
+            self.script,
+        )
+        self.assertIn("Get-AuthenticodeSignature", self.script)
+        self.assertIn("DXSETUP.exe", self.script)
+        self.assertIn("/silent", self.script)
+
+    def test_documents_directx_scope_and_default_app_limitation(self):
+        self.assertIn("Windows legacy media and DirectX setup", self.readme)
+        self.assertIn("UserChoice", self.readme)
+        self.assertIn("DirectX End-User Runtimes (June 2010)", self.readme)
+
+    def test_ci_parses_the_script_and_runs_the_contract_tests(self):
+        self.assertIn('"Set-Windows-Legacy-Media.ps1"', self.workflow)
+        self.assertIn('"tests/test_windows_legacy_media.py"', self.workflow)
+        self.assertIn("Set-Windows-Legacy-Media.ps1", self.workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()
