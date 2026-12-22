@@ -69,7 +69,75 @@ function Set-RegistryValue {
     )
     if (-not $script:CommandRuntime.ShouldProcess(("{0}\{1}" -f $Path, $Name), $Action)) { return }
 
-    if ($Path -match '^HKLM:\\\\(.+)function Enable-OptionalWindowsFeature {
+    if ($Path.StartsWith('HKLM:\', [StringComparison]::OrdinalIgnoreCase)) {
+        $hive = [Microsoft.Win32.RegistryHive]::LocalMachine
+        $subKey = $Path.Substring(6)
+    }
+    elseif ($Path.StartsWith('HKCU:\', [StringComparison]::OrdinalIgnoreCase)) {
+        $hive = [Microsoft.Win32.RegistryHive]::CurrentUser
+        $subKey = $Path.Substring(6)
+    }
+    else {
+        throw ("Unsupported registry path for safe 64-bit write: {0}" -f $Path)
+    }
+
+    $view = if ([Environment]::Is64BitOperatingSystem) {
+        [Microsoft.Win32.RegistryView]::Registry64
+    }
+    else {
+        [Microsoft.Win32.RegistryView]::Registry32
+    }
+    $baseKey = $null
+    $key = $null
+    try {
+        $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
+        $key = $baseKey.CreateSubKey($subKey, $true)
+        if ($null -eq $key) {
+            throw ("Windows did not grant write access to registry key: {0}" -f $Path)
+        }
+        $key.SetValue($Name, $Value, $Kind)
+        $key.Flush()
+        $readBack = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($null -eq $readBack -or [string]$readBack -ne [string]$Value) {
+            throw ("Registry read-back verification failed for {0}\{1}." -f $Path, $Name)
+        }
+    }
+    catch [System.Security.SecurityException] {
+        throw ("Access denied writing {0}\{1}. Run this script from an elevated administrator session. Original error: {2}" -f $Path, $Name, $_.Exception.Message)
+    }
+    catch [System.UnauthorizedAccessException] {
+        throw ("Access denied writing {0}\{1}. Run this script from an elevated administrator session. Original error: {2}" -f $Path, $Name, $_.Exception.Message)
+    }
+    finally {
+        if ($key) { $key.Dispose() }
+        if ($baseKey) { $baseKey.Dispose() }
+    }
+}
+function Set-RegistryString {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Value
+    )
+    Set-RegistryValue -Path $Path -Name $Name -Value $Value -Kind ([Microsoft.Win32.RegistryValueKind]::String) -Action 'Set machine registry string'
+}
+function Set-RegistryDword {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][int]$Value
+    )
+    Set-RegistryValue -Path $Path -Name $Name -Value $Value -Kind ([Microsoft.Win32.RegistryValueKind]::DWord) -Action 'Set machine registry DWORD'
+}
+function Set-RegistryDefaultString {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Value
+    )
+    Set-RegistryValue -Path $Path -Name '' -Value $Value -Kind ([Microsoft.Win32.RegistryValueKind]::String) -Action 'Set machine registry default value'
+}
+
+function Enable-OptionalWindowsFeature {
     param([Parameter(Mandatory = $true)][string]$FeatureName)
     try { $feature = Get-WindowsOptionalFeature -Online -FeatureName $FeatureName -ErrorAction Stop }
     catch {
