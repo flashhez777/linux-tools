@@ -76,6 +76,27 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("RegistryView]::Registry64", self.script)
         self.assertIn("Registry read-back verification failed", self.script)
 
+    def test_process_failures_are_reported_with_process_and_exit_code(self):
+        lowered = self.script.lower()
+        self.assertIn("function invoke-checkedprocess", lowered)
+        self.assertIn("processname", lowered)
+        self.assertIn("exit code", lowered)
+        self.assertIn("start-process", lowered)
+        self.assertIn("could not start process", lowered)
+
+    def test_console_pauses_after_fatal_failure(self):
+        self.assertIn("function wait-forfailureacknowledgement", self.script.lower())
+        self.assertIn("read-host", self.script.lower())
+        self.assertIn("wait-forfailureacknowledgement", self.script.lower())
+        self.assertIn("press enter to close this window", self.script.lower())
+        self.assertIn("flash_no_failure_pause", self.script.lower())
+
+    def test_failure_pause_happens_before_nonzero_exit(self):
+        lowered = self.script.lower()
+        self.assertIn("wait-forfailureacknowledgement", lowered)
+        self.assertIn("if ($script:failures.count -gt 0)", lowered)
+        self.assertIn("exit 1", lowered)
+
     def test_uses_only_official_microsoft_legacy_directx_package(self):
         self.assertIn(
             "https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe",
