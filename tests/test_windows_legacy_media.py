@@ -29,6 +29,16 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertNotIn(r"hkcu:\software\microsoft\windows\currentversion\explorer\fileexts", lowered)
         self.assertNotIn("set-userchoice", lowered)
 
+    def test_registers_native_windows_imaging_component_image_formats(self):
+        expected_extensions = (
+            ".bmp", ".dib", ".gif", ".ico", ".jfif", ".jpe", ".jpeg",
+            ".jpg", ".jxr", ".png", ".tif", ".tiff", ".wdp", ".dds",
+        )
+        for extension in expected_extensions:
+            with self.subTest(extension=extension):
+                self.assertIn(f"'{extension}'", self.script)
+                self.assertIn(f"`{extension}`", self.readme)
+
     def test_uses_only_official_microsoft_legacy_directx_package(self):
         self.assertIn(
             "https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe",
