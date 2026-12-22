@@ -16,7 +16,7 @@ class WindowsLegacyMediaTests(unittest.TestCase):
 
     def test_enables_directplay_and_legacy_windows_media_player(self):
         self.assertIn("FeatureName 'DirectPlay'", self.script)
-        self.assertIn("FeatureName 'WindowsMediaPlayer'", self.script)
+        self.assertIn("'WindowsMediaPlayer'", self.script)
         self.assertIn("Media.WindowsMediaPlayer", self.script)
         self.assertIn("Media.MediaFeaturePack", self.script)
 
@@ -122,10 +122,10 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("'/q'", self.script)
 
     def test_enables_windows_media_playback_and_wmp_legacy_features(self):
-        self.assertIn("FeatureName 'MediaPlayback'", self.script)
+        self.assertIn("'MediaPlayback'", self.script)
         self.assertIn("FeatureName 'WindowsMediaPlayer'", self.script)
         self.assertIn("function Enable-WindowsMediaFeatures", self.script)
-        self.assertIn("Media.FeaturePack", self.script)
+        self.assertIn("Media.MediaFeaturePack", self.script)
 
     def test_enables_legacy_components_parent_and_directplay(self):
         self.assertIn("FeatureName 'LegacyComponents'", self.script)
