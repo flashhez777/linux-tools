@@ -17,8 +17,9 @@ class WindowsLegacyMediaTests(unittest.TestCase):
     def test_enables_directplay_and_legacy_windows_media_player(self):
         self.assertIn("FeatureName 'DirectPlay'", self.script)
         self.assertIn("'WindowsMediaPlayer'", self.script)
-        self.assertIn("Media.WindowsMediaPlayer", self.script)
+        self.assertIn("'MediaPlayback'", self.script)
         self.assertIn("Media.MediaFeaturePack", self.script)
+        self.assertNotIn("NamePattern 'Media.WindowsMediaPlayer*'", self.script)
 
     def test_registers_windows_photo_viewer_without_forcing_user_defaults(self):
         self.assertIn("PhotoViewer.FileAssoc.Tiff", self.script)
