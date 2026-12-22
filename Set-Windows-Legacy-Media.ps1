@@ -279,6 +279,39 @@ function Invoke-DismCapabilityInstall {
     }
 }
 
+function Get-ImageAssociationMap {
+    return [ordered]@{
+        '.bmp'  = 'PhotoViewer.FileAssoc.Bitmap'
+        '.dib'  = 'PhotoViewer.FileAssoc.Bitmap'
+        '.gif'  = 'PhotoViewer.FileAssoc.Tiff'
+        '.ico'  = 'PhotoViewer.FileAssoc.Bitmap'
+        '.jfif' = 'PhotoViewer.FileAssoc.JFIF'
+        '.jpe'  = 'PhotoViewer.FileAssoc.Jpeg'
+        '.jpeg' = 'PhotoViewer.FileAssoc.Jpeg'
+        '.jpg'  = 'PhotoViewer.FileAssoc.Jpeg'
+        '.jxr'  = 'PhotoViewer.FileAssoc.Wdp'
+        '.png'  = 'PhotoViewer.FileAssoc.Png'
+        '.tif'  = 'PhotoViewer.FileAssoc.Tiff'
+        '.tiff' = 'PhotoViewer.FileAssoc.Tiff'
+        '.wdp'  = 'PhotoViewer.FileAssoc.Wdp'
+    }
+}
+function Get-VideoAssociationMap {
+    # These are the video and media-playlist extensions documented for
+    # Windows Media Player 12. Actual playback still depends on installed codecs.
+    $extensions = @(
+        '.asf', '.asx', '.avi', '.dvr-ms', '.m1v', '.m2ts', '.m4v',
+        '.mov', '.mp4', '.mp4v', '.mpg', '.mpeg', '.mpe', '.wm',
+        '.wmv', '.wmx', '.wmd', '.wax', '.wvx', '.wpl',
+        '.3g2', '.3gp', '.3gp2', '.3gpp', '.ivf'
+    )
+    $associations = [ordered]@{}
+    foreach ($extension in $extensions) {
+        $suffix = $extension.TrimStart('.').ToUpperInvariant()
+        $associations[$extension] = ('FLASH.WindowsMediaPlayer.{0}' -f $suffix)
+    }
+    return $associations
+}
 function Register-WindowsPhotoViewer {
     Write-Section 'Registering Windows Photo Viewer'
     $candidateDlls = @()
@@ -291,47 +324,48 @@ function Register-WindowsPhotoViewer {
         return $false
     }
 
-    # Register the image formats exposed by Windows' built-in WIC codecs.
-    # This includes bitmap, GIF, ICO, JPEG, JPEG XR/HD Photo, PNG, TIFF and DDS.
-    $extensions = @(
-        '.bmp', '.dib', '.gif', '.ico', '.jfif', '.jpe', '.jpeg',
-        '.jpg', '.jxr', '.png', '.tif', '.tiff', '.wdp', '.dds'
-    )
+    $imageAssociations = Get-ImageAssociationMap
     $capabilitiesPath = 'HKLM:\SOFTWARE\Microsoft\Windows Photo Viewer\Capabilities'
     $associationsPath = Join-Path $capabilitiesPath 'FileAssociations'
     $registeredApplicationsPath = 'HKLM:\SOFTWARE\RegisteredApplications'
     $classesRoot = 'HKLM:\SOFTWARE\Classes'
-    $progIdPath = Join-Path $classesRoot 'PhotoViewer.FileAssoc.Tiff'
-    $iconPath = Join-Path $progIdPath 'DefaultIcon'
-    $openPath = Join-Path $progIdPath 'shell\open'
-    $commandPath = Join-Path $openPath 'command'
-    $dropTargetPath = Join-Path $openPath 'DropTarget'
-    $applicationPath = Join-Path $classesRoot 'Applications\photoviewer.dll'
-    $applicationOpenPath = Join-Path $applicationPath 'shell\open'
-    $applicationCommandPath = Join-Path $applicationOpenPath 'command'
-    $applicationDropTargetPath = Join-Path $applicationOpenPath 'DropTarget'
-    $supportedTypesPath = Join-Path $applicationPath 'SupportedTypes'
     $rundll32 = Join-Path $env:WINDIR 'System32\rundll32.exe'
     $openCommand = '"{0}" "{1}", ImageView_Fullscreen "%1"' -f $rundll32, $photoViewerDll
     try {
         Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationName' -Value 'Windows Photo Viewer'
         Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationDescription' -Value 'View and print pictures using Windows Photo Viewer.'
         Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationIcon' -Value ('"{0}",-1' -f $photoViewerDll)
-        foreach ($extension in $extensions) {
-            Set-RegistryString -Path $associationsPath -Name $extension -Value 'PhotoViewer.FileAssoc.Tiff'
-            Set-RegistryString -Path $supportedTypesPath -Name $extension -Value ''
+
+        foreach ($extension in $imageAssociations.Keys) {
+            $progId = [string]$imageAssociations[$extension]
+            Set-RegistryString -Path $associationsPath -Name $extension -Value $progId
+
+            $progIdPath = Join-Path $classesRoot $progId
+            $iconPath = Join-Path $progIdPath 'DefaultIcon'
+            $commandPath = Join-Path $progIdPath 'shell\open\command'
+            $dropTargetPath = Join-Path $progIdPath 'shell\open\DropTarget'
+            Set-RegistryDefaultString -Path $progIdPath -Value 'Windows Photo Viewer image'
+            Set-RegistryDword -Path $progIdPath -Name 'ImageOptionFlags' -Value 1
+            Set-RegistryString -Path $progIdPath -Name 'FriendlyTypeName' -Value 'Windows Photo Viewer image'
+            Set-RegistryDefaultString -Path $iconPath -Value ('"{0}",-1' -f $photoViewerDll)
+            Set-RegistryDefaultString -Path $commandPath -Value $openCommand
+            Set-RegistryString -Path $dropTargetPath -Name 'Clsid' -Value '{FFE2A43C-56B9-4bf5-9A79-CC6D4285608A}'
         }
+
         Set-RegistryString -Path $registeredApplicationsPath -Name 'Windows Photo Viewer' -Value 'Software\Microsoft\Windows Photo Viewer\Capabilities'
-        Set-RegistryDefaultString -Path $progIdPath -Value 'Windows Photo Viewer image'
-        Set-RegistryDword -Path $progIdPath -Name 'ImageOptionFlags' -Value 1
-        Set-RegistryString -Path $progIdPath -Name 'FriendlyTypeName' -Value 'Windows Photo Viewer image'
-        Set-RegistryDefaultString -Path $iconPath -Value ('"{0}",-1' -f $photoViewerDll)
-        Set-RegistryDefaultString -Path $commandPath -Value $openCommand
-        Set-RegistryString -Path $dropTargetPath -Name 'Clsid' -Value '{FFE2A43C-56B9-4bf5-9A79-CC6D4285608A}'
+        $applicationPath = Join-Path $classesRoot 'Applications\photoviewer.dll'
+        $applicationOpenPath = Join-Path $applicationPath 'shell\open'
+        $applicationCommandPath = Join-Path $applicationOpenPath 'command'
+        $applicationDropTargetPath = Join-Path $applicationOpenPath 'DropTarget'
+        $supportedTypesPath = Join-Path $applicationPath 'SupportedTypes'
         Set-RegistryString -Path $applicationOpenPath -Name 'MuiVerb' -Value 'Windows Photo Viewer'
         Set-RegistryDefaultString -Path $applicationCommandPath -Value $openCommand
         Set-RegistryString -Path $applicationDropTargetPath -Name 'Clsid' -Value '{FFE2A43C-56B9-4bf5-9A79-CC6D4285608A}'
-        Write-Host ("[FLASH] Registered Windows Photo Viewer ({0}) for {1} image extensions." -f $photoViewerDll, $extensions.Count) -ForegroundColor Green
+        foreach ($extension in $imageAssociations.Keys) {
+            Set-RegistryString -Path $supportedTypesPath -Name $extension -Value ''
+        }
+
+        Write-Host ("[FLASH] Registered Windows Photo Viewer for {0} native image extensions." -f $imageAssociations.Count) -ForegroundColor Green
         return $true
     }
     catch {
@@ -339,6 +373,163 @@ function Register-WindowsPhotoViewer {
         return $false
     }
 }
+function Register-WindowsMediaPlayerLegacy {
+    Write-Section 'Registering Windows Media Player Legacy file handlers'
+    $candidates = @()
+    if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles 'Windows Media Player\wmplayer.exe') }
+    $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+    if ($programFilesX86) { $candidates += (Join-Path $programFilesX86 'Windows Media Player\wmplayer.exe') }
+    $playerExe = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $playerExe) {
+        if ($script:RestartRequired) {
+            Add-WarningMessage 'wmplayer.exe is not visible yet; the Media Player capability may need a restart before file handlers can be registered.'
+        }
+        else {
+            Add-Failure 'Windows Media Player Legacy was not found after capability installation. No video associations were written.'
+        }
+        return $false
+    }
+
+    $videoAssociations = Get-VideoAssociationMap
+    $capabilitiesPath = 'HKLM:\SOFTWARE\FLASH\WindowsMediaPlayerLegacy\Capabilities'
+    $associationsPath = Join-Path $capabilitiesPath 'FileAssociations'
+    $registeredApplicationsPath = 'HKLM:\SOFTWARE\RegisteredApplications'
+    $classesRoot = 'HKLM:\SOFTWARE\Classes'
+    $openCommand = '"{0}" "%L"' -f $playerExe
+    try {
+        Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationName' -Value 'Windows Media Player Legacy'
+        Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationDescription' -Value 'Play video and media files using Windows Media Player Legacy.'
+        Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationIcon' -Value ('"{0}",0' -f $playerExe)
+        Set-RegistryString -Path $registeredApplicationsPath -Name 'Windows Media Player Legacy (FLASH)' -Value 'Software\FLASH\WindowsMediaPlayerLegacy\Capabilities'
+
+        $applicationPath = Join-Path $classesRoot 'Applications\wmplayer.exe'
+        Set-RegistryString -Path $applicationPath -Name 'FriendlyAppName' -Value 'Windows Media Player Legacy'
+        $supportedTypesPath = Join-Path $applicationPath 'SupportedTypes'
+        foreach ($extension in $videoAssociations.Keys) {
+            $progId = [string]$videoAssociations[$extension]
+            Set-RegistryString -Path $associationsPath -Name $extension -Value $progId
+            Set-RegistryString -Path $supportedTypesPath -Name $extension -Value ''
+
+            $progIdPath = Join-Path $classesRoot $progId
+            Set-RegistryDefaultString -Path $progIdPath -Value 'Windows Media Player Legacy video'
+            Set-RegistryString -Path $progIdPath -Name 'FriendlyTypeName' -Value 'Windows Media Player Legacy video'
+            Set-RegistryString -Path $progIdPath -Name 'Application' -Value 'wmplayer.exe'
+            Set-RegistryDefaultString -Path (Join-Path $progIdPath 'DefaultIcon') -Value ('"{0}",0' -f $playerExe)
+            Set-RegistryDefaultString -Path (Join-Path $progIdPath 'shell\open\command') -Value $openCommand
+        }
+        Write-Host ("[FLASH] Registered Windows Media Player Legacy for {0} video/playlist extensions." -f $videoAssociations.Count) -ForegroundColor Green
+        return $true
+    }
+    catch {
+        Add-Failure ("Windows Media Player Legacy registration failed: {0}" -f $_.Exception.Message)
+        return $false
+    }
+}
+function Invoke-DismDefaultAssociationsImport {
+    param([Parameter(Mandatory = $true)][string]$XmlPath)
+    $dismExecutable = Join-Path $env:WINDIR 'System32\dism.exe'
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        $sysnativeDism = Join-Path $env:WINDIR 'Sysnative\dism.exe'
+        if (Test-Path -LiteralPath $sysnativeDism) { $dismExecutable = $sysnativeDism }
+    }
+    if (-not (Test-Path -LiteralPath $dismExecutable)) {
+        throw ("The inbox DISM executable was not found: {0}" -f $dismExecutable)
+    }
+
+    $stdoutPath = Join-Path $env:TEMP ("FLASH-DISM-Associations-{0}.stdout.log" -f $PID)
+    $stderrPath = Join-Path $env:TEMP ("FLASH-DISM-Associations-{0}.stderr.log" -f $PID)
+    try {
+        $arguments = @('/Online', ('/Import-DefaultAppAssociations:"{0}"' -f $XmlPath), '/English')
+        $process = Start-Process -FilePath $dismExecutable -ArgumentList $arguments -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -ErrorAction Stop
+        $lines = @()
+        if (Test-Path -LiteralPath $stdoutPath) { $lines += @(Get-Content -LiteralPath $stdoutPath -ErrorAction SilentlyContinue) }
+        if (Test-Path -LiteralPath $stderrPath) { $lines += @(Get-Content -LiteralPath $stderrPath -ErrorAction SilentlyContinue) }
+        foreach ($line in $lines) {
+            if (-not [string]::IsNullOrWhiteSpace([string]$line)) { Write-Host ("[DISM] {0}" -f $line) }
+        }
+        if ($process.ExitCode -ne 0) {
+            $details = ($lines | Select-Object -Last 10) -join ' | '
+            throw ("DISM /Import-DefaultAppAssociations failed with exit code {0}: {1}" -f $process.ExitCode, $details)
+        }
+        return $true
+    }
+    finally {
+        Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+    }
+}
+function Set-SystemWideDefaultAssociations {
+    param(
+        [Parameter(Mandatory = $true)][System.Collections.IDictionary]$ImageAssociations,
+        [Parameter(Mandatory = $true)][System.Collections.IDictionary]$VideoAssociations,
+        [Parameter(Mandatory = $true)][string]$EditionId
+    )
+    Write-Section 'Applying system-wide default application associations'
+    $allAssociations = [ordered]@{}
+    foreach ($extension in $ImageAssociations.Keys) {
+        $allAssociations[$extension] = [ordered]@{
+            ProgId = [string]$ImageAssociations[$extension]
+            ApplicationName = 'Windows Photo Viewer'
+        }
+    }
+    foreach ($extension in $VideoAssociations.Keys) {
+        $allAssociations[$extension] = [ordered]@{
+            ProgId = [string]$VideoAssociations[$extension]
+            ApplicationName = 'Windows Media Player Legacy'
+        }
+    }
+
+    $directory = Join-Path $env:ProgramData 'FLASH\WindowsLegacyMedia'
+    $xmlPath = Join-Path $directory 'DefaultAssociations.xml'
+    if (-not $script:CommandRuntime.ShouldProcess($xmlPath, 'Write machine-wide default-app association policy XML')) {
+        return $false
+    }
+    New-Item -Path $directory -ItemType Directory -Force -ErrorAction Stop | Out-Null
+
+    $document = New-Object System.Xml.XmlDocument
+    $declaration = $document.CreateXmlDeclaration('1.0', 'UTF-8', $null)
+    [void]$document.AppendChild($declaration)
+    $root = $document.CreateElement('DefaultAssociations')
+    [void]$document.AppendChild($root)
+    foreach ($extension in $allAssociations.Keys) {
+        $association = $document.CreateElement('Association')
+        $association.SetAttribute('Identifier', [string]$extension)
+        $association.SetAttribute('ProgId', [string]$allAssociations[$extension].ProgId)
+        $association.SetAttribute('ApplicationName', [string]$allAssociations[$extension].ApplicationName)
+        [void]$root.AppendChild($association)
+    }
+    $document.Save($xmlPath)
+
+    if ($script:CommandRuntime.ShouldProcess($xmlPath, 'Import default associations into the online Windows image')) {
+        try {
+            [void](Invoke-DismDefaultAssociationsImport -XmlPath $xmlPath)
+            Write-Host '[FLASH] Imported default associations for new user profiles (first sign-in).' -ForegroundColor Green
+        }
+        catch {
+            Add-WarningMessage ("DISM default-association import did not complete: {0}" -f $_.Exception.Message)
+        }
+    }
+
+    # Microsoft documents this device policy on Pro, Enterprise, Education and IoT Enterprise.
+    # Windows applies the configured association file at user sign-in.
+    $policySupported = $EditionId -match '^(Professional|Enterprise|Education|IoTEnterprise|EnterpriseS|IoTEnterpriseS)'
+    if ($policySupported) {
+        $policyPath = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
+        try {
+            Set-RegistryString -Path $policyPath -Name 'DefaultAssociationsConfiguration' -Value $xmlPath
+            Write-Host '[FLASH] Machine policy configured: default apps will be applied at sign-in for users on this PC.' -ForegroundColor Green
+            Write-Host '[FLASH] Sign out and sign back in to apply the policy to the current session.' -ForegroundColor Yellow
+            return $true
+        }
+        catch {
+            Add-Failure ("Could not configure the machine-wide default-app policy: {0}" -f $_.Exception.Message)
+            return $false
+        }
+    }
+
+    Add-WarningMessage ("Windows edition '{0}' does not expose Microsoft's documented machine-wide default-associations policy. DISM import applies to new profiles on first sign-in; select defaults manually for existing accounts in Settings." -f $EditionId)
+    return $false
+}
+
 function Install-LegacyDirectXRuntime {
     Write-Section 'Installing Microsoft DirectX legacy side-by-side libraries'
     $downloadUrl = 'https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe'
