@@ -505,37 +505,60 @@ The contract tests inspect the batch script and documentation. Actual effective 
 
 ## Windows legacy media and DirectX setup
 
-`Set-Windows-Legacy-Media.ps1` installs supported Windows legacy media and gaming components, registers the inbox Windows Photo Viewer when its DLL is present, and optionally installs Microsoft's DirectX June 2010 side-by-side runtime.
+Set-Windows-Legacy-Media.ps1 enables supported legacy Windows media components, registers Windows Photo Viewer and Windows Media Player Legacy as machine-wide applications, and configures default file associations using Windows' supported servicing and policy mechanisms. It optionally installs Microsoft's DirectX June 2010 side-by-side runtime.
 
 ### What it configures
 
 - Enables the Windows **DirectPlay** optional feature for older games and applications.
-- Installs **Windows Media Player Legacy** from the Windows capability catalog when exposed, or enables the `WindowsMediaPlayer` optional feature.
-- On **Windows N editions**, installs the Windows **Media Feature Pack** first when the capability is available.
-- Registers **Windows Photo Viewer** in machine-wide application capabilities for the built-in Windows Imaging Component (WIC) image formats: `.bmp`, `.dib`, `.gif`, `.ico`, `.jfif`, `.jpe`, `.jpeg`, `.jpg`, `.jxr`, `.png`, `.tif`, `.tiff`, `.wdp` and `.dds`. It will not download an unofficial `PhotoViewer.dll` if the Windows image does not contain it.
-- Downloads the official **DirectX End-User Runtimes (June 2010)** from Microsoft, verifies the Authenticode signature and package size, extracts the package, and runs `DXSETUP.exe /silent`.
+- Installs **Windows Media Player Legacy** from the Media.WindowsMediaPlayer capability using inbox dism.exe. If the capability is unavailable or cannot be installed, it tries the WindowsMediaPlayer optional feature.
+- On **Windows N editions**, installs the Windows **Media Feature Pack** before attempting to install Windows Media Player Legacy.
+- Registers **Windows Photo Viewer** in machine-wide application capabilities and registers the built-in Windows Imaging Component (WIC) formats: .bmp, .dib, .gif, .ico, .jfif, .jpe, .jpeg, .jpg, .jxr, .png, .tif, .tiff and .wdp.
+- Registers **Windows Media Player Legacy** and machine-wide video/playlist handlers for .asf, .asx, .avi, .dvr-ms, .m1v, .m2ts, .m4v, .mov, .mp4, .mp4v, .mpg, .mpeg, .mpe, .wm, .wmv, .wmx, .wmd, .wax, .wvx, .wpl, .3g2, .3gp, .3gp2, .3gpp and .ivf.
+- Writes the default-associations XML file under %ProgramData%\\FLASH\\WindowsLegacyMedia, imports it into the online Windows image with DISM for new user profiles, and on supported editions configures the machine-level default-associations policy.
+- Downloads the official **DirectX End-User Runtimes (June 2010)** from Microsoft, verifies the Authenticode signature and package size, extracts the package, and runs DXSETUP.exe /silent.
 
 ### Run
 
 Open an elevated PowerShell window in the repository folder and run:
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Set-Windows-Legacy-Media.ps1
-```
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Set-Windows-Legacy-Media.ps1
+~~~
 
-The script requests administrator approval if needed, logs to `%ProgramData%\FLASH\Logs`, verifies Windows feature/capability states after installation, and reports when Windows requests a restart. To skip the legacy DirectX download, use `-SkipLegacyDirectX`. To avoid automatically opening the Default Apps page, use `-SkipDefaultAppsSettings`.
+The script requests administrator approval if needed, logs to %ProgramData%\\FLASH\\Logs, verifies Windows feature/capability states after installation, and reports when Windows requests a restart. To skip the legacy DirectX download, use -SkipLegacyDirectX. To avoid automatically opening the Default Apps page on editions that need manual selection, use -SkipDefaultAppsSettings.
 
-### Default-app and DirectX limitations
+### System-wide default-app policy
 
-**Windows 10 and Windows 11 do not support silently changing protected per-user default-app choices through ordinary registry writes.** The script deliberately does not modify the protected `UserChoice` values or generate association hashes. It opens **Settings > Apps > Default apps** after setup so the signed-in user can select Windows Photo Viewer for image extensions and Windows Media Player Legacy for audio/video extensions.
+The script registers application capabilities and ProgIDs under the **64-bit HKLM registry view**, then generates a single XML association file for both apps.
+
+On **Windows Pro, Enterprise, Education and supported IoT Enterprise editions**, it configures:
+
+HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\System\\DefaultAssociationsConfiguration
+
+Windows applies the configured default associations at user sign-in. Sign out and sign back in after running the script. This is the documented device-level policy route; it does not edit protected per-user UserChoice hashes.
+
+On **Windows Home**, Microsoft does not list the machine-level policy as supported. DISM imports the associations into the online image for **new user profiles on their first sign-in**. Existing Home user profiles must select Windows Photo Viewer and Windows Media Player Legacy in Settings > Apps > Default apps. The script opens Default Apps on these unsupported-policy editions unless -SkipDefaultAppsSettings is supplied.
+
+This policy controls the extensions declared in the XML; it does not make an application decode a format for which no codec is installed.
+
+### Media and image format limitations
+
+Windows Media Player's supported container list is not a guarantee that every file will play on every PC. Some formats require compatible codecs. The list follows Microsoft's documented Windows Media Player 12 file-type support; additional formats depend on installed codecs.
+
+Windows Photo Viewer is a legacy WIC-based application. The script registers the built-in Windows WIC formats listed above. It does not claim support for HEIC, WebP, AVIF or camera RAW formats just because Windows or a Store extension may be able to handle them. Those formats need a compatible codec that Windows Photo Viewer can use.
+
+A Windows N edition may require a restart after installing Media Feature Pack. Some custom or debloated images may no longer contain PhotoViewer.dll; in that case, the script reports that Windows Photo Viewer is unavailable and does not fetch files from third-party sources.
+
+### DirectX scope
 
 The DirectX June 2010 package supplies optional legacy side-by-side components used by older applications; it does **not** upgrade or replace the DirectX runtime built into Windows. Microsoft states that this redistributable cannot be uninstalled. DirectPlay is also a legacy compatibility component; enable it only when required by older software.
-
-A Windows N edition may require a restart after installing Media Feature Pack. Some custom or debloated images may no longer contain Windows Photo Viewer; in that case, the script reports the missing DLL and does not fetch files from third-party sources. The registered extension list follows Windows' built-in WIC codecs; formats exposed only by separate Store/third-party codecs (for example HEIC, WebP or camera RAW) are not represented as guaranteed legacy Photo Viewer support. The modern Microsoft Photos app supports a different format set.
 
 ### Microsoft references
 
 - [Default apps platform](https://learn.microsoft.com/en-us/windows/apps/develop/windows-integration/default-apps-platform) — per-user default-app selection and Windows protections.
+- [ApplicationDefaults Policy CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationdefaults) — device-level default-associations policy and supported editions.
+- [DISM default application association commands](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/dism-default-application-association-servicing-command-line-options) — export, import and verification; imported defaults apply to new user profiles on first sign-in.
+- [File types supported by Windows Media Player](https://support.microsoft.com/en-us/windows/apps/windowsmediaplayer/file-types-supported-by-windows-media-player) — supported media containers and codec caveats.
 - [Media Feature Pack for Windows N](https://support.microsoft.com/en-us/windows/experience/platform-variants/media-feature-pack-for-windows-10-11-n-february-2023) — optional media components on N editions.
 - [DirectX End-User Runtimes (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=8109) — official legacy runtime package and component scope.
 - [Enable or disable Windows features](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/enable-or-disable-windows-features-using-dism) — Windows optional-feature servicing.
@@ -545,9 +568,9 @@ A Windows N edition may require a restart after installing Media Feature Pack. S
 
 The repository CI parses this script using Windows PowerShell 5.1 and runs the static contract tests:
 
-```powershell
+~~~powershell
 python -m unittest discover -s tests -v
-```
+~~~
 
 ## Repository files
 
@@ -575,7 +598,7 @@ python -m unittest discover -s tests -v
 
 - [Windows telemetry and privacy hardening](Disable-Windows-Telemetry.ps1) — Windows 10/11 diagnostic policies, CEIP/AIT, feedback/WER, advertising ID/activity/typing diagnostics, and selected service/task controls. No backups, restore points, or logs are created.
 - [Experimental 70% display DPI override and restore utility](Set-Windows-Display-DPI-70.bat) — current-user only; includes a scoped original-value snapshot.
-- [Windows legacy media, Photo Viewer and DirectX setup](Set-Windows-Legacy-Media.ps1) — DirectPlay, Windows Media Player Legacy, N-edition Media Feature Pack, Photo Viewer registration and optional Microsoft DirectX June 2010 runtime.
+- [Windows legacy media, Photo Viewer and DirectX setup](Set-Windows-Legacy-Media.ps1) — DirectPlay, Windows Media Player Legacy, N-edition Media Feature Pack, machine-wide image/video ProgIDs and default-association policy, plus optional Microsoft DirectX June 2010 runtime.
 - [Disable Windows event sounds and pointer schemes](Windows_None_Sounds_Cursors.bat) — selects No Sounds and the blank (None) pointer scheme; removes other registered schemes.
 The repository also contains Windows installer/configuration scripts for Python, Helium, Node/FFmpeg, Intel Graphics Command Center, Notepad++, shell defaults and power-plan restoration. The [Flash 7-Zip lean installer](Flash-7Zip-Installer.bat) downloads the latest stable architecture-matched release, verifies its SHA-256 digest before execution, installs quietly, and includes an uninstall option.
 
