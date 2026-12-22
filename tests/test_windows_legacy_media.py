@@ -108,6 +108,32 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("DirectX June 2010 runtime setup", self.script)
         self.assertEqual(self.script.count("Start-Process @startParameters"), 1)
 
+    def test_enables_netfx3_on_older_windows_builds(self):
+        self.assertIn("function Install-NetFx3Framework", self.script)
+        self.assertIn("FeatureName 'NetFx3'", self.script)
+        self.assertIn("CurrentBuild", self.script)
+        self.assertIn("28000", self.script)
+
+    def test_uses_microsoft_standalone_netfx3_installer_on_windows_11_26h1(self):
+        self.assertIn("https://go.microsoft.com/fwlink/?LinkID=2337635", self.script)
+        self.assertIn("Get-AuthenticodeSignature", self.script)
+        self.assertIn("Microsoft Corporation", self.script)
+        self.assertIn("'.NET Framework 3.5 standalone installer'", self.script)
+        self.assertIn("'/q'", self.script)
+
+    def test_enables_windows_media_playback_and_wmp_legacy_features(self):
+        self.assertIn("FeatureName 'MediaPlayback'", self.script)
+        self.assertIn("FeatureName 'WindowsMediaPlayer'", self.script)
+        self.assertIn("function Enable-WindowsMediaFeatures", self.script)
+        self.assertIn("Media.FeaturePack", self.script)
+
+    def test_enables_legacy_components_parent_and_directplay(self):
+        self.assertIn("FeatureName 'LegacyComponents'", self.script)
+        self.assertIn("FeatureName 'DirectPlay'", self.script)
+
+    def test_does_not_attempt_to_install_windows_media_player_as_a_capability(self):
+        self.assertNotIn("NamePattern 'Media.WindowsMediaPlayer*'", self.script)
+
     def test_uses_only_official_microsoft_legacy_directx_package(self):
         self.assertIn(
             "https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe",
