@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "Set-Windows-Legacy-Media.ps1"
+      - "tests/test_windows_legacy_media.py"
       - "Audit-Windows-Update-Components.ps1"
       - "Disable-Windows-Update-Policies.bat"
       - "Disable-Windows-Telemetry.ps1"
@@ -27,6 +29,8 @@ on:
   push:
     branches: ["**"]
     paths:
+      - "Set-Windows-Legacy-Media.ps1"
+      - "tests/test_windows_legacy_media.py"
       - "Audit-Windows-Update-Components.ps1"
       - "Disable-Windows-Update-Policies.bat"
       - "Disable-Windows-Telemetry.ps1"
@@ -67,6 +71,7 @@ jobs:
         shell: powershell
         run: |
           $files = @(
+            "Set-Windows-Legacy-Media.ps1",
             "Audit-Windows-Update-Components.ps1",
             "Disable-Windows-Telemetry.ps1",
             "WindowsNoirTheme.ps1",

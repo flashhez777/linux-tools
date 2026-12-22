@@ -14,7 +14,7 @@ This README is the central documentation hub. It describes what each tool change
 **FLASH profile palette:** `#080d1b` midnight navy | `#6ee7f9` cyan | `#8b9bff` periwinkle | `#d18cff` lavender.
 
 
-**Quick access:** [Update profiles](#windows-update-and-insider-experimental-enabler) | [Telemetry](#windows-telemetry-and-privacy-controls) | [VAIN OEM apply/revert](#vain-oem-applyrevert-and-credits) | [FLASH Noir](#flash-noir-windows-shell-preset) | [Display DPI](#flash-custom-display-dpi-override-70) | [Repository files](#repository-files) | [Tests](#tests)
+**Quick access:** [Update profiles](#windows-update-and-insider-experimental-enabler) | [Telemetry](#windows-telemetry-and-privacy-controls) | [VAIN OEM apply/revert](#vain-oem-applyrevert-and-credits) | [FLASH Noir](#flash-noir-windows-shell-preset) | [Display DPI](#flash-custom-display-dpi-override-70) | [Legacy media](#windows-legacy-media-and-directx-setup) | [Repository files](#repository-files) | [Tests](#tests)
 
 > **Before applying system changes:** read the scope and rollback notes for the selected profile. The Windows Update enabler and shutdown profile are mutually exclusive. Restore the currently active update profile before applying the other.
 
@@ -27,6 +27,7 @@ This README is the central documentation hub. It describes what each tool change
 - [VAIN OEM apply/revert and credits](#vain-oem-applyrevert-and-credits)
 - [FLASH Noir Windows shell preset](#flash-noir-windows-shell-preset)
 - [FLASH custom display DPI override (70%)](#flash-custom-display-dpi-override-70)
+- [Windows legacy media and DirectX setup](#windows-legacy-media-and-directx-setup)
 - [Documentation and fork maintenance](#documentation-and-fork-maintenance)
 - [Repository files](#repository-files)
 
@@ -502,6 +503,51 @@ python -m unittest discover -s tests -v
 
 The contract tests inspect the batch script and documentation. Actual effective scaling, especially with the unsupported 70% value, must be validated on the target Windows 10/11 device.
 
+## Windows legacy media and DirectX setup
+
+`Set-Windows-Legacy-Media.ps1` installs supported Windows legacy media and gaming components, registers the inbox Windows Photo Viewer when its DLL is present, and optionally installs Microsoft's DirectX June 2010 side-by-side runtime.
+
+### What it configures
+
+- Enables the Windows **DirectPlay** optional feature for older games and applications.
+- Installs **Windows Media Player Legacy** from the Windows capability catalog when exposed, or enables the `WindowsMediaPlayer` optional feature.
+- On **Windows N editions**, installs the Windows **Media Feature Pack** first when the capability is available.
+- Registers **Windows Photo Viewer** in the machine-wide application capabilities and registers image handlers for BMP, DIB, GIF, JFIF, JPE, JPEG, JPG, PNG, TIF and TIFF. It will not download an unofficial `PhotoViewer.dll` if the Windows image does not contain it.
+- Downloads the official **DirectX End-User Runtimes (June 2010)** from Microsoft, verifies the Authenticode signature and package size, extracts the package, and runs `DXSETUP.exe /silent`.
+
+### Run
+
+Open an elevated PowerShell window in the repository folder and run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Set-Windows-Legacy-Media.ps1
+```
+
+The script requests administrator approval if needed, logs to `%ProgramData%\FLASH\Logs`, verifies Windows feature/capability states after installation, and reports when Windows requests a restart. To skip the legacy DirectX download, use `-SkipLegacyDirectX`. To avoid automatically opening the Default Apps page, use `-SkipDefaultAppsSettings`.
+
+### Default-app and DirectX limitations
+
+**Windows 10 and Windows 11 do not support silently changing protected per-user default-app choices through ordinary registry writes.** The script deliberately does not modify the protected `UserChoice` values or generate association hashes. It opens **Settings > Apps > Default apps** after setup so the signed-in user can select Windows Photo Viewer for image extensions and Windows Media Player Legacy for audio/video extensions.
+
+The DirectX June 2010 package supplies optional legacy side-by-side components used by older applications; it does **not** upgrade or replace the DirectX runtime built into Windows. Microsoft states that this redistributable cannot be uninstalled. DirectPlay is also a legacy compatibility component; enable it only when required by older software.
+
+A Windows N edition may require a restart after installing Media Feature Pack. Some custom or debloated images may no longer contain Windows Photo Viewer; in that case, the script reports the missing DLL and does not fetch files from third-party sources.
+
+### Microsoft references
+
+- [Default apps platform](https://learn.microsoft.com/en-us/windows/apps/develop/windows-integration/default-apps-platform) — per-user default-app selection and Windows protections.
+- [Media Feature Pack for Windows N](https://support.microsoft.com/en-us/windows/experience/platform-variants/media-feature-pack-for-windows-10-11-n-february-2023) — optional media components on N editions.
+- [DirectX End-User Runtimes (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=8109) — official legacy runtime package and component scope.
+- [Enable or disable Windows features](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/enable-or-disable-windows-features-using-dism) — Windows optional-feature servicing.
+
+### Validation
+
+The repository CI parses this script using Windows PowerShell 5.1 and runs the static contract tests:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
 ## Repository files
 
 ### Windows Update enablement
@@ -528,6 +574,7 @@ The contract tests inspect the batch script and documentation. Actual effective 
 
 - [Windows telemetry and privacy hardening](Disable-Windows-Telemetry.ps1) — Windows 10/11 diagnostic policies, CEIP/AIT, feedback/WER, advertising ID/activity/typing diagnostics, and selected service/task controls. No backups, restore points, or logs are created.
 - [Experimental 70% display DPI override and restore utility](Set-Windows-Display-DPI-70.bat) — current-user only; includes a scoped original-value snapshot.
+- [Windows legacy media, Photo Viewer and DirectX setup](Set-Windows-Legacy-Media.ps1) — DirectPlay, Windows Media Player Legacy, N-edition Media Feature Pack, Photo Viewer registration and optional Microsoft DirectX June 2010 runtime.
 - [Disable Windows event sounds and pointer schemes](Windows_None_Sounds_Cursors.bat) — selects No Sounds and the blank (None) pointer scheme; removes other registered schemes.
 The repository also contains Windows installer/configuration scripts for Python, Helium, Node/FFmpeg, Intel Graphics Command Center, Notepad++, shell defaults and power-plan restoration. The [Flash 7-Zip lean installer](Flash-7Zip-Installer.bat) downloads the latest stable architecture-matched release, verifies its SHA-256 digest before execution, installs quietly, and includes an uninstall option.
 
