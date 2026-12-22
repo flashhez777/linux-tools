@@ -69,6 +69,45 @@ function Invoke-FlashCommand {
     }
 }
 
+function Invoke-FlashPythonScript {
+    param(
+        [Parameter(Mandatory = $true)][string]$Python,
+        [Parameter(Mandatory = $true)][string]$Code,
+        [Parameter(Mandatory = $true)][string]$Label
+    )
+
+    $scriptPath = Join-Path $env:TEMP ("FLASH-Python-Probe-" + [guid]::NewGuid().ToString('N') + '.py')
+    try {
+        # Execute a real .py file, never Python -c. This avoids PowerShell 5.1
+        # native-argument quoting differences for source strings with spaces.
+        [System.IO.File]::WriteAllText($scriptPath, $Code, [System.Text.UTF8Encoding]::new($false))
+        Write-FlashLog $Label
+        $output = @(& $Python $scriptPath 2>&1)
+        $exitCode = $LASTEXITCODE
+
+        foreach ($entry in $output) {
+            $entryText = [string]$entry
+            if (-not [string]::IsNullOrWhiteSpace($entryText)) {
+                Add-Content -LiteralPath $logFile -Value $entryText -Encoding UTF8
+            }
+        }
+
+        if ($exitCode -ne 0) {
+            $diagnostics = @($output | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Last 12)
+            $diagnosticText = $diagnostics -join ' | '
+            if ([string]::IsNullOrWhiteSpace($diagnosticText)) {
+                $diagnosticText = "No Python output was captured. Probe file: $scriptPath"
+            }
+            throw "$Label failed with exit code $exitCode. $diagnosticText"
+        }
+
+        return ,([string[]]@($output | ForEach-Object { [string]$_ }))
+    }
+    finally {
+        Remove-Item -LiteralPath $scriptPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Get-LatestPythonDevelopmentTag {
     Write-FlashLog 'Checking python.org for the newest CPython development/pre-release build...'
     $page = Invoke-WebRequest -Uri 'https://www.python.org/downloads/windows/' -UseBasicParsing -TimeoutSec 60
@@ -306,7 +345,7 @@ function Install-FlashOpenVINOForIntel {
 }
 
 try {
-    Write-FlashLog 'Starting FLASH Python installer build 2026.12.22-r4 (development pip upgrades disabled)...'
+    Write-FlashLog 'Starting FLASH Python installer build 2026.12.22-r6 (Python probes run from temporary .py files)...'
     if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA) -or [string]::IsNullOrWhiteSpace($env:USERPROFILE)) {
         throw 'A normal interactive Windows user profile is required for per-user installation.'
     }
@@ -408,10 +447,13 @@ try {
             Remove-Item -LiteralPath $venvDirectory -Recurse -Force
         }
         else {
-            $versionProbeCode = 'import sys; print(sys.version_info.major, sys.version_info.minor, sep=chr(46))'
-            $existingVersion = (& $venvPython -c $versionProbeCode 2>&1 | Out-String).Trim()
-            $existingVersionExitCode = $LASTEXITCODE
-            if ($existingVersionExitCode -ne 0 -or $existingVersion -ne '3.13') {
+            $versionProbeCode = @'
+import sys
+print('{}.{}'.format(sys.version_info.major, sys.version_info.minor))
+'@
+            $existingVersionOutput = Invoke-FlashPythonScript -Python $venvPython -Code $versionProbeCode -Label 'Checking the existing ComfyUI virtual-environment Python version...'
+            $existingVersion = ($existingVersionOutput -join [Environment]::NewLine).Trim()
+            if ($existingVersion -ne '3.13') {
                 Write-FlashLog ("Replacing an incompatible or damaged FLASH virtual environment (detected: {0})..." -f $existingVersion) 'WARN'
                 Remove-Item -LiteralPath $venvDirectory -Recurse -Force
             }
@@ -422,10 +464,13 @@ try {
         Invoke-FlashCommand -FilePath $comfyBasePython -Arguments @('-m', 'venv', $venvDirectory) -Label 'Creating an isolated ComfyUI Python 3.13 virtual environment...'
     }
 
-    $versionProbeCode = 'import sys; print(sys.version_info.major, sys.version_info.minor, sep=chr(46))'
-    $venvVersion = (& $venvPython -c $versionProbeCode 2>&1 | Out-String).Trim()
-    $venvVersionExitCode = $LASTEXITCODE
-    if ($venvVersionExitCode -ne 0 -or $venvVersion -ne '3.13') {
+    $versionProbeCode = @'
+import sys
+print('{}.{}'.format(sys.version_info.major, sys.version_info.minor))
+'@
+    $venvVersionOutput = Invoke-FlashPythonScript -Python $venvPython -Code $versionProbeCode -Label 'Verifying the ComfyUI virtual-environment Python version...'
+    $venvVersion = ($venvVersionOutput -join [Environment]::NewLine).Trim()
+    if ($venvVersion -ne '3.13') {
         throw "The dedicated ComfyUI environment is not Python 3.13: $venvVersion"
     }
 
@@ -493,17 +538,15 @@ try {
 
         Invoke-FlashCommand -FilePath $venvPython -Arguments @('-m', 'pip', 'check') -Label 'Checking the installed Python dependency graph...'
 
-        # Avoid embedded double quotes in native -c arguments. Windows PowerShell 5.1
-        # can otherwise alter quoting while marshaling arguments to python.exe.
-        $torchProbeCode = 'import torch; print(torch.__version__); print(torch.cuda.is_available()); xpu = getattr(torch, chr(120)+chr(112)+chr(117), None); print(xpu is not None and xpu.is_available())'
-        Write-FlashLog 'Testing PyTorch import and accelerator availability...'
-        $torchCheck = & $venvPython -c $torchProbeCode 2>&1
-        $torchCheckCode = $LASTEXITCODE
+        $torchProbeCode = @'
+import torch
+print('torch=' + torch.__version__)
+print('cuda=' + str(torch.cuda.is_available()))
+xpu = getattr(torch, 'xpu', None)
+print('xpu=' + str(xpu is not None and xpu.is_available()))
+'@
+        $torchCheck = Invoke-FlashPythonScript -Python $venvPython -Code $torchProbeCode -Label 'Testing PyTorch import and accelerator availability...'
         foreach ($entry in $torchCheck) { Write-FlashLog ([string]$entry) }
-        if ($torchCheckCode -ne 0) {
-            $torchDiagnostic = (@($torchCheck | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }) -join ' | ')
-            throw "PyTorch import/accelerator probe failed with exit code $torchCheckCode. $torchDiagnostic"
-        }
 
         $backendArgs = ''
         if ($backend -eq 'CPU' -or $backend -eq 'INTEL_OPENVINO') { $backendArgs = '--cpu' }
