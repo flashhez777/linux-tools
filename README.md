@@ -512,7 +512,7 @@ The contract tests inspect the batch script and documentation. Actual effective 
 - Enables the Windows **DirectPlay** optional feature for older games and applications.
 - Installs **Windows Media Player Legacy** from the Windows capability catalog when exposed, or enables the `WindowsMediaPlayer` optional feature.
 - On **Windows N editions**, installs the Windows **Media Feature Pack** first when the capability is available.
-- Registers **Windows Photo Viewer** in the machine-wide application capabilities and registers image handlers for BMP, DIB, GIF, JFIF, JPE, JPEG, JPG, PNG, TIF and TIFF. It will not download an unofficial `PhotoViewer.dll` if the Windows image does not contain it.
+- Registers **Windows Photo Viewer** in machine-wide application capabilities for the built-in Windows Imaging Component (WIC) image formats: `.bmp`, `.dib`, `.gif`, `.ico`, `.jfif`, `.jpe`, `.jpeg`, `.jpg`, `.jxr`, `.png`, `.tif`, `.tiff`, `.wdp` and `.dds`. It will not download an unofficial `PhotoViewer.dll` if the Windows image does not contain it.
 - Downloads the official **DirectX End-User Runtimes (June 2010)** from Microsoft, verifies the Authenticode signature and package size, extracts the package, and runs `DXSETUP.exe /silent`.
 
 ### Run
@@ -531,7 +531,7 @@ The script requests administrator approval if needed, logs to `%ProgramData%\FLA
 
 The DirectX June 2010 package supplies optional legacy side-by-side components used by older applications; it does **not** upgrade or replace the DirectX runtime built into Windows. Microsoft states that this redistributable cannot be uninstalled. DirectPlay is also a legacy compatibility component; enable it only when required by older software.
 
-A Windows N edition may require a restart after installing Media Feature Pack. Some custom or debloated images may no longer contain Windows Photo Viewer; in that case, the script reports the missing DLL and does not fetch files from third-party sources.
+A Windows N edition may require a restart after installing Media Feature Pack. Some custom or debloated images may no longer contain Windows Photo Viewer; in that case, the script reports the missing DLL and does not fetch files from third-party sources. The registered extension list follows Windows' built-in WIC codecs; formats exposed only by separate Store/third-party codecs (for example HEIC, WebP or camera RAW) are not represented as guaranteed legacy Photo Viewer support. The modern Microsoft Photos app supports a different format set.
 
 ### Microsoft references
 
@@ -539,6 +539,7 @@ A Windows N edition may require a restart after installing Media Feature Pack. S
 - [Media Feature Pack for Windows N](https://support.microsoft.com/en-us/windows/experience/platform-variants/media-feature-pack-for-windows-10-11-n-february-2023) — optional media components on N editions.
 - [DirectX End-User Runtimes (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=8109) — official legacy runtime package and component scope.
 - [Enable or disable Windows features](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/enable-or-disable-windows-features-using-dism) — Windows optional-feature servicing.
+- [Windows Imaging Component overview](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-about-windows-imaging-codec) — built-in Windows image codecs and supported native formats.
 
 ### Validation
 
