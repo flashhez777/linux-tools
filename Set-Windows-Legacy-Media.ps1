@@ -66,7 +66,7 @@ function Invoke-CheckedProcess {
         [string]$RedirectStandardOutput,
         [string]$RedirectStandardError,
         [int[]]$AllowedExitCodes = @(0),
-        [int[]]$RestartExitCodes = @(3010, 1641),
+        [int[]]$RestartExitCodes = @(),
         [switch]$NoNewWindow,
         [switch]$RunAsAdministrator
     )
@@ -315,7 +315,7 @@ function Invoke-DismCapabilityInstall {
     try {
         $arguments = @('/Online', '/Add-Capability', ('/CapabilityName:{0}' -f $CapabilityName), '/NoRestart', '/English')
         Write-Host ("[FLASH] Installing capability with inbox DISM: {0}" -f $CapabilityName) -ForegroundColor Cyan
-        $process = Invoke-CheckedProcess -FilePath $dismExecutable -ArgumentList $arguments -ProcessName ("DISM Add-Capability: {0}" -f $CapabilityName) -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -AllowedExitCodes @(0, 3010, 1641)
+        $process = Invoke-CheckedProcess -FilePath $dismExecutable -ArgumentList $arguments -ProcessName ("DISM Add-Capability: {0}" -f $CapabilityName) -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641)
         if ($null -eq $process) { throw ("DISM could not install capability '{0}'. See the process error above." -f $CapabilityName) }
 
         $outputLines = @()
@@ -612,7 +612,7 @@ function Install-LegacyDirectXRuntime {
         if ($null -eq $extractProcess) { return $false }
         $dxSetup = Get-ChildItem -LiteralPath $extractDirectory -Filter 'DXSETUP.exe' -File -Recurse -ErrorAction Stop | Select-Object -First 1
         if (-not $dxSetup) { throw 'DXSETUP.exe was not present after extracting the Microsoft package.' }
-        $installProcess = Invoke-CheckedProcess -FilePath $dxSetup.FullName -ArgumentList @('/silent') -ProcessName 'DirectX June 2010 runtime setup' -AllowedExitCodes @(0, 3010, 1641)
+        $installProcess = Invoke-CheckedProcess -FilePath $dxSetup.FullName -ArgumentList @('/silent') -ProcessName 'DirectX June 2010 runtime setup' -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641)
         if ($null -eq $installProcess) { return $false }
         Write-Host '[FLASH] Microsoft DirectX legacy side-by-side runtime installation completed.' -ForegroundColor Green
         return $true
@@ -650,14 +650,19 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
 }
 if (-not (Test-IsAdministrator)) { Start-ElevatedRelaunch }
 
-$logDirectory = Join-Path $env:ProgramData 'FLASH\Logs'
-New-Item -Path $logDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
-$logPath = Join-Path $logDirectory ('Windows-Legacy-Media-Setup-{0}.log' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$logPath = $null
 try {
+    $logDirectory = Join-Path $env:ProgramData 'FLASH\Logs'
+    New-Item -Path $logDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
+    $logPath = Join-Path $logDirectory ('Windows-Legacy-Media-Setup-{0}.log' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Start-Transcript -Path $logPath -Force -ErrorAction Stop | Out-Null
     $script:TranscriptStarted = $true
 }
-catch { Add-WarningMessage ("Could not start transcript logging: {0}" -f $_.Exception.Message) }
+catch {
+    Add-Failure ("Could not initialize installer logging: {0}" -f $_.Exception.Message)
+    Wait-ForFailureAcknowledgement
+    exit 1
+}
 
 try {
     Write-Host '============================================================' -ForegroundColor Cyan
