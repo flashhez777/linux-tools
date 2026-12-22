@@ -97,7 +97,7 @@ function Invoke-CheckedProcess {
         }
     }
     catch {
-        Add-Failure ("Could not start or wait for process '{0}' (executable: '{1}'): {2}" -f $ProcessName, $FilePath, $_.Exception.Message)
+        Add-Failure ("Could not start process or wait for process '{0}' (executable: '{1}'): {2}" -f $ProcessName, $FilePath, $_.Exception.Message)
         return $null
     }
 
@@ -607,7 +607,7 @@ function Install-LegacyDirectXRuntime {
             $signer = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { 'unknown' }
             throw ("Microsoft signature verification failed (status: {0}; signer: {1})." -f $signature.Status, $signer)
         }
-        $extractArguments = @('/Q', ('/T:{0}' -f $extractDirectory))
+        $extractArguments = @('/Q', ('/T:"{0}"' -f $extractDirectory))
         $extractProcess = Invoke-CheckedProcess -FilePath $installerPath -ArgumentList $extractArguments -ProcessName 'DirectX June 2010 package extraction' -AllowedExitCodes @(0)
         if ($null -eq $extractProcess) { return $false }
         $dxSetup = Get-ChildItem -LiteralPath $extractDirectory -Filter 'DXSETUP.exe' -File -Recurse -ErrorAction Stop | Select-Object -First 1
