@@ -525,7 +525,7 @@ Open an elevated PowerShell window in the repository folder and run:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Set-Windows-Legacy-Media.ps1
 ~~~
 
-The script requests administrator approval if needed, logs to %ProgramData%\\FLASH\\Logs, verifies Windows feature/capability states after installation, and reports when Windows requests a restart. To skip the legacy DirectX download, use -SkipLegacyDirectX. To avoid automatically opening the Default Apps page on editions that need manual selection, use -SkipDefaultAppsSettings.
+The script requests administrator approval if needed, logs to %ProgramData%\\FLASH\\Logs, verifies Windows feature/capability states after installation, and reports when Windows requests a restart. To skip the legacy DirectX download, use -SkipLegacyDirectX. To avoid automatically opening the Default Apps page on editions that need manual selection, use -SkipDefaultAppsSettings. It checks external process launch results and exit codes, records the failing process in the transcript, and pauses with 'Press Enter to close this window' after a fatal failure so the error remains visible. Set the environment variable FLASH_NO_FAILURE_PAUSE=1 to disable that pause for unattended runs. The pause does not hide or suppress the error; the script still returns a nonzero exit code.
 
 ### System-wide default-app policy
 
