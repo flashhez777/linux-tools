@@ -408,7 +408,8 @@ try {
             Remove-Item -LiteralPath $venvDirectory -Recurse -Force
         }
         else {
-            $existingVersion = (& $venvPython -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>&1 | Out-String).Trim()
+            $versionProbeCode = 'import sys; print(sys.version_info.major, sys.version_info.minor, sep=chr(46))'
+            $existingVersion = (& $venvPython -c $versionProbeCode 2>&1 | Out-String).Trim()
             $existingVersionExitCode = $LASTEXITCODE
             if ($existingVersionExitCode -ne 0 -or $existingVersion -ne '3.13') {
                 Write-FlashLog ("Replacing an incompatible or damaged FLASH virtual environment (detected: {0})..." -f $existingVersion) 'WARN'
@@ -421,7 +422,8 @@ try {
         Invoke-FlashCommand -FilePath $comfyBasePython -Arguments @('-m', 'venv', $venvDirectory) -Label 'Creating an isolated ComfyUI Python 3.13 virtual environment...'
     }
 
-    $venvVersion = (& $venvPython -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>&1 | Out-String).Trim()
+    $versionProbeCode = 'import sys; print(sys.version_info.major, sys.version_info.minor, sep=chr(46))'
+    $venvVersion = (& $venvPython -c $versionProbeCode 2>&1 | Out-String).Trim()
     $venvVersionExitCode = $LASTEXITCODE
     if ($venvVersionExitCode -ne 0 -or $venvVersion -ne '3.13') {
         throw "The dedicated ComfyUI environment is not Python 3.13: $venvVersion"
@@ -491,10 +493,17 @@ try {
 
         Invoke-FlashCommand -FilePath $venvPython -Arguments @('-m', 'pip', 'check') -Label 'Checking the installed Python dependency graph...'
 
-        $torchCheck = & $venvPython -c 'import torch; print("torch=" + torch.__version__); print("cuda=" + str(torch.cuda.is_available())); print("xpu=" + str(hasattr(torch, "xpu") and torch.xpu.is_available()))' 2>&1
+        # Avoid embedded double quotes in native -c arguments. Windows PowerShell 5.1
+        # can otherwise alter quoting while marshaling arguments to python.exe.
+        $torchProbeCode = 'import torch; print(torch.__version__); print(torch.cuda.is_available()); xpu = getattr(torch, chr(120)+chr(112)+chr(117), None); print(xpu is not None and xpu.is_available())'
+        Write-FlashLog 'Testing PyTorch import and accelerator availability...'
+        $torchCheck = & $venvPython -c $torchProbeCode 2>&1
         $torchCheckCode = $LASTEXITCODE
         foreach ($entry in $torchCheck) { Write-FlashLog ([string]$entry) }
-        if ($torchCheckCode -ne 0) { throw 'PyTorch import/accelerator probe failed.' }
+        if ($torchCheckCode -ne 0) {
+            $torchDiagnostic = (@($torchCheck | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }) -join ' | ')
+            throw "PyTorch import/accelerator probe failed with exit code $torchCheckCode. $torchDiagnostic"
+        }
 
         $backendArgs = ''
         if ($backend -eq 'CPU' -or $backend -eq 'INTEL_OPENVINO') { $backendArgs = '--cpu' }
