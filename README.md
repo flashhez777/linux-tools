@@ -544,7 +544,7 @@ This policy controls the extensions declared in the XML; it does not make an app
 
 ### .NET Framework 3.5 and Windows build compatibility
 
-- **Windows 10 and Windows 11 25H2/build 26100 or earlier:** .NET Framework 3.5 is a Windows optional component. The installer enables NetFx3 with all parent features and verifies the component state.
+- **Windows 10 and Windows 11 25H2 or earlier:** .NET Framework 3.5 is a Windows optional component. The installer enables NetFx3 with all parent features and verifies the component state.
 - **Windows 11 26H1/build 28000 and later:** Microsoft removed .NET Framework 3.5 from Features on Demand. The installer downloads the version-specific Microsoft standalone installer, checks the Authenticode signature and runs it with the documented quiet switch. The installer is specific to the supported Windows release; the script does not try to force the old NetFx3 DISM feature on 26H1+.
 - The script enables the Windows optional components MediaPlayback and WindowsMediaPlayer, plus the LegacyComponents parent and DirectPlay where those components are present. On N editions, the Media Feature Pack is installed first and a restart is required to complete the media component restoration.
 
