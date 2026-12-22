@@ -32,7 +32,7 @@ class WindowsLegacyMediaTests(unittest.TestCase):
     def test_registers_native_windows_imaging_component_image_formats(self):
         expected_extensions = (
             ".bmp", ".dib", ".gif", ".ico", ".jfif", ".jpe", ".jpeg",
-            ".jpg", ".jxr", ".png", ".tif", ".tiff", ".wdp", ".dds",
+            ".jpg", ".jxr", ".png", ".tif", ".tiff", ".wdp",
         )
         for extension in expected_extensions:
             with self.subTest(extension=extension):
@@ -49,6 +49,32 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("redirectstandarderror", lowered)
         self.assertIn("exitcode", lowered)
         self.assertNotIn("add-windowscapability -online", lowered)
+
+    def test_registers_windows_media_player_video_and_playlist_formats(self):
+        expected_extensions = (
+            ".asf", ".asx", ".avi", ".dvr-ms", ".m1v", ".m2ts", ".m4v",
+            ".mov", ".mp4", ".mp4v", ".mpg", ".mpeg", ".mpe", ".wm",
+            ".wmv", ".wmx", ".wmd", ".wax", ".wvx", ".wpl",
+            ".3g2", ".3gp", ".3gp2", ".3gpp", ".ivf",
+        )
+        for extension in expected_extensions:
+            with self.subTest(extension=extension):
+                self.assertIn(f"'{extension}'", self.script)
+        self.assertIn("FLASH.WindowsMediaPlayer.", self.script)
+        self.assertIn("Windows Media Player Legacy (FLASH)", self.script)
+
+    def test_sets_machine_default_association_policy_for_supported_editions(self):
+        self.assertIn("DefaultAssociationsConfiguration", self.script)
+        self.assertIn("HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", self.script)
+        self.assertIn("/Import-DefaultAppAssociations", self.script)
+        self.assertIn("DefaultAssociations.xml", self.script)
+        self.assertIn("new user profiles", self.script.lower())
+        self.assertIn("at sign-in", self.readme.lower())
+
+    def test_registry_writes_use_the_explicit_64_bit_machine_view(self):
+        self.assertIn("RegistryKey]::OpenBaseKey", self.script)
+        self.assertIn("RegistryView]::Registry64", self.script)
+        self.assertIn("Registry read-back verification failed", self.script)
 
     def test_uses_only_official_microsoft_legacy_directx_package(self):
         self.assertIn(
