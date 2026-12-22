@@ -141,7 +141,12 @@ function Install-WindowsCapabilitiesByPattern {
             Write-Host ("[FLASH] {0} capability is already installed: {1}" -f $FriendlyName, $capability.Name) -ForegroundColor Green
             continue
         }
-        if ($capability.State -ne 'NotPresent') {
+        if ($capability.State -eq 'InstallPending') {
+            Write-Host ("[FLASH] {0} capability is pending a restart: {1}" -f $FriendlyName, $capability.Name) -ForegroundColor Yellow
+            $script:RestartRequired = $true
+            continue
+        }
+        if ($capability.State -notin @('NotPresent', 'Staged')) {
             Add-WarningMessage ("Skipping {0}; current capability state is '{1}'." -f $capability.Name, $capability.State)
             $allReady = $false
             continue
@@ -151,11 +156,14 @@ function Install-WindowsCapabilitiesByPattern {
             continue
         }
         try {
-            $result = Add-WindowsCapability -Online -Name $capability.Name -ErrorAction Stop
-            if ($result -and $result.PSObject.Properties['RestartNeeded'] -and $result.RestartNeeded) { $script:RestartRequired = $true }
+            [void](Invoke-DismCapabilityInstall -CapabilityName $capability.Name)
             $confirmed = Get-WindowsCapability -Online -Name $capability.Name -ErrorAction Stop
             if ($confirmed.State -eq 'Installed') {
                 Write-Host ("[FLASH] Installed and verified: {0}" -f $capability.Name) -ForegroundColor Green
+            }
+            elseif ($confirmed.State -eq 'InstallPending') {
+                Write-Host ("[FLASH] Installation is pending a restart: {0}" -f $capability.Name) -ForegroundColor Yellow
+                $script:RestartRequired = $true
             }
             else {
                 Add-Failure ("Windows did not confirm installation of '{0}' (state: {1})." -f $capability.Name, $confirmed.State)
@@ -169,6 +177,68 @@ function Install-WindowsCapabilitiesByPattern {
     }
     return $allReady
 }
+function Invoke-DismCapabilityInstall {
+    param([Parameter(Mandatory = $true)][string]$CapabilityName)
+
+    # Call inbox DISM directly instead of Add-WindowsCapability. This avoids
+    # PowerShell DISM-provider/module-loading failures while using the same
+    # Windows servicing capability API and the exact capability name reported
+    # by Get-WindowsCapability.
+    $dismExecutable = Join-Path $env:WINDIR 'System32\dism.exe'
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        $sysnativeDism = Join-Path $env:WINDIR 'Sysnative\dism.exe'
+        if (Test-Path -LiteralPath $sysnativeDism) { $dismExecutable = $sysnativeDism }
+    }
+    if (-not (Test-Path -LiteralPath $dismExecutable)) {
+        throw ("The inbox DISM executable was not found: {0}" -f $dismExecutable)
+    }
+
+    $tempPrefix = Join-Path $env:TEMP ("FLASH-DISM-Capability-{0}-{1}" -f $PID, [Guid]::NewGuid().ToString('N'))
+    $stdoutPath = $tempPrefix + '.stdout.log'
+    $stderrPath = $tempPrefix + '.stderr.log'
+    try {
+        $arguments = @(
+            '/Online',
+            '/Add-Capability',
+            ('/CapabilityName:{0}' -f $CapabilityName),
+            '/NoRestart',
+            '/English'
+        )
+        Write-Host ("[FLASH] Installing capability with inbox DISM: {0}" -f $CapabilityName) -ForegroundColor Cyan
+        $process = Start-Process -FilePath $dismExecutable -ArgumentList $arguments -Wait -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -ErrorAction Stop
+
+        $outputLines = @()
+        if (Test-Path -LiteralPath $stdoutPath) {
+            $outputLines += @(Get-Content -LiteralPath $stdoutPath -ErrorAction SilentlyContinue)
+        }
+        if (Test-Path -LiteralPath $stderrPath) {
+            $outputLines += @(Get-Content -LiteralPath $stderrPath -ErrorAction SilentlyContinue)
+        }
+        foreach ($line in $outputLines) {
+            if (-not [string]::IsNullOrWhiteSpace([string]$line)) {
+                Write-Host ("[DISM] {0}" -f $line)
+            }
+        }
+
+        if ($process.ExitCode -eq 3010 -or $process.ExitCode -eq 1641) {
+            $script:RestartRequired = $true
+            Write-Host ("[FLASH] DISM completed with restart required (exit code {0})." -f $process.ExitCode) -ForegroundColor Yellow
+        }
+        elseif ($process.ExitCode -ne 0) {
+            $details = ($outputLines | Select-Object -Last 12) -join ' | '
+            if ([string]::IsNullOrWhiteSpace($details)) { $details = 'DISM did not return additional diagnostic text.' }
+            throw ("DISM /Add-Capability failed with exit code {0}: {1}" -f $process.ExitCode, $details)
+        }
+        else {
+            Write-Host ("[FLASH] DISM completed successfully for {0}." -f $CapabilityName) -ForegroundColor Green
+        }
+        return $process.ExitCode
+    }
+    finally {
+        Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Register-WindowsPhotoViewer {
     Write-Section 'Registering Windows Photo Viewer'
     $candidateDlls = @()
