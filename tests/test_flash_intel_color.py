@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Contract tests for the FLASH Intel display color tuner."""
+from pathlib import Path
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "flash-intel-color.sh"
+
+
+class IntelColorTunerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
+
+    def test_script_exists_and_parses(self):
+        self.assertTrue(SCRIPT.is_file())
+        result = subprocess.run(["bash", "-n", str(SCRIPT)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_cli_exposes_rgb_tuning_controls(self):
+        result = subprocess.run(["bash", str(SCRIPT), "help"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for option in ("--brightness", "--contrast", "--gamma", "--red", "--green", "--blue"):
+            self.assertIn(option, result.stdout)
+
+    def test_uses_linux_display_apis_and_intel_device_check(self):
+        for value in ("XRRSetCrtcGamma", "drmModeCrtcSetGamma", "drmIsMaster",
+                      "drmSetMaster", "0x8086", "/dev/dri/card"):
+            self.assertIn(value, self.source)
+
+    def test_persists_settings_and_x11_login_restore(self):
+        for value in ("save_config", "settings.conf", "write_autostart",
+                      "XDG_CONFIG_HOME", "X11 sessions only"):
+            self.assertIn(value, self.source)
+
+    def test_does_not_change_kernel_or_device_permissions(self):
+        for forbidden in ("modprobe -r", "rmmod ", "chmod 666 /dev/dri",
+                          "setfacl -m", "setcap "):
+            self.assertNotIn(forbidden, self.source)
+
+    def test_waits_for_package_manager_without_deleting_locks(self):
+        self.assertIn("wait_for_package_manager", self.source)
+        self.assertIn("Do not delete lock files", self.source)
+        self.assertNotIn("rm -f /var/lib/dpkg/lock", self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()
