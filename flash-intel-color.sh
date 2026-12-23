@@ -81,7 +81,7 @@ wait_for_package_manager() {
 }
 
 install_dependencies() {
-  if pkg-config --exists xrandr libdrm 2>/dev/null && command -v cc >/dev/null 2>&1; then
+  if pkg-config --exists xrandr x11 libdrm 2>/dev/null && command -v cc >/dev/null 2>&1; then
     return
   fi
   command -v apt-get >/dev/null 2>&1 || die "Missing build dependencies. Install build-essential, pkg-config, libx11-dev, libxrandr-dev and libdrm-dev for your distribution."
@@ -91,11 +91,11 @@ install_dependencies() {
     command -v sudo >/dev/null 2>&1 || die "sudo is required to install build dependencies."
     apt_cmd=(sudo apt-get)
   fi
-  info "Installing compiler and XRandR/libdrm development headers..."
+  info "Installing compiler and Xlib/XRandR/libdrm development headers..."
   "${apt_cmd[@]}" update
   wait_for_package_manager
   "${apt_cmd[@]}" install -y --no-install-recommends build-essential pkg-config libx11-dev libxrandr-dev libdrm-dev
-  pkg-config --exists xrandr libdrm || die "Development packages were installed, but pkg-config cannot locate xrandr/libdrm."
+  pkg-config --exists xrandr x11 libdrm || die "Development packages were installed, but pkg-config cannot locate xrandr/x11/libdrm."
 }
 
 write_helper_source() {
@@ -473,9 +473,9 @@ build_helper() {
   info "Compiling X11 RandR and direct DRM/KMS helper..."
   # shellcheck disable=SC2046
   if ! cc -O2 -Wall -Wextra -Wpedantic \
-      $(pkg-config --cflags xrandr libdrm) \
+      $(pkg-config --cflags xrandr x11 libdrm) \
       "$CONFIG_DIR/helper.c" -o "$tmpbin" \
-      $(pkg-config --libs xrandr libdrm) -lm; then
+      $(pkg-config --libs xrandr x11 libdrm) -lm; then
     rm -f "$tmpbin"
     die "Compilation failed. Check the development package installation and compiler output."
   fi
