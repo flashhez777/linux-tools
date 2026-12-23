@@ -118,6 +118,8 @@ Keep feature-update deferral at zero. The package removes local deferrals, pause
 
 When selecting Public servicing, the engine removes `ManagePreviewBuildsPolicyValue` and `BranchReadinessLevel`. It verifies their absence using the registry key's value-name list, so Windows PowerShell 5.1 does not turn an intentionally absent value into a fatal `Get-ItemPropertyValue` error. Both BAT launchers pin the refreshed helper by immutable commit and SHA-256, replacing stale ProgramData cache copies automatically.
 
+Required update-policy DWORDs are now written, flushed and read back with .NET `RegistryKey` APIs through the native 64-bit HKLM registry view (or the default view on 32-bit Windows). The same native reader verifies required and optional values, avoiding inconsistent PowerShell Registry-provider behavior between Windows builds and process architectures.
+
 ### Backups and rollback
 
 Before applying changes, the PowerShell engine exports the affected registry trees to:
