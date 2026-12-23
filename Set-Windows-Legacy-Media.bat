@@ -162,6 +162,140 @@ if errorlevel 1 (
 )
 
 call :EnableMediaComponents
+if errorlevel 1 goto :MainFailure
+
+call :RegisterPhotoViewer
+if errorlevel 1 (
+    call :Warn "Windows Photo Viewer could not be registered. Image associations will be omitted."
+) else (
+    call :Log "Windows Photo Viewer registration completed."
+)
+
+if "!WMP_READY!"=="1" (
+    call :RegisterWindowsMediaPlayer
+    if errorlevel 1 (
+        if "!WMP_RESTART!"=="1" (
+            call :Warn "Windows Media Player Legacy registration may complete after the required restart."
+        ) else (
+            call :Fail "Windows Media Player Legacy could not be registered."
+        )
+    )
+)
+
+call :WriteDefaultAssociations
+call :InstallDirectX
+if errorlevel 1 goto :MainFailure
+
+call :Log "Installer operation sequence completed."
+if "!RESTART_REQUIRED!"=="1" (
+    echo.
+    echo [FLASH WARNING] Restart Windows before relying on newly installed components.
+)
+echo.
+echo [FLASH] Log: "%LOG%"
+echo [FLASH] DISM log: "%DISM_LOG%"
+if not "!WARNINGS!"=="0" echo [FLASH WARNING] Warnings: !WARNINGS!
+if not "!FAILURES!"=="0" (
+    echo [FLASH ERROR] Failed operations: !FAILURES!
+    goto :MainFailure
+)
+echo [FLASH] Setup tasks completed. Verify the desired defaults in Windows Settings.
+exit /b 0
+
+:DetectWindowsVersion
+set "EDITION="
+set "BUILD="
+set "DISPLAY_VERSION="
+set "REGVIEW_NAME=default"
+if defined REGVIEW set "REGVIEW_NAME=64-bit"
+call :Log "Reading Windows version metadata from the registry (!REGVIEW_NAME! view)."
+
+rem CurrentBuildNumber is the canonical build value; retain CurrentBuild as a fallback.
+for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuildNumber !REGVIEW! 2^>nul') do if /i "%%A"=="CurrentBuildNumber" set "BUILD=%%C"
+if not defined BUILD (
+    for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuild !REGVIEW! 2^>nul') do if /i "%%A"=="CurrentBuild" set "BUILD=%%C"
+)
+for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v EditionID !REGVIEW! 2^>nul') do if /i "%%A"=="EditionID" set "EDITION=%%C"
+for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v DisplayVersion !REGVIEW! 2^>nul') do if /i "%%A"=="DisplayVersion" set "DISPLAY_VERSION=%%C"
+
+if not defined BUILD (
+    call :Log "CurrentBuildNumber and CurrentBuild are unavailable; trying BuildLabEx."
+    for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v BuildLabEx !REGVIEW! 2^>nul') do if /i "%%A"=="BuildLabEx" for /f "tokens=1 delims=." %%D in ("%%C") do set "BUILD=%%D"
+)
+
+if not defined BUILD (
+    call :Log "Registry build values are unavailable; trying the native CMD VER version."
+    for /f "tokens=2 delims=[]" %%A in ('ver') do for /f "tokens=3 delims=." %%B in ("%%A") do set "BUILD=%%B"
+)
+
+if not defined BUILD (
+    call :Log "All build lookups failed; recording registry query results and CMD VER output."
+    >>"%LOG%" echo --- CurrentBuildNumber registry query ---
+    "%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuildNumber !REGVIEW! >>"%LOG%" 2>&1
+    >>"%LOG%" echo --- CurrentBuild registry query ---
+    "%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuild !REGVIEW! >>"%LOG%" 2>&1
+    >>"%LOG%" echo --- BuildLabEx registry query ---
+    "%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v BuildLabEx !REGVIEW! >>"%LOG%" 2>&1
+    >>"%LOG%" echo --- CMD VER fallback ---
+    ver >>"%LOG%" 2>&1
+    call :Fail "Could not determine the Windows build from the registry or CMD VER."
+    exit /b 1
+)
+
+echo(!BUILD!|"%FINDSTR%" /r "^[0-9][0-9]*$" >nul
+if errorlevel 1 (
+    call :Fail "The detected Windows build value is not numeric: !BUILD!."
+    exit /b 1
+)
+if not defined EDITION set "EDITION=Unknown"
+if not defined DISPLAY_VERSION set "DISPLAY_VERSION=Unknown"
+exit /b 0
+
+:InstallNetFx3
+call :IsNetFxInstalled
+if "!NETFX_READY!"=="1" (
+    call :Log ".NET Framework 3.5 is already installed."
+    exit /b 0
+)
+
+if !BUILD! GEQ 28000 (
+    call :Warn "Windows 11 build 28000 or later no longer exposes .NET Framework 3.5 as a DISM feature."
+    echo.
+    echo [FLASH] Opening Microsoft's version-specific .NET Framework 3.5 installer page.
+    echo [FLASH] Install the Windows 11 26H1 standalone package, then return here.
+    start "" "https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11"
+    pause
+    call :IsNetFxInstalled
+    if "!NETFX_READY!"=="1" (
+        call :Log ".NET Framework 3.5 was detected after the standalone installer."
+        exit /b 0
+    )
+    call :Fail ".NET Framework 3.5 is still not detected. Complete Microsoft's standalone installation and rerun this BAT."
+    exit /b 1
+)
+
+call :Log "Enabling .NET Framework 3.5 through the inbox NetFx3 Windows feature."
+call :EnableFeature NetFx3 REQUIRED
+if errorlevel 1 (
+    call :Fail ".NET Framework 3.5 could not be enabled. Check Windows Update, WSUS and the DISM log."
+    exit /b 1
+)
+call :IsNetFxInstalled
+if "!NETFX_READY!"=="1" exit /b 0
+if "!RESTART_REQUIRED!"=="1" (
+    call :Warn ".NET Framework 3.5 installation is pending a restart; verification is deferred."
+    exit /b 0
+)
+call :Fail "Windows did not report .NET Framework 3.5 as installed after DISM completed."
+exit /b 1
+
+:IsNetFxInstalled
+set "NETFX_READY=0"
+"%REG%" query "HKLM\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5" /v Install 2>nul | "%FINDSTR%" /i /c:"0x1" >nul
+if not errorlevel 1 set "NETFX_READY=1"
+exit /b 0
+
+:EnableMediaComponents
 call :Log "Enabling Windows media playback components."
 call :EnableFeature MediaPlayback OPTIONAL
 if errorlevel 1 call :Warn "MediaPlayback is not exposed or could not be enabled on this image."
@@ -169,7 +303,7 @@ if errorlevel 1 call :Warn "MediaPlayback is not exposed or could not be enabled
 set "IS_N_EDITION=0"
 if /i "!EDITION:~-1!"=="N" set "IS_N_EDITION=1"
 
-rem If WMP is already present, the media pack is already functionally available.
+rem Prefer the actual installed executable over assumptions about a build or capability name.
 set "WMP_EXE="
 if exist "%ProgramFiles%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles%\Windows Media Player\wmplayer.exe"
 if not defined WMP_EXE if defined ProgramFiles(x86) if exist "%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe"
@@ -203,7 +337,7 @@ if "!WMP_READY!"=="0" (
     exit /b 1
 )
 
-if not defined WMP_EXE if "!IS_N_EDITION!"=="1" if "!MEDIA_PACK_RESTART!"=="1" set "WMP_RESTART=1"
+if not defined WMP_EXE if "!IS_N_EDITION!"=="1" set "WMP_RESTART=1"
 if not defined WMP_EXE (
     if "!WMP_RESTART!"=="1" (
         call :Warn "wmplayer.exe is not visible yet. Restart Windows and rerun the BAT to finish registration."
@@ -213,45 +347,6 @@ if not defined WMP_EXE (
     )
 )
 exit /b 0
-
-:InstallMediaFeaturePack
-)
-
-call :EnableFeature WindowsMediaPlayer OPTIONAL
-if not errorlevel 1 (
-    set "WMP_READY=1"
-    if "!FEATURE_PENDING!"=="1" set "WMP_RESTART=1"
-) else (
-    call :InstallWmpCapability
-    if not errorlevel 1 set "WMP_READY=1"
-)
-
-if "!WMP_READY!"=="0" (
-    if "!IS_N_EDITION!"=="1" if "!MEDIA_PACK_RESTART!"=="1" (
-        call :Warn "The Media Feature Pack needs a restart. Windows Media Player Legacy will be checked again after restarting."
-        set "WMP_READY=1"
-        set "WMP_RESTART=1"
-    )
-)
-if "!WMP_READY!"=="0" (
-    call :Fail "Windows Media Player Legacy is not exposed as an optional feature or Feature on Demand capability."
-    exit /b 1
-)
-
-set "WMP_EXE="
-if exist "%ProgramFiles%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles%\Windows Media Player\wmplayer.exe"
-if not defined WMP_EXE if defined ProgramFiles(x86) if exist "%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe"
-if not defined WMP_EXE if "!IS_N_EDITION!"=="1" if "!MEDIA_PACK_RESTART!"=="1" set "WMP_RESTART=1"
-if not defined WMP_EXE (
-    if "!WMP_RESTART!"=="1" (
-        call :Warn "wmplayer.exe is not visible yet. Restart Windows and rerun the BAT to finish registration."
-    ) else (
-        call :Fail "Windows Media Player Legacy was reported by servicing but wmplayer.exe was not found."
-        exit /b 1
-    )
-)
-exit /b 0
-
 :InstallMediaFeaturePack
 call :Log "Discovering the Media Feature Pack from the capabilities exposed by this Windows image."
 call :DiscoverCapability "Media.MediaFeaturePack"
@@ -282,13 +377,12 @@ if /i not "!MEDIA_PACK_PREVIOUS_STATE!"=="Installed" (
     call :Warn "The Media Feature Pack was serviced. Restart Windows to complete its installation."
 )
 exit /b 0
-
 :PromptForMediaFeaturePack
 set "MEDIA_PACK_RESTART=1"
 set "RESTART_REQUIRED=1"
 call :Warn "Media Feature Pack installation is deferred to the supported Windows Optional Features interface."
 echo.
-echo [FLASH] Open Settings and install **Media Feature Pack**:
+echo [FLASH] Open Settings and install Media Feature Pack:
 echo [FLASH] Settings - Apps - Optional features - Add a feature.
 echo [FLASH] On Windows 10 1909 and later, Microsoft distributes this pack as an Optional Feature.
 echo [FLASH] Complete the installation, return here, and press any key.
@@ -297,7 +391,6 @@ start "" "ms-settings:optionalfeatures"
 pause
 call :Log "Media Feature Pack installation was deferred. Windows Media Player registration will be retried after restart."
 exit /b 0
-
 :InstallWmpCapability
 call :Log "Checking the Windows Media Player Legacy Feature on Demand capability."
 call :DiscoverCapability "Media.WindowsMediaPlayer"
@@ -310,7 +403,6 @@ if errorlevel 1 exit /b 1
 set "WMP_READY=1"
 if "!CAPABILITY_PENDING!"=="1" set "WMP_RESTART=1"
 exit /b 0
-
 :DiscoverCapability
 set "FOUND_CAPABILITY="
 "%DISM%" /Online /English /Get-Capabilities /Format:Table /LogPath:"%DISM_LOG%" > "%CAPABILITY_LIST%" 2>&1
@@ -327,7 +419,6 @@ if defined FOUND_CAPABILITY (
     call :Log "No capability matching %~1 is present in the DISM capability inventory."
 )
 exit /b 0
-
 :EnableCapability
 set "CAPABILITY_PENDING=0"
 call :GetCapabilityState "%~1"
@@ -365,7 +456,6 @@ if /i "!CAPABILITY_STATE!"=="Install Pending" (
 if "!CAPABILITY_PENDING!"=="1" exit /b 0
 call :Warn "Windows did not confirm the requested capability as installed."
 exit /b 1
-
 :GetCapabilityState
 set "CAPABILITY_STATE=UNKNOWN"
 "%DISM%" /Online /English /Get-CapabilityInfo /CapabilityName:"%~1" /LogPath:"%DISM_LOG%" > "%TEMP_QUERY%" 2>&1
