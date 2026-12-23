@@ -769,8 +769,7 @@ function Invoke-DismDefaultAssociationsImport {
             if (-not [string]::IsNullOrWhiteSpace([string]$line)) { Write-Host ("[DISM] {0}" -f $line) }
         }
         if ($process.ExitCode -ne 0) {
-            $details = ($lines | Select-Object -Last 10) -join ' | '
-            throw ("DISM /Import-DefaultAppAssociations failed with exit code {0}: {1}" -f $process.ExitCode, $details)
+            throw ("DISM /Import-DefaultAppAssociations failed with exit code {0}. Review the DISM output above and C:WindowsLogsDISMdism.log." -f $process.ExitCode)
         }
         return $true
     }
