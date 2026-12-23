@@ -38,7 +38,7 @@ function Test-IsAdministrator {
 }
 
 function Get-EligibleNetworkAdapters {
-    @(
+    $presentAdapters = @(
         Get-NetAdapter -IncludeHidden -ErrorAction Stop |
             Where-Object {
                 $_.Status.ToString() -ne 'Not Present' -and
@@ -48,6 +48,25 @@ function Get-EligibleNetworkAdapters {
             } |
             Sort-Object -Property ifIndex, Name
     )
+
+    $eligibleAdapters = @()
+    foreach ($adapter in $presentAdapters) {
+        # Get-NetAdapter also lists extension/miniport devices that do not
+        # expose an IPv4 or IPv6 interface. They cannot be configured with
+        # NetTCPIP and must not be counted as failed network interfaces.
+        $ipInterfaces = @(
+            Get-NetIPInterface -InterfaceIndex ([int]$adapter.ifIndex) -ErrorAction SilentlyContinue
+        )
+
+        if ($ipInterfaces.Count -eq 0) {
+            Write-Log "Skipping adapter '$($adapter.Name)' (ifIndex $($adapter.ifIndex)): no IPv4 or IPv6 interface is registered."
+            continue
+        }
+
+        $eligibleAdapters += $adapter
+    }
+
+    return @($eligibleAdapters)
 }
 
 function Get-IPv6AdapterBindings {
@@ -243,11 +262,11 @@ try {
 
     $adapters = @(Get-EligibleNetworkAdapters)
     if ($adapters.Count -eq 0) {
-        throw 'No present, non-loopback network adapters were found.'
+        throw 'No present, non-loopback adapters with an IPv4 or IPv6 interface were found.'
     }
 
     if ($ValidateOnly) {
-        Write-Log "Validation only: discovered $($adapters.Count) present, non-loopback adapter(s). No settings will be changed."
+        Write-Log "Validation only: discovered $($adapters.Count) present TCP/IP-capable adapter(s). No settings will be changed."
         foreach ($adapter in $adapters) {
             $bindingStatus = 'Unavailable'
             $ipv4Status = 'Unknown'
