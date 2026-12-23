@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "flash-oled-dark-mode-kali.sh"
@@ -220,8 +221,10 @@ else:
             self.assertTrue(mousepad_scheme.is_file())
             mousepad_xml = mousepad_scheme.read_text(encoding="utf-8")
             self.assertIn('id="flash-oled-pitch-black"', mousepad_xml)
+            self.assertIn('<color name="black" value="#000000"/>', mousepad_xml)
             self.assertIn('<style name="text" foreground="white" background="black"/>', mousepad_xml)
-            self.assertIn('background="#000000"', mousepad_xml)
+            parsed_scheme = ET.fromstring(mousepad_xml)
+            self.assertEqual(parsed_scheme.attrib.get("id"), "flash-oled-pitch-black")
             self.assertTrue((home / ".local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml").is_file())
             self.assertTrue((home / ".local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml").is_file())
             self.assertIn("#0078D4", gtk_css)
