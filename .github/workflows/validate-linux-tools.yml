@@ -26,5 +26,6 @@ jobs:
           bash -n flash-kali-cache-cleaner-service.sh
           bash -n flash-nethunter-pc-bridge.sh
           bash -n flash-nethunter-phone-ssh.sh
+          bash -n flash-nethunter-adb-direct.sh
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
