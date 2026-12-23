@@ -11,6 +11,9 @@ SUPPORTED_VCP = {
     0x16: "Red gain",
     0x18: "Green gain",
     0x1A: "Blue gain",
+    0x6C: "Red black level",
+    0x6E: "Green black level",
+    0x70: "Blue black level",
 }
 
 
