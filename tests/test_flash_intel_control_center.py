@@ -28,7 +28,11 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("flash-intel-control-center.py", self.launcher)
         self.assertIn("python3 -m", self.launcher)
         self.assertIn("flash_intel_kernel_backend.py", self.launcher)
-        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp"', self.launcher)
+        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp"', self.launcher)
+        self.assertIn("COLOR_PIPELINE_REPO_URL", self.launcher)
+        self.assertIn("CTM_SOURCE_REPO_URL", self.launcher)
+        self.assertIn('cc -O2 -Wall -Wextra -Wpedantic', self.launcher)
+        self.assertIn("flash-intel-color-ctm-helper", self.launcher)
         self.assertIn("KERNEL_BACKEND_REPO_URL", self.launcher)
         self.assertIn("$KERNEL_BACKEND_FILE", self.launcher)
         self.assertIn("install_kernel_privileged_helper", self.launcher)
@@ -94,6 +98,19 @@ class IntelControlCenterTests(unittest.TestCase):
         # DRM fdinfo parsing belongs to the standalone kernel backend.
         backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
         self.assertIn("drm-engine-", backend.lower())
+
+    def test_video_page_exposes_mpV_processing_options_and_profiles(self):
+        for token in ("video_profile_var", "apply_video_preset", "deinterlace_enabled",
+                      "deband_enabled", "denoise_enabled", "hqdn3d",
+                      "unsharp", "tone-mapping", "cscale", "ewa_lanczossharp"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_performance_page_has_optional_live_sampling_and_gpu_power(self):
+        for token in ("performance_auto", "AUTO REFRESH (3.5s)", "LIVE ENGINE BUSY",
+                      "_engine_busy_sample", "power telemetry", "collect_power"):
+            self.assertIn(token.lower(), self.ui.lower())
+        backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
+        self.assertIn("def collect_power", backend)
 
     def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
         self.assertIn("flash_intel_kernel_backend", self.ui)
