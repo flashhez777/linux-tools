@@ -20,6 +20,10 @@ UI_FILE="$DATA_DIR/flash-intel-control-center.py"
 UI_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-control-center.py"
 KERNEL_BACKEND_FILE="$DATA_DIR/flash_intel_kernel_backend.py"
 KERNEL_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_kernel_backend.py"
+COLOR_PIPELINE_FILE="$DATA_DIR/flash_intel_color_pipeline.py"
+COLOR_PIPELINE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_color_pipeline.py"
+CTM_HELPER="$DATA_DIR/flash-intel-color-ctm-helper"
+CTM_SOURCE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-ctm.c"
 SYSTEM_KERNEL_HELPER="/usr/libexec/flash-intel-kernel-control"
 APP_MENU_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 MENU_SHORTCUT="$APP_MENU_DIR/flash-intel-control-center.desktop"
@@ -133,24 +137,40 @@ install_ui() {
   command -v python3 >/dev/null 2>&1 || die "Python 3 is required for the desktop UI."
   python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is missing. Run '$0 install' to install python3-tk."
   mkdir -p "$DATA_DIR"
-  local tmp backend_tmp
+  local tmp backend_tmp pipeline_tmp ctm_source_tmp ctm_binary_tmp
   tmp="$(mktemp "$DATA_DIR/.control-center.XXXXXX.py")"
   backend_tmp="$(mktemp "$DATA_DIR/.kernel-backend.XXXXXX.py")"
-  if ! fetch_file "$UI_REPO_URL" "$tmp" || ! fetch_file "$KERNEL_BACKEND_REPO_URL" "$backend_tmp"; then
-    rm -f -- "$tmp" "$backend_tmp"
-    die "Could not download the FLASH Control Center UI or kernel backend from the linux-tools repository."
+  pipeline_tmp="$(mktemp "$DATA_DIR/.color-pipeline.XXXXXX.py")"
+  ctm_source_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX.c")"
+  ctm_binary_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX")"
+  if ! fetch_file "$UI_REPO_URL" "$tmp" ||
+     ! fetch_file "$KERNEL_BACKEND_REPO_URL" "$backend_tmp" ||
+     ! fetch_file "$COLOR_PIPELINE_REPO_URL" "$pipeline_tmp" ||
+     ! fetch_file "$CTM_SOURCE_REPO_URL" "$ctm_source_tmp"; then
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+    die "Could not download the FLASH UI, kernel backend, color pipeline or CTM helper source."
   fi
-  if ! python3 -m py_compile "$tmp" "$backend_tmp"; then
-    rm -f -- "$tmp" "$backend_tmp"
+  if ! python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp"; then
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
-    die "The downloaded Control Center UI or kernel backend failed Python syntax validation."
+    die "A downloaded FLASH Python component failed syntax validation."
+  fi
+  if ! cc -O2 -Wall -Wextra -Wpedantic \
+      $(pkg-config --cflags xrandr x11) "$ctm_source_tmp" -o "$ctm_binary_tmp" \
+      $(pkg-config --libs xrandr x11) -lm; then
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+    rm -rf -- "$DATA_DIR/__pycache__"
+    die "The XRandR CTM helper did not compile. Hue and saturation controls cannot be installed."
   fi
   rm -rf -- "$DATA_DIR/__pycache__"
   install -m 0755 "$tmp" "$UI_FILE"
   install -m 0644 "$backend_tmp" "$KERNEL_BACKEND_FILE"
-  rm -f -- "$tmp" "$backend_tmp"
+  install -m 0644 "$pipeline_tmp" "$COLOR_PIPELINE_FILE"
+  install -m 0755 "$ctm_binary_tmp" "$CTM_HELPER"
+  rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
   info "Desktop UI installed: $UI_FILE"
   info "Kernel telemetry backend installed: $KERNEL_BACKEND_FILE"
+  info "Hardware hue/saturation CTM helper installed: $CTM_HELPER"
 }
 
 install_kernel_privileged_helper() {
@@ -898,7 +918,7 @@ main() {
       [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
       rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT"
       remove_kernel_privileged_helper
-      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE"
+      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$CTM_HELPER"
       info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings remain at $CONFIG_FILE; display config was retained at $DISPLAY_CONFIG."
       ;;
 
