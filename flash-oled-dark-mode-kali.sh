@@ -792,6 +792,107 @@ POWERSHELL
 }
 
 
+gsettings_has_key() {
+  local schema="$1" key="$2"
+  command -v gsettings >/dev/null 2>&1 || return 1
+  gsettings list-schemas 2>/dev/null | grep -Fxq "$schema" || return 1
+  gsettings list-keys "$schema" 2>/dev/null | grep -Fxq "$key"
+}
+
+gsettings_set_if_available() {
+  local schema="$1" key="$2" value="$3"
+  if gsettings_has_key "$schema" "$key"; then
+    gsettings set "$schema" "$key" "$value" >/dev/null 2>&1 ||
+      warn "Could not set $schema:$key."
+  fi
+}
+
+download_elliot_wallpaper() {
+  local tmp
+  install -d -m 0700 "$(dirname "$WALLPAPER_FILE")"
+  if [[ -s "$WALLPAPER_FILE" ]] && grep -q '<svg' "$WALLPAPER_FILE" &&
+     grep -q 'viewBox="0 0 3840 2160"' "$WALLPAPER_FILE"; then
+    return 0
+  fi
+  command -v curl >/dev/null 2>&1 || {
+    warn "curl is unavailable; the Elliot OLED wallpaper was not downloaded."
+    return 1
+  }
+  tmp="$(mktemp "\${WALLPAPER_FILE}.XXXXXX")" || return 1
+  if curl -fsSL --retry 2 --connect-timeout 8 --max-time 45 "$WALLPAPER_URL" -o "$tmp" &&
+     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp"; then
+    mv -f -- "$tmp" "$WALLPAPER_FILE"
+    chmod 0644 "$WALLPAPER_FILE"
+    info "Installed the pitch-black Elliot-inspired OLED wallpaper."
+    return 0
+  fi
+  rm -f -- "$tmp"
+  warn "The Elliot OLED wallpaper download or SVG validation failed; the existing desktop background was left unchanged."
+  return 1
+}
+
+apply_xfce_wallpaper() {
+  local desktop="\${XDG_CURRENT_DESKTOP:-} \${DESKTOP_SESSION:-}" property applied=0
+  if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
+     ! pgrep -x xfce4-panel >/dev/null 2>&1; then
+    return 0
+  fi
+  [[ -s "$WALLPAPER_FILE" ]] || return 0
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  while IFS= read -r property; do
+    case "$property" in
+      */last-image)
+        xfconf_set xfce4-desktop "$property" "$WALLPAPER_FILE" string &&
+          applied=1 || warn "Could not set Xfce wallpaper property $property."
+        ;;
+      */image-style)
+        xfconf_set xfce4-desktop "$property" 5 int ||
+          warn "Could not set Xfce wallpaper scaling property $property."
+        ;;
+    esac
+  done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
+  if (( applied )); then
+    info "Applied the Mr. Robot-inspired wallpaper to existing Xfce monitor/workspace slots."
+  else
+    warn "Xfce exposes no existing wallpaper slots; its wallpaper configuration was left unchanged."
+  fi
+}
+
+apply_gsettings_appearance() {
+  local gtk_theme icon_theme cursor_theme uri escaped schema
+  gtk_theme="$(choose_existing_theme gtk || true)"
+  icon_theme="$(choose_existing_icon_theme || true)"
+  cursor_theme="$(choose_existing_cursor_theme || true)"
+
+  for schema in org.gnome.desktop.interface org.mate.interface; do
+    gsettings_has_key "$schema" gtk-theme || continue
+    [[ -z "$gtk_theme" ]] || gsettings_set_if_available "$schema" gtk-theme "'$gtk_theme'"
+    [[ -z "$icon_theme" ]] || gsettings_set_if_available "$schema" icon-theme "'$icon_theme'"
+    [[ -z "$cursor_theme" ]] || gsettings_set_if_available "$schema" cursor-theme "'$cursor_theme'"
+    gsettings_set_if_available "$schema" font-name "'$UI_FONT 10'"
+    gsettings_set_if_available "$schema" monospace-font-name "'$MONO_FONT 10'"
+  done
+
+  [[ -s "$WALLPAPER_FILE" ]] || return 0
+  escaped="\${WALLPAPER_FILE//%/%25}"
+  escaped="\${escaped// /%20}"
+  escaped="\${escaped//#/%23}"
+  uri="file://$escaped"
+
+  gsettings_set_if_available org.gnome.desktop.background picture-uri "'$uri'"
+  gsettings_set_if_available org.gnome.desktop.background picture-uri-dark "'$uri'"
+  gsettings_set_if_available org.gnome.desktop.background picture-options "'zoom'"
+  gsettings_set_if_available org.gnome.desktop.background primary-color "'#000000'"
+  gsettings_set_if_available org.gnome.desktop.background secondary-color "'#000000'"
+  gsettings_set_if_available org.gnome.desktop.background color-shading-type "'solid'"
+
+  gsettings_set_if_available org.mate.background picture-filename "'$WALLPAPER_FILE'"
+  gsettings_set_if_available org.mate.background picture-options "'zoom'"
+  gsettings_set_if_available org.mate.background primary-color "'#000000'"
+  gsettings_set_if_available org.mate.background secondary-color "'#000000'"
+  gsettings_set_if_available org.mate.background color-shading-type "'solid'"
+}
+
 apply_gnome_dark_preference() {
   if command -v gsettings >/dev/null 2>&1 && \
      gsettings list-schemas 2>/dev/null | grep -Fxq 'org.gnome.desktop.interface' && \
