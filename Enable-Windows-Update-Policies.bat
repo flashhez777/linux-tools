@@ -128,7 +128,6 @@ exit /b %RESULT%
 
 :OPEN_UPDATE_SETTINGS
 if /I "%INSIDER_CHANNEL%"=="Public" goto :OPEN_NORMAL_UPDATE_SETTINGS
-if /I "%INSIDER_CHANNEL%"=="Public" goto :OPEN_NORMAL_UPDATE_SETTINGS
 if %FLASH_BUILD% GEQ 22000 (
     echo [ACTION REQUIRED] Finish Windows Insider enrollment in Settings.
     echo [INFO] Select Get started, link your registered Microsoft account, and accept program terms.
