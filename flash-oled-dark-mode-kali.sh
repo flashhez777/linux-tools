@@ -212,9 +212,9 @@ choose_existing_theme() {
   local kind="$1" candidate directory
   local -a candidates
   if [[ "$kind" == "xfwm" ]]; then
-    candidates=("Kali-Dark" "Adwaita-dark" "Default")
+    candidates=("Kali-Dark" "Adwaita-dark" "Yaru-dark")
   else
-    candidates=("Kali-Dark" "Adwaita-dark" "Yaru-dark" "Adwaita")
+    candidates=("Kali-Dark" "Adwaita-dark" "Yaru-dark")
   fi
   for candidate in "${candidates[@]}"; do
     for directory in "$HOME/.themes" "$HOME/.local/share/themes" /usr/share/themes; do
