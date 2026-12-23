@@ -78,6 +78,52 @@ class OledDarkModeTests(unittest.TestCase):
             fake_pwsh = fake_bin / "pwsh"
             fake_pwsh.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             fake_pwsh.chmod(0o755)
+            fake_xfconf = fake_bin / "xfconf-query"
+            fake_xfconf.write_text("""#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+def option(*names, default=None):
+    for name in names:
+        if name in args:
+            i = args.index(name)
+            if i + 1 < len(args):
+                return args[i + 1]
+    return default
+
+channel = option("-c", "--channel")
+prop = option("-p", "--property")
+store = Path(os.environ["HOME"]) / "xfconf-state"
+entries = {}
+if store.exists():
+    for line in store.read_text(encoding="utf-8").splitlines():
+        bits = line.split("\\t", 3)
+        if len(bits) == 4:
+            entries[(bits[0], bits[1])] = (bits[2], bits[3])
+
+key = (channel, prop)
+if "--reset" in args or "-r" in args:
+    entries.pop(key, None)
+elif "--set" in args or "-s" in args:
+    value = option("--set", "-s")
+    if key not in entries and "--create" not in args and "-n" not in args:
+        sys.exit(1)
+    kind = option("--type", "-t", default=entries.get(key, ("string", ""))[0])
+    entries[key] = (kind, value)
+else:
+    if key not in entries:
+        sys.exit(1)
+    print(entries[key][1])
+
+if "--reset" in args or "-r" in args or "--set" in args or "-s" in args:
+    store.write_text("".join(
+        f"{c}\\t{p}\\t{kind}\\t{value}\\n"
+        for (c, p), (kind, value) in sorted(entries.items())
+    ), encoding="utf-8")
+""", encoding="utf-8")
+            fake_xfconf.chmod(0o755)
             env = os.environ.copy()
             env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
                         "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE",
@@ -95,6 +141,10 @@ class OledDarkModeTests(unittest.TestCase):
             terminal_config = (home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8")
             self.assertIn("ColorBackground=#000000", terminal_config)
             self.assertIn("FontName=", terminal_config)
+            xfconf_store = home / "xfconf-state"
+            self.assertIn("xfce4-terminal\\t/color-background\\t", xfconf_store.read_text(encoding="utf-8"))
+            self.assertIn("xfce4-terminal\\t/font-name\\t", xfconf_store.read_text(encoding="utf-8"))
+            self.assertIn("xsettings\\t/Gtk/FontName\\t", xfconf_store.read_text(encoding="utf-8"))
             gtk_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
             self.assertIn("#0078D4", gtk_css)
             self.assertIn(".xfce4-panel.background", gtk_css)
@@ -118,6 +168,7 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertEqual((home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8"), original_settings)
             self.assertEqual((home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8"), original_terminal)
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
+            self.assertEqual(xfconf_store.read_text(encoding="utf-8"), "")
             self.assertFalse((home / ".gtkrc-2.0").exists())
             self.assertFalse((home / ".config/gtk-4.0/gtk.css").exists())
             self.assertFalse((state / "flash-oled-dark-mode").exists())
