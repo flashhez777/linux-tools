@@ -178,7 +178,9 @@ class CacheCleanerFeatureTests(unittest.TestCase):
             }],
             selected_ids=set(),
         )
-        self.assertEqual(report["targets"][0]["found_paths"], [".cache/ok"])
+        self.assertEqual(report["targets"][0]["found_paths"], [".cache/thumbnails"])
+        self.assertEqual(report["targets"][0]["group"], "Desktop & graphics")
+        self.assertEqual(report["targets"][0]["label"], "Thumbnail previews")
 
 
 class CacheCleanerInstallerTests(unittest.TestCase):
