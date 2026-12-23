@@ -85,7 +85,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         start = self.lowered.index("\n:enablemediacomponents")
         end = self.lowered.index("\n:installmediafeaturepack", start)
         routine = self.lowered[start:end]
-        exe_lookup = routine.index("windows media player\\\\wmplayer.exe")
+        exe_lookup = routine.index("windows media player\\wmplayer.exe")
         ready_set = routine.index('set "wmp_ready=1"', exe_lookup)
         pack_call = routine.index("call :installmediafeaturepack")
         self.assertLess(exe_lookup, ready_set)
