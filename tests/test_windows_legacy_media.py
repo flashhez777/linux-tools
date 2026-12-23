@@ -188,7 +188,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("--netfx-source", section)
         self.assertIn("CurrentBuildNumber", section)
         self.assertIn("falls back to", section)
-        self.assertIn("does not guess a capability identity", section.lower())
+        self.assertIn("never guesses an unlisted capability name", section.lower())
         self.assertIn("optional features interface", section.lower())
         self.assertIn("BuildLabEx", section)
         self.assertIn("cmd.exe ver", section.lower())
