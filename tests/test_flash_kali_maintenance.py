@@ -170,6 +170,23 @@ class StartupManagerTests(unittest.TestCase):
                 maintenance.restore_user_startup("demo.desktop", home=home)
             self.assertIn("User changed this", entry.read_text())
 
+
+    def test_startup_manager_refuses_symlinked_backup_tree(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            startup = home / ".config" / "autostart"
+            startup.mkdir(parents=True)
+            (startup / "demo.desktop").write_text("[Desktop Entry]\nName=Demo\n")
+            outside = home / "outside"
+            outside.mkdir()
+            state = home / ".local" / "state"
+            state.parent.mkdir()
+            state.symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                maintenance.disable_user_startup("demo.desktop", home=home)
+            self.assertIn("Name=Demo", (startup / "demo.desktop").read_text())
+            self.assertEqual(list(outside.iterdir()), [])
+
     def test_startup_manager_refuses_to_overwrite_existing_backup(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
