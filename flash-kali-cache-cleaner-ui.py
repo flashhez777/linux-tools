@@ -606,7 +606,7 @@ class FlashCacheCleanerApp:
         lines = ["Cleanup results", "=" * 44]
         for item in self.last_cleanup:
             lines.append(f"{item['label']}: {item['status']} — {item['message']}")
-        successful = sum(1 for item in self.last_cleanup if item["status"] in ("cleaned", "success"))
+        successful = sum(1 for item in self.last_cleanup if item["status"] in ("cleaned", "empty", "success"))
         skipped = sum(1 for item in self.last_cleanup if item["status"] == "skipped")
         failed = sum(1 for item in self.last_cleanup if item["status"] in ("error", "failed"))
         lines.extend(("", f"Completed: {successful}   Skipped: {skipped}   Issues: {failed}"))
