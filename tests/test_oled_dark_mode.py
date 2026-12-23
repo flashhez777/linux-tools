@@ -72,6 +72,10 @@ class OledDarkModeTests(unittest.TestCase):
                       "#00A6A6", "#003E46", "#5EEAD4"):
             self.assertIn(value, self.source)
 
+    def test_backup_manifest_extension_writes_real_newline_delimiters(self):
+        self.assertIn(r"printf 'PRESENT|%s\n'", self.source)
+        self.assertIn(r"printf 'ABSENT|%s\n'", self.source)
+
     def test_elliot_wallpaper_is_a_reversible_user_file(self):
         self.assertIn(".local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg",
                       self.source)
@@ -127,7 +131,7 @@ store = Path(os.environ["HOME"]) / "xfconf-state"
 entries = {}
 if store.exists():
     for line in store.read_text(encoding="utf-8").splitlines():
-        bits = line.split("\\t", 3)
+        bits = line.split("|", 3)
         if len(bits) == 4:
             entries[(bits[0], bits[1])] = (bits[2], bits[3])
 
@@ -151,7 +155,7 @@ else:
 
 if "--reset" in args or "-r" in args or "--set" in args or "-s" in args:
     store.write_text("".join(
-        f"{c}\\t{p}\\t{kind}\\t{value}\\n"
+        f"{c}|{p}|{kind}|{value}\\n"
         for (c, p), (kind, value) in sorted(entries.items())
     ), encoding="utf-8")
 """, encoding="utf-8")
@@ -208,8 +212,8 @@ else:
             fake_gsettings.chmod(0o755)
             xfconf_store = home / "xfconf-state"
             xfconf_store.write_text(
-                "xfce4-desktop\t/backdrop/screen0/monitor0/workspace0/last-image\tstring\t/home/original-wallpaper.svg\n"
-                "xfce4-desktop\t/backdrop/screen0/monitor0/workspace0/image-style\tint\t4\n",
+                "xfce4-desktop|/backdrop/screen0/monitor0/workspace0/last-image|string|/home/original-wallpaper.svg\n"
+                "xfce4-desktop|/backdrop/screen0/monitor0/workspace0/image-style|int|4\n",
                 encoding="utf-8",
             )
             env = os.environ.copy()
@@ -241,7 +245,7 @@ else:
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/color-background" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/font-name" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xsettings") and "/Gtk/FontName" in line for line in xfconf_entries))
-            xfconf_rows = [line.split("\t") for line in xfconf_entries]
+            xfconf_rows = [line.split("|") for line in xfconf_entries]
             self.assertIn(["xsettings", "/Gtk/EnableAnimations", "bool", "false"], xfconf_rows)
             self.assertIn(["xsettings", "/Gtk/CursorBlink", "bool", "false"], xfconf_rows)
             self.assertTrue(
@@ -296,11 +300,15 @@ else:
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             restored_xfconf = xfconf_store.read_text(encoding="utf-8")
             self.assertIn("/home/original-wallpaper.svg", restored_xfconf)
-            self.assertIn("\tint\t4", restored_xfconf)
+            self.assertIn("|int|4", restored_xfconf)
             self.assertFalse(wallpaper.exists())
             restored_gsettings = (home / "gsettings-set.log").read_text(encoding="utf-8")
             restored_rows = [line.split("\t") for line in restored_gsettings.splitlines()]
             self.assertIn(["org.gnome.desktop.interface", "color-scheme", "'prefer-light'"], restored_rows)
+            self.assertIn(["org.gnome.desktop.interface", "gtk-theme", "true"], restored_rows)
+            self.assertIn(["org.gnome.desktop.background", "picture-uri-dark", "true"], restored_rows)
+            self.assertIn(["org.mate.interface", "icon-theme", "true"], restored_rows)
+            self.assertIn(["org.mate.background", "picture-filename", "true"], restored_rows)
             self.assertIn(["org.gnome.desktop.interface", "enable-animations", "true"], restored_rows)
             self.assertIn(["org.mate.interface", "gtk-enable-animations", "true"], restored_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "'classic'"], restored_rows)
