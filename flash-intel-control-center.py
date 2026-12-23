@@ -19,6 +19,11 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
+try:
+    import flash_intel_kernel_backend as kernel_backend
+except ImportError:
+    kernel_backend = None
+
 APP_NAME = "FLASH Graphics Control Center"
 BG = "#071b2d"
 SIDEBAR = "#082641"
@@ -146,7 +151,7 @@ class ControlCenter(tk.Tk):
         tk.Label(brand, text="INTEL UHD / i915 / xe", bg=SIDEBAR, fg=MUTED,
                  font=("Arial", 8)).pack(anchor="w", pady=(6, 0))
 
-        for label in ("Home", "Display", "Video", "System", "Support", "Preferences"):
+        for label in ("Home", "Display", "Video", "Performance", "System", "Support", "Preferences"):
             button = tk.Button(
                 sidebar, text="   " + label, anchor="w", relief="flat",
                 borderwidth=0, bg=SIDEBAR, fg=MUTED, activebackground=PANEL_ALT,
@@ -447,6 +452,55 @@ class ControlCenter(tk.Tk):
             self.label(card, "Display mode controls are unavailable because XRandR did not return connected outputs.",
                        color=WARN).pack(anchor="w", padx=16, pady=(0, 14))
         self.update_mode_choices()
+
+        # Physical panel brightness is exposed separately from gamma-LUT brightness.
+        backlights = kernel_backend.collect_backlights() if kernel_backend else []
+        if backlights:
+            for panel in backlights:
+                panel_card = self.card(parent, f"Panel backlight • {panel['name']}")
+                panel_card.pack(fill="x", pady=10)
+                self.label(
+                    panel_card,
+                    f"Device type: {panel['type']}  •  Current: {panel['percent']:g}%  •  "
+                    f"Kernel value: {panel['brightness']} / {panel['maximum']}",
+                    color=MUTED,
+                ).pack(anchor="w", padx=16, pady=(0, 6))
+                percent = tk.DoubleVar(value=float(panel["percent"]))
+                value_label = self.label(
+                    panel_card, f"{panel['percent']:g}%", color=ACCENT_HI, bold=True
+                )
+                value_label.pack(anchor="e", padx=16)
+                def update_panel_label(value: str, target=value_label) -> None:
+                    target.configure(text=f"{float(value):g}%")
+                tk.Scale(
+                    panel_card, variable=percent, from_=0, to=100,
+                    resolution=1, orient="horizontal", showvalue=False,
+                    bd=0, highlightthickness=0, troughcolor="#164a70",
+                    activebackground=ACCENT_HI, bg=PANEL, fg=TEXT,
+                    sliderrelief="flat", command=update_panel_label,
+                ).pack(fill="x", padx=14, pady=(0, 8))
+                self.action_button(
+                    panel_card, "APPLY PANEL BRIGHTNESS",
+                    lambda p=panel, v=percent: self.set_panel_backlight(
+                        str(p["name"]), round(v.get() * int(p["maximum"]) / 100)
+                    ),
+                    primary=True,
+                ).pack(anchor="w", padx=16, pady=(0, 14))
+            self.label(
+                parent,
+                "This is the kernel backlight interface for a physical internal panel. "
+                "It is different from the RGB gamma brightness adjustment in the Color tab.",
+                color=MUTED, wraplength=850, bg=BG,
+            ).pack(anchor="w", pady=(0, 8))
+        else:
+            backlight_card = self.card(parent, "Panel backlight")
+            backlight_card.pack(fill="x", pady=10)
+            self.label(
+                backlight_card,
+                "No kernel backlight device was exported. Brightness may be controlled by "
+                "the monitor OSD, firmware, or the desktop power manager instead.",
+                color=WARN, wraplength=850,
+            ).pack(fill="x", padx=16, pady=(0, 14))
 
         note = self.card(parent, "Safety")
         note.pack(fill="x", pady=10)
@@ -819,6 +873,334 @@ class ControlCenter(tk.Tk):
                                           stderr=subprocess.DEVNULL, shell=False)
                 return
         messagebox.showinfo("Display settings", "No known desktop display-settings utility was found.")
+
+
+    def _run_kernel_write(self, arguments: list[str], writable_path: Path) -> subprocess.CompletedProcess[str]:
+        helper = Path(__file__).with_name("flash_intel_kernel_backend.py")
+        if not helper.is_file():
+            return subprocess.CompletedProcess(arguments, 2, "", "The FLASH kernel backend is missing. Re-run the installer.")
+        command = [sys.executable, str(helper), *arguments]
+        if os.geteuid() == 0 or os.access(writable_path, os.W_OK):
+            return run(command, timeout=60)
+        pkexec = shutil_which("pkexec")
+        if not pkexec:
+            return subprocess.CompletedProcess(
+                command, 126, "", "This kernel control needs authorization, but pkexec is not installed."
+            )
+        return run([pkexec, *command], timeout=60)
+
+    def set_panel_backlight(self, device: str, value: int) -> None:
+        panel = next(
+            (item for item in (kernel_backend.collect_backlights() if kernel_backend else [])
+             if item["name"] == device),
+            None,
+        )
+        if panel is None:
+            messagebox.showerror("Panel brightness", "The selected backlight device is no longer available.")
+            return
+        result = self._run_kernel_write(
+            ["write-backlight", "--device", device, "--value", str(value)],
+            Path(str(panel["path"])) / "brightness",
+        )
+        if result.returncode == 0:
+            messagebox.showinfo("Panel brightness", f"Applied {value} / {panel['maximum']} to {device}.")
+            if self.page == "Display":
+                self.show_page("Display")
+        else:
+            messagebox.showerror("Panel brightness failed", (result.stderr or result.stdout).strip())
+
+    def build_performance(self) -> None:
+        assert self.content is not None
+        header = tk.Frame(self.content, bg=BG)
+        header.pack(fill="x", pady=(0, 12))
+        tk.Label(
+            header, text="GPU telemetry and kernel controls", bg=BG, fg=TEXT,
+            font=("Arial", 15, "bold"),
+        ).pack(side="left")
+        self.action_button(header, "REFRESH", lambda: self.show_page("Performance")).pack(side="right")
+
+        if kernel_backend is None:
+            self.label(
+                self.content,
+                "The kernel backend is not installed. Run the FLASH installer again to restore it.",
+                color=WARN, bg=BG,
+            ).pack(anchor="w", pady=20)
+            return
+        try:
+            snapshot = kernel_backend.collect_snapshot()
+        except Exception as exc:
+            self.label(
+                self.content, f"Kernel telemetry could not be collected: {exc}",
+                color=WARN, bg=BG, wraplength=850,
+            ).pack(anchor="w", pady=20)
+            return
+
+        devices = snapshot.get("devices", [])
+        if not devices:
+            missing = self.card(self.content, "Intel GPU not detected")
+            missing.pack(fill="x", pady=10)
+            self.label(
+                missing,
+                "No Intel GPU was found through /sys/class/drm and its PCI vendor ID. "
+                "This page will remain read-only until an Intel DRM device is available.",
+                color=WARN, wraplength=860,
+            ).pack(fill="x", padx=16, pady=(0, 14))
+        for device in devices:
+            card = self.card(self.content, f"{device['card']} • {device['driver']} • {device['pci_address']}")
+            card.pack(fill="x", pady=8)
+            self.label(
+                card,
+                f"PCI ID: {device['vendor_id']}:{device['device_id']}  •  "
+                f"Kernel module version: {device['module_version']}",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=4)
+            power = device.get("runtime_power", {})
+            self.label(
+                card,
+                f"Runtime power: {power.get('status', 'unknown')}  •  "
+                f"Power policy: {power.get('control', 'unknown')}  •  "
+                f"Active time: {power.get('active_time_ms') if power.get('active_time_ms') is not None else 'n/a'} ms",
+                color=TEXT,
+            ).pack(anchor="w", padx=16, pady=(2, 12))
+            for name, value in (device.get("module_parameters") or {}).items():
+                self.label(card, f"Read-only module parameter • {name} = {value}", color=MUTED).pack(
+                    anchor="w", padx=16, pady=2
+                )
+
+            groups = device.get("frequency_groups") or []
+            if groups:
+                for group in groups:
+                    self._build_frequency_control(self.content, device, group)
+            elif device.get("legacy_frequency"):
+                legacy = device["legacy_frequency"]
+                legacy_card = self.card(self.content, "i915 frequency telemetry • read only")
+                legacy_card.pack(fill="x", pady=8)
+                fields = (
+                    ("Current", "actual_mhz"), ("Minimum request", "minimum_mhz"),
+                    ("Maximum request", "maximum_mhz"), ("RPn floor", "minimum_cap_mhz"),
+                    ("RPe efficient", "efficient_mhz"), ("RP0 ceiling", "maximum_cap_mhz"),
+                    ("Boost", "boost_mhz"),
+                )
+                shown = [
+                    f"{label}: {legacy[key]} MHz"
+                    for label, key in fields if legacy.get(key) is not None
+                ]
+                self.label(
+                    legacy_card, "  •  ".join(shown) if shown else "No i915 frequency attributes were exported.",
+                    color=TEXT, wraplength=850,
+                ).pack(fill="x", padx=16, pady=(0, 12))
+                self.label(
+                    legacy_card,
+                    "These are read-only observations. FLASH does not write legacy i915 frequency files or "
+                    "module parameters because their availability and write semantics are not a portable "
+                    "control contract.",
+                    color=WARN, wraplength=850,
+                ).pack(fill="x", padx=16, pady=(0, 14))
+
+        temperature_card = self.card(self.content, "GPU thermal sensors")
+        temperature_card.pack(fill="x", pady=8)
+        temperatures = snapshot.get("temperatures", [])
+        if temperatures:
+            for item in temperatures:
+                self.label(
+                    temperature_card,
+                    f"{item['label']}: {item['celsius']:.1f} °C  •  {item['name']}",
+                    color=TEXT,
+                ).pack(anchor="w", padx=16, pady=3)
+        else:
+            self.label(
+                temperature_card,
+                "No Intel GPU temperature sensor was exported through hwmon on this driver/platform.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+
+        tools = snapshot.get("tools", {})
+        tool_card = self.card(self.content, "Low-level monitoring tools")
+        tool_card.pack(fill="x", pady=8)
+        self.label(
+            tool_card,
+            f"intel_gpu_top: {tools.get('intel_gpu_top') or 'not installed'}  •  "
+            f"DRM property inspector (modetest): {tools.get('modetest') or 'not installed'}  •  "
+            f"perf_event_paranoid: {tools.get('perf_event_paranoid', 'unknown')}",
+            color=MUTED, wraplength=860,
+        ).pack(fill="x", padx=16, pady=(0, 8))
+        if tools.get("intel_gpu_top"):
+            self.action_button(
+                tool_card, "OPEN INTEL GPU MONITOR",
+                self.open_intel_gpu_top, primary=True,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+        else:
+            self.label(
+                tool_card,
+                "Optional package on Kali: sudo apt install intel-gpu-tools. "
+                "The monitor may require perf-counter permissions.",
+                color=MUTED, wraplength=850,
+            ).pack(fill="x", padx=16, pady=(0, 14))
+
+        client_card = self.card(self.content, "DRM clients • process engine time and memory")
+        client_card.pack(fill="x", pady=8)
+        self.label(
+            client_card,
+            "Counters below come from the kernel's /proc/PID/fdinfo DRM interface. Engine time is "
+            "cumulative for each DRM client, not an instantaneous utilization percentage. Memory is "
+            "reported only where the driver exports it.",
+            color=MUTED, wraplength=860,
+        ).pack(fill="x", padx=16, pady=(0, 10))
+        clients = snapshot.get("clients", [])
+        if clients:
+            columns = ("process", "pid", "engines", "memory")
+            table = ttk.Treeview(client_card, columns=columns, show="headings", height=min(10, len(clients)))
+            for key, title, width in (
+                ("process", "PROCESS", 160), ("pid", "PID", 70),
+                ("engines", "CUMULATIVE ENGINE TIME", 340), ("memory", "RESIDENT / ALLOCATED MEMORY", 250),
+            ):
+                table.heading(key, text=title)
+                table.column(key, width=width, anchor="w")
+            for item in clients:
+                engines = ", ".join(
+                    f"{name}: {value:.0f} ms" for name, value in sorted(item["engines_ms"].items())
+                ) or "not exported"
+                memory = ", ".join(
+                    f"{name}: {value:.1f} MiB" for name, value in sorted(item["memory_mib"].items())
+                ) or "not exported"
+                table.insert(
+                    "", "end",
+                    values=(f"{item['process']}  (client {item.get('client_id') or '?'})",
+                            item["pid"], engines, memory),
+                )
+            table.pack(fill="x", padx=12, pady=(0, 14))
+        else:
+            self.label(
+                client_card, "No readable Intel DRM client fdinfo records were found.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+
+        note = self.card(self.content, "Kernel access policy")
+        note.pack(fill="x", pady=8)
+        self.label(
+            note,
+            "FLASH reads the kernel's documented DRM and sysfs telemetry directly. It does not patch "
+            "i915/xe, write MMIO/MSRs, change module parameters, alter permissions on /dev/dri, or "
+            "force a driver reload. Frequency-limit writes are offered only for the documented Xe "
+            "freq0 interface; thermal and firmware policy can still override the request.",
+            color=MUTED, wraplength=860,
+        ).pack(fill="x", padx=16, pady=(0, 14))
+
+    def _build_frequency_control(
+        self, parent: tk.Widget, device: dict[str, object], group: dict[str, object]
+    ) -> None:
+        card = self.card(parent, f"GPU frequency • {group.get('id', 'GT')}")
+        card.pack(fill="x", pady=8)
+        def fmt(value: object) -> str:
+            return f"{value} MHz" if value is not None else "not exported"
+        self.label(
+            card,
+            f"Actual: {fmt(group.get('actual_mhz'))}  •  "
+            f"Requested: {fmt(group.get('requested_mhz'))}  •  "
+            f"Supported range: {fmt(group.get('minimum_cap_mhz'))} – {fmt(group.get('maximum_cap_mhz'))}",
+            color=TEXT, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+        self.label(
+            card, f"Hardware throttle reasons: {group.get('throttle_reasons', 'not exposed')}",
+            color=WARN if group.get("throttle_reasons") not in {"none", "not exposed"} else MUTED,
+            wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+        if not group.get("write_supported"):
+            self.label(
+                card,
+                "This GT is telemetry-only. Writable frequency limits are enabled only when the "
+                "kernel exposes Xe min_freq/max_freq and the documented RPN/RP0 bounds.",
+                color=MUTED, wraplength=850,
+            ).pack(fill="x", padx=16, pady=(0, 14))
+            return
+
+        minimum_cap = int(group["minimum_cap_mhz"])
+        maximum_cap = int(group["maximum_cap_mhz"])
+        min_var = tk.StringVar(value=str(group["minimum_mhz"]))
+        max_var = tk.StringVar(value=str(group["maximum_mhz"]))
+        line = tk.Frame(card, bg=PANEL)
+        line.pack(fill="x", padx=16, pady=(0, 8))
+        self.label(line, f"Minimum request ({minimum_cap}–{maximum_cap} MHz)", color=MUTED).grid(
+            row=0, column=0, sticky="w", padx=(0, 20)
+        )
+        self.label(line, "Maximum request (MHz)", color=MUTED).grid(row=0, column=1, sticky="w")
+        tk.Entry(
+            line, textvariable=min_var, width=12, bg=PANEL_ALT, fg=TEXT,
+            insertbackground=TEXT, relief="flat",
+        ).grid(row=1, column=0, sticky="w", pady=(4, 10), padx=(0, 20))
+        tk.Entry(
+            line, textvariable=max_var, width=12, bg=PANEL_ALT, fg=TEXT,
+            insertbackground=TEXT, relief="flat",
+        ).grid(row=1, column=1, sticky="w", pady=(4, 10))
+        controls = tk.Frame(card, bg=PANEL)
+        controls.pack(anchor="w", padx=16, pady=(0, 14))
+        self.action_button(
+            controls, "APPLY FREQUENCY LIMITS",
+            lambda d=device, g=group, mn=min_var, mx=max_var: self.apply_kernel_frequency_limits(
+                d, g, mn.get(), mx.get()
+            ),
+            primary=True,
+        ).pack(side="left", padx=(0, 8))
+        self.action_button(
+            controls, "RESET TO DRIVER RANGE",
+            lambda d=device, g=group: self.apply_kernel_frequency_limits(
+                d, g, str(minimum_cap), str(maximum_cap)
+            ),
+        ).pack(side="left")
+
+    def apply_kernel_frequency_limits(
+        self, device: dict[str, object], group: dict[str, object], minimum: str, maximum: str
+    ) -> None:
+        if not group.get("write_supported"):
+            messagebox.showwarning(APP_NAME, "This driver does not expose a supported writable frequency interface.")
+            return
+        try:
+            min_value = int(minimum.strip())
+            max_value = int(maximum.strip())
+        except (ValueError, AttributeError):
+            messagebox.showwarning(APP_NAME, "Frequency values must be whole numbers in MHz.")
+            return
+        freq_dir = Path(str(group["path"]))
+        args = [
+            "write-frequency", "--card", str(device["card"]),
+            "--tile", str(group["id"]).split("/")[0],
+            "--gt", str(group["id"]).split("/")[1],
+            "--min", str(min_value), "--max", str(max_value),
+        ]
+        result = self._run_kernel_write(args, freq_dir / "min_freq")
+        if result.returncode == 0:
+            messagebox.showinfo(
+                "GPU frequency limits",
+                "The Xe driver accepted the requested min/max limits. Firmware, power and thermal "
+                "policy still determine the actual running frequency.",
+            )
+            self.show_page("Performance")
+        else:
+            messagebox.showerror("GPU frequency update failed", (result.stderr or result.stdout).strip())
+
+    def open_intel_gpu_top(self) -> None:
+        if not shutil_which("intel_gpu_top"):
+            messagebox.showwarning(APP_NAME, "intel_gpu_top is not installed. Use: sudo apt install intel-gpu-tools")
+            return
+        terminals = (
+            ["x-terminal-emulator", "-e", "intel_gpu_top"],
+            ["xfce4-terminal", "--execute", "intel_gpu_top"],
+            ["gnome-terminal", "--", "intel_gpu_top"],
+            ["konsole", "-e", "intel_gpu_top"],
+        )
+        for command in terminals:
+            if shutil_which(command[0]):
+                try:
+                    subprocess.Popen(
+                        command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=False
+                    )
+                    return
+                except OSError:
+                    continue
+        messagebox.showwarning(
+            APP_NAME,
+            "No supported terminal emulator was found. Run 'intel_gpu_top' from a terminal.",
+        )
 
     def build_video(self) -> None:
         assert self.content is not None
