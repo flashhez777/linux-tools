@@ -43,7 +43,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("--proto '=https'", self.installer)
         self.assertIn("bash -n", self.installer)
         self.assertIn("systemctl --user daemon-reload", self.installer)
-        self.assertIn("systemctl --user enable --now flash-kali-cache-cleaner.timer", self.installer)
+        self.assertIn('systemctl --user enable --now "$TIMER_NAME"', self.installer)
 
     def test_user_service_runs_only_allowlisted_user_cache_cleanup(self):
         self.assertIn("FLASH_CACHE_CLEANER_INTERNAL=1", self.service)
