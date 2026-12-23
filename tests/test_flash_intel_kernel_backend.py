@@ -181,6 +181,22 @@ class IntelKernelBackendTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 backend.apply_backlight("intel_backlight", 1001, root)
 
+    def test_frequency_limits_roll_back_when_kernel_does_not_accept_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            freq = self.make_freq(Path(tmp), minimum=300, maximum=1000)
+            original = backend._write_int
+            def reject_maximum(path, value):
+                if Path(path).name == "max_freq":
+                    return
+                original(path, value)
+            backend._write_int = reject_maximum
+            try:
+                with self.assertRaises(OSError):
+                    backend.apply_frequency_limits(freq, 400, 900)
+            finally:
+                backend._write_int = original
+            self.assertEqual(backend.read_int(freq / "min_freq"), 300)
+            self.assertEqual(backend.read_int(freq / "max_freq"), 1000)
 
 if __name__ == "__main__":
     unittest.main()
