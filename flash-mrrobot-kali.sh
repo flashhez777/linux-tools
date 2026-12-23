@@ -8,7 +8,7 @@ set -Eeuo pipefail
 SCRIPT_NAME="FLASH Mr. Robot Desktop"
 STATE_DIR="${HOME}/.local/share/flash-mrrobot-kali"
 BACKUP_DIR="${STATE_DIR}/original-state"
-WALLPAPER_PAGE="https://www.wallpapertip.com/wpic/bJmxhh_mr-robot-elliot-pc/"
+WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/elliot-mr-robot-wallpaper.svg"
 ICON_PAGE="https://www.mate-look.org/p/1012151"
 DARK_THEME_URL="https://github.com/B00merang-Project/B00merang-Themes/releases/download/4.0/B00merang.Dark.v4.zip"
 
@@ -30,7 +30,7 @@ Install automatically:
   - Installs MATE only when mate-session is missing; it does NOT install Kali.
   - Installs Hack font, MATE themes/icons, and required download utilities.
   - Downloads and installs the B00merang Dark GTK theme.
-  - Attempts to download the original Elliot wallpaper and RaveH2O icon pack.
+  - Downloads and applies the bundled dark teal Elliot-style wallpaper; attempts the RaveH2O icon pack.
   - Applies Dust Blue window borders when available.
   - Sets MATE Terminal to Hack Regular 12, #AAAAAA text/palette, black
     background, and hidden scrollbar.
@@ -61,15 +61,28 @@ is_kali() {
 is_image_file() {
   python3 - "$1" <<'PY'
 import sys
+import xml.etree.ElementTree as ET
+
 try:
     with open(sys.argv[1], 'rb') as f:
-        h = f.read(16)
+        header = f.read(16)
 except OSError:
     raise SystemExit(1)
-ok = (h.startswith(b'\x89PNG\r\n\x1a\n') or h.startswith(b'\xff\xd8\xff')
-      or (h.startswith(b'RIFF') and h[8:12] == b'WEBP')
-      or h.startswith((b'GIF87a', b'GIF89a')))
-raise SystemExit(0 if ok else 1)
+
+raster = (
+    header.startswith(b'\x89PNG\r\n\x1a\n')
+    or header.startswith(b'\xff\xd8\xff')
+    or (header.startswith(b'RIFF') and header[8:12] == b'WEBP')
+    or header.startswith((b'GIF87a', b'GIF89a'))
+)
+svg = False
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+    svg = root.tag.split('}')[-1].lower() == 'svg'
+except (OSError, ET.ParseError):
+    pass
+
+raise SystemExit(0 if raster or svg else 1)
 PY
 }
 
@@ -89,61 +102,34 @@ capture_baseline() {
   log "Saved original MATE settings and session-manager selection."
 }
 
-fetch_wallpaper_from_post() {
-  local page_file image_url ext dest_dir dest_file
-  page_file="$(mktemp)"
-  if ! curl --fail --location --silent --show-error --max-time 30 \
-      --user-agent 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36' \
-      "$WALLPAPER_PAGE" -o "$page_file"; then
-    rm -f "$page_file"
-    warn "The old wallpaper page could not be reached. A black background will be used."
-    return 1
-  fi
-
-  image_url="$(python3 - "$page_file" <<'PY'
-from html.parser import HTMLParser
-import sys
-class P(HTMLParser):
-    def __init__(self): super().__init__(); self.urls=[]
-    def handle_starttag(self, tag, attrs):
-        if tag.lower() != 'meta': return
-        a={k.lower():v for k,v in attrs}
-        key=(a.get('property') or a.get('name') or '').lower()
-        if key in ('og:image','twitter:image','twitter:image:src') and a.get('content'):
-            self.urls.append(a['content'].strip())
-p=P()
-try:
-    with open(sys.argv[1], encoding='utf-8', errors='replace') as f: p.feed(f.read())
-except OSError: pass
-for u in p.urls:
-    if u.startswith(('https://','http://')):
-        print(u); break
-PY
-)"
-  rm -f "$page_file"
-
-  [[ -n "$image_url" ]] || { warn "Wallpaper page did not expose a usable image URL."; return 1; }
-  ext="${image_url%%\?*}"
-  ext="${ext##*.}"
-  ext="$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')"
-  case "$ext" in jpg|jpeg|png|webp|gif) ;; *) ext="jpg" ;; esac
-
+fetch_wallpaper_from_repo() {
+  local dest_dir dest_file
   dest_dir="${HOME}/Pictures/Wallpapers"
+  dest_file="${dest_dir}/elliot-mr-robot-wallpaper.svg"
   mkdir -p "$dest_dir"
-  dest_file="${dest_dir}/elliot-mr-robot.${ext}"
-  if ! curl --fail --location --silent --show-error --max-time 45 \
-      --user-agent 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36' \
-      "$image_url" -o "${dest_file}.part"; then
+
+  log "Downloading the bundled FLASH Mr. Robot-inspired wallpaper..."
+  if ! curl --fail --location --silent --show-error --retry 3 \
+      --connect-timeout 10 --max-time 60 \
+      "$WALLPAPER_URL" -o "${dest_file}.part"; then
     rm -f "${dest_file}.part"
-    warn "Wallpaper image download failed."
+    if is_image_file "$dest_file"; then
+      log "Using the previously downloaded wallpaper."
+      printf '%s\n' "$dest_file"
+      return 0
+    fi
+    warn "The bundled wallpaper could not be downloaded."
     return 1
   fi
+
   if ! is_image_file "${dest_file}.part"; then
     rm -f "${dest_file}.part"
-    warn "Wallpaper endpoint returned a non-image file."
+    warn "The wallpaper endpoint returned an invalid image."
     return 1
   fi
+
   mv -f "${dest_file}.part" "$dest_file"
+  log "Installed the bundled wallpaper at $dest_file."
   printf '%s\n' "$dest_file"
 }
 
@@ -447,39 +433,44 @@ apply_xfce_appearance() {
 
   if [[ "${UNDERCOVER_ACTIVE:-0}" == "1" ]]; then
     log "Kali Undercover Windows 10 appearance detected."
-    log "Preserving Undercover GTK theme, Windows icons, window borders, panels, desktop icons, and wallpaper."
-    return 0
-  fi
-
-  if [[ -d "${HOME}/.themes/B00merang Dark" ]]; then
-    gtk_theme="B00merang Dark"
-  elif [[ -d /usr/share/themes/BlackMATE ]]; then
-    gtk_theme="BlackMATE"
-  fi
-  if [[ -n "$gtk_theme" ]]; then
-    set_xfconf_value xsettings /Net/ThemeName "$gtk_theme"
-  fi
-
-  for candidate in RaveH2O raveh2o; do
-    if [[ -f "${HOME}/.icons/${candidate}/index.theme" || -f "/usr/share/icons/${candidate}/index.theme" ]]; then
-      icon_theme="$candidate"
-      break
+    log "Preserving Undercover GTK theme, Windows icons, window borders, panels, and desktop icons."
+    log "Applying the requested FLASH wallpaper without changing the rest of the Undercover profile."
+  else
+    if [[ -d "${HOME}/.themes/B00merang Dark" ]]; then
+      gtk_theme="B00merang Dark"
+    elif [[ -d /usr/share/themes/BlackMATE ]]; then
+      gtk_theme="BlackMATE"
     fi
-  done
-  if [[ -n "$icon_theme" ]]; then
-    set_xfconf_value xsettings /Net/IconThemeName "$icon_theme"
-  fi
-
-  for candidate in DustBlue Dust-Blue; do
-    if [[ -d "/usr/share/themes/${candidate}/xfwm4" || -d "${HOME}/.themes/${candidate}/xfwm4" ]]; then
-      window_theme="$candidate"
-      break
+    if [[ -n "$gtk_theme" ]]; then
+      set_xfconf_value xsettings /Net/ThemeName "$gtk_theme"
     fi
-  done
-  if [[ -n "$window_theme" ]]; then
-    set_xfconf_value xfwm4 /general/theme "$window_theme"
+
+    for candidate in RaveH2O raveh2o; do
+      if [[ -f "${HOME}/.icons/${candidate}/index.theme" || -f "/usr/share/icons/${candidate}/index.theme" ]]; then
+        icon_theme="$candidate"
+        break
+      fi
+    done
+    if [[ -n "$icon_theme" ]]; then
+      set_xfconf_value xsettings /Net/IconThemeName "$icon_theme"
+    fi
+
+    for candidate in DustBlue Dust-Blue; do
+      if [[ -d "/usr/share/themes/${candidate}/xfwm4" || -d "${HOME}/.themes/${candidate}/xfwm4" ]]; then
+        window_theme="$candidate"
+        break
+      fi
+    done
+    if [[ -n "$window_theme" ]]; then
+      set_xfconf_value xfwm4 /general/theme "$window_theme"
+    fi
+
+    if xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-filesystem >/dev/null 2>&1; then
+      set_xfconf_value xfce4-desktop /desktop-icons/file-icons/show-filesystem true
+    fi
   fi
 
+  # Wallpaper is applied in both normal XFCE and Kali Undercover modes.
   if [[ -n "${WALLPAPER_PATH:-}" && -f "${WALLPAPER_PATH}" ]]; then
     while IFS= read -r property; do
       [[ "$property" == */last-image ]] && wallpaper_properties+=("$property")
@@ -488,14 +479,10 @@ apply_xfce_appearance() {
       set_xfconf_value xfce4-desktop "$property" "$WALLPAPER_PATH"
     done
     if [[ "${#wallpaper_properties[@]}" -gt 0 ]]; then
-      log "Applied Elliot wallpaper to Xfce workspaces."
+      log "Applied the FLASH Mr. Robot-inspired wallpaper to Xfce workspaces."
     else
       warn "No existing Xfce wallpaper property was found; desktop background was left unchanged."
     fi
-  fi
-
-  if xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-filesystem >/dev/null 2>&1; then
-    set_xfconf_value xfce4-desktop /desktop-icons/file-icons/show-filesystem true
   fi
 }
 
@@ -521,7 +508,7 @@ install_xfce_mode() {
   log "Refreshing APT package indexes..."
   sudo apt-get update
 
-  packages=(fonts-hack xfce4-terminal xfconf curl ca-certificates python3 unzip xdg-user-dirs)
+  packages=(fonts-hack xfce4-terminal xfconf librsvg2-common curl ca-certificates python3 unzip xdg-user-dirs)
   if ! command -v kali-undercover >/dev/null 2>&1; then
     packages+=(kali-undercover)
   fi
@@ -551,7 +538,7 @@ install_xfce_mode() {
     wallpaper_path="${HOME}/Pictures/Wallpapers/elliot-mr-robot.${WALLPAPER_INPUT##*.}"
     cp -f -- "$WALLPAPER_INPUT" "$wallpaper_path"
   else
-    wallpaper_path="$(fetch_wallpaper_from_post || true)"
+    wallpaper_path="$(fetch_wallpaper_from_repo || true)"
   fi
   WALLPAPER_PATH="$wallpaper_path"
 
@@ -610,7 +597,7 @@ install_mode() {
   log "Refreshing APT package indexes..."
   sudo apt-get update
 
-  packages=(dconf-cli mate-terminal mate-themes mate-icon-theme fonts-hack \
+  packages=(dconf-cli mate-terminal mate-themes mate-icon-theme fonts-hack librsvg2-common \
             curl ca-certificates python3 unzip)
   if ! command -v mate-session >/dev/null 2>&1; then
     log "MATE is not installed; adding Kali's MATE desktop package."
@@ -636,7 +623,7 @@ install_mode() {
     wallpaper_path="${HOME}/Pictures/Wallpapers/elliot-mr-robot.${WALLPAPER_INPUT##*.}"
     cp -f -- "$WALLPAPER_INPUT" "$wallpaper_path"
   else
-    wallpaper_path="$(fetch_wallpaper_from_post || true)"
+    wallpaper_path="$(fetch_wallpaper_from_repo || true)"
   fi
 
   # Select the actual guide theme; use BlackMATE only if the download is unavailable.
