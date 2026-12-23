@@ -203,8 +203,8 @@ class IntelKernelBackendTests(unittest.TestCase):
             drm = root / "drm"
             pci = root / "pci" / "0000:00:02.0"
             pci.mkdir(parents=True)
-            (pci / "vendor").write_text("0x8086\\n", encoding="utf-8")
-            (pci / "device").write_text("0x9a49\\n", encoding="utf-8")
+            (pci / "vendor").write_text("0x8086\n", encoding="utf-8")
+            (pci / "device").write_text("0x9a49\n", encoding="utf-8")
             (pci / "driver").symlink_to("/sys/bus/pci/drivers/i915")
             for name in ("card0", "card0-DP-1"):
                 card = drm / name
