@@ -185,11 +185,15 @@ class CacheCleanerFeatureTests(unittest.TestCase):
 class CacheCleanerInstallerTests(unittest.TestCase):
     def test_gui_and_installer_have_valid_python_and_bash_syntax(self):
         gui = ROOT / "flash-kali-cache-cleaner-ui.py"
+        core = ROOT / "flash_kali_cache_cleaner_core.py"
+        maintenance = ROOT / "flash_kali_maintenance.py"
         installer = ROOT / "flash-kali-cache-cleaner-ui.sh"
         self.assertTrue(gui.is_file(), "Desktop GUI is missing")
+        self.assertTrue(core.is_file(), "Cleanup core is missing")
+        self.assertTrue(maintenance.is_file(), "Maintenance module is missing")
         self.assertTrue(installer.is_file(), "GUI installer is missing")
         py_compile = subprocess.run(
-            [sys.executable, "-m", "py_compile", str(gui)],
+            [sys.executable, "-m", "py_compile", str(gui), str(core), str(maintenance)],
             capture_output=True, text=True, check=False,
         )
         self.assertEqual(py_compile.returncode, 0, py_compile.stderr)
