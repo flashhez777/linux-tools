@@ -178,7 +178,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("04c6347e6db6cff037a1292a88bf062c3e4042fb265a665afdbe7616aed7936f", self.lowered)
         self.assertIn('call :calculatehash "!dx_download_target!" sha512', self.lowered)
         directx_start = self.lowered.index("\n:installdirectx")
-        directx_end = self.lowered.index("\\n:installvcredist", directx_start)
+        directx_end = self.lowered.index("\n:installvcredist", directx_start)
         directx = self.lowered[directx_start:directx_end]
         self.assertIn('/q /t:', directx)
         self.assertIn('dxsetup.exe" /silent', directx)
