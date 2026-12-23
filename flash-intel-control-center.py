@@ -321,7 +321,7 @@ class ControlCenter(tk.Tk):
 
     def current_colorspace(self, output: str) -> str:
         for line in self.output_properties(output).splitlines():
-            match = re.match(r"^\\s*Colorspace:\\s*(\\S+)", line)
+            match = re.match(r"^\s*Colorspace:\s*(\S+)", line)
             if match:
                 return match.group(1)
         return "Default"
