@@ -32,6 +32,11 @@ try:
 except ImportError:
     color_pipeline = None
 
+try:
+    import flash_intel_ddc as ddc_controls
+except ImportError:
+    ddc_controls = None
+
 SYSTEM_KERNEL_HELPER = Path("/usr/libexec/flash-intel-kernel-control")
 CTM_HELPER_PATH = Path(__file__).with_name("flash-intel-color-ctm-helper")
 
@@ -119,6 +124,9 @@ class ControlCenter(tk.Tk):
         self.rotation_var = tk.StringVar(value="normal")
         self.scale_var = tk.StringVar(value="1.0x1.0")
         self.colorspace_var = tk.StringVar(value="Default")
+        self.ddc_display_number: int | None = None
+        self.ddc_detected_values: dict[int, dict[str, int]] = {}
+        self.ddc_value_vars: dict[int, tk.IntVar] = {}
         self.page = "Home"
         self.display_tabs: ttk.Notebook | None = None
         self.content: tk.Frame | None = None
@@ -923,6 +931,160 @@ class ControlCenter(tk.Tk):
             return False, "This output shares its CRTC with another display; per-output CTM control is unsafe."
         return True, ""
 
+
+    @staticmethod
+    def _normalize_connector_name(value: str) -> str:
+        name = value.strip().upper()
+        name = name.replace("HDMI-A-", "HDMI-")
+        name = name.replace("DISPLAYPORT-", "DP-")
+        return name
+
+    def scan_ddc_monitors(self) -> None:
+        if ddc_controls is None:
+            messagebox.showerror(APP_NAME, "The DDC/CI support module is missing. Re-run the FLASH installer.")
+            return
+        if not shutil_which("ddcutil"):
+            messagebox.showinfo(
+                "DDC/CI monitor controls",
+                "ddcutil is not installed. Install the optional package with:\\n\\nsudo apt install ddcutil\\n\\nDDC/CI is generally for external monitors; internal laptop panels usually use the kernel backlight interface.",
+            )
+            return
+        output_info = self.selected_output()
+        if not output_info:
+            messagebox.showwarning(APP_NAME, "Select a connected external display before scanning DDC/CI.")
+            return
+        output_name = self._normalize_connector_name(str(output_info["name"]))
+        detect = run(["ddcutil", "detect"], timeout=40)
+        if detect.returncode != 0:
+            messagebox.showerror(
+                "DDC/CI scan failed",
+                (detect.stderr or detect.stdout or "ddcutil could not scan monitor buses.").strip(),
+            )
+            return
+        monitors = ddc_controls.parse_detect_output(detect.stdout)
+        matching = [
+            monitor for monitor in monitors
+            if self._normalize_connector_name(str(monitor.get("drm_output", ""))) == output_name
+        ]
+        if not matching:
+            self.ddc_display_number = None
+            self.ddc_detected_values = {}
+            messagebox.showinfo(
+                "DDC/CI unavailable",
+                f"No DDC/CI monitor mapped to {output_info['name']} was detected. This is normal for internal laptop panels or displays without DDC/CI support.",
+            )
+            self.show_page("Display")
+            return
+        monitor = matching[0]
+        display_number = int(monitor["display"])
+        result = run([
+            "ddcutil", "--display", str(display_number), "getvcp", "--brief",
+            "10", "12", "16", "18", "1a",
+        ], timeout=30)
+        if result.returncode != 0:
+            self.ddc_display_number = None
+            self.ddc_detected_values = {}
+            messagebox.showerror(
+                "DDC/CI read failed",
+                (result.stderr or result.stdout or "Could not read the monitor's VCP values.").strip(),
+            )
+            return
+        values = ddc_controls.parse_vcp_output(result.stdout)
+        if not values:
+            self.ddc_display_number = None
+            self.ddc_detected_values = {}
+            messagebox.showinfo(
+                "DDC/CI controls unavailable",
+                "The monitor was detected, but it did not return supported continuous brightness, contrast or RGB-gain VCP values.",
+            )
+            return
+        self.ddc_display_number = display_number
+        self.ddc_detected_values = values
+        self.show_page("Display")
+
+    def build_ddc_controls(self, parent: tk.Widget) -> None:
+        card = self.card(parent, "External monitor controls — DDC/CI")
+        card.pack(fill="x", pady=10)
+        output = self.selected_output()
+        self.label(
+            card,
+            "For compatible external monitors, this reads and adjusts monitor-side brightness, contrast and RGB gains over DDC/CI. It is separate from the internal panel backlight and global GPU color pipeline.",
+            color=MUTED, wraplength=860,
+        ).pack(fill="x", padx=16, pady=(0, 10))
+        if not shutil_which("ddcutil"):
+            self.label(
+                card, "Optional dependency: ddcutil (sudo apt install ddcutil).",
+                color=WARN,
+            ).pack(anchor="w", padx=16, pady=(0, 8))
+        if not output:
+            self.label(card, "Select a connected display before scanning.", color=WARN).pack(
+                anchor="w", padx=16, pady=(0, 8)
+            )
+        elif self.ddc_display_number is None:
+            self.label(
+                card, f"Selected output: {output['name']}  •  DDC/CI not yet scanned.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 8))
+        else:
+            self.label(
+                card, f"DDC/CI display number: {self.ddc_display_number}",
+                color=GOOD,
+            ).pack(anchor="w", padx=16, pady=(0, 8))
+            self.ddc_value_vars = {}
+            for row in ddc_controls.control_rows(self.ddc_detected_values):
+                feature = int(row["code"])
+                self.label(
+                    card, f"{row['name']}  •  VCP 0x{feature:02X}",
+                    color=TEXT, bold=True,
+                ).pack(anchor="w", padx=16, pady=(6, 0))
+                variable = tk.IntVar(value=int(row["current"]))
+                self.ddc_value_vars[feature] = variable
+                value_label = self.label(
+                    card, f"{row['current']} / {row['maximum']}",
+                    color=ACCENT_HI, bold=True,
+                )
+                value_label.pack(anchor="e", padx=16)
+                def update_label(value: str, target=value_label, maximum=int(row["maximum"])) -> None:
+                    target.configure(text=f"{int(float(value))} / {maximum}")
+                tk.Scale(
+                    card, variable=variable, from_=0, to=int(row["maximum"]),
+                    resolution=1, orient="horizontal", showvalue=False,
+                    bd=0, highlightthickness=0, troughcolor="#164a70",
+                    activebackground=ACCENT_HI, bg=PANEL, fg=TEXT,
+                    sliderrelief="flat", command=update_label,
+                ).pack(fill="x", padx=14, pady=(0, 5))
+            self.action_button(
+                card, "APPLY MONITOR SETTINGS", self.apply_ddc_settings, primary=True,
+            ).pack(anchor="w", padx=16, pady=(8, 12))
+        self.action_button(
+            card, "SCAN DDC/CI MONITORS", self.scan_ddc_monitors,
+        ).pack(anchor="w", padx=16, pady=(0, 14))
+
+    def apply_ddc_settings(self) -> None:
+        if ddc_controls is None or self.ddc_display_number is None:
+            messagebox.showwarning(APP_NAME, "Scan and select a DDC/CI-capable external monitor first.")
+            return
+        applied = []
+        for feature, variable in self.ddc_value_vars.items():
+            value = int(variable.get())
+            try:
+                command = ddc_controls.build_setvcp_command(
+                    self.ddc_display_number, feature, value, self.ddc_detected_values
+                )
+            except ValueError as exc:
+                messagebox.showerror("DDC/CI value rejected", str(exc))
+                return
+            result = run(command, timeout=20)
+            if result.returncode != 0:
+                messagebox.showerror(
+                    "DDC/CI update failed",
+                    (result.stderr or result.stdout or "The monitor rejected the VCP write.").strip(),
+                )
+                return
+            applied.append(ddc_controls.SUPPORTED_VCP[feature])
+        messagebox.showinfo("DDC/CI settings", "Applied monitor controls: " + ", ".join(applied))
+        self.scan_ddc_monitors()
+
     def build_display_color(self, parent: tk.Widget) -> None:
         self.color = dict(NEUTRAL_COLOR)
         self.color.update({
@@ -1034,6 +1196,8 @@ class ControlCenter(tk.Tk):
             self.label(ycc, "YCbCr signaling is hardware-dependent. The kernel driver selects the actual wire encoding based on connector, mode and sink support; a YCC colorimetry value does not guarantee YCbCr output.", color=WARN, wraplength=800).pack(anchor="w", padx=16, pady=(0, 12))
         else:
             self.label(ycc, "YCbCr controls are unavailable for this output. No compatible Colorspace property with YCC modes was advertised by the selected connector.", color=WARN, wraplength=850).pack(fill="x", padx=16, pady=(0, 14))
+
+        self.build_ddc_controls(parent)
 
     def apply_color_preset(self, hue: float, saturation: float, red: float, green: float, blue: float) -> None:
         self.color.update({
