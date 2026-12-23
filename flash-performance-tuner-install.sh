@@ -89,4 +89,4 @@ printf '\n'
 printf 'Status:   sudo flash-performance-tuner status\n'
 printf 'Logs:     sudo journalctl -u flash-performance-tuner -f\n'
 printf 'Stop:     sudo systemctl disable --now flash-performance-tuner\n'
-printf 'Remove:   sudo bash <(curl -fsSL %s/flash-performance-tuner-install.sh) --uninstall\n' "$REPO"
+printf 'Uninstall: curl -fsSL %s/flash-performance-tuner-install.sh -o /tmp/flash-performance-tuner-install.sh && sudo bash /tmp/flash-performance-tuner-install.sh --uninstall\n' "$REPO"
