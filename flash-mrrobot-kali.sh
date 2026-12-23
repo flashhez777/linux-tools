@@ -155,7 +155,7 @@ install_dark_theme() {
   if ! curl --fail --location --silent --show-error --retry 2 --max-time 90 \
       "$DARK_THEME_URL" -o "$archive"; then
     rm -rf "$tmp"
-    warn "B00merang Dark download failed; MATE's built-in dark theme will be used if available."
+    warn "B00merang Dark download failed; the current desktop theme will be left unchanged if no fallback exists."
     return 1
   fi
   if ! unzip -tq "$archive" >/dev/null 2>&1; then
@@ -190,8 +190,8 @@ install_dark_theme() {
 
 install_ocs_icon_pack() {
   # The original Pling/MATE-Look page is dynamic. Try archive links exposed in
-  # its HTML; if it no longer exposes a direct archive, use the packaged MATE
-  # icon set instead of guessing at a third-party file URL.
+  # its HTML; if it no longer exposes a direct archive, leave the current
+  # desktop icon theme unchanged instead of guessing at a third-party file URL.
   local page_file links_file url tmp archive installed=1
   page_file="$(mktemp)"
   links_file="$(mktemp)"
@@ -269,7 +269,7 @@ PY
   rm -rf "$tmp"
   rm -f "$page_file" "$links_file"
   if (( installed != 0 )); then
-    warn "The old RaveH2O page did not expose a usable direct archive. The packaged MATE icon theme will be used."
+    warn "The old RaveH2O page did not expose a usable direct archive. The current desktop icon theme will be left unchanged."
     return 1
   fi
   return 0
@@ -501,6 +501,7 @@ apply_xfce_appearance() {
 
 install_xfce_mode() {
   local desktop_dir wallpaper_path
+  is_kali || fail "This installer is for an existing Kali Linux system."
   local -a packages
 
   [[ "$EUID" -ne 0 ]] || fail "Run as your normal desktop user, without sudo."
