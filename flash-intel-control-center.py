@@ -127,6 +127,7 @@ class ControlCenter(tk.Tk):
         self.ddc_display_number: int | None = None
         self.ddc_detected_values: dict[int, dict[str, int]] = {}
         self.ddc_value_vars: dict[int, tk.IntVar] = {}
+        self.preferred_display_tab = "General"
         self.page = "Home"
         self.display_tabs: ttk.Notebook | None = None
         self.content: tk.Frame | None = None
@@ -442,6 +443,9 @@ class ControlCenter(tk.Tk):
         self.build_display_color(pages["Color"])
         self.build_display_info(pages["Information"])
         self.build_global_settings(pages["Global Settings"])
+        if self.preferred_display_tab in pages:
+            tabs.select(pages[self.preferred_display_tab])
+        self.preferred_display_tab = "General"
 
     def refresh_outputs(self) -> None:
         self.outputs = self.detect_outputs()
@@ -1000,6 +1004,7 @@ class ControlCenter(tk.Tk):
             return
         self.ddc_display_number = display_number
         self.ddc_detected_values = values
+        self.preferred_display_tab = "Color"
         self.show_page("Display")
 
     def build_ddc_controls(self, parent: tk.Widget) -> None:
