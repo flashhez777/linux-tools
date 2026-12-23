@@ -51,7 +51,7 @@ The repository is actively evolving. This README describes functionality that is
 | Tool | Purpose | Status |
 |---|---|---|
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
-| <code>flash-mrrobot-kali.sh</code> | MATE desktop setup inspired by Elliot Alderson's workstation, including themes, terminal styling, folders, and settings backup/restore | Available |
+| <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for current MATE or XFCE sessions; detects Kali Undercover and preserves its Windows 10 theme while styling XFCE Terminal | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
 | <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
@@ -82,22 +82,22 @@ Do **not** run the script with <code>sudo</code>. It installs applications into 
 
 ### Mr. Robot / Elliot desktop setup
 
-This installer configures an **existing Kali Linux installation**. It does not reinstall Kali or remove XFCE or another desktop environment. It installs the MATE desktop only when MATE is not already present.
+This installer configures an **existing Kali Linux installation** from the desktop session you are currently using. It supports both XFCE and MATE; it does not reinstall Kali, remove a desktop environment, or change the default login session when running its XFCE path.
 
 ~~~~bash
 chmod +x flash-mrrobot-kali.sh
 ./flash-mrrobot-kali.sh
 ~~~~
 
-The installer attempts to download the original Elliot wallpaper and RaveH2O icon pack, installs the B00merang Dark GTK theme when available, and configures MATE Terminal with Hack 12, gray-on-black colours, and a hidden scrollbar. It also creates <code>Desktop/payloads</code> and <code>Desktop/wordlists</code>, enables Caja's Computer icon, and selects MATE as the default session manager. Unavailable legacy theme assets are reported and handled with fallbacks; exact appearance can vary by Kali release.
+On **XFCE**, the installer installs/uses XFCE Terminal and configures Hack Regular 12, #AAAAAA foreground and palette, a #000000 background, and no scrollbar. It detects Kali Undercover by reading the active XFCE GTK, icon, and window-manager theme names. When the Windows 10 Undercover theme is active, it deliberately leaves the Undercover GTK theme, Windows icons, window borders, panel profile, desktop icons, and wallpaper untouched. It does not run <code>kali-undercover</code>, because that command toggles the mode rather than reporting its state. It also does not install MATE or change the login-session default in this path.\n\nWhen Undercover is not active, the XFCE path may apply the downloaded Mr. Robot GTK theme, icon pack, window theme, and wallpaper where compatible theme/property names are available. On **MATE**, it retains the existing MATE Terminal and MATE theme configuration. Both paths create <code>Desktop/payloads</code> and <code>Desktop/wordlists</code>. Legacy wallpaper/icon downloads are best-effort; unavailable assets are reported rather than silently treated as installed.
 
-The first run saves MATE settings and the previous session-manager selection under <code>~/.local/share/flash-mrrobot-kali/original-state</code>. Restore those settings with:
+The first run saves the relevant MATE or XFCE configuration under <code>~/.local/share/flash-mrrobot-kali/original-state</code>. XFCE backup includes its theme, window-manager, desktop wallpaper, and terminal configuration. Restore the saved settings with:
 
 ~~~~bash
 ./flash-mrrobot-kali.sh restore
 ~~~~
 
-Run the installer as your normal desktop user, not as root. Log out and choose the MATE session to use the configured desktop.
+Run the installer from a terminal inside your logged-in graphical session as your normal user, not as root. Kali Undercover is an XFCE feature; use an XFCE session to retain its Windows 10 appearance. After a restore, log out and back in so XFCE reloads the restored configuration.
 
 When installation completes, open **Sunbird** from the application menu or the <code>Sunbird.desktop</code> shortcut on your Desktop.
 
