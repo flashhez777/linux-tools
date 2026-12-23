@@ -16,6 +16,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
       - name: Check Bash syntax
-        run: bash -n install-discord-phoenix-sunbird-kali.sh
+        run: |
+          bash -n install-discord-phoenix-sunbird-kali.sh
+          bash -n flash-mrrobot-kali.sh
       - name: Run Sunbird loader metadata regression tests
         run: python3 -m unittest discover -s tests -v
