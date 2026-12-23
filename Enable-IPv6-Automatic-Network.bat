@@ -34,7 +34,7 @@ echo ============================================================
 echo Requesting Administrator privileges...
 echo.
 set "FLASH_ENGINE=%ENGINE%"
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$working = Split-Path -LiteralPath $env:FLASH_ENGINE -Parent; $arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File ' + [char]34 + $env:FLASH_ENGINE + [char]34; try { $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -Verb RunAs -WorkingDirectory $working -Wait -PassThru -ErrorAction Stop; exit $process.ExitCode } catch { Write-Error $_; exit 1 }"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$engine = $env:FLASH_ENGINE; if ([string]::IsNullOrWhiteSpace($engine) -or -not (Test-Path -LiteralPath $engine -PathType Leaf)) { Write-Error 'The network repair engine path is empty or does not exist.'; exit 2 }; $engine = [System.IO.Path]::GetFullPath($engine); $arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File ' + [char]34 + $engine + [char]34; try { $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -Verb RunAs -Wait -PassThru -ErrorAction Stop; exit $process.ExitCode } catch { Write-Error $_; exit 1 }"
 set "FLASH_RESULT=%ERRORLEVEL%"
 if not "%FLASH_RESULT%"=="0" (
     echo.
