@@ -28,6 +28,10 @@ DDC_MODULE_FILE="$DATA_DIR/flash_intel_ddc.py"
 DDC_MODULE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_ddc.py"
 DISPLAY_BACKEND_FILE="$DATA_DIR/flash_intel_display_backend.py"
 DISPLAY_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_display_backend.py"
+MEMORY_BACKEND_FILE="$DATA_DIR/flash_intel_memory_backend.py"
+MEMORY_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_memory_backend.py"
+GAMING_BACKEND_FILE="$DATA_DIR/flash_intel_gaming_backend.py"
+GAMING_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_gaming_backend.py"
 SYSTEM_KERNEL_HELPER="/usr/libexec/flash-intel-kernel-control"
 APP_MENU_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 MENU_SHORTCUT="$APP_MENU_DIR/flash-intel-control-center.desktop"
@@ -111,29 +115,75 @@ wait_for_package_manager() {
 }
 
 install_dependencies() {
-  if pkg-config --exists xrandr x11 libdrm 2>/dev/null &&
+  # Complete package set for FLASH display, colour, gaming, telemetry and video features.
+  # dpkg-query avoids unnecessary updates when every dependency is already present.
+  local -a required_packages=(
+    build-essential pkg-config libx11-dev libxrandr-dev libdrm-dev
+    python3 python3-tk x11-xserver-utils
+    xdg-utils xdg-user-dirs curl ca-certificates policykit-1
+    ddcutil i2c-tools colord xiccd
+    mpv intel-gpu-tools vainfo libva2 libva-drm2 libva-x11-2
+    mesa-va-drivers intel-media-va-driver i965-va-driver
+    libvulkan1 mesa-vulkan-drivers vulkan-tools mesa-utils mangohud
+    pciutils lshw acpi lm-sensors
+  )
+  local missing=0 package state
+  for package in "${required_packages[@]}"; do
+    state="$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)"
+    if [[ "$state" != "installed" ]]; then
+      missing=1
+      break
+    fi
+  done
+
+  if (( ! missing )) &&
+     pkg-config --exists xrandr x11 libdrm 2>/dev/null &&
      command -v cc >/dev/null 2>&1 &&
      command -v xrandr >/dev/null 2>&1 &&
      command -v curl >/dev/null 2>&1 &&
+     command -v ddcutil >/dev/null 2>&1 &&
+     command -v colormgr >/dev/null 2>&1 &&
+     command -v mpv >/dev/null 2>&1 &&
+     command -v intel_gpu_top >/dev/null 2>&1 &&
+     command -v vainfo >/dev/null 2>&1 &&
+     command -v vulkaninfo >/dev/null 2>&1 &&
+     command -v glxinfo >/dev/null 2>&1 &&
+     command -v mangohud >/dev/null 2>&1 &&
+     command -v pkexec >/dev/null 2>&1 &&
+     command -v xdg-user-dir >/dev/null 2>&1 &&
      python3 -c 'import tkinter' >/dev/null 2>&1; then
-    return
+    info "All FLASH required and feature dependencies are already installed."
+    return 0
   fi
-  command -v apt-get >/dev/null 2>&1 || die "Missing dependencies. Install build-essential, pkg-config, libx11-dev, libxrandr-dev, libdrm-dev, python3-tk, x11-xserver-utils and curl for your distribution."
+
+  command -v apt-get >/dev/null 2>&1 || die "Automatic dependency installation requires apt-get (Kali/Debian). Install the FLASH package dependencies manually on this distribution."
   wait_for_package_manager
   local -a apt_cmd=(apt-get)
   if (( EUID != 0 )); then
-    command -v sudo >/dev/null 2>&1 || die "sudo is required to install build dependencies."
+    command -v sudo >/dev/null 2>&1 || die "sudo is required to install FLASH dependencies."
     apt_cmd=(sudo apt-get)
   fi
-  info "Installing compiler, Xlib/XRandR/libdrm headers and desktop UI dependencies..."
+  info "Refreshing APT indexes before installing missing FLASH dependencies..."
   "${apt_cmd[@]}" update
   wait_for_package_manager
-  "${apt_cmd[@]}" install -y --no-install-recommends build-essential pkg-config libx11-dev libxrandr-dev libdrm-dev python3 python3-tk x11-xserver-utils curl ca-certificates
+  info "Installing compiler, X11/DRM headers, DDC/CI, ICC, MPV, Intel diagnostics, VA-API, Vulkan, MangoHud and hardware inventory tools..."
+  "${apt_cmd[@]}" install -y --no-install-recommends "${required_packages[@]}"
+
   pkg-config --exists xrandr x11 libdrm || die "Development packages were installed, but pkg-config cannot locate xrandr/x11/libdrm."
+  command -v cc >/dev/null 2>&1 || die "A C compiler is still unavailable after installing build-essential."
   command -v xrandr >/dev/null 2>&1 || die "xrandr is still unavailable after installing x11-xserver-utils."
+  command -v ddcutil >/dev/null 2>&1 || die "ddcutil is still unavailable after dependency installation."
+  command -v colormgr >/dev/null 2>&1 || die "colormgr is still unavailable after installing colord."
+  command -v mpv >/dev/null 2>&1 || die "MPV is still unavailable after dependency installation."
+  command -v intel_gpu_top >/dev/null 2>&1 || die "intel_gpu_top is still unavailable after installing intel-gpu-tools."
+  command -v vainfo >/dev/null 2>&1 || die "vainfo is still unavailable after installing VA-API diagnostics."
+  command -v vulkaninfo >/dev/null 2>&1 || die "vulkaninfo is still unavailable after installing vulkan-tools."
+  command -v glxinfo >/dev/null 2>&1 || die "glxinfo is still unavailable after installing mesa-utils."
+  command -v mangohud >/dev/null 2>&1 || die "MangoHud is still unavailable after installing mangohud."
+  command -v pkexec >/dev/null 2>&1 || die "pkexec is still unavailable after installing policykit-1."
+  command -v xdg-user-dir >/dev/null 2>&1 || die "xdg-user-dir is still unavailable after installing xdg-user-dirs."
   python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is unavailable after installing python3-tk."
 }
-
 
 fetch_file() {
   curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
@@ -145,12 +195,14 @@ install_ui() {
   command -v python3 >/dev/null 2>&1 || die "Python 3 is required for the desktop UI."
   python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is missing. Run '$0 install' to install python3-tk."
   mkdir -p "$DATA_DIR"
-  local tmp backend_tmp pipeline_tmp ddc_tmp display_tmp ctm_source_tmp ctm_binary_tmp
+  local tmp backend_tmp pipeline_tmp ddc_tmp display_tmp memory_tmp gaming_tmp ctm_source_tmp ctm_binary_tmp
   tmp="$(mktemp "$DATA_DIR/.control-center.XXXXXX.py")"
   backend_tmp="$(mktemp "$DATA_DIR/.kernel-backend.XXXXXX.py")"
   pipeline_tmp="$(mktemp "$DATA_DIR/.color-pipeline.XXXXXX.py")"
   ddc_tmp="$(mktemp "$DATA_DIR/.ddc-support.XXXXXX.py")"
   display_tmp="$(mktemp "$DATA_DIR/.display-backend.XXXXXX.py")"
+  memory_tmp="$(mktemp "$DATA_DIR/.memory-backend.XXXXXX.py")"
+  gaming_tmp="$(mktemp "$DATA_DIR/.gaming-backend.XXXXXX.py")"
   ctm_source_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX.c")"
   ctm_binary_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX")"
   if ! fetch_file "$UI_REPO_URL" "$tmp" ||
@@ -158,12 +210,14 @@ install_ui() {
      ! fetch_file "$COLOR_PIPELINE_REPO_URL" "$pipeline_tmp" ||
      ! fetch_file "$DDC_MODULE_REPO_URL" "$ddc_tmp" ||
      ! fetch_file "$DISPLAY_BACKEND_REPO_URL" "$display_tmp" ||
+     ! fetch_file "$MEMORY_BACKEND_REPO_URL" "$memory_tmp" ||
+     ! fetch_file "$GAMING_BACKEND_REPO_URL" "$gaming_tmp" ||
      ! fetch_file "$CTM_SOURCE_REPO_URL" "$ctm_source_tmp"; then
-    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     die "Could not download the FLASH UI, kernel backend, color pipeline, DDC/CI and display modules, or CTM helper source."
   fi
-  if ! python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp"; then
-    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+  if ! python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp"; then
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "A downloaded FLASH Python component failed syntax validation."
   fi
@@ -180,13 +234,17 @@ install_ui() {
   install -m 0644 "$pipeline_tmp" "$COLOR_PIPELINE_FILE"
   install -m 0644 "$ddc_tmp" "$DDC_MODULE_FILE"
   install -m 0644 "$display_tmp" "$DISPLAY_BACKEND_FILE"
+  install -m 0644 "$memory_tmp" "$MEMORY_BACKEND_FILE"
+  install -m 0644 "$gaming_tmp" "$GAMING_BACKEND_FILE"
   install -m 0755 "$ctm_binary_tmp" "$CTM_HELPER"
-  rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+  rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
   info "Desktop UI installed: $UI_FILE"
   info "Kernel telemetry backend installed: $KERNEL_BACKEND_FILE"
   info "Hardware hue/saturation CTM helper installed: $CTM_HELPER"
   info "Optional external monitor DDC/CI support installed: $DDC_MODULE_FILE"
   info "Display connector and ICC profile backend installed: $DISPLAY_BACKEND_FILE"
+  info "GPU memory inventory backend installed: $MEMORY_BACKEND_FILE"
+  info "Mesa gaming profile backend installed: $GAMING_BACKEND_FILE"
 }
 
 install_kernel_privileged_helper() {
@@ -1042,7 +1100,7 @@ main() {
       [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
       rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT"
       remove_kernel_privileged_helper
-      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE"
+      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE"
       info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings remain at $CONFIG_FILE; display config was retained at $DISPLAY_CONFIG."
       ;;
 
