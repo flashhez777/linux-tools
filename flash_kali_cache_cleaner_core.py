@@ -336,7 +336,7 @@ def clean_target(
         removed += count
         errors.extend(f"{relative}/{item}" for item in path_errors)
 
-    status = "error" if errors else ("cleaned" if removed else "empty")
+    status = "error" if errors else ("cleaned" if removed else ("skipped" if skipped else "empty"))
     message = (
         "Some cache entries could not be removed."
         if errors
