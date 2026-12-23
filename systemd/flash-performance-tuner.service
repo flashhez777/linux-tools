@@ -1,0 +1,29 @@
+[Unit]
+Description=FLASH Adaptive CPU and Memory Performance Tuner
+Documentation=https://github.com/flashhez777/linux-tools
+After=multi-user.target
+ConditionPathExists=/usr/local/lib/flash-performance-tuner/flash-performance-tuner.py
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=-/etc/default/flash-performance-tuner
+ExecStart=/usr/bin/python3 /usr/local/lib/flash-performance-tuner/flash-performance-tuner.py daemon
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+Nice=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/sys/devices/system/cpu/cpufreq /var/lib/flash-performance-tuner /run/flash-performance-tuner
+
+[Install]
+WantedBy=multi-user.target
