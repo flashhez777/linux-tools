@@ -23,7 +23,7 @@ class IntelColorTunerTests(unittest.TestCase):
     def test_cli_exposes_rgb_tuning_controls(self):
         result = subprocess.run(["bash", str(SCRIPT), "help"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for option in ("--brightness", "--contrast", "--gamma", "--red", "--green", "--blue"):
+        for option in ("--brightness", "--contrast", "--gamma", "--red", "--green", "--blue", "--output"):
             self.assertIn(option, result.stdout)
 
     def test_uses_linux_display_apis_and_intel_device_check(self):
