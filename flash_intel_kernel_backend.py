@@ -442,11 +442,25 @@ def apply_frequency_limits(freq_dir: Path, minimum: int, maximum: int) -> dict[s
             f"Choose a minimum/maximum within {low}–{high} MHz, with minimum below maximum."
         )
 
+    old_min = read_int(freq_dir / "min_freq")
+    old_max = read_int(freq_dir / "max_freq")
+    if old_min is None or old_max is None:
+        raise ValueError("The kernel did not provide the previous frequency limits.")
+
     _write_pair_safely(freq_dir, int(minimum), int(maximum))
     actual_min = read_int(freq_dir / "min_freq")
     actual_max = read_int(freq_dir / "max_freq")
     if actual_min != minimum or actual_max != maximum:
-        raise OSError("The kernel did not accept the requested frequency limits.")
+        try:
+            _write_pair_safely(freq_dir, old_min, old_max)
+        except OSError as rollback_error:
+            raise OSError(
+                "The kernel rejected the requested limits and restoring the previous limits failed: "
+                f"{rollback_error}"
+            )
+        raise OSError(
+            "The kernel did not accept the requested frequency limits; previous limits were restored."
+        )
     return {"minimum_mhz": actual_min, "maximum_mhz": actual_max}
 
 
