@@ -39,6 +39,12 @@ class IntelColorTunerTests(unittest.TestCase):
                           "setfacl -m", "setcap "):
             self.assertNotIn(forbidden, self.source)
 
+    def test_xlib_is_explicitly_checked_and_linked(self):
+        for value in ("pkg-config --exists xrandr x11 libdrm",
+                      "pkg-config --cflags xrandr x11 libdrm",
+                      "pkg-config --libs xrandr x11 libdrm", "libx11-dev"):
+            self.assertIn(value, self.source)
+
     def test_waits_for_package_manager_without_deleting_locks(self):
         self.assertIn("wait_for_package_manager", self.source)
         self.assertIn("Do not delete lock files", self.source)
