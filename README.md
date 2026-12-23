@@ -54,11 +54,13 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for current MATE or XFCE sessions; detects Kali Undercover and preserves its Windows 10 theme while styling XFCE Terminal | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Safe cache cleanup for APT archives and allowlisted user caches, with disk-space reporting | Available |
+| <code>flash-kali-cache-cleaner-service.sh</code> | Installs and manages the weekly systemd user timer for automatic cache cleanup | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-laptop-speaker-clarity.json</code> | SHA-256-verified 10-band EasyEffects output EQ preset | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
 | <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
 | <code>tests/test_kali_cache_cleaner.py</code> | Cache-cleaner safety and interface contract tests | Available |
+| <code>tests/test_kali_cache_cleaner_service.py</code> | systemd timer, installer, and user-only cleanup regression tests | Available |
 | <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
@@ -172,6 +174,40 @@ The normal run asks for confirmation through your terminal. Use `--yes` to skip 
 
 It does **not** uninstall packages, run `autoremove`, upgrade the system, delete browser profiles, touch documents or downloads, clear logs, or remove temporary files. It reports disk usage before and after plus the largest directories in your home folder. Actual space reclaimed depends on the caches present; large non-cache files require separate investigation.
 
+
+### Automatic weekly cleanup service
+
+Install and enable the systemd **user timer** (no `sudo` required):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
+```
+
+The timer runs every **Sunday at 04:15 local time**, with up to 30 minutes of randomized delay. It uses `Persistent=true`, so a missed run is started when your systemd user manager next becomes active. It runs only while your user manager is available; on a normal desktop this means after you log in. The background service cleans only the allowlisted caches in your home directory. It does not invoke sudo or touch APT, avoiding password prompts and privileged background deletion.
+
+Check the timer and recent logs:
+
+```bash
+systemctl --user status flash-kali-cache-cleaner.timer
+systemctl --user list-timers flash-kali-cache-cleaner.timer
+journalctl --user -u flash-kali-cache-cleaner.service -n 50 --no-pager
+```
+
+Run a cleanup immediately:
+
+```bash
+systemctl --user start flash-kali-cache-cleaner.service
+```
+
+Disable the schedule, or fully uninstall the user service and installed cleaner:
+
+```bash
+systemctl --user disable --now flash-kali-cache-cleaner.timer
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
+```
+
+The uninstaller removes only the FLASH-managed unit files and installed cleaner; it does not delete cache contents. To refresh the installed cleaner and unit files after repository updates, rerun the installation command.
+
 ## // Compatibility
 
 | Requirement | Supported configuration |
@@ -221,6 +257,7 @@ bash -n flash-mrrobot-kali.sh
 bash -n thinkpad-battery-manager.sh
 bash -n flash-audio-enhancement-kali.sh
 bash -n flash-kali-cache-cleaner.sh
+bash -n flash-kali-cache-cleaner-service.sh
 python3 -m unittest discover -s tests -v
 ~~~~
 
@@ -238,12 +275,18 @@ linux-tools/
 ├── tests/
 │   ├── test_sunbird_loader_metadata.py
 │   ├── test_thinkpad_battery_manager.py
-│   └── test_kali_cache_cleaner.py
+│   ├── test_kali_cache_cleaner.py
+│   └── test_kali_cache_cleaner_service.py
 │   └── test_flash_audio_enhancement.py
 ├── install-discord-phoenix-sunbird-kali.sh
 ├── flash-mrrobot-kali.sh
 ├── thinkpad-battery-manager.sh
 ├── flash-kali-cache-cleaner.sh
+├── flash-kali-cache-cleaner-service.sh
+├── systemd/
+│   └── user/
+│       ├── flash-kali-cache-cleaner.service
+│       └── flash-kali-cache-cleaner.timer
 ├── flash-audio-enhancement-kali.sh
 ├── flash-laptop-speaker-clarity.json
 └── README.md

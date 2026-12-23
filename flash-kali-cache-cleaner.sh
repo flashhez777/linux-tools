@@ -10,6 +10,7 @@ readonly SCRIPT_MARKER="FLASH_KALI_CACHE_CLEANER_V1"
 
 DRY_RUN=0
 AUTO_APPROVE=0
+USER_ONLY=0
 APT_CLEAN_ALLOWED=1
 TEMP_DIR=""
 
@@ -35,6 +36,7 @@ Usage:
 Options:
   --dry-run   Show cache locations and sizes without deleting anything.
   --yes       Skip the final confirmation prompt.
+  --user-only Skip APT cleanup; clean only the logged-in user's allowlisted caches.
   --help      Show this help.
 
 The cleaner targets APT's downloaded package archive and a fixed allowlist of
@@ -49,6 +51,7 @@ parse_arguments() {
         case "$1" in
             --dry-run) DRY_RUN=1 ;;
             --yes) AUTO_APPROVE=1 ;;
+            --user-only) USER_ONLY=1 ;;
             --help|-h) usage; exit 0 ;;
             *) fail "Unknown option: $1 (use --help for usage)." ;;
         esac
@@ -139,7 +142,7 @@ USER_CACHE_TARGETS=(
 
 APT_ARCHIVE_DIR="/var/cache/apt/archives"
 APT_ARCHIVE_PRESENT=0
-if [[ -d "$APT_ARCHIVE_DIR" ]] && find "$APT_ARCHIVE_DIR" -maxdepth 2 -type f \
+if (( !USER_ONLY )) && [[ -d "$APT_ARCHIVE_DIR" ]] && find "$APT_ARCHIVE_DIR" -maxdepth 2 -type f \
     \( -name '*.deb' -o -name '*.udeb' \) -print -quit 2>/dev/null | grep -q .; then
     APT_ARCHIVE_PRESENT=1
 fi
@@ -163,7 +166,11 @@ if ((APT_ARCHIVE_PRESENT)) && command -v apt-get >/dev/null 2>&1; then
     du -sh -- "$APT_ARCHIVE_DIR" 2>/dev/null || true
     ((TOTAL_TARGETS += 1))
 else
-    log "No cached APT package archives were found (or APT is unavailable)."
+    if ((USER_ONLY)); then
+        log "User-only mode enabled; APT archives will not be inspected or cleaned."
+    else
+        log "No cached APT package archives were found (or APT is unavailable)."
+    fi
 fi
 
 if ((DRY_RUN)); then
