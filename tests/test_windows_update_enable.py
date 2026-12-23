@@ -9,8 +9,8 @@ ENABLE = ROOT / "Enable-Windows-Update-Policies.bat"
 RESTORE = ROOT / "Restore-Windows-Update-Policies.bat"
 README = ROOT / "README.md"
 
-HELPER_COMMIT = "9b1963aca4720f28bec6b31b77af41586eadbbb2"
-HELPER_SHA256 = "b0a323025ac87a4c454dcecf35ea20d804b185d05bfaf79fb6e3ae33783b84f5"
+HELPER_COMMIT = "b6f0068c5a096bda14b762c13ec55e98bba63858"
+HELPER_SHA256 = "ea828186bf3718dcae001d8634f2341bbd7813c0de3a2d36f92ebd665367efb7"
 
 
 class WindowsUpdateEnableContractTests(unittest.TestCase):
@@ -74,8 +74,21 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn("-Name 'AllowTelemetry' -Value 3", self.engine)
         self.assertIn("Insider eligibility verification failed", self.engine)
 
+    def test_required_policy_values_use_direct_registry_api_for_write_and_verification(self):
+        self.assertIn("[Microsoft.Win32.RegistryKey]::OpenBaseKey", self.engine)
+        self.assertIn("[Microsoft.Win32.RegistryHive]::LocalMachine", self.engine)
+        self.assertIn("[Microsoft.Win32.RegistryView]::Registry64", self.engine)
+        self.assertIn(".CreateSubKey($subKeyPath)", self.engine)
+        self.assertIn(".SetValue($Name, [int]$Value, [Microsoft.Win32.RegistryValueKind]::DWord)", self.engine)
+        self.assertIn("function Remove-RegistryValue", self.engine)
+        self.assertIn("$registryKey.DeleteValue($Name, $false)", self.engine)
+        self.assertNotIn("Remove-ItemProperty -LiteralPath", self.engine)
+        self.assertIn("Get-OptionalRegistryValue -Path $item.Path -Name $item.Name", self.engine)
+        self.assertNotIn("Get-ItemPropertyValue -LiteralPath $item.Path", self.engine)
+
     def test_public_channel_verification_treats_absent_registry_values_as_absent(self):
-        public_section = self.engine.split("if ($resolvedChannel -eq 'Public') {", 1)[1].split("\n    else {", 1)[0]
+        public_verification_start = self.engine.rindex("if ($resolvedChannel -eq 'Public') {")
+        public_section = self.engine[public_verification_start:].split("\n    else {", 1)[0]
         self.assertNotIn("Get-ItemPropertyValue", public_section)
         self.assertIn("Get-OptionalRegistryValue -Path $WindowsUpdatePath -Name $name", public_section)
         self.assertIn("Get-OptionalRegistryValue -Path $DataCollectionPath -Name 'AllowTelemetry'", public_section)
@@ -86,7 +99,7 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn("-Name 'ManagePreviewBuilds' -Value 0", self.engine)
         self.assertIn("@('ManagePreviewBuildsPolicyValue', 'BranchReadinessLevel')", self.engine)
         self.assertIn("Public-channel verification failed", self.engine)
-        self.assertIn("Remove-ItemProperty -LiteralPath $DataCollectionPath -Name 'AllowTelemetry'", self.engine)
+        self.assertIn("Remove-RegistryValue -Path $DataCollectionPath -Name 'AllowTelemetry'", self.engine)
 
     def test_windows_10_falls_back_to_public_servicing(self):
         self.assertIn("$BuildNumber -lt 22000", self.engine)

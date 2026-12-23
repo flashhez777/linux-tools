@@ -42,8 +42,8 @@ if not exist "%REGFILE%" (
 
 :: Prefer a package-local helper. Verify every copy before execution.
 :: A missing or altered helper is recovered from this immutable commit.
-set "FLASH_ENGINE_SHA256=b0a323025ac87a4c454dcecf35ea20d804b185d05bfaf79fb6e3ae33783b84f5"
-set "FLASH_ENGINE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/9b1963aca4720f28bec6b31b77af41586eadbbb2/WindowsUpdatePolicyEngine.ps1"
+set "FLASH_ENGINE_SHA256=ea828186bf3718dcae001d8634f2341bbd7813c0de3a2d36f92ebd665367efb7"
+set "FLASH_ENGINE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/b6f0068c5a096bda14b762c13ec55e98bba63858/WindowsUpdatePolicyEngine.ps1"
 set "FLASH_ENGINE_LOCAL=%~dp0WindowsUpdatePolicyEngine.ps1"
 set "FLASH_ENGINE_CACHE=%ProgramData%\FLASH\Tools\WindowsUpdatePolicyEngine.ps1"
 set "ENGINE=%FLASH_ENGINE_LOCAL%"
