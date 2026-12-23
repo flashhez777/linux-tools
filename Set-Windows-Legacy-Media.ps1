@@ -167,7 +167,7 @@ function Invoke-DismCommand {
 }
 function Get-DismOptionalFeatureState {
     param([Parameter(Mandatory = $true)][string]$FeatureName)
-    $result = Invoke-DismCommand -ArgumentList @('/Online', '/English', '/Get-FeatureInfo', ("/FeatureName:{0}" -f $FeatureName)) -ProcessName ("DISM query optional feature: {0}" -f $FeatureName) -NonFatal
+    $result = Invoke-DismCommand -ArgumentList @('/Online', '/English', '/Get-FeatureInfo', ("/FeatureName:{0}" -f $FeatureName)) -ProcessName ("DISM query optional feature: {0}" -f $FeatureName) -NonFatal;
     if (-not $result.Succeeded) { return $null }
 
     $stateLine = $result.Output | Where-Object { [string]$_ -match '^\s*State\s*:\s*.+$' } | Select-Object -First 1
@@ -188,7 +188,7 @@ function Get-DismOptionalFeatureState {
     }
 }
 function Get-OnlineWindowsCapabilities {
-    $result = Invoke-DismCommand -ArgumentList @('/Online', '/English', '/Get-Capabilities', '/Format:Table') -ProcessName 'DISM enumerate Windows capabilities' -NonFatal
+    $result = Invoke-DismCommand -ArgumentList @('/Online', '/English', '/Get-Capabilities', '/Format:Table') -ProcessName 'DISM enumerate Windows capabilities' -NonFatal;
     if (-not $result.Succeeded) { return @() }
 
     $capabilities = @()
@@ -377,7 +377,7 @@ function Enable-OptionalWindowsFeature {
         $arguments += '/LimitAccess'
     }
 
-    $result = Invoke-DismCommand -ArgumentList $arguments -ProcessName ("DISM enable optional feature: {0}" -f $FeatureName) -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641) -NonFatal
+    $result = Invoke-DismCommand -ArgumentList $arguments -ProcessName ("DISM enable optional feature: {0}" -f $FeatureName) -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641) -NonFatal;
     if (-not $result.Succeeded) {
         Add-WarningMessage ("DISM could not enable Windows feature '{0}'. Inspect the DISM output above and C:\Windows\Logs\DISM\dism.log." -f $FeatureName)
         return $false
@@ -544,7 +544,7 @@ function Invoke-DismCapabilityInstall {
     param([Parameter(Mandatory = $true)][string]$CapabilityName)
     $arguments = @('/Online', '/English', '/Add-Capability', ("/CapabilityName:{0}" -f $CapabilityName), '/NoRestart')
     Write-Host ("[FLASH] Installing capability with inbox DISM: {0}" -f $CapabilityName) -ForegroundColor Cyan
-    $result = Invoke-DismCommand -ArgumentList $arguments -ProcessName ("DISM Add-Capability: {0}" -f $CapabilityName) -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641) -NonFatal
+    $result = Invoke-DismCommand -ArgumentList $arguments -ProcessName ("DISM Add-Capability: {0}" -f $CapabilityName) -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641) -NonFatal;
     if (-not $result.Succeeded) {
         $detailLines = $result.Output | Select-Object -Last 12
         $details = [string]::Join(' | ', [string[]]@($detailLines))
