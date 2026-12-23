@@ -21,6 +21,12 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("Status.ToString() -ne 'Not Present'", self.engine)
         self.assertIn("loopback", self.engine.lower())
 
+    def test_non_ip_extension_adapters_are_skipped_instead_of_failed(self):
+        self.assertIn("Get-NetIPInterface -InterfaceIndex ([int]$adapter.ifIndex)", self.engine)
+        self.assertIn("no IPv4 or IPv6 interface is registered", self.engine)
+        self.assertIn("present TCP/IP-capable adapter(s)", self.engine)
+        self.assertIn("No present, non-loopback adapters with an IPv4 or IPv6 interface were found", self.engine)
+
     def test_ipv6_binding_and_system_wide_components_are_enabled(self):
         self.assertIn("Get-NetAdapterBinding", self.engine)
         self.assertIn("Enable-NetAdapterBinding", self.engine)
@@ -30,9 +36,43 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("all native IPv6 components enabled", self.engine)
 
     def test_ipv4_address_gateway_and_subnet_are_returned_to_dhcp(self):
-        self.assertIn("'interface', 'ipv4', 'set', 'address'", self.engine)
-        self.assertIn("'source=dhcp'", self.engine)
         self.assertIn("-AddressFamily IPv4 -Dhcp Enabled", self.engine)
+        self.assertIn("Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv4", self.engine)
+        self.assertIn("PrefixOrigin", self.engine)
+        self.assertIn("Remove-NetIPAddress -InterfaceIndex $interfaceIndex -IPAddress $address.IPAddress", self.engine)
+        self.assertIn("Get-NetRoute -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0'", self.engine)
+        self.assertIn("Remove-NetRoute -InterfaceIndex $interfaceIndex -DestinationPrefix '0.0.0.0/0'", self.engine)
+        self.assertNotIn("'interface', 'ipv4', 'set', 'address'", self.engine)
+        self.assertNotIn("'source=dhcp'", self.engine)
+
+    def test_ipv4_static_addresses_and_default_routes_are_removed_even_when_dhcp_is_already_enabled(self):
+        self.assertIn("$manualIPv4Addresses = @(", self.engine)
+        self.assertIn("$manualIPv4DefaultRoutes = @(", self.engine)
+        self.assertIn("[string]$_.Protocol -eq 'NetMgmt'", self.engine)
+        self.assertIn("Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled", self.engine)
+
+    def test_static_ipv4_and_ipv6_cleanup_covers_both_policy_stores(self):
+        self.assertIn("foreach ($policyStore in @('ActiveStore', 'PersistentStore'))", self.engine)
+        self.assertIn("-PolicyStore $policyStore", self.engine)
+        self.assertIn("Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -PolicyStore $policyStore", self.engine)
+        self.assertIn("Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -PolicyStore $policyStore", self.engine)
+        self.assertIn("Get-NetRoute -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -PolicyStore $policyStore", self.engine)
+        self.assertIn("Get-NetRoute -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -DestinationPrefix '::/0' -PolicyStore $policyStore", self.engine)
+
+    def test_validate_only_diagnoses_ipv6_bindings_without_changing_configuration(self):
+        validation = self.engine.split("if ($ValidateOnly) {", 1)[1].split("if (-not (Test-IsAdministrator))", 1)[0]
+        self.assertIn("Get-IPv6AdapterBindings -Adapter $adapter", validation)
+        self.assertIn("IPv6 binding:", validation)
+        self.assertIn("IPv4 DHCP:", validation)
+        self.assertIn("IPv6 DHCP:", validation)
+        self.assertNotIn("Enable-NetAdapterBinding", validation)
+        self.assertNotIn("Set-NetIPInterface", validation)
+        self.assertNotIn("Remove-NetIPAddress", validation)
+
+    def test_dhcp_renewal_targets_connected_adapters_only(self):
+        self.assertIn("$connectedAdapters = @($adapters | Where-Object { $_.Status.ToString() -eq 'Up' })", self.engine)
+        self.assertIn("ipconfig.exe\" /renew $adapter.Name", self.engine)
+        self.assertIn("ipconfig.exe\" /renew6 $adapter.Name", self.engine)
 
     def test_ipv6_binding_lookup_uses_exact_interface_description(self):
         self.assertIn("$interfaceDescription = [string]$Adapter.InterfaceDescription", self.engine)
@@ -42,11 +82,12 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertNotIn("Enable-NetAdapterBinding -Name $adapterName", self.engine)
 
     def test_ipv4_dhcp_configuration_is_idempotent_when_already_enabled(self):
-        self.assertIn("$ipv4Before = Get-NetIPInterface", self.engine)
-        self.assertIn("if ([string]$ipv4Before.Dhcp -ne 'Enabled')", self.engine)
-        self.assertIn("already has IPv4 DHCP enabled", self.engine)
-        self.assertIn("'name=' + $interfaceIndex", self.engine)
-        self.assertNotIn("$netshName = 'name=\"" + "' + $adapterName", self.engine)
+        self.assertIn("Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled", self.engine)
+        self.assertIn("$manualIPv4Addresses = @(", self.engine)
+        self.assertIn("$manualIPv4DefaultRoutes = @(", self.engine)
+        self.assertNotIn("netsh.exe\" @Arguments", self.engine.split("# Return IPv4 to DHCP", 1)[1].split("# IPv6 uses its own DHCPv6", 1)[0])
+        self.assertNotIn("$ipv4Before", self.engine)
+        self.assertNotIn("$netshName", self.engine)
 
     def test_ipv6_dhcpv6_and_router_advertisements_are_enabled(self):
         self.assertIn("-AddressFamily IPv6 -Dhcp Enabled -RouterDiscovery Enabled", self.engine)

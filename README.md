@@ -57,17 +57,18 @@ Never publish credentials, personal backups, private URLs, or user-specific stat
 
 ## IPv6 and automatic DHCP network repair
 
-The Enable-IPv6-Automatic-Network.bat launcher applies automatic IP and DNS configuration to every present, non-loopback network adapter, including hidden and virtual adapters. It is designed for personally managed Windows 10/11 PCs.
+The Enable-IPv6-Automatic-Network.bat launcher applies automatic IP and DNS configuration to every present, non-loopback adapter that exposes an IPv4 or IPv6 interface, including hidden and virtual TCP/IP adapters. Present extension/miniport devices with no TCP/IP interface are reported and skipped because NetTCPIP cannot configure them. It is designed for personally managed Windows 10/11 PCs.
 
 ### What it configures
 
 - Enables the native IPv6 adapter binding (ms_tcpip6) wherever it is disabled.
 - Checks the system-wide DisabledComponents IPv6 override. If Windows has a nonzero disable mask, the engine resets it to 0 so native IPv6 components are enabled. A Windows restart is required when this registry value is changed.
-- Returns IPv4 address, subnet mask and default gateway configuration to DHCP.
+- Enables IPv4 DHCP on every present adapter, including adapters that already have DHCP enabled; explicitly removes manually assigned IPv4 addresses and manually managed default IPv4 gateway routes from both the active and persistent policy stores so stale static entries cannot survive an otherwise successful DHCP configuration or reappear after reboot.
 - Enables IPv6 DHCPv6 managed-address and other-stateful configuration, plus Router Discovery. Router Advertisements allow SLAAC address configuration and supply the IPv6 default route; DHCPv6 can supply addresses and other settings when the router offers it.
 - Enables Router Advertisement DNS (RDNSS/RFC 6106) on Windows 10 version 1709 and later, then resets each adapter's DNS server list to automatically supplied DHCPv4/DHCPv6/Router Advertisement DNS servers.
-- Removes manually pinned global IPv6 addresses and manually managed IPv6 default routes, while preserving IPv6 link-local addresses and router-advertised/DHCP routes.
-- Renews IPv4/IPv6 DHCP leases and flushes the DNS resolver cache. It does not forcibly disable, re-enable or restart adapters.
+- Removes manually pinned global IPv6 addresses and manually managed IPv6 default routes from both active and persistent policy stores, while preserving IPv6 link-local addresses and router-advertised/DHCP routes. IPv4 cleanup is performed separately and removes only manual IPv4 addresses and manual default routes from both stores.
+- Renews IPv4/IPv6 DHCP leases only on adapters currently reported as connected (`Up`), then flushes the DNS resolver cache. Disconnected virtual/WAN adapters are still configured but are not passed to `ipconfig /renew`, avoiding expected media-disconnected noise. It does not forcibly disable, re-enable or restart adapters.
+- `--validate` performs read-only adapter discovery and reports each adapter's IPv6 binding state plus current IPv4/IPv6 DHCP state; it does not change networking settings.
 
 ### Important address-family distinction
 
@@ -77,7 +78,7 @@ This enables the native Windows IPv6 stack and adapter bindings; it does not cre
 
 ### Scope and cautions
 
-The tool intentionally resets static IP and DNS configuration on all present adapters, including virtual and VPN adapters. Do not run it on a machine that depends on manually assigned addresses, gateways, DNS servers, or static IPv6 routes unless those settings can be replaced. Disconnected adapters are configured for automatic operation but cannot receive a lease until connected. Automatic DNS accepts resolver addresses advertised by DHCP or trusted local routers; this replaces manually pinned DNS settings. Individual adapter failures are logged and reported rather than silently treated as success.
+The tool intentionally resets static IP and DNS configuration on all present adapters, including virtual and VPN adapters. Do not run it on a machine that depends on manually assigned addresses, gateways, DNS servers, or static IPv6 routes unless those settings can be replaced. Disconnected TCP/IP-capable adapters are configured for automatic operation but cannot receive a lease until connected. Present non-IP extension/miniport devices are skipped and logged. Automatic DNS accepts resolver addresses advertised by DHCP or trusted local routers; this replaces manually pinned DNS settings. Individual adapter failures are logged and reported rather than silently treated as success.
 
 Logs are written to %ProgramData%\FLASH\IPv6AutomaticNetwork\IPv6AutomaticNetwork.log.
 
