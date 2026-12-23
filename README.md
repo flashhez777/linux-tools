@@ -178,7 +178,7 @@ linux-tools/
 │       └── validate-linux-tools.yml
 ├── tests/
 │   ├── test_sunbird_loader_metadata.py
-  │   └── test_thinkpad_battery_manager.py
+│   └── test_thinkpad_battery_manager.py
 ├── install-discord-phoenix-sunbird-kali.sh
 ├── flash-mrrobot-kali.sh
 ├── thinkpad-battery-manager.sh
