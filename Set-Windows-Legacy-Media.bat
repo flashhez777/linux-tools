@@ -3,7 +3,7 @@ setlocal EnableExtensions EnableDelayedExpansion
 title FLASH - Windows Legacy Media Installer
 color 07
 
-rem FLASH native batch installer. No PowerShell or external scripting runtime is used.
+rem FLASH native batch installer. It relies on inbox Windows command-line utilities.
 set "SCRIPT_VERSION=2.0.0"
 set "DISM=%SystemRoot%\System32\dism.exe"
 set "REG=%SystemRoot%\System32\reg.exe"
@@ -161,7 +161,7 @@ if errorlevel 1 (
 if "!WMP_READY!"=="1" (
     call :RegisterWindowsMediaPlayer
     if errorlevel 1 (
-        if "!RESTART_REQUIRED!"=="1" (
+        if "!WMP_RESTART!"=="1" (
             call :Warn "Windows Media Player Legacy registration may complete after the required restart."
         ) else (
             call :Fail "Windows Media Player Legacy could not be registered."
@@ -266,6 +266,7 @@ if "!IS_N_EDITION!"=="1" (
 call :EnableFeature WindowsMediaPlayer OPTIONAL
 if not errorlevel 1 (
     set "WMP_READY=1"
+    if "!FEATURE_PENDING!"=="1" set "WMP_RESTART=1"
 ) else (
     call :InstallWmpCapability
     if not errorlevel 1 set "WMP_READY=1"
@@ -287,7 +288,7 @@ set "WMP_EXE="
 if exist "%ProgramFiles%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles%\Windows Media Player\wmplayer.exe"
 if not defined WMP_EXE if defined ProgramFiles(x86) if exist "%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe"
 if not defined WMP_EXE (
-    if "!RESTART_REQUIRED!"=="1" (
+    if "!WMP_RESTART!"=="1" (
         call :Warn "wmplayer.exe is not visible yet. Restart Windows and rerun the BAT to finish registration."
     ) else (
         call :Fail "Windows Media Player Legacy was reported by servicing but wmplayer.exe was not found."
@@ -633,7 +634,8 @@ exit /b 0
 :WriteDefaultAssociations
 if "!PHOTO_MACHINE!"=="0" if "!WMP_MACHINE!"=="0" (
     call :Warn "No machine-wide application registrations were created; machine default-association policy was not written."
-    if "!PHOTO_USER!"=="1" if "!WMP_USER!"=="1" start "" "ms-settings:defaultapps"
+    if "!PHOTO_USER!"=="1" start "" "ms-settings:defaultapps"
+    if "!WMP_USER!"=="1" start "" "ms-settings:defaultapps"
     exit /b 0
 )
 
