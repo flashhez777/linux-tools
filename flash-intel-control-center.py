@@ -173,8 +173,37 @@ class ControlCenter(tk.Tk):
         self.session_label = tk.Label(top, text=self.session_name(), bg=BG, fg=MUTED,
                                       font=("Arial", 9))
         self.session_label.grid(row=0, column=1, sticky="e")
-        self.content = tk.Frame(main, bg=BG)
-        self.content.grid(row=1, column=0, sticky="nsew", padx=28, pady=(0, 24))
+        self.content_canvas = tk.Canvas(main, bg=BG, highlightthickness=0, borderwidth=0)
+        scrollbar = ttk.Scrollbar(main, orient="vertical", command=self.content_canvas.yview)
+        self.content_canvas.configure(yscrollcommand=scrollbar.set)
+        self.content_canvas.grid(row=1, column=0, sticky="nsew", padx=(28, 0), pady=(0, 24))
+        scrollbar.grid(row=1, column=1, sticky="ns", padx=(0, 14), pady=(0, 24))
+        self.content = tk.Frame(self.content_canvas, bg=BG)
+        self.content_window = self.content_canvas.create_window(
+            (0, 0), window=self.content, anchor="nw"
+        )
+        self.content.bind("<Configure>", self._update_scroll_region)
+        self.content_canvas.bind("<Configure>", self._resize_content)
+        self.content_canvas.bind_all("<MouseWheel>", self._mousewheel)
+        self.content_canvas.bind_all("<Button-4>", self._scroll_up)
+        self.content_canvas.bind_all("<Button-5>", self._scroll_down)
+
+    def _update_scroll_region(self, _event: tk.Event | None = None) -> None:
+        self.content_canvas.configure(scrollregion=self.content_canvas.bbox("all"))
+
+    def _resize_content(self, event: tk.Event) -> None:
+        self.content_canvas.itemconfigure(self.content_window, width=event.width)
+
+    def _mousewheel(self, event: tk.Event) -> None:
+        delta = int(-1 * (event.delta / 120)) if event.delta else 0
+        if delta:
+            self.content_canvas.yview_scroll(delta, "units")
+
+    def _scroll_up(self, _event: tk.Event) -> None:
+        self.content_canvas.yview_scroll(-1, "units")
+
+    def _scroll_down(self, _event: tk.Event) -> None:
+        self.content_canvas.yview_scroll(1, "units")
 
     @staticmethod
     def session_name() -> str:
