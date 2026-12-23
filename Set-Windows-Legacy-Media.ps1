@@ -462,7 +462,7 @@ function Install-NetFx3Framework {
         throw 'The Microsoft .NET Framework 3.5 installer exited successfully, but Windows does not report it as installed.'
     }
     catch {
-        Add-Failure ("Could not install .NET Framework 3.5: {0}" -f $_.Exception.Message)
+        Add-Failure ('Could not install .NET Framework 3.5: ' + [string]$_.Exception.Message)
         return $false
     }
     finally {
@@ -543,7 +543,7 @@ function Install-WindowsCapabilitiesByPattern {
             }
         }
         catch {
-            Add-WarningMessage ("Could not install {0} capability '{1}' through inbox DISM: {2}" -f $FriendlyName, $capability.Name, $_.Exception.Message)
+            Add-WarningMessage ('Could not install ' + $FriendlyName + ' capability ' + $capability.Name + ' through inbox DISM: ' + [string]$_.Exception.Message)
             $allReady = $false
         }
     }
@@ -661,7 +661,7 @@ function Register-WindowsPhotoViewer {
     }
     catch {
         if (-not (Test-IsRegistryAccessDenied -ErrorRecord $_)) {
-            Add-WarningMessage ("Windows Photo Viewer machine registration failed: {0}" -f $_.Exception.Message)
+            Add-WarningMessage ('Windows Photo Viewer machine registration failed: ' + [string]$_.Exception.Message)
             return $false
         }
         Add-WarningMessage 'Windows denied writes to a machine-wide Photo Viewer registry key. Retrying for the current user.'
@@ -674,7 +674,7 @@ function Register-WindowsPhotoViewer {
         return $true
     }
     catch {
-        Add-WarningMessage ("Windows Photo Viewer current-user registration failed: {0}" -f $_.Exception.Message)
+        Add-WarningMessage ('Windows Photo Viewer current-user registration failed: ' + [string]$_.Exception.Message)
         return $false
     }
 }
@@ -737,7 +737,7 @@ function Register-WindowsMediaPlayerLegacy {
     }
     catch {
         if (-not (Test-IsRegistryAccessDenied -ErrorRecord $_)) {
-            Add-WarningMessage ("Windows Media Player Legacy machine registration failed: {0}" -f $_.Exception.Message)
+            Add-WarningMessage ('Windows Media Player Legacy machine registration failed: ' + [string]$_.Exception.Message)
             return $false
         }
         Add-WarningMessage 'Windows denied writes to a machine-wide Media Player registry key. Retrying for the current user.'
@@ -750,7 +750,7 @@ function Register-WindowsMediaPlayerLegacy {
         return $true
     }
     catch {
-        Add-WarningMessage ("Windows Media Player Legacy current-user registration failed: {0}" -f $_.Exception.Message)
+        Add-WarningMessage ('Windows Media Player Legacy current-user registration failed: ' + [string]$_.Exception.Message)
         return $false
     }
 }
@@ -834,7 +834,7 @@ function Set-SystemWideDefaultAssociations {
             Write-Host '[FLASH] Imported default associations for new user profiles (first sign-in).' -ForegroundColor Green
         }
         catch {
-            Add-WarningMessage ("DISM default-association import did not complete: {0}" -f $_.Exception.Message)
+            Add-WarningMessage ('DISM default-association import did not complete: ' + [string]$_.Exception.Message)
         }
     }
 
@@ -847,7 +847,7 @@ function Set-SystemWideDefaultAssociations {
             return $true
         }
         catch {
-            Add-Failure ("Could not configure the machine-wide default-app policy: {0}" -f $_.Exception.Message)
+            Add-Failure ('Could not configure the machine-wide default-app policy: ' + [string]$_.Exception.Message)
             return $false
         }
     }
@@ -888,7 +888,7 @@ function Install-LegacyDirectXRuntime {
         return $true
     }
     catch {
-        Add-Failure ("DirectX legacy runtime installation failed: {0}" -f $_.Exception.Message)
+        Add-Failure ('DirectX legacy runtime installation failed: ' + [string]$_.Exception.Message)
         return $false
     }
     finally {
