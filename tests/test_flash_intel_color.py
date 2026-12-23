@@ -87,6 +87,21 @@ class IntelColorTunerTests(unittest.TestCase):
                       "Per-output gamma control requires an active X11/XRandR session"):
             self.assertIn(value, self.source)
 
+    def test_installer_verifies_and_installs_full_graphics_feature_dependencies(self):
+        required = (
+            "build-essential", "pkg-config", "libx11-dev", "libxrandr-dev", "libdrm-dev",
+            "python3-tk", "x11-xserver-utils", "ddcutil", "i2c-tools", "colord", "xiccd",
+            "mpv", "intel-gpu-tools", "vainfo", "mesa-va-drivers",
+            "intel-media-va-driver", "i965-va-driver", "mesa-vulkan-drivers",
+            "vulkan-tools", "mesa-utils", "mangohud", "pciutils", "lshw",
+            "acpi", "lm-sensors", "policykit-1", "xdg-utils", "xdg-user-dirs",
+        )
+        for package in required:
+            self.assertIn(package, self.source)
+        self.assertIn("required_packages", self.source)
+        self.assertIn("dpkg-query -W", self.source)
+        self.assertIn("All FLASH required and feature dependencies are already installed.", self.source)
+
     def test_waits_for_package_manager_without_deleting_locks(self):
         self.assertIn("wait_for_package_manager", self.source)
         self.assertIn("Do not delete lock files", self.source)
