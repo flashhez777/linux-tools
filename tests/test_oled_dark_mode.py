@@ -212,8 +212,8 @@ else:
             fake_gsettings.chmod(0o755)
             xfconf_store = home / "xfconf-state"
             xfconf_store.write_text(
-                "xfce4-desktop\t/backdrop/screen0/monitor0/workspace0/last-image\tstring\t/home/original-wallpaper.svg\n"
-                "xfce4-desktop\t/backdrop/screen0/monitor0/workspace0/image-style\tint\t4\n",
+                "xfce4-desktop|/backdrop/screen0/monitor0/workspace0/last-image|string|/home/original-wallpaper.svg\n"
+                "xfce4-desktop|/backdrop/screen0/monitor0/workspace0/image-style|int|4\n",
                 encoding="utf-8",
             )
             env = os.environ.copy()
@@ -297,7 +297,7 @@ else:
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             restored_xfconf = xfconf_store.read_text(encoding="utf-8")
             self.assertIn("/home/original-wallpaper.svg", restored_xfconf)
-            self.assertIn("\tint\t4", restored_xfconf)
+            self.assertIn("|int|4", restored_xfconf)
             self.assertFalse(wallpaper.exists())
             restored_gsettings = (home / "gsettings-set.log").read_text(encoding="utf-8")
             restored_rows = [line.split("\t") for line in restored_gsettings.splitlines()]
