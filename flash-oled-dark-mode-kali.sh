@@ -137,6 +137,7 @@ create_backup() {
     save_gsettings_key org.xfce.mousepad.preferences.view color-scheme "$MOUSEPAD_SCHEME_BACKUP"
     save_gsettings_key org.xfce.mousepad.preferences.view show-line-numbers "$MOUSEPAD_LINES_BACKUP"
     save_gsettings_key org.xfce.mousepad.preferences.view highlight-current-line "$MOUSEPAD_CURRENT_LINE_BACKUP"
+    save_gsettings_appearance_backup
     info "Original configuration backup already exists; preserving the first snapshot."
     return
   fi
@@ -173,6 +174,7 @@ create_backup() {
   save_gsettings_key org.xfce.mousepad.preferences.view color-scheme "$MOUSEPAD_SCHEME_BACKUP"
   save_gsettings_key org.xfce.mousepad.preferences.view show-line-numbers "$MOUSEPAD_LINES_BACKUP"
   save_gsettings_key org.xfce.mousepad.preferences.view highlight-current-line "$MOUSEPAD_CURRENT_LINE_BACKUP"
+  save_gsettings_appearance_backup
   info "Saved original user settings in $STATE_DIR"
 }
 
@@ -956,11 +958,14 @@ apply_theme() {
   write_mousepad_colorscheme
   write_powershell_profile
   apply_xfce_appearance
+  download_elliot_wallpaper || true
+  apply_xfce_wallpaper
+  apply_gsettings_appearance
   apply_gnome_dark_preference
   apply_reduced_motion
 
-  info "OLED pitch-black, reduced-motion desktop theme applied."
-  info "GTK apps, Xfce taskbar, GTK Task Manager, Mousepad editor, terminal and optional PowerShell profile are configured."
+  info "Elliot-inspired OLED pitch-black desktop profile and reduced-motion preferences applied."
+  info "GTK apps, supported Xfce wallpaper/panel/window/icon/cursor settings, GTK Task Manager, Mousepad, terminal and optional PowerShell profile are configured."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -1000,6 +1005,7 @@ restore_theme() {
   restore_gsettings_key org.xfce.mousepad.preferences.view color-scheme "$MOUSEPAD_SCHEME_BACKUP"
   restore_gsettings_key org.xfce.mousepad.preferences.view show-line-numbers "$MOUSEPAD_LINES_BACKUP"
   restore_gsettings_key org.xfce.mousepad.preferences.view highlight-current-line "$MOUSEPAD_CURRENT_LINE_BACKUP"
+  restore_gsettings_appearance_backup
   remove_autostart
   rm -rf -- "$STATE_DIR"
   info "Original user settings restored and automatic login apply disabled. Restart affected applications or log out and back in."
