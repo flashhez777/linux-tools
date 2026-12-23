@@ -128,7 +128,8 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         installer = (ROOT / "flash-kali-cache-cleaner-ui.sh").read_text(encoding="utf-8")
         self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main/", installer)
         self.assertIn("--proto '=https'", installer)
-        self.assertIn("applications/flash-kali-cache-cleaner.desktop", installer)
+        self.assertIn('readonly LAUNCHER_DIR="$HOME/.local/share/applications"', installer)
+        self.assertIn("flash-kali-cache-cleaner.desktop", installer)
         self.assertIn("python3-tk", installer)
 
     def test_gui_keeps_apt_optional_and_uses_polkit_not_sudo(self):
