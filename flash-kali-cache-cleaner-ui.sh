@@ -42,7 +42,7 @@ uninstall_ui() {
 }
 
 ensure_tkinter() {
-    if python3 -c 'import tkinter' >/dev/null 2>&1; then
+    if /usr/bin//usr/bin/python3 -c 'import tkinter' >/dev/null 2>&1; then
         return 0
     fi
 
@@ -81,7 +81,7 @@ main() {
 
     command -v curl >/dev/null 2>&1 || fail "curl is required."
     command -v install >/dev/null 2>&1 || fail "install is required."
-    command -v python3 >/dev/null 2>&1 || fail "Python 3 is required."
+    [[ -x /usr/bin/python3 ]] || fail "/usr/bin/python3 is required."
 
     local temp_dir
     temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/flash-cache-cleaner-ui.XXXXXX")"
@@ -101,7 +101,7 @@ main() {
 
     grep -Fq "FLASH_KALI_CACHE_CLEANER_GUI_V1" "$temp_dir/flash-kali-cache-cleaner-ui.py" || fail "Desktop application identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/flash_kali_cache_cleaner_core.py" || fail "Cleanup engine identity check failed."
-    python3 -m py_compile "$temp_dir/flash-kali-cache-cleaner-ui.py" "$temp_dir/flash_kali_cache_cleaner_core.py" || fail "Downloaded Python files failed compilation."
+    /usr/bin/python3 -m py_compile "$temp_dir/flash-kali-cache-cleaner-ui.py" "$temp_dir/flash_kali_cache_cleaner_core.py" || fail "Downloaded Python files failed compilation."
 
     ensure_tkinter
 
