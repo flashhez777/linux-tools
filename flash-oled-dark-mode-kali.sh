@@ -374,9 +374,9 @@ apply_xfce_appearance() {
   # continue to read terminalrc, which is also managed below.
   xfconf_set xfce4-terminal /color-background '#000000' || warn "Could not set Xfce Terminal background."
   xfconf_set xfce4-terminal /color-foreground '#eeeeee' || warn "Could not set Xfce Terminal foreground."
-  xfconf_set xfce4-terminal /color-cursor '#60CDFF' || warn "Could not set Xfce Terminal cursor color."
-  xfconf_set xfce4-terminal /color-selection '#004578' || warn "Could not set Xfce Terminal selection color."
-  xfconf_set xfce4-terminal /color-palette '#000000;#CD3131;#0DBC79;#E5E510;#2472C8;#BC3FBC;#11A8CD;#E5E5E5;#666666;#F14C4C;#23D18B;#F5F543;#3B8EEA;#D670D6;#29B8DB;#FFFFFF' || warn "Could not set Xfce Terminal palette."
+  xfconf_set xfce4-terminal /color-cursor '#5EEAD4' || warn "Could not set Xfce Terminal cursor color."
+  xfconf_set xfce4-terminal /color-selection '#003E46' || warn "Could not set Xfce Terminal selection color."
+  xfconf_set xfce4-terminal /color-palette '#000000;#E06C75;#64D8CB;#D4C28A;#3B9B9B;#C678DD;#56B6C2;#D8E5E8;#4C5964;#F07178;#8EE6D4;#F0DFAF;#61AFEF;#D8A0DF;#75D7E3;#FFFFFF' || warn "Could not set Xfce Terminal palette."
   xfconf_set xfce4-terminal /color-selection-use-default false bool || warn "Could not set Xfce Terminal selection mode."
   xfconf_set xfce4-terminal /color-cursor-use-default false bool || warn "Could not set Xfce Terminal cursor mode."
   xfconf_set xfce4-terminal /font-name "$MONO_FONT 10" || warn "Could not set Xfce Terminal font."
@@ -427,9 +427,9 @@ write_gtk3_css() {
 @define-color theme_base_color #000000;
 @define-color theme_fg_color #eeeeee;
 @define-color theme_text_color #eeeeee;
-@define-color theme_selected_bg_color #0078D4;
+@define-color theme_selected_bg_color #00A6A6;
 @define-color theme_selected_fg_color #ffffff;
-@define-color accent_color #0078D4;
+@define-color accent_color #00A6A6;
 @define-color insensitive_bg_color #000000;
 @define-color insensitive_fg_color #777777;
 
@@ -456,11 +456,11 @@ button:hover, menuitem:hover, row:hover, treeview.view:hover {
   background-color: #070B12;
 }
 *:focus {
-  outline-color: #0078D4;
+  outline-color: #00A6A6;
 }
 button:checked, button:active, row:selected, treeview.view:selected,
 *:selected {
-  background-color: #004578;
+  background-color: #003E46;
   color: #ffffff;
 }
 headerbar, titlebar { background-color: #000000; color: #ffffff; }
@@ -491,12 +491,12 @@ tooltip { background-color: #000000; color: #eeeeee; border: 1px solid #151B24; 
 .xfce4-panel.background .tasklist button:checked,
 .xfce4-panel.background .tasklist button:active {
   background-color: #000000;
-  border-bottom: 2px solid #0078D4;
+  border-bottom: 2px solid #00A6A6;
   color: #ffffff;
 }
 /* GTK Task Manager/System Monitor inherit these GTK3 list and selection rules. */
 treeview.view:selected, .view:selected, row:selected {
-  background-color: #004578;
+  background-color: #003E46;
   color: #ffffff;
 }
 GTK3
@@ -525,7 +525,7 @@ write_gtk4_css() {
 @define-color dialog_fg_color #eeeeee;
 @define-color sidebar_bg_color #000000;
 @define-color secondary_sidebar_bg_color #000000;
-@define-color accent_bg_color #0078D4;
+@define-color accent_bg_color #00A6A6;
 @define-color accent_fg_color #ffffff;
 @define-color borders #151B24;
 
@@ -548,9 +548,9 @@ entry, button, dropdown, combobox, spinbutton, .card {
   border-color: #151B24;
 }
 button:hover, row:hover { background-color: #070B12; }
-*:focus { outline-color: #0078D4; }
+*:focus { outline-color: #00A6A6; }
 button:checked, button:active, row:selected, *:selected {
-  background-color: #004578;
+  background-color: #003E46;
   color: #ffffff;
 }
 separator { background-color: #151B24; }
@@ -569,7 +569,7 @@ style "flash-oled-dark" {
   bg[NORMAL] = "#000000"
   bg[ACTIVE] = "#000000"
   bg[PRELIGHT] = "#070B12"
-  bg[SELECTED] = "#0078D4"
+  bg[SELECTED] = "#00A6A6"
   bg[INSENSITIVE] = "#080808"
   fg[NORMAL] = "#eeeeee"
   fg[ACTIVE] = "#ffffff"
@@ -578,7 +578,7 @@ style "flash-oled-dark" {
   fg[INSENSITIVE] = "#777777"
   base[NORMAL] = "#000000"
   base[ACTIVE] = "#000000"
-  base[SELECTED] = "#004578"
+  base[SELECTED] = "#003E46"
   text[NORMAL] = "#eeeeee"
   text[SELECTED] = "#ffffff"
 }
@@ -593,10 +593,10 @@ write_xfce_terminal() {
   # Keep the user's existing terminal profile and alter only color-related keys.
   ini_set "$file" Configuration ColorForeground '#eeeeee'
   ini_set "$file" Configuration ColorBackground '#000000'
-  ini_set "$file" Configuration ColorCursor '#60CDFF'
-  ini_set "$file" Configuration ColorSelection '#004578'
+  ini_set "$file" Configuration ColorCursor '#5EEAD4'
+  ini_set "$file" Configuration ColorSelection '#003E46'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
-  ini_set "$file" Configuration ColorPalette '#000000;#CD3131;#0DBC79;#E5E510;#2472C8;#BC3FBC;#11A8CD;#E5E5E5;#666666;#F14C4C;#23D18B;#F5F543;#3B8EEA;#D670D6;#29B8DB;#FFFFFF'
+  ini_set "$file" Configuration ColorPalette '#000000;#E06C75;#64D8CB;#D4C28A;#3B9B9B;#C678DD;#56B6C2;#D8E5E8;#4C5964;#F07178;#8EE6D4;#F0DFAF;#61AFEF;#D8A0DF;#75D7E3;#FFFFFF'
   ini_set "$file" Configuration FontName "$MONO_FONT 10"
   ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
 }
@@ -626,13 +626,13 @@ write_mousepad_colorscheme() {
   <color name="purple" value="#C4B5FD"/>
   <color name="muted" value="#718096"/>
   <color name="line" value="#05080D"/>
-  <color name="selection" value="#004578"/>
+  <color name="selection" value="#003E46"/>
   <style name="text" foreground="white" background="black"/>
   <style name="selection" foreground="#FFFFFF" background="selection"/>
-  <style name="cursor" foreground="#60CDFF"/>
+  <style name="cursor" foreground="#5EEAD4"/>
   <style name="current-line" background="line"/>
   <style name="line-numbers" foreground="#526174" background="black"/>
-  <style name="current-line-number" foreground="#60CDFF" background="black" bold="true"/>
+  <style name="current-line-number" foreground="#5EEAD4" background="black" bold="true"/>
   <style name="right-margin" foreground="#1D2938" background="black"/>
   <style name="bracket-match" foreground="#FFFFFF" background="#123A5A" bold="true"/>
   <style name="bracket-mismatch" foreground="#FFFFFF" background="#8B1E2D" bold="true"/>
