@@ -172,9 +172,13 @@ class IntelControlCenterTests(unittest.TestCase):
                       "gaming_backend.build_launch_spec", "MangoHud",
                       "APPLICATION PROFILE", "LAUNCH PROFILE"):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
-        for token in ("DRI_PRIME", "MESA_SHADER_CACHE_DISABLE", "MANGOHUD_CONFIG",
-                      "fps_limit", "shell=False"):
+        for token in ("DRI_PRIME", "MESA_SHADER_CACHE_DISABLE", "MESA_SHADER_CACHE_MAX_SIZE",
+                      "mesa_glthread", "MANGOHUD_CONFIG", "fps_limit", "gl_vsync",
+                      "vsync", "frame_timing", "gpu_temp", "vram", "shell=False"):
             self.assertIn(token.lower(), backend.lower() + self.ui.lower())
+        for token in ("Advanced Mesa and presentation controls", "MangoHud telemetry overlay fields",
+                      "Vulkan presentation mode", "OpenGL VSync", "shader cache"):
+            self.assertIn(token.lower(), self.ui.lower())
         self.assertIn("flash_intel_gaming_backend.py", self.launcher)
 
     def test_memory_page_reports_dedicated_segment_semantics_without_fake_vram_slider(self):
