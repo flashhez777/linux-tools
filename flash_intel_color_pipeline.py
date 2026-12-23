@@ -96,6 +96,80 @@ def build_hue_saturation_matrix(hue_degrees: float, saturation_percent: float) -
     return result
 
 
+def build_white_balance_matrix(temperature_kelvin: float) -> Matrix3:
+    """Build a Bradford-adapted linear-sRGB white-point transform.
+
+    The temperature range is intentionally bounded to 2500–10000 K. 6500 K
+    is the neutral reference, so no numerical change is made at that setting.
+    This is a true linear-light 3x3 CTM adjustment, not an RGB gamma slider.
+    """
+    temperature = float(temperature_kelvin)
+    if not math.isfinite(temperature) or not 2500.0 <= temperature <= 10000.0:
+        raise ValueError("Color temperature must be between 2500 and 10000 K.")
+    if abs(temperature - 6500.0) < 1e-9:
+        return identity_matrix()
+
+    t = temperature
+    if t <= 4000.0:
+        x = (-0.2661239e9 / (t ** 3) - 0.2343580e6 / (t ** 2)
+             + 0.8776956e3 / t + 0.179910)
+    else:
+        x = (-3.0258469e9 / (t ** 3) + 2.1070379e6 / (t ** 2)
+             + 0.2226347e3 / t + 0.240390)
+    if t <= 2222.0:
+        y = -1.1063814 * x ** 3 - 1.34811020 * x ** 2 + 2.18555832 * x - 0.20219683
+    elif t <= 4000.0:
+        y = -0.9549476 * x ** 3 - 1.37418593 * x ** 2 + 2.09137015 * x - 0.16748867
+    else:
+        y = 3.0817580 * x ** 3 - 5.87338670 * x ** 2 + 3.75112997 * x - 0.37001483
+    if y <= 0.0:
+        raise ValueError("The requested white point is outside the supported chromaticity locus.")
+
+    source_xyz = (0.95047, 1.0, 1.08883)  # D65
+    target_xyz = (x / y, 1.0, (1.0 - x - y) / y)
+    bradford: Matrix3 = (
+        0.8951, 0.2664, -0.1614,
+        -0.7502, 1.7135, 0.0367,
+        0.0389, -0.0685, 1.0296,
+    )
+    bradford_inverse = _inverse3(bradford)
+
+    def mat_vec(matrix: Matrix3, vector: tuple[float, float, float]) -> tuple[float, float, float]:
+        return tuple(
+            sum(matrix[row * 3 + column] * vector[column] for column in range(3))
+            for row in range(3)
+        )  # type: ignore[return-value]
+
+    source_lms = mat_vec(bradford, source_xyz)
+    target_lms = mat_vec(bradford, target_xyz)
+    if any(abs(value) < 1e-12 for value in source_lms):
+        raise ValueError("The source white point cannot be adapted safely.")
+    diagonal: Matrix3 = (
+        target_lms[0] / source_lms[0], 0.0, 0.0,
+        0.0, target_lms[1] / source_lms[1], 0.0,
+        0.0, 0.0, target_lms[2] / source_lms[2],
+    )
+    xyz_adaptation = multiply_matrices(
+        multiply_matrices(bradford_inverse, diagonal), bradford
+    )
+    rgb_to_xyz: Matrix3 = (
+        0.4124564, 0.3575761, 0.1804375,
+        0.2126729, 0.7151522, 0.0721750,
+        0.0193339, 0.1191920, 0.9503041,
+    )
+    xyz_to_rgb: Matrix3 = (
+        3.2404542, -1.5371385, -0.4985314,
+        -0.9692660, 1.8760108, 0.0415560,
+        0.0556434, -0.2040259, 1.0572252,
+    )
+    result = multiply_matrices(
+        multiply_matrices(xyz_to_rgb, xyz_adaptation), rgb_to_xyz
+    )
+    if any(not math.isfinite(value) or abs(value) > MAX_CTM_COEFFICIENT for value in result):
+        raise ValueError("Requested white-point transform exceeds the safe CTM coefficient range.")
+    return result
+
+
 def compose_color_matrix(base: Iterable[float], adjustment: Iterable[float]) -> Matrix3:
     """Apply the FLASH adjustment after the user's pre-existing display CTM."""
     original = _matrix(base)
