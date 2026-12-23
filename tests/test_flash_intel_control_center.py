@@ -155,6 +155,12 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("safe_connector_controls", self.ui)
         self.assertIn("DISPLAY_BACKEND_FILE", self.launcher)
 
+    def test_display_color_apply_requires_a_selected_output(self):
+        body = self.ui.split("    def apply_color(", 1)[1].split("    def apply_colorspace(", 1)[0]
+        self.assertIn("if not output:", body)
+        self.assertIn("Select a connected display before applying a display-specific color profile.", body)
+        self.assertIn('args.extend(["--output", str(output["name"])])', body)
+
     def test_monitor_selection_rebuilds_display_controls_and_profiles_remain_per_output(self):
         self.assertIn('output_box.bind("<<ComboboxSelected>>", lambda _e: self.show_page("Display"))', self.ui)
         self.assertIn('profile_args.extend(["--output", str(output["name"])])', self.ui)
