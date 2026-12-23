@@ -382,6 +382,7 @@ class FlashCacheCleanerApp:
         else:
             self.clean_button.configure(state="normal")
             self.progress.stop()
+            self.progress.configure(mode="indeterminate", value=0)
 
     def _update_summary(self) -> None:
         selected = [key for key, var in self.vars.items() if var.get()]
@@ -390,7 +391,7 @@ class FlashCacheCleanerApp:
             total += self._apt_size()
         self.metric_count.set(str(len(selected) + int(self.apt_var.get())))
         self.metric_size.set(human_size(total))
-        self.metric_scan.set("Ready" if self.results else "Not scanned")
+        self.metric_scan.set("Scanned" if self.last_scan_at else "Not scanned")
 
     @staticmethod
     def _apt_size() -> int:
@@ -573,13 +574,34 @@ class FlashCacheCleanerApp:
     def analyze(self) -> None:
         if self.busy:
             return
-        self._set_busy(True, "Scanning selected cache locations...")
-        self._log("Scanning allowlisted cache folders...")
-        threading.Thread(target=self._scan_worker, daemon=True).start()
+        selected_ids = self._selected_ids()
+        if not selected_ids:
+            self.status_var.set("Nothing selected")
+            self.footer_var.set("Select cache categories, then run Analyze.")
+            self.metric_scan.set("Nothing selected")
+            self._log("Analysis skipped: no cache categories are selected.")
+            return
 
-    def _scan_worker(self) -> None:
+        self._set_busy(True, f"Analyzing {len(selected_ids)} selected categories...")
+        self.metric_scan.set("Scanning...")
+        self.progress.stop()
+        self.progress.configure(mode="determinate", maximum=len(selected_ids), value=0)
+        self._log(f"Analyzing {len(selected_ids)} selected cache categories...")
+        threading.Thread(
+            target=self._scan_worker,
+            args=(tuple(selected_ids),),
+            daemon=True,
+        ).start()
+
+    def _scan_worker(self, selected_ids: tuple) -> None:
         try:
-            results = core.scan_targets()
+            def report_progress(current: int, total: int, label: str) -> None:
+                self.queue.put(("scan_progress", (current, total, label)))
+
+            results = core.scan_targets(
+                target_ids=selected_ids,
+                progress_callback=report_progress,
+            )
             self.queue.put(("scan", results))
         except Exception as exc:
             self.queue.put(("error", f"Scan failed: {exc}"))
@@ -1004,15 +1026,25 @@ class FlashCacheCleanerApp:
         try:
             while True:
                 kind, payload = self.queue.get_nowait()
-                if kind == "scan":
+                if kind == "scan_progress":
+                    current, total, label = payload
+                    self.progress.configure(
+                        mode="determinate",
+                        maximum=max(1, total),
+                        value=current,
+                    )
+                    message = f"Analyzing {label} ({current}/{total})..."
+                    self.status_var.set(message)
+                    self.footer_var.set(message)
+                elif kind == "scan":
                     self.scan_data = {item["id"]: item for item in payload}
                     self.last_scan_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
                     for item in payload:
                         record = self.results[item["id"]]
                         record["size"] = item["size"]
                         record["size_var"].set(human_size(item["size"]))
-                    self.metric_scan.set("Completed")
-                    self._log(f"Scan complete: {len(payload)} allowlisted categories inspected.")
+                    self.metric_scan.set(f"{len(payload)} scanned")
+                    self._log(f"Analysis complete: {len(payload)} selected cache categories inspected.")
                     self._set_busy(False, "Ready")
                     self._update_summary()
                 elif kind == "cleanup_result":
