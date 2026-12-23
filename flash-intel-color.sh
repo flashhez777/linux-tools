@@ -57,7 +57,7 @@ usage() {
 FLASH Intel Color Tuner — Linux Intel UHD / i915 / xe
 
 Commands:
-  install                         Install display helper, desktop UI, and protected kernel controls
+  install                         Install all FLASH dependencies, display UI, and protected kernel controls
   ui                              Open the IGCC-inspired desktop control center
   status [--backend auto|x11|kms]
   apply  [--backend auto|x11|kms]  Apply saved settings
@@ -92,10 +92,7 @@ Backends:
   kms         Direct libdrm DRM_IOCTL_MODE_SETGAMMA access. Usually requires
               DRM-master access; a running Wayland/X11 compositor normally owns it.
 
-The desktop UI adds XRandR display controls, connector-advertised color-space
-selection, MPV-only video profiles, physical panel backlight, Intel DRM telemetry,
-process engine/memory counters, and supported Xe frequency-limit requests. i915
-frequency telemetry remains read-only. The root-owned helper is installed at
+The desktop UI adds per-app 3D/game profiles, GPU-memory reporting, XRandR display/colour controls, ICC and DDC/CI, MPV video profiles, physical panel backlight, Intel DRM telemetry, process engine/memory counters, and supported Xe frequency-limit requests. i915 frequency telemetry remains read-only. The root-owned helper is installed at
 /usr/libexec/flash-intel-kernel-control. Global hue/saturation remain unavailable
 where the active driver/backend exposes no CTM or compositor color-management API.
 Wayland behavior depends on the compositor.
@@ -224,7 +221,7 @@ install_ui() {
   if ! cc -O2 -Wall -Wextra -Wpedantic \
       $(pkg-config --cflags xrandr x11) "$ctm_source_tmp" -o "$ctm_binary_tmp" \
       $(pkg-config --libs xrandr x11) -lm; then
-    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "The XRandR CTM helper did not compile. Hue and saturation controls cannot be installed."
   fi
