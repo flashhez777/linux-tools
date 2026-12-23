@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Read-only disk discovery and reversible user autostart management for FLASH."""
+# FLASH_KALI_MAINTENANCE_V1
 
 from __future__ import annotations
 
