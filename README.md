@@ -450,7 +450,8 @@ linux-tools/
 │   ├── test_thinkpad_battery_manager.py
 │   ├── test_kali_cache_cleaner.py
 │   ├── test_kali_cache_cleaner_service.py
-│   └── test_flash_cache_cleaner_gui.py
+│   ├── test_flash_cache_cleaner_gui.py
+│   └── test_flash_kali_maintenance.py
 │   ├── test_flash_audio_enhancement.py
 │   ├── test_intel_graphics_installer.py
 │   ├── test_flash_intel_color.py
