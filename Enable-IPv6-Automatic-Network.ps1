@@ -257,28 +257,20 @@ function Set-AdapterIPv6Configuration {
         throw "IPv6 binding is enabled, but Windows has not registered an IPv6 IP interface for '$adapterName'."
     }
 
-    if (-not (Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 DHCPv6' -Action {
+    $null = Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 DHCPv6' -Action {
         Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -Dhcp Enabled -ErrorAction Stop
-    })) {
-        $failedSettings.Add('DHCPv6')
     }
 
-    if (-not (Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 Router Discovery' -Action {
+    $null = Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 Router Discovery' -Action {
         Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -RouterDiscovery Enabled -ErrorAction Stop
-    })) {
-        $failedSettings.Add('Router Discovery')
     }
 
-    if (-not (Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 managed-address configuration' -Action {
+    $null = Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 managed-address configuration' -Action {
         Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -ManagedAddressConfiguration Enabled -ErrorAction Stop
-    })) {
-        $failedSettings.Add('ManagedAddressConfiguration')
     }
 
-    if (-not (Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 other-stateful configuration' -Action {
+    $null = Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 other-stateful configuration' -Action {
         Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -OtherStatefulConfiguration Enabled -ErrorAction Stop
-    })) {
-        $failedSettings.Add('OtherStatefulConfiguration')
     }
 
     Write-Log "Verifying IPv6 DHCPv6 and Router Discovery on '$adapterName'."
