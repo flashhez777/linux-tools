@@ -241,7 +241,7 @@ Open the graphical interface after installation:
 
 ## // OLED pitch-black dark mode
 
-FLASH OLED Dark Mode applies a **Windows-inspired OLED pitch-black appearance** to supported parts of Kali's desktop. Surfaces are pure black (`#000000`), text is high-contrast light grey/white, borders are restrained, and the accent is Windows blue (`#0078D4`). Controls and selections use a limited blue/graphite palette rather than large bright surfaces.
+FLASH OLED Dark Mode applies an **Elliot Alderson / Mr. Robot-inspired OLED pitch-black profile** to the appearance settings exposed by Kali's active desktop. Application surfaces remain pure black (`#000000`), with high-contrast light text, restrained graphite separators, teal accent (`#00A6A6`), deeper teal selection (`#003E46`) and a subtle mint cursor (`#5EEAD4`). It pairs these settings with a bundled 4K wallpaper whose base layer is pure black and whose teal glow, scanlines and circuit details are deliberately low-contrast. The design evokes the workstation's atmosphere without claiming to reproduce a fictional computer's exact configuration.
 
 Install and apply it as your normal desktop user (do **not** use `sudo`):
 
@@ -257,24 +257,24 @@ The installer manages these user-level appearance settings:
 
 | Area | Customization |
 |---|---|
-| GTK 2/3/4 applications | Pure-black surfaces, light text, blue selection/accent, minimal borders and consistent dark widgets |
+| GTK 2/3/4 applications | Pure-black surfaces, light text, teal accent/selection, graphite separators and consistent dark widgets |
 | Motion and cursor | Disables GTK toolkit animations and cursor blinking, and removes GTK CSS transitions/animations |
-| Xfce panel/taskbar | Pitch-black panel, transparent task buttons, restrained blue hover/active indicator |
-| GTK Task Manager/System Monitor | Black list/table surfaces and blue selected rows through GTK styling |
-| Mousepad (Kali/Xfce Notepad) | Dedicated GtkSourceView style: pure-black editor canvas, white text, blue cursor/selection, restrained syntax colors, line numbers and current-line marker |
-| Window decorations | Uses an already-installed dark Xfwm theme when one is found; otherwise leaves the current theme in place |
-| Fonts | Selects a Windows-like UI/monospace family only from fonts already installed; safe generic fallbacks are used |
-| Xfce Terminal | Pitch-black background, blue selection/cursor, Windows Terminal-inspired 16-color palette and selected monospace font |
+| Xfce panel/taskbar | Pitch-black panel, transparent task buttons, restrained teal hover/active marker; existing panel layout/plugins remain unchanged |
+| GTK Task Manager/System Monitor | Black list/table surfaces and deep-teal selected rows through GTK styling |
+| Mousepad (Kali/Xfce Notepad) | Dedicated GtkSourceView style: pure-black editor canvas, white text, mint cursor, teal selection, restrained syntax colors, line numbers and current-line marker |
+| Window decorations | Prefers already-installed Dust Blue / Kali-Dark / Adwaita-dark-compatible themes; otherwise leaves the current theme unchanged |
+| Fonts | Selects an installed Linux UI font and prefers Hack for monospace, with generic fallbacks; no fonts are installed |
+| Icons and cursor | Prefers already-installed RaveH2O / Papirus-Dark / Adwaita icon themes and an available light cursor theme; no theme packages are installed |\n| Xfce Terminal | Pitch-black background, teal selection/mint cursor, restrained teal/graphite 16-color palette and selected monospace font |
 | PowerShell | Adds a user-scoped PSReadLine color scheme and prompt when `pwsh` exists or a profile already exists |
-| GNOME/MATE | Requests dark mode and disables toolkit animations when the relevant settings are available |
+| GNOME/MATE appearance | Sets the wallpaper, black background colours, dark-compatible installed theme/icon/cursor choices and font preferences only when schemas and keys are available |
 
-For recent Xfce Terminal releases, settings are applied through the `xfce4-terminal` Xfconf channel. Legacy `terminalrc` preferences are also written for older releases. Xfconf values are backed up individually and are restored or removed according to their original state.
+The wallpaper is saved as `~/.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg`. On Xfce, the installer updates each already-existing monitor/workspace `last-image` and `image-style` property. On GNOME/MATE, it updates the supported background URI or filename, scaling mode and solid-black background colours. The SVG is validated before replacing the local copy. If the wallpaper cannot be retrieved or the current desktop exposes no compatible property, the existing background is left unchanged. Xfce/GNOME/MATE theme, icon, cursor, font and wallpaper values are backed up and restored individually. Xfce Terminal settings continue to use its Xfconf channel, with legacy `terminalrc` preferences for older releases.
 
 **Animation scope:** GTK's toolkit-wide animation preference is disabled through GTK settings/Xfce Xsettings; GNOME/MATE animation preferences are disabled when their schemas and keys exist. GTK CSS transitions and animations are set to none, and GTK cursor blinking is disabled. This covers toolkit-level effects, not animation implemented privately inside an application, browser page, Electron/Qt UI, video, or a desktop component with its own independent animation engine. Xfce compositing is deliberately left enabled so transparency, shadows, and normal rendering are not broken; this does not claim to suppress every Xfwm/compositor effect.
 
-Mousepad receives a dedicated `FLASH OLED Pitch Black` GtkSourceView style scheme rather than relying only on the application window theme. The installer writes the scheme to per-user GtkSourceView 3.0, 4 and 5 style directories and also stages it in the Mousepad Flatpak data directory when present. For a native installation, it selects the scheme through `org.xfce.mousepad.preferences.view color-scheme` when that GSettings key exists and enables line numbers/current-line highlighting when supported. A Flatpak build may keep its own GSettings database; in that case select **FLASH OLED Pitch Black** under Mousepad **Edit → Preferences → View → Color scheme**. The scheme XML files and original Mousepad color-scheme/view preferences are included in rollback; existing files with the same scheme filename are backed up first.
+Mousepad receives a dedicated `FLASH OLED Pitch Black` GtkSourceView style scheme using the same black/white/teal palette rather than relying only on the application window theme. The installer writes the scheme to per-user GtkSourceView 3.0, 4 and 5 style directories and also stages it in the Mousepad Flatpak data directory when present. For a native installation, it selects the scheme through `org.xfce.mousepad.preferences.view color-scheme` when that GSettings key exists and enables line numbers/current-line highlighting when supported. A Flatpak build may keep its own GSettings database; in that case select **FLASH OLED Pitch Black** under Mousepad **Edit → Preferences → View → Color scheme**. The scheme XML files and original Mousepad color-scheme/view preferences are included in rollback; existing files with the same scheme filename are backed up first.
 
-The installer does **not** install fonts, themes, packages, or PowerShell. It does not change panel geometry, panel position, plugins, shell startup files, system theme files, display drivers, compositor state, or system-wide configuration. It styles the existing taskbar rather than moving its icons or rebuilding the panel layout.
+The installer runs as the normal desktop user and does not use sudo, apt, install packages, download third-party theme packs, replace system theme files, change login/display managers, or modify drivers. It uses only appearance themes/icons/cursor assets that are already installed. It does not change panel geometry, panel position, plugins or compositor state. Toolkit and GTK CSS animations are disabled where supported, while Xfce compositing is deliberately preserved. Application-private animation engines, browsers, Qt/Electron themes, websites, login screens, boot screens and TTY consoles remain outside these desktop theme APIs.
 
 Original settings are backed up under `~/.local/state/flash-oled-dark-mode/original` (plus Xfconf and GSettings snapshots). The installer also creates `~/.config/autostart/flash-oled-dark-mode.desktop` and a user-owned launcher so the theme and reduced-motion preferences are reapplied at graphical login. No systemd service or root access is required. Existing installations are upgraded by adding backups only for newly-managed preferences; the original first-run snapshots are retained.
 
