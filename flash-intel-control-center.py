@@ -410,7 +410,7 @@ class ControlCenter(tk.Tk):
 
     def refresh_outputs(self) -> None:
         self.outputs = self.detect_outputs()
-        if self.page == "Display":
+        if self.page == "display":
             self.show_page("Display")
 
     def build_display_general(self, parent: tk.Widget) -> None:
@@ -948,7 +948,7 @@ class ControlCenter(tk.Tk):
             header, text="GPU telemetry and kernel controls", bg=BG, fg=TEXT,
             font=("Arial", 15, "bold"),
         ).pack(side="left")
-        self.action_button(header, "REFRESH", lambda: self.show_page("Performance")).pack(side="right")
+        self.action_button(header, "REFRESH", lambda: self.show_page("performance")).pack(side="right")
 
         if kernel_backend is None:
             self.label(
