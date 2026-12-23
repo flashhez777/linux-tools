@@ -14,6 +14,9 @@ MANIFEST="$STATE_DIR/manifest"
 GNOME_BACKUP="$STATE_DIR/gnome-color-scheme"
 GNOME_ANIM_BACKUP="$STATE_DIR/gnome-enable-animations"
 MATE_ANIM_BACKUP="$STATE_DIR/mate-enable-animations"
+MOUSEPAD_SCHEME_BACKUP="$STATE_DIR/mousepad-color-scheme"
+MOUSEPAD_LINES_BACKUP="$STATE_DIR/mousepad-line-numbers"
+MOUSEPAD_CURRENT_LINE_BACKUP="$STATE_DIR/mousepad-highlight-current-line"
 XFCONF_BACKUP="$STATE_DIR/xfconf-manifest"
 UI_FONT="Sans"
 MONO_FONT="Monospace"
@@ -87,7 +90,13 @@ target_files() {
     '.config/gtk-4.0/gtk.css' \
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
-    '.config/powershell/Microsoft.PowerShell_profile.ps1'
+    '.config/powershell/Microsoft.PowerShell_profile.ps1' \
+    '.local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
+    '.local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
+    '.local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-oled-pitch-black.xml'
 }
 
 create_backup() {
@@ -97,6 +106,9 @@ create_backup() {
     save_xfconf_backup
     save_gsettings_key org.gnome.desktop.interface enable-animations "$GNOME_ANIM_BACKUP"
     save_gsettings_key org.mate.interface gtk-enable-animations "$MATE_ANIM_BACKUP"
+    save_gsettings_key org.xfce.mousepad.preferences.view color-scheme "$MOUSEPAD_SCHEME_BACKUP"
+    save_gsettings_key org.xfce.mousepad.preferences.view show-line-numbers "$MOUSEPAD_LINES_BACKUP"
+    save_gsettings_key org.xfce.mousepad.preferences.view highlight-current-line "$MOUSEPAD_CURRENT_LINE_BACKUP"
     info "Original configuration backup already exists; preserving the first snapshot."
     return
   fi
@@ -130,6 +142,9 @@ create_backup() {
   fi
   save_gsettings_key org.gnome.desktop.interface enable-animations "$GNOME_ANIM_BACKUP"
   save_gsettings_key org.mate.interface gtk-enable-animations "$MATE_ANIM_BACKUP"
+  save_gsettings_key org.xfce.mousepad.preferences.view color-scheme "$MOUSEPAD_SCHEME_BACKUP"
+  save_gsettings_key org.xfce.mousepad.preferences.view show-line-numbers "$MOUSEPAD_LINES_BACKUP"
+  save_gsettings_key org.xfce.mousepad.preferences.view highlight-current-line "$MOUSEPAD_CURRENT_LINE_BACKUP"
   info "Saved original user settings in $STATE_DIR"
 }
 
@@ -535,6 +550,101 @@ write_xfce_terminal() {
   ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
 }
 
+write_mousepad_colorscheme() {
+  local xml
+  for directory in \
+    "$HOME/.local/share/gtksourceview-3.0/styles" \
+    "$HOME/.local/share/gtksourceview-4/styles" \
+    "$HOME/.local/share/gtksourceview-5/styles" \
+    "$HOME/.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles" \
+    "$HOME/.var/app/org.xfce.mousepad/data/gtksourceview-4/styles" \
+    "$HOME/.var/app/org.xfce.mousepad/data/gtksourceview-5/styles"; do
+    install -d -m 0700 "$directory"
+    xml="$directory/flash-oled-pitch-black.xml"
+    cat > "$xml" <<'MOUSEPAD'
+<?xml version="1.0" encoding="UTF-8"?>
+<style-scheme id="flash-oled-pitch-black" name="FLASH OLED Pitch Black" version="1.0">
+  <author>FLASH Linux Tools</author>
+  <_description>Pure-black editor canvas, clear white text, restrained blue accents, and readable syntax colors.</_description>
+  <color name="black" value="#000000"/>
+  <color name="white" value="#F2F5FA"/>
+  <color name="blue" value="#60A5FA"/>
+  <color name="cyan" value="#67E8F9"/>
+  <color name="green" value="#86EFAC"/>
+  <color name="yellow" value="#FDE68A"/>
+  <color name="purple" value="#C4B5FD"/>
+  <color name="muted" value="#718096"/>
+  <color name="line" value="#05080D"/>
+  <color name="selection" value="#004578"/>
+  <style name="text" foreground="white" background="black"/>
+  <style name="selection" foreground="#FFFFFF" background="selection"/>
+  <style name="cursor" foreground="#60CDFF"/>
+  <style name="current-line" background="line"/>
+  <style name="line-numbers" foreground="#526174" background="black"/>
+  <style name="current-line-number" foreground="#60CDFF" background="black" bold="true"/>
+  <style name="right-margin" foreground="#1D2938" background="black"/>
+  <style name="bracket-match" foreground="#FFFFFF" background="#123A5A" bold="true"/>
+  <style name="bracket-mismatch" foreground="#FFFFFF" background="#8B1E2D" bold="true"/>
+  <style name="search-match" foreground="#FFFFFF" background="#665000" bold="true"/>
+  <style name="def:comment" foreground="muted" italic="true"/>
+  <style name="def:doc-comment" foreground="#8A9AAF" italic="true"/>
+  <style name="def:doc-comment-element" foreground="cyan"/>
+  <style name="def:keyword" foreground="blue" bold="true"/>
+  <style name="def:statement" foreground="blue" bold="true"/>
+  <style name="def:type" foreground="cyan"/>
+  <style name="def:builtin" foreground="cyan"/>
+  <style name="def:constant" foreground="purple"/>
+  <style name="def:string" foreground="green"/>
+  <style name="def:special-char" foreground="yellow" bold="true"/>
+  <style name="def:decimal" foreground="yellow"/>
+  <style name="def:floating-point" foreground="yellow"/>
+  <style name="def:identifier" foreground="white"/>
+  <style name="def:function" foreground="#93C5FD"/>
+  <style name="def:operator" foreground="#A5B4C7"/>
+  <style name="def:preprocessor" foreground="#C084FC"/>
+  <style name="def:warning" foreground="#FBBF24" bold="true"/>
+  <style name="def:error" foreground="#F87171" bold="true"/>
+  <style name="xml:element-name" foreground="blue"/>
+  <style name="xml:attribute-name" foreground="cyan"/>
+  <style name="xml:attribute-value" foreground="green"/>
+  <style name="xml:tag" foreground="#A5B4C7"/>
+  <style name="xml:comment" foreground="muted" italic="true"/>
+  <style name="xml:entity" foreground="yellow"/>
+  <style name="sh:variable" foreground="cyan"/>
+  <style name="sh:keyword" foreground="blue" bold="true"/>
+  <style name="sh:string" foreground="green"/>
+  <style name="sh:comment" foreground="muted" italic="true"/>
+  <style name="python:decimal" foreground="yellow"/>
+  <style name="python:escape" foreground="yellow" bold="true"/>
+  <style name="python:module" foreground="cyan"/>
+</style-scheme>
+MOUSEPAD
+    chmod 0600 "$xml"
+  done
+
+  if command -v gsettings >/dev/null 2>&1 &&
+     gsettings list-schemas 2>/dev/null | grep -Fxq 'org.xfce.mousepad.preferences.view'; then
+    local schema='org.xfce.mousepad.preferences.view'
+    if gsettings list-keys "$schema" 2>/dev/null | grep -Fxq 'color-scheme'; then
+      gsettings set "$schema" color-scheme 'flash-oled-pitch-black' ||
+        warn "Could not select the FLASH Mousepad color scheme."
+    else
+      warn "Mousepad is installed, but its color-scheme preference is unavailable."
+    fi
+    if gsettings list-keys "$schema" 2>/dev/null | grep -Fxq 'show-line-numbers'; then
+      gsettings set "$schema" show-line-numbers true ||
+        warn "Could not enable Mousepad line numbers."
+    fi
+    if gsettings list-keys "$schema" 2>/dev/null | grep -Fxq 'highlight-current-line'; then
+      gsettings set "$schema" highlight-current-line true ||
+        warn "Could not enable Mousepad current-line highlighting."
+    fi
+    info "Mousepad editor canvas set to pure black with white text and blue accents."
+  else
+    warn "Mousepad GSettings schema is not installed; its OLED style file is staged for selection in Edit > Preferences > View."
+  fi
+}
+
 write_powershell_profile() {
   command -v pwsh >/dev/null 2>&1 || [[ -f "$HOME/.config/powershell/Microsoft.PowerShell_profile.ps1" ]] || return 0
   local profile="$HOME/.config/powershell/Microsoft.PowerShell_profile.ps1"
@@ -643,6 +753,7 @@ apply_theme() {
   write_gtk4_css
   write_gtk2_theme
   write_xfce_terminal
+  write_mousepad_colorscheme
   write_powershell_profile
   apply_xfce_appearance
   apply_gnome_dark_preference
@@ -686,6 +797,9 @@ restore_theme() {
   fi
   restore_gsettings_key org.gnome.desktop.interface enable-animations "$GNOME_ANIM_BACKUP"
   restore_gsettings_key org.mate.interface gtk-enable-animations "$MATE_ANIM_BACKUP"
+  restore_gsettings_key org.xfce.mousepad.preferences.view color-scheme "$MOUSEPAD_SCHEME_BACKUP"
+  restore_gsettings_key org.xfce.mousepad.preferences.view show-line-numbers "$MOUSEPAD_LINES_BACKUP"
+  restore_gsettings_key org.xfce.mousepad.preferences.view highlight-current-line "$MOUSEPAD_CURRENT_LINE_BACKUP"
   remove_autostart
   rm -rf -- "$STATE_DIR"
   info "Original user settings restored and automatic login apply disabled. Restart affected applications or log out and back in."
