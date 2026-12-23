@@ -3,14 +3,16 @@ Windows Registry Editor Version 5.00
 ; FLASH Windows Update enablement policy.
 ; Intended for Windows 10 and Windows 11 client editions.
 ;
-; This configures public Windows Update sources for quality, feature, driver
-; and other updates; enables Microsoft Update and supported optional updates;
-; removes update deferrals and target-release pins; and enables the current
-; Experimental Insider policy by default (former Canary/Dev channel).
+; This configures the public Windows Update baseline for quality, feature,
+; driver and other updates; enables Microsoft Update and supported optional
+; updates; and removes update deferrals and target-release pins.
 ;
-; Directly importing this file bypasses the helper's managed-device check,
-; Windows 10 channel fallback, channel selection and registry backup.
-; Prefer Enable-Windows-Update-Policies.bat.
+; This REG file deliberately does not enroll Insider preview channels.
+; Use Enable-Windows-Update-Policies.bat to select Experimental, Beta,
+; Release Preview or Public through the backed-up PowerShell engine.
+;
+; Directly importing this file bypasses the helper's managed-device check
+; and registry backup. Prefer Enable-Windows-Update-Policies.bat.
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate]
 "DoNotConnectToWindowsUpdateInternetLocations"=dword:00000000
@@ -20,9 +22,9 @@ Windows Registry Editor Version 5.00
 "AllowTemporaryEnterpriseFeatureControl"=dword:00000001
 "SetDisableUXWUAccess"=dword:00000000
 "SetDisablePauseUXAccess"=dword:00000000
-"ManagePreviewBuilds"=dword:00000002
-"ManagePreviewBuildsPolicyValue"=dword:00000002
-"BranchReadinessLevel"=dword:00000002
+"ManagePreviewBuilds"=dword:00000000
+"ManagePreviewBuildsPolicyValue"=-
+"BranchReadinessLevel"=-
 "SetPolicyDrivenUpdateSourceForQualityUpdates"=dword:00000000
 "SetPolicyDrivenUpdateSourceForFeatureUpdates"=dword:00000000
 "SetPolicyDrivenUpdateSourceForDriverUpdates"=dword:00000000
@@ -53,7 +55,7 @@ Windows Registry Editor Version 5.00
 "AllowMUUpdateService"=dword:00000001
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DataCollection]
-"AllowTelemetry"=dword:00000003
+"AllowTelemetry"=-
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\WindowsStore]
 "AutoDownload"=dword:00000004
