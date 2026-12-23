@@ -163,6 +163,11 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("/LimitAccess", self.script)
         self.assertIn("NetFx3SourcePath", self.readme)
 
+    def test_documents_windows_10_build_19044_dism_netfx3_recovery(self):
+        self.assertIn("Windows 10 version 21H2/build 19044", self.readme)
+        self.assertIn("NetFx3", self.readme)
+        self.assertIn("NetFx3SourcePath", self.readme)
+
     def test_netfx_source_path_is_quoted_across_both_relaunch_paths(self):
         self.assertIn("$quoteCharacter = [char]34", self.script)
         self.assertIn("$quotedScriptPath", self.script)
