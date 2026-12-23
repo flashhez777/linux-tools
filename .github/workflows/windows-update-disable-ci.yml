@@ -20,11 +20,15 @@ on:
       - "Restore-Windows-Update-Disable-Policies.bat"
       - "Restore-Windows-Update-Policies.bat"
       - "WindowsNoirTheme.ps1"
+      - "MrRobotDesktop.ps1"
+      - "MrRobotDesktop.bat"
+      - "MrRobot-Desktop-Assets.b64"
       - "WindowsUpdateDisablePolicyEngine.ps1"
       - "WindowsUpdatePolicyEngine.ps1"
       - "VAIN_OEM_Apply.reg"
       - "VAIN_OEM_Revert.reg"
       - "tests/test_windows_noir_theme.py"
+      - "tests/test_mr_robot_desktop.py"
       - "tests/test_windows_update_component_audit.py"
       - "tests/test_windows_update_disable.py"
       - "tests/test_windows_update_enable.py"
@@ -49,11 +53,15 @@ on:
       - "Restore-Windows-Update-Disable-Policies.bat"
       - "Restore-Windows-Update-Policies.bat"
       - "WindowsNoirTheme.ps1"
+      - "MrRobotDesktop.ps1"
+      - "MrRobotDesktop.bat"
+      - "MrRobot-Desktop-Assets.b64"
       - "WindowsUpdateDisablePolicyEngine.ps1"
       - "WindowsUpdatePolicyEngine.ps1"
       - "VAIN_OEM_Apply.reg"
       - "VAIN_OEM_Revert.reg"
       - "tests/test_windows_noir_theme.py"
+      - "tests/test_mr_robot_desktop.py"
       - "tests/test_windows_update_component_audit.py"
       - "tests/test_windows_update_disable.py"
       - "tests/test_windows_update_enable.py"
@@ -87,6 +95,7 @@ jobs:
             "Audit-Windows-Update-Components.ps1",
             "Disable-Windows-Telemetry.ps1",
             "WindowsNoirTheme.ps1",
+            "MrRobotDesktop.ps1",
             "WindowsUpdateDisablePolicyEngine.ps1",
             "WindowsUpdatePolicyEngine.ps1"
           )
@@ -115,6 +124,10 @@ jobs:
         shell: powershell
         run: |
           powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\WindowsNoirTheme.ps1 -ValidateOnly
+
+      - name: Validate Mr. Robot desktop customization without changing settings
+        shell: cmd
+        run: call .\MrRobotDesktop.bat --validate
 
       - name: Run Windows tools contract tests
         shell: powershell
