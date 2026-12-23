@@ -1049,17 +1049,17 @@ try {
     Write-Host ('FLASH log saved to: ' + $logPath) -ForegroundColor DarkGray
     if ($script:Warnings.Count -gt 0) { Write-Host ('Warnings: ' + [string]$script:Warnings.Count) -ForegroundColor Yellow }
     if ($script:Failures.Count -gt 0) {
-        Write-Host ('Failed operations: ' + [string]$script:Failures.Count) -ForegroundColor Red
-        foreach ($failure in $script:Failures) { Write-Host ('  - ' + [string]$failure) -ForegroundColor Red }
+        Write-Host ('Failed operations: ' + $script:Failures.Count) -ForegroundColor Red
+        foreach ($failure in $script:Failures) { Write-Host ('  - ' + $failure) -ForegroundColor Red }
         Wait-ForFailureAcknowledgement
         exit 1
     }
-    Write-Host '[FLASH] Setup tasks completed. Verify the desired defaults in Windows Settings.' -ForegroundColor Green
+    Write-Host 'Setup tasks completed. Verify the desired defaults in Windows Settings.' -ForegroundColor Green
     exit 0
 }
 catch {
-    Add-Failure ('Unexpected installer failure in main workflow: ' + [string]$_.Exception.Message)
-    if ($_.ScriptStackTrace) { Write-Host ('Stack: ' + [string]$_.ScriptStackTrace) -ForegroundColor DarkGray }
+    Add-Failure ('Unexpected installer failure in main workflow: ' + $_.Exception.Message)
+    if ($_.ScriptStackTrace) { Write-Host ('Stack: ' + $_.ScriptStackTrace) -ForegroundColor DarkGray }
     if ($logPath) { Write-Host ('See log: ' + $logPath) -ForegroundColor DarkGray }
     Wait-ForFailureAcknowledgement
     exit 1
