@@ -257,7 +257,7 @@ function Start-ElevatedRelaunch {
     $childArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath))
     if ($SkipLegacyDirectX) { $childArguments += '-SkipLegacyDirectX' }
     if ($SkipDefaultAppsSettings) { $childArguments += '-SkipDefaultAppsSettings' }
-    if (-not [string]::IsNullOrWhiteSpace($NetFx3SourcePath)) { $childArguments += @('-NetFx3SourcePath', ('"{0}"' -f $NetFx3SourcePath)) }
+    if (-not [string]::IsNullOrWhiteSpace($NetFx3SourcePath)) { $childArguments += @('-NetFx3SourcePath', ('"' + $NetFx3SourcePath + '"')) }
     Write-Host '[FLASH] Requesting administrator permission...' -ForegroundColor Cyan
     $child = Invoke-CheckedProcess -FilePath $powerShellExe -ArgumentList $childArguments -ProcessName 'Elevated FLASH media installer' -RunAsAdministrator
     if ($null -eq $child) {
@@ -901,7 +901,7 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
         $hostArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath))
         if ($SkipLegacyDirectX) { $hostArguments += '-SkipLegacyDirectX' }
         if ($SkipDefaultAppsSettings) { $hostArguments += '-SkipDefaultAppsSettings' }
-        if (-not [string]::IsNullOrWhiteSpace($NetFx3SourcePath)) { $hostArguments += @('-NetFx3SourcePath', ('"{0}"' -f $NetFx3SourcePath)) }
+        if (-not [string]::IsNullOrWhiteSpace($NetFx3SourcePath)) { $hostArguments += @('-NetFx3SourcePath', ('"' + $NetFx3SourcePath + '"')) }
         if ($WhatIfPreference) { $hostArguments += '-WhatIf' }
         $hostProcess = Invoke-CheckedProcess -FilePath $windowsPowerShell -ArgumentList $hostArguments -ProcessName 'Windows PowerShell 5.1 servicing host'
         if ($null -eq $hostProcess) {
