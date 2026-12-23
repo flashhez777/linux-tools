@@ -932,7 +932,7 @@ try {
     Write-Host '============================================================' -ForegroundColor Cyan
     Write-Host ' FLASH WINDOWS LEGACY MEDIA + DIRECTX SETUP' -ForegroundColor Cyan
     Write-Host '============================================================' -ForegroundColor Cyan
-    Write-Host ("[FLASH] Log: {0}" -f $logPath) -ForegroundColor DarkGray
+    Write-Host ('FLASH installer log: ' + $logPath) -ForegroundColor DarkGray
     $windowsVersion = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
     $editionId = [string]$windowsVersion.EditionID
     $windowsBuild = [int]$windowsVersion.CurrentBuild
