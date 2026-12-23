@@ -25,6 +25,7 @@ STATE_FILE = BASE / "original-state.json"
 RUN_DIR = Path("/run/flash-performance-tuner")
 LIMITS_FILE = RUN_DIR / "limits.env"
 SYS_CPUFREQ_ROOT = Path("/sys/devices/system/cpu/cpufreq")
+SYSCTL_SWAPPINESS = Path("/proc/sys/vm/swappiness")
 STOP = False
 
 
@@ -82,7 +83,10 @@ def memory_info() -> dict[str, int]:
     values: dict[str, int] = {}
     try:
         for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
-            match = re.match(r"^(MemTotal|MemAvailable):\s+(\d+)\s+kB", line)
+            match = re.match(
+                r"^(MemTotal|MemAvailable|SwapTotal|SwapFree):\\s+(\\d+)\\s+kB",
+                line,
+            )
             if match:
                 values[match.group(1)] = int(match.group(2))
     except OSError:
@@ -93,7 +97,136 @@ def memory_info() -> dict[str, int]:
         "total_kib": total,
         "available_kib": available,
         "used_percent": round((1 - available / total) * 100, 1) if total else 0,
+        "swap_total_kib": values.get("SwapTotal", 0),
+        "swap_free_kib": values.get("SwapFree", 0),
     }
+
+
+def parse_proc_swaps(content: str) -> dict[str, Any]:
+    """Classify active swap devices from /proc/swaps without changing them."""
+    zram_priorities: list[int] = []
+    disk_priorities: list[int] = []
+    zram_names: list[str] = []
+    disk_names: list[str] = []
+    for line in content.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 5:
+            continue
+        name, _kind, size, used, priority = fields[:5]
+        try:
+            int(size)
+            int(used)
+            priority_value = int(priority)
+        except ValueError:
+            continue
+        if re.search(r"(?:^|/)zram\\d+$", name):
+            zram_names.append(name)
+            zram_priorities.append(priority_value)
+        else:
+            disk_names.append(name)
+            disk_priorities.append(priority_value)
+
+    if zram_names and disk_names:
+        kind = "mixed"
+    elif zram_names:
+        kind = "zram"
+    elif disk_names:
+        kind = "disk"
+    else:
+        kind = "none"
+
+    zram_priority = max(zram_priorities) if zram_priorities else None
+    disk_priority = max(disk_priorities) if disk_priorities else None
+    return {
+        "active": kind != "none",
+        "kind": kind,
+        "zram_devices": zram_names,
+        "disk_devices": disk_names,
+        "zram_priority": zram_priority,
+        "disk_priority": disk_priority,
+        "zram_preferred": bool(
+            zram_priority is not None
+            and disk_priority is not None
+            and zram_priority > disk_priority
+        ),
+    }
+
+
+def detect_swap() -> dict[str, Any]:
+    """Read active swap and zswap state; never runs swapon or swapoff."""
+    swap = parse_proc_swaps(read_text(Path("/proc/swaps")))
+    memory = memory_info()
+    swap["total_kib"] = memory["swap_total_kib"]
+    swap["free_kib"] = memory["swap_free_kib"]
+    swap["used_kib"] = max(0, swap["total_kib"] - swap["free_kib"])
+    zswap_enabled = read_text(
+        Path("/sys/module/zswap/parameters/enabled")
+    ).lower() in ("y", "1")
+    swap["zswap_enabled"] = zswap_enabled
+    swap["zram_compression"] = {}
+    for device in swap["zram_devices"]:
+        name = Path(device).name
+        root = Path("/sys/block") / name
+        disksize = read_text(root / "disksize")
+        comp_algorithm = read_text(root / "comp_algorithm")
+        if disksize.isdigit() or comp_algorithm:
+            swap["zram_compression"][name] = {
+                "disksize_bytes": int(disksize) if disksize.isdigit() else None,
+                "algorithm": comp_algorithm,
+            }
+    return swap
+
+
+def choose_swappiness(
+    swap_kind: str,
+    available_percent: float,
+    temperature: float | None = None,
+    zram_preferred: bool = False,
+    zswap_enabled: bool = False,
+) -> int | None:
+    """Choose a conservative 0..200 VM swappiness target for active swap."""
+    if swap_kind not in ("zram", "disk", "mixed"):
+        return None
+    available = max(0.0, min(100.0, float(available_percent)))
+    hot = temperature is not None and temperature >= 85.0
+
+    # zram is compressed memory and often has lower I/O cost than disk swap.
+    # A mixed setup only gets the zram profile when its kernel priority is higher.
+    zram_first = swap_kind == "zram" or (
+        swap_kind == "mixed" and zram_preferred
+    )
+    if zram_first:
+        if hot:
+            return 80
+        if available >= 45:
+            return 80
+        if available >= 25:
+            return 100
+        if available >= 12:
+            return 120
+        return 140
+
+    # Disk-backed swap is deliberately kept more conservative. zswap can
+    # soften writes, but it does not turn the backing device into pure RAM.
+    if zswap_enabled:
+        if hot:
+            return 40 if available >= 25 else 60
+        if available >= 45:
+            return 50
+        if available >= 20:
+            return 70
+        if available >= 10:
+            return 80
+        return 90
+    if hot:
+        return 30 if available >= 25 else 50
+    if available >= 45:
+        return 40
+    if available >= 25:
+        return 50
+    if available >= 12:
+        return 60
+    return 80
 
 
 def calculate_parallel_jobs(
@@ -333,7 +466,11 @@ def snapshot_settings(force: bool = False) -> dict[str, Any]:
             return json.loads(STATE_FILE.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             pass
-    state: dict[str, Any] = {"policies": {}, "manager": manager_state()}
+    state: dict[str, Any] = {
+        "policies": {},
+        "manager": manager_state(),
+        "swappiness": read_text(SYSCTL_SWAPPINESS),
+    }
     for policy in policy_dirs():
         state["policies"][str(policy)] = {
             "governor": read_text(policy / "scaling_governor"),
@@ -382,14 +519,24 @@ def restore_settings() -> list[str]:
                 target = policy / filename
                 if value and target.exists() and write_text(target, value):
                     messages.append(f"Restored {policy.name} {key}: {value}")
+    original_swappiness = state.get("swappiness", "")
+    if str(original_swappiness).isdigit() and SYSCTL_SWAPPINESS.exists():
+        if write_text(SYSCTL_SWAPPINESS, str(original_swappiness)):
+            messages.append(f"Restored vm.swappiness: {original_swappiness}")
     try:
         STATE_FILE.unlink()
     except OSError:
         pass
-    return messages or ["No restorable CPU policy settings were exposed."]
+    return messages or ["No restorable CPU, power-profile, or swap settings were exposed."]
 
 
-def write_limits(cpu_threads: int, available_kib: int, gpu: dict[str, Any]) -> int:
+def write_limits(
+    cpu_threads: int,
+    available_kib: int,
+    gpu: dict[str, Any],
+    swap: dict[str, Any] | None = None,
+    target_swappiness: int | None = None,
+) -> int:
     # Under high dedicated-VRAM pressure, leave one additional slot free for
     # GPU-heavy applications. This is a conservative scheduling hint only.
     jobs = calculate_parallel_jobs(
@@ -397,11 +544,15 @@ def write_limits(cpu_threads: int, available_kib: int, gpu: dict[str, Any]) -> i
     )
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     total_gib = available_kib / 1024 / 1024
+    swap = swap or {}
     lines = [
         f"FLASH_CPU_THREADS={max(1, cpu_threads)}",
         f"FLASH_PARALLEL_JOBS={jobs}",
         f"FLASH_RAM_AVAILABLE_GIB={total_gib:.2f}",
         f"FLASH_GPU_MEMORY_PRESSURE={1 if gpu.get('pressure') else 0}",
+        f"FLASH_SWAP_ACTIVE={1 if swap.get('active') else 0}",
+        f"FLASH_SWAP_KIND={swap.get('kind', 'none')}",
+        f"FLASH_SWAPPINESS_TARGET={target_swappiness if target_swappiness is not None else -1}",
         f"MAKEFLAGS=-j{jobs}",
         f"OMP_NUM_THREADS={jobs}",
         f"OPENBLAS_NUM_THREADS={jobs}",
@@ -417,6 +568,16 @@ def write_limits(cpu_threads: int, available_kib: int, gpu: dict[str, Any]) -> i
 def collect_status() -> dict[str, Any]:
     memory = memory_info()
     gpu = detect_gpu_memory()
+    swap = detect_swap()
+    current_swappiness = read_text(SYSCTL_SWAPPINESS)
+    available_percent = (
+        memory["available_kib"] / memory["total_kib"] * 100
+        if memory["total_kib"] else 0.0
+    )
+    target_swappiness = choose_swappiness(
+        swap["kind"], available_percent, temperature_celsius(),
+        bool(swap.get("zram_preferred")), bool(swap.get("zswap_enabled")),
+    )
     policies = []
     for policy in policy_dirs():
         policies.append({
@@ -433,6 +594,12 @@ def collect_status() -> dict[str, Any]:
         "temperature_c": temperature_celsius(),
         "memory": memory,
         "gpu_memory": gpu,
+        "swap": swap,
+        "swappiness": {
+            "current": int(current_swappiness) if current_swappiness.isdigit() else None,
+            "target": target_swappiness,
+            "kernel_interface": str(SYSCTL_SWAPPINESS),
+        },
         "policies": policies,
         "manager": manager_state(),
         "recommended_parallel_jobs": calculate_parallel_jobs(
@@ -455,8 +622,10 @@ def apply_tuning() -> dict[str, Any]:
     manager = status["manager"]
     messages: list[str] = []
 
+    target_swappiness = status["swappiness"]["target"]
     jobs = write_limits(
-        status["cpu_threads_online"], memory["available_kib"], status["gpu_memory"]
+        status["cpu_threads_online"], memory["available_kib"],
+        status["gpu_memory"], status["swap"], target_swappiness,
     )
 
     if manager == "tlp":
@@ -495,6 +664,25 @@ def apply_tuning() -> dict[str, Any]:
             if changed else "No writable CPUFreq governor interface found; telemetry and thread limits updated."
         )
 
+    if target_swappiness is not None:
+        current_swappiness = read_text(SYSCTL_SWAPPINESS)
+        if current_swappiness != str(target_swappiness):
+            if write_text(SYSCTL_SWAPPINESS, str(target_swappiness)):
+                messages.append(
+                    f"vm.swappiness adjusted from {current_swappiness or 'unknown'} "
+                    f"to {target_swappiness} for {status['swap']['kind']} swap."
+                )
+            else:
+                messages.append("Swap detected, but vm.swappiness is not writable; existing swap configuration was left unchanged.")
+        else:
+            messages.append(
+                f"vm.swappiness already optimal at {target_swappiness} for {status['swap']['kind']} swap."
+            )
+    else:
+        messages.append(
+            "No active swap device detected; swap configuration and vm.swappiness were left unchanged."
+        )
+
     if temp is not None and temp >= 85:
         messages.append(f"Thermal safeguard active ({temp:.1f} C): conservative CPU policy selected.")
     if low_memory:
@@ -519,7 +707,7 @@ def run_daemon(interval: int) -> int:
     if os.geteuid() != 0:
         log("The daemon must run as root. Start it through systemd.")
         return 1
-    snapshot_settings(force=True)
+    snapshot_settings()
     signal.signal(signal.SIGTERM, signal_handler)
     signal.signal(signal.SIGINT, signal_handler)
     log(f"Adaptive tuner {VERSION} started; polling every {interval}s.")
@@ -535,6 +723,9 @@ def run_daemon(interval: int) -> int:
                 log(
                     f"power={status['power_source']} cpu_threads={cpu} "
                     f"governor={governor} RAM_available={ram:.2f}GiB "
+                    f"swap={status['swap']['kind']} "
+                    f"swappiness={status['swappiness']['current']}"
+                    f"->{status['swappiness']['target']} "
                     f"build_jobs={status['recommended_parallel_jobs']}"
                 )
             except Exception as exc:
