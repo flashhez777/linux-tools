@@ -121,7 +121,7 @@ extend_file_backup_manifest() {
       cp -a -- "$source" "$backup"
       printf 'PRESENT|%s\n' "$relative" >> "$MANIFEST"
     else
-      printf 'ABSENT|%s\\n' "$relative" >> "$MANIFEST"
+      printf 'ABSENT|%s\n' "$relative" >> "$MANIFEST"
     fi
   done < <(target_files)
 }
