@@ -132,7 +132,11 @@ if store.exists():
             entries[(bits[0], bits[1])] = (bits[2], bits[3])
 
 key = (channel, prop)
-if "--reset" in args or "-r" in args:
+if "-l" in args or "--list" in args:
+    for (entry_channel, entry_prop) in sorted(entries):
+        if entry_channel == channel:
+            print(entry_prop)
+elif "--reset" in args or "-r" in args:
     entries.pop(key, None)
 elif "--set" in args or "-s" in args:
     value = option("--set", "-s")
@@ -152,6 +156,17 @@ if "--reset" in args or "-r" in args or "--set" in args or "-s" in args:
     ), encoding="utf-8")
 """, encoding="utf-8")
             fake_xfconf.chmod(0o755)
+            fake_curl = fake_bin / "curl"
+            fake_curl.write_text("""#!/usr/bin/env python3
+import sys
+from pathlib import Path
+args = sys.argv[1:]
+if "-o" not in args:
+    sys.exit(2)
+target = Path(args[args.index("-o") + 1])
+target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160"><title>FLASH Elliot OLED</title></svg>', encoding="utf-8")
+""", encoding="utf-8")
+            fake_curl.chmod(0o755)
             fake_gsettings = fake_bin / "gsettings"
             fake_gsettings.write_text("""#!/usr/bin/env python3
 import os
@@ -161,8 +176,10 @@ from pathlib import Path
 args = sys.argv[1:]
 store = Path(os.environ["HOME"]) / "gsettings-set.log"
 schemas = {
-    "org.gnome.desktop.interface": ["color-scheme", "enable-animations"],
-    "org.mate.interface": ["gtk-enable-animations"],
+    "org.gnome.desktop.interface": ["color-scheme", "enable-animations", "gtk-theme", "icon-theme", "cursor-theme", "font-name", "monospace-font-name"],
+    "org.gnome.desktop.background": ["picture-uri", "picture-uri-dark", "picture-options", "primary-color", "secondary-color", "color-shading-type"],
+    "org.mate.interface": ["gtk-enable-animations", "gtk-theme", "icon-theme", "cursor-theme", "font-name", "monospace-font-name"],
+    "org.mate.background": ["picture-filename", "picture-options", "primary-color", "secondary-color", "color-shading-type"],
     "org.xfce.mousepad.preferences.view": [
         "color-scheme", "show-line-numbers", "highlight-current-line"
     ],
@@ -189,6 +206,12 @@ else:
     sys.exit(2)
 """, encoding="utf-8")
             fake_gsettings.chmod(0o755)
+            xfconf_store = home / "xfconf-state"
+            xfconf_store.write_text(
+                "xfce4-desktop\\t/backdrop/screen0/monitor0/workspace0/last-image\\tstring\\t/home/original-wallpaper.svg\\n"
+                "xfce4-desktop\\t/backdrop/screen0/monitor0/workspace0/image-style\\tint\\t4\\n",
+                encoding="utf-8",
+            )
             env = os.environ.copy()
             env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
                         "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE",
@@ -211,7 +234,9 @@ else:
             terminal_config = (home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8")
             self.assertIn("ColorBackground=#000000", terminal_config)
             self.assertIn("FontName=", terminal_config)
-            xfconf_store = home / "xfconf-state"
+            wallpaper = home / ".local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg"
+            self.assertTrue(wallpaper.is_file())
+            self.assertIn("FLASH Elliot OLED", wallpaper.read_text(encoding="utf-8"))
             xfconf_entries = xfconf_store.read_text(encoding="utf-8").splitlines()
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/color-background" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/font-name" in line for line in xfconf_entries))
@@ -219,12 +244,16 @@ else:
             xfconf_rows = [line.split("\t") for line in xfconf_entries]
             self.assertIn(["xsettings", "/Gtk/EnableAnimations", "bool", "false"], xfconf_rows)
             self.assertIn(["xsettings", "/Gtk/CursorBlink", "bool", "false"], xfconf_rows)
+            self.assertTrue(any(row[0] == "xfce4-desktop" and row[1].endswith("/last-image") and wallpaper.as_posix() in row[3] for row in xfconf_rows))
+            self.assertTrue(any(row[0] == "xfce4-desktop" and row[1].endswith("/image-style") and row[3] == "5" for row in xfconf_rows))
             gtk_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
             self.assertIn("transition-property: none", gtk_css)
             self.assertIn("animation-name: none", gtk_css)
             gsettings_log = (home / "gsettings-set.log").read_text(encoding="utf-8")
             gsettings_rows = [line.split("\t") for line in gsettings_log.splitlines()]
             self.assertIn(["org.gnome.desktop.interface", "color-scheme", "prefer-dark"], gsettings_rows)
+            self.assertTrue(any(row[0] == "org.gnome.desktop.background" and row[1] == "picture-uri-dark" for row in gsettings_rows))
+            self.assertTrue(any(row[0] == "org.mate.background" and row[1] == "picture-filename" for row in gsettings_rows))
             self.assertIn(["org.gnome.desktop.interface", "enable-animations", "false"], gsettings_rows)
             self.assertIn(["org.mate.interface", "gtk-enable-animations", "false"], gsettings_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "flash-oled-pitch-black"], gsettings_rows)
@@ -262,7 +291,10 @@ else:
             self.assertEqual((home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8"), original_settings)
             self.assertEqual((home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8"), original_terminal)
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
-            self.assertEqual(xfconf_store.read_text(encoding="utf-8"), "")
+            restored_xfconf = xfconf_store.read_text(encoding="utf-8")
+            self.assertIn("/home/original-wallpaper.svg", restored_xfconf)
+            self.assertIn("\\tint\\t4", restored_xfconf)
+            self.assertFalse(wallpaper.exists())
             restored_gsettings = (home / "gsettings-set.log").read_text(encoding="utf-8")
             restored_rows = [line.split("\t") for line in restored_gsettings.splitlines()]
             self.assertIn(["org.gnome.desktop.interface", "color-scheme", "'prefer-light'"], restored_rows)
