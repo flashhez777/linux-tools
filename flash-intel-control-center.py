@@ -1081,7 +1081,8 @@ class ControlCenter(tk.Tk):
         if ddc_controls is None or self.ddc_display_number is None:
             messagebox.showwarning(APP_NAME, "Scan and select a DDC/CI-capable external monitor first.")
             return
-        applied = []
+        applied: list[int] = []
+        errors: list[str] = []
         for feature, variable in self.ddc_value_vars.items():
             value = int(variable.get())
             try:
@@ -1089,17 +1090,42 @@ class ControlCenter(tk.Tk):
                     self.ddc_display_number, feature, value, self.ddc_detected_values
                 )
             except ValueError as exc:
-                messagebox.showerror("DDC/CI value rejected", str(exc))
-                return
+                errors.append(str(exc))
+                break
             result = run(command, timeout=20)
             if result.returncode != 0:
-                messagebox.showerror(
-                    "DDC/CI update failed",
-                    (result.stderr or result.stdout or "The monitor rejected the VCP write.").strip(),
+                errors.append(
+                    (result.stderr or result.stdout or "The monitor rejected the VCP write.").strip()
                 )
-                return
-            applied.append(ddc_controls.SUPPORTED_VCP[feature])
-        messagebox.showinfo("DDC/CI settings", "Applied monitor controls: " + ", ".join(applied))
+                break
+            applied.append(feature)
+
+        if errors:
+            rollback_errors: list[str] = []
+            for feature in reversed(applied):
+                previous = int(self.ddc_detected_values[feature]["current"])
+                try:
+                    command = ddc_controls.build_setvcp_command(
+                        self.ddc_display_number, feature, previous, self.ddc_detected_values
+                    )
+                except ValueError as exc:
+                    rollback_errors.append(f"{ddc_controls.SUPPORTED_VCP[feature]}: {exc}")
+                    continue
+                rollback = run(command, timeout=20)
+                if rollback.returncode != 0:
+                    rollback_errors.append(
+                        f"{ddc_controls.SUPPORTED_VCP[feature]}: "
+                        f"{(rollback.stderr or rollback.stdout).strip()}"
+                    )
+            detail = "Monitor writes were rolled back." if not rollback_errors else (
+                "Some rollback operations failed: " + "; ".join(rollback_errors)
+            )
+            messagebox.showerror("DDC/CI update failed", errors[0] + "\\n\\n" + detail)
+            self.scan_ddc_monitors()
+            return
+
+        applied_names = [ddc_controls.SUPPORTED_VCP[feature] for feature in applied]
+        messagebox.showinfo("DDC/CI settings", "Applied monitor controls: " + ", ".join(applied_names))
         self.scan_ddc_monitors()
 
     def build_display_color(self, parent: tk.Widget) -> None:
@@ -1425,6 +1451,14 @@ class ControlCenter(tk.Tk):
         if result.returncode != 0:
             messagebox.showerror("Connector property update failed", (result.stderr or result.stdout).strip())
             return
+        verify = self.randr_property_info(output, property_name)
+        if verify is None or str(verify.get("current", "")).strip() != value:
+            rollback = run(["xrandr", "--output", output, "--set", property_name, previous_value], timeout=15)
+            messagebox.showerror(
+                "Connector property verification failed",
+                f"The display server did not report the requested value. Previous value rollback: {'success' if rollback.returncode == 0 else 'failed'}.",
+            )
+            return
 
         dialog = tk.Toplevel(self)
         dialog.title("Confirm connector setting")
@@ -1480,6 +1514,7 @@ class ControlCenter(tk.Tk):
         buttons.pack(anchor="e", side="bottom", padx=18, pady=18)
         self.action_button(buttons, "REVERT", rollback).pack(side="left", padx=5)
         self.action_button(buttons, "KEEP", keep, primary=True).pack(side="left", padx=5)
+        dialog.protocol("WM_DELETE_WINDOW", rollback)
         state["after"] = dialog.after(1000, tick)
 
     def build_global_settings(self, parent: tk.Widget) -> None:
