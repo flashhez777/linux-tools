@@ -86,6 +86,24 @@ class CacheCleanerCoreTests(unittest.TestCase):
                 [(1, 2, "Thumbnail previews"), (2, 2, "Font cache")],
             )
 
+    def test_native_du_backend_measures_apparent_size_without_python_fallback(self):
+        import shutil
+        from unittest.mock import patch
+
+        if shutil.which("du") is None:
+            self.skipTest("GNU du is not installed")
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            cache = home / ".cache" / "thumbnails"
+            cache.mkdir(parents=True)
+            (cache / "thumb.bin").write_bytes(b"1234567")
+
+            with patch.object(core, "_directory_size", side_effect=AssertionError("Python fallback used")):
+                result = core.scan_targets(home=home, target_ids=["thumbnails"])
+
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0]["size"], 7)
+
     def test_scan_targets_rejects_unknown_category_ids(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(ValueError):
