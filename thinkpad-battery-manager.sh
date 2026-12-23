@@ -133,7 +133,7 @@ for battery_path in "${BATTERY_PATHS[@]}"; do
     fi
 done
 
-(${#SUPPORTED_BATTERIES[@]} > 0) || {
+((${#SUPPORTED_BATTERIES[@]} > 0)) || {
     printf '\n'
     warn "No supported ThinkPad battery threshold interface was found."
     command -v tlp-stat >/dev/null 2>&1 && tlp-stat -b || true
@@ -152,7 +152,7 @@ for service in \
         CONFLICTS+=("$service")
     fi
 done
-if (${#CONFLICTS[@]} > 0)); then
+if ((${#CONFLICTS[@]} > 0)); then
     warn "Other power-management services are active: ${CONFLICTS[*]}"
     warn "TLP and these services may overwrite overlapping power settings. They have been left untouched. Review the conflict before relying on TLP's power tuning."
 fi
