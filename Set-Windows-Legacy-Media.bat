@@ -258,10 +258,8 @@ if /i "!EDITION:~-1!"=="N" set "IS_N_EDITION=1"
 if "!IS_N_EDITION!"=="1" (
     call :InstallMediaFeaturePack
     if errorlevel 1 (
-        if "!RESTART_REQUIRED!"=="0" (
-            call :Fail "The Windows N-edition Media Feature Pack could not be installed."
-            exit /b 1
-        )
+        call :Fail "The Windows N-edition Media Feature Pack could not be installed."
+        exit /b 1
     )
 )
 
@@ -274,9 +272,10 @@ if not errorlevel 1 (
 )
 
 if "!WMP_READY!"=="0" (
-    if "!IS_N_EDITION!"=="1" if "!RESTART_REQUIRED!"=="1" (
+    if "!IS_N_EDITION!"=="1" if "!MEDIA_PACK_RESTART!"=="1" (
         call :Warn "The Media Feature Pack needs a restart. Windows Media Player Legacy will be checked again after restarting."
         set "WMP_READY=1"
+        set "WMP_RESTART=1"
     )
 )
 if "!WMP_READY!"=="0" (
@@ -307,6 +306,7 @@ if not defined FOUND_CAPABILITY (
 call :EnableCapability "!FOUND_CAPABILITY!" "Windows Media Feature Pack"
 if errorlevel 1 exit /b 1
 set "MEDIA_PACK_READY=1"
+if "!CAPABILITY_PENDING!"=="1" set "MEDIA_PACK_RESTART=1"
 exit /b 0
 
 :InstallWmpCapability
@@ -319,6 +319,7 @@ if not defined FOUND_CAPABILITY (
 call :EnableCapability "!FOUND_CAPABILITY!" "Windows Media Player Legacy"
 if errorlevel 1 exit /b 1
 set "WMP_READY=1"
+if "!CAPABILITY_PENDING!"=="1" set "WMP_RESTART=1"
 exit /b 0
 
 :DiscoverCapability
@@ -335,6 +336,7 @@ if not defined FOUND_CAPABILITY set "FOUND_CAPABILITY=%~2"
 exit /b 0
 
 :EnableCapability
+set "CAPABILITY_PENDING=0"
 call :GetCapabilityState "%~1"
 if /i "!CAPABILITY_STATE!"=="Installed" (
     call :Log "%~2 is already installed."
@@ -343,13 +345,15 @@ if /i "!CAPABILITY_STATE!"=="Installed" (
 if /i "!CAPABILITY_STATE!"=="Install Pending" (
     call :Warn "%~2 installation is already pending a restart."
     set "RESTART_REQUIRED=1"
+    set "CAPABILITY_PENDING=1"
     exit /b 0
 )
 call :Log "Installing capability %~1."
 "%DISM%" /Online /English /Add-Capability /CapabilityName:"%~1" /NoRestart /LogPath:"%DISM_LOG%"
 set "DISM_RC=!ERRORLEVEL!"
-if "!DISM_RC!"=="3010" set "RESTART_REQUIRED=1"
-if "!DISM_RC!"=="1641" set "RESTART_REQUIRED=1"
+if "!DISM_RC!"=="3010" set "CAPABILITY_PENDING=1"
+if "!DISM_RC!"=="1641" set "CAPABILITY_PENDING=1"
+if "!CAPABILITY_PENDING!"=="1" set "RESTART_REQUIRED=1"
 if not "!DISM_RC!"=="0" if not "!DISM_RC!"=="3010" if not "!DISM_RC!"=="1641" (
     call :Warn "DISM capability installation failed with exit code !DISM_RC!."
     exit /b 1
@@ -358,9 +362,10 @@ call :GetCapabilityState "%~1"
 if /i "!CAPABILITY_STATE!"=="Installed" exit /b 0
 if /i "!CAPABILITY_STATE!"=="Install Pending" (
     set "RESTART_REQUIRED=1"
+    set "CAPABILITY_PENDING=1"
     exit /b 0
 )
-if "!RESTART_REQUIRED!"=="1" exit /b 0
+if "!CAPABILITY_PENDING!"=="1" exit /b 0
 call :Warn "Windows did not confirm the requested capability as installed."
 exit /b 1
 
@@ -389,6 +394,7 @@ del "%TEMP_QUERY%" >nul 2>&1
 exit /b 0
 
 :EnableFeature
+set "FEATURE_PENDING=0"
 call :GetFeatureState "%~1"
 if /i "!FEATURE_STATE!"=="Enabled" (
     call :Log "%~1 is already enabled."
@@ -397,11 +403,10 @@ if /i "!FEATURE_STATE!"=="Enabled" (
 if /i "!FEATURE_STATE!"=="Enable Pending" (
     call :Warn "%~1 is already pending a restart."
     set "RESTART_REQUIRED=1"
+    set "FEATURE_PENDING=1"
     exit /b 0
 )
-if /i "!FEATURE_STATE!"=="UNKNOWN" (
-    call :Warn "Windows did not report optional feature %~1."
-)
+if /i "!FEATURE_STATE!"=="UNKNOWN" call :Warn "Windows did not report optional feature %~1."
 call :Log "Enabling Windows feature %~1."
 set "USE_NETFX_SOURCE=0"
 if /i "%~1"=="NetFx3" if defined NETFX_SOURCE_PATH set "USE_NETFX_SOURCE=1"
@@ -415,8 +420,9 @@ if "!USE_NETFX_SOURCE!"=="1" (
     "%DISM%" /Online /English /Enable-Feature /FeatureName:"%~1" /All /NoRestart /LogPath:"%DISM_LOG%"
 )
 set "DISM_RC=!ERRORLEVEL!"
-if "!DISM_RC!"=="3010" set "RESTART_REQUIRED=1"
-if "!DISM_RC!"=="1641" set "RESTART_REQUIRED=1"
+if "!DISM_RC!"=="3010" set "FEATURE_PENDING=1"
+if "!DISM_RC!"=="1641" set "FEATURE_PENDING=1"
+if "!FEATURE_PENDING!"=="1" set "RESTART_REQUIRED=1"
 if not "!DISM_RC!"=="0" if not "!DISM_RC!"=="3010" if not "!DISM_RC!"=="1641" (
     call :Warn "DISM could not enable %~1. Exit code: !DISM_RC!."
     exit /b 1
@@ -425,9 +431,10 @@ call :GetFeatureState "%~1"
 if /i "!FEATURE_STATE!"=="Enabled" exit /b 0
 if /i "!FEATURE_STATE!"=="Enable Pending" (
     set "RESTART_REQUIRED=1"
+    set "FEATURE_PENDING=1"
     exit /b 0
 )
-if "!RESTART_REQUIRED!"=="1" exit /b 0
+if "!FEATURE_PENDING!"=="1" exit /b 0
 call :Warn "Windows did not confirm feature %~1 as enabled."
 exit /b 1
 
@@ -676,8 +683,8 @@ if "!POLICY_SUPPORTED!"=="1" (
     call :Warn "This Windows edition does not support the documented machine-wide default-associations policy. Existing users should select defaults in Settings."
     start "" "ms-settings:defaultapps"
 )
-if "!PHOTO_USER!"=="1" if "!PHOTO_MACHINE!"=="0" start "" "ms-settings:defaultapps"
-if "!WMP_USER!"=="1" if "!WMP_MACHINE!"=="0" start "" "ms-settings:defaultapps"
+if "!PHOTO_USER!"=="1" start "" "ms-settings:defaultapps"
+if "!WMP_USER!"=="1" start "" "ms-settings:defaultapps"
 exit /b 0
 
 :AppendAssociation
