@@ -295,7 +295,8 @@ function Set-RegistryValue {
     $key = $null
     try {
         $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
-        $key = $baseKey.CreateSubKey($subKey, $true)
+        $key = $baseKey.OpenSubKey($subKey, $true)
+        if ($null -eq $key) { $key = $baseKey.CreateSubKey($subKey, $true) }
         if ($null -eq $key) {
             throw ("Windows did not grant write access to registry key: {0}" -f $Path)
         }
@@ -582,6 +583,48 @@ function Get-VideoAssociationMap {
     }
     return $associations
 }
+function Register-WindowsPhotoViewerForScope {
+    param(
+        [Parameter(Mandatory = $true)][ValidateSet('Machine', 'CurrentUser')][string]$Scope,
+        [Parameter(Mandatory = $true)][string]$PhotoViewerDll
+    )
+    $registryRoot = if ($Scope -eq 'Machine') { 'HKLM:\SOFTWARE' } else { 'HKCU:\Software' }
+    # Current-user fallback writes ProgIDs to HKCU:\Software\Classes, which participates in the merged HKCR view.
+    $capabilitiesPath = Join-Path $registryRoot 'Microsoft\Windows Photo Viewer\Capabilities'
+    $associationsPath = Join-Path $capabilitiesPath 'FileAssociations'
+    $registeredApplicationsPath = Join-Path $registryRoot 'RegisteredApplications'
+    $classesRoot = Join-Path $registryRoot 'Classes'
+    $rundll32 = Join-Path $env:WINDIR 'System32\rundll32.exe'
+    $openCommand = '"{0}" "{1}", ImageView_Fullscreen "%1"' -f $rundll32, $PhotoViewerDll
+    $imageAssociations = Get-ImageAssociationMap
+
+    Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationName' -Value 'Windows Photo Viewer'
+    Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationDescription' -Value 'View and print pictures using Windows Photo Viewer.'
+    Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationIcon' -Value ('"{0}",-1' -f $PhotoViewerDll)
+
+    foreach ($extension in $imageAssociations.Keys) {
+        $progId = [string]$imageAssociations[$extension]
+        Set-RegistryString -Path $associationsPath -Name $extension -Value $progId
+        $progIdPath = Join-Path $classesRoot $progId
+        Set-RegistryDefaultString -Path $progIdPath -Value 'Windows Photo Viewer image'
+        Set-RegistryDword -Path $progIdPath -Name 'ImageOptionFlags' -Value 1
+        Set-RegistryString -Path $progIdPath -Name 'FriendlyTypeName' -Value 'Windows Photo Viewer image'
+        Set-RegistryDefaultString -Path (Join-Path $progIdPath 'DefaultIcon') -Value ('"{0}",-1' -f $PhotoViewerDll)
+        Set-RegistryDefaultString -Path (Join-Path $progIdPath 'shell\open\command') -Value $openCommand
+        Set-RegistryString -Path (Join-Path $progIdPath 'shell\open\DropTarget') -Name 'Clsid' -Value '{FFE2A43C-56B9-4bf5-9A79-CC6D4285608A}'
+    }
+
+    Set-RegistryString -Path $registeredApplicationsPath -Name 'Windows Photo Viewer' -Value 'Software\Microsoft\Windows Photo Viewer\Capabilities'
+    $applicationPath = Join-Path $classesRoot 'Applications\photoviewer.dll'
+    $applicationOpenPath = Join-Path $applicationPath 'shell\open'
+    Set-RegistryString -Path $applicationOpenPath -Name 'MuiVerb' -Value 'Windows Photo Viewer'
+    Set-RegistryDefaultString -Path (Join-Path $applicationOpenPath 'command') -Value $openCommand
+    Set-RegistryString -Path (Join-Path $applicationOpenPath 'DropTarget') -Name 'Clsid' -Value '{FFE2A43C-56B9-4bf5-9A79-CC6D4285608A}'
+    $supportedTypesPath = Join-Path $applicationPath 'SupportedTypes'
+    foreach ($extension in $imageAssociations.Keys) {
+        Set-RegistryString -Path $supportedTypesPath -Name $extension -Value ''
+    }
+}
 function Register-WindowsPhotoViewer {
     Write-Section 'Registering Windows Photo Viewer'
     $candidateDlls = @()
@@ -594,48 +637,63 @@ function Register-WindowsPhotoViewer {
         return $false
     }
 
-    $imageAssociations = Get-ImageAssociationMap
-    $capabilitiesPath = 'HKLM:\SOFTWARE\Microsoft\Windows Photo Viewer\Capabilities'
-    $associationsPath = Join-Path $capabilitiesPath 'FileAssociations'
-    $registeredApplicationsPath = 'HKLM:\SOFTWARE\RegisteredApplications'
-    $classesRoot = 'HKLM:\SOFTWARE\Classes'
-    $rundll32 = Join-Path $env:WINDIR 'System32\rundll32.exe'
-    $openCommand = '"{0}" "{1}", ImageView_Fullscreen "%1"' -f $rundll32, $photoViewerDll
     try {
-        Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationName' -Value 'Windows Photo Viewer'
-        Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationDescription' -Value 'View and print pictures using Windows Photo Viewer.'
-        Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationIcon' -Value ('"{0}",-1' -f $photoViewerDll)
-
-        foreach ($extension in $imageAssociations.Keys) {
-            $progId = [string]$imageAssociations[$extension]
-            Set-RegistryString -Path $associationsPath -Name $extension -Value $progId
-
-            $progIdPath = Join-Path $classesRoot $progId
-            Set-RegistryDefaultString -Path $progIdPath -Value 'Windows Photo Viewer image'
-            Set-RegistryDword -Path $progIdPath -Name 'ImageOptionFlags' -Value 1
-            Set-RegistryString -Path $progIdPath -Name 'FriendlyTypeName' -Value 'Windows Photo Viewer image'
-            Set-RegistryDefaultString -Path (Join-Path $progIdPath 'DefaultIcon') -Value ('"{0}",-1' -f $photoViewerDll)
-            Set-RegistryDefaultString -Path (Join-Path $progIdPath 'shell\open\command') -Value $openCommand
-            Set-RegistryString -Path (Join-Path $progIdPath 'shell\open\DropTarget') -Name 'Clsid' -Value '{FFE2A43C-56B9-4bf5-9A79-CC6D4285608A}'
-        }
-
-        Set-RegistryString -Path $registeredApplicationsPath -Name 'Windows Photo Viewer' -Value 'Software\Microsoft\Windows Photo Viewer\Capabilities'
-        $applicationPath = Join-Path $classesRoot 'Applications\photoviewer.dll'
-        $applicationOpenPath = Join-Path $applicationPath 'shell\open'
-        Set-RegistryString -Path $applicationOpenPath -Name 'MuiVerb' -Value 'Windows Photo Viewer'
-        Set-RegistryDefaultString -Path (Join-Path $applicationOpenPath 'command') -Value $openCommand
-        Set-RegistryString -Path (Join-Path $applicationOpenPath 'DropTarget') -Name 'Clsid' -Value '{FFE2A43C-56B9-4bf5-9A79-CC6D4285608A}'
-        $supportedTypesPath = Join-Path $applicationPath 'SupportedTypes'
-        foreach ($extension in $imageAssociations.Keys) {
-            Set-RegistryString -Path $supportedTypesPath -Name $extension -Value ''
-        }
-
-        Write-Host ("[FLASH] Registered Windows Photo Viewer for {0} native image extensions." -f $imageAssociations.Count) -ForegroundColor Green
+        Register-WindowsPhotoViewerForScope -Scope Machine -PhotoViewerDll $photoViewerDll
+        $script:PhotoViewerRegistryScope = 'Machine'
+        Write-Host '[FLASH] Windows Photo Viewer registered machine-wide.' -ForegroundColor Green
         return $true
     }
     catch {
-        Add-WarningMessage ("Windows Photo Viewer registration failed: {0}" -f $_.Exception.Message)
+        if (-not (Test-IsRegistryAccessDenied -ErrorRecord $_)) {
+            Add-WarningMessage ("Windows Photo Viewer machine registration failed: {0}" -f $_.Exception.Message)
+            return $false
+        }
+        Add-WarningMessage 'Windows denied writes to a machine-wide Photo Viewer registry key. Retrying for the current user.'
+    }
+
+    try {
+        Register-WindowsPhotoViewerForScope -Scope CurrentUser -PhotoViewerDll $photoViewerDll
+        $script:PhotoViewerRegistryScope = 'CurrentUser'
+        Write-Host '[FLASH] Windows Photo Viewer registered for the current user. Select it in Default Apps if needed.' -ForegroundColor Green
+        return $true
+    }
+    catch {
+        Add-WarningMessage ("Windows Photo Viewer current-user registration failed: {0}" -f $_.Exception.Message)
         return $false
+    }
+}
+function Register-WindowsMediaPlayerForScope {
+    param(
+        [Parameter(Mandatory = $true)][ValidateSet('Machine', 'CurrentUser')][string]$Scope,
+        [Parameter(Mandatory = $true)][string]$PlayerExecutable
+    )
+    $registryRoot = if ($Scope -eq 'Machine') { 'HKLM:\SOFTWARE' } else { 'HKCU:\Software' }
+    # Current-user fallback writes ProgIDs to HKCU:\Software\Classes, which participates in the merged HKCR view.
+    $capabilitiesPath = Join-Path $registryRoot 'FLASH\WindowsMediaPlayerLegacy\Capabilities'
+    $associationsPath = Join-Path $capabilitiesPath 'FileAssociations'
+    $registeredApplicationsPath = Join-Path $registryRoot 'RegisteredApplications'
+    $classesRoot = Join-Path $registryRoot 'Classes'
+    $openCommand = '"{0}" "%L"' -f $PlayerExecutable
+    $videoAssociations = Get-VideoAssociationMap
+
+    Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationName' -Value 'Windows Media Player Legacy'
+    Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationDescription' -Value 'Play supported video files using Windows Media Player Legacy.'
+    Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationIcon' -Value ('"{0}",0' -f $PlayerExecutable)
+    Set-RegistryString -Path $registeredApplicationsPath -Name 'Windows Media Player Legacy' -Value 'Software\FLASH\WindowsMediaPlayerLegacy\Capabilities'
+
+    $applicationPath = Join-Path $classesRoot 'Applications\wmplayer.exe'
+    Set-RegistryString -Path $applicationPath -Name 'FriendlyAppName' -Value 'Windows Media Player Legacy'
+    $supportedTypesPath = Join-Path $applicationPath 'SupportedTypes'
+    foreach ($extension in $videoAssociations.Keys) {
+        $progId = [string]$videoAssociations[$extension]
+        Set-RegistryString -Path $associationsPath -Name $extension -Value $progId
+        Set-RegistryString -Path $supportedTypesPath -Name $extension -Value ''
+        $progIdPath = Join-Path $classesRoot $progId
+        Set-RegistryDefaultString -Path $progIdPath -Value 'Windows Media Player Legacy video'
+        Set-RegistryString -Path $progIdPath -Name 'FriendlyTypeName' -Value 'Windows Media Player Legacy video'
+        Set-RegistryString -Path $progIdPath -Name 'Application' -Value 'wmplayer.exe'
+        Set-RegistryDefaultString -Path (Join-Path $progIdPath 'DefaultIcon') -Value ('"{0}",0' -f $PlayerExecutable)
+        Set-RegistryDefaultString -Path (Join-Path $progIdPath 'shell\open\command') -Value $openCommand
     }
 }
 function Register-WindowsMediaPlayerLegacy {
@@ -655,38 +713,28 @@ function Register-WindowsMediaPlayerLegacy {
         return $false
     }
 
-    $videoAssociations = Get-VideoAssociationMap
-    $capabilitiesPath = 'HKLM:\SOFTWARE\FLASH\WindowsMediaPlayerLegacy\Capabilities'
-    $associationsPath = Join-Path $capabilitiesPath 'FileAssociations'
-    $registeredApplicationsPath = 'HKLM:\SOFTWARE\RegisteredApplications'
-    $classesRoot = 'HKLM:\SOFTWARE\Classes'
-    $openCommand = '"{0}" "%L"' -f $playerExe
     try {
-        Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationName' -Value 'Windows Media Player Legacy'
-        Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationDescription' -Value 'Play supported video files using Windows Media Player Legacy.'
-        Set-RegistryString -Path $capabilitiesPath -Name 'ApplicationIcon' -Value ('"{0}",0' -f $playerExe)
-        Set-RegistryString -Path $registeredApplicationsPath -Name 'Windows Media Player Legacy' -Value 'Software\FLASH\WindowsMediaPlayerLegacy\Capabilities'
-
-        $applicationPath = Join-Path $classesRoot 'Applications\wmplayer.exe'
-        Set-RegistryString -Path $applicationPath -Name 'FriendlyAppName' -Value 'Windows Media Player Legacy'
-        $supportedTypesPath = Join-Path $applicationPath 'SupportedTypes'
-        foreach ($extension in $videoAssociations.Keys) {
-            $progId = [string]$videoAssociations[$extension]
-            Set-RegistryString -Path $associationsPath -Name $extension -Value $progId
-            Set-RegistryString -Path $supportedTypesPath -Name $extension -Value ''
-
-            $progIdPath = Join-Path $classesRoot $progId
-            Set-RegistryDefaultString -Path $progIdPath -Value 'Windows Media Player Legacy video'
-            Set-RegistryString -Path $progIdPath -Name 'FriendlyTypeName' -Value 'Windows Media Player Legacy video'
-            Set-RegistryString -Path $progIdPath -Name 'Application' -Value 'wmplayer.exe'
-            Set-RegistryDefaultString -Path (Join-Path $progIdPath 'DefaultIcon') -Value ('"{0}",0' -f $playerExe)
-            Set-RegistryDefaultString -Path (Join-Path $progIdPath 'shell\open\command') -Value $openCommand
-        }
-        Write-Host ("[FLASH] Registered Windows Media Player Legacy for {0} video/playlist extensions." -f $videoAssociations.Count) -ForegroundColor Green
+        Register-WindowsMediaPlayerForScope -Scope Machine -PlayerExecutable $playerExe
+        $script:MediaPlayerRegistryScope = 'Machine'
+        Write-Host '[FLASH] Windows Media Player Legacy registered machine-wide.' -ForegroundColor Green
         return $true
     }
     catch {
-        Add-WarningMessage ("Windows Media Player Legacy registration failed: {0}" -f $_.Exception.Message)
+        if (-not (Test-IsRegistryAccessDenied -ErrorRecord $_)) {
+            Add-WarningMessage ("Windows Media Player Legacy machine registration failed: {0}" -f $_.Exception.Message)
+            return $false
+        }
+        Add-WarningMessage 'Windows denied writes to a machine-wide Media Player registry key. Retrying for the current user.'
+    }
+
+    try {
+        Register-WindowsMediaPlayerForScope -Scope CurrentUser -PlayerExecutable $playerExe
+        $script:MediaPlayerRegistryScope = 'CurrentUser'
+        Write-Host '[FLASH] Windows Media Player Legacy registered for the current user. Select it in Default Apps if needed.' -ForegroundColor Green
+        return $true
+    }
+    catch {
+        Add-WarningMessage ("Windows Media Player Legacy current-user registration failed: {0}" -f $_.Exception.Message)
         return $false
     }
 }
