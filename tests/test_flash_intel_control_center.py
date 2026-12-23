@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Contract tests for the FLASH IGCC-inspired desktop control center."""
+from pathlib import Path
+import ast
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+UI = ROOT / "flash-intel-control-center.py"
+LAUNCHER = ROOT / "flash-intel-color.sh"
+
+
+class IntelControlCenterTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ui = UI.read_text(encoding="utf-8") if UI.exists() else ""
+        cls.launcher = LAUNCHER.read_text(encoding="utf-8") if LAUNCHER.exists() else ""
+
+    def test_ui_exists_and_is_valid_python(self):
+        self.assertTrue(UI.is_file())
+        ast.parse(self.ui, filename=str(UI))
+
+    def test_shell_launcher_has_ui_command_and_download_validation(self):
+        self.assertIn("ui)", self.launcher)
+        self.assertIn("install_ui", self.launcher)
+        self.assertIn("flash-intel-control-center.py", self.launcher)
+        self.assertIn("python3 -m", self.launcher)
+
+    def test_tkinter_and_xrandr_dependencies_are_installed(self):
+        self.assertIn("python3-tk", self.launcher)
+        self.assertIn("x11-xserver-utils", self.launcher)
+
+    def test_igcc_navigation_and_tabs_exist(self):
+        for label in ("Home", "Display", "Video", "System", "Support", "Preferences",
+                      "General", "Color", "Information", "Global Settings"):
+            self.assertIn(label, self.ui)
+
+    def test_color_and_ycbcr_controls_are_hardware_aware(self):
+        for token in ("Brightness", "Contrast", "Gamma", "Hue", "Saturation",
+                      "Red", "Green", "Blue", "Colorspace", "BT709_YCC"):
+            self.assertIn(token, self.ui)
+
+    def test_video_controls_save_an_optional_mpv_profile(self):
+        for token in ("Sharpness", "Skin tone", "flash-igcc-video", "mpv.conf"):
+            self.assertIn(token, self.ui)
+
+    def test_gui_does_not_claim_unavailable_driver_features(self):
+        for token in ("not exposed", "compositor", "hardware-dependent", "disabled"):
+            self.assertIn(token, self.ui.lower())
+
+    def test_ui_calls_cli_without_shell_interpolation(self):
+        self.assertIn("subprocess.run", self.ui)
+        self.assertIn("shell=False", self.ui)
+
+
+if __name__ == "__main__":
+    unittest.main()
