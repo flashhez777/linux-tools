@@ -3,14 +3,16 @@
 
 from __future__ import annotations
 
+import json
 import os
+from datetime import datetime
 from pathlib import Path
 import queue
 import shutil
 import subprocess
 import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 import flash_kali_cache_cleaner_core as core
 
@@ -26,6 +28,11 @@ ACCENT = "#21b6a8"
 ACCENT_DARK = "#167d78"
 WARNING = "#e2b45a"
 BROWSER_PROCESSES = core.BROWSER_PROCESSES
+
+
+PROFILE_OPTIONS = core.PROFILE_OPTIONS
+PROFILE_CHOICES = PROFILE_OPTIONS + ("Custom selection",)
+
 
 
 def human_size(value: int) -> str:
@@ -84,7 +91,12 @@ class FlashCacheCleanerApp:
         self.root.configure(bg=BG)
 
         self.results = {}
+        self.scan_data = {}
         self.vars = {}
+        self.category_rows = {}
+        self.category_groups = {}
+        self.last_cleanup = []
+        self.last_scan_at = None
         self.queue = queue.Queue()
         self.busy = False
         self.apt_var = tk.BooleanVar(value=False)
@@ -165,11 +177,19 @@ class FlashCacheCleanerApp:
 
         toolbar = tk.Frame(main, bg=BG)
         toolbar.pack(fill="x", pady=(0, 10))
-        self._button(toolbar, "Recommended", self.select_recommended).pack(side="left")
-        self._button(toolbar, "Select all", self.select_all).pack(side="left", padx=(7, 0))
-        self._button(toolbar, "Analyze", self.analyze).pack(side="right")
+        self.profile_var = tk.StringVar(value="Recommended")
+        self.profile_box = ttk.Combobox(
+            toolbar, textvariable=self.profile_var, values=PROFILE_CHOICES,
+            state="readonly", width=23,
+        )
+        self.profile_box.pack(side="left")
+        self.profile_box.bind("<<ComboboxSelected>>", self.apply_profile)
+        self._button(toolbar, "Clear selection", self.select_none).pack(side="left", padx=(7, 0))
+        self._button(toolbar, "Export report", self.export_report).pack(side="right")
+        self._button(toolbar, "Preview", self.preview_selected).pack(side="right", padx=(0, 7))
+        self._button(toolbar, "Analyze", self.analyze).pack(side="right", padx=(0, 7))
         self.clean_button = ttk.Button(toolbar, text="Clean selected", style="Accent.TButton", command=self.clean_selected)
-        self.clean_button.pack(side="right", padx=(0, 8))
+        self.clean_button.pack(side="right", padx=(0, 7))
 
         content = tk.Frame(main, bg=BG)
         content.pack(fill="both", expand=True)
@@ -179,7 +199,13 @@ class FlashCacheCleanerApp:
         list_header = tk.Frame(list_panel, bg=PANEL)
         list_header.pack(fill="x", padx=14, pady=(13, 8))
         tk.Label(list_header, text="CLEANING CATEGORIES", bg=PANEL, fg=ACCENT, font=("Sans", 9, "bold")).pack(anchor="w")
-        tk.Label(list_header, text="Select only the cache types you want to clear.", bg=PANEL, fg=MUTED, font=("Sans", 8)).pack(anchor="w", pady=(3, 0))
+        tk.Label(list_header, text="Search, filter, inspect, and choose cache types.", bg=PANEL, fg=MUTED, font=("Sans", 8)).pack(anchor="w", pady=(3, 6))
+        search_row = tk.Frame(list_header, bg=PANEL)
+        search_row.pack(fill="x")
+        self.search_var = tk.StringVar()
+        self.search_var.trace_add("write", self._filter_categories)
+        ttk.Entry(search_row, textvariable=self.search_var).pack(side="left", fill="x", expand=True)
+        self._button(search_row, "Reset", lambda: self.search_var.set("")).pack(side="left", padx=(6, 0))
 
         canvas_wrap = tk.Frame(list_panel, bg=PANEL)
         canvas_wrap.pack(fill="both", expand=True, padx=(8, 3), pady=(0, 8))
@@ -245,27 +271,65 @@ class FlashCacheCleanerApp:
         for target in core.CACHE_TARGETS:
             groups.setdefault(target["group"], []).append(target)
 
-        for group_name, targets in groups.items():
+        self.category_frame.grid_columnconfigure(0, weight=1)
+        for group_index, (group_name, targets) in enumerate(groups.items()):
             group = ttk.LabelFrame(self.category_frame, text=group_name, padding=(9, 8))
-            group.pack(fill="x", padx=8, pady=(4, 6))
-            for target in targets:
-                row = tk.Frame(group, bg=PANEL)
-                row.pack(fill="x", pady=3)
+            group.grid(row=group_index, column=0, sticky="ew", padx=8, pady=(4, 6))
+            group.grid_columnconfigure(0, weight=1)
+            self.category_groups[group_name] = (group, group_index)
+
+            for row_index, target in enumerate(targets):
+                item_box = tk.Frame(group, bg=PANEL)
+                item_box.grid(row=row_index, column=0, sticky="ew", pady=3)
+                item_box.grid_columnconfigure(0, weight=1)
+                row = tk.Frame(item_box, bg=PANEL)
+                row.pack(fill="x")
                 variable = tk.BooleanVar(value=target["default"])
                 self.vars[target["id"]] = variable
                 check = tk.Checkbutton(
                     row,
                     text=target["label"],
                     variable=variable,
-                    command=self._update_summary,
+                    command=self._mark_custom_selection,
                     bg=PANEL, fg=FG, activebackground=PANEL, activeforeground=FG,
                     selectcolor=SIDEBAR, anchor="w", font=("Sans", 9, "bold"),
                 )
                 check.pack(side="left", fill="x", expand=True)
                 size_var = tk.StringVar(value="—")
-                self.results[target["id"]] = {"size": 0, "size_var": size_var, "description": target["description"]}
-                tk.Label(row, textvariable=size_var, bg=PANEL, fg=ACCENT, font=("Sans", 8, "bold"), width=10, anchor="e").pack(side="right")
-                tk.Label(group, text=target["description"], bg=PANEL, fg=MUTED, font=("Sans", 8), anchor="w", wraplength=600, justify="left").pack(fill="x", padx=(25, 4), pady=(0, 2))
+                self.results[target["id"]] = {
+                    "size": 0,
+                    "size_var": size_var,
+                    "description": target["description"],
+                }
+                tk.Label(
+                    row, textvariable=size_var, bg=PANEL, fg=ACCENT,
+                    font=("Sans", 8, "bold"), width=10, anchor="e",
+                ).pack(side="right")
+                tk.Label(
+                    item_box, text=target["description"], bg=PANEL, fg=MUTED,
+                    font=("Sans", 8), anchor="w", wraplength=600, justify="left",
+                ).pack(fill="x", padx=(25, 4), pady=(0, 2))
+                searchable = " ".join((
+                    target["id"], target["label"], target["group"], target["description"]
+                )).casefold()
+                self.category_rows[target["id"]] = (item_box, group, searchable)
+
+    def _filter_categories(self, *_args) -> None:
+        query = self.search_var.get().strip().casefold()
+        visible_groups = set()
+        for row, group, searchable in self.category_rows.values():
+            if not query or query in searchable:
+                row.grid()
+                visible_groups.add(group)
+            else:
+                row.grid_remove()
+
+        for group, _row_index in self.category_groups.values():
+            if group in visible_groups:
+                group.grid()
+            else:
+                group.grid_remove()
+        self._update_scroll_region()
 
     def _update_scroll_region(self, _event=None) -> None:
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
@@ -320,15 +384,162 @@ class FlashCacheCleanerApp:
         return total
 
     def select_recommended(self) -> None:
+        self.profile_var.set("Recommended")
         for target in core.CACHE_TARGETS:
             self.vars[target["id"]].set(bool(target["default"]))
         self.apt_var.set(False)
         self._update_summary()
 
     def select_all(self) -> None:
+        self.profile_var.set("All user caches")
         for variable in self.vars.values():
             variable.set(True)
         self._update_summary()
+
+    def select_none(self) -> None:
+        self.profile_var.set("Custom selection")
+        for variable in self.vars.values():
+            variable.set(False)
+        self.apt_var.set(False)
+        self._update_summary()
+
+    def apply_profile(self, _event=None) -> None:
+        if self.profile_var.get() == "Custom selection":
+            return
+        try:
+            selected = set(core.target_ids_for_profile(self.profile_var.get()))
+        except ValueError as exc:
+            messagebox.showerror("FLASH Cache Cleaner", str(exc), parent=self.root)
+            return
+        for target_id, variable in self.vars.items():
+            variable.set(target_id in selected)
+        # APT is deliberately never part of a preset; it remains a separate opt-in.
+        self.apt_var.set(False)
+        self._update_summary()
+        self._log(f"Applied profile: {self.profile_var.get()} ({len(selected)} categories).")
+
+    def _mark_custom_selection(self) -> None:
+        self.profile_var.set("Custom selection")
+        self._update_summary()
+
+    def _selected_ids(self) -> list:
+        return [key for key, variable in self.vars.items() if variable.get()]
+
+    def _show_text_window(self, title: str, content: str) -> None:
+        window = tk.Toplevel(self.root)
+        window.title(title)
+        window.geometry("760x560")
+        window.configure(bg=BG)
+        text_frame = tk.Frame(window, bg=BG)
+        text_frame.pack(fill="both", expand=True, padx=12, pady=12)
+        text_box = tk.Text(
+            text_frame, bg="#141b23", fg=FG, insertbackground=FG,
+            wrap="word", relief="flat", font=("Monospace", 9), padx=12, pady=12,
+        )
+        scroll = ttk.Scrollbar(text_frame, orient="vertical", command=text_box.yview)
+        text_box.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        text_box.pack(side="left", fill="both", expand=True)
+        text_box.insert("1.0", content)
+        text_box.configure(state="disabled")
+        ttk.Button(window, text="Close", command=window.destroy).pack(anchor="e", padx=12, pady=(0, 12))
+
+    def preview_selected(self) -> None:
+        selected = self._selected_ids()
+        apt_selected = bool(self.apt_var.get())
+        if not selected and not apt_selected:
+            messagebox.showinfo("Nothing selected", "Choose a profile or select at least one cache category.", parent=self.root)
+            return
+
+        scan_by_id = self.scan_data
+        lines = [
+            "FLASH CACHE CLEANER — CLEANUP PREVIEW",
+            "=" * 58,
+            "This is a read-only preview. Nothing will be deleted from this window.",
+            "",
+        ]
+        estimate = 0
+        for target in core.CACHE_TARGETS:
+            if target["id"] not in selected:
+                continue
+            scanned = scan_by_id.get(target["id"], {})
+            size = int(scanned.get("size", 0))
+            estimate += size
+            lines.append(f"[SELECTED] {target['label']} — {human_size(size)}")
+            lines.append(f"  {target['description']}")
+            found = set(scanned.get("found_paths", ()))
+            for relative in target["paths"]:
+                state = "present" if relative in found else "not found / not scanned"
+                lines.append(f"  - {relative} ({state})")
+            if target["id"] == "browser":
+                active = core.find_running_browsers()
+                if "process-check-unavailable" in active:
+                    lines.append("  WARNING: browser processes cannot be checked; this category will be skipped for safety.")
+                elif active:
+                    lines.append("  WARNING: browser process detected; this category will be skipped until browsers are closed.")
+            lines.append("")
+
+        if apt_selected:
+            apt_size = self._apt_size()
+            estimate += apt_size
+            lines.extend((
+                "[SELECTED] APT downloaded package archives — " + human_size(apt_size),
+                "  Separate Polkit action: apt-get clean && apt-get autoclean.",
+                "  Installed packages are not removed or upgraded.",
+                "",
+            ))
+        lines.extend((
+            "-" * 58,
+            f"Estimated reclaimable space: {human_size(estimate)}",
+            "A second confirmation is required before any cleanup starts.",
+            "Only the fixed cache allowlist and the separately selected APT archive cache are eligible.",
+        ))
+        self._show_text_window("FLASH Cache Cleaner — Preview", "\n".join(lines))
+
+    def export_report(self) -> None:
+        if not self.scan_data:
+            messagebox.showinfo("Scan required", "Run Analyze before exporting a scan report.", parent=self.root)
+            return
+        suggested = "flash-cache-scan-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".json"
+        destination = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Export cache scan report",
+            initialfile=suggested,
+            defaultextension=".json",
+            filetypes=(("JSON report", "*.json"), ("All files", "*.*")),
+        )
+        if not destination:
+            return
+
+        report = core.build_scan_report(
+            list(self.scan_data.values()),
+            selected_ids=set(self._selected_ids()),
+            apt_selected=bool(self.apt_var.get()),
+            apt_size=self._apt_size() if self.apt_var.get() else 0,
+            generated_at=self.last_scan_at,
+        )
+        try:
+            Path(destination).write_text(
+                json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            messagebox.showerror("Report export failed", str(exc), parent=self.root)
+            return
+        self._log(f"Scan report exported: {Path(destination).name}")
+        messagebox.showinfo("Report exported", f"Saved scan report to:\n{destination}", parent=self.root)
+
+    def _show_cleanup_summary(self) -> None:
+        if not self.last_cleanup:
+            return
+        lines = ["Cleanup results", "=" * 44]
+        for item in self.last_cleanup:
+            lines.append(f"{item['label']}: {item['status']} — {item['message']}")
+        successful = sum(1 for item in self.last_cleanup if item["status"] in ("cleaned", "empty", "success"))
+        skipped = sum(1 for item in self.last_cleanup if item["status"] == "skipped")
+        failed = sum(1 for item in self.last_cleanup if item["status"] in ("error", "failed"))
+        lines.extend(("", f"Completed: {successful}   Skipped: {skipped}   Issues: {failed}"))
+        self._show_text_window("FLASH Cache Cleaner — Results", "\n".join(lines))
 
     def analyze(self) -> None:
         if self.busy:
@@ -368,23 +579,36 @@ class FlashCacheCleanerApp:
         if not confirmed:
             return
 
+        self.last_cleanup = []
         self._set_busy(True, "Cleaning selected caches...")
         self._log(f"Starting cleanup for {len(labels)} selected categories.")
         threading.Thread(target=self._clean_worker, args=(selected, apt_selected), daemon=True).start()
 
     def _clean_worker(self, selected: list, apt_selected: bool) -> None:
         for target_id in selected:
-            label = next(item["label"] for item in core.CACHE_TARGETS if item["id"] == target_id)
+            target = next(item for item in core.CACHE_TARGETS if item["id"] == target_id)
             try:
                 result = core.clean_target(target_id)
-                self.queue.put(("log", f"{label}: {result['status']} — {result['message']}"))
+                self.queue.put(("cleanup_result", {
+                    "label": target["label"],
+                    "status": result["status"],
+                    "message": result["message"],
+                }))
                 if result.get("errors"):
                     self.queue.put(("log", "  " + "; ".join(result["errors"][:3])))
             except Exception as exc:
-                self.queue.put(("log", f"{label}: ERROR — {exc}"))
+                self.queue.put(("cleanup_result", {
+                    "label": target["label"],
+                    "status": "error",
+                    "message": str(exc),
+                }))
         if apt_selected:
             ok, message = clean_apt_archives()
-            self.queue.put(("log", ("APT: " if ok else "APT: WARNING — ") + message))
+            self.queue.put(("cleanup_result", {
+                "label": "APT downloaded package archives",
+                "status": "success" if ok else "failed",
+                "message": message,
+            }))
         self.queue.put(("clean_done", None))
 
     def _poll_queue(self) -> None:
@@ -392,14 +616,19 @@ class FlashCacheCleanerApp:
             while True:
                 kind, payload = self.queue.get_nowait()
                 if kind == "scan":
+                    self.scan_data = {item["id"]: item for item in payload}
+                    self.last_scan_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
                     for item in payload:
                         record = self.results[item["id"]]
                         record["size"] = item["size"]
                         record["size_var"].set(human_size(item["size"]))
                     self.metric_scan.set("Completed")
-                    self._log("Scan complete.")
+                    self._log(f"Scan complete: {len(payload)} allowlisted categories inspected.")
                     self._set_busy(False, "Ready")
                     self._update_summary()
+                elif kind == "cleanup_result":
+                    self.last_cleanup.append(payload)
+                    self._log(f"{payload['label']}: {payload['status']} — {payload['message']}")
                 elif kind == "log":
                     self._log(payload)
                 elif kind == "error":
@@ -408,6 +637,7 @@ class FlashCacheCleanerApp:
                     messagebox.showerror("FLASH Cache Cleaner", payload, parent=self.root)
                 elif kind == "clean_done":
                     self._log("Cleanup pass completed. Refreshing cache sizes...")
+                    self._show_cleanup_summary()
                     self._set_busy(False, "Refreshing scan...")
                     self.analyze()
         except queue.Empty:
