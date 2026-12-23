@@ -43,7 +43,7 @@ usage() {
 FLASH Intel Color Tuner — Linux Intel UHD / i915 / xe
 
 Commands:
-  install                         Install helper, desktop UI and login persistence
+  install                         Install display helper, desktop UI, and protected kernel controls
   ui                              Open the IGCC-inspired desktop control center
   status [--backend auto|x11|kms]
   apply  [--backend auto|x11|kms]  Apply saved settings
@@ -76,10 +76,13 @@ Backends:
   kms         Direct libdrm DRM_IOCTL_MODE_SETGAMMA access. Usually requires
               DRM-master access; a running Wayland/X11 compositor normally owns it.
 
-The CLI applies the RGB gamma LUT. The desktop UI adds XRandR display controls,
-connector-advertised color-space selection and MPV-only video profiles. Global
-hue/saturation remain unavailable where the active driver/backend exposes no CTM
-or compositor color-management API. Wayland behavior depends on the compositor.
+The desktop UI adds XRandR display controls, connector-advertised color-space
+selection, MPV-only video profiles, physical panel backlight, Intel DRM telemetry,
+process engine/memory counters, and supported Xe frequency-limit requests. i915
+frequency telemetry remains read-only. The root-owned helper is installed at
+/usr/libexec/flash-intel-kernel-control. Global hue/saturation remain unavailable
+where the active driver/backend exposes no CTM or compositor color-management API.
+Wayland behavior depends on the compositor.
 EOF
 }
 
