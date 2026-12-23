@@ -14,7 +14,7 @@ This README is the central documentation hub. It describes what each tool change
 **FLASH profile palette:** `#080d1b` midnight navy | `#6ee7f9` cyan | `#8b9bff` periwinkle | `#d18cff` lavender.
 
 
-**Quick access:** [IPv6 and automatic DHCP repair](#ipv6-and-automatic-dhcp-network-repair) | [Update profiles](#windows-update-and-insider-experimental-enabler) | [Telemetry](#windows-telemetry-and-privacy-controls) | [VAIN OEM apply/revert](#vain-oem-applyrevert-and-credits) | [FLASH Noir](#flash-noir-windows-shell-preset) | [Display DPI](#flash-custom-display-dpi-override-70) | [Legacy media](#windows-legacy-media-and-directx-setup) | [Repository files](#repository-files) | [Tests](#tests)
+**Quick access:** [IPv6 and automatic DHCP repair](#ipv6-and-automatic-dhcp-network-repair) | [Update profiles](#windows-update-and-insider-experimental-enabler) | [Telemetry](#windows-telemetry-and-privacy-controls) | [VAIN OEM apply/revert](#vain-oem-applyrevert-and-credits) | [FLASH Noir](#flash-noir-windows-shell-preset) | [Mr. Robot desktop](#flash-mr-robot-windows-desktop-preset) | [Display DPI](#flash-custom-display-dpi-override-70) | [Legacy media](#windows-legacy-media-and-directx-setup) | [Repository files](#repository-files) | [Tests](#tests)
 
 > **Before applying system changes:** read the scope and rollback notes for the selected profile. The Windows Update enabler and shutdown profile are mutually exclusive. Restore the currently active update profile before applying the other.
 
@@ -27,6 +27,7 @@ This README is the central documentation hub. It describes what each tool change
 - [Windows telemetry and privacy controls](#windows-telemetry-and-privacy-controls)
 - [VAIN OEM apply/revert and credits](#vain-oem-applyrevert-and-credits)
 - [FLASH Noir Windows shell preset](#flash-noir-windows-shell-preset)
+- [FLASH Mr. Robot Windows desktop preset](#flash-mr-robot-windows-desktop-preset)
 - [FLASH custom display DPI override (70%)](#flash-custom-display-dpi-override-70)
 - [Windows legacy media and DirectX setup](#windows-legacy-media-and-directx-setup)
 - [Documentation and fork maintenance](#documentation-and-fork-maintenance)
@@ -514,6 +515,71 @@ python -m unittest discover -s tests -v
 
 Windows CI parses the engine with Windows PowerShell, runs the non-mutating -ValidateOnly configuration smoke test, and runs the repository contract suite. These checks verify script behavior and configuration generation; appearance still needs to be confirmed on the target Windows installation.
 
+## FLASH Mr. Robot Windows desktop preset
+
+`MrRobotDesktop.bat` applies a reversible, current-user Windows interpretation of the desktop setup in the [Mr. Robot Reddit guide](https://www.reddit.com/r/MrRobot/comments/vxwk9v/how_to_make_elliot_aldersons_desktop_aka_mrroboot/). It is designed for Windows 10 and Windows 11 and does not change the desktop wallpaper.
+
+### Windows icon and cursor pack
+
+The installer includes original FLASH monochrome Windows assets:
+
+- Native multi-size `.ico` files for folders, open folders, drives, network locations, This PC, the Recycle Bin, terminal and file types.
+- Individual `payloads` and `wordlists` desktop-folder icons, applied through `desktop.ini`.
+- A Windows `.cur` pointer scheme for the arrow, text-select, busy, help, link, crosshair, resize and other standard pointer roles.
+
+The source guide links to [RaveH20-4-n Mint remake](https://www.mate-look.org/p/1012151), which is a MATE/GTK icon theme. Windows cannot install that Linux theme as a native Windows icon pack. FLASH therefore supplies a Windows-native monochrome reinterpretation rather than repackaging or claiming a byte-for-byte conversion of the GTK theme. The Reddit guide does not identify a cursor pack; the included cursor artwork is original FLASH artwork, not an asserted recreation of a named cursor theme.
+
+### CMD and Windows PowerShell console appearance
+
+The installer installs the official [Hack Regular font](https://github.com/source-foundry/Hack/releases/tag/v3.003) per-user and configures the classic Windows Console Host registry settings:
+
+- Font face: `Hack` (Regular).
+- Character cell: 16 pixels high by 8 pixels wide, approximately 12 pt at 96 DPI. The Console registry stores cell dimensions in pixels rather than a typographic point value.
+- Background: pure black, `#000000`.
+- Default foreground and all non-background palette slots: `#AAAAAA`.
+- Popup text colors use the same monochrome foreground/background selection.
+
+The settings are written under `HKCU\Console` and application-specific subkeys for `cmd.exe` and Windows PowerShell 5.1. The installer leaves machine-wide settings untouched. **Windows Terminal is not modified**: it uses its own profile configuration file rather than the classic Console Host registry settings.
+
+### Registry scope, backup and rollback
+
+- Changes are limited to the signed-in user's `HKCU` registry hive. Administrator elevation is not requested.
+- Before applying changes, the script snapshots each managed registry value, including its original value type and data; it also snapshots any pre-existing `desktop.ini` content and folder attributes for the two desktop folders.
+- Restore returns the original registry values and folder metadata. It removes only the installer-created font and asset files, and removes a newly created desktop folder only when it is still empty. It does not delete files placed in `payloads` or `wordlists`.
+- Explorer is restarted so the shell can reload icons. Open File Explorer windows close during this refresh; save active file operations first.
+
+### Apply, validate and restore
+
+Run normally, without administrator elevation:
+
+~~~bat
+MrRobotDesktop.bat
+~~~
+
+Validate the embedded icon/cursor archive and its SHA-256 integrity without changing registry values, fonts, folders or shell settings:
+
+~~~bat
+MrRobotDesktop.bat --validate
+~~~
+
+Restore the exact per-user state captured before the apply:
+
+~~~bat
+MrRobotDesktop.bat restore
+~~~
+
+The asset archive is embedded as Base64 in `MrRobot-Desktop-Assets.b64`, verified against a pinned SHA-256 digest, and extracted only after validation. The Hack font is downloaded from the upstream source-foundry release URL over HTTPS. Installation logs are written below `%LOCALAPPDATA%\FLASH\Logs`.
+
+### Tests
+
+Run the repository contract tests:
+
+~~~powershell
+python -m unittest discover -s tests -v
+~~~
+
+The Windows validation workflow parses `MrRobotDesktop.ps1`, runs the non-mutating `--validate` mode, and runs the full contract suite. Actual appearance still needs to be checked on the target Windows installation.
+
 ## FLASH custom display DPI override (70%)
 
 `Set-Windows-Display-DPI-70.bat` writes a **per-user experimental DPI override** for the signed-in Windows account:
@@ -677,6 +743,7 @@ python -m unittest discover -s tests -v
 
 ### Other Windows utilities
 
+- [Mr. Robot-inspired Windows desktop preset](MrRobotDesktop.bat) and [PowerShell engine](MrRobotDesktop.ps1) — native grayscale icons, a custom Windows cursor scheme, Hack Regular console settings for classic CMD/Windows PowerShell, and reversible per-user registry changes.
 - [Windows telemetry and privacy hardening](Disable-Windows-Telemetry.ps1) — Windows 10/11 diagnostic policies, CEIP/AIT, feedback/WER, advertising ID/activity/typing diagnostics, and selected service/task controls. No backups, restore points, or logs are created.
 - [Experimental 70% display DPI override and restore utility](Set-Windows-Display-DPI-70.bat) — current-user only; includes a scoped original-value snapshot.
 - [Windows legacy media, Photo Viewer and DirectX setup](Set-Windows-Legacy-Media.bat) — native batch installer for NetFx3, DirectPlay, Windows Media Player Legacy, N-edition Media Feature Pack, image/video ProgIDs and optional Microsoft DirectX June 2010 runtime.
