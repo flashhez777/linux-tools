@@ -67,7 +67,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         start = self.lowered.index("\n:discovercapability")
         end = self.lowered.index("\n:enablecapability", start)
         discover = self.lowered[start:end]
-        self.assertNotIn("if not defined found_capability set", discover)
+        self.assertNotIn('set "found_capability=%~2"', discover)
+        self.assertNotIn("Media.MediaFeaturePack~~~~0.0.1.0", discover)
         self.assertIn('call :discovercapability "media.mediafeaturepack"', self.lowered)
         self.assertIn('call :discovercapability "media.windowsmediaplayer"', self.lowered)
 
@@ -85,7 +86,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("media feature pack", self.lowered)
         self.assertIn("windows 10 1909 and later", self.lowered)
         self.assertIn("windows media player registration will be retried after restart", self.lowered)
-        self.assertIn("if \"!media_pack_ready!\"==\"0\"", self.lowered)
+        self.assertIn("if \"!wmp_ready!\"==\"0\"", self.lowered)
         prompt_start = self.lowered.index("\n:promptformediafeaturepack")
         prompt_end = self.lowered.index("\n:installwmpcapability", prompt_start)
         prompt = self.lowered[prompt_start:prompt_end]
