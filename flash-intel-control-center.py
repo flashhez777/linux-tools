@@ -71,11 +71,11 @@ class ControlCenter(tk.Tk):
     def __init__(self, cli_path: str):
         super().__init__()
         self.cli = str(Path(cli_path).expanduser())
-        self.config_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "flash-intel-color"
+        self.config_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "flash-intel-color"
         self.config_file = self.config_dir / "settings.conf"
         self.profiles_file = self.config_dir / "profiles.json"
-        self.state_dir = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "flash-intel-color"
-        self.video_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "mpv"
+        self.state_dir = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-intel-color"
+        self.video_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "mpv"
         self.color = dict(NEUTRAL_COLOR)
         self.color.update({k: self._number(v, NEUTRAL_COLOR.get(k, 0.0)) for k, v in read_kv(self.config_file).items() if k in NEUTRAL_COLOR})
         self.video = dict(VIDEO_DEFAULTS)
@@ -291,15 +291,18 @@ class ControlCenter(tk.Tk):
         return "\n".join(block)
 
     def supported_colorspaces(self, output: str) -> list[str]:
-        block = self.output_properties(output)
-        match = re.search(r"(?m)^\s*Colorspace:\s*(\S+)\s*$([\s\S]*?)(?=^\s*\S[^:\n]*:|\Z)", block)
-        if not match:
-            return []
-        values = match.group(2)
-        supported = re.search(r"supported:\s*(.+)", values)
-        if not supported:
-            return [match.group(1)]
-        return [v.strip() for v in supported.group(1).split(",") if v.strip()]
+        lines = self.output_properties(output).splitlines()
+        for index, line in enumerate(lines):
+            match = re.match(r"^\\s*Colorspace:\\s*(\\S+)", line)
+            if not match:
+                continue
+            current = match.group(1)
+            for detail in lines[index + 1:index + 4]:
+                supported = re.search(r"supported:\\s*(.+)", detail)
+                if supported:
+                    return [value.strip() for value in supported.group(1).split(",") if value.strip()]
+            return [current]
+        return []
 
     def build_home(self) -> None:
         assert self.content is not None
@@ -384,6 +387,7 @@ class ControlCenter(tk.Tk):
         self.label(line, "Refresh rate", color=MUTED).grid(row=0, column=1, sticky="w")
         self.label(line, "Rotation", color=MUTED).grid(row=0, column=2, sticky="w")
         self.mode_box = ttk.Combobox(line, textvariable=self.mode_var, state="readonly", width=18)
+        self.mode_box.bind("<<ComboboxSelected>>", lambda _e: self.update_rates())
         self.rate_box = ttk.Combobox(line, textvariable=self.rate_var, state="readonly", width=12)
         self.rotation_box = ttk.Combobox(line, textvariable=self.rotation_var,
                                          values=("normal", "left", "right", "inverted"),
@@ -448,12 +452,9 @@ class ControlCenter(tk.Tk):
         query = run(["xrandr", "--query"])
         for line in query.stdout.splitlines():
             if line.startswith(str(output["name"]) + " connected"):
-                if "left" in line:
-                    old_rotation = "left"
-                elif "right" in line:
-                    old_rotation = "right"
-                elif "inverted" in line:
-                    old_rotation = "inverted"
+                rotation_match = re.search(r"\\((normal|left|right|inverted)(?:\\s|\\))", line)
+                if rotation_match:
+                    old_rotation = rotation_match.group(1)
                 break
         new_mode = self.mode_var.get()
         new_rate = self.rate_var.get()
@@ -784,10 +785,10 @@ class ControlCenter(tk.Tk):
             end = old.index(END_MARK, start) + len(END_MARK)
             old = (old[:start] + old[end:]).strip()
         brightness = self.video["brightness"] if self.video_enabled.get() else 0
-        contrast = 1.0 + self.video["contrast"] / 100 if self.video_enabled.get() else 1.0
-        saturation = 1.0 + self.video["saturation"] / 100 if self.video_enabled.get() else 1.0
+        contrast = self.video["contrast"] if self.video_enabled.get() else 0.0
+        saturation = self.video["saturation"] if self.video_enabled.get() else 0.0
         hue = self.video["hue"] if self.video_enabled.get() else 0
-        gamma = 1.0 + self.video["gamma"] / 100 if self.video_enabled.get() else 1.0
+        gamma = self.video["gamma"] if self.video_enabled.get() else 0.0
         lines = [
             START_MARK, "[flash-igcc-video]",
             f"brightness={brightness:g}", f"contrast={contrast:g}",
@@ -886,7 +887,7 @@ class ControlCenter(tk.Tk):
         assert self.content is not None
         card = self.card(self.content, "Startup and persistence")
         card.pack(fill="x", pady=12)
-        autostart = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "autostart/flash-intel-color.desktop"
+        autostart = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "autostart/flash-intel-color.desktop"
         self.label(card, "Saved gamma LUT settings can be restored automatically when an X11 desktop session starts.",
                    color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(0, 12))
         self.action_button(card, "ENABLE LOGIN RESTORE",
