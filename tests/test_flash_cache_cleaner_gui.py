@@ -210,6 +210,9 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         self.assertIn('rm -f -- "$DESKTOP_FILE" "$desktop_shortcut"', installer)
         self.assertIn('gio set --type=string "$desktop_shortcut" metadata::trusted true', installer)
         self.assertIn("python3-tk", installer)
+        self.assertIn('fetch "flash_kali_maintenance.py"', installer)
+        self.assertIn('"$temp_dir/flash_kali_maintenance.py"', installer)
+        self.assertIn('install -m 0644 "$temp_dir/flash_kali_maintenance.py"', installer)
 
     def test_gui_keeps_apt_optional_and_uses_polkit_not_sudo(self):
         gui = (ROOT / "flash-kali-cache-cleaner-ui.py").read_text(encoding="utf-8")
