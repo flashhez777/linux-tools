@@ -208,8 +208,8 @@ else:
             fake_gsettings.chmod(0o755)
             xfconf_store = home / "xfconf-state"
             xfconf_store.write_text(
-                "xfce4-desktop\\t/backdrop/screen0/monitor0/workspace0/last-image\\tstring\\t/home/original-wallpaper.svg\\n"
-                "xfce4-desktop\\t/backdrop/screen0/monitor0/workspace0/image-style\\tint\\t4\\n",
+                "xfce4-desktop\t/backdrop/screen0/monitor0/workspace0/last-image\tstring\t/home/original-wallpaper.svg\n"
+                "xfce4-desktop\t/backdrop/screen0/monitor0/workspace0/image-style\tint\t4\n",
                 encoding="utf-8",
             )
             env = os.environ.copy()
