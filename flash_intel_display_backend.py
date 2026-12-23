@@ -167,15 +167,31 @@ def collect_connector_inventory(drm_root: Path = DRM_ROOT) -> list[dict[str, Any
 
 
 def parse_randr_properties(output_block: str) -> dict[str, dict[str, Any]]:
-    """Parse properties shown by xrandr --prop for one connector block."""
-    lines = output_block.splitlines()
+    """Parse XRandR connector properties using their relative indentation.
+
+    Real xrandr output commonly indents property names by four spaces and
+    nested supported/range metadata by another four. The actual depth can
+    vary, so the first property line establishes the property indentation.
+    """
     properties: dict[str, dict[str, Any]] = {}
+    property_indent: int | None = None
     current_name: str | None = None
-    for line in lines:
-        # XRandR connector property labels are indented; nested metadata is indented further.
-        heading = re.match(r"^\s{4,8}([A-Za-z][A-Za-z0-9 _-]*):\s*(.*?)\s*$", line)
-        detail = re.match(r"^\s{9,}(.*?)\s*$", line)
-        if heading:
+
+    for line in output_block.splitlines():
+        stripped = line.lstrip(" ")
+        if not stripped:
+            continue
+        indent = len(line) - len(stripped)
+
+        if indent == 0:
+            continue
+        heading = re.match(r"^([A-Za-z][A-Za-z0-9 _-]*):\s*(.*?)\s*$", stripped)
+
+        if property_indent is None:
+            if not heading or heading.group(1).casefold() in {"supported", "range", "immutable"}:
+                continue
+            property_indent = indent
+        if indent == property_indent and heading:
             current_name = heading.group(1).strip()
             read_only = current_name.casefold() in READ_ONLY_CONNECTOR_PROPERTIES
             properties[current_name] = {
@@ -185,22 +201,28 @@ def parse_randr_properties(output_block: str) -> dict[str, dict[str, Any]]:
                 "writable": not read_only,
             }
             continue
-        if not current_name or not detail:
+
+        if current_name is None or indent <= property_indent:
             continue
-        value = detail.group(1)
-        if value.lower() == "immutable":
+        value = stripped.strip()
+        if value.casefold() == "immutable":
             properties[current_name]["immutable"] = True
             properties[current_name]["writable"] = False
-        supported = re.search(r"supported:\s*(.+)", value, re.IGNORECASE)
+        supported = re.match(r"^supported:\s*(.+)$", value, re.IGNORECASE)
         if supported:
             properties[current_name]["supported"] = [
                 item.strip() for item in supported.group(1).split(",") if item.strip()
             ]
-        range_match = re.search(r"range:\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", value, re.IGNORECASE)
+        range_match = re.match(
+            r"^range:\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)$",
+            value,
+            re.IGNORECASE,
+        )
         if range_match:
             properties[current_name]["minimum"] = int(range_match.group(1))
             properties[current_name]["maximum"] = int(range_match.group(2))
-    for name, info in properties.items():
+
+    for info in properties.values():
         info["writable"] = bool(info["writable"] and not info["immutable"])
     return properties
 
