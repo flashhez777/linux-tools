@@ -38,6 +38,7 @@ PROFILE_OPTIONS = (
     "Browser caches",
     "All user caches",
 )
+PROFILE_CHOICES = PROFILE_OPTIONS + ("Custom selection",)
 
 
 def target_ids_for_profile(profile: str) -> list:
@@ -274,7 +275,7 @@ class FlashCacheCleanerApp:
         toolbar.pack(fill="x", pady=(0, 10))
         self.profile_var = tk.StringVar(value="Recommended")
         self.profile_box = ttk.Combobox(
-            toolbar, textvariable=self.profile_var, values=PROFILE_OPTIONS,
+            toolbar, textvariable=self.profile_var, values=PROFILE_CHOICES,
             state="readonly", width=23,
         )
         self.profile_box.pack(side="left")
@@ -385,7 +386,7 @@ class FlashCacheCleanerApp:
                     row,
                     text=target["label"],
                     variable=variable,
-                    command=self._update_summary,
+                    command=self._mark_custom_selection,
                     bg=PANEL, fg=FG, activebackground=PANEL, activeforeground=FG,
                     selectcolor=SIDEBAR, anchor="w", font=("Sans", 9, "bold"),
                 )
@@ -496,6 +497,8 @@ class FlashCacheCleanerApp:
         self._update_summary()
 
     def apply_profile(self, _event=None) -> None:
+        if self.profile_var.get() == "Custom selection":
+            return
         try:
             selected = set(target_ids_for_profile(self.profile_var.get()))
         except ValueError as exc:
@@ -507,6 +510,10 @@ class FlashCacheCleanerApp:
         self.apt_var.set(False)
         self._update_summary()
         self._log(f"Applied profile: {self.profile_var.get()} ({len(selected)} categories).")
+
+    def _mark_custom_selection(self) -> None:
+        self.profile_var.set("Custom selection")
+        self._update_summary()
 
     def _selected_ids(self) -> list:
         return [key for key, variable in self.vars.items() if variable.get()]
