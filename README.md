@@ -264,7 +264,8 @@ The installer manages these user-level appearance settings:
 | Mousepad (Kali/Xfce Notepad) | Dedicated GtkSourceView style: pure-black editor canvas, white text, mint cursor, teal selection, restrained syntax colors, line numbers and current-line marker |
 | Window decorations | Prefers already-installed Dust Blue / Kali-Dark / Adwaita-dark-compatible Xfwm themes; otherwise leaves the current theme in place |
 | Fonts | Selects an installed Linux UI font and prefers Hack for monospace; it does not install or download fonts |
-| Icons and cursor | Prefers existing RaveH2O / Papirus-Dark / Adwaita icons and an available light cursor theme; no theme packages are installed |\n| Xfce Terminal | Pitch-black background, teal selection/mint cursor, restrained teal/graphite 16-color palette and selected monospace font |
+| Icons and cursor | Prefers existing RaveH2O / Papirus-Dark / Adwaita icons and an available light cursor theme; no theme packages are installed |
+| Xfce Terminal | Pitch-black background, teal selection/mint cursor, restrained teal/graphite 16-color palette and selected monospace font |
 | PowerShell | Adds a user-scoped PSReadLine color scheme and prompt when `pwsh` exists or a profile already exists |
 | GNOME/MATE appearance | Sets the wallpaper, black background colours, dark-compatible installed theme/icon/cursor choices and font preferences only when the installed schema exposes those keys |
 
