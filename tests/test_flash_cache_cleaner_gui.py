@@ -168,19 +168,28 @@ class CacheCleanerFeatureTests(unittest.TestCase):
     def test_scan_report_omits_absolute_or_traversal_paths(self):
         report = build_scan_report(
             [{
-                "id": "bad",
-                "group": "Unsafe",
-                "label": "Unsafe",
-                "description": "Unsafe path example",
+                "id": "thumbnails",
+                "group": "Untrusted group",
+                "label": "Untrusted label",
+                "description": "Untrusted description",
                 "size": 0,
-                "found_paths": ("/etc", "../Documents", ".cache/ok"),
-                "skipped_paths": (),
+                "found_paths": ("/etc", "../Documents", ".cache/thumbnails", ".cache/not-allowlisted"),
+                "skipped_paths": ("../../../tmp",),
             }],
             selected_ids=set(),
         )
         self.assertEqual(report["targets"][0]["found_paths"], [".cache/thumbnails"])
+        self.assertEqual(report["targets"][0]["skipped_paths"], [])
         self.assertEqual(report["targets"][0]["group"], "Desktop & graphics")
         self.assertEqual(report["targets"][0]["label"], "Thumbnail previews")
+
+    def test_scan_report_ignores_unknown_target_ids(self):
+        report = build_scan_report(
+            [{"id": "system-root", "size": 999999, "found_paths": ("/",)}],
+            selected_ids={"system-root"},
+        )
+        self.assertEqual(report["targets"], [])
+        self.assertEqual(report["selected_target_ids"], [])
 
 
 class CacheCleanerInstallerTests(unittest.TestCase):
