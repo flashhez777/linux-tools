@@ -52,6 +52,10 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("subprocess.run", self.ui)
         self.assertIn("shell=False", self.ui)
 
+    def test_long_pages_have_a_scrollable_workspace(self):
+        for token in ("content_canvas", "ttk.Scrollbar", "yview_scroll"):
+            self.assertIn(token, self.ui)
+
 
 if __name__ == "__main__":
     unittest.main()
