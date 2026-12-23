@@ -5,6 +5,9 @@
 set -Eeuo pipefail
 
 INSTALL_PATH="${HOME}/.local/bin/flash-oled-dark-mode-kali.sh"
+AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
+AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
 BACKUP_DIR="$STATE_DIR/original"
 MANIFEST="$STATE_DIR/manifest"
@@ -23,8 +26,8 @@ Usage:
   flash-oled-dark-mode-kali.sh [install|apply|status|restore|uninstall|help]
 
 Commands:
-  install    Back up current settings, apply OLED-dark styling, and install the CLI
-  apply      Apply or re-apply the theme (keeps the first original backup)
+  install    Apply the theme now, install the CLI, and enable automatic login apply
+  apply      Apply now and ensure automatic login apply is enabled
   status     Show supported desktop/session and installation state
   restore    Restore the exact configuration files backed up on the first apply
   uninstall  Restore settings and remove the installed FLASH command
@@ -272,6 +275,33 @@ apply_gnome_dark_preference() {
   fi
 }
 
+install_autostart() {
+  [[ -x "$INSTALL_PATH" ]] || die "Cannot enable login apply: installed command is missing at $INSTALL_PATH."
+  install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
+  cat > "$AUTOSTART_WRAPPER" <<EOF
+#!/usr/bin/env bash
+# FLASH OLED Dark Mode — apply after the graphical desktop session starts.
+FLASH_OLED_AUTOSTART=1 exec "$INSTALL_PATH" apply >/dev/null 2>&1
+EOF
+  chmod 0755 "$AUTOSTART_WRAPPER"
+  cat > "$AUTOSTART_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=FLASH OLED Dark Mode
+Comment=Re-apply FLASH OLED-black desktop styling at login
+Exec="$AUTOSTART_WRAPPER"
+Terminal=false
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
+EOF
+  chmod 0644 "$AUTOSTART_FILE"
+  info "Automatic desktop-login apply enabled: $AUTOSTART_FILE"
+}
+
+remove_autostart() {
+  rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
+}
+
 apply_theme() {
   create_backup
   write_gtk3_css
@@ -313,8 +343,9 @@ restore_theme() {
         warn "Could not restore the saved GNOME color preference."
     fi
   fi
+  remove_autostart
   rm -rf -- "$STATE_DIR"
-  info "Original user settings restored. Restart affected applications or log out and back in."
+  info "Original user settings restored and automatic login apply disabled. Restart affected applications or log out and back in."
 }
 
 status() {
@@ -355,7 +386,14 @@ main() {
       check_os
       (($# <= 1)) || die "Unexpected arguments. Run '$0 help'."
       apply_theme
-      [[ "$command" != "install" ]] || install_self
+      if [[ "$command" == "install" ]]; then
+        install_self
+      fi
+      # An autostart invocation uses the installed copy and must not rewrite
+      # its own desktop entry on every login.
+      if [[ "${FLASH_OLED_AUTOSTART:-0}" != "1" ]]; then
+        install_autostart
+      fi
       ;;
     restore)
       check_user
