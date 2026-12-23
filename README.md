@@ -243,6 +243,7 @@ The installer manages these user-level appearance settings:
 | Motion and cursor | Disables GTK toolkit animations and cursor blinking, and removes GTK CSS transitions/animations |
 | Xfce panel/taskbar | Pitch-black panel, transparent task buttons, restrained blue hover/active indicator |
 | GTK Task Manager/System Monitor | Black list/table surfaces and blue selected rows through GTK styling |
+| Mousepad (Kali/Xfce Notepad) | Dedicated GtkSourceView style: pure-black editor canvas, white text, blue cursor/selection, restrained syntax colors, line numbers and current-line marker |
 | Window decorations | Uses an already-installed dark Xfwm theme when one is found; otherwise leaves the current theme in place |
 | Fonts | Selects a Windows-like UI/monospace family only from fonts already installed; safe generic fallbacks are used |
 | Xfce Terminal | Pitch-black background, blue selection/cursor, Windows Terminal-inspired 16-color palette and selected monospace font |
@@ -252,6 +253,8 @@ The installer manages these user-level appearance settings:
 For recent Xfce Terminal releases, settings are applied through the `xfce4-terminal` Xfconf channel. Legacy `terminalrc` preferences are also written for older releases. Xfconf values are backed up individually and are restored or removed according to their original state.
 
 **Animation scope:** GTK's toolkit-wide animation preference is disabled through GTK settings/Xfce Xsettings; GNOME/MATE animation preferences are disabled when their schemas and keys exist. GTK CSS transitions and animations are set to none, and GTK cursor blinking is disabled. This covers toolkit-level effects, not animation implemented privately inside an application, browser page, Electron/Qt UI, video, or a desktop component with its own independent animation engine. Xfce compositing is deliberately left enabled so transparency, shadows, and normal rendering are not broken; this does not claim to suppress every Xfwm/compositor effect.
+
+Mousepad receives a dedicated `FLASH OLED Pitch Black` GtkSourceView style scheme rather than relying only on the application window theme. The installer writes the scheme to per-user GtkSourceView 3.0, 4 and 5 style directories, including the Mousepad Flatpak data directory when used, then selects it through `org.xfce.mousepad.preferences.view color-scheme` when that GSettings key exists. It enables line numbers and current-line highlighting when supported. The scheme XML files and original Mousepad color-scheme/view preferences are included in rollback; existing files with the same scheme filename are backed up first.
 
 The installer does **not** install fonts, themes, packages, or PowerShell. It does not change panel geometry, panel position, plugins, shell startup files, system theme files, display drivers, compositor state, or system-wide configuration. It styles the existing taskbar rather than moving its icons or rebuilding the panel layout.
 
