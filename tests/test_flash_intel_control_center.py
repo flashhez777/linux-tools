@@ -120,6 +120,20 @@ class IntelControlCenterTests(unittest.TestCase):
                       "APPLY MAX BPC"):
             self.assertIn(token.lower(), self.ui.lower())
 
+    def test_display_detect_refresh_uses_the_actual_navigation_page_name(self):
+        self.assertIn('if self.page == "Display":', self.ui)
+
+    def test_performance_power_profiles_are_optional_and_capability_checked(self):
+        for token in ("powerprofilesctl", "performance", "balanced", "power-saver",
+                      "tlp", "set_power_profile"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_video_hardware_decode_and_motion_options_are_mpv_scoped(self):
+        for token in ("hwdec_enabled", "auto-safe", "interpolation_enabled",
+                      "display-resample", "Enable hardware decoding",
+                      "Enable display-resample interpolation"):
+            self.assertIn(token.lower(), self.ui.lower())
+
     def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
         self.assertIn("flash_intel_kernel_backend", self.ui)
         self.assertIn("flash_intel_color_pipeline", self.ui)
