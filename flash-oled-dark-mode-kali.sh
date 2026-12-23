@@ -391,7 +391,7 @@ main() {
       fi
       # An autostart invocation uses the installed copy and must not rewrite
       # its own desktop entry on every login.
-      if [[ "${FLASH_OLED_AUTOSTART:-0}" != "1" ]]; then
+      if [[ -x "$INSTALL_PATH" && "${FLASH_OLED_AUTOSTART:-0}" != "1" ]]; then
         install_autostart
       fi
       ;;
@@ -407,6 +407,7 @@ main() {
       else
         warn "No FLASH backup exists; no theme files needed restoration."
       fi
+      remove_autostart
       rm -f -- "$INSTALL_PATH"
       info "FLASH OLED Dark Mode uninstalled."
       ;;
