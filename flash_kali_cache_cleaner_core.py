@@ -135,6 +135,20 @@ CACHE_TARGETS = (
         "default": False,
     },
     {
+        "id": "media-apps",
+        "group": "Media & application caches",
+        "label": "Media and desktop application caches",
+        "description": "Rebuildable Electron, GStreamer, OBS, and JetBrains cache directories; projects and application settings are untouched.",
+        "paths": (
+            ".cache/electron",
+            ".cache/gstreamer-1.0",
+            ".cache/obs-studio",
+            ".cache/JetBrains",
+            ".cache/yt-dlp",
+        ),
+        "default": False,
+    },
+    {
         "id": "browser",
         "group": "Browser caches",
         "label": "Browser temporary caches",
@@ -155,6 +169,7 @@ PROFILE_OPTIONS = (
     "Package-manager caches",
     "Developer caches",
     "Browser caches",
+    "Media & application caches",
     "All user caches",
 )
 

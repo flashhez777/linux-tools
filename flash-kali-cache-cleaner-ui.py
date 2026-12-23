@@ -12,9 +12,10 @@ import shutil
 import subprocess
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import flash_kali_cache_cleaner_core as core
+import flash_kali_maintenance as maintenance
 
 
 APP_MARKER = "FLASH_KALI_CACHE_CLEANER_GUI_V1"
@@ -97,6 +98,8 @@ class FlashCacheCleanerApp:
         self.category_groups = {}
         self.last_cleanup = []
         self.last_scan_at = None
+        self.last_tool_result = None
+        self.tool_export_button = None
         self.queue = queue.Queue()
         self.busy = False
         self.apt_var = tk.BooleanVar(value=False)
@@ -170,10 +173,36 @@ class FlashCacheCleanerApp:
         self.status_label.pack(side="right", anchor="n")
 
         metrics = tk.Frame(main, bg=BG)
-        metrics.pack(fill="x", pady=(18, 14))
+        metrics.pack(fill="x", pady=(18, 12))
         self.metric_count = self._metric_card(metrics, "SELECTED CATEGORIES", "0")
         self.metric_size = self._metric_card(metrics, "ESTIMATED SPACE", "0 B")
         self.metric_scan = self._metric_card(metrics, "LAST SCAN", "Not scanned")
+
+        tools_panel = tk.Frame(main, bg=PANEL, highlightthickness=1, highlightbackground="#394653", padx=10, pady=8)
+        tools_panel.pack(fill="x", pady=(0, 12))
+        tk.Label(tools_panel, text="MAINTENANCE SUITE", bg=PANEL, fg=ACCENT, font=("Sans", 9, "bold")).pack(anchor="w", pady=(0, 6))
+        tool_row_one = tk.Frame(tools_panel, bg=PANEL)
+        tool_row_one.pack(fill="x")
+        tool_row_two = tk.Frame(tools_panel, bg=PANEL)
+        tool_row_two.pack(fill="x", pady=(5, 0))
+        tool_actions = (
+            ("Health Check", self.open_health_check),
+            ("Disk Analyzer", self.open_disk_analyzer),
+            ("Large Files", self.open_large_file_finder),
+            ("Duplicate Finder", self.open_duplicate_finder),
+            ("Startup Apps", self.open_startup_manager),
+            ("Software Updates", self.open_software_updates),
+            ("Hardware & Drivers", self.open_driver_report),
+            ("Scheduled Clean", self.open_schedule_manager),
+        )
+        for index, (label, action) in enumerate(tool_actions):
+            parent = tool_row_one if index < 4 else tool_row_two
+            ttk.Button(parent, text=label, command=action).pack(side="left", fill="x", expand=True, padx=2)
+        self.tool_export_button = ttk.Button(
+            tool_row_two, text="Export Tool Report",
+            command=self.export_tool_report, state="disabled",
+        )
+        self.tool_export_button.pack(side="left", fill="x", expand=True, padx=2)
 
         toolbar = tk.Frame(main, bg=BG)
         toolbar.pack(fill="x", pady=(0, 10))
@@ -611,6 +640,366 @@ class FlashCacheCleanerApp:
             }))
         self.queue.put(("clean_done", None))
 
+    def _choose_scan_root(self, title: str):
+        chosen = filedialog.askdirectory(
+            parent=self.root,
+            title=title,
+            initialdir=str(Path.home()),
+            mustexist=True,
+        )
+        return Path(chosen) if chosen else None
+
+    def _start_tool_inspection(self, label: str, function, **kwargs) -> None:
+        if self.busy:
+            messagebox.showinfo("FLASH Cache Cleaner", "Another scan or cleanup is already running.", parent=self.root)
+            return
+        self._set_busy(True, f"Running {label.lower()}...")
+        self._log(f"Started {label.lower()}.")
+        threading.Thread(
+            target=self._tool_worker,
+            args=(label, function, kwargs),
+            daemon=True,
+        ).start()
+
+    def _tool_worker(self, label: str, function, kwargs: dict) -> None:
+        try:
+            result = function(**kwargs)
+            self.queue.put(("tool_result", (label, result)))
+        except Exception as exc:
+            self.queue.put(("tool_error", (label, str(exc))))
+
+    def _display_tool_result(self, label: str, result: dict) -> None:
+        self.last_tool_result = {"tool": label, "result": result}
+        if self.tool_export_button is not None:
+            self.tool_export_button.configure(state="normal")
+        lines = [f"FLASH // {label.upper()}", "=" * 66, "Read-only inspection. No files or packages were changed.", ""]
+        if label == "Health Check":
+            for key in ("platform", "kernel"):
+                lines.append(f"{key.replace('_', ' ').title()}: {result.get(key, 'Unavailable')}")
+            for key in ("root_disk", "home_disk"):
+                record = result[key]
+                lines.extend((
+                    "",
+                    key.replace("_", " ").title(),
+                    f"  Used: {human_size(record['used_bytes'])} / {human_size(record['total_bytes'])} ({record['used_percent']}%)",
+                    f"  Free: {human_size(record['free_bytes'])} ({record['free_percent']}%)",
+                ))
+            memory = result.get("memory", {})
+            lines.extend(("", "Memory"))
+            if memory.get("available"):
+                lines.append(f"  Used: {memory['used_percent']}%")
+                lines.append(f"  Available: {human_size(memory['available_bytes'])} / {human_size(memory['total_bytes'])}")
+            else:
+                lines.append("  Memory information is unavailable.")
+            lines.extend(("", "Recommendations"))
+            lines.extend(f"  • {item}" for item in result.get("recommendations", []))
+
+        elif label == "Disk Analyzer":
+            lines.extend((
+                f"Location: {result['root']}",
+                f"Files scanned: {result['file_count']:,}",
+                f"Total regular-file size: {human_size(result['total_bytes'])}",
+            ))
+            if result["limit_reached"]:
+                lines.append("WARNING: scan file limit reached; totals are partial.")
+            lines.extend(("", "Largest top-level folders"))
+            lines.extend(f"  {item['name']}: {human_size(item['bytes'])}" for item in result["top_directories"])
+            lines.extend(("", "File types"))
+            lines.extend(f"  {item['extension']}: {human_size(item['bytes'])}" for item in result["file_types"])
+            lines.extend(("", "This tool only measures usage; it does not delete anything."))
+
+        elif label == "Large File Finder":
+            lines.extend((
+                f"Location: {result['root']}",
+                f"Files above threshold: {result['total_matches']:,}",
+                f"Combined size of listed matches: {human_size(result['total_bytes'])}",
+            ))
+            if result["scan_limited"]:
+                lines.append("WARNING: scan limit reached; results are partial.")
+            if result["results_limited"]:
+                lines.append("Only the largest matching files are displayed.")
+            lines.append("")
+            lines.extend(f"  {human_size(item['size_bytes']):>10}  {item['path']}" for item in result["files"])
+            lines.extend(("", "No files were moved or deleted."))
+
+        elif label == "Duplicate Finder":
+            lines.extend((
+                f"Location: {result['root']}",
+                f"Files hashed: {result['scanned_files']:,}",
+                f"Duplicate groups: {result['total_groups']:,}",
+                f"Potential duplicate storage: {human_size(result['total_wasted_bytes'])}",
+            ))
+            if result["scan_limited"]:
+                lines.append("WARNING: scan limit reached; results are partial.")
+            if result["results_limited"]:
+                lines.append("Only the largest duplicate groups are displayed.")
+            for index, group in enumerate(result["groups"], 1):
+                lines.extend(("", f"Group {index}: {human_size(group['size_bytes'])} each; potential waste {human_size(group['wasted_bytes'])}"))
+                lines.extend(f"  {path}" for path in group["files"])
+            lines.extend(("", "This is a report only. FLASH does not delete duplicates."))
+
+        elif label == "Software Updates":
+            lines.append(result.get("message", "Update check completed."))
+            if not result.get("available"):
+                lines.append("The installed package manager could not provide an update list.")
+            for item in result.get("packages", []):
+                lines.append(f"  {item['package']}: {item['installed']} → {item['candidate']}")
+            lines.extend((
+                "",
+                "This checks the existing local APT index only.",
+                "It does not run apt update, upgrade, install, or remove packages.",
+                "Review system updates through your normal Kali package-management workflow.",
+            ))
+
+        elif label == "Hardware & Drivers":
+            lines.extend((
+                f"Kernel: {result['kernel']}",
+                f"Architecture: {result['architecture']}",
+                "",
+                "PCI device and active kernel-driver inventory",
+                result["devices"],
+                "",
+                "USB device inventory",
+                result["usb_devices"],
+                "",
+                result["notice"],
+            ))
+
+        self._show_text_window(f"FLASH — {label}", "\n".join(lines))
+        self._log(f"{label} finished.")
+
+    def open_health_check(self) -> None:
+        self._start_tool_inspection("Health Check", maintenance.system_health)
+
+    def open_disk_analyzer(self) -> None:
+        root = self._choose_scan_root("Choose a folder for Disk Analyzer")
+        if root:
+            self._start_tool_inspection("Disk Analyzer", maintenance.scan_disk_usage, root=root)
+
+    def open_large_file_finder(self) -> None:
+        root = self._choose_scan_root("Choose a folder for Large File Finder")
+        if not root:
+            return
+        minimum_mb = simpledialog.askinteger(
+            "Large File Finder",
+            "List files at least this large (MiB):",
+            parent=self.root,
+            initialvalue=500,
+            minvalue=1,
+            maxvalue=1_000_000,
+        )
+        if minimum_mb is not None:
+            self._start_tool_inspection(
+                "Large File Finder",
+                maintenance.find_large_files,
+                root=root,
+                min_size=minimum_mb * 1024 * 1024,
+            )
+
+    def open_duplicate_finder(self) -> None:
+        root = self._choose_scan_root("Choose a folder for Duplicate Finder")
+        if root:
+            self._start_tool_inspection(
+                "Duplicate Finder",
+                maintenance.find_duplicate_files,
+                root=root,
+                min_size=1024,
+            )
+
+    def open_software_updates(self) -> None:
+        self._start_tool_inspection("Software Updates", maintenance.check_apt_updates)
+
+    def open_driver_report(self) -> None:
+        self._start_tool_inspection("Hardware & Drivers", maintenance.driver_report)
+
+    def export_tool_report(self) -> None:
+        if not self.last_tool_result:
+            messagebox.showinfo("No inspection report", "Run one of the maintenance tools first.", parent=self.root)
+            return
+        label = self.last_tool_result["tool"].lower().replace(" ", "-").replace("&", "and")
+        suggested = f"flash-{label}-report-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
+        destination = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Export maintenance report",
+            initialfile=suggested,
+            defaultextension=".json",
+            filetypes=(("JSON report", "*.json"), ("All files", "*.*")),
+        )
+        if not destination:
+            return
+        payload = {
+            "application": "FLASH Cache Cleaner",
+            "tool": self.last_tool_result["tool"],
+            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "result": self.last_tool_result["result"],
+            "note": "Local report. FLASH does not upload this file.",
+        }
+        try:
+            Path(destination).write_text(
+                json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+        except (OSError, TypeError, ValueError) as exc:
+            messagebox.showerror("Report export failed", str(exc), parent=self.root)
+            return
+        self._log(f"Maintenance report exported: {Path(destination).name}")
+        messagebox.showinfo("Report exported", f"Saved report to:\n{destination}", parent=self.root)
+
+    def open_schedule_manager(self) -> None:
+        timer = "flash-kali-cache-cleaner.timer"
+        window = tk.Toplevel(self.root)
+        window.title("FLASH — Scheduled Cleaning")
+        window.geometry("720x430")
+        window.configure(bg=BG)
+        tk.Label(
+            window,
+            text="Manage the FLASH systemd user timer. It runs only in your user session and never performs APT cleanup.",
+            bg=BG, fg=MUTED, justify="left", wraplength=670,
+        ).pack(anchor="w", padx=14, pady=(14, 8))
+        status_var = tk.StringVar(value="Checking timer status...")
+        tk.Label(window, textvariable=status_var, bg=PANEL, fg=ACCENT, anchor="w", justify="left", padx=12, pady=12).pack(fill="x", padx=14, pady=8)
+        detail = tk.Text(window, bg="#141b23", fg=FG, insertbackground=FG, relief="flat", wrap="word", font=("Monospace", 8), padx=10, pady=10, height=8)
+        detail.pack(fill="both", expand=True, padx=14, pady=8)
+
+        def refresh():
+            try:
+                enabled = subprocess.run(
+                    ["systemctl", "--user", "is-enabled", timer],
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
+                state = (enabled.stdout or enabled.stderr).strip() or "unknown"
+                listed = subprocess.run(
+                    ["systemctl", "--user", "list-timers", timer, "--no-pager", "--no-legend"],
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
+                detail.configure(state="normal")
+                detail.delete("1.0", "end")
+                if listed.returncode == 0 and listed.stdout.strip():
+                    detail.insert("end", listed.stdout.strip() + "\n")
+                else:
+                    detail.insert("end", "No timer schedule is currently listed.\n")
+                detail.insert("end", "\nThe bundled schedule is Sunday at 04:15 local time with up to 30 minutes of randomized delay.\n")
+                detail.insert("end", "Install it from a terminal if it is missing:\n")
+                detail.insert("end", "curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash\n")
+                detail.configure(state="disabled")
+                status_var.set(f"Timer state: {state}")
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                status_var.set(f"Could not query systemd user timer: {exc}")
+
+        def change(action: str):
+            question = (
+                "Enable the weekly FLASH user timer?"
+                if action == "enable"
+                else "Disable the weekly FLASH user timer?"
+            )
+            if not messagebox.askyesno("Scheduled Cleaning", question, parent=window):
+                return
+            try:
+                result = subprocess.run(
+                    ["systemctl", "--user", "enable" if action == "enable" else "disable",
+                     "--now", timer],
+                    capture_output=True, text=True, timeout=30, check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                messagebox.showerror("Scheduled Cleaning", str(exc), parent=window)
+                return
+            if result.returncode != 0:
+                messagebox.showerror(
+                    "Scheduled Cleaning",
+                    (result.stderr or "The systemd user timer could not be changed.").strip(),
+                    parent=window,
+                )
+            refresh()
+
+        buttons = tk.Frame(window, bg=BG)
+        buttons.pack(fill="x", padx=14, pady=(0, 14))
+        ttk.Button(buttons, text="Enable weekly cleaning", command=lambda: change("enable")).pack(side="left")
+        ttk.Button(buttons, text="Disable weekly cleaning", command=lambda: change("disable")).pack(side="left", padx=8)
+        ttk.Button(buttons, text="Refresh", command=refresh).pack(side="right")
+        refresh()
+
+    def open_startup_manager(self) -> None:
+        window = tk.Toplevel(self.root)
+        window.title("FLASH — Startup Apps")
+        window.geometry("760x480")
+        window.configure(bg=BG)
+        tk.Label(
+            window,
+            text="Manage only your user-session autostart entries. System-wide startup entries are not changed.",
+            bg=BG, fg=MUTED, justify="left", wraplength=700,
+        ).pack(anchor="w", padx=14, pady=(14, 8))
+
+        columns = ("name", "state", "filename")
+        tree = ttk.Treeview(window, columns=columns, show="headings", height=14)
+        tree.heading("name", text="Application")
+        tree.heading("state", text="State")
+        tree.heading("filename", text="Desktop entry")
+        tree.column("name", width=250)
+        tree.column("state", width=100, anchor="center")
+        tree.column("filename", width=300)
+        tree.pack(fill="both", expand=True, padx=14, pady=8)
+        records = {}
+
+        def refresh():
+            for item in tree.get_children():
+                tree.delete(item)
+            records.clear()
+            for item in maintenance.list_user_startup_entries():
+                records[item["filename"]] = item
+                tree.insert(
+                    "", "end", iid=item["filename"],
+                    values=(item["name"], "Disabled" if item["disabled"] else "Enabled", item["filename"]),
+                )
+
+        def selected_name():
+            selected = tree.selection()
+            return selected[0] if selected else None
+
+        def disable_selected():
+            name = selected_name()
+            if not name:
+                messagebox.showinfo("Startup Apps", "Select a user startup entry.", parent=window)
+                return
+            item = records[name]
+            if item["disabled"]:
+                messagebox.showinfo("Startup Apps", "This entry is already disabled.", parent=window)
+                return
+            if not messagebox.askyesno(
+                "Disable startup entry",
+                f"Disable {item['name']} for your user account?\n\nFLASH saves an exact backup so it can be restored.",
+                parent=window,
+            ):
+                return
+            try:
+                maintenance.disable_user_startup(name)
+            except Exception as exc:
+                messagebox.showerror("Could not disable startup entry", str(exc), parent=window)
+                return
+            refresh()
+
+        def restore_selected():
+            name = selected_name()
+            if not name:
+                messagebox.showinfo("Startup Apps", "Select a disabled entry to restore.", parent=window)
+                return
+            item = records[name]
+            if not item["disabled"]:
+                messagebox.showinfo("Startup Apps", "This entry is already enabled.", parent=window)
+                return
+            try:
+                maintenance.restore_user_startup(name)
+            except Exception as exc:
+                messagebox.showerror("Could not restore startup entry", str(exc), parent=window)
+                return
+            refresh()
+
+        actions = tk.Frame(window, bg=BG)
+        actions.pack(fill="x", padx=14, pady=(0, 14))
+        ttk.Button(actions, text="Disable selected", command=disable_selected).pack(side="left")
+        ttk.Button(actions, text="Restore selected", command=restore_selected).pack(side="left", padx=8)
+        ttk.Button(actions, text="Refresh", command=refresh).pack(side="right")
+        refresh()
+
     def _poll_queue(self) -> None:
         try:
             while True:
@@ -629,6 +1018,15 @@ class FlashCacheCleanerApp:
                 elif kind == "cleanup_result":
                     self.last_cleanup.append(payload)
                     self._log(f"{payload['label']}: {payload['status']} — {payload['message']}")
+                elif kind == "tool_result":
+                    label, result = payload
+                    self._set_busy(False, "Ready")
+                    self._display_tool_result(label, result)
+                elif kind == "tool_error":
+                    label, error = payload
+                    self._set_busy(False, "Error")
+                    self._log(f"{label} failed: {error}")
+                    messagebox.showerror(f"{label} failed", error, parent=self.root)
                 elif kind == "log":
                     self._log(payload)
                 elif kind == "error":

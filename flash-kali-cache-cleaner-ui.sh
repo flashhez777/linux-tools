@@ -57,6 +57,7 @@ uninstall_ui() {
     rm -f -- "$DESKTOP_FILE" "$desktop_shortcut"
     rm -rf -- "$APP_DIR"
     log "Removed the FLASH desktop application, Desktop shortcut, and application-menu entry."
+    log "User startup recovery backups are preserved under ~/.local/state/flash-kali-cache-cleaner/startup-backups."
     log "The weekly cache-cleaner systemd timer and its settings were left untouched."
 }
 
@@ -137,13 +138,15 @@ main() {
         [[ -s "$destination" ]] || fail "Downloaded file is empty: $remote"
     }
 
-    log "Downloading the FLASH desktop interface and safe cleanup engine..."
+    log "Downloading FLASH desktop, cleanup, and maintenance modules..."
     fetch "flash-kali-cache-cleaner-ui.py" "$temp_dir/flash-kali-cache-cleaner-ui.py"
     fetch "flash_kali_cache_cleaner_core.py" "$temp_dir/flash_kali_cache_cleaner_core.py"
+    fetch "flash_kali_maintenance.py" "$temp_dir/flash_kali_maintenance.py"
 
     grep -Fq "FLASH_KALI_CACHE_CLEANER_GUI_V1" "$temp_dir/flash-kali-cache-cleaner-ui.py" || fail "Desktop application identity check failed."
-    grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/flash_kali_cache_cleaner_core.py" || fail "Cleanup engine identity check failed."
-    /usr/bin/python3 -m py_compile "$temp_dir/flash-kali-cache-cleaner-ui.py" "$temp_dir/flash_kali_cache_cleaner_core.py" || fail "Downloaded Python files failed compilation."
+    grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/flash_kali-cache-cleaner_core.py" || fail "Cleanup engine identity check failed."
+    grep -Fq "FLASH_KALI_MAINTENANCE_V1" "$temp_dir/flash_kali_maintenance.py" || fail "Maintenance module identity check failed."
+    /usr/bin/python3 -m py_compile "$temp_dir/flash-kali-cache-cleaner-ui.py" "$temp_dir/flash_kali_cache_cleaner_core.py" "$temp_dir/flash_kali_maintenance.py" || fail "Downloaded Python files failed compilation."
 
     ensure_tkinter
 
@@ -154,6 +157,7 @@ main() {
     install -d -m 0755 "$APP_DIR" "$LAUNCHER_DIR" "$desktop_dir"
     install -m 0644 "$temp_dir/flash-kali-cache-cleaner-ui.py" "$APP_DIR/flash-kali-cache-cleaner-ui.py"
     install -m 0644 "$temp_dir/flash_kali_cache_cleaner_core.py" "$APP_DIR/flash_kali_cache_cleaner_core.py"
+    install -m 0644 "$temp_dir/flash_kali_maintenance.py" "$APP_DIR/flash_kali_maintenance.py"
 
     # The menu launcher is a standard non-executable .desktop entry.
     write_launcher "$DESKTOP_FILE" 0644

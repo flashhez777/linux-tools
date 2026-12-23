@@ -57,7 +57,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-kali-cache-cleaner-service.sh</code> | Installs and manages the weekly systemd user timer for automatic cache cleanup | Available |
 | <code>flash-kali-cache-cleaner-ui.sh</code> | Installs and launches the CCleaner-style FLASH desktop application | Available |
 | <code>flash-kali-cache-cleaner-ui.py</code> | Tk desktop interface for cache analysis, category selection, and cleanup activity | Available |
-| <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe cache inventory and allowlisted cache deletion engine | Available |
+| <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe cache inventory, profiles, and allowlisted cache deletion engine | Available |
+| <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS | Available |
@@ -295,15 +296,9 @@ curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-
 
 Open **FLASH Cache Cleaner** from the Kali application menu or double-click `flash-kali-cache-cleaner.desktop` on your Desktop. The installer uses the configured XDG Desktop folder (`xdg-user-dir DESKTOP`) and falls back to `~/Desktop`; it marks the shortcut executable and sets desktop trust metadata when `gio` is available. The installer uses the system Python Tk interface; when `python3-tk` is missing, it asks for administrator authentication and installs that GUI dependency only.
 
-The interface scans selected categories, estimates reclaimable space, and requires a separate confirmation before cleaning. New controls include:
+#### Cleaner
 
-- **Cleanup profiles:** Recommended, Desktop & graphics, Package-manager caches, Developer caches, Browser caches, and All user caches. Profiles only select entries from the fixed user-cache allowlist; APT is never included in a profile.
-- **Category search:** Filter the category list by name, group, or description without changing the existing selections.
-- **Preview:** Review the selected targets, their relative cache paths, estimated sizes, and browser-process warnings before cleanup.
-- **JSON scan export:** Save scan results, selected categories, and safe relative cache paths to a JSON file. The report does not include your home-directory path.
-- **Cleanup results:** Review the status of each category after a cleanup pass, followed by an automatic re-scan.
-
-It provides these cache options:
+The cleaner provides category profiles, category search, a read-only cleanup preview, and JSON scan reports. It requires a separate confirmation before cleaning.
 
 | Category | Cache targets |
 |---|---|
@@ -311,11 +306,34 @@ It provides these cache options:
 | Package-manager caches | pip, uv, npm, Yarn, pnpm, Poetry, Composer |
 | Developer caches | Go build, ccache, Meson, Cargo downloaded archives, Gradle caches |
 | Browser caches | Firefox, Chromium, Chrome, Brave temporary cache directories |
+| Media & application caches | Electron, GStreamer, OBS Studio, JetBrains, yt-dlp cache folders |
 | System cache (optional) | APT downloaded package archives, with Polkit authentication |
 
-Recommended categories are selected by default. Developer and browser caches are optional. Browser cache cleanup is skipped while a supported browser process is running; close browsers before selecting that category. Gradle, Cargo, and package-manager caches can require downloads or rebuilds again later.
+Recommended categories are selected by default. Developer, browser, and media/application caches are optional. Browser cache cleanup is skipped while a supported browser process is running. Gradle, Cargo, and package-manager caches can require downloads or rebuilds again later.
 
-**Protected data:** the GUI does not target browser profiles, cookies, saved passwords, bookmarks, application settings, project folders, source code, installed packages, system configuration, system logs, `/tmp`, or `/var/tmp`. APT cleanup only runs `apt-get clean` and `apt-get autoclean`; it does not uninstall or upgrade packages. The weekly systemd timer remains a separate, conservative user-cache-only job.
+#### Maintenance suite
+
+The main window also includes these Linux-native maintenance tools:
+
+| Tool | Function | Modification policy |
+|---|---|---|
+| Health Check | Reports root/home disk capacity, memory use, and conservative recommendations | Read-only |
+| Disk Analyzer | Totals storage by top-level directory and file extension | Read-only |
+| Large File Finder | Lists large files under a folder you choose, with a configurable size threshold | Read-only |
+| Duplicate Finder | Hashes files and groups byte-identical duplicates; reports potential space savings | Read-only; no delete button |
+| Startup Apps | Lists user-session autostart entries and can disable/restore them | Reversible; saves exact original file bytes before disabling |
+| Software Updates | Lists packages marked upgradable in the local APT index | Read-only; does not refresh indexes or install updates |
+| Hardware & Drivers | Displays kernel, PCI kernel-driver bindings, and USB device inventory | Read-only; no driver replacement |
+| Scheduled Clean | Enables/disables the existing FLASH systemd user timer | User-level timer only |
+| Tool Report Export | Saves the latest maintenance inspection results as local JSON | Local file export only |
+
+Disk, large-file, and duplicate scans operate on a folder you explicitly select. They do not follow symbolic links or cross into other filesystems. Large-file and duplicate results are informational; FLASH does not delete or move those files.
+
+Startup management is restricted to entries in your user autostart directory. Disabling an entry saves an exact recovery copy under `~/.local/state/flash-kali-cache-cleaner/startup-backups`; restoring it writes the saved original back. System-wide autostart entries are not listed or changed. Uninstalling the GUI deliberately preserves these startup backups.
+
+The scheduled-cleaning screen manages only `flash-kali-cache-cleaner.timer` in your systemd **user** manager. The separate service installer creates the weekly Sunday 04:15 local schedule with up to 30 minutes of randomized delay. Its background cleanup remains user-cache-only and does not run APT.
+
+**Protected data and unsupported Windows-only functions:** the GUI does not target browser profiles, cookies, saved passwords, browsing history, bookmarks, application settings, project folders, source code, installed packages, system configuration, system logs, `/tmp`, or `/var/tmp`. APT cleanup only runs `apt-get clean` and `apt-get autoclean`; it does not uninstall or upgrade packages. Linux has no Windows Registry, so registry repair is not applicable. Secure drive wiping, automatic driver replacement, cloud-account cleaning, and automatic package removal are not included.
 
 Remove the desktop interface, its Desktop shortcut, and its application-menu entry without changing the weekly timer or deleting cache contents:
 
@@ -432,7 +450,8 @@ linux-tools/
 │   ├── test_thinkpad_battery_manager.py
 │   ├── test_kali_cache_cleaner.py
 │   ├── test_kali_cache_cleaner_service.py
-│   └── test_flash_cache_cleaner_gui.py
+│   ├── test_flash_cache_cleaner_gui.py
+│   └── test_flash_kali_maintenance.py
 │   ├── test_flash_audio_enhancement.py
 │   ├── test_intel_graphics_installer.py
 │   ├── test_flash_intel_color.py
@@ -447,6 +466,7 @@ linux-tools/
 ├── flash-kali-cache-cleaner-ui.sh
 ├── flash-kali-cache-cleaner-ui.py
 ├── flash_kali_cache_cleaner_core.py
+├── flash_kali_maintenance.py
 ├── systemd/
 │   └── user/
 │       ├── flash-kali-cache-cleaner.service
