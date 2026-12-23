@@ -403,7 +403,9 @@ if /i "!FEATURE_STATE!"=="UNKNOWN" (
     call :Warn "Windows did not report optional feature %~1."
 )
 call :Log "Enabling Windows feature %~1."
-if /i "%~1"=="NetFx3" if defined NETFX_SOURCE_PATH (
+set "USE_NETFX_SOURCE=0"
+if /i "%~1"=="NetFx3" if defined NETFX_SOURCE_PATH set "USE_NETFX_SOURCE=1"
+if "!USE_NETFX_SOURCE!"=="1" (
     if not exist "%NETFX_SOURCE_PATH%" (
         call :Warn "The supplied NetFx3 source folder does not exist: %NETFX_SOURCE_PATH%"
         exit /b 1
@@ -465,7 +467,7 @@ set "REG_DATA=Windows Photo Viewer"
 call :RegValue "%APP_ROOT%\Microsoft\Windows Photo Viewer\Capabilities" "ApplicationName" "REG_SZ"
 set "REG_DATA=View and print pictures using Windows Photo Viewer."
 call :RegValue "%APP_ROOT%\Microsoft\Windows Photo Viewer\Capabilities" "ApplicationDescription" "REG_SZ"
-set "REG_DATA=%PHOTODLL%"
+set "REG_DATA=\"%PHOTODLL%\",-1"
 call :RegValue "%APP_ROOT%\Microsoft\Windows Photo Viewer\Capabilities" "ApplicationIcon" "REG_SZ"
 set "REG_DATA=Software\Microsoft\Windows Photo Viewer\Capabilities"
 call :RegValue "%APP_ROOT%\RegisteredApplications" "Windows Photo Viewer" "REG_SZ"
@@ -553,6 +555,8 @@ set "REG_DATA=Windows Media Player Legacy"
 call :RegValue "%APP_ROOT%\FLASH\WindowsMediaPlayerLegacy\Capabilities" "ApplicationName" "REG_SZ"
 set "REG_DATA=Play supported video files using Windows Media Player Legacy."
 call :RegValue "%APP_ROOT%\FLASH\WindowsMediaPlayerLegacy\Capabilities" "ApplicationDescription" "REG_SZ"
+set "REG_DATA=\"%WMP_EXE%\",0"
+call :RegValue "%APP_ROOT%\FLASH\WindowsMediaPlayerLegacy\Capabilities" "ApplicationIcon" "REG_SZ"
 set "REG_DATA=Software\FLASH\WindowsMediaPlayerLegacy\Capabilities"
 call :RegValue "%APP_ROOT%\RegisteredApplications" "Windows Media Player Legacy" "REG_SZ"
 set "REG_DATA=Windows Media Player Legacy"
@@ -607,14 +611,16 @@ exit /b 0
 
 :RegValue
 "%REG%" add "%~1" /v "%~2" /t "%~3" /d "!REG_DATA!" /f !REGVIEW! >nul 2>&1
-if errorlevel 1 set "REG_OK=0"
-if errorlevel 1 >>"%LOG%" echo [REGISTRY ERROR] %~1 value %~2 failed.
+if not errorlevel 1 exit /b 0
+set "REG_OK=0"
+if defined LOG >>"%LOG%" echo [REGISTRY ERROR] %~1 value %~2 failed.
 exit /b 0
 
 :RegDefault
 "%REG%" add "%~1" /ve /t "%~2" /d "!REG_DATA!" /f !REGVIEW! >nul 2>&1
-if errorlevel 1 set "REG_OK=0"
-if errorlevel 1 >>"%LOG%" echo [REGISTRY ERROR] %~1 default value failed.
+if not errorlevel 1 exit /b 0
+set "REG_OK=0"
+if defined LOG >>"%LOG%" echo [REGISTRY ERROR] %~1 default value failed.
 exit /b 0
 
 :WriteDefaultAssociations
