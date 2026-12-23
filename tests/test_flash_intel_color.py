@@ -52,6 +52,13 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn("Do not delete lock files", self.source)
         self.assertNotIn('eval "$', self.source)
 
+    def test_selected_display_color_profiles_are_saved_and_restored_separately(self):
+        for value in ("TARGET_OUTPUT", "OUTPUT_CONFIG_DIR", "save_output_config",
+                      "apply_saved_output_colors", "per-display color settings",
+                      "shares a CRTC with another connected output",
+                      "Per-output gamma control requires an active X11/XRandR session"):
+            self.assertIn(value, self.source)
+
     def test_waits_for_package_manager_without_deleting_locks(self):
         self.assertIn("wait_for_package_manager", self.source)
         self.assertIn("Do not delete lock files", self.source)
@@ -62,7 +69,7 @@ class IntelColorTunerTests(unittest.TestCase):
             "KERNEL_BACKEND_FILE",
             "KERNEL_BACKEND_REPO_URL",
             "flash_intel_kernel_backend.py",
-            'python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp"',
+            'python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp"',
             "COLOR_PIPELINE_FILE",
             "COLOR_PIPELINE_REPO_URL",
             "CTM_HELPER",
