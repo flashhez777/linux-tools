@@ -97,8 +97,11 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn('ms-settings:windowsinsiderprogram', self.enable)
         self.assertIn("Finish Windows Insider enrollment in Settings", self.enable)
         self.assertIn("link your registered Microsoft account", self.enable)
+        self.assertIn("call :OPEN_UPDATE_SETTINGS", self.enable)
+        self.assertIn(":OPEN_UPDATE_SETTINGS", self.enable)
         self.assertIn("if %FLASH_BUILD% GEQ 22000 (", self.enable)
-        self.assertIn('if /I "%INSIDER_CHANNEL%"=="Public" (', self.enable)
+        self.assertIn("Do not direct-import", self.reg)
+        self.assertIn("on Windows 10", self.reg)
 
     def test_update_deferrals_are_removed_without_disabling_safeguard_holds(self):
         self.assertIn("'DeferFeatureUpdatesPeriodInDays'", self.engine)
