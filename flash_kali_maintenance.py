@@ -147,7 +147,11 @@ def find_large_files(
 
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as stream:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags)
+    with os.fdopen(descriptor, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise OSError("File changed during duplicate scan.")
         while chunk := stream.read(1024 * 1024):
             digest.update(chunk)
     return digest.hexdigest()
@@ -354,6 +358,17 @@ def _safe_desktop_name(name: str) -> str:
     return name
 
 
+def _reject_symlink_components(path: Path) -> None:
+    current = Path(path.anchor)
+    for part in path.parts[1:]:
+        current = current / part
+        try:
+            if current.is_symlink():
+                raise ValueError(f"Refusing a symbolic-link path component: {current}")
+        except OSError as exc:
+            raise ValueError(f"Cannot validate startup path: {exc}") from exc
+
+
 def _user_autostart_dir(home: Path | None = None) -> Path:
     base = Path(home or Path.home()).expanduser()
     configured = os.environ.get("XDG_CONFIG_HOME")
@@ -401,7 +416,8 @@ def _atomic_write(path: Path, content: bytes, mode: int = 0o644) -> None:
 def list_user_startup_entries(home: Path | None = None) -> list:
     """List only the current user's autostart entries, never system-wide entries."""
     startup = _user_autostart_dir(home)
-    if startup.is_symlink() or not startup.is_dir():
+    _reject_symlink_components(startup)
+    if not startup.is_dir():
         return []
     backup_dir = _startup_backup_dir(home)
     results = []
@@ -440,7 +456,8 @@ def disable_user_startup(name: str, home: Path | None = None) -> dict:
     """Disable one user autostart entry with an exact byte-for-byte recovery copy."""
     name = _safe_desktop_name(name)
     startup = _user_autostart_dir(home)
-    if startup.is_symlink() or not startup.is_dir():
+    _reject_symlink_components(startup)
+    if not startup.is_dir():
         raise ValueError("The user autostart directory does not exist or is unsafe.")
     entry = startup / name
     try:
@@ -453,8 +470,10 @@ def disable_user_startup(name: str, home: Path | None = None) -> dict:
     if DISABLED_MARKER.encode() in original:
         raise FileExistsError("This startup entry is already disabled.")
     backup_dir = _startup_backup_dir(home)
+    _reject_symlink_components(backup_dir)
     backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if backup_dir.is_symlink() or not backup_dir.is_dir():
+    _reject_symlink_components(backup_dir)
+    if not backup_dir.is_dir():
         raise ValueError("Startup backup directory is unsafe.")
     backup = backup_dir / name
     # Exclusive creation prevents a second disable from overwriting the recovery copy.
@@ -464,7 +483,7 @@ def disable_user_startup(name: str, home: Path | None = None) -> dict:
             stream.write(original)
             stream.flush()
             os.fsync(stream.fileno())
-        os.chmod(backup, stat.S_IMODE(mode))
+        os.chmod(backup, stat.S_IMODE(mode) & 0o777)
         stub = (
             "[Desktop Entry]\n"
             "Type=Application\n"
@@ -472,7 +491,7 @@ def disable_user_startup(name: str, home: Path | None = None) -> dict:
             "Hidden=true\n"
             f"{DISABLED_MARKER}\n"
         ).encode("utf-8")
-        _atomic_write(entry, stub, mode=stat.S_IMODE(mode))
+        _atomic_write(entry, stub, mode=stat.S_IMODE(mode) & 0o777)
     except Exception:
         try:
             backup.unlink()
@@ -487,6 +506,8 @@ def restore_user_startup(name: str, home: Path | None = None) -> dict:
     name = _safe_desktop_name(name)
     startup = _user_autostart_dir(home)
     backup_dir = _startup_backup_dir(home)
+    _reject_symlink_components(startup)
+    _reject_symlink_components(backup_dir)
     entry = startup / name
     backup = backup_dir / name
     if startup.is_symlink() or not startup.is_dir():
