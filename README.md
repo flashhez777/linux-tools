@@ -106,7 +106,6 @@ Keep feature-update deferral at zero. The package removes local deferrals, pause
 - Enabling an Insider channel also enables optional diagnostic data (`AllowTelemetry=3`). This sends additional device diagnostic information to Microsoft; review Windows diagnostic-data privacy controls before proceeding.
 - Windows 10 22H2 Home, Pro, Enterprise and Education reached end of support on October 14, 2025. The helper does not create ESU entitlement or make unsupported Windows 10 builds eligible for servicing.
 - Microsoft documents that leaving Experimental (Future Platforms) for a different Windows core version can require a clean Windows 11 installation. Back up files and recovery keys before enrolling.
-- Optional diagnostic data is enabled to meet Insider Preview requirements. This sends additional device diagnostic information to Microsoft; review Windows diagnostic-data privacy controls before proceeding.
 - Windows Insider enrollment also requires a supported, activated Windows edition, a linked and eligible Microsoft account, and acceptance of the Insider Program terms. Some enterprise Insider scenarios have separate Entra/Intune requirements.
 - The tool does not disable Microsoft's compatibility safeguard holds.
 - It does not enroll Windows Insider by itself, create an account, accept terms, or force the selected track through a Microsoft account.
