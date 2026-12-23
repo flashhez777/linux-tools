@@ -108,7 +108,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("%programdata%\\flash\\logs", self.lowered)
         self.assertIn("errorlevel", self.lowered)
         self.assertIn("exit /b", self.lowered)
-        self.assertIn("dism.log", self.lowered)
+        self.assertIn("dism_log", self.lowered)
+        self.assertIn("windows-legacy-media-dism-", self.lowered)
 
     def test_netfx_source_path_is_accepted_and_quoted(self):
         self.assertIn("--netfx-source", self.lowered)
