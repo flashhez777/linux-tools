@@ -22,5 +22,6 @@ jobs:
           bash -n thinkpad-battery-manager.sh
           bash -n flash-audio-enhancement-kali.sh
           bash -n flash-kali-cache-cleaner.sh
+          bash -n flash-kali-cache-cleaner-service.sh
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
