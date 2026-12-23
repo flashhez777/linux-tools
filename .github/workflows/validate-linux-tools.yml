@@ -20,5 +20,5 @@ jobs:
           bash -n install-discord-phoenix-sunbird-kali.sh
           bash -n flash-mrrobot-kali.sh
           bash -n thinkpad-battery-manager.sh
-      - name: Run Sunbird loader metadata regression tests
+      - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
