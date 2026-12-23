@@ -4,7 +4,6 @@
 # No sudo, package installation, system-file writes, or service are required.
 set -Eeuo pipefail
 
-APP="flash-oled-dark-mode"
 INSTALL_PATH="${HOME}/.local/bin/flash-oled-dark-mode-kali.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
 BACKUP_DIR="$STATE_DIR/original"
@@ -365,10 +364,12 @@ main() {
     uninstall)
       check_user
       (($# == 1)) || die "uninstall does not accept additional arguments."
-      restore_theme
-      if [[ "$INSTALL_PATH" != "${BASH_SOURCE[0]}" ]]; then
-        rm -f -- "$INSTALL_PATH"
+      if [[ -f "$MANIFEST" ]]; then
+        restore_theme
+      else
+        warn "No FLASH backup exists; no theme files needed restoration."
       fi
+      rm -f -- "$INSTALL_PATH"
       info "FLASH OLED Dark Mode uninstalled."
       ;;
     *)
