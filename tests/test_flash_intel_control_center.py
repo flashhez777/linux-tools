@@ -83,7 +83,7 @@ class IntelControlCenterTests(unittest.TestCase):
         for token in ("build_performance", "collect_snapshot", "freq0",
                       "write-frequency", "write-backlight", "pkexec",
                       "intel_gpu_top", "thermal sensors",
-                      "i915 frequency telemetry", "telemetry-only"):
+                      "i915 frequency telemetry", "telemetry-only", "rc6 residency"):
             self.assertIn(token.lower(), self.ui.lower())
         backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
         self.assertIn("drm-engine-", backend.lower())
