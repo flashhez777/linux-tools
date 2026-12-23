@@ -89,8 +89,8 @@ class IntelColorPipelineTests(unittest.TestCase):
         self.assertEqual(len(warm), 9)
         self.assertEqual(len(cool), 9)
         self.assertNotEqual(warm, cool)
-        self.assertGreater(warm[0], warm[2])
-        self.assertGreater(cool[2], cool[0])
+        self.assertGreater(sum(warm[0:3]), sum(warm[6:9]))
+        self.assertGreater(sum(cool[6:9]), sum(cool[0:3]))
 
     def test_white_point_rejects_unsupported_temperature(self):
         for temperature in (0, 2499, 10001, float("nan")):
