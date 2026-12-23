@@ -16,57 +16,52 @@ log()  { printf '[INFO] %s\n' "$*" >&2; }
 warn() { printf '[WARN] %s\n' "$*" >&2; }
 fail() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
 
-# Wait for APT/dpkg lock holders instead of failing or interfering with them.
-# APT's own DPkg::Lock::Timeout is also set for the unavoidable check/use race.
+# Retry APT when it reports lock contention. This handles both the dpkg
+# frontend lock and the APT lists/cache locks, including races after a check.
+# APT's native timeout handles ordinary contention; the outer retry covers
+# versions/commands that still return immediately with a lock error.
 APT_LOCK_TIMEOUT_SECONDS=900
-APT_LOCK_POLL_SECONDS=5
-
-apt_lock_holders() {
-  local lock holders
-  for lock in \
-      /var/lib/dpkg/lock-frontend \
-      /var/lib/dpkg/lock \
-      /var/lib/apt/lists/lock \
-      /var/cache/apt/archives/lock; do
-    [[ -e "$lock" ]] || continue
-    holders="$(sudo fuser "$lock" 2>/dev/null || true)"
-    if [[ -n "${holders//[[:space:]]/}" ]]; then
-      printf '%s: %s\n' "$lock" "$holders"
-    fi
-  done
-}
-
-wait_for_apt_locks() {
-  local waited=0 holders
-  if ! command -v fuser >/dev/null 2>&1; then
-    warn "fuser is unavailable; relying on APT's native lock timeout."
-    return 0
-  fi
-
-  while :; do
-    holders="$(apt_lock_holders)"
-    [[ -z "$holders" ]] && return 0
-
-    if (( waited >= APT_LOCK_TIMEOUT_SECONDS )); then
-      printf '%s\n' "$holders" | while IFS= read -r line; do
-        warn "APT lock still held: $line"
-      done
-      fail "Timed out after ${APT_LOCK_TIMEOUT_SECONDS}s waiting for APT/dpkg. Let the other package operation finish, then rerun the installer. Lock files were not removed."
-    fi
-
-    log "Another APT/dpkg operation is active; waiting ${APT_LOCK_POLL_SECONDS}s (elapsed ${waited}s/${APT_LOCK_TIMEOUT_SECONDS}s)..."
-    printf '%s\n' "$holders" | while IFS= read -r line; do
-      log "Lock holder: $line"
-    done
-    sleep "$APT_LOCK_POLL_SECONDS"
-    waited=$((waited + APT_LOCK_POLL_SECONDS))
-  done
-}
+APT_LOCK_RETRY_SECONDS=5
+APT_NATIVE_LOCK_TIMEOUT_SECONDS=60
 
 apt_get() {
-  wait_for_apt_locks
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get \
-    -o "DPkg::Lock::Timeout=${APT_LOCK_TIMEOUT_SECONDS}" "$@"
+  local log_file status started elapsed holder
+  log_file="$(mktemp)"
+  started=$SECONDS
+
+  while :; do
+    : > "$log_file"
+    log "Running apt-get $* (native lock wait: ${APT_NATIVE_LOCK_TIMEOUT_SECONDS}s)..."
+
+    if sudo env DEBIAN_FRONTEND=noninteractive apt-get \
+        -o "DPkg::Lock::Timeout=${APT_NATIVE_LOCK_TIMEOUT_SECONDS}" "$@" \
+        2>&1 | tee "$log_file"; then
+      rm -f "$log_file"
+      return 0
+    else
+      status=${PIPESTATUS[0]}
+    fi
+
+    if ! grep -Eqi 'Could not get lock|Unable to acquire .*lock|Waiting for cache lock' "$log_file"; then
+      rm -f "$log_file"
+      return "$status"
+    fi
+
+    elapsed=$((SECONDS - started))
+    holder="$(sed -nE 's/.*held by process ([0-9]+).*/\1/p' "$log_file" | head -n1)"
+    if [[ -n "$holder" ]] && kill -0 "$holder" 2>/dev/null; then
+      log "APT lock is held by PID $holder:"
+      ps -p "$holder" -o pid=,etime=,stat=,args= >&2 || true
+    fi
+
+    if (( elapsed >= APT_LOCK_TIMEOUT_SECONDS )); then
+      rm -f "$log_file"
+      fail "Timed out after ${APT_LOCK_TIMEOUT_SECONDS}s waiting for APT/dpkg. Let the other package operation finish, then rerun the installer. No lock files were removed and no processes were terminated."
+    fi
+
+    log "APT reported a lock conflict. Retrying in ${APT_LOCK_RETRY_SECONDS}s (elapsed ${elapsed}s/${APT_LOCK_TIMEOUT_SECONDS}s)..."
+    sleep "$APT_LOCK_RETRY_SECONDS"
+  done
 }
 
 usage() {
