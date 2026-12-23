@@ -1058,16 +1058,9 @@ try {
     exit 0
 }
 catch {
-    $unexpectedFailureMessage = 'Unexpected installer failure in main workflow: ' + $_.Exception.Message
-    Add-Failure $unexpectedFailureMessage
-    if ($_.ScriptStackTrace) {
-        $stackMessage = 'Stack: ' + $_.ScriptStackTrace
-        Write-Host $stackMessage -ForegroundColor DarkGray
-    }
-    if ($logPath) {
-        $logMessage = 'See log: ' + $logPath
-        Write-Host $logMessage -ForegroundColor DarkGray
-    }
+    Add-Failure 'Unexpected installer failure in main workflow.'
+    Write-Host $_ -ForegroundColor Red
+    Write-Host $logPath -ForegroundColor DarkGray
     Wait-ForFailureAcknowledgement
     exit 1
 }
