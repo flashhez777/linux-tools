@@ -85,6 +85,13 @@ class IntelControlCenterTests(unittest.TestCase):
                       "intel_gpu_top", "thermal sensors",
                       "i915 frequency telemetry", "telemetry-only", "rc6 residency"):
             self.assertIn(token.lower(), self.ui.lower())
+        self.assertIn('if self.page == "display":', self.ui)
+        self.assertIn('self.show_page("performance")', self.ui)
+        # Check that the kernel backend, not the UI source, owns DRM fdinfo parsing.
+        backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
+        self.assertIn("drm-engine-", backend.lower())
+        #
+            self.assertIn(token.lower(), self.ui.lower())
         backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
         self.assertIn("drm-engine-", backend.lower())
 
