@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+REPO="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
+APP_DIR="/usr/local/lib/flash-performance-tuner"
+BIN="/usr/local/bin/flash-performance-tuner"
+SERVICE="/etc/systemd/system/flash-performance-tuner.service"
+PROFILE="/etc/profile.d/flash-performance-tuner.sh"
+TMP="$(mktemp -d)"
+trap 'rm -rf -- "$TMP"' EXIT
+
+info(){ printf '[FLASH][INFO] %s\n' "$*"; }
+warn(){ printf '[FLASH][WARN] %s\n' "$*" >&2; }
+fail(){ printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || fail "Run with sudo: sudo bash $0"
+[[ -r /etc/os-release ]] || fail "Cannot identify the operating system."
+# shellcheck disable=SC1091
+. /etc/os-release
+case " \${ID:-} \${ID_LIKE:-} " in
+  *kali*|*debian*) ;;
+  *) fail "This installer supports Kali Linux and Debian-family systems only." ;;
+esac
+command -v python3 >/dev/null 2>&1 || fail "python3 is required."
+command -v systemctl >/dev/null 2>&1 || fail "systemd is required."
+
+if [[ "\${1:-}" == "--uninstall" ]]; then
+  info "Stopping and restoring FLASH performance settings..."
+  systemctl disable --now flash-performance-tuner.service >/dev/null 2>&1 || true
+  if [[ -x "$APP_DIR/flash-performance-tuner.py" ]]; then
+    python3 "$APP_DIR/flash-performance-tuner.py" restore || true
+  fi
+  rm -f -- "$BIN" "$SERVICE" "$PROFILE" /etc/default/flash-performance-tuner
+  rm -rf -- "$APP_DIR" /var/lib/flash-performance-tuner /run/flash-performance-tuner
+  systemctl daemon-reload
+  info "FLASH Adaptive Performance Tuner removed."
+  exit 0
+fi
+
+if command -v curl >/dev/null 2>&1; then
+  FETCH=(curl -fsSL --retry 3 --connect-timeout 15 --max-time 180)
+elif command -v wget >/dev/null 2>&1; then
+  FETCH=(wget -qO-)
+else
+  fail "Install curl or wget, then rerun this installer."
+fi
+
+info "Downloading and validating the performance engine..."
+"\${FETCH[@]}" "$REPO/flash-performance-tuner.py" > "$TMP/flash-performance-tuner.py"
+"\${FETCH[@]}" "$REPO/systemd/flash-performance-tuner.service" > "$TMP/flash-performance-tuner.service"
+[[ -s "$TMP/flash-performance-tuner.py" ]] || fail "Performance engine download is empty."
+[[ -s "$TMP/flash-performance-tuner.service" ]] || fail "systemd unit download is empty."
+python3 -m py_compile "$TMP/flash-performance-tuner.py" || fail "Python syntax validation failed."
+grep -q "FLASH Adaptive CPU and Memory Performance Tuner" "$TMP/flash-performance-tuner.service" || fail "systemd unit identity check failed."
+
+info "Installing FLASH performance engine..."
+install -d -m 0755 "$APP_DIR"
+install -m 0755 "$TMP/flash-performance-tuner.py" "$APP_DIR/flash-performance-tuner.py"
+install -m 0644 "$TMP/flash-performance-tuner.service" "$SERVICE"
+ln -sfn "$APP_DIR/flash-performance-tuner.py" "$BIN"
+
+cat > /etc/default/flash-performance-tuner <<'EOF'
+# FLASH tuner polling interval (seconds; accepted range 5..300).
+FLASH_PERFORMANCE_INTERVAL=15
+EOF
+chmod 0644 /etc/default/flash-performance-tuner
+
+cat > "$PROFILE" <<'EOF'
+# FLASH Adaptive Performance Tuner: thread hints for newly started login shells.
+if [ -r /run/flash-performance-tuner/limits.env ]; then
+    . /run/flash-performance-tuner/limits.env
+fi
+EOF
+chmod 0644 "$PROFILE"
+
+info "Enabling and starting the system service..."
+systemctl daemon-reload
+systemctl enable --now flash-performance-tuner.service
+sleep 1
+if systemctl is-active --quiet flash-performance-tuner.service; then
+  info "Service is active."
+else
+  warn "Service did not report active. Inspect: sudo journalctl -u flash-performance-tuner -n 80 --no-pager"
+  exit 1
+fi
+
+info "Installation complete."
+printf '\n'
+printf 'Status:   sudo flash-performance-tuner status\n'
+printf 'Logs:     sudo journalctl -u flash-performance-tuner -f\n'
+printf 'Stop:     sudo systemctl disable --now flash-performance-tuner\n'
+printf 'Remove:   sudo bash <(curl -fsSL %s/flash-performance-tuner-install.sh) --uninstall\n' "$REPO"
