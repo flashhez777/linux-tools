@@ -16,6 +16,59 @@ log()  { printf '[INFO] %s\n' "$*" >&2; }
 warn() { printf '[WARN] %s\n' "$*" >&2; }
 fail() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
 
+# Wait for APT/dpkg lock holders instead of failing or interfering with them.
+# APT's own DPkg::Lock::Timeout is also set for the unavoidable check/use race.
+APT_LOCK_TIMEOUT_SECONDS=900
+APT_LOCK_POLL_SECONDS=5
+
+apt_lock_holders() {
+  local lock holders
+  for lock in \
+      /var/lib/dpkg/lock-frontend \
+      /var/lib/dpkg/lock \
+      /var/lib/apt/lists/lock \
+      /var/cache/apt/archives/lock; do
+    [[ -e "$lock" ]] || continue
+    holders="$(sudo fuser "$lock" 2>/dev/null || true)"
+    if [[ -n "${holders//[[:space:]]/}" ]]; then
+      printf '%s: %s\n' "$lock" "$holders"
+    fi
+  done
+}
+
+wait_for_apt_locks() {
+  local waited=0 holders
+  if ! command -v fuser >/dev/null 2>&1; then
+    warn "fuser is unavailable; relying on APT's native lock timeout."
+    return 0
+  fi
+
+  while :; do
+    holders="$(apt_lock_holders)"
+    [[ -z "$holders" ]] && return 0
+
+    if (( waited >= APT_LOCK_TIMEOUT_SECONDS )); then
+      printf '%s\n' "$holders" | while IFS= read -r line; do
+        warn "APT lock still held: $line"
+      done
+      fail "Timed out after ${APT_LOCK_TIMEOUT_SECONDS}s waiting for APT/dpkg. Let the other package operation finish, then rerun the installer. Lock files were not removed."
+    fi
+
+    log "Another APT/dpkg operation is active; waiting ${APT_LOCK_POLL_SECONDS}s (elapsed ${waited}s/${APT_LOCK_TIMEOUT_SECONDS}s)..."
+    printf '%s\n' "$holders" | while IFS= read -r line; do
+      log "Lock holder: $line"
+    done
+    sleep "$APT_LOCK_POLL_SECONDS"
+    waited=$((waited + APT_LOCK_POLL_SECONDS))
+  done
+}
+
+apt_get() {
+  wait_for_apt_locks
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get \
+    -o "DPkg::Lock::Timeout=${APT_LOCK_TIMEOUT_SECONDS}" "$@"
+}
+
 usage() {
   cat <<'USAGE'
 FLASH Mr. Robot Desktop — existing Kali Linux installation
@@ -506,7 +559,7 @@ install_xfce_mode() {
   log "MATE will not be installed and the current login session will not be changed."
   sudo -v
   log "Refreshing APT package indexes..."
-  sudo apt-get update
+  apt_get update
 
   packages=(fonts-hack xfce4-terminal xfconf librsvg2-common curl ca-certificates python3 unzip xdg-user-dirs)
   if ! command -v kali-undercover >/dev/null 2>&1; then
@@ -514,7 +567,7 @@ install_xfce_mode() {
   fi
 
   log "Installing missing Xfce/Undercover requirements..."
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${packages[@]}"
+  apt_get install -y "${packages[@]}"
   require_command xfconf-query
   require_command xfce4-terminal
 
@@ -595,7 +648,7 @@ install_mode() {
   sudo -v
 
   log "Refreshing APT package indexes..."
-  sudo apt-get update
+  apt_get update
 
   packages=(dconf-cli mate-terminal mate-themes mate-icon-theme fonts-hack librsvg2-common \
             curl ca-certificates python3 unzip)
@@ -607,7 +660,7 @@ install_mode() {
   fi
 
   log "Installing missing requirements from Kali repositories..."
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${packages[@]}"
+  apt_get install -y "${packages[@]}"
 
   capture_baseline
 
