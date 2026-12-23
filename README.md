@@ -64,8 +64,8 @@ The Enable-IPv6-Automatic-Network.bat launcher applies automatic IP and DNS conf
 - Enables the native IPv6 adapter binding (ms_tcpip6) wherever it is disabled.
 - Checks the system-wide DisabledComponents IPv6 override. If Windows has a nonzero disable mask, the engine resets it to 0 so native IPv6 components are enabled. A Windows restart is required when this registry value is changed.
 - Returns IPv4 address, subnet mask and default gateway configuration to DHCP.
-- Enables IPv6 DHCPv6 and Router Discovery. Router Advertisements allow SLAAC address configuration and supply the IPv6 default route; DHCPv6 can supply additional address and DNS configuration when the router offers it.
-- Resets each adapter's DNS server list to automatically supplied DHCP/Router Advertisement DNS servers.
+- Enables IPv6 DHCPv6 managed-address and other-stateful configuration, plus Router Discovery. Router Advertisements allow SLAAC address configuration and supply the IPv6 default route; DHCPv6 can supply addresses and other settings when the router offers it.
+- Enables Router Advertisement DNS (RDNSS/RFC 6106) on Windows 10 version 1709 and later, then resets each adapter's DNS server list to automatically supplied DHCPv4/DHCPv6/Router Advertisement DNS servers.
 - Removes manually pinned global IPv6 addresses and manually managed IPv6 default routes, while preserving IPv6 link-local addresses and router-advertised/DHCP routes.
 - Renews IPv4/IPv6 DHCP leases and flushes the DNS resolver cache. It does not forcibly disable, re-enable or restart adapters.
 
@@ -73,11 +73,11 @@ The Enable-IPv6-Automatic-Network.bat launcher applies automatic IP and DNS conf
 
 IPv4 and IPv6 use different address formats and routing information. An IPv4 address, subnet mask and gateway **cannot be copied into IPv6**. The script configures IPv4 and IPv6 independently: DHCP supplies the IPv4 lease, while IPv6 uses DHCPv6 and/or SLAAC from Router Advertisements. IPv6 default gateways are learned from Router Advertisements rather than copied from the IPv4 gateway. The router and ISP must actually provide IPv6 service; enabling Windows IPv6 cannot create upstream IPv6 connectivity.
 
-This enables the native Windows IPv6 stack and adapter bindings. It does not enable obsolete transition tunnels such as 6to4, ISATAP or Teredo.
+This enables the native Windows IPv6 stack and adapter bindings; it does not create custom 6to4, ISATAP or Teredo tunnel interfaces.
 
 ### Scope and cautions
 
-The tool intentionally resets static IP and DNS configuration on all present adapters, including virtual and VPN adapters. Do not run it on a machine that depends on manually assigned addresses, gateways, DNS servers, or static IPv6 routes unless those settings can be replaced. Disconnected adapters are configured for automatic operation but cannot receive a lease until connected. Individual adapter failures are logged and reported rather than silently treated as success.
+The tool intentionally resets static IP and DNS configuration on all present adapters, including virtual and VPN adapters. Do not run it on a machine that depends on manually assigned addresses, gateways, DNS servers, or static IPv6 routes unless those settings can be replaced. Disconnected adapters are configured for automatic operation but cannot receive a lease until connected. Automatic DNS accepts resolver addresses advertised by DHCP or trusted local routers; this replaces manually pinned DNS settings. Individual adapter failures are logged and reported rather than silently treated as success.
 
 Logs are written to %ProgramData%\FLASH\IPv6AutomaticNetwork\IPv6AutomaticNetwork.log.
 

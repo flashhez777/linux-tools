@@ -37,6 +37,8 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
     def test_ipv6_dhcpv6_and_router_advertisements_are_enabled(self):
         self.assertIn("-AddressFamily IPv6 -Dhcp Enabled -RouterDiscovery Enabled", self.engine)
         self.assertIn("SLAAC/default route", self.engine)
+        self.assertIn("-ManagedAddressConfiguration Enabled -OtherStatefulConfiguration Enabled", self.engine)
+        self.assertIn("rabaseddnsconfig=enabled", self.engine)
         self.assertIn("Get-NetIPAddress", self.engine)
         self.assertIn("PrefixOrigin", self.engine)
         self.assertIn("Get-NetRoute", self.engine)
@@ -45,6 +47,7 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
     def test_dns_is_reset_to_automatically_supplied_servers(self):
         self.assertIn("Set-DnsClientServerAddress -InterfaceIndex $interfaceIndex -ResetServerAddresses", self.engine)
         self.assertIn("DHCP/RA", self.engine)
+        self.assertIn("RDNSS / RFC 6106", self.engine)
 
     def test_no_ipv4_literals_are_reused_as_ipv6_configuration(self):
         self.assertNotIn("192.168.", self.engine)

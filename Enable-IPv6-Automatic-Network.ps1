@@ -68,11 +68,12 @@ function Enable-IPv6SystemComponents {
     $parametersPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters'
     $disabledComponents = $null
 
-    try {
-        $disabledComponents = (Get-ItemProperty -LiteralPath $parametersPath -Name 'DisabledComponents' -ErrorAction Stop).DisabledComponents
-    }
-    catch {
-        # An absent DisabledComponents value uses Windows' default: all IPv6 components enabled.
+    if (Test-Path -LiteralPath $parametersPath) {
+        $parameters = Get-ItemProperty -LiteralPath $parametersPath -ErrorAction Stop
+        $value = $parameters.PSObject.Properties['DisabledComponents']
+        if ($null -ne $value) {
+            $disabledComponents = $value.Value
+        }
     }
 
     if ($null -eq $disabledComponents) {
@@ -128,10 +129,29 @@ function Set-AdapterAutomaticNetworkConfiguration {
     }
 
     # IPv6 uses its own DHCPv6 state and Router Advertisements (SLAAC/default route).
-    Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -Dhcp Enabled -RouterDiscovery Enabled -ErrorAction Stop
+    Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -Dhcp Enabled -RouterDiscovery Enabled -ManagedAddressConfiguration Enabled -OtherStatefulConfiguration Enabled -ErrorAction Stop
     $ipv6 = Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -ErrorAction Stop
-    if ([string]$ipv6.Dhcp -ne 'Enabled' -or [string]$ipv6.RouterDiscovery -ne 'Enabled') {
-        throw "IPv6 DHCPv6 or Router Discovery could not be verified on '$adapterName'."
+    if (
+        [string]$ipv6.Dhcp -ne 'Enabled' -or
+        [string]$ipv6.RouterDiscovery -ne 'Enabled' -or
+        [string]$ipv6.ManagedAddressConfiguration -ne 'Enabled' -or
+        [string]$ipv6.OtherStatefulConfiguration -ne 'Enabled'
+    ) {
+        throw "IPv6 DHCPv6, managed-address, other-stateful, or Router Discovery configuration could not be verified on '$adapterName'."
+    }
+
+    # Windows 10 version 1709+ supports DNS Recursive Server options in IPv6
+    # Router Advertisements (RDNSS / RFC 6106). Keep this persistent per adapter.
+    if ([Environment]::OSVersion.Version.Build -ge 16299) {
+        Invoke-Netsh -Arguments @(
+            'interface', 'ipv6', 'set', 'interface',
+            "interface=$interfaceIndex",
+            'rabaseddnsconfig=enabled',
+            'store=persistent'
+        )
+    }
+    else {
+        Write-Log "This Windows build does not expose RA-based DNS configuration; DHCPv6-provided DNS remains enabled on '$adapterName'." 'WARN'
     }
 
     # Remove manually pinned global IPv6 addresses so the router can supply
@@ -165,7 +185,7 @@ function Set-AdapterAutomaticNetworkConfiguration {
     # Reset both address-family DNS lists to the servers supplied by DHCP/RA.
     Set-DnsClientServerAddress -InterfaceIndex $interfaceIndex -ResetServerAddresses -ErrorAction Stop
 
-    Write-Log "Verified automatic IPv4 DHCP, IPv6 DHCPv6/Router Discovery, and automatic DNS on '$adapterName'."
+    Write-Log "Verified automatic IPv4 DHCP, IPv6 DHCPv6/Router Discovery, managed and other-stateful configuration, RA-based DNS where supported, and automatic DNS on '$adapterName'."
 }
 
 try {
