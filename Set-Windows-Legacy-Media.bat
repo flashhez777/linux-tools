@@ -198,11 +198,31 @@ exit /b 0
 set "EDITION="
 set "BUILD="
 set "DISPLAY_VERSION="
-for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v EditionID 2^>nul') do if /i "%%A"=="EditionID" set "EDITION=%%C"
-for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuild 2^>nul') do if /i "%%A"=="CurrentBuild" set "BUILD=%%C"
-for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v DisplayVersion 2^>nul') do if /i "%%A"=="DisplayVersion" set "DISPLAY_VERSION=%%C"
+set "REGVIEW_NAME=default"
+if defined REGVIEW set "REGVIEW_NAME=64-bit"
+call :Log "Reading Windows version metadata from the registry (!REGVIEW_NAME! view)."
+
+rem CurrentBuildNumber is the canonical build value; retain CurrentBuild as a fallback.
+for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuildNumber !REGVIEW! 2^>nul') do if /i "%%A"=="CurrentBuildNumber" set "BUILD=%%C"
 if not defined BUILD (
-    call :Fail "Could not read the Windows build from the registry."
+    for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuild !REGVIEW! 2^>nul') do if /i "%%A"=="CurrentBuild" set "BUILD=%%C"
+)
+for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v EditionID !REGVIEW! 2^>nul') do if /i "%%A"=="EditionID" set "EDITION=%%C"
+for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v DisplayVersion !REGVIEW! 2^>nul') do if /i "%%A"=="DisplayVersion" set "DISPLAY_VERSION=%%C"
+
+if not defined BUILD (
+    call :Log "Windows build lookup failed; recording both registry query results."
+    >>"%LOG%" echo --- CurrentBuildNumber registry query ---
+    "%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuildNumber !REGVIEW! >>"%LOG%" 2>&1
+    >>"%LOG%" echo --- CurrentBuild registry query ---
+    "%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuild !REGVIEW! >>"%LOG%" 2>&1
+    call :Fail "Could not read the Windows build from CurrentBuildNumber or CurrentBuild in the registry."
+    exit /b 1
+)
+
+echo(!BUILD!|"%FINDSTR%" /r "^[0-9][0-9]*$" >nul
+if errorlevel 1 (
+    call :Fail "The Windows build registry value is not numeric: !BUILD!."
     exit /b 1
 )
 if not defined EDITION set "EDITION=Unknown"

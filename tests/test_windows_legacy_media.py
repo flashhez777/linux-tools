@@ -96,6 +96,15 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("/silent", self.lowered)
         self.assertLess(self.lowered.index("053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b"), self.lowered.index("dxsetup.exe"))
 
+    def test_reads_currentbuildnumber_with_legacy_fallback_and_diagnostics(self):
+        primary = self.lowered.index("/v currentbuildnumber")
+        fallback = self.lowered.index("/v currentbuild ")
+        self.assertLess(primary, fallback)
+        self.assertGreaterEqual(self.lowered.count("!regview!"), 4)
+        self.assertIn("currentbuildnumber registry query", self.lowered)
+        self.assertIn("currentbuild registry query", self.lowered)
+        self.assertIn("^[0-9][0-9]*", self.script)
+
     def test_handles_reboot_exit_codes_and_pauses_on_fatal_error(self):
         self.assertIn("3010", self.script)
         self.assertIn("1641", self.script)
@@ -124,6 +133,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("batch", section.lower())
         self.assertIn("does not call powershell", section.lower())
         self.assertIn("--netfx-source", section)
+        self.assertIn("CurrentBuildNumber", section)
+        self.assertIn("falls back to", section)
         self.assertNotIn("Set-Windows-Legacy-Media.ps1", section)
 
     def test_ci_runs_batch_validation_and_contract_tests(self):
