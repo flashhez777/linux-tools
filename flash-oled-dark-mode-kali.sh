@@ -834,7 +834,7 @@ download_elliot_wallpaper() {
 }
 
 apply_xfce_wallpaper() {
-  local desktop="\${XDG_CURRENT_DESKTOP:-} \${DESKTOP_SESSION:-}" property applied=0
+  local desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}" property applied=0
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
      ! pgrep -x xfce4-panel >/dev/null 2>&1; then
     return 0
