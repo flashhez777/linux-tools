@@ -1156,6 +1156,15 @@ class ControlCenter(tk.Tk):
             if key in {"BRIGHTNESS", "CONTRAST", "GAMMA", "RED", "GREEN", "BLUE"}
         })
         output = self.selected_output()
+        if output:
+            output_name = str(output["name"])
+            if re.fullmatch(r"[A-Za-z0-9._:-]+", output_name):
+                output_config = self.config_dir / "displays" / f"{output_name}.conf"
+                self.color.update({
+                    key: self._number(value, NEUTRAL_COLOR[key])
+                    for key, value in read_kv(output_config).items()
+                    if key in {"BRIGHTNESS", "CONTRAST", "GAMMA", "RED", "GREEN", "BLUE"}
+                })
         output_name = str(output["name"]) if output else ""
         if output_name:
             saved_ctm = self.load_ctm_states().get(output_name)
@@ -1506,6 +1515,9 @@ class ControlCenter(tk.Tk):
         args = ["set"]
         for key in ("BRIGHTNESS", "CONTRAST", "GAMMA", "RED", "GREEN", "BLUE"):
             args.extend(["--" + key.lower(), f"{self.color[key]:g}"])
+        output = self.selected_output()
+        if output:
+            args.extend(["--output", str(output["name"])])
         result = self.cli_run(args)
         if result.returncode != 0:
             if show_message:
