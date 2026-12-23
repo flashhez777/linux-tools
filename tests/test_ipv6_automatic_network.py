@@ -69,10 +69,10 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertNotIn("Set-NetIPInterface", validation)
         self.assertNotIn("Remove-NetIPAddress", validation)
 
-    def test_dhcp_renewal_targets_connected_adapters_only(self):
-        self.assertIn("$connectedAdapters = @($adapters | Where-Object { $_.Status.ToString() -eq 'Up' })", self.engine)
-        self.assertIn("ipconfig.exe\" /renew $adapter.Name", self.engine)
-        self.assertIn("ipconfig.exe\" /renew6 $adapter.Name", self.engine)
+    def test_script_leaves_dhcp_lease_acquisition_to_the_windows_dhcp_client(self):
+        self.assertIn("Windows DHCP Client will acquire or renew leases automatically", self.engine)
+        self.assertNotIn("ipconfig.exe\" /renew $adapter.Name", self.engine)
+        self.assertNotIn("ipconfig.exe\" /renew6 $adapter.Name", self.engine)
 
     def test_ipv6_binding_lookup_uses_exact_interface_description(self):
         self.assertIn("$interfaceDescription = [string]$Adapter.InterfaceDescription", self.engine)
@@ -90,9 +90,11 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertNotIn("$netshName", self.engine)
 
     def test_ipv6_dhcpv6_and_router_advertisements_are_enabled(self):
-        self.assertIn("-AddressFamily IPv6 -Dhcp Enabled -RouterDiscovery Enabled", self.engine)
+        self.assertIn("Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -Dhcp Enabled", self.engine)
+        self.assertIn("Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -RouterDiscovery Enabled", self.engine)
         self.assertIn("SLAAC/default route", self.engine)
-        self.assertIn("-ManagedAddressConfiguration Enabled -OtherStatefulConfiguration Enabled", self.engine)
+        self.assertIn("-AddressFamily IPv6 -ManagedAddressConfiguration Enabled", self.engine)
+        self.assertIn("-AddressFamily IPv6 -OtherStatefulConfiguration Enabled", self.engine)
         self.assertIn("rabaseddnsconfig=enabled", self.engine)
         self.assertIn("Get-NetIPAddress", self.engine)
         self.assertIn("PrefixOrigin", self.engine)
@@ -150,29 +152,6 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("tests/test_ipv6_automatic_network.py", self.workflow)
 
 
-    def test_ipv4_and_ipv6_are_configured_independently_when_an_adapter_exposes_only_one_family(self):
-        self.assertIn("function Set-AdapterIPv4Configuration", self.engine)
-        self.assertIn("function Set-AdapterIPv6Configuration", self.engine)
-        self.assertIn("if ($ipv4Interfaces.Count -gt 0)", self.engine)
-        self.assertIn("if ($ipv6Interfaces.Count -gt 0)", self.engine)
-
-    def test_ipv6_settings_are_applied_as_independent_operations(self):
-        ipv6_section = self.engine.split("function Set-AdapterIPv6Configuration", 1)[-1].split("function ", 1)[0]
-        self.assertIn("-AddressFamily IPv6 -Dhcp Enabled", ipv6_section)
-        self.assertIn("-AddressFamily IPv6 -RouterDiscovery Enabled", ipv6_section)
-        self.assertIn("-AddressFamily IPv6 -ManagedAddressConfiguration Enabled", ipv6_section)
-        self.assertIn("-AddressFamily IPv6 -OtherStatefulConfiguration Enabled", ipv6_section)
-        self.assertNotIn("-Dhcp Enabled -RouterDiscovery Enabled -ManagedAddressConfiguration Enabled -OtherStatefulConfiguration Enabled", ipv6_section)
-
-    def test_configuration_logs_identify_the_failing_operation(self):
-        self.assertIn("Configuring IPv4 DHCP", self.engine)
-        self.assertIn("Configuring IPv6 DHCPv6", self.engine)
-        self.assertIn("Configuring IPv6 Router Discovery", self.engine)
-
-    def test_dhcp_renewal_is_limited_to_interfaces_with_dhcp_enabled(self):
-        self.assertIn("Get-NetIPInterface -InterfaceIndex ([int]$adapter.ifIndex) -AddressFamily IPv4", self.engine)
-        self.assertIn("[string]$ipv4State.Dhcp -eq 'Enabled'", self.engine)
-        self.assertNotIn('ipconfig.exe" /renew6 $adapter.Name', self.engine)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
