@@ -9,6 +9,8 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
+WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg"
+WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/elliot-mr-robot-oled-wallpaper.svg"
 BACKUP_DIR="$STATE_DIR/original"
 MANIFEST="$STATE_DIR/manifest"
 GNOME_BACKUP="$STATE_DIR/gnome-color-scheme"
@@ -45,18 +47,19 @@ What it changes (current user only):
   GTK 2       ~/.gtkrc-2.0
   GTK 3       ~/.config/gtk-3.0/gtk.css and settings.ini
   GTK 4       ~/.config/gtk-4.0/gtk.css and settings.ini
-  Xfce        Panel/taskbar CSS, window theme, fonts, and terminal palette
+  Xfce        Panel/taskbar CSS, wallpaper, existing dark themes/icons/cursor, fonts, and terminal palette
   Mousepad    Pitch-black editor canvas, white text, blue selection and syntax colors
   PowerShell  User profile colors and prompt, when pwsh exists
   Motion      Disables GTK/Xfce toolkit animation and cursor blinking
-  GNOME      Sets color-scheme=prefer-dark when that setting exists
+  GNOME/MATE Sets dark mode, compatible installed themes, wallpaper, and reduced motion when supported
 
 The Xfce panel layout, panel position, plugins, and window-manager behavior
 are deliberately preserved. GTK-based Task Manager applications inherit the
 dark surfaces, accent, and selection styling.
 
 The theme uses #000000 application surfaces with readable light text and
-subtle borders. It does not theme every application's private UI, websites,
+subtle borders, a restrained Elliot-inspired teal accent, and a bundled OLED
+wallpaper. It does not theme every application's private UI, websites,
 boot/login screens, TTY consoles, or applications that ignore GTK styling.
 Qt applications need a Qt-specific theme backend; this script does not force
 QT_QPA_PLATFORMTHEME or overwrite qt5ct/qt6ct settings.
@@ -86,6 +89,7 @@ check_os() {
 target_files() {
   printf '%s\n' \
     '.gtkrc-2.0' \
+    '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.config/gtk-3.0/gtk.css' \
     '.config/gtk-3.0/settings.ini' \
     '.config/gtk-4.0/gtk.css' \
@@ -210,10 +214,10 @@ choose_fonts() {
   local candidate
   UI_FONT="Sans"
   MONO_FONT="Monospace"
-  for candidate in "Segoe UI" "Inter" "Noto Sans" "DejaVu Sans" "Liberation Sans"; do
+  for candidate in "Noto Sans" "Inter" "DejaVu Sans" "Liberation Sans"; do
     if font_available "$candidate"; then UI_FONT="$candidate"; break; fi
   done
-  for candidate in "Cascadia Code" "Cascadia Mono" "JetBrains Mono" "Fira Code" "Source Code Pro" "DejaVu Sans Mono" "Liberation Mono"; do
+  for candidate in "Hack" "JetBrains Mono" "Fira Code" "Source Code Pro" "Cascadia Code" "DejaVu Sans Mono" "Liberation Mono"; do
     if font_available "$candidate"; then MONO_FONT="$candidate"; break; fi
   done
 }
@@ -224,6 +228,7 @@ xfconf_targets() {
     'xsettings|/Gtk/MonospaceFontName' \
     'xsettings|/Gtk/EnableAnimations' \
     'xsettings|/Gtk/CursorBlink' \
+    'xsettings|/Gtk/CursorThemeName' \
     'xsettings|/Net/ThemeName' \
     'xsettings|/Net/IconThemeName' \
     'xfwm4|/general/theme' \
@@ -237,6 +242,14 @@ xfconf_targets() {
     'xfce4-terminal|/color-cursor-use-default' \
     'xfce4-terminal|/font-name' \
     'xfce4-terminal|/font-use-system'
+  # Xfce creates wallpaper settings per monitor and workspace.
+  if command -v xfconf-query >/dev/null 2>&1; then
+    while IFS= read -r property; do
+      case "$property" in
+        */last-image|*/image-style) printf 'xfce4-desktop|%s\n' "$property" ;;
+      esac
+    done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
+  fi
 }
 
 save_xfconf_backup() {
@@ -292,9 +305,9 @@ choose_existing_theme() {
   local kind="$1" candidate directory
   local -a candidates
   if [[ "$kind" == "xfwm" ]]; then
-    candidates=("Kali-Dark" "Adwaita-dark" "Yaru-dark")
+    candidates=("DustBlue" "Dust-Blue" "Kali-Dark" "Adwaita-dark" "Yaru-dark")
   else
-    candidates=("Kali-Dark" "Adwaita-dark" "Yaru-dark")
+    candidates=("B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
   fi
   for candidate in "${candidates[@]}"; do
     for directory in "$HOME/.themes" "$HOME/.local/share/themes" /usr/share/themes; do
@@ -310,7 +323,19 @@ choose_existing_theme() {
 
 choose_existing_icon_theme() {
   local candidate directory
-  for candidate in "Papirus-Dark" "Adwaita"; do
+  for candidate in "RaveH2O" "raveh2o" "Papirus-Dark" "Adwaita"; do
+    for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
+      if [[ -d "$directory/$candidate" ]]; then
+        printf '%s\n' "$candidate"; return 0
+      fi
+    done
+  done
+  return 1
+}
+
+choose_existing_cursor_theme() {
+  local candidate directory
+  for candidate in "Bibata-Modern-Ice" "Adwaita" "DMZ-White"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
         printf '%s\n' "$candidate"; return 0
@@ -330,16 +355,18 @@ apply_xfce_appearance() {
     warn "xfconf-query is unavailable; Xfce-specific font/window settings were skipped."
     return 0
   }
-  local gtk_theme xfwm_theme icon_theme
+  local gtk_theme xfwm_theme icon_theme cursor_theme
   gtk_theme="$(choose_existing_theme gtk || true)"
   xfwm_theme="$(choose_existing_theme xfwm || true)"
   icon_theme="$(choose_existing_icon_theme || true)"
+  cursor_theme="$(choose_existing_cursor_theme || true)"
   xfconf_set xsettings /Gtk/FontName "$UI_FONT 10" || warn "Could not set the Xfce UI font."
   xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" || warn "Could not set the Xfce monospace font."
   xfconf_set xsettings /Gtk/EnableAnimations false bool || warn "Could not disable GTK animations through Xfconf."
   xfconf_set xsettings /Gtk/CursorBlink false bool || warn "Could not disable GTK cursor blinking."
   [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set available GTK theme $gtk_theme."
   [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set available icon theme $icon_theme."
+  [[ -z "$cursor_theme" ]] || xfconf_set xsettings /Gtk/CursorThemeName "$cursor_theme" || warn "Could not set available cursor theme $cursor_theme."
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
 
