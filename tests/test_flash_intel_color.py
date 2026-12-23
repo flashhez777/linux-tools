@@ -94,7 +94,7 @@ class IntelColorTunerTests(unittest.TestCase):
             "mpv", "intel-gpu-tools", "vainfo", "mesa-va-drivers",
             "intel-media-va-driver", "i965-va-driver", "mesa-vulkan-drivers",
             "vulkan-tools", "mesa-utils", "mangohud", "pciutils", "lshw",
-            "acpi", "lm-sensors", "policykit-1", "pkexec", "firmware-intel-graphics", "xdg-utils", "xdg-user-dirs",
+            "acpi", "lm-sensors", "policykit-1", "pkexec", "xfconf", "xfce4-settings", "libglib2.0-bin", "firmware-intel-graphics", "xdg-utils", "xdg-user-dirs",
         )
         for package in required:
             self.assertIn(package, self.source)
