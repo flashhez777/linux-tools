@@ -119,7 +119,7 @@ extend_file_backup_manifest() {
     if [[ -e "$source" || -L "$source" ]]; then
       install -d -m 0700 "$(dirname "$backup")"
       cp -a -- "$source" "$backup"
-      printf 'PRESENT|%s\\n' "$relative" >> "$MANIFEST"
+      printf 'PRESENT|%s\n' "$relative" >> "$MANIFEST"
     else
       printf 'ABSENT|%s\\n' "$relative" >> "$MANIFEST"
     fi
