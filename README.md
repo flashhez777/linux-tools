@@ -55,6 +55,9 @@ The repository is actively evolving. This README describes functionality that is
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Safe cache cleanup for APT archives and allowlisted user caches, with disk-space reporting | Available |
 | <code>flash-kali-cache-cleaner-service.sh</code> | Installs and manages the weekly systemd user timer for automatic cache cleanup | Available |
+| <code>flash-kali-cache-cleaner-ui.sh</code> | Installs and launches the CCleaner-style FLASH desktop application | Available |
+| <code>flash-kali-cache-cleaner-ui.py</code> | Tk desktop interface for cache analysis, category selection, and cleanup activity | Available |
+| <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe cache inventory and allowlisted cache deletion engine | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS | Available |
@@ -63,6 +66,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
 | <code>tests/test_kali_cache_cleaner.py</code> | Cache-cleaner safety and interface contract tests | Available |
 | <code>tests/test_kali_cache_cleaner_service.py</code> | systemd timer, installer, and user-only cleanup regression tests | Available |
+| <code>tests/test_flash_cache_cleaner_gui.py</code> | GUI installer, allowlist, symlink safety, browser guard, and cleanup regression tests | Available |
 | <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
 | <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
 | <code>tests/test_flash_intel_color.py</code> | Intel color-tuner CLI, display backend, persistence, and safety contract tests | Available |
@@ -222,6 +226,37 @@ The normal run asks for confirmation through your terminal. Use `--yes` to skip 
 It does **not** uninstall packages, run `autoremove`, upgrade the system, delete browser profiles, touch documents or downloads, clear logs, or remove temporary files. It reports disk usage before and after plus the largest directories in your home folder. Actual space reclaimed depends on the caches present; large non-cache files require separate investigation.
 
 
+
+### FLASH Cache Cleaner Desktop
+
+For a graphical interface inspired by CCleaner, install the FLASH desktop application:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh | bash
+```
+
+Open **FLASH Cache Cleaner** from the Kali application menu. The installer uses the system Python Tk interface; when `python3-tk` is missing, it asks for administrator authentication and installs that GUI dependency only.
+
+The interface scans selected categories, estimates reclaimable space, and requires a separate confirmation before cleaning. It provides these options:
+
+| Category | Cache targets |
+|---|---|
+| Desktop & graphics | Thumbnails, Fontconfig, Mesa shader cache |
+| Package-manager caches | pip, uv, npm, Yarn, pnpm, Poetry, Composer |
+| Developer caches | Go build, ccache, Meson, Cargo downloaded archives, Gradle caches |
+| Browser caches | Firefox, Chromium, Chrome, Brave temporary cache directories |
+| System cache (optional) | APT downloaded package archives, with Polkit authentication |
+
+Recommended categories are selected by default. Developer and browser caches are optional. Browser cache cleanup is skipped while a supported browser process is running; close browsers before selecting that category. Gradle, Cargo, and package-manager caches can require downloads or rebuilds again later.
+
+**Protected data:** the GUI does not target browser profiles, cookies, saved passwords, bookmarks, application settings, project folders, source code, installed packages, system configuration, system logs, `/tmp`, or `/var/tmp`. APT cleanup only runs `apt-get clean` and `apt-get autoclean`; it does not uninstall or upgrade packages. The weekly systemd timer remains a separate, conservative user-cache-only job.
+
+Remove the desktop interface without changing the weekly timer or deleting cache contents:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh | bash -s -- --uninstall
+```
+
 ### Automatic weekly cleanup service
 
 Install and enable the systemd **user timer** (no `sudo` required):
@@ -307,6 +342,7 @@ bash -n flash-intel-graphics-kali.sh
 bash -n flash-intel-color.sh
 bash -n flash-kali-cache-cleaner.sh
 bash -n flash-kali-cache-cleaner-service.sh
+bash -n flash-kali-cache-cleaner-ui.sh
 python3 -m unittest discover -s tests -v
 ~~~~
 
@@ -327,7 +363,8 @@ linux-tools/
 │   ├── test_sunbird_loader_metadata.py
 │   ├── test_thinkpad_battery_manager.py
 │   ├── test_kali_cache_cleaner.py
-│   └── test_kali_cache_cleaner_service.py
+│   ├── test_kali_cache_cleaner_service.py
+│   └── test_flash_cache_cleaner_gui.py
 │   ├── test_flash_audio_enhancement.py
 │   ├── test_intel_graphics_installer.py
 │   └── test_flash_intel_color.py
@@ -336,6 +373,9 @@ linux-tools/
 ├── thinkpad-battery-manager.sh
 ├── flash-kali-cache-cleaner.sh
 ├── flash-kali-cache-cleaner-service.sh
+├── flash-kali-cache-cleaner-ui.sh
+├── flash-kali-cache-cleaner-ui.py
+├── flash_kali_cache_cleaner_core.py
 ├── systemd/
 │   └── user/
 │       ├── flash-kali-cache-cleaner.service
