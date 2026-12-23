@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# FLASH OLED Dark Mode for Kali Linux
-# Reversible, per-user dark styling for GTK2/3/4, GNOME preference, and Xfce Terminal.
+# FLASH Elliot OLED Pitch-Black Desktop Profile for Kali Linux
+# Reversible, per-user GTK/Xfce/GNOME/MATE appearance and wallpaper settings.
 # No sudo, package installation, system-file writes, or service are required.
 set -Eeuo pipefail
 
@@ -48,7 +48,7 @@ What it changes (current user only):
   GTK 3       ~/.config/gtk-3.0/gtk.css and settings.ini
   GTK 4       ~/.config/gtk-4.0/gtk.css and settings.ini
   Xfce        Panel/taskbar CSS, wallpaper, existing dark themes/icons/cursor, fonts, and terminal palette
-  Mousepad    Pitch-black editor canvas, white text, blue selection and syntax colors
+  Mousepad    Pitch-black editor canvas, white text, teal selection and syntax colors
   PowerShell  User profile colors and prompt, when pwsh exists
   Motion      Disables GTK/Xfce toolkit animation and cursor blinking
   GNOME/MATE Sets dark mode, compatible installed themes, wallpaper, and reduced motion when supported
@@ -472,7 +472,7 @@ ini_set() {
 write_gtk3_css() {
   install -d -m 0700 "$HOME/.config/gtk-3.0"
   cat > "$HOME/.config/gtk-3.0/gtk.css" <<'GTK3'
-/* FLASH OLED Dark Mode — generated; restore with flash-oled-dark-mode-kali.sh restore */
+/* FLASH Elliot OLED Pitch-Black — generated; restore with flash-oled-dark-mode-kali.sh restore */
 @define-color theme_bg_color #000000;
 @define-color theme_base_color #000000;
 @define-color theme_fg_color #eeeeee;
@@ -517,7 +517,7 @@ headerbar, titlebar { background-color: #000000; color: #ffffff; }
 separator { background-color: #242424; }
 tooltip { background-color: #000000; color: #eeeeee; border: 1px solid #151B24; }
 
-/* Windows-like Xfce taskbar: black surface, blue hover/active indicator.
+/* Elliot-inspired Xfce taskbar: black surface, blue hover/active indicator.
    Existing panel position, size, and plugins are intentionally untouched. */
 .xfce4-panel.background, #XfcePanelWindow {
   background-color: #000000;
@@ -546,6 +546,16 @@ tooltip { background-color: #000000; color: #eeeeee; border: 1px solid #151B24; 
 }
 /* GTK Task Manager/System Monitor inherit these GTK3 list and selection rules. */
 treeview.view:selected, .view:selected, row:selected {
+  background-color: #003E46;
+  color: #ffffff;
+}
+/* Xfce desktop icon labels remain readable over the OLED wallpaper. */
+XfdesktopIconView.view, .xfdesktop-icon-view {
+  background-color: transparent;
+  color: #D8E5E8;
+  text-shadow: 1px 1px 2px #000000;
+}
+XfdesktopIconView.view:selected {
   background-color: #003E46;
   color: #ffffff;
 }
@@ -967,6 +977,7 @@ apply_theme() {
   info "Elliot-inspired OLED pitch-black desktop profile and reduced-motion preferences applied."
   info "GTK apps, supported Xfce wallpaper/panel/window/icon/cursor settings, GTK Task Manager, Mousepad, terminal and optional PowerShell profile are configured."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
+  info "Wallpaper: $([[ -s "$WALLPAPER_FILE" ]] && printf present || printf unavailable)."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
 
@@ -1012,7 +1023,7 @@ restore_theme() {
 }
 
 status() {
-  printf 'FLASH OLED Dark Mode\n'
+  printf 'FLASH Elliot OLED Pitch-Black Dark Mode\n'
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
