@@ -85,12 +85,19 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn("Windows 10 is not enrolled in the current Windows 11 Insider channel model", self.engine)
         self.assertIn("falls back to public Windows Update policies on Windows 10", self.readme)
 
-    def test_direct_registry_import_keeps_public_baseline_without_enrolling_insider(self):
-        self.assertIn('"ManagePreviewBuilds"=dword:00000000', self.reg)
-        self.assertIn('"ManagePreviewBuildsPolicyValue"=-', self.reg)
-        self.assertIn('"BranchReadinessLevel"=-', self.reg)
-        self.assertIn('"AllowTelemetry"=-', self.reg)
-        self.assertIn("does not enroll Insider preview channels", self.reg)
+    def test_direct_registry_import_requests_experimental_policy_without_faking_enrollment(self):
+        self.assertIn('"ManagePreviewBuilds"=dword:00000002', self.reg)
+        self.assertIn('"ManagePreviewBuildsPolicyValue"=dword:00000002', self.reg)
+        self.assertIn('"BranchReadinessLevel"=dword:00000002', self.reg)
+        self.assertIn('"AllowTelemetry"=dword:00000003', self.reg)
+        self.assertIn("Experimental Windows Insider preview policy", self.reg)
+        self.assertIn("A .reg file cannot authenticate an account or accept terms", self.reg)
+
+    def test_successful_windows_11_apply_opens_insider_settings_for_account_enrollment(self):
+        self.assertIn('ms-settings:windowsinsiderprogram', self.enable)
+        self.assertIn("Finish Windows Insider enrollment in Settings", self.enable)
+        self.assertIn("link your registered Microsoft account", self.enable)
+        self.assertIn("if %FLASH_BUILD% LSS 22000 goto :OPEN_WINDOWS_UPDATE", self.enable)
 
     def test_update_deferrals_are_removed_without_disabling_safeguard_holds(self):
         self.assertIn("'DeferFeatureUpdatesPeriodInDays'", self.engine)
