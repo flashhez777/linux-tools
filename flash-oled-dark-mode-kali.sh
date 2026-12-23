@@ -99,10 +99,33 @@ target_files() {
     '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-oled-pitch-black.xml'
 }
 
+# When an older FLASH release already created a manifest, extend it for new
+# files without replacing any first-run snapshots.
+extend_file_backup_manifest() {
+  install -d -m 0700 "$BACKUP_DIR"
+  while IFS= read -r relative; do
+    [[ -n "$relative" ]] || continue
+    if grep -Fqx "PRESENT|$relative" "$MANIFEST" ||
+       grep -Fqx "ABSENT|$relative" "$MANIFEST"; then
+      continue
+    fi
+    local source="$HOME/$relative"
+    local backup="$BACKUP_DIR/$relative"
+    if [[ -e "$source" || -L "$source" ]]; then
+      install -d -m 0700 "$(dirname "$backup")"
+      cp -a -- "$source" "$backup"
+      printf 'PRESENT|%s\\n' "$relative" >> "$MANIFEST"
+    else
+      printf 'ABSENT|%s\\n' "$relative" >> "$MANIFEST"
+    fi
+  done < <(target_files)
+}
+
 create_backup() {
   if [[ -f "$MANIFEST" ]]; then
     # Upgrade backups from earlier FLASH releases without overwriting the
-    # first snapshot. Only previously untouched Xfconf/GSettings keys are added.
+    # first snapshot. New managed files and settings get one original snapshot.
+    extend_file_backup_manifest
     save_xfconf_backup
     save_gsettings_key org.gnome.desktop.interface enable-animations "$GNOME_ANIM_BACKUP"
     save_gsettings_key org.mate.interface gtk-enable-animations "$MATE_ANIM_BACKUP"
