@@ -1528,12 +1528,8 @@ class ControlCenter(tk.Tk):
         if not output:
             return
         prop = self.colorspace_var.get()
-        result = run(["xrandr", "--output", str(output["name"]), "--set", "Colorspace", prop])
-        if result.returncode == 0:
-            self.persist_display_profile()
-            messagebox.showinfo("Output colorspace", f"Requested {prop} on {output['name']}.\nThe driver and sink determine the resulting wire format.")
-        else:
-            messagebox.showerror("Colorspace failed", (result.stderr or result.stdout).strip())
+        previous = self.current_colorspace(str(output["name"]))
+        self.apply_randr_property_confirmed(str(output["name"]), "Colorspace", prop, previous)
 
     def persist_display_profile(self) -> None:
         output = self.selected_output()
@@ -1563,6 +1559,41 @@ class ControlCenter(tk.Tk):
                      f"Available modes: {len(out.get('modes', []))}",
                      f"Advertised Colorspace values: {', '.join(self.supported_colorspaces(str(out['name']))) or 'not exposed'}"):
             self.label(card, text).pack(anchor="w", padx=16, pady=4)
+        if display_backend is not None:
+            connector_records = display_backend.collect_connector_inventory()
+            connector = next(
+                (item for item in connector_records if item["connector"] == str(out["name"])),
+                None,
+            )
+            if connector:
+                info = connector.get("edid")
+                edid_card = self.card(parent, "Kernel connector and EDID")
+                edid_card.pack(fill="x", pady=8)
+                lines = [
+                    f"Kernel connector: {connector['card']}-{connector['connector']}",
+                    f"Connection: {connector['status']}  •  enabled: {connector['enabled']}",
+                    f"Kernel-advertised modes: {', '.join(connector.get('modes', [])) or 'not exposed'}",
+                ]
+                if info:
+                    timing = info.get("preferred_timing")
+                    lines.extend([
+                        f"EDID: {info['manufacturer']} {info['name']}  •  product {info['product_code']}  •  serial {info['serial_number']}",
+                        f"Manufactured: week {info['manufacture_week']} / {info['manufacture_year']}  •  EDID {info['version']}  •  digital: {info['digital']}",
+                        f"Physical size: {info['size_cm'][0]} × {info['size_cm'][1]} cm  •  gamma: {info['gamma'] if info['gamma'] is not None else 'unspecified'}",
+                        f"Chromaticity (xy): {info['chromaticity']}",
+                        f"EDID blocks: {info['block_count']}  •  checksum: {'valid' if info['checksum_valid'] else 'INVALID'}",
+                    ])
+                    if timing:
+                        lines.append(f"Preferred detailed timing: {timing['width']}×{timing['height']} @ approximately {timing['refresh_hz']} Hz")
+                    if info.get("range_limits"):
+                        lines.append(f"EDID timing limits: {info['range_limits']}")
+                else:
+                    lines.append("EDID is unavailable or failed structural validation.")
+                for line in lines:
+                    self.label(edid_card, line, color=MUTED, wraplength=850).pack(
+                        anchor="w", padx=16, pady=3
+                    )
+
         details = self.card(parent, "Connector properties")
         details.pack(fill="both", expand=True, pady=10)
         box = tk.Text(details, height=15, bg="#061827", fg="#bcd4e5",
@@ -1601,6 +1632,28 @@ class ControlCenter(tk.Tk):
         if self.is_wayland_session():
             messagebox.showwarning(APP_NAME, "Physical connector properties must be changed through the active Wayland compositor.")
             return
+        if display_backend is None or not display_backend.is_safe_connector_property(property_name):
+            messagebox.showwarning(APP_NAME, "FLASH only changes allowlisted, documented display properties.")
+            return
+        property_info = display_backend.parse_randr_properties(self.output_properties(output)).get(property_name)
+        if not property_info or property_info.get("immutable"):
+            messagebox.showwarning(APP_NAME, "The selected connector property is no longer writable.")
+            return
+        if property_info.get("supported") and value not in property_info["supported"]:
+            messagebox.showwarning(APP_NAME, f"{value!r} is not advertised by {property_name}.")
+            return
+        if "minimum" in property_info:
+            try:
+                number = int(value)
+            except ValueError:
+                messagebox.showwarning(APP_NAME, f"{property_name} requires an integer value.")
+                return
+            if not int(property_info["minimum"]) <= number <= int(property_info["maximum"]):
+                messagebox.showwarning(
+                    APP_NAME,
+                    f"{property_name} must be between {property_info['minimum']} and {property_info['maximum']}.",
+                )
+                return
         if not previous_value:
             messagebox.showwarning(APP_NAME, "The current connector property value could not be read; refusing to change it without a rollback value.")
             return
@@ -1750,6 +1803,52 @@ class ControlCenter(tk.Tk):
                 "HDR output metadata property was not exposed through this XRandR connector.",
                 color=GOOD if hdr_supported else MUTED, wraplength=850,
             ).pack(anchor="w", padx=16, pady=(2, 14))
+
+        extended = self.card(parent, "Additional standard connector controls")
+        extended.pack(fill="x", pady=10)
+        if output_name and display_backend is not None:
+            parsed = display_backend.parse_randr_properties(props)
+            controls = display_backend.safe_connector_controls(parsed)
+            for item in controls:
+                if item["name"].casefold() in {"broadcast rgb", "colorspace", "max bpc"}:
+                    continue
+                row = tk.Frame(extended, bg=PANEL)
+                row.pack(fill="x", padx=16, pady=6)
+                self.label(
+                    row, f"{item['name']}  •  current: {item['current']}",
+                    color=MUTED,
+                ).pack(side="left")
+                if item["kind"] == "enum":
+                    values = item["supported"]
+                    choice = tk.StringVar(value=item["current"] if item["current"] in values else values[0])
+                    ttk.Combobox(row, textvariable=choice, values=values, state="readonly", width=25).pack(side="right", padx=5)
+                    previous = item["current"]
+                    self.action_button(
+                        row, "APPLY",
+                        lambda o=output_name, p=item["name"], v=choice, old=previous:
+                            self.apply_randr_property_confirmed(o, p, v.get(), old),
+                    ).pack(side="right", padx=5)
+                else:
+                    entry = tk.StringVar(value=item["current"])
+                    tk.Entry(
+                        row, textvariable=entry, width=9, bg=PANEL_ALT, fg=TEXT,
+                        insertbackground=TEXT, relief="flat",
+                    ).pack(side="right", padx=5)
+                    previous = item["current"]
+                    self.action_button(
+                        row, "APPLY",
+                        lambda o=output_name, p=item["name"], v=entry, old=previous:
+                            self.apply_randr_property_confirmed(o, p, v.get(), old),
+                    ).pack(side="right", padx=5)
+            if not controls:
+                self.label(
+                    extended, "No additional allowlisted, writable connector controls were advertised. Other connector properties remain visible in Display > Information.",
+                    color=MUTED, wraplength=850,
+                ).pack(anchor="w", padx=16, pady=(0, 14))
+        else:
+            self.label(extended, "Additional controls require X11/XRandR property metadata and are not exposed in this session.", color=MUTED).pack(
+                anchor="w", padx=16, pady=(0, 14)
+            )
 
         self.label(
             card,
