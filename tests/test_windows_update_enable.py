@@ -74,6 +74,15 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn("-Name 'AllowTelemetry' -Value 3", self.engine)
         self.assertIn("Insider eligibility verification failed", self.engine)
 
+    def test_required_policy_values_use_direct_registry_api_for_write_and_verification(self):
+        self.assertIn("[Microsoft.Win32.RegistryKey]::OpenBaseKey", self.engine)
+        self.assertIn("[Microsoft.Win32.RegistryHive]::LocalMachine", self.engine)
+        self.assertIn("[Microsoft.Win32.RegistryView]::Registry64", self.engine)
+        self.assertIn(".CreateSubKey($subKeyPath)", self.engine)
+        self.assertIn(".SetValue($Name, [int]$Value, [Microsoft.Win32.RegistryValueKind]::DWord)", self.engine)
+        self.assertIn("Get-OptionalRegistryValue -Path $item.Path -Name $item.Name", self.engine)
+        self.assertNotIn("Get-ItemPropertyValue -LiteralPath $item.Path", self.engine)
+
     def test_public_channel_verification_treats_absent_registry_values_as_absent(self):
         public_section = self.engine.split("if ($resolvedChannel -eq 'Public') {", 1)[1].split("\n    else {", 1)[0]
         self.assertNotIn("Get-ItemPropertyValue", public_section)
