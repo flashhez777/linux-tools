@@ -212,6 +212,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("certutil.exe", self.lowered)
         self.assertIn(":securepackagedirectory", self.lowered)
         self.assertIn(":securepackagefile", self.lowered)
+        self.assertIn("/setowner", self.lowered)
+        self.assertIn("/reset /t /c", self.lowered)
         self.assertIn("*S-1-5-18", self.lowered)
         self.assertIn("*S-1-5-32-544", self.lowered)
         self.assertIn("final directx sha-512 verification failed", self.lowered)
