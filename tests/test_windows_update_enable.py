@@ -74,6 +74,14 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn("-Name 'AllowTelemetry' -Value 3", self.engine)
         self.assertIn("Insider eligibility verification failed", self.engine)
 
+    def test_public_channel_verification_treats_absent_registry_values_as_absent(self):
+        public_section = self.engine.split("if ($resolvedChannel -eq 'Public') {", 1)[1].split("\n    else {", 1)[0]
+        self.assertNotIn("Get-ItemPropertyValue", public_section)
+        self.assertIn("Get-OptionalRegistryValue -Path $WindowsUpdatePath -Name $name", public_section)
+        self.assertIn("Get-OptionalRegistryValue -Path $DataCollectionPath -Name 'AllowTelemetry'", public_section)
+        self.assertIn("function Get-OptionalRegistryValue", self.engine)
+        self.assertIn("$registryKey.GetValueNames()", self.engine)
+
     def test_public_mode_removes_preview_channel_and_diagnostic_overrides(self):
         self.assertIn("-Name 'ManagePreviewBuilds' -Value 0", self.engine)
         self.assertIn("@('ManagePreviewBuildsPolicyValue', 'BranchReadinessLevel')", self.engine)
