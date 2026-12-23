@@ -23,6 +23,7 @@ jobs:
           bash -n flash-audio-enhancement-kali.sh
           bash -n flash-intel-graphics-kali.sh
           bash -n flash-intel-color.sh
+          python3 -m py_compile flash-intel-control-center.py
           bash -n flash-oled-dark-mode-kali.sh
           bash -n flash-kali-cache-cleaner.sh
           bash -n flash-kali-cache-cleaner-service.sh
