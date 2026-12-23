@@ -12,6 +12,55 @@ assert SPEC.loader is not None
 SPEC.loader.exec_module(MODULE)
 
 
+class PowerManagerDetectionTests(unittest.TestCase):
+    def run_manager_probe(self, active_services):
+        from types import SimpleNamespace
+
+        def fake_run(command, **_kwargs):
+            service = command[-1]
+            return SimpleNamespace(
+                returncode=0 if service in active_services else 3
+            )
+
+        with (
+            patch.object(MODULE.shutil, "which", side_effect=lambda name:
+                "/usr/bin/systemctl" if name == "systemctl" else
+                "/usr/bin/powerprofilesctl" if name == "powerprofilesctl" else None
+            ),
+            patch.object(MODULE.subprocess, "run", side_effect=fake_run),
+        ):
+            return MODULE.manager_state()
+
+    def test_tlp_takes_precedence_over_other_detected_managers(self):
+        self.assertEqual(
+            self.run_manager_probe({
+                "tlp.service", "power-profiles-daemon.service"
+            }),
+            "tlp",
+        )
+
+    def test_detects_auto_cpufreq_as_external_cpu_manager(self):
+        self.assertEqual(
+            self.run_manager_probe({"auto-cpufreq.service"}),
+            "auto-cpufreq",
+        )
+
+    def test_detects_tuned_as_external_cpu_manager(self):
+        self.assertEqual(
+            self.run_manager_probe({"tuned.service"}),
+            "tuned",
+        )
+
+    def test_power_profiles_daemon_uses_supported_profile_backend(self):
+        self.assertEqual(
+            self.run_manager_probe({"power-profiles-daemon.service"}),
+            "power-profiles",
+        )
+
+    def test_no_active_manager_allows_cpu_freq_policy(self):
+        self.assertEqual(self.run_manager_probe(set()), "none")
+
+
 class CpuListTests(unittest.TestCase):
     def test_counts_ranges_and_individual_cpus(self):
         self.assertEqual(MODULE.parse_cpu_list("0-3,6,8-9"), 7)
