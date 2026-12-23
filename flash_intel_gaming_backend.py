@@ -16,7 +16,7 @@ def validate_profile(name: str, executable: str, gpu: str = "default", mangohud:
     path = Path(executable).expanduser()
     if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
         raise ValueError("Select an existing, executable application or game file using an absolute path.")
-    if gpu not in GPU_SELECTORS and not (isinstance(gpu, str) and PCI_SELECTOR.fullmatch(gpu)):
+    if not isinstance(gpu, str) or (gpu not in GPU_SELECTORS and not PCI_SELECTOR.fullmatch(gpu)):
         raise ValueError("GPU selection must be Default, Secondary Mesa GPU or a validated PCI selector.")
     if not isinstance(mangohud, bool) or not isinstance(shader_cache, bool):
         raise ValueError("Overlay and shader-cache settings must be boolean values.")
@@ -48,7 +48,7 @@ def parse_profile_document(content: str) -> list[dict[str, Any]]:
             raise ValueError("Duplicate gaming profile names are not allowed.")
         seen.add(name.casefold())
         gpu = profile.get("gpu", "default")
-        if gpu not in GPU_SELECTORS and not (isinstance(gpu, str) and PCI_SELECTOR.fullmatch(gpu)):
+        if not isinstance(gpu, str) or (gpu not in GPU_SELECTORS and not PCI_SELECTOR.fullmatch(gpu)):
             continue
         fps_limit = profile.get("fps_limit", 0)
         if isinstance(fps_limit, bool) or not isinstance(fps_limit, int) or not (fps_limit == 0 or 15 <= fps_limit <= 360):
@@ -87,7 +87,7 @@ def build_launch_spec(profile: Mapping[str, Any], environ: Mapping[str, str], *,
     if clean["mangohud"]:
         if not mangohud_path or not Path(mangohud_path).is_file():
             raise FileNotFoundError("MangoHud is required for the selected overlay/FPS-limit profile. Install the mangohud package.")
-        command = [mangohud_path, "--dlsym", *command]
+        command = [mangohud_path, *command]
         env["MANGOHUD"] = "1"
         if clean["fps_limit"]:
             env["MANGOHUD_CONFIG"] = "fps_limit=" + str(clean["fps_limit"])
