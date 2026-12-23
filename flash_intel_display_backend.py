@@ -28,6 +28,11 @@ SAFE_CONNECTOR_PROPERTIES = {
     "privacy-screen sw-state": "enum",
 }
 
+READ_ONLY_CONNECTOR_PROPERTIES = {
+    "link-status", "vrr_capable", "vrr_enabled", "hdr_output_metadata",
+    "content protection", "hdcp_content_type",
+}
+
 
 def _read_text(path: Path, default: str = "not exposed") -> str:
     try:
@@ -172,11 +177,12 @@ def parse_randr_properties(output_block: str) -> dict[str, dict[str, Any]]:
         detail = re.match(r"^\\s{9,}(.*?)\\s*$", line)
         if heading:
             current_name = heading.group(1).strip()
+            read_only = current_name.casefold() in READ_ONLY_CONNECTOR_PROPERTIES
             properties[current_name] = {
                 "current": heading.group(2).strip(),
                 "supported": [],
-                "immutable": False,
-                "writable": True,
+                "immutable": read_only,
+                "writable": not read_only,
             }
             continue
         if not current_name or not detail:
