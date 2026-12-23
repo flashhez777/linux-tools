@@ -373,10 +373,10 @@ def _directory_sizes_fast(paths: list, root: Path) -> Optional[dict]:
 
     sizes = {}
     allowed = set(relative_paths)
-    for record in completed.stdout.split(b"\\0"):
+    for record in completed.stdout.split(b"\0"):
         if not record:
             continue
-        size_text, separator, path_text = record.partition(b"\\t")
+        size_text, separator, path_text = record.partition(b"\t")
         if not separator:
             continue
         try:
