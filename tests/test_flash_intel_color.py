@@ -112,7 +112,7 @@ class IntelColorTunerTests(unittest.TestCase):
             "KERNEL_BACKEND_FILE",
             "KERNEL_BACKEND_REPO_URL",
             "flash_intel_kernel_backend.py",
-            'python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp"',
+            'python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp"',
             "COLOR_PIPELINE_FILE",
             "COLOR_PIPELINE_REPO_URL",
             "CTM_HELPER",
@@ -129,6 +129,8 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn("$COLOR_PIPELINE_FILE", uninstall)
         self.assertIn("$CTM_HELPER", uninstall)
         self.assertIn("$DDC_MODULE_FILE", uninstall)
+        self.assertIn("$MEMORY_BACKEND_FILE", uninstall)
+        self.assertIn("$GAMING_BACKEND_FILE", uninstall)
 
 
 if __name__ == "__main__":
