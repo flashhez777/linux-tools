@@ -200,6 +200,13 @@ static void print_probe(Display *display, const char *name) {
                (unsigned long)crtc, shared_crtc ? "true" : "false");
         return;
     }
+    if (property_info->immutable) {
+        XFree(property_info);
+        printf("{\"available\":false,\"reason\":\"The output exposes CTM as a read-only property.\",\"output\":");
+        json_string(name);
+        printf("}\n");
+        return;
+    }
     XFree(property_info);
 
     if (get_ctm(display, output, property, matrix, &initialized) != 0) {
@@ -264,6 +271,12 @@ int main(int argc, char **argv) {
         XRRQueryOutputProperty(display, output, property);
     if (!property_info) {
         fprintf(stderr, "Output '%s' does not expose a CTM property.\n", output_name);
+        XCloseDisplay(display);
+        return 6;
+    }
+    if (property_info->immutable) {
+        fprintf(stderr, "Output '%s' exposes CTM as a read-only property.\n", output_name);
+        XFree(property_info);
         XCloseDisplay(display);
         return 6;
     }
