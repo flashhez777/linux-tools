@@ -1081,7 +1081,7 @@ class ControlCenter(tk.Tk):
         if ddc_controls is None or self.ddc_display_number is None:
             messagebox.showwarning(APP_NAME, "Scan and select a DDC/CI-capable external monitor first.")
             return
-        applied: list[int] = []
+        attempted: list[int] = []
         errors: list[str] = []
         for feature, variable in self.ddc_value_vars.items():
             value = int(variable.get())
@@ -1092,17 +1092,17 @@ class ControlCenter(tk.Tk):
             except ValueError as exc:
                 errors.append(str(exc))
                 break
+            attempted.append(feature)
             result = run(command, timeout=20)
             if result.returncode != 0:
                 errors.append(
                     (result.stderr or result.stdout or "The monitor rejected the VCP write.").strip()
                 )
                 break
-            applied.append(feature)
 
         if errors:
             rollback_errors: list[str] = []
-            for feature in reversed(applied):
+            for feature in reversed(attempted):
                 previous = int(self.ddc_detected_values[feature]["current"])
                 try:
                     command = ddc_controls.build_setvcp_command(
@@ -1124,7 +1124,7 @@ class ControlCenter(tk.Tk):
             self.scan_ddc_monitors()
             return
 
-        applied_names = [ddc_controls.SUPPORTED_VCP[feature] for feature in applied]
+        applied_names = [ddc_controls.SUPPORTED_VCP[feature] for feature in attempted]
         messagebox.showinfo("DDC/CI settings", "Applied monitor controls: " + ", ".join(applied_names))
         self.scan_ddc_monitors()
 
