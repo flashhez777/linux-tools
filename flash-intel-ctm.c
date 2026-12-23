@@ -85,7 +85,8 @@ static int find_output(Display *display, const char *name,
         if (!info) continue;
 
         if (info->connection == RR_Connected && info->name &&
-            strlen(name) == info->nameLen &&
+            info->nameLen >= 0 &&
+            strlen(name) == (size_t)info->nameLen &&
             memcmp(name, info->name, (size_t)info->nameLen) == 0) {
             *output = resources->outputs[i];
             *crtc = info->crtc;
