@@ -157,10 +157,87 @@ function Get-OptionalRegistryValue {
         [Parameter(Mandatory)][string]$Name
     )
 
-    # Use the native .NET registry API rather than the PowerShell Registry
-    # provider. This avoids provider-specific missing-property behavior and
-    # guarantees a consistent 64-bit policy view from 32-bit or 64-bit hosts.
-    if ($Path -notmatch '^HKLM:\\(.+)
+    # Read the native 64-bit HKLM registry view so 32-bit and 64-bit hosts
+    # inspect the same Windows Update policy values.
+    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Unsupported registry path for FLASH policy access: $Path"
+    }
+    $subKeyPath = $Path.Substring(6)
+    $view = [Microsoft.Win32.RegistryView]::Default
+    if ([Environment]::Is64BitOperatingSystem) {
+        $view = [Microsoft.Win32.RegistryView]::Registry64
+    }
+
+    $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+        [Microsoft.Win32.RegistryHive]::LocalMachine,
+        $view
+    )
+    try {
+        $registryKey = $baseKey.OpenSubKey($subKeyPath, $false)
+        if ($null -eq $registryKey) {
+            return $null
+        }
+        try {
+            if ($registryKey.GetValueNames() -notcontains $Name) {
+                return $null
+            }
+            return $registryKey.GetValue(
+                $Name,
+                $null,
+                [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
+            )
+        }
+        finally {
+            $registryKey.Dispose()
+        }
+    }
+    finally {
+        $baseKey.Dispose()
+    }
+}
+
+function Set-DwordPolicy {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][int]$Value
+    )
+
+    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Unsupported registry path for FLASH policy write: $Path"
+    }
+    $subKeyPath = $Path.Substring(6)
+    $view = [Microsoft.Win32.RegistryView]::Default
+    if ([Environment]::Is64BitOperatingSystem) {
+        $view = [Microsoft.Win32.RegistryView]::Registry64
+    }
+
+    $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+        [Microsoft.Win32.RegistryHive]::LocalMachine,
+        $view
+    )
+    try {
+        $registryKey = $baseKey.CreateSubKey($subKeyPath)
+        if ($null -eq $registryKey) {
+            throw "Could not create or open registry policy key: $Path"
+        }
+        try {
+            $registryKey.SetValue($Name, [int]$Value, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $registryKey.Flush()
+            $actual = $registryKey.GetValue($Name, $null)
+            if ($null -eq $actual -or [int]$actual -ne $Value) {
+                throw "Registry write verification failed: $Name expected $Value, received '$actual'."
+            }
+        }
+        finally {
+            $registryKey.Dispose()
+        }
+    }
+    finally {
+        $baseKey.Dispose()
+    }
+}
+
 function Verify-UpdatePolicyState {
     param(
         [Parameter(Mandatory)][string]$WindowsUpdatePath,
