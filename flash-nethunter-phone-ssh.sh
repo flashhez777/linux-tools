@@ -1,93 +1,99 @@
-#!/usr/bin/env bash
-# FLASH NetHunter Phone SSH — start an SSH server inside the Kali NetHunter root shell.
+#!/data/data/com.termux/files/usr/bin/bash
+# FLASH NetHunter Termux Bridge — install an ADB-only, key-authenticated SSH endpoint.
 set -Eeuo pipefail
 
-PORT="${NH_REMOTE_PORT:-2222}"
-SSH_USER="${NH_SSH_USER:-kali}"
-CONF="/run/flash-nethunter-sshd.conf"
-PIDFILE="/run/flash-nethunter-sshd.pid"
+PORT="${NH_REMOTE_PORT:-8022}"
+PUBKEY_FILE="${1:-$HOME/storage/downloads/flash-nethunter-bridge.pub}"
+USER_FILE="$HOME/storage/downloads/flash-nethunter-bridge.user"
+SSH_DIR="$HOME/.ssh"
+CONFIG="$HOME/.ssh/flash-nethunter-sshd_config"
+PIDFILE="$PREFIX/var/run/flash-nethunter-bridge-sshd.pid"
+LOGFILE="$PREFIX/var/log/flash-nethunter-bridge-sshd.log"
+HOSTKEY="$PREFIX/etc/ssh/ssh_host_ed25519_key"
+TERMUX_USER="$(id -un)"
 
-info() { printf '[FLASH NetHunter][PHONE] %s\n' "$*"; }
-fail() { printf '[FLASH NetHunter][PHONE][ERROR] %s\n' "$*" >&2; exit 1; }
+info() { printf '[FLASH NetHunter][MOBILE] %s\n' "$*"; }
+fail() { printf '[FLASH NetHunter][MOBILE][ERROR] %s\n' "$*" >&2; exit 1; }
 
+[[ -n "${PREFIX:-}" && -x "$PREFIX/bin/pkg" ]] || fail "Run this inside the Termux app, not inside the Kali nh shell."
 [[ "$PORT" =~ ^[0-9]+$ ]] && (( 10#$PORT >= 1024 && 10#$PORT <= 65535 )) || fail "NH_REMOTE_PORT must be between 1024 and 65535."
-[[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*\$?$ ]] || fail "Invalid SSH username: $SSH_USER"
-[[ "$(id -u)" -eq 0 ]] || fail "Run inside the NetHunter Kali root shell: nh -r"
-command -v apt-get >/dev/null 2>&1 || fail "This must run inside Kali NetHunter, not the Android/Termux shell."
+[[ "$TERMUX_USER" =~ ^[a-z_][a-z0-9_-]*\$?$ ]] || fail "Unexpected Termux account name: $TERMUX_USER"
 
-if ! command -v /usr/sbin/sshd >/dev/null 2>&1; then
-  info "Installing OpenSSH server..."
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get -o DPkg::Lock::Timeout=180 update
-  apt-get -o DPkg::Lock::Timeout=180 install -y openssh-server
+# Android grants shared-storage access through a phone-side permission prompt.
+termux-setup-storage >/dev/null 2>&1 || true
+[[ -d "$HOME/storage/downloads" ]] || fail "Grant Termux storage access when Android prompts, then run this command again."
+[[ -r "$PUBKEY_FILE" ]] || fail "PC public key not found at $PUBKEY_FILE. Run the PC installer first, then retry."
+
+read -r KEY_TYPE KEY_DATA KEY_COMMENT < "$PUBKEY_FILE" || true
+[[ "$KEY_TYPE" == "ssh-ed25519" && "$KEY_DATA" =~ ^[A-Za-z0-9+/=]+$ ]] || fail "The supplied public key is not a valid single-line Ed25519 key."
+
+if ! command -v sshd >/dev/null 2>&1 || ! command -v ssh-keygen >/dev/null 2>&1; then
+  info "Installing Termux OpenSSH..."
+  pkg update -y
+  pkg install -y openssh
 fi
 
-id "$SSH_USER" >/dev/null 2>&1 || fail "NetHunter user '$SSH_USER' does not exist. Set NH_SSH_USER to an existing account."
+install -d -m 0700 "$SSH_DIR"
+install -d -m 0700 "$PREFIX/etc/ssh"
+install -d -m 0700 "$PREFIX/var/run" "$PREFIX/var/log"
+printf '%s %s %s\n' "$KEY_TYPE" "$KEY_DATA" "${KEY_COMMENT:-FLASH-NetHunter-PC}" > "$SSH_DIR/authorized_keys"
+chmod 0600 "$SSH_DIR/authorized_keys"
 
-# Ensure the account can start an interactive shell.
-USER_SHELL="$(getent passwd "$SSH_USER" | cut -d: -f7)"
-case "$USER_SHELL" in
-  */nologin|*/false|'')
-    if command -v usermod >/dev/null 2>&1; then
-      usermod -s /bin/bash "$SSH_USER"
-    else
-      fail "User '$SSH_USER' has no interactive shell and usermod is unavailable."
-    fi
-    ;;
-esac
-
-# Ask for a password only when the account currently has no usable password.
-PASS_STATUS="$(passwd -S "$SSH_USER" 2>/dev/null | awk '{print $2}' || true)"
-if [[ "$PASS_STATUS" == "L" || "$PASS_STATUS" == "NP" || -z "$PASS_STATUS" ]]; then
-  info "The '$SSH_USER' account needs an SSH password. Set one now."
-  passwd "$SSH_USER"
+if [[ ! -s "$HOSTKEY" ]]; then
+  ssh-keygen -q -t ed25519 -N '' -f "$HOSTKEY" -C "FLASH-NetHunter-Termux-Host"
 fi
+chmod 0600 "$HOSTKEY"
 
-install -d -m 0755 /run/sshd /var/run/sshd /etc/ssh
-ssh-keygen -A
-
-# Stop only the SSH daemon instance owned by this bridge.
+# Stop only the bridge daemon recorded by this helper.
 if [[ -s "$PIDFILE" ]]; then
-  old_pid="$(cat "$PIDFILE" 2>/dev/null || true)"
-  if [[ "$old_pid" =~ ^[0-9]+$ ]] && kill -0 "$old_pid" 2>/dev/null; then
-    kill "$old_pid" 2>/dev/null || true
-    for _ in {1..30}; do
-      kill -0 "$old_pid" 2>/dev/null || break
+  OLD_PID="$(cat "$PIDFILE" 2>/dev/null || true)"
+  if [[ "$OLD_PID" =~ ^[0-9]+$ ]] && kill -0 "$OLD_PID" 2>/dev/null; then
+    kill "$OLD_PID" 2>/dev/null || true
+    for _ in {1..20}; do
+      kill -0 "$OLD_PID" 2>/dev/null || break
       sleep 0.1
     done
   fi
   rm -f "$PIDFILE"
 fi
 
-cat > "$CONF" <<CONFIG
+cat > "$CONFIG" <<CONFIG_EOF
 Port $PORT
 AddressFamily inet
 ListenAddress 127.0.0.1
-HostKey /etc/ssh/ssh_host_ed25519_key
-HostKey /etc/ssh/ssh_host_rsa_key
+HostKey $HOSTKEY
 PidFile $PIDFILE
-PasswordAuthentication yes
-KbdInteractiveAuthentication no
+AuthorizedKeysFile .ssh/authorized_keys
 PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
 PermitRootLogin no
-AllowUsers $SSH_USER
-UsePAM no
-X11Forwarding no
+AllowUsers $TERMUX_USER
 AllowAgentForwarding no
 AllowTcpForwarding no
+X11Forwarding no
+PermitTunnel no
 PrintMotd no
-Subsystem sftp internal-sftp
-CONFIG
-chmod 0600 "$CONF"
+UseDNS no
+CONFIG_EOF
+chmod 0600 "$CONFIG"
 
-/usr/sbin/sshd -t -f "$CONF" || fail "OpenSSH configuration validation failed."
-/usr/sbin/sshd -f "$CONF"
-sleep 0.3
+sshd -t -f "$CONFIG" || fail "OpenSSH rejected the generated configuration. See $CONFIG"
+sshd -f "$CONFIG" -E "$LOGFILE"
+sleep 0.4
+[[ -s "$PIDFILE" ]] || {
+  [[ -f "$LOGFILE" ]] && tail -n 40 "$LOGFILE" >&2
+  fail "Termux sshd did not start. Review $LOGFILE"
+}
+kill -0 "$(cat "$PIDFILE")" 2>/dev/null || {
+  [[ -f "$LOGFILE" ]] && tail -n 40 "$LOGFILE" >&2
+  fail "Termux sshd exited immediately. Review $LOGFILE"
+}
 
-if [[ ! -s "$PIDFILE" ]]; then
-  fail "sshd did not create its PID file. Check the NetHunter environment and /run permissions."
-fi
-
-info "SSH is listening only on 127.0.0.1:$PORT for '$SSH_USER'."
-info "On the PC, run: ~/.local/bin/nethunter-connect"
-info "Keep NetHunter open while connected. Stop this SSH instance with: kill \"\$(cat '$PIDFILE')\""
+printf '%s\n' "$TERMUX_USER" > "$USER_FILE"
+chmod 0600 "$USER_FILE"
+info "Key authentication configured for Termux user '$TERMUX_USER'."
+info "SSH listens only on 127.0.0.1:$PORT; password authentication is disabled."
+info "Return to the PC and run: ~/.local/bin/nethunter-connect"
