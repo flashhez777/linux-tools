@@ -62,9 +62,11 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS | Available |
-| <code>flash-intel-control-center.py</code> | IGCC-inspired desktop control center for display, color, video profiles, kernel performance and physical backlight controls | Available |
+| <code>flash-intel-control-center.py</code> | IGCC-inspired control center with Graphics profiles, Display/Color, MPV Video, GPU Memory, Performance, System and Support pages | Available |
 | <code>flash_intel_kernel_backend.py</code> | Direct read-only Intel DRM/sysfs telemetry, live DRM fdinfo counters, hwmon temperature/power, physical backlight control and guarded Xe frequency limits | Available |
 | <code>flash_intel_display_backend.py</code> | EDID decoding, kernel connector inventory, allowlisted connector-property validation, ICC file validation and colord display-profile mapping | Available |
+| <code>flash_intel_memory_backend.py</code> | Read-only GPU VRAM/GTT accounting, explicit Graphics Stolen Memory ranges and DedicatedSegmentSize explanation | Available |
+| <code>flash_intel_gaming_backend.py</code> | Validated per-application Mesa DRI_PRIME, shader-cache and MangoHud launch profiles | Available |
 | <code>flash_intel_color_pipeline.py</code> | Tested hue/saturation CTM matrix construction, composition and RandR S31.32 conversion | Available |
 | <code>flash-intel-ctm.c</code> | Unprivileged XRandR CTM probe/set helper with read-back verification and cloned-output protection | Available |
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
@@ -88,6 +90,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_intel_ctm_helper.py</code> | XRandR CTM helper, capability detection, privilege-boundary and rollback contract tests | Available |
 | <code>tests/test_flash_intel_ddc.py</code> | DDC/CI monitor discovery, VCP parsing and safe write-bound tests | Available |
 | <code>tests/test_flash_intel_display_backend.py</code> | EDID parsing, connector properties, ICC validation and colord matching tests | Available |
+| <code>tests/test_flash_intel_memory_backend.py</code> | GPU memory-region, GTT and Intel dedicated-memory semantics tests | Available |
+| <code>tests/test_flash_intel_gaming_backend.py</code> | Safe game-profile validation, Mesa environment and MangoHud launch tests | Available |
 | <code>tests/test_oled_dark_mode.py</code> | OLED dark-mode syntax, safety, configuration-preservation, and restore regression tests | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
@@ -201,9 +205,13 @@ Example adjustments after installation:
 
 ### FLASH Intel Graphics Control Center UI
 
-The installer creates an executable **FLASH Graphics Control Center** shortcut on your XDG Desktop folder and an application-menu entry under Settings. Both launch the UI through <code>~/.local/bin/flash-intel-color.sh ui</code>. The launcher downloads and validates the UI, Intel kernel backend, colour-matrix maths, DDC/CI support, EDID/colord display backend and XRandR CTM helper over HTTPS. It also installs a fixed, root-owned helper at <code>/usr/libexec/flash-intel-kernel-control</code>; this requires authorization during installation. The GUI checks the helper's ownership and write permissions before requesting an individual privileged operation. Uninstall removes only FLASH-created launchers, installed application files and this exact helper. Run the installer as your normal desktop user, not as root.
+The installer creates an executable **FLASH Graphics Control Center** shortcut on your XDG Desktop folder and an application-menu entry under Settings. Both launch the UI through <code>~/.local/bin/flash-intel-color.sh ui</code>. The launcher downloads and validates the UI, Intel kernel backend, colour-matrix maths, DDC/CI, EDID/colord, GPU memory and Mesa gaming-profile backends plus the XRandR CTM helper over HTTPS. It also installs a fixed, root-owned helper at <code>/usr/libexec/flash-intel-kernel-control</code>; this requires authorization during installation. The GUI checks the helper's ownership and write permissions before requesting an individual privileged operation. Uninstall removes only FLASH-created launchers, installed application files and this exact helper. Run the installer as your normal desktop user, not as root.
 
-The navy desktop combines features associated with **Intel Graphics Software** and **Intel Graphics Command Center**. Its pages are Home, Display, Video, Performance, System, Support and Preferences. Display contains General, Color, Information and Global Settings tabs.
+The navy desktop combines feature categories found in **NVIDIA Control Panel / NVIDIA App**, **AMD Software: Adrenalin Edition**, **Intel Graphics Software** and **Intel Graphics Command Center**. Its pages are Home, Graphics, Display, Video, Performance, System, Support and Preferences. Display contains General, Color, Information and Global Settings tabs. FLASH provides Linux equivalents where the active Mesa/kernel/monitor stack exposes the underlying function; it is not a binary or feature-for-feature clone of those Windows drivers.
+
+**3D and gaming profiles:** The Graphics page supports named per-application profiles. A profile can select the default GPU or a secondary Mesa GPU via <code>DRI_PRIME</code> when hybrid graphics are detected, toggle Mesa's disk shader cache, enable the MangoHud overlay and set an optional FPS limit. Launches use validated executable paths, argument arrays and a child-process environment; they do not modify system-wide driver files. These are Linux/Mesa equivalents of application-level graphics profiles, not global Direct3D overrides. Forced driver anti-aliasing, anisotropic filtering, Radeon Boost/Anti-Lag, DLSS overrides, XeSS frame-generation overrides and other vendor-specific Windows controls are not claimed unless a Linux driver exposes a real equivalent. <Cite refs={["turn929194search0","turn335998search0","turn929194search6","turn261201search0"]}/>
+**GPU memory and DedicatedSegmentSize:** The Performance page reports VRAM and GTT totals/usage only when the kernel exports those counters, and reports explicit **Graphics Stolen Memory** ranges if the kernel publishes them in <code>/proc/iomem</code>. It distinguishes these values from each other. Intel's historical <code>DedicatedSegmentSize</code> is a Windows graphics-driver compatibility/reporting value; it changes the memory amount reported to WDDM applications and does not create physical VRAM. Linux does not expose this as a supported writable hardware control. Actual DVMT/stolen-memory reservation is configured by system firmware during boot, so FLASH reports it only when the running kernel exposes it and does not provide a fake runtime slider. <Cite refs={["turn332665search55","turn332665search3","turn335998search10"]}/>
+
 
 **Color pipeline and white point:** On X11, the Color page probes the selected output for a writable RandR <code>CTM</code> property. If present, FLASH enables Hue (-180° to +180°), Saturation (0–200%) and white-point temperature (2500–10000 K). Temperature uses a Bradford chromatic-adaptation matrix in linear RGB; hue and saturation use a separate YIQ chroma transform. These are real display-pipeline CTM transforms, not gamma-slider or MPV-only approximations. The selected display's existing CTM is preserved as the baseline, checked for outside changes, and restored on reset. Cloned outputs sharing one CRTC are rejected. Controls remain unavailable if the driver/X server does not expose a writable CTM. Wayland color transforms remain compositor-managed. <Cite refs={["turn245340view0","turn245340view1","turn245340view2","turn686314search12"]}/>
 
@@ -222,6 +230,8 @@ For Xe devices whose GT exposes <code>freq0/min_freq</code>, <code>max_freq</cod
 **i915 policy:** The app reads available legacy and newer GT frequency/RC6 telemetry, but deliberately keeps i915 frequency controls read-only. It does not write undocumented legacy frequency files or module parameters. The exact attributes exposed vary by kernel and driver version.
 
 **Video:** The Video page saves a named MPV profile with brightness, contrast, hue, saturation and gamma, plus optional hardware decoding (<code>hwdec=auto-safe</code>), display-resample interpolation, sharpness, HQDN3D noise reduction, deinterlacing, debanding, scaling filters and HDR tone-mapping selection. Quick presets include Standard, Cinema, Vivid, Low-light and Natural. These settings apply to MPV playback only and depend on MPV/FFmpeg filter support, installed VA-API/Vulkan drivers and the active video output. FLASH does not represent them as system-wide Intel video post-processing. Vendor/OEM skin-tone processing, DPST and panel self-refresh are not made into fake Linux controls. <Cite refs={["turn301761view3","turn301761view4","turn378337search9"]}/>
+
+**Automatic dependencies:** The installer's APT routine checks the complete package set and installs missing compiler/X11/DRM development libraries, Python/Tkinter, XRandR tools, DDC/CI and I²C utilities, colord/xiccd, MPV, Intel GPU tools, VA-API and Vulkan drivers/utilities, Mesa utilities, MangoHud, PCI/hardware inventory tools, PolicyKit and XDG utilities. It waits for active APT/dpkg processes and never removes package-manager locks. <code>xiccd</code> is a colord bridge for X11; do not run it alongside native desktop colour management on GNOME/KDE. <Cite refs={["turn605112search1","turn605112search12","turn605112search13"]}/>
 
 **Low-level access policy:** FLASH uses documented DRM, RandR, sysfs, hwmon, runtime-PM, procfs and colord interfaces. It does not patch kernel modules, write arbitrary MMIO or MSRs, use debugfs as a control API, modify driver parameters, change <code>/dev/dri</code> permissions, change GPU voltage or firmware, or reload the graphics driver. Missing hardware interfaces remain visibly unavailable instead of being simulated.
 
@@ -525,6 +535,8 @@ linux-tools/
 ├── flash-intel-control-center.py
 ├── flash_intel_kernel_backend.py
 ├── flash_intel_display_backend.py
+├── flash_intel_memory_backend.py
+├── flash_intel_gaming_backend.py
 ├── flash_intel_color_pipeline.py
 ├── flash_intel_ddc.py
 ├── flash-intel-ctm.c
