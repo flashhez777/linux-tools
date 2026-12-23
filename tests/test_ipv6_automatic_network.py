@@ -21,6 +21,12 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("Status.ToString() -ne 'Not Present'", self.engine)
         self.assertIn("loopback", self.engine.lower())
 
+    def test_non_ip_extension_adapters_are_skipped_instead_of_failed(self):
+        self.assertIn("Get-NetIPInterface -InterfaceIndex ([int]$adapter.ifIndex)", self.engine)
+        self.assertIn("no IPv4 or IPv6 interface is registered", self.engine)
+        self.assertIn("present TCP/IP-capable adapter(s)", self.engine)
+        self.assertIn("No present, non-loopback adapters with an IPv4 or IPv6 interface were found", self.engine)
+
     def test_ipv6_binding_and_system_wide_components_are_enabled(self):
         self.assertIn("Get-NetAdapterBinding", self.engine)
         self.assertIn("Enable-NetAdapterBinding", self.engine)
