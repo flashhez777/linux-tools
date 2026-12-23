@@ -73,6 +73,9 @@ class IntelKernelBackendTests(unittest.TestCase):
         self.assertEqual(result["requested_mhz"], 700)
         self.assertEqual(result["actual_mhz"], 680)
         self.assertEqual(result["rc6_residency_ms"], 12345)
+        self.assertEqual(result["requested_mhz"], 700)
+        self.assertEqual(result["actual_mhz"], 680)
+        self.assertEqual(result["rc6_residency_ms"], 12345)
         self.assertFalse(result["write_supported"])
 
     def test_parse_fdinfo_extracts_engine_and_memory_metrics(self):
