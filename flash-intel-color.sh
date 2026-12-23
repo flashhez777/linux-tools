@@ -117,7 +117,8 @@ install_dependencies() {
   local -a required_packages=(
     build-essential pkg-config libx11-dev libxrandr-dev libdrm-dev
     python3 python3-tk x11-xserver-utils
-    xdg-utils xdg-user-dirs curl ca-certificates policykit-1
+    xdg-utils xdg-user-dirs curl ca-certificates policykit-1 pkexec
+    firmware-intel-graphics
     ddcutil i2c-tools colord xiccd
     mpv intel-gpu-tools vainfo libva2 libva-drm2 libva-x11-2
     mesa-va-drivers intel-media-va-driver i965-va-driver
