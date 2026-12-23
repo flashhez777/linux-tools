@@ -18,7 +18,7 @@ jobs:
       - name: Install Intel display helper build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libx11-dev libxrandr-dev pkg-config
+          sudo apt-get install -y --no-install-recommends libx11-dev libxrandr-dev libdrm-dev pkg-config
       - name: Check Bash syntax and compile graphics helpers
         run: |
           bash -n install-discord-phoenix-sunbird-kali.sh
@@ -27,7 +27,7 @@ jobs:
           bash -n flash-audio-enhancement-kali.sh
           bash -n flash-intel-graphics-kali.sh
           bash -n flash-intel-color.sh
-          python3 -m py_compile flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py
+          python3 -m py_compile flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
           bash -n flash-oled-dark-mode-kali.sh
           bash -n flash-kali-cache-cleaner.sh
