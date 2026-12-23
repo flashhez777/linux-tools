@@ -298,6 +298,10 @@ else:
             restored_gsettings = (home / "gsettings-set.log").read_text(encoding="utf-8")
             restored_rows = [line.split("\t") for line in restored_gsettings.splitlines()]
             self.assertIn(["org.gnome.desktop.interface", "color-scheme", "'prefer-light'"], restored_rows)
+            self.assertIn(["org.gnome.desktop.interface", "gtk-theme", "true"], restored_rows)
+            self.assertIn(["org.gnome.desktop.background", "picture-uri-dark", "true"], restored_rows)
+            self.assertIn(["org.mate.interface", "icon-theme", "true"], restored_rows)
+            self.assertIn(["org.mate.background", "picture-filename", "true"], restored_rows)
             self.assertIn(["org.gnome.desktop.interface", "enable-animations", "true"], restored_rows)
             self.assertIn(["org.mate.interface", "gtk-enable-animations", "true"], restored_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "'classic'"], restored_rows)
