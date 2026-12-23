@@ -1220,8 +1220,8 @@ class ControlCenter(tk.Tk):
                 "ACTIVE: this output exposes a writable XRandR CTM. Hue/saturation and Bradford-adapted white-point temperature are composed into the linear-light display color pipeline.",
                 color=GOOD, wraplength=850,
             ).pack(fill="x", padx=16, pady=(0, 7))
-            self._add_slider(advanced, "Global Hue", "HUE", -180, 180, 1, self.color, suffix="°")
-            self._add_slider(advanced, "Global Saturation", "SATURATION", 0, 200, 1, self.color, suffix="%")
+            self._add_slider(advanced, "Selected display Hue", "HUE", -180, 180, 1, self.color, suffix="°")
+            self._add_slider(advanced, "Selected display Saturation", "SATURATION", 0, 200, 1, self.color, suffix="%")
             self._add_slider(advanced, "White-point temperature", "TEMPERATURE", 2500, 10000, 100, self.color, suffix=" K")
             controls = tk.Frame(advanced, bg=PANEL)
             controls.pack(anchor="w", padx=14, pady=(0, 14))
@@ -1520,8 +1520,11 @@ class ControlCenter(tk.Tk):
         for key in ("BRIGHTNESS", "CONTRAST", "GAMMA", "RED", "GREEN", "BLUE"):
             args.extend(["--" + key.lower(), f"{self.color[key]:g}"])
         output = self.selected_output()
-        if output:
-            args.extend(["--output", str(output["name"])])
+        if not output:
+            if show_message:
+                messagebox.showwarning(APP_NAME, "Select a connected display before applying a display-specific color profile.")
+            return False
+        args.extend(["--output", str(output["name"])])
         result = self.cli_run(args)
         if result.returncode != 0:
             if show_message:
@@ -1532,7 +1535,7 @@ class ControlCenter(tk.Tk):
         if show_message:
             messagebox.showinfo(
                 "Color profile",
-                "The gamma LUT and supported hardware hue/saturation transform were applied. Saved values are available in your color profile.",
+                "The selected display's gamma LUT and any supported hue, saturation or white-point CTM adjustments were applied. Saved values are available in your color profile.",
             )
         return True
 
