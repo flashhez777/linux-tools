@@ -1027,7 +1027,7 @@ try {
     if ($script:Warnings.Count -gt 0) { Write-Host ('Warnings: ' + [string]$script:Warnings.Count) -ForegroundColor Yellow }
     if ($script:Failures.Count -gt 0) {
         Write-Host ('Failed operations: ' + [string]$script:Failures.Count) -ForegroundColor Red
-        foreach ($failure in $script:Failures) { Write-Host ("  - {0}" -f $failure) -ForegroundColor Red }
+        foreach ($failure in $script:Failures) { Write-Host ('  - ' + [string]$failure) -ForegroundColor Red }
         Wait-ForFailureAcknowledgement
         exit 1
     }
