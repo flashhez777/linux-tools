@@ -16,7 +16,7 @@ if spec and spec.loader:
 def make_edid():
     raw = bytearray(128)
     raw[:8] = bytes.fromhex("00 ff ff ff ff ff ff 00")
-    vendor = (4 << 10) | (5 << 5) | 12  # EFL
+    vendor = (5 << 10) | (6 << 5) | 12  # EFL
     raw[8:10] = vendor.to_bytes(2, "big")
     raw[10:12] = (0x1234).to_bytes(2, "little")
     raw[12:16] = (123456).to_bytes(4, "little")
@@ -118,7 +118,7 @@ Filename: /home/user/.local/share/icc/srgb.icc
     def test_icc_validation_requires_icc_signature_and_bounded_size(self):
         with tempfile.TemporaryDirectory() as tmp:
             good = Path(tmp) / "valid.icc"
-            good.write_bytes(bytes(36) + b"acsp" + bytes(88))
+            good.write_bytes(bytes.fromhex("00000080") + bytes(32) + b"acsp" + bytes(88))
             bad = Path(tmp) / "invalid.icc"
             bad.write_bytes(bytes(128))
             self.assertTrue(display.validate_icc_file(good)["valid"])
