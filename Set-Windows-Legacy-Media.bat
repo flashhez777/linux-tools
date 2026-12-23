@@ -1007,13 +1007,22 @@ if not exist "!DX_PACKAGE_DIR!" (
     call :Fail "Could not create the DirectX package cache."
     exit /b 0
 )
+call :SecurePackageDirectory "!DX_PACKAGE_DIR!"
+if errorlevel 1 (
+    call :Fail "Could not restrict the DirectX package cache to SYSTEM and Administrators."
+    exit /b 0
+)
 
-rem Reuse only a cached binary whose Microsoft-published SHA-512 digest matches.
+rem Invalid cached binaries are removed; a deletion failure aborts before any execution.
 if exist "!DX_FILE!" (
     call :CalculateHash "!DX_FILE!" SHA512
     if /i not "!HASH_VALUE!"=="!DX_SHA512!" (
         call :Warn "Cached DirectX June 2010 package failed SHA-512 validation; deleting it."
         del /q "!DX_FILE!" >nul 2>&1
+        if exist "!DX_FILE!" (
+            call :Fail "Could not remove the invalid cached DirectX package; refusing to execute it."
+            exit /b 0
+        )
     )
 )
 if not exist "!DX_FILE!" (
@@ -1037,6 +1046,16 @@ if not exist "!DX_FILE!" (
         call :Fail "Could not move the verified DirectX package into the cache."
         exit /b 0
     )
+)
+call :SecurePackageFile "!DX_FILE!"
+if errorlevel 1 (
+    call :Fail "Could not secure the verified DirectX package file."
+    exit /b 0
+)
+call :CalculateHash "!DX_FILE!" SHA512
+if /i not "!HASH_VALUE!"=="!DX_SHA512!" (
+    call :Fail "Final DirectX SHA-512 verification failed; the package was not executed."
+    exit /b 0
 )
 if exist "!DX_EXTRACT_DIR!" rmdir /s /q "!DX_EXTRACT_DIR!" >nul 2>&1
 mkdir "!DX_EXTRACT_DIR!" >nul 2>&1
@@ -1103,13 +1122,22 @@ if not exist "!VCREDIST_DIR!" (
     call :Fail "Could not create the Visual C++ Redistributable AIO package cache."
     exit /b 0
 )
+call :SecurePackageDirectory "!VCREDIST_DIR!"
+if errorlevel 1 (
+    call :Fail "Could not restrict the VC++ AIO package cache to SYSTEM and Administrators."
+    exit /b 0
+)
 
-rem Architecture-specific official release assets have independent published SHA-256 digests.
+rem Invalid cached binaries are removed; a deletion failure aborts before any execution.
 if exist "!VCREDIST_PATH!" (
     call :CalculateHash "!VCREDIST_PATH!" SHA256
     if /i not "!HASH_VALUE!"=="!VCREDIST_SHA256!" (
         call :Warn "Cached VC++ AIO package failed SHA-256 validation; deleting it."
         del /q "!VCREDIST_PATH!" >nul 2>&1
+        if exist "!VCREDIST_PATH!" (
+            call :Fail "Could not remove the invalid VC++ AIO package; refusing to execute it."
+            exit /b 0
+        )
     )
 )
 if not exist "!VCREDIST_PATH!" (
@@ -1134,6 +1162,16 @@ if not exist "!VCREDIST_PATH!" (
         exit /b 0
     )
 )
+call :SecurePackageFile "!VCREDIST_PATH!"
+if errorlevel 1 (
+    call :Fail "Could not secure the verified VC++ AIO package file."
+    exit /b 0
+)
+call :CalculateHash "!VCREDIST_PATH!" SHA256
+if /i not "!HASH_VALUE!"=="!VCREDIST_SHA256!" (
+    call :Fail "Final VC++ AIO SHA-256 verification failed; the package was not executed."
+    exit /b 0
+)
 call :Log "Installing all applicable Visual C++ runtimes from the verified AIO package using /ai /gm2."
 start /wait "" "!VCREDIST_PATH!" /ai /gm2 >>"%LOG%" 2>&1
 set "VCREDIST_RC=!ERRORLEVEL!"
@@ -1152,6 +1190,16 @@ if "!VCREDIST_RC!"=="1641" (
     exit /b 0
 )
 call :Fail "Visual C++ Redistributable AIO installation failed. Exit code: !VCREDIST_RC!."
+exit /b 0
+
+:SecurePackageDirectory
+"%ICACLS%" "%~1" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" >nul 2>&1
+if errorlevel 1 exit /b 1
+exit /b 0
+
+:SecurePackageFile
+"%ICACLS%" "%~1" /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" >nul 2>&1
+if errorlevel 1 exit /b 1
 exit /b 0
 
 :DownloadFile
