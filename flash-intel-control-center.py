@@ -80,6 +80,12 @@ VIDEO_DEFAULTS = {
 }
 START_MARK = "# >>> FLASH IGCC VIDEO PROFILE >>>"
 END_MARK = "# <<< FLASH IGCC VIDEO PROFILE <<<"
+GAMING_OVERLAY_METRICS = (
+    "fps", "frame_timing", "gpu_stats", "cpu_stats",
+    "gpu_temp", "cpu_temp", "gpu_core_clock", "gpu_mem_clock",
+    "gpu_power", "vram", "ram", "battery", "io_read", "io_write",
+)
+DEFAULT_GAMING_OVERLAY_METRICS = {"fps", "frame_timing", "gpu_stats", "cpu_stats"}
 
 
 def run(args: list[str], timeout: int = 12) -> subprocess.CompletedProcess[str]:
@@ -157,6 +163,14 @@ class ControlCenter(tk.Tk):
         self.gaming_mangohud_var = tk.BooleanVar(value=False)
         self.gaming_shader_cache_var = tk.BooleanVar(value=True)
         self.gaming_fps_var = tk.StringVar(value="0")
+        self.gaming_shader_cache_size_var = tk.StringVar(value="1G")
+        self.gaming_mesa_glthread_var = tk.BooleanVar(value=False)
+        self.gaming_mangohud_vsync_var = tk.StringVar(value="driver")
+        self.gaming_mangohud_gl_vsync_var = tk.StringVar(value="driver")
+        self.gaming_overlay_metrics_vars = {
+            metric: tk.BooleanVar(value=metric in DEFAULT_GAMING_OVERLAY_METRICS)
+            for metric in GAMING_OVERLAY_METRICS
+        }
         self.gaming_profiles: list[dict[str, object]] = []
         self.outputs = self.detect_outputs()
         self.title(APP_NAME)
