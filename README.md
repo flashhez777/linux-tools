@@ -361,4 +361,4 @@ After installation, run `nethunter-adb`. Use `nethunter-adb check` to verify roo
 
 ### Legacy Rootless SSH bridge
 
-The previous [NetHunter PC Bridge](NETHUNTER-PC-BRIDGE.md) is retained for Termux-based Rootless installations. It uses SSH and is not required by the Direct ADB method.
+The previous [NetHunter Rootless SSH Bridge](NETHUNTER-PC-BRIDGE.md) is retained as `flash-nethunter-rootless-ssh-legacy.sh` for Termux-based Rootless installations. It uses SSH and is not required by the Direct ADB method. The former `flash-nethunter-pc-bridge.sh` entry point now redirects to Direct ADB.
