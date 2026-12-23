@@ -255,6 +255,7 @@ function Start-ElevatedRelaunch {
     $childArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath))
     if ($SkipLegacyDirectX) { $childArguments += '-SkipLegacyDirectX' }
     if ($SkipDefaultAppsSettings) { $childArguments += '-SkipDefaultAppsSettings' }
+    if (-not [string]::IsNullOrWhiteSpace($NetFx3SourcePath)) { $childArguments += @('-NetFx3SourcePath', ('"{0}"' -f $NetFx3SourcePath)) }
     Write-Host '[FLASH] Requesting administrator permission...' -ForegroundColor Cyan
     $child = Invoke-CheckedProcess -FilePath $powerShellExe -ArgumentList $childArguments -ProcessName 'Elevated FLASH media installer' -RunAsAdministrator
     if ($null -eq $child) {
@@ -891,6 +892,7 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
         $hostArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath))
         if ($SkipLegacyDirectX) { $hostArguments += '-SkipLegacyDirectX' }
         if ($SkipDefaultAppsSettings) { $hostArguments += '-SkipDefaultAppsSettings' }
+        if (-not [string]::IsNullOrWhiteSpace($NetFx3SourcePath)) { $hostArguments += @('-NetFx3SourcePath', ('"{0}"' -f $NetFx3SourcePath)) }
         if ($WhatIfPreference) { $hostArguments += '-WhatIf' }
         $hostProcess = Invoke-CheckedProcess -FilePath $windowsPowerShell -ArgumentList $hostArguments -ProcessName 'Windows PowerShell 5.1 servicing host'
         if ($null -eq $hostProcess) {
@@ -922,46 +924,49 @@ try {
     Write-Host ' FLASH WINDOWS LEGACY MEDIA + DIRECTX SETUP' -ForegroundColor Cyan
     Write-Host '============================================================' -ForegroundColor Cyan
     Write-Host ("[FLASH] Log: {0}" -f $logPath) -ForegroundColor DarkGray
-    try { Import-Module Dism -ErrorAction Stop }
-    catch {
-        Add-Failure ("The Windows DISM PowerShell module could not be loaded: {0}" -f $_.Exception.Message)
-        throw
-    }
-
     $windowsVersion = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
     $editionId = [string]$windowsVersion.EditionID
-    Write-Host ("[FLASH] Detected edition: {0}; build: {1}" -f $editionId, $windowsVersion.CurrentBuild) -ForegroundColor DarkGray
+    $windowsBuild = [int]$windowsVersion.CurrentBuild
+    $displayVersion = [string]$windowsVersion.DisplayVersion
+    Write-Host ("[FLASH] Detected edition: {0}; version: {1}; build: {2}" -f $editionId, $displayVersion, $windowsBuild) -ForegroundColor DarkGray
 
-    Write-Section 'Enabling DirectPlay'
+    $netFx35Ready = Install-NetFx3Framework -WindowsBuild $windowsBuild -SourcePath $NetFx3SourcePath
+    if (-not $netFx35Ready) {
+        Add-Failure '.NET Framework 3.5 is not installed or could not be enabled. Check Windows Update/WSUS policy or provide a matching ISO sources\sxs folder with -NetFx3SourcePath.'
+    }
+
+    Write-Section 'Enabling Windows Legacy Components'
+    if (-not (Enable-OptionalWindowsFeature -FeatureName 'LegacyComponents')) {
+        Add-WarningMessage 'The Legacy Components parent feature is not available or could not be enabled on this image.'
+    }
     if (-not (Enable-OptionalWindowsFeature -FeatureName 'DirectPlay')) {
         Add-Failure 'DirectPlay is not enabled and could not be enabled on this Windows image.'
     }
 
-    Write-Section 'Restoring Windows Media Player Legacy'
-    $capabilities = @()
-    try { $capabilities = @(Get-WindowsCapability -Online -ErrorAction Stop) }
-    catch { Add-WarningMessage ("Could not enumerate Windows capabilities; will try optional-feature path: {0}" -f $_.Exception.Message) }
-
+    $capabilities = Get-OnlineWindowsCapabilities
+    $mediaPackInstalled = $false
     if ($editionId -match 'N$') {
         Write-Section 'Checking the Windows N-edition Media Feature Pack'
+        $mediaPackBefore = @($capabilities | Where-Object { $_.Name -like 'Media.MediaFeaturePack*' })
+        $mediaPackWasInstalled = ($mediaPackBefore.Count -gt 0 -and $mediaPackBefore[0].State -eq 'Installed')
         $mediaPackInstalled = Install-WindowsCapabilitiesByPattern -Capabilities $capabilities -NamePattern 'Media.MediaFeaturePack*' -FriendlyName 'Media Feature Pack'
         if (-not $mediaPackInstalled) {
-            Add-Failure 'This is a Windows N edition but Media Feature Pack was not found or could not be installed. Use Settings > Apps > Optional features.'
+            Add-Failure 'This is a Windows N edition but the Media Feature Pack capability was not found or could not be installed. Use Settings > Apps > Optional features or matching installation media.'
         }
-        else { $capabilities = @(Get-WindowsCapability -Online -ErrorAction Stop) }
+        else {
+            if (-not $mediaPackWasInstalled) { $script:RestartRequired = $true }
+            $capabilities = Get-OnlineWindowsCapabilities
+        }
     }
 
-    $wmpCapabilities = @($capabilities | Where-Object { $_.Name -like 'Media.WindowsMediaPlayer*' })
-    $wmpReady = $false
-    if ($wmpCapabilities.Count -gt 0) {
-        $wmpReady = Install-WindowsCapabilitiesByPattern -Capabilities $capabilities -NamePattern 'Media.WindowsMediaPlayer*' -FriendlyName 'Windows Media Player Legacy'
+    $mediaFeatureState = Enable-WindowsMediaFeatures
+    $wmpReady = [bool]$mediaFeatureState.WindowsMediaPlayer
+    if (-not $wmpReady -and $editionId -match 'N$' -and $mediaPackInstalled -and $script:RestartRequired) {
+        Add-WarningMessage 'The Media Feature Pack is installed or pending restart. Windows Media Player Legacy will be checked again after restarting Windows.'
+        $wmpReady = $true
     }
     if (-not $wmpReady) {
-        Write-Section 'Trying the Windows Media Player optional-feature fallback'
-        $wmpReady = Enable-OptionalWindowsFeature -FeatureName 'WindowsMediaPlayer'
-    }
-    if (-not $wmpReady) {
-        Add-Failure 'Windows Media Player Legacy is not available or could not be installed from this Windows image.'
+        Add-Failure 'Windows Media Player Legacy is not available as a Windows optional feature or capability on this image. The media payload may be removed or require matching Features on Demand installation media.'
     }
 
     $photoViewerReady = Register-WindowsPhotoViewer
@@ -974,8 +979,14 @@ try {
     if (-not $SkipLegacyDirectX) { [void](Install-LegacyDirectXRuntime) }
     else { Write-Host '[FLASH] Legacy DirectX redistributable installation skipped by request.' -ForegroundColor Yellow }
 
-    $imageAssociations = if ($photoViewerReady) { Get-ImageAssociationMap } else { [ordered]@{} }
-    $videoAssociations = if ($mediaPlayerReady) { Get-VideoAssociationMap } else { [ordered]@{} }
+    $imageAssociations = if ($photoViewerReady -and $script:PhotoViewerRegistryScope -eq 'Machine') { Get-ImageAssociationMap } else { [ordered]@{} }
+    $videoAssociations = if ($mediaPlayerReady -and $script:MediaPlayerRegistryScope -eq 'Machine') { Get-VideoAssociationMap } else { [ordered]@{} }
+    if ($photoViewerReady -and $script:PhotoViewerRegistryScope -eq 'CurrentUser') {
+        Add-WarningMessage 'Photo Viewer registration is current-user only and will not be written into machine-wide default associations.'
+    }
+    if ($mediaPlayerReady -and $script:MediaPlayerRegistryScope -eq 'CurrentUser') {
+        Add-WarningMessage 'Media Player registration is current-user only and will not be written into machine-wide default associations.'
+    }
     if ($imageAssociations.Count -gt 0 -or $videoAssociations.Count -gt 0) {
         [void](Set-SystemWideDefaultAssociations -ImageAssociations $imageAssociations -VideoAssociations $videoAssociations -EditionId $editionId)
     }
@@ -986,11 +997,12 @@ try {
     }
     else {
         Write-Host '[FLASH] This Windows edition does not support the documented machine-wide association policy. DISM import covers new profiles; configure defaults for existing users in Settings.' -ForegroundColor Yellow
-        if (-not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
-            if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for this user to select default apps')) {
-                try { Start-Process 'ms-settings:defaultapps' -ErrorAction Stop }
-                catch { Add-WarningMessage ("Could not open Windows Default Apps settings: {0}" -f $_.Exception.Message) }
-            }
+    }
+    $needsPerUserDefaultSelection = ($script:PhotoViewerRegistryScope -eq 'CurrentUser' -or $script:MediaPlayerRegistryScope -eq 'CurrentUser' -or $editionId -notmatch '^(Professional|Enterprise|Education|IoTEnterprise|EnterpriseS|IoTEnterpriseS)')
+    if ($needsPerUserDefaultSelection -and -not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
+        if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for this user to select default apps')) {
+            try { Start-Process 'ms-settings:defaultapps' -ErrorAction Stop }
+            catch { Add-WarningMessage ("Could not open Windows Default Apps settings: {0}" -f $_.Exception.Message) }
         }
     }
     if ($script:RestartRequired) {
