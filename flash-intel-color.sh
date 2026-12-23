@@ -8,6 +8,7 @@ set -Eeuo pipefail
 APP="flash-intel-color"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$APP"
 CONFIG_FILE="$CONFIG_DIR/settings.conf"
+DISPLAY_CONFIG="$CONFIG_DIR/display.conf"
 BIN_DIR="${HOME}/.local/bin"
 HELPER="$BIN_DIR/${APP}-helper"
 INSTALLED_SCRIPT="$BIN_DIR/${APP}.sh"
@@ -569,6 +570,74 @@ EOF
   chmod 0600 "$CONFIG_FILE"
 }
 
+apply_saved_display() {
+  [[ -f "$DISPLAY_CONFIG" ]] || return 0
+  if [[ "${XDG_SESSION_TYPE:-}" == "wayland" || -z "${DISPLAY:-}" ]]; then
+    warn "Skipping saved XRandR display mode: no usable X11 desktop session is active."
+    return 0
+  fi
+  command -v xrandr >/dev/null 2>&1 || { warn "xrandr is unavailable; saved display mode was not restored."; return 0; }
+
+  local output="" mode="" rate="" rotation="normal" scale="1.0x1.0" colorspace="Default"
+  local key value
+  while IFS='=' read -r key value; do
+    case "$key" in
+      OUTPUT) output="$value" ;;
+      MODE) mode="$value" ;;
+      RATE) rate="$value" ;;
+      ROTATION) rotation="$value" ;;
+      SCALE) scale="$value" ;;
+      COLORSPACE) colorspace="$value" ;;
+    esac
+  done < "$DISPLAY_CONFIG"
+
+  [[ "$output" =~ ^[A-Za-z0-9._:-]+$ ]] || { warn "Saved display output name is invalid."; return 0; }
+  [[ "$mode" =~ ^[0-9]{2,5}x[0-9]{2,5}$ ]] || { warn "Saved display mode is invalid."; return 0; }
+  [[ -z "$rate" || "$rate" =~ ^[0-9]+([.][0-9]+)?$ ]] || { warn "Saved refresh rate is invalid."; return 0; }
+  [[ "$rotation" == normal || "$rotation" == left || "$rotation" == right || "$rotation" == inverted ]] || { warn "Saved display rotation is invalid."; return 0; }
+  [[ "$scale" =~ ^[0-9]+([.][0-9]+)?x[0-9]+([.][0-9]+)?$ ]] || { warn "Saved display scale is invalid."; return 0; }
+  [[ "$colorspace" =~ ^[A-Za-z0-9_-]+$ ]] || { warn "Saved display colorspace is invalid."; return 0; }
+
+  if ! xrandr --query 2>/dev/null | grep -Fq "$output connected"; then
+    warn "Saved display '$output' is not currently connected; skipping display restoration."
+    return 0
+  fi
+
+  local -a args=(xrandr --output "$output" --mode "$mode" --rotate "$rotation" --scale "$scale")
+  [[ -z "$rate" ]] || args+=(--rate "$rate")
+  [[ "$colorspace" == "Default" ]] || args+=(--set Colorspace "$colorspace")
+  if "${args[@]}"; then
+    (( QUIET )) || info "Restored saved display mode for $output."
+  else
+    warn "Could not restore saved display mode for $output. Your desktop may not advertise that mode anymore."
+  fi
+}
+
+save_display_config() {
+  local output="$1" mode="$2" rate="$3" rotation="$4" scale="$5" colorspace="$6"
+  [[ "$output" =~ ^[A-Za-z0-9._:-]+$ ]] || die "Invalid display output name."
+  [[ "$mode" =~ ^[0-9]{2,5}x[0-9]{2,5}$ ]] || die "Invalid display resolution."
+  [[ -z "$rate" || "$rate" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "Invalid refresh rate."
+  [[ "$rotation" == normal || "$rotation" == left || "$rotation" == right || "$rotation" == inverted ]] || die "Invalid display rotation."
+  [[ "$scale" =~ ^[0-9]+([.][0-9]+)?x[0-9]+([.][0-9]+)?$ ]] || die "Invalid display scale."
+  [[ "$colorspace" =~ ^[A-Za-z0-9_-]+$ ]] || die "Invalid display colorspace."
+  mkdir -p "$CONFIG_DIR"
+  local tmp
+  tmp="$(mktemp "$CONFIG_DIR/.display.XXXXXX")"
+  umask 077
+  cat > "$tmp" <<EOF
+OUTPUT=$output
+MODE=$mode
+RATE=$rate
+ROTATION=$rotation
+SCALE=$scale
+COLORSPACE=$colorspace
+EOF
+  chmod 0600 "$tmp"
+  mv -f -- "$tmp" "$DISPLAY_CONFIG"
+  info "Saved display mode profile to $DISPLAY_CONFIG"
+}
+
 apply_current() {
   ensure_helper
   if (( QUIET )); then
@@ -638,6 +707,28 @@ main() {
       exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"
       ;;
 
+    save-display)
+      local display_output="" display_mode="" display_rate="" display_rotation="normal" display_scale="1.0x1.0" display_colorspace="Default"
+      while (($#)); do
+        case "$1" in
+          --output) (($# >= 2)) || die "--output requires a value."; display_output="$2"; shift 2 ;;
+          --mode) (($# >= 2)) || die "--mode requires a value."; display_mode="$2"; shift 2 ;;
+          --rate) (($# >= 2)) || die "--rate requires a value."; display_rate="$2"; shift 2 ;;
+          --rotation) (($# >= 2)) || die "--rotation requires a value."; display_rotation="$2"; shift 2 ;;
+          --scale) (($# >= 2)) || die "--scale requires a value."; display_scale="$2"; shift 2 ;;
+          --colorspace) (($# >= 2)) || die "--colorspace requires a value."; display_colorspace="$2"; shift 2 ;;
+          *) die "Unknown save-display option: $1" ;;
+        esac
+      done
+      [[ -n "$display_output" && -n "$display_mode" ]] || die "Usage: $0 save-display --output NAME --mode WIDTHxHEIGHT [--rate HZ] [--rotation normal|left|right|inverted] [--scale XxY] [--colorspace VALUE]"
+      save_display_config "$display_output" "$display_mode" "$display_rate" "$display_rotation" "$display_scale" "$display_colorspace"
+      ;;
+
+    reset-display)
+      rm -f -- "$DISPLAY_CONFIG"
+      info "Saved display-mode restoration removed."
+      ;;
+
     status)
       parse_common_backend "$@"
       ensure_helper
@@ -647,6 +738,7 @@ main() {
       parse_common_backend "$@"
       load_config
       apply_current
+      apply_saved_display
       (( QUIET )) || info "Saved color settings applied."
       ;;
 
@@ -693,7 +785,7 @@ main() {
 
     uninstall)
       rm -f "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE"
-      info "Removed helper, desktop UI and autostart. Saved settings remain at $CONFIG_FILE."
+      info "Removed helper, desktop UI and autostart. Saved color settings remain at $CONFIG_FILE; display config was retained at $DISPLAY_CONFIG."
       ;;
 
     *)
