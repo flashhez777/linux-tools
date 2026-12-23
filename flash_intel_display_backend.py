@@ -94,10 +94,10 @@ def parse_edid(raw: bytes) -> dict[str, Any]:
     range_limits = None
     for offset in range(54, 126, 18):
         descriptor = raw[offset:offset + 18]
-        if descriptor[:3] != b"\\x00\\x00\\x00":
+        if descriptor[:3] != b"\x00\x00\x00":
             continue
         tag = descriptor[3]
-        value = descriptor[5:18].decode("ascii", errors="replace").replace("\\n", "").replace("\\r", "").strip(" \\x00")
+        value = descriptor[5:18].decode("ascii", errors="replace").replace("\n", "").replace("\r", "").strip(" \x00")
         if tag == 0xFC:
             name = value
         elif tag == 0xFF:
@@ -142,12 +142,12 @@ def collect_connector_inventory(drm_root: Path = DRM_ROOT) -> list[dict[str, Any
     except OSError:
         return records
     for entry in entries:
-        match = re.fullmatch(r"(card\\d+)-(.+)", entry.name)
+        match = re.fullmatch(r"(card\d+)-(.+)", entry.name)
         if not match or not entry.is_dir():
             continue
         status = _read_text(entry / "status", "unknown")
         modes = [line.strip() for line in _read_text(entry / "modes", "").splitlines()
-                 if re.fullmatch(r"\\d{2,5}x\\d{2,5}", line.strip())]
+                 if re.fullmatch(r"\d{2,5}x\d{2,5}", line.strip())]
         edid_info = None
         try:
             edid_bytes = (entry / "edid").read_bytes()
@@ -173,8 +173,8 @@ def parse_randr_properties(output_block: str) -> dict[str, dict[str, Any]]:
     current_name: str | None = None
     for line in lines:
         # XRandR connector property labels are indented; nested metadata is indented further.
-        heading = re.match(r"^\\s{4,8}([A-Za-z][A-Za-z0-9 _-]*):\\s*(.*?)\\s*$", line)
-        detail = re.match(r"^\\s{9,}(.*?)\\s*$", line)
+        heading = re.match(r"^\s{4,8}([A-Za-z][A-Za-z0-9 _-]*):\s*(.*?)\s*$", line)
+        detail = re.match(r"^\s{9,}(.*?)\s*$", line)
         if heading:
             current_name = heading.group(1).strip()
             read_only = current_name.casefold() in READ_ONLY_CONNECTOR_PROPERTIES
@@ -191,12 +191,12 @@ def parse_randr_properties(output_block: str) -> dict[str, dict[str, Any]]:
         if value.lower() == "immutable":
             properties[current_name]["immutable"] = True
             properties[current_name]["writable"] = False
-        supported = re.search(r"supported:\\s*(.+)", value, re.IGNORECASE)
+        supported = re.search(r"supported:\s*(.+)", value, re.IGNORECASE)
         if supported:
             properties[current_name]["supported"] = [
                 item.strip() for item in supported.group(1).split(",") if item.strip()
             ]
-        range_match = re.search(r"range:\\s*\\(\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\)", value, re.IGNORECASE)
+        range_match = re.search(r"range:\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", value, re.IGNORECASE)
         if range_match:
             properties[current_name]["minimum"] = int(range_match.group(1))
             properties[current_name]["maximum"] = int(range_match.group(2))
@@ -234,7 +234,7 @@ def safe_connector_controls(properties: dict[str, dict[str, Any]]) -> list[dict[
 
 def _parse_colormgr_records(output: str) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
-    for block in re.split(r"\\n\\s*\\n", output.strip()):
+    for block in re.split(r"\n\s*\n", output.strip()):
         fields: dict[str, Any] = {}
         metadata: dict[str, str] = {}
         profiles: list[str] = []
@@ -247,7 +247,7 @@ def _parse_colormgr_records(output: str) -> list[dict[str, Any]]:
                 if "=" in value:
                     meta_key, meta_value = value.split("=", 1)
                     metadata[meta_key.strip()] = meta_value.strip()
-            elif re.fullmatch(r"Profile\\s+\\d+", key, re.IGNORECASE):
+            elif re.fullmatch(r"Profile\s+\d+", key, re.IGNORECASE):
                 profiles.append(value)
             else:
                 fields[key.lower().replace(" ", "_")] = value
