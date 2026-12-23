@@ -405,26 +405,34 @@ def detect_gpu_memory() -> dict[str, Any]:
 
 
 def manager_state() -> str:
-    """Return 'tlp', 'power-profiles', or 'none' to avoid manager conflicts."""
+    """Identify an active power manager so FLASH never competes for CPU policy."""
     systemctl = shutil.which("systemctl")
-    if systemctl:
+    if not systemctl:
+        return "none"
+    services = (
+        ("tlp.service", "tlp"),
+        ("power-profiles-daemon.service", "power-profiles"),
+        ("auto-cpufreq.service", "auto-cpufreq"),
+        ("tuned.service", "tuned"),
+        ("intel-lpmd.service", "intel-lpmd"),
+        ("laptop-mode.service", "laptop-mode"),
+        ("system76-power.service", "system76-power"),
+    )
+    for service, manager in services:
         try:
-            tlp = subprocess.run(
-                [systemctl, "is-active", "--quiet", "tlp.service"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=2, check=False,
+            result = subprocess.run(
+                [systemctl, "is-active", "--quiet", service],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+                check=False,
             )
-            if tlp.returncode == 0:
-                return "tlp"
-            ppd = subprocess.run(
-                [systemctl, "is-active", "--quiet", "power-profiles-daemon.service"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=2, check=False,
-            )
-            if ppd.returncode == 0 and shutil.which("powerprofilesctl"):
-                return "power-profiles"
         except (OSError, subprocess.TimeoutExpired):
-            pass
+            continue
+        if result.returncode == 0:
+            if manager == "power-profiles" and not shutil.which("powerprofilesctl"):
+                return "power-profiles-unavailable"
+            return manager
     return "none"
 
 
@@ -512,8 +520,14 @@ def restore_settings() -> list[str]:
         original = state.get("power_profile", "")
         if original and run_power_profile(original):
             messages.append(f"Restored power profile: {original}")
-    elif state.get("manager") == "tlp":
-        messages.append("TLP owns CPU policy; FLASH left its governor settings untouched.")
+    elif state.get("manager") != "none":
+        messages.append(
+            f"{state.get('manager')} owned CPU policy; FLASH left its governor settings untouched."
+        )
+    elif manager_state() != "none":
+        messages.append(
+            f"{manager_state()} became active; FLASH skipped restoring CPU policy to avoid overwriting it."
+        )
     else:
         for raw_path, values in state.get("policies", {}).items():
             policy = Path(raw_path)
@@ -651,6 +665,10 @@ def apply_tuning() -> dict[str, Any]:
             messages.append(f"Power profile set to {target}.")
         else:
             messages.append("Power Profiles daemon detected, but the requested profile was unavailable.")
+    elif manager != "none":
+        messages.append(
+            f"{manager} is active; direct CPUFreq writes skipped to avoid competing with its policy."
+        )
     else:
         changed = 0
         for policy in policy_dirs():
