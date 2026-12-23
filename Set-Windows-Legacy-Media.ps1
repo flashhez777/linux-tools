@@ -314,33 +314,141 @@ function Set-RegistryDefaultString {
 }
 
 function Enable-OptionalWindowsFeature {
-    param([Parameter(Mandatory = $true)][string]$FeatureName)
-    try { $feature = Get-WindowsOptionalFeature -Online -FeatureName $FeatureName -ErrorAction Stop }
-    catch {
-        Add-WarningMessage ("Windows optional feature '{0}' is not exposed by this image: {1}" -f $FeatureName, $_.Exception.Message)
+    param(
+        [Parameter(Mandatory = $true)][string]$FeatureName,
+        [string]$SourcePath
+    )
+
+    $featureState = Get-DismOptionalFeatureState -FeatureName $FeatureName
+    if ([string]::IsNullOrWhiteSpace($featureState)) {
+        Add-WarningMessage ("Windows optional feature '{0}' is not exposed or could not be queried on this image." -f $FeatureName)
         return $false
     }
-    if ($feature.State -eq 'Enabled' -or $feature.State -eq 'EnablePending') {
+    if ($featureState -eq 'Enabled' -or $featureState -eq 'EnablePending') {
         Write-Host ("[FLASH] {0} is already enabled." -f $FeatureName) -ForegroundColor Green
-        if ($feature.State -eq 'EnablePending') { $script:RestartRequired = $true }
+        if ($featureState -eq 'EnablePending') { $script:RestartRequired = $true }
         return $true
     }
-    if (-not $script:CommandRuntime.ShouldProcess($FeatureName, 'Enable Windows optional feature')) { return $false }
-    try {
-        $result = Enable-WindowsOptionalFeature -Online -FeatureName $FeatureName -All -NoRestart -ErrorAction Stop
-        if ($result -and $result.PSObject.Properties['RestartNeeded'] -and $result.RestartNeeded) { $script:RestartRequired = $true }
-        $verified = Get-WindowsOptionalFeature -Online -FeatureName $FeatureName -ErrorAction Stop
-        if ($verified.State -eq 'Enabled' -or $verified.State -eq 'EnablePending') {
-            if ($verified.State -eq 'EnablePending') { $script:RestartRequired = $true }
-            Write-Host ("[FLASH] Enabled and verified: {0}" -f $FeatureName) -ForegroundColor Green
-            return $true
-        }
-        Add-Failure ("Windows did not report feature '{0}' as enabled (state: {1})." -f $FeatureName, $verified.State)
+    if ($featureState -notin @('Disabled', 'DisabledWithPayloadRemoved', 'NotPresent', 'Staged')) {
+        Add-WarningMessage ("Windows feature '{0}' has an unsupported servicing state: {1}." -f $FeatureName, $featureState)
         return $false
     }
-    catch {
-        Add-Failure ("Could not enable Windows feature '{0}': {1}" -f $FeatureName, $_.Exception.Message)
+    if (-not $script:CommandRuntime.ShouldProcess($FeatureName, 'Enable Windows optional feature using inbox DISM')) { return $false }
+
+    $arguments = @('/Online', '/English', '/Enable-Feature', ("/FeatureName:{0}" -f $FeatureName), '/All', '/NoRestart')
+    if (-not [string]::IsNullOrWhiteSpace($SourcePath)) {
+        if (-not (Test-Path -LiteralPath $SourcePath -PathType Container)) {
+            Add-Failure ("The supplied .NET Framework 3.5 source folder does not exist: {0}" -f $SourcePath)
+            return $false
+        }
+        $arguments += ("/Source:{0}" -f $SourcePath)
+        $arguments += '/LimitAccess'
+    }
+
+    $result = Invoke-DismCommand -ArgumentList $arguments -ProcessName ("DISM enable optional feature: {0}" -f $FeatureName) -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641) -NonFatal
+    if (-not $result.Succeeded) {
+        Add-WarningMessage ("DISM could not enable Windows feature '{0}'. Inspect the DISM output above and C:\Windows\Logs\DISM\dism.log." -f $FeatureName)
         return $false
+    }
+    if ($result.ExitCode -in @(3010, 1641)) { $script:RestartRequired = $true }
+
+    $verifiedState = Get-DismOptionalFeatureState -FeatureName $FeatureName
+    if ($verifiedState -eq 'Enabled' -or $verifiedState -eq 'EnablePending') {
+        if ($verifiedState -eq 'EnablePending') { $script:RestartRequired = $true }
+        Write-Host ("[FLASH] Enabled and verified: {0}" -f $FeatureName) -ForegroundColor Green
+        return $true
+    }
+    Add-WarningMessage ("Windows did not confirm feature '{0}' as enabled (state: {1})." -f $FeatureName, $verifiedState)
+    return $false
+}
+function Install-NetFx3Framework {
+    param(
+        [Parameter(Mandatory = $true)][int]$WindowsBuild,
+        [string]$SourcePath
+    )
+
+    Write-Section 'Enabling .NET Framework 3.5'
+    if ($WindowsBuild -lt 28000) {
+        Write-Host ("[FLASH] Windows build {0}: using inbox DISM for NetFx3." -f $WindowsBuild) -ForegroundColor DarkGray
+        return (Enable-OptionalWindowsFeature -FeatureName 'NetFx3' -SourcePath $SourcePath)
+    }
+
+    $downloadUrl = 'https://go.microsoft.com/fwlink/?LinkID=2337635'
+    if (-not $script:CommandRuntime.ShouldProcess($downloadUrl, 'Download and install the Microsoft .NET Framework 3.5 standalone installer')) {
+        return $false
+    }
+
+    $workDirectory = Join-Path $env:TEMP ('FLASH-NetFx35-{0}' -f $PID)
+    $installerPath = Join-Path $workDirectory 'NDP35-26H1-Setup.exe'
+    try {
+        New-Item -Path $workDirectory -ItemType Directory -Force -ErrorAction Stop | Out-Null
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        Write-Host '[FLASH] Downloading Microsoft's version-specific .NET Framework 3.5 installer for Windows 11 26H1+...' -ForegroundColor Cyan
+        Invoke-WebRequest -Uri $downloadUrl -OutFile $installerPath -UseBasicParsing -MaximumRedirection 10 -ErrorAction Stop
+
+        $download = Get-Item -LiteralPath $installerPath -ErrorAction Stop
+        if ($download.Length -lt 1MB -or $download.Length -gt 250MB) {
+            throw ("Unexpected .NET Framework 3.5 installer size: {0} bytes." -f $download.Length)
+        }
+        $signature = Get-AuthenticodeSignature -FilePath $installerPath
+        if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+            $signer = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { 'unknown' }
+            throw ("Microsoft signature verification failed (status: {0}; signer: {1})." -f $signature.Status, $signer)
+        }
+
+        $process = Invoke-CheckedProcess -FilePath $installerPath -ArgumentList @('/q') -ProcessName '.NET Framework 3.5 standalone installer' -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641)
+        if ($null -eq $process) { return $false }
+
+        $netFxRegistryPath = 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v3.5'
+        try {
+            $netFxState = Get-ItemProperty -LiteralPath $netFxRegistryPath -Name 'Install' -ErrorAction Stop
+            if ([int]$netFxState.Install -eq 1) {
+                Write-Host '[FLASH] .NET Framework 3.5 installed and verified.' -ForegroundColor Green
+                return $true
+            }
+        }
+        catch {
+            if ($script:RestartRequired) {
+                Add-WarningMessage '.NET Framework 3.5 installation requested a restart; verification is deferred until the next run.'
+                return $true
+            }
+            throw ("Could not verify .NET Framework 3.5 installation: {0}" -f $_.Exception.Message)
+        }
+        if ($script:RestartRequired) {
+            Add-WarningMessage '.NET Framework 3.5 installation is pending completion after restart.'
+            return $true
+        }
+        throw 'The Microsoft .NET Framework 3.5 installer exited successfully, but Windows does not report it as installed.'
+    }
+    catch {
+        Add-Failure ("Could not install .NET Framework 3.5: {0}" -f $_.Exception.Message)
+        return $false
+    }
+    finally {
+        if (Test-Path -LiteralPath $workDirectory) {
+            Remove-Item -LiteralPath $workDirectory -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+function Enable-WindowsMediaFeatures {
+    Write-Section 'Enabling Windows Media Features and Windows Media Player Legacy'
+    $mediaPlaybackReady = Enable-OptionalWindowsFeature -FeatureName 'MediaPlayback'
+    $windowsMediaPlayerReady = Enable-OptionalWindowsFeature -FeatureName 'WindowsMediaPlayer'
+
+    if (-not $windowsMediaPlayerReady) {
+        Write-Host '[FLASH] WindowsMediaPlayer is not available as an optional feature; checking its Feature on Demand capability.' -ForegroundColor Yellow
+        $capabilities = Get-OnlineWindowsCapabilities
+        # The canonical current capability identity is Media.WindowsMediaPlayer~~~~0.0.12.0.
+        $wmpCapabilityReady = Install-WindowsCapabilitiesByPattern -Capabilities $capabilities -NamePattern 'Media.WindowsMediaPlayer*' -FriendlyName 'Windows Media Player Legacy'
+        if ($wmpCapabilityReady) { $windowsMediaPlayerReady = $true }
+    }
+
+    if (-not $windowsMediaPlayerReady) {
+        Add-WarningMessage 'Windows Media Player Legacy was not exposed as an optional feature or Feature on Demand capability. This image may have had its media payload removed.'
+    }
+    return [pscustomobject]@{
+        MediaPlayback = $mediaPlaybackReady
+        WindowsMediaPlayer = $windowsMediaPlayerReady
     }
 }
 function Install-WindowsCapabilitiesByPattern {
