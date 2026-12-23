@@ -433,7 +433,7 @@ function Install-NetFx3Framework {
         if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
             $signer = 'unknown'
             if ($signature.SignerCertificate) { $signer = [string]$signature.SignerCertificate.Subject }
-            Write-Host ("[FLASH] Authenticode status: " + [string]$signature.Status + "; signer: " + $signer) -ForegroundColor Red
+            Write-Host ('Microsoft installer Authenticode status: ' + [string]$signature.Status + '; signer: ' + $signer) -ForegroundColor Red
             throw 'The downloaded Microsoft installer failed Authenticode validation.'
         }
 
@@ -874,7 +874,7 @@ function Install-LegacyDirectXRuntime {
         if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
             $signer = 'unknown'
             if ($signature.SignerCertificate) { $signer = [string]$signature.SignerCertificate.Subject }
-            Write-Host ("[FLASH] Authenticode status: " + [string]$signature.Status + "; signer: " + $signer) -ForegroundColor Red
+            Write-Host ('Microsoft installer Authenticode status: ' + [string]$signature.Status + '; signer: ' + $signer) -ForegroundColor Red
             throw 'The downloaded Microsoft installer failed Authenticode validation.'
         }
         $quotedExtractDirectory = [string][char]34 + $extractDirectory + [string][char]34
