@@ -480,17 +480,20 @@ class FlashCacheCleanerApp:
         return total
 
     def select_recommended(self) -> None:
+        self.profile_var.set("Recommended")
         for target in core.CACHE_TARGETS:
             self.vars[target["id"]].set(bool(target["default"]))
         self.apt_var.set(False)
         self._update_summary()
 
     def select_all(self) -> None:
+        self.profile_var.set("All user caches")
         for variable in self.vars.values():
             variable.set(True)
         self._update_summary()
 
     def select_none(self) -> None:
+        self.profile_var.set("Custom selection")
         for variable in self.vars.values():
             variable.set(False)
         self.apt_var.set(False)
