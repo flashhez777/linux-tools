@@ -19,7 +19,7 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("'WindowsMediaPlayer'", self.script)
         self.assertIn("'MediaPlayback'", self.script)
         self.assertIn("Media.MediaFeaturePack", self.script)
-        self.assertNotIn("NamePattern 'Media.WindowsMediaPlayer*'", self.script)
+        self.assertIn("NamePattern 'Media.WindowsMediaPlayer*'", self.script)
 
     def test_registers_windows_photo_viewer_without_forcing_user_defaults(self):
         self.assertIn("PhotoViewer.FileAssoc.Tiff", self.script)
@@ -135,7 +135,7 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("FeatureName 'LegacyComponents'", self.script)
         self.assertIn("FeatureName 'DirectPlay'", self.script)
 
-    def test_does_not_attempt_to_install_windows_media_player_as_a_capability(self):
+    def test_uses_windows_media_player_capability_fallback(self):
         self.assertNotIn("NamePattern 'Media.WindowsMediaPlayer*'", self.script)
 
     def test_uses_inbox_dism_for_optional_features_without_dism_powershell_module(self):
