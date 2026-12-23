@@ -113,6 +113,30 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("registeredapplications", self.lowered)
         self.assertIn("ffe2a43c-56b9-4bf5-9a79-cc6d4285608a", self.lowered)
 
+    def test_photo_viewer_and_wmp_retry_machine_registration_under_system(self):
+        self.assertIn("--system-register-photo", self.lowered)
+        self.assertIn("--system-register-wmp", self.lowered)
+        self.assertIn("/ru system", self.lowered)
+        self.assertIn("/rl highest", self.lowered)
+        self.assertIn("schtasks.exe", self.lowered)
+        self.assertIn("icacls.exe", self.lowered)
+        self.assertIn("system registration succeeded", self.lowered)
+        self.assertIn("worker.bat", self.lowered)
+        self.assertIn('set "system_task_run=%comspec% /d /c ""!system_worker!" !system_switch!""', self.lowered)
+        self.assertIn("S-1-5-18", self.script)
+        self.assertIn("S-1-5-32-544", self.script)
+
+    def test_registry_write_failure_logs_actual_exit_code(self):
+        self.assertIn("reg_error", self.lowered)
+        self.assertIn("exit code", self.lowered)
+        self.assertIn("registry operation failed", self.lowered)
+
+    def test_unsupported_default_association_policy_is_explained_without_false_failure(self):
+        self.assertIn("dism-imported xml remains available for new profiles", self.lowered)
+        self.assertIn("choose defaults for this account in settings", self.lowered)
+        self.assertIn('start "" "ms-settings:defaultapps"', self.lowered)
+        self.assertIn("policy_supported", self.lowered)
+
     def test_registers_supported_native_wic_image_extensions(self):
         for extension in (".bmp", ".dib", ".gif", ".ico", ".jfif", ".jpe", ".jpeg", ".jpg", ".jxr", ".png", ".tif", ".tiff", ".wdp"):
             with self.subTest(extension=extension):
@@ -120,13 +144,19 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
 
     def test_registers_wmp_video_and_playlist_extensions(self):
         for extension in (
-            ".asf", ".asx", ".avi", ".dvr-ms", ".m1v", ".m2ts", ".m4v", ".mov",
-            ".mp4", ".mp4v", ".mpg", ".mpeg", ".mpe", ".wm", ".wmv", ".wmx",
+            ".asf", ".asx", ".avi", ".dvr-ms", ".m1v", ".m2ts", ".mpv2", ".m4v", ".mov",
+            ".mp4", ".mp4v", ".mpg", ".mpeg", ".mpe", ".wm", ".wmv", ".wmx", ".m3u",
             ".wmd", ".wax", ".wvx", ".wpl", ".3g2", ".3gp", ".3gp2", ".3gpp", ".ivf",
         ):
             with self.subTest(extension=extension):
                 self.assertIn(extension, self.script)
         self.assertIn("flash.windowsmediaplayer.", self.lowered)
+
+    def test_wmp_covers_additional_microsoft_documented_video_and_playlist_types(self):
+        for extension in (".mpv2", ".m3u"):
+            with self.subTest(extension=extension):
+                self.assertIn(extension, self.script)
+                self.assertGreaterEqual(self.lowered.count(extension), 2)
 
     def test_generates_machine_default_association_xml_without_userchoice_hacks(self):
         self.assertIn("defaultassociations.xml", self.lowered)
@@ -140,13 +170,18 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("/reg:64", self.lowered)
         self.assertIn("programfiles(x86)", self.lowered)
 
-    def test_directx_download_is_pinned_and_verified_before_execution(self):
-        self.assertIn("directx_jun2010_redist.exe", self.lowered)
-        self.assertIn("certutil.exe", self.lowered)
-        self.assertIn("053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b", self.lowered)
-        self.assertIn("dxsetup.exe", self.lowered)
-        self.assertIn("/silent", self.lowered)
-        self.assertLess(self.lowered.index("053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b"), self.lowered.index("dxsetup.exe"))
+    def test_directx_is_opt_in_and_never_automatically_downloaded_or_executed(self):
+        self.assertIn('set "skip_directx=1"', self.lowered)
+        self.assertIn('if /i "%~1"=="--install-directx"', self.lowered)
+        directx_start = self.lowered.index("\n:installdirectx")
+        directx_end = self.lowered.index("\n:log", directx_start)
+        directx = self.lowered[directx_start:directx_end]
+        self.assertIn("microsoft.com/en-us/download/details.aspx?id=8109", directx)
+        self.assertIn("do not bypass windows defender", directx)
+        self.assertNotIn("certutil", directx)
+        self.assertNotIn("download.microsoft.com", directx)
+        self.assertNotIn("dxsetup.exe", directx)
+        self.assertNotIn("/silent", directx)
 
     def test_reads_currentbuildnumber_with_legacy_fallback_and_diagnostics(self):
         primary = self.lowered.index("/v currentbuildnumber")
