@@ -258,7 +258,8 @@ function Start-ElevatedRelaunch {
     if ($SkipLegacyDirectX) { $childArguments += '-SkipLegacyDirectX' }
     if ($SkipDefaultAppsSettings) { $childArguments += '-SkipDefaultAppsSettings' }
     if (-not [string]::IsNullOrWhiteSpace($NetFx3SourcePath)) {
-        $quotedNetFx3SourcePath = '"' + $NetFx3SourcePath + '"'
+        $quoteCharacter = [char]34
+        $quotedNetFx3SourcePath = [string]$quoteCharacter + $NetFx3SourcePath + [string]$quoteCharacter
         $childArguments += '-NetFx3SourcePath'
         $childArguments += $quotedNetFx3SourcePath
     }
