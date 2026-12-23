@@ -74,8 +74,16 @@ EOF
 chmod 0644 "$PROFILE"
 
 info "Enabling and starting the system service..."
+was_active=0
+if systemctl is-active --quiet flash-performance-tuner.service; then
+  was_active=1
+fi
 systemctl daemon-reload
 systemctl enable --now flash-performance-tuner.service
+if (( was_active )); then
+  info "Restarting the existing service to load the updated tuner..."
+  systemctl restart flash-performance-tuner.service
+fi
 sleep 1
 if systemctl is-active --quiet flash-performance-tuner.service; then
   info "Service is active."
