@@ -1621,26 +1621,11 @@ class ControlCenter(tk.Tk):
 
 
     def randr_property_info(self, output: str, property_name: str) -> dict[str, object] | None:
-        lines = self.output_properties(output).splitlines()
-        for index, line in enumerate(lines):
-            match = re.match(r"^\\s*" + re.escape(property_name) + r":\\s*(.*?)\\s*$", line, re.IGNORECASE)
-            if not match:
-                continue
-            result: dict[str, object] = {"current": match.group(1)}
-            for detail in lines[index + 1:index + 5]:
-                if re.match(r"^\\s*[A-Za-z][A-Za-z0-9 _-]*:\\s*", detail):
-                    supported = re.search(r"supported:\\s*(.+)", detail, re.IGNORECASE)
-                    range_match = re.search(r"range:\\s*\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)", detail, re.IGNORECASE)
-                    if supported:
-                        result["supported"] = [value.strip() for value in supported.group(1).split(",") if value.strip()]
-                    if range_match:
-                        result["minimum"] = int(range_match.group(1))
-                        result["maximum"] = int(range_match.group(2))
-                    if supported or range_match:
-                        continue
-                    break
-            return result
-        return None
+        if display_backend is None:
+            return None
+        return display_backend.parse_randr_properties(
+            self.output_properties(output)
+        ).get(property_name)
 
     def apply_randr_property_confirmed(
         self, output: str, property_name: str, value: str, previous_value: str
