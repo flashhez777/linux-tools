@@ -166,6 +166,23 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn('profile_args.extend(["--output", str(output["name"])])', self.ui)
         self.assertIn('profile_args = ["set", "--brightness"', self.ui)
 
+    def test_graphics_page_exposes_safe_per_application_3d_profiles(self):
+        for token in ("Graphics", "build_graphics", "build_gaming_profiles",
+                      "gaming_backend.validate_profile", "gaming_backend.build_launch_spec",
+                      "DRI_PRIME", "MESA_SHADER_CACHE_DISABLE", "MangoHud",
+                      "APPLICATION PROFILE", "LAUNCH PROFILE"):
+            self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+        self.assertIn("flash_intel_gaming_backend.py", self.launcher)
+
+    def test_memory_page_reports_dedicated_segment_semantics_without_fake_vram_slider(self):
+        backend = (ROOT / "flash_intel_memory_backend.py").read_text(encoding="utf-8")
+        self.assertIn("DedicatedSegmentSize", backend)
+        self.assertIn("does not allocate physical VRAM", backend)
+        self.assertIn("Graphics Stolen Memory", backend)
+        self.assertIn("build_memory_controls", self.ui)
+        self.assertIn("flash_intel_memory_backend.py", self.launcher)
+        self.assertNotIn("set_dedicated_segment_size", self.ui.lower())
+
     def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
         self.assertIn("flash_intel_kernel_backend", self.ui)
         self.assertIn("flash_intel_color_pipeline", self.ui)
