@@ -13,6 +13,7 @@ import platform
 import re
 import shlex
 import subprocess
+import stat
 import sys
 import tempfile
 import tkinter as tk
@@ -23,6 +24,8 @@ try:
     import flash_intel_kernel_backend as kernel_backend
 except ImportError:
     kernel_backend = None
+
+SYSTEM_KERNEL_HELPER = Path("/usr/libexec/flash-intel-kernel-control")
 
 APP_NAME = "FLASH Graphics Control Center"
 BG = "#071b2d"
@@ -882,12 +885,36 @@ class ControlCenter(tk.Tk):
         command = [sys.executable, str(helper), *arguments]
         if os.geteuid() == 0 or os.access(writable_path, os.W_OK):
             return run(command, timeout=60)
+
+        system_helper = SYSTEM_KERNEL_HELPER
+        try:
+            if system_helper.is_symlink() or not system_helper.is_file():
+                raise OSError("the fixed system helper is missing or is a symbolic link")
+            helper_stat = system_helper.stat()
+            parent_stat = system_helper.parent.stat()
+        except OSError as exc:
+            return subprocess.CompletedProcess(
+                arguments, 126, "", f"Safe privileged helper unavailable: {exc}. Re-run the installer."
+            )
+        unsafe_bits = stat.S_IWGRP | stat.S_IWOTH
+        if (
+            helper_stat.st_uid != 0
+            or helper_stat.st_mode & unsafe_bits
+            or not helper_stat.st_mode & stat.S_IXUSR
+            or parent_stat.st_uid != 0
+            or parent_stat.st_mode & unsafe_bits
+        ):
+            return subprocess.CompletedProcess(
+                arguments, 126, "", "The system kernel helper is not root-owned and protected against modification."
+            )
+
         pkexec = shutil_which("pkexec")
         if not pkexec:
             return subprocess.CompletedProcess(
-                command, 126, "", "This kernel control needs authorization, but pkexec is not installed."
+                arguments, 126, "", "This kernel control needs authorization, but pkexec is not installed."
             )
-        return run([pkexec, *command], timeout=60)
+        # Never execute the user-writable Python backend as root.
+        return run([pkexec, str(system_helper), *arguments], timeout=60)
 
     def set_panel_backlight(self, device: str, value: int) -> None:
         panel = next(
