@@ -61,6 +61,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS | Available |
+| <code>flash-intel-control-center.py</code> | IGCC-inspired Tkinter control center for display modes, global color, connector color-space detection, video profiles and diagnostics | Available |
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
 | <code>flash-laptop-speaker-clarity.json</code> | SHA-256-verified 10-band EasyEffects output EQ preset | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
@@ -71,6 +72,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
 | <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
 | <code>tests/test_flash_intel_color.py</code> | Intel color-tuner CLI, display backend, persistence, and safety contract tests | Available |
+| <code>tests/test_flash_intel_control_center.py</code> | Desktop UI syntax, navigation, capability-awareness, MPV profile and safe subprocess contract tests | Available |
 | <code>tests/test_oled_dark_mode.py</code> | OLED dark-mode syntax, safety, configuration-preservation, and restore regression tests | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
@@ -180,6 +182,21 @@ Example adjustments after installation:
 ~/.local/bin/flash-intel-color.sh status
 ~/.local/bin/flash-intel-color.sh reset
 ```
+
+
+### FLASH Intel Graphics Control Center UI
+
+The installed launcher includes an **IGCC-inspired desktop UI** with Home, Display, Video, System, Support and Preferences pages. The Display page has General, Color, Information and Global Settings tabs. It offers XRandR resolution/refresh/rotation/scaling controls with a timed rollback, saved color profiles, RGB gain and gamma-LUT controls, connector-advertised Colorspace/YCbCr signaling where available, and local diagnostics.
+
+Open the graphical interface after installation:
+
+```bash
+~/.local/bin/flash-intel-color.sh ui
+```
+
+The GUI installs the companion Python/Tkinter application from this repository over HTTPS and validates its syntax before saving it locally. It installs the required `python3-tk` and `x11-xserver-utils` packages through APT when missing.
+
+**Linux capability boundaries:** The Display page's global hue and saturation matrix controls are explicitly marked unavailable where the active RandR gamma backend cannot implement them. Connector Colorspace options are offered only if XRandR reports them for the selected output; a YCC colorimetry request does not guarantee a particular physical wire encoding. The Video page saves an optional MPV profile for playback-only brightness, contrast, hue, saturation, gamma and sharpness. Skin-tone enhancement, Intel DPST, panel self-refresh and other proprietary/OEM video and power features are not falsely presented as system-wide Linux driver controls. Wayland display-mode and color behavior depends on the compositor.
 
 The X11 backend uses RandR to submit a gamma LUT through the active display server. Direct KMS mode uses `libdrm` and requires DRM-master access; a running compositor normally owns that access, and running as root does not bypass compositor ownership. Wayland has no compositor-independent gamma API, so use the compositor's own color-management controls there. This is a GPU output LUT adjustment, not a physical panel-backlight control; it does not provide a universal hue/saturation matrix or guarantee every Intel Graphics Command Center feature.
 
@@ -369,6 +386,7 @@ bash -n thinkpad-battery-manager.sh
 bash -n flash-audio-enhancement-kali.sh
 bash -n flash-intel-graphics-kali.sh
 bash -n flash-intel-color.sh
+python3 -m py_compile flash-intel-control-center.py
 bash -n flash-oled-dark-mode-kali.sh
 bash -n flash-kali-cache-cleaner.sh
 bash -n flash-kali-cache-cleaner-service.sh
@@ -398,6 +416,7 @@ linux-tools/
 │   ├── test_flash_audio_enhancement.py
 │   ├── test_intel_graphics_installer.py
 │   ├── test_flash_intel_color.py
+│   └── test_flash_intel_control_center.py
 │   └── test_oled_dark_mode.py
 ├── install-discord-phoenix-sunbird-kali.sh
 ├── flash-mrrobot-kali.sh
@@ -414,6 +433,7 @@ linux-tools/
 ├── flash-audio-enhancement-kali.sh
 ├── flash-intel-graphics-kali.sh
 ├── flash-intel-color.sh
+├── flash-intel-control-center.py
 ├── flash-oled-dark-mode-kali.sh
 ├── flash-laptop-speaker-clarity.json
 └── README.md
