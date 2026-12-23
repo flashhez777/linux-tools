@@ -163,6 +163,13 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("/LimitAccess", self.script)
         self.assertIn("NetFx3SourcePath", self.readme)
 
+    def test_netfx_source_path_is_quoted_across_both_relaunch_paths(self):
+        self.assertIn("$quoteCharacter = [char]34", self.script)
+        self.assertIn("$quotedScriptPath", self.script)
+        self.assertIn("$quotedNetFx3SourcePath", self.script)
+        self.assertIn("$childArguments += $quotedNetFx3SourcePath", self.script)
+        self.assertIn("$hostArguments += $quotedNetFx3SourcePath", self.script)
+
     def test_photo_viewer_registry_registration_falls_back_to_current_user(self):
         self.assertIn("function Register-WindowsPhotoViewerForScope", self.script)
         self.assertIn("function Register-WindowsMediaPlayerForScope", self.script)
