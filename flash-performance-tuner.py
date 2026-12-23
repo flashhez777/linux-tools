@@ -1,0 +1,584 @@
+#!/usr/bin/env python3
+"""FLASH adaptive performance tuner for Kali Linux / Debian.
+
+Controls only exposed CPUFreq governors and EPP preferences. It never writes
+frequency limits, voltage, turbo, GPU clocks, or GPU memory allocation.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+VERSION = "1.0.0"
+BASE = Path("/var/lib/flash-performance-tuner")
+STATE_FILE = BASE / "original-state.json"
+RUN_DIR = Path("/run/flash-performance-tuner")
+LIMITS_FILE = RUN_DIR / "limits.env"
+SYS_CPUFREQ_ROOT = Path("/sys/devices/system/cpu/cpufreq")
+STOP = False
+
+
+def log(message: str) -> None:
+    print(f"[FLASH][PERFORMANCE] {message}", flush=True)
+
+
+def read_text(path: Path, default: str = "") -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return default
+
+
+def write_text(path: Path, value: str) -> bool:
+    try:
+        path.write_text(str(value) + "\n", encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
+def parse_cpu_list(value: str) -> int:
+    """Count Linux CPU-list entries such as '0-3,6,8-9'."""
+    total = 0
+    for part in value.strip().split(","):
+        if not part:
+            continue
+        if "-" in part:
+            left, right = part.split("-", 1)
+            start, end = int(left), int(right)
+            if end < start:
+                raise ValueError("CPU range end is before start")
+            total += end - start + 1
+        else:
+            int(part)
+            total += 1
+    return total
+
+
+def online_cpu_count() -> int:
+    online = read_text(Path("/sys/devices/system/cpu/online"))
+    if online:
+        try:
+            return max(1, parse_cpu_list(online))
+        except ValueError:
+            pass
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        return max(1, os.cpu_count() or 1)
+
+
+def memory_info() -> dict[str, int]:
+    values: dict[str, int] = {}
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            match = re.match(r"^(MemTotal|MemAvailable):\s+(\d+)\s+kB", line)
+            if match:
+                values[match.group(1)] = int(match.group(2))
+    except OSError:
+        pass
+    total = values.get("MemTotal", 0)
+    available = values.get("MemAvailable", 0)
+    return {
+        "total_kib": total,
+        "available_kib": available,
+        "used_percent": round((1 - available / total) * 100, 1) if total else 0,
+    }
+
+
+def calculate_parallel_jobs(cpu_threads: int, available_kib: int) -> int:
+    """Conservative compile/compute concurrency based on online CPUs and RAM."""
+    cpus = max(1, int(cpu_threads))
+    # Reserve memory for the desktop and kernel; assume about 1.5 GiB per job.
+    ram_jobs = max(1, math.floor((max(0, available_kib) / 1024 / 1024) / 1.5))
+    return max(1, min(cpus, ram_jobs))
+
+
+def temperature_celsius() -> float | None:
+    candidates: list[float] = []
+    thermal_root = Path("/sys/class/thermal")
+    try:
+        for path in thermal_root.glob("thermal_zone*/temp"):
+            raw = read_text(path)
+            if raw.isdigit():
+                value = int(raw)
+                if 1000 <= value <= 150000:
+                    candidates.append(value / 1000.0)
+    except OSError:
+        pass
+    # Prefer CPU-labelled hwmon sensors when available.
+    hwmon_candidates: list[float] = []
+    for label_path in Path("/sys/class/hwmon").glob("hwmon*/temp*_label"):
+        label = read_text(label_path).lower()
+        if not any(key in label for key in ("cpu", "package", "tctl", "tdie", "core")):
+            continue
+        temp_path = label_path.with_name(label_path.name.replace("_label", "_input"))
+        raw = read_text(temp_path)
+        if raw.isdigit():
+            value = int(raw)
+            if 1000 <= value <= 150000:
+                hwmon_candidates.append(value / 1000.0)
+    pool = hwmon_candidates or candidates
+    return max(pool) if pool else None
+
+
+def load_per_core() -> float:
+    try:
+        load1 = float(Path("/proc/loadavg").read_text(encoding="utf-8").split()[0])
+        return load1 / online_cpu_count()
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+def is_on_ac_power() -> bool:
+    root = Path("/sys/class/power_supply")
+    battery_present = False
+    battery_charging = False
+    for type_path in root.glob("*/type"):
+        kind = read_text(type_path).lower()
+        device = type_path.parent
+        if kind == "battery":
+            battery_present = True
+            state = read_text(device / "status").lower()
+            if state == "discharging":
+                return False
+            if state in ("charging", "full"):
+                battery_charging = True
+        elif kind in ("mains", "usb", "usb_c"):
+            if read_text(device / "online") == "1":
+                return True
+    return battery_charging or not battery_present
+
+
+def policy_dirs() -> list[Path]:
+    try:
+        return sorted(p for p in SYS_CPUFREQ_ROOT.glob("policy*") if p.is_dir())
+    except OSError:
+        return []
+
+
+def available_values(path: Path) -> list[str]:
+    return read_text(path).split()
+
+
+def choose_cpu_policy(
+    governors: list[str], on_ac: bool, busy: bool,
+    temperature: float | None, memory_low: bool,
+) -> str | None:
+    supported = set(governors)
+    if not supported:
+        return None
+    if temperature is not None and temperature >= 85:
+        order = ("powersave", "schedutil", "ondemand", "conservative", "performance")
+    elif not on_ac:
+        order = ("powersave", "schedutil", "ondemand", "conservative", "performance")
+    elif memory_low or not busy or temperature is None or temperature >= 80:
+        order = ("schedutil", "ondemand", "conservative", "powersave", "performance")
+    else:
+        order = ("performance", "schedutil", "ondemand", "conservative", "powersave")
+    return next((item for item in order if item in supported), None)
+
+
+def choose_epp(
+    available: list[str], on_ac: bool, busy: bool, temperature: float | None,
+) -> str | None:
+    supported = set(available)
+    if not supported:
+        return None
+    if (not on_ac) or (temperature is not None and temperature >= 85):
+        order = ("balance_power", "power", "balance_performance", "performance")
+    elif busy and temperature is not None and temperature < 80:
+        order = ("performance", "balance_performance", "balance_power", "power")
+    else:
+        order = ("balance_performance", "balance_power", "performance", "power")
+    return next((item for item in order if item in supported), None)
+
+
+def detect_gpu_memory() -> dict[str, Any]:
+    """Read VRAM telemetry where a driver exports it; never changes VRAM."""
+    nvidia_smi = shutil.which("nvidia-smi")
+    if nvidia_smi:
+        try:
+            result = subprocess.run(
+                [nvidia_smi, "--query-gpu=name,memory.total,memory.used",
+                 "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=3, check=False,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                first = result.stdout.strip().splitlines()[0]
+                parts = [part.strip() for part in first.split(",")]
+                if len(parts) >= 3 and parts[1].isdigit() and parts[2].isdigit():
+                    total, used = int(parts[1]), int(parts[2])
+                    return {
+                        "name": parts[0], "type": "dedicated",
+                        "total_mib": total, "used_mib": used,
+                        "free_mib": max(0, total - used),
+                        "pressure": bool(total and used / total >= 0.85),
+                        "source": "nvidia-smi",
+                    }
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    for device in sorted(Path("/sys/class/drm").glob("card[0-9]*/device")):
+        total_raw = read_text(device / "mem_info_vram_total")
+        used_raw = read_text(device / "mem_info_vram_used")
+        if total_raw.isdigit() and used_raw.isdigit():
+            total = int(total_raw) // (1024 * 1024)
+            used = int(used_raw) // (1024 * 1024)
+            if total > 0:
+                return {
+                    "name": "GPU (driver-reported)", "type": "dedicated",
+                    "total_mib": total, "used_mib": used,
+                    "free_mib": max(0, total - used),
+                    "pressure": used / total >= 0.85,
+                    "source": "DRM sysfs",
+                }
+
+    vendors: list[str] = []
+    for vendor_path in Path("/sys/class/drm").glob("card[0-9]*/device/vendor"):
+        vendor = read_text(vendor_path).lower()
+        if vendor:
+            vendors.append(vendor)
+    if "0x8086" in vendors:
+        return {
+            "name": "Intel integrated graphics (shared RAM)",
+            "type": "shared", "total_mib": None, "used_mib": None,
+            "free_mib": None, "pressure": False, "source": "PCI vendor",
+        }
+    if vendors:
+        return {
+            "name": "GPU present; VRAM telemetry unavailable",
+            "type": "unknown", "total_mib": None, "used_mib": None,
+            "free_mib": None, "pressure": False, "source": "DRM sysfs",
+        }
+    return {
+        "name": "Not detected", "type": "none", "total_mib": None,
+        "used_mib": None, "free_mib": None, "pressure": False,
+        "source": "none",
+    }
+
+
+def manager_state() -> str:
+    """Return 'tlp', 'power-profiles', or 'none' to avoid manager conflicts."""
+    systemctl = shutil.which("systemctl")
+    if systemctl:
+        try:
+            tlp = subprocess.run(
+                [systemctl, "is-active", "--quiet", "tlp.service"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=2, check=False,
+            )
+            if tlp.returncode == 0:
+                return "tlp"
+            ppd = subprocess.run(
+                [systemctl, "is-active", "--quiet", "power-profiles-daemon.service"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=2, check=False,
+            )
+            if ppd.returncode == 0 and shutil.which("powerprofilesctl"):
+                return "power-profiles"
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return "none"
+
+
+def available_power_profiles() -> set[str]:
+    command = shutil.which("powerprofilesctl")
+    if not command:
+        return set()
+    try:
+        result = subprocess.run(
+            [command, "list"], capture_output=True, text=True,
+            timeout=3, check=False,
+        )
+        normalized = result.stdout.lower().replace(" ", "-")
+        return {
+            name for name in ("performance", "balanced", "power-saver")
+            if re.search(rf"(?m)^\s*{re.escape(name)}\s*:?\s*$", normalized)
+        }
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+
+
+def run_power_profile(profile: str) -> bool:
+    command = shutil.which("powerprofilesctl")
+    if not command or profile not in available_power_profiles():
+        return False
+    try:
+        result = subprocess.run(
+            [command, "set", profile], capture_output=True, text=True,
+            timeout=5, check=False,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def snapshot_settings(force: bool = False) -> dict[str, Any]:
+    if STATE_FILE.exists() and not force:
+        try:
+            return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+    state: dict[str, Any] = {"policies": {}, "manager": manager_state()}
+    for policy in policy_dirs():
+        state["policies"][str(policy)] = {
+            "governor": read_text(policy / "scaling_governor"),
+            "epp": read_text(policy / "energy_performance_preference"),
+        }
+    if state["manager"] == "power-profiles":
+        command = shutil.which("powerprofilesctl")
+        try:
+            result = subprocess.run(
+                [command or "powerprofilesctl", "get"],
+                capture_output=True, text=True, timeout=3, check=False,
+            )
+            state["power_profile"] = result.stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            state["power_profile"] = ""
+    BASE.mkdir(parents=True, exist_ok=True)
+    temporary = STATE_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    temporary.replace(STATE_FILE)
+    return state
+
+
+def restore_settings() -> list[str]:
+    if not STATE_FILE.exists():
+        return ["No saved original settings were found."]
+    try:
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ["Saved state is unreadable; no settings were changed."]
+    messages: list[str] = []
+    if state.get("manager") == "power-profiles":
+        original = state.get("power_profile", "")
+        if original and run_power_profile(original):
+            messages.append(f"Restored power profile: {original}")
+    else:
+        for raw_path, values in state.get("policies", {}).items():
+            policy = Path(raw_path)
+            if not str(policy).startswith(str(SYS_CPUFREQ_ROOT / "policy")):
+                continue
+            for key, filename in (
+                ("governor", "scaling_governor"),
+                ("epp", "energy_performance_preference"),
+            ):
+                value = values.get(key, "")
+                target = policy / filename
+                if value and target.exists() and write_text(target, value):
+                    messages.append(f"Restored {policy.name} {key}: {value}")
+    try:
+        STATE_FILE.unlink()
+    except OSError:
+        pass
+    return messages or ["No restorable CPU policy settings were exposed."]
+
+
+def write_limits(cpu_threads: int, available_kib: int, gpu: dict[str, Any]) -> int:
+    jobs = calculate_parallel_jobs(cpu_threads, available_kib)
+    # Under high dedicated-VRAM pressure, leave one additional slot free for
+    # GPU-heavy applications. This is a conservative scheduling hint only.
+    if gpu.get("pressure"):
+        jobs = max(1, jobs - 1)
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    total_gib = available_kib / 1024 / 1024
+    lines = [
+        f"FLASH_CPU_THREADS={max(1, cpu_threads)}",
+        f"FLASH_PARALLEL_JOBS={jobs}",
+        f"FLASH_RAM_AVAILABLE_GIB={total_gib:.2f}",
+        f"FLASH_GPU_MEMORY_PRESSURE={1 if gpu.get('pressure') else 0}",
+        f"MAKEFLAGS=-j{jobs}",
+        f"OMP_NUM_THREADS={jobs}",
+        f"OPENBLAS_NUM_THREADS={jobs}",
+        f"NUMEXPR_NUM_THREADS={jobs}",
+    ]
+    temporary = LIMITS_FILE.with_suffix(".tmp")
+    temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.chmod(temporary, 0o644)
+    temporary.replace(LIMITS_FILE)
+    return jobs
+
+
+def collect_status() -> dict[str, Any]:
+    memory = memory_info()
+    gpu = detect_gpu_memory()
+    policies = []
+    for policy in policy_dirs():
+        policies.append({
+            "name": policy.name,
+            "governor": read_text(policy / "scaling_governor") or "unavailable",
+            "available_governors": available_values(policy / "scaling_available_governors"),
+            "epp": read_text(policy / "energy_performance_preference") or "unavailable",
+        })
+    return {
+        "version": VERSION,
+        "power_source": "AC" if is_on_ac_power() else "battery",
+        "cpu_threads_online": online_cpu_count(),
+        "load_per_thread": round(load_per_core(), 2),
+        "temperature_c": temperature_celsius(),
+        "memory": memory,
+        "gpu_memory": gpu,
+        "policies": policies,
+        "manager": manager_state(),
+        "recommended_parallel_jobs": calculate_parallel_jobs(
+            online_cpu_count(), memory["available_kib"]
+        ),
+    }
+
+
+def apply_tuning() -> dict[str, Any]:
+    status = collect_status()
+    on_ac = status["power_source"] == "AC"
+    temp = status["temperature_c"]
+    memory = status["memory"]
+    low_memory = bool(
+        memory["total_kib"] and
+        (memory["available_kib"] < 1024 * 1024 or
+         memory["available_kib"] / memory["total_kib"] < 0.15)
+    )
+    busy = status["load_per_thread"] >= 0.60
+    manager = status["manager"]
+    messages: list[str] = []
+
+    jobs = write_limits(
+        status["cpu_threads_online"], memory["available_kib"], status["gpu_memory"]
+    )
+
+    if manager == "tlp":
+        messages.append("TLP is active; CPU policy writes skipped to avoid conflicting power managers.")
+    elif manager == "power-profiles":
+        if not on_ac or (temp is not None and temp >= 85):
+            target = "power-saver"
+        elif temp is not None and temp >= 80:
+            target = "balanced"
+        elif busy and not low_memory and temp is not None and temp < 80:
+            target = "performance"
+        else:
+            target = "balanced"
+        if run_power_profile(target):
+            messages.append(f"Power profile set to {target}.")
+        else:
+            messages.append("Power Profiles daemon detected, but the requested profile was unavailable.")
+    else:
+        changed = 0
+        for policy in policy_dirs():
+            governors = available_values(policy / "scaling_available_governors")
+            target_governor = choose_cpu_policy(
+                governors, on_ac, busy, temp, low_memory
+            )
+            if target_governor and write_text(policy / "scaling_governor", target_governor):
+                changed += 1
+            epp_path = policy / "energy_performance_preference"
+            epp_target = choose_epp(
+                available_values(policy / "energy_performance_available_preferences"),
+                on_ac, busy, temp,
+            )
+            if epp_target and epp_path.exists():
+                write_text(epp_path, epp_target)
+        messages.append(
+            f"Updated {changed} CPUFreq policy/policies."
+            if changed else "No writable CPUFreq governor interface found; telemetry and thread limits updated."
+        )
+
+    if temp is not None and temp >= 85:
+        messages.append(f"Thermal safeguard active ({temp:.1f} C): conservative CPU policy selected.")
+    if low_memory:
+        messages.append("Low-memory safeguard active: parallel job count reduced.")
+    if status["gpu_memory"]["pressure"]:
+        messages.append("GPU VRAM usage is high; one parallel-job slot was reserved. GPU clocks and allocations remain driver-managed.")
+    status["recommended_parallel_jobs"] = jobs
+    status["actions"] = messages
+    return status
+
+
+def print_status(status: dict[str, Any]) -> None:
+    print(json.dumps(status, indent=2, sort_keys=True))
+
+
+def signal_handler(_signum: int, _frame: Any) -> None:
+    global STOP
+    STOP = True
+
+
+def run_daemon(interval: int) -> int:
+    if os.geteuid() != 0:
+        log("The daemon must run as root. Start it through systemd.")
+        return 1
+    snapshot_settings(force=True)
+    signal.signal(signal.SIGTERM, signal_handler)
+    signal.signal(signal.SIGINT, signal_handler)
+    log(f"Adaptive tuner {VERSION} started; polling every {interval}s.")
+    try:
+        while not STOP:
+            try:
+                status = apply_tuning()
+                cpu = status["cpu_threads_online"]
+                ram = status["memory"]["available_kib"] / 1024 / 1024
+                governor = ",".join(
+                    sorted({p["governor"] for p in status["policies"]})
+                ) or status["manager"]
+                log(
+                    f"power={status['power_source']} cpu_threads={cpu} "
+                    f"governor={governor} RAM_available={ram:.2f}GiB "
+                    f"build_jobs={status['recommended_parallel_jobs']}"
+                )
+            except Exception as exc:
+                log(f"Cycle failed safely: {type(exc).__name__}: {exc}")
+            for _ in range(max(1, interval)):
+                if STOP:
+                    break
+                time.sleep(1)
+    finally:
+        for message in restore_settings():
+            log(message)
+        log("Adaptive tuner stopped.")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="FLASH adaptive CPU, memory and GPU telemetry tuner for Kali Linux."
+    )
+    parser.add_argument(
+        "command", nargs="?", choices=("daemon", "status", "apply", "restore"),
+        default="status",
+    )
+    parser.add_argument("--interval", type=int, default=int(
+        os.environ.get("FLASH_PERFORMANCE_INTERVAL", "15")
+    ))
+    args = parser.parse_args()
+
+    if args.command == "status":
+        print_status(collect_status())
+        return 0
+    if args.command == "restore":
+        if os.geteuid() != 0:
+            print("Run restore with sudo.", file=sys.stderr)
+            return 1
+        for message in restore_settings():
+            log(message)
+        return 0
+    if args.command == "apply":
+        if os.geteuid() != 0:
+            print("Run apply with sudo.", file=sys.stderr)
+            return 1
+        snapshot_settings()
+        print_status(apply_tuning())
+        return 0
+    return run_daemon(max(5, min(args.interval, 300)))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
