@@ -82,11 +82,12 @@ class GamingBackendTests(unittest.TestCase):
             executable.chmod(0o755)
             profile = gaming.validate_profile(
                 "Game", str(executable), "default", True, 60, True,
-                opengl_vsync="off", mesa_glthread=True,
-                shader_cache_max_size="4G",
+                mangohud_vsync="off", mangohud_gl_vsync=0,
+                mesa_glthread=True, shader_cache_max_size="4G",
                 overlay_metrics=["fps", "gpu_stats", "gpu_temp"],
             )
-        self.assertEqual(profile["opengl_vsync"], "off")
+        self.assertEqual(profile["mangohud_vsync"], "off")
+        self.assertEqual(profile["mangohud_gl_vsync"], 0)
         self.assertTrue(profile["mesa_glthread"])
         self.assertEqual(profile["shader_cache_max_size"], "4G")
         self.assertEqual(profile["overlay_metrics"], ["fps", "gpu_stats", "gpu_temp"])
@@ -97,7 +98,8 @@ class GamingBackendTests(unittest.TestCase):
             executable.write_text("#!/bin/sh\n", encoding="utf-8")
             executable.chmod(0o755)
             for kwargs in (
-                {"opengl_vsync": "turbo"},
+                {"mangohud_vsync": "turbo"},
+                {"mangohud_gl_vsync": 99},
                 {"shader_cache_max_size": "99G"},
                 {"overlay_metrics": ["execute_shell"]},
             ):
@@ -111,8 +113,8 @@ class GamingBackendTests(unittest.TestCase):
             executable.write_text("#!/bin/sh\n", encoding="utf-8")
             executable.chmod(0o755)
             profile = gaming.validate_profile(
-                "Game", str(executable), opengl_vsync="off",
-                mesa_glthread=True, shader_cache_max_size="2G",
+                "Game", str(executable), mesa_glthread=True,
+                shader_cache_max_size="2G",
             )
             argv, env = gaming.build_launch_spec(profile, {
                 "PATH": "/usr/bin", "vblank_mode": "1",
@@ -133,13 +135,14 @@ class GamingBackendTests(unittest.TestCase):
             mangohud.chmod(0o755)
             profile = gaming.validate_profile(
                 "Game", str(executable), mangohud=True, fps_limit=90,
-                overlay_metrics=["fps", "frametime", "gpu_stats", "vram"],
+                mangohud_vsync="off", mangohud_gl_vsync=0,
+                overlay_metrics=["fps", "frame_timing", "gpu_stats", "vram"],
             )
             argv, env = gaming.build_launch_spec(profile, {"PATH": "/usr/bin"}, mangohud_path=str(mangohud))
         self.assertEqual(argv, [str(mangohud), str(executable)])
         self.assertEqual(
             env["MANGOHUD_CONFIG"],
-            "fps_limit=90,fps,frametime,gpu_stats,vram",
+            "fps_limit=90,vsync=1,gl_vsync=0,fps,frame_timing,gpu_stats,vram",
         )
 
     def test_profile_document_store_rejects_corrupt_or_unexpected_shapes(self):
