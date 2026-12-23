@@ -204,17 +204,44 @@ class CacheCleanerInstallerTests(unittest.TestCase):
 
     def test_installer_identity_checks_use_the_exact_downloaded_filenames(self):
         installer = (ROOT / "flash-kali-cache-cleaner-ui.sh").read_text(encoding="utf-8")
-        modules = {
-            "flash-kali-cache-cleaner-ui.py": "FLASH_KALI_CACHE_CLEANER_GUI_V1",
-            "flash_kali_cache_cleaner_core.py": "FLASH_KALI_CACHE_CLEANER_CORE_V1",
-            "flash_kali_maintenance.py": "FLASH_KALI_MAINTENANCE_V1",
+        expected = {
+            "GUI_MODULE": "FLASH_KALI_CACHE_CLEANER_GUI_V1",
+            "CORE_MODULE": "FLASH_KALI_CACHE_CLEANER_CORE_V1",
+            "MAINTENANCE_MODULE": "FLASH_KALI_MAINTENANCE_V1",
         }
-        for filename, identity in modules.items():
-            download = f'fetch "{filename}" "$temp_dir/{filename}"'
-            identity_check = f'grep -Fq "{identity}" "$temp_dir/{filename}"'
-            with self.subTest(filename=filename):
-                self.assertIn(download, installer)
-                self.assertIn(identity_check, installer)
+        for variable, marker in expected.items():
+            with self.subTest(module=variable):
+                expected_check = 'verify_identity "$temp_dir/$' + variable + '" "' + marker + '"'
+                self.assertIn(expected_check, installer)
+
+    def test_installer_uses_canonical_module_names_for_every_stage(self):
+        installer = (ROOT / "flash-kali-cache-cleaner-ui.sh").read_text(encoding="utf-8")
+        modules = {
+            "GUI_MODULE": "flash-kali-cache-cleaner-ui.py",
+            "CORE_MODULE": "flash_kali_cache_cleaner_core.py",
+            "MAINTENANCE_MODULE": "flash_kali_maintenance.py",
+        }
+        for variable, filename in modules.items():
+            with self.subTest(module=variable):
+                self.assertIn(f'readonly {variable}="{filename}"', installer)
+                self.assertIn(
+                    f'fetch "${variable}" "$temp_dir/${variable}"', installer
+                )
+                self.assertIn(
+                    f'install -m 0644 "$temp_dir/${variable}" "$APP_DIR/${variable}"',
+                    installer,
+                )
+
+        self.assertIn('verify_identity "$temp_dir/$CORE_MODULE"', installer)
+        self.assertNotIn("flash_kali-cache-cleaner_core.py", installer)
+        self.assertNotIn("flash-kali-cache-cleaner_core.py", installer)
+
+    def test_installer_reports_its_build_and_requests_fresh_module_downloads(self):
+        installer = (ROOT / "flash-kali-cache-cleaner-ui.sh").read_text(encoding="utf-8")
+        self.assertIn("INSTALLER_VERSION=", installer)
+        self.assertIn('log "Installer version: $INSTALLER_VERSION"', installer)
+        self.assertIn("-H 'Cache-Control: no-cache'", installer)
+        self.assertIn("-H 'Pragma: no-cache'", installer)
 
     def test_installer_creates_menu_and_desktop_shortcuts_and_downloads_over_https(self):
         installer = (ROOT / "flash-kali-cache-cleaner-ui.sh").read_text(encoding="utf-8")
@@ -228,9 +255,9 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         self.assertIn('rm -f -- "$DESKTOP_FILE" "$desktop_shortcut"', installer)
         self.assertIn('gio set --type=string "$desktop_shortcut" metadata::trusted true', installer)
         self.assertIn("python3-tk", installer)
-        self.assertIn('fetch "flash_kali_maintenance.py"', installer)
-        self.assertIn('"$temp_dir/flash_kali_maintenance.py"', installer)
-        self.assertIn('install -m 0644 "$temp_dir/flash_kali_maintenance.py"', installer)
+        self.assertIn('fetch "$MAINTENANCE_MODULE" "$temp_dir/$MAINTENANCE_MODULE"', installer)
+        self.assertIn('verify_identity "$temp_dir/$MAINTENANCE_MODULE"', installer)
+        self.assertIn('install -m 0644 "$temp_dir/$MAINTENANCE_MODULE" "$APP_DIR/$MAINTENANCE_MODULE"', installer)
 
     def test_gui_keeps_apt_optional_and_uses_polkit_not_sudo(self):
         gui = (ROOT / "flash-kali-cache-cleaner-ui.py").read_text(encoding="utf-8")
@@ -254,7 +281,7 @@ class CacheCleanerInstallerTests(unittest.TestCase):
     def test_readme_documents_ui_install_and_cache_categories(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(
-            "curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh | bash",
+            "curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-3' | bash",
             readme,
         )
         self.assertIn("FLASH Cache Cleaner Desktop", readme)
