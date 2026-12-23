@@ -531,7 +531,7 @@ Set-Windows-Legacy-Media.bat --netfx-source "D:\\sources\\sxs"
 
 The source directory must come from installation media matching the installed Windows version, edition and architecture. Microsoft warns that using a mismatched `sources\\sxs` payload can cause installation failure or leave Windows unserviceable.
 
-The installer logs to `%ProgramData%\\FLASH\\Logs` and DISM writes its detailed servicing log alongside it. DISM return codes 3010 and 1641 are treated as restart-required outcomes. Fatal errors are displayed before the console pauses with **Press Enter to close this window**. A failed operation returns a nonzero exit code. Windows version detection reads `CurrentBuildNumber` first and falls back to `CurrentBuild`. If neither value can be read, both raw registry query results are appended to the main log for diagnosis.
+The installer logs to `%ProgramData%\\FLASH\\Logs` and DISM writes its detailed servicing log alongside it. DISM return codes 3010 and 1641 are treated as restart-required outcomes. Fatal errors are displayed before the console pauses with **Press Enter to close this window**. A failed operation returns a nonzero exit code. Windows build detection tries `CurrentBuildNumber`, `CurrentBuild`, then the leading build number in `BuildLabEx`; if those registry values are unavailable, it parses the build from the native `cmd.exe ver` output. If every source fails, the main log records all three raw registry queries and the `ver` output.
 
 For Windows 11 26H1/build 28000 or later, the installer opens Microsoft's standalone .NET Framework 3.5 download instructions. Complete that version-specific installer, return to the batch window and press a key; the BAT checks whether .NET Framework 3.5 is now registered before proceeding.
 
