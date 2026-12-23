@@ -19,6 +19,8 @@ class IntelControlCenterTests(unittest.TestCase):
     def test_ui_exists_and_is_valid_python(self):
         self.assertTrue(UI.is_file())
         ast.parse(self.ui, filename=str(UI))
+        pipeline = ROOT / "flash_intel_color_pipeline.py"
+        self.assertTrue(pipeline.is_file())
 
     def test_shell_launcher_has_ui_command_and_download_validation(self):
         self.assertIn("ui)", self.launcher)
@@ -55,7 +57,9 @@ class IntelControlCenterTests(unittest.TestCase):
 
     def test_color_and_ycbcr_controls_are_hardware_aware(self):
         for token in ("Brightness", "Contrast", "Gamma", "Hue", "Saturation",
-                      "Red", "Green", "Blue", "Colorspace", "BT709_YCC"):
+                      "Red", "Green", "Blue", "Colorspace", "BT709_YCC",
+                      "probe_ctm", "compose_color_matrix", "reset_ctm",
+                      "CTM property", "ADOPT CURRENT TRANSFORM"):
             self.assertIn(token, self.ui)
 
     def test_video_controls_save_an_optional_mpv_profile(self):
@@ -93,6 +97,8 @@ class IntelControlCenterTests(unittest.TestCase):
 
     def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
         self.assertIn("flash_intel_kernel_backend", self.ui)
+        self.assertIn("flash_intel_color_pipeline", self.ui)
+        self.assertIn("flash-intel-color-ctm-helper", self.ui)
         self.assertIn("shell=False", self.ui)
         self.assertIn("subprocess.Popen", self.ui)
         self.assertIn("SYSTEM_KERNEL_HELPER", self.ui)
