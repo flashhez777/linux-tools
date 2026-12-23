@@ -290,11 +290,11 @@ It does **not** uninstall packages, run `autoremove`, upgrade the system, delete
 
 For a graphical interface inspired by CCleaner, install the FLASH desktop application:
 
-\`\`\`bash
+```bash
 curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh | bash
-\`\`\`
+```
 
-Open **FLASH Cache Cleaner** from the Kali application menu or double-click \`flash-kali-cache-cleaner.desktop\` on your Desktop. The installer uses the configured XDG Desktop folder (\`xdg-user-dir DESKTOP\`) and falls back to \`~/Desktop\`; it marks the shortcut executable and sets desktop trust metadata when \`gio\` is available. The installer uses the system Python Tk interface; when \`python3-tk\` is missing, it asks for administrator authentication and installs that GUI dependency only.
+Open **FLASH Cache Cleaner** from the Kali application menu or double-click `flash-kali-cache-cleaner.desktop` on your Desktop. The installer uses the configured XDG Desktop folder (`xdg-user-dir DESKTOP`) and falls back to `~/Desktop`; it marks the shortcut executable and sets desktop trust metadata when `gio` is available. The installer uses the system Python Tk interface; when `python3-tk` is missing, it asks for administrator authentication and installs that GUI dependency only.
 
 #### Cleaner
 
@@ -329,17 +329,17 @@ The main window also includes these Linux-native maintenance tools:
 
 Disk, large-file, and duplicate scans operate on a folder you explicitly select. They do not follow symbolic links or cross into other filesystems. Large-file and duplicate results are informational; FLASH does not delete or move those files.
 
-Startup management is restricted to entries in your user autostart directory. Disabling an entry saves an exact recovery copy under \`~/.local/state/flash-kali-cache-cleaner/startup-backups\`; restoring it writes the saved original back. System-wide autostart entries are not listed or changed. Uninstalling the GUI deliberately preserves these startup backups.
+Startup management is restricted to entries in your user autostart directory. Disabling an entry saves an exact recovery copy under `~/.local/state/flash-kali-cache-cleaner/startup-backups`; restoring it writes the saved original back. System-wide autostart entries are not listed or changed. Uninstalling the GUI deliberately preserves these startup backups.
 
-The scheduled-cleaning screen manages only \`flash-kali-cache-cleaner.timer\` in your systemd **user** manager. The separate service installer creates the weekly Sunday 04:15 local schedule with up to 30 minutes of randomized delay. Its background cleanup remains user-cache-only and does not run APT.
+The scheduled-cleaning screen manages only `flash-kali-cache-cleaner.timer` in your systemd **user** manager. The separate service installer creates the weekly Sunday 04:15 local schedule with up to 30 minutes of randomized delay. Its background cleanup remains user-cache-only and does not run APT.
 
-**Protected data and unsupported Windows-only functions:** the GUI does not target browser profiles, cookies, saved passwords, browsing history, bookmarks, application settings, project folders, source code, installed packages, system configuration, system logs, \`/tmp\`, or \`/var/tmp\`. APT cleanup only runs \`apt-get clean\` and \`apt-get autoclean\`; it does not uninstall or upgrade packages. Linux has no Windows Registry, so registry repair is not applicable. Secure drive wiping, automatic driver replacement, cloud-account cleaning, and automatic package removal are not included.
+**Protected data and unsupported Windows-only functions:** the GUI does not target browser profiles, cookies, saved passwords, browsing history, bookmarks, application settings, project folders, source code, installed packages, system configuration, system logs, `/tmp`, or `/var/tmp`. APT cleanup only runs `apt-get clean` and `apt-get autoclean`; it does not uninstall or upgrade packages. Linux has no Windows Registry, so registry repair is not applicable. Secure drive wiping, automatic driver replacement, cloud-account cleaning, and automatic package removal are not included.
 
 Remove the desktop interface, its Desktop shortcut, and its application-menu entry without changing the weekly timer or deleting cache contents:
 
-\`\`\`bash
+```bash
 curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh | bash -s -- --uninstall
-\`\`\`
+```
 
 ### Automatic weekly cleanup service
 
