@@ -2418,6 +2418,405 @@ class ControlCenter(tk.Tk):
             "No supported terminal emulator was found. Run 'intel_gpu_top' from a terminal.",
         )
 
+    def load_gaming_profiles(self) -> list[dict[str, object]]:
+        if gaming_backend is None or not self.gaming_profiles_file.exists():
+            return []
+        try:
+            return gaming_backend.parse_profile_document(
+                self.gaming_profiles_file.read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError) as exc:
+            messagebox.showwarning(
+                "Gaming profiles",
+                f"The saved gaming profile document could not be loaded: {exc}",
+            )
+            return []
+
+    def save_gaming_profile_document(self) -> bool:
+        if gaming_backend is None:
+            return False
+        try:
+            content = gaming_backend.serialize_profile_document(self.gaming_profiles)
+            self.config_dir.mkdir(parents=True, exist_ok=True)
+            temporary = self.gaming_profiles_file.with_name(
+                self.gaming_profiles_file.name + ".tmp"
+            )
+            temporary.write_text(content, encoding="utf-8")
+            os.chmod(temporary, 0o600)
+            temporary.replace(self.gaming_profiles_file)
+            return True
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Gaming profiles", str(exc))
+            return False
+
+    def _gaming_gpu_choices(self) -> dict[str, str]:
+        choices = {"System default GPU": "default"}
+        if memory_backend is None:
+            return choices
+        try:
+            devices = memory_backend.collect_gpu_memory().get("devices", [])
+        except Exception:
+            devices = []
+        mesa_drivers = {"i915", "xe", "amdgpu", "radeon", "nouveau"}
+        mesa_devices = [
+            item for item in devices
+            if str(item.get("driver", "")).casefold() in mesa_drivers
+        ]
+        if len(mesa_devices) > 1:
+            choices["Secondary Mesa GPU (DRI_PRIME=1)"] = "secondary"
+        return choices
+
+    def build_graphics(self) -> None:
+        assert self.content is not None
+        header = self.card(self.content, "3D graphics • gaming • application profiles")
+        header.pack(fill="x", pady=(8, 12))
+        self.label(
+            header,
+            "Create settings for individual games and applications, similar to NVIDIA and AMD application profiles. "
+            "FLASH uses supported Mesa environment controls for GPU selection and shader-cache behavior, with an optional MangoHud overlay and FPS cap.",
+            color=MUTED, wraplength=860,
+        ).pack(fill="x", padx=16, pady=(0, 12))
+
+        capabilities = self.card(self.content, "Graphics API and driver capabilities")
+        capabilities.pack(fill="x", pady=8)
+        for label, command in (
+            ("OpenGL / GLX", ["glxinfo", "-B"]),
+            ("Vulkan", ["vulkaninfo", "--summary"]),
+        ):
+            self.label(
+                capabilities, f"{label}: {self.command_version(command)}",
+                color=TEXT, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=4)
+        self.label(
+            capabilities,
+            "Portable per-app controls: Mesa DRI_PRIME GPU selection, Mesa disk shader-cache enable/disable, "
+            "MangoHud telemetry overlay and an optional FPS limit. The current driver and installed APIs determine which are applicable.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(4, 12))
+
+        limitation = self.card(self.content, "Driver-specific feature availability")
+        limitation.pack(fill="x", pady=8)
+        self.label(
+            limitation,
+            "Windows-only driver overrides such as forced Direct3D anti-aliasing, NVIDIA DLSS overrides, "
+            "AMD Radeon Boost/Anti-Lag, Intel XeSS frame generation, and vendor-specific tessellation controls "
+            "are not universal Linux Mesa controls. FLASH does not create switches that the installed driver cannot apply. "
+            "Use each game's native graphics settings for those features.",
+            color=WARN, wraplength=860,
+        ).pack(fill="x", padx=16, pady=(0, 14))
+
+        if gaming_backend is None:
+            missing = self.card(self.content, "Gaming profile engine unavailable")
+            missing.pack(fill="x", pady=8)
+            self.label(
+                missing, "Run the FLASH installer again to restore flash_intel_gaming_backend.py.",
+                color=WARN,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+            return
+
+        self.gaming_profiles = self.load_gaming_profiles()
+        profile_card = self.card(self.content, "Application profiles")
+        profile_card.pack(fill="x", pady=10)
+        self.label(
+            profile_card,
+            "Select an executable, save a named profile, then launch it from FLASH. Profiles are stored per user with mode 0600.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+        profile_names = [str(item["name"]) for item in self.gaming_profiles]
+        self.gaming_profile_var.set(
+            self.gaming_profile_var.get()
+            if self.gaming_profile_var.get() in profile_names
+            else (profile_names[0] if profile_names else "")
+        )
+        profile_row = tk.Frame(profile_card, bg=PANEL)
+        profile_row.pack(fill="x", padx=16, pady=(0, 10))
+        profile_box = ttk.Combobox(
+            profile_row, textvariable=self.gaming_profile_var,
+            values=profile_names, state="readonly" if profile_names else "disabled",
+            width=42,
+        )
+        profile_box.pack(side="left", padx=(0, 8))
+        profile_box.bind("<<ComboboxSelected>>", lambda _event: self.load_selected_gaming_profile())
+        self.action_button(
+            profile_row, "ADD APPLICATION",
+            self.add_gaming_profile, primary=True,
+        ).pack(side="left", padx=3)
+        self.action_button(
+            profile_row, "REMOVE",
+            self.remove_gaming_profile,
+        ).pack(side="left", padx=3)
+
+        options = self.card(self.content, "Selected profile • 3D options")
+        options.pack(fill="x", pady=8)
+        gpu_choices = self._gaming_gpu_choices()
+        labels = list(gpu_choices)
+        selected_gpu_label = next(
+            (label for label, value in gpu_choices.items() if value == self.gaming_gpu_var.get()),
+            labels[0],
+        )
+        self.gaming_gpu_var.set(gpu_choices[selected_gpu_label])
+        gpu_row = tk.Frame(options, bg=PANEL)
+        gpu_row.pack(fill="x", padx=16, pady=7)
+        self.label(gpu_row, "Preferred GPU", color=TEXT).pack(side="left")
+        gpu_display_var = tk.StringVar(value=selected_gpu_label)
+        gpu_box = ttk.Combobox(
+            gpu_row, textvariable=gpu_display_var, values=labels,
+            state="readonly", width=38,
+        )
+        gpu_box.pack(side="right")
+        gpu_box.bind(
+            "<<ComboboxSelected>>",
+            lambda _event, display=gpu_display_var, mapping=gpu_choices:
+                self.gaming_gpu_var.set(mapping.get(display.get(), "default")),
+        )
+        if len(gpu_choices) == 1:
+            self.label(
+                options, "No secondary Mesa-rendered GPU was detected. GPU selection is therefore limited to the system default.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 6))
+
+        ttk.Checkbutton(
+            options, text="Enable MangoHud in-game overlay",
+            variable=self.gaming_mangohud_var,
+        ).pack(anchor="w", padx=16, pady=6)
+        ttk.Checkbutton(
+            options, text="Keep Mesa on-disk shader cache enabled (recommended)",
+            variable=self.gaming_shader_cache_var,
+        ).pack(anchor="w", padx=16, pady=6)
+        fps_row = tk.Frame(options, bg=PANEL)
+        fps_row.pack(fill="x", padx=16, pady=(6, 12))
+        self.label(fps_row, "MangoHud FPS limit (0 = unlimited; 15–360)", color=TEXT).pack(side="left")
+        tk.Entry(
+            fps_row, textvariable=self.gaming_fps_var, width=8,
+            bg=PANEL_ALT, fg=TEXT, insertbackground=TEXT, relief="flat",
+        ).pack(side="right")
+
+        actions = tk.Frame(profile_card, bg=PANEL)
+        actions.pack(fill="x", padx=16, pady=(0, 14))
+        self.action_button(
+            actions, "SAVE PROFILE SETTINGS",
+            self.save_selected_gaming_profile,
+        ).pack(side="left", padx=(0, 8))
+        self.action_button(
+            actions, "LAUNCH PROFILE",
+            self.launch_gaming_profile, primary=True,
+        ).pack(side="left")
+
+        if not profile_names:
+            self.label(
+                profile_card, "No application profiles yet. Select ADD APPLICATION to create the first one.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+        else:
+            self.load_selected_gaming_profile()
+
+        overlay = self.card(self.content, "MangoHud availability")
+        overlay.pack(fill="x", pady=8)
+        self.label(
+            overlay,
+            f"MangoHud executable: {shutil_which('mangohud') or 'not installed'}",
+            color=GOOD if shutil_which("mangohud") else WARN,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
+
+    def add_gaming_profile(self) -> None:
+        if gaming_backend is None:
+            messagebox.showwarning(APP_NAME, "The gaming profile backend is unavailable.")
+            return
+        selected = filedialog.askopenfilename(
+            title="Select a game or application executable",
+            filetypes=(("All executable files", "*"),),
+        )
+        if not selected:
+            return
+        suggested = Path(selected).name
+        name = simpledialog.askstring(
+            "New application profile", "Profile name:",
+            initialvalue=suggested, parent=self,
+        )
+        if not name:
+            return
+        try:
+            profile = gaming_backend.validate_profile(
+                name, selected, "default", False, 0, True
+            )
+            if any(str(item["name"]).casefold() == profile["name"].casefold()
+                   for item in self.gaming_profiles):
+                raise ValueError("A profile with that name already exists.")
+        except ValueError as exc:
+            messagebox.showerror("Application profile", str(exc))
+            return
+        self.gaming_profiles.append(profile)
+        if self.save_gaming_profile_document():
+            self.gaming_profile_var.set(profile["name"])
+            self.show_page("Graphics")
+
+    def load_selected_gaming_profile(self) -> None:
+        selected = self.gaming_profile_var.get()
+        profile = next(
+            (item for item in self.gaming_profiles if str(item["name"]) == selected),
+            None,
+        )
+        if not profile:
+            return
+        self.gaming_gpu_var.set(str(profile.get("gpu", "default")))
+        self.gaming_mangohud_var.set(bool(profile.get("mangohud", False)))
+        self.gaming_shader_cache_var.set(bool(profile.get("shader_cache", True)))
+        self.gaming_fps_var.set(str(profile.get("fps_limit", 0)))
+
+    def save_selected_gaming_profile(self, *, show_message: bool = True) -> bool:
+        selected = self.gaming_profile_var.get()
+        index = next(
+            (i for i, item in enumerate(self.gaming_profiles)
+             if str(item["name"]) == selected),
+            None,
+        )
+        if index is None or gaming_backend is None:
+            if show_message:
+                messagebox.showwarning(APP_NAME, "Select an application profile first.")
+            return False
+        current = self.gaming_profiles[index]
+        try:
+            fps_limit = int(self.gaming_fps_var.get().strip())
+            profile = gaming_backend.validate_profile(
+                str(current["name"]),
+                str(current["executable"]),
+                self.gaming_gpu_var.get(),
+                self.gaming_mangohud_var.get(),
+                fps_limit,
+                self.gaming_shader_cache_var.get(),
+            )
+        except (ValueError, AttributeError) as exc:
+            if show_message:
+                messagebox.showerror("Gaming profile", str(exc))
+            return False
+        self.gaming_profiles[index] = profile
+        if not self.save_gaming_profile_document():
+            return False
+        if show_message:
+            messagebox.showinfo("Gaming profile", f"Saved settings for {profile['name']}.")
+        return True
+
+    def launch_gaming_profile(self) -> None:
+        if not self.save_selected_gaming_profile(show_message=False):
+            messagebox.showwarning(APP_NAME, "Select and save a valid application profile before launching it.")
+            return
+        selected = self.gaming_profile_var.get()
+        profile = next(
+            (item for item in self.gaming_profiles if str(item["name"]) == selected),
+            None,
+        )
+        if profile is None or gaming_backend is None:
+            return
+        try:
+            command, environment = gaming_backend.build_launch_spec(
+                profile, os.environ, mangohud_path=shutil_which("mangohud")
+            )
+            executable = Path(str(profile["executable"]))
+            subprocess.Popen(
+                command, cwd=str(executable.parent), env=environment,
+                stdin=subprocess.DEVNULL, shell=False, close_fds=True,
+                start_new_session=True,
+            )
+        except (OSError, ValueError, FileNotFoundError) as exc:
+            messagebox.showerror("Launch application", str(exc))
+            return
+        messagebox.showinfo(
+            "Application launched",
+            f"Started {profile['name']} with its saved per-application environment profile.",
+        )
+
+    def remove_gaming_profile(self) -> None:
+        selected = self.gaming_profile_var.get()
+        index = next(
+            (i for i, item in enumerate(self.gaming_profiles)
+             if str(item["name"]) == selected),
+            None,
+        )
+        if index is None:
+            messagebox.showwarning(APP_NAME, "Select an application profile to remove.")
+            return
+        if not messagebox.askyesno(
+            "Remove application profile",
+            f"Remove the saved profile '{selected}'? The application itself will not be deleted.",
+            parent=self,
+        ):
+            return
+        self.gaming_profiles.pop(index)
+        if self.save_gaming_profile_document():
+            self.gaming_profile_var.set("")
+            self.show_page("Graphics")
+
+    def build_memory_controls(self, parent: tk.Widget) -> None:
+        card = self.card(parent, "GPU memory • dedicated segment size • shared system memory")
+        card.pack(fill="x", pady=10)
+        if memory_backend is None:
+            self.label(
+                card, "GPU memory backend is unavailable. Re-run the FLASH installer to restore it.",
+                color=WARN,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+            return
+        try:
+            report = memory_backend.collect_gpu_memory()
+        except Exception as exc:
+            self.label(
+                card, f"Kernel memory accounting could not be read: {exc}",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+            return
+        devices = report.get("devices", [])
+        if not devices:
+            self.label(
+                card, "No DRM GPU memory devices were found under /sys/class/drm.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+            return
+        for device in devices:
+            memory = device.get("memory", {})
+            fields = (
+                ("Physical VRAM total", "vram_total_bytes"),
+                ("Physical VRAM used", "vram_used_bytes"),
+                ("Visible VRAM total", "visible_vram_total_bytes"),
+                ("Visible VRAM used", "visible_vram_used_bytes"),
+                ("GTT / shared graphics memory total", "gtt_total_bytes"),
+                ("GTT / shared graphics memory used", "gtt_used_bytes"),
+            )
+            lines = [
+                f"{device.get('card')} • {device.get('vendor')}:{device.get('device_id')} • driver {device.get('driver')}",
+            ]
+            for label, key in fields:
+                value = memory.get(key)
+                if value is not None:
+                    lines.append(f"{label}: {memory_backend.format_bytes(int(value))}")
+            stolen = device.get("stolen_memory_ranges", [])
+            if stolen:
+                lines.append(
+                    "Firmware-reserved Graphics Stolen Memory: " +
+                    ", ".join(memory_backend.format_bytes(int(item["size_bytes"])) for item in stolen)
+                )
+            elif str(device.get("vendor", "")).casefold() == "0x8086":
+                lines.append("Firmware-reserved Graphics Stolen Memory: not exposed by the running kernel")
+            for line in lines:
+                self.label(card, line, color=TEXT if line.startswith(str(device.get("card"))) else MUTED,
+                           wraplength=850).pack(anchor="w", padx=16, pady=3)
+
+        intel = next(
+            (item for item in devices if str(item.get("vendor", "")).casefold() == "0x8086"),
+            None,
+        )
+        if intel and intel.get("dedicated_segment_size"):
+            detail = intel["dedicated_segment_size"]
+            self.label(
+                card,
+                "DedicatedSegmentSize: not a writable Linux hardware setting. " + str(detail["explanation"]),
+                color=WARN, wraplength=860,
+            ).pack(anchor="w", padx=16, pady=(8, 12))
+        else:
+            self.label(
+                card,
+                "GTT/shared graphics memory is not the same as physically dedicated VRAM. Capacity values are shown only when the kernel exports them.",
+                color=MUTED, wraplength=860,
+            ).pack(anchor="w", padx=16, pady=(8, 12))
+
     def build_video(self) -> None:
         assert self.content is not None
         intro = self.card(self.content, "Video profiles")
