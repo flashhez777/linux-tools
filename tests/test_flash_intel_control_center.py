@@ -99,10 +99,17 @@ class IntelControlCenterTests(unittest.TestCase):
         backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
         self.assertIn("drm-engine-", backend.lower())
 
+    def test_performance_power_profiles_are_optional_and_capability_checked(self):
+        for token in ("powerprofilesctl", "performance", "balanced", "power-saver",
+                      "tlp", "set_power_profile"):
+            self.assertIn(token.lower(), self.ui.lower())
+
     def test_video_page_exposes_mpV_processing_options_and_profiles(self):
         for token in ("video_profile_var", "apply_video_preset", "deinterlace_enabled",
                       "deband_enabled", "denoise_enabled", "hqdn3d",
-                      "unsharp", "tone-mapping", "cscale", "EWA Lanczos Sharp"):
+                      "unsharp", "tone-mapping", "cscale", "EWA Lanczos Sharp",
+                      "hwdec_enabled", "auto-safe", "interpolation_enabled",
+                      "display-resample"):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_performance_page_has_optional_live_sampling_and_gpu_power(self):
