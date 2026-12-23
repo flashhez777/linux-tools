@@ -34,6 +34,11 @@ class FlashAudioEnhancementTests(unittest.TestCase):
         self.assertIn("sudo env FLASH_AUDIO_PIPEWIRE_ACTIVE=", self.source)
         self.assertNotIn("curl | sudo bash", self.source)
 
+    def test_usage_downloads_complete_script_before_execution(self):
+        self.assertIn('tmp="$(mktemp)"', self.source)
+        self.assertIn(' -o "$tmp" && bash "$tmp"', self.source)
+        self.assertNotIn("flash-audio-enhancement-kali.sh | bash", self.source)
+
     def test_installs_linux_audio_firmware_and_alsa_profiles(self):
         self.assertIn("alsa-utils", self.source)
         self.assertIn("alsa-ucm-conf", self.source)
