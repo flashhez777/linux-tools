@@ -753,6 +753,25 @@ EOF
   chmod 0600 "$CONFIG_FILE"
 }
 
+save_output_config() {
+  [[ "$TARGET_OUTPUT" =~ ^[A-Za-z0-9._:-]+$ ]] || die "A valid XRandR output must be selected for a per-display color profile."
+  mkdir -p "$OUTPUT_CONFIG_DIR"
+  local tmp
+  tmp="$(mktemp "$OUTPUT_CONFIG_DIR/.${TARGET_OUTPUT}.XXXXXX")"
+  umask 077
+  cat > "$tmp" <<EOF
+BRIGHTNESS=$BRIGHTNESS
+CONTRAST=$CONTRAST
+GAMMA=$GAMMA
+RED=$RED
+GREEN=$GREEN
+BLUE=$BLUE
+EOF
+  chmod 0600 "$tmp"
+  mv -f -- "$tmp" "$OUTPUT_CONFIG_DIR/$TARGET_OUTPUT.conf"
+}
+
+
 apply_saved_display() {
   [[ -f "$DISPLAY_CONFIG" ]] || return 0
   if [[ "${XDG_SESSION_TYPE:-}" == "wayland" || -z "${DISPLAY:-}" ]]; then
@@ -823,11 +842,43 @@ EOF
 
 apply_current() {
   ensure_helper
+  local -a output_args=()
+  [[ -z "$TARGET_OUTPUT" ]] || output_args+=("$TARGET_OUTPUT")
   if (( QUIET )); then
-    "$HELPER" apply "$BACKEND" "$BRIGHTNESS" "$CONTRAST" "$GAMMA" "$RED" "$GREEN" "$BLUE" >/dev/null 2>&1
+    "$HELPER" apply "$BACKEND" "$BRIGHTNESS" "$CONTRAST" "$GAMMA" "$RED" "$GREEN" "$BLUE" "${output_args[@]}" >/dev/null 2>&1
   else
-    "$HELPER" apply "$BACKEND" "$BRIGHTNESS" "$CONTRAST" "$GAMMA" "$RED" "$GREEN" "$BLUE"
+    "$HELPER" apply "$BACKEND" "$BRIGHTNESS" "$CONTRAST" "$GAMMA" "$RED" "$GREEN" "$BLUE" "${output_args[@]}"
   fi
+}
+
+apply_saved_output_colors() {
+  [[ -d "$OUTPUT_CONFIG_DIR" ]] || return 0
+  local saved_brightness="$BRIGHTNESS" saved_contrast="$CONTRAST" saved_gamma="$GAMMA"
+  local saved_red="$RED" saved_green="$GREEN" saved_blue="$BLUE"
+  local config key value
+  for config in "$OUTPUT_CONFIG_DIR"/*.conf; do
+    [[ -f "$config" ]] || continue
+    TARGET_OUTPUT="${config##*/}"
+    TARGET_OUTPUT="${TARGET_OUTPUT%.conf}"
+    [[ "$TARGET_OUTPUT" =~ ^[A-Za-z0-9._:-]+$ ]] || { warn "Skipping an invalid per-output color profile filename."; continue; }
+    BRIGHTNESS=0; CONTRAST=100; GAMMA=1.00; RED=100; GREEN=100; BLUE=100
+    while IFS='=' read -r key value; do
+      case "$key" in
+        BRIGHTNESS) BRIGHTNESS="$value" ;;
+        CONTRAST) CONTRAST="$value" ;;
+        GAMMA) GAMMA="$value" ;;
+        RED) RED="$value" ;;
+        GREEN) GREEN="$value" ;;
+        BLUE) BLUE="$value" ;;
+      esac
+    done < "$config"
+    if ! apply_current; then
+      warn "Could not restore per-display color settings for $TARGET_OUTPUT."
+    fi
+  done
+  TARGET_OUTPUT=""
+  BRIGHTNESS="$saved_brightness"; CONTRAST="$saved_contrast"; GAMMA="$saved_gamma"
+  RED="$saved_red"; GREEN="$saved_green"; BLUE="$saved_blue"
 }
 
 write_autostart() {
@@ -925,8 +976,9 @@ main() {
       parse_common_backend "$@"
       load_config
       apply_current
+      apply_saved_output_colors
       apply_saved_display
-      (( QUIET )) || info "Saved color settings applied."
+      (( QUIET )) || info "Saved global and per-display color settings applied."
       ;;
 
     set)
@@ -940,13 +992,22 @@ main() {
           --green) (($# >= 2)) || die "--green requires a value."; GREEN="$2"; shift 2 ;;
           --blue) (($# >= 2)) || die "--blue requires a value."; BLUE="$2"; shift 2 ;;
           --backend) (($# >= 2)) || die "--backend requires a value."; BACKEND="$2"; shift 2 ;;
+          --output) (($# >= 2)) || die "--output requires a value."; TARGET_OUTPUT="$2"; shift 2 ;;
           *) die "Unknown set option: $1" ;;
         esac
       done
       [[ "$BACKEND" == auto || "$BACKEND" == x11 || "$BACKEND" == kms ]] || die "Backend must be auto, x11, or kms."
-      apply_current
-      save_config
-      info "Settings applied and saved to $CONFIG_FILE"
+      if [[ -n "$TARGET_OUTPUT" ]]; then
+        [[ "$TARGET_OUTPUT" =~ ^[A-Za-z0-9._:-]+$ ]] || die "Invalid XRandR output name."
+        [[ "$BACKEND" == auto || "$BACKEND" == x11 ]] || die "Per-output profiles require the X11 backend."
+        apply_current
+        save_output_config
+        info "Per-display color settings applied and saved for $TARGET_OUTPUT."
+      else
+        apply_current
+        save_config
+        info "Global color settings applied and saved to $CONFIG_FILE"
+      fi
       ;;
 
     reset)
