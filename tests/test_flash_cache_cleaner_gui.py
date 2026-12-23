@@ -47,6 +47,51 @@ class CacheCleanerCoreTests(unittest.TestCase):
             self.assertEqual(by_id["thumbnails"]["size"], 5)
             self.assertEqual(by_id["fontconfig"]["size"], 0)
 
+    def test_scan_targets_scans_only_the_requested_categories(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            selected = home / ".cache" / "thumbnails"
+            unselected = home / ".cache" / "pip"
+            selected.mkdir(parents=True)
+            unselected.mkdir(parents=True)
+            (selected / "thumb.bin").write_bytes(b"selected")
+            (unselected / "wheel.whl").write_bytes(b"unselected")
+
+            from unittest.mock import patch
+            with patch("flash_kali_cache_cleaner_core.shutil.which", return_value=None):
+                with patch.object(core, "_directory_size", wraps=core._directory_size) as measure:
+                    result = core.scan_targets(home=home, target_ids=["thumbnails"])
+
+            self.assertEqual([item["id"] for item in result], ["thumbnails"])
+            self.assertEqual(result[0]["size"], 8)
+            self.assertEqual([call.args[0] for call in measure.call_args_list], [selected])
+
+    def test_scan_targets_reports_progress_for_selected_categories_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            (home / ".cache" / "thumbnails").mkdir(parents=True)
+            (home / ".cache" / "fontconfig").mkdir(parents=True)
+            progress = []
+
+            from unittest.mock import patch
+            with patch("flash_kali_cache_cleaner_core.shutil.which", return_value=None):
+                core.scan_targets(
+                    home=home,
+                    target_ids=["fontconfig", "thumbnails"],
+                    progress_callback=lambda current, total, label: progress.append((current, total, label)),
+                )
+
+            self.assertEqual(
+                progress,
+                [(1, 2, "Thumbnail previews"), (2, 2, "Font cache")],
+            )
+
+    def test_scan_targets_rejects_unknown_category_ids(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(ValueError):
+                core.scan_targets(home=Path(temp), target_ids=["../../etc"])
+
+
     def test_clean_target_removes_contents_but_preserves_cache_directory(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
