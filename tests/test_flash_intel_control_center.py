@@ -116,7 +116,10 @@ class IntelControlCenterTests(unittest.TestCase):
     def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
         self.assertIn("flash_intel_kernel_backend", self.ui)
         self.assertIn("flash_intel_color_pipeline", self.ui)
+        self.assertIn("flash_intel_ddc", self.ui)
         self.assertIn("flash-intel-color-ctm-helper", self.ui)
+        self.assertIn("SCAN DDC/CI MONITORS", self.ui)
+        self.assertIn("APPLY MONITOR SETTINGS", self.ui)
         self.assertIn("shell=False", self.ui)
         self.assertIn("subprocess.Popen", self.ui)
         self.assertIn("SYSTEM_KERNEL_HELPER", self.ui)
