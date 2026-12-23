@@ -135,7 +135,7 @@ class AdaptiveSwapPolicyTests(unittest.TestCase):
 
     def test_zswap_disk_profile_remains_bounded(self):
         self.assertEqual(
-            MODULE.choose_swappiness("disk", 10.0, 60.0, zswap_enabled=True),
+            MODULE.choose_swappiness("disk", 5.0, 60.0, zswap_enabled=True),
             90,
         )
 
