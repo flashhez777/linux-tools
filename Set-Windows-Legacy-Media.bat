@@ -330,6 +330,7 @@ if "!WMP_READY!"=="0" (
 set "WMP_EXE="
 if exist "%ProgramFiles%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles%\Windows Media Player\wmplayer.exe"
 if not defined WMP_EXE if defined ProgramFiles(x86) if exist "%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe"
+if not defined WMP_EXE if "!IS_N_EDITION!"=="1" if "!MEDIA_PACK_RESTART!"=="1" set "WMP_RESTART=1"
 if not defined WMP_EXE (
     if "!WMP_RESTART!"=="1" (
         call :Warn "wmplayer.exe is not visible yet. Restart Windows and rerun the BAT to finish registration."
@@ -349,6 +350,13 @@ if not defined FOUND_CAPABILITY (
     exit /b 0
 )
 call :Log "Windows servicing reported Media Feature Pack capability: !FOUND_CAPABILITY!."
+call :GetCapabilityState "!FOUND_CAPABILITY!"
+if /i "!CAPABILITY_STATE!"=="UNKNOWN" (
+    call :Warn "DISM did not recognize the discovered Media Feature Pack capability state. Falling back to Windows Optional Features without attempting an unverified add."
+    call :PromptForMediaFeaturePack
+    exit /b 0
+)
+set "MEDIA_PACK_PREVIOUS_STATE=!CAPABILITY_STATE!"
 call :EnableCapability "!FOUND_CAPABILITY!" "Windows Media Feature Pack"
 if errorlevel 1 (
     call :Warn "DISM could not install the discovered Media Feature Pack capability. Falling back to Windows Optional Features."
@@ -357,6 +365,11 @@ if errorlevel 1 (
 )
 set "MEDIA_PACK_READY=1"
 if "!CAPABILITY_PENDING!"=="1" set "MEDIA_PACK_RESTART=1"
+if /i not "!MEDIA_PACK_PREVIOUS_STATE!"=="Installed" (
+    set "MEDIA_PACK_RESTART=1"
+    set "RESTART_REQUIRED=1"
+    call :Warn "The Media Feature Pack was serviced. Restart Windows to complete its installation."
+)
 exit /b 0
 
 :PromptForMediaFeaturePack
@@ -416,6 +429,10 @@ if /i "!CAPABILITY_STATE!"=="Install Pending" (
     set "RESTART_REQUIRED=1"
     set "CAPABILITY_PENDING=1"
     exit /b 0
+)
+if /i "!CAPABILITY_STATE!"=="UNKNOWN" (
+    call :Warn "DISM could not verify capability %~1. Skipping Add-Capability rather than sending an unverified identity."
+    exit /b 1
 )
 call :Log "Installing capability %~1."
 "%DISM%" /Online /English /Add-Capability /CapabilityName:"%~1" /NoRestart /LogPath:"%DISM_LOG%"
