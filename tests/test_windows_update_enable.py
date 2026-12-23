@@ -1,0 +1,117 @@
+from pathlib import Path
+import hashlib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+ENGINE = ROOT / "WindowsUpdatePolicyEngine.ps1"
+REG = ROOT / "Enable-Windows-Update-Policies.reg"
+ENABLE = ROOT / "Enable-Windows-Update-Policies.bat"
+RESTORE = ROOT / "Restore-Windows-Update-Policies.bat"
+README = ROOT / "README.md"
+
+HELPER_COMMIT = "b4a139653928a56a2549f4118300b1c10c8689b8"
+HELPER_SHA256 = "7f027a977bc7c449291b54a1beffe25ad3a904a2678669aec49537d20259905a"
+
+
+class WindowsUpdateEnableContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = ENGINE.read_text(encoding="utf-8-sig")
+        cls.reg = REG.read_text(encoding="utf-8-sig")
+        cls.enable = ENABLE.read_text(encoding="utf-8-sig")
+        cls.restore = RESTORE.read_text(encoding="utf-8-sig")
+        cls.readme = README.read_text(encoding="utf-8-sig")
+
+    def test_enable_engine_is_pinned_to_the_recoverable_helper_bytes(self):
+        self.assertEqual(hashlib.sha256(ENGINE.read_bytes()).hexdigest(), HELPER_SHA256)
+        expected = (
+            "https://raw.githubusercontent.com/flashhez777/windows-tools/"
+            + HELPER_COMMIT
+            + "/WindowsUpdatePolicyEngine.ps1"
+        )
+        self.assertIn(expected, self.enable)
+        self.assertIn(expected, self.restore)
+
+    def test_both_enable_launchers_recover_missing_or_modified_helpers(self):
+        for name, content in (("enable", self.enable), ("restore", self.restore)):
+            with self.subTest(launcher=name):
+                self.assertIn("WindowsUpdatePolicyEngine.ps1", content)
+                self.assertIn("FLASH_ENGINE_LOCAL", content)
+                self.assertIn("FLASH_ENGINE_CACHE", content)
+                self.assertIn("FLASH_ENGINE_SHA256", content)
+                self.assertIn("Get-FileHash", content)
+                self.assertIn("Invoke-WebRequest", content)
+                self.assertIn("[Net.SecurityProtocolType]::Tls12", content)
+                self.assertIn("Move-Item -LiteralPath $temp -Destination $target", content)
+                self.assertIn(":VERIFY_LOCAL", content)
+                self.assertIn(":VERIFY_CACHE", content)
+                self.assertIn(":DOWNLOAD_ENGINE", content)
+                self.assertIn(":RUN_ENGINE", content)
+                self.assertNotIn("[ERROR] Missing helper:", content)
+
+    def test_launcher_defaults_to_all_and_passes_channel_selection(self):
+        self.assertIn('if not defined INSIDER_CHANNEL set "INSIDER_CHANNEL=All"', self.enable)
+        self.assertIn('-InsiderChannel "%INSIDER_CHANNEL%"', self.enable)
+        self.assertIn("set \"INSIDER_CHANNEL=%~1\"", self.enable)
+
+    def test_legacy_canary_and_dev_aliases_map_to_current_experimental(self):
+        for channel in ("All", "Canary", "Dev", "Experimental"):
+            self.assertIn("'" + channel + "'", self.engine)
+        self.assertIn("$RequestedChannel -in @('All', 'Canary', 'Dev', 'Experimental')", self.engine)
+        self.assertIn("$branchReadinessLevel = 2", self.engine)
+        self.assertIn("Microsoft consolidated the former Canary and Dev channels into", self.engine)
+
+    def test_beta_and_release_preview_have_separate_channel_values(self):
+        self.assertIn("$RequestedChannel -eq 'Beta'", self.engine)
+        self.assertIn("$branchReadinessLevel = 4", self.engine)
+        self.assertIn("$RequestedChannel -eq 'ReleasePreview'", self.engine)
+        self.assertIn("$branchReadinessLevel = 8", self.engine)
+
+    def test_preview_mode_enables_preview_policy_and_optional_diagnostics(self):
+        self.assertIn("-Name 'ManagePreviewBuilds' -Value 2", self.engine)
+        self.assertIn("-Name 'ManagePreviewBuildsPolicyValue' -Value 2", self.engine)
+        self.assertIn("-Name 'BranchReadinessLevel' -Value $branchReadinessLevel", self.engine)
+        self.assertIn("-Name 'AllowTelemetry' -Value 3", self.engine)
+        self.assertIn("Insider eligibility verification failed", self.engine)
+
+    def test_public_mode_removes_preview_channel_and_diagnostic_overrides(self):
+        self.assertIn("-Name 'ManagePreviewBuilds' -Value 0", self.engine)
+        self.assertIn("@('ManagePreviewBuildsPolicyValue', 'BranchReadinessLevel')", self.engine)
+        self.assertIn("Public-channel verification failed", self.engine)
+        self.assertIn("Remove-ItemProperty -LiteralPath $DataCollectionPath -Name 'AllowTelemetry'", self.engine)
+
+    def test_windows_10_falls_back_to_public_servicing(self):
+        self.assertIn("$BuildNumber -lt 22000", self.engine)
+        self.assertIn("Windows 10 is not enrolled in the current Windows 11 Insider channel model", self.engine)
+        self.assertIn("falls back to public Windows Update policies on Windows 10", self.readme)
+
+    def test_registry_defaults_match_the_current_experimental_channel(self):
+        self.assertIn('"ManagePreviewBuilds"=dword:00000002', self.reg)
+        self.assertIn('"ManagePreviewBuildsPolicyValue"=dword:00000002', self.reg)
+        self.assertIn('"BranchReadinessLevel"=dword:00000002', self.reg)
+        self.assertIn('"AllowTelemetry"=dword:00000003', self.reg)
+
+    def test_update_deferrals_are_removed_without_disabling_safeguard_holds(self):
+        self.assertIn("'DeferFeatureUpdatesPeriodInDays'", self.engine)
+        self.assertIn("'DeferQualityUpdatesPeriodInDays'", self.engine)
+        self.assertIn("'TargetReleaseVersion'", self.engine)
+        self.assertIn("Microsoft safeguard holds, account eligibility, channel availability and phased rollouts remain in effect.", self.engine)
+        self.assertNotRegex(self.engine, r"(?im)DisableWUfBSafeguards.{0,80}(?:-Value\s+1|dword:00000001)")
+
+    def test_managed_device_guard_still_prevents_policy_mutation(self):
+        self.assertIn("Test-ManagedUpdateSource", self.engine)
+        self.assertIn("No registry changes were made", self.engine)
+        self.assertIn("DomainJoined", self.engine)
+        self.assertIn("AzureAdJoined", self.engine)
+
+    def test_readme_explains_single_channel_selection_and_windows_10_limits(self):
+        self.assertIn("A device can select only one Insider preview channel at a time", self.readme)
+        self.assertIn("Experimental", self.readme)
+        self.assertIn("Beta", self.readme)
+        self.assertIn("Release Preview", self.readme)
+        self.assertIn("October 14, 2025", self.readme)
+        self.assertIn("AllowTelemetry=3", self.readme)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
