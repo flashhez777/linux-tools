@@ -77,22 +77,35 @@ def build_scan_report(
     apt_size: int = 0,
     generated_at: str | None = None,
 ) -> dict:
-    """Build a privacy-conscious, JSON-serializable scan report."""
+    """Build a privacy-conscious report from known allowlisted scan results."""
     selected = set(selected_ids or ())
+    definitions = {item["id"]: item for item in core.CACHE_TARGETS}
     targets = []
     for item in scan_results:
         target_id = str(item.get("id", ""))
+        definition = definitions.get(target_id)
+        if definition is None:
+            continue
         size = max(0, int(item.get("size", 0)))
+        allowed_paths = set(definition["paths"])
+        found_paths = [
+            path for path in _safe_report_paths(item.get("found_paths", ()))
+            if path in allowed_paths
+        ]
+        skipped_paths = [
+            path for path in _safe_report_paths(item.get("skipped_paths", ()))
+            if path in allowed_paths
+        ]
         targets.append({
             "id": target_id,
-            "group": str(item.get("group", "")),
-            "label": str(item.get("label", "")),
-            "description": str(item.get("description", "")),
+            "group": definition["group"],
+            "label": definition["label"],
+            "description": definition["description"],
             "selected": target_id in selected,
             "size_bytes": size,
             "size_display": core.format_bytes(size),
-            "found_paths": _safe_report_paths(item.get("found_paths", ())),
-            "skipped_paths": _safe_report_paths(item.get("skipped_paths", ())),
+            "found_paths": found_paths,
+            "skipped_paths": skipped_paths,
         })
 
     return {
@@ -546,7 +559,9 @@ class FlashCacheCleanerApp:
                 lines.append(f"  - {relative} ({state})")
             if target["id"] == "browser":
                 active = core.find_running_browsers()
-                if active:
+                if "process-check-unavailable" in active:
+                    lines.append("  WARNING: browser processes cannot be checked; this category will be skipped for safety.")
+                elif active:
                     lines.append("  WARNING: browser process detected; this category will be skipped until browsers are closed.")
             lines.append("")
 
