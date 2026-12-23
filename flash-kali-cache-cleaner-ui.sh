@@ -144,7 +144,7 @@ main() {
     fetch "flash_kali_maintenance.py" "$temp_dir/flash_kali_maintenance.py"
 
     grep -Fq "FLASH_KALI_CACHE_CLEANER_GUI_V1" "$temp_dir/flash-kali-cache-cleaner-ui.py" || fail "Desktop application identity check failed."
-    grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/flash_kali-cache-cleaner_core.py" || fail "Cleanup engine identity check failed."
+    grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/flash_kali_cache_cleaner_core.py" || fail "Cleanup engine identity check failed."
     grep -Fq "FLASH_KALI_MAINTENANCE_V1" "$temp_dir/flash_kali_maintenance.py" || fail "Maintenance module identity check failed."
     /usr/bin/python3 -m py_compile "$temp_dir/flash-kali-cache-cleaner-ui.py" "$temp_dir/flash_kali_cache_cleaner_core.py" "$temp_dir/flash_kali_maintenance.py" || fail "Downloaded Python files failed compilation."
 
