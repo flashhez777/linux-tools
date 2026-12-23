@@ -62,12 +62,14 @@ class IntelColorTunerTests(unittest.TestCase):
             "KERNEL_BACKEND_FILE",
             "KERNEL_BACKEND_REPO_URL",
             "flash_intel_kernel_backend.py",
-            'python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp"',
+            'python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp"',
             "COLOR_PIPELINE_FILE",
             "COLOR_PIPELINE_REPO_URL",
             "CTM_HELPER",
             "CTM_SOURCE_REPO_URL",
             "flash-intel-ctm.c",
+            "DDC_MODULE_FILE",
+            "DDC_MODULE_REPO_URL",
             '$(pkg-config --cflags xrandr x11)',
 
         ):
@@ -76,6 +78,7 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn("$KERNEL_BACKEND_FILE", uninstall)
         self.assertIn("$COLOR_PIPELINE_FILE", uninstall)
         self.assertIn("$CTM_HELPER", uninstall)
+        self.assertIn("$DDC_MODULE_FILE", uninstall)
 
 
 if __name__ == "__main__":
