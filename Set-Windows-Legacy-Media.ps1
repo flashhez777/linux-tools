@@ -544,7 +544,8 @@ function Invoke-DismCapabilityInstall {
     Write-Host ("[FLASH] Installing capability with inbox DISM: {0}" -f $CapabilityName) -ForegroundColor Cyan
     $result = Invoke-DismCommand -ArgumentList $arguments -ProcessName ("DISM Add-Capability: {0}" -f $CapabilityName) -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641) -NonFatal
     if (-not $result.Succeeded) {
-        $details = ($result.Output | Select-Object -Last 12) -join ' | '
+        $detailLines = $result.Output | Select-Object -Last 12
+        $details = [string]::Join(' | ', [string[]]@($detailLines))
         throw ("DISM could not install capability '{0}' (exit code {1}): {2}" -f $CapabilityName, $result.ExitCode, $details)
     }
     if ($result.ExitCode -in @(3010, 1641)) { $script:RestartRequired = $true }
