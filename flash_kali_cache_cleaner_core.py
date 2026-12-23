@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Safe cache inventory and deletion primitives for FLASH Cache Cleaner."""
+# FLASH_KALI_CACHE_CLEANER_CORE_V1
 
 from __future__ import annotations
 
