@@ -296,7 +296,7 @@ else:
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             restored_xfconf = xfconf_store.read_text(encoding="utf-8")
             self.assertIn("/home/original-wallpaper.svg", restored_xfconf)
-            self.assertIn("\\tint\\t4", restored_xfconf)
+            self.assertIn("\tint\t4", restored_xfconf)
             self.assertFalse(wallpaper.exists())
             restored_gsettings = (home / "gsettings-set.log").read_text(encoding="utf-8")
             restored_rows = [line.split("\t") for line in restored_gsettings.splitlines()]
