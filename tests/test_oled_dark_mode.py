@@ -74,6 +74,12 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertFalse((home / ".config/gtk-4.0/gtk.css").exists())
             self.assertFalse((state / "flash-oled-dark-mode").exists())
 
+            installed_command = home / ".local/bin/flash-oled-dark-mode-kali.sh"
+            uninstalled = subprocess.run([str(installed_command), "uninstall"], env=env,
+                                         capture_output=True, text=True)
+            self.assertEqual(uninstalled.returncode, 0, uninstalled.stdout + uninstalled.stderr)
+            self.assertFalse(installed_command.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
