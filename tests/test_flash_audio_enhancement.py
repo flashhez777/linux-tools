@@ -68,7 +68,7 @@ class FlashAudioEnhancementTests(unittest.TestCase):
 
     def test_uses_apt_install_without_full_system_upgrade(self):
         self.assertIn("apt-get update", self.source)
-        self.assertIn("apt-get install -y --no-install-recommends", self.source)
+        self.assertIn("apt-get \\\n    -o \"DPkg::Lock::Timeout=${APT_DPKG_LOCK_TIMEOUT_SECONDS}\" \\\n    install -y --no-install-recommends", self.source)
         self.assertNotIn("apt-get full-upgrade", self.source)
         self.assertNotIn("apt-get dist-upgrade", self.source)
         self.assertNotIn("apt-get upgrade", self.source)
