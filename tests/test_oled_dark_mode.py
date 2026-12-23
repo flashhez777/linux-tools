@@ -43,6 +43,18 @@ class OledDarkModeTests(unittest.TestCase):
                       "FLASH_OLED_AUTOSTART", "remove_autostart"):
             self.assertIn(value, self.source)
 
+    def test_windows_like_desktop_appearance_features_are_present(self):
+        for value in ("#0078D4", ".xfce4-panel.background", ".tasklist button",
+                      "xfconf-query", "/Gtk/FontName", "/Gtk/MonospaceFontName",
+                      "ColorBackground", "FontName", "Set-PSReadLineOption",
+                      "Microsoft.PowerShell_profile.ps1"):
+            self.assertIn(value, self.source)
+
+    def test_does_not_change_panel_geometry_or_plugin_layout(self):
+        for value in ("/panels/panel-1/position", "/panels/panel-1/size",
+                      "/panels/panel-1/plugin-ids"):
+            self.assertNotIn(value, self.source)
+
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_install_preserves_and_restore_recovers_original_user_files(self):
         with tempfile.TemporaryDirectory(prefix="flash-oled-test-") as temp:
@@ -56,9 +68,20 @@ class OledDarkModeTests(unittest.TestCase):
             (home / ".config/gtk-3.0/gtk.css").write_text(original_css, encoding="utf-8")
             (home / ".config/gtk-3.0/settings.ini").write_text(original_settings, encoding="utf-8")
             (home / ".config/xfce4/terminal/terminalrc").write_text(original_terminal, encoding="utf-8")
+            powershell_dir = home / ".config/powershell"
+            powershell_dir.mkdir(parents=True)
+            original_ps_profile = "# original PowerShell profile\n"
+            ps_profile = powershell_dir / "Microsoft.PowerShell_profile.ps1"
+            ps_profile.write_text(original_ps_profile, encoding="utf-8")
+            fake_bin = Path(temp) / "bin"
+            fake_bin.mkdir()
+            fake_pwsh = fake_bin / "pwsh"
+            fake_pwsh.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_pwsh.chmod(0o755)
             env = os.environ.copy()
             env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
-                        "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE"})
+                        "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE",
+                        "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", "")})
 
             installed = subprocess.run([ "bash", str(SCRIPT), "install"], env=env,
                                        capture_output=True, text=True)
@@ -67,8 +90,18 @@ class OledDarkModeTests(unittest.TestCase):
             gtk_settings = (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8")
             self.assertIn("gtk-font-name=Sans 10", gtk_settings)
             self.assertIn("custom-setting=keep-me", gtk_settings)
-            self.assertIn("ColorBackground=#000000", (home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8"))
+            terminal_config = (home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8")
+            self.assertIn("ColorBackground=#000000", terminal_config)
+            self.assertIn("FontName=", terminal_config)
+            gtk_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
+            self.assertIn("#0078D4", gtk_css)
+            self.assertIn(".xfce4-panel.background", gtk_css)
+            self.assertIn(".tasklist button", gtk_css)
             self.assertTrue((home / ".local/bin/flash-oled-dark-mode-kali.sh").is_file())
+            ps_contents = ps_profile.read_text(encoding="utf-8")
+            self.assertIn("# original PowerShell profile", ps_contents)
+            self.assertIn("Set-PSReadLineOption", ps_contents)
+            self.assertIn("FLASH OLED Dark Mode", ps_contents)
             autostart = home / ".config/autostart/flash-oled-dark-mode.desktop"
             wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
             self.assertTrue(autostart.is_file())
@@ -82,6 +115,7 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertEqual((home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"), original_css)
             self.assertEqual((home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8"), original_settings)
             self.assertEqual((home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8"), original_terminal)
+            self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             self.assertFalse((home / ".gtkrc-2.0").exists())
             self.assertFalse((home / ".config/gtk-4.0/gtk.css").exists())
             self.assertFalse((state / "flash-oled-dark-mode").exists())
