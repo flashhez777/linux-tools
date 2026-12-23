@@ -142,9 +142,9 @@ if "--reset" in args or "-r" in args or "--set" in args or "-s" in args:
             self.assertIn("ColorBackground=#000000", terminal_config)
             self.assertIn("FontName=", terminal_config)
             xfconf_store = home / "xfconf-state"
-            self.assertIn("xfce4-terminal\\t/color-background\\t", xfconf_store.read_text(encoding="utf-8"))
-            self.assertIn("xfce4-terminal\\t/font-name\\t", xfconf_store.read_text(encoding="utf-8"))
-            self.assertIn("xsettings\\t/Gtk/FontName\\t", xfconf_store.read_text(encoding="utf-8"))
+            self.assertIn("xfce4-terminal\t/color-background\\t", xfconf_store.read_text(encoding="utf-8"))
+            self.assertIn("xfce4-terminal\t/font-name\\t", xfconf_store.read_text(encoding="utf-8"))
+            self.assertIn("xsettings\t/Gtk/FontName\\t", xfconf_store.read_text(encoding="utf-8"))
             gtk_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
             self.assertIn("#0078D4", gtk_css)
             self.assertIn(".xfce4-panel.background", gtk_css)
