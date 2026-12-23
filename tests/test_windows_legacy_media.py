@@ -103,7 +103,9 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertGreaterEqual(self.lowered.count("!regview!"), 4)
         self.assertIn("currentbuildnumber registry query", self.lowered)
         self.assertIn("currentbuild registry query", self.lowered)
-        self.assertIn('^[0-9][0-9]*
+        self.assertIn("^[0-9][0-9]*", self.script)
+
+    def test_handles_reboot_exit_codes_and_pauses_on_fatal_error(self):
         self.assertIn("3010", self.script)
         self.assertIn("1641", self.script)
         self.assertIn("restart_required", self.lowered)
