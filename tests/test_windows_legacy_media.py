@@ -163,6 +163,19 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("/LimitAccess", self.script)
         self.assertIn("NetFx3SourcePath", self.readme)
 
+    def test_all_windows_optional_feature_servicing_uses_inbox_dism(self):
+        for forbidden in (
+            "Import-Module Dism",
+            "Get-WindowsOptionalFeature",
+            "Enable-WindowsOptionalFeature",
+            "Get-WindowsCapability",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.script)
+        self.assertIn("function Get-DismExecutablePath", self.script)
+        self.assertIn("function Get-OnlineWindowsCapabilities", self.script)
+        self.assertIn("function Invoke-DismCommand", self.script)
+
     def test_documents_windows_10_build_19044_dism_netfx3_recovery(self):
         self.assertIn("Windows 10 version 21H2/build 19044", self.readme)
         self.assertIn("NetFx3", self.readme)
