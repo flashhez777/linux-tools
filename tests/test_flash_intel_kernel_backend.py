@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Tests for safe Intel DRM/sysfs telemetry and Xe frequency requests."""
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND_PATH = ROOT / "flash-intel-kernel-backend.py"
+spec = importlib.util.spec_from_file_location("flash_intel_kernel_backend", BACKEND_PATH)
+backend = importlib.util.module_from_spec(spec) if spec else None
+if spec and spec.loader:
+    spec.loader.exec_module(backend)
+
+
+class IntelKernelBackendTests(unittest.TestCase):
+    def make_freq(self, root, *, minimum=300, maximum=1000, low=200, high=1200):
+        freq = root / "tile0" / "gt0" / "freq0"
+        freq.mkdir(parents=True)
+        for key, value in {
+            "min_freq": minimum, "max_freq": maximum,
+            "rpn_freq": low, "rp0_freq": high,
+            "act_freq": 650, "cur_freq": 700,
+        }.items():
+            (freq / key).write_text(f"{value}\n", encoding="utf-8")
+        (freq / "throttle").mkdir()
+        (freq / "throttle" / "reasons").write_text("none\n", encoding="utf-8")
+        return freq
+
+    def test_backend_exists_and_compiles(self):
+        self.assertTrue(BACKEND_PATH.is_file())
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(backend)
+
+    def test_xe_frequency_group_uses_documented_sysfs_attributes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            freq = self.make_freq(Path(tmp))
+            group = backend.read_frequency_group(freq, driver="xe")
+        self.assertEqual(group["actual_mhz"], 650)
+        self.assertEqual(group["requested_mhz"], 700)
+        self.assertEqual(group["minimum_mhz"], 300)
+        self.assertEqual(group["maximum_mhz"], 1000)
+        self.assertEqual(group["throttle_reasons"], "none")
+        self.assertTrue(group["write_supported"])
+
+    def test_i915_legacy_frequency_files_are_read_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = Path(tmp)
+            for key, value in {
+                "gt_min_freq_mhz": 300, "gt_max_freq_mhz": 1000,
+                "gt_cur_freq_mhz": 650, "gt_RP0_freq_mhz": 1200,
+            }.items():
+                (device / key).write_text(f"{value}\n", encoding="utf-8")
+            group = backend.read_i915_legacy_frequency(device)
+        self.assertEqual(group["actual_mhz"], 650)
+        self.assertFalse(group["write_supported"])
+
+    def test_parse_fdinfo_extracts_engine_and_memory_metrics(self):
+        parsed = backend.parse_fdinfo(
+            "drm-driver: i915\n"
+            "drm-pdev: 0000:00:02.0\n"
+            "drm-client-id: 7\n"
+            "drm-client-name: firefox\n"
+            "drm-engine-render: 250000000 ns\n"
+            "drm-engine-video: 125000000 ns\n"
+            "drm-resident-system: 64 MiB\n"
+        )
+        self.assertEqual(parsed["driver"], "i915")
+        self.assertEqual(parsed["client_id"], "7")
+        self.assertEqual(parsed["engines_ms"]["render"], 250.0)
+        self.assertEqual(parsed["engines_ms"]["video"], 125.0)
+        self.assertEqual(parsed["memory_mib"]["system"], 64.0)
+
+    def test_collect_snapshot_reports_intel_devices_and_runtime_power(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            drm = root / "drm"
+            pci = root / "pci" / "0000:00:02.0"
+            pci.mkdir(parents=True)
+            (pci / "vendor").write_text("0x8086\n", encoding="utf-8")
+            (pci / "device").write_text("0x9a49\n", encoding="utf-8")
+            (pci / "driver").symlink_to("/sys/bus/pci/drivers/i915")
+            power = pci / "power"
+            power.mkdir()
+            (power / "runtime_status").write_text("active\n", encoding="utf-8")
+            card = drm / "card0"
+            card.mkdir(parents=True)
+            (card / "device").symlink_to(pci)
+            snapshot = backend.collect_snapshot(
+                drm_root=drm, proc_root=root / "proc", hwmon_root=root / "hwmon"
+            )
+        self.assertEqual(snapshot["devices"][0]["driver"], "i915")
+        self.assertEqual(snapshot["devices"][0]["runtime_power"]["status"], "active")
+
+    def test_frequency_requests_validate_documented_limits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            freq = self.make_freq(Path(tmp))
+            result = backend.apply_frequency_limits(freq, 400, 900)
+            self.assertEqual(result["minimum_mhz"], 400)
+            self.assertEqual(result["maximum_mhz"], 900)
+            with self.assertRaises(ValueError):
+                backend.apply_frequency_limits(freq, 100, 900)
+            with self.assertRaises(ValueError):
+                backend.apply_frequency_limits(freq, 500, 500)
+            with self.assertRaises(ValueError):
+                backend.apply_frequency_limits(freq, 400, 1300)
+
+    def test_frequency_limit_update_uses_safe_order_when_raising_minimum(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            freq = self.make_freq(Path(tmp), minimum=300, maximum=800)
+            calls = []
+            original = backend._write_int
+            def record(path, value):
+                calls.append((Path(path).name, value))
+                original(path, value)
+            backend._write_int = record
+            try:
+                backend.apply_frequency_limits(freq, 900, 1100)
+            finally:
+                backend._write_int = original
+        self.assertEqual(calls[:2], [("max_freq", 1100), ("min_freq", 900)])
+
+    def test_i915_or_unknown_paths_cannot_be_written_by_frequency_helper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = Path(tmp)
+            for key, value in {
+                "gt_min_freq_mhz": 300, "gt_max_freq_mhz": 1000,
+                "gt_RPn_freq_mhz": 200, "gt_RP0_freq_mhz": 1200,
+            }.items():
+                (device / key).write_text(f"{value}\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                backend.apply_frequency_limits(device, 400, 900)
+
+
+if __name__ == "__main__":
+    unittest.main()
