@@ -219,8 +219,8 @@ class IntelKernelBackendTests(unittest.TestCase):
             root = Path(tmp)
             panel = root / "intel_backlight"
             panel.mkdir()
-            (panel / "brightness").write_text("400\\n", encoding="utf-8")
-            (panel / "max_brightness").write_text("1000\\n", encoding="utf-8")
+            (panel / "brightness").write_text("400\n", encoding="utf-8")
+            (panel / "max_brightness").write_text("1000\n", encoding="utf-8")
             original = backend._write_int
             def reject_brightness(path, value):
                 if Path(path).name == "brightness":
