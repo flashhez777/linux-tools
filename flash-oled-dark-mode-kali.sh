@@ -92,6 +92,11 @@ target_files() {
 
 create_backup() {
   if [[ -f "$MANIFEST" ]]; then
+    # Upgrade backups from earlier FLASH releases without overwriting the
+    # first snapshot. Only previously untouched Xfconf/GSettings keys are added.
+    save_xfconf_backup
+    save_gsettings_key org.gnome.desktop.interface enable-animations "$GNOME_ANIM_BACKUP"
+    save_gsettings_key org.mate.interface gtk-enable-animations "$MATE_ANIM_BACKUP"
     info "Original configuration backup already exists; preserving the first snapshot."
     return
   fi
@@ -131,6 +136,7 @@ create_backup() {
 save_gsettings_key() {
   local schema="$1" key="$2" destination="$3"
   [[ -f "$MANIFEST" ]] || return 0
+  [[ -e "$destination" ]] && return 0
   if command -v gsettings >/dev/null 2>&1 &&
      gsettings list-schemas 2>/dev/null | grep -Fxq "$schema" &&
      gsettings list-keys "$schema" 2>/dev/null | grep -Fxq "$key"; then
@@ -195,12 +201,16 @@ xfconf_targets() {
 }
 
 save_xfconf_backup() {
-  : > "$XFCONF_BACKUP"
+  install -d -m 0700 "$STATE_DIR"
+  touch "$XFCONF_BACKUP"
   chmod 0600 "$XFCONF_BACKUP"
   command -v xfconf-query >/dev/null 2>&1 || return 0
   local channel property value encoded
   while IFS='|' read -r channel property; do
     [[ -n "$channel" && -n "$property" ]] || continue
+    if grep -Fq "|$channel|$property|" "$XFCONF_BACKUP"; then
+      continue
+    fi
     if value="$(xfconf-query -c "$channel" -p "$property" 2>/dev/null)"; then
       encoded="$(printf '%s' "$value" | base64 -w0)"
       printf 'PRESENT|%s|%s|%s\n' "$channel" "$property" "$encoded" >> "$XFCONF_BACKUP"
