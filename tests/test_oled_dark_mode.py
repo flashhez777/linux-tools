@@ -131,7 +131,7 @@ store = Path(os.environ["HOME"]) / "xfconf-state"
 entries = {}
 if store.exists():
     for line in store.read_text(encoding="utf-8").splitlines():
-        bits = line.split("\\t", 3)
+        bits = line.split("|", 3)
         if len(bits) == 4:
             entries[(bits[0], bits[1])] = (bits[2], bits[3])
 
@@ -155,7 +155,7 @@ else:
 
 if "--reset" in args or "-r" in args or "--set" in args or "-s" in args:
     store.write_text("".join(
-        f"{c}\\t{p}\\t{kind}\\t{value}\\n"
+        f"{c}|{p}|{kind}|{value}\\n"
         for (c, p), (kind, value) in sorted(entries.items())
     ), encoding="utf-8")
 """, encoding="utf-8")
@@ -245,7 +245,7 @@ else:
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/color-background" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/font-name" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xsettings") and "/Gtk/FontName" in line for line in xfconf_entries))
-            xfconf_rows = [line.split("\t") for line in xfconf_entries]
+            xfconf_rows = [line.split("|") for line in xfconf_entries]
             self.assertIn(["xsettings", "/Gtk/EnableAnimations", "bool", "false"], xfconf_rows)
             self.assertIn(["xsettings", "/Gtk/CursorBlink", "bool", "false"], xfconf_rows)
             self.assertTrue(any(row[0] == "xfce4-desktop" and row[1].endswith("/last-image") and wallpaper.as_posix() in row[3] for row in xfconf_rows))
