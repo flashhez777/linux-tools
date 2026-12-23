@@ -124,7 +124,8 @@ class IntelControlCenterTests(unittest.TestCase):
     def test_connector_signal_controls_are_detected_and_rollback_protected(self):
         for token in ("Broadcast RGB", "max bpc", "HDR_OUTPUT_METADATA",
                       "apply_randr_property_confirmed", "Reverting in", "APPLY RGB RANGE",
-                      "APPLY MAX BPC"):
+                      "APPLY MAX BPC", "dialog.protocol(\"WM_DELETE_WINDOW\", rollback)",
+                      "self.randr_property_info(output, property_name)"):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_display_detect_refresh_uses_the_actual_navigation_page_name(self):
@@ -143,6 +144,9 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("flash-intel-color-ctm-helper", self.ui)
         self.assertIn("SCAN DDC/CI MONITORS", self.ui)
         self.assertIn("APPLY MONITOR SETTINGS", self.ui)
+        self.assertIn("attempted: list[int]", self.ui)
+        self.assertIn("for feature in reversed(attempted):", self.ui)
+        self.assertIn("Monitor writes were rolled back.", self.ui)
         self.assertIn("parse_detect_output", self.ui)
         self.assertIn("setvcp", self.ui)
         self.assertIn("flash_intel_ddc.py", self.launcher)
