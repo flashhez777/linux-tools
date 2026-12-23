@@ -84,7 +84,7 @@ def _validate_profile_options(
         raise ValueError("MangoHud overlay metrics must not contain duplicates.")
 
     wants_overlay = bool(
-        mangohud or fps_limit > 0 or metrics
+        mangohud or fps_limit > 0
         or mangohud_vsync != "driver" or mangohud_gl_vsync != "driver"
     )
     return {
