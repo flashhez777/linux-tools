@@ -8,7 +8,7 @@ set -Eeuo pipefail
 readonly REPOSITORY_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh"
 readonly INSTALLER_MARKER="FLASH_KALI_AUDIO_ENHANCEMENT_V1"
 readonly PRESET_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-laptop-speaker-clarity.json"
-readonly PRESET_SHA256="29e17b4390f88eafab1a14ade41ee75b2f64abd1319f6ce1a68e99ec41af331b"
+readonly PRESET_SHA256="8587454c63cbf390e92ceb2b99cfec4f40083d6a6285133f3097a8921336fe3d"
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -84,8 +84,8 @@ import sys
 with open(sys.argv[1], encoding="utf-8") as source:
     data = json.load(source)
 assert isinstance(data, dict) and isinstance(data.get("output"), dict)
-assert isinstance(data["output"].get("equalizer#0"), dict)
-assert data["output"]["equalizer#0"].get("num-bands") == 10
+assert isinstance(data["output"].get("equalizer"), dict)
+assert data["output"]["equalizer"].get("num-bands") == 10
 PYJSON
     then
         warn "The speaker preset structure is invalid; it was not installed."
