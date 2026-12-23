@@ -937,7 +937,7 @@ try {
     $editionId = [string]$windowsVersion.EditionID
     $windowsBuild = [int]$windowsVersion.CurrentBuild
     $displayVersion = [string]$windowsVersion.DisplayVersion
-    Write-Host ("[FLASH] Detected edition: {0}; version: {1}; build: {2}" -f $editionId, $displayVersion, $windowsBuild) -ForegroundColor DarkGray
+    Write-Host ('Detected Windows edition: ' + $editionId + '; version: ' + $displayVersion + '; build: ' + $windowsBuild) -ForegroundColor DarkGray
 
     $netFx35Ready = Install-NetFx3Framework -WindowsBuild $windowsBuild -SourcePath $NetFx3SourcePath
     if (-not $netFx35Ready) {
