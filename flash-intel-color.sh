@@ -158,7 +158,7 @@ write_desktop_shortcuts() {
   desktop_exec="${INSTALLED_SCRIPT//\\/\\\\}"
   desktop_exec="${desktop_exec//\"/\\\"}"
 
-  install -d -m 0755 "$desktop_dir" "$APP_MENU_DIR"
+  mkdir -p "$desktop_dir" "$APP_MENU_DIR"
   DESKTOP_SHORTCUT="$desktop_dir/FLASH Graphics Control Center.desktop"
 
   for target in "$DESKTOP_SHORTCUT" "$MENU_SHORTCUT"; do
