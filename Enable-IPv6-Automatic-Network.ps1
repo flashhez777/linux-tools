@@ -50,6 +50,23 @@ function Get-EligibleNetworkAdapters {
     )
 }
 
+function Get-IPv6AdapterBindings {
+    param(
+        [Parameter(Mandatory)]
+        $Adapter
+    )
+
+    $interfaceDescription = [string]$Adapter.InterfaceDescription
+    if ([string]::IsNullOrWhiteSpace($interfaceDescription)) {
+        return @()
+    }
+
+    @(
+        Get-NetAdapterBinding -InterfaceDescription $interfaceDescription -ComponentID 'ms_tcpip6' -IncludeHidden -ErrorAction Stop |
+            Where-Object { [string]$_.Name -eq [string]$Adapter.Name }
+    )
+}
+
 function Invoke-Netsh {
     param(
         [Parameter(Mandatory)]
@@ -102,22 +119,11 @@ function Set-AdapterAutomaticNetworkConfiguration {
     $adapterName = [string]$Adapter.Name
     Write-Log "Processing adapter '$adapterName' (ifIndex $interfaceIndex)."
 
-    # Adapter aliases can contain literal wildcard characters (for example,
-    # "Local Area Connection* 1"). Get-NetAdapterBinding -Name interprets those
-    # characters as wildcard syntax. Query by the non-wildcard interface
-    # description, then select the exact adapter alias in PowerShell.
-    $interfaceDescription = [string]$Adapter.InterfaceDescription
-    if ([string]::IsNullOrWhiteSpace($interfaceDescription)) {
-        throw "Adapter '$adapterName' has no interface description; its IPv6 binding cannot be identified safely."
-    }
-
-    $bindings = @(
-        Get-NetAdapterBinding -InterfaceDescription $interfaceDescription -ComponentID 'ms_tcpip6' -IncludeHidden -ErrorAction Stop |
-            Where-Object { [string]$_.Name -eq $adapterName }
-    )
-
+    # Use an exact-match lookup because adapter aliases can contain literal
+    # wildcard characters such as "Local Area Connection* 1".
+    $bindings = @(Get-IPv6AdapterBindings -Adapter $Adapter)
     if ($bindings.Count -eq 0) {
-        throw "No IPv6 protocol binding (ms_tcpip6) was found for '$adapterName' ($interfaceDescription)."
+        throw "No IPv6 protocol binding (ms_tcpip6) was found for '$adapterName' ($($Adapter.InterfaceDescription))."
     }
 
     $disabledBindings = @($bindings | Where-Object { -not $_.Enabled })
@@ -125,32 +131,39 @@ function Set-AdapterAutomaticNetworkConfiguration {
         Enable-NetAdapterBinding -InputObject $disabledBindings -Confirm:$false -ErrorAction Stop
     }
 
-    $bindings = @(
-        Get-NetAdapterBinding -InterfaceDescription $interfaceDescription -ComponentID 'ms_tcpip6' -IncludeHidden -ErrorAction Stop |
-            Where-Object { [string]$_.Name -eq $adapterName }
-    )
+    $bindings = @(Get-IPv6AdapterBindings -Adapter $Adapter)
     if ($bindings.Count -eq 0 -or @($bindings | Where-Object { -not $_.Enabled }).Count -gt 0) {
         throw "The IPv6 protocol binding (ms_tcpip6) remains disabled or unavailable on '$adapterName'."
     }
 
-    # Set IPv4 address, subnet mask and default gateway back to DHCP.
-    # Only invoke netsh when DHCP is currently disabled. On some Windows builds,
-    # netsh returns exit code 1 with "DHCP is already enabled" even though the
-    # requested state is already correct; treating that as a failure is not idempotent.
-    $ipv4Before = Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -ErrorAction Stop
-    if ([string]$ipv4Before.Dhcp -ne 'Enabled') {
-        Invoke-Netsh -Arguments @(
-            'interface', 'ipv4', 'set', 'address',
-            ('name=' + $interfaceIndex),
-            'source=dhcp'
-        )
-        Write-Log "Enabled IPv4 DHCP and cleared any static IPv4 address/default gateway on '$adapterName'."
-    }
-    else {
-        Write-Log "Adapter '$adapterName' already has IPv4 DHCP enabled; no netsh reset is needed."
+    # Return IPv4 to DHCP on every run. Remove manually assigned IPv4 addresses
+    # and manually managed default gateways separately: DHCP may already be
+    # enabled while a static secondary address or route is still configured.
+    Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled -ErrorAction Stop
+
+    $manualIPv4Addresses = @(
+        Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object {
+                [string]$_.PrefixOrigin -eq 'Manual' -and
+                $_.IPAddress -notmatch '^(?i)127\.'
+            }
+    )
+
+    foreach ($address in $manualIPv4Addresses) {
+        Remove-NetIPAddress -InterfaceIndex $interfaceIndex -IPAddress $address.IPAddress -Confirm:$false -ErrorAction Stop
+        Write-Log "Removed manually configured IPv4 address $($address.IPAddress)/$($address.PrefixLength) from '$adapterName'."
     }
 
-    Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled -ErrorAction Stop
+    $manualIPv4DefaultRoutes = @(
+        Get-NetRoute -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+            Where-Object { [string]$_.Protocol -eq 'NetMgmt' }
+    )
+
+    foreach ($route in $manualIPv4DefaultRoutes) {
+        Remove-NetRoute -InterfaceIndex $interfaceIndex -DestinationPrefix '0.0.0.0/0' -NextHop $route.NextHop -Confirm:$false -ErrorAction Stop
+        Write-Log "Removed manually configured IPv4 default route via $($route.NextHop) from '$adapterName'."
+    }
+
     $ipv4 = Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -ErrorAction Stop
     if ([string]$ipv4.Dhcp -ne 'Enabled') {
         throw "IPv4 DHCP could not be verified on '$adapterName'."
@@ -231,9 +244,44 @@ try {
     if ($ValidateOnly) {
         Write-Log "Validation only: discovered $($adapters.Count) present, non-loopback adapter(s). No settings will be changed."
         foreach ($adapter in $adapters) {
-            Write-Log ("Would configure: {0} (ifIndex {1}, status {2})" -f $adapter.Name, $adapter.ifIndex, $adapter.Status)
+            $bindingStatus = 'Unavailable'
+            $ipv4Status = 'Unknown'
+            $ipv6Status = 'Unknown'
+
+            try {
+                $bindings = @(Get-IPv6AdapterBindings -Adapter $adapter)
+                if ($bindings.Count -gt 0) {
+                    if (@($bindings | Where-Object { -not $_.Enabled }).Count -eq 0) {
+                        $bindingStatus = 'Enabled'
+                    }
+                    else {
+                        $bindingStatus = 'Disabled'
+                    }
+                }
+            }
+            catch {
+                $bindingStatus = 'Query failed: ' + $_.Exception.Message
+            }
+
+            try {
+                $ipv4State = Get-NetIPInterface -InterfaceIndex ([int]$adapter.ifIndex) -AddressFamily IPv4 -ErrorAction Stop
+                $ipv4Status = [string]$ipv4State.Dhcp
+            }
+            catch {
+                $ipv4Status = 'Unavailable'
+            }
+
+            try {
+                $ipv6State = Get-NetIPInterface -InterfaceIndex ([int]$adapter.ifIndex) -AddressFamily IPv6 -ErrorAction Stop
+                $ipv6Status = [string]$ipv6State.Dhcp
+            }
+            catch {
+                $ipv6Status = 'Unavailable'
+            }
+
+            Write-Log ("Would configure: {0} (ifIndex {1}, status {2}; IPv6 binding: {3}; IPv4 DHCP: {4}; IPv6 DHCP: {5})" -f $adapter.Name, $adapter.ifIndex, $adapter.Status, $bindingStatus, $ipv4Status, $ipv6Status)
         }
-        Write-Log 'Plan: enable ms_tcpip6; set IPv4 address/gateway and IPv6 DHCPv6/Router Discovery to automatic; reset DNS; preserve link-local IPv6 addresses.'
+        Write-Log 'Plan: enable ms_tcpip6; enable IPv4 DHCP and remove manual IPv4 addresses/default gateways; enable IPv6 DHCPv6/Router Discovery; reset DNS; preserve link-local IPv6 addresses.'
         exit 0
     }
 
@@ -274,15 +322,23 @@ try {
         }
     }
 
-    Write-Log 'Requesting DHCP renewals and refreshing the DNS resolver cache.'
-    & "$env:SystemRoot\System32\ipconfig.exe" /renew | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        Write-Log 'IPv4 DHCP renewal reported a non-zero exit code. Disconnected adapters or unavailable DHCP servers may be responsible.' 'WARN'
-    }
+    # Renew only connected adapters. Global renewal also reports media-disconnected
+    # virtual/WAN adapters, even when the real network interface is healthy.
+    $connectedAdapters = @($adapters | Where-Object { $_.Status.ToString() -eq 'Up' })
+    Write-Log ("Requesting DHCP renewals for {0} connected adapter(s) and refreshing the DNS resolver cache." -f $connectedAdapters.Count)
 
-    & "$env:SystemRoot\System32\ipconfig.exe" /renew6 | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        Write-Log 'IPv6 DHCP renewal reported a non-zero exit code. The router or ISP may not offer DHCPv6; Router Advertisements/SLAAC can still provide IPv6 configuration.' 'WARN'
+    foreach ($adapter in $connectedAdapters) {
+        Write-Log "Renewing IPv4 DHCP lease on '$($adapter.Name)'."
+        & "$env:SystemRoot\System32\ipconfig.exe" /renew $adapter.Name | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            Write-Log "IPv4 DHCP renewal on '$($adapter.Name)' returned exit code $LASTEXITCODE." 'WARN'
+        }
+
+        Write-Log "Renewing IPv6 DHCP lease on '$($adapter.Name)'."
+        & "$env:SystemRoot\System32\ipconfig.exe" /renew6 $adapter.Name | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            Write-Log "IPv6 DHCP renewal on '$($adapter.Name)' returned exit code $LASTEXITCODE. The router or ISP may not offer DHCPv6; SLAAC can still provide IPv6 configuration." 'WARN'
+        }
     }
 
     & "$env:SystemRoot\System32\ipconfig.exe" /flushdns | Out-Host
