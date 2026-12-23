@@ -45,6 +45,14 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("[string]$_.Protocol -eq 'NetMgmt'", self.engine)
         self.assertIn("Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled", self.engine)
 
+    def test_static_ipv4_and_ipv6_cleanup_covers_both_policy_stores(self):
+        self.assertIn("foreach ($policyStore in @('ActiveStore', 'PersistentStore'))", self.engine)
+        self.assertIn("-PolicyStore $policyStore", self.engine)
+        self.assertIn("Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -PolicyStore $policyStore", self.engine)
+        self.assertIn("Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -PolicyStore $policyStore", self.engine)
+        self.assertIn("Get-NetRoute -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -PolicyStore $policyStore", self.engine)
+        self.assertIn("Get-NetRoute -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -DestinationPrefix '::/0' -PolicyStore $policyStore", self.engine)
+
     def test_validate_only_diagnoses_ipv6_bindings_without_changing_configuration(self):
         validation = self.engine.split("if ($ValidateOnly) {", 1)[1].split("if (-not (Test-IsAdministrator))", 1)[0]
         self.assertIn("Get-IPv6AdapterBindings -Adapter $adapter", validation)
