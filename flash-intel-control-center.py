@@ -25,7 +25,13 @@ try:
 except ImportError:
     kernel_backend = None
 
+try:
+    import flash_intel_color_pipeline as color_pipeline
+except ImportError:
+    color_pipeline = None
+
 SYSTEM_KERNEL_HELPER = Path("/usr/libexec/flash-intel-kernel-control")
+CTM_HELPER_PATH = Path(__file__).with_name("flash-intel-color-ctm-helper")
 
 APP_NAME = "FLASH Graphics Control Center"
 BG = "#071b2d"
@@ -43,6 +49,7 @@ BAD = "#f07878"
 NEUTRAL_COLOR = {
     "BRIGHTNESS": 0.0, "CONTRAST": 100.0, "GAMMA": 1.0,
     "RED": 100.0, "GREEN": 100.0, "BLUE": 100.0,
+    "HUE": 0.0, "SATURATION": 100.0,
 }
 VIDEO_DEFAULTS = {
     "brightness": 0.0, "contrast": 0.0, "hue": 0.0,
@@ -82,6 +89,7 @@ class ControlCenter(tk.Tk):
         self.config_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "flash-intel-color"
         self.config_file = self.config_dir / "settings.conf"
         self.profiles_file = self.config_dir / "profiles.json"
+        self.ctm_state_file = self.config_dir / "ctm-state.json"
         self.state_dir = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-intel-color"
         self.video_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "mpv"
         self.color = dict(NEUTRAL_COLOR)
@@ -629,9 +637,287 @@ class ControlCenter(tk.Tk):
         self.action_button(buttons, "KEEP", keep, primary=True).pack(side="left", padx=5)
         state["after"] = dialog.after(1000, tick)
 
+
+    @staticmethod
+    def _matrix_close(left: object, right: object, tolerance: float = 1e-7) -> bool:
+        if not isinstance(left, list) or not isinstance(right, list) or len(left) != 9 or len(right) != 9:
+            return False
+        try:
+            return all(abs(float(a) - float(b)) <= tolerance for a, b in zip(left, right))
+        except (TypeError, ValueError):
+            return False
+
+    def load_ctm_states(self) -> dict[str, dict[str, object]]:
+        try:
+            raw = json.loads(self.ctm_state_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        if not isinstance(raw, dict) or not isinstance(raw.get("outputs"), dict):
+            return {}
+        states: dict[str, dict[str, object]] = {}
+        for output, value in raw["outputs"].items():
+            if not isinstance(output, str) or not re.fullmatch(r"[A-Za-z0-9._:-]+", output):
+                continue
+            if not isinstance(value, dict):
+                continue
+            base = value.get("base_matrix")
+            last = value.get("last_applied_matrix")
+            if not isinstance(base, list) or not isinstance(last, list) or len(base) != 9 or len(last) != 9:
+                continue
+            try:
+                base = [float(item) for item in base]
+                last = [float(item) for item in last]
+                hue = float(value.get("hue", 0.0))
+                saturation = float(value.get("saturation", 100.0))
+            except (TypeError, ValueError):
+                continue
+            if not all(math.isfinite(item) and abs(item) <= 4.0 for item in base + last):
+                continue
+            if not math.isfinite(hue) or not -180 <= hue <= 180:
+                continue
+            if not math.isfinite(saturation) or not 0 <= saturation <= 200:
+                continue
+            states[output] = {
+                "base_matrix": base,
+                "last_applied_matrix": last,
+                "hue": hue,
+                "saturation": saturation,
+            }
+        return states
+
+    def save_ctm_states(self, states: dict[str, dict[str, object]]) -> None:
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".ctm-state.", dir=str(self.config_dir))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump({"version": 1, "outputs": states}, stream, indent=2)
+                stream.write("\\n")
+            os.chmod(tmp_name, 0o600)
+            os.replace(tmp_name, self.ctm_state_file)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+
+    def probe_ctm(self, output: str) -> dict[str, object]:
+        if self.is_wayland_session():
+            return {"available": False, "reason": "Wayland color management is owned by the active compositor."}
+        if not CTM_HELPER_PATH.is_file() or not os.access(CTM_HELPER_PATH, os.X_OK):
+            return {"available": False, "reason": "The FLASH XRandR CTM helper is missing. Re-run the installer."}
+        result = run([str(CTM_HELPER_PATH), "probe", output], timeout=12)
+        try:
+            payload = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            return {"available": False, "reason": (result.stderr or result.stdout or "CTM probe returned invalid data.").strip()}
+        if not isinstance(payload, dict):
+            return {"available": False, "reason": "CTM probe returned an unexpected response."}
+        return payload
+
+    def set_ctm_matrix(self, output: str, matrix: list[float]) -> subprocess.CompletedProcess[str]:
+        if len(matrix) != 9:
+            return subprocess.CompletedProcess([], 2, "", "A CTM must contain nine coefficients.")
+        if not CTM_HELPER_PATH.is_file() or not os.access(CTM_HELPER_PATH, os.X_OK):
+            return subprocess.CompletedProcess([], 127, "", "The FLASH XRandR CTM helper is not installed.")
+        args = [str(CTM_HELPER_PATH), "set", output, *(f"{value:.12g}" for value in matrix)]
+        return run(args, timeout=15)
+
+    def apply_ctm(self, *, show_messages: bool = True) -> bool:
+        output_info = self.selected_output()
+        if not output_info:
+            if show_messages:
+                messagebox.showwarning(APP_NAME, "Select a connected display before applying hue or saturation.")
+            return False
+        if color_pipeline is None:
+            if show_messages:
+                messagebox.showerror(APP_NAME, "The FLASH colour matrix module is missing. Re-run the installer.")
+            return False
+
+        output = str(output_info["name"])
+        probe = self.probe_ctm(output)
+        if not probe.get("available"):
+            non_neutral = abs(float(self.color.get("HUE", 0.0))) > 1e-6 or abs(float(self.color.get("SATURATION", 100.0)) - 100.0) > 1e-6
+            if show_messages and non_neutral:
+                messagebox.showwarning(
+                    "Hardware hue/saturation unavailable",
+                    str(probe.get("reason", "This output does not expose a compatible CTM property.")),
+                )
+            return not non_neutral
+        if probe.get("shared_crtc"):
+            if show_messages:
+                messagebox.showwarning(
+                    "Shared display pipeline",
+                    "This output shares its CRTC with another connected output. A hardware CTM would change both displays, so FLASH will not apply a per-output colour transform.",
+                )
+            return False
+
+        current = probe.get("matrix")
+        if not isinstance(current, list) or len(current) != 9:
+            if show_messages:
+                messagebox.showerror(APP_NAME, "The display server did not return a valid CTM matrix.")
+            return False
+        states = self.load_ctm_states()
+        existing = states.get(output)
+        if existing:
+            last = existing["last_applied_matrix"]
+            if not self._matrix_close(current, last):
+                if show_messages:
+                    messagebox.showwarning(
+                        "Display colour transform changed externally",
+                        "Another application changed this display's CTM after FLASH last applied it. FLASH will not overwrite that change. Use ADOPT CURRENT TRANSFORM to accept it as the new baseline, then reapply your adjustments.",
+                    )
+                return False
+            base = list(existing["base_matrix"])
+        else:
+            base = [float(value) for value in current]
+
+        hue = float(self.color.get("HUE", 0.0))
+        saturation = float(self.color.get("SATURATION", 100.0))
+        if abs(hue) < 1e-6 and abs(saturation - 100.0) < 1e-6:
+            if not existing:
+                return True
+            result = self.set_ctm_matrix(output, base)
+            if result.returncode != 0:
+                if show_messages:
+                    messagebox.showerror("CTM reset failed", (result.stderr or result.stdout).strip())
+                return False
+            states.pop(output, None)
+            try:
+                self.save_ctm_states(states)
+            except OSError as exc:
+                if show_messages:
+                    messagebox.showerror("CTM state save failed", f"The display matrix was restored, but its state file could not be updated: {exc}")
+                return False
+            return True
+
+        try:
+            adjustment = color_pipeline.build_hue_saturation_matrix(hue, saturation)
+            composed = color_pipeline.compose_color_matrix(base, adjustment)
+        except ValueError as exc:
+            if show_messages:
+                messagebox.showerror("Invalid color transform", str(exc))
+            return False
+
+        result = self.set_ctm_matrix(output, list(composed))
+        if result.returncode != 0:
+            if show_messages:
+                messagebox.showerror("CTM update failed", (result.stderr or result.stdout).strip())
+            return False
+
+        states[output] = {
+            "base_matrix": base,
+            "last_applied_matrix": list(composed),
+            "hue": hue,
+            "saturation": saturation,
+        }
+        try:
+            self.save_ctm_states(states)
+        except OSError as exc:
+            rollback = self.set_ctm_matrix(output, base)
+            if show_messages:
+                messagebox.showerror(
+                    "CTM state save failed",
+                    f"The matrix could not be recorded. FLASH attempted to restore the previous transform. Rollback status: {'success' if rollback.returncode == 0 else 'failed'}.\\n{exc}",
+                )
+            return False
+        return True
+
+    def reset_ctm(self, *, show_messages: bool = True) -> bool:
+        output_info = self.selected_output()
+        if not output_info:
+            if show_messages:
+                messagebox.showwarning(APP_NAME, "Select a connected display before resetting its CTM.")
+            return False
+        output = str(output_info["name"])
+        states = self.load_ctm_states()
+        existing = states.get(output)
+        if not existing:
+            self.color["HUE"] = 0.0
+            self.color["SATURATION"] = 100.0
+            if show_messages:
+                messagebox.showinfo("Color matrix", "FLASH has no saved CTM adjustment for this output.")
+            return True
+
+        probe = self.probe_ctm(output)
+        if not probe.get("available") or probe.get("shared_crtc"):
+            if show_messages:
+                messagebox.showwarning(APP_NAME, str(probe.get("reason", "The CTM property is no longer available.")))
+            return False
+        if not self._matrix_close(probe.get("matrix"), existing["last_applied_matrix"]):
+            if show_messages:
+                messagebox.showwarning(
+                    "External CTM change detected",
+                    "Another application changed the CTM. FLASH will not overwrite it. Adopt the current transform before establishing a new FLASH baseline.",
+                )
+            return False
+
+        result = self.set_ctm_matrix(output, list(existing["base_matrix"]))
+        if result.returncode != 0:
+            if show_messages:
+                messagebox.showerror("CTM reset failed", (result.stderr or result.stdout).strip())
+            return False
+        states.pop(output, None)
+        try:
+            self.save_ctm_states(states)
+        except OSError as exc:
+            if show_messages:
+                messagebox.showerror("CTM reset state error", f"The original matrix was restored, but state cleanup failed: {exc}")
+            return False
+        self.color["HUE"] = 0.0
+        self.color["SATURATION"] = 100.0
+        if show_messages:
+            messagebox.showinfo("Color matrix", f"Restored the original CTM for {output}.")
+        return True
+
+    def adopt_current_ctm(self) -> None:
+        output_info = self.selected_output()
+        if not output_info:
+            messagebox.showwarning(APP_NAME, "Select a connected display first.")
+            return
+        output = str(output_info["name"])
+        probe = self.probe_ctm(output)
+        if not probe.get("available") or probe.get("shared_crtc"):
+            messagebox.showwarning(APP_NAME, str(probe.get("reason", "The CTM is unavailable or shared.")))
+            return
+        states = self.load_ctm_states()
+        states.pop(output, None)
+        try:
+            self.save_ctm_states(states)
+        except OSError as exc:
+            messagebox.showerror(APP_NAME, f"Could not update the CTM state file: {exc}")
+            return
+        self.color["HUE"] = 0.0
+        self.color["SATURATION"] = 100.0
+        messagebox.showinfo(
+            "Color transform adopted",
+            f"The current CTM on {output} is now the external baseline. Hue and saturation were reset to neutral. Reapply your adjustments to layer them on top.",
+        )
+        self.show_page("Display")
+
+    def ctm_controls_available(self, output: str) -> tuple[bool, str]:
+        probe = self.probe_ctm(output)
+        if not probe.get("available"):
+            return False, str(probe.get("reason", "CTM is not exposed."))
+        if probe.get("shared_crtc"):
+            return False, "This output shares its CRTC with another display; per-output CTM control is unsafe."
+        return True, ""
+
     def build_display_color(self, parent: tk.Widget) -> None:
         self.color = dict(NEUTRAL_COLOR)
-        self.color.update({k: self._number(v, NEUTRAL_COLOR[k]) for k, v in read_kv(self.config_file).items() if k in NEUTRAL_COLOR})
+        self.color.update({
+            key: self._number(value, NEUTRAL_COLOR[key])
+            for key, value in read_kv(self.config_file).items()
+            if key in {"BRIGHTNESS", "CONTRAST", "GAMMA", "RED", "GREEN", "BLUE"}
+        })
+        output = self.selected_output()
+        output_name = str(output["name"]) if output else ""
+        if output_name:
+            saved_ctm = self.load_ctm_states().get(output_name)
+            if saved_ctm:
+                self.color["HUE"] = float(saved_ctm["hue"])
+                self.color["SATURATION"] = float(saved_ctm["saturation"])
+
         profile_row = self.card(parent, "Color profiles")
         profile_row.pack(fill="x", pady=(10, 4))
         profile_names = ["Default", *sorted(self.load_profiles().keys())]
@@ -639,64 +925,102 @@ class ControlCenter(tk.Tk):
                      state="readonly", width=24).pack(side="left", padx=16, pady=10)
         self.action_button(profile_row, "LOAD", self.load_selected_profile).pack(side="left", padx=4)
         self.action_button(profile_row, "SAVE AS", self.save_color_profile).pack(side="left", padx=4)
-        card = self.card(parent, "Brightness enhancement")
+        preset_card = self.card(parent, "Quick color presets")
+        preset_card.pack(fill="x", pady=8)
+        preset_row = tk.Frame(preset_card, bg=PANEL)
+        preset_row.pack(fill="x", padx=14, pady=(0, 12))
+        for title, hue, saturation, red, green, blue in (
+            ("STANDARD", 0.0, 100.0, 100.0, 100.0, 100.0),
+            ("VIVID", 0.0, 125.0, 100.0, 100.0, 100.0),
+            ("CINEMA", -2.0, 105.0, 100.0, 100.0, 98.0),
+            ("COOL", 0.0, 100.0, 96.0, 100.0, 106.0),
+            ("WARM", 0.0, 100.0, 106.0, 100.0, 94.0),
+        ):
+            self.action_button(
+                preset_row, title,
+                lambda h=hue, s=saturation, r=red, g=green, b=blue:
+                    self.apply_color_preset(h, s, r, g, b),
+            ).pack(side="left", padx=3)
+
+        card = self.card(parent, "Brightness and contrast")
         card.pack(fill="x", pady=(14, 10))
-        self.label(card, "Adjust screen brightness for all colors. RGB channel gain controls are available below.",
-                   color=MUTED).pack(anchor="w", padx=16)
-        self._add_slider(card, "All Colors — Brightness", "BRIGHTNESS", -50, 50, 1, self.color,
-                         suffix="%")
-        contrast = self.card(parent, "Contrast enhancement")
-        contrast.pack(fill="x", pady=10)
-        self.label(contrast, "Adjust the difference between dark and light tones on the entire display.",
-                   color=MUTED).pack(anchor="w", padx=16)
-        self._add_slider(contrast, "All Colors — Contrast", "CONTRAST", 0, 200, 1,
-                         self.color, suffix="%")
+        self.label(card, "These gamma-LUT controls affect the selected X11 display output. The panel backlight is a separate control under Display > General.", color=MUTED).pack(anchor="w", padx=16)
+        self._add_slider(card, "All Colors — Brightness", "BRIGHTNESS", -50, 50, 1, self.color, suffix="%")
+        self._add_slider(card, "All Colors — Contrast", "CONTRAST", 0, 200, 1, self.color, suffix="%")
+
         channels = self.card(parent, "RGB channel intensity")
         channels.pack(fill="x", pady=10)
-        self.label(channels, "Fine-tune the red, green and blue output channels independently.",
-                   color=MUTED).pack(anchor="w", padx=16)
+        self.label(channels, "Independent red, green and blue gain adjustments.", color=MUTED).pack(anchor="w", padx=16)
         for key, title in (("RED", "Red"), ("GREEN", "Green"), ("BLUE", "Blue")):
             self._add_slider(channels, title, key, 0, 200, 1, self.color, suffix="%")
-        advanced = self.card(parent, "Advanced color")
+
+        advanced = self.card(parent, "Advanced hardware color matrix — Hue and saturation")
         advanced.pack(fill="x", pady=10)
-        self._add_slider(advanced, "Gamma", "GAMMA", 0.1, 3.0, 0.01,
-                         self.color, suffix="×")
-        self._add_unavailable_slider(advanced, "Hue", "-180° to +180°",
-                                     "A global hue matrix needs DRM CTM or compositor color-management support. The active XRandR gamma backend cannot mix color channels.")
-        self._add_unavailable_slider(advanced, "Saturation", "0–200%",
-                                     "A global saturation matrix needs DRM CTM or compositor color-management support. It is not exposed by the active XRandR gamma backend.")
-        apply_color_button = self.action_button(parent, "APPLY AND SAVE COLOR PROFILE",
-                                                self.apply_color, primary=True)
+        available, reason = self.ctm_controls_available(output_name) if output_name else (
+            False, "No connected XRandR output is selected."
+        )
+        if available and not self.is_wayland_session():
+            self.label(
+                advanced,
+                "ACTIVE: the selected output exposes an XRandR CTM property. Hue rotates chroma; saturation scales chroma while preserving the luma axis. The transform is applied by the display color pipeline, not by a video-player filter.",
+                color=GOOD, wraplength=850,
+            ).pack(fill="x", padx=16, pady=(0, 7))
+            self._add_slider(advanced, "Global Hue", "HUE", -180, 180, 1, self.color, suffix="°")
+            self._add_slider(advanced, "Global Saturation", "SATURATION", 0, 200, 1, self.color, suffix="%")
+            controls = tk.Frame(advanced, bg=PANEL)
+            controls.pack(anchor="w", padx=14, pady=(0, 14))
+            self.action_button(controls, "APPLY CTM", lambda: self.apply_ctm(), primary=True).pack(side="left", padx=3)
+            self.action_button(controls, "RESET HUE / SATURATION", self.reset_ctm).pack(side="left", padx=3)
+            if self.load_ctm_states().get(output_name):
+                self.action_button(controls, "ADOPT CURRENT TRANSFORM", self.adopt_current_ctm).pack(side="left", padx=3)
+            self.label(
+                advanced,
+                "FLASH records the original CTM and checks for external changes before replacing it. Reset restores the saved base matrix. CTM is shared by outputs cloned onto the same CRTC, so those configurations are deliberately disabled.",
+                color=MUTED, wraplength=850,
+            ).pack(fill="x", padx=16, pady=(0, 12))
+        else:
+            self._add_unavailable_slider(
+                advanced, "Hue", "-180° to +180°",
+                reason or "The Wayland compositor owns the display color pipeline; no compositor-independent CTM interface is available.",
+            )
+            self._add_unavailable_slider(
+                advanced, "Saturation", "0–200%",
+                reason or "The Wayland compositor owns the display color pipeline; no compositor-independent CTM interface is available.",
+            )
+
+        gamma = self.card(parent, "Gamma")
+        gamma.pack(fill="x", pady=10)
+        self._add_slider(gamma, "Gamma", "GAMMA", 0.1, 3.0, 0.01, self.color, suffix="×")
+
+        apply_color_button = self.action_button(parent, "APPLY AND SAVE COLOR PROFILE", self.apply_color, primary=True)
         apply_color_button.pack(anchor="w", pady=(6, 10))
         if self.is_wayland_session():
             apply_color_button.configure(state="disabled", disabledforeground=MUTED)
-            self.label(parent, "Global gamma-LUT control is not available through a compositor-independent Wayland interface. Use the compositor color-management controls or an X11 session.",
-                       color=WARN, wraplength=850).pack(anchor="w", pady=(0, 8))
+            self.label(parent, "Global gamma-LUT and CTM changes are not exposed through a compositor-independent Wayland interface. Use the compositor color-management controls or an X11 session.", color=WARN, wraplength=850).pack(anchor="w", pady=(0, 8))
+
         ycc = self.card(parent, "Output color space")
         ycc.pack(fill="x", pady=8)
-        out = self.selected_output()
-        if out:
-            values = self.supported_colorspaces(str(out["name"]))
-        else:
-            values = []
+        values = self.supported_colorspaces(output_name) if output_name else []
         ycc_options = [v for v in values if v in ("Default", "BT709_YCC", "BT2020_YCC", "SMPTE_170M_YCC", "XVYCC_601", "XVYCC_709")]
         if any(v.endswith("_YCC") for v in ycc_options):
             self.label(ycc, "Colorspace / YCbCr signaling (connector-advertised values)", color=MUTED).pack(anchor="w", padx=16)
-            current_space = self.current_colorspace(str(out["name"]))
+            current_space = self.current_colorspace(output_name)
             self.colorspace_var.set(current_space if current_space in ycc_options else ("Default" if "Default" in ycc_options else ycc_options[0]))
-            combo = ttk.Combobox(ycc, textvariable=self.colorspace_var, values=ycc_options,
-                                 state="readonly", width=24)
-            combo.pack(anchor="w", padx=16, pady=5)
+            ttk.Combobox(ycc, textvariable=self.colorspace_var, values=ycc_options, state="readonly", width=24).pack(anchor="w", padx=16, pady=5)
             apply_space_button = self.action_button(ycc, "APPLY COLORSPACE", self.apply_colorspace)
             apply_space_button.pack(anchor="w", padx=16, pady=(4, 14))
             if self.is_wayland_session():
                 apply_space_button.configure(state="disabled", disabledforeground=MUTED)
-            self.label(ycc, "YCbCr signaling is hardware-dependent. The kernel driver selects the actual wire encoding based on connector, mode and sink support; a YCC colorimetry value is not a guarantee of YCbCr output.",
-                       color=WARN, wraplength=800).pack(anchor="w", padx=16, pady=(0, 12))
+            self.label(ycc, "YCbCr signaling is hardware-dependent. The kernel driver selects the actual wire encoding based on connector, mode and sink support; a YCC colorimetry value does not guarantee YCbCr output.", color=WARN, wraplength=800).pack(anchor="w", padx=16, pady=(0, 12))
         else:
-            self.label(ycc, "YCbCr controls are unavailable for this output. No compatible Colorspace property with YCC modes was advertised by the selected connector.",
-                       color=WARN, wraplength=850).pack(fill="x", padx=16, pady=(0, 14))
+            self.label(ycc, "YCbCr controls are unavailable for this output. No compatible Colorspace property with YCC modes was advertised by the selected connector.", color=WARN, wraplength=850).pack(fill="x", padx=16, pady=(0, 14))
 
+    def apply_color_preset(self, hue: float, saturation: float, red: float, green: float, blue: float) -> None:
+        self.color.update({
+            "HUE": hue, "SATURATION": saturation,
+            "RED": red, "GREEN": green, "BLUE": blue,
+        })
+        self.show_page("Display")
     def load_profiles(self) -> dict[str, dict[str, float]]:
         try:
             raw = json.loads(self.profiles_file.read_text(encoding="utf-8"))
@@ -747,6 +1071,13 @@ class ControlCenter(tk.Tk):
         if result.returncode != 0:
             messagebox.showerror("Color profile", (result.stderr or result.stdout).strip())
             return
+        if not self.apply_ctm(show_messages=False):
+            messagebox.showwarning(
+                "Color profile partially applied",
+                "The gamma/RGB profile was applied, but the selected output's hue/saturation CTM could not be applied. Inspect the Color page's hardware capability message.",
+            )
+            self.show_page("Display")
+            return
         messagebox.showinfo("Color profile", f"Loaded profile '{name}'.")
         self.show_page("Display")
 
@@ -791,10 +1122,15 @@ class ControlCenter(tk.Tk):
         for key in ("BRIGHTNESS", "CONTRAST", "GAMMA", "RED", "GREEN", "BLUE"):
             args.extend(["--" + key.lower(), f"{self.color[key]:g}"])
         result = self.cli_run(args)
-        if result.returncode == 0:
-            messagebox.showinfo("Color profile", "The display gamma profile was applied and saved.")
-        else:
+        if result.returncode != 0:
             messagebox.showerror("Color profile failed", (result.stderr or result.stdout).strip())
+            return
+        if not self.apply_ctm(show_messages=True):
+            return
+        messagebox.showinfo(
+            "Color profile",
+            "The gamma LUT and supported hardware hue/saturation transform were applied. Saved values are available in your color profile.",
+        )
 
     def apply_colorspace(self) -> None:
         if self.is_wayland_session():
