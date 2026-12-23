@@ -293,12 +293,12 @@ class ControlCenter(tk.Tk):
     def supported_colorspaces(self, output: str) -> list[str]:
         lines = self.output_properties(output).splitlines()
         for index, line in enumerate(lines):
-            match = re.match(r"^\\s*Colorspace:\\s*(\\S+)", line)
+            match = re.match(r"^\s*Colorspace:\s*(\S+)", line)
             if not match:
                 continue
             current = match.group(1)
             for detail in lines[index + 1:index + 4]:
-                supported = re.search(r"supported:\\s*(.+)", detail)
+                supported = re.search(r"supported:\s*(.+)", detail)
                 if supported:
                     return [value.strip() for value in supported.group(1).split(",") if value.strip()]
             return [current]
@@ -452,7 +452,7 @@ class ControlCenter(tk.Tk):
         query = run(["xrandr", "--query"])
         for line in query.stdout.splitlines():
             if line.startswith(str(output["name"]) + " connected"):
-                rotation_match = re.search(r"\\((normal|left|right|inverted)(?:\\s|\\))", line)
+                rotation_match = re.search(r"\((normal|left|right|inverted)(?:\s|\))", line)
                 if rotation_match:
                     old_rotation = rotation_match.group(1)
                 break
