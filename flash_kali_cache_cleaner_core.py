@@ -169,6 +169,7 @@ PROFILE_OPTIONS = (
     "Package-manager caches",
     "Developer caches",
     "Browser caches",
+    "Media & application caches",
     "All user caches",
 )
 
