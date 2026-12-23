@@ -167,11 +167,14 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn('profile_args = ["set", "--brightness"', self.ui)
 
     def test_graphics_page_exposes_safe_per_application_3d_profiles(self):
-        for token in ("Graphics", "build_graphics", "build_gaming_profiles",
-                      "gaming_backend.validate_profile", "gaming_backend.build_launch_spec",
-                      "DRI_PRIME", "MESA_SHADER_CACHE_DISABLE", "MangoHud",
+        backend = (ROOT / "flash_intel_gaming_backend.py").read_text(encoding="utf-8")
+        for token in ("Graphics", "build_graphics", "gaming_backend.validate_profile",
+                      "gaming_backend.build_launch_spec", "MangoHud",
                       "APPLICATION PROFILE", "LAUNCH PROFILE"):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+        for token in ("DRI_PRIME", "MESA_SHADER_CACHE_DISABLE", "MANGOHUD_CONFIG",
+                      "fps_limit", "shell=False"):
+            self.assertIn(token.lower(), backend.lower() + self.ui.lower())
         self.assertIn("flash_intel_gaming_backend.py", self.launcher)
 
     def test_memory_page_reports_dedicated_segment_semantics_without_fake_vram_slider(self):
