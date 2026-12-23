@@ -190,7 +190,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
     def test_vcredist_aio_installs_all_architecture_appropriate_packages(self):
         self.assertIn('set "skip_vcredist=0"', self.lowered)
         self.assertIn('if /i "%~1"=="--skip-vcredist"', self.lowered)
-        self.assertIn("abbodi1406/vcredist/releases/download/v0.107.0/", self.lowered)
+        self.assertIn('set "vcredist_version=v0.107.0"', self.lowered)
+        self.assertIn("github.com/abbodi1406/vcredist/releases/download/%vcredist_version%/", self.lowered)
         self.assertIn("visualcppredist_aio_x86_x64.exe", self.lowered)
         self.assertIn("visualcppredist_aio_x86only.exe", self.lowered)
         self.assertIn("visualcppredist_aio-arm64.exe", self.lowered)
