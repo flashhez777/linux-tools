@@ -145,12 +145,13 @@ with open(manifest_path, "r", encoding="utf-8") as source:
     data = json.load(source)
 
 mapped = data.get("discord_loaders", {}).get(discord_build)
-if mapped is not None:
-    crc = mapped.get("crcs", {}).get(platform)
+mapped_crc = mapped.get("crcs", {}).get(platform) if mapped is not None else None
+if mapped_crc is not None:
     version = mapped.get("version")
     release = mapped.get("release")
-    if not release or not version or crc is None:
+    if not release or not version:
         raise SystemExit(f"Incomplete historical loader metadata for Discord {discord_build}")
+    crc = mapped_crc
     remote_path = f"loaders/{release}/{filename}"
 else:
     version = data.get("loader")
