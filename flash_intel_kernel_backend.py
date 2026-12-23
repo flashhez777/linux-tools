@@ -118,7 +118,13 @@ def discover_devices(drm_root: Path = DRM_ROOT) -> list[dict[str, Any]]:
     """Find Intel DRM cards by PCI vendor ID, not by card-number assumptions."""
     devices: list[dict[str, Any]] = []
     try:
-        cards = sorted(drm_root.glob("card[0-9]*"))
+        cards = sorted(
+            (
+                entry for entry in drm_root.iterdir()
+                if re.fullmatch(r"card[0-9]+", entry.name)
+            ),
+            key=lambda entry: entry.name,
+        )
     except OSError:
         return devices
 
