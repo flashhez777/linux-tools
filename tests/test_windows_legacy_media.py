@@ -63,8 +63,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("install pending", self.lowered)
 
     def test_never_guesses_an_unlisted_capability_identity(self):
-        start = self.lowered.index("\\n:discovercapability")
-        end = self.lowered.index("\\n:enablecapability", start)
+        start = self.lowered.index("\n:discovercapability")
+        end = self.lowered.index("\n:enablecapability", start)
         discover = self.lowered[start:end]
         self.assertNotIn("if not defined found_capability set", discover)
         self.assertIn('call :discovercapability "media.mediafeaturepack"', self.lowered)
@@ -76,8 +76,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("windows 10 1909 and later", self.lowered)
         self.assertIn("wmp registration will be deferred", self.lowered)
         self.assertIn("if \"!media_pack_ready!\"==\"0\"", self.lowered)
-        prompt_start = self.lowered.index("\\n:promptformediafeaturepack")
-        prompt_end = self.lowered.index("\\n:installwmpcapability", prompt_start)
+        prompt_start = self.lowered.index("\n:promptformediafeaturepack")
+        prompt_end = self.lowered.index("\n:installwmpcapability", prompt_start)
         prompt = self.lowered[prompt_start:prompt_end]
         self.assertNotIn('call :fail', prompt)
         self.assertIn('call :warn', prompt)
