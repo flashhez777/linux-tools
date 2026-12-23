@@ -149,6 +149,11 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("safe_connector_controls", self.ui)
         self.assertIn("DISPLAY_BACKEND_FILE", self.launcher)
 
+    def test_monitor_selection_rebuilds_display_controls_and_profiles_remain_per_output(self):
+        self.assertIn('output_box.bind("<<ComboboxSelected>>", lambda _e: self.show_page("Display"))', self.ui)
+        self.assertIn('profile_args.extend(["--output", str(output["name"])])', self.ui)
+        self.assertIn('profile_args = ["set", "--brightness"', self.ui)
+
     def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
         self.assertIn("flash_intel_kernel_backend", self.ui)
         self.assertIn("flash_intel_color_pipeline", self.ui)
