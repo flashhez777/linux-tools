@@ -1,0 +1,12 @@
+[Unit]
+Description=Run FLASH Kali Cache Cleaner weekly
+
+[Timer]
+OnCalendar=Sun 04:15
+Persistent=true
+RandomizedDelaySec=30m
+AccuracySec=1h
+Unit=flash-kali-cache-cleaner.service
+
+[Install]
+WantedBy=timers.target
