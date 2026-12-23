@@ -38,6 +38,13 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("Run as your normal desktop user", self.source)
         self.assertIn("No sudo", self.source)
 
+    def test_animation_controls_are_disabled_and_reversible(self):
+        for value in ("gtk-enable-animations 0", "gtk-cursor-blink 0",
+                      "transition-property: none", "animation-name: none",
+                      "/Gtk/EnableAnimations", "/Gtk/CursorBlink",
+                      "apply_reduced_motion", "restore_gsettings_key"):
+            self.assertIn(value, self.source)
+
     def test_installer_creates_user_desktop_autostart(self):
         for value in ("install_autostart", "AUTOSTART_FILE", "AUTOSTART_WRAPPER",
                       "FLASH_OLED_AUTOSTART", "remove_autostart"):
@@ -124,6 +131,36 @@ if "--reset" in args or "-r" in args or "--set" in args or "-s" in args:
     ), encoding="utf-8")
 """, encoding="utf-8")
             fake_xfconf.chmod(0o755)
+            fake_gsettings = fake_bin / "gsettings"
+            fake_gsettings.write_text("""#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+store = Path(os.environ["HOME"]) / "gsettings-set.log"
+schemas = {
+    "org.gnome.desktop.interface": ["color-scheme", "enable-animations"],
+    "org.mate.interface": ["gtk-enable-animations"],
+}
+def initial(schema, key):
+    if key == "color-scheme":
+        return "'prefer-light'"
+    return "true"
+
+if args[0] == "list-schemas":
+    print("\\n".join(schemas))
+elif args[0] == "list-keys":
+    print("\\n".join(schemas.get(args[1], [])))
+elif args[0] == "get":
+    print(initial(args[1], args[2]))
+elif args[0] == "set":
+    with store.open("a", encoding="utf-8") as handle:
+        handle.write(args[1] + "\\t" + args[2] + "\\t" + args[3] + "\\n")
+else:
+    sys.exit(2)
+""", encoding="utf-8")
+            fake_gsettings.chmod(0o755)
             env = os.environ.copy()
             env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
                         "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE",
@@ -134,6 +171,11 @@ if "--reset" in args or "-r" in args or "--set" in args or "-s" in args:
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
             self.assertIn("#000000", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
             gtk_settings = (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8")
+            self.assertIn("gtk-enable-animations=0", gtk_settings)
+            self.assertIn("gtk-cursor-blink=0", gtk_settings)
+            gtk4_settings = (home / ".config/gtk-4.0/settings.ini").read_text(encoding="utf-8")
+            self.assertIn("gtk-enable-animations=0", gtk4_settings)
+            self.assertIn("gtk-cursor-blink=0", gtk4_settings)
             font_setting = next((line for line in gtk_settings.splitlines()
                                  if line.startswith("gtk-font-name=")), "")
             self.assertTrue(font_setting.endswith(" 10"), font_setting)
@@ -146,7 +188,15 @@ if "--reset" in args or "-r" in args or "--set" in args or "-s" in args:
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/color-background" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/font-name" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xsettings") and "/Gtk/FontName" in line for line in xfconf_entries))
+            self.assertTrue(any(line.startswith("xsettings") and "/Gtk/EnableAnimations" in line and "bool\\tfalse" in line for line in xfconf_entries))
+            self.assertTrue(any(line.startswith("xsettings") and "/Gtk/CursorBlink" in line and "bool\\tfalse" in line for line in xfconf_entries))
             gtk_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
+            self.assertIn("transition-property: none", gtk_css)
+            self.assertIn("animation-name: none", gtk_css)
+            gsettings_log = (home / "gsettings-set.log").read_text(encoding="utf-8")
+            self.assertIn("org.gnome.desktop.interface\\tcolor-scheme\\t'prefer-dark'", gsettings_log)
+            self.assertIn("org.gnome.desktop.interface\\tenable-animations\\tfalse", gsettings_log)
+            self.assertIn("org.mate.interface\\tgtk-enable-animations\\tfalse", gsettings_log)
             self.assertIn("#0078D4", gtk_css)
             self.assertIn(".xfce4-panel.background", gtk_css)
             self.assertIn(".tasklist button", gtk_css)
@@ -170,6 +220,10 @@ if "--reset" in args or "-r" in args or "--set" in args or "-s" in args:
             self.assertEqual((home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8"), original_terminal)
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             self.assertEqual(xfconf_store.read_text(encoding="utf-8"), "")
+            restored_gsettings = (home / "gsettings-set.log").read_text(encoding="utf-8")
+            self.assertIn("org.gnome.desktop.interface\\tcolor-scheme\\t'prefer-light'", restored_gsettings)
+            self.assertIn("org.gnome.desktop.interface\\tenable-animations\\ttrue", restored_gsettings)
+            self.assertIn("org.mate.interface\\tgtk-enable-animations\\ttrue", restored_gsettings)
             self.assertFalse((home / ".gtkrc-2.0").exists())
             self.assertFalse((home / ".config/gtk-4.0/gtk.css").exists())
             self.assertFalse((state / "flash-oled-dark-mode").exists())
