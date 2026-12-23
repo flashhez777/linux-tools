@@ -4,6 +4,9 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "Enable-IPv6-Automatic-Network.bat"
+      - "Enable-IPv6-Automatic-Network.ps1"
+      - "tests/test_ipv6_automatic_network.py"
       - "Set-Windows-Legacy-Media.bat"
       - "tests/test_windows_legacy_media.py"
       - "Audit-Windows-Update-Components.ps1"
@@ -30,6 +33,9 @@ on:
   push:
     branches: ["**"]
     paths:
+      - "Enable-IPv6-Automatic-Network.bat"
+      - "Enable-IPv6-Automatic-Network.ps1"
+      - "tests/test_ipv6_automatic_network.py"
       - "Set-Windows-Legacy-Media.bat"
       - "tests/test_windows_legacy_media.py"
       - "Audit-Windows-Update-Components.ps1"
@@ -77,6 +83,7 @@ jobs:
         shell: powershell
         run: |
           $files = @(
+            "Enable-IPv6-Automatic-Network.ps1",
             "Audit-Windows-Update-Components.ps1",
             "Disable-Windows-Telemetry.ps1",
             "WindowsNoirTheme.ps1",
@@ -99,6 +106,10 @@ jobs:
             }
             Write-Host "Parsed successfully: $file"
           }
+
+      - name: Validate IPv6 automatic network repair plan without changing settings
+        shell: cmd
+        run: call .\\Enable-IPv6-Automatic-Network.bat --validate
 
       - name: Smoke-test FLASH Noir configuration builder without changing settings
         shell: powershell
