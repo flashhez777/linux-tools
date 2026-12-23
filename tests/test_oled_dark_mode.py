@@ -59,11 +59,24 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertIn(value, self.source)
 
     def test_windows_like_desktop_appearance_features_are_present(self):
-        for value in ("#0078D4", ".xfce4-panel.background", ".tasklist button",
+        for value in ("#00A6A6", ".xfce4-panel.background", ".tasklist button",
                       "xfconf-query", "/Gtk/FontName", "/Gtk/MonospaceFontName",
                       "ColorBackground", "FontName", "Set-PSReadLineOption",
                       "Microsoft.PowerShell_profile.ps1"):
             self.assertIn(value, self.source)
+
+    def test_elliot_oled_profile_includes_wallpaper_teal_palette_and_desktop_backends(self):
+        for value in ("WALLPAPER_FILE=", "download_elliot_wallpaper",
+                      "apply_xfce_wallpaper", "apply_gsettings_appearance",
+                      "xfce4-desktop", "/last-image", "picture-uri-dark",
+                      "#00A6A6", "#003E46", "#5EEAD4"):
+            self.assertIn(value, self.source)
+
+    def test_elliot_wallpaper_is_a_reversible_user_file(self):
+        self.assertIn(".local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg",
+                      self.source)
+        self.assertIn("WALLPAPER_FILE", self.source)
+        self.assertIn("restore_xfconf", self.source)
 
     def test_does_not_change_panel_geometry_or_plugin_layout(self):
         for value in ("/panels/panel-1/position", "/panels/panel-1/size",
@@ -227,7 +240,7 @@ else:
             self.assertEqual(parsed_scheme.attrib.get("id"), "flash-oled-pitch-black")
             self.assertTrue((home / ".local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml").is_file())
             self.assertTrue((home / ".local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml").is_file())
-            self.assertIn("#0078D4", gtk_css)
+            self.assertIn("#00A6A6", gtk_css)
             self.assertIn(".xfce4-panel.background", gtk_css)
             self.assertIn(".tasklist button", gtk_css)
             self.assertTrue((home / ".local/bin/flash-oled-dark-mode-kali.sh").is_file())
