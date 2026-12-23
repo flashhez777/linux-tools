@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 BASE = Path("/var/lib/flash-performance-tuner")
 STATE_FILE = BASE / "original-state.json"
 RUN_DIR = Path("/run/flash-performance-tuner")
