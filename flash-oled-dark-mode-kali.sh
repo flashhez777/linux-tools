@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FLASH OLED Dark Mode for Kali Linux
+# FLASH Elliot OLED Pitch-Black Desktop Profile for Kali Linux
 # Reversible, per-user dark styling for GTK2/3/4, GNOME preference, and Xfce Terminal.
 # No sudo, package installation, system-file writes, or service are required.
 set -Eeuo pipefail
@@ -30,7 +30,7 @@ die() { error "$*"; exit 1; }
 
 usage() {
   cat <<'HELP'
-FLASH OLED Dark Mode — Kali Linux
+FLASH Elliot OLED Pitch-Black — Kali Linux
 
 Usage:
   flash-oled-dark-mode-kali.sh [install|apply|status|restore|uninstall|help]
@@ -48,7 +48,7 @@ What it changes (current user only):
   GTK 3       ~/.config/gtk-3.0/gtk.css and settings.ini
   GTK 4       ~/.config/gtk-4.0/gtk.css and settings.ini
   Xfce        Panel/taskbar CSS, wallpaper, existing dark themes/icons/cursor, fonts, and terminal palette
-  Mousepad    Pitch-black editor canvas, white text, blue selection and syntax colors
+  Mousepad    Pitch-black editor canvas, white text, teal selection and syntax colors
   PowerShell  User profile colors and prompt, when pwsh exists
   Motion      Disables GTK/Xfce toolkit animation and cursor blinking
   GNOME/MATE Sets dark mode, compatible installed themes, wallpaper, and reduced motion when supported
@@ -119,9 +119,9 @@ extend_file_backup_manifest() {
     if [[ -e "$source" || -L "$source" ]]; then
       install -d -m 0700 "$(dirname "$backup")"
       cp -a -- "$source" "$backup"
-      printf 'PRESENT|%s\\n' "$relative" >> "$MANIFEST"
+      printf 'PRESENT|%s\n' "$relative" >> "$MANIFEST"
     else
-      printf 'ABSENT|%s\\n' "$relative" >> "$MANIFEST"
+      printf 'ABSENT|%s\n' "$relative" >> "$MANIFEST"
     fi
   done < <(target_files)
 }
@@ -206,27 +206,27 @@ restore_gsettings_key() {
 # Back up appearance and background keys only when the installed desktop
 # schema actually exposes them. These are per-user GSettings values.
 gsettings_appearance_targets() {
-  printf '%s\\n' \\
-    'org.gnome.desktop.interface|gtk-theme' \\
-    'org.gnome.desktop.interface|icon-theme' \\
-    'org.gnome.desktop.interface|cursor-theme' \\
-    'org.gnome.desktop.interface|font-name' \\
-    'org.gnome.desktop.interface|monospace-font-name' \\
-    'org.gnome.desktop.background|picture-uri' \\
-    'org.gnome.desktop.background|picture-uri-dark' \\
-    'org.gnome.desktop.background|picture-options' \\
-    'org.gnome.desktop.background|primary-color' \\
-    'org.gnome.desktop.background|secondary-color' \\
-    'org.gnome.desktop.background|color-shading-type' \\
-    'org.mate.interface|gtk-theme' \\
-    'org.mate.interface|icon-theme' \\
-    'org.mate.interface|cursor-theme' \\
-    'org.mate.interface|font-name' \\
-    'org.mate.interface|monospace-font-name' \\
-    'org.mate.background|picture-filename' \\
-    'org.mate.background|picture-options' \\
-    'org.mate.background|primary-color' \\
-    'org.mate.background|secondary-color' \\
+  printf '%s\n' \
+    'org.gnome.desktop.interface|gtk-theme' \
+    'org.gnome.desktop.interface|icon-theme' \
+    'org.gnome.desktop.interface|cursor-theme' \
+    'org.gnome.desktop.interface|font-name' \
+    'org.gnome.desktop.interface|monospace-font-name' \
+    'org.gnome.desktop.background|picture-uri' \
+    'org.gnome.desktop.background|picture-uri-dark' \
+    'org.gnome.desktop.background|picture-options' \
+    'org.gnome.desktop.background|primary-color' \
+    'org.gnome.desktop.background|secondary-color' \
+    'org.gnome.desktop.background|color-shading-type' \
+    'org.mate.interface|gtk-theme' \
+    'org.mate.interface|icon-theme' \
+    'org.mate.interface|cursor-theme' \
+    'org.mate.interface|font-name' \
+    'org.mate.interface|monospace-font-name' \
+    'org.mate.background|picture-filename' \
+    'org.mate.background|picture-options' \
+    'org.mate.background|primary-color' \
+    'org.mate.background|secondary-color' \
     'org.mate.background|color-shading-type'
 }
 
@@ -472,7 +472,7 @@ ini_set() {
 write_gtk3_css() {
   install -d -m 0700 "$HOME/.config/gtk-3.0"
   cat > "$HOME/.config/gtk-3.0/gtk.css" <<'GTK3'
-/* FLASH OLED Dark Mode — generated; restore with flash-oled-dark-mode-kali.sh restore */
+/* FLASH Elliot OLED Pitch-Black — generated; restore with flash-oled-dark-mode-kali.sh restore */
 @define-color theme_bg_color #000000;
 @define-color theme_base_color #000000;
 @define-color theme_fg_color #eeeeee;
@@ -517,7 +517,7 @@ headerbar, titlebar { background-color: #000000; color: #ffffff; }
 separator { background-color: #242424; }
 tooltip { background-color: #000000; color: #eeeeee; border: 1px solid #151B24; }
 
-/* Windows-like Xfce taskbar: black surface, blue hover/active indicator.
+/* Elliot-inspired Xfce taskbar: black surface, teal hover/active indicator.
    Existing panel position, size, and plugins are intentionally untouched. */
 .xfce4-panel.background, #XfcePanelWindow {
   background-color: #000000;
@@ -545,6 +545,16 @@ tooltip { background-color: #000000; color: #eeeeee; border: 1px solid #151B24; 
   color: #ffffff;
 }
 /* GTK Task Manager/System Monitor inherit these GTK3 list and selection rules. */
+/* Xfce desktop icon labels remain readable over the OLED wallpaper. */
+XfdesktopIconView.view, .xfdesktop-icon-view {
+  background-color: transparent;
+  color: #D8E5E8;
+  text-shadow: 1px 1px 2px #000000;
+}
+XfdesktopIconView.view:selected {
+  background-color: #003E46;
+  color: #ffffff;
+}
 treeview.view:selected, .view:selected, row:selected {
   background-color: #003E46;
   color: #ffffff;
@@ -560,7 +570,7 @@ GTK3
 write_gtk4_css() {
   install -d -m 0700 "$HOME/.config/gtk-4.0"
   cat > "$HOME/.config/gtk-4.0/gtk.css" <<'GTK4'
-/* FLASH OLED Dark Mode — generated; restore with flash-oled-dark-mode-kali.sh restore */
+/* FLASH Elliot OLED Pitch-Black — generated; restore with flash-oled-dark-mode-kali.sh restore */
 @define-color window_bg_color #000000;
 @define-color window_fg_color #eeeeee;
 @define-color view_bg_color #000000;
@@ -1012,7 +1022,7 @@ restore_theme() {
 }
 
 status() {
-  printf 'FLASH OLED Dark Mode\n'
+  printf 'FLASH Elliot OLED Pitch-Black Dark Mode\n'
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
@@ -1020,6 +1030,7 @@ status() {
     printf '  Backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
     printf '  GTK4 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-4.0/gtk.css" ]] && echo present || echo missing )"
+    printf 'Elliot OLED wallpaper: %s\n' "$( [[ -s "$WALLPAPER_FILE" ]] && echo present || echo missing )"
   else
     printf '  Backup: not created\n'
   fi
