@@ -61,6 +61,49 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("/get-capabilityinfo", self.lowered)
         self.assertIn("/add-capability", self.lowered)
         self.assertIn("install pending", self.lowered)
+        self.assertIn("no guessed capability name will be sent to dism", self.lowered)
+
+    def test_never_guesses_an_unlisted_capability_identity(self):
+        start = self.lowered.index("\n:discovercapability")
+        end = self.lowered.index("\n:enablecapability", start)
+        discover = self.lowered[start:end]
+        self.assertNotIn('set "found_capability=%~2"', discover)
+        self.assertNotIn("Media.MediaFeaturePack~~~~0.0.1.0", discover)
+        self.assertIn('call :discovercapability "media.mediafeaturepack"', self.lowered)
+        self.assertIn('call :discovercapability "media.windowsmediaplayer"', self.lowered)
+
+    def test_skips_add_capability_when_servicing_backend_cannot_verify_identity(self):
+        start = self.lowered.index("\n:enablecapability")
+        end = self.lowered.index("\n:getcapabilitystate", start)
+        enable = self.lowered[start:end]
+        unknown_guard = enable.index('if /i "!capability_state!"=="unknown"')
+        add_command = enable.index("/add-capability")
+        self.assertLess(unknown_guard, add_command)
+        self.assertIn("skipping add-capability rather than sending an unverified identity", enable)
+
+    def test_existing_wmp_executable_is_detected_before_optional_pack_servicing(self):
+        start = self.lowered.index("\n:enablemediacomponents")
+        end = self.lowered.index("\n:installmediafeaturepack", start)
+        routine = self.lowered[start:end]
+        exe_lookup = routine.index("windows media player\\wmplayer.exe")
+        ready_set = routine.index('set "wmp_ready=1"', exe_lookup)
+        pack_call = routine.index("call :installmediafeaturepack")
+        self.assertLess(exe_lookup, ready_set)
+        self.assertLess(ready_set, pack_call)
+        self.assertIn("already present; skipping media-pack installation", routine)
+
+    def test_n_edition_media_pack_falls_back_to_settings_without_aborting_setup(self):
+        self.assertIn("ms-settings:optionalfeatures", self.lowered)
+        self.assertIn("media feature pack", self.lowered)
+        self.assertIn("windows 10 1909 and later", self.lowered)
+        self.assertIn("windows media player registration will be retried after restart", self.lowered)
+        self.assertIn("if \"!wmp_ready!\"==\"0\"", self.lowered)
+        prompt_start = self.lowered.index("\n:promptformediafeaturepack")
+        prompt_end = self.lowered.index("\n:installwmpcapability", prompt_start)
+        prompt = self.lowered[prompt_start:prompt_end]
+        self.assertNotIn('call :fail', prompt)
+        self.assertIn('call :warn', prompt)
+        self.assertIn('start "" "ms-settings:optionalfeatures"', prompt)
 
     def test_registers_windows_photo_viewer_in_machine_or_current_user_scope(self):
         self.assertIn("photoviewer.dll", self.lowered)
@@ -157,6 +200,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("--netfx-source", section)
         self.assertIn("CurrentBuildNumber", section)
         self.assertIn("falls back to", section)
+        self.assertIn("never guesses an unlisted capability name", section.lower())
+        self.assertIn("optional features interface", section.lower())
         self.assertIn("BuildLabEx", section)
         self.assertIn("cmd.exe ver", section.lower())
         self.assertNotIn("Set-Windows-Legacy-Media.ps1", section)

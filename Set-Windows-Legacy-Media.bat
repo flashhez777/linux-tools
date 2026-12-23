@@ -302,21 +302,27 @@ if errorlevel 1 call :Warn "MediaPlayback is not exposed or could not be enabled
 
 set "IS_N_EDITION=0"
 if /i "!EDITION:~-1!"=="N" set "IS_N_EDITION=1"
-if "!IS_N_EDITION!"=="1" (
-    call :InstallMediaFeaturePack
-    if errorlevel 1 (
-        call :Fail "The Windows N-edition Media Feature Pack could not be installed."
-        exit /b 1
-    )
+
+rem Prefer the actual installed executable over assumptions about a build or capability name.
+set "WMP_EXE="
+if exist "%ProgramFiles%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles%\Windows Media Player\wmplayer.exe"
+if not defined WMP_EXE if defined ProgramFiles(x86) if exist "%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe"
+if defined WMP_EXE (
+    set "WMP_READY=1"
+    call :Log "Windows Media Player Legacy executable is already present; skipping media-pack installation."
 )
 
-call :EnableFeature WindowsMediaPlayer OPTIONAL
-if not errorlevel 1 (
-    set "WMP_READY=1"
-    if "!FEATURE_PENDING!"=="1" set "WMP_RESTART=1"
-) else (
-    call :InstallWmpCapability
-    if not errorlevel 1 set "WMP_READY=1"
+if "!IS_N_EDITION!"=="1" if "!WMP_READY!"=="0" call :InstallMediaFeaturePack
+
+if "!WMP_READY!"=="0" (
+    call :EnableFeature WindowsMediaPlayer OPTIONAL
+    if not errorlevel 1 (
+        set "WMP_READY=1"
+        if "!FEATURE_PENDING!"=="1" set "WMP_RESTART=1"
+    ) else (
+        call :InstallWmpCapability
+        if not errorlevel 1 set "WMP_READY=1"
+    )
 )
 
 if "!WMP_READY!"=="0" (
@@ -331,9 +337,7 @@ if "!WMP_READY!"=="0" (
     exit /b 1
 )
 
-set "WMP_EXE="
-if exist "%ProgramFiles%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles%\Windows Media Player\wmplayer.exe"
-if not defined WMP_EXE if defined ProgramFiles(x86) if exist "%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe" set "WMP_EXE=%ProgramFiles(x86)%\Windows Media Player\wmplayer.exe"
+if not defined WMP_EXE if "!IS_N_EDITION!"=="1" set "WMP_RESTART=1"
 if not defined WMP_EXE (
     if "!WMP_RESTART!"=="1" (
         call :Warn "wmplayer.exe is not visible yet. Restart Windows and rerun the BAT to finish registration."
@@ -343,23 +347,53 @@ if not defined WMP_EXE (
     )
 )
 exit /b 0
-
 :InstallMediaFeaturePack
-call :Log "Discovering the Windows N-edition Media Feature Pack capability."
-call :DiscoverCapability "Media.MediaFeaturePack" "Media.MediaFeaturePack~~~~0.0.1.0"
+call :Log "Discovering the Media Feature Pack from the capabilities exposed by this Windows image."
+call :DiscoverCapability "Media.MediaFeaturePack"
 if not defined FOUND_CAPABILITY (
-    call :Warn "No Media Feature Pack capability was returned by DISM."
-    exit /b 1
+    call :Warn "This Windows image does not advertise Media.MediaFeaturePack as a DISM capability. No unlisted capability name will be guessed."
+    call :PromptForMediaFeaturePack
+    exit /b 0
 )
+call :Log "Windows servicing reported Media Feature Pack capability: !FOUND_CAPABILITY!."
+call :GetCapabilityState "!FOUND_CAPABILITY!"
+if /i "!CAPABILITY_STATE!"=="UNKNOWN" (
+    call :Warn "DISM did not recognize the discovered Media Feature Pack capability state. Falling back to Windows Optional Features without attempting an unverified add."
+    call :PromptForMediaFeaturePack
+    exit /b 0
+)
+set "MEDIA_PACK_PREVIOUS_STATE=!CAPABILITY_STATE!"
 call :EnableCapability "!FOUND_CAPABILITY!" "Windows Media Feature Pack"
-if errorlevel 1 exit /b 1
+if errorlevel 1 (
+    call :Warn "DISM could not install the discovered Media Feature Pack capability. Falling back to Windows Optional Features."
+    call :PromptForMediaFeaturePack
+    exit /b 0
+)
 set "MEDIA_PACK_READY=1"
 if "!CAPABILITY_PENDING!"=="1" set "MEDIA_PACK_RESTART=1"
+if /i not "!MEDIA_PACK_PREVIOUS_STATE!"=="Installed" (
+    set "MEDIA_PACK_RESTART=1"
+    set "RESTART_REQUIRED=1"
+    call :Warn "The Media Feature Pack was serviced. Restart Windows to complete its installation."
+)
 exit /b 0
-
+:PromptForMediaFeaturePack
+set "MEDIA_PACK_RESTART=1"
+set "RESTART_REQUIRED=1"
+call :Warn "Media Feature Pack installation is deferred to the supported Windows Optional Features interface."
+echo.
+echo [FLASH] Open Settings and install Media Feature Pack:
+echo [FLASH] Settings - Apps - Optional features - Add a feature.
+echo [FLASH] On Windows 10 1909 and later, Microsoft distributes this pack as an Optional Feature.
+echo [FLASH] Complete the installation, return here, and press any key.
+echo [FLASH] Restart Windows when this installer finishes, then run it again to complete WMP registration.
+start "" "ms-settings:optionalfeatures"
+pause
+call :Log "Media Feature Pack installation was deferred. Windows Media Player registration will be retried after restart."
+exit /b 0
 :InstallWmpCapability
 call :Log "Checking the Windows Media Player Legacy Feature on Demand capability."
-call :DiscoverCapability "Media.WindowsMediaPlayer" "Media.WindowsMediaPlayer~~~~0.0.12.0"
+call :DiscoverCapability "Media.WindowsMediaPlayer"
 if not defined FOUND_CAPABILITY (
     call :Warn "DISM did not list a Windows Media Player Legacy capability."
     exit /b 1
@@ -369,20 +403,22 @@ if errorlevel 1 exit /b 1
 set "WMP_READY=1"
 if "!CAPABILITY_PENDING!"=="1" set "WMP_RESTART=1"
 exit /b 0
-
 :DiscoverCapability
 set "FOUND_CAPABILITY="
 "%DISM%" /Online /English /Get-Capabilities /Format:Table /LogPath:"%DISM_LOG%" > "%CAPABILITY_LIST%" 2>&1
 if errorlevel 1 (
     type "%CAPABILITY_LIST%" >>"%LOG%"
-    call :Warn "DISM could not enumerate Windows capabilities."
+    call :Warn "DISM could not enumerate Windows capabilities. No guessed capability name will be sent to DISM."
     exit /b 1
 )
 for /f "tokens=1 delims=|" %%A in ('"%FINDSTR%" /i /c:"%~1" "%CAPABILITY_LIST%"') do if not defined FOUND_CAPABILITY set "FOUND_CAPABILITY=%%A"
 for /f "tokens=* delims= " %%A in ("!FOUND_CAPABILITY!") do set "FOUND_CAPABILITY=%%A"
-if not defined FOUND_CAPABILITY set "FOUND_CAPABILITY=%~2"
+if defined FOUND_CAPABILITY (
+    call :Log "Discovered capability identity: !FOUND_CAPABILITY!."
+) else (
+    call :Log "No capability matching %~1 is present in the DISM capability inventory."
+)
 exit /b 0
-
 :EnableCapability
 set "CAPABILITY_PENDING=0"
 call :GetCapabilityState "%~1"
@@ -395,6 +431,10 @@ if /i "!CAPABILITY_STATE!"=="Install Pending" (
     set "RESTART_REQUIRED=1"
     set "CAPABILITY_PENDING=1"
     exit /b 0
+)
+if /i "!CAPABILITY_STATE!"=="UNKNOWN" (
+    call :Warn "DISM could not verify capability %~1. Skipping Add-Capability rather than sending an unverified identity."
+    exit /b 1
 )
 call :Log "Installing capability %~1."
 "%DISM%" /Online /English /Add-Capability /CapabilityName:"%~1" /NoRestart /LogPath:"%DISM_LOG%"
@@ -416,7 +456,6 @@ if /i "!CAPABILITY_STATE!"=="Install Pending" (
 if "!CAPABILITY_PENDING!"=="1" exit /b 0
 call :Warn "Windows did not confirm the requested capability as installed."
 exit /b 1
-
 :GetCapabilityState
 set "CAPABILITY_STATE=UNKNOWN"
 "%DISM%" /Online /English /Get-CapabilityInfo /CapabilityName:"%~1" /LogPath:"%DISM_LOG%" > "%TEMP_QUERY%" 2>&1
