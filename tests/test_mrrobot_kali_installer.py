@@ -38,6 +38,15 @@ class MrRobotKaliInstallerTests(unittest.TestCase):
         self.assertIn("preserving the existing theme directory", self.source)
         self.assertIn("already exists; preserving it.", self.source)
 
+    def test_uses_repository_wallpaper_and_svg_support(self):
+        self.assertIn(
+            'WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/elliot-mr-robot-wallpaper.svg"',
+            self.source,
+        )
+        self.assertIn("fetch_wallpaper_from_repo()", self.source)
+        self.assertNotIn("WALLPAPER_PAGE", self.source)
+        self.assertIn("librsvg2-common", self.source)
+
     def test_restore_point_and_restore_action_exist(self):
         self.assertIn(".baseline-captured", self.source)
         self.assertIn("dconf load /org/mate/", self.source)
@@ -60,9 +69,14 @@ class MrRobotKaliInstallerTests(unittest.TestCase):
         appearance_end = self.source.index("install_xfce_mode() {", appearance_start)
         appearance = self.source[appearance_start:appearance_end]
         self.assertIn('if [[ "${UNDERCOVER_ACTIVE:-0}" == "1" ]]; then', appearance)
-        undercover_branch = appearance.split('if [[ "${UNDERCOVER_ACTIVE:-0}" == "1" ]]; then', 1)[1].split("return 0", 1)[0]
+        undercover_branch = appearance.split('if [[ "${UNDERCOVER_ACTIVE:-0}" == "1" ]]; then', 1)[1].split("\n  else", 1)[0]
         self.assertNotIn("set_xfconf_value", undercover_branch)
         self.assertIn("Preserving Undercover GTK theme", undercover_branch)
+        self.assertIn("Applying the requested FLASH wallpaper", undercover_branch)
+        wallpaper_index = appearance.index('if [[ -n "${WALLPAPER_PATH:-}"')
+        undercover_end = appearance.index("\n  fi\n", appearance.index("\n  else\n", 0))
+        self.assertGreater(wallpaper_index, undercover_end)
+        self.assertIn("Applied the FLASH Mr. Robot-inspired wallpaper", appearance)
 
     def test_xfce_path_does_not_install_mate_or_change_default_session(self):
         xfce_start = self.source.index("install_xfce_mode() {")
