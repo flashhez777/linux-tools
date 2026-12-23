@@ -41,5 +41,7 @@ jobs:
           bash -n flash-nethunter-rootless-ssh-legacy.sh
           bash -n flash-nethunter-phone-ssh.sh
           bash -n flash-nethunter-adb-direct.sh
+      - name: Run OLED desktop regression tests
+        run: python3 -m unittest discover -s tests -p test_oled_dark_mode.py -v
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
