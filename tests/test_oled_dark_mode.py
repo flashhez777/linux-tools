@@ -38,6 +38,11 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("Run as your normal desktop user", self.source)
         self.assertIn("No sudo", self.source)
 
+    def test_installer_creates_user_desktop_autostart(self):
+        for value in ("install_autostart", "AUTOSTART_FILE", "AUTOSTART_WRAPPER",
+                      "FLASH_OLED_AUTOSTART", "remove_autostart"):
+            self.assertIn(value, self.source)
+
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_install_preserves_and_restore_recovers_original_user_files(self):
         with tempfile.TemporaryDirectory(prefix="flash-oled-test-") as temp:
@@ -63,6 +68,12 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertIn("custom-setting=keep-me", gtk_settings)
             self.assertIn("ColorBackground=#000000", (home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8"))
             self.assertTrue((home / ".local/bin/flash-oled-dark-mode-kali.sh").is_file())
+            autostart = home / ".config/autostart/flash-oled-dark-mode.desktop"
+            wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
+            self.assertTrue(autostart.is_file())
+            self.assertTrue(wrapper.is_file())
+            self.assertIn("FLASH OLED Dark Mode", autostart.read_text(encoding="utf-8"))
+            self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
 
             restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,
                                       capture_output=True, text=True)
@@ -73,6 +84,8 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertFalse((home / ".gtkrc-2.0").exists())
             self.assertFalse((home / ".config/gtk-4.0/gtk.css").exists())
             self.assertFalse((state / "flash-oled-dark-mode").exists())
+            self.assertFalse((home / ".config/autostart/flash-oled-dark-mode.desktop").exists())
+            self.assertFalse((home / ".local/bin/flash-oled-dark-mode-autostart.sh").exists())
 
             installed_command = home / ".local/bin/flash-oled-dark-mode-kali.sh"
             uninstalled = subprocess.run([str(installed_command), "uninstall"], env=env,
