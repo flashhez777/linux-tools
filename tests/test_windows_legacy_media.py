@@ -55,7 +55,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
 
     def test_registers_windows_photo_viewer_in_machine_or_current_user_scope(self):
         self.assertIn("photoviewer.dll", self.lowered)
-        self.assertIn("phot oviewer.fileassoc", self.lowered.replace(" ", ""))
+        self.assertIn("photoviewer.fileassoc", self.lowered)
         self.assertIn("hkcu\\software\\classes", self.lowered)
         self.assertIn("hklm\\software\\classes", self.lowered)
         self.assertIn("registeredapplications", self.lowered)
