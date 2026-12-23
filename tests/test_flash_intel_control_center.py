@@ -33,8 +33,9 @@ class IntelControlCenterTests(unittest.TestCase):
             self.assertIn(token, self.launcher)
 
     def test_shortcut_points_to_installed_ui_launcher_and_is_removed_on_uninstall(self):
-        self.assertIn('Exec="$INSTALLED_SCRIPT" ui', self.launcher)
-        self.assertIn('rm -f -- "$DESKTOP_SHORTCUT" "$MENU_SHORTCUT"', self.launcher)
+        self.assertIn('Exec="$desktop_exec" ui', self.launcher)
+        self.assertIn('desktop_exec="${INSTALLED_SCRIPT', self.launcher)
+        self.assertIn('rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT"', self.launcher)
 
     def test_tkinter_and_xrandr_dependencies_are_installed(self):
         self.assertIn("python3-tk", self.launcher)
