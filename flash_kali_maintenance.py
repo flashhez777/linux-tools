@@ -435,6 +435,7 @@ def list_user_startup_entries(home: Path | None = None) -> list:
         disabled = DISABLED_MARKER in content
         original_content = content
         if disabled:
+            _reject_symlink_components(backup_dir)
             backup = backup_dir / entry.name
             try:
                 if backup.is_symlink() or not backup.is_file():
