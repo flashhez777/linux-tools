@@ -1,4 +1,4 @@
-# FLASH NetHunter PC Bridge 2.0.0
+# FLASH NetHunter Rootless SSH Bridge (Legacy)
 
 A live Kali NetHunter terminal on a Linux PC over USB. This release uses the Termux OpenSSH server with Ed25519 public-key authentication. It does not depend on the Kali `kali` account password that caused mobile authentication failures.
 
@@ -7,7 +7,7 @@ A live Kali NetHunter terminal on a Linux PC over USB. This release uses the Ter
 Connect the phone by USB, enable Android Developer options and USB debugging, unlock the phone, and accept the RSA authorization prompt. Then run on Kali/Linux:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-nethunter-pc-bridge.sh | bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-nethunter-rootless-ssh-legacy.sh | bash
 ```
 
 The installer installs ADB/OpenSSH client dependencies if needed, creates a dedicated Ed25519 key pair, copies the public key to Android Downloads through ADB, and installs the `nethunter-connect` CLI.
