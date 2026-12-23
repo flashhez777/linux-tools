@@ -9,6 +9,7 @@ readonly REPOSITORY_URL="https://raw.githubusercontent.com/flashhez777/linux-too
 readonly INSTALLER_MARKER="FLASH_KALI_AUDIO_ENHANCEMENT_V1"
 readonly PRESET_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-laptop-speaker-clarity.json"
 readonly PRESET_SHA256="8587454c63cbf390e92ceb2b99cfec4f40083d6a6285133f3097a8921336fe3d"
+readonly APT_DPKG_LOCK_TIMEOUT_SECONDS=600
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -23,10 +24,10 @@ utilities, UCM profiles, and firmware for detected Intel/Realtek audio
 hardware. EasyEffects is installed only when PipeWire is already active.
 
 Quick install (run as your normal desktop user; download fully before execution):
-  tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh -o "$tmp" && bash "$tmp"; status=$?; rm -f -- "$tmp"; exit "$status"
+  tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh -o "$tmp" && bash "$tmp"; flash_exit_code=$?; rm -f -- "$tmp"; exit "$flash_exit_code"
 
 Diagnostics without installing anything:
-  tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh -o "$tmp" && bash "$tmp" --diagnose; status=$?; rm -f -- "$tmp"; exit "$status"
+  tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh -o "$tmp" && bash "$tmp" --diagnose; flash_exit_code=$?; rm -f -- "$tmp"; exit "$flash_exit_code"
 
 Then, when installed, open EasyEffects from the application menu to tune the
 Output equalizer and effects for the built-in speakers.
@@ -314,8 +315,11 @@ for package in "${UNIQUE_PACKAGES[@]}"; do
 done
 
 log "Installing Linux audio packages: ${AVAILABLE_PACKAGES[*]}"
-if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${AVAILABLE_PACKAGES[@]}"; then
-    fail "APT could not install the requested audio packages. No audio configuration was rewritten."
+log "Waiting up to ${APT_DPKG_LOCK_TIMEOUT_SECONDS} seconds for the dpkg lock if another package manager is active..."
+if ! DEBIAN_FRONTEND=noninteractive apt-get \
+    -o "DPkg::Lock::Timeout=${APT_DPKG_LOCK_TIMEOUT_SECONDS}" \
+    install -y --no-install-recommends "${AVAILABLE_PACKAGES[@]}"; then
+    fail "APT could not install the requested audio packages. If the dpkg lock wait expired, let the active apt/dpkg/unattended-upgrades process finish and rerun. Never delete dpkg lock files. No audio configuration was rewritten."
 fi
 
 printf '\n'
