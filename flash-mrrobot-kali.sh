@@ -330,10 +330,261 @@ VALUES
   log "Configured MATE Terminal: Hack 12, #AAAAAA palette/text, black background, no scrollbar."
 }
 
+
+backup_xfce_file() {
+  local source="$1" name="$2" backup_root
+  backup_root="${BACKUP_DIR}/xfce"
+  mkdir -p "$backup_root"
+  if [[ -f "$source" ]]; then
+    cp -a -- "$source" "${backup_root}/${name}"
+  else
+    : > "${backup_root}/${name}.missing"
+  fi
+}
+
+capture_xfce_baseline() {
+  local config="${HOME}/.config/xfce4"
+  if [[ -f "${BACKUP_DIR}/.xfce-baseline-captured" ]]; then
+    log "Original Xfce restore point already exists; preserving it."
+    return
+  fi
+  backup_xfce_file "${config}/xfconf/xfce-perchannel-xml/xsettings.xml" "xsettings.xml"
+  backup_xfce_file "${config}/xfconf/xfce-perchannel-xml/xfwm4.xml" "xfwm4.xml"
+  backup_xfce_file "${config}/xfconf/xfce-perchannel-xml/xfce4-desktop.xml" "xfce4-desktop.xml"
+  backup_xfce_file "${config}/terminal/terminalrc" "terminalrc"
+  date --iso-8601=seconds > "${BACKUP_DIR}/xfce-captured-at.txt" 2>/dev/null || date > "${BACKUP_DIR}/xfce-captured-at.txt"
+  touch "${BACKUP_DIR}/.xfce-baseline-captured"
+  log "Saved original Xfce appearance and terminal configuration."
+}
+
+detect_undercover_mode() {
+  local gtk_theme icon_theme wm_theme values
+  gtk_theme="$(xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || true)"
+  icon_theme="$(xfconf-query -c xsettings -p /Net/IconThemeName 2>/dev/null || true)"
+  wm_theme="$(xfconf-query -c xfwm4 -p /general/theme 2>/dev/null || true)"
+  values="$(printf '%s\n' "$gtk_theme" "$icon_theme" "$wm_theme" | tr '[:upper:]' '[:lower:]')"
+  # Do not call kali-undercover: it is a toggle, not a status query.
+  [[ "$values" == *windows-10* || "$values" == *windows10* || "$values" == *undercover* ]]
+}
+
+apply_xfce_terminal_profile() {
+  local terminal_config="${HOME}/.config/xfce4/terminal/terminalrc"
+  mkdir -p "$(dirname "$terminal_config")"
+
+  python3 - "$terminal_config" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+updates = {
+    "FontName": "Hack Regular 12",
+    "ColorForeground": "#AAAAAA",
+    "ColorBackground": "#000000",
+    "ColorBold": "#AAAAAA",
+    "ColorBoldUseDefault": "FALSE",
+    "ColorUseTheme": "FALSE",
+    "ColorPalette": ";".join(["#AAAAAA"] * 16),
+    "ScrollingBar": "TERMINAL_SCROLLBAR_NONE",
+}
+lines = text.splitlines()
+out = []
+in_config = False
+found_config = False
+written = set()
+
+def append_missing():
+    for key, value in updates.items():
+        if key not in written:
+            out.append(f"{key}={value}")
+            written.add(key)
+
+for line in lines:
+    stripped = line.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        if in_config:
+            append_missing()
+        in_config = stripped == "[Configuration]"
+        found_config = found_config or in_config
+        out.append(line)
+        continue
+    if in_config and "=" in line:
+        key = line.split("=", 1)[0].strip()
+        if key in updates:
+            if key not in written:
+                out.append(f"{key}={updates[key]}")
+                written.add(key)
+            continue
+    out.append(line)
+
+if in_config:
+    append_missing()
+elif not found_config:
+    if out and out[-1] != "":
+        out.append("")
+    out.append("[Configuration]")
+    append_missing()
+
+path.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+
+  log "Configured XFCE Terminal: Hack 12, #AAAAAA palette/text, black background, no scrollbar."
+}
+
+set_xfconf_value() {
+  local channel="$1" property="$2" value="$3"
+  if xfconf-query -c "$channel" -p "$property" >/dev/null 2>&1; then
+    xfconf-query -c "$channel" -p "$property" --set "$value" >/dev/null 2>&1 \
+      || warn "Could not set Xfce property ${channel}.${property}."
+  else
+    warn "Xfce property is unavailable; left unchanged: ${channel}.${property}"
+  fi
+}
+
+apply_xfce_appearance() {
+  local gtk_theme="" icon_theme="" window_theme="" property candidate
+  local -a wallpaper_properties=()
+
+  if [[ "${UNDERCOVER_ACTIVE:-0}" == "1" ]]; then
+    log "Kali Undercover Windows 10 appearance detected."
+    log "Preserving Undercover GTK theme, Windows icons, window borders, panels, desktop icons, and wallpaper."
+    return 0
+  fi
+
+  if [[ -d "${HOME}/.themes/B00merang Dark" ]]; then
+    gtk_theme="B00merang Dark"
+  elif [[ -d /usr/share/themes/BlackMATE ]]; then
+    gtk_theme="BlackMATE"
+  fi
+  if [[ -n "$gtk_theme" ]]; then
+    set_xfconf_value xsettings /Net/ThemeName "$gtk_theme"
+  fi
+
+  for candidate in RaveH2O raveh2o; do
+    if [[ -f "${HOME}/.icons/${candidate}/index.theme" || -f "/usr/share/icons/${candidate}/index.theme" ]]; then
+      icon_theme="$candidate"
+      break
+    fi
+  done
+  if [[ -n "$icon_theme" ]]; then
+    set_xfconf_value xsettings /Net/IconThemeName "$icon_theme"
+  fi
+
+  for candidate in DustBlue Dust-Blue; do
+    if [[ -d "/usr/share/themes/${candidate}/xfwm4" || -d "${HOME}/.themes/${candidate}/xfwm4" ]]; then
+      window_theme="$candidate"
+      break
+    fi
+  done
+  if [[ -n "$window_theme" ]]; then
+    set_xfconf_value xfwm4 /general/theme "$window_theme"
+  fi
+
+  if [[ -n "${WALLPAPER_PATH:-}" && -f "${WALLPAPER_PATH}" ]]; then
+    while IFS= read -r property; do
+      [[ "$property" == */last-image ]] && wallpaper_properties+=("$property")
+    done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
+    for property in "${wallpaper_properties[@]}"; do
+      set_xfconf_value xfce4-desktop "$property" "$WALLPAPER_PATH"
+    done
+    if [[ "${#wallpaper_properties[@]}" -gt 0 ]]; then
+      log "Applied Elliot wallpaper to Xfce workspaces."
+    else
+      warn "No existing Xfce wallpaper property was found; desktop background was left unchanged."
+    fi
+  fi
+
+  if xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-filesystem >/dev/null 2>&1; then
+    set_xfconf_value xfce4-desktop /desktop-icons/file-icons/show-filesystem true
+  fi
+}
+
+install_xfce_mode() {
+  local desktop_dir wallpaper_path
+  local -a packages
+
+  [[ "$EUID" -ne 0 ]] || fail "Run as your normal desktop user, without sudo."
+  require_command sudo
+  require_command apt-get
+  require_command python3
+  require_command curl
+  require_command xdg-user-dir
+  require_command pgrep
+
+  [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] \
+    || fail "No graphical D-Bus session found. Run this from a terminal inside your logged-in Xfce session."
+
+  log "Detected an active Xfce session. Kali Undercover compatibility mode selected."
+  log "MATE will not be installed and the current login session will not be changed."
+  sudo -v
+  log "Refreshing APT package indexes..."
+  sudo apt-get update
+
+  packages=(fonts-hack xfce4-terminal xfconf curl ca-certificates python3 unzip xdg-user-dirs)
+  if ! command -v kali-undercover >/dev/null 2>&1; then
+    packages+=(kali-undercover)
+  fi
+
+  log "Installing missing Xfce/Undercover requirements..."
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${packages[@]}"
+  require_command xfconf-query
+  require_command xfce4-terminal
+
+  capture_xfce_baseline
+  if detect_undercover_mode; then
+    UNDERCOVER_ACTIVE=1
+    log "Windows 10 Undercover theme detected."
+  else
+    UNDERCOVER_ACTIVE=0
+    log "Undercover theme is not currently active; regular Mr. Robot Xfce styling may be applied."
+  fi
+
+  install_dark_theme || true
+  install_ocs_icon_pack || true
+
+  wallpaper_path=""
+  if [[ -n "${WALLPAPER_INPUT:-}" ]]; then
+    [[ -f "$WALLPAPER_INPUT" ]] || fail "Wallpaper file does not exist: $WALLPAPER_INPUT"
+    is_image_file "$WALLPAPER_INPUT" || fail "Wallpaper file is not a supported image: $WALLPAPER_INPUT"
+    mkdir -p "${HOME}/Pictures/Wallpapers"
+    wallpaper_path="${HOME}/Pictures/Wallpapers/elliot-mr-robot.${WALLPAPER_INPUT##*.}"
+    cp -f -- "$WALLPAPER_INPUT" "$wallpaper_path"
+  else
+    wallpaper_path="$(fetch_wallpaper_from_post || true)"
+  fi
+  WALLPAPER_PATH="$wallpaper_path"
+
+  apply_xfce_terminal_profile
+  apply_xfce_appearance
+
+  desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+  [[ -n "$desktop_dir" ]] || desktop_dir="${HOME}/Desktop"
+  mkdir -p "${desktop_dir}/payloads" "${desktop_dir}/wordlists"
+  log "Created Desktop/payloads and Desktop/wordlists."
+  log "Current Xfce session and default login manager were left unchanged."
+
+  printf '\n%s\n' "============================================================" \
+    " ${SCRIPT_NAME} installation complete" \
+    "============================================================" \
+    "Desktop mode configured: Xfce" \
+    "Kali Linux was not reinstalled; no desktop was removed." \
+    "Original Xfce settings backup: ${BACKUP_DIR}/xfce" \
+    "Restore command: $0 restore"
+  if [[ "$UNDERCOVER_ACTIVE" == "1" ]]; then
+    printf '%s\n' "Kali Undercover Windows 10 appearance was preserved."
+  fi
+}
+
 install_mode() {
   local wallpaper_path desktop_dir gtk_theme icon_theme window_theme current_de
   local -a packages
 
+  local session_text
+  session_text="$(printf '%s %s' "${XDG_CURRENT_DESKTOP:-}" "${DESKTOP_SESSION:-}" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$session_text" == *xfce* ]] || { command -v xfce4-session >/dev/null 2>&1 && pgrep -u "$UID" -x xfce4-session >/dev/null 2>&1; }; then
+    install_xfce_mode
+    return
+  fi
   [[ "$EUID" -ne 0 ]] || fail "Run as your normal desktop user, without sudo."
   is_kali || fail "This installer is for an existing Kali Linux system."
   require_command sudo
@@ -466,13 +717,34 @@ install_mode() {
   [[ -n "$wallpaper_path" ]] || printf '%s\n' "Wallpaper: unavailable; black background applied."
 }
 
+restore_saved_file() {
+  local backup_file="$1" target="$2"
+  if [[ -f "${backup_file}.missing" ]]; then
+    rm -f -- "$target"
+  elif [[ -f "$backup_file" ]]; then
+    mkdir -p "$(dirname "$target")"
+    cp -a -- "$backup_file" "$target"
+  fi
+}
+
 restore_mode() {
   [[ "$EUID" -ne 0 ]] || fail "Run as your normal desktop user, without sudo."
-  [[ -f "${BACKUP_DIR}/.baseline-captured" ]] || fail "No saved baseline was found at ${BACKUP_DIR}."
-  require_command dconf
-  require_command update-alternatives
+  [[ -f "${BACKUP_DIR}/.baseline-captured" || -f "${BACKUP_DIR}/.xfce-baseline-captured" ]] \
+    || fail "No saved baseline was found at ${BACKUP_DIR}."
+  if [[ -f "${BACKUP_DIR}/.xfce-baseline-captured" ]]; then
+    local xfce_config="${HOME}/.config/xfce4"
+    restore_saved_file "${BACKUP_DIR}/xfce/xsettings.xml" "${xfce_config}/xfconf/xfce-perchannel-xml/xsettings.xml"
+    restore_saved_file "${BACKUP_DIR}/xfce/xfwm4.xml" "${xfce_config}/xfconf/xfce-perchannel-xml/xfwm4.xml"
+    restore_saved_file "${BACKUP_DIR}/xfce/xfce4-desktop.xml" "${xfce_config}/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
+    restore_saved_file "${BACKUP_DIR}/xfce/terminalrc" "${xfce_config}/terminal/terminalrc"
+    log "Restored saved Xfce appearance and XFCE Terminal configuration."
+    warn "Log out and back into Xfce to reload every restored channel setting."
+  fi
+  if [[ -f "${BACKUP_DIR}/.baseline-captured" ]]; then
+    require_command dconf
+    require_command update-alternatives
 
-  if [[ -s "${BACKUP_DIR}/mate.dconf" ]]; then
+    if [[ -s "${BACKUP_DIR}/mate.dconf" ]]; then
     dconf load /org/mate/ < "${BACKUP_DIR}/mate.dconf" || warn "Could not restore all MATE settings."
   fi
   if [[ -s "${BACKUP_DIR}/x-session-manager.value" ]]; then
@@ -484,6 +756,7 @@ restore_mode() {
     else
       warn "Previous session manager is unavailable; alternative was not changed."
     fi
+  fi
   fi
   log "Restore completed. Installed packages, downloaded assets, and desktop folders were left in place."
 }
