@@ -30,6 +30,13 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("reg.exe", self.lowered)
         self.assertIn("findstr.exe", self.lowered)
 
+    def test_validate_mode_executes_read_only_windows_build_detection(self):
+        validation = self.lowered.split(":validateonly", 1)[1].split(":parsearguments", 1)[0]
+        self.assertIn('set "log=nul"', validation)
+        self.assertIn("call :detectwindowsversion", validation)
+        self.assertIn("detected windows build", validation)
+        self.assertIn("no registry or windows component changes were made", validation)
+
     def test_uses_inbox_dism_for_netfx3_and_all_legacy_features(self):
         for feature in ("netfx3", "legacycomponents", "directplay", "mediaplayback", "windowsmediaplayer"):
             with self.subTest(feature=feature):
