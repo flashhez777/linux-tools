@@ -24,6 +24,7 @@ on:
       - "tests/test_windows_noir_theme.py"
       - "tests/test_windows_update_component_audit.py"
       - "tests/test_windows_update_disable.py"
+      - "tests/test_windows_update_enable.py"
       - "README.md"
       - ".github/workflows/windows-update-disable-ci.yml"
   push:
@@ -49,6 +50,7 @@ on:
       - "tests/test_windows_noir_theme.py"
       - "tests/test_windows_update_component_audit.py"
       - "tests/test_windows_update_disable.py"
+      - "tests/test_windows_update_enable.py"
       - "README.md"
       - ".github/workflows/windows-update-disable-ci.yml"
 
