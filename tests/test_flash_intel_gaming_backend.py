@@ -75,6 +75,73 @@ class GamingBackendTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 gaming.build_launch_spec(profile, {"PATH": "/usr/bin"}, mangohud_path=None)
 
+    def test_profile_validation_supports_mesa_vsync_threading_cache_size_and_overlay_metrics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\n", encoding="utf-8")
+            executable.chmod(0o755)
+            profile = gaming.validate_profile(
+                "Game", str(executable), "default", True, 60, True,
+                opengl_vsync="off", mesa_glthread=True,
+                shader_cache_max_size="4G",
+                overlay_metrics=["fps", "gpu_stats", "gpu_temp"],
+            )
+        self.assertEqual(profile["opengl_vsync"], "off")
+        self.assertTrue(profile["mesa_glthread"])
+        self.assertEqual(profile["shader_cache_max_size"], "4G")
+        self.assertEqual(profile["overlay_metrics"], ["fps", "gpu_stats", "gpu_temp"])
+
+    def test_profile_validation_rejects_unknown_vsync_cache_and_overlay_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\n", encoding="utf-8")
+            executable.chmod(0o755)
+            for kwargs in (
+                {"opengl_vsync": "turbo"},
+                {"shader_cache_max_size": "99G"},
+                {"overlay_metrics": ["execute_shell"]},
+            ):
+                with self.subTest(kwargs=kwargs):
+                    with self.assertRaises(ValueError):
+                        gaming.validate_profile("Game", str(executable), **kwargs)
+
+    def test_launch_spec_applies_only_selected_mesa_environment_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\n", encoding="utf-8")
+            executable.chmod(0o755)
+            profile = gaming.validate_profile(
+                "Game", str(executable), opengl_vsync="off",
+                mesa_glthread=True, shader_cache_max_size="2G",
+            )
+            argv, env = gaming.build_launch_spec(profile, {
+                "PATH": "/usr/bin", "vblank_mode": "1",
+                "mesa_glthread": "false", "MESA_SHADER_CACHE_MAX_SIZE": "512M",
+            })
+        self.assertEqual(argv, [str(executable)])
+        self.assertEqual(env["vblank_mode"], "0")
+        self.assertEqual(env["mesa_glthread"], "true")
+        self.assertEqual(env["MESA_SHADER_CACHE_MAX_SIZE"], "2G")
+
+    def test_mangohud_overlay_metrics_are_allowlisted_and_composed_with_fps_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\n", encoding="utf-8")
+            executable.chmod(0o755)
+            mangohud = Path(tmp) / "mangohud"
+            mangohud.write_text("#!/bin/sh\n", encoding="utf-8")
+            mangohud.chmod(0o755)
+            profile = gaming.validate_profile(
+                "Game", str(executable), mangohud=True, fps_limit=90,
+                overlay_metrics=["fps", "frametime", "gpu_stats", "vram"],
+            )
+            argv, env = gaming.build_launch_spec(profile, {"PATH": "/usr/bin"}, mangohud_path=str(mangohud))
+        self.assertEqual(argv, [str(mangohud), str(executable)])
+        self.assertEqual(
+            env["MANGOHUD_CONFIG"],
+            "fps_limit=90,fps,frametime,gpu_stats,vram",
+        )
+
     def test_profile_document_store_rejects_corrupt_or_unexpected_shapes(self):
         self.assertEqual(gaming.parse_profile_document("{}"), [])
         with self.assertRaises(ValueError):
