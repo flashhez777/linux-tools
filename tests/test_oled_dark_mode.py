@@ -251,10 +251,10 @@ else:
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             self.assertEqual(xfconf_store.read_text(encoding="utf-8"), "")
             restored_gsettings = (home / "gsettings-set.log").read_text(encoding="utf-8")
-            self.assertIn("org.gnome.desktop.interface\\tcolor-scheme\\t'prefer-light'", restored_gsettings)
-            self.assertIn("org.gnome.desktop.interface\\tenable-animations\\ttrue", restored_gsettings)
-            self.assertIn("org.mate.interface\\tgtk-enable-animations\\ttrue", restored_gsettings)
             restored_rows = [line.split("\t") for line in restored_gsettings.splitlines()]
+            self.assertIn(["org.gnome.desktop.interface", "color-scheme", "'prefer-light'"], restored_rows)
+            self.assertIn(["org.gnome.desktop.interface", "enable-animations", "true"], restored_rows)
+            self.assertIn(["org.mate.interface", "gtk-enable-animations", "true"], restored_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "'classic'"], restored_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "show-line-numbers", "false"], restored_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "highlight-current-line", "false"], restored_rows)
