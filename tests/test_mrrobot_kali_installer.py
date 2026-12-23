@@ -56,14 +56,14 @@ class MrRobotKaliInstallerTests(unittest.TestCase):
         self.assertIn("Windows 10 Undercover theme detected.", self.source)
 
     def test_undercover_mode_preserves_windows_desktop_configuration(self):
-        appearance = self.source.split("apply_xfce_appearance() {", 1)[1].split("\\n}\\n", 1)[0]
+        appearance = self.source.split("apply_xfce_appearance() {", 1)[1].split("\n}\n", 1)[0]
         self.assertIn('if [[ "${UNDERCOVER_ACTIVE:-0}" == "1" ]]; then', appearance)
         undercover_branch = appearance.split('if [[ "${UNDERCOVER_ACTIVE:-0}" == "1" ]]; then', 1)[1].split("return 0", 1)[0]
         self.assertNotIn("set_xfconf_value", undercover_branch)
         self.assertIn("Preserving Undercover GTK theme", undercover_branch)
 
     def test_xfce_path_does_not_install_mate_or_change_default_session(self):
-        xfce = self.source.split("install_xfce_mode() {", 1)[1].split("\\n}\\n\\ninstall_mode", 1)[0]
+        xfce = self.source.split("install_xfce_mode() {", 1)[1].split("\n}\n\ninstall_mode", 1)[0]
         self.assertIn('is_kali || fail "This installer is for an existing Kali Linux system."', xfce)
         self.assertNotIn("kali-desktop-mate", xfce)
         self.assertNotIn("update-alternatives --set", xfce)
