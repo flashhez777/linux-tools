@@ -72,11 +72,13 @@ Set options:
   --red 0..200                    Red gain percent (default 100)
   --green 0..200                  Green gain percent (default 100)
   --blue 0..200                   Blue gain percent (default 100)
+  --output NAME                   Apply only to one XRandR output (X11; refuses cloned/shared CRTCs)
   ui                              Open the graphical color and display controls
   --backend auto|x11|kms          Backend (default auto)
 
 Examples:
   flash-intel-color.sh set --brightness 4 --contrast 108 --gamma 1.05
+  flash-intel-color.sh set --output eDP-1 --brightness 4 --contrast 108
   flash-intel-color.sh set --red 105 --green 100 --blue 94
   flash-intel-color.sh apply
   flash-intel-color.sh reset
