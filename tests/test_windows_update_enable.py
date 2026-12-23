@@ -150,6 +150,10 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn("link your registered Microsoft account", self.enable)
         self.assertIn("call :OPEN_UPDATE_SETTINGS", self.enable)
         self.assertIn(":OPEN_UPDATE_SETTINGS", self.enable)
+        self.assertEqual(
+            self.enable.count('if /I "%INSIDER_CHANNEL%"=="Public" goto :OPEN_NORMAL_UPDATE_SETTINGS'),
+            1,
+        )
         self.assertIn("if %FLASH_BUILD% GEQ 22000 (", self.enable)
         self.assertIn("Do not direct-import", self.reg)
         self.assertIn("on Windows 10", self.reg)
