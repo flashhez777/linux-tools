@@ -1,1 +1,0 @@
-irm https://raw.githubusercontent.com/zoicware/DefenderProTools/main/DisableDefender.ps1 | iex
