@@ -230,6 +230,8 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         self.assertIn("open_health_check", gui)
         self.assertIn("open_software_updates", gui)
         self.assertIn("open_driver_report", gui)
+        self.assertIn("open_schedule_manager", gui)
+        self.assertIn("export_tool_report", gui)
 
     def test_readme_documents_ui_install_and_cache_categories(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
