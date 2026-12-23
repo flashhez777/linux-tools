@@ -57,7 +57,8 @@ class OledDarkModeTests(unittest.TestCase):
             (home / ".config/gtk-3.0/settings.ini").write_text(original_settings, encoding="utf-8")
             (home / ".config/xfce4/terminal/terminalrc").write_text(original_terminal, encoding="utf-8")
             env = os.environ.copy()
-            env.update({"HOME": str(home), "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE"})
+            env.update({"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"),
+                        "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE"})
 
             installed = subprocess.run([ "bash", str(SCRIPT), "install"], env=env,
                                        capture_output=True, text=True)
