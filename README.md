@@ -138,7 +138,16 @@ Run this from your normal desktop user account (do **not** prefix the command wi
 curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/thinkpad-battery-manager.sh | bash
 ~~~~
 
-The installer backs up the existing `/etc/tlp.conf`, preserves unrelated settings, detects batteries that expose both threshold controls, and verifies the live values after applying them. It warns about active competing power managers such as `power-profiles-daemon` and `auto-cpufreq`; it does **not** disable or remove those services automatically.
+The installer backs up the existing `/etc/tlp.conf`, preserves unrelated settings, detects batteries that expose both threshold controls, enables and verifies TLP's **systemd boot service**, and checks for TLP's systemd sleep hook. TLP reapplies power settings and battery charge thresholds at system startup; its sleep hook handles suspend/resume. This is the supported automated service integration, so FLASH does not install a duplicate always-running daemon. It warns about active competing power managers such as `power-profiles-daemon` and `auto-cpufreq`; it does **not** disable or remove those services automatically.
+
+Check the automation status with:
+
+~~~~bash
+systemctl is-enabled tlp.service
+sudo tlp-stat -s
+~~~~
+
+TLP's service is a boot/shutdown unit, not a daemon that stays running. TLP's systemd sleep hook handles suspend/resume; use `sudo tlp start` to apply a configuration change immediately.
 
 **Hardware note:** the 88% limit requires firmware and a Linux kernel driver that expose writable `charge_control_start_threshold` and `charge_control_end_threshold` attributes. Unsupported hardware is reported rather than silently treated as configured. A battery already above 88% will not be discharged by the threshold.
 

@@ -68,6 +68,14 @@ class ThinkPadBatteryManagerTests(unittest.TestCase):
         self.assertIn("LIVE_STOP", self.source)
         self.assertIn('"$STOP_THRESHOLD"', self.source)
 
+    def test_systemd_automates_thresholds_at_boot_and_after_resume(self):
+        self.assertIn("systemctl enable tlp.service", self.source)
+        self.assertIn("systemctl is-enabled --quiet tlp.service", self.source)
+        self.assertIn("/usr/lib/systemd/system-sleep/tlp", self.source)
+        self.assertIn("/lib/systemd/system-sleep/tlp", self.source)
+        self.assertIn("TLP suspend/resume automation detected", self.source)
+        self.assertIn("tlp start", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()

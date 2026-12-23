@@ -194,8 +194,26 @@ chmod 0644 "$TMP_CONFIG"
 mv "$TMP_CONFIG" "$TLP_CONFIG"
 trap - EXIT
 
-log "Enabling TLP at boot..."
+log "Enabling TLP's systemd boot/shutdown service..."
 systemctl enable tlp.service
+if ! systemctl is-enabled --quiet tlp.service; then
+    fail "TLP's systemd service could not be enabled. Battery thresholds may not be restored after reboot."
+fi
+
+# TLP ships a systemd-sleep hook that reapplies settings after suspend/resume.
+# It is installed by the TLP package; do not create a duplicate custom daemon.
+TLP_SLEEP_HOOK=""
+for candidate in /usr/lib/systemd/system-sleep/tlp /lib/systemd/system-sleep/tlp; do
+    if [[ -x "$candidate" ]]; then
+        TLP_SLEEP_HOOK="$candidate"
+        break
+    fi
+done
+if [[ -n "$TLP_SLEEP_HOOK" ]]; then
+    log "TLP suspend/resume automation detected: $TLP_SLEEP_HOOK"
+else
+    warn "TLP's systemd-sleep hook was not found. Boot automation is enabled, but automatic reapplication after suspend/resume could not be verified."
+fi
 
 log "Applying TLP settings and battery thresholds..."
 if ! tlp start; then
@@ -211,6 +229,12 @@ printf 'Laptop model         : %s\n' "${PRODUCT_NAME:-unknown}"
 printf 'Battery devices      : %s\n' "${SUPPORTED_BATTERIES[*]}"
 printf 'Start charging below : %s%%\n' "$START_THRESHOLD"
 printf 'Stop charging at     : %s%%\n' "$STOP_THRESHOLD"
+printf 'TLP boot service     : %s\n' "$(systemctl is-enabled tlp.service 2>/dev/null || printf 'not enabled')"
+if [[ -n "$TLP_SLEEP_HOOK" ]]; then
+    printf 'Suspend/resume hook  : installed\n'
+else
+    printf 'Suspend/resume hook  : not detected\n'
+fi
 
 THRESHOLD_MISMATCH=0
 for battery_name in "${SUPPORTED_BATTERIES[@]}"; do
