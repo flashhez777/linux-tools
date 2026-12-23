@@ -62,11 +62,20 @@ class IntelColorTunerTests(unittest.TestCase):
             "KERNEL_BACKEND_FILE",
             "KERNEL_BACKEND_REPO_URL",
             "flash_intel_kernel_backend.py",
-            'python3 -m py_compile "$tmp" "$backend_tmp"',
+            'python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp"',
+            "COLOR_PIPELINE_FILE",
+            "COLOR_PIPELINE_REPO_URL",
+            "CTM_HELPER",
+            "CTM_SOURCE_REPO_URL",
+            "flash-intel-ctm.c",
+            '$(pkg-config --cflags xrandr x11)',
+
         ):
             self.assertIn(value, self.source)
         uninstall = self.source.split("    uninstall)", 1)[1]
         self.assertIn("$KERNEL_BACKEND_FILE", uninstall)
+        self.assertIn("$COLOR_PIPELINE_FILE", uninstall)
+        self.assertIn("$CTM_HELPER", uninstall)
 
 
 if __name__ == "__main__":
