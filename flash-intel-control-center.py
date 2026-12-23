@@ -710,7 +710,7 @@ class ControlCenter(tk.Tk):
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 json.dump({"version": 1, "outputs": states}, stream, indent=2)
-                stream.write("\\n")
+                stream.write("\n")
             os.chmod(tmp_name, 0o600)
             os.replace(tmp_name, self.ctm_state_file)
         except Exception:
@@ -1825,7 +1825,7 @@ class ControlCenter(tk.Tk):
         if filters:
             lines.append("vf=lavfi=[" + ",".join(filters) + "]")
         lines.append(END_MARK)
-        final = (old.rstrip() + "\\n\\n" if old.strip() else "") + "\\n".join(lines) + "\\n"
+        final = (old.rstrip() + "\n\n" if old.strip() else "") + "\n".join(lines) + "\n"
         tmp = config.with_name(config.name + ".flash-tmp")
         tmp.write_text(final, encoding="utf-8")
         os.chmod(tmp, 0o600)
