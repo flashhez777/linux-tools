@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import importlib.util
 import unittest
+import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "flash-performance-tuner.py"
 SPEC = importlib.util.spec_from_file_location("flash_performance_tuner", MODULE_PATH)
@@ -116,6 +118,31 @@ class SwapDetectionTests(unittest.TestCase):
         result = MODULE.parse_proc_swaps("Filename Type Size Used Priority\n")
         self.assertEqual(result["kind"], "none")
         self.assertFalse(result["active"])
+
+
+class SwapRestoreTests(unittest.TestCase):
+    def test_restore_recovers_original_vm_swappiness(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary) / "state"
+            state_file = base / "original-state.json"
+            swappiness_file = Path(temporary) / "swappiness"
+            base.mkdir(parents=True)
+            swappiness_file.write_text("60\n", encoding="utf-8")
+
+            with (
+                patch.object(MODULE, "BASE", base),
+                patch.object(MODULE, "STATE_FILE", state_file),
+                patch.object(MODULE, "SYSCTL_SWAPPINESS", swappiness_file),
+                patch.object(MODULE, "manager_state", return_value="none"),
+                patch.object(MODULE, "policy_dirs", return_value=[]),
+            ):
+                MODULE.snapshot_settings()
+                swappiness_file.write_text("140\n", encoding="utf-8")
+                messages = MODULE.restore_settings()
+
+                self.assertEqual(swappiness_file.read_text().strip(), "60")
+                self.assertFalse(state_file.exists())
+                self.assertIn("Restored vm.swappiness: 60", messages)
 
 
 class AdaptiveSwapPolicyTests(unittest.TestCase):
