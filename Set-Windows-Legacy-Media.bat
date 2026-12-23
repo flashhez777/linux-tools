@@ -452,17 +452,19 @@ if /i "%~1"=="PHOTO" (
 >"!SYSTEM_CONFIG!" echo(!SYSTEM_SOURCE!
 if exist "!SYSTEM_RESULT!" del /q "!SYSTEM_RESULT!" >nul 2>&1
 set "SYSTEM_TASK_NAME=FLASH-LegacyMedia-%~1-%RANDOM%-%RANDOM%"
-set "SYSTEM_TASK_RUN=%ComSpec% /d /c ""!SYSTEM_WORKER!"" !SYSTEM_SWITCH!"
+set "SYSTEM_TASK_RUN=%ComSpec% /d /c ""!SYSTEM_WORKER!" !SYSTEM_SWITCH!""
 call :Log "Creating a one-shot Task Scheduler job as NT AUTHORITY\SYSTEM for %~1 registration."
 "%SCHTASKS%" /Create /TN "!SYSTEM_TASK_NAME!" /SC ONCE /ST 23:59 /RU SYSTEM /RL HIGHEST /TR "!SYSTEM_TASK_RUN!" /F >>"%LOG%" 2>&1
 if errorlevel 1 (
     call :Warn "Task Scheduler could not create the temporary SYSTEM registration task."
+    del /q "!SYSTEM_CONFIG!" "!SYSTEM_WORKER!" >nul 2>&1
     exit /b 1
 )
 "%SCHTASKS%" /Run /TN "!SYSTEM_TASK_NAME!" >>"%LOG%" 2>&1
 if errorlevel 1 (
     call :Warn "Task Scheduler could not start the temporary SYSTEM registration task."
     "%SCHTASKS%" /Delete /TN "!SYSTEM_TASK_NAME!" /F >nul 2>&1
+    del /q "!SYSTEM_CONFIG!" "!SYSTEM_WORKER!" >nul 2>&1
     exit /b 1
 )
 set "SYSTEM_WAIT=0"
