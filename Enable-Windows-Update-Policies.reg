@@ -1,8 +1,9 @@
 Windows Registry Editor Version 5.00
 
 ; FLASH Windows Update + Windows Insider preview enablement policy.
-; Intended for public Windows Update on Windows 10/11 and the default
-; Experimental Insider policy on eligible Windows 11 editions.
+; The general update values apply on Windows 10/11. Preview values below
+; are intended only for eligible Windows 11 editions. Do not direct-import
+; this file on Windows 10; run the BAT, which selects public servicing there.
 ;
 ; This configures the public Windows Update baseline for quality, feature,
 ; driver and other updates; enables Microsoft Update and supported optional
