@@ -22,6 +22,7 @@ jobs:
           bash -n thinkpad-battery-manager.sh
           bash -n flash-audio-enhancement-kali.sh
           bash -n flash-intel-graphics-kali.sh
+          bash -n flash-intel-color.sh
           bash -n flash-kali-cache-cleaner.sh
           bash -n flash-kali-cache-cleaner-service.sh
           bash -n flash-nethunter-pc-bridge.sh
