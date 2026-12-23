@@ -96,6 +96,54 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("/silent", self.lowered)
         self.assertLess(self.lowered.index("053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b"), self.lowered.index("dxsetup.exe"))
 
+    def test_reads_currentbuildnumber_with_legacy_fallback_and_diagnostics(self):
+        primary = self.lowered.index("/v currentbuildnumber")
+        fallback = self.lowered.index("/v currentbuild ")
+        self.assertLess(primary, fallback)
+        self.assertGreaterEqual(self.lowered.count("!regview!"), 5)
+        self.assertIn("currentbuildnumber registry query", self.lowered)
+        self.assertIn("currentbuild registry query", self.lowered)
+        self.assertIn('^[0-9][0-9]*
+        self.assertIn("3010", self.script)
+        self.assertIn("1641", self.script)
+        self.assertIn("restart_required", self.lowered)
+        self.assertIn("press enter to close this window", self.lowered)
+        self.assertIn("pause", self.lowered)
+        self.assertRegex(self.lowered, r"(?s)pause.{0,160}exit /b 1")
+
+    def test_writes_logs_and_reports_failed_command_exit_codes(self):
+        self.assertIn("%programdata%\\flash\\logs", self.lowered)
+        self.assertIn("errorlevel", self.lowered)
+        self.assertIn("exit /b", self.lowered)
+        self.assertIn("dism_log", self.lowered)
+        self.assertIn("windows-legacy-media-dism-", self.lowered)
+
+    def test_netfx_source_path_is_accepted_and_quoted(self):
+        self.assertIn("--netfx-source", self.lowered)
+        self.assertIn("netfx_source", self.lowered)
+        self.assertIn("/source:", self.lowered)
+
+    def test_readme_documents_batch_entrypoint_and_no_powershell_dependency(self):
+        section_start = self.readme.index("## Windows legacy media and DirectX setup")
+        section_end = self.readme.find("\n## ", section_start + 3)
+        section = self.readme[section_start:section_end if section_end != -1 else None]
+        self.assertIn("Set-Windows-Legacy-Media.bat", section)
+        self.assertIn("batch", section.lower())
+        self.assertIn("does not call powershell", section.lower())
+        self.assertIn("--netfx-source", section)
+        self.assertNotIn("Set-Windows-Legacy-Media.ps1", section)
+
+    def test_ci_runs_batch_validation_and_contract_tests(self):
+        self.assertIn('"Set-Windows-Legacy-Media.bat"', self.workflow)
+        self.assertIn("--validate", self.workflow)
+        self.assertIn("tests/test_windows_legacy_media.py", self.workflow)
+        self.assertNotIn('"Set-Windows-Legacy-Media.ps1"', self.workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()
+, self.script)
+
     def test_handles_reboot_exit_codes_and_pauses_on_fatal_error(self):
         self.assertIn("3010", self.script)
         self.assertIn("1641", self.script)
