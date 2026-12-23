@@ -371,14 +371,14 @@ def _reject_symlink_components(path: Path) -> None:
 
 def _user_autostart_dir(home: Path | None = None) -> Path:
     base = Path(home or Path.home()).expanduser()
-    configured = os.environ.get("XDG_CONFIG_HOME")
+    configured = os.environ.get("XDG_CONFIG_HOME") if home is None else None
     config = Path(configured).expanduser() if configured and Path(configured).is_absolute() else base / ".config"
     return config / "autostart"
 
 
 def _startup_backup_dir(home: Path | None = None) -> Path:
     base = Path(home or Path.home()).expanduser()
-    configured = os.environ.get("XDG_STATE_HOME")
+    configured = os.environ.get("XDG_STATE_HOME") if home is None else None
     state = Path(configured).expanduser() if configured and Path(configured).is_absolute() else base / ".local" / "state"
     return state / STATE_NAME / "startup-backups"
 
