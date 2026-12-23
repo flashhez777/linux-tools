@@ -57,7 +57,7 @@ Never publish credentials, personal backups, private URLs, or user-specific stat
 
 ## IPv6 and automatic DHCP network repair
 
-The Enable-IPv6-Automatic-Network.bat launcher applies automatic IP and DNS configuration to every present, non-loopback network adapter, including hidden and virtual adapters. It is designed for personally managed Windows 10/11 PCs.
+The Enable-IPv6-Automatic-Network.bat launcher applies automatic IP and DNS configuration to every present, non-loopback adapter that exposes an IPv4 or IPv6 interface, including hidden and virtual TCP/IP adapters. Present extension/miniport devices with no TCP/IP interface are reported and skipped because NetTCPIP cannot configure them. It is designed for personally managed Windows 10/11 PCs.
 
 ### What it configures
 
@@ -78,7 +78,7 @@ This enables the native Windows IPv6 stack and adapter bindings; it does not cre
 
 ### Scope and cautions
 
-The tool intentionally resets static IP and DNS configuration on all present adapters, including virtual and VPN adapters. Do not run it on a machine that depends on manually assigned addresses, gateways, DNS servers, or static IPv6 routes unless those settings can be replaced. Disconnected adapters are configured for automatic operation but cannot receive a lease until connected. Automatic DNS accepts resolver addresses advertised by DHCP or trusted local routers; this replaces manually pinned DNS settings. Individual adapter failures are logged and reported rather than silently treated as success.
+The tool intentionally resets static IP and DNS configuration on all present adapters, including virtual and VPN adapters. Do not run it on a machine that depends on manually assigned addresses, gateways, DNS servers, or static IPv6 routes unless those settings can be replaced. Disconnected TCP/IP-capable adapters are configured for automatic operation but cannot receive a lease until connected. Present non-IP extension/miniport devices are skipped and logged. Automatic DNS accepts resolver addresses advertised by DHCP or trusted local routers; this replaces manually pinned DNS settings. Individual adapter failures are logged and reported rather than silently treated as success.
 
 Logs are written to %ProgramData%\FLASH\IPv6AutomaticNetwork\IPv6AutomaticNetwork.log.
 
