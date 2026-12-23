@@ -78,12 +78,12 @@ class DisplayBackendTests(unittest.TestCase):
 
     def test_connector_property_parser_handles_enum_range_and_read_only(self):
         output = """DP-1 connected primary 1920x1080+0+0
-        Broadcast RGB: Automatic
-                supported: Automatic, Full, Limited 16:235
-        max bpc: 8
-                range: (6, 12)
-        link-status: Good
-                supported: Good, Bad
+    Broadcast RGB: Automatic
+        supported: Automatic, Full, Limited 16:235
+    max bpc: 8
+        range: (6, 12)
+    link-status: Good
+        supported: Good, Bad
         """
         props = display.parse_randr_properties(output)
         self.assertEqual(props["Broadcast RGB"]["supported"], ["Automatic", "Full", "Limited 16:235"])
