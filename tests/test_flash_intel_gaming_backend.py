@@ -121,7 +121,7 @@ class GamingBackendTests(unittest.TestCase):
                 "mesa_glthread": "false", "MESA_SHADER_CACHE_MAX_SIZE": "512M",
             })
         self.assertEqual(argv, [str(executable)])
-        self.assertNotIn("vblank_mode", env)
+        self.assertEqual(env["vblank_mode"], "1")
         self.assertEqual(env["mesa_glthread"], "true")
         self.assertEqual(env["MESA_SHADER_CACHE_MAX_SIZE"], "2G")
 
