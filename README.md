@@ -309,6 +309,7 @@ Open **FLASH Cache Cleaner** from the Kali application menu or double-click `fla
 #### Cleaner
 
 The cleaner provides category profiles, category search, a read-only cleanup preview, and JSON scan reports. It requires a separate confirmation before cleaning.
+Analyze now scans only the categories you selected, uses GNU `du` for native directory-size measurement, and shows category-by-category progress while scanning in the background. If GNU `du` is unavailable or cannot report a path, the scanner falls back to the Python walker.
 
 | Category | Cache targets |
 |---|---|
