@@ -62,7 +62,7 @@ VCP 11 ERR
         values = ddc.parse_vcp_output(output)
         self.assertEqual(values[0x10], {"current": 50, "maximum": 100})
         self.assertEqual(values[0x1A], {"current": 95, "maximum": 100})
-        extended = ddc.parse_vcp_output("VCP 6C C 40 100\\nVCP 6E C 45 100\\nVCP 70 C 50 100\\n")
+        extended = ddc.parse_vcp_output("VCP 6C C 40 100\nVCP 6E C 45 100\nVCP 70 C 50 100\n")
         self.assertEqual([item["name"] for item in ddc.control_rows(extended)],
                          ["Red black level", "Green black level", "Blue black level"])
         self.assertNotIn(0x14, values)
