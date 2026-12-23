@@ -39,6 +39,20 @@ class FlashAudioEnhancementTests(unittest.TestCase):
         self.assertIn(' -o "$tmp" && bash "$tmp"', self.source)
         self.assertNotIn("flash-audio-enhancement-kali.sh | bash", self.source)
 
+    def test_waits_for_dpkg_lock_without_deleting_lock_files(self):
+        self.assertIn("APT_DPKG_LOCK_TIMEOUT_SECONDS=600", self.source)
+        self.assertIn('DPkg::Lock::Timeout=${APT_DPKG_LOCK_TIMEOUT_SECONDS}', self.source)
+        self.assertIn("Never delete dpkg lock files", self.source)
+        self.assertNotIn("rm -f /var/lib/dpkg/lock", self.source)
+        self.assertNotIn("fuser -k", self.source)
+
+    def test_shell_commands_do_not_assign_zsh_read_only_status_variable(self):
+        self.assertIn("flash_exit_code=$?", self.source)
+        self.assertNotIn("status=$?", self.source)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("status=$?", readme)
+        self.assertIn("flash_exit_code=$?", readme)
+
     def test_installs_linux_audio_firmware_and_alsa_profiles(self):
         self.assertIn("alsa-utils", self.source)
         self.assertIn("alsa-ucm-conf", self.source)
