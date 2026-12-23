@@ -237,15 +237,8 @@ printf '\nOpen Sunbird from the desktop shortcut or the application menu.\n'
     fi
     loader_tmp="${tmp_dir}/${filename}"
 
-    printf '[FLASH] Downloading Sunbird loader %s (extended timeout and retries)...\n' "$loader_version"
-    if ! curl --proto '=https' --tlsv1.2 --fail --show-error --location --progress-bar \
-        --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 600 \
-        "$loader_url" --output "$loader_tmp"; then
-        printf '[ERROR] Loader download failed: %s\n' "$loader_url" >&2
-        return 1
-    fi
-
-    actual_crc="$(python3 - "$loader_tmp" <<'PY'
+    loader_crc32() {
+        python3 - "$1" <<'PY'
 import sys
 import zlib
 
@@ -255,7 +248,29 @@ with open(sys.argv[1], "rb") as source:
         crc = zlib.crc32(chunk, crc)
 print(crc & 0xffffffff)
 PY
-    )" || return 1
+    }
+
+    # A previous failed run may already have left a fully verified loader.
+    if [[ -f "$sunbird_home/libphoenix.so" && -f "$sunbird_home/version" ]] &&
+        [[ "$(cat "$sunbird_home/version")" == "$loader_version" ]]; then
+        actual_crc="$(loader_crc32 "$sunbird_home/libphoenix.so")"
+        if [[ "$actual_crc" == "$expected_crc" ]]; then
+            printf '[FLASH] Existing Sunbird loader is already valid: %s (CRC32 %s)\n' \
+                "$loader_version" "$actual_crc"
+            return 0
+        fi
+        printf '[FLASH] Existing Sunbird loader failed CRC validation; replacing it.\n'
+    fi
+
+    printf '[FLASH] Downloading Sunbird loader %s (extended timeout and retries)...\n' "$loader_version"
+    if ! curl --proto '=https' --tlsv1.2 --fail --show-error --location --progress-bar \
+        --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 600 \
+        "$loader_url" --output "$loader_tmp"; then
+        printf '[ERROR] Loader download failed: %s\n' "$loader_url" >&2
+        return 1
+    fi
+
+    actual_crc="$(loader_crc32 "$loader_tmp")" || return 1
     if [[ "$actual_crc" != "$expected_crc" ]]; then
         printf '[ERROR] Sunbird loader CRC mismatch. Expected %s, received %s. The file was not installed.\n' \
             "$expected_crc" "$actual_crc" >&2
@@ -273,12 +288,19 @@ PY
     return 0
 }
 
-log 'Installing the recommended Discord Phoenix build and Sunbird automatically...'
-log 'No build menu is shown: the official installer defaults to its recommended build.'
-if ! setsid -w sh "$installer" </dev/null; then
-    log 'The upstream installer could not finish its first loader update. Attempting a verified loader recovery.'
-    [[ -x "$SUNBIRD_LAUNCHER" ]] || fail 'The official Phoenix/Sunbird installer failed before creating the Sunbird launcher. Review the preceding error.'
-    repair_sunbird_loader || fail 'Phoenix and the Sunbird launcher were installed, but the verified loader recovery also failed. The error above identifies the failed download or verification step.'
+if [[ -x "$SUNBIRD_LAUNCHER" && -s "$HOME/.local/opt/discord-phoenix/.install-discord" ]] &&
+    [[ -x "$HOME/.local/opt/discord-phoenix/bin/discord-phoenix" || -x "$HOME/.local/opt/discord-phoenix/bin/DiscordDevelopment" ]]; then
+    log 'Existing Phoenix and Sunbird installation detected. Verifying its loader without downloading Phoenix again.'
+    repair_sunbird_loader || fail 'The existing Phoenix installation was found, but Sunbird loader recovery failed. The error above identifies the failed download or verification step.'
+else
+    log 'Installing the recommended Discord Phoenix build and Sunbird automatically...'
+    log 'No build menu is shown: the official installer defaults to its recommended build.'
+    if ! setsid -w sh "$installer" </dev/null; then
+        log 'The upstream installer could not finish its first loader update. Attempting a verified loader recovery.'
+        [[ -x "$SUNBIRD_LAUNCHER" ]] || fail 'The official Phoenix/Sunbird installer failed before creating the Sunbird launcher. Review the preceding error.'
+        repair_sunbird_loader || fail 'Phoenix and the Sunbird launcher were installed, but the verified loader recovery also failed. The error above identifies the failed download or verification step.'
+        log 'Sunbird loader recovered and installed successfully.'
+    fi
 fi
 
 # Sunbird officially creates this application-menu entry. Copy it to the
