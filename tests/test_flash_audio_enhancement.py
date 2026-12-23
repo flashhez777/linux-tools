@@ -71,7 +71,7 @@ class FlashAudioEnhancementTests(unittest.TestCase):
         self.assertEqual(equalizer["num-bands"], 10)
         self.assertEqual(len(equalizer["left"]), 10)
         self.assertEqual(len(equalizer["right"]), 10)
-        self.assertEqual(equalizer["plugins_order"] if "plugins_order" in equalizer else ["equalizer"], ["equalizer"])
+        self.assertEqual(data["output"]["plugins_order"], ["equalizer"])
         self.assertLessEqual(equalizer["output-gain"], 0)
         self.assertEqual(
             [equalizer["left"][f"band{i}"]["gain"] for i in range(10)],
