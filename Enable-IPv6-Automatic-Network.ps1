@@ -193,6 +193,7 @@ function Set-AdapterIPv4Configuration {
     Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled -ErrorAction Stop
 
     foreach ($policyStore in @('ActiveStore', 'PersistentStore')) {
+        Write-Log "Cleaning IPv4 static addresses and default routes from '$adapterName' ($policyStore)."
         $manualIPv4Addresses = @(
             Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -PolicyStore $policyStore -ErrorAction SilentlyContinue |
                 Where-Object {
@@ -310,6 +311,7 @@ function Set-AdapterIPv6Configuration {
     }
 
     foreach ($policyStore in @('ActiveStore', 'PersistentStore')) {
+        Write-Log "Cleaning IPv6 static addresses and default routes from '$adapterName' ($policyStore)."
         $manualIPv6Addresses = @(
             Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -PolicyStore $policyStore -ErrorAction SilentlyContinue |
                 Where-Object {
