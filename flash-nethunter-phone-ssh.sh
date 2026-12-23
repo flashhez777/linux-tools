@@ -70,7 +70,6 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitEmptyPasswords no
 PermitRootLogin no
-AllowUsers $TERMUX_USER
 AllowAgentForwarding no
 AllowTcpForwarding no
 X11Forwarding no
