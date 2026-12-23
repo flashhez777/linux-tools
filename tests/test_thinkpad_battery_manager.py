@@ -40,7 +40,8 @@ class ThinkPadBatteryManagerTests(unittest.TestCase):
 
     def test_installs_tlp_without_full_system_upgrade(self):
         self.assertIn("apt-get update", self.source)
-        self.assertIn("apt-get install", self.source)
+        self.assertIn('install -y --no-install-recommends tlp', self.source)
+        self.assertIn('DPkg::Lock::Timeout=', self.source)
         self.assertIn("tlp", self.source)
         self.assertNotIn("apt-get full-upgrade", self.source)
         self.assertNotIn("apt-get dist-upgrade", self.source)
