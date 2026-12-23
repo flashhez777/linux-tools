@@ -491,7 +491,7 @@ exit /b 1
 set "REG_ERROR=!ERRORLEVEL!"
 if "!REG_ERROR!"=="0" exit /b 0
 set "REG_OK=0"
-if defined LOG >>"%LOG%" echo [REGISTRY ERROR] %~1 value %~2 failed. Exit code: !REG_ERROR!.
+if defined LOG >>"%LOG%" echo [REGISTRY ERROR] Registry operation failed: %~1 value %~2. Exit code: !REG_ERROR!.
 exit /b 0
 
 :RegDefault
@@ -499,7 +499,7 @@ exit /b 0
 set "REG_ERROR=!ERRORLEVEL!"
 if "!REG_ERROR!"=="0" exit /b 0
 set "REG_OK=0"
-if defined LOG >>"%LOG%" echo [REGISTRY ERROR] %~1 default value failed. Exit code: !REG_ERROR!.
+if defined LOG >>"%LOG%" echo [REGISTRY ERROR] Registry operation failed: %~1 default value. Exit code: !REG_ERROR!.
 exit /b 0
 
 :WriteDefaultAssociations
@@ -545,6 +545,7 @@ set "POLICY_SUPPORTED=0"
 echo(!EDITION!|"%FINDSTR%" /i /c:"Professional" /c:"Enterprise" /c:"Education" >nul
 if not errorlevel 1 set "POLICY_SUPPORTED=1"
 if "!POLICY_SUPPORTED!"=="1" (
+    set "REG_OK=1"
     set "REG_DATA=%XML_PATH%"
     call :RegValue "HKLM\SOFTWARE\Policies\Microsoft\Windows\System" "DefaultAssociationsConfiguration" "REG_SZ"
     if "!REG_OK!"=="1" (
@@ -606,7 +607,7 @@ if "!SKIP_DIRECTX!"=="1" (
     exit /b 0
 )
 call :Log "DirectX June 2010 is an optional legacy component. Opening Microsoft's official Download Center for manual review."
-call :Log "FLASH will not download or execute the redistributable, add Defender exclusions, or bypass Windows Defender."
+call :Log "Do not bypass Windows Defender or add exclusions for this package. FLASH does not download or execute it."
 start "" "https://www.microsoft.com/en-us/download/details.aspx?id=8109"
 exit /b 0
 
