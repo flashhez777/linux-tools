@@ -427,7 +427,8 @@ function Install-NetFx3Framework {
 
         $download = Get-Item -LiteralPath $installerPath -ErrorAction Stop
         if ($download.Length -lt 1MB -or $download.Length -gt 250MB) {
-            throw ("Unexpected .NET Framework 3.5 installer size: {0} bytes." -f $download.Length)
+            $sizeMessage = 'Unexpected .NET Framework 3.5 installer size: ' + [string]$download.Length + ' bytes.'
+            throw $sizeMessage
         }
         $signature = Get-AuthenticodeSignature -FilePath $installerPath
         if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
@@ -869,7 +870,10 @@ function Install-LegacyDirectXRuntime {
         Write-Host '[FLASH] Downloading the official Microsoft 95.6 MB DirectX redistributable...' -ForegroundColor Cyan
         Invoke-WebRequest -Uri $downloadUrl -OutFile $installerPath -UseBasicParsing -MaximumRedirection 5 -ErrorAction Stop
         $download = Get-Item -LiteralPath $installerPath -ErrorAction Stop
-        if ($download.Length -lt 80MB -or $download.Length -gt 120MB) { throw ("Unexpected DirectX package size: {0} bytes." -f $download.Length) }
+        if ($download.Length -lt 80MB -or $download.Length -gt 120MB) {
+            $sizeMessage = 'Unexpected DirectX package size: ' + [string]$download.Length + ' bytes.'
+            throw $sizeMessage
+        }
         $signature = Get-AuthenticodeSignature -FilePath $installerPath
         if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
             $signer = 'unknown'
