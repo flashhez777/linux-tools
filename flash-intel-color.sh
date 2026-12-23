@@ -1,0 +1,650 @@
+#!/usr/bin/env bash
+# FLASH Intel Color Tuner
+# X11: set the CRTC gamma LUT through RandR (the X server owns DRM master).
+# KMS: set the legacy DRM CRTC gamma LUT directly through libdrm ioctls.
+# This does not write GPU firmware, overclock, voltage, or kernel parameters.
+set -Eeuo pipefail
+
+APP="flash-intel-color"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$APP"
+CONFIG_FILE="$CONFIG_DIR/settings.conf"
+BIN_DIR="${HOME}/.local/bin"
+HELPER="$BIN_DIR/${APP}-helper"
+INSTALLED_SCRIPT="$BIN_DIR/${APP}.sh"
+AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+AUTOSTART_FILE="$AUTOSTART_DIR/${APP}.desktop"
+AUTOSTART_WRAPPER="$BIN_DIR/${APP}-autostart"
+
+BRIGHTNESS=0
+CONTRAST=100
+GAMMA=1.00
+RED=100
+GREEN=100
+BLUE=100
+BACKEND=auto
+QUIET=0
+
+info() { printf '[FLASH][INFO] %s\n' "$*"; }
+warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
+error() { printf '[FLASH][ERROR] %s\n' "$*" >&2; }
+die() { error "$*"; exit 1; }
+
+usage() {
+  cat <<'EOF'
+FLASH Intel Color Tuner — Linux Intel UHD / i915 / xe
+
+Commands:
+  install                         Install helper and enable login persistence
+  status [--backend auto|x11|kms]
+  apply  [--backend auto|x11|kms]  Apply saved settings
+  set    [options]                Change settings, apply them, and save on success
+  reset  [--backend auto|x11|kms]  Set neutral values and save them
+  autostart enable|disable         Enable/disable automatic login restore
+  uninstall                       Remove helper and autostart (keeps settings)
+  help
+
+Set options:
+  --brightness -50..50            Offset in percent (default 0)
+  --contrast 0..200               Contrast (default 100)
+  --gamma 0.10..3.00              Gamma (default 1.00)
+  --red 0..200                    Red gain percent (default 100)
+  --green 0..200                  Green gain percent (default 100)
+  --blue 0..200                   Blue gain percent (default 100)
+  --backend auto|x11|kms          Backend (default auto)
+
+Examples:
+  flash-intel-color.sh set --brightness 4 --contrast 108 --gamma 1.05
+  flash-intel-color.sh set --red 105 --green 100 --blue 94
+  flash-intel-color.sh apply
+  flash-intel-color.sh reset
+
+Backends:
+  auto / x11  X11 RandR CRTC gamma LUT. The X server sends the change to DRM/KMS.
+  kms         Direct libdrm DRM_IOCTL_MODE_SETGAMMA access. Usually requires
+              DRM-master access; a running Wayland/X11 compositor normally owns it.
+
+This controls the RGB gamma LUT. It does not expose a universal Intel-style
+hue/saturation matrix. Wayland has no compositor-independent gamma API.
+EOF
+}
+
+wait_for_package_manager() {
+  local tries=0
+  while pgrep -x apt >/dev/null 2>&1 || pgrep -x apt-get >/dev/null 2>&1 || pgrep -x dpkg >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    if (( tries >= 60 )); then
+      die "APT/dpkg is still running. Wait for it to finish, then rerun this script. Do not delete lock files."
+    fi
+    info "APT/dpkg is busy; waiting safely ($((tries * 2))/120 seconds)..."
+    sleep 2
+  done
+}
+
+install_dependencies() {
+  if pkg-config --exists xrandr libdrm 2>/dev/null && command -v cc >/dev/null 2>&1; then
+    return
+  fi
+  command -v apt-get >/dev/null 2>&1 || die "Missing build dependencies. Install build-essential, pkg-config, libx11-dev, libxrandr-dev and libdrm-dev for your distribution."
+  wait_for_package_manager
+  local -a apt_cmd=(apt-get)
+  if (( EUID != 0 )); then
+    command -v sudo >/dev/null 2>&1 || die "sudo is required to install build dependencies."
+    apt_cmd=(sudo apt-get)
+  fi
+  info "Installing compiler and XRandR/libdrm development headers..."
+  "${apt_cmd[@]}" update
+  wait_for_package_manager
+  "${apt_cmd[@]}" install -y --no-install-recommends build-essential pkg-config libx11-dev libxrandr-dev libdrm-dev
+  pkg-config --exists xrandr libdrm || die "Development packages were installed, but pkg-config cannot locate xrandr/libdrm."
+}
+
+write_helper_source() {
+  mkdir -p "$CONFIG_DIR" "$BIN_DIR"
+  cat > "$CONFIG_DIR/helper.c" <<'C_SOURCE'
+#define _POSIX_C_SOURCE 200809L
+#include <X11/Xlib.h>
+#include <X11/extensions/Xrandr.h>
+#include <xf86drm.h>
+#include <xf86drmMode.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <glob.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+struct settings {
+    double brightness;
+    double contrast;
+    double gamma;
+    double red;
+    double green;
+    double blue;
+};
+
+static int x11_error_code = 0;
+
+static int x11_error_handler(Display *display, XErrorEvent *event) {
+    (void)display;
+    x11_error_code = event->error_code;
+    return 0;
+}
+
+static double clamp01(double x) {
+    if (x < 0.0) return 0.0;
+    if (x > 1.0) return 1.0;
+    return x;
+}
+
+static int parse_double(const char *s, double *out) {
+    char *end = NULL;
+    errno = 0;
+    double v = strtod(s, &end);
+    if (errno || end == s || *end != '\0' || !isfinite(v)) return -1;
+    *out = v;
+    return 0;
+}
+
+static int parse_settings(int argc, char **argv, struct settings *s) {
+    if (argc != 6) return -1;
+    if (parse_double(argv[0], &s->brightness) ||
+        parse_double(argv[1], &s->contrast) ||
+        parse_double(argv[2], &s->gamma) ||
+        parse_double(argv[3], &s->red) ||
+        parse_double(argv[4], &s->green) ||
+        parse_double(argv[5], &s->blue)) return -1;
+
+    if (s->brightness < -50.0 || s->brightness > 50.0 ||
+        s->contrast < 0.0 || s->contrast > 200.0 ||
+        s->gamma < 0.10 || s->gamma > 3.00 ||
+        s->red < 0.0 || s->red > 200.0 ||
+        s->green < 0.0 || s->green > 200.0 ||
+        s->blue < 0.0 || s->blue > 200.0) return -1;
+    return 0;
+}
+
+static uint16_t lut_value(double x, double gain, const struct settings *s) {
+    double v = (x - 0.5) * (s->contrast / 100.0) + 0.5 + (s->brightness / 100.0);
+    v = clamp01(v);
+    v = pow(v, 1.0 / s->gamma);
+    v = clamp01(v * (gain / 100.0));
+    return (uint16_t)lrint(v * 65535.0);
+}
+
+static void fill_lut(uint16_t *r, uint16_t *g, uint16_t *b,
+                     unsigned int size, const struct settings *s) {
+    if (size < 2) return;
+    for (unsigned int i = 0; i < size; ++i) {
+        double x = (double)i / (double)(size - 1);
+        r[i] = lut_value(x, s->red, s);
+        g[i] = lut_value(x, s->green, s);
+        b[i] = lut_value(x, s->blue, s);
+    }
+}
+
+static int is_wayland_session(void) {
+    const char *type = getenv("XDG_SESSION_TYPE");
+    return (type && strcmp(type, "wayland") == 0) || getenv("WAYLAND_DISPLAY") != NULL;
+}
+
+static int x11_status(void) {
+    Display *dpy = XOpenDisplay(NULL);
+    if (!dpy) {
+        fprintf(stderr, "Cannot open the X display. Is this an X11 session?\n");
+        return 1;
+    }
+    Window root = DefaultRootWindow(dpy);
+    XRRScreenResources *res = XRRGetScreenResourcesCurrent(dpy, root);
+    if (!res) {
+        fprintf(stderr, "XRandR could not read screen resources.\n");
+        XCloseDisplay(dpy);
+        return 1;
+    }
+    int active = 0;
+    for (int i = 0; i < res->ncrtc; ++i) {
+        XRRCrtcInfo *ci = XRRGetCrtcInfo(dpy, res, res->crtcs[i]);
+        if (!ci) continue;
+        if (ci->mode != None) {
+            int size = XRRGetCrtcGammaSize(dpy, res->crtcs[i]);
+            printf("X11 CRTC %lu: active, gamma LUT size %d, outputs:",
+                   (unsigned long)res->crtcs[i], size);
+            for (int j = 0; j < ci->noutput; ++j) {
+                XRROutputInfo *oi = XRRGetOutputInfo(dpy, res, ci->outputs[j]);
+                if (oi) {
+                    printf(" %.*s", oi->nameLen, oi->name);
+                    XRRFreeOutputInfo(oi);
+                }
+            }
+            printf("\n");
+            ++active;
+        }
+        XRRFreeCrtcInfo(ci);
+    }
+    printf("Active X11 CRTCs: %d\n", active);
+    XRRFreeScreenResources(res);
+    XCloseDisplay(dpy);
+    return active ? 0 : 1;
+}
+
+static int apply_x11(const struct settings *s, int reset) {
+    (void)reset;
+    Display *dpy = XOpenDisplay(NULL);
+    if (!dpy) {
+        fprintf(stderr, "Cannot open X display. Use an X11 session or the explicit kms backend.\n");
+        return 1;
+    }
+    Window root = DefaultRootWindow(dpy);
+    XRRScreenResources *res = XRRGetScreenResourcesCurrent(dpy, root);
+    if (!res) {
+        fprintf(stderr, "XRandR could not read screen resources.\n");
+        XCloseDisplay(dpy);
+        return 1;
+    }
+
+    int applied = 0;
+    int failed = 0;
+    XErrorHandler previous_handler = XSetErrorHandler(x11_error_handler);
+    for (int i = 0; i < res->ncrtc; ++i) {
+        RRCrtc crtc_id = res->crtcs[i];
+        XRRCrtcInfo *ci = XRRGetCrtcInfo(dpy, res, crtc_id);
+        if (!ci) continue;
+        if (ci->mode == None) {
+            XRRFreeCrtcInfo(ci);
+            continue;
+        }
+        int size = XRRGetCrtcGammaSize(dpy, crtc_id);
+        if (size < 2) {
+            fprintf(stderr, "CRTC %lu has no usable gamma LUT.\n", (unsigned long)crtc_id);
+            ++failed;
+            XRRFreeCrtcInfo(ci);
+            continue;
+        }
+        XRRCrtcGamma *gamma = XRRAllocGamma(size);
+        if (!gamma) {
+            fprintf(stderr, "Could not allocate gamma LUT for CRTC %lu.\n", (unsigned long)crtc_id);
+            ++failed;
+            XRRFreeCrtcInfo(ci);
+            continue;
+        }
+        fill_lut(gamma->red, gamma->green, gamma->blue, (unsigned int)size, s);
+        x11_error_code = 0;
+        XRRSetCrtcGamma(dpy, crtc_id, gamma);
+        XSync(dpy, False);
+        XRRFreeGamma(gamma);
+        if (x11_error_code) {
+            fprintf(stderr, "X11 rejected gamma LUT for CRTC %lu (X error %d).\n",
+                    (unsigned long)crtc_id, x11_error_code);
+            ++failed;
+        } else {
+            printf("Applied gamma LUT to X11 CRTC %lu (%d entries).\n",
+                   (unsigned long)crtc_id, size);
+            ++applied;
+        }
+        XRRFreeCrtcInfo(ci);
+    }
+
+    XSetErrorHandler(previous_handler);
+    XRRFreeScreenResources(res);
+    XCloseDisplay(dpy);
+    if (!applied || failed) {
+        fprintf(stderr, "X11 result: %d applied, %d failed.\n", applied, failed);
+        return 1;
+    }
+    return 0;
+}
+
+static int intel_vendor(int card_index) {
+    char path[128];
+    char vendor[32] = {0};
+    snprintf(path, sizeof(path), "/sys/class/drm/card%d/device/vendor", card_index);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    int ok = fscanf(f, "%31s", vendor) == 1 && strcmp(vendor, "0x8086") == 0;
+    fclose(f);
+    return ok;
+}
+
+static int kms_scan_or_apply(const struct settings *s, int do_apply) {
+    glob_t matches;
+    memset(&matches, 0, sizeof(matches));
+    int gr = glob("/dev/dri/card[0-9]*", 0, NULL, &matches);
+    if (gr != 0) {
+        fprintf(stderr, "No /dev/dri/card* devices found.\n");
+        globfree(&matches);
+        return 1;
+    }
+
+    int intel_cards = 0;
+    int active = 0;
+    int applied = 0;
+    int failed = 0;
+    for (size_t i = 0; i < matches.gl_pathc; ++i) {
+        const char *base = strrchr(matches.gl_pathv[i], '/');
+        base = base ? base + 1 : matches.gl_pathv[i];
+        int card_index = -1;
+        char extra;
+        if (sscanf(base, "card%d%c", &card_index, &extra) != 1 || card_index < 0)
+            continue;
+        if (!intel_vendor(card_index)) continue;
+        ++intel_cards;
+
+        int fd = open(matches.gl_pathv[i], O_RDWR | O_CLOEXEC);
+        if (fd < 0) {
+            fprintf(stderr, "Cannot open %s: %s\n", matches.gl_pathv[i], strerror(errno));
+            ++failed;
+            continue;
+        }
+        int can_write = 1;
+        int acquired_master = 0;
+        if (do_apply && drmIsMaster(fd) != 1) {
+            if (drmSetMaster(fd) == 0) {
+                acquired_master = 1;
+            } else {
+                fprintf(stderr, "Cannot acquire DRM master on %s: %s\n",
+                        matches.gl_pathv[i], strerror(errno));
+                fprintf(stderr, "The active display server/compositor probably owns this GPU.\n");
+                ++failed;
+                can_write = 0;
+            }
+        }
+        drmModeRes *resources = drmModeGetResources(fd);
+        if (!resources) {
+            fprintf(stderr, "Cannot query %s: %s\n", matches.gl_pathv[i], strerror(errno));
+            if (acquired_master) drmDropMaster(fd);
+            close(fd);
+            ++failed;
+            continue;
+        }
+        printf("Intel DRM device: %s\n", matches.gl_pathv[i]);
+        for (int c = 0; c < resources->count_crtcs; ++c) {
+            drmModeCrtc *crtc = drmModeGetCrtc(fd, resources->crtcs[c]);
+            if (!crtc) continue;
+            if (crtc->mode_valid && crtc->gamma_size >= 2) {
+                ++active;
+                printf("  CRTC %u: active, gamma LUT size %u\n",
+                       crtc->crtc_id, crtc->gamma_size);
+                if (do_apply && can_write) {
+                    unsigned int n = crtc->gamma_size;
+                    uint16_t *r = calloc(n, sizeof(uint16_t));
+                    uint16_t *g = calloc(n, sizeof(uint16_t));
+                    uint16_t *b = calloc(n, sizeof(uint16_t));
+                    if (!r || !g || !b) {
+                        fprintf(stderr, "Out of memory allocating CRTC %u LUT.\n", crtc->crtc_id);
+                        ++failed;
+                    } else {
+                        fill_lut(r, g, b, n, s);
+                        if (drmModeCrtcSetGamma(fd, crtc->crtc_id, n, r, g, b) == 0) {
+                            printf("  Applied directly through DRM/KMS to CRTC %u.\n", crtc->crtc_id);
+                            ++applied;
+                        } else {
+                            fprintf(stderr, "  DRM/KMS write failed for CRTC %u: %s\n",
+                                    crtc->crtc_id, strerror(errno));
+                            ++failed;
+                        }
+                    }
+                    free(r); free(g); free(b);
+                }
+            }
+            drmModeFreeCrtc(crtc);
+        }
+        drmModeFreeResources(resources);
+        if (acquired_master) drmDropMaster(fd);
+        close(fd);
+    }
+    globfree(&matches);
+
+    if (!intel_cards) {
+        fprintf(stderr, "No Intel DRM card (PCI vendor 0x8086) was found.\n");
+        return 1;
+    }
+    if (!active) {
+        fprintf(stderr, "Intel DRM card found, but no active CRTC with a legacy gamma LUT was found.\n");
+        return 1;
+    }
+    if (do_apply && (failed || !applied)) {
+        fprintf(stderr, "Direct KMS result: %d applied, %d failed. A compositor may own DRM master.\n",
+                applied, failed);
+        fprintf(stderr, "On a normal desktop, use the x11 backend; direct KMS generally requires DRM-master access.\n");
+        return 1;
+    }
+    return 0;
+}
+
+static int choose_backend(const char *requested) {
+    if (strcmp(requested, "x11") == 0) return 1;
+    if (strcmp(requested, "kms") == 0) return 2;
+    if (strcmp(requested, "auto") != 0) {
+        fprintf(stderr, "Unknown backend '%s' (use auto, x11, or kms).\n", requested);
+        return -1;
+    }
+    if (is_wayland_session()) {
+        fprintf(stderr, "Wayland session detected. There is no universal compositor-independent gamma control.\n");
+        fprintf(stderr, "Use the compositor's color controls, log into X11, or use direct KMS only when no compositor owns DRM master.\n");
+        return -1;
+    }
+    if (getenv("DISPLAY") && *getenv("DISPLAY")) return 1;
+    return 2;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        fprintf(stderr, "Usage: helper status BACKEND | apply BACKEND BRIGHTNESS CONTRAST GAMMA RED GREEN BLUE | reset BACKEND\n");
+        return 2;
+    }
+    const char *command = argv[1];
+    const char *backend_name = argv[2];
+    int backend = choose_backend(backend_name);
+
+    if (strcmp(command, "status") == 0) {
+        if (backend == 1) return x11_status();
+        if (backend == 2) return kms_scan_or_apply(NULL, 0);
+        if (backend == -1 && strcmp(backend_name, "auto") == 0 && is_wayland_session())
+            return kms_scan_or_apply(NULL, 0);
+        return 2;
+    }
+
+    struct settings s = {0.0, 100.0, 1.0, 100.0, 100.0, 100.0};
+    if (strcmp(command, "apply") == 0) {
+        if (parse_settings(argc - 3, argv + 3, &s)) {
+            fprintf(stderr, "Invalid settings. Expected: BRIGHTNESS CONTRAST GAMMA RED GREEN BLUE within documented ranges.\n");
+            return 2;
+        }
+    } else if (strcmp(command, "reset") != 0) {
+        fprintf(stderr, "Unknown helper command '%s'.\n", command);
+        return 2;
+    }
+
+    if (backend == -1) return 2;
+    if (backend == 1) return apply_x11(&s, strcmp(command, "reset") == 0);
+    if (backend == 2) return kms_scan_or_apply(&s, 1);
+    return 2;
+}
+C_SOURCE
+}
+
+build_helper() {
+  install_dependencies
+  write_helper_source
+  local tmpbin
+  tmpbin="$(mktemp "$BIN_DIR/.${APP}-helper.XXXXXX")"
+  info "Compiling X11 RandR and direct DRM/KMS helper..."
+  # shellcheck disable=SC2046
+  if ! cc -O2 -Wall -Wextra -Wpedantic \
+      $(pkg-config --cflags xrandr libdrm) \
+      "$CONFIG_DIR/helper.c" -o "$tmpbin" \
+      $(pkg-config --libs xrandr libdrm) -lm; then
+    rm -f "$tmpbin"
+    die "Compilation failed. Check the development package installation and compiler output."
+  fi
+  chmod 0755 "$tmpbin"
+  mv -f "$tmpbin" "$HELPER"
+  info "Helper compiled: $HELPER"
+}
+
+ensure_helper() {
+  [[ -x "$HELPER" ]] || build_helper
+}
+
+load_config() {
+  BRIGHTNESS=0; CONTRAST=100; GAMMA=1.00; RED=100; GREEN=100; BLUE=100
+  [[ -f "$CONFIG_FILE" ]] || return 0
+  local key value
+  while IFS='=' read -r key value; do
+    case "$key" in
+      BRIGHTNESS) BRIGHTNESS="$value" ;;
+      CONTRAST) CONTRAST="$value" ;;
+      GAMMA) GAMMA="$value" ;;
+      RED) RED="$value" ;;
+      GREEN) GREEN="$value" ;;
+      BLUE) BLUE="$value" ;;
+    esac
+  done < "$CONFIG_FILE"
+}
+
+save_config() {
+  mkdir -p "$CONFIG_DIR"
+  umask 077
+  cat > "$CONFIG_FILE" <<EOF
+BRIGHTNESS=$BRIGHTNESS
+CONTRAST=$CONTRAST
+GAMMA=$GAMMA
+RED=$RED
+GREEN=$GREEN
+BLUE=$BLUE
+EOF
+  chmod 0600 "$CONFIG_FILE"
+}
+
+apply_current() {
+  ensure_helper
+  if (( QUIET )); then
+    "$HELPER" apply "$BACKEND" "$BRIGHTNESS" "$CONTRAST" "$GAMMA" "$RED" "$GREEN" "$BLUE" >/dev/null 2>&1
+  else
+    "$HELPER" apply "$BACKEND" "$BRIGHTNESS" "$CONTRAST" "$GAMMA" "$RED" "$GREEN" "$BLUE"
+  fi
+}
+
+write_autostart() {
+  mkdir -p "$AUTOSTART_DIR" "$BIN_DIR"
+  cat > "$AUTOSTART_WRAPPER" <<EOF
+#!/usr/bin/env sh
+sleep 4
+exec "$INSTALLED_SCRIPT" apply --backend auto --quiet
+EOF
+  chmod 0755 "$AUTOSTART_WRAPPER"
+  # Desktop Exec quoting: the wrapper path is quoted to support spaces in HOME.
+  cat > "$AUTOSTART_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=FLASH Intel Color Restore
+Comment=Restore saved Intel display gamma settings at login
+Exec="$AUTOSTART_WRAPPER"
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
+EOF
+  chmod 0644 "$AUTOSTART_FILE"
+  info "Login auto-restore enabled (X11 sessions only)."
+}
+
+parse_common_backend() {
+  while (($#)); do
+    case "$1" in
+      --backend)
+        (($# >= 2)) || die "--backend requires auto, x11, or kms."
+        BACKEND="$2"; shift 2 ;;
+      --quiet) QUIET=1; shift ;;
+      *) die "Unknown option: $1" ;;
+    esac
+  done
+  [[ "$BACKEND" == auto || "$BACKEND" == x11 || "$BACKEND" == kms ]] || die "Backend must be auto, x11, or kms."
+}
+
+main() {
+  local command="${1:-help}"
+  [[ $# -eq 0 ]] || shift
+  case "$command" in
+    help|-h|--help)
+      usage ;;
+
+    install)
+      build_helper
+      if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
+      if [[ -f "$0" && "$0" != "$INSTALLED_SCRIPT" ]]; then
+        install -m 0755 "$(readlink -f "$0")" "$INSTALLED_SCRIPT"
+      elif [[ "$0" == "$INSTALLED_SCRIPT" ]]; then
+        chmod 0755 "$INSTALLED_SCRIPT"
+      else
+        warn "Could not copy the running script. Copy this file to $INSTALLED_SCRIPT manually to enable login persistence."
+      fi
+      if [[ -f "$INSTALLED_SCRIPT" ]]; then write_autostart; fi
+      info "Installation complete. Run: $INSTALLED_SCRIPT set --brightness 4 --contrast 108"
+      ;;
+
+    status)
+      parse_common_backend "$@"
+      ensure_helper
+      "$HELPER" status "$BACKEND" ;;
+
+    apply)
+      parse_common_backend "$@"
+      load_config
+      apply_current
+      (( QUIET )) || info "Saved color settings applied."
+      ;;
+
+    set)
+      load_config
+      while (($#)); do
+        case "$1" in
+          --brightness) (($# >= 2)) || die "--brightness requires a value."; BRIGHTNESS="$2"; shift 2 ;;
+          --contrast) (($# >= 2)) || die "--contrast requires a value."; CONTRAST="$2"; shift 2 ;;
+          --gamma) (($# >= 2)) || die "--gamma requires a value."; GAMMA="$2"; shift 2 ;;
+          --red) (($# >= 2)) || die "--red requires a value."; RED="$2"; shift 2 ;;
+          --green) (($# >= 2)) || die "--green requires a value."; GREEN="$2"; shift 2 ;;
+          --blue) (($# >= 2)) || die "--blue requires a value."; BLUE="$2"; shift 2 ;;
+          --backend) (($# >= 2)) || die "--backend requires a value."; BACKEND="$2"; shift 2 ;;
+          *) die "Unknown set option: $1" ;;
+        esac
+      done
+      [[ "$BACKEND" == auto || "$BACKEND" == x11 || "$BACKEND" == kms ]] || die "Backend must be auto, x11, or kms."
+      apply_current
+      save_config
+      info "Settings applied and saved to $CONFIG_FILE"
+      ;;
+
+    reset)
+      parse_common_backend "$@"
+      BRIGHTNESS=0; CONTRAST=100; GAMMA=1.00; RED=100; GREEN=100; BLUE=100
+      apply_current
+      save_config
+      info "Neutral gamma settings applied and saved."
+      ;;
+
+    autostart)
+      local action="${1:-}"
+      case "$action" in
+        enable)
+          [[ -x "$INSTALLED_SCRIPT" ]] || die "Run '$0 install' first so the script is installed in $BIN_DIR."
+          write_autostart ;;
+        disable)
+          rm -f "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
+          info "Login auto-restore disabled." ;;
+        *) die "Usage: $0 autostart enable|disable" ;;
+      esac
+      ;;
+
+    uninstall)
+      rm -f "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT"
+      info "Removed helper and autostart. Saved settings remain at $CONFIG_FILE."
+      ;;
+
+    *)
+      usage
+      die "Unknown command: $command" ;;
+  esac
+}
+
+main "$@"
