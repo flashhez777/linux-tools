@@ -34,6 +34,19 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("'source=dhcp'", self.engine)
         self.assertIn("-AddressFamily IPv4 -Dhcp Enabled", self.engine)
 
+    def test_ipv6_binding_lookup_uses_exact_interface_description(self):
+        self.assertIn("Get-NetAdapterBinding -InterfaceDescription $Adapter.InterfaceDescription", self.engine)
+        self.assertIn("Enable-NetAdapterBinding -InterfaceDescription $Adapter.InterfaceDescription", self.engine)
+        self.assertNotIn("Get-NetAdapterBinding -Name $adapterName", self.engine)
+        self.assertNotIn("Enable-NetAdapterBinding -Name $adapterName", self.engine)
+
+    def test_ipv4_dhcp_configuration_is_idempotent_when_already_enabled(self):
+        self.assertIn("$ipv4Before = Get-NetIPInterface", self.engine)
+        self.assertIn("if ([string]$ipv4Before.Dhcp -ne 'Enabled')", self.engine)
+        self.assertIn("already has IPv4 DHCP enabled", self.engine)
+        self.assertIn("'name=' + $interfaceIndex", self.engine)
+        self.assertNotIn("$netshName = 'name=\"" + "' + $adapterName", self.engine)
+
     def test_ipv6_dhcpv6_and_router_advertisements_are_enabled(self):
         self.assertIn("-AddressFamily IPv6 -Dhcp Enabled -RouterDiscovery Enabled", self.engine)
         self.assertIn("SLAAC/default route", self.engine)
