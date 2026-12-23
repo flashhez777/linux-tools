@@ -73,8 +73,10 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
 | <code>flash-performance-tuner.py</code> | Adaptive CPUFreq governor/EPP tuning, thermal safeguards, RAM-aware thread limits, and GPU VRAM telemetry | Available |
 | <code>flash-performance-tuner-install.sh</code> | Installs, enables, and removes the adaptive performance systemd service | Available |
+| <code>flash-performance-suite-install.sh</code> | Hardware-aware unified installer for FLASH CPU/swap tuning, Intel Control Center and supported ThinkPad/TLP power features | Available |
 | <code>systemd/flash-performance-tuner.service</code> | Boot-enabled system service for adaptive CPU and resource tuning | Available |
-| <code>tests/test_flash_performance_tuner.py</code> | CPU governor selection, thermal policy, CPU-list parsing, EPP and RAM concurrency tests | Available |
+| <code>tests/test_flash_performance_tuner.py</code> | CPU governor selection, external power-manager detection, swap policy, restoration, EPP and RAM concurrency tests | Available |
+| <code>tests/test_flash_performance_suite_installer.py</code> | Unified suite installer detection, dependency staging and hardware-gating regression tests | Available |
 | <code>flash-laptop-speaker-clarity.json</code> | SHA-256-verified 10-band EasyEffects output EQ preset | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
 | <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
@@ -592,6 +594,40 @@ After installation, run `nethunter-adb`. Use `nethunter-adb check` to verify roo
 
 The previous [NetHunter Rootless SSH Bridge](NETHUNTER-PC-BRIDGE.md) is retained as `flash-nethunter-rootless-ssh-legacy.sh` for Termux-based Rootless installations. It uses SSH and is not required by the Direct ADB method. The former `flash-nethunter-pc-bridge.sh` entry point now redirects to Direct ADB.
 
+## FLASH Unified Performance Suite
+
+Use the suite installer to set up the repository's related CPU and platform power components in one hardware-aware run. Run it as your normal desktop user (not with `sudo`):
+
+```bash
+tmp="$(mktemp)" &&
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-suite-install.sh -o "$tmp" &&
+bash -n "$tmp" &&
+bash "$tmp"
+result=$?
+rm -f -- "$tmp"
+exit "$result"
+```
+
+The installer stages and validates the component installers before changing the system, asks for administrator authorization once, and then performs these steps:
+
+- Always installs the FLASH Adaptive Performance Tuner systemd service for CPU governor/EPP policy, CPU/RAM-aware thread hints, GPU-memory telemetry and adaptive swap.
+- Detects Intel display controllers by PCI vendor and device class. On Intel graphics systems, it runs the existing FLASH Intel Control Center installer as the desktop user. That installer resolves and installs its full feature dependencies (X11/DRM build tools, Python Tk, Intel graphics/VA-API/Vulkan diagnostics, MangoHud, MPV, DDC/CI, ICC and related tools), compiles its helper, and installs the protected kernel backend and desktop shortcuts.
+- Detects Lenovo/IBM ThinkPad models and checks for both native battery charge-threshold controls. Only when both controls exist and no competing power manager is active does it install the repository's TLP-based ThinkPad manager. This component configures the repository's 85% charge-resume / 88% stop policy and enables TLP boot and suspend/resume handling. It is not installed on other laptops.
+
+**CPU policy ownership:** FLASH writes CPUFreq governor/EPP controls only when no external CPU power manager owns them. It uses `powerprofilesctl` when Power Profiles Daemon is active and defers to active TLP, `auto-cpufreq`, `tuned`, Intel LPMD, Laptop Mode or System76 Power services instead of competing with them. The service continues RAM/thread recommendations, swap management and telemetry where supported. The suite does not disable or remove existing power managers.
+
+The ThinkPad battery manager is deliberately hardware-gated because its 85% / 88% charge thresholds change battery charging policy. The installer will report when this feature is skipped due to unsupported hardware or a competing power manager. A later component failure can leave earlier successfully installed components in place; rerunning the suite installer is safe and completes missing setup.
+
+Check the final state:
+
+```bash
+sudo flash-performance-tuner status
+sudo systemctl status flash-performance-tuner
+sudo journalctl -u flash-performance-tuner -f
+```
+
+---
+
 ## FLASH Adaptive Performance Tuner
 
 The FLASH Adaptive Performance Tuner is a systemd-managed service for Kali Linux laptops and desktops. It polls hardware state every 15 seconds and adjusts only interfaces exposed by the active Linux CPU driver.
@@ -605,7 +641,7 @@ The FLASH Adaptive Performance Tuner is a systemd-managed service for Kali Linux
 - Adaptive `vm.swappiness` tuning based on available RAM, active swap type and thermal state. zram can use a higher target; disk-backed swap stays more conservative. With no active swap, FLASH leaves swappiness unchanged.
 - Swap telemetry (total/used/free, active devices and zram compression metadata) in the status report.
 
-**Safety boundaries:** The service does not overclock, raise voltage, force CPU frequency limits, disable thermal controls, allocate VRAM, or set GPU clocks. It does not run `swapon`, `swapoff`, create/resize/delete swap devices, edit `/etc/fstab`, or write permanent `sysctl.d` configuration. It changes only the live `/proc/sys/vm/swappiness` control when an active swap device exists; the original value is saved and restored on a normal service stop. A reboot starts with the system's normal boot configuration and FLASH reapplies its runtime policy. It does not compete with an active TLP service. When `power-profiles-daemon` is active, it uses `powerprofilesctl` instead of writing CPUFreq settings directly. Unsupported governor/EPP controls are left untouched. Original CPU policy or power profile is restored on a normal service stop.
+**Safety boundaries:** The service does not overclock, raise voltage, force CPU frequency limits, disable thermal controls, allocate VRAM, or set GPU clocks. It does not run `swapon`, `swapoff`, create/resize/delete swap devices, edit `/etc/fstab`, or write permanent `sysctl.d` configuration. It changes only the live `/proc/sys/vm/swappiness` control when an active swap device exists; the original value is saved and restored on a normal service stop. A reboot starts with the system's normal boot configuration and FLASH reapplies its runtime policy. It does not compete with active external power managers (TLP, Power Profiles Daemon, auto-cpufreq, tuned, Intel LPMD, Laptop Mode or System76 Power). When `power-profiles-daemon` is active, it uses `powerprofilesctl`; with other managers it defers CPUFreq writes. Unsupported governor/EPP controls are left untouched. Original CPU policy or power profile is restored on a normal service stop.
 
 Install and enable the service:
 
