@@ -48,6 +48,34 @@ class MrRobotKaliInstallerTests(unittest.TestCase):
         self.assertIn('if [[ $# -gt 0 && "$1" != --* ]]; then', self.source)
         self.assertIn("--wallpaper", self.source)
 
+    def test_xfce_installer_supports_kali_undercover(self):
+        self.assertIn("install_xfce_mode()", self.source)
+        self.assertIn("detect_undercover_mode()", self.source)
+        self.assertIn("kali-undercover", self.source)
+        self.assertIn("xfce4-terminal", self.source)
+        self.assertIn("Windows 10 Undercover theme detected.", self.source)
+
+    def test_undercover_mode_preserves_windows_desktop_configuration(self):
+        appearance = self.source.split("apply_xfce_appearance() {", 1)[1].split("\\n}\\n", 1)[0]
+        self.assertIn('if [[ "${UNDERCOVER_ACTIVE:-0}" == "1" ]]; then', appearance)
+        undercover_branch = appearance.split('if [[ "${UNDERCOVER_ACTIVE:-0}" == "1" ]]; then', 1)[1].split("return 0", 1)[0]
+        self.assertNotIn("set_xfconf_value", undercover_branch)
+        self.assertIn("Preserving Undercover GTK theme", undercover_branch)
+
+    def test_xfce_path_does_not_install_mate_or_change_default_session(self):
+        xfce = self.source.split("install_xfce_mode() {", 1)[1].split("\\n}\\n\\ninstall_mode", 1)[0]
+        self.assertIn('is_kali || fail "This installer is for an existing Kali Linux system."', xfce)
+        self.assertNotIn("kali-desktop-mate", xfce)
+        self.assertNotIn("update-alternatives --set", xfce)
+
+    def test_xfce_terminal_profile_and_restore_point(self):
+        self.assertIn('"FontName": "Hack Regular 12"', self.source)
+        self.assertIn('"ColorForeground": "#AAAAAA"', self.source)
+        self.assertIn('"ColorBackground": "#000000"', self.source)
+        self.assertIn('"ScrollingBar": "TERMINAL_SCROLLBAR_NONE"', self.source)
+        self.assertIn(".xfce-baseline-captured", self.source)
+        self.assertIn("Restored saved Xfce appearance and XFCE Terminal configuration.", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()
