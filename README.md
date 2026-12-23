@@ -153,6 +153,8 @@ sudo tlp-stat -s
 
 TLP's service is a boot/shutdown unit, not a daemon that stays running. TLP's systemd sleep hook handles suspend/resume; use `sudo tlp start` to apply a configuration change immediately.
 
+Before using APT, the installer waits for active dpkg/APT lock holders (including the frontend, dpkg database, package lists, and download cache) for up to **15 minutes**, polling every five seconds and displaying the holding PID where available. Package installation also uses APT's native `DPkg::Lock::Timeout` as a second safeguard. It never removes lock files or terminates another package manager. If the timeout expires, it exits with the lock owner paths so the other operation can finish before retrying.
+
 **Hardware note:** the 88% limit requires firmware and a Linux kernel driver that expose writable `charge_control_start_threshold` and `charge_control_end_threshold` attributes. Unsupported hardware is reported rather than silently treated as configured. A battery already above 88% will not be discharged by the threshold.
 
 

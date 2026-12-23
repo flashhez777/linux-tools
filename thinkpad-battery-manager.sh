@@ -9,6 +9,8 @@ readonly REPOSITORY_URL="https://raw.githubusercontent.com/flashhez777/linux-too
 readonly START_THRESHOLD=85
 readonly STOP_THRESHOLD=88
 readonly TLP_CONFIG="/etc/tlp.conf"
+readonly APT_LOCK_TIMEOUT=900
+readonly APT_LOCK_POLL_INTERVAL=5
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -41,6 +43,52 @@ fetch_file() {
     else
         fail "Neither curl nor wget is installed. Install one and run this installer again."
     fi
+}
+
+# Wait for active APT/dpkg operations. Never delete lock files or terminate
+# package-manager processes: the owner releases the advisory lock when finished.
+wait_for_apt_locks() {
+    local context="${1:-package operation}"
+    local elapsed=0
+    local lock_file holders
+    local -a lock_files=(
+        /var/lib/dpkg/lock-frontend
+        /var/lib/dpkg/lock
+        /var/lib/apt/lists/lock
+        /var/cache/apt/archives/lock
+    )
+    local -a busy_locks=()
+
+    if ! command -v fuser >/dev/null 2>&1; then
+        warn "fuser is unavailable; cannot pre-check lock holders. The dpkg install command will use APT's native lock timeout."
+        return 0
+    fi
+
+    while true; do
+        busy_locks=()
+        for lock_file in "${lock_files[@]}"; do
+            [[ -e "$lock_file" ]] || continue
+            if fuser -s "$lock_file" >/dev/null 2>&1; then
+                holders="$(fuser "$lock_file" 2>/dev/null | tr '\n' ' ' || true)"
+                busy_locks+=("$lock_file (PID: ${holders:-unknown})")
+            fi
+        done
+
+        if ((${#busy_locks[@]} == 0)); then
+            if ((elapsed > 0)); then
+                log "Package-manager lock(s) released; continuing $context."
+            fi
+            return 0
+        fi
+
+        if ((elapsed >= APT_LOCK_TIMEOUT)); then
+            fail "Timed out waiting for APT locks after ${APT_LOCK_TIMEOUT}s during $context. Still in use: ${busy_locks[*]}. Let the other APT process finish, then rerun the installer."
+        fi
+
+        log "Waiting for another package manager to finish (${elapsed}/${APT_LOCK_TIMEOUT}s): ${busy_locks[*]}"
+        sleep "$APT_LOCK_POLL_INTERVAL"
+        elapsed=$((elapsed + APT_LOCK_POLL_INTERVAL))
+    done
 }
 
 # Every normal invocation refreshes itself from the repository before elevation.
@@ -102,10 +150,14 @@ if [[ "$SYSTEM_VENDOR" != *Lenovo* && "$SYSTEM_VENDOR" != *IBM* ]]; then
 fi
 
 log "Refreshing APT package metadata..."
+wait_for_apt_locks "APT metadata refresh"
 apt-get update
 
 log "Installing TLP laptop power management..."
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tlp
+wait_for_apt_locks "TLP installation"
+DEBIAN_FRONTEND=noninteractive apt-get \
+    -o "DPkg::Lock::Timeout=${APT_LOCK_TIMEOUT}" \
+    install -y --no-install-recommends tlp
 
 log "Loading the ThinkPad ACPI driver..."
 if ! modprobe thinkpad_acpi; then

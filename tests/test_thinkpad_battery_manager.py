@@ -76,6 +76,28 @@ class ThinkPadBatteryManagerTests(unittest.TestCase):
         self.assertIn("TLP suspend/resume automation detected", self.source)
         self.assertIn("tlp start", self.source)
 
+    def test_waits_for_active_package_manager_locks(self):
+        self.assertIn("wait_for_apt_locks()", self.source)
+        self.assertIn("/var/lib/dpkg/lock-frontend", self.source)
+        self.assertIn("/var/lib/dpkg/lock", self.source)
+        self.assertIn("/var/lib/apt/lists/lock", self.source)
+        self.assertIn("/var/cache/apt/archives/lock", self.source)
+        self.assertIn("fuser -s", self.source)
+
+    def test_apt_lock_wait_has_a_bounded_timeout(self):
+        self.assertIn("APT_LOCK_TIMEOUT=900", self.source)
+        self.assertIn("APT_LOCK_POLL_INTERVAL=5", self.source)
+        self.assertIn("Timed out waiting for APT locks", self.source)
+
+    def test_dpkg_install_uses_native_lock_timeout(self):
+        self.assertIn("DPkg::Lock::Timeout=", self.source)
+
+    def test_never_deletes_lock_files_or_kills_package_manager(self):
+        self.assertNotIn("rm -f /var/lib/dpkg/lock", self.source)
+        self.assertNotIn("rm -f /var/lib/dpkg/lock-frontend", self.source)
+        self.assertNotIn("kill -9", self.source)
+        self.assertNotIn("pkill -9", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()
