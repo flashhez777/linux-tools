@@ -1,0 +1,517 @@
+#!/usr/bin/env bash
+# FLASH Mr. Robot Desktop setup for an existing Kali Linux installation.
+# Installs MATE only when it is missing; never installs/reinstalls Kali Linux,
+# removes another desktop environment, or runs a full system upgrade.
+
+set -Eeuo pipefail
+
+SCRIPT_NAME="FLASH Mr. Robot Desktop"
+STATE_DIR="${HOME}/.local/share/flash-mrrobot-kali"
+BACKUP_DIR="${STATE_DIR}/original-state"
+WALLPAPER_PAGE="https://www.wallpapertip.com/wpic/bJmxhh_mr-robot-elliot-pc/"
+ICON_PAGE="https://www.mate-look.org/p/1012151"
+DARK_THEME_URL="https://github.com/B00merang-Project/B00merang-Themes/releases/download/4.0/B00merang.Dark.v4.zip"
+
+log()  { printf '[INFO] %s\n' "$*" >&2; }
+warn() { printf '[WARN] %s\n' "$*" >&2; }
+fail() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<'USAGE'
+FLASH Mr. Robot Desktop — existing Kali Linux installation
+
+Usage:
+  ./flash-mrrobot-kali.sh [install] [--wallpaper /path/to/image]
+  ./flash-mrrobot-kali.sh restore
+  ./flash-mrrobot-kali.sh help
+
+Install automatically:
+  - Detects Kali Linux and the current desktop session.
+  - Installs MATE only when mate-session is missing; it does NOT install Kali.
+  - Installs Hack font, MATE themes/icons, and required download utilities.
+  - Downloads and installs the B00merang Dark GTK theme.
+  - Attempts to download the original Elliot wallpaper and RaveH2O icon pack.
+  - Applies Dust Blue window borders when available.
+  - Sets MATE Terminal to Hack Regular 12, #AAAAAA text/palette, black
+    background, and hidden scrollbar.
+  - Creates Desktop/payloads and Desktop/wordlists without deleting contents.
+  - Enables Caja's Computer desktop icon and selects MATE as x-session-manager.
+
+Restore:
+  Restores the user's saved MATE dconf settings and previous
+  x-session-manager alternative. It does not uninstall packages or delete
+  downloaded assets and desktop folders.
+
+Run from a terminal inside your logged-in Kali desktop session as your normal
+user. Do NOT run the script with sudo; it will request sudo when needed.
+USAGE
+}
+
+require_command() {
+  command -v "$1" >/dev/null 2>&1 || fail "Required command not found: $1"
+}
+
+is_kali() {
+  [[ -f /etc/os-release ]] || return 1
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  [[ "${ID:-}" == "kali" || " ${ID_LIKE:-} " == *" kali "* ]]
+}
+
+is_image_file() {
+  python3 - "$1" <<'PY'
+import sys
+try:
+    with open(sys.argv[1], 'rb') as f:
+        h = f.read(16)
+except OSError:
+    raise SystemExit(1)
+ok = (h.startswith(b'\x89PNG\r\n\x1a\n') or h.startswith(b'\xff\xd8\xff')
+      or (h.startswith(b'RIFF') and h[8:12] == b'WEBP')
+      or h.startswith((b'GIF87a', b'GIF89a')))
+raise SystemExit(0 if ok else 1)
+PY
+}
+
+capture_baseline() {
+  mkdir -p "$STATE_DIR"
+  if [[ -f "${BACKUP_DIR}/.baseline-captured" ]]; then
+    log "Original restore point already exists; preserving it."
+    return
+  fi
+
+  mkdir -p "$BACKUP_DIR"
+  dconf dump /org/mate/ > "${BACKUP_DIR}/mate.dconf" 2>/dev/null || : > "${BACKUP_DIR}/mate.dconf"
+  update-alternatives --query x-session-manager 2>/dev/null \
+    | sed -n 's/^Value: //p' > "${BACKUP_DIR}/x-session-manager.value" || : > "${BACKUP_DIR}/x-session-manager.value"
+  date --iso-8601=seconds > "${BACKUP_DIR}/captured-at.txt" 2>/dev/null || date > "${BACKUP_DIR}/captured-at.txt"
+  touch "${BACKUP_DIR}/.baseline-captured"
+  log "Saved original MATE settings and session-manager selection."
+}
+
+fetch_wallpaper_from_post() {
+  local page_file image_url ext dest_dir dest_file
+  page_file="$(mktemp)"
+  if ! curl --fail --location --silent --show-error --max-time 30 \
+      --user-agent 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36' \
+      "$WALLPAPER_PAGE" -o "$page_file"; then
+    rm -f "$page_file"
+    warn "The old wallpaper page could not be reached. A black background will be used."
+    return 1
+  fi
+
+  image_url="$(python3 - "$page_file" <<'PY'
+from html.parser import HTMLParser
+import sys
+class P(HTMLParser):
+    def __init__(self): super().__init__(); self.urls=[]
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() != 'meta': return
+        a={k.lower():v for k,v in attrs}
+        key=(a.get('property') or a.get('name') or '').lower()
+        if key in ('og:image','twitter:image','twitter:image:src') and a.get('content'):
+            self.urls.append(a['content'].strip())
+p=P()
+try:
+    with open(sys.argv[1], encoding='utf-8', errors='replace') as f: p.feed(f.read())
+except OSError: pass
+for u in p.urls:
+    if u.startswith(('https://','http://')):
+        print(u); break
+PY
+)"
+  rm -f "$page_file"
+
+  [[ -n "$image_url" ]] || { warn "Wallpaper page did not expose a usable image URL."; return 1; }
+  ext="${image_url%%\?*}"
+  ext="${ext##*.}"
+  ext="$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')"
+  case "$ext" in jpg|jpeg|png|webp|gif) ;; *) ext="jpg" ;; esac
+
+  dest_dir="${HOME}/Pictures/Wallpapers"
+  mkdir -p "$dest_dir"
+  dest_file="${dest_dir}/elliot-mr-robot.${ext}"
+  if ! curl --fail --location --silent --show-error --max-time 45 \
+      --user-agent 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36' \
+      "$image_url" -o "${dest_file}.part"; then
+    rm -f "${dest_file}.part"
+    warn "Wallpaper image download failed."
+    return 1
+  fi
+  if ! is_image_file "${dest_file}.part"; then
+    rm -f "${dest_file}.part"
+    warn "Wallpaper endpoint returned a non-image file."
+    return 1
+  fi
+  mv -f "${dest_file}.part" "$dest_file"
+  printf '%s\n' "$dest_file"
+}
+
+install_dark_theme() {
+  local tmp archive theme_root
+  tmp="$(mktemp -d)"
+  archive="${tmp}/b00merang-dark.zip"
+  log "Downloading B00merang Dark GTK theme..."
+  if ! curl --fail --location --silent --show-error --retry 2 --max-time 90 \
+      "$DARK_THEME_URL" -o "$archive"; then
+    rm -rf "$tmp"
+    warn "B00merang Dark download failed; MATE's built-in dark theme will be used if available."
+    return 1
+  fi
+  if ! unzip -tq "$archive" >/dev/null 2>&1; then
+    rm -rf "$tmp"
+    warn "B00merang Dark archive failed validation."
+    return 1
+  fi
+  mkdir -p "${HOME}/.themes"
+  if ! unzip -qq "$archive" -d "${tmp}/unpacked"; then
+    rm -rf "$tmp"
+    warn "Could not extract B00merang Dark."
+    return 1
+  fi
+  theme_root="$(find "${tmp}/unpacked" -type f -name index.theme -printf '%h\n' 2>/dev/null | while IFS= read -r d; do
+      if [[ -d "$d/gtk-2.0" || -d "$d/gtk-3.0" ]]; then printf '%s\n' "$d"; break; fi
+    done)"
+  if [[ -z "$theme_root" ]]; then
+    rm -rf "$tmp"
+    warn "B00merang archive did not contain a recognizable GTK theme directory."
+    return 1
+  fi
+  if [[ -f "${HOME}/.themes/B00merang Dark/index.theme" ]]; then
+    rm -rf "$tmp"
+    log "B00merang Dark already exists; preserving the existing theme directory."
+    return 0
+  fi
+  mkdir -p "${HOME}/.themes/B00merang Dark"
+  cp -a "$theme_root/." "${HOME}/.themes/B00merang Dark/"
+  rm -rf "$tmp"
+  log "Installed B00merang Dark in ~/.themes/B00merang Dark."
+}
+
+install_ocs_icon_pack() {
+  # The original Pling/MATE-Look page is dynamic. Try archive links exposed in
+  # its HTML; if it no longer exposes a direct archive, use the packaged MATE
+  # icon set instead of guessing at a third-party file URL.
+  local page_file links_file url tmp archive installed=1
+  page_file="$(mktemp)"
+  links_file="$(mktemp)"
+  tmp="$(mktemp -d)"
+  for page in "$ICON_PAGE" "https://www.pling.com/p/1012151"; do
+    if curl --fail --location --silent --show-error --max-time 25 \
+        --user-agent 'Mozilla/5.0' "$page" -o "$page_file"; then
+      break
+    fi
+  done
+
+  if [[ -s "$page_file" ]]; then
+    python3 - "$page_file" > "$links_file" <<'PY'
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlparse
+import sys
+base='https://www.mate-look.org/p/1012151'
+allowed=('mate-look.org','opendesktop.org','pling.com')
+class P(HTMLParser):
+    def __init__(self): super().__init__(); self.links=[]
+    def handle_starttag(self, tag, attrs):
+        if tag.lower()!='a': return
+        a=dict(attrs); href=a.get('href','').strip()
+        text=(a.get('aria-label','')+' '+a.get('title','')).lower()
+        if not href: return
+        full=urljoin(base,href); p=urlparse(full)
+        path=p.path.lower()
+        if any(x in path for x in ('download','file')) or path.endswith(('.zip','.tar.gz','.tgz','.tar.xz')) or 'download' in text:
+            if p.scheme=='https' and any(p.hostname==d or (p.hostname or '').endswith('.'+d) for d in allowed):
+                self.links.append(full)
+p=P()
+try:
+    with open(sys.argv[1], encoding='utf-8', errors='replace') as f: p.feed(f.read())
+except OSError: pass
+for u in dict.fromkeys(p.links): print(u)
+PY
+  fi
+
+  while IFS= read -r url; do
+    [[ -n "$url" ]] || continue
+    archive="${tmp}/icon-pack"
+    if ! curl --fail --location --silent --show-error --max-time 60 "$url" -o "$archive"; then
+      rm -f "$archive"
+      continue
+    fi
+    mkdir -p "${tmp}/unpacked"
+    if unzip -tq "$archive" >/dev/null 2>&1; then
+      unzip -qq "$archive" -d "${tmp}/unpacked" || { rm -f "$archive"; continue; }
+    elif tar -tf "$archive" >/dev/null 2>&1; then
+      tar --extract --file "$archive" --directory "${tmp}/unpacked" \
+        --no-same-owner --no-same-permissions || { rm -f "$archive"; continue; }
+    else
+      rm -f "$archive"
+      continue
+    fi
+    local root
+    root="$(find "${tmp}/unpacked" -type f -name index.theme -printf '%h\n' 2>/dev/null | head -n1)"
+    if [[ -n "$root" ]]; then
+      mkdir -p "${HOME}/.icons"
+      local name
+      name="$(basename "$root")"
+      [[ "$name" != "." ]] || name="RaveH2O"
+      if [[ -e "${HOME}/.icons/${name}" ]]; then
+        warn "Icon directory ~/.icons/${name} already exists; preserving it."
+        break
+      fi
+      cp -a "$root" "${HOME}/.icons/${name}"
+      log "Installed the icon archive exposed by the original icon-pack page."
+      installed=0
+      break
+    fi
+    rm -f "$archive"
+  done < "$links_file"
+
+  rm -rf "$tmp"
+  rm -f "$page_file" "$links_file"
+  if (( installed != 0 )); then
+    warn "The old RaveH2O page did not expose a usable direct archive. The packaged MATE icon theme will be used."
+    return 1
+  fi
+  return 0
+}
+
+set_gsetting() {
+  local schema="$1" key="$2" value="$3"
+  if gsettings list-schemas | grep -Fxq "$schema" && \
+     gsettings list-keys "$schema" 2>/dev/null | grep -Fxq "$key"; then
+    if gsettings set "$schema" "$key" "$value" 2>/dev/null; then
+      log "Set ${schema}.${key}"
+    else
+      warn "Could not set ${schema}.${key}; leaving it unchanged."
+    fi
+  else
+    warn "Setting not available: ${schema}.${key}"
+  fi
+}
+
+apply_terminal_profile() {
+  local profile_id profile_schema palette pair key value
+  if ! gsettings list-schemas | grep -Fxq 'org.mate.Terminal.ProfilesList'; then
+    warn "MATE Terminal schema unavailable; terminal styling was skipped."
+    return
+  fi
+  profile_id="$(gsettings get org.mate.Terminal.ProfilesList default-profile 2>/dev/null | tr -d "'" || true)"
+  [[ -n "$profile_id" && "$profile_id" != "@as" ]] || profile_id="default"
+  profile_schema="org.mate.terminal.profile:/org/mate/terminal/profiles/${profile_id}/"
+  if ! gsettings list-keys "$profile_schema" >/dev/null 2>&1; then
+    profile_id="default"
+    profile_schema="org.mate.terminal.profile:/org/mate/terminal/profiles/default/"
+  fi
+  if ! gsettings list-keys "$profile_schema" >/dev/null 2>&1; then
+    warn "Could not locate the default MATE Terminal profile."
+    return
+  fi
+
+  palette="['#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA', '#AAAAAA']"
+  while IFS='|' read -r key value; do
+    [[ -n "$key" ]] || continue
+    if gsettings list-keys "$profile_schema" 2>/dev/null | grep -Fxq "$key"; then
+      gsettings set "$profile_schema" "$key" "$value" 2>/dev/null || warn "Could not set MATE Terminal key: $key"
+    fi
+  done <<'VALUES'
+font|'Hack 12'
+use-system-font|false
+use-theme-colors|false
+foreground-color|'#AAAAAA'
+background-color|'#000000'
+bold-color|'#AAAAAA'
+bold-color-same-as-fg|true
+scrollbar-position|hidden
+VALUES
+
+  if gsettings list-keys "$profile_schema" 2>/dev/null | grep -Fxq palette; then
+    gsettings set "$profile_schema" palette "$palette" 2>/dev/null || warn "Could not set terminal palette."
+  fi
+  log "Configured MATE Terminal: Hack 12, #AAAAAA palette/text, black background, no scrollbar."
+}
+
+install_mode() {
+  local wallpaper_path desktop_dir gtk_theme icon_theme window_theme current_de
+  local -a packages
+
+  [[ "$EUID" -ne 0 ]] || fail "Run as your normal desktop user, without sudo."
+  is_kali || fail "This installer is for an existing Kali Linux system."
+  require_command sudo
+  require_command apt-get
+  require_command grep
+  require_command python3
+  require_command curl
+  require_command gsettings
+  require_command xdg-user-dir
+  require_command update-alternatives
+  require_command dpkg-query
+
+  if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+    fail "No graphical D-Bus session found. Open a terminal inside your logged-in Kali desktop and run this script there."
+  fi
+
+  current_de="${XDG_CURRENT_DESKTOP:-unknown}"
+  log "Detected Kali Linux; current desktop session: ${current_de}."
+  log "This script will not reinstall Kali or remove/replace your existing desktop."
+  sudo -v
+
+  log "Refreshing APT package indexes..."
+  sudo apt-get update
+
+  packages=(dconf-cli mate-terminal mate-themes mate-icon-theme fonts-hack \
+            curl ca-certificates python3 unzip)
+  if ! command -v mate-session >/dev/null 2>&1; then
+    log "MATE is not installed; adding Kali's MATE desktop package."
+    packages+=(kali-desktop-mate)
+  else
+    log "MATE is already installed; skipping the desktop metapackage."
+  fi
+
+  log "Installing missing requirements from Kali repositories..."
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${packages[@]}"
+
+  capture_baseline
+
+  # Install custom themes/assets to the current user's home directory.
+  install_dark_theme || true
+  install_ocs_icon_pack || true
+
+  wallpaper_path=""
+  if [[ -n "${WALLPAPER_INPUT:-}" ]]; then
+    [[ -f "$WALLPAPER_INPUT" ]] || fail "Wallpaper file does not exist: $WALLPAPER_INPUT"
+    is_image_file "$WALLPAPER_INPUT" || fail "Wallpaper file is not a supported image: $WALLPAPER_INPUT"
+    mkdir -p "${HOME}/Pictures/Wallpapers"
+    wallpaper_path="${HOME}/Pictures/Wallpapers/elliot-mr-robot.${WALLPAPER_INPUT##*.}"
+    cp -f -- "$WALLPAPER_INPUT" "$wallpaper_path"
+  else
+    wallpaper_path="$(fetch_wallpaper_from_post || true)"
+  fi
+
+  # Select the actual guide theme; use BlackMATE only if the download is unavailable.
+  gtk_theme=""
+  if [[ -d "${HOME}/.themes/B00merang Dark" ]]; then
+    gtk_theme="B00merang Dark"
+  elif [[ -d /usr/share/themes/BlackMATE ]]; then
+    gtk_theme="BlackMATE"
+  elif [[ -d /usr/share/themes/BlackMate ]]; then
+    gtk_theme="BlackMate"
+  fi
+  if [[ -n "$gtk_theme" ]]; then
+    set_gsetting org.mate.interface gtk-theme "'$gtk_theme'"
+  else
+    warn "Neither B00merang Dark nor BlackMATE is available; GTK theme unchanged."
+  fi
+
+  # Prefer RaveH2O when the icon archive installed successfully, otherwise MATE.
+  icon_theme=""
+  for candidate in "RaveH2O" "raveh2o" "mate" "MATE"; do
+    if [[ -f "${HOME}/.icons/${candidate}/index.theme" || -f "/usr/share/icons/${candidate}/index.theme" ]]; then
+      icon_theme="$candidate"
+      break
+    fi
+  done
+  if [[ -n "$icon_theme" ]]; then
+    set_gsetting org.mate.interface icon-theme "'$icon_theme'"
+  else
+    warn "No usable MATE icon theme was found; icon theme unchanged."
+  fi
+
+  window_theme=""
+  for candidate in DustBlue Dust-Blue; do
+    if [[ -d "/usr/share/themes/${candidate}/metacity-1" || -d "${HOME}/.themes/${candidate}/metacity-1" ]]; then
+      window_theme="$candidate"
+      break
+    fi
+  done
+  if [[ -n "$window_theme" ]]; then
+    set_gsetting org.mate.Marco.general theme "'$window_theme'"
+  else
+    warn "Dust Blue was not present in the installed MATE theme files; Marco window theme left unchanged."
+  fi
+
+  set_gsetting org.mate.background color-shading-type "'solid'"
+  set_gsetting org.mate.background primary-color "'#000000'"
+  if [[ -n "$wallpaper_path" && -f "$wallpaper_path" ]]; then
+    set_gsetting org.mate.background picture-options "'zoom'"
+    set_gsetting org.mate.background picture-filename "'$wallpaper_path'"
+    log "Applied Elliot wallpaper: $wallpaper_path"
+  else
+    set_gsetting org.mate.background picture-filename "''"
+    warn "Wallpaper unavailable from the legacy source; applied a solid black background."
+  fi
+
+  apply_terminal_profile
+
+  desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+  [[ -n "$desktop_dir" ]] || desktop_dir="${HOME}/Desktop"
+  mkdir -p "${desktop_dir}/payloads" "${desktop_dir}/wordlists"
+  log "Created Desktop/payloads and Desktop/wordlists."
+  set_gsetting org.mate.caja.desktop computer-icon-visible true
+
+  if update-alternatives --list x-session-manager 2>/dev/null | grep -Fxq '/usr/bin/mate-session'; then
+    sudo update-alternatives --set x-session-manager /usr/bin/mate-session
+    log "Selected MATE as x-session-manager. Your previous desktop remains installed."
+  else
+    warn "MATE session alternative was not found; choose MATE in the login session menu."
+  fi
+
+  printf '\n%s\n' "============================================================" \
+    " ${SCRIPT_NAME} installation complete" \
+    "============================================================" \
+    "Kali Linux itself was not reinstalled." \
+    "Existing desktop environments were not removed." \
+    "Log out and choose the MATE session to use the configured desktop." \
+    "Original settings backup: ${BACKUP_DIR}" \
+    "Restore command: $0 restore"
+  [[ -n "$wallpaper_path" ]] || printf '%s\n' "Wallpaper: unavailable; black background applied."
+}
+
+restore_mode() {
+  [[ "$EUID" -ne 0 ]] || fail "Run as your normal desktop user, without sudo."
+  [[ -f "${BACKUP_DIR}/.baseline-captured" ]] || fail "No saved baseline was found at ${BACKUP_DIR}."
+  require_command dconf
+  require_command update-alternatives
+
+  if [[ -s "${BACKUP_DIR}/mate.dconf" ]]; then
+    dconf load /org/mate/ < "${BACKUP_DIR}/mate.dconf" || warn "Could not restore all MATE settings."
+  fi
+  if [[ -s "${BACKUP_DIR}/x-session-manager.value" ]]; then
+    local previous
+    previous="$(cat "${BACKUP_DIR}/x-session-manager.value")"
+    if [[ -n "$previous" ]] && update-alternatives --list x-session-manager 2>/dev/null | grep -Fxq "$previous"; then
+      sudo update-alternatives --set x-session-manager "$previous"
+      log "Restored x-session-manager to $previous."
+    else
+      warn "Previous session manager is unavailable; alternative was not changed."
+    fi
+  fi
+  log "Restore completed. Installed packages, downloaded assets, and desktop folders were left in place."
+}
+
+ACTION="install"
+if [[ $# -gt 0 && "$1" != --* ]]; then
+  ACTION="$1"
+  shift
+fi
+WALLPAPER_INPUT=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --wallpaper)
+      [[ $# -ge 2 ]] || fail "--wallpaper requires a file path."
+      WALLPAPER_INPUT="$2"
+      shift 2
+      ;;
+    -h|--help|help)
+      usage
+      exit 0
+      ;;
+    *) fail "Unknown argument: $1" ;;
+  esac
+done
+
+case "$ACTION" in
+  install) install_mode ;;
+  restore) restore_mode ;;
+  help|-h|--help) usage ;;
+  *) fail "Unknown action: $ACTION. Use install, restore, or help." ;;
+esac
