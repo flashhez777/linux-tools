@@ -907,7 +907,8 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
         if ($SkipLegacyDirectX) { $hostArguments += '-SkipLegacyDirectX' }
         if ($SkipDefaultAppsSettings) { $hostArguments += '-SkipDefaultAppsSettings' }
         if (-not [string]::IsNullOrWhiteSpace($NetFx3SourcePath)) {
-            $quotedNetFx3SourcePath = '"' + $NetFx3SourcePath + '"'
+            $quoteCharacter = [char]34
+            $quotedNetFx3SourcePath = [string]$quoteCharacter + [string]$NetFx3SourcePath + [string]$quoteCharacter
             $hostArguments += '-NetFx3SourcePath'
             $hostArguments += $quotedNetFx3SourcePath
         }
