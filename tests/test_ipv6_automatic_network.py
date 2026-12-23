@@ -35,8 +35,9 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("-AddressFamily IPv4 -Dhcp Enabled", self.engine)
 
     def test_ipv6_binding_lookup_uses_exact_interface_description(self):
-        self.assertIn("Get-NetAdapterBinding -InterfaceDescription $Adapter.InterfaceDescription", self.engine)
-        self.assertIn("Enable-NetAdapterBinding -InterfaceDescription $Adapter.InterfaceDescription", self.engine)
+        self.assertIn("$interfaceDescription = [string]$Adapter.InterfaceDescription", self.engine)
+        self.assertIn("Get-NetAdapterBinding -InterfaceDescription $interfaceDescription", self.engine)
+        self.assertIn("Enable-NetAdapterBinding -InputObject $disabledBindings", self.engine)
         self.assertNotIn("Get-NetAdapterBinding -Name $adapterName", self.engine)
         self.assertNotIn("Enable-NetAdapterBinding -Name $adapterName", self.engine)
 
