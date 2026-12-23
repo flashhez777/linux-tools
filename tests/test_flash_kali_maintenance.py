@@ -4,6 +4,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import flash_kali_maintenance as maintenance
 
@@ -133,6 +134,10 @@ class StartupManagerTests(unittest.TestCase):
             self.assertIn("X-FLASH-Cache-Cleaner-Disabled=true", entry.read_text())
             self.assertTrue((home / ".local" / "state" / "flash-kali-cache-cleaner" /
                              "startup-backups" / "demo.desktop").is_file())
+            listed = maintenance.list_user_startup_entries(home=home)
+            self.assertEqual(len(listed), 1)
+            self.assertTrue(listed[0]["disabled"])
+            self.assertEqual(listed[0]["name"], "Demo App")
 
             restored = maintenance.restore_user_startup("demo.desktop", home=home)
             self.assertTrue(restored["restored"])
@@ -194,6 +199,20 @@ class SystemInspectionTests(unittest.TestCase):
         self.assertIn("devices", result)
         self.assertIn("read_only", result)
         self.assertTrue(result["read_only"])
+
+    @patch("flash_kali_maintenance.subprocess.run")
+    @patch("flash_kali_maintenance.shutil.which", return_value="/usr/bin/apt")
+    def test_apt_update_check_only_reads_the_local_upgradable_list(self, _which, run):
+        class Completed:
+            returncode = 0
+            stdout = "Listing... Done\nbash/kali-rolling 5.2 amd64 [upgradable from: 5.1]\n"
+            stderr = ""
+
+        run.return_value = Completed()
+        result = maintenance.check_apt_updates()
+        self.assertTrue(result["available"])
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], ["apt", "list", "--upgradable"])
 
     def test_apt_update_check_is_simulation_only(self):
         result = maintenance.parse_apt_upgradable_output(
