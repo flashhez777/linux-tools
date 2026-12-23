@@ -177,7 +177,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("download.microsoft.com/download/8/4/a/", self.lowered)
         self.assertIn("04c6347e6db6cff037a1292a88bf062c3e4042fb265a665afdbe7616aed7936f", self.lowered)
         self.assertIn('call :calculatehash "!dx_download_target!" sha512', self.lowered)
-        directx_start = self.lowered.index("\\n:installdirectx")
+        directx_start = self.lowered.index("\n:installdirectx")
         directx_end = self.lowered.index("\\n:installvcredist", directx_start)
         directx = self.lowered[directx_start:directx_end]
         self.assertIn('/q /t:', directx)
@@ -199,8 +199,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("22c656ca8243d7a58d4e253e4373d244c2ae7ae5c5c85529aa4d73f7fc180bd", self.lowered)
         self.assertIn("9fe33bc4521fa565dcb87c7cf7bafb8c442c12c6de21df242d0ea57c2af43bd6", self.lowered)
         self.assertIn('call :calculatehash "!vcredist_download_target!" sha256', self.lowered)
-        vc_start = self.lowered.index("\\n:installvcredist")
-        vc_end = self.lowered.index("\\n:downloadfile", vc_start)
+        vc_start = self.lowered.index("\n:installvcredist")
+        vc_end = self.lowered.index("\n:downloadfile", vc_start)
         vc = self.lowered[vc_start:vc_end]
         self.assertLess(vc.index('if /i not "!hash_value!"=="!vcredist_sha256!"'), vc.index('start /wait "" "!vcredist_path!" /ai /gm2'))
         self.assertIn("2005", self.readme)
