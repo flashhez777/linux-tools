@@ -12,6 +12,8 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
 BACKUP_DIR="$STATE_DIR/original"
 MANIFEST="$STATE_DIR/manifest"
 GNOME_BACKUP="$STATE_DIR/gnome-color-scheme"
+GNOME_ANIM_BACKUP="$STATE_DIR/gnome-enable-animations"
+MATE_ANIM_BACKUP="$STATE_DIR/mate-enable-animations"
 XFCONF_BACKUP="$STATE_DIR/xfconf-manifest"
 UI_FONT="Sans"
 MONO_FONT="Monospace"
@@ -42,6 +44,7 @@ What it changes (current user only):
   GTK 4       ~/.config/gtk-4.0/gtk.css and settings.ini
   Xfce        Panel/taskbar CSS, window theme, fonts, and terminal palette
   PowerShell  User profile colors and prompt, when pwsh exists
+  Motion      Disables GTK/Xfce toolkit animation and cursor blinking
   GNOME      Sets color-scheme=prefer-dark when that setting exists
 
 The Xfce panel layout, panel position, plugins, and window-manager behavior
@@ -120,7 +123,33 @@ create_backup() {
     gsettings get org.gnome.desktop.interface color-scheme > "$GNOME_BACKUP"
     chmod 0600 "$GNOME_BACKUP"
   fi
+  save_gsettings_key org.gnome.desktop.interface enable-animations "$GNOME_ANIM_BACKUP"
+  save_gsettings_key org.mate.interface gtk-enable-animations "$MATE_ANIM_BACKUP"
   info "Saved original user settings in $STATE_DIR"
+}
+
+save_gsettings_key() {
+  local schema="$1" key="$2" destination="$3"
+  [[ -f "$MANIFEST" ]] || return 0
+  if command -v gsettings >/dev/null 2>&1 &&
+     gsettings list-schemas 2>/dev/null | grep -Fxq "$schema" &&
+     gsettings list-keys "$schema" 2>/dev/null | grep -Fxq "$key"; then
+    gsettings get "$schema" "$key" > "$destination" 2>/dev/null || {
+      warn "Could not back up $schema:$key."
+      return 0
+    }
+    chmod 0600 "$destination"
+  fi
+}
+
+restore_gsettings_key() {
+  local schema="$1" key="$2" backup="$3" value
+  [[ -f "$backup" ]] || return 0
+  command -v gsettings >/dev/null 2>&1 || return 0
+  value="$(cat "$backup")"
+  [[ -n "$value" ]] || return 0
+  gsettings set "$schema" "$key" "$value" >/dev/null 2>&1 ||
+    warn "Could not restore $schema:$key."
 }
 
 font_available() {
@@ -148,6 +177,8 @@ xfconf_targets() {
   printf '%s\n' \
     'xsettings|/Gtk/FontName' \
     'xsettings|/Gtk/MonospaceFontName' \
+    'xsettings|/Gtk/EnableAnimations' \
+    'xsettings|/Gtk/CursorBlink' \
     'xsettings|/Net/ThemeName' \
     'xsettings|/Net/IconThemeName' \
     'xfwm4|/general/theme' \
@@ -256,6 +287,8 @@ apply_xfce_appearance() {
   icon_theme="$(choose_existing_icon_theme || true)"
   xfconf_set xsettings /Gtk/FontName "$UI_FONT 10" || warn "Could not set the Xfce UI font."
   xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" || warn "Could not set the Xfce monospace font."
+  xfconf_set xsettings /Gtk/EnableAnimations false bool || warn "Could not disable GTK animations through Xfconf."
+  xfconf_set xsettings /Gtk/CursorBlink false bool || warn "Could not disable GTK cursor blinking."
   [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set available GTK theme $gtk_theme."
   [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set available icon theme $icon_theme."
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
@@ -321,10 +354,16 @@ write_gtk3_css() {
 @define-color theme_selected_bg_color #0078D4;
 @define-color theme_selected_fg_color #ffffff;
 @define-color accent_color #0078D4;
-@define-color insensitive_bg_color #080808;
+@define-color insensitive_bg_color #000000;
 @define-color insensitive_fg_color #777777;
 
-* { color: #eeeeee; }
+* {
+  color: #eeeeee;
+  transition-property: none;
+  transition-duration: 0s;
+  animation-name: none;
+  animation-duration: 0s;
+}
 window, dialog, popover, menu, .background, .view, textview,
 treeview, iconview, notebook, headerbar, toolbar, menubar,
 infobar, statusbar, list, row, frame {
@@ -333,12 +372,15 @@ infobar, statusbar, list, row, frame {
 }
 entry, spinbutton, combobox, button, switch, scale trough,
 scrollbar trough, .frame, .sidebar {
-  background-color: #080808;
+  background-color: #000000;
   color: #eeeeee;
-  border-color: #292929;
+  border-color: #151B24;
 }
 button:hover, menuitem:hover, row:hover, treeview.view:hover {
-  background-color: #101E2B;
+  background-color: #070B12;
+}
+*:focus {
+  outline-color: #0078D4;
 }
 button:checked, button:active, row:selected, treeview.view:selected,
 *:selected {
@@ -347,7 +389,7 @@ button:checked, button:active, row:selected, treeview.view:selected,
 }
 headerbar, titlebar { background-color: #000000; color: #ffffff; }
 separator { background-color: #242424; }
-tooltip { background-color: #050505; color: #eeeeee; }
+tooltip { background-color: #000000; color: #eeeeee; border: 1px solid #151B24; }
 
 /* Windows-like Xfce taskbar: black surface, blue hover/active indicator.
    Existing panel position, size, and plugins are intentionally untouched. */
@@ -367,12 +409,12 @@ tooltip { background-color: #050505; color: #eeeeee; }
 }
 .xfce4-panel.background button:hover,
 .xfce4-panel.background .tasklist button:hover {
-  background-color: #101E2B;
+  background-color: #070B12;
   border-color: transparent;
 }
 .xfce4-panel.background .tasklist button:checked,
 .xfce4-panel.background .tasklist button:active {
-  background-color: #101820;
+  background-color: #000000;
   border-bottom: 2px solid #0078D4;
   color: #ffffff;
 }
@@ -384,6 +426,8 @@ treeview.view:selected, .view:selected, row:selected {
 GTK3
   chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
+  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-enable-animations 0
+  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-cursor-blink 0
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
 }
 
@@ -397,19 +441,25 @@ write_gtk4_css() {
 @define-color view_fg_color #eeeeee;
 @define-color headerbar_bg_color #000000;
 @define-color headerbar_fg_color #ffffff;
-@define-color card_bg_color #050505;
+@define-color card_bg_color #000000;
 @define-color card_fg_color #eeeeee;
 @define-color popover_bg_color #000000;
 @define-color popover_fg_color #eeeeee;
 @define-color dialog_bg_color #000000;
 @define-color dialog_fg_color #eeeeee;
 @define-color sidebar_bg_color #000000;
-@define-color secondary_sidebar_bg_color #050505;
+@define-color secondary_sidebar_bg_color #000000;
 @define-color accent_bg_color #0078D4;
 @define-color accent_fg_color #ffffff;
-@define-color borders #292929;
+@define-color borders #151B24;
 
-* { color: #eeeeee; }
+* {
+  color: #eeeeee;
+  transition-property: none;
+  transition-duration: 0s;
+  animation-name: none;
+  animation-duration: 0s;
+}
 window, dialog, popover, menu, tooltip, .background, .view,
 textview, listview, gridview, columnview, headerbar, .sidebar,
 .navigation-sidebar, .card, .toolbar, .osd {
@@ -417,19 +467,22 @@ textview, listview, gridview, columnview, headerbar, .sidebar,
   color: #eeeeee;
 }
 entry, button, dropdown, combobox, spinbutton, .card {
-  background-color: #080808;
+  background-color: #000000;
   color: #eeeeee;
-  border-color: #292929;
+  border-color: #151B24;
 }
-button:hover, row:hover { background-color: #101E2B; }
+button:hover, row:hover { background-color: #070B12; }
+*:focus { outline-color: #0078D4; }
 button:checked, button:active, row:selected, *:selected {
   background-color: #004578;
   color: #ffffff;
 }
-separator { background-color: #242424; }
+separator { background-color: #151B24; }
 GTK4
   chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
+  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-enable-animations 0
+  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-cursor-blink 0
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
 }
 
@@ -438,8 +491,8 @@ write_gtk2_theme() {
 # FLASH OLED Dark Mode — generated; restore with flash-oled-dark-mode-kali.sh restore
 style "flash-oled-dark" {
   bg[NORMAL] = "#000000"
-  bg[ACTIVE] = "#151515"
-  bg[PRELIGHT] = "#181818"
+  bg[ACTIVE] = "#000000"
+  bg[PRELIGHT] = "#070B12"
   bg[SELECTED] = "#0078D4"
   bg[INSENSITIVE] = "#080808"
   fg[NORMAL] = "#eeeeee"
@@ -448,8 +501,8 @@ style "flash-oled-dark" {
   fg[SELECTED] = "#ffffff"
   fg[INSENSITIVE] = "#777777"
   base[NORMAL] = "#000000"
-  base[ACTIVE] = "#151515"
-  base[SELECTED] = "#303030"
+  base[ACTIVE] = "#000000"
+  base[SELECTED] = "#004578"
   text[NORMAL] = "#eeeeee"
   text[SELECTED] = "#ffffff"
 }
@@ -529,6 +582,23 @@ apply_gnome_dark_preference() {
   fi
 }
 
+apply_reduced_motion() {
+  local schema key
+  if command -v gsettings >/dev/null 2>&1; then
+    for schema in org.gnome.desktop.interface org.mate.interface; do
+      if ! gsettings list-schemas 2>/dev/null | grep -Fxq "$schema"; then
+        continue
+      fi
+      for key in enable-animations gtk-enable-animations; do
+        if gsettings list-keys "$schema" 2>/dev/null | grep -Fxq "$key"; then
+          gsettings set "$schema" "$key" false ||
+            warn "Could not disable animations via $schema:$key."
+        fi
+      done
+    done
+  fi
+}
+
 install_autostart() {
   [[ -x "$INSTALL_PATH" ]] || die "Cannot enable login apply: installed command is missing at $INSTALL_PATH."
   install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
@@ -566,8 +636,9 @@ apply_theme() {
   write_powershell_profile
   apply_xfce_appearance
   apply_gnome_dark_preference
+  apply_reduced_motion
 
-  info "OLED-dark Windows-inspired user theme applied."
+  info "OLED pitch-black, reduced-motion desktop theme applied."
   info "GTK apps, Xfce taskbar, GTK Task Manager, window title font, terminal and optional PowerShell profile are configured."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
@@ -603,6 +674,8 @@ restore_theme() {
         warn "Could not restore the saved GNOME color preference."
     fi
   fi
+  restore_gsettings_key org.gnome.desktop.interface enable-animations "$GNOME_ANIM_BACKUP"
+  restore_gsettings_key org.mate.interface gtk-enable-animations "$MATE_ANIM_BACKUP"
   remove_autostart
   rm -rf -- "$STATE_DIR"
   info "Original user settings restored and automatic login apply disabled. Restart affected applications or log out and back in."
