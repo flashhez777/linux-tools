@@ -161,6 +161,28 @@ function Set-DwordPolicy {
     New-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -PropertyType DWord -Force | Out-Null
 }
 
+function Get-OptionalRegistryValue {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    # Get-ItemPropertyValue reports a missing value as an error on some
+    # Windows PowerShell 5.1 builds even with SilentlyContinue. Read the
+    # RegistryKey value-name list first so an absent optional policy is a
+    # normal $null result, not a failed apply.
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return $null
+    }
+
+    $registryKey = Get-Item -LiteralPath $Path -ErrorAction Stop
+    if ($registryKey.GetValueNames() -contains $Name) {
+        return $registryKey.GetValue($Name)
+    }
+
+    return $null
+}
+
 function Verify-UpdatePolicyState {
     param(
         [Parameter(Mandatory)][string]$WindowsUpdatePath,
@@ -257,12 +279,12 @@ function Set-InsiderServicingPolicy {
 
     if ($resolvedChannel -eq 'Public') {
         foreach ($name in @('ManagePreviewBuildsPolicyValue', 'BranchReadinessLevel')) {
-            $value = Get-ItemPropertyValue -LiteralPath $WindowsUpdatePath -Name $name -ErrorAction SilentlyContinue
+            $value = Get-OptionalRegistryValue -Path $WindowsUpdatePath -Name $name
             if ($null -ne $value) {
                 throw "Public-channel verification failed: stale $name policy remains set to $value."
             }
         }
-        $telemetry = Get-ItemPropertyValue -LiteralPath $DataCollectionPath -Name 'AllowTelemetry' -ErrorAction SilentlyContinue
+        $telemetry = Get-OptionalRegistryValue -Path $DataCollectionPath -Name 'AllowTelemetry'
         if ($null -ne $telemetry) {
             throw "Public-channel verification failed: helper-managed AllowTelemetry remains set to $telemetry."
         }

@@ -25,8 +25,8 @@ if errorlevel 1 (
 
 :: Prefer a package-local helper. Verify every copy before execution.
 :: A missing or altered helper is recovered from this immutable commit.
-set "FLASH_ENGINE_SHA256=7f027a977bc7c449291b54a1beffe25ad3a904a2678669aec49537d20259905a"
-set "FLASH_ENGINE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/b4a139653928a56a2549f4118300b1c10c8689b8/WindowsUpdatePolicyEngine.ps1"
+set "FLASH_ENGINE_SHA256=b0a323025ac87a4c454dcecf35ea20d804b185d05bfaf79fb6e3ae33783b84f5"
+set "FLASH_ENGINE_URL=https://raw.githubusercontent.com/flashhez777/windows-tools/9b1963aca4720f28bec6b31b77af41586eadbbb2/WindowsUpdatePolicyEngine.ps1"
 set "FLASH_ENGINE_LOCAL=%~dp0WindowsUpdatePolicyEngine.ps1"
 set "FLASH_ENGINE_CACHE=%ProgramData%\FLASH\Tools\WindowsUpdatePolicyEngine.ps1"
 set "ENGINE=%FLASH_ENGINE_LOCAL%"

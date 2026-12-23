@@ -9,8 +9,8 @@ ENABLE = ROOT / "Enable-Windows-Update-Policies.bat"
 RESTORE = ROOT / "Restore-Windows-Update-Policies.bat"
 README = ROOT / "README.md"
 
-HELPER_COMMIT = "b4a139653928a56a2549f4118300b1c10c8689b8"
-HELPER_SHA256 = "7f027a977bc7c449291b54a1beffe25ad3a904a2678669aec49537d20259905a"
+HELPER_COMMIT = "9b1963aca4720f28bec6b31b77af41586eadbbb2"
+HELPER_SHA256 = "b0a323025ac87a4c454dcecf35ea20d804b185d05bfaf79fb6e3ae33783b84f5"
 
 
 class WindowsUpdateEnableContractTests(unittest.TestCase):
@@ -73,6 +73,14 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn("-Name 'BranchReadinessLevel' -Value $branchReadinessLevel", self.engine)
         self.assertIn("-Name 'AllowTelemetry' -Value 3", self.engine)
         self.assertIn("Insider eligibility verification failed", self.engine)
+
+    def test_public_channel_verification_treats_absent_registry_values_as_absent(self):
+        public_section = self.engine.split("if ($resolvedChannel -eq 'Public') {", 1)[1].split("\n    else {", 1)[0]
+        self.assertNotIn("Get-ItemPropertyValue", public_section)
+        self.assertIn("Get-OptionalRegistryValue -Path $WindowsUpdatePath -Name $name", public_section)
+        self.assertIn("Get-OptionalRegistryValue -Path $DataCollectionPath -Name 'AllowTelemetry'", public_section)
+        self.assertIn("function Get-OptionalRegistryValue", self.engine)
+        self.assertIn("$registryKey.GetValueNames()", self.engine)
 
     def test_public_mode_removes_preview_channel_and_diagnostic_overrides(self):
         self.assertIn("-Name 'ManagePreviewBuilds' -Value 0", self.engine)
