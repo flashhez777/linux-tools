@@ -71,6 +71,15 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn('call :discovercapability "media.mediafeaturepack"', self.lowered)
         self.assertIn('call :discovercapability "media.windowsmediaplayer"', self.lowered)
 
+    def test_skips_add_capability_when_servicing_backend_cannot_verify_identity(self):
+        start = self.lowered.index("\n:enablecapability")
+        end = self.lowered.index("\n:getcapabilitystate", start)
+        enable = self.lowered[start:end]
+        unknown_guard = enable.index('if /i "!capability_state!"=="unknown"')
+        add_command = enable.index("/add-capability")
+        self.assertLess(unknown_guard, add_command)
+        self.assertIn("skipping add-capability rather than sending an unverified identity", enable)
+
     def test_n_edition_media_pack_falls_back_to_settings_without_aborting_setup(self):
         self.assertIn("ms-settings:optionalfeatures", self.lowered)
         self.assertIn("media feature pack", self.lowered)
