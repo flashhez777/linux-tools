@@ -77,6 +77,8 @@ class KaliCacheCleanerTests(unittest.TestCase):
         self.assertIn("--dry-run", self.source)
         self.assertIn("--yes", self.source)
         self.assertIn("read -r -p", self.source)
+        self.assertIn("answer </dev/tty", self.source)
+        self.assertNotIn("[[ -t 0 ]]", self.source)
         self.assertIn("DRY_RUN", self.source)
 
     def test_does_not_require_installing_extra_packages(self):
