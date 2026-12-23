@@ -216,6 +216,8 @@ bash "$tmp" install
 
 The installer saves the original versions of every configuration file it manages under `~/.local/state/flash-oled-dark-mode/original` (or the equivalent `XDG_STATE_HOME`). It preserves unrelated settings in GTK/Xfce INI files and does not replace system themes or write to `/etc`. After installation, the command is available at `~/.local/bin/flash-oled-dark-mode-kali.sh`.
 
+**Automatic apply:** installation also creates `~/.config/autostart/flash-oled-dark-mode.desktop` and a small user-owned launcher in `~/.local/bin`. The launcher reapplies the theme when the graphical desktop session starts after login. No systemd service, root account, package installation, or boot-time system modification is needed. GTK configuration files remain in place between sessions, so newly launched applications receive the styling; already-running applications may need to be restarted.
+
 Check or restore the theme:
 
 ```bash
@@ -223,7 +225,7 @@ Check or restore the theme:
 ~/.local/bin/flash-oled-dark-mode-kali.sh restore
 ```
 
-Use `uninstall` to restore the saved settings and remove the installed FLASH command. Re-running `install` or `apply` keeps the original first-run backup rather than backing up the already-dark settings.
+Use `restore` to restore the saved settings and disable automatic login apply. Use `uninstall` to restore the settings and remove the installed FLASH command. Re-running `install` or `apply` keeps the original first-run backup rather than backing up the already-dark settings.
 
 **Scope:** GTK applications and Xfce Terminal use the generated black styles; GNOME's dark preference is enabled only where the relevant setting exists. Qt applications, apps with private/web-rendered themes, the LightDM login screen, boot splash, and TTY consoles are not forcibly modified. Qt-specific theme backends are intentionally left untouched to avoid breaking applications that depend on the user's existing Qt platform theme. A black software theme only saves display power on panels that can actually turn black pixels off (such as OLED); it does not convert an LCD panel into OLED. Restart affected applications or log out and back in to reload all settings.
 
