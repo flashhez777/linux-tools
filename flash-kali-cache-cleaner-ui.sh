@@ -42,12 +42,12 @@ uninstall_ui() {
 }
 
 ensure_tkinter() {
-    if /usr/bin//usr/bin/python3 -c 'import tkinter' >/dev/null 2>&1; then
+    if /usr/bin/python3 -c 'import tkinter' >/dev/null 2>&1; then
         return 0
     fi
 
     warn "Python Tk is missing. The graphical interface requires the python3-tk package."
-    command -v apt-get >/dev/null 2>&1 || fail "APT is unavailable. Install python3-tk for your system Python, then rerun this installer."
+    command -v apt-get >/dev/null 2>&1 || fail "APT is unavailable. Install python3-tk for /usr/bin/python3, then rerun this installer."
     command -v sudo >/dev/null 2>&1 || fail "sudo is required to install python3-tk. Install it manually and retry."
 
     if command -v pgrep >/dev/null 2>&1; then
@@ -63,7 +63,7 @@ ensure_tkinter() {
     log "Requesting administrator authorization to install only python3-tk..."
     sudo -v
     sudo apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends python3-tk
-    python3 -c 'import tkinter' >/dev/null 2>&1 || fail "python3-tk installation completed, but Python still cannot import tkinter. Check which Python interpreter is first in PATH."
+    /usr/bin/python3 -c 'import tkinter' >/dev/null 2>&1 || fail "python3-tk installation completed, but /usr/bin/python3 still cannot import tkinter."
 }
 
 main() {
