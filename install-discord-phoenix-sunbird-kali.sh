@@ -88,15 +88,15 @@ curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
 [[ -s "$installer" ]] || fail 'The official installer download is empty.'
 sh -n "$installer" || fail 'The downloaded official installer failed its shell syntax check.'
 
-# No controlling TTY means upstream automatically selects its first (recommended,
-# Sunbird-supported) Discord Phoenix build and installs Sunbird for that build.
-# The official installer verifies the Discord package SHA-256 before extraction.
+# Recover the first loader download independently of Sunbird's launcher.
+# The upstream launcher has a shorter transfer timeout and hides curl's stderr.
 repair_sunbird_loader() {
     local site="${SUNBIRD_SITE:-https://assets.sunbird.tools}"
     local channel="${SUNBIRD_CHANNEL:-stable}"
-    local base="$site"
-    local platform filename manifest discord_build metadata remote_path loader_version expected_crc
-    local loader_url loader_tmp actual_crc sunbird_home
+    local base="$site" platform filename manifest discord_build metadata_output
+    local remote_path loader_version expected_crc loader_url loader_tmp actual_crc
+    local sunbird_home
+    local -a metadata_fields
 
     case "$site" in
         https://*) site="${site%/}" ;;
@@ -116,7 +116,7 @@ repair_sunbird_loader() {
     filename="libphoenix-${platform}.so"
     sunbird_home="${XDG_DATA_HOME:-$HOME/.local/share}/sunbird"
 
-    # The official installer writes the selected Phoenix version marker here.
+    # The official installer records its selected Phoenix build in this marker.
     discord_build="$(cat "$HOME/.local/opt/discord-phoenix/.install-discord" 2>/dev/null || true)"
     if [[ ! "$discord_build" =~ ^[0-9]+([.][0-9]+)+$ ]]; then
         printf '[ERROR] Cannot read a valid Phoenix build marker from %s\n' \
@@ -126,16 +126,16 @@ repair_sunbird_loader() {
 
     manifest="${tmp_dir}/sunbird-version.json"
     printf '[FLASH] Fetching Sunbird update metadata with retries...\n'
-    if ! curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+    if ! curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error --location \
         --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 180 \
         "$base/version.json" --output "$manifest"; then
         printf '[ERROR] Could not download %s/version.json\n' "$base" >&2
         return 1
     fi
 
-    # Current manifests put current CRCs in loader_crcs, while older Discord
-    # builds can require a historical loader from discord_loaders.
-    metadata="$(python3 - "$manifest" "$discord_build" "$platform" <<'PY'
+    # Current loader checksums are in loader_crcs. Builds with a historical
+    # tested loader are listed in discord_loaders and must use that asset.
+    metadata_output="$(python3 - "$manifest" "$discord_build" "$platform" <<'PY'
 import json
 import sys
 
@@ -151,8 +151,8 @@ if mapped_crc is not None:
     release = mapped.get("release")
     if not release or not version:
         raise SystemExit(f"Incomplete historical loader metadata for Discord {discord_build}")
-    crc = mapped_crc
     remote_path = f"loaders/{release}/{filename}"
+    crc = mapped_crc
 else:
     version = data.get("loader")
     crc = data.get("loader_crcs", {}).get(filename)
@@ -160,67 +160,21 @@ else:
         raise SystemExit(f"No current loader metadata for {platform}")
     remote_path = f"plugins/{filename}"
 
-print(f"{remote_path}\t{version}\t{int(crc)}")
+print(remote_path)
+print(version)
+print(int(crc))
 PY
     )" || return 1
 
-    IFS=
+    mapfile -t metadata_fields <<<"$metadata_output"
+    if (( ${#metadata_fields[@]} != 3 )); then
+        printf '[ERROR] Sunbird returned incomplete loader metadata.\n' >&2
+        return 1
+    fi
+    remote_path="${metadata_fields[0]}"
+    loader_version="${metadata_fields[1]}"
+    expected_crc="${metadata_fields[2]}"
 
-# Sunbird officially creates this application-menu entry. Copy it to the
-# user's configured Desktop directory to provide a direct desktop shortcut.
-if [[ ! -f "$SUNBIRD_MENU_ENTRY" ]]; then
-    # Fallback in case an upstream release changes its app-menu filename.
-    candidate=''
-    while IFS= read -r -d '' file; do
-        if grep -qx 'Name=Sunbird' "$file" && grep -q '^Exec=' "$file"; then
-            candidate="$file"
-            break
-        fi
-    done < <(find "$APPLICATIONS_DIR" -maxdepth 1 -type f -name '*.desktop' -print0 2>/dev/null)
-    [[ -n "$candidate" ]] && SUNBIRD_MENU_ENTRY="$candidate"
-fi
-
-if [[ ! -f "$SUNBIRD_MENU_ENTRY" ]]; then
-    [[ -x "$SUNBIRD_LAUNCHER" ]] || fail "Sunbird's launcher was not found at $SUNBIRD_LAUNCHER and no application-menu entry was created."
-    mkdir -p "$APPLICATIONS_DIR"
-    cat > "$SUNBIRD_MENU_ENTRY" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Name=Sunbird
-Comment=Discord Phoenix with Sunbird plugins
-Exec="$SUNBIRD_LAUNCHER" %U
-Icon=tools.sunbird.Sunbird
-Terminal=false
-Categories=Network;InstantMessaging;
-MimeType=x-scheme-handler/discord;
-DESKTOP
-fi
-
-# xdg-user-dir handles localized Desktop folder names and XDG configuration.
-desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
-[[ -n "$desktop_dir" ]] || desktop_dir="$HOME/Desktop"
-mkdir -p "$desktop_dir"
-desktop_shortcut="${desktop_dir%/}/Sunbird.desktop"
-cp -- "$SUNBIRD_MENU_ENTRY" "$desktop_shortcut"
-chmod 0755 "$desktop_shortcut"
-
-# Mark the .desktop file trusted where the desktop environment supports it.
-if command -v gio >/dev/null 2>&1; then
-    gio set "$desktop_shortcut" metadata::trusted true >/dev/null 2>&1 || true
-fi
-if command -v update-desktop-database >/dev/null 2>&1; then
-    update-desktop-database "$APPLICATIONS_DIR" >/dev/null 2>&1 || true
-fi
-
-[[ -x "$SUNBIRD_LAUNCHER" ]] || fail 'Installation returned successfully, but the Sunbird launcher is missing.'
-[[ -f "$desktop_shortcut" ]] || fail 'Sunbird installed, but the Desktop shortcut could not be created.'
-
-log 'Installation completed successfully.'
-printf 'Phoenix directory: %s\n' "$HOME/.local/opt/discord-phoenix"
-printf 'Sunbird launcher:  %s\n' "$SUNBIRD_LAUNCHER"
-printf 'Desktop shortcut:  %s\n' "$desktop_shortcut"
-printf '\nOpen Sunbird from the desktop shortcut or the application menu.\n'
-\t' read -r remote_path loader_version expected_crc <<<"$metadata"
     [[ "$remote_path" =~ ^(plugins|loaders/v[0-9]+[.][0-9]+[.][0-9]+)/libphoenix-linux-(x86_64|aarch64)[.]so$ ]] || {
         printf '[ERROR] Sunbird returned an unexpected loader path: %s\n' "$remote_path" >&2
         return 1
@@ -250,7 +204,8 @@ print(crc & 0xffffffff)
 PY
     }
 
-    # A previous failed run may already have left a fully verified loader.
+    # Re-running after a partial installation should not download Phoenix or
+    # replace a loader that already matches the published version and CRC.
     if [[ -f "$sunbird_home/libphoenix.so" && -f "$sunbird_home/version" ]] &&
         [[ "$(cat "$sunbird_home/version")" == "$loader_version" ]]; then
         actual_crc="$(loader_crc32 "$sunbird_home/libphoenix.so")"
@@ -262,8 +217,8 @@ PY
         printf '[FLASH] Existing Sunbird loader failed CRC validation; replacing it.\n'
     fi
 
-    printf '[FLASH] Downloading Sunbird loader %s (extended timeout and retries)...\n' "$loader_version"
-    if ! curl --proto '=https' --tlsv1.2 --fail --show-error --location --progress-bar \
+    printf '[FLASH] Downloading Sunbird loader %s (up to 10 minutes, with retries)...\n' "$loader_version"
+    if ! curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --show-error --location --progress-bar \
         --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 600 \
         "$loader_url" --output "$loader_tmp"; then
         printf '[ERROR] Loader download failed: %s\n' "$loader_url" >&2
@@ -272,14 +227,14 @@ PY
 
     actual_crc="$(loader_crc32 "$loader_tmp")" || return 1
     if [[ "$actual_crc" != "$expected_crc" ]]; then
-        printf '[ERROR] Sunbird loader CRC mismatch. Expected %s, received %s. The file was not installed.\n' \
+        printf '[ERROR] Sunbird loader CRC mismatch. Expected %s, received %s. File not installed.\n' \
             "$expected_crc" "$actual_crc" >&2
         return 1
     fi
 
     mkdir -p "$sunbird_home"
     install -m 0644 "$loader_tmp" "$sunbird_home/libphoenix.so.new"
-    printf '%s\n' "$loader_version" > "$sunbird_home/version.new"
+    printf '%s\n' "$loader_version" >"$sunbird_home/version.new"
     mv -f "$sunbird_home/libphoenix.so.new" "$sunbird_home/libphoenix.so"
     mv -f "$sunbird_home/version.new" "$sunbird_home/version"
 
@@ -288,17 +243,23 @@ PY
     return 0
 }
 
+# A retry after the first failed run should reuse the Phoenix build already
+# downloaded and verified, rather than downloading a second 300+ MB package.
+
+# No controlling TTY means upstream automatically selects its first (recommended,
+# Sunbird-supported) Discord Phoenix build and installs Sunbird for that build.
+# The official installer verifies the Discord package SHA-256 before extraction.
 if [[ -x "$SUNBIRD_LAUNCHER" && -s "$HOME/.local/opt/discord-phoenix/.install-discord" ]] &&
     [[ -x "$HOME/.local/opt/discord-phoenix/bin/discord-phoenix" || -x "$HOME/.local/opt/discord-phoenix/bin/DiscordDevelopment" ]]; then
     log 'Existing Phoenix and Sunbird installation detected. Verifying its loader without downloading Phoenix again.'
-    repair_sunbird_loader || fail 'The existing Phoenix installation was found, but Sunbird loader recovery failed. The error above identifies the failed download or verification step.'
+    repair_sunbird_loader || fail 'The existing Phoenix installation was found, but Sunbird loader recovery failed. See the error above.'
 else
     log 'Installing the recommended Discord Phoenix build and Sunbird automatically...'
     log 'No build menu is shown: the official installer defaults to its recommended build.'
     if ! setsid -w sh "$installer" </dev/null; then
         log 'The upstream installer could not finish its first loader update. Attempting a verified loader recovery.'
         [[ -x "$SUNBIRD_LAUNCHER" ]] || fail 'The official Phoenix/Sunbird installer failed before creating the Sunbird launcher. Review the preceding error.'
-        repair_sunbird_loader || fail 'Phoenix and the Sunbird launcher were installed, but the verified loader recovery also failed. The error above identifies the failed download or verification step.'
+        repair_sunbird_loader || fail 'Phoenix and the Sunbird launcher were installed, but verified loader recovery also failed. See the error above.'
         log 'Sunbird loader recovered and installed successfully.'
     fi
 fi
