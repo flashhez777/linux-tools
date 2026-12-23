@@ -55,9 +55,9 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertNotIn('eval "$', self.source)
 
     def test_embedded_gamma_helper_compiles_and_guards_per_output_crtcs(self):
-        marker = "<<'C_SOURCE'\\n"
+        marker = "<<'C_SOURCE'\n"
         self.assertIn(marker, self.source)
-        c_source = self.source.split(marker, 1)[1].split("\\nC_SOURCE", 1)[0]
+        c_source = self.source.split(marker, 1)[1].split("\nC_SOURCE", 1)[0]
         self.assertIn("target_output", c_source)
         self.assertIn("shares a CRTC with another connected output", c_source)
         with tempfile.TemporaryDirectory() as tmp:
