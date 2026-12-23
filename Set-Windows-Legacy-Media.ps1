@@ -153,9 +153,11 @@ function Invoke-DismCommand {
         foreach ($line in $outputLines) {
             if (-not [string]::IsNullOrWhiteSpace([string]$line)) { Write-Host ("[DISM] {0}" -f $line) -ForegroundColor DarkGray }
         }
+        $processExitCode = -1
+        if ($null -ne $process) { $processExitCode = [int]$process.ExitCode }
         return [pscustomobject]@{
             Succeeded = ($null -ne $process)
-            ExitCode = if ($null -ne $process) { [int]$process.ExitCode } else { -1 }
+            ExitCode = $processExitCode
             Output = @($outputLines)
         }
     }
