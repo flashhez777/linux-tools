@@ -345,20 +345,20 @@ New tools should be documented here only after they exist in the repository and 
 
 </div>
 
-## FLASH NetHunter PC Bridge
+## FLASH NetHunter Direct ADB
 
-Connect a Termux-based Kali NetHunter Rootless phone to this Kali/Linux PC over USB using ADB and Ed25519 SSH keys. Password-based SSH is disabled.
+Preferred method for rooted NetHunter Lite/Full phones: a live interactive Kali shell over USB using ADB directly. No SSH, Termux, password, key, or phone-side network daemon.
 
-PC installer:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-nethunter-pc-bridge.sh | bash
-```
-
-Phone setup (run in the Termux app after connecting the phone and approving USB debugging):
+PC installer and immediate connection:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-nethunter-phone-ssh.sh | bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-nethunter-adb-direct.sh | bash
 ```
 
-Connect from the PC with `nethunter-connect`. See [NETHUNTER-PC-BRIDGE.md](NETHUNTER-PC-BRIDGE.md) for setup, troubleshooting, and security details.
+After installation, run `nethunter-adb`. Use `nethunter-adb check` to verify root and the installed chroot launcher. Android USB debugging must be authorized and Magisk/su root access must be approved.
+
+**Edition limitation:** Direct ADB chroot access requires a rooted NetHunter Lite/Full installation with `bootkali_login`. NetHunter Rootless uses Termux to host its Kali userspace and cannot use this direct-chroot method. See [NETHUNTER-ADB-DIRECT.md](NETHUNTER-ADB-DIRECT.md).
+
+### Legacy Rootless SSH bridge
+
+The previous [NetHunter PC Bridge](NETHUNTER-PC-BRIDGE.md) is retained for Termux-based Rootless installations. It uses SSH and is not required by the Direct ADB method.
