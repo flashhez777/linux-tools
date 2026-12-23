@@ -52,7 +52,9 @@ The repository is actively evolving. This README describes functionality that is
 |---|---|---|
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
 | <code>flash-mrrobot-kali.sh</code> | MATE desktop setup inspired by Elliot Alderson's workstation, including themes, terminal styling, folders, and settings backup/restore | Available |
+| <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
+| <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
 ## // Quick start
@@ -98,6 +100,20 @@ The first run saves MATE settings and the previous session-manager selection und
 Run the installer as your normal desktop user, not as root. Log out and choose the MATE session to use the configured desktop.
 
 When installation completes, open **Sunbird** from the application menu or the <code>Sunbird.desktop</code> shortcut on your Desktop.
+
+## // ThinkPad battery & power management
+
+The ThinkPad Battery Manager configures an **85% charging-resume threshold and an 88% charging-stop threshold** using TLP and the Linux ThinkPad ACPI battery interface. It also enables TLP laptop power management at boot.
+
+Run this from your normal desktop user account (do **not** prefix the command with `sudo`). The bootstrap downloads the latest installer from this repository, validates its Bash syntax, then requests administrator privileges to install TLP and apply the settings.
+
+~~~~bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/thinkpad-battery-manager.sh | bash
+~~~~
+
+The installer backs up the existing `/etc/tlp.conf`, preserves unrelated settings, detects batteries that expose both threshold controls, and verifies the live values after applying them. It warns about active competing power managers such as `power-profiles-daemon` and `auto-cpufreq`; it does **not** disable or remove those services automatically.
+
+**Hardware note:** the 88% limit requires firmware and a Linux kernel driver that expose writable `charge_control_start_threshold` and `charge_control_end_threshold` attributes. Unsupported hardware is reported rather than silently treated as configured. A battery already above 88% will not be discharged by the threshold.
 
 ## // Compatibility
 
@@ -145,6 +161,7 @@ Run the repository checks locally:
 ~~~~bash
 bash -n install-discord-phoenix-sunbird-kali.sh
 bash -n flash-mrrobot-kali.sh
+bash -n thinkpad-battery-manager.sh
 python3 -m unittest discover -s tests -v
 ~~~~
 
@@ -160,9 +177,11 @@ linux-tools/
 │   └── workflows/
 │       └── validate-linux-tools.yml
 ├── tests/
-│   └── test_sunbird_loader_metadata.py
+│   ├── test_sunbird_loader_metadata.py
+  │   └── test_thinkpad_battery_manager.py
 ├── install-discord-phoenix-sunbird-kali.sh
 ├── flash-mrrobot-kali.sh
+├── thinkpad-battery-manager.sh
 └── README.md
 ~~~~
 
