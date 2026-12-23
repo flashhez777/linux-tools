@@ -53,8 +53,10 @@ The repository is actively evolving. This README describes functionality that is
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for current MATE or XFCE sessions; detects Kali Undercover and preserves its Windows 10 theme while styling XFCE Terminal | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
+| <code>flash-kali-cache-cleaner.sh</code> | Safe cache cleanup for APT archives and allowlisted user caches, with disk-space reporting | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
 | <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
+| <code>tests/test_kali_cache_cleaner.py</code> | Cache-cleaner safety and interface contract tests | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
 ## // Quick start
@@ -117,6 +119,25 @@ The installer backs up the existing `/etc/tlp.conf`, preserves unrelated setting
 
 **Hardware note:** the 88% limit requires firmware and a Linux kernel driver that expose writable `charge_control_start_threshold` and `charge_control_end_threshold` attributes. Unsupported hardware is reported rather than silently treated as configured. A battery already above 88% will not be discharged by the threshold.
 
+
+## // Safe cache cleanup
+
+The FLASH Kali Cache Cleaner removes only selected regenerable caches. Run it as your normal desktop user (not with `sudo`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner.sh | bash
+```
+
+Preview the targets and their sizes without deleting anything:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner.sh | bash -s -- --dry-run
+```
+
+The normal run asks for confirmation. Use `--yes` to skip that prompt after reviewing the script. It clears APT's downloaded package archive using `apt-get clean` and `apt-get autoclean`, and empties only these existing folders under `~/.cache`: thumbnails, Fontconfig, Mesa shader cache, pip, uv, npm, Yarn, and Go build cache. It requests sudo only for APT cleanup.
+
+It does **not** uninstall packages, run `autoremove`, upgrade the system, delete browser profiles, touch documents or downloads, clear logs, or remove temporary files. It reports disk usage before and after plus the largest directories in your home folder. Actual space reclaimed depends on the caches present; large non-cache files require separate investigation.
+
 ## // Compatibility
 
 | Requirement | Supported configuration |
@@ -164,6 +185,7 @@ Run the repository checks locally:
 bash -n install-discord-phoenix-sunbird-kali.sh
 bash -n flash-mrrobot-kali.sh
 bash -n thinkpad-battery-manager.sh
+bash -n flash-kali-cache-cleaner.sh
 python3 -m unittest discover -s tests -v
 ~~~~
 
@@ -184,12 +206,14 @@ linux-tools/
 ├── install-discord-phoenix-sunbird-kali.sh
 ├── flash-mrrobot-kali.sh
 ├── thinkpad-battery-manager.sh
+├── flash-kali-cache-cleaner.sh
 └── README.md
 ~~~~
 
 ## // Security notes
 
-- The installer must be run as the normal desktop user, not as root.
+- The installers must be run as the normal desktop user, not as root.
+- The cache cleaner uses a fixed allowlist and requests sudo only for APT archive cleanup; it does not remove installed packages or personal files.
 - APT elevation is requested only when system dependencies are missing.
 - The upstream installer is downloaded from the official Sunbird asset endpoint: [install-discord.sh](https://assets.sunbird.tools/plugins/install-discord.sh).
 - FLASH validates the downloaded loader against the CRC32 published in Sunbird's metadata. CRC32 detects transfer or file mismatches; it is **not** a cryptographic authenticity signature.
