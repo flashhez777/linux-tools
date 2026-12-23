@@ -85,11 +85,12 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn("Windows 10 is not enrolled in the current Windows 11 Insider channel model", self.engine)
         self.assertIn("falls back to public Windows Update policies on Windows 10", self.readme)
 
-    def test_registry_defaults_match_the_current_experimental_channel(self):
-        self.assertIn('"ManagePreviewBuilds"=dword:00000002', self.reg)
-        self.assertIn('"ManagePreviewBuildsPolicyValue"=dword:00000002', self.reg)
-        self.assertIn('"BranchReadinessLevel"=dword:00000002', self.reg)
-        self.assertIn('"AllowTelemetry"=dword:00000003', self.reg)
+    def test_direct_registry_import_keeps_public_baseline_without_enrolling_insider(self):
+        self.assertIn('"ManagePreviewBuilds"=dword:00000000', self.reg)
+        self.assertIn('"ManagePreviewBuildsPolicyValue"=-', self.reg)
+        self.assertIn('"BranchReadinessLevel"=-', self.reg)
+        self.assertIn('"AllowTelemetry"=-', self.reg)
+        self.assertIn("does not enroll Insider preview channels", self.reg)
 
     def test_update_deferrals_are_removed_without_disabling_safeguard_holds(self):
         self.assertIn("'DeferFeatureUpdatesPeriodInDays'", self.engine)
