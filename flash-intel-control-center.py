@@ -20,7 +20,7 @@ import tempfile
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 try:
     import flash_intel_kernel_backend as kernel_backend
@@ -36,6 +36,11 @@ try:
     import flash_intel_ddc as ddc_controls
 except ImportError:
     ddc_controls = None
+
+try:
+    import flash_intel_display_backend as display_backend
+except ImportError:
+    display_backend = None
 
 SYSTEM_KERNEL_HELPER = Path("/usr/libexec/flash-intel-kernel-control")
 CTM_HELPER_PATH = Path(__file__).with_name("flash-intel-color-ctm-helper")
@@ -56,7 +61,7 @@ BAD = "#f07878"
 NEUTRAL_COLOR = {
     "BRIGHTNESS": 0.0, "CONTRAST": 100.0, "GAMMA": 1.0,
     "RED": 100.0, "GREEN": 100.0, "BLUE": 100.0,
-    "HUE": 0.0, "SATURATION": 100.0,
+    "HUE": 0.0, "SATURATION": 100.0, "TEMPERATURE": 6500.0,
 }
 VIDEO_DEFAULTS = {
     "brightness": 0.0, "contrast": 0.0, "hue": 0.0,
@@ -120,6 +125,8 @@ class ControlCenter(tk.Tk):
         self._last_engine_sample: float | None = None
         self.rgb_mode = tk.StringVar(value="RGB")
         self.output_var = tk.StringVar()
+        self.icc_device_var = tk.StringVar(value="")
+        self.icc_profile_var = tk.StringVar(value="")
         self.profile_var = tk.StringVar(value="Default")
         self.mode_var = tk.StringVar()
         self.rate_var = tk.StringVar()
@@ -702,6 +709,7 @@ class ControlCenter(tk.Tk):
                 last = [float(item) for item in last]
                 hue = float(value.get("hue", 0.0))
                 saturation = float(value.get("saturation", 100.0))
+                temperature = float(value.get("temperature", 6500.0))
             except (TypeError, ValueError):
                 continue
             if not all(math.isfinite(item) and abs(item) <= 4.0 for item in base + last):
@@ -710,11 +718,14 @@ class ControlCenter(tk.Tk):
                 continue
             if not math.isfinite(saturation) or not 0 <= saturation <= 200:
                 continue
+            if not math.isfinite(temperature) or not 2500 <= temperature <= 10000:
+                continue
             states[output] = {
                 "base_matrix": base,
                 "last_applied_matrix": last,
                 "hue": hue,
                 "saturation": saturation,
+                "temperature": temperature,
             }
         return states
 
@@ -770,7 +781,9 @@ class ControlCenter(tk.Tk):
         output = str(output_info["name"])
         probe = self.probe_ctm(output)
         if not probe.get("available"):
-            non_neutral = abs(float(self.color.get("HUE", 0.0))) > 1e-6 or abs(float(self.color.get("SATURATION", 100.0)) - 100.0) > 1e-6
+            non_neutral = (abs(float(self.color.get("HUE", 0.0))) > 1e-6 or
+                           abs(float(self.color.get("SATURATION", 100.0)) - 100.0) > 1e-6 or
+                           abs(float(self.color.get("TEMPERATURE", 6500.0)) - 6500.0) > 1e-6)
             if show_messages and non_neutral:
                 messagebox.showwarning(
                     "Hardware hue/saturation unavailable",
@@ -807,7 +820,8 @@ class ControlCenter(tk.Tk):
 
         hue = float(self.color.get("HUE", 0.0))
         saturation = float(self.color.get("SATURATION", 100.0))
-        if abs(hue) < 1e-6 and abs(saturation - 100.0) < 1e-6:
+        temperature = float(self.color.get("TEMPERATURE", 6500.0))
+        if abs(hue) < 1e-6 and abs(saturation - 100.0) < 1e-6 and abs(temperature - 6500.0) < 1e-6:
             if not existing:
                 return True
             previous_matrix = [float(value) for value in current]
@@ -830,7 +844,9 @@ class ControlCenter(tk.Tk):
             return True
 
         try:
-            adjustment = color_pipeline.build_hue_saturation_matrix(hue, saturation)
+            hue_saturation = color_pipeline.build_hue_saturation_matrix(hue, saturation)
+            white_balance = color_pipeline.build_white_balance_matrix(temperature)
+            adjustment = color_pipeline.multiply_matrices(white_balance, hue_saturation)
             composed = color_pipeline.compose_color_matrix(base, adjustment)
         except ValueError as exc:
             if show_messages:
@@ -848,6 +864,7 @@ class ControlCenter(tk.Tk):
             "last_applied_matrix": list(composed),
             "hue": hue,
             "saturation": saturation,
+            "temperature": temperature,
         }
         try:
             self.save_ctm_states(states)
@@ -873,6 +890,7 @@ class ControlCenter(tk.Tk):
         if not existing:
             self.color["HUE"] = 0.0
             self.color["SATURATION"] = 100.0
+            self.color["TEMPERATURE"] = 6500.0
             if show_messages:
                 messagebox.showinfo("Color matrix", "FLASH has no saved CTM adjustment for this output.")
             return True
@@ -909,6 +927,7 @@ class ControlCenter(tk.Tk):
             return False
         self.color["HUE"] = 0.0
         self.color["SATURATION"] = 100.0
+        self.color["TEMPERATURE"] = 6500.0
         if show_messages:
             messagebox.showinfo("Color matrix", f"Restored the original CTM for {output}.")
             self.show_page("Display")
@@ -933,6 +952,7 @@ class ControlCenter(tk.Tk):
             return
         self.color["HUE"] = 0.0
         self.color["SATURATION"] = 100.0
+        self.color["TEMPERATURE"] = 6500.0
         messagebox.showinfo(
             "Color transform adopted",
             f"The current CTM on {output} is now the external baseline. Hue and saturation were reset to neutral. Reapply your adjustments to layer them on top.",
@@ -1142,6 +1162,7 @@ class ControlCenter(tk.Tk):
             if saved_ctm:
                 self.color["HUE"] = float(saved_ctm["hue"])
                 self.color["SATURATION"] = float(saved_ctm["saturation"])
+                self.color["TEMPERATURE"] = float(saved_ctm.get("temperature", 6500.0))
 
         profile_row = self.card(parent, "Color profiles")
         profile_row.pack(fill="x", pady=(10, 4))
@@ -1187,11 +1208,12 @@ class ControlCenter(tk.Tk):
         if available and not self.is_wayland_session():
             self.label(
                 advanced,
-                "ACTIVE: the selected output exposes an XRandR CTM property. Hue rotates chroma; saturation scales chroma while preserving the luma axis. The transform is applied by the display color pipeline, not by a video-player filter.",
+                "ACTIVE: this output exposes a writable XRandR CTM. Hue/saturation and Bradford-adapted white-point temperature are composed into the linear-light display color pipeline.",
                 color=GOOD, wraplength=850,
             ).pack(fill="x", padx=16, pady=(0, 7))
             self._add_slider(advanced, "Global Hue", "HUE", -180, 180, 1, self.color, suffix="°")
             self._add_slider(advanced, "Global Saturation", "SATURATION", 0, 200, 1, self.color, suffix="%")
+            self._add_slider(advanced, "White-point temperature", "TEMPERATURE", 2500, 10000, 100, self.color, suffix=" K")
             controls = tk.Frame(advanced, bg=PANEL)
             controls.pack(anchor="w", padx=14, pady=(0, 14))
             self.action_button(controls, "APPLY CTM", lambda: self.apply_ctm(), primary=True).pack(side="left", padx=3)
@@ -1200,7 +1222,7 @@ class ControlCenter(tk.Tk):
                 self.action_button(controls, "ADOPT CURRENT TRANSFORM", self.adopt_current_ctm).pack(side="left", padx=3)
             self.label(
                 advanced,
-                "FLASH records the original CTM and checks for external changes before replacing it. Reset restores the saved base matrix. CTM is shared by outputs cloned onto the same CRTC, so those configurations are deliberately disabled.",
+                "FLASH records the original CTM and checks for external changes before replacing it. Temperature is referenced to 6500 K. Reset restores the saved base matrix. Cloned outputs sharing one CRTC are deliberately disabled.",
                 color=MUTED, wraplength=850,
             ).pack(fill="x", padx=16, pady=(0, 12))
         else:
@@ -1211,6 +1233,10 @@ class ControlCenter(tk.Tk):
             self._add_unavailable_slider(
                 advanced, "Saturation", "0–200%",
                 reason or "The Wayland compositor owns the display color pipeline; no compositor-independent CTM interface is available.",
+            )
+            self._add_unavailable_slider(
+                advanced, "White-point temperature", "2500–10000 K",
+                reason or "The active display server does not expose a writable CTM for this output.",
             )
 
         gamma = self.card(parent, "Gamma")
@@ -1241,6 +1267,7 @@ class ControlCenter(tk.Tk):
             self.label(ycc, "YCbCr controls are unavailable for this output. No compatible Colorspace property with YCC modes was advertised by the selected connector.", color=WARN, wraplength=850).pack(fill="x", padx=16, pady=(0, 14))
 
         self.build_ddc_controls(parent)
+        self.build_icc_color_management(parent)
 
     def apply_color_preset(self, hue: float, saturation: float, red: float, green: float, blue: float) -> None:
         self.color.update({
