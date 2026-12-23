@@ -808,6 +808,7 @@ class ControlCenter(tk.Tk):
         if abs(hue) < 1e-6 and abs(saturation - 100.0) < 1e-6:
             if not existing:
                 return True
+            previous_matrix = [float(value) for value in current]
             result = self.set_ctm_matrix(output, base)
             if result.returncode != 0:
                 if show_messages:
@@ -817,8 +818,12 @@ class ControlCenter(tk.Tk):
             try:
                 self.save_ctm_states(states)
             except OSError as exc:
+                rollback = self.set_ctm_matrix(output, previous_matrix)
                 if show_messages:
-                    messagebox.showerror("CTM state save failed", f"The display matrix was restored, but its state file could not be updated: {exc}")
+                    messagebox.showerror(
+                        "CTM state save failed",
+                        f"The previous display transform was restored. Rollback status: {'success' if rollback.returncode == 0 else 'failed'}.\\n{exc}",
+                    )
                 return False
             return True
 
@@ -845,7 +850,7 @@ class ControlCenter(tk.Tk):
         try:
             self.save_ctm_states(states)
         except OSError as exc:
-            rollback = self.set_ctm_matrix(output, base)
+            rollback = self.set_ctm_matrix(output, [float(value) for value in current])
             if show_messages:
                 messagebox.showerror(
                     "CTM state save failed",
@@ -883,6 +888,7 @@ class ControlCenter(tk.Tk):
                 )
             return False
 
+        previous_matrix = list(probe["matrix"])
         result = self.set_ctm_matrix(output, list(existing["base_matrix"]))
         if result.returncode != 0:
             if show_messages:
@@ -892,8 +898,12 @@ class ControlCenter(tk.Tk):
         try:
             self.save_ctm_states(states)
         except OSError as exc:
+            rollback = self.set_ctm_matrix(output, previous_matrix)
             if show_messages:
-                messagebox.showerror("CTM reset state error", f"The original matrix was restored, but state cleanup failed: {exc}")
+                messagebox.showerror(
+                    "CTM reset state error",
+                    f"The previous transform was restored. Rollback status: {'success' if rollback.returncode == 0 else 'failed'}.\\n{exc}",
+                )
             return False
         self.color["HUE"] = 0.0
         self.color["SATURATION"] = 100.0
