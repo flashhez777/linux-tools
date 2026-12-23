@@ -424,8 +424,10 @@ function Install-NetFx3Framework {
         }
         $signature = Get-AuthenticodeSignature -FilePath $installerPath
         if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
-            $signer = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { 'unknown' }
-            throw ("Microsoft signature verification failed (status: {0}; signer: {1})." -f $signature.Status, $signer)
+            $signer = 'unknown'
+            if ($signature.SignerCertificate) { $signer = [string]$signature.SignerCertificate.Subject }
+            Write-Host ("[FLASH] Authenticode status: " + [string]$signature.Status + "; signer: " + $signer) -ForegroundColor Red
+            throw 'The downloaded Microsoft installer failed Authenticode validation.'
         }
 
         $process = Invoke-CheckedProcess -FilePath $installerPath -ArgumentList @('/q') -ProcessName '.NET Framework 3.5 standalone installer' -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641)
