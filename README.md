@@ -221,9 +221,9 @@ Open the graphical interface after installation:
 
 <code>~/.local/bin/flash-intel-color.sh ui</code>
 
-## // OLED dark mode
+## // OLED pitch-black dark mode
 
-FLASH OLED Dark Mode applies a **Windows-inspired OLED-black appearance** to supported parts of Kali's desktop. It uses pure-black surfaces (`#000000`), readable light text, and a Windows-blue accent (`#0078D4`).
+FLASH OLED Dark Mode applies a **Windows-inspired OLED pitch-black appearance** to supported parts of Kali's desktop. Surfaces are pure black (`#000000`), text is high-contrast light grey/white, borders are restrained, and the accent is Windows blue (`#0078D4`). Controls and selections use a limited blue/graphite palette rather than large bright surfaces.
 
 Install and apply it as your normal desktop user (do **not** use `sudo`):
 
@@ -239,20 +239,23 @@ The installer manages these user-level appearance settings:
 
 | Area | Customization |
 |---|---|
-| GTK 2/3/4 applications | Black surfaces, light text, blue selection/accent, consistent dark widgets |
-| Xfce panel/taskbar | Black panel, transparent task buttons, blue hover/active indicator |
-| GTK Task Manager/System Monitor | Dark list/table surfaces and blue selected rows through the GTK stylesheet |
+| GTK 2/3/4 applications | Pure-black surfaces, light text, blue selection/accent, minimal borders and consistent dark widgets |
+| Motion and cursor | Disables GTK toolkit animations and cursor blinking, and removes GTK CSS transitions/animations |
+| Xfce panel/taskbar | Pitch-black panel, transparent task buttons, restrained blue hover/active indicator |
+| GTK Task Manager/System Monitor | Black list/table surfaces and blue selected rows through GTK styling |
 | Window decorations | Uses an already-installed dark Xfwm theme when one is found; otherwise leaves the current theme in place |
 | Fonts | Selects a Windows-like UI/monospace family only from fonts already installed; safe generic fallbacks are used |
-| Xfce Terminal | Black background, blue selection/cursor, Windows Terminal-inspired 16-color palette, and selected monospace font |
+| Xfce Terminal | Pitch-black background, blue selection/cursor, Windows Terminal-inspired 16-color palette and selected monospace font |
 | PowerShell | Adds a user-scoped PSReadLine color scheme and prompt when `pwsh` exists or a profile already exists |
-| GNOME preference | Requests `prefer-dark` when the GNOME color-scheme setting is available |
+| GNOME/MATE | Requests dark mode and disables toolkit animations when the relevant settings are available |
 
-For recent Xfce Terminal releases, settings are applied through the `xfce4-terminal` Xfconf channel. The legacy `terminalrc` preferences are also written for older releases. Xfconf values are backed up individually and are restored or removed according to their original state.
+For recent Xfce Terminal releases, settings are applied through the `xfce4-terminal` Xfconf channel. Legacy `terminalrc` preferences are also written for older releases. Xfconf values are backed up individually and are restored or removed according to their original state.
 
-The installer does **not** install fonts, themes, packages, or PowerShell. It does not change panel geometry, panel position, plugins, shell startup files, system theme files, display drivers, or system-wide configuration. It styles the existing taskbar rather than moving its icons or rebuilding the panel layout.
+**Animation scope:** GTK's toolkit-wide animation preference is disabled through GTK settings/Xfce Xsettings; GNOME/MATE animation preferences are disabled when their schemas and keys exist. GTK CSS transitions and animations are set to none, and GTK cursor blinking is disabled. This covers toolkit-level effects, not animation implemented privately inside an application, browser page, Electron/Qt UI, video, or a desktop component with its own independent animation engine. Xfce compositing is deliberately left enabled so transparency, shadows, and normal rendering are not broken; this does not claim to suppress every Xfwm/compositor effect.
 
-Original settings are backed up under `~/.local/state/flash-oled-dark-mode/original` (plus an Xfconf snapshot). The installer also creates `~/.config/autostart/flash-oled-dark-mode.desktop` and a user-owned launcher so the theme is reapplied at graphical login. No systemd service or root access is required.
+The installer does **not** install fonts, themes, packages, or PowerShell. It does not change panel geometry, panel position, plugins, shell startup files, system theme files, display drivers, compositor state, or system-wide configuration. It styles the existing taskbar rather than moving its icons or rebuilding the panel layout.
+
+Original settings are backed up under `~/.local/state/flash-oled-dark-mode/original` (plus Xfconf and GSettings snapshots). The installer also creates `~/.config/autostart/flash-oled-dark-mode.desktop` and a user-owned launcher so the theme and reduced-motion preferences are reapplied at graphical login. No systemd service or root access is required. Existing installations are upgraded by adding backups only for newly-managed preferences; the original first-run snapshots are retained.
 
 Check or restore the theme:
 
@@ -261,7 +264,7 @@ Check or restore the theme:
 ~/.local/bin/flash-oled-dark-mode-kali.sh restore
 ```
 
-Use `restore` to restore files and Xfconf properties and disable automatic login apply. Use `uninstall` to restore settings and remove the installed FLASH command. Re-running `install` or `apply` preserves the first-run backup.
+Use `restore` to restore files and Xfconf/GSettings preferences and disable automatic login apply. Use `uninstall` to restore settings and remove the installed FLASH command. Re-running `install` or `apply` preserves the first-run backup.
 
 **Compatibility limits:** the theme applies to GTK applications and the Xfce desktop components described above. Qt applications, Electron apps with their own UI themes, browser websites, LightDM/login screens, boot splash, and TTY consoles are not forcibly modified. These applications use different theme systems; globally overriding them could break their existing toolkit or platform configuration. A black software theme only saves display power on panels that can actually turn black pixels off (such as OLED); it does not convert an LCD panel into OLED. Restart affected applications or log out and back in to reload every setting.
 
