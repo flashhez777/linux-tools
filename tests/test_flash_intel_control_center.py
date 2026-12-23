@@ -137,6 +137,18 @@ class IntelControlCenterTests(unittest.TestCase):
                       "Enable display-resample interpolation"):
             self.assertIn(token.lower(), self.ui.lower())
 
+    def test_display_color_expansion_includes_edid_icc_temperature_and_connector_profiles(self):
+        for token in ("flash_intel_display_backend", "Kernel connector and EDID",
+                      "build_icc_color_management", "colormgr", "IMPORT ICC / ICM PROFILE",
+                      "device-make-profile-default", "White-point temperature",
+                      "build_white_balance_matrix", "Additional standard connector controls",
+                      "scaling mode", "content type", "underscan", "privacy-screen sw-state",
+                      "per-display color settings", "--output"):
+            self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+        self.assertIn("collect_connector_inventory", self.ui)
+        self.assertIn("safe_connector_controls", self.ui)
+        self.assertIn("DISPLAY_BACKEND_FILE", self.launcher)
+
     def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
         self.assertIn("flash_intel_kernel_backend", self.ui)
         self.assertIn("flash_intel_color_pipeline", self.ui)
