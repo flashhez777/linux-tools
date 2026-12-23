@@ -161,6 +161,7 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("function Set-AdapterIPv6Configuration", self.engine)
         self.assertIn("if (@($ipInterfaces.IPv4).Count -gt 0)", self.engine)
         self.assertIn("Set-AdapterIPv6Configuration -Adapter $adapter", self.engine)
+        self.assertIn("has not registered an IPv6 IP interface", self.engine)
 
     def test_ipv6_settings_are_applied_as_independent_operations(self):
         ipv6_section = self.engine.split("function Set-AdapterIPv6Configuration", 1)[-1].split("function Set-AdapterAutomaticDNS", 1)[0]
