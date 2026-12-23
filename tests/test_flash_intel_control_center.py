@@ -121,6 +121,10 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn('"power": collect_power(hwmon_root)', backend)
 
 
+    def test_connector_apply_verification_uses_shared_indentation_aware_parser(self):
+        self.assertIn("return display_backend.parse_randr_properties(", self.ui)
+        self.assertNotIn('re.match(r"^\\\\\\\\s*"', self.ui)
+
     def test_connector_signal_controls_are_detected_and_rollback_protected(self):
         for token in ("Broadcast RGB", "max bpc", "HDR_OUTPUT_METADATA",
                       "apply_randr_property_confirmed", "Reverting in", "APPLY RGB RANGE",
