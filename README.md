@@ -301,7 +301,7 @@ It does **not** uninstall packages, run `autoremove`, upgrade the system, delete
 For a graphical interface inspired by CCleaner, install the FLASH desktop application:
 
 ```bash
-curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-3' | bash
+curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-4' | bash
 ```
 
 Open **FLASH Cache Cleaner** from the Kali application menu or double-click `flash-kali-cache-cleaner.desktop` on your Desktop. The installer uses the configured XDG Desktop folder (`xdg-user-dir DESKTOP`) and falls back to `~/Desktop`; it marks the shortcut executable and sets desktop trust metadata when `gio` is available. The installer uses the system Python Tk interface; when `python3-tk` is missing, it asks for administrator authentication and installs that GUI dependency only.
@@ -309,6 +309,7 @@ Open **FLASH Cache Cleaner** from the Kali application menu or double-click `fla
 #### Cleaner
 
 The cleaner provides category profiles, category search, a read-only cleanup preview, and JSON scan reports. It requires a separate confirmation before cleaning.
+Analyze now scans only the categories you selected, uses GNU `du` for native directory-size measurement, and shows category-by-category progress while scanning in the background. If GNU `du` is unavailable or cannot report a path, the scanner falls back to the Python walker.
 
 | Category | Cache targets |
 |---|---|
@@ -348,7 +349,7 @@ The scheduled-cleaning screen manages only `flash-kali-cache-cleaner.timer` in y
 Remove the desktop interface, its Desktop shortcut, and its application-menu entry without changing the weekly timer or deleting cache contents:
 
 ```bash
-curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-3' | bash -s -- --uninstall
+curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-4' | bash -s -- --uninstall
 ```
 
 ### Automatic weekly cleanup service

@@ -47,6 +47,69 @@ class CacheCleanerCoreTests(unittest.TestCase):
             self.assertEqual(by_id["thumbnails"]["size"], 5)
             self.assertEqual(by_id["fontconfig"]["size"], 0)
 
+    def test_scan_targets_scans_only_the_requested_categories(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            selected = home / ".cache" / "thumbnails"
+            unselected = home / ".cache" / "pip"
+            selected.mkdir(parents=True)
+            unselected.mkdir(parents=True)
+            (selected / "thumb.bin").write_bytes(b"selected")
+            (unselected / "wheel.whl").write_bytes(b"unselected")
+
+            from unittest.mock import patch
+            with patch("flash_kali_cache_cleaner_core.shutil.which", return_value=None):
+                with patch.object(core, "_directory_size", wraps=core._directory_size) as measure:
+                    result = core.scan_targets(home=home, target_ids=["thumbnails"])
+
+            self.assertEqual([item["id"] for item in result], ["thumbnails"])
+            self.assertEqual(result[0]["size"], 8)
+            self.assertEqual([call.args[0] for call in measure.call_args_list], [selected])
+
+    def test_scan_targets_reports_progress_for_selected_categories_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            (home / ".cache" / "thumbnails").mkdir(parents=True)
+            (home / ".cache" / "fontconfig").mkdir(parents=True)
+            progress = []
+
+            from unittest.mock import patch
+            with patch("flash_kali_cache_cleaner_core.shutil.which", return_value=None):
+                core.scan_targets(
+                    home=home,
+                    target_ids=["fontconfig", "thumbnails"],
+                    progress_callback=lambda current, total, label: progress.append((current, total, label)),
+                )
+
+            self.assertEqual(
+                progress,
+                [(1, 2, "Thumbnail previews"), (2, 2, "Font cache")],
+            )
+
+    def test_native_du_backend_measures_apparent_size_without_python_fallback(self):
+        import shutil
+        from unittest.mock import patch
+
+        if shutil.which("du") is None:
+            self.skipTest("GNU du is not installed")
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            cache = home / ".cache" / "thumbnails"
+            cache.mkdir(parents=True)
+            (cache / "thumb.bin").write_bytes(b"1234567")
+
+            with patch.object(core, "_directory_size", side_effect=AssertionError("Python fallback used")):
+                result = core.scan_targets(home=home, target_ids=["thumbnails"])
+
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0]["size"], 7)
+
+    def test_scan_targets_rejects_unknown_category_ids(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(ValueError):
+                core.scan_targets(home=Path(temp), target_ids=["../../etc"])
+
+
     def test_clean_target_removes_contents_but_preserves_cache_directory(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
@@ -278,15 +341,24 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         self.assertIn("open_schedule_manager", gui)
         self.assertIn("export_tool_report", gui)
 
+    def test_gui_analyze_scans_only_selected_categories_and_reports_progress(self):
+        gui = (ROOT / "flash-kali-cache-cleaner-ui.py").read_text(encoding="utf-8")
+        self.assertIn("selected_ids = self._selected_ids()", gui)
+        self.assertIn("target_ids=selected_ids", gui)
+        self.assertIn("progress_callback=report_progress", gui)
+        self.assertIn('kind == "scan_progress"', gui)
+        self.assertIn("self.progress.configure(", gui)
+
     def test_readme_documents_ui_install_and_cache_categories(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(
-            "curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-3' | bash",
+            "curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-4' | bash",
             readme,
         )
         self.assertIn("FLASH Cache Cleaner Desktop", readme)
         self.assertIn("Browser caches", readme)
         self.assertIn("Maintenance suite", readme)
+        self.assertIn("Analyze now scans only the categories you selected", readme)
 
 
 if __name__ == "__main__":

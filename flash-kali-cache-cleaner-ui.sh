@@ -5,7 +5,7 @@
 set -Eeuo pipefail
 
 readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
-readonly INSTALLER_VERSION="2026.12.23.3"
+readonly INSTALLER_VERSION="2026.12.23.4"
 readonly GUI_MODULE="flash-kali-cache-cleaner-ui.py"
 readonly CORE_MODULE="flash_kali_cache_cleaner_core.py"
 readonly MAINTENANCE_MODULE="flash_kali_maintenance.py"
@@ -22,10 +22,10 @@ usage() {
 FLASH // Kali Cache Cleaner Desktop
 
 Install the desktop application, application-menu entry, and Desktop shortcut:
-  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-3' | bash
+  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-4' | bash
 
 Uninstall the desktop application and both launchers:
-  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-3' | bash -s -- --uninstall
+  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-4' | bash -s -- --uninstall
 
 The weekly systemd cache-cleaner timer is a separate component and is not
 removed by this UI uninstaller.

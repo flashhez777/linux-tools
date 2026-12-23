@@ -337,6 +337,58 @@ def _directory_size(path: Path) -> int:
     return total
 
 
+def _directory_sizes_fast(paths: list, root: Path) -> Optional[dict]:
+    """Use GNU du for fast apparent-size totals; return None when unavailable."""
+    executable = shutil.which("du")
+    if not executable or not paths:
+        return None
+
+    relative_paths = [path.relative_to(root).as_posix() for path in paths]
+    command = [
+        executable,
+        "--null",
+        "--summarize",
+        "--apparent-size",
+        "--block-size=1",
+        "--one-file-system",
+        "--no-dereference",
+        "--",
+        *relative_paths,
+    ]
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=str(root),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=120,
+            check=False,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+    if completed.returncode not in (0, 1):
+        return None
+
+    sizes = {}
+    allowed = set(relative_paths)
+    for record in completed.stdout.split(b"\0"):
+        if not record:
+            continue
+        size_text, separator, path_text = record.partition(b"\t")
+        if not separator:
+            continue
+        try:
+            relative = os.fsdecode(path_text)
+            size = max(0, int(size_text))
+        except (ValueError, UnicodeError):
+            continue
+        if relative in allowed:
+            sizes[relative] = size
+    return sizes
+
+
 def format_bytes(size: int) -> str:
     value = float(max(0, size))
     for unit in ("B", "KB", "MB", "GB", "TB"):
@@ -346,21 +398,58 @@ def format_bytes(size: int) -> str:
     return f"{value:.1f} TB"
 
 
-def scan_targets(home: Optional[Path] = None) -> list:
+def scan_targets(
+    home: Optional[Path] = None,
+    target_ids=None,
+    progress_callback=None,
+) -> list:
+    """Measure selected allowlisted cache targets without touching their contents.
+
+    When GNU du is available, one native scan is used per selected category.
+    The Python walker remains as a fallback for unavailable or unreadable paths.
+    """
     root = _home_root(home)
+    if target_ids is None:
+        definitions = list(CACHE_TARGETS)
+    else:
+        requested = {str(target_id) for target_id in target_ids}
+        known = {item["id"] for item in CACHE_TARGETS}
+        unknown = requested - known
+        if unknown:
+            raise ValueError("Unknown cache target(s): " + ", ".join(sorted(unknown)))
+        definitions = [item for item in CACHE_TARGETS if item["id"] in requested]
+
     results = []
-    for definition in CACHE_TARGETS:
+    total_targets = len(definitions)
+    for index, definition in enumerate(definitions, 1):
         size = 0
         found = []
         skipped = []
+        existing_paths = []
+
         for relative in definition["paths"]:
             path = _safe_cache_directory(root, relative)
             if path is None:
                 skipped.append(relative)
                 continue
-            if path.is_dir():
-                size += _directory_size(path)
+            try:
+                is_directory = path.is_dir()
+            except OSError:
+                is_directory = False
+            if is_directory:
                 found.append(relative)
+                existing_paths.append((relative, path))
+
+        fast_sizes = _directory_sizes_fast(
+            [path for _relative, path in existing_paths],
+            root,
+        )
+        for relative, path in existing_paths:
+            if fast_sizes is not None and relative in fast_sizes:
+                size += fast_sizes[relative]
+            else:
+                size += _directory_size(path)
+
         results.append(
             {
                 "id": definition["id"],
@@ -373,6 +462,8 @@ def scan_targets(home: Optional[Path] = None) -> list:
                 "default": definition["default"],
             }
         )
+        if progress_callback is not None:
+            progress_callback(index, total_targets, definition["label"])
     return results
 
 
