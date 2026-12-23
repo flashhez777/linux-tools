@@ -143,13 +143,19 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
 
     def test_registers_wmp_video_and_playlist_extensions(self):
         for extension in (
-            ".asf", ".asx", ".avi", ".dvr-ms", ".m1v", ".m2ts", ".m4v", ".mov",
-            ".mp4", ".mp4v", ".mpg", ".mpeg", ".mpe", ".wm", ".wmv", ".wmx",
+            ".asf", ".asx", ".avi", ".dvr-ms", ".m1v", ".m2ts", ".mpv2", ".m4v", ".mov",
+            ".mp4", ".mp4v", ".mpg", ".mpeg", ".mpe", ".wm", ".wmv", ".wmx", ".m3u",
             ".wmd", ".wax", ".wvx", ".wpl", ".3g2", ".3gp", ".3gp2", ".3gpp", ".ivf",
         ):
             with self.subTest(extension=extension):
                 self.assertIn(extension, self.script)
         self.assertIn("flash.windowsmediaplayer.", self.lowered)
+
+    def test_wmp_covers_additional_microsoft_documented_video_and_playlist_types(self):
+        for extension in (".mpv2", ".m3u"):
+            with self.subTest(extension=extension):
+                self.assertIn(extension, self.script)
+                self.assertGreaterEqual(self.lowered.count(extension), 2)
 
     def test_generates_machine_default_association_xml_without_userchoice_hacks(self):
         self.assertIn("defaultassociations.xml", self.lowered)
