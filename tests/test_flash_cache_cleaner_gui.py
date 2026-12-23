@@ -20,7 +20,7 @@ class CacheCleanerCoreTests(unittest.TestCase):
         required = {
             "thumbnails", "fontconfig", "mesa", "pip", "uv", "npm", "yarn",
             "pnpm", "poetry", "composer", "go-build", "ccache", "meson",
-            "cargo", "gradle", "browser",
+            "cargo", "gradle", "browser", "media-apps",
         }
         self.assertTrue(required.issubset(target_ids))
 
@@ -220,6 +220,13 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         self.assertIn("export_report", gui)
         self.assertIn("preview_selected", gui)
         self.assertIn("_filter_categories", gui)
+        self.assertIn("open_disk_analyzer", gui)
+        self.assertIn("open_large_file_finder", gui)
+        self.assertIn("open_duplicate_finder", gui)
+        self.assertIn("open_startup_manager", gui)
+        self.assertIn("open_health_check", gui)
+        self.assertIn("open_software_updates", gui)
+        self.assertIn("open_driver_report", gui)
 
     def test_readme_documents_ui_install_and_cache_categories(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -229,6 +236,7 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         )
         self.assertIn("FLASH Cache Cleaner Desktop", readme)
         self.assertIn("Browser caches", readme)
+        self.assertIn("Maintenance suite", readme)
 
 
 if __name__ == "__main__":
