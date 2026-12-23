@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Regression tests for the FLASH Kali OLED Dark Mode installer."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "flash-oled-dark-mode-kali.sh"
+
+
+class OledDarkModeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
+
+    def test_script_exists_and_parses(self):
+        self.assertTrue(SCRIPT.is_file())
+        result = subprocess.run(["bash", "-n", str(SCRIPT)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_help_exposes_apply_restore_and_status(self):
+        result = subprocess.run(["bash", str(SCRIPT), "help"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for value in ("install", "apply", "status", "restore", "uninstall", "GTK 2", "GTK 3", "GTK 4"):
+            self.assertIn(value, result.stdout)
+
+    def test_contains_black_styles_for_supported_gtk_versions(self):
+        for value in ("#000000", "write_gtk2_theme", "write_gtk3_css", "write_gtk4_css",
+                      "gtk-application-prefer-dark-theme", "ColorBackground"):
+            self.assertIn(value, self.source)
+
+    def test_only_targets_user_configuration_and_has_no_privileged_installer(self):
+        for forbidden in ("/etc/gtk", "/usr/share/themes", "sudo apt", "apt-get install",
+                          "systemctl enable", "chmod 777", "rm -rf /home"):
+            self.assertNotIn(forbidden, self.source)
+        self.assertIn("Run as your normal desktop user", self.source)
+        self.assertIn("No sudo", self.source)
+
+    @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
+    def test_install_preserves_and_restore_recovers_original_user_files(self):
+        with tempfile.TemporaryDirectory(prefix="flash-oled-test-") as temp:
+            home = Path(temp) / "home"
+            state = Path(temp) / "state"
+            (home / ".config/gtk-3.0").mkdir(parents=True)
+            (home / ".config/xfce4/terminal").mkdir(parents=True)
+            original_css = "/* user's original GTK CSS */\n"
+            original_settings = "[Settings]\ngtk-font-name=Sans 10\ncustom-setting=keep-me\n"
+            original_terminal = "[Configuration]\nMiscAlwaysShowTabs=TRUE\n"
+            (home / ".config/gtk-3.0/gtk.css").write_text(original_css, encoding="utf-8")
+            (home / ".config/gtk-3.0/settings.ini").write_text(original_settings, encoding="utf-8")
+            (home / ".config/xfce4/terminal/terminalrc").write_text(original_terminal, encoding="utf-8")
+            env = os.environ.copy()
+            env.update({"HOME": str(home), "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE"})
+
+            installed = subprocess.run([ "bash", str(SCRIPT), "install"], env=env,
+                                       capture_output=True, text=True)
+            self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+            self.assertIn("#000000", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
+            gtk_settings = (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8")
+            self.assertIn("gtk-font-name=Sans 10", gtk_settings)
+            self.assertIn("custom-setting=keep-me", gtk_settings)
+            self.assertIn("ColorBackground=#000000", (home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8"))
+            self.assertTrue((home / ".local/bin/flash-oled-dark-mode-kali.sh").is_file())
+
+            restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,
+                                      capture_output=True, text=True)
+            self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+            self.assertEqual((home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"), original_css)
+            self.assertEqual((home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8"), original_settings)
+            self.assertEqual((home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8"), original_terminal)
+            self.assertFalse((home / ".gtkrc-2.0").exists())
+            self.assertFalse((home / ".config/gtk-4.0/gtk.css").exists())
+            self.assertFalse((state / "flash-oled-dark-mode").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
