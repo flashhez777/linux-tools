@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import csv
 import json
 import os
 from datetime import datetime
@@ -99,6 +98,8 @@ class FlashCacheCleanerApp:
         self.category_groups = {}
         self.last_cleanup = []
         self.last_scan_at = None
+        self.last_tool_result = None
+        self.tool_export_button = None
         self.queue = queue.Queue()
         self.busy = False
         self.apt_var = tk.BooleanVar(value=False)
@@ -180,8 +181,10 @@ class FlashCacheCleanerApp:
         tools_panel = tk.Frame(main, bg=PANEL, highlightthickness=1, highlightbackground="#394653", padx=10, pady=8)
         tools_panel.pack(fill="x", pady=(0, 12))
         tk.Label(tools_panel, text="MAINTENANCE SUITE", bg=PANEL, fg=ACCENT, font=("Sans", 9, "bold")).pack(anchor="w", pady=(0, 6))
-        tool_row = tk.Frame(tools_panel, bg=PANEL)
-        tool_row.pack(fill="x")
+        tool_row_one = tk.Frame(tools_panel, bg=PANEL)
+        tool_row_one.pack(fill="x")
+        tool_row_two = tk.Frame(tools_panel, bg=PANEL)
+        tool_row_two.pack(fill="x", pady=(5, 0))
         tool_actions = (
             ("Health Check", self.open_health_check),
             ("Disk Analyzer", self.open_disk_analyzer),
@@ -190,9 +193,16 @@ class FlashCacheCleanerApp:
             ("Startup Apps", self.open_startup_manager),
             ("Software Updates", self.open_software_updates),
             ("Hardware & Drivers", self.open_driver_report),
+            ("Scheduled Clean", self.open_schedule_manager),
         )
-        for label, action in tool_actions:
-            ttk.Button(tool_row, text=label, command=action).pack(side="left", fill="x", expand=True, padx=2)
+        for index, (label, action) in enumerate(tool_actions):
+            parent = tool_row_one if index < 4 else tool_row_two
+            ttk.Button(parent, text=label, command=action).pack(side="left", fill="x", expand=True, padx=2)
+        self.tool_export_button = ttk.Button(
+            tool_row_two, text="Export Tool Report",
+            command=self.export_tool_report, state="disabled",
+        )
+        self.tool_export_button.pack(side="left", fill="x", expand=True, padx=2)
 
         toolbar = tk.Frame(main, bg=BG)
         toolbar.pack(fill="x", pady=(0, 10))
@@ -659,6 +669,9 @@ class FlashCacheCleanerApp:
             self.queue.put(("tool_error", (label, str(exc))))
 
     def _display_tool_result(self, label: str, result: dict) -> None:
+        self.last_tool_result = {"tool": label, "result": result}
+        if self.tool_export_button is not None:
+            self.tool_export_button.configure(state="normal")
         lines = [f"FLASH // {label.upper()}", "=" * 66, "Read-only inspection. No files or packages were changed.", ""]
         if label == "Health Check":
             for key in ("platform", "kernel"):
@@ -798,6 +811,112 @@ class FlashCacheCleanerApp:
 
     def open_driver_report(self) -> None:
         self._start_tool_inspection("Hardware & Drivers", maintenance.driver_report)
+
+    def export_tool_report(self) -> None:
+        if not self.last_tool_result:
+            messagebox.showinfo("No inspection report", "Run one of the maintenance tools first.", parent=self.root)
+            return
+        label = self.last_tool_result["tool"].lower().replace(" ", "-").replace("&", "and")
+        suggested = f"flash-{label}-report-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
+        destination = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Export maintenance report",
+            initialfile=suggested,
+            defaultextension=".json",
+            filetypes=(("JSON report", "*.json"), ("All files", "*.*")),
+        )
+        if not destination:
+            return
+        payload = {
+            "application": "FLASH Cache Cleaner",
+            "tool": self.last_tool_result["tool"],
+            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "result": self.last_tool_result["result"],
+            "note": "Local report. FLASH does not upload this file.",
+        }
+        try:
+            Path(destination).write_text(
+                json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+        except (OSError, TypeError, ValueError) as exc:
+            messagebox.showerror("Report export failed", str(exc), parent=self.root)
+            return
+        self._log(f"Maintenance report exported: {Path(destination).name}")
+        messagebox.showinfo("Report exported", f"Saved report to:\n{destination}", parent=self.root)
+
+    def open_schedule_manager(self) -> None:
+        timer = "flash-kali-cache-cleaner.timer"
+        window = tk.Toplevel(self.root)
+        window.title("FLASH — Scheduled Cleaning")
+        window.geometry("720x430")
+        window.configure(bg=BG)
+        tk.Label(
+            window,
+            text="Manage the FLASH systemd user timer. It runs only in your user session and never performs APT cleanup.",
+            bg=BG, fg=MUTED, justify="left", wraplength=670,
+        ).pack(anchor="w", padx=14, pady=(14, 8))
+        status_var = tk.StringVar(value="Checking timer status...")
+        tk.Label(window, textvariable=status_var, bg=PANEL, fg=ACCENT, anchor="w", justify="left", padx=12, pady=12).pack(fill="x", padx=14, pady=8)
+        detail = tk.Text(window, bg="#141b23", fg=FG, insertbackground=FG, relief="flat", wrap="word", font=("Monospace", 8), padx=10, pady=10, height=8)
+        detail.pack(fill="both", expand=True, padx=14, pady=8)
+
+        def refresh():
+            try:
+                enabled = subprocess.run(
+                    ["systemctl", "--user", "is-enabled", timer],
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
+                state = (enabled.stdout or enabled.stderr).strip() or "unknown"
+                listed = subprocess.run(
+                    ["systemctl", "--user", "list-timers", timer, "--no-pager", "--no-legend"],
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
+                detail.configure(state="normal")
+                detail.delete("1.0", "end")
+                if listed.returncode == 0 and listed.stdout.strip():
+                    detail.insert("end", listed.stdout.strip() + "\n")
+                else:
+                    detail.insert("end", "No timer schedule is currently listed.\n")
+                detail.insert("end", "\nThe bundled schedule is Sunday at 04:15 local time with up to 30 minutes of randomized delay.\n")
+                detail.insert("end", "Install it from a terminal if it is missing:\n")
+                detail.insert("end", "curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash\n")
+                detail.configure(state="disabled")
+                status_var.set(f"Timer state: {state}")
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                status_var.set(f"Could not query systemd user timer: {exc}")
+
+        def change(action: str):
+            question = (
+                "Enable the weekly FLASH user timer?"
+                if action == "enable"
+                else "Disable the weekly FLASH user timer?"
+            )
+            if not messagebox.askyesno("Scheduled Cleaning", question, parent=window):
+                return
+            try:
+                result = subprocess.run(
+                    ["systemctl", "--user", "enable" if action == "enable" else "disable",
+                     "--now", timer],
+                    capture_output=True, text=True, timeout=30, check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                messagebox.showerror("Scheduled Cleaning", str(exc), parent=window)
+                return
+            if result.returncode != 0:
+                messagebox.showerror(
+                    "Scheduled Cleaning",
+                    (result.stderr or "The systemd user timer could not be changed.").strip(),
+                    parent=window,
+                )
+            refresh()
+
+        buttons = tk.Frame(window, bg=BG)
+        buttons.pack(fill="x", padx=14, pady=(0, 14))
+        ttk.Button(buttons, text="Enable weekly cleaning", command=lambda: change("enable")).pack(side="left")
+        ttk.Button(buttons, text="Disable weekly cleaning", command=lambda: change("disable")).pack(side="left", padx=8)
+        ttk.Button(buttons, text="Refresh", command=refresh).pack(side="right")
+        refresh()
 
     def open_startup_manager(self) -> None:
         window = tk.Toplevel(self.root)
