@@ -254,7 +254,9 @@ function Start-ElevatedRelaunch {
         $sysnativePowerShell = Join-Path $env:WINDIR 'Sysnative\WindowsPowerShell\v1.0\powershell.exe'
         if (Test-Path -LiteralPath $sysnativePowerShell) { $powerShellExe = $sysnativePowerShell }
     }
-    $childArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath))
+    $quoteCharacter = [char]34
+    $quotedScriptPath = [string]$quoteCharacter + [string]$PSCommandPath + [string]$quoteCharacter
+    $childArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $quotedScriptPath)
     if ($SkipLegacyDirectX) { $childArguments += '-SkipLegacyDirectX' }
     if ($SkipDefaultAppsSettings) { $childArguments += '-SkipDefaultAppsSettings' }
     if (-not [string]::IsNullOrWhiteSpace($NetFx3SourcePath)) {
@@ -903,7 +905,9 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
         $windowsPowerShell = Join-Path $env:WINDIR 'Sysnative\WindowsPowerShell\v1.0\powershell.exe'
     }
     if (Test-Path -LiteralPath $windowsPowerShell) {
-        $hostArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath))
+        $quoteCharacter = [char]34
+        $quotedScriptPath = [string]$quoteCharacter + [string]$PSCommandPath + [string]$quoteCharacter
+        $hostArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $quotedScriptPath)
         if ($SkipLegacyDirectX) { $hostArguments += '-SkipLegacyDirectX' }
         if ($SkipDefaultAppsSettings) { $hostArguments += '-SkipDefaultAppsSettings' }
         if (-not [string]::IsNullOrWhiteSpace($NetFx3SourcePath)) {
