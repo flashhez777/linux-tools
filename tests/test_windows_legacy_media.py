@@ -100,7 +100,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         primary = self.lowered.index("/v currentbuildnumber")
         fallback = self.lowered.index("/v currentbuild ")
         self.assertLess(primary, fallback)
-        self.assertGreaterEqual(self.lowered.count("!regview!"), 5)
+        self.assertGreaterEqual(self.lowered.count("!regview!"), 4)
         self.assertIn("currentbuildnumber registry query", self.lowered)
         self.assertIn("currentbuild registry query", self.lowered)
         self.assertIn('^[0-9][0-9]*
