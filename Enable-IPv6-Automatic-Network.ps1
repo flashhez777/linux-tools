@@ -225,6 +225,7 @@ function Set-AdapterIPv4Configuration {
     }
 }
 
+# IPv6 has its own DHCPv6 state. Router Advertisements provide SLAAC addressing and the IPv6 default route.
 function Set-AdapterIPv6Configuration {
     param(
         [Parameter(Mandatory)]
@@ -292,7 +293,7 @@ function Set-AdapterIPv6Configuration {
         $failedSettings.Add("IPv6 verification: $($_.Exception.Message)")
     }
 
-    # RDNSS support is optional and independent of core DHCPv6/RA configuration.
+    # RDNSS (RFC 6106) support is optional and independent of core DHCPv6/RA configuration.
     if ([Environment]::OSVersion.Version.Build -ge 16299) {
         try {
             Invoke-Netsh -Arguments @(
