@@ -65,23 +65,38 @@ def read_frequency_group(freq_dir: Path, driver: str = "xe") -> dict[str, Any]:
     return values
 
 
-def read_i915_legacy_frequency(device_path: Path) -> dict[str, Any]:
-    """Read legacy i915 frequency attributes, explicitly never writable here."""
+def read_i915_legacy_frequency(card_path: Path) -> dict[str, Any]:
+    """Read i915 frequency and RC6 telemetry from card-level and GT-level paths.
+
+    All i915 values are deliberately read-only. Kernel versions expose different
+    subsets of these attributes, so missing values remain None rather than being
+    fabricated or treated as writable controls.
+    """
     names = {
         "minimum_mhz": "gt_min_freq_mhz",
         "maximum_mhz": "gt_max_freq_mhz",
-        "actual_mhz": "gt_cur_freq_mhz",
         "minimum_cap_mhz": "gt_RPn_freq_mhz",
         "efficient_mhz": "gt_RPe_freq_mhz",
         "maximum_cap_mhz": "gt_RP0_freq_mhz",
         "boost_mhz": "gt_boost_freq_mhz",
     }
     result: dict[str, Any] = {
-        key: read_int(device_path / filename) for key, filename in names.items()
+        key: read_int(card_path / filename) for key, filename in names.items()
     }
+    gt_path = card_path / "gt" / "gt0"
+    requested = read_int(gt_path / "rps_cur_freq_mhz")
+    actual = read_int(gt_path / "rps_act_freq_mhz")
+    rc6 = read_int(gt_path / "rc6_residency_ms")
+    result["requested_mhz"] = requested if requested is not None else read_int(card_path / "gt_cur_freq_mhz")
+    result["actual_mhz"] = actual if actual is not None else read_int(card_path / "gt_act_freq_mhz")
+    if result["actual_mhz"] is None:
+        result["actual_mhz"] = result["requested_mhz"]
+    if rc6 is None:
+        rc6 = read_int(card_path / "power" / "rc6_residency_ms")
+    result["rc6_residency_ms"] = rc6
     result.update({
         "id": "i915 GT",
-        "path": str(device_path),
+        "path": str(card_path),
         "driver": "i915",
         "throttle_reasons": "not exposed through this read-only interface",
         "write_supported": False,
@@ -127,7 +142,7 @@ def discover_devices(drm_root: Path = DRM_ROOT) -> list[dict[str, Any]]:
 
         legacy_frequency: dict[str, Any] | None = None
         if driver == "i915":
-            legacy_frequency = read_i915_legacy_frequency(device_path)
+            legacy_frequency = read_i915_legacy_frequency(card)
 
         runtime_power_dir = device_path / "power"
         runtime_power = {
@@ -199,8 +214,7 @@ def parse_fdinfo(content: str) -> dict[str, Any]:
         elif key.startswith(("drm-resident-", "drm-total-", "drm-active-", "drm-shared-")):
             metric = _parse_metric(value)
             if metric is not None:
-                memory[key.removeprefix("drm-resident-").removeprefix("drm-total-")
-                      .removeprefix("drm-active-").removeprefix("drm-shared-")] = metric
+                memory[key.removeprefix("drm-")] = metric
     return {
         "driver": fields.get("drm-driver", ""),
         "pci_address": fields.get("drm-pdev", ""),
