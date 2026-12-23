@@ -576,7 +576,7 @@ class ControlCenter(tk.Tk):
                                  state="readonly", width=24)
             combo.pack(anchor="w", padx=16, pady=5)
             self.action_button(ycc, "APPLY COLORSPACE", self.apply_colorspace).pack(anchor="w", padx=16, pady=(4, 14))
-            self.label(ycc, "The kernel driver selects the actual wire encoding based on connector, mode and sink support; a YCC colorimetry value is not a guarantee of YCbCr output.",
+            self.label(ycc, "YCbCr signaling is hardware-dependent. The kernel driver selects the actual wire encoding based on connector, mode and sink support; a YCC colorimetry value is not a guarantee of YCbCr output.",
                        color=WARN, wraplength=800).pack(anchor="w", padx=16, pady=(0, 12))
         else:
             self.label(ycc, "YCbCr controls are unavailable for this output. No compatible Colorspace property with YCC modes was advertised by the selected connector.",
