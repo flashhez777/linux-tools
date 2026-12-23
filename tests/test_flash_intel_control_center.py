@@ -138,13 +138,15 @@ class IntelControlCenterTests(unittest.TestCase):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_display_color_expansion_includes_edid_icc_temperature_and_connector_profiles(self):
+        backend = (ROOT / "flash_intel_display_backend.py").read_text(encoding="utf-8")
         for token in ("flash_intel_display_backend", "Kernel connector and EDID",
                       "build_icc_color_management", "colormgr", "IMPORT ICC / ICM PROFILE",
                       "device-make-profile-default", "White-point temperature",
                       "build_white_balance_matrix", "Additional standard connector controls",
-                      "scaling mode", "content type", "underscan", "privacy-screen sw-state",
                       "per-display color settings", "--output"):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+        for token in ("scaling mode", "content type", "underscan", "privacy-screen sw-state"):
+            self.assertIn(token.lower(), backend.lower())
         self.assertIn("collect_connector_inventory", self.ui)
         self.assertIn("safe_connector_controls", self.ui)
         self.assertIn("DISPLAY_BACKEND_FILE", self.launcher)
