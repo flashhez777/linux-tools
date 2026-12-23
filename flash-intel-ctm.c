@@ -191,13 +191,16 @@ static void print_probe(Display *display, const char *name) {
         return;
     }
 
-    if (property == None || !XRRQueryOutputProperty(display, output, property)) {
+    XRRPropertyInfo *property_info = property == None ? NULL :
+        XRRQueryOutputProperty(display, output, property);
+    if (!property_info) {
         printf("{\"available\":false,\"reason\":\"XRandR does not expose a CTM property for this output.\",\"output\":");
         json_string(name);
         printf(",\"crtc\":%lu,\"shared_crtc\":%s}\n",
                (unsigned long)crtc, shared_crtc ? "true" : "false");
         return;
     }
+    XFree(property_info);
 
     if (get_ctm(display, output, property, matrix, &initialized) != 0) {
         printf("{\"available\":false,\"reason\":\"The CTM property exists but its current value could not be decoded.\",\"output\":");
