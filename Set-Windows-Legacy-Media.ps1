@@ -371,7 +371,7 @@ function Enable-OptionalWindowsFeature {
             Add-Failure ("The supplied .NET Framework 3.5 source folder does not exist: {0}" -f $SourcePath)
             return $false
         }
-        $arguments += ("/Source:{0}" -f $SourcePath)
+        $arguments += ('/Source:"{0}"' -f $SourcePath)
         $arguments += '/LimitAccess'
     }
 
