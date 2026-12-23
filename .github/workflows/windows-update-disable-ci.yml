@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "Set-Windows-Legacy-Media.ps1"
+      - "Set-Windows-Legacy-Media.bat"
       - "tests/test_windows_legacy_media.py"
       - "Audit-Windows-Update-Components.ps1"
       - "Disable-Windows-Update-Policies.bat"
@@ -29,7 +29,7 @@ on:
   push:
     branches: ["**"]
     paths:
-      - "Set-Windows-Legacy-Media.ps1"
+      - "Set-Windows-Legacy-Media.bat"
       - "tests/test_windows_legacy_media.py"
       - "Audit-Windows-Update-Components.ps1"
       - "Disable-Windows-Update-Policies.bat"
@@ -67,11 +67,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Validate native legacy media batch entrypoint without changing settings
+        shell: cmd
+        run: call .\\Set-Windows-Legacy-Media.bat --validate
+
       - name: Parse maintained PowerShell scripts with Windows PowerShell
         shell: powershell
         run: |
           $files = @(
-            "Set-Windows-Legacy-Media.ps1",
             "Audit-Windows-Update-Components.ps1",
             "Disable-Windows-Telemetry.ps1",
             "WindowsNoirTheme.ps1",

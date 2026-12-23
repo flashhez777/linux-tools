@@ -505,89 +505,83 @@ The contract tests inspect the batch script and documentation. Actual effective 
 
 ## Windows legacy media and DirectX setup
 
-Set-Windows-Legacy-Media.ps1 enables .NET Framework 3.5, Windows Legacy Components, DirectPlay, Windows Media Features and Windows Media Player Legacy, registers Windows Photo Viewer and Windows Media Player Legacy machine-wide where permitted (with a current-user registry fallback when Windows denies machine-wide class-key writes), and configures default file associations only for machine-registered applications. It optionally installs Microsoft's DirectX June 2010 side-by-side runtime.
+[Set-Windows-Legacy-Media.bat](Set-Windows-Legacy-Media.bat) is the native batch installer for Windows 10 and Windows 11. It uses inbox Windows command-line tools such as DISM, REG, FINDSTR and CERTUTIL. **It does not call PowerShell and has no .ps1 dependency.**
 
 ### What it configures
 
-- Enables the **Legacy Components** parent feature and **DirectPlay** for older games and applications.
-- Enables **.NET Framework 3.5**. On Windows 10 and Windows 11 25H2 or earlier, it enables the built-in **NetFx3** optional feature. On Windows 11 26H1 (build 28000) and later, it downloads Microsoft's version-specific standalone installer, verifies its Authenticode signature and runs it silently; DISM is not used for .NET 3.5 on those builds.
-- Enables **MediaPlayback** and **WindowsMediaPlayer** using inbox `dism.exe` feature servicing. If `WindowsMediaPlayer` is not exposed as an optional feature, it discovers and tries the **Media.WindowsMediaPlayer** Feature on Demand capability, including the `Media.WindowsMediaPlayer~~~~0.0.12.0` identity where available. It does not depend on the DISM PowerShell module.
-- On **Windows N editions**, installs the Windows **Media Feature Pack** first, then enables MediaPlayback and WindowsMediaPlayer. Microsoft requires a restart after installing the Media Feature Pack.
-- Registers **Windows Photo Viewer** in application capabilities and the built-in Windows Imaging Component (WIC) formats: .bmp, .dib, .gif, .ico, .jfif, .jpe, .jpeg, .jpg, .jxr, .png, .tif, .tiff and .wdp. It tries HKLM first, then falls back to the current user's HKCU Classes registration if Windows denies the machine-wide class-key write.
-- Registers **Windows Media Player Legacy** and video/playlist handlers for .asf, .asx, .avi, .dvr-ms, .m1v, .m2ts, .m4v, .mov, .mp4, .mp4v, .mpg, .mpeg, .mpe, .wm, .wmv, .wmx, .wmd, .wax, .wvx, .wpl, .3g2, .3gp, .3gp2, .3gpp and .ivf. It tries machine-wide registration before falling back to the current user if the HKLM class keys reject writes.
-- Writes the default-associations XML file under %ProgramData%\\FLASH\\WindowsLegacyMedia, imports it into the online Windows image with DISM for new user profiles, and on supported editions configures the machine-level default-associations policy.
-- Downloads the official **DirectX End-User Runtimes (June 2010)** from Microsoft, verifies the Authenticode signature and package size, extracts the package, and runs DXSETUP.exe /silent.
+- Enables **.NET Framework 3.5** through the built-in `NetFx3` Windows feature on Windows 10 and Windows 11 versions before build 28000. Windows Update/WSUS is used as the component source by default. A matching installation-media `sources\\sxs` directory can be passed with `--netfx-source`.
+- On **Windows 11 26H1/build 28000 and later**, .NET Framework 3.5 is no longer a DISM optional feature. The BAT opens Microsoft's version-specific standalone installer instructions, waits for installation to finish, and checks the .NET Framework 3.5 registry state before continuing. Microsoft states that the standalone installer only works with the specified Windows release.
+- Enables **LegacyComponents** and **DirectPlay** for older games and applications.
+- Enables **MediaPlayback** and **WindowsMediaPlayer** when those optional features are exposed by the installed image. If Windows Media Player Legacy is not exposed as an optional feature, the BAT discovers and attempts the `Media.WindowsMediaPlayer` Feature on Demand capability.
+- On **Windows N editions**, discovers and installs the available `Media.MediaFeaturePack` capability before attempting the media player. Windows may require a restart before the restored media components and executable become available.
+- Registers **Windows Photo Viewer** if `PhotoViewer.dll` exists in the Windows image. It first tries machine-wide application capabilities and ProgIDs, then falls back to the current user's Classes registry if Windows denies the machine-wide write.
+- Registers **Windows Media Player Legacy** and video/playlist handlers when `wmplayer.exe` exists. The registration also tries machine-wide scope before current-user scope.
+- Creates `%ProgramData%\\FLASH\\WindowsLegacyMedia\\DefaultAssociations.xml` for successfully machine-registered apps, imports it into the Windows image for new profiles, and sets the supported machine-level default-associations policy on supported editions.
+- Optionally downloads Microsoft's **DirectX End-User Runtimes (June 2010)**, verifies the package against a pinned SHA-256 digest before running it, extracts it and runs `DXSETUP.exe /silent`. This adds legacy side-by-side libraries; it does not upgrade the DirectX runtime built into Windows.
 
 ### Run
 
-Open an elevated PowerShell window in the repository folder and run:
+Double-click `Set-Windows-Legacy-Media.bat` and approve the Windows administrator prompt. From Command Prompt, the same installer can be run with these optional arguments:
 
-~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Set-Windows-Legacy-Media.ps1
+~~~bat
+Set-Windows-Legacy-Media.bat
+Set-Windows-Legacy-Media.bat --skip-directx
+Set-Windows-Legacy-Media.bat --netfx-source "D:\\sources\\sxs"
 ~~~
 
-If Windows Update/WSUS cannot supply the **NetFx3** payload, mount installation media that matches the installed Windows version and pass its `sources\\sxs` folder:
+The source directory must come from installation media matching the installed Windows version, edition and architecture. Microsoft warns that using a mismatched `sources\\sxs` payload can cause installation failure or leave Windows unserviceable.
 
-~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Set-Windows-Legacy-Media.ps1 -NetFx3SourcePath "D:\\sources\\sxs"
-~~~
+The installer logs to `%ProgramData%\\FLASH\\Logs` and DISM writes its detailed servicing log alongside it. DISM return codes 3010 and 1641 are treated as restart-required outcomes. Fatal errors are displayed before the console pauses with **Press Enter to close this window**. A failed operation returns a nonzero exit code.
 
-The script requests administrator approval if needed, logs to %ProgramData%\\FLASH\\Logs, queries and services features through the inbox `dism.exe` CLI (not the DISM PowerShell module), verifies Windows feature/capability states after installation, and reports when Windows requests a restart. It uses `NetFx3` with DISM on Windows 10 and Windows 11 25H2 or earlier, and Microsoft's version-specific standalone installer on Windows 11 26H1/build 28000 or later. To skip the legacy DirectX download, use -SkipLegacyDirectX. To avoid automatically opening the Default Apps page on editions that need manual selection, use -SkipDefaultAppsSettings. It checks external process launch results and exit codes, records the failing process in the transcript, and pauses with 'Press Enter to close this window' after a fatal failure so the error remains visible. Set the environment variable FLASH_NO_FAILURE_PAUSE=1 to disable that pause for unattended runs. The pause does not hide or suppress the error; the script still returns a nonzero exit code.
+For Windows 11 26H1/build 28000 or later, the installer opens Microsoft's standalone .NET Framework 3.5 download instructions. Complete that version-specific installer, return to the batch window and press a key; the BAT checks whether .NET Framework 3.5 is now registered before proceeding.
 
 ### System-wide default-app policy
 
-The script first attempts application capability and ProgID registration under the **64-bit HKLM registry view**. If Windows denies an HKLM class-key write, it retries registration for the current user under **HKCU\\Software\\Classes**. Current-user-only registrations are excluded from the machine-wide default-associations XML and do not change defaults for other accounts. In that case, select the app for the desired extensions in Settings > Apps > Default apps.
+The installer registers ProgIDs and application capabilities under the 64-bit machine Classes registry where possible. If an HKLM Classes write is denied, it retries the registration under `HKCU\\Software\\Classes`. Current-user-only registrations are excluded from the machine-wide XML and do not change defaults for other accounts.
 
-On **Windows Pro, Enterprise, Education and supported IoT Enterprise editions**, it configures:
+For supported Pro, Enterprise, Education and IoT Enterprise editions, the BAT writes:
 
+~~~text
 HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\System\\DefaultAssociationsConfiguration
+~~~
 
-Windows applies the configured default associations at sign-in for every user who signs in to the PC. Sign out and sign back in after running the script. This is the documented device-level policy route; it does not edit protected per-user UserChoice hashes.
-
-On **Windows Home**, Microsoft does not list the machine-level policy as supported. DISM imports the associations into the online image for **new user profiles on their first sign-in**. Existing Home user profiles must select Windows Photo Viewer and Windows Media Player Legacy in Settings > Apps > Default apps. The script opens Default Apps on these unsupported-policy editions unless -SkipDefaultAppsSettings is supplied.
-
-This policy controls the extensions declared in the XML; it does not make an application decode a format for which no codec is installed.
-
-### .NET Framework 3.5 and Windows build compatibility
-
-- **Windows 10 version 21H2/build 19044:** this is handled through the inbox `dism.exe` `/Enable-Feature /FeatureName:NetFx3` path. The installer does not import the DISM PowerShell module or call `Enable-WindowsOptionalFeature`, avoiding the missing-module failure reported by older images. If Windows servicing cannot obtain the payload, pass a matching Windows 10 21H2 ISO `sources\\sxs` folder using `-NetFx3SourcePath`.
-- **Windows 10 and Windows 11 25H2 or earlier:** .NET Framework 3.5 is a Windows optional component. The installer enables `NetFx3` with all parent features through `dism.exe`, then verifies the component state. If the payload is unavailable through Windows Update/WSUS, supply a matching ISO's `sources\\sxs` directory with `-NetFx3SourcePath`. Microsoft warns that source files must match the installed Windows version; mismatched sources can leave Windows unsupported or unserviceable.
-- **Windows 11 26H1/build 28000 and later:** Microsoft removed .NET Framework 3.5 from Features on Demand. The installer downloads the version-specific Microsoft standalone installer, checks the Authenticode signature and runs it with the documented quiet switch. The installer is specific to the supported Windows release; the script does not try to force the old NetFx3 DISM feature on 26H1+.
-- The script enables the Windows optional components MediaPlayback and WindowsMediaPlayer, plus the LegacyComponents parent and DirectPlay where those components are present. On N editions, the Media Feature Pack is installed first and a restart is required to complete the media component restoration.
+Windows applies the policy associations at sign-in. On editions where the machine policy is not supported, the XML is still imported for new user profiles; existing users select their preferred app in **Settings > Apps > Default apps**. The installer does not edit protected per-user `UserChoice` hashes.
 
 ### Media and image format limitations
 
-Windows Media Player's supported container list is not a guarantee that every file will play on every PC. Some formats require compatible codecs. The list follows Microsoft's documented Windows Media Player 12 file-type support; additional formats depend on installed codecs.
+Windows Media Player's supported container list is not a guarantee that every file will play on every PC. Some formats require compatible codecs. The registered video/playlist extensions are .asf, .asx, .avi, .dvr-ms, .m1v, .m2ts, .m4v, .mov, .mp4, .mp4v, .mpg, .mpeg, .mpe, .wm, .wmv, .wmx, .wmd, .wax, .wvx, .wpl, .3g2, .3gp, .3gp2, .3gpp and .ivf.
 
-Windows Photo Viewer is a legacy WIC-based application. The script registers the built-in Windows WIC formats listed above. It does not claim support for HEIC, WebP, AVIF or camera RAW formats just because Windows or a Store extension may be able to handle them. Those formats need a compatible codec that Windows Photo Viewer can use.
+Windows Photo Viewer registers the built-in Windows Imaging Component formats .bmp, .dib, .gif, .ico, .jfif, .jpe, .jpeg, .jpg, .jxr, .png, .tif, .tiff and .wdp. It does not claim support for HEIC, WebP, AVIF or camera RAW formats without a compatible codec.
 
-A Windows N edition may require a restart after installing Media Feature Pack. Some custom or debloated images may no longer contain PhotoViewer.dll; in that case, the script reports that Windows Photo Viewer is unavailable and does not fetch files from third-party sources.
+A custom or debloated image may not contain `PhotoViewer.dll`. In that case the BAT reports that Windows Photo Viewer is unavailable and does not download an unofficial copy. Windows N media installation may require a restart before `wmplayer.exe` appears.
 
 ### DirectX scope
 
-The DirectX June 2010 package supplies optional legacy side-by-side components used by older applications; it does **not** upgrade or replace the DirectX runtime built into Windows. Microsoft states that this redistributable cannot be uninstalled. DirectPlay is also a legacy compatibility component; enable it only when required by older software.
+The DirectX June 2010 package supplies optional side-by-side components used by older applications; it does **not** upgrade or replace the DirectX runtime built into Windows. The installer verifies the downloaded package's SHA-256 digest before executing it. Use `--skip-directx` to omit the optional download.
 
 ### Microsoft references
 
-- [Default apps platform](https://learn.microsoft.com/en-us/windows/apps/develop/windows-integration/default-apps-platform) — per-user default-app selection and Windows protections.
-- [.NET Framework 3.5 on Windows 11 FAQ](https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11-faq) — Windows 11 26H1/build 28000 standalone-installer requirement and /q quiet option.
-- [Install .NET Framework 3.5 on Windows 11](https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11) — version-specific install paths for 25H2 and earlier versus 26H1+.
-- [Deploy .NET Framework 3.5 with DISM](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/deploy-net-framework-35-by-using-deployment-image-servicing-and-management--dism) — NetFx3 servicing for Windows builds where it remains a Windows feature.
-- [Windows Media Feature Pack for N editions](https://support.microsoft.com/en-us/windows/experience/platform-variants/media-feature-pack-for-windows-10-11-n-february-2023) — Windows Media Player Legacy and related media technologies restored by the pack; restart requirement.
-- [Microsoft Windows installation-media servicing sample](https://learn.microsoft.com/en-us/windows/deployment/update/media-dynamic-update) — MediaPlayback and WindowsMediaPlayer optional-feature identifiers.
-- [ApplicationDefaults Policy CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationdefaults) — device-level default-associations policy and supported editions.
-- [DISM default application association commands](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/dism-default-application-association-servicing-command-line-options) — export, import and verification; imported defaults apply to new user profiles on first sign-in.
-- [File types supported by Windows Media Player](https://support.microsoft.com/en-us/windows/apps/windowsmediaplayer/file-types-supported-by-windows-media-player) — supported media containers and codec caveats.
-- [Media Feature Pack for Windows N](https://support.microsoft.com/en-us/windows/experience/platform-variants/media-feature-pack-for-windows-10-11-n-february-2023) — optional media components on N editions.
-- [DirectX End-User Runtimes (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=8109) — official legacy runtime package and component scope.
-- [Enable or disable Windows features](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/enable-or-disable-windows-features-using-dism) — Windows optional-feature servicing.
-- [Windows Imaging Component overview](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-about-windows-imaging-codec) — built-in Windows image codecs and supported native formats.
+- [Install .NET Framework 3.5 on Windows 11](https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows-11) — standalone installer required for Windows 11 26H1/build 28000 and later; the official installer is version-specific.
+- [Install .NET Framework 3.5 on Windows 10](https://learn.microsoft.com/dotnet/framework/install/dotnet-35-windows) — DISM and matching installation-media guidance for NetFx3.
+- [Windows Media Feature Pack for N editions](https://support.microsoft.com/en-us/windows/experience/platform-variants/media-feature-pack-for-windows-10-11-n-february-2023) — optional media components on Windows N editions and restart requirement.
+- [ApplicationDefaults Policy CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationdefaults) — machine-level default-associations policy and supported editions.
+- [DISM default application association commands](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/dism-default-application-association-servicing-command-line-options) — export, import and verification; imported defaults apply to new user profiles.
+- [Windows Media Player supported file types](https://support.microsoft.com/en-us/windows/apps/windowsmediaplayer/file-types-supported-by-windows-media-player) — supported containers and codec caveats.
+- [DirectX End-User Runtimes (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=8109) — official Microsoft legacy runtime package.
+- [DirectX package SHA-256 reference](https://github.com/blakegordon/DirectBench/blob/main/scripts/Get-ManagedDirectX.ps1) — pinned digest used to reject altered or incomplete downloads.
+- [Windows Imaging Component overview](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-about-windows-imaging-codec) — built-in Windows image codecs and native formats.
 
 ### Validation
 
-The repository CI parses this script using Windows PowerShell 5.1 and runs the static contract tests:
+The Windows CI workflow runs the batch file's non-mutating `--validate` mode and the legacy-media contract tests:
 
-~~~powershell
+~~~bat
+Set-Windows-Legacy-Media.bat --validate
+~~~
+
+Run the full repository test suite from the repository root:
+
+~~~bat
 python -m unittest discover -s tests -v
 ~~~
 
@@ -617,7 +611,7 @@ python -m unittest discover -s tests -v
 
 - [Windows telemetry and privacy hardening](Disable-Windows-Telemetry.ps1) — Windows 10/11 diagnostic policies, CEIP/AIT, feedback/WER, advertising ID/activity/typing diagnostics, and selected service/task controls. No backups, restore points, or logs are created.
 - [Experimental 70% display DPI override and restore utility](Set-Windows-Display-DPI-70.bat) — current-user only; includes a scoped original-value snapshot.
-- [Windows legacy media, Photo Viewer and DirectX setup](Set-Windows-Legacy-Media.ps1) — DirectPlay, Windows Media Player Legacy, N-edition Media Feature Pack, machine-wide image/video ProgIDs and default-association policy, plus optional Microsoft DirectX June 2010 runtime.
+- [Windows legacy media, Photo Viewer and DirectX setup](Set-Windows-Legacy-Media.bat) — native batch installer for NetFx3, DirectPlay, Windows Media Player Legacy, N-edition Media Feature Pack, image/video ProgIDs and optional Microsoft DirectX June 2010 runtime.
 - [Disable Windows event sounds and pointer schemes](Windows_None_Sounds_Cursors.bat) — selects No Sounds and the blank (None) pointer scheme; removes other registered schemes.
 The repository also contains Windows installer/configuration scripts for Python, Helium, Node/FFmpeg, Intel Graphics Command Center, Notepad++, shell defaults and power-plan restoration. The [Flash 7-Zip lean installer](Flash-7Zip-Installer.bat) downloads the latest stable architecture-matched release, verifies its SHA-256 digest before execution, installs quietly, and includes an uninstall option.
 
