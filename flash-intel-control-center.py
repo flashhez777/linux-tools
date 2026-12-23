@@ -105,6 +105,8 @@ class ControlCenter(tk.Tk):
         self.video = dict(VIDEO_DEFAULTS)
         self.video_enabled = tk.BooleanVar(value=True)
         self.sharp_enabled = tk.BooleanVar(value=False)
+        self.hwdec_enabled = tk.BooleanVar(value=True)
+        self.interpolation_enabled = tk.BooleanVar(value=False)
         self.denoise_enabled = tk.BooleanVar(value=False)
         self.deinterlace_enabled = tk.BooleanVar(value=False)
         self.deband_enabled = tk.BooleanVar(value=False)
@@ -449,7 +451,7 @@ class ControlCenter(tk.Tk):
 
     def refresh_outputs(self) -> None:
         self.outputs = self.detect_outputs()
-        if self.page == "display":
+        if self.page == "Display":
             self.show_page("Display")
 
     def build_display_general(self, parent: tk.Widget) -> None:
@@ -1686,6 +1688,96 @@ class ControlCenter(tk.Tk):
         if self.page == "Performance" and self.performance_auto.get():
             self.show_page("Performance")
 
+
+    def available_power_profiles(self) -> list[str]:
+        if not shutil_which("powerprofilesctl"):
+            return []
+        result = run(["powerprofilesctl", "list"], timeout=8)
+        if result.returncode != 0:
+            return []
+        supported = {"performance", "balanced", "power-saver"}
+        found: list[str] = []
+        for line in result.stdout.splitlines():
+            match = re.match(r"^\\s*[*]?\\s*(performance|balanced|power-saver)\\s*:\\s*$", line, re.IGNORECASE)
+            if match:
+                value = match.group(1).lower()
+                if value in supported and value not in found:
+                    found.append(value)
+        return found
+
+    def power_profile_conflict(self) -> bool:
+        tlp_running = run(["systemctl", "is-active", "--quiet", "tlp"], timeout=4)
+        tlp_process = run(["pgrep", "-x", "tlp"], timeout=4)
+        return tlp_running.returncode == 0 or tlp_process.returncode == 0
+
+    def set_power_profile(self, profile: str) -> None:
+        allowed = {"performance", "balanced", "power-saver"}
+        if profile not in allowed:
+            messagebox.showwarning(APP_NAME, "Unsupported power profile.")
+            return
+        if self.power_profile_conflict():
+            messagebox.showwarning(
+                "Power profile not changed",
+                "TLP appears to be active. FLASH will not change power-profiles-daemon settings while another power manager may control the same hardware.",
+            )
+            return
+        available = self.available_power_profiles()
+        if profile not in available:
+            messagebox.showwarning(
+                APP_NAME,
+                f"The active power-profiles-daemon does not advertise '{profile}'. No power setting was changed.",
+            )
+            return
+        result = run(["powerprofilesctl", "set", profile], timeout=12)
+        if result.returncode != 0:
+            messagebox.showerror("Power profile failed", (result.stderr or result.stdout).strip())
+            return
+        messagebox.showinfo("Power profile", f"Requested system power profile: {profile}.")
+        self.show_page("Performance")
+
+    def build_power_profile_controls(self, parent: tk.Widget) -> None:
+        card = self.card(parent, "System power policy")
+        card.pack(fill="x", pady=8)
+        if not shutil_which("powerprofilesctl"):
+            self.label(
+                card,
+                "power-profiles-daemon is not installed. FLASH leaves system power management unchanged.",
+                color=MUTED, wraplength=850,
+            ).pack(fill="x", padx=16, pady=(0, 12))
+            return
+        if self.power_profile_conflict():
+            self.label(
+                card,
+                "TLP appears active. Power-profile controls are disabled to avoid two managers competing for CPU/platform power policy.",
+                color=WARN, wraplength=850,
+            ).pack(fill="x", padx=16, pady=(0, 12))
+            return
+        profiles = self.available_power_profiles()
+        current_result = run(["powerprofilesctl", "get"], timeout=8)
+        current = current_result.stdout.strip() if current_result.returncode == 0 else "unknown"
+        self.label(
+            card,
+            f"Current system profile: {current}  •  Available: {', '.join(profiles) if profiles else 'not reported'}",
+            color=TEXT,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+        if not profiles:
+            self.label(
+                card,
+                "The daemon did not report supported power profiles. FLASH will not guess platform-specific modes.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        row = tk.Frame(card, bg=PANEL)
+        row.pack(fill="x", padx=12, pady=(0, 14))
+        for profile in ("performance", "balanced", "power-saver"):
+            if profile not in profiles:
+                continue
+            self.action_button(
+                row, profile.upper(),
+                lambda selected=profile: self.set_power_profile(selected),
+                primary=(current == profile),
+            ).pack(side="left", padx=3)
+
     def build_performance(self) -> None:
         assert self.content is not None
         header = tk.Frame(self.content, bg=BG)
@@ -1895,6 +1987,7 @@ class ControlCenter(tk.Tk):
             "freq0 interface; thermal and firmware policy can still override the request.",
             color=MUTED, wraplength=860,
         ).pack(fill="x", padx=16, pady=(0, 14))
+        self.build_power_profile_controls(self.content)
         self._schedule_performance_refresh()
 
     def _build_frequency_control(
@@ -2070,6 +2163,24 @@ class ControlCenter(tk.Tk):
         ).pack(anchor="w", padx=16, pady=5)
         self._add_slider(cleanup, "Noise reduction strength", "denoise", 0, 5, 0.1, self.video)
 
+        hardware = self.card(self.content, "Hardware decoding and motion")
+        hardware.pack(fill="x", pady=8)
+        ttk.Checkbutton(
+            hardware,
+            text="Enable hardware decoding (MPV hwdec=auto-safe)",
+            variable=self.hwdec_enabled,
+        ).pack(anchor="w", padx=16, pady=6)
+        ttk.Checkbutton(
+            hardware,
+            text="Enable display-resample interpolation (MPV)",
+            variable=self.interpolation_enabled,
+        ).pack(anchor="w", padx=16, pady=6)
+        self.label(
+            hardware,
+            "Hardware decoding uses the codec path exposed by MPV/FFmpeg and the installed VA-API or Vulkan driver. Interpolation is a playback timing option; it cannot increase the physical panel refresh rate.",
+            color=MUTED, wraplength=850,
+        ).pack(fill="x", padx=16, pady=(0, 14))
+
         quality = self.card(self.content, "Scaling and HDR tone mapping")
         quality.pack(fill="x", pady=8)
         line = tk.Frame(quality, bg=PANEL)
@@ -2156,6 +2267,9 @@ class ControlCenter(tk.Tk):
             f"scale={scaler}",
             f"cscale={scaler}",
             f"tone-mapping={self.video_tone_map_var.get().lower()}",
+            f"hwdec={'auto-safe' if self.hwdec_enabled.get() else 'no'}",
+            f"video-sync={'display-resample' if self.interpolation_enabled.get() else 'audio'}",
+            f"interpolation={'yes' if self.interpolation_enabled.get() else 'no'}",
         ]
         filters: list[str] = []
         if self.denoise_enabled.get() and self.video["denoise"] > 0:
