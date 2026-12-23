@@ -1,0 +1,875 @@
+#!/usr/bin/env python3
+"""FLASH Intel Graphics Control Center — IGCC-inspired Linux desktop UI.
+
+This is an independent Linux control panel. It only exposes driver-backed
+controls as active. Video adjustments are exported as an optional MPV profile.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import tkinter as tk
+from pathlib import Path
+from tkinter import messagebox, ttk
+
+APP_NAME = "FLASH Graphics Control Center"
+BG = "#071b2d"
+SIDEBAR = "#082641"
+PANEL = "#0b3152"
+PANEL_ALT = "#0e3c62"
+ACCENT = "#16a6d8"
+ACCENT_HI = "#38c5ed"
+TEXT = "#edf6fc"
+MUTED = "#9bb6c9"
+BORDER = "#174b70"
+GOOD = "#50c99a"
+WARN = "#e7b65a"
+BAD = "#f07878"
+NEUTRAL_COLOR = {
+    "BRIGHTNESS": 0.0, "CONTRAST": 100.0, "GAMMA": 1.0,
+    "RED": 100.0, "GREEN": 100.0, "BLUE": 100.0,
+}
+VIDEO_DEFAULTS = {
+    "brightness": 0.0, "contrast": 0.0, "hue": 0.0,
+    "saturation": 0.0, "gamma": 0.0, "sharpness": 0.0,
+}
+START_MARK = "# >>> FLASH IGCC VIDEO PROFILE >>>"
+END_MARK = "# <<< FLASH IGCC VIDEO PROFILE <<<"
+
+
+def run(args: list[str], timeout: int = 12) -> subprocess.CompletedProcess[str]:
+    """Run a local utility without a shell or interpolated command string."""
+    try:
+        return subprocess.run(
+            args, text=True, capture_output=True, timeout=timeout, check=False,
+            shell=False, env={**os.environ, "LC_ALL": "C"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(args, 127, "", str(exc))
+
+
+def read_kv(path: Path) -> dict[str, str]:
+    data: dict[str, str] = {}
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                key, value = line.split("=", 1)
+                data[key.strip()] = value.strip()
+    except OSError:
+        pass
+    return data
+
+
+class ControlCenter(tk.Tk):
+    def __init__(self, cli_path: str):
+        super().__init__()
+        self.cli = str(Path(cli_path).expanduser())
+        self.config_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "flash-intel-color"
+        self.config_file = self.config_dir / "settings.conf"
+        self.profiles_file = self.config_dir / "profiles.json"
+        self.state_dir = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "flash-intel-color"
+        self.video_dir = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "mpv"
+        self.color = dict(NEUTRAL_COLOR)
+        self.color.update({k: self._number(v, NEUTRAL_COLOR.get(k, 0.0)) for k, v in read_kv(self.config_file).items() if k in NEUTRAL_COLOR})
+        self.video = dict(VIDEO_DEFAULTS)
+        self.video_enabled = tk.BooleanVar(value=True)
+        self.sharp_enabled = tk.BooleanVar(value=False)
+        self.skin_enabled = tk.BooleanVar(value=False)
+        self.rgb_mode = tk.StringVar(value="RGB")
+        self.output_var = tk.StringVar()
+        self.mode_var = tk.StringVar()
+        self.rate_var = tk.StringVar()
+        self.rotation_var = tk.StringVar(value="normal")
+        self.scale_var = tk.StringVar(value="1.0x1.0")
+        self.colorspace_var = tk.StringVar(value="Default")
+        self.page = "Home"
+        self.display_tabs: ttk.Notebook | None = None
+        self.content: tk.Frame | None = None
+        self.nav_buttons: dict[str, tk.Button] = {}
+        self.outputs = self.detect_outputs()
+        self.title(APP_NAME)
+        self.geometry("1220x820")
+        self.minsize(1000, 680)
+        self.configure(bg=BG)
+        self._configure_style()
+        self._build_shell()
+        self.show_page("Home")
+
+    @staticmethod
+    def _number(value: object, default: float) -> float:
+        try:
+            n = float(value)
+            return n if n == n and abs(n) != float("inf") else default
+        except (TypeError, ValueError):
+            return default
+
+    def _configure_style(self) -> None:
+        style = ttk.Style(self)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure("TNotebook", background=BG, borderwidth=0)
+        style.configure("TNotebook.Tab", background=SIDEBAR, foreground=MUTED,
+                        padding=(18, 10), borderwidth=0)
+        style.map("TNotebook.Tab", background=[("selected", PANEL_ALT)],
+                  foreground=[("selected", TEXT)])
+        style.configure("TCombobox", fieldbackground=PANEL_ALT, background=PANEL_ALT,
+                        foreground=TEXT, arrowcolor=TEXT, padding=6)
+        style.map("TCombobox", fieldbackground=[("readonly", PANEL_ALT)],
+                  foreground=[("readonly", TEXT)])
+        style.configure("TCheckbutton", background=PANEL, foreground=TEXT)
+        style.map("TCheckbutton", background=[("active", PANEL)],
+                  foreground=[("active", TEXT)])
+
+    def _build_shell(self) -> None:
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+        sidebar = tk.Frame(self, bg=SIDEBAR, width=205)
+        sidebar.grid(row=0, column=0, sticky="ns")
+        sidebar.grid_propagate(False)
+
+        brand = tk.Frame(sidebar, bg=SIDEBAR)
+        brand.pack(fill="x", padx=20, pady=(24, 28))
+        tk.Label(brand, text="FLASH", bg=SIDEBAR, fg=ACCENT_HI,
+                 font=("Arial", 19, "bold")).pack(anchor="w")
+        tk.Label(brand, text="GRAPHICS CONTROL", bg=SIDEBAR, fg=TEXT,
+                 font=("Arial", 9, "bold")).pack(anchor="w", pady=(1, 0))
+        tk.Label(brand, text="INTEL UHD / i915 / xe", bg=SIDEBAR, fg=MUTED,
+                 font=("Arial", 8)).pack(anchor="w", pady=(6, 0))
+
+        for label in ("Home", "Display", "Video", "System", "Support", "Preferences"):
+            button = tk.Button(
+                sidebar, text="   " + label, anchor="w", relief="flat",
+                borderwidth=0, bg=SIDEBAR, fg=MUTED, activebackground=PANEL_ALT,
+                activeforeground=TEXT, font=("Arial", 10, "bold"),
+                padx=16, pady=13, command=lambda p=label: self.show_page(p),
+            )
+            button.pack(fill="x", padx=8, pady=2)
+            self.nav_buttons[label] = button
+
+        tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=18, pady=(22, 12))
+        tk.Label(sidebar, text="LINUX NATIVE  •  FLASH", bg=SIDEBAR, fg=MUTED,
+                 font=("Arial", 8)).pack(side="bottom", anchor="w", padx=20, pady=18)
+
+        main = tk.Frame(self, bg=BG)
+        main.grid(row=0, column=1, sticky="nsew")
+        main.grid_rowconfigure(1, weight=1)
+        main.grid_columnconfigure(0, weight=1)
+        top = tk.Frame(main, bg=BG, height=64)
+        top.grid(row=0, column=0, sticky="ew", padx=28, pady=(18, 8))
+        top.grid_columnconfigure(0, weight=1)
+        self.page_title = tk.Label(top, text="Home", bg=BG, fg=TEXT,
+                                   font=("Arial", 20, "bold"))
+        self.page_title.grid(row=0, column=0, sticky="w")
+        self.session_label = tk.Label(top, text=self.session_name(), bg=BG, fg=MUTED,
+                                      font=("Arial", 9))
+        self.session_label.grid(row=0, column=1, sticky="e")
+        self.content = tk.Frame(main, bg=BG)
+        self.content.grid(row=1, column=0, sticky="nsew", padx=28, pady=(0, 24))
+
+    @staticmethod
+    def session_name() -> str:
+        session = os.environ.get("XDG_SESSION_TYPE", "unknown").upper()
+        return f"{session} SESSION  •  LINUX"
+
+    def card(self, parent: tk.Widget, title: str | None = None) -> tk.Frame:
+        frame = tk.Frame(parent, bg=PANEL, highlightbackground=BORDER,
+                         highlightthickness=1, bd=0)
+        if title:
+            tk.Label(frame, text=title.upper(), bg=PANEL, fg=ACCENT_HI,
+                     font=("Arial", 9, "bold")).pack(anchor="w", padx=16, pady=(14, 8))
+        return frame
+
+    def label(self, parent: tk.Widget, text: str, *, size: int = 10,
+              color: str = TEXT, bold: bool = False, **kwargs: object) -> tk.Label:
+        return tk.Label(parent, text=text, bg=PANEL, fg=color,
+                        font=("Arial", size, "bold" if bold else "normal"),
+                        justify="left", anchor="w", **kwargs)
+
+    def action_button(self, parent: tk.Widget, text: str,
+                      command: object, *, primary: bool = False) -> tk.Button:
+        return tk.Button(
+            parent, text=text, command=command, relief="flat", bd=0,
+            bg=ACCENT if primary else PANEL_ALT, fg="#ffffff",
+            activebackground=ACCENT_HI, activeforeground="#061a2b",
+            font=("Arial", 9, "bold"), padx=15, pady=9, cursor="hand2",
+        )
+
+    def show_page(self, name: str) -> None:
+        self.page = name
+        self.page_title.configure(text=name)
+        for key, btn in self.nav_buttons.items():
+            btn.configure(bg=PANEL_ALT if key == name else SIDEBAR,
+                          fg=TEXT if key == name else MUTED)
+        assert self.content is not None
+        for child in self.content.winfo_children():
+            child.destroy()
+        getattr(self, "build_" + name.lower().replace(" ", "_"))()
+
+    def detect_gpu(self) -> list[str]:
+        found: list[str] = []
+        pci = Path("/sys/bus/pci/devices")
+        if pci.exists():
+            for dev in pci.glob("*"):
+                try:
+                    if (dev / "vendor").read_text().strip() != "0x8086":
+                        continue
+                    cls = (dev / "class").read_text().strip()
+                    if not cls.startswith("0x03"):
+                        continue
+                    driver = (dev / "driver").resolve().name if (dev / "driver").exists() else "unbound"
+                    device_id = (dev / "device").read_text().strip()
+                    found.append(f"Intel display controller  •  {dev.name}  •  {device_id}  •  {driver}")
+                except OSError:
+                    continue
+        return found or ["No Intel PCI display controller detected"]
+
+    def detect_outputs(self) -> list[dict[str, object]]:
+        result = run(["xrandr", "--query"])
+        outputs: list[dict[str, object]] = []
+        if result.returncode != 0:
+            return outputs
+        lines = result.stdout.splitlines()
+        current: dict[str, object] | None = None
+        for line in lines:
+            match = re.match(r"^(\S+)\s+connected(?:\s+primary)?(?:\s+(\d+)x(\d+)\+(-?\d+)\+(-?\d+))?", line)
+            if match:
+                if current:
+                    outputs.append(current)
+                current = {
+                    "name": match.group(1),
+                    "current": f"{match.group(2)}x{match.group(3)}" if match.group(2) else "unknown",
+                    "modes": [],
+                    "raw": line,
+                }
+                continue
+            if current is None:
+                continue
+            mode_match = re.match(r"^\s+(\d+x\d+)\s+(.+)$", line)
+            if mode_match:
+                rates = []
+                for item in mode_match.group(2).split():
+                    cleaned = item.rstrip("*+")
+                    try:
+                        rate = float(cleaned)
+                    except ValueError:
+                        continue
+                    rates.append((rate, "*" in item, "+" in item))
+                current["modes"].extend((mode_match.group(1), rate, is_current, is_preferred)
+                                        for rate, is_current, is_preferred in rates)
+        if current:
+            outputs.append(current)
+        return outputs
+
+    def selected_output(self) -> dict[str, object] | None:
+        name = self.output_var.get()
+        return next((o for o in self.outputs if o["name"] == name), None)
+
+    def output_properties(self, output: str) -> str:
+        result = run(["xrandr", "--prop"])
+        if result.returncode != 0:
+            return ""
+        block: list[str] = []
+        active = False
+        for line in result.stdout.splitlines():
+            if re.match(r"^\S+\s+(?:connected|disconnected)", line):
+                if active:
+                    break
+                active = line.split()[0] == output
+            if active:
+                block.append(line)
+        return "\n".join(block)
+
+    def supported_colorspaces(self, output: str) -> list[str]:
+        block = self.output_properties(output)
+        match = re.search(r"(?m)^\s*Colorspace:\s*(\S+)\s*$([\s\S]*?)(?=^\s*\S[^:\n]*:|\Z)", block)
+        if not match:
+            return []
+        values = match.group(2)
+        supported = re.search(r"supported:\s*(.+)", values)
+        if not supported:
+            return [match.group(1)]
+        return [v.strip() for v in supported.group(1).split(",") if v.strip()]
+
+    def build_home(self) -> None:
+        assert self.content is not None
+        tk.Label(self.content, text="Hello, friend.", bg=BG, fg=TEXT,
+                 font=("Arial", 17, "bold")).pack(anchor="w", pady=(4, 16))
+        row = tk.Frame(self.content, bg=BG)
+        row.pack(fill="x")
+        row.columnconfigure((0, 1), weight=1, uniform="home")
+        gpu = self.card(row, "Graphics device")
+        gpu.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        for item in self.detect_gpu():
+            self.label(gpu, item, color=TEXT).pack(fill="x", padx=16, pady=3)
+        driver = self.card(row, "Graphics session")
+        driver.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        session = os.environ.get("XDG_SESSION_TYPE", "unknown")
+        wayland = os.environ.get("WAYLAND_DISPLAY", "")
+        self.label(driver, f"Session: {session}", bold=True).pack(anchor="w", padx=16, pady=3)
+        self.label(driver, f"Display server: {'Wayland' if wayland else 'X11 / unknown'}",
+                   color=MUTED).pack(anchor="w", padx=16, pady=3)
+        self.label(driver, f"Kernel: {platform.release()}", color=MUTED).pack(anchor="w", padx=16, pady=3)
+
+        display_card = self.card(self.content, "Connected displays")
+        display_card.pack(fill="x", pady=18)
+        if self.outputs:
+            for output in self.outputs:
+                name = str(output["name"])
+                self.label(display_card, f"{name}   •   {output['current']}",
+                           bold=True).pack(anchor="w", padx=16, pady=5)
+        else:
+            self.label(display_card, "XRandR display information is unavailable in this session.",
+                       color=WARN).pack(anchor="w", padx=16, pady=6)
+        self.action_button(self.content, "OPEN DISPLAY CONTROLS",
+                           lambda: self.show_page("Display"), primary=True).pack(anchor="w")
+
+        note = self.card(self.content, "Capability model")
+        note.pack(fill="x", pady=16)
+        self.label(note, "Global desktop color uses the active display backend. Video controls are saved as an MPV playback profile. Hardware-specific controls are enabled only when the connector or driver exposes them.",
+                   color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(0, 16))
+
+    def build_display(self) -> None:
+        assert self.content is not None
+        top = tk.Frame(self.content, bg=BG)
+        top.pack(fill="x", pady=(0, 10))
+        tk.Label(top, text="Connected Displays", bg=BG, fg=TEXT,
+                 font=("Arial", 15, "bold")).pack(side="left")
+        self.action_button(top, "DETECT", self.refresh_outputs).pack(side="right")
+        if not self.outputs:
+            self.label(self.content, "No XRandR outputs found. Display mode controls need an X11/XWayland RandR provider.",
+                       color=WARN, bg=BG).pack(anchor="w", pady=20)
+        tabs = ttk.Notebook(self.content)
+        tabs.pack(fill="both", expand=True)
+        pages = {}
+        for title in ("General", "Color", "Information", "Global Settings"):
+            frame = tk.Frame(tabs, bg=BG)
+            tabs.add(frame, text=title)
+            pages[title] = frame
+        self.build_display_general(pages["General"])
+        self.build_display_color(pages["Color"])
+        self.build_display_info(pages["Information"])
+        self.build_global_settings(pages["Global Settings"])
+
+    def refresh_outputs(self) -> None:
+        self.outputs = self.detect_outputs()
+        if self.page == "Display":
+            self.show_page("Display")
+
+    def build_display_general(self, parent: tk.Widget) -> None:
+        card = self.card(parent, "Display settings")
+        card.pack(fill="x", pady=14)
+        names = [str(o["name"]) for o in self.outputs]
+        if names and self.output_var.get() not in names:
+            self.output_var.set(names[0])
+        self.label(card, "Display output", color=MUTED).pack(anchor="w", padx=16)
+        output_box = ttk.Combobox(card, textvariable=self.output_var, values=names,
+                                  state="readonly", width=28)
+        output_box.pack(anchor="w", padx=16, pady=(4, 12))
+        output_box.bind("<<ComboboxSelected>>", lambda _e: self.update_mode_choices())
+        line = tk.Frame(card, bg=PANEL)
+        line.pack(fill="x", padx=16, pady=4)
+        line.columnconfigure((0, 1, 2), weight=1)
+        self.label(line, "Resolution", color=MUTED).grid(row=0, column=0, sticky="w")
+        self.label(line, "Refresh rate", color=MUTED).grid(row=0, column=1, sticky="w")
+        self.label(line, "Rotation", color=MUTED).grid(row=0, column=2, sticky="w")
+        self.mode_box = ttk.Combobox(line, textvariable=self.mode_var, state="readonly", width=18)
+        self.rate_box = ttk.Combobox(line, textvariable=self.rate_var, state="readonly", width=12)
+        self.rotation_box = ttk.Combobox(line, textvariable=self.rotation_var,
+                                         values=("normal", "left", "right", "inverted"),
+                                         state="readonly", width=14)
+        self.mode_box.grid(row=1, column=0, sticky="w", pady=(4, 12))
+        self.rate_box.grid(row=1, column=1, sticky="w", pady=(4, 12))
+        self.rotation_box.grid(row=1, column=2, sticky="w", pady=(4, 12))
+        self.label(card, "Scaling (XRandR transform)", color=MUTED).pack(anchor="w", padx=16)
+        scale_box = ttk.Combobox(card, textvariable=self.scale_var,
+                                 values=("1.0x1.0", "0.9x0.9", "0.8x0.8", "1.1x1.1", "1.2x1.2"),
+                                 state="readonly", width=18)
+        scale_box.pack(anchor="w", padx=16, pady=(4, 14))
+        self.action_button(card, "APPLY DISPLAY MODE",
+                           self.apply_display_mode, primary=True).pack(anchor="w", padx=16, pady=(4, 16))
+        if not self.outputs:
+            self.label(card, "Display mode controls are unavailable because XRandR did not return connected outputs.",
+                       color=WARN).pack(anchor="w", padx=16, pady=(0, 14))
+        self.update_mode_choices()
+
+        note = self.card(parent, "Safety")
+        note.pack(fill="x", pady=10)
+        self.label(note, "Mode changes can blank the screen briefly. FLASH remembers the previous mode and offers a timed rollback before accepting the new mode.",
+                   color=MUTED, wraplength=830).pack(fill="x", padx=16, pady=(0, 14))
+
+    def update_mode_choices(self) -> None:
+        output = self.selected_output()
+        if not output:
+            self.mode_box.configure(values=[])
+            self.rate_box.configure(values=[])
+            return
+        modes = output.get("modes", [])
+        sizes = sorted({str(item[0]) for item in modes})
+        self.mode_box.configure(values=sizes)
+        if sizes and self.mode_var.get() not in sizes:
+            current = str(output.get("current", ""))
+            self.mode_var.set(current if current in sizes else sizes[0])
+        self.update_rates()
+
+    def update_rates(self) -> None:
+        output = self.selected_output()
+        mode = self.mode_var.get()
+        rates = sorted({float(item[1]) for item in (output or {}).get("modes", [])
+                        if item[0] == mode})
+        labels = [f"{rate:g}" for rate in rates]
+        self.rate_box.configure(values=labels)
+        current_rate = next((str(rate) for size, rate, current, _pref in (output or {}).get("modes", [])
+                             if size == mode and current), "")
+        if labels and self.rate_var.get() not in labels:
+            self.rate_var.set(current_rate if current_rate in labels else labels[0])
+
+    def apply_display_mode(self) -> None:
+        output = self.selected_output()
+        if not output:
+            messagebox.showwarning(APP_NAME, "No connected XRandR output is selected.")
+            return
+        modes = output.get("modes", [])
+        old_mode = str(output.get("current", ""))
+        old_rate = next((str(rate) for size, rate, current, _p in modes
+                         if size == old_mode and current), "")
+        old_rotation = "normal"
+        # Query the active output's transform for a best-effort rollback target.
+        query = run(["xrandr", "--query"])
+        for line in query.stdout.splitlines():
+            if line.startswith(str(output["name"]) + " connected"):
+                if "left" in line:
+                    old_rotation = "left"
+                elif "right" in line:
+                    old_rotation = "right"
+                elif "inverted" in line:
+                    old_rotation = "inverted"
+                break
+        new_mode = self.mode_var.get()
+        new_rate = self.rate_var.get()
+        rotation = self.rotation_var.get()
+        if not new_mode:
+            messagebox.showwarning(APP_NAME, "Choose a display mode first.")
+            return
+        args = ["xrandr", "--output", str(output["name"]), "--mode", new_mode]
+        if new_rate:
+            args.extend(["--rate", new_rate])
+        args.extend(["--rotate", rotation, "--scale", self.scale_var.get()])
+        result = run(args)
+        if result.returncode != 0:
+            messagebox.showerror("Display mode failed", (result.stderr or result.stdout).strip())
+            return
+        self.confirm_display_mode(str(output["name"]), old_mode, old_rate, old_rotation)
+
+    def confirm_display_mode(self, output: str, old_mode: str,
+                             old_rate: str, old_rotation: str) -> None:
+        dialog = tk.Toplevel(self)
+        dialog.title("Confirm display mode")
+        dialog.configure(bg=PANEL)
+        dialog.transient(self)
+        dialog.grab_set()
+        dialog.geometry("410x175")
+        tk.Label(dialog, text="Keep these display settings?", bg=PANEL, fg=TEXT,
+                 font=("Arial", 12, "bold")).pack(anchor="w", padx=20, pady=(18, 8))
+        countdown = tk.Label(dialog, text="Reverting in 15 seconds unless confirmed.",
+                             bg=PANEL, fg=MUTED, font=("Arial", 9))
+        countdown.pack(anchor="w", padx=20)
+        state = {"seconds": 15, "accepted": False, "after": None}
+
+        def rollback() -> None:
+            args = ["xrandr", "--output", output]
+            if old_mode and old_mode != "unknown":
+                args.extend(["--mode", old_mode])
+                if old_rate:
+                    args.extend(["--rate", old_rate])
+            args.extend(["--rotate", old_rotation, "--scale", "1x1"])
+            run(args)
+            try:
+                dialog.destroy()
+            except tk.TclError:
+                pass
+
+        def tick() -> None:
+            if not dialog.winfo_exists():
+                return
+            state["seconds"] -= 1
+            if state["seconds"] <= 0:
+                rollback()
+                return
+            countdown.configure(text=f"Reverting in {state['seconds']} seconds unless confirmed.")
+            state["after"] = dialog.after(1000, tick)
+
+        def keep() -> None:
+            state["accepted"] = True
+            if state["after"]:
+                dialog.after_cancel(state["after"])
+            dialog.destroy()
+            self.refresh_outputs()
+
+        buttons = tk.Frame(dialog, bg=PANEL)
+        buttons.pack(anchor="e", side="bottom", padx=18, pady=18)
+        self.action_button(buttons, "REVERT", rollback).pack(side="left", padx=5)
+        self.action_button(buttons, "KEEP", keep, primary=True).pack(side="left", padx=5)
+        state["after"] = dialog.after(1000, tick)
+
+    def build_display_color(self, parent: tk.Widget) -> None:
+        self.color = dict(NEUTRAL_COLOR)
+        self.color.update({k: self._number(v, NEUTRAL_COLOR[k]) for k, v in read_kv(self.config_file).items() if k in NEUTRAL_COLOR})
+        card = self.card(parent, "Brightness enhancement")
+        card.pack(fill="x", pady=(14, 10))
+        self.label(card, "Adjust screen brightness for all colors. RGB channel gain controls are available below.",
+                   color=MUTED).pack(anchor="w", padx=16)
+        self._add_slider(card, "All Colors — Brightness", "BRIGHTNESS", -50, 50, 1, self.color,
+                         suffix="%")
+        contrast = self.card(parent, "Contrast enhancement")
+        contrast.pack(fill="x", pady=10)
+        self.label(contrast, "Adjust the difference between dark and light tones on the entire display.",
+                   color=MUTED).pack(anchor="w", padx=16)
+        self._add_slider(contrast, "All Colors — Contrast", "CONTRAST", 0, 200, 1,
+                         self.color, suffix="%")
+        channels = self.card(parent, "RGB channel intensity")
+        channels.pack(fill="x", pady=10)
+        self.label(channels, "Fine-tune the red, green and blue output channels independently.",
+                   color=MUTED).pack(anchor="w", padx=16)
+        for key, title in (("RED", "Red"), ("GREEN", "Green"), ("BLUE", "Blue")):
+            self._add_slider(channels, title, key, 0, 200, 1, self.color, suffix="%")
+        advanced = self.card(parent, "Advanced color")
+        advanced.pack(fill="x", pady=10)
+        self._add_slider(advanced, "Gamma", "GAMMA", 0.1, 3.0, 0.01,
+                         self.color, suffix="×")
+        self._add_unavailable_slider(advanced, "Hue", "-180° to +180°",
+                                     "A global hue matrix needs DRM CTM or compositor color-management support. The active XRandR gamma backend cannot mix color channels.")
+        self._add_unavailable_slider(advanced, "Saturation", "0–200%",
+                                     "A global saturation matrix needs DRM CTM or compositor color-management support. It is not exposed by the active XRandR gamma backend.")
+        self.action_button(parent, "APPLY AND SAVE COLOR PROFILE",
+                           self.apply_color, primary=True).pack(anchor="w", pady=(6, 10))
+        ycc = self.card(parent, "Output color space")
+        ycc.pack(fill="x", pady=8)
+        out = self.selected_output()
+        if out:
+            values = self.supported_colorspaces(str(out["name"]))
+        else:
+            values = []
+        ycc_options = [v for v in values if v in ("Default", "BT709_YCC", "BT2020_YCC", "SMPTE_170M_YCC", "XVYCC_601", "XVYCC_709")]
+        if any(v.endswith("_YCC") for v in ycc_options):
+            self.label(ycc, "Colorspace / YCbCr signaling (connector-advertised values)", color=MUTED).pack(anchor="w", padx=16)
+            self.colorspace_var.set("Default" if "Default" in ycc_options else ycc_options[0])
+            combo = ttk.Combobox(ycc, textvariable=self.colorspace_var, values=ycc_options,
+                                 state="readonly", width=24)
+            combo.pack(anchor="w", padx=16, pady=5)
+            self.action_button(ycc, "APPLY COLORSPACE", self.apply_colorspace).pack(anchor="w", padx=16, pady=(4, 14))
+            self.label(ycc, "The kernel driver selects the actual wire encoding based on connector, mode and sink support; a YCC colorimetry value is not a guarantee of YCbCr output.",
+                       color=WARN, wraplength=800).pack(anchor="w", padx=16, pady=(0, 12))
+        else:
+            self.label(ycc, "YCbCr controls are unavailable for this output. No compatible Colorspace property with YCC modes was advertised by the selected connector.",
+                       color=WARN, wraplength=850).pack(fill="x", padx=16, pady=(0, 14))
+
+    def _add_slider(self, parent: tk.Widget, title: str, key: str,
+                    low: float, high: float, resolution: float,
+                    values: dict[str, float], suffix: str = "") -> None:
+        row = tk.Frame(parent, bg=PANEL)
+        row.pack(fill="x", padx=16, pady=(9, 3))
+        tk.Label(row, text=title, bg=PANEL, fg=TEXT,
+                 font=("Arial", 9, "bold")).pack(side="left")
+        value_label = tk.Label(row, text=f"{values[key]:g}{suffix}", bg=PANEL,
+                                fg=ACCENT_HI, font=("Arial", 9, "bold"))
+        value_label.pack(side="right")
+        variable = tk.DoubleVar(value=float(values[key]))
+
+        def changed(value: str) -> None:
+            values[key] = float(value)
+            value_label.configure(text=f"{float(value):g}{suffix}")
+
+        scale = tk.Scale(parent, variable=variable, from_=low, to=high,
+                         resolution=resolution, orient="horizontal",
+                         showvalue=False, bd=0, highlightthickness=0,
+                         troughcolor="#164a70", activebackground=ACCENT_HI,
+                         bg=PANEL, fg=TEXT, sliderrelief="flat",
+                         command=changed)
+        scale.pack(fill="x", padx=14, pady=(0, 6))
+
+    def _add_unavailable_slider(self, parent: tk.Widget, name: str,
+                                range_text: str, explanation: str) -> None:
+        line = tk.Frame(parent, bg=PANEL)
+        line.pack(fill="x", padx=16, pady=7)
+        tk.Label(line, text=name, bg=PANEL, fg=MUTED,
+                 font=("Arial", 9, "bold")).pack(side="left")
+        tk.Label(line, text=range_text + "  •  unavailable", bg=PANEL,
+                 fg=WARN, font=("Arial", 8)).pack(side="right")
+        tk.Label(parent, text=explanation, bg=PANEL, fg=MUTED,
+                 font=("Arial", 8), wraplength=820, justify="left").pack(
+                     anchor="w", padx=16, pady=(0, 7))
+
+    def apply_color(self) -> None:
+        args = ["set"]
+        for key in ("BRIGHTNESS", "CONTRAST", "GAMMA", "RED", "GREEN", "BLUE"):
+            args.extend(["--" + key.lower(), f"{self.color[key]:g}"])
+        result = self.cli_run(args)
+        if result.returncode == 0:
+            messagebox.showinfo("Color profile", "The display gamma profile was applied and saved.")
+        else:
+            messagebox.showerror("Color profile failed", (result.stderr or result.stdout).strip())
+
+    def apply_colorspace(self) -> None:
+        output = self.selected_output()
+        if not output:
+            return
+        prop = self.colorspace_var.get()
+        result = run(["xrandr", "--output", str(output["name"]), "--set", "Colorspace", prop])
+        if result.returncode == 0:
+            messagebox.showinfo("Output colorspace", f"Requested {prop} on {output['name']}.\nThe driver and sink determine the resulting wire format.")
+        else:
+            messagebox.showerror("Colorspace failed", (result.stderr or result.stdout).strip())
+
+    def build_display_info(self, parent: tk.Widget) -> None:
+        out = self.selected_output()
+        card = self.card(parent, "Display information")
+        card.pack(fill="x", pady=14)
+        if not out:
+            self.label(card, "No XRandR display information is available.", color=WARN).pack(padx=16, pady=14)
+            return
+        props = self.output_properties(str(out["name"]))
+        for text in (f"Output: {out['name']}", f"Current mode: {out['current']}",
+                     f"Available modes: {len(out.get('modes', []))}",
+                     f"Advertised Colorspace values: {', '.join(self.supported_colorspaces(str(out['name']))) or 'not exposed'}"):
+            self.label(card, text).pack(anchor="w", padx=16, pady=4)
+        details = self.card(parent, "Connector properties")
+        details.pack(fill="both", expand=True, pady=10)
+        box = tk.Text(details, height=15, bg="#061827", fg="#bcd4e5",
+                      insertbackground=TEXT, relief="flat", wrap="word",
+                      font=("DejaVu Sans Mono", 8))
+        box.pack(fill="both", expand=True, padx=12, pady=12)
+        box.insert("1.0", props or "No connector properties were returned.")
+        box.configure(state="disabled")
+
+    def build_global_settings(self, parent: tk.Widget) -> None:
+        card = self.card(parent, "Display global settings")
+        card.pack(fill="x", pady=14)
+        out = self.selected_output()
+        props = self.output_properties(str(out["name"])) if out else ""
+        vrr = re.search(r"(?im)^\s*(vrr_capable|VRR_ENABLED|vrr_enabled)\s*:\s*(.+)$", props)
+        if vrr:
+            self.label(card, f"Adaptive Sync / VRR property: {vrr.group(1)} = {vrr.group(2)}",
+                       color=GOOD).pack(anchor="w", padx=16, pady=5)
+        else:
+            self.label(card, "Adaptive Sync: not exposed as a controllable XRandR property for this output.",
+                       color=WARN, wraplength=850).pack(anchor="w", padx=16, pady=5)
+        self.label(card, "IGCC features such as panel self-refresh, DPST, dynamic refresh switching and OEM power controls are driver/OEM-specific Windows interfaces. FLASH does not create unsupported sysfs or kernel controls.",
+                   color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(6, 16))
+        self.action_button(card, "OPEN DESKTOP DISPLAY SETTINGS",
+                           self.open_display_settings).pack(anchor="w", padx=16, pady=(0, 16))
+
+    def open_display_settings(self) -> None:
+        candidates = [
+            ["xfce4-display-settings"], ["gnome-control-center", "display"],
+            ["mate-display-properties"], ["kscreen-doctor", "--show"],
+        ]
+        for cmd in candidates:
+            if shutil_which(cmd[0]):
+                result = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                                          stderr=subprocess.DEVNULL, shell=False)
+                return
+        messagebox.showinfo("Display settings", "No known desktop display-settings utility was found.")
+
+    def build_video(self) -> None:
+        assert self.content is not None
+        intro = self.card(self.content, "Video profiles")
+        intro.pack(fill="x", pady=(0, 12))
+        self.label(intro, "These adjustments apply to video playback through MPV only. Linux does not expose Intel's Windows video post-processing controls as a universal system-wide driver API.",
+                   color=MUTED, wraplength=900).pack(fill="x", padx=16, pady=(0, 14))
+        card = self.card(self.content, "Standard color correction")
+        card.pack(fill="x", pady=8)
+        ttk.Checkbutton(card, text="Enable video color correction", variable=self.video_enabled).pack(anchor="w", padx=16, pady=8)
+        for key, title, low, high, res in (
+            ("brightness", "Brightness", -100, 100, 1),
+            ("contrast", "Contrast", -100, 100, 1),
+            ("hue", "Hue", -180, 180, 1),
+            ("saturation", "Saturation", -100, 100, 1),
+            ("gamma", "Gamma", -100, 100, 1),
+        ):
+            self._add_slider(card, title, key, low, high, res, self.video)
+        sharp = self.card(self.content, "Sharpness")
+        sharp.pack(fill="x", pady=8)
+        ttk.Checkbutton(sharp, text="Enable sharpness filter", variable=self.sharp_enabled).pack(anchor="w", padx=16, pady=6)
+        self._add_slider(sharp, "Sharpness strength", "sharpness", 0, 5, 0.1, self.video)
+        skin = self.card(self.content, "Skin tone enhancement")
+        skin.pack(fill="x", pady=8)
+        tk.Checkbutton(skin, text="Enable skin tone enhancement (not supported by the standard Linux video profile)",
+                       variable=self.skin_enabled, state="disabled", bg=PANEL, fg=MUTED,
+                       selectcolor=PANEL_ALT, activebackground=PANEL,
+                       disabledforeground=MUTED).pack(anchor="w", padx=16, pady=(6, 14))
+        row = tk.Frame(self.content, bg=BG)
+        row.pack(fill="x", pady=10)
+        self.action_button(row, "SAVE MPV VIDEO PROFILE",
+                           self.save_video_profile, primary=True).pack(side="left")
+        self.action_button(row, "COPY MPV COMMAND",
+                           self.copy_mpv_command).pack(side="left", padx=8)
+
+    def save_video_profile(self) -> None:
+        self.video_dir.mkdir(parents=True, exist_ok=True)
+        config = self.video_dir / "mpv.conf"
+        old = config.read_text(encoding="utf-8") if config.exists() else ""
+        if START_MARK in old and END_MARK in old:
+            start = old.index(START_MARK)
+            end = old.index(END_MARK, start) + len(END_MARK)
+            old = (old[:start] + old[end:]).strip()
+        brightness = self.video["brightness"] if self.video_enabled.get() else 0
+        contrast = 1.0 + self.video["contrast"] / 100 if self.video_enabled.get() else 1.0
+        saturation = 1.0 + self.video["saturation"] / 100 if self.video_enabled.get() else 1.0
+        hue = self.video["hue"] if self.video_enabled.get() else 0
+        gamma = 1.0 + self.video["gamma"] / 100 if self.video_enabled.get() else 1.0
+        lines = [
+            START_MARK, "[flash-igcc-video]",
+            f"brightness={brightness:g}", f"contrast={contrast:g}",
+            f"saturation={saturation:g}", f"hue={hue:g}", f"gamma={gamma:g}",
+        ]
+        if self.sharp_enabled.get() and self.video["sharpness"] > 0:
+            strength = self.video["sharpness"] / 5.0
+            lines.append(f"vf=lavfi=[unsharp=5:5:{strength:.2f}]")
+        lines.append(END_MARK)
+        final = (old.rstrip() + "\n\n" if old.strip() else "") + "\n".join(lines) + "\n"
+        tmp = config.with_name(config.name + ".flash-tmp")
+        tmp.write_text(final, encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        tmp.replace(config)
+        messagebox.showinfo("MPV profile saved",
+                            f"Saved optional profile to:\n{config}\n\nUse it with:\nmpv --profile=flash-igcc-video video.mp4")
+
+    def copy_mpv_command(self) -> None:
+        self.clipboard_clear()
+        self.clipboard_append("mpv --profile=flash-igcc-video")
+        messagebox.showinfo("MPV command", "Copied: mpv --profile=flash-igcc-video")
+
+    def build_system(self) -> None:
+        assert self.content is not None
+        card = self.card(self.content, "Graphics hardware")
+        card.pack(fill="x", pady=10)
+        for item in self.detect_gpu():
+            self.label(card, item).pack(anchor="w", padx=16, pady=5)
+        details = self.card(self.content, "Driver stack")
+        details.pack(fill="x", pady=10)
+        driver_versions = []
+        for module in ("i915", "xe"):
+            result = run(["modinfo", "-F", "version", module])
+            if result.returncode == 0 and result.stdout.strip():
+                driver_versions.append(f"{module}: {result.stdout.strip()}")
+        for text in (f"Kernel: {platform.release()}",
+                     f"Session: {os.environ.get('XDG_SESSION_TYPE', 'unknown')}",
+                     f"OpenGL: {self.command_version(['glxinfo', '-B'])}",
+                     f"VA-API: {self.command_version(['vainfo'])}",
+                     *(driver_versions or ["Kernel module version: unavailable"])):
+            self.label(details, text, color=MUTED, wraplength=850).pack(anchor="w", padx=16, pady=4)
+
+    @staticmethod
+    def command_version(command: list[str]) -> str:
+        result = run(command, timeout=8)
+        if result.returncode != 0:
+            return "not installed / unavailable"
+        lines = [line.strip() for line in (result.stdout + result.stderr).splitlines() if line.strip()]
+        return " | ".join(lines[:2])[:220] if lines else "available"
+
+    def build_support(self) -> None:
+        assert self.content is not None
+        card = self.card(self.content, "Diagnostics and recovery")
+        card.pack(fill="x", pady=12)
+        self.label(card, "Create a local diagnostic report containing GPU, kernel, session, display mode and connector-property information. The report stays on this computer.",
+                   color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(0, 12))
+        self.action_button(card, "GENERATE DIAGNOSTICS", self.generate_diagnostics,
+                           primary=True).pack(anchor="w", padx=16, pady=(0, 12))
+        self.action_button(card, "RESTORE ORIGINAL COLOR SETTINGS",
+                           self.restore_colors).pack(anchor="w", padx=16, pady=(0, 16))
+
+    def generate_diagnostics(self) -> None:
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        lines = [
+            "FLASH Intel Control Center diagnostics",
+            f"Kernel: {platform.release()}",
+            f"Session: {os.environ.get('XDG_SESSION_TYPE', 'unknown')}",
+            f"Wayland: {os.environ.get('WAYLAND_DISPLAY', 'not set')}",
+            f"GPU: {'; '.join(self.detect_gpu())}",
+            "",
+            "$ xrandr --query",
+            run(["xrandr", "--query"]).stdout,
+            "",
+            "$ xrandr --prop",
+            run(["xrandr", "--prop"]).stdout,
+            "",
+            "$ lspci -nnk",
+            run(["lspci", "-nnk"]).stdout,
+        ]
+        path = self.state_dir / "diagnostics.txt"
+        path.write_text("\n".join(lines), encoding="utf-8")
+        messagebox.showinfo("Diagnostics saved", str(path))
+
+    def restore_colors(self) -> None:
+        if not messagebox.askyesno("Restore colors", "Reset FLASH global display color adjustments to neutral values?"):
+            return
+        result = self.cli_run(["reset"])
+        if result.returncode == 0:
+            self.color = dict(NEUTRAL_COLOR)
+            messagebox.showinfo("Restore", "Neutral display color settings applied.")
+            self.show_page("Display")
+        else:
+            messagebox.showerror("Restore failed", (result.stderr or result.stdout).strip())
+
+    def build_preferences(self) -> None:
+        assert self.content is not None
+        card = self.card(self.content, "Startup and persistence")
+        card.pack(fill="x", pady=12)
+        autostart = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "autostart/flash-intel-color.desktop"
+        self.label(card, "Saved gamma LUT settings can be restored automatically when an X11 desktop session starts.",
+                   color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(0, 12))
+        self.action_button(card, "ENABLE LOGIN RESTORE",
+                           lambda: self.set_autostart(True), primary=True).pack(anchor="w", padx=16, pady=5)
+        self.action_button(card, "DISABLE LOGIN RESTORE",
+                           lambda: self.set_autostart(False)).pack(anchor="w", padx=16, pady=5)
+        state = "enabled" if autostart.exists() else "disabled"
+        self.label(card, f"Current status: {state}", color=GOOD if autostart.exists() else MUTED).pack(
+            anchor="w", padx=16, pady=(8, 14))
+        note = self.card(self.content, "Profiles and scope")
+        note.pack(fill="x", pady=10)
+        self.label(note, "Global display profiles are stored in ~/.config/flash-intel-color. Video profiles are stored separately in ~/.config/mpv/mpv.conf and apply only when MPV is launched with the named profile.",
+                   color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(0, 14))
+
+    def set_autostart(self, enabled: bool) -> None:
+        result = self.cli_run(["autostart", "enable" if enabled else "disable"])
+        if result.returncode == 0:
+            messagebox.showinfo("Preferences", "Login restore updated.")
+            self.show_page("Preferences")
+        else:
+            messagebox.showerror("Preferences", (result.stderr or result.stdout).strip())
+
+    def cli_run(self, args: list[str]) -> subprocess.CompletedProcess[str]:
+        return run([self.cli, *args], timeout=35)
+
+def shutil_which(program: str) -> str | None:
+    from shutil import which
+    return which(program)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=APP_NAME)
+    parser.add_argument("--cli", required=True, help="Path to installed flash-intel-color.sh")
+    args = parser.parse_args()
+    if not Path(args.cli).is_file():
+        print(f"FLASH CLI not found: {args.cli}", file=sys.stderr)
+        return 2
+    try:
+        app = ControlCenter(args.cli)
+        app.mainloop()
+    except tk.TclError as exc:
+        print(f"Cannot start the graphical interface: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
