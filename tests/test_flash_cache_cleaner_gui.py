@@ -202,6 +202,20 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         )
         self.assertEqual(bash_check.returncode, 0, bash_check.stderr)
 
+    def test_installer_identity_checks_use_the_exact_downloaded_filenames(self):
+        installer = (ROOT / "flash-kali-cache-cleaner-ui.sh").read_text(encoding="utf-8")
+        modules = {
+            "flash-kali-cache-cleaner-ui.py": "FLASH_KALI_CACHE_CLEANER_GUI_V1",
+            "flash_kali_cache_cleaner_core.py": "FLASH_KALI_CACHE_CLEANER_CORE_V1",
+            "flash_kali_maintenance.py": "FLASH_KALI_MAINTENANCE_V1",
+        }
+        for filename, identity in modules.items():
+            download = f'fetch "{filename}" "$temp_dir/{filename}"'
+            identity_check = f'grep -Fq "{identity}" "$temp_dir/{filename}"'
+            with self.subTest(filename=filename):
+                self.assertIn(download, installer)
+                self.assertIn(identity_check, installer)
+
     def test_installer_creates_menu_and_desktop_shortcuts_and_downloads_over_https(self):
         installer = (ROOT / "flash-kali-cache-cleaner-ui.sh").read_text(encoding="utf-8")
         self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main/", installer)
