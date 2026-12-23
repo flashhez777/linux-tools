@@ -55,6 +55,26 @@ class IntelKernelBackendTests(unittest.TestCase):
         self.assertEqual(group["actual_mhz"], 650)
         self.assertFalse(group["write_supported"])
 
+    def test_i915_card_level_and_gt_telemetry_paths_are_read_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / "card0"
+            legacy = card / "gt_cur_freq_mhz"
+            card.mkdir()
+            (card / "gt_min_freq_mhz").write_text("300\\n", encoding="utf-8")
+            (card / "gt_max_freq_mhz").write_text("1000\\n", encoding="utf-8")
+            legacy.write_text("640\\n", encoding="utf-8")
+            (card / "gt_act_freq_mhz").write_text("620\\n", encoding="utf-8")
+            gt = card / "gt" / "gt0"
+            gt.mkdir(parents=True)
+            (gt / "rps_cur_freq_mhz").write_text("700\\n", encoding="utf-8")
+            (gt / "rps_act_freq_mhz").write_text("680\\n", encoding="utf-8")
+            (gt / "rc6_residency_ms").write_text("12345\\n", encoding="utf-8")
+            result = backend.read_i915_legacy_frequency(card)
+        self.assertEqual(result["requested_mhz"], 700)
+        self.assertEqual(result["actual_mhz"], 680)
+        self.assertEqual(result["rc6_residency_ms"], 12345)
+        self.assertFalse(result["write_supported"])
+
     def test_parse_fdinfo_extracts_engine_and_memory_metrics(self):
         parsed = backend.parse_fdinfo(
             "drm-driver: i915\n"
@@ -69,7 +89,8 @@ class IntelKernelBackendTests(unittest.TestCase):
         self.assertEqual(parsed["client_id"], "7")
         self.assertEqual(parsed["engines_ms"]["render"], 250.0)
         self.assertEqual(parsed["engines_ms"]["video"], 125.0)
-        self.assertEqual(parsed["memory_mib"]["system"], 64.0)
+        self.assertEqual(parsed["memory_mib"]["resident-system"], 64.0)
+        self.assertEqual(parsed["memory_mib"]["total-system"], 96.0)
 
     def test_collect_snapshot_reports_intel_devices_and_runtime_power(self):
         with tempfile.TemporaryDirectory() as tmp:
