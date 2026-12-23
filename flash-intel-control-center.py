@@ -167,6 +167,8 @@ class ControlCenter(tk.Tk):
         self.gaming_mesa_glthread_var = tk.BooleanVar(value=False)
         self.gaming_mangohud_vsync_var = tk.StringVar(value="driver")
         self.gaming_mangohud_gl_vsync_var = tk.StringVar(value="driver")
+        self.gaming_mangohud_vsync_display_var: tk.StringVar | None = None
+        self.gaming_mangohud_gl_vsync_display_var: tk.StringVar | None = None
         self.gaming_overlay_metrics_vars = {
             metric: tk.BooleanVar(value=metric in DEFAULT_GAMING_OVERLAY_METRICS)
             for metric in GAMING_OVERLAY_METRICS
@@ -2643,6 +2645,7 @@ class ControlCenter(tk.Tk):
             "Driver default",
         )
         vsync_display_var = tk.StringVar(value=vsync_label)
+        self.gaming_mangohud_vsync_display_var = vsync_display_var
         vsync_row = tk.Frame(advanced, bg=PANEL)
         vsync_row.pack(fill="x", padx=16, pady=5)
         self.label(vsync_row, "Vulkan presentation mode (MangoHud)", color=TEXT).pack(side="left")
@@ -2670,6 +2673,7 @@ class ControlCenter(tk.Tk):
             "Driver default",
         )
         gl_vsync_display_var = tk.StringVar(value=gl_vsync_label)
+        self.gaming_mangohud_gl_vsync_display_var = gl_vsync_display_var
         gl_vsync_row = tk.Frame(advanced, bg=PANEL)
         gl_vsync_row.pack(fill="x", padx=16, pady=5)
         self.label(gl_vsync_row, "OpenGL VSync (MangoHud)", color=TEXT).pack(side="left")
@@ -2772,6 +2776,27 @@ class ControlCenter(tk.Tk):
         self.gaming_mangohud_var.set(bool(profile.get("mangohud", False)))
         self.gaming_shader_cache_var.set(bool(profile.get("shader_cache", True)))
         self.gaming_fps_var.set(str(profile.get("fps_limit", 0)))
+        self.gaming_shader_cache_size_var.set(str(profile.get("shader_cache_max_size", "1G")))
+        self.gaming_mesa_glthread_var.set(bool(profile.get("mesa_glthread", False)))
+        self.gaming_mangohud_vsync_var.set(str(profile.get("mangohud_vsync", "driver")))
+        self.gaming_mangohud_gl_vsync_var.set(profile.get("mangohud_gl_vsync", "driver"))
+        metrics = set(profile.get("overlay_metrics", DEFAULT_GAMING_OVERLAY_METRICS))
+        for metric, variable in self.gaming_overlay_metrics_vars.items():
+            variable.set(metric in metrics)
+        if self.gaming_mangohud_vsync_display_var is not None:
+            labels = {"driver": "Driver default", "adaptive": "Adaptive", "off": "Off",
+                      "mailbox": "Mailbox", "on": "On"}
+            self.gaming_mangohud_vsync_display_var.set(
+                next((label for value, label in labels.items()
+                      if value == self.gaming_mangohud_vsync_var.get()), "Driver default")
+            )
+        if self.gaming_mangohud_gl_vsync_display_var is not None:
+            labels = {"driver": "Driver default", 0: "Off", 1: "Wait 1 VBlank",
+                      2: "Wait 2 VBlanks", 3: "Wait 3 VBlanks", 4: "Wait 4 VBlanks"}
+            self.gaming_mangohud_gl_vsync_display_var.set(
+                next((label for value, label in labels.items()
+                      if value == self.gaming_mangohud_gl_vsync_var.get()), "Driver default")
+            )
 
     def save_selected_gaming_profile(self, *, show_message: bool = True) -> bool:
         selected = self.gaming_profile_var.get()
@@ -2794,6 +2819,14 @@ class ControlCenter(tk.Tk):
                 self.gaming_mangohud_var.get(),
                 fps_limit,
                 self.gaming_shader_cache_var.get(),
+                mesa_glthread=self.gaming_mesa_glthread_var.get(),
+                shader_cache_max_size=self.gaming_shader_cache_size_var.get(),
+                overlay_metrics=[
+                    metric for metric, variable in self.gaming_overlay_metrics_vars.items()
+                    if variable.get()
+                ],
+                mangohud_vsync=self.gaming_mangohud_vsync_var.get(),
+                mangohud_gl_vsync=self.gaming_mangohud_gl_vsync_var.get(),
             )
         except (ValueError, AttributeError) as exc:
             if show_message:
