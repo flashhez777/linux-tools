@@ -186,7 +186,7 @@ Example adjustments after installation:
 
 ### FLASH Intel Graphics Control Center UI
 
-The installed launcher includes an **IGCC-inspired desktop UI** with Home, Display, Video, System, Support and Preferences pages. The Display page has General, Color, Information and Global Settings tabs. It offers XRandR resolution/refresh/rotation/scaling controls with a timed rollback, saved color profiles, RGB gain and gamma-LUT controls, connector-advertised Colorspace/YCbCr signaling where available, and local diagnostics.
+The installed launcher includes an **IGCC-inspired desktop UI** with Home, Display, Video, System, Support and Preferences pages. The Display page has General, Color, Information and Global Settings tabs. It offers XRandR resolution/refresh/rotation/scaling controls with a timed rollback, saved color profiles, RGB gain and gamma-LUT controls, connector-advertised Colorspace/YCbCr signaling where available, and local diagnostics. Once a display-mode change is confirmed, FLASH stores it in `~/.config/flash-intel-color/display.conf` and reapplies it at the next X11 login. Use `flash-intel-color.sh reset-display` to remove that saved mode.
 
 Open the graphical interface after installation:
 
