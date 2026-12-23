@@ -26,6 +26,16 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("flash-intel-control-center.py", self.launcher)
         self.assertIn("python3 -m", self.launcher)
 
+    def test_installer_creates_desktop_and_app_menu_shortcuts(self):
+        for token in ("write_desktop_shortcuts", "xdg-user-dir", "Desktop",
+                      "flash-intel-control-center.desktop", "applications",
+                      "Categories=Settings;HardwareSettings;", "chmod 0755"):
+            self.assertIn(token, self.launcher)
+
+    def test_shortcut_points_to_installed_ui_launcher_and_is_removed_on_uninstall(self):
+        self.assertIn('Exec="$INSTALLED_SCRIPT" ui', self.launcher)
+        self.assertIn('rm -f -- "$DESKTOP_SHORTCUT" "$MENU_SHORTCUT"', self.launcher)
+
     def test_tkinter_and_xrandr_dependencies_are_installed(self):
         self.assertIn("python3-tk", self.launcher)
         self.assertIn("x11-xserver-utils", self.launcher)
