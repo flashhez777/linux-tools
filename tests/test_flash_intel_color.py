@@ -2,6 +2,8 @@
 """Contract tests for the FLASH Intel display color tuner."""
 from pathlib import Path
 import subprocess
+import tempfile
+import shlex
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +53,32 @@ class IntelColorTunerTests(unittest.TestCase):
             self.assertIn(value, self.source)
         self.assertIn("Do not delete lock files", self.source)
         self.assertNotIn('eval "$', self.source)
+
+    def test_embedded_gamma_helper_compiles_and_guards_per_output_crtcs(self):
+        marker = "<<'C_SOURCE'\\n"
+        self.assertIn(marker, self.source)
+        c_source = self.source.split(marker, 1)[1].split("\\nC_SOURCE", 1)[0]
+        self.assertIn("target_output", c_source)
+        self.assertIn("shares a CRTC with another connected output", c_source)
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "helper.c"
+            binary = Path(tmp) / "helper"
+            source.write_text(c_source, encoding="utf-8")
+            cflags = subprocess.run(
+                ["pkg-config", "--cflags", "xrandr", "x11", "libdrm"],
+                capture_output=True, text=True, check=True,
+            ).stdout
+            libs = subprocess.run(
+                ["pkg-config", "--libs", "xrandr", "x11", "libdrm"],
+                capture_output=True, text=True, check=True,
+            ).stdout
+            result = subprocess.run(
+                ["cc", "-O2", "-Wall", "-Wextra", "-Wpedantic",
+                 *shlex.split(cflags), str(source), "-o", str(binary),
+                 *shlex.split(libs), "-lm"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_selected_display_color_profiles_are_saved_and_restored_separately(self):
         for value in ("TARGET_OUTPUT", "OUTPUT_CONFIG_DIR", "save_output_config",
