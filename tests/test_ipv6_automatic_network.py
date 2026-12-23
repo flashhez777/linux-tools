@@ -94,7 +94,7 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
     def test_ipv6_dhcpv6_and_router_advertisements_are_enabled(self):
         self.assertIn("Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -Dhcp Enabled", self.engine)
         self.assertIn("Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -RouterDiscovery Enabled", self.engine)
-        self.assertIn("SLAAC/default route", self.engine)
+        self.assertIn("Router Advertisements provide SLAAC addressing and the IPv6 default route", self.engine)
         self.assertIn("-AddressFamily IPv6 -ManagedAddressConfiguration Enabled", self.engine)
         self.assertIn("-AddressFamily IPv6 -OtherStatefulConfiguration Enabled", self.engine)
         self.assertIn("rabaseddnsconfig=enabled", self.engine)
@@ -106,13 +106,13 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
     def test_dns_is_reset_to_automatically_supplied_servers(self):
         self.assertIn("Set-DnsClientServerAddress -InterfaceIndex ([int]$Adapter.ifIndex) -ResetServerAddresses", self.engine)
         self.assertIn("DHCP/RA", self.engine)
-        self.assertIn("RDNSS / RFC 6106", self.engine)
+        self.assertIn("RDNSS (RFC 6106)", self.engine)
 
     def test_no_ipv4_literals_are_reused_as_ipv6_configuration(self):
         self.assertNotIn("192.168.", self.engine)
         self.assertNotIn("94.140.", self.engine)
         self.assertNotIn("NVIDIA", self.engine)
-        self.assertIn("IPv6 uses its own DHCPv6 state", self.engine)
+        self.assertIn("IPv6 has its own DHCPv6 state", self.engine)
 
     def test_adapter_admin_state_is_not_toggled_or_restarted(self):
         forbidden = ("Disable-NetAdapter", "Enable-NetAdapter -Name", "Restart-NetAdapter", "Admin=Disabled", "Admin=Enabled")
