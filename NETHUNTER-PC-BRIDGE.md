@@ -1,24 +1,49 @@
-# FLASH NetHunter PC Bridge
+# FLASH NetHunter PC Bridge 2.0.0
 
-Connect a Kali/Linux PC to Kali NetHunter on Android with a live SSH terminal over USB. ADB forwards the PC connection to the phone's localhost-only SSH listener.
+A live Kali NetHunter terminal on a Linux PC over USB. This release uses the Termux OpenSSH server with Ed25519 public-key authentication. It does not depend on the Kali `kali` account password that caused mobile authentication failures.
 
-## Install on the PC
+## 1. Install on the PC
 
-    curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-nethunter-pc-bridge.sh | bash
+Connect the phone by USB, enable Android Developer options and USB debugging, unlock the phone, and accept the RSA authorization prompt. Then run on Kali/Linux:
 
-## One-time phone setup
+```bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-nethunter-pc-bridge.sh | bash
+```
 
-Inside the NetHunter/Termux terminal:
+The installer installs ADB/OpenSSH client dependencies if needed, creates a dedicated Ed25519 key pair, copies the public key to Android Downloads through ADB, and installs the `nethunter-connect` CLI.
 
-    nh -r
-    passwd kali
-    curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-nethunter-phone-ssh.sh -o /tmp/flash-nethunter-phone-ssh.sh
-    bash /tmp/flash-nethunter-phone-ssh.sh
+## 2. Run the one-time phone setup
 
-## Connect from the PC
+Open the **Termux app** (not the Kali `nh` shell) and run:
 
-    ~/.local/bin/nethunter-connect
+```bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-nethunter-phone-ssh.sh | bash
+```
 
-Other commands: `~/.local/bin/nethunter-connect status` and `~/.local/bin/nethunter-connect stop`.
+Approve Termux's shared-storage permission prompt if Android displays it. The helper installs Termux OpenSSH, authorizes the PC key, and starts an SSH server on phone localhost only.
 
-SSH binds to phone 127.0.0.1 only; ADB carries the traffic over USB. Android USB-debugging authorization must be accepted manually. Start the phone helper again after a reboot. This provides a terminal, not screen mirroring.
+## 3. Connect
+
+Back on the PC:
+
+```bash
+nethunter-connect
+```
+
+The CLI verifies the key, opens the ADB USB forward, and starts `nh -r` in an interactive terminal. No SSH password is needed.
+
+Other commands:
+
+```bash
+nethunter-connect status
+nethunter-connect stop
+```
+
+## Security and limitations
+
+- SSH binds only to `127.0.0.1:8022` inside Termux; ADB forwards it to PC `127.0.0.1:22222`.
+- SSH password and keyboard-interactive authentication are disabled. The PC's Ed25519 key is required.
+- The private key remains on the PC in `~/.ssh/flash-nethunter-bridge_ed25519`; only its public key is copied to the phone.
+- Android USB-debugging authorization and Termux storage permission must be approved by the phone owner. These OS prompts cannot be bypassed by a script.
+- Run the phone setup helper again after a phone reboot or if the bridge SSH service stops.
+- This provides a terminal, not screen mirroring. The design targets Termux-based NetHunter Rootless. It does not configure a separate rooted NetHunter chroot service.
