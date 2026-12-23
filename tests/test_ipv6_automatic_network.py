@@ -153,5 +153,33 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
 
 
 
+
+    def test_ipv4_and_ipv6_are_configured_independently_when_an_adapter_exposes_only_one_family(self):
+        self.assertIn("function Set-AdapterIPv4Configuration", self.engine)
+        self.assertIn("function Set-AdapterIPv6Configuration", self.engine)
+        self.assertIn("if (@($ipInterfaces.IPv4).Count -gt 0)", self.engine)
+        self.assertIn("Set-AdapterIPv6Configuration -Adapter $adapter", self.engine)
+
+    def test_ipv6_settings_are_applied_as_independent_operations(self):
+        ipv6_section = self.engine.split("function Set-AdapterIPv6Configuration", 1)[-1].split("function Set-AdapterAutomaticDNS", 1)[0]
+        self.assertIn("-AddressFamily IPv6 -Dhcp Enabled", ipv6_section)
+        self.assertIn("-AddressFamily IPv6 -RouterDiscovery Enabled", ipv6_section)
+        self.assertIn("-AddressFamily IPv6 -ManagedAddressConfiguration Enabled", ipv6_section)
+        self.assertIn("-AddressFamily IPv6 -OtherStatefulConfiguration Enabled", ipv6_section)
+        self.assertNotIn("-Dhcp Enabled -RouterDiscovery Enabled -ManagedAddressConfiguration Enabled -OtherStatefulConfiguration Enabled", ipv6_section)
+
+    def test_configuration_logs_identify_the_failing_operation_and_cleanup_stage(self):
+        self.assertIn("Configuring IPv4 DHCP", self.engine)
+        self.assertIn("Configuring IPv6 DHCPv6", self.engine)
+        self.assertIn("Configuring IPv6 Router Discovery", self.engine)
+        self.assertIn("Cleaning IPv4 static addresses and default routes", self.engine)
+        self.assertIn("Cleaning IPv6 static addresses and default routes", self.engine)
+
+    def test_script_does_not_force_dhcp_renewals_on_interfaces_without_a_valid_lease_context(self):
+        self.assertIn("Windows DHCP Client will acquire or renew leases automatically", self.engine)
+        self.assertNotIn('ipconfig.exe" /renew $adapter.Name', self.engine)
+        self.assertNotIn('ipconfig.exe" /renew6 $adapter.Name', self.engine)
+        self.assertIn('ipconfig.exe" /flushdns', self.engine)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
