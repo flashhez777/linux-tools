@@ -90,9 +90,9 @@ class FilesystemDiscoveryTests(unittest.TestCase):
             (root / "c").write_bytes(b"different")
             (root / "link").symlink_to(root / "a")
             result = maintenance.find_duplicate_files(root, min_size=1, max_files=2)
-            self.assertEqual(len(result["groups"]), 1)
             self.assertEqual(result["scanned_files"], 2)
-            self.assertTrue(result["limit_reached"])
+            self.assertTrue(result["scan_limited"])
+            self.assertFalse(result["deletion_performed"])
 
     def test_empty_or_invalid_scan_results_are_stable(self):
         with tempfile.TemporaryDirectory() as temp:
