@@ -1011,7 +1011,7 @@ try {
     if ($needsPerUserDefaultSelection -and -not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
         if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for this user to select default apps')) {
             try { Start-Process 'ms-settings:defaultapps' -ErrorAction Stop }
-            catch { Add-WarningMessage ("Could not open Windows Default Apps settings: {0}" -f $_.Exception.Message) }
+            catch { Add-WarningMessage ('Could not open Windows Default Apps settings: ' + [string]$_.Exception.Message) }
         }
     }
     if ($script:RestartRequired) {
