@@ -5,6 +5,10 @@
 set -Eeuo pipefail
 
 readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
+readonly INSTALLER_VERSION="2026.12.23.3"
+readonly GUI_MODULE="flash-kali-cache-cleaner-ui.py"
+readonly CORE_MODULE="flash_kali_cache_cleaner_core.py"
+readonly MAINTENANCE_MODULE="flash_kali_maintenance.py"
 readonly APP_DIR="$HOME/.local/share/flash-kali-cache-cleaner"
 readonly LAUNCHER_DIR="$HOME/.local/share/applications"
 readonly DESKTOP_FILE="$LAUNCHER_DIR/flash-kali-cache-cleaner.desktop"
@@ -18,10 +22,10 @@ usage() {
 FLASH // Kali Cache Cleaner Desktop
 
 Install the desktop application, application-menu entry, and Desktop shortcut:
-  curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh | bash
+  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-3' | bash
 
 Uninstall the desktop application and both launchers:
-  curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh | bash -s -- --uninstall
+  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-3' | bash -s -- --uninstall
 
 The weekly systemd cache-cleaner timer is a separate component and is not
 removed by this UI uninstaller.
@@ -134,19 +138,34 @@ main() {
         local remote="$1" destination="$2"
         curl --fail --location --silent --show-error \
             --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 \
-            --proto '=https' --tlsv1.2 "$RAW_BASE/$remote" --output "$destination"
+            -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+            --proto '=https' --tlsv1.2 "$RAW_BASE/$remote?v=$INSTALLER_VERSION" --output "$destination"
         [[ -s "$destination" ]] || fail "Downloaded file is empty: $remote"
     }
 
+    log "Installer version: $INSTALLER_VERSION"
     log "Downloading FLASH desktop, cleanup, and maintenance modules..."
-    fetch "flash-kali-cache-cleaner-ui.py" "$temp_dir/flash-kali-cache-cleaner-ui.py"
-    fetch "flash_kali_cache_cleaner_core.py" "$temp_dir/flash_kali_cache_cleaner_core.py"
-    fetch "flash_kali_maintenance.py" "$temp_dir/flash_kali_maintenance.py"
+    fetch "$GUI_MODULE" "$temp_dir/$GUI_MODULE"
+    fetch "$CORE_MODULE" "$temp_dir/$CORE_MODULE"
+    fetch "$MAINTENANCE_MODULE" "$temp_dir/$MAINTENANCE_MODULE"
 
-    grep -Fq "FLASH_KALI_CACHE_CLEANER_GUI_V1" "$temp_dir/flash-kali-cache-cleaner-ui.py" || fail "Desktop application identity check failed."
-    grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/flash_kali_cache_cleaner_core.py" || fail "Cleanup engine identity check failed."
-    grep -Fq "FLASH_KALI_MAINTENANCE_V1" "$temp_dir/flash_kali_maintenance.py" || fail "Maintenance module identity check failed."
-    /usr/bin/python3 -m py_compile "$temp_dir/flash-kali-cache-cleaner-ui.py" "$temp_dir/flash_kali_cache_cleaner_core.py" "$temp_dir/flash_kali_maintenance.py" || fail "Downloaded Python files failed compilation."
+    verify_identity() {
+        local module_path="$1" expected_marker="$2" module_label="$3"
+        if [[ ! -s "$module_path" ]]; then
+            fail "$module_label module download is missing or empty: ${module_path##*/}. Check the network and retry the versioned installer command."
+        fi
+        if ! grep -Fq -- "$expected_marker" "$module_path"; then
+            fail "$module_label identity check failed for ${module_path##*/} (installer $INSTALLER_VERSION). The downloaded file is not the expected FLASH module."
+        fi
+    }
+
+    verify_identity "$temp_dir/$GUI_MODULE" "FLASH_KALI_CACHE_CLEANER_GUI_V1" "Desktop application"
+    verify_identity "$temp_dir/$CORE_MODULE" "FLASH_KALI_CACHE_CLEANER_CORE_V1" "Cleanup engine"
+    verify_identity "$temp_dir/$MAINTENANCE_MODULE" "FLASH_KALI_MAINTENANCE_V1" "Maintenance module"
+
+    /usr/bin/python3 -m py_compile \
+        "$temp_dir/$GUI_MODULE" "$temp_dir/$CORE_MODULE" "$temp_dir/$MAINTENANCE_MODULE" \
+        || fail "Downloaded Python files failed compilation."
 
     ensure_tkinter
 
@@ -155,9 +174,9 @@ main() {
     desktop_shortcut="$desktop_dir/flash-kali-cache-cleaner.desktop"
 
     install -d -m 0755 "$APP_DIR" "$LAUNCHER_DIR" "$desktop_dir"
-    install -m 0644 "$temp_dir/flash-kali-cache-cleaner-ui.py" "$APP_DIR/flash-kali-cache-cleaner-ui.py"
-    install -m 0644 "$temp_dir/flash_kali_cache_cleaner_core.py" "$APP_DIR/flash_kali_cache_cleaner_core.py"
-    install -m 0644 "$temp_dir/flash_kali_maintenance.py" "$APP_DIR/flash_kali_maintenance.py"
+    install -m 0644 "$temp_dir/$GUI_MODULE" "$APP_DIR/$GUI_MODULE"
+    install -m 0644 "$temp_dir/$CORE_MODULE" "$APP_DIR/$CORE_MODULE"
+    install -m 0644 "$temp_dir/$MAINTENANCE_MODULE" "$APP_DIR/$MAINTENANCE_MODULE"
 
     # The menu launcher is a standard non-executable .desktop entry.
     write_launcher "$DESKTOP_FILE" 0644
