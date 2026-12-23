@@ -63,6 +63,14 @@ if not exist "%CERTUTIL%" (
     endlocal & exit /b 2
 )
 echo [FLASH] Required inbox Windows tools are present.
+set "LOG=NUL"
+echo [FLASH] Checking Windows build detection without changing system settings.
+call :DetectWindowsVersion
+if errorlevel 1 (
+    echo [FLASH ERROR] Windows build detection failed in validation mode.
+    endlocal & exit /b 2
+)
+echo [FLASH] Detected Windows build !BUILD!, edition !EDITION!, version !DISPLAY_VERSION!.
 echo [FLASH] No registry or Windows component changes were made.
 endlocal & exit /b 0
 
