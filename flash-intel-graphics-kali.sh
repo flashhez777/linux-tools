@@ -77,7 +77,7 @@ show_inventory() {
         printf 'lspci is not installed; using PCI sysfs.\n'
     fi
     find_intel_gpus
-    if (("${#INTEL_GPU_PATHS[@]}" == 0)); then
+    if ((${#INTEL_GPU_PATHS[@]} == 0)); then
         warn "No Intel PCI graphics device found (vendor 0x8086, class 0x03)."
         return 1
     fi
@@ -93,7 +93,11 @@ diagnose() {
     printf 'Kernel: %s\nArchitecture: %s\n' "$(uname -r)" "$(dpkg --print-architecture 2>/dev/null || uname -m)"
     show_inventory || true
     printf '\nLoaded Intel modules:\n'
-    lsmod 2>/dev/null | grep -E '^(i915|xe)[[:space:]]' || printf 'No i915/xe module listed.\n'
+    if command -v lsmod >/dev/null 2>&1; then
+        lsmod 2>/dev/null | grep -E '^(i915|xe)[[:space:]]' || printf 'No i915/xe module listed.\n'
+    else
+        printf 'lsmod is unavailable.\n'
+    fi
     printf '\nDRM device nodes:\n'
     [[ -d /dev/dri ]] && ls -l /dev/dri/ || printf '/dev/dri is missing.\n'
     printf '\nOpenGL renderer:\n'
@@ -144,7 +148,7 @@ if [[ "${1:-}" != "--root-install" ]]; then
     grep -Fq "FLASH_INTEL_GRAPHICS_INSTALLER_V1" "$LATEST_SCRIPT" || fail "Installer identity check failed."
     bash -n "$LATEST_SCRIPT" || fail "Downloaded installer failed Bash syntax validation."
     find_intel_gpus
-    (("${#INTEL_GPU_PATHS[@]}" > 0)) || { show_inventory || true; fail "No Intel GPU is visible on the PCI bus. Nothing was installed."; }
+    ((${#INTEL_GPU_PATHS[@]} > 0)) || { show_inventory || true; fail "No Intel GPU is visible on the PCI bus. Nothing was installed."; }
     sudo -v
     if sudo bash "$LATEST_SCRIPT" --root-install; then
         printf '\n'
@@ -172,7 +176,7 @@ check_os
 command -v apt-get >/dev/null 2>&1 || fail "apt-get was not found."
 command -v apt-cache >/dev/null 2>&1 || fail "apt-cache was not found."
 find_intel_gpus
-(("${#INTEL_GPU_PATHS[@]}" > 0)) || { show_inventory || true; fail "No Intel PCI GPU found. No packages were installed."; }
+((${#INTEL_GPU_PATHS[@]} > 0)) || { show_inventory || true; fail "No Intel PCI GPU found. No packages were installed."; }
 
 log "Intel PCI graphics device(s):"
 for i in "${!INTEL_GPU_PATHS[@]}"; do
