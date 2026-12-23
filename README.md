@@ -601,8 +601,11 @@ The FLASH Adaptive Performance Tuner is a systemd-managed service for Kali Linux
 - Energy Performance Preference (EPP) where the CPU driver exposes it.
 - Build and compute concurrency hints from online CPU threads and available RAM. New login shells source `/run/flash-performance-tuner/limits.env`, which exports `MAKEFLAGS`, `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, and FLASH resource variables.
 - GPU memory telemetry through `nvidia-smi` or DRM sysfs when available. Integrated Intel graphics is identified as shared system memory. High reported dedicated-VRAM pressure reserves one parallel-job slot.
+- Active swap detection from `/proc/swaps`, including zram, disk/SSD, mixed-priority and zswap-backed configurations.
+- Adaptive `vm.swappiness` tuning based on available RAM, active swap type and thermal state. zram can use a higher target; disk-backed swap stays more conservative. With no active swap, FLASH leaves swappiness unchanged.
+- Swap telemetry (total/used/free, active devices and zram compression metadata) in the status report.
 
-**Safety boundaries:** The service does not overclock, raise voltage, force CPU frequency limits, disable thermal controls, allocate VRAM, or set GPU clocks. It does not compete with an active TLP service. When `power-profiles-daemon` is active, it uses `powerprofilesctl` instead of writing CPUFreq settings directly. Unsupported governor/EPP controls are left untouched. On service shutdown, the original CPU policy or power profile captured at startup is restored.
+**Safety boundaries:** The service does not overclock, raise voltage, force CPU frequency limits, disable thermal controls, allocate VRAM, or set GPU clocks. It does not run `swapon`, `swapoff`, create/resize/delete swap devices, edit `/etc/fstab`, or write permanent `sysctl.d` configuration. It changes only the live `/proc/sys/vm/swappiness` control when an active swap device exists; the original value is saved and restored on a normal service stop. A reboot starts with the system's normal boot configuration and FLASH reapplies its runtime policy. It does not compete with an active TLP service. When `power-profiles-daemon` is active, it uses `powerprofilesctl` instead of writing CPUFreq settings directly. Unsupported governor/EPP controls are left untouched. Original CPU policy or power profile is restored on a normal service stop.
 
 Install and enable the service:
 
