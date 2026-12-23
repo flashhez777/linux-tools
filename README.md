@@ -56,7 +56,7 @@ Never publish credentials, personal backups, private URLs, or user-specific stat
 
 ## Windows Update and Insider Experimental Enabler
 
-The enablement profile configures public Windows Update on personally managed Windows 10 and Windows 11 client PCs. On Windows 11, it can also request a Windows Insider preview channel. It does not enroll a Microsoft account into Windows Insider or replace account eligibility and program terms.
+The enablement profile configures public Windows Update on personally managed Windows 10 and Windows 11 client PCs. On eligible Windows 11 editions, it also sets the Windows Insider preview policy (default: Experimental) and opens the Insider setup page so the user can finish account linking and agreement acceptance. The registry policy selection is automated; Microsoft account registration and consent are not.
 
 This package is intended for personally managed PCs. It detects domain-, Entra-, and WSUS-managed configurations and exits without modifying them. Windows 10 receives the public servicing configuration only; current Windows Insider channel servicing is configured for Windows 11.
 
@@ -89,12 +89,12 @@ Enable-Windows-Update-Policies.bat ReleasePreview
 Enable-Windows-Update-Policies.bat Public
 ~~~
 
-After running the BAT launcher on Windows 11:
+After a successful preview-policy apply on Windows 11, the BAT launcher opens **Settings > Windows Update > Windows Insider Program**. If you have not joined the program yet, register first at [Microsoft's Windows Insider registration page](https://www.microsoft.com/windowsinsider/register). Then complete the remaining device steps:
 
-1. Open Settings > Windows Update > Windows Insider Program.
-2. Select **Get started**, sign in with an eligible Microsoft account, and accept the program terms.
-3. Confirm the selected channel in Settings. Select **Future Platforms** only if it is offered and you explicitly want that Windows core version.
-4. Return to Settings > Windows Update and select **Check for updates**.
+1. Select **Get started** and choose **Link an account**.
+2. Sign in with the Microsoft account (or eligible work account) used for registration.
+3. Choose the channel selected by FLASH, review the Program Agreement and Privacy Statement, and accept them.
+4. Restart when prompted, then return to Settings > Windows Update and select **Check for updates**.
 
 Windows 10 does not receive the current Windows 11 Insider channel selection from this helper. The script falls back to public Windows Update policies on Windows 10. Windows 10 22H2 reached end of support on October 14, 2025; continued updates depend on applicable ESU enrollment or a separately supported LTSC lifecycle. The policy helper cannot extend Microsoft's product lifecycle.
 
@@ -108,7 +108,7 @@ Keep feature-update deferral at zero. The package removes local deferrals, pause
 - Microsoft documents that leaving Experimental (Future Platforms) for a different Windows core version can require a clean Windows 11 installation. Back up files and recovery keys before enrolling.
 - Windows Insider enrollment also requires a supported, activated Windows edition, a linked and eligible Microsoft account, and acceptance of the Insider Program terms. Some enterprise Insider scenarios have separate Entra/Intune requirements.
 - The tool does not disable Microsoft's compatibility safeguard holds.
-- It does not enroll Windows Insider by itself, create an account, accept terms, or force the selected track through a Microsoft account.
+- Registry values select the requested preview servicing policy; they do not create an Insider account, link credentials, accept terms, or independently complete device enrollment.
 - If domain join, Entra ID join, or WSUS configuration is detected, the launcher exits without modifying the device. Managed PCs must be configured by their administrator.
 - It does not set fixed update server URLs. Microsoft chooses the appropriate Windows Update endpoints and CDN servers dynamically. The tool selects the public Windows Update service for all four update classes; it cannot force Windows to contact every server on the Internet.
 - Microsoft Update and Microsoft Store are separate update services. Traditional desktop OEM utilities and OEM firmware tools still need their vendor updater unless the OEM publishes the relevant payload to Microsoft Update/Store.
@@ -125,7 +125,7 @@ Run **Restore-Windows-Update-Policies.bat** as administrator to select and resto
 ### Files
 
 - `Enable-Windows-Update-Policies.bat` — administrator launcher.
-- `Enable-Windows-Update-Policies.reg` — direct policy import; unlike the BAT, this bypasses managed-device detection and backup.
+- `Enable-Windows-Update-Policies.reg` — direct policy import that requests Experimental preview policy on eligible Windows 11 editions; it does not register/link an account and bypasses the BAT's managed-device detection and backup.
 - `WindowsUpdatePolicyEngine.ps1` — configuration, source selection, Insider channel policy, logging, backup and scan engine. If the local helper is missing or fails SHA-256 verification, the BAT launcher retrieves the pinned helper into the FLASH ProgramData cache.
 - `Restore-Windows-Update-Policies.bat` — registry rollback launcher with the same verified helper recovery behavior.
 
