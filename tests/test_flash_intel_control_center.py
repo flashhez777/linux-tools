@@ -113,6 +113,13 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("def collect_power", backend)
         self.assertIn('"power": collect_power(hwmon_root)', backend)
 
+
+    def test_connector_signal_controls_are_detected_and_rollback_protected(self):
+        for token in ("Broadcast RGB", "max bpc", "HDR_OUTPUT_METADATA",
+                      "apply_randr_property_confirmed", "Reverting in", "APPLY RGB RANGE",
+                      "APPLY MAX BPC"):
+            self.assertIn(token.lower(), self.ui.lower())
+
     def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
         self.assertIn("flash_intel_kernel_backend", self.ui)
         self.assertIn("flash_intel_color_pipeline", self.ui)
@@ -120,6 +127,9 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("flash-intel-color-ctm-helper", self.ui)
         self.assertIn("SCAN DDC/CI MONITORS", self.ui)
         self.assertIn("APPLY MONITOR SETTINGS", self.ui)
+        self.assertIn("parse_detect_output", self.ui)
+        self.assertIn("setvcp", self.ui)
+        self.assertIn("flash_intel_ddc.py", self.launcher)
         self.assertIn("shell=False", self.ui)
         self.assertIn("subprocess.Popen", self.ui)
         self.assertIn("SYSTEM_KERNEL_HELPER", self.ui)
