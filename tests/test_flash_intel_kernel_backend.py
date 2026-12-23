@@ -197,6 +197,22 @@ class IntelKernelBackendTests(unittest.TestCase):
                 backend._write_int = original
             self.assertEqual(backend.read_int(freq / "min_freq"), 300)
             self.assertEqual(backend.read_int(freq / "max_freq"), 1000)
+    def test_device_discovery_ignores_drm_connector_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            drm = root / "drm"
+            pci = root / "pci" / "0000:00:02.0"
+            pci.mkdir(parents=True)
+            (pci / "vendor").write_text("0x8086\\n", encoding="utf-8")
+            (pci / "device").write_text("0x9a49\\n", encoding="utf-8")
+            (pci / "driver").symlink_to("/sys/bus/pci/drivers/i915")
+            for name in ("card0", "card0-DP-1"):
+                card = drm / name
+                card.mkdir(parents=True)
+                (card / "device").symlink_to(pci)
+            devices = backend.discover_devices(drm)
+        self.assertEqual(len(devices), 1)
+        self.assertEqual(devices[0]["card"], "card0")
 
 if __name__ == "__main__":
     unittest.main()
