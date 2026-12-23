@@ -81,6 +81,17 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertLess(unknown_guard, add_command)
         self.assertIn("skipping add-capability rather than sending an unverified identity", enable)
 
+    def test_existing_wmp_executable_is_detected_before_optional_pack_servicing(self):
+        start = self.lowered.index("\n:enablemediacomponents")
+        end = self.lowered.index("\n:installmediafeaturepack", start)
+        routine = self.lowered[start:end]
+        exe_lookup = routine.index("windows media player\\\\wmplayer.exe")
+        ready_set = routine.index('set "wmp_ready=1"', exe_lookup)
+        pack_call = routine.index("call :installmediafeaturepack")
+        self.assertLess(exe_lookup, ready_set)
+        self.assertLess(ready_set, pack_call)
+        self.assertIn("already present; skipping media-pack installation", routine)
+
     def test_n_edition_media_pack_falls_back_to_settings_without_aborting_setup(self):
         self.assertIn("ms-settings:optionalfeatures", self.lowered)
         self.assertIn("media feature pack", self.lowered)
