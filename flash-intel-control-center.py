@@ -2103,6 +2103,7 @@ class ControlCenter(tk.Tk):
             command=self._toggle_performance_refresh,
         ).pack(side="right", padx=(8, 10))
         self.action_button(header, "REFRESH", lambda: self.show_page("Performance")).pack(side="right")
+        self.build_memory_controls(self.content)
 
         if kernel_backend is None:
             self.label(
