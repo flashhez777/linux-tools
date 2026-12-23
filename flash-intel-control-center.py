@@ -883,7 +883,7 @@ class ControlCenter(tk.Tk):
         if not helper.is_file():
             return subprocess.CompletedProcess(arguments, 2, "", "The FLASH kernel backend is missing. Re-run the installer.")
         command = [sys.executable, str(helper), *arguments]
-        if os.geteuid() == 0 or os.access(writable_path, os.W_OK):
+        if os.geteuid() != 0 and os.access(writable_path, os.W_OK):
             return run(command, timeout=60)
 
         system_helper = SYSTEM_KERNEL_HELPER
@@ -907,6 +907,10 @@ class ControlCenter(tk.Tk):
             return subprocess.CompletedProcess(
                 arguments, 126, "", "The system kernel helper is not root-owned and protected against modification."
             )
+
+        # A root session may execute the same verified root-owned helper directly.
+        if os.geteuid() == 0:
+            return run([str(system_helper), *arguments], timeout=60)
 
         pkexec = shutil_which("pkexec")
         if not pkexec:
