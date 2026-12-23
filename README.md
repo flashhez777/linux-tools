@@ -114,6 +114,10 @@ Keep feature-update deferral at zero. The package removes local deferrals, pause
 - Microsoft Update and Microsoft Store are separate update services. Traditional desktop OEM utilities and OEM firmware tools still need their vendor updater unless the OEM publishes the relevant payload to Microsoft Update/Store.
 - The tool does not force downloads on metered networks, disable services, or configure deadline-based forced restarts.
 
+### Windows 10 Public-channel verification fix
+
+When selecting Public servicing, the engine removes `ManagePreviewBuildsPolicyValue` and `BranchReadinessLevel`. It verifies their absence using the registry key's value-name list, so Windows PowerShell 5.1 does not turn an intentionally absent value into a fatal `Get-ItemPropertyValue` error. Both BAT launchers pin the refreshed helper by immutable commit and SHA-256, replacing stale ProgramData cache copies automatically.
+
 ### Backups and rollback
 
 Before applying changes, the PowerShell engine exports the affected registry trees to:
