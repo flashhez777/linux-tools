@@ -133,7 +133,7 @@ class CacheCleanerInstallerTests(unittest.TestCase):
 
     def test_gui_keeps_apt_optional_and_uses_polkit_not_sudo(self):
         gui = (ROOT / "flash-kali-cache-cleaner-ui.py").read_text(encoding="utf-8")
-        self.assertIn("APT package archive", gui)
+        self.assertIn("APT downloaded package archive", gui)
         self.assertIn("pkexec", gui)
         self.assertNotIn('["sudo"', gui)
         self.assertIn("browser", gui.lower())
