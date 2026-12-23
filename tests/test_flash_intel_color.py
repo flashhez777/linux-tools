@@ -45,6 +45,20 @@ class IntelColorTunerTests(unittest.TestCase):
                       "pkg-config --libs xrandr x11 libdrm", "libx11-dev"):
             self.assertIn(value, self.source)
 
+    def test_display_profiles_persist_safely_for_x11_login(self):
+        for value in ("DISPLAY_CONFIG", "save-display)", "apply_saved_display",
+                      "save_display_config", "XDG_SESSION_TYPE", "xrandr --output"):
+            self.assertIn(value, self.source)
+        self.assertIn("Do not delete lock files", self.source)
+        self.assertNotIn('eval "        self.assertIn("wait_for_package_manager", self.source)
+        self.assertIn("Do not delete lock files", self.source)
+        self.assertNotIn("rm -f /var/lib/dpkg/lock", self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()
+, self.source)
+
     def test_waits_for_package_manager_without_deleting_locks(self):
         self.assertIn("wait_for_package_manager", self.source)
         self.assertIn("Do not delete lock files", self.source)
