@@ -11,6 +11,11 @@ readonly SCRIPT_MARKER="FLASH_KALI_CACHE_CLEANER_V1"
 DRY_RUN=0
 AUTO_APPROVE=0
 APT_CLEAN_ALLOWED=1
+TEMP_DIR=""
+
+cleanup_bootstrap() {
+    [[ -n "${TEMP_DIR:-}" ]] && rm -rf -- "$TEMP_DIR"
+}
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -54,13 +59,13 @@ parse_arguments() {
 # Download the current repository copy before doing any work. The marker and
 # Bash syntax check catch incomplete or unrelated downloads; HTTPS is enforced.
 bootstrap_latest_version() {
-    local temp_dir latest_script
+    local latest_script
     command -v curl >/dev/null 2>&1 || fail "curl is required to fetch the latest FLASH version."
     command -v mktemp >/dev/null 2>&1 || fail "mktemp is required."
 
-    temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/flash-kali-cache-cleaner.XXXXXX")"
-    latest_script="$temp_dir/flash-kali-cache-cleaner.sh"
-    trap 'rm -rf -- "$temp_dir"' EXIT
+    TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-kali-cache-cleaner.XXXXXX")"
+    latest_script="$TEMP_DIR/flash-kali-cache-cleaner.sh"
+    trap cleanup_bootstrap EXIT
 
     log "Fetching the latest FLASH Kali Cache Cleaner..."
     curl --fail --location --silent --show-error \
@@ -134,7 +139,7 @@ USER_CACHE_TARGETS=(
 
 APT_ARCHIVE_DIR="/var/cache/apt/archives"
 APT_ARCHIVE_PRESENT=0
-if [[ -d "$APT_ARCHIVE_DIR" ]] && find "$APT_ARCHIVE_DIR" -maxdepth 1 -type f \
+if [[ -d "$APT_ARCHIVE_DIR" ]] && find "$APT_ARCHIVE_DIR" -maxdepth 2 -type f \
     \( -name '*.deb' -o -name '*.udeb' \) -print -quit 2>/dev/null | grep -q .; then
     APT_ARCHIVE_PRESENT=1
 fi
@@ -194,6 +199,9 @@ if command -v pgrep >/dev/null 2>&1; then
             break
         fi
     done
+else
+    warn "pgrep is unavailable; APT cache cleanup will be skipped because package-manager activity cannot be checked."
+    APT_CLEAN_ALLOWED=0
 fi
 
 printf '\nStarting cleanup...\n'
