@@ -17,10 +17,10 @@ usage() {
     cat <<'USAGE'
 FLASH // Kali Cache Cleaner Desktop
 
-Install the desktop application and add it to the application menu:
+Install the desktop application, application-menu entry, and Desktop shortcut:
   curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh | bash
 
-Uninstall only the desktop application and its menu entry:
+Uninstall the desktop application and both launchers:
   curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh | bash -s -- --uninstall
 
 The weekly systemd cache-cleaner timer is a separate component and is not
@@ -30,14 +30,33 @@ USAGE
 
 require_user() {
     [[ "$EUID" -ne 0 ]] || fail "Run this installer as your normal desktop user, not with sudo."
-    [[ -n "${HOME:-}" && -d "$HOME" ]] || fail "HOME is missing or invalid."
+    [[ -n "$HOME" && -d "$HOME" ]] || fail "HOME is missing or invalid."
+}
+
+resolve_desktop_dir() {
+    local candidate=""
+    if command -v xdg-user-dir >/dev/null 2>&1; then
+        candidate="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+    fi
+
+    # Honor the configured XDG Desktop folder when it remains inside HOME.
+    # Otherwise use the conventional Kali/Xfce path.
+    case "$candidate" in
+        "$HOME"/*) ;;
+        *) candidate="$HOME/Desktop" ;;
+    esac
+    printf '%s\n' "$candidate"
 }
 
 uninstall_ui() {
     require_user
-    rm -f -- "$DESKTOP_FILE"
+    local desktop_dir desktop_shortcut
+    desktop_dir="$(resolve_desktop_dir)"
+    desktop_shortcut="$desktop_dir/flash-kali-cache-cleaner.desktop"
+
+    rm -f -- "$DESKTOP_FILE" "$desktop_shortcut"
     rm -rf -- "$APP_DIR"
-    log "Removed the FLASH desktop application and its application-menu entry."
+    log "Removed the FLASH desktop application, Desktop shortcut, and application-menu entry."
     log "The weekly cache-cleaner systemd timer and its settings were left untouched."
 }
 
@@ -66,9 +85,32 @@ ensure_tkinter() {
     /usr/bin/python3 -c 'import tkinter' >/dev/null 2>&1 || fail "python3-tk installation completed, but /usr/bin/python3 still cannot import tkinter."
 }
 
+write_launcher() {
+    local destination="$1"
+    local mode="$2"
+    local escaped_app
+    escaped_app="$(/usr/bin/python3 -c 'import sys; print(sys.argv[1].replace(chr(92), chr(92) * 2).replace(chr(34), chr(92) + chr(34)))' "$APP_DIR")"
+
+    cat > "$destination" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=FLASH Cache Cleaner
+GenericName=Cache Cleaner
+Comment=Analyze and safely clear regenerable user caches
+Exec=/usr/bin/python3 "$escaped_app/flash-kali-cache-cleaner-ui.py"
+Icon=applications-system
+Terminal=false
+Categories=System;Utility;
+StartupNotify=true
+DESKTOP
+    chmod "$mode" "$destination"
+}
+
 main() {
     require_user
-    case "${1:-}" in
+    local action=""
+    if (( $# > 0 )); then action="$1"; fi
+    case "$action" in
         "") ;;
         --help|-h) usage; exit 0 ;;
         --uninstall)
@@ -76,7 +118,7 @@ main() {
             uninstall_ui
             exit 0
             ;;
-        *) fail "Unknown option: $1 (use --help)." ;;
+        *) fail "Unknown option: $action (use --help)." ;;
     esac
 
     command -v curl >/dev/null 2>&1 || fail "curl is required."
@@ -84,7 +126,7 @@ main() {
     [[ -x /usr/bin/python3 ]] || fail "/usr/bin/python3 is required."
 
     local temp_dir
-    temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/flash-cache-cleaner-ui.XXXXXX")"
+    temp_dir="$(mktemp -d "/tmp/flash-cache-cleaner-ui.XXXXXX")"
     trap 'rm -rf -- "$temp_dir"' EXIT
 
     fetch() {
@@ -105,31 +147,29 @@ main() {
 
     ensure_tkinter
 
-    install -d -m 0755 "$APP_DIR" "$LAUNCHER_DIR"
+    local desktop_dir desktop_shortcut
+    desktop_dir="$(resolve_desktop_dir)"
+    desktop_shortcut="$desktop_dir/flash-kali-cache-cleaner.desktop"
+
+    install -d -m 0755 "$APP_DIR" "$LAUNCHER_DIR" "$desktop_dir"
     install -m 0644 "$temp_dir/flash-kali-cache-cleaner-ui.py" "$APP_DIR/flash-kali-cache-cleaner-ui.py"
     install -m 0644 "$temp_dir/flash_kali_cache_cleaner_core.py" "$APP_DIR/flash_kali_cache_cleaner_core.py"
 
-    local escaped_app
-    escaped_app="${APP_DIR//\\/\\\\}"
-    escaped_app="${escaped_app//\"/\\\"}"
+    # The menu launcher is a standard non-executable .desktop entry.
+    write_launcher "$DESKTOP_FILE" 0644
 
-    cat > "$DESKTOP_FILE" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Name=FLASH Cache Cleaner
-GenericName=Cache Cleaner
-Comment=Analyze and safely clear regenerable user caches
-Exec=/usr/bin/python3 "$escaped_app/flash-kali-cache-cleaner-ui.py"
-Icon=applications-system
-Terminal=false
-Categories=System;Utility;
-StartupNotify=true
-DESKTOP
-    chmod 0644 "$DESKTOP_FILE"
+    # Desktop environments require an executable/trusted desktop file.
+    write_launcher "$desktop_shortcut" 0755
+    if command -v gio >/dev/null 2>&1; then
+        if ! gio set --type=string "$desktop_shortcut" metadata::trusted true >/dev/null 2>&1; then
+            warn "Could not set the desktop trust metadata; the executable shortcut was still created."
+        fi
+    fi
 
     log "Installed the FLASH Cache Cleaner desktop application."
     printf '\nApplication menu : FLASH Cache Cleaner\n'
-    printf 'Launcher         : %s\n' "$DESKTOP_FILE"
+    printf 'Desktop shortcut : %s\n' "$desktop_shortcut"
+    printf 'Menu launcher    : %s\n' "$DESKTOP_FILE"
     printf 'App directory    : %s\n' "$APP_DIR"
     printf '\n'
     printf 'To open from a terminal:\n'
