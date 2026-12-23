@@ -42,7 +42,7 @@ A Kali Linux–focused toolkit with a terminal-first aesthetic inspired by *Mr. 
 
 <code>linux-tools</code> is the Linux home for FLASH utilities: small, focused tools that automate setup and maintenance tasks without hiding what they do.
 
-The project currently includes an automated **Discord Phoenix + Sunbird installer** for Kali Linux and compatible Debian-family distributions, plus an **Elliot Alderson / Mr. Robot desktop setup script** for existing Kali installations. It installs the recommended supported build, handles dependencies, verifies Sunbird loader downloads, recovers from interrupted loader installation, and creates a desktop shortcut.
+The project currently includes an automated **Discord Phoenix + Sunbird installer**, an **Elliot Alderson / Mr. Robot desktop setup script**, a **ThinkPad battery manager**, and a **Linux-native audio enhancement installer** for existing Kali installations. The audio tool detects supported Intel/Realtek hardware, installs matching Linux firmware and ALSA support, and adds EasyEffects speaker EQ only when PipeWire is already active.
 
 The repository is actively evolving. This README describes functionality that is present in the repository today.
 
@@ -53,8 +53,11 @@ The repository is actively evolving. This README describes functionality that is
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for current MATE or XFCE sessions; detects Kali Undercover and preserves its Windows 10 theme while styling XFCE Terminal | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
+| <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
+| <code>flash-laptop-speaker-clarity.json</code> | SHA-256-verified 10-band EasyEffects output EQ preset | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
 | <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
+| <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
 ## // Quick start
@@ -102,6 +105,28 @@ The first run saves the relevant MATE or XFCE configuration under <code>~/.local
 Run the installer from a terminal inside your logged-in graphical session as your normal user, not as root. Kali Undercover is an XFCE feature; use an XFCE session to retain its Windows 10 appearance. After a restore, log out and back in so XFCE reloads the restored configuration.
 
 When installation completes, open **Sunbird** from the application menu or the <code>Sunbird.desktop</code> shortcut on your Desktop.
+
+## // Audio drivers & speaker enhancement
+
+The FLASH Audio Enhancement installer provides a **Linux-native** setup for audio hardware on Kali and Debian-family systems. Linux kernel drivers remain responsible for the actual hardware; the installer adds common ALSA utilities/UCM profiles and checks firmware packages against the detected PCI audio controller. Intel audio devices trigger checks for `firmware-sof-signed` and `firmware-intel-sound`; PCI Realtek audio devices trigger a check for `firmware-realtek`.
+
+When PipeWire is already active in the current desktop session, the installer also installs EasyEffects and adds the FLASH 10-band **Laptop Speaker Clarity** output preset. It does not force a PulseAudio-to-PipeWire migration, restart the sound server, reset mixer values, blacklist drivers, or overwrite audio configuration. PulseAudio-only sessions are left as they are.
+
+Install from a terminal as your normal desktop user (do not run with `sudo`):
+
+~~~~bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh | bash
+~~~~
+
+Run a hardware and audio-stack report without installing anything:
+
+~~~~bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh | bash -s -- --diagnose
+~~~~
+
+After installation on PipeWire, open EasyEffects → Output → Presets and select **FLASH Laptop Speaker Clarity**. The preset is a conservative equalizer starting point, not a calibrated profile for every speaker.
+
+**Dolby / Windows driver limitation:** Windows Dolby Audio components are commonly OEM-specific and may include proprietary Windows Audio Processing Objects (APOs). They are not Linux kernel drivers and cannot be installed on Kali as Windows driver packages. This utility provides Linux firmware and audio EQ; it does not install genuine Dolby software, Dolby Atmos licensing, or a proprietary OEM DSP chain.
 
 ## // ThinkPad battery & power management
 
@@ -164,6 +189,7 @@ Run the repository checks locally:
 bash -n install-discord-phoenix-sunbird-kali.sh
 bash -n flash-mrrobot-kali.sh
 bash -n thinkpad-battery-manager.sh
+bash -n flash-audio-enhancement-kali.sh
 python3 -m unittest discover -s tests -v
 ~~~~
 
@@ -180,10 +206,13 @@ linux-tools/
 │       └── validate-linux-tools.yml
 ├── tests/
 │   ├── test_sunbird_loader_metadata.py
-│   └── test_thinkpad_battery_manager.py
+│   ├── test_thinkpad_battery_manager.py
+│   └── test_flash_audio_enhancement.py
 ├── install-discord-phoenix-sunbird-kali.sh
 ├── flash-mrrobot-kali.sh
 ├── thinkpad-battery-manager.sh
+├── flash-audio-enhancement-kali.sh
+├── flash-laptop-speaker-clarity.json
 └── README.md
 ~~~~
 
