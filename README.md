@@ -58,6 +58,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS | Available |
+| <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
 | <code>flash-laptop-speaker-clarity.json</code> | SHA-256-verified 10-band EasyEffects output EQ preset | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
 | <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
@@ -66,6 +67,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
 | <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
 | <code>tests/test_flash_intel_color.py</code> | Intel color-tuner CLI, display backend, persistence, and safety contract tests | Available |
+| <code>tests/test_oled_dark_mode.py</code> | OLED dark-mode syntax, safety, configuration-preservation, and restore regression tests | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
 ## // Quick start
@@ -176,6 +178,33 @@ Example adjustments after installation:
 ```
 
 The X11 backend uses RandR to submit a gamma LUT through the active display server. Direct KMS mode uses `libdrm` and requires DRM-master access; a running compositor normally owns that access, and running as root does not bypass compositor ownership. Wayland has no compositor-independent gamma API, so use the compositor's own color-management controls there. This is a GPU output LUT adjustment, not a physical panel-backlight control; it does not provide a universal hue/saturation matrix or guarantee every Intel Graphics Command Center feature.
+
+## // OLED dark mode
+
+FLASH OLED Dark Mode applies **#000000 application surfaces** with readable light text to GTK 2, GTK 3, GTK 4, and Xfce Terminal. It requests GTK's dark preference and, when the GNOME color-scheme setting exists, sets it to `prefer-dark`. It is designed for Kali's usual desktop workflow and does not install packages or require root.
+
+Install and apply it as your normal desktop user (do **not** use `sudo`):
+
+```bash
+tmp="$(mktemp)" || exit 1
+trap 'rm -f -- "$tmp"' EXIT
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh -o "$tmp" &&
+bash -n "$tmp" &&
+bash "$tmp" install
+```
+
+The installer saves the original versions of every configuration file it manages under `~/.local/state/flash-oled-dark-mode/original` (or the equivalent `XDG_STATE_HOME`). It preserves unrelated settings in GTK/Xfce INI files and does not replace system themes or write to `/etc`. After installation, the command is available at `~/.local/bin/flash-oled-dark-mode-kali.sh`.
+
+Check or restore the theme:
+
+```bash
+~/.local/bin/flash-oled-dark-mode-kali.sh status
+~/.local/bin/flash-oled-dark-mode-kali.sh restore
+```
+
+Use `uninstall` to restore the saved settings and remove the installed FLASH command. Re-running `install` or `apply` keeps the original first-run backup rather than backing up the already-dark settings.
+
+**Scope:** GTK applications and Xfce Terminal use the generated black styles; GNOME's dark preference is enabled only where the relevant setting exists. Qt applications, apps with private/web-rendered themes, the LightDM login screen, boot splash, and TTY consoles are not forcibly modified. Qt-specific theme backends are intentionally left untouched to avoid breaking applications that depend on the user's existing Qt platform theme. A black software theme only saves display power on panels that can actually turn black pixels off (such as OLED); it does not convert an LCD panel into OLED. Restart affected applications or log out and back in to reload all settings.
 
 ## // ThinkPad battery & power management
 
@@ -305,6 +334,7 @@ bash -n thinkpad-battery-manager.sh
 bash -n flash-audio-enhancement-kali.sh
 bash -n flash-intel-graphics-kali.sh
 bash -n flash-intel-color.sh
+bash -n flash-oled-dark-mode-kali.sh
 bash -n flash-kali-cache-cleaner.sh
 bash -n flash-kali-cache-cleaner-service.sh
 python3 -m unittest discover -s tests -v
@@ -330,7 +360,8 @@ linux-tools/
 │   └── test_kali_cache_cleaner_service.py
 │   ├── test_flash_audio_enhancement.py
 │   ├── test_intel_graphics_installer.py
-│   └── test_flash_intel_color.py
+│   ├── test_flash_intel_color.py
+│   └── test_oled_dark_mode.py
 ├── install-discord-phoenix-sunbird-kali.sh
 ├── flash-mrrobot-kali.sh
 ├── thinkpad-battery-manager.sh
@@ -343,6 +374,7 @@ linux-tools/
 ├── flash-audio-enhancement-kali.sh
 ├── flash-intel-graphics-kali.sh
 ├── flash-intel-color.sh
+├── flash-oled-dark-mode-kali.sh
 ├── flash-laptop-speaker-clarity.json
 └── README.md
 ~~~~
