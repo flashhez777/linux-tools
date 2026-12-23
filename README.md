@@ -14,13 +14,14 @@ This README is the central documentation hub. It describes what each tool change
 **FLASH profile palette:** `#080d1b` midnight navy | `#6ee7f9` cyan | `#8b9bff` periwinkle | `#d18cff` lavender.
 
 
-**Quick access:** [Update profiles](#windows-update-and-insider-experimental-enabler) | [Telemetry](#windows-telemetry-and-privacy-controls) | [VAIN OEM apply/revert](#vain-oem-applyrevert-and-credits) | [FLASH Noir](#flash-noir-windows-shell-preset) | [Display DPI](#flash-custom-display-dpi-override-70) | [Legacy media](#windows-legacy-media-and-directx-setup) | [Repository files](#repository-files) | [Tests](#tests)
+**Quick access:** [IPv6 and automatic DHCP repair](#ipv6-and-automatic-dhcp-network-repair) | [Update profiles](#windows-update-and-insider-experimental-enabler) | [Telemetry](#windows-telemetry-and-privacy-controls) | [VAIN OEM apply/revert](#vain-oem-applyrevert-and-credits) | [FLASH Noir](#flash-noir-windows-shell-preset) | [Display DPI](#flash-custom-display-dpi-override-70) | [Legacy media](#windows-legacy-media-and-directx-setup) | [Repository files](#repository-files) | [Tests](#tests)
 
 > **Before applying system changes:** read the scope and rollback notes for the selected profile. The Windows Update enabler and shutdown profile are mutually exclusive. Restore the currently active update profile before applying the other.
 
 
 ## Contents
 
+- [IPv6 and automatic DHCP network repair](#ipv6-and-automatic-dhcp-network-repair)
 - [Windows Update and Insider Experimental enabler](#windows-update-and-insider-experimental-enabler)
 - [Windows Update shutdown and restore profile](#windows-update-shutdown-and-restore-profile)
 - [Windows telemetry and privacy controls](#windows-telemetry-and-privacy-controls)
@@ -53,6 +54,42 @@ Before finishing a repository change, review `README.md` against the changed sou
 4. Update the tests and documentation in the same pull request. Run `python -m unittest discover -s tests -v` and review the Windows Actions validation before publishing a fork release.
 
 Never publish credentials, personal backups, private URLs, or user-specific state files in a fork.
+
+## IPv6 and automatic DHCP network repair
+
+The Enable-IPv6-Automatic-Network.bat launcher applies automatic IP and DNS configuration to every present, non-loopback network adapter, including hidden and virtual adapters. It is designed for personally managed Windows 10/11 PCs.
+
+### What it configures
+
+- Enables the native IPv6 adapter binding (ms_tcpip6) wherever it is disabled.
+- Checks the system-wide DisabledComponents IPv6 override. If Windows has a nonzero disable mask, the engine resets it to 0 so native IPv6 components are enabled. A Windows restart is required when this registry value is changed.
+- Returns IPv4 address, subnet mask and default gateway configuration to DHCP.
+- Enables IPv6 DHCPv6 and Router Discovery. Router Advertisements allow SLAAC address configuration and supply the IPv6 default route; DHCPv6 can supply additional address and DNS configuration when the router offers it.
+- Resets each adapter's DNS server list to automatically supplied DHCP/Router Advertisement DNS servers.
+- Removes manually pinned global IPv6 addresses and manually managed IPv6 default routes, while preserving IPv6 link-local addresses and router-advertised/DHCP routes.
+- Renews IPv4/IPv6 DHCP leases and flushes the DNS resolver cache. It does not forcibly disable, re-enable or restart adapters.
+
+### Important address-family distinction
+
+IPv4 and IPv6 use different address formats and routing information. An IPv4 address, subnet mask and gateway **cannot be copied into IPv6**. The script configures IPv4 and IPv6 independently: DHCP supplies the IPv4 lease, while IPv6 uses DHCPv6 and/or SLAAC from Router Advertisements. IPv6 default gateways are learned from Router Advertisements rather than copied from the IPv4 gateway. The router and ISP must actually provide IPv6 service; enabling Windows IPv6 cannot create upstream IPv6 connectivity.
+
+This enables the native Windows IPv6 stack and adapter bindings. It does not enable obsolete transition tunnels such as 6to4, ISATAP or Teredo.
+
+### Scope and cautions
+
+The tool intentionally resets static IP and DNS configuration on all present adapters, including virtual and VPN adapters. Do not run it on a machine that depends on manually assigned addresses, gateways, DNS servers, or static IPv6 routes unless those settings can be replaced. Disconnected adapters are configured for automatic operation but cannot receive a lease until connected. Individual adapter failures are logged and reported rather than silently treated as success.
+
+Logs are written to %ProgramData%\FLASH\IPv6AutomaticNetwork\IPv6AutomaticNetwork.log.
+
+### Apply and validation
+
+Run Enable-IPv6-Automatic-Network.bat as Administrator. To enumerate adapters and validate the plan without changing network settings:
+
+~~~bat
+Enable-IPv6-Automatic-Network.bat --validate
+~~~
+
+If the system-wide IPv6 disable mask was changed, restart Windows. Then verify ipconfig /all, IPv6 routes and connectivity to an IPv6-capable destination. A failed IPv6 test can indicate that the local router or ISP does not provide IPv6; it does not necessarily mean the Windows IPv6 stack is disabled.
 
 ## Windows Update and Insider Experimental Enabler
 
@@ -618,6 +655,10 @@ python -m unittest discover -s tests -v
 
 - [Apply registry helper](VAIN_OEM_Apply.reg)
 - [Revert registry helper](VAIN_OEM_Revert.reg)
+
+### Network configuration
+
+- [IPv6 and automatic DHCP network repair](Enable-IPv6-Automatic-Network.bat) and [PowerShell engine](Enable-IPv6-Automatic-Network.ps1) — enable native IPv6 bindings, restore automatic IPv4/IPv6 addressing and DNS across present adapters, and log per-adapter results.
 
 ### Other Windows utilities
 
