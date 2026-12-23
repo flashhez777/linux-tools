@@ -1,0 +1,171 @@
+<!--
+  FLASH // LINUX TOOLS
+  A Kali Linux / Mr. Robot-inspired project README.
+-->
+
+<div align="center">
+
+# FLASH // LINUX TOOLS
+
+### Hello, friend.
+
+**Linux-first utilities. Reproducible installs. No unnecessary noise.**
+
+A Kali Linux–focused toolkit with a terminal-first aesthetic inspired by *Mr. Robot* and Elliot Alderson's workstation.
+
+<br />
+
+![Kali Linux](https://img.shields.io/badge/Kali_Linux-primary-557C94?style=flat-square&logo=kalilinux&logoColor=white)
+![Bash](https://img.shields.io/badge/Bash-automation-4EAA25?style=flat-square&logo=gnubash&logoColor=white)
+![Python](https://img.shields.io/badge/Python-test_support-3776AB?style=flat-square&logo=python&logoColor=white)
+![Architecture](https://img.shields.io/badge/Architecture-x86__64%20%7C%20ARM64-222222?style=flat-square)
+[![Validate Linux tools](https://github.com/flashhez777/linux-tools/actions/workflows/validate-linux-tools.yml/badge.svg?branch=main)](https://github.com/flashhez777/linux-tools/actions/workflows/validate-linux-tools.yml)
+
+</div>
+
+---
+
+~~~~text
+┌──────────────────────────────────────────────────────────────┐
+│  FLASH :: LINUX TOOLS                                        │
+│                                                              │
+│  USER      flash                                             │
+│  SYSTEM    Kali Linux / Debian-family                        │
+│  SHELL     bash                                              │
+│  MODE      automate • verify • recover                       │
+│                                                              │
+│  "Control is an illusion."                                   │
+└──────────────────────────────────────────────────────────────┘
+~~~~
+
+## // What is this?
+
+<code>linux-tools</code> is the Linux home for FLASH utilities: small, focused tools that automate setup and maintenance tasks without hiding what they do.
+
+The project currently includes an automated **Discord Phoenix + Sunbird installer** for Kali Linux and compatible Debian-family distributions. It installs the recommended supported build, handles dependencies, verifies Sunbird loader downloads, recovers from interrupted loader installation, and creates a desktop shortcut.
+
+The repository is actively evolving. This README describes functionality that is present in the repository today.
+
+## // Tool inventory
+
+| Tool | Purpose | Status |
+|---|---|---|
+| <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
+| <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
+| <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
+
+## // Quick start
+
+**1. Clone the repository**
+
+~~~~bash
+git clone https://github.com/flashhez777/linux-tools.git
+cd linux-tools
+~~~~
+
+**2. Make the installer executable**
+
+~~~~bash
+chmod +x install-discord-phoenix-sunbird-kali.sh
+~~~~
+
+**3. Run it as your normal desktop user**
+
+~~~~bash
+./install-discord-phoenix-sunbird-kali.sh
+~~~~
+
+Do **not** run the script with <code>sudo</code>. It installs applications into the user's home directory and requests elevated privileges only when APT dependencies need to be installed.
+
+When installation completes, open **Sunbird** from the application menu or the <code>Sunbird.desktop</code> shortcut on your Desktop.
+
+## // Compatibility
+
+| Requirement | Supported configuration |
+|---|---|
+| Primary distribution | Kali Linux |
+| Compatible distributions | Debian-family systems, including Debian and Ubuntu |
+| CPU architectures | x86-64 and ARM64 |
+| Package manager | APT |
+| Runtime | Bash and Python 3 |
+| Desktop | XDG-compatible Linux desktop session |
+
+The installer checks the operating system and CPU architecture before proceeding. Unsupported architectures and non-Debian-family distributions are rejected.
+
+### Dependencies
+
+The installer checks for the required utilities and installs missing APT packages when needed:
+
+- <code>curl</code>, <code>ca-certificates</code>
+- <code>tar</code>, <code>brotli</code>
+- <code>python3</code>
+- <code>util-linux</code> (for <code>setsid</code>)
+- <code>xdg-user-dirs</code>
+
+A working APT configuration and network connection are required.
+
+## // Installation and recovery
+
+The installer is designed to be safe to re-run after an interrupted setup.
+
+1. It checks the operating system, architecture, and required dependencies.
+2. It downloads the official Sunbird installer over HTTPS and checks the downloaded shell script with <code>sh -n</code>.
+3. It runs the upstream installer non-interactively so the recommended Phoenix build can be selected automatically.
+4. If the first Sunbird loader update fails after Phoenix has been installed, FLASH attempts a separate loader recovery.
+5. Recovery resolves the correct current or historical loader from Sunbird's published metadata, downloads it with retries, and validates its CRC32 before replacing the installed loader.
+6. On a later run, an existing Phoenix installation is reused; the installer checks the loader rather than downloading the large Phoenix package again.
+7. It verifies the Sunbird launcher and creates a Desktop shortcut.
+
+A loader that fails checksum validation is not installed. If recovery cannot complete, the script exits with an error instead of reporting a successful installation.
+
+## // Run the tests
+
+Run the repository checks locally:
+
+~~~~bash
+bash -n install-discord-phoenix-sunbird-kali.sh
+python3 -m unittest discover -s tests -v
+~~~~
+
+GitHub Actions runs the same checks for pushes and pull requests targeting <code>main</code>.
+
+The regression tests cover current loader metadata, historical build mappings, ARM64 fallback behavior, and incomplete or missing metadata.
+
+## // Repository layout
+
+~~~~text
+linux-tools/
+├── .github/
+│   └── workflows/
+│       └── validate-linux-tools.yml
+├── tests/
+│   └── test_sunbird_loader_metadata.py
+├── install-discord-phoenix-sunbird-kali.sh
+└── README.md
+~~~~
+
+## // Security notes
+
+- The installer must be run as the normal desktop user, not as root.
+- APT elevation is requested only when system dependencies are missing.
+- The upstream installer is downloaded from the official Sunbird asset endpoint: [install-discord.sh](https://assets.sunbird.tools/plugins/install-discord.sh).
+- FLASH validates the downloaded loader against the CRC32 published in Sunbird's metadata. CRC32 detects transfer or file mismatches; it is **not** a cryptographic authenticity signature.
+- The upstream installer is a separately maintained component. Review its source and behavior before running it in environments with strict software-supply-chain requirements.
+
+## // Project direction
+
+The aim is a coherent Linux toolkit: practical shell automation, explicit system checks, recoverable operations, and regression tests for failure-prone behavior.
+
+New tools should be documented here only after they exist in the repository and have been validated.
+
+---
+
+<div align="center">
+
+**FLASH // LINUX TOOLS**
+
+*Inspired by the atmosphere of* **Mr. Robot**. *Built independently.*
+
+[Repository](https://github.com/flashhez777/linux-tools) · [Issues](https://github.com/flashhez777/linux-tools/issues) · [Actions](https://github.com/flashhez777/linux-tools/actions)
+
+</div>
