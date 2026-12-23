@@ -128,7 +128,59 @@ function Enable-IPv6SystemComponents {
     }
 }
 
-function Set-AdapterAutomaticNetworkConfiguration {
+
+function Get-AdapterIPInterfaces {
+    param(
+        [Parameter(Mandatory)]
+        $Adapter
+    )
+
+    $interfaceIndex = [int]$Adapter.ifIndex
+    $ipv4Interfaces = @()
+    $ipv6Interfaces = @()
+
+    try {
+        $ipv4Interfaces = @(Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -ErrorAction Stop)
+    }
+    catch {
+        Write-Log "IPv4 interface query failed for '$($Adapter.Name)': $($_.Exception.Message)" 'WARN'
+    }
+
+    try {
+        $ipv6Interfaces = @(Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -ErrorAction Stop)
+    }
+    catch {
+        Write-Log "IPv6 interface query failed for '$($Adapter.Name)': $($_.Exception.Message)" 'WARN'
+    }
+
+    [pscustomobject]@{
+        IPv4 = $ipv4Interfaces
+        IPv6 = $ipv6Interfaces
+    }
+}
+
+function Invoke-AdapterSetting {
+    param(
+        [Parameter(Mandatory)]
+        [string]$AdapterName,
+        [Parameter(Mandatory)]
+        [string]$Operation,
+        [Parameter(Mandatory)]
+        [scriptblock]$Action
+    )
+
+    Write-Log "Configuring $Operation on '$AdapterName'."
+    try {
+        & $Action | Out-Null
+        return $true
+    }
+    catch {
+        Write-Log "$Operation failed on '$AdapterName': $($_.Exception.Message)" 'WARN'
+        return $false
+    }
+}
+
+function Set-AdapterIPv4Configuration {
     param(
         [Parameter(Mandatory)]
         $Adapter
@@ -136,38 +188,16 @@ function Set-AdapterAutomaticNetworkConfiguration {
 
     $interfaceIndex = [int]$Adapter.ifIndex
     $adapterName = [string]$Adapter.Name
-    Write-Log "Processing adapter '$adapterName' (ifIndex $interfaceIndex)."
 
-    # Use an exact-match lookup because adapter aliases can contain literal
-    # wildcard characters such as "Local Area Connection* 1".
-    $bindings = @(Get-IPv6AdapterBindings -Adapter $Adapter)
-    if ($bindings.Count -eq 0) {
-        throw "No IPv6 protocol binding (ms_tcpip6) was found for '$adapterName' ($($Adapter.InterfaceDescription))."
-    }
-
-    $disabledBindings = @($bindings | Where-Object { -not $_.Enabled })
-    if ($disabledBindings.Count -gt 0) {
-        Enable-NetAdapterBinding -InputObject $disabledBindings -Confirm:$false -ErrorAction Stop
-    }
-
-    $bindings = @(Get-IPv6AdapterBindings -Adapter $Adapter)
-    if ($bindings.Count -eq 0 -or @($bindings | Where-Object { -not $_.Enabled }).Count -gt 0) {
-        throw "The IPv6 protocol binding (ms_tcpip6) remains disabled or unavailable on '$adapterName'."
-    }
-
-    # Return IPv4 to DHCP on every run. Remove manually assigned IPv4 addresses
-    # and manually managed default gateways separately: DHCP may already be
-    # enabled while a static secondary address or route is still configured.
+    Write-Log "Configuring IPv4 DHCP on '$adapterName'."
     Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled -ErrorAction Stop
 
-    # Remove static addresses and default routes from both the live and
-    # persistent stores so they cannot reappear after a restart.
     foreach ($policyStore in @('ActiveStore', 'PersistentStore')) {
         $manualIPv4Addresses = @(
             Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -PolicyStore $policyStore -ErrorAction SilentlyContinue |
                 Where-Object {
                     [string]$_.PrefixOrigin -eq 'Manual' -and
-                    $_.IPAddress -notmatch '^(?i)127\.'
+                    $_.IPAddress -notmatch '^(?i)127\\.'
                 }
         )
 
@@ -187,40 +217,98 @@ function Set-AdapterAutomaticNetworkConfiguration {
         }
     }
 
+    Write-Log "Verifying IPv4 DHCP on '$adapterName'."
     $ipv4 = Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -ErrorAction Stop
     if ([string]$ipv4.Dhcp -ne 'Enabled') {
         throw "IPv4 DHCP could not be verified on '$adapterName'."
     }
+}
 
-    # IPv6 uses its own DHCPv6 state and Router Advertisements (SLAAC/default route).
-    Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -Dhcp Enabled -RouterDiscovery Enabled -ManagedAddressConfiguration Enabled -OtherStatefulConfiguration Enabled -ErrorAction Stop
-    $ipv6 = Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -ErrorAction Stop
-    if (
-        [string]$ipv6.Dhcp -ne 'Enabled' -or
-        [string]$ipv6.RouterDiscovery -ne 'Enabled' -or
-        [string]$ipv6.ManagedAddressConfiguration -ne 'Enabled' -or
-        [string]$ipv6.OtherStatefulConfiguration -ne 'Enabled'
-    ) {
-        throw "IPv6 DHCPv6, managed-address, other-stateful, or Router Discovery configuration could not be verified on '$adapterName'."
+function Set-AdapterIPv6Configuration {
+    param(
+        [Parameter(Mandatory)]
+        $Adapter
+    )
+
+    $interfaceIndex = [int]$Adapter.ifIndex
+    $adapterName = [string]$Adapter.Name
+    $failedSettings = New-Object 'System.Collections.Generic.List[string]'
+
+    Write-Log "Checking IPv6 protocol binding on '$adapterName'."
+    $bindings = @(Get-IPv6AdapterBindings -Adapter $Adapter)
+    if ($bindings.Count -eq 0) {
+        throw "No IPv6 protocol binding (ms_tcpip6) was found for '$adapterName' ($($Adapter.InterfaceDescription))."
     }
 
-    # Windows 10 version 1709+ supports DNS Recursive Server options in IPv6
-    # Router Advertisements (RDNSS / RFC 6106). Keep this persistent per adapter.
+    $disabledBindings = @($bindings | Where-Object { -not $_.Enabled })
+    if ($disabledBindings.Count -gt 0) {
+        Enable-NetAdapterBinding -InputObject $disabledBindings -Confirm:$false -ErrorAction Stop
+    }
+
+    $bindings = @(Get-IPv6AdapterBindings -Adapter $Adapter)
+    if ($bindings.Count -eq 0 -or @($bindings | Where-Object { -not $_.Enabled }).Count -gt 0) {
+        throw "The IPv6 protocol binding (ms_tcpip6) remains disabled or unavailable on '$adapterName'."
+    }
+
+    $ipv6Interfaces = @(Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -ErrorAction SilentlyContinue)
+    if ($ipv6Interfaces.Count -eq 0) {
+        throw "IPv6 binding is enabled, but Windows has not registered an IPv6 IP interface for '$adapterName'."
+    }
+
+    if (-not (Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 DHCPv6' -Action {
+        Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -Dhcp Enabled -ErrorAction Stop
+    })) {
+        $failedSettings.Add('DHCPv6')
+    }
+
+    if (-not (Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 Router Discovery' -Action {
+        Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -RouterDiscovery Enabled -ErrorAction Stop
+    })) {
+        $failedSettings.Add('Router Discovery')
+    }
+
+    if (-not (Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 managed-address configuration' -Action {
+        Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -ManagedAddressConfiguration Enabled -ErrorAction Stop
+    })) {
+        $failedSettings.Add('ManagedAddressConfiguration')
+    }
+
+    if (-not (Invoke-AdapterSetting -AdapterName $adapterName -Operation 'IPv6 other-stateful configuration' -Action {
+        Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -OtherStatefulConfiguration Enabled -ErrorAction Stop
+    })) {
+        $failedSettings.Add('OtherStatefulConfiguration')
+    }
+
+    Write-Log "Verifying IPv6 DHCPv6 and Router Discovery on '$adapterName'."
+    try {
+        $ipv6 = Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -ErrorAction Stop
+        if ([string]$ipv6.Dhcp -ne 'Enabled') { $failedSettings.Add('DHCPv6 verification') }
+        if ([string]$ipv6.RouterDiscovery -ne 'Enabled') { $failedSettings.Add('Router Discovery verification') }
+        if ([string]$ipv6.ManagedAddressConfiguration -ne 'Enabled') { $failedSettings.Add('Managed-address verification') }
+        if ([string]$ipv6.OtherStatefulConfiguration -ne 'Enabled') { $failedSettings.Add('Other-stateful verification') }
+    }
+    catch {
+        $failedSettings.Add("IPv6 verification: $($_.Exception.Message)")
+    }
+
+    # RDNSS support is optional and independent of core DHCPv6/RA configuration.
     if ([Environment]::OSVersion.Version.Build -ge 16299) {
-        Invoke-Netsh -Arguments @(
-            'interface', 'ipv6', 'set', 'interface',
-            "interface=$interfaceIndex",
-            'rabaseddnsconfig=enabled',
-            'store=persistent'
-        )
+        try {
+            Invoke-Netsh -Arguments @(
+                'interface', 'ipv6', 'set', 'interface',
+                "interface=$interfaceIndex",
+                'rabaseddnsconfig=enabled',
+                'store=persistent'
+            )
+        }
+        catch {
+            Write-Log "RA-based DNS setting could not be applied to '$adapterName': $($_.Exception.Message)" 'WARN'
+        }
     }
     else {
         Write-Log "This Windows build does not expose RA-based DNS configuration; DHCPv6-provided DNS remains enabled on '$adapterName'." 'WARN'
     }
 
-    # Remove manually pinned global IPv6 addresses and manually managed
-    # default routes from both stores. Preserve link-local addresses and
-    # router-advertised/DHCP routes.
     foreach ($policyStore in @('ActiveStore', 'PersistentStore')) {
         $manualIPv6Addresses = @(
             Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -PolicyStore $policyStore -ErrorAction SilentlyContinue |
@@ -247,10 +335,22 @@ function Set-AdapterAutomaticNetworkConfiguration {
         }
     }
 
-    # Reset both address-family DNS lists to the servers supplied by DHCP/RA.
-    Set-DnsClientServerAddress -InterfaceIndex $interfaceIndex -ResetServerAddresses -ErrorAction Stop
+    if ($failedSettings.Count -gt 0) {
+        Write-Log ("IPv6 configuration on '{0}' is partial. Unavailable or unverified settings: {1}" -f $adapterName, ($failedSettings -join ', ')) 'WARN'
+        return $false
+    }
 
-    Write-Log "Verified automatic IPv4 DHCP, IPv6 DHCPv6/Router Discovery, managed and other-stateful configuration, RA-based DNS where supported, and automatic DNS on '$adapterName'."
+    return $true
+}
+
+function Set-AdapterAutomaticDNS {
+    param(
+        [Parameter(Mandatory)]
+        $Adapter
+    )
+
+    Write-Log "Resetting DNS servers to automatic DHCP/RA configuration on '$($Adapter.Name)'."
+    Set-DnsClientServerAddress -InterfaceIndex ([int]$Adapter.ifIndex) -ResetServerAddresses -ErrorAction Stop
 }
 
 try {
@@ -325,46 +425,90 @@ try {
 
     Enable-IPv6SystemComponents
 
+
     $results = New-Object 'System.Collections.Generic.List[object]'
     foreach ($adapter in $adapters) {
+        $adapterName = [string]$adapter.Name
+        $ipInterfaces = Get-AdapterIPInterfaces -Adapter $adapter
+        $ipv4Status = 'Unavailable'
+        $ipv6Status = 'Unavailable'
+        $dnsStatus = 'Not attempted'
+        $ipv4Succeeded = $false
+        $ipv6Succeeded = $false
+        $adapterIssues = New-Object 'System.Collections.Generic.List[string]'
+
+        if (@($ipInterfaces.IPv4).Count -gt 0) {
+            try {
+                Set-AdapterIPv4Configuration -Adapter $adapter
+                $ipv4Status = 'Success'
+                $ipv4Succeeded = $true
+            }
+            catch {
+                $ipv4Status = 'Failed'
+                $adapterIssues.Add("IPv4: $($_.Exception.Message)")
+                Write-Log "IPv4 configuration failed on '$adapterName': $($_.Exception.Message)" 'ERROR'
+            }
+        }
+        else {
+            Write-Log "Skipping IPv4 configuration on '$adapterName': no IPv4 IP interface is registered." 'WARN'
+        }
+
         try {
-            Set-AdapterAutomaticNetworkConfiguration -Adapter $adapter
-            $results.Add([pscustomobject]@{
-                Adapter = $adapter.Name
-                Status = 'Success'
-                Error = ''
-            })
+            $ipv6Succeeded = Set-AdapterIPv6Configuration -Adapter $adapter
+            if ($ipv6Succeeded) {
+                $ipv6Status = 'Success'
+            }
+            else {
+                $ipv6Status = 'Partial'
+                $adapterIssues.Add('One or more IPv6 settings could not be applied or verified.')
+            }
         }
         catch {
-            $message = $_.Exception.Message
-            Write-Log "Adapter '$($adapter.Name)' failed: $message" 'ERROR'
-            $results.Add([pscustomobject]@{
-                Adapter = $adapter.Name
-                Status = 'Failed'
-                Error = $message
-            })
+            $ipv6Status = 'Failed'
+            $adapterIssues.Add("IPv6: $($_.Exception.Message)")
+            Write-Log "IPv6 configuration failed on '$adapterName': $($_.Exception.Message)" 'ERROR'
         }
+
+        if ($ipv4Succeeded -or $ipv6Succeeded) {
+            try {
+                Set-AdapterAutomaticDNS -Adapter $adapter
+                $dnsStatus = 'Success'
+            }
+            catch {
+                $dnsStatus = 'Failed'
+                $adapterIssues.Add("DNS: $($_.Exception.Message)")
+                Write-Log "DNS configuration failed on '$adapterName': $($_.Exception.Message)" 'ERROR'
+            }
+        }
+
+        $status = 'Success'
+        if ($adapterIssues.Count -gt 0) {
+            if ($ipv4Succeeded -or $ipv6Succeeded) {
+                $status = 'Partial'
+            }
+            else {
+                $status = 'Failed'
+            }
+        }
+
+        if ($status -eq 'Success') {
+            Write-Log "Verified automatic network configuration on '$adapterName' (IPv4: $ipv4Status; IPv6: $ipv6Status; DNS: $dnsStatus)."
+        }
+        else {
+            Write-Log "Adapter '$adapterName' completed with status $status (IPv4: $ipv4Status; IPv6: $ipv6Status; DNS: $dnsStatus)."
+        }
+
+        $results.Add([pscustomobject]@{
+            Adapter = $adapterName
+            IPv4 = $ipv4Status
+            IPv6 = $ipv6Status
+            DNS = $dnsStatus
+            Status = $status
+            Error = ($adapterIssues -join '; ')
+        })
     }
 
-    # Renew only connected adapters. Global renewal also reports media-disconnected
-    # virtual/WAN adapters, even when the real network interface is healthy.
-    $connectedAdapters = @($adapters | Where-Object { $_.Status.ToString() -eq 'Up' })
-    Write-Log ("Requesting DHCP renewals for {0} connected adapter(s) and refreshing the DNS resolver cache." -f $connectedAdapters.Count)
-
-    foreach ($adapter in $connectedAdapters) {
-        Write-Log "Renewing IPv4 DHCP lease on '$($adapter.Name)'."
-        & "$env:SystemRoot\System32\ipconfig.exe" /renew $adapter.Name | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            Write-Log "IPv4 DHCP renewal on '$($adapter.Name)' returned exit code $LASTEXITCODE." 'WARN'
-        }
-
-        Write-Log "Renewing IPv6 DHCP lease on '$($adapter.Name)'."
-        & "$env:SystemRoot\System32\ipconfig.exe" /renew6 $adapter.Name | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            Write-Log "IPv6 DHCP renewal on '$($adapter.Name)' returned exit code $LASTEXITCODE. The router or ISP may not offer DHCPv6; SLAAC can still provide IPv6 configuration." 'WARN'
-        }
-    }
-
+    Write-Log 'Windows DHCP Client will acquire or renew leases automatically after the interface DHCP settings are enabled. No forced per-adapter ipconfig renewal is issued.'
     & "$env:SystemRoot\System32\ipconfig.exe" /flushdns | Out-Host
     if ($LASTEXITCODE -ne 0) {
         Write-Log 'DNS cache flush reported a non-zero exit code.' 'WARN'
@@ -374,14 +518,15 @@ try {
     Write-Host '==================== ADAPTER RESULTS ====================='
     $results | Format-Table -AutoSize | Out-Host
     $successCount = @($results | Where-Object { $_.Status -eq 'Success' }).Count
+    $partialCount = @($results | Where-Object { $_.Status -eq 'Partial' }).Count
     $failedCount = @($results | Where-Object { $_.Status -eq 'Failed' }).Count
-    Write-Log ("Completed: {0} succeeded, {1} failed." -f $successCount, $failedCount)
+    Write-Log ("Completed: {0} succeeded, {1} partial, {2} failed." -f $successCount, $partialCount, $failedCount)
 
     if ($script:RebootRequired) {
         Write-Log 'Restart Windows to apply the system-wide IPv6 DisabledComponents change.' 'WARN'
     }
 
-    if ($failedCount -gt 0) {
+    if ($failedCount -gt 0 -or $partialCount -gt 0) {
         Write-Log "One or more adapters could not be fully configured. Review $LogFile." 'ERROR'
         exit 1
     }
