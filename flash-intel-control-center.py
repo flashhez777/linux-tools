@@ -1670,11 +1670,30 @@ class ControlCenter(tk.Tk):
         assert self.content is not None
         intro = self.card(self.content, "Video profiles")
         intro.pack(fill="x", pady=(0, 12))
-        self.label(intro, "These adjustments apply to video playback through MPV only. Linux does not expose Intel's Windows video post-processing controls as a universal system-wide driver API.",
-                   color=MUTED, wraplength=900).pack(fill="x", padx=16, pady=(0, 14))
-        card = self.card(self.content, "Standard color correction")
+        self.label(
+            intro,
+            "Picture controls and post-processing are saved as an MPV application profile. They affect MPV playback only; Linux does not expose every Intel Windows video enhancement as a universal system-wide control.",
+            color=MUTED, wraplength=900,
+        ).pack(fill="x", padx=16, pady=(0, 14))
+
+        presets = self.card(self.content, "Video picture presets")
+        presets.pack(fill="x", pady=8)
+        preset_row = tk.Frame(presets, bg=PANEL)
+        preset_row.pack(fill="x", padx=16, pady=(0, 14))
+        ttk.Combobox(
+            preset_row, textvariable=self.video_profile_var,
+            values=["Standard", "Cinema", "Vivid", "Low-light", "Natural"],
+            state="readonly", width=20,
+        ).pack(side="left", padx=(0, 8))
+        self.action_button(
+            preset_row, "LOAD PRESET", self.apply_video_preset, primary=True,
+        ).pack(side="left")
+
+        card = self.card(self.content, "Video color correction")
         card.pack(fill="x", pady=8)
-        ttk.Checkbutton(card, text="Enable video color correction", variable=self.video_enabled).pack(anchor="w", padx=16, pady=8)
+        ttk.Checkbutton(
+            card, text="Enable video color correction", variable=self.video_enabled,
+        ).pack(anchor="w", padx=16, pady=8)
         for key, title, low, high, res in (
             ("brightness", "Brightness", -100, 100, 1),
             ("contrast", "Contrast", -100, 100, 1),
@@ -1683,22 +1702,83 @@ class ControlCenter(tk.Tk):
             ("gamma", "Gamma", -100, 100, 1),
         ):
             self._add_slider(card, title, key, low, high, res, self.video)
-        sharp = self.card(self.content, "Sharpness")
+
+        sharp = self.card(self.content, "Detail and sharpness")
         sharp.pack(fill="x", pady=8)
-        ttk.Checkbutton(sharp, text="Enable sharpness filter", variable=self.sharp_enabled).pack(anchor="w", padx=16, pady=6)
+        ttk.Checkbutton(
+            sharp, text="Enable sharpness filter", variable=self.sharp_enabled,
+        ).pack(anchor="w", padx=16, pady=6)
         self._add_slider(sharp, "Sharpness strength", "sharpness", 0, 5, 0.1, self.video)
-        skin = self.card(self.content, "Skin tone enhancement")
+
+        cleanup = self.card(self.content, "Video cleanup and motion")
+        cleanup.pack(fill="x", pady=8)
+        ttk.Checkbutton(
+            cleanup, text="Enable deinterlacing (MPV)", variable=self.deinterlace_enabled,
+        ).pack(anchor="w", padx=16, pady=5)
+        ttk.Checkbutton(
+            cleanup, text="Enable debanding (reduce color banding)", variable=self.deband_enabled,
+        ).pack(anchor="w", padx=16, pady=5)
+        ttk.Checkbutton(
+            cleanup, text="Enable noise reduction (HQDN3D)", variable=self.denoise_enabled,
+        ).pack(anchor="w", padx=16, pady=5)
+        self._add_slider(cleanup, "Noise reduction strength", "denoise", 0, 5, 0.1, self.video)
+
+        quality = self.card(self.content, "Scaling and HDR tone mapping")
+        quality.pack(fill="x", pady=8)
+        line = tk.Frame(quality, bg=PANEL)
+        line.pack(fill="x", padx=16, pady=(0, 8))
+        self.label(line, "Scaling filter", color=MUTED).grid(row=0, column=0, sticky="w", padx=(0, 24))
+        self.label(line, "HDR tone mapping", color=MUTED).grid(row=0, column=1, sticky="w")
+        ttk.Combobox(
+            line, textvariable=self.video_scaler_var,
+            values=["Bilinear", "Bicubic", "Lanczos", "EWA Lanczos Sharp"],
+            state="readonly", width=20,
+        ).grid(row=1, column=0, sticky="w", pady=(5, 8), padx=(0, 24))
+        ttk.Combobox(
+            line, textvariable=self.video_tone_map_var,
+            values=["Auto", "Clip", "Mobius", "Reinhard", "BT.2390", "BT.2446A"],
+            state="readonly", width=20,
+        ).grid(row=1, column=1, sticky="w", pady=(5, 8))
+        self.label(
+            quality,
+            "These settings are passed to MPV and depend on its build, FFmpeg filters and video output. Hardware acceleration is still controlled by the active VA-API/Vulkan driver path.",
+            color=MUTED, wraplength=850,
+        ).pack(fill="x", padx=16, pady=(0, 14))
+
+        skin = self.card(self.content, "Vendor-specific enhancements")
         skin.pack(fill="x", pady=8)
-        tk.Checkbutton(skin, text="Enable skin tone enhancement (not supported by the standard Linux video profile)",
-                       variable=self.skin_enabled, state="disabled", bg=PANEL, fg=MUTED,
-                       selectcolor=PANEL_ALT, activebackground=PANEL,
-                       disabledforeground=MUTED).pack(anchor="w", padx=16, pady=(6, 14))
+        tk.Checkbutton(
+            skin, text="Intel skin-tone enhancement (not exposed by standard Linux drivers)",
+            variable=self.skin_enabled, state="disabled", bg=PANEL, fg=MUTED,
+            selectcolor=PANEL_ALT, activebackground=PANEL,
+            disabledforeground=MUTED,
+        ).pack(anchor="w", padx=16, pady=(6, 8))
+        self.label(
+            skin,
+            "Intel Windows ProcAmp features and OEM skin-tone processing cannot be assumed to exist in i915/xe. FLASH does not imitate them with an unrelated filter.",
+            color=WARN, wraplength=850,
+        ).pack(fill="x", padx=16, pady=(0, 14))
+
         row = tk.Frame(self.content, bg=BG)
         row.pack(fill="x", pady=10)
-        self.action_button(row, "SAVE MPV VIDEO PROFILE",
-                           self.save_video_profile, primary=True).pack(side="left")
-        self.action_button(row, "COPY MPV COMMAND",
-                           self.copy_mpv_command).pack(side="left", padx=8)
+        self.action_button(
+            row, "SAVE MPV VIDEO PROFILE", self.save_video_profile, primary=True,
+        ).pack(side="left")
+        self.action_button(row, "COPY MPV COMMAND", self.copy_mpv_command).pack(side="left", padx=8)
+
+    def apply_video_preset(self) -> None:
+        presets = {
+            "Standard": {"brightness": 0.0, "contrast": 0.0, "hue": 0.0, "saturation": 0.0, "gamma": 0.0},
+            "Cinema": {"brightness": 2.0, "contrast": 5.0, "hue": 0.0, "saturation": 5.0, "gamma": 0.0},
+            "Vivid": {"brightness": 0.0, "contrast": 12.0, "hue": 0.0, "saturation": 20.0, "gamma": 0.0},
+            "Low-light": {"brightness": 12.0, "contrast": -5.0, "hue": 0.0, "saturation": -5.0, "gamma": -5.0},
+            "Natural": {"brightness": 0.0, "contrast": 0.0, "hue": 0.0, "saturation": -8.0, "gamma": 0.0},
+        }
+        selected = presets.get(self.video_profile_var.get())
+        if selected is None:
+            return
+        self.video.update(selected)
+        self.show_page("Video")
 
     def save_video_profile(self) -> None:
         self.video_dir.mkdir(parents=True, exist_ok=True)
@@ -1708,27 +1788,39 @@ class ControlCenter(tk.Tk):
             start = old.index(START_MARK)
             end = old.index(END_MARK, start) + len(END_MARK)
             old = (old[:start] + old[end:]).strip()
-        brightness = self.video["brightness"] if self.video_enabled.get() else 0
-        contrast = self.video["contrast"] if self.video_enabled.get() else 0.0
-        saturation = self.video["saturation"] if self.video_enabled.get() else 0.0
-        hue = self.video["hue"] if self.video_enabled.get() else 0
-        gamma = self.video["gamma"] if self.video_enabled.get() else 0.0
+
+        values = {
+            key: self.video[key] if self.video_enabled.get() else 0.0
+            for key in ("brightness", "contrast", "hue", "saturation", "gamma")
+        }
         lines = [
             START_MARK, "[flash-igcc-video]",
-            f"brightness={brightness:g}", f"contrast={contrast:g}",
-            f"saturation={saturation:g}", f"hue={hue:g}", f"gamma={gamma:g}",
+            *(f"{key}={value:g}" for key, value in values.items()),
+            f"deinterlace={'yes' if self.deinterlace_enabled.get() else 'no'}",
+            f"deband={'yes' if self.deband_enabled.get() else 'no'}",
+            f"scale={self.video_scaler_var.get().lower().replace(' ', '_')}",
+            f"cscale={self.video_scaler_var.get().lower().replace(' ', '_')}",
+            f"tone-mapping={self.video_tone_map_var.get().lower()}",
         ]
+        filters: list[str] = []
+        if self.denoise_enabled.get() and self.video["denoise"] > 0:
+            denoise = self.video["denoise"]
+            filters.append(f"hqdn3d={denoise:g}:{denoise:g}:{denoise * 2:g}:{denoise * 2:g}")
         if self.sharp_enabled.get() and self.video["sharpness"] > 0:
             strength = self.video["sharpness"] / 5.0
-            lines.append(f"vf=lavfi=[unsharp=5:5:{strength:.2f}]")
+            filters.append(f"unsharp=5:5:{strength:.2f}")
+        if filters:
+            lines.append("vf=lavfi=[" + ",".join(filters) + "]")
         lines.append(END_MARK)
-        final = (old.rstrip() + "\n\n" if old.strip() else "") + "\n".join(lines) + "\n"
+        final = (old.rstrip() + "\\n\\n" if old.strip() else "") + "\\n".join(lines) + "\\n"
         tmp = config.with_name(config.name + ".flash-tmp")
         tmp.write_text(final, encoding="utf-8")
         os.chmod(tmp, 0o600)
         tmp.replace(config)
-        messagebox.showinfo("MPV profile saved",
-                            f"Saved optional profile to:\n{config}\n\nUse it with:\nmpv --profile=flash-igcc-video video.mp4")
+        messagebox.showinfo(
+            "MPV profile saved",
+            f"Saved optional profile to:\\n{config}\\n\\nUse it with:\\nmpv --profile=flash-igcc-video video.mp4",
+        )
 
     def copy_mpv_command(self) -> None:
         self.clipboard_clear()
