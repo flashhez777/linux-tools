@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <title>FLASH Mr. Robot inspired dark teal desktop wallpaper</title>
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#020711"/>
+      <stop offset="0.48" stop-color="#061421"/>
+      <stop offset="1" stop-color="#01040a"/>
+    </linearGradient>
+    <radialGradient id="tealGlow" cx="13%" cy="78%" r="70%">
+      <stop offset="0" stop-color="#087b91" stop-opacity=".62"/>
+      <stop offset=".34" stop-color="#07506b" stop-opacity=".30"/>
+      <stop offset="1" stop-color="#020711" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blueGlow" cx="51%" cy="49%" r="76%">
+      <stop offset="0" stop-color="#0b2940" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#00030a" stop-opacity=".88"/>
+    </radialGradient>
+    <linearGradient id="vignette" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#00030a" stop-opacity=".10"/>
+      <stop offset=".55" stop-color="#00030a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#00030a" stop-opacity=".52"/>
+    </linearGradient>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".78" numOctaves="2" seed="23" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer>
+        <feFuncA type="table" tableValues="0 .11"/>
+      </feComponentTransfer>
+    </filter>
+    <pattern id="scanlines" width="4" height="5" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1" fill="#9ad7e4" opacity=".045"/>
+    </pattern>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#base)"/>
+  <rect width="1920" height="1080" fill="url(#tealGlow)"/>
+  <rect width="1920" height="1080" fill="url(#blueGlow)"/>
+  <rect width="1920" height="1080" fill="url(#vignette)"/>
+  <rect width="1920" height="1080" fill="url(#scanlines)"/>
+  <rect width="1920" height="1080" filter="url(#grain)" opacity=".34"/>
+</svg>
