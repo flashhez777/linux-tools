@@ -223,7 +223,7 @@ Open the graphical interface after installation:
 
 ## // OLED dark mode
 
-FLASH OLED Dark Mode applies **#000000 application surfaces** with readable light text to GTK 2, GTK 3, GTK 4, and Xfce Terminal. It requests GTK's dark preference and, when the GNOME color-scheme setting exists, sets it to `prefer-dark`. It is designed for Kali's usual desktop workflow and does not install packages or require root.
+FLASH OLED Dark Mode applies a **Windows-inspired OLED-black appearance** to supported parts of Kali's desktop. It uses pure-black surfaces (`#000000`), readable light text, and a Windows-blue accent (`#0078D4`).
 
 Install and apply it as your normal desktop user (do **not** use `sudo`):
 
@@ -235,9 +235,24 @@ bash -n "$tmp" &&
 bash "$tmp" install
 ```
 
-The installer saves the original versions of every configuration file it manages under `~/.local/state/flash-oled-dark-mode/original` (or the equivalent `XDG_STATE_HOME`). It preserves unrelated settings in GTK/Xfce INI files and does not replace system themes or write to `/etc`. After installation, the command is available at `~/.local/bin/flash-oled-dark-mode-kali.sh`.
+The installer manages these user-level appearance settings:
 
-**Automatic apply:** installation also creates `~/.config/autostart/flash-oled-dark-mode.desktop` and a small user-owned launcher in `~/.local/bin`. The launcher reapplies the theme when the graphical desktop session starts after login. No systemd service, root account, package installation, or boot-time system modification is needed. GTK configuration files remain in place between sessions, so newly launched applications receive the styling; already-running applications may need to be restarted.
+| Area | Customization |
+|---|---|
+| GTK 2/3/4 applications | Black surfaces, light text, blue selection/accent, consistent dark widgets |
+| Xfce panel/taskbar | Black panel, transparent task buttons, blue hover/active indicator |
+| GTK Task Manager/System Monitor | Dark list/table surfaces and blue selected rows through the GTK stylesheet |
+| Window decorations | Uses an already-installed dark Xfwm theme when one is found; otherwise leaves the current theme in place |
+| Fonts | Selects a Windows-like UI/monospace family only from fonts already installed; safe generic fallbacks are used |
+| Xfce Terminal | Black background, blue selection/cursor, Windows Terminal-inspired 16-color palette, and selected monospace font |
+| PowerShell | Adds a user-scoped PSReadLine color scheme and prompt when `pwsh` exists or a profile already exists |
+| GNOME preference | Requests `prefer-dark` when the GNOME color-scheme setting is available |
+
+For recent Xfce Terminal releases, settings are applied through the `xfce4-terminal` Xfconf channel. The legacy `terminalrc` preferences are also written for older releases. Xfconf values are backed up individually and are restored or removed according to their original state.
+
+The installer does **not** install fonts, themes, packages, or PowerShell. It does not change panel geometry, panel position, plugins, shell startup files, system theme files, display drivers, or system-wide configuration. It styles the existing taskbar rather than moving its icons or rebuilding the panel layout.
+
+Original settings are backed up under `~/.local/state/flash-oled-dark-mode/original` (plus an Xfconf snapshot). The installer also creates `~/.config/autostart/flash-oled-dark-mode.desktop` and a user-owned launcher so the theme is reapplied at graphical login. No systemd service or root access is required.
 
 Check or restore the theme:
 
@@ -246,9 +261,9 @@ Check or restore the theme:
 ~/.local/bin/flash-oled-dark-mode-kali.sh restore
 ```
 
-Use `restore` to restore the saved settings and disable automatic login apply. Use `uninstall` to restore the settings and remove the installed FLASH command. Re-running `install` or `apply` keeps the original first-run backup rather than backing up the already-dark settings.
+Use `restore` to restore files and Xfconf properties and disable automatic login apply. Use `uninstall` to restore settings and remove the installed FLASH command. Re-running `install` or `apply` preserves the first-run backup.
 
-**Scope:** GTK applications and Xfce Terminal use the generated black styles; GNOME's dark preference is enabled only where the relevant setting exists. Qt applications, apps with private/web-rendered themes, the LightDM login screen, boot splash, and TTY consoles are not forcibly modified. Qt-specific theme backends are intentionally left untouched to avoid breaking applications that depend on the user's existing Qt platform theme. A black software theme only saves display power on panels that can actually turn black pixels off (such as OLED); it does not convert an LCD panel into OLED. Restart affected applications or log out and back in to reload all settings.
+**Compatibility limits:** the theme applies to GTK applications and the Xfce desktop components described above. Qt applications, Electron apps with their own UI themes, browser websites, LightDM/login screens, boot splash, and TTY consoles are not forcibly modified. These applications use different theme systems; globally overriding them could break their existing toolkit or platform configuration. A black software theme only saves display power on panels that can actually turn black pixels off (such as OLED); it does not convert an LCD panel into OLED. Restart affected applications or log out and back in to reload every setting.
 
 ## // ThinkPad battery & power management
 
