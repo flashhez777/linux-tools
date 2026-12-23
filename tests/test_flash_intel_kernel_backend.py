@@ -214,6 +214,25 @@ class IntelKernelBackendTests(unittest.TestCase):
             devices = backend.discover_devices(drm)
         self.assertEqual(len(devices), 1)
         self.assertEqual(devices[0]["card"], "card0")
+    def test_backlight_value_is_restored_if_kernel_rejects_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            panel = root / "intel_backlight"
+            panel.mkdir()
+            (panel / "brightness").write_text("400\\n", encoding="utf-8")
+            (panel / "max_brightness").write_text("1000\\n", encoding="utf-8")
+            original = backend._write_int
+            def reject_brightness(path, value):
+                if Path(path).name == "brightness":
+                    return
+                original(path, value)
+            backend._write_int = reject_brightness
+            try:
+                with self.assertRaises(OSError):
+                    backend.apply_backlight("intel_backlight", 750, root)
+            finally:
+                backend._write_int = original
+            self.assertEqual(backend.read_int(panel / "brightness"), 400)
 
 if __name__ == "__main__":
     unittest.main()
