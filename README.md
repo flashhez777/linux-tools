@@ -69,6 +69,10 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-intel-ctm.c</code> | Unprivileged XRandR CTM probe/set helper with read-back verification and cloned-output protection | Available |
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
+| <code>flash-performance-tuner.py</code> | Adaptive CPUFreq governor/EPP tuning, thermal safeguards, RAM-aware thread limits, and GPU VRAM telemetry | Available |
+| <code>flash-performance-tuner-install.sh</code> | Installs, enables, and removes the adaptive performance systemd service | Available |
+| <code>systemd/flash-performance-tuner.service</code> | Boot-enabled system service for adaptive CPU and resource tuning | Available |
+| <code>tests/test_flash_performance_tuner.py</code> | CPU governor selection, thermal policy, CPU-list parsing, EPP and RAM concurrency tests | Available |
 | <code>flash-laptop-speaker-clarity.json</code> | SHA-256-verified 10-band EasyEffects output EQ preset | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
 | <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
@@ -568,3 +572,43 @@ After installation, run `nethunter-adb`. Use `nethunter-adb check` to verify roo
 ### Legacy Rootless SSH bridge
 
 The previous [NetHunter Rootless SSH Bridge](NETHUNTER-PC-BRIDGE.md) is retained as `flash-nethunter-rootless-ssh-legacy.sh` for Termux-based Rootless installations. It uses SSH and is not required by the Direct ADB method. The former `flash-nethunter-pc-bridge.sh` entry point now redirects to Direct ADB.
+
+## FLASH Adaptive Performance Tuner
+
+The FLASH Adaptive Performance Tuner is a systemd-managed service for Kali Linux laptops and desktops. It polls hardware state every 15 seconds and adjusts only interfaces exposed by the active Linux CPU driver.
+
+**What it adapts:**
+- CPU governor selection using AC/battery state, CPU load, available governors, and thermal readings. It uses the `performance` governor only for sustained demand when a temperature sensor is available and reports a safe temperature; otherwise it prefers `schedutil` or another supported governor.
+- Energy Performance Preference (EPP) where the CPU driver exposes it.
+- Build and compute concurrency hints from online CPU threads and available RAM. New login shells source `/run/flash-performance-tuner/limits.env`, which exports `MAKEFLAGS`, `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, and FLASH resource variables.
+- GPU memory telemetry through `nvidia-smi` or DRM sysfs when available. Integrated Intel graphics is identified as shared system memory. High reported dedicated-VRAM pressure reserves one parallel-job slot.
+
+**Safety boundaries:** The service does not overclock, raise voltage, force CPU frequency limits, disable thermal controls, allocate VRAM, or set GPU clocks. It does not compete with an active TLP service. When `power-profiles-daemon` is active, it uses `powerprofilesctl` instead of writing CPUFreq settings directly. Unsupported governor/EPP controls are left untouched. On service shutdown, the original CPU policy or power profile captured at startup is restored.
+
+Install and enable the service:
+
+```bash
+tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh -o "$tmp" && bash -n "$tmp" && sudo bash "$tmp"; result=$?; rm -f -- "$tmp"; exit "$result"
+```
+
+Inspect the live hardware report and service logs:
+
+```bash
+sudo flash-performance-tuner status
+sudo systemctl status flash-performance-tuner
+sudo journalctl -u flash-performance-tuner -f
+```
+
+Stop the service (which restores the startup CPU policy):
+
+```bash
+sudo systemctl disable --now flash-performance-tuner
+```
+
+Uninstall:
+
+```bash
+tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh -o "$tmp" && sudo bash "$tmp" --uninstall; result=$?; rm -f -- "$tmp"; exit "$result"
+```
+
+For systems with temperature or VRAM telemetry unavailable, those fields are reported as unavailable; the service will not invent readings or attempt unsupported hardware controls.
