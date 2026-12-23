@@ -151,36 +151,130 @@ function Register-MicrosoftUpdate {
     }
 }
 
-function Set-DwordPolicy {
-    param(
-        [Parameter(Mandatory)][string]$Path,
-        [Parameter(Mandatory)][string]$Name,
-        [Parameter(Mandatory)][int]$Value
-    )
-    New-Item -Path $Path -Force | Out-Null
-    New-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -PropertyType DWord -Force | Out-Null
-}
-
 function Get-OptionalRegistryValue {
     param(
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][string]$Name
     )
 
-    # Get-ItemPropertyValue reports a missing value as an error on some
-    # Windows PowerShell 5.1 builds even with SilentlyContinue. Read the
-    # RegistryKey value-name list first so an absent optional policy is a
-    # normal $null result, not a failed apply.
-    if (-not (Test-Path -LiteralPath $Path)) {
-        return $null
+    # Read the native 64-bit HKLM registry view so 32-bit and 64-bit hosts
+    # inspect the same Windows Update policy values.
+    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Unsupported registry path for FLASH policy access: $Path"
+    }
+    $subKeyPath = $Path.Substring(6)
+    $view = [Microsoft.Win32.RegistryView]::Default
+    if ([Environment]::Is64BitOperatingSystem) {
+        $view = [Microsoft.Win32.RegistryView]::Registry64
     }
 
-    $registryKey = Get-Item -LiteralPath $Path -ErrorAction Stop
-    if ($registryKey.GetValueNames() -contains $Name) {
-        return $registryKey.GetValue($Name)
+    $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+        [Microsoft.Win32.RegistryHive]::LocalMachine,
+        $view
+    )
+    try {
+        $registryKey = $baseKey.OpenSubKey($subKeyPath, $false)
+        if ($null -eq $registryKey) {
+            return $null
+        }
+        try {
+            if ($registryKey.GetValueNames() -notcontains $Name) {
+                return $null
+            }
+            return $registryKey.GetValue(
+                $Name,
+                $null,
+                [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
+            )
+        }
+        finally {
+            $registryKey.Dispose()
+        }
+    }
+    finally {
+        $baseKey.Dispose()
+    }
+}
+
+function Remove-RegistryValue {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Unsupported registry path for FLASH policy removal: $Path"
+    }
+    $subKeyPath = $Path.Substring(6)
+    $view = [Microsoft.Win32.RegistryView]::Default
+    if ([Environment]::Is64BitOperatingSystem) {
+        $view = [Microsoft.Win32.RegistryView]::Registry64
     }
 
-    return $null
+    $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+        [Microsoft.Win32.RegistryHive]::LocalMachine,
+        $view
+    )
+    try {
+        $registryKey = $baseKey.OpenSubKey($subKeyPath, $true)
+        if ($null -eq $registryKey) {
+            return
+        }
+        try {
+            if ($registryKey.GetValueNames() -contains $Name) {
+                $registryKey.DeleteValue($Name, $false)
+                $registryKey.Flush()
+            }
+        }
+        finally {
+            $registryKey.Dispose()
+        }
+    }
+    finally {
+        $baseKey.Dispose()
+    }
+}
+
+function Set-DwordPolicy {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][int]$Value
+    )
+
+    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Unsupported registry path for FLASH policy write: $Path"
+    }
+    $subKeyPath = $Path.Substring(6)
+    $view = [Microsoft.Win32.RegistryView]::Default
+    if ([Environment]::Is64BitOperatingSystem) {
+        $view = [Microsoft.Win32.RegistryView]::Registry64
+    }
+
+    $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+        [Microsoft.Win32.RegistryHive]::LocalMachine,
+        $view
+    )
+    try {
+        $registryKey = $baseKey.CreateSubKey($subKeyPath)
+        if ($null -eq $registryKey) {
+            throw "Could not create or open registry policy key: $Path"
+        }
+        try {
+            $registryKey.SetValue($Name, [int]$Value, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $registryKey.Flush()
+            $actual = $registryKey.GetValue($Name, $null)
+            if ($null -eq $actual -or [int]$actual -ne $Value) {
+                throw "Registry write verification failed: $Name expected $Value, received '$actual'."
+            }
+        }
+        finally {
+            $registryKey.Dispose()
+        }
+    }
+    finally {
+        $baseKey.Dispose()
+    }
 }
 
 function Verify-UpdatePolicyState {
@@ -205,7 +299,10 @@ function Verify-UpdatePolicyState {
     )
 
     foreach ($item in $expected) {
-        $actual = Get-ItemPropertyValue -LiteralPath $item.Path -Name $item.Name -ErrorAction Stop
+        $actual = Get-OptionalRegistryValue -Path $item.Path -Name $item.Name
+        if ($null -eq $actual) {
+            throw "Policy verification failed: required value $($item.Name) is missing at $($item.Path)."
+        }
         if ([int]$actual -ne [int]$item.Value) {
             throw "Policy verification failed: $($item.Name) expected $($item.Value), received $actual."
         }
@@ -256,8 +353,9 @@ function Set-InsiderServicingPolicy {
 
     if ($resolvedChannel -eq 'Public') {
         Set-DwordPolicy -Path $WindowsUpdatePath -Name 'ManagePreviewBuilds' -Value 0
-        Remove-ItemProperty -LiteralPath $WindowsUpdatePath -Name @('ManagePreviewBuildsPolicyValue', 'BranchReadinessLevel') -ErrorAction SilentlyContinue
-        Remove-ItemProperty -LiteralPath $DataCollectionPath -Name 'AllowTelemetry' -ErrorAction SilentlyContinue
+        Remove-RegistryValue -Path $WindowsUpdatePath -Name 'ManagePreviewBuildsPolicyValue'
+        Remove-RegistryValue -Path $WindowsUpdatePath -Name 'BranchReadinessLevel'
+        Remove-RegistryValue -Path $DataCollectionPath -Name 'AllowTelemetry'
         Write-Log 'Configured the public release channel. Preview-build policies were disabled or removed.'
     }
     else {
@@ -272,7 +370,10 @@ function Set-InsiderServicingPolicy {
     }
 
     $expectedPreviewValue = if ($resolvedChannel -eq 'Public') { 0 } else { 2 }
-    $actualPreviewValue = Get-ItemPropertyValue -LiteralPath $WindowsUpdatePath -Name 'ManagePreviewBuilds' -ErrorAction Stop
+    $actualPreviewValue = Get-OptionalRegistryValue -Path $WindowsUpdatePath -Name 'ManagePreviewBuilds'
+    if ($null -eq $actualPreviewValue) {
+        throw 'Preview policy verification failed: ManagePreviewBuilds is missing.'
+    }
     if ([int]$actualPreviewValue -ne $expectedPreviewValue) {
         throw "Preview policy verification failed: ManagePreviewBuilds expected $expectedPreviewValue, received $actualPreviewValue."
     }
@@ -290,9 +391,12 @@ function Set-InsiderServicingPolicy {
         }
     }
     else {
-        $actualPolicyValue = Get-ItemPropertyValue -LiteralPath $WindowsUpdatePath -Name 'ManagePreviewBuildsPolicyValue' -ErrorAction Stop
-        $actualBranch = Get-ItemPropertyValue -LiteralPath $WindowsUpdatePath -Name 'BranchReadinessLevel' -ErrorAction Stop
-        $actualTelemetry = Get-ItemPropertyValue -LiteralPath $DataCollectionPath -Name 'AllowTelemetry' -ErrorAction Stop
+        $actualPolicyValue = Get-OptionalRegistryValue -Path $WindowsUpdatePath -Name 'ManagePreviewBuildsPolicyValue'
+        $actualBranch = Get-OptionalRegistryValue -Path $WindowsUpdatePath -Name 'BranchReadinessLevel'
+        $actualTelemetry = Get-OptionalRegistryValue -Path $DataCollectionPath -Name 'AllowTelemetry'
+        if ($null -eq $actualPolicyValue -or $null -eq $actualBranch -or $null -eq $actualTelemetry) {
+            throw 'Insider preview verification failed: one or more required preview policy values are missing.'
+        }
 
         if ([int]$actualPolicyValue -ne 2) {
             throw "Preview policy verification failed: ManagePreviewBuildsPolicyValue expected 2, received $actualPolicyValue."
@@ -499,7 +603,7 @@ try {
         'DeferUpdatePeriod',
         'Pause'
     )) {
-        Remove-ItemProperty -LiteralPath $wuPolicy -Name $name -ErrorAction SilentlyContinue
+        Remove-RegistryValue -Path $wuPolicy -Name $name
     }
     Write-Log 'Removed update deferrals, pauses, target-release pins and legacy Insider readiness values.'
 

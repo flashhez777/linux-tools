@@ -153,7 +153,7 @@ Keep feature-update deferral at zero. The package removes local deferrals, pause
 
 ### Windows 10 Public-channel verification fix
 
-When selecting Public servicing, the engine removes `ManagePreviewBuildsPolicyValue` and `BranchReadinessLevel`. It verifies their absence using the registry key's value-name list, so Windows PowerShell 5.1 does not turn an intentionally absent value into a fatal `Get-ItemPropertyValue` error. Both BAT launchers pin the refreshed helper by immutable commit and SHA-256, replacing stale ProgramData cache copies automatically.
+When selecting Public servicing, the engine removes `ManagePreviewBuildsPolicyValue` and `BranchReadinessLevel`. It verifies their absence using the registry key's value-name list, so Windows PowerShell 5.1 does not turn an intentionally absent value into a fatal `Get-ItemPropertyValue` error. Both BAT launchers pin the refreshed helper by immutable commit and SHA-256, replacing stale ProgramData cache copies automatically. Required update-policy DWORDs are written, flushed and read back with .NET `RegistryKey` APIs through the native 64-bit HKLM registry view (or the default view on 32-bit Windows). The same native reader verifies required and optional values, and the same registry view is used to remove policy values. This avoids inconsistent PowerShell Registry-provider behavior and 32-bit/64-bit view mismatches.
 
 ### Backups and rollback
 
