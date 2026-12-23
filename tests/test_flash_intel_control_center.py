@@ -29,6 +29,9 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp"', self.launcher)
         self.assertIn("KERNEL_BACKEND_REPO_URL", self.launcher)
         self.assertIn("$KERNEL_BACKEND_FILE", self.launcher)
+        self.assertIn("install_kernel_privileged_helper", self.launcher)
+        self.assertIn("sudo install -o root -g root -m 0755", self.launcher)
+        self.assertIn("SYSTEM_KERNEL_HELPER", self.launcher)
 
     def test_installer_creates_desktop_and_app_menu_shortcuts(self):
         for token in ("write_desktop_shortcuts", "xdg-user-dir", "Desktop",
@@ -89,6 +92,10 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("flash_intel_kernel_backend", self.ui)
         self.assertIn("shell=False", self.ui)
         self.assertIn("subprocess.Popen", self.ui)
+        self.assertIn("SYSTEM_KERNEL_HELPER", self.ui)
+        self.assertIn("st_uid != 0", self.ui)
+        self.assertIn("[pkexec, str(system_helper), *arguments]", self.ui)
+        self.assertNotIn("[pkexec, *command]", self.ui)
         self.assertNotIn("os.system(", self.ui)
         self.assertNotIn("shell=True", self.ui)
 
