@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Read Intel DRM/sysfs telemetry and make narrowly-scoped Xe frequency requests.
 
 The module is deliberately read-only by default. It never writes MMIO, MSRs,
