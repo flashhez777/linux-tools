@@ -1269,6 +1269,136 @@ class ControlCenter(tk.Tk):
         self.build_ddc_controls(parent)
         self.build_icc_color_management(parent)
 
+    def build_icc_color_management(self, parent: tk.Widget) -> None:
+        card = self.card(parent, "ICC color management • per-display profiles")
+        card.pack(fill="x", pady=10)
+        output = self.selected_output()
+        output_name = str(output["name"]) if output else ""
+        self.label(
+            card,
+            "Import ICC/ICM monitor profiles, inspect colord's display-device mapping, and set a default profile for this connector. A session color-management service must be active to apply the profile to applications and the desktop.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+        if not shutil_which("colormgr") or display_backend is None:
+            self.label(
+                card, "colord tools are unavailable. Optional Kali packages: sudo apt install colord xiccd.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+            return
+        devices_result = run(["colormgr", "get-devices"], timeout=20)
+        profiles_result = run(["colormgr", "get-profiles"], timeout=20)
+        if devices_result.returncode != 0 or profiles_result.returncode != 0:
+            self.label(
+                card, "colord did not return its device/profile inventory. Check the colord service and session D-Bus.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+            return
+        devices = display_backend.parse_colormgr_devices(devices_result.stdout)
+        profiles = display_backend.parse_colormgr_profiles(profiles_result.stdout)
+        device = display_backend.match_display_device(devices, output_name) if output_name else None
+        if not device:
+            self.label(
+                card,
+                f"No colord display device is mapped exactly to {output_name or 'a selected connector'}. Install/start xiccd or use the desktop color manager to register this output.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        device_id = str(device.get("device_id") or device.get("object_path") or "")
+        self.icc_device_var.set(device_id)
+        self.label(
+            card, f"Display device: {device.get('model', output_name)}  •  {device_id}",
+            color=GOOD,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+        profile_by_label: dict[str, str] = {}
+        for profile in profiles:
+            profile_id = str(profile.get("object_path", ""))
+            title = str(profile.get("title") or profile.get("filename") or profile_id)
+            if profile_id:
+                label = f"{title}  [{profile_id.rsplit('/', 1)[-1]}]"
+                profile_by_label[label] = profile_id
+        profile_labels = list(profile_by_label)
+        if not profile_labels:
+            self.label(card, "No ICC profiles are registered with colord yet. Import a valid .icc/.icm file below.", color=MUTED).pack(
+                anchor="w", padx=16, pady=(0, 8)
+            )
+        profile_box = ttk.Combobox(
+            card, textvariable=self.icc_profile_var, values=profile_labels,
+            state="readonly" if profile_labels else "disabled", width=72,
+        )
+        profile_box.pack(fill="x", padx=16, pady=(0, 8))
+        if profile_labels and self.icc_profile_var.get() not in profile_by_label:
+            profile_box.current(0)
+        controls = tk.Frame(card, bg=PANEL)
+        controls.pack(anchor="w", padx=16, pady=(0, 14))
+        self.action_button(
+            controls, "IMPORT ICC / ICM PROFILE",
+            self.import_icc_profile,
+        ).pack(side="left", padx=(0, 8))
+        self.action_button(
+            controls, "SET PROFILE AS DISPLAY DEFAULT",
+            lambda m=profile_by_label: self.assign_icc_profile(m),
+            primary=True,
+        ).pack(side="left")
+
+    def import_icc_profile(self) -> None:
+        if display_backend is None or not shutil_which("colormgr"):
+            messagebox.showwarning(APP_NAME, "Install colord to import ICC profiles.")
+            return
+        selected = filedialog.askopenfilename(
+            title="Import display ICC profile",
+            filetypes=(("ICC color profiles", "*.icc *.icm"), ("All files", "*")),
+        )
+        if not selected:
+            return
+        try:
+            display_backend.validate_icc_file(Path(selected))
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("ICC profile rejected", str(exc))
+            return
+        result = run(["colormgr", "import-profile", selected], timeout=45)
+        if result.returncode != 0:
+            messagebox.showerror("ICC import failed", (result.stderr or result.stdout).strip())
+            return
+        self.preferred_display_tab = "Color"
+        self.show_page("Display")
+        messagebox.showinfo("ICC profile imported", "The ICC profile was imported into the user color-profile store. Select it in Display > Color and assign it to the selected display.")
+
+    def assign_icc_profile(self, profiles: dict[str, str]) -> None:
+        device = self.icc_device_var.get()
+        profile = profiles.get(self.icc_profile_var.get())
+        if display_backend is None or not profile:
+            messagebox.showwarning(APP_NAME, "Select a registered ICC profile first.")
+            return
+        try:
+            commands = display_backend.build_profile_assignment_commands(device, profile)
+        except ValueError as exc:
+            messagebox.showerror("ICC profile assignment rejected", str(exc))
+            return
+        previous = run(["colormgr", "device-get-default-profile", device], timeout=15)
+        previous_match = re.search(
+            r"(?im)^\s*Object Path:\s*(/org/freedesktop/ColorManager/profiles/[A-Za-z0-9_]+)\s*$",
+            previous.stdout,
+        )
+        for command in commands:
+            result = run(command, timeout=25)
+            if result.returncode != 0:
+                rollback = None
+                if previous_match:
+                    rollback = run(
+                        ["colormgr", "device-make-profile-default", device, previous_match.group(1)],
+                        timeout=25,
+                    )
+                suffix = " Previous default profile was restored." if rollback and rollback.returncode == 0 else ""
+                messagebox.showerror(
+                    "ICC assignment failed",
+                    (result.stderr or result.stdout).strip() + suffix,
+                )
+                return
+        messagebox.showinfo(
+            "ICC display profile",
+            "The selected ICC profile is now the colord default for this monitor. The active desktop/session color-management service must load it for system-wide application.",
+        )
+
     def apply_color_preset(self, hue: float, saturation: float, red: float, green: float, blue: float) -> None:
         self.color.update({
             "HUE": hue, "SATURATION": saturation,
