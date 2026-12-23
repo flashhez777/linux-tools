@@ -95,18 +95,17 @@ echo.
 if "%RESULT%"=="0" (
     echo [SUCCESS] Windows Update policies have been configured.
     echo [INFO] Review the selected channel and eligibility notes above.
-    if /I "%INSIDER_CHANNEL%"=="Public" goto :OPEN_WINDOWS_UPDATE
-    set "FLASH_BUILD="
+    set "FLASH_BUILD=0"
     for /f "tokens=3" %%B in ('reg.exe query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuildNumber 2^>nul') do set "FLASH_BUILD=%%B"
-    if not defined FLASH_BUILD goto :OPEN_WINDOWS_UPDATE
-    if %FLASH_BUILD% LSS 22000 goto :OPEN_WINDOWS_UPDATE
-    echo [ACTION REQUIRED] Finish Windows Insider enrollment in Settings.
-    echo [INFO] Select Get started, link your registered Microsoft account, and accept program terms.
-    start "" "ms-settings:windowsinsiderprogram"
-    goto :SETTINGS_OPENED
-:OPEN_WINDOWS_UPDATE
-    start "" "ms-settings:windowsupdate"
-:SETTINGS_OPENED
+    if /I "%INSIDER_CHANNEL%"=="Public" (
+        start "" "ms-settings:windowsupdate"
+    ) else if %FLASH_BUILD% GEQ 22000 (
+        echo [ACTION REQUIRED] Finish Windows Insider enrollment in Settings.
+        echo [INFO] Select Get started, link your registered Microsoft account, and accept program terms.
+        start "" "ms-settings:windowsinsiderprogram"
+    ) else (
+        start "" "ms-settings:windowsupdate"
+    )
 ) else if "%RESULT%"=="3" (
     echo [SKIPPED] Organization or WSUS management was detected. No changes were made.
 ) else (
