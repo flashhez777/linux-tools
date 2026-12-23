@@ -2607,6 +2607,103 @@ class ControlCenter(tk.Tk):
             bg=PANEL_ALT, fg=TEXT, insertbackground=TEXT, relief="flat",
         ).pack(side="right")
 
+        advanced = self.card(self.content, "Advanced Mesa and presentation controls")
+        advanced.pack(fill="x", pady=8)
+        self.label(
+            advanced,
+            "These are per-application environment and MangoHud settings. VSync overrides require MangoHud; "
+            "Mesa threaded rendering is driver-dependent and can cause compatibility regressions in some games.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+
+        ttk.Checkbutton(
+            advanced, text="Enable Mesa threaded OpenGL submission (mesa_glthread; experimental)",
+            variable=self.gaming_mesa_glthread_var,
+        ).pack(anchor="w", padx=16, pady=5)
+
+        cache_row = tk.Frame(advanced, bg=PANEL)
+        cache_row.pack(fill="x", padx=16, pady=7)
+        self.label(cache_row, "Maximum Mesa on-disk shader cache", color=TEXT).pack(side="left")
+        ttk.Combobox(
+            cache_row, textvariable=self.gaming_shader_cache_size_var,
+            values=("256M", "512M", "1G", "2G", "4G", "8G", "16G"),
+            state="readonly", width=12,
+        ).pack(side="right")
+
+        vsync_choices = {
+            "Driver default": "driver",
+            "Adaptive": "adaptive",
+            "Off": "off",
+            "Mailbox": "mailbox",
+            "On": "on",
+        }
+        vsync_label = next(
+            (label for label, value in vsync_choices.items()
+             if value == self.gaming_mangohud_vsync_var.get()),
+            "Driver default",
+        )
+        vsync_display_var = tk.StringVar(value=vsync_label)
+        vsync_row = tk.Frame(advanced, bg=PANEL)
+        vsync_row.pack(fill="x", padx=16, pady=5)
+        self.label(vsync_row, "Vulkan presentation mode (MangoHud)", color=TEXT).pack(side="left")
+        ttk.Combobox(
+            vsync_row, textvariable=vsync_display_var,
+            values=list(vsync_choices), state="readonly", width=18,
+        ).pack(side="right")
+        vsync_display_var.trace_add(
+            "write",
+            lambda *_args, display=vsync_display_var, mapping=vsync_choices:
+                self.gaming_mangohud_vsync_var.set(mapping.get(display.get(), "driver")),
+        )
+
+        gl_vsync_choices = {
+            "Driver default": "driver",
+            "Off": 0,
+            "Wait 1 VBlank": 1,
+            "Wait 2 VBlanks": 2,
+            "Wait 3 VBlanks": 3,
+            "Wait 4 VBlanks": 4,
+        }
+        gl_vsync_label = next(
+            (label for label, value in gl_vsync_choices.items()
+             if value == self.gaming_mangohud_gl_vsync_var.get()),
+            "Driver default",
+        )
+        gl_vsync_display_var = tk.StringVar(value=gl_vsync_label)
+        gl_vsync_row = tk.Frame(advanced, bg=PANEL)
+        gl_vsync_row.pack(fill="x", padx=16, pady=5)
+        self.label(gl_vsync_row, "OpenGL VSync (MangoHud)", color=TEXT).pack(side="left")
+        ttk.Combobox(
+            gl_vsync_row, textvariable=gl_vsync_display_var,
+            values=list(gl_vsync_choices), state="readonly", width=18,
+        ).pack(side="right")
+        gl_vsync_display_var.trace_add(
+            "write",
+            lambda *_args, display=gl_vsync_display_var, mapping=gl_vsync_choices:
+                self.gaming_mangohud_gl_vsync_var.set(mapping.get(display.get(), "driver")),
+        )
+
+        metrics_card = self.card(self.content, "MangoHud telemetry overlay fields")
+        metrics_card.pack(fill="x", pady=8)
+        self.label(
+            metrics_card,
+            "Choose which live statistics to display when MangoHud is enabled. Availability depends on GPU telemetry support.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+        metrics_grid = tk.Frame(metrics_card, bg=PANEL)
+        metrics_grid.pack(fill="x", padx=16, pady=(0, 14))
+        for index, metric in enumerate(GAMING_OVERLAY_METRICS):
+            title = metric.replace("_", " ").title()
+            ttk.Checkbutton(
+                metrics_grid, text=title,
+                variable=self.gaming_overlay_metrics_vars[metric],
+            ).grid(
+                row=index // 3, column=index % 3, sticky="w",
+                padx=(0, 18), pady=4,
+            )
+        for column in range(3):
+            metrics_grid.grid_columnconfigure(column, weight=1)
+
         actions = tk.Frame(profile_card, bg=PANEL)
         actions.pack(fill="x", padx=16, pady=(0, 14))
         self.action_button(
