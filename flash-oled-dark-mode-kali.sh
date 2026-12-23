@@ -12,6 +12,9 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
 BACKUP_DIR="$STATE_DIR/original"
 MANIFEST="$STATE_DIR/manifest"
 GNOME_BACKUP="$STATE_DIR/gnome-color-scheme"
+XFCONF_BACKUP="$STATE_DIR/xfconf-manifest"
+UI_FONT="Sans"
+MONO_FONT="Monospace"
 
 info() { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -37,8 +40,13 @@ What it changes (current user only):
   GTK 2       ~/.gtkrc-2.0
   GTK 3       ~/.config/gtk-3.0/gtk.css and settings.ini
   GTK 4       ~/.config/gtk-4.0/gtk.css and settings.ini
-  Xfce        ~/.config/xfce4/terminal/terminalrc (black terminal palette)
+  Xfce        Panel/taskbar CSS, window theme, fonts, and terminal palette
+  PowerShell  User profile colors and prompt, when pwsh exists
   GNOME      Sets color-scheme=prefer-dark when that setting exists
+
+The Xfce panel layout, panel position, plugins, and window-manager behavior
+are deliberately preserved. GTK-based Task Manager applications inherit the
+dark surfaces, accent, and selection styling.
 
 The theme uses #000000 application surfaces with readable light text and
 subtle borders. It does not theme every application's private UI, websites,
@@ -75,7 +83,8 @@ target_files() {
     '.config/gtk-3.0/settings.ini' \
     '.config/gtk-4.0/gtk.css' \
     '.config/gtk-4.0/settings.ini' \
-    '.config/xfce4/terminal/terminalrc'
+    '.config/xfce4/terminal/terminalrc' \
+    '.config/powershell/Microsoft.PowerShell_profile.ps1'
 }
 
 create_backup() {
@@ -100,6 +109,10 @@ create_backup() {
     fi
   done < <(target_files)
 
+  # Snapshot only the scalar Xfconf properties FLASH may alter. This lets
+  # restore put existing values back and remove properties that were absent.
+  save_xfconf_backup
+
   # Preserve only the GNOME dark-preference key when the schema is available.
   if command -v gsettings >/dev/null 2>&1 && \
      gsettings list-schemas 2>/dev/null | grep -Fxq 'org.gnome.desktop.interface' && \
@@ -108,6 +121,134 @@ create_backup() {
     chmod 0600 "$GNOME_BACKUP"
   fi
   info "Saved original user settings in $STATE_DIR"
+}
+
+font_available() {
+  local candidate="$1"
+  command -v fc-list >/dev/null 2>&1 || return 1
+  fc-list -f '%{family}\\n' 2>/dev/null |
+    tr ',' '\\n' |
+    sed 's/^[[:space:]]*//; s/[[:space:]]*$//' |
+    grep -Fxqi -- "$candidate"
+}
+
+choose_fonts() {
+  local candidate
+  UI_FONT="Sans"
+  MONO_FONT="Monospace"
+  for candidate in "Segoe UI" "Inter" "Noto Sans" "DejaVu Sans" "Liberation Sans"; do
+    if font_available "$candidate"; then UI_FONT="$candidate"; break; fi
+  done
+  for candidate in "Cascadia Code" "Cascadia Mono" "JetBrains Mono" "Fira Code" "Source Code Pro" "DejaVu Sans Mono" "Liberation Mono"; do
+    if font_available "$candidate"; then MONO_FONT="$candidate"; break; fi
+  done
+}
+
+xfconf_targets() {
+  printf '%s\\n' \\
+    'xsettings|/Gtk/FontName' \\
+    'xsettings|/Gtk/MonospaceFontName' \\
+    'xsettings|/Net/ThemeName' \\
+    'xsettings|/Net/IconThemeName' \\
+    'xfwm4|/general/theme' \\
+    'xfwm4|/general/title_font'
+}
+
+save_xfconf_backup() {
+  : > "$XFCONF_BACKUP"
+  chmod 0600 "$XFCONF_BACKUP"
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  local channel property value encoded
+  while IFS='|' read -r channel property; do
+    [[ -n "$channel" && -n "$property" ]] || continue
+    if value="$(xfconf-query -c "$channel" -p "$property" --get 2>/dev/null)"; then
+      encoded="$(printf '%s' "$value" | base64 -w0)"
+      printf 'PRESENT|%s|%s|%s\\n' "$channel" "$property" "$encoded" >> "$XFCONF_BACKUP"
+    else
+      printf 'ABSENT|%s|%s|\\n' "$channel" "$property" >> "$XFCONF_BACKUP"
+    fi
+  done < <(xfconf_targets)
+}
+
+xfconf_set() {
+  local channel="$1" property="$2" value="$3"
+  command -v xfconf-query >/dev/null 2>&1 || return 1
+  if xfconf-query -c "$channel" -p "$property" --get >/dev/null 2>&1; then
+    xfconf-query -c "$channel" -p "$property" --set "$value" >/dev/null
+  else
+    xfconf-query -c "$channel" -p "$property" --create --type string --set "$value" >/dev/null
+  fi
+}
+
+restore_xfconf() {
+  [[ -f "$XFCONF_BACKUP" ]] || return 0
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  local state channel property encoded value
+  while IFS='|' read -r state channel property encoded; do
+    [[ -n "$channel" && -n "$property" ]] || continue
+    case "$state" in
+      PRESENT)
+        value="$(printf '%s' "$encoded" | base64 -d)"
+        xfconf_set "$channel" "$property" "$value" ||
+          warn "Could not restore Xfconf property $channel:$property."
+        ;;
+      ABSENT)
+        xfconf-query -c "$channel" -p "$property" --reset >/dev/null 2>&1 || true
+        ;;
+    esac
+  done < "$XFCONF_BACKUP"
+}
+
+choose_existing_theme() {
+  local kind="$1" candidate directory
+  local -a candidates
+  if [[ "$kind" == "xfwm" ]]; then
+    candidates=("Kali-Dark" "Adwaita-dark" "Default")
+  else
+    candidates=("Kali-Dark" "Adwaita-dark" "Yaru-dark" "Adwaita")
+  fi
+  for candidate in "${candidates[@]}"; do
+    for directory in "$HOME/.themes" "$HOME/.local/share/themes" /usr/share/themes; do
+      if [[ "$kind" == "xfwm" && -d "$directory/$candidate/xfwm4" ]]; then
+        printf '%s\\n' "$candidate"; return 0
+      elif [[ "$kind" == "gtk" && -d "$directory/$candidate" ]]; then
+        printf '%s\\n' "$candidate"; return 0
+      fi
+    done
+  done
+  return 1
+}
+
+choose_existing_icon_theme() {
+  local candidate directory
+  for candidate in "Papirus-Dark" "Adwaita"; do
+    for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
+      if [[ -d "$directory/$candidate" ]]; then
+        printf '%s\\n' "$candidate"; return 0
+      fi
+    done
+  done
+  return 1
+}
+
+apply_xfce_appearance() {
+  command -v xfconf-query >/dev/null 2>&1 || {
+    warn "xfconf-query is unavailable; Xfce-specific font/window settings were skipped."
+    return 0
+  }
+  local gtk_theme xfwm_theme icon_theme
+  gtk_theme="$(choose_existing_theme gtk || true)"
+  xfwm_theme="$(choose_existing_theme xfwm || true)"
+  icon_theme="$(choose_existing_icon_theme || true)"
+  xfconf_set xsettings /Gtk/FontName "$UI_FONT 10" || warn "Could not set the Xfce UI font."
+  xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" || warn "Could not set the Xfce monospace font."
+  [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set available GTK theme $gtk_theme."
+  [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set available icon theme $icon_theme."
+  [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
+  xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
+  if pgrep -x xfce4-panel >/dev/null 2>&1; then
+    xfce4-panel --restart >/dev/null 2>&1 || warn "Could not restart xfce4-panel; new CSS loads at next login."
+  fi
 }
 
 # Set a key in an INI section without discarding unrelated settings.
@@ -151,8 +292,9 @@ write_gtk3_css() {
 @define-color theme_base_color #000000;
 @define-color theme_fg_color #eeeeee;
 @define-color theme_text_color #eeeeee;
-@define-color theme_selected_bg_color #303030;
+@define-color theme_selected_bg_color #0078D4;
 @define-color theme_selected_fg_color #ffffff;
+@define-color accent_color #0078D4;
 @define-color insensitive_bg_color #080808;
 @define-color insensitive_fg_color #777777;
 
@@ -170,19 +312,53 @@ scrollbar trough, .frame, .sidebar {
   border-color: #292929;
 }
 button:hover, menuitem:hover, row:hover, treeview.view:hover {
-  background-color: #181818;
+  background-color: #101E2B;
 }
 button:checked, button:active, row:selected, treeview.view:selected,
 *:selected {
-  background-color: #303030;
+  background-color: #004578;
   color: #ffffff;
 }
 headerbar, titlebar { background-color: #000000; color: #ffffff; }
 separator { background-color: #242424; }
 tooltip { background-color: #050505; color: #eeeeee; }
+
+/* Windows-like Xfce taskbar: black surface, blue hover/active indicator.
+   Existing panel position, size, and plugins are intentionally untouched. */
+.xfce4-panel.background, #XfcePanelWindow {
+  background-color: #000000;
+  color: #eeeeee;
+}
+.xfce4-panel.background button,
+.xfce4-panel.background button.flat,
+.xfce4-panel.background .tasklist button,
+.xfce4-panel.background .tasklist button.flat {
+  background-color: transparent;
+  background-image: none;
+  border-color: transparent;
+  color: #eeeeee;
+  box-shadow: none;
+}
+.xfce4-panel.background button:hover,
+.xfce4-panel.background .tasklist button:hover {
+  background-color: #101E2B;
+  border-color: transparent;
+}
+.xfce4-panel.background .tasklist button:checked,
+.xfce4-panel.background .tasklist button:active {
+  background-color: #101820;
+  border-bottom: 2px solid #0078D4;
+  color: #ffffff;
+}
+/* GTK Task Manager/System Monitor inherit these GTK3 list and selection rules. */
+treeview.view:selected, .view:selected, row:selected {
+  background-color: #004578;
+  color: #ffffff;
+}
 GTK3
   chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
+  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
 }
 
 write_gtk4_css() {
@@ -203,8 +379,8 @@ write_gtk4_css() {
 @define-color dialog_fg_color #eeeeee;
 @define-color sidebar_bg_color #000000;
 @define-color secondary_sidebar_bg_color #050505;
-@define-color accent_bg_color #d8d8d8;
-@define-color accent_fg_color #000000;
+@define-color accent_bg_color #0078D4;
+@define-color accent_fg_color #ffffff;
 @define-color borders #292929;
 
 * { color: #eeeeee; }
@@ -219,15 +395,16 @@ entry, button, dropdown, combobox, spinbutton, .card {
   color: #eeeeee;
   border-color: #292929;
 }
-button:hover, row:hover { background-color: #181818; }
+button:hover, row:hover { background-color: #101E2B; }
 button:checked, button:active, row:selected, *:selected {
-  background-color: #303030;
+  background-color: #004578;
   color: #ffffff;
 }
 separator { background-color: #242424; }
 GTK4
   chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
+  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
 }
 
 write_gtk2_theme() {
@@ -237,7 +414,7 @@ style "flash-oled-dark" {
   bg[NORMAL] = "#000000"
   bg[ACTIVE] = "#151515"
   bg[PRELIGHT] = "#181818"
-  bg[SELECTED] = "#303030"
+  bg[SELECTED] = "#0078D4"
   bg[INSENSITIVE] = "#080808"
   fg[NORMAL] = "#eeeeee"
   fg[ACTIVE] = "#ffffff"
@@ -250,6 +427,7 @@ style "flash-oled-dark" {
   text[NORMAL] = "#eeeeee"
   text[SELECTED] = "#ffffff"
 }
+gtk-font-name = "$UI_FONT 10"
 class "*" style "flash-oled-dark"
 GTK2
   chmod 0600 "$HOME/.gtkrc-2.0"
@@ -261,10 +439,61 @@ write_xfce_terminal() {
   ini_set "$file" Configuration ColorForeground '#eeeeee'
   ini_set "$file" Configuration ColorBackground '#000000'
   ini_set "$file" Configuration ColorCursor '#ffffff'
-  ini_set "$file" Configuration ColorSelection '#303030'
+  ini_set "$file" Configuration ColorSelection '#004578'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
-  ini_set "$file" Configuration ColorPalette '#000000;#cc0000;#4e9a06;#c4a000;#3465a4;#75507b;#06989a;#d3d7cf;#555753;#ef2929;#8ae234;#fce94f;#729fcf;#ad7fa8;#34e2e2;#eeeeec'
+  ini_set "$file" Configuration ColorCursor '#60CDFF'
+  ini_set "$file" Configuration ColorPalette '#000000;#CD3131;#0DBC79;#E5E510;#2472C8;#BC3FBC;#11A8CD;#E5E5E5;#666666;#F14C4C;#23D18B;#F5F543;#3B8EEA;#D670D6;#29B8DB;#FFFFFF'
+  ini_set "$file" Configuration FontName "$MONO_FONT 10"
+  ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
 }
+
+write_powershell_profile() {
+  command -v pwsh >/dev/null 2>&1 || [[ -f "$HOME/.config/powershell/Microsoft.PowerShell_profile.ps1" ]] || return 0
+  local profile="$HOME/.config/powershell/Microsoft.PowerShell_profile.ps1"
+  install -d -m 0700 "$(dirname "$profile")"
+  [[ -f "$profile" ]] || : > "$profile"
+  local tmp
+  tmp="$(mktemp "${profile}.XXXXXX")"
+  awk '
+    /^# >>> FLASH OLED Dark Mode >>>$/ { skip=1; next }
+    /^# <<< FLASH OLED Dark Mode <<<$/ { skip=0; next }
+    !skip { print }
+  ' "$profile" > "$tmp"
+  cat "$tmp" > "$profile"
+  rm -f -- "$tmp"
+  cat >> "$profile" <<'POWERSHELL'
+
+# >>> FLASH OLED Dark Mode >>>
+try {
+    if (Get-Module -ListAvailable -Name PSReadLine) {
+        Import-Module PSReadLine -ErrorAction SilentlyContinue
+        Set-PSReadLineOption -Colors @{
+            Command   = 'Cyan'
+            Parameter = 'Gray'
+            String    = 'Yellow'
+            Operator  = 'DarkGray'
+            Variable  = 'Cyan'
+            Number    = 'Green'
+            Type      = 'Green'
+            Member    = 'Cyan'
+            Error     = 'Red'
+        }
+    }
+} catch {
+    # Keep PowerShell usable even when an older PSReadLine lacks a color option.
+}
+function global:prompt {
+    $location = (Get-Location).Path
+    Write-Host "$env:USER " -ForegroundColor Cyan -NoNewline
+    Write-Host $location -ForegroundColor Gray -NoNewline
+    Write-Host " > " -ForegroundColor DarkCyan -NoNewline
+    return " "
+}
+# <<< FLASH OLED Dark Mode <<<
+POWERSHELL
+  chmod 0600 "$profile"
+}
+
 
 apply_gnome_dark_preference() {
   if command -v gsettings >/dev/null 2>&1 && \
@@ -304,14 +533,18 @@ remove_autostart() {
 
 apply_theme() {
   create_backup
+  choose_fonts
   write_gtk3_css
   write_gtk4_css
   write_gtk2_theme
   write_xfce_terminal
+  write_powershell_profile
+  apply_xfce_appearance
   apply_gnome_dark_preference
 
-  info "OLED-dark user theme applied."
-  info "GTK2/3/4 and Xfce Terminal settings are configured for pure-black backgrounds."
+  info "OLED-dark Windows-inspired user theme applied."
+  info "GTK apps, Xfce taskbar, GTK Task Manager, window title font, terminal and optional PowerShell profile are configured."
+  info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
 
@@ -334,6 +567,8 @@ restore_theme() {
       *) die "Invalid backup manifest entry: $state|$relative" ;;
     esac
   done < "$MANIFEST"
+
+  restore_xfconf
 
   if [[ -f "$GNOME_BACKUP" ]] && command -v gsettings >/dev/null 2>&1; then
     local old_value
