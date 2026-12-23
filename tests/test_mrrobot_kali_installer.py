@@ -34,12 +34,15 @@ class MrRobotKaliInstallerTests(unittest.TestCase):
         self.assertNotIn("apt-get remove", self.source)
         self.assertNotIn("apt-get purge", self.source)
 
-    def test_waits_for_apt_locks_without_deleting_or_killing_processes(self):
+    def test_retries_real_apt_lock_failures_without_deleting_or_killing(self):
         self.assertIn("APT_LOCK_TIMEOUT_SECONDS=900", self.source)
-        self.assertIn("wait_for_apt_locks()", self.source)
-        self.assertIn('sudo fuser "$lock"', self.source)
-        self.assertIn('DPkg::Lock::Timeout=${APT_LOCK_TIMEOUT_SECONDS}', self.source)
-        self.assertGreaterEqual(self.source.count("apt_get update"), 2)
+        self.assertIn("APT_LOCK_RETRY_SECONDS=5", self.source)
+        self.assertIn("APT_NATIVE_LOCK_TIMEOUT_SECONDS=60", self.source)
+        self.assertIn("apt_get()", self.source)
+        self.assertIn("tee \"$log_file\"", self.source)
+        self.assertIn("Could not get lock|Unable to acquire .*lock|Waiting for cache lock", self.source)
+        self.assertIn("DPkg::Lock::Timeout=${APT_NATIVE_LOCK_TIMEOUT_SECONDS}", self.source)
+        self.assertIn('ps -p "$holder"', self.source)
         self.assertNotIn("rm -f /var/lib/dpkg/lock", self.source)
         self.assertNotIn("kill -9", self.source)
 
