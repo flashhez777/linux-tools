@@ -25,6 +25,10 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("install_ui", self.launcher)
         self.assertIn("flash-intel-control-center.py", self.launcher)
         self.assertIn("python3 -m", self.launcher)
+        self.assertIn("flash_intel_kernel_backend.py", self.launcher)
+        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp"', self.launcher)
+        self.assertIn("KERNEL_BACKEND_REPO_URL", self.launcher)
+        self.assertIn("$KERNEL_BACKEND_FILE", self.launcher)
 
     def test_installer_creates_desktop_and_app_menu_shortcuts(self):
         for token in ("write_desktop_shortcuts", "xdg-user-dir", "Desktop",
@@ -42,7 +46,7 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("x11-xserver-utils", self.launcher)
 
     def test_igcc_navigation_and_tabs_exist(self):
-        for label in ("Home", "Display", "Video", "System", "Support", "Preferences",
+        for label in ("Home", "Display", "Video", "Performance", "System", "Support", "Preferences",
                       "General", "Color", "Information", "Global Settings"):
             self.assertIn(label, self.ui)
 
@@ -71,6 +75,20 @@ class IntelControlCenterTests(unittest.TestCase):
         for token in ("persist_display_profile", "save-display", "is_wayland_session",
                       "Physical display-mode changes must be made through your Wayland compositor"):
             self.assertIn(token, self.ui)
+
+    def test_performance_page_uses_kernel_telemetry_and_guarded_controls(self):
+        for token in ("build_performance", "collect_snapshot", "freq0",
+                      "write-frequency", "write-backlight", "pkexec",
+                      "intel_gpu_top", "drm-engine-", "thermal sensors",
+                      "i915 frequency telemetry", "telemetry-only"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
+        self.assertIn("flash_intel_kernel_backend", self.ui)
+        self.assertIn("shell=False", self.ui)
+        self.assertIn("subprocess.Popen", self.ui)
+        self.assertNotIn("os.system(", self.ui)
+        self.assertNotIn("shell=True", self.ui)
 
 
 if __name__ == "__main__":
