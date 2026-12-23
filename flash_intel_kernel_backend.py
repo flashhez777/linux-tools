@@ -2,8 +2,9 @@
 """Read Intel DRM/sysfs telemetry and make narrowly-scoped Xe frequency requests.
 
 The module is deliberately read-only by default. It never writes MMIO, MSRs,
-debugfs, module parameters, or undocumented i915 controls. The only write path
-is Xe's documented min_freq/max_freq sysfs API, after validating hardware limits.
+debugfs, module parameters, or undocumented i915 controls. Its only write paths
+are the documented Xe min_freq/max_freq interface and named kernel backlight
+devices, both after validating the exported hardware limits.
 """
 from __future__ import annotations
 
@@ -345,10 +346,36 @@ def apply_backlight(device: str, value: int,
         raise ValueError("The selected kernel backlight device is not available.")
     if value < 0 or value > maximum:
         raise ValueError(f"Brightness must be between 0 and {maximum}.")
-    _write_int(entry / "brightness", int(value))
-    actual = read_int(entry / "brightness")
+    brightness_path = entry / "brightness"
+
+    def restore_previous() -> None:
+        _write_int(brightness_path, current)
+        restored = read_int(brightness_path)
+        if restored != current:
+            raise OSError("The previous panel brightness could not be verified after rollback.")
+
+    try:
+        _write_int(brightness_path, int(value))
+    except OSError as write_error:
+        try:
+            restore_previous()
+        except OSError as rollback_error:
+            raise OSError(
+                f"Panel brightness write failed and rollback also failed: {rollback_error}"
+            ) from write_error
+        raise
+
+    actual = read_int(brightness_path)
     if actual != value:
-        raise OSError("The kernel did not accept the requested panel brightness.")
+        try:
+            restore_previous()
+        except OSError as rollback_error:
+            raise OSError(
+                f"The kernel rejected the requested panel brightness and rollback failed: {rollback_error}"
+            )
+        raise OSError(
+            "The kernel did not accept the requested panel brightness; previous value was restored."
+        )
     return {"brightness": actual, "maximum": maximum}
 
 
