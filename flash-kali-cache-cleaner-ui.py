@@ -30,104 +30,8 @@ WARNING = "#e2b45a"
 BROWSER_PROCESSES = core.BROWSER_PROCESSES
 
 
-PROFILE_OPTIONS = (
-    "Recommended",
-    "Desktop & graphics",
-    "Package-manager caches",
-    "Developer caches",
-    "Browser caches",
-    "All user caches",
-)
+PROFILE_OPTIONS = core.PROFILE_OPTIONS
 PROFILE_CHOICES = PROFILE_OPTIONS + ("Custom selection",)
-
-
-def target_ids_for_profile(profile: str) -> list:
-    """Return only IDs from the fixed user-cache allowlist for a named profile."""
-    if profile == "Recommended":
-        return [item["id"] for item in core.CACHE_TARGETS if item["default"]]
-    if profile == "All user caches":
-        return [item["id"] for item in core.CACHE_TARGETS]
-    if profile not in PROFILE_OPTIONS:
-        raise ValueError(f"Unknown cleanup profile: {profile}")
-    return [
-        item["id"] for item in core.CACHE_TARGETS
-        if item["group"] == profile
-    ]
-
-
-def _safe_report_paths(paths) -> list:
-    """Keep only validated relative allowlist paths in exported reports."""
-    safe = []
-    for value in paths or ():
-        candidate = PurePosixPath(str(value))
-        if (
-            candidate.is_absolute()
-            or not candidate.parts
-            or ".." in candidate.parts
-            or "\\" in str(value)
-        ):
-            continue
-        safe.append(candidate.as_posix())
-    return safe
-
-
-def build_scan_report(
-    scan_results: list,
-    selected_ids,
-    apt_selected: bool = False,
-    apt_size: int = 0,
-    generated_at: str | None = None,
-) -> dict:
-    """Build a privacy-conscious report from known allowlisted scan results."""
-    selected = set(selected_ids or ())
-    definitions = {item["id"]: item for item in core.CACHE_TARGETS}
-    targets = []
-    for item in scan_results:
-        target_id = str(item.get("id", ""))
-        definition = definitions.get(target_id)
-        if definition is None:
-            continue
-        size = max(0, int(item.get("size", 0)))
-        allowed_paths = set(definition["paths"])
-        found_paths = [
-            path for path in _safe_report_paths(item.get("found_paths", ()))
-            if path in allowed_paths
-        ]
-        skipped_paths = [
-            path for path in _safe_report_paths(item.get("skipped_paths", ()))
-            if path in allowed_paths
-        ]
-        targets.append({
-            "id": target_id,
-            "group": definition["group"],
-            "label": definition["label"],
-            "description": definition["description"],
-            "selected": target_id in selected,
-            "size_bytes": size,
-            "size_display": core.format_bytes(size),
-            "found_paths": found_paths,
-            "skipped_paths": skipped_paths,
-        })
-
-    return {
-        "schema_version": 1,
-        "application": "FLASH Cache Cleaner",
-        "generated_at": generated_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "scope": (
-            "Fixed user-cache allowlist only. No system configuration, installed packages, "
-            "browser profiles, personal files, logs, or temporary system directories are included."
-        ),
-        "selected_target_ids": [item["id"] for item in targets if item["selected"]],
-        "targets": targets,
-        "apt": {
-            "selected": bool(apt_selected),
-            "size_bytes": max(0, int(apt_size)) if apt_selected else 0,
-            "scope": (
-                "APT downloaded package archives only; separate Polkit action."
-                if apt_selected else "Not selected."
-            ),
-        },
-    }
 
 
 
@@ -503,7 +407,7 @@ class FlashCacheCleanerApp:
         if self.profile_var.get() == "Custom selection":
             return
         try:
-            selected = set(target_ids_for_profile(self.profile_var.get()))
+            selected = set(core.target_ids_for_profile(self.profile_var.get()))
         except ValueError as exc:
             messagebox.showerror("FLASH Cache Cleaner", str(exc), parent=self.root)
             return
@@ -607,7 +511,7 @@ class FlashCacheCleanerApp:
         if not destination:
             return
 
-        report = build_scan_report(
+        report = core.build_scan_report(
             list(self.scan_data.values()),
             selected_ids=set(self._selected_ids()),
             apt_selected=bool(self.apt_var.get()),
