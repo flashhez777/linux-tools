@@ -468,16 +468,20 @@ def snapshot_settings(force: bool = False) -> dict[str, Any]:
             return json.loads(STATE_FILE.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             pass
+    manager = manager_state()
     state: dict[str, Any] = {
         "policies": {},
-        "manager": manager_state(),
+        "manager": manager,
         "swappiness": read_text(SYSCTL_SWAPPINESS),
     }
-    for policy in policy_dirs():
-        state["policies"][str(policy)] = {
-            "governor": read_text(policy / "scaling_governor"),
-            "epp": read_text(policy / "energy_performance_preference"),
-        }
+    # Snapshot CPUFreq only when FLASH owns that interface. TLP and
+    # power-profiles-daemon remain authoritative when either is active.
+    if manager == "none":
+        for policy in policy_dirs():
+            state["policies"][str(policy)] = {
+                "governor": read_text(policy / "scaling_governor"),
+                "epp": read_text(policy / "energy_performance_preference"),
+            }
     if state["manager"] == "power-profiles":
         command = shutil.which("powerprofilesctl")
         try:
@@ -508,6 +512,8 @@ def restore_settings() -> list[str]:
         original = state.get("power_profile", "")
         if original and run_power_profile(original):
             messages.append(f"Restored power profile: {original}")
+    elif state.get("manager") == "tlp":
+        messages.append("TLP owns CPU policy; FLASH left its governor settings untouched.")
     else:
         for raw_path, values in state.get("policies", {}).items():
             policy = Path(raw_path)
