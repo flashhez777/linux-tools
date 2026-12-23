@@ -68,11 +68,12 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertNotIn("Enable-NetAdapterBinding -Name $adapterName", self.engine)
 
     def test_ipv4_dhcp_configuration_is_idempotent_when_already_enabled(self):
-        self.assertIn("$ipv4Before = Get-NetIPInterface", self.engine)
-        self.assertIn("if ([string]$ipv4Before.Dhcp -ne 'Enabled')", self.engine)
-        self.assertIn("already has IPv4 DHCP enabled", self.engine)
-        self.assertIn("'name=' + $interfaceIndex", self.engine)
-        self.assertNotIn("$netshName = 'name=\"" + "' + $adapterName", self.engine)
+        self.assertIn("Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled", self.engine)
+        self.assertIn("$manualIPv4Addresses = @(", self.engine)
+        self.assertIn("$manualIPv4DefaultRoutes = @(", self.engine)
+        self.assertNotIn("netsh.exe\" @Arguments", self.engine.split("# Return IPv4 to DHCP", 1)[1].split("# IPv6 uses its own DHCPv6", 1)[0])
+        self.assertNotIn("$ipv4Before", self.engine)
+        self.assertNotIn("$netshName", self.engine)
 
     def test_ipv6_dhcpv6_and_router_advertisements_are_enabled(self):
         self.assertIn("-AddressFamily IPv6 -Dhcp Enabled -RouterDiscovery Enabled", self.engine)
