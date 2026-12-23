@@ -96,12 +96,15 @@ def memory_info() -> dict[str, int]:
     }
 
 
-def calculate_parallel_jobs(cpu_threads: int, available_kib: int) -> int:
-    """Conservative compile/compute concurrency based on online CPUs and RAM."""
+def calculate_parallel_jobs(
+    cpu_threads: int, available_kib: int, gpu_pressure: bool = False,
+) -> int:
+    """Conservative concurrency hint based on CPU threads, RAM and VRAM pressure."""
     cpus = max(1, int(cpu_threads))
     # Reserve memory for the desktop and kernel; assume about 1.5 GiB per job.
     ram_jobs = max(1, math.floor((max(0, available_kib) / 1024 / 1024) / 1.5))
-    return max(1, min(cpus, ram_jobs))
+    jobs = max(1, min(cpus, ram_jobs))
+    return max(1, jobs - 1) if gpu_pressure else jobs
 
 
 def temperature_celsius() -> float | None:
@@ -387,11 +390,11 @@ def restore_settings() -> list[str]:
 
 
 def write_limits(cpu_threads: int, available_kib: int, gpu: dict[str, Any]) -> int:
-    jobs = calculate_parallel_jobs(cpu_threads, available_kib)
     # Under high dedicated-VRAM pressure, leave one additional slot free for
     # GPU-heavy applications. This is a conservative scheduling hint only.
-    if gpu.get("pressure"):
-        jobs = max(1, jobs - 1)
+    jobs = calculate_parallel_jobs(
+        cpu_threads, available_kib, bool(gpu.get("pressure"))
+    )
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     total_gib = available_kib / 1024 / 1024
     lines = [
@@ -433,7 +436,7 @@ def collect_status() -> dict[str, Any]:
         "policies": policies,
         "manager": manager_state(),
         "recommended_parallel_jobs": calculate_parallel_jobs(
-            online_cpu_count(), memory["available_kib"]
+            online_cpu_count(), memory["available_kib"], bool(gpu.get("pressure"))
         ),
     }
 
