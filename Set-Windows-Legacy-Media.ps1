@@ -865,8 +865,10 @@ function Install-LegacyDirectXRuntime {
         if ($download.Length -lt 80MB -or $download.Length -gt 120MB) { throw ("Unexpected DirectX package size: {0} bytes." -f $download.Length) }
         $signature = Get-AuthenticodeSignature -FilePath $installerPath
         if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
-            $signer = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { 'unknown' }
-            throw ("Microsoft signature verification failed (status: {0}; signer: {1})." -f $signature.Status, $signer)
+            $signer = 'unknown'
+            if ($signature.SignerCertificate) { $signer = [string]$signature.SignerCertificate.Subject }
+            Write-Host ("[FLASH] Authenticode status: " + [string]$signature.Status + "; signer: " + $signer) -ForegroundColor Red
+            throw 'The downloaded Microsoft installer failed Authenticode validation.'
         }
         $extractArguments = @('/Q', ('/T:"{0}"' -f $extractDirectory))
         $extractProcess = Invoke-CheckedProcess -FilePath $installerPath -ArgumentList $extractArguments -ProcessName 'DirectX June 2010 package extraction' -AllowedExitCodes @(0)
