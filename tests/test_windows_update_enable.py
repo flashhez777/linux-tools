@@ -9,8 +9,8 @@ ENABLE = ROOT / "Enable-Windows-Update-Policies.bat"
 RESTORE = ROOT / "Restore-Windows-Update-Policies.bat"
 README = ROOT / "README.md"
 
-HELPER_COMMIT = "9b1963aca4720f28bec6b31b77af41586eadbbb2"
-HELPER_SHA256 = "b0a323025ac87a4c454dcecf35ea20d804b185d05bfaf79fb6e3ae33783b84f5"
+HELPER_COMMIT = "a6884a23ef6517e1ab3bf0fb74437565aad3a0cd"
+HELPER_SHA256 = "0a52ed45c5ce0ae7dd67d34758ff1bcf10a7e2bc6e773105a1a15129ebe870d4"
 
 
 class WindowsUpdateEnableContractTests(unittest.TestCase):
