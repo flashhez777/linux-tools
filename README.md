@@ -344,3 +344,21 @@ New tools should be documented here only after they exist in the repository and 
 [Repository](https://github.com/flashhez777/linux-tools) · [Issues](https://github.com/flashhez777/linux-tools/issues) · [Actions](https://github.com/flashhez777/linux-tools/actions)
 
 </div>
+
+## FLASH NetHunter PC Bridge
+
+Connect a Termux-based Kali NetHunter Rootless phone to this Kali/Linux PC over USB using ADB and Ed25519 SSH keys. Password-based SSH is disabled.
+
+PC installer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-nethunter-pc-bridge.sh | bash
+```
+
+Phone setup (run in the Termux app after connecting the phone and approving USB debugging):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-nethunter-phone-ssh.sh | bash
+```
+
+Connect from the PC with `nethunter-connect`. See [NETHUNTER-PC-BRIDGE.md](NETHUNTER-PC-BRIDGE.md) for setup, troubleshooting, and security details.
