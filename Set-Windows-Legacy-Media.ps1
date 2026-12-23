@@ -1032,16 +1032,18 @@ try {
     if ($needsPerUserDefaultSelection -and -not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
         if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for this user to select default apps')) {
             try { Start-Process 'ms-settings:defaultapps' -ErrorAction Stop }
-            catch { Add-WarningMessage ('Could not open Windows Default Apps settings: ' + [string]$_.Exception.Message) }
+            catch {
+                Add-WarningMessage 'Could not open Windows Default Apps settings. Review the installer log for details.'
+            }
         }
     }
     if ($script:RestartRequired) {
-        Write-Host '[FLASH] Restart Windows before relying on newly installed media components. Then sign out and back in to apply default associations.' -ForegroundColor Yellow
+        Write-Host 'Restart Windows before relying on newly installed media components. Then sign out and back in to apply default associations.' -ForegroundColor Yellow
     }
 
     Write-Section 'Result'
     if ($script:RestartRequired) {
-        Write-Host '[FLASH] A Windows restart is required to complete one or more installations.' -ForegroundColor Yellow
+        Write-Host 'A Windows restart is required to complete one or more installations.' -ForegroundColor Yellow
     }
     else { Write-Host '[FLASH] No servicing restart was reported.' -ForegroundColor Green }
     Write-Host ('FLASH log saved to: ' + $logPath) -ForegroundColor DarkGray
