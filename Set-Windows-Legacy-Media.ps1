@@ -380,7 +380,7 @@ function Enable-OptionalWindowsFeature {
             Add-Failure ("The supplied .NET Framework 3.5 source folder does not exist: {0}" -f $SourcePath)
             return $false
         }
-        $arguments += ('/Source:"{0}"' -f $SourcePath)
+        $arguments += ('/Source:' + [string][char]34 + $SourcePath + [string][char]34)
         $arguments += '/LimitAccess'
     }
 
@@ -877,7 +877,8 @@ function Install-LegacyDirectXRuntime {
             Write-Host ("[FLASH] Authenticode status: " + [string]$signature.Status + "; signer: " + $signer) -ForegroundColor Red
             throw 'The downloaded Microsoft installer failed Authenticode validation.'
         }
-        $extractArguments = @('/Q', ('/T:"{0}"' -f $extractDirectory))
+        $quotedExtractDirectory = [string][char]34 + $extractDirectory + [string][char]34
+        $extractArguments = @('/Q', ('/T:' + $quotedExtractDirectory))
         $extractProcess = Invoke-CheckedProcess -FilePath $installerPath -ArgumentList $extractArguments -ProcessName 'DirectX June 2010 package extraction' -AllowedExitCodes @(0)
         if ($null -eq $extractProcess) { return $false }
         $dxSetup = Get-ChildItem -LiteralPath $extractDirectory -Filter 'DXSETUP.exe' -File -Recurse -ErrorAction Stop | Select-Object -First 1
