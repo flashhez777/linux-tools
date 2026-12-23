@@ -352,12 +352,13 @@ class CacheCleanerInstallerTests(unittest.TestCase):
     def test_readme_documents_ui_install_and_cache_categories(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(
-            "curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-3' | bash",
+            "curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-4' | bash",
             readme,
         )
         self.assertIn("FLASH Cache Cleaner Desktop", readme)
         self.assertIn("Browser caches", readme)
         self.assertIn("Maintenance suite", readme)
+        self.assertIn("Analyze now scans only the categories you selected", readme)
 
 
 if __name__ == "__main__":
