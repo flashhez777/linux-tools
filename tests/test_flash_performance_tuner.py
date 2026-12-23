@@ -76,6 +76,9 @@ class AdaptivePolicyTests(unittest.TestCase):
         self.assertEqual(MODULE.calculate_parallel_jobs(8, 8 * 1024 * 1024), 5)
         self.assertEqual(MODULE.calculate_parallel_jobs(16, 512 * 1024), 1)
         self.assertEqual(MODULE.calculate_parallel_jobs(2, 64 * 1024 * 1024), 2)
+        self.assertEqual(
+            MODULE.calculate_parallel_jobs(8, 8 * 1024 * 1024, True), 4
+        )
 
 
 if __name__ == "__main__":
