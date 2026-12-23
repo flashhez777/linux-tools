@@ -61,6 +61,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("/get-capabilityinfo", self.lowered)
         self.assertIn("/add-capability", self.lowered)
         self.assertIn("install pending", self.lowered)
+        self.assertIn("no guessed capability name will be sent to dism", self.lowered)
 
     def test_never_guesses_an_unlisted_capability_identity(self):
         start = self.lowered.index("\n:discovercapability")
@@ -74,7 +75,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("ms-settings:optionalfeatures", self.lowered)
         self.assertIn("media feature pack", self.lowered)
         self.assertIn("windows 10 1909 and later", self.lowered)
-        self.assertIn("wmp registration will be deferred", self.lowered)
+        self.assertIn("windows media player registration will be retried after restart", self.lowered)
         self.assertIn("if \"!media_pack_ready!\"==\"0\"", self.lowered)
         prompt_start = self.lowered.index("\n:promptformediafeaturepack")
         prompt_end = self.lowered.index("\n:installwmpcapability", prompt_start)
@@ -178,6 +179,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("--netfx-source", section)
         self.assertIn("CurrentBuildNumber", section)
         self.assertIn("falls back to", section)
+        self.assertIn("does not guess a capability identity", section.lower())
+        self.assertIn("optional features interface", section.lower())
         self.assertIn("BuildLabEx", section)
         self.assertIn("cmd.exe ver", section.lower())
         self.assertNotIn("Set-Windows-Legacy-Media.ps1", section)
