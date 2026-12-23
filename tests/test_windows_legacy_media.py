@@ -136,7 +136,7 @@ class WindowsLegacyMediaTests(unittest.TestCase):
         self.assertIn("FeatureName 'DirectPlay'", self.script)
 
     def test_uses_windows_media_player_capability_fallback(self):
-        self.assertNotIn("NamePattern 'Media.WindowsMediaPlayer*'", self.script)
+        self.assertIn("NamePattern 'Media.WindowsMediaPlayer*'", self.script)
 
     def test_uses_inbox_dism_for_optional_features_without_dism_powershell_module(self):
         lowered = self.script.lower()
