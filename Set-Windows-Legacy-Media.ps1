@@ -13,7 +13,7 @@
   It does not write protected per-user UserChoice registry data or manufacture hashes.
 #>
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
-param([switch]$SkipLegacyDirectX, [switch]$SkipDefaultAppsSettings)
+param([switch]$SkipLegacyDirectX, [switch]$SkipDefaultAppsSettings, [string]$NetFx3SourcePath)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -22,6 +22,8 @@ $script:RestartRequired = $false
 $script:Failures = New-Object 'System.Collections.Generic.List[string]'
 $script:Warnings = New-Object 'System.Collections.Generic.List[string]'
 $script:TranscriptStarted = $false
+$script:PhotoViewerRegistryScope = $null
+$script:MediaPlayerRegistryScope = $null
 
 function Add-Failure {
     param([Parameter(Mandatory = $true)][string]$Message)
@@ -68,11 +70,13 @@ function Invoke-CheckedProcess {
         [int[]]$AllowedExitCodes = @(0),
         [int[]]$RestartExitCodes = @(),
         [switch]$NoNewWindow,
-        [switch]$RunAsAdministrator
+        [switch]$RunAsAdministrator,
+        [switch]$NonFatal
     )
 
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) {
-        Add-Failure ("Could not start process '{0}': executable was not found at '{1}'." -f $ProcessName, $FilePath)
+        $message = ("Could not start process '{0}': executable was not found at '{1}'." -f $ProcessName, $FilePath)
+        if ($NonFatal) { Add-WarningMessage $message } else { Add-Failure $message }
         return $null
     }
 
@@ -92,12 +96,14 @@ function Invoke-CheckedProcess {
         Write-Host ("[FLASH] Starting process: {0}" -f $ProcessName) -ForegroundColor DarkGray
         $process = Start-Process @startParameters
         if ($null -eq $process) {
-            Add-Failure ("Process '{0}' did not return a process result." -f $ProcessName)
+            $message = ("Process '{0}' did not return a process result." -f $ProcessName)
+            if ($NonFatal) { Add-WarningMessage $message } else { Add-Failure $message }
             return $null
         }
     }
     catch {
-        Add-Failure ("Could not start process or wait for process '{0}' (executable: '{1}'): {2}" -f $ProcessName, $FilePath, $_.Exception.Message)
+        $message = ("Could not start process or wait for process '{0}' (executable: '{1}'): {2}" -f $ProcessName, $FilePath, $_.Exception.Message)
+        if ($NonFatal) { Add-WarningMessage $message } else { Add-Failure $message }
         return $null
     }
 
@@ -108,12 +114,104 @@ function Invoke-CheckedProcess {
         return $process
     }
     if ($AllowedExitCodes -notcontains $exitCode) {
-        Add-Failure ("Process '{0}' exited with code {1}. Executable: '{2}'. Arguments: {3}" -f $ProcessName, $exitCode, $FilePath, ($ArgumentList -join ' '))
+        $message = ("Process '{0}' exited with code {1}. Executable: '{2}'. Arguments: {3}" -f $ProcessName, $exitCode, $FilePath, ($ArgumentList -join ' '))
+        if ($NonFatal) { Add-WarningMessage $message } else { Add-Failure $message }
         return $null
     }
 
     Write-Host ("[FLASH] Process '{0}' completed successfully (exit code {1})." -f $ProcessName, $exitCode) -ForegroundColor Green
     return $process
+}
+function Get-DismExecutablePath {
+    $dismExecutable = Join-Path $env:WINDIR 'System32\dism.exe'
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        $sysnativeDism = Join-Path $env:WINDIR 'Sysnative\dism.exe'
+        if (Test-Path -LiteralPath $sysnativeDism) { $dismExecutable = $sysnativeDism }
+    }
+    if (-not (Test-Path -LiteralPath $dismExecutable -PathType Leaf)) {
+        throw ("The inbox DISM executable was not found: {0}" -f $dismExecutable)
+    }
+    return $dismExecutable
+}
+function Invoke-DismCommand {
+    param(
+        [Parameter(Mandatory = $true)][string[]]$ArgumentList,
+        [Parameter(Mandatory = $true)][string]$ProcessName,
+        [int[]]$AllowedExitCodes = @(0),
+        [int[]]$RestartExitCodes = @(),
+        [switch]$NonFatal
+    )
+    $dismExecutable = Get-DismExecutablePath
+    $tempPrefix = Join-Path $env:TEMP ("FLASH-DISM-{0}-{1}" -f $PID, [Guid]::NewGuid().ToString('N'))
+    $stdoutPath = $tempPrefix + '.stdout.log'
+    $stderrPath = $tempPrefix + '.stderr.log'
+    try {
+        $process = Invoke-CheckedProcess -FilePath $dismExecutable -ArgumentList $ArgumentList -ProcessName $ProcessName -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -AllowedExitCodes $AllowedExitCodes -RestartExitCodes $RestartExitCodes -NonFatal:$NonFatal
+        $outputLines = @()
+        if (Test-Path -LiteralPath $stdoutPath) { $outputLines += @(Get-Content -LiteralPath $stdoutPath -ErrorAction SilentlyContinue) }
+        if (Test-Path -LiteralPath $stderrPath) { $outputLines += @(Get-Content -LiteralPath $stderrPath -ErrorAction SilentlyContinue) }
+        foreach ($line in $outputLines) {
+            if (-not [string]::IsNullOrWhiteSpace([string]$line)) { Write-Host ("[DISM] {0}" -f $line) -ForegroundColor DarkGray }
+        }
+        return [pscustomobject]@{
+            Succeeded = ($null -ne $process)
+            ExitCode = if ($null -ne $process) { [int]$process.ExitCode } else { -1 }
+            Output = @($outputLines)
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+    }
+}
+function Get-DismOptionalFeatureState {
+    param([Parameter(Mandatory = $true)][string]$FeatureName)
+    $result = Invoke-DismCommand -ArgumentList @('/Online', '/English', '/Get-FeatureInfo', ("/FeatureName:{0}" -f $FeatureName)) -ProcessName ("DISM query optional feature: {0}" -f $FeatureName) -NonFatal
+    if (-not $result.Succeeded) { return $null }
+    $stateLine = $result.Output | Where-Object { $_ -match '^\s*State\s*:\s*(?<State>.+?)\s*$' } | Select-Object -First 1
+    if (-not $stateLine -or $stateLine -notmatch '^\s*State\s*:\s*(?<State>.+?)\s*$') {
+        Add-WarningMessage ("DISM did not return a feature state for '{0}'." -f $FeatureName)
+        return $null
+    }
+    $state = ([string]$Matches.State -replace '\s+', ' ').Trim()
+    switch -Regex ($state) {
+        '^Enable Pending$' { return 'EnablePending' }
+        '^Disable Pending$' { return 'DisablePending' }
+        '^Enabled$' { return 'Enabled' }
+        '^Disabled$' { return 'Disabled' }
+        '^Disabled with Payload Removed$' { return 'DisabledWithPayloadRemoved' }
+        default { return $state }
+    }
+}
+function Get-OnlineWindowsCapabilities {
+    $result = Invoke-DismCommand -ArgumentList @('/Online', '/English', '/Get-Capabilities', '/Format:Table') -ProcessName 'DISM enumerate Windows capabilities' -NonFatal
+    if (-not $result.Succeeded) { return @() }
+    $capabilities = @()
+    foreach ($line in $result.Output) {
+        if ([string]$line -match '^\s*(?<Identity>[A-Za-z0-9._~+\-]+)\s*\|\s*(?<State>[^|]+?)\s*$') {
+            $identity = [string]$Matches.Identity
+            $state = ([string]$Matches.State -replace '\s+', ' ').Trim()
+            switch -Regex ($state) {
+                '^Not Present$' { $state = 'NotPresent'; break }
+                '^Install Pending$' { $state = 'InstallPending'; break }
+                '^Uninstall Pending$' { $state = 'UninstallPending'; break }
+            }
+            $capabilities += [pscustomobject]@{ Name = $identity; State = $state }
+        }
+    }
+    if ($capabilities.Count -eq 0) {
+        Add-WarningMessage 'DISM returned no parseable capability rows. Optional capability-based media installation may not be available on this image.'
+    }
+    return @($capabilities)
+}
+function Test-IsRegistryAccessDenied {
+    param([Parameter(Mandatory = $true)][System.Management.Automation.ErrorRecord]$ErrorRecord)
+    $exception = $ErrorRecord.Exception
+    while ($null -ne $exception) {
+        if ($exception -is [System.Security.SecurityException] -or $exception -is [System.UnauthorizedAccessException]) { return $true }
+        if ($exception.Message -match '(?i)access is denied|access denied|requested registry access is not allowed|unauthorized') { return $true }
+        $exception = $exception.InnerException
+    }
+    return $false
 }
 function Start-ElevatedRelaunch {
     if ($WhatIfPreference) {
