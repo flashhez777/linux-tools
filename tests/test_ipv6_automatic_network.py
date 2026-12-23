@@ -50,6 +50,7 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("$manualIPv4DefaultRoutes = @(", self.engine)
         self.assertIn("[string]$_.Protocol -eq 'NetMgmt'", self.engine)
         self.assertIn("Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled", self.engine)
+        self.assertIn("127\\.", self.engine)
 
     def test_static_ipv4_and_ipv6_cleanup_covers_both_policy_stores(self):
         self.assertIn("foreach ($policyStore in @('ActiveStore', 'PersistentStore'))", self.engine)
