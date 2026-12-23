@@ -308,6 +308,44 @@ def collect_temperatures(hwmon_root: Path = HWMON_ROOT) -> list[dict[str, Any]]:
 
 
 
+
+def collect_power(hwmon_root: Path = HWMON_ROOT) -> list[dict[str, Any]]:
+    """Read GPU hwmon power/energy channels where the driver exports them."""
+    readings: list[dict[str, Any]] = []
+    try:
+        hwmons = sorted(hwmon_root.glob("hwmon*"))
+    except OSError:
+        return readings
+    for hwmon in hwmons:
+        name = read_text(hwmon / "name").lower()
+        if name not in {"i915", "xe", "intel_gpu", "gpu"} and "gpu" not in name:
+            continue
+        for input_path in sorted(hwmon.glob("power*_input")):
+            value = read_int(input_path)
+            if value is None:
+                continue
+            label = read_text(
+                hwmon / input_path.name.replace("_input", "_label"),
+                input_path.name.removesuffix("_input"),
+            )
+            readings.append({
+                "name": name, "label": label,
+                "watts": round(value / 1_000_000.0, 3),
+            })
+        for input_path in sorted(hwmon.glob("energy*_input")):
+            value = read_int(input_path)
+            if value is None:
+                continue
+            label = read_text(
+                hwmon / input_path.name.replace("_input", "_label"),
+                input_path.name.removesuffix("_input"),
+            )
+            readings.append({
+                "name": name, "label": label,
+                "joules": round(value / 1_000_000.0, 3),
+            })
+    return readings
+
 def collect_backlights(backlight_root: Path = Path("/sys/class/backlight")) -> list[dict[str, Any]]:
     """Read kernel backlight devices; this is physical panel brightness, not gamma."""
     devices: list[dict[str, Any]] = []
@@ -405,6 +443,7 @@ def collect_snapshot(
         "kernel": os.uname().release,
         "devices": devices,
         "temperatures": collect_temperatures(hwmon_root),
+        "power": collect_power(hwmon_root),
         "backlights": collect_backlights(),
         "clients": collect_clients(proc_root, driver, pci_address),
         "tools": {
