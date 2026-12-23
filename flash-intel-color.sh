@@ -14,6 +14,9 @@ INSTALLED_SCRIPT="$BIN_DIR/${APP}.sh"
 AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/${APP}.desktop"
 AUTOSTART_WRAPPER="$BIN_DIR/${APP}-autostart"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/$APP"
+UI_FILE="$DATA_DIR/flash-intel-control-center.py"
+UI_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-control-center.py"
 
 BRIGHTNESS=0
 CONTRAST=100
@@ -34,7 +37,8 @@ usage() {
 FLASH Intel Color Tuner — Linux Intel UHD / i915 / xe
 
 Commands:
-  install                         Install helper and enable login persistence
+  install                         Install helper, desktop UI and login persistence
+  ui                              Open the IGCC-inspired desktop control center
   status [--backend auto|x11|kms]
   apply  [--backend auto|x11|kms]  Apply saved settings
   set    [options]                Change settings, apply them, and save on success
@@ -50,6 +54,7 @@ Set options:
   --red 0..200                    Red gain percent (default 100)
   --green 0..200                  Green gain percent (default 100)
   --blue 0..200                   Blue gain percent (default 100)
+  ui                              Open the graphical color and display controls
   --backend auto|x11|kms          Backend (default auto)
 
 Examples:
@@ -81,21 +86,65 @@ wait_for_package_manager() {
 }
 
 install_dependencies() {
-  if pkg-config --exists xrandr x11 libdrm 2>/dev/null && command -v cc >/dev/null 2>&1; then
+  if pkg-config --exists xrandr x11 libdrm 2>/dev/null &&
+     command -v cc >/dev/null 2>&1 &&
+     command -v xrandr >/dev/null 2>&1 &&
+     command -v curl >/dev/null 2>&1 &&
+     python3 -c 'import tkinter' >/dev/null 2>&1; then
     return
   fi
-  command -v apt-get >/dev/null 2>&1 || die "Missing build dependencies. Install build-essential, pkg-config, libx11-dev, libxrandr-dev and libdrm-dev for your distribution."
+  command -v apt-get >/dev/null 2>&1 || die "Missing dependencies. Install build-essential, pkg-config, libx11-dev, libxrandr-dev, libdrm-dev, python3-tk, x11-xserver-utils and curl for your distribution."
   wait_for_package_manager
   local -a apt_cmd=(apt-get)
   if (( EUID != 0 )); then
     command -v sudo >/dev/null 2>&1 || die "sudo is required to install build dependencies."
     apt_cmd=(sudo apt-get)
   fi
-  info "Installing compiler and Xlib/XRandR/libdrm development headers..."
+  info "Installing compiler, Xlib/XRandR/libdrm headers and desktop UI dependencies..."
   "${apt_cmd[@]}" update
   wait_for_package_manager
-  "${apt_cmd[@]}" install -y --no-install-recommends build-essential pkg-config libx11-dev libxrandr-dev libdrm-dev
+  "${apt_cmd[@]}" install -y --no-install-recommends build-essential pkg-config libx11-dev libxrandr-dev libdrm-dev python3 python3-tk x11-xserver-utils curl ca-certificates
   pkg-config --exists xrandr x11 libdrm || die "Development packages were installed, but pkg-config cannot locate xrandr/x11/libdrm."
+  command -v xrandr >/dev/null 2>&1 || die "xrandr is still unavailable after installing x11-xserver-utils."
+  python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is unavailable after installing python3-tk."
+}
+
+
+fetch_file() {
+  curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
+    --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
+    "$1" --output "$2"
+}
+
+install_ui() {
+  command -v python3 >/dev/null 2>&1 || die "Python 3 is required for the desktop UI."
+  python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is missing. Run '$0 install' to install python3-tk."
+  mkdir -p "$DATA_DIR"
+  local tmp
+  tmp="$(mktemp "$DATA_DIR/.control-center.XXXXXX.py")"
+  if ! fetch_file "$UI_REPO_URL" "$tmp"; then
+    rm -f -- "$tmp"
+    die "Could not download the FLASH Control Center UI from the linux-tools repository."
+  fi
+  if ! python3 -m py_compile "$tmp"; then
+    rm -f -- "$tmp"
+    rm -rf -- "$DATA_DIR/__pycache__"
+    die "The downloaded Control Center UI failed Python syntax validation."
+  fi
+  rm -rf -- "$DATA_DIR/__pycache__"
+  install -m 0755 "$tmp" "$UI_FILE"
+  rm -f -- "$tmp"
+  info "Desktop UI installed: $UI_FILE"
+}
+
+install_launcher_copy() {
+  if [[ -f "$0" && "$0" != "$INSTALLED_SCRIPT" ]]; then
+    install -m 0755 "$(readlink -f -- "$0")" "$INSTALLED_SCRIPT"
+  elif [[ "$0" == "$INSTALLED_SCRIPT" ]]; then
+    chmod 0755 "$INSTALLED_SCRIPT"
+  else
+    warn "Could not copy the running script. Save it as $INSTALLED_SCRIPT to enable the graphical UI and login persistence."
+  fi
 }
 
 write_helper_source() {
@@ -571,16 +620,20 @@ main() {
 
     install)
       build_helper
+      install_ui
       if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
-      if [[ -f "$0" && "$0" != "$INSTALLED_SCRIPT" ]]; then
-        install -m 0755 "$(readlink -f "$0")" "$INSTALLED_SCRIPT"
-      elif [[ "$0" == "$INSTALLED_SCRIPT" ]]; then
-        chmod 0755 "$INSTALLED_SCRIPT"
-      else
-        warn "Could not copy the running script. Copy this file to $INSTALLED_SCRIPT manually to enable login persistence."
-      fi
+      install_launcher_copy
       if [[ -f "$INSTALLED_SCRIPT" ]]; then write_autostart; fi
-      info "Installation complete. Run: $INSTALLED_SCRIPT set --brightness 4 --contrast 108"
+      info "Installation complete. Run: $INSTALLED_SCRIPT ui"
+      ;;
+
+    ui)
+      install_dependencies
+      ensure_helper
+      install_ui
+      install_launcher_copy
+      [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed launcher is missing. Run this script from a saved .sh file, then retry."
+      exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"
       ;;
 
     status)
@@ -637,8 +690,8 @@ main() {
       ;;
 
     uninstall)
-      rm -f "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT"
-      info "Removed helper and autostart. Saved settings remain at $CONFIG_FILE."
+      rm -f "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE"
+      info "Removed helper, desktop UI and autostart. Saved settings remain at $CONFIG_FILE."
       ;;
 
     *)
