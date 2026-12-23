@@ -923,7 +923,7 @@ try {
     $script:TranscriptStarted = $true
 }
 catch {
-    Add-Failure ("Could not initialize installer logging: {0}" -f $_.Exception.Message)
+    Add-Failure ('Could not initialize installer logging: ' + [string]$_.Exception.Message)
     Wait-ForFailureAcknowledgement
     exit 1
 }
