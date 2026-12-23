@@ -141,27 +141,31 @@ function Set-AdapterAutomaticNetworkConfiguration {
     # enabled while a static secondary address or route is still configured.
     Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled -ErrorAction Stop
 
-    $manualIPv4Addresses = @(
-        Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-            Where-Object {
-                [string]$_.PrefixOrigin -eq 'Manual' -and
-                $_.IPAddress -notmatch '^(?i)127\.'
-            }
-    )
+    # Remove static addresses and default routes from both the live and
+    # persistent stores so they cannot reappear after a restart.
+    foreach ($policyStore in @('ActiveStore', 'PersistentStore')) {
+        $manualIPv4Addresses = @(
+            Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -PolicyStore $policyStore -ErrorAction SilentlyContinue |
+                Where-Object {
+                    [string]$_.PrefixOrigin -eq 'Manual' -and
+                    $_.IPAddress -notmatch '^(?i)127\.'
+                }
+        )
 
-    foreach ($address in $manualIPv4Addresses) {
-        Remove-NetIPAddress -InterfaceIndex $interfaceIndex -IPAddress $address.IPAddress -Confirm:$false -ErrorAction Stop
-        Write-Log "Removed manually configured IPv4 address $($address.IPAddress)/$($address.PrefixLength) from '$adapterName'."
-    }
+        foreach ($address in $manualIPv4Addresses) {
+            Remove-NetIPAddress -InterfaceIndex $interfaceIndex -IPAddress $address.IPAddress -PolicyStore $policyStore -Confirm:$false -ErrorAction Stop
+            Write-Log "Removed manually configured IPv4 address $($address.IPAddress)/$($address.PrefixLength) from '$adapterName' ($policyStore)."
+        }
 
-    $manualIPv4DefaultRoutes = @(
-        Get-NetRoute -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
-            Where-Object { [string]$_.Protocol -eq 'NetMgmt' }
-    )
+        $manualIPv4DefaultRoutes = @(
+            Get-NetRoute -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -PolicyStore $policyStore -ErrorAction SilentlyContinue |
+                Where-Object { [string]$_.Protocol -eq 'NetMgmt' }
+        )
 
-    foreach ($route in $manualIPv4DefaultRoutes) {
-        Remove-NetRoute -InterfaceIndex $interfaceIndex -DestinationPrefix '0.0.0.0/0' -NextHop $route.NextHop -Confirm:$false -ErrorAction Stop
-        Write-Log "Removed manually configured IPv4 default route via $($route.NextHop) from '$adapterName'."
+        foreach ($route in $manualIPv4DefaultRoutes) {
+            Remove-NetRoute -InterfaceIndex $interfaceIndex -DestinationPrefix '0.0.0.0/0' -NextHop $route.NextHop -PolicyStore $policyStore -Confirm:$false -ErrorAction Stop
+            Write-Log "Removed manually configured IPv4 default route via $($route.NextHop) from '$adapterName' ($policyStore)."
+        }
     }
 
     $ipv4 = Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -ErrorAction Stop
@@ -195,32 +199,33 @@ function Set-AdapterAutomaticNetworkConfiguration {
         Write-Log "This Windows build does not expose RA-based DNS configuration; DHCPv6-provided DNS remains enabled on '$adapterName'." 'WARN'
     }
 
-    # Remove manually pinned global IPv6 addresses so the router can supply
-    # an address/prefix through SLAAC or DHCPv6. Keep IPv6 link-local addresses.
-    $manualIPv6Addresses = @(
-        Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -ErrorAction SilentlyContinue |
-            Where-Object {
-                [string]$_.PrefixOrigin -eq 'Manual' -and
-                $_.IPAddress -ne '::1' -and
-                $_.IPAddress -notmatch '^(?i)fe80:'
-            }
-    )
+    # Remove manually pinned global IPv6 addresses and manually managed
+    # default routes from both stores. Preserve link-local addresses and
+    # router-advertised/DHCP routes.
+    foreach ($policyStore in @('ActiveStore', 'PersistentStore')) {
+        $manualIPv6Addresses = @(
+            Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -PolicyStore $policyStore -ErrorAction SilentlyContinue |
+                Where-Object {
+                    [string]$_.PrefixOrigin -eq 'Manual' -and
+                    $_.IPAddress -ne '::1' -and
+                    $_.IPAddress -notmatch '^(?i)fe80:'
+                }
+        )
 
-    foreach ($address in $manualIPv6Addresses) {
-        Remove-NetIPAddress -InterfaceIndex $interfaceIndex -IPAddress $address.IPAddress -Confirm:$false -ErrorAction Stop
-        Write-Log "Removed manually configured IPv6 address $($address.IPAddress)/$($address.PrefixLength) from '$adapterName'."
-    }
+        foreach ($address in $manualIPv6Addresses) {
+            Remove-NetIPAddress -InterfaceIndex $interfaceIndex -IPAddress $address.IPAddress -PolicyStore $policyStore -Confirm:$false -ErrorAction Stop
+            Write-Log "Removed manually configured IPv6 address $($address.IPAddress)/$($address.PrefixLength) from '$adapterName' ($policyStore)."
+        }
 
-    # Remove only manually managed IPv6 default routes. Router-advertised and
-    # DHCP-managed routes are retained and can be learned again automatically.
-    $manualIPv6DefaultRoutes = @(
-        Get-NetRoute -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -DestinationPrefix '::/0' -ErrorAction SilentlyContinue |
-            Where-Object { [string]$_.Protocol -eq 'NetMgmt' }
-    )
+        $manualIPv6DefaultRoutes = @(
+            Get-NetRoute -InterfaceIndex $interfaceIndex -AddressFamily IPv6 -DestinationPrefix '::/0' -PolicyStore $policyStore -ErrorAction SilentlyContinue |
+                Where-Object { [string]$_.Protocol -eq 'NetMgmt' }
+        )
 
-    foreach ($route in $manualIPv6DefaultRoutes) {
-        Remove-NetRoute -InterfaceIndex $interfaceIndex -DestinationPrefix '::/0' -NextHop $route.NextHop -Confirm:$false -ErrorAction Stop
-        Write-Log "Removed manually configured IPv6 default route via $($route.NextHop) from '$adapterName'."
+        foreach ($route in $manualIPv6DefaultRoutes) {
+            Remove-NetRoute -InterfaceIndex $interfaceIndex -DestinationPrefix '::/0' -NextHop $route.NextHop -PolicyStore $policyStore -Confirm:$false -ErrorAction Stop
+            Write-Log "Removed manually configured IPv6 default route via $($route.NextHop) from '$adapterName' ($policyStore)."
+        }
     }
 
     # Reset both address-family DNS lists to the servers supplied by DHCP/RA.
