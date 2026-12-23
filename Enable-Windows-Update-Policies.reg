@@ -1,18 +1,26 @@
 Windows Registry Editor Version 5.00
 
-; FLASH Windows Update enablement policy.
-; Intended for Windows 10 and Windows 11 client editions.
+; FLASH Windows Update + Windows Insider preview enablement policy.
+; Intended for public Windows Update on Windows 10/11 and the default
+; Experimental Insider policy on eligible Windows 11 editions.
 ;
 ; This configures the public Windows Update baseline for quality, feature,
 ; driver and other updates; enables Microsoft Update and supported optional
-; updates; and removes update deferrals and target-release pins.
+; updates; removes update deferrals and target-release pins; and requests the
+; Experimental Windows Insider preview channel on supported Windows 11 PCs.
 ;
-; This REG file deliberately does not enroll Insider preview channels.
-; Use Enable-Windows-Update-Policies.bat to select Experimental, Beta,
-; Release Preview or Public through the backed-up PowerShell engine.
+; Registry policy is NOT Windows Insider account registration. The user must
+; register with Microsoft, link the eligible account in Settings > Windows
+; Update > Windows Insider Program, and accept the program agreements.
+; A .reg file cannot authenticate an account or accept terms.
+;
+; Prefer Enable-Windows-Update-Policies.bat: it backs up state, checks for
+; managed-device policies, selects the requested channel, and opens Insider
+; settings on supported Windows 11 builds. Windows 10 remains on public
+; servicing through the BAT/PowerShell engine.
 ;
 ; Directly importing this file bypasses the helper's managed-device check
-; and registry backup. Prefer Enable-Windows-Update-Policies.bat.
+; and registry backup.
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate]
 "DoNotConnectToWindowsUpdateInternetLocations"=dword:00000000
@@ -22,9 +30,9 @@ Windows Registry Editor Version 5.00
 "AllowTemporaryEnterpriseFeatureControl"=dword:00000001
 "SetDisableUXWUAccess"=dword:00000000
 "SetDisablePauseUXAccess"=dword:00000000
-"ManagePreviewBuilds"=dword:00000000
-"ManagePreviewBuildsPolicyValue"=-
-"BranchReadinessLevel"=-
+"ManagePreviewBuilds"=dword:00000002
+"ManagePreviewBuildsPolicyValue"=dword:00000002
+"BranchReadinessLevel"=dword:00000002
 "SetPolicyDrivenUpdateSourceForQualityUpdates"=dword:00000000
 "SetPolicyDrivenUpdateSourceForFeatureUpdates"=dword:00000000
 "SetPolicyDrivenUpdateSourceForDriverUpdates"=dword:00000000
@@ -55,7 +63,7 @@ Windows Registry Editor Version 5.00
 "AllowMUUpdateService"=dword:00000001
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DataCollection]
-"AllowTelemetry"=-
+"AllowTelemetry"=dword:00000003
 
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\WindowsStore]
 "AutoDownload"=dword:00000004
