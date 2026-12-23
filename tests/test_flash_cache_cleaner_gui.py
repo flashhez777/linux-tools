@@ -216,6 +216,35 @@ class CacheCleanerInstallerTests(unittest.TestCase):
                 self.assertIn(download, installer)
                 self.assertIn(identity_check, installer)
 
+    def test_installer_uses_canonical_module_names_for_every_stage(self):
+        installer = (ROOT / "flash-kali-cache-cleaner-ui.sh").read_text(encoding="utf-8")
+        modules = {
+            "GUI_MODULE": "flash-kali-cache-cleaner-ui.py",
+            "CORE_MODULE": "flash_kali_cache_cleaner_core.py",
+            "MAINTENANCE_MODULE": "flash_kali_maintenance.py",
+        }
+        for variable, filename in modules.items():
+            with self.subTest(module=variable):
+                self.assertIn(f'readonly {variable}="{filename}"', installer)
+                self.assertIn(
+                    f'fetch "${variable}" "$temp_dir/${variable}"', installer
+                )
+                self.assertIn(
+                    f'install -m 0644 "$temp_dir/${variable}" "$APP_DIR/${variable}"',
+                    installer,
+                )
+
+        self.assertIn('verify_identity "$temp_dir/$CORE_MODULE"', installer)
+        self.assertNotIn("flash_kali-cache-cleaner_core.py", installer)
+        self.assertNotIn("flash-kali-cache-cleaner_core.py", installer)
+
+    def test_installer_reports_its_build_and_requests_fresh_module_downloads(self):
+        installer = (ROOT / "flash-kali-cache-cleaner-ui.sh").read_text(encoding="utf-8")
+        self.assertIn("INSTALLER_VERSION=", installer)
+        self.assertIn('log "Installer version: $INSTALLER_VERSION"', installer)
+        self.assertIn("-H 'Cache-Control: no-cache'", installer)
+        self.assertIn("-H 'Pragma: no-cache'", installer)
+
     def test_installer_creates_menu_and_desktop_shortcuts_and_downloads_over_https(self):
         installer = (ROOT / "flash-kali-cache-cleaner-ui.sh").read_text(encoding="utf-8")
         self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main/", installer)
