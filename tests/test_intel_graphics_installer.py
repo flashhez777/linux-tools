@@ -64,6 +64,11 @@ class IntelGraphicsInstallerTests(unittest.TestCase):
         self.assertNotIn("systemctl restart display-manager", self.source)
         self.assertIn("does not unload or reload graphics modules", self.source)
 
+    def test_gpu_count_guards_use_valid_bash_arithmetic(self):
+        self.assertIn('if ((${#INTEL_GPU_PATHS[@]} == 0)); then', self.source)
+        self.assertIn('((${#INTEL_GPU_PATHS[@]} > 0)) ||', self.source)
+        self.assertNotIn('"${#INTEL_GPU_PATHS[@]}"', self.source)
+
     def test_no_automatic_reboot(self):
         self.assertIn("No automatic reboot will be performed", self.source)
 
