@@ -64,7 +64,7 @@ class GamingBackendTests(unittest.TestCase):
             argv, env = gaming.build_launch_spec(profile, {"PATH": "/usr/bin"}, mangohud_path=str(mangohud))
         self.assertEqual(argv, [str(mangohud), str(executable)])
         self.assertEqual(env["MANGOHUD"], "1")
-        self.assertEqual(env["MANGOHUD_CONFIG"], "fps_limit=60")
+        self.assertEqual(env["MANGOHUD_CONFIG"], "fps_limit=60,cpu_stats,fps,frame_timing,gpu_stats")
 
     def test_requested_mangohud_without_installed_binary_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -121,7 +121,7 @@ class GamingBackendTests(unittest.TestCase):
                 "mesa_glthread": "false", "MESA_SHADER_CACHE_MAX_SIZE": "512M",
             })
         self.assertEqual(argv, [str(executable)])
-        self.assertEqual(env["vblank_mode"], "0")
+        self.assertNotIn("vblank_mode", env)
         self.assertEqual(env["mesa_glthread"], "true")
         self.assertEqual(env["MESA_SHADER_CACHE_MAX_SIZE"], "2G")
 
@@ -142,7 +142,7 @@ class GamingBackendTests(unittest.TestCase):
         self.assertEqual(argv, [str(mangohud), str(executable)])
         self.assertEqual(
             env["MANGOHUD_CONFIG"],
-            "fps_limit=90,vsync=1,gl_vsync=0,fps,frame_timing,gpu_stats,vram",
+            "fps_limit=90,vsync=1,gl_vsync=0,cpu_stats=0,fps,frame_timing,gpu_stats,vram",
         )
 
     def test_profile_document_store_rejects_corrupt_or_unexpected_shapes(self):
