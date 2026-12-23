@@ -361,8 +361,11 @@ class FlashCacheCleanerApp:
             self.category_groups[group_name] = (group, group_index)
 
             for row_index, target in enumerate(targets):
-                row = tk.Frame(group, bg=PANEL)
-                row.grid(row=row_index, column=0, sticky="ew", pady=3)
+                item_box = tk.Frame(group, bg=PANEL)
+                item_box.grid(row=row_index, column=0, sticky="ew", pady=3)
+                item_box.grid_columnconfigure(0, weight=1)
+                row = tk.Frame(item_box, bg=PANEL)
+                row.pack(fill="x")
                 variable = tk.BooleanVar(value=target["default"])
                 self.vars[target["id"]] = variable
                 check = tk.Checkbutton(
@@ -385,13 +388,13 @@ class FlashCacheCleanerApp:
                     font=("Sans", 8, "bold"), width=10, anchor="e",
                 ).pack(side="right")
                 tk.Label(
-                    group, text=target["description"], bg=PANEL, fg=MUTED,
+                    item_box, text=target["description"], bg=PANEL, fg=MUTED,
                     font=("Sans", 8), anchor="w", wraplength=600, justify="left",
-                ).grid(row=row_index + len(targets), column=0, sticky="ew", padx=(25, 4), pady=(0, 2))
+                ).pack(fill="x", padx=(25, 4), pady=(0, 2))
                 searchable = " ".join((
                     target["id"], target["label"], target["group"], target["description"]
                 )).casefold()
-                self.category_rows[target["id"]] = (row, group, searchable)
+                self.category_rows[target["id"]] = (item_box, group, searchable)
 
     def _filter_categories(self, *_args) -> None:
         query = self.search_var.get().strip().casefold()
