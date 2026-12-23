@@ -85,7 +85,8 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled", self.engine)
         self.assertIn("$manualIPv4Addresses = @(", self.engine)
         self.assertIn("$manualIPv4DefaultRoutes = @(", self.engine)
-        self.assertNotIn("netsh.exe\" @Arguments", self.engine.split("# Return IPv4 to DHCP", 1)[1].split("# IPv6 uses its own DHCPv6", 1)[0])
+        self.assertNotIn("'source=dhcp'", self.engine)
+        self.assertNotIn("'set', 'address'", self.engine)
         self.assertNotIn("$ipv4Before", self.engine)
         self.assertNotIn("$netshName", self.engine)
 
@@ -102,7 +103,7 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("DestinationPrefix '::/0'", self.engine)
 
     def test_dns_is_reset_to_automatically_supplied_servers(self):
-        self.assertIn("Set-DnsClientServerAddress -InterfaceIndex $interfaceIndex -ResetServerAddresses", self.engine)
+        self.assertIn("Set-DnsClientServerAddress -InterfaceIndex ([int]$Adapter.ifIndex) -ResetServerAddresses", self.engine)
         self.assertIn("DHCP/RA", self.engine)
         self.assertIn("RDNSS / RFC 6106", self.engine)
 
@@ -170,8 +171,8 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
 
     def test_configuration_logs_identify_the_failing_operation_and_cleanup_stage(self):
         self.assertIn("Configuring IPv4 DHCP", self.engine)
-        self.assertIn("Configuring IPv6 DHCPv6", self.engine)
-        self.assertIn("Configuring IPv6 Router Discovery", self.engine)
+        self.assertIn("-Operation 'IPv6 DHCPv6'", self.engine)
+        self.assertIn("-Operation 'IPv6 Router Discovery'", self.engine)
         self.assertIn("Cleaning IPv4 static addresses and default routes", self.engine)
         self.assertIn("Cleaning IPv6 static addresses and default routes", self.engine)
 
