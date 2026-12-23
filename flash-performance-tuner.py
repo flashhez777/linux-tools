@@ -84,7 +84,7 @@ def memory_info() -> dict[str, int]:
     try:
         for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
             match = re.match(
-                r"^(MemTotal|MemAvailable|SwapTotal|SwapFree):\\s+(\\d+)\\s+kB",
+                r"^(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+)\s+kB",
                 line,
             )
             if match:
@@ -119,7 +119,7 @@ def parse_proc_swaps(content: str) -> dict[str, Any]:
             priority_value = int(priority)
         except ValueError:
             continue
-        if re.search(r"(?:^|/)zram\\d+$", name):
+        if re.search(r"(?:^|/)zram\d+$", name):
             zram_names.append(name)
             zram_priorities.append(priority_value)
         else:
@@ -437,10 +437,12 @@ def available_power_profiles() -> set[str]:
             [command, "list"], capture_output=True, text=True,
             timeout=3, check=False,
         )
-        normalized = result.stdout.lower().replace(" ", "-")
         return {
             name for name in ("performance", "balanced", "power-saver")
-            if re.search(rf"(?m)^\s*{re.escape(name)}\s*:?\s*$", normalized)
+            if re.search(
+                rf"(?mi)^\s*[*+]?\s*{re.escape(name)}\s*:?\s*$",
+                result.stdout,
+            )
         }
     except (OSError, subprocess.TimeoutExpired):
         return set()
