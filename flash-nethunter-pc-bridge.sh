@@ -29,8 +29,8 @@ apt_install() {
     sudo_cmd=(sudo)
   fi
   info "Installing PC dependencies (ADB, OpenSSH client, curl)..."
-  " $${sudo_cmd[@]}" apt-get -o DPkg::Lock::Timeout=180 update
-  " $${sudo_cmd[@]}" apt-get -o DPkg::Lock::Timeout=180 install -y adb openssh-client curl
+  "${sudo_cmd[@]}" apt-get -o DPkg::Lock::Timeout=180 update
+  "${sudo_cmd[@]}" apt-get -o DPkg::Lock::Timeout=180 install -y adb openssh-client curl
 }
 
 ensure_deps() {
