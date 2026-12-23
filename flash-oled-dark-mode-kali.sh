@@ -126,8 +126,8 @@ create_backup() {
 font_available() {
   local candidate="$1"
   command -v fc-list >/dev/null 2>&1 || return 1
-  fc-list -f '%{family}\\n' 2>/dev/null |
-    tr ',' '\\n' |
+  fc-list -f '%{family}\n' 2>/dev/null |
+    tr ',' '\n' |
     sed 's/^[[:space:]]*//; s/[[:space:]]*$//' |
     grep -Fxqi -- "$candidate"
 }
@@ -145,12 +145,12 @@ choose_fonts() {
 }
 
 xfconf_targets() {
-  printf '%s\\n' \\
-    'xsettings|/Gtk/FontName' \\
-    'xsettings|/Gtk/MonospaceFontName' \\
-    'xsettings|/Net/ThemeName' \\
-    'xsettings|/Net/IconThemeName' \\
-    'xfwm4|/general/theme' \\
+  printf '%s\n' \
+    'xsettings|/Gtk/FontName' \
+    'xsettings|/Gtk/MonospaceFontName' \
+    'xsettings|/Net/ThemeName' \
+    'xsettings|/Net/IconThemeName' \
+    'xfwm4|/general/theme' \
     'xfwm4|/general/title_font'
 }
 
@@ -163,9 +163,9 @@ save_xfconf_backup() {
     [[ -n "$channel" && -n "$property" ]] || continue
     if value="$(xfconf-query -c "$channel" -p "$property" --get 2>/dev/null)"; then
       encoded="$(printf '%s' "$value" | base64 -w0)"
-      printf 'PRESENT|%s|%s|%s\\n' "$channel" "$property" "$encoded" >> "$XFCONF_BACKUP"
+      printf 'PRESENT|%s|%s|%s\n' "$channel" "$property" "$encoded" >> "$XFCONF_BACKUP"
     else
-      printf 'ABSENT|%s|%s|\\n' "$channel" "$property" >> "$XFCONF_BACKUP"
+      printf 'ABSENT|%s|%s|\n' "$channel" "$property" >> "$XFCONF_BACKUP"
     fi
   done < <(xfconf_targets)
 }
@@ -210,9 +210,9 @@ choose_existing_theme() {
   for candidate in "${candidates[@]}"; do
     for directory in "$HOME/.themes" "$HOME/.local/share/themes" /usr/share/themes; do
       if [[ "$kind" == "xfwm" && -d "$directory/$candidate/xfwm4" ]]; then
-        printf '%s\\n' "$candidate"; return 0
+        printf '%s\n' "$candidate"; return 0
       elif [[ "$kind" == "gtk" && -d "$directory/$candidate" ]]; then
-        printf '%s\\n' "$candidate"; return 0
+        printf '%s\n' "$candidate"; return 0
       fi
     done
   done
@@ -224,7 +224,7 @@ choose_existing_icon_theme() {
   for candidate in "Papirus-Dark" "Adwaita"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
-        printf '%s\\n' "$candidate"; return 0
+        printf '%s\n' "$candidate"; return 0
       fi
     done
   done
@@ -232,6 +232,11 @@ choose_existing_icon_theme() {
 }
 
 apply_xfce_appearance() {
+  local desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}"
+  if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
+     ! pgrep -x xfce4-panel >/dev/null 2>&1; then
+    return 0
+  fi
   command -v xfconf-query >/dev/null 2>&1 || {
     warn "xfconf-query is unavailable; Xfce-specific font/window settings were skipped."
     return 0
