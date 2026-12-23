@@ -244,7 +244,10 @@ else:
             xfconf_rows = [line.split("\t") for line in xfconf_entries]
             self.assertIn(["xsettings", "/Gtk/EnableAnimations", "bool", "false"], xfconf_rows)
             self.assertIn(["xsettings", "/Gtk/CursorBlink", "bool", "false"], xfconf_rows)
-            self.assertTrue(any(row[0] == "xfce4-desktop" and row[1].endswith("/last-image") and wallpaper.as_posix() in row[3] for row in xfconf_rows))
+            self.assertTrue(
+                any(row[0] == "xfce4-desktop" and row[1].endswith("/last-image") and wallpaper.as_posix() in row[3] for row in xfconf_rows),
+                "Xfce wallpaper was not applied. Installer output:\\n" + installed.stdout + installed.stderr + "\\nXfconf rows: " + repr(xfconf_rows),
+            )
             self.assertTrue(any(row[0] == "xfce4-desktop" and row[1].endswith("/image-style") and row[3] == "5" for row in xfconf_rows))
             gtk_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
             self.assertIn("transition-property: none", gtk_css)
