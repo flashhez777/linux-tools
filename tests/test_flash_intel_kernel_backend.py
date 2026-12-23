@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-BACKEND_PATH = ROOT / "flash-intel-kernel-backend.py"
+BACKEND_PATH = ROOT / "flash_intel_kernel_backend.py"
 spec = importlib.util.spec_from_file_location("flash_intel_kernel_backend", BACKEND_PATH)
 backend = importlib.util.module_from_spec(spec) if spec else None
 if spec and spec.loader:
@@ -130,6 +130,34 @@ class IntelKernelBackendTests(unittest.TestCase):
                 (device / key).write_text(f"{value}\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 backend.apply_frequency_limits(device, 400, 900)
+
+    def test_collect_backlights_reports_physical_panel_brightness(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            panel = root / "intel_backlight"
+            panel.mkdir()
+            (panel / "type").write_text("raw\n", encoding="utf-8")
+            (panel / "brightness").write_text("400\n", encoding="utf-8")
+            (panel / "actual_brightness").write_text("390\n", encoding="utf-8")
+            (panel / "max_brightness").write_text("1000\n", encoding="utf-8")
+            devices = backend.collect_backlights(root)
+        self.assertEqual(devices[0]["name"], "intel_backlight")
+        self.assertEqual(devices[0]["percent"], 40.0)
+        self.assertEqual(devices[0]["actual_brightness"], 390)
+
+    def test_apply_backlight_validates_range_and_writes_only_named_device(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            panel = root / "intel_backlight"
+            panel.mkdir()
+            (panel / "brightness").write_text("400\n", encoding="utf-8")
+            (panel / "max_brightness").write_text("1000\n", encoding="utf-8")
+            result = backend.apply_backlight("intel_backlight", 750, root)
+            self.assertEqual(result, {"brightness": 750, "maximum": 1000})
+            with self.assertRaises(ValueError):
+                backend.apply_backlight("../device", 10, root)
+            with self.assertRaises(ValueError):
+                backend.apply_backlight("intel_backlight", 1001, root)
 
 
 if __name__ == "__main__":
