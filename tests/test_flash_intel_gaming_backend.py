@@ -57,9 +57,12 @@ class GamingBackendTests(unittest.TestCase):
             executable = Path(tmp) / "game"
             executable.write_text("#!/bin/sh\n", encoding="utf-8")
             executable.chmod(0o755)
+            mangohud = Path(tmp) / "mangohud"
+            mangohud.write_text("#!/bin/sh\n", encoding="utf-8")
+            mangohud.chmod(0o755)
             profile = gaming.validate_profile("Game", str(executable), "default", True, 60, True)
-            argv, env = gaming.build_launch_spec(profile, {"PATH": "/usr/bin"}, mangohud_path="/usr/bin/mangohud")
-        self.assertEqual(argv, ["/usr/bin/mangohud", str(executable)])
+            argv, env = gaming.build_launch_spec(profile, {"PATH": "/usr/bin"}, mangohud_path=str(mangohud))
+        self.assertEqual(argv, [str(mangohud), str(executable)])
         self.assertEqual(env["MANGOHUD"], "1")
         self.assertEqual(env["MANGOHUD_CONFIG"], "fps_limit=60")
 
