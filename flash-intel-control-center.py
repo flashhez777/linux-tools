@@ -887,6 +887,7 @@ class ControlCenter(tk.Tk):
         self.color["SATURATION"] = 100.0
         if show_messages:
             messagebox.showinfo("Color matrix", f"Restored the original CTM for {output}.")
+            self.show_page("Display")
         return True
 
     def adopt_current_ctm(self) -> None:
@@ -1039,7 +1040,8 @@ class ControlCenter(tk.Tk):
             "HUE": hue, "SATURATION": saturation,
             "RED": red, "GREEN": green, "BLUE": blue,
         })
-        self.show_page("Display")
+        if self.apply_color(show_message=False):
+            self.show_page("Display")
     def load_profiles(self) -> dict[str, dict[str, float]]:
         try:
             raw = json.loads(self.profiles_file.read_text(encoding="utf-8"))
@@ -1136,20 +1138,23 @@ class ControlCenter(tk.Tk):
                  font=("Arial", 8), wraplength=820, justify="left").pack(
                      anchor="w", padx=16, pady=(0, 7))
 
-    def apply_color(self) -> None:
+    def apply_color(self, *, show_message: bool = True) -> bool:
         args = ["set"]
         for key in ("BRIGHTNESS", "CONTRAST", "GAMMA", "RED", "GREEN", "BLUE"):
             args.extend(["--" + key.lower(), f"{self.color[key]:g}"])
         result = self.cli_run(args)
         if result.returncode != 0:
-            messagebox.showerror("Color profile failed", (result.stderr or result.stdout).strip())
-            return
-        if not self.apply_ctm(show_messages=True):
-            return
-        messagebox.showinfo(
-            "Color profile",
-            "The gamma LUT and supported hardware hue/saturation transform were applied. Saved values are available in your color profile.",
-        )
+            if show_message:
+                messagebox.showerror("Color profile failed", (result.stderr or result.stdout).strip())
+            return False
+        if not self.apply_ctm(show_messages=show_message):
+            return False
+        if show_message:
+            messagebox.showinfo(
+                "Color profile",
+                "The gamma LUT and supported hardware hue/saturation transform were applied. Saved values are available in your color profile.",
+            )
+        return True
 
     def apply_colorspace(self) -> None:
         if self.is_wayland_session():
@@ -1793,13 +1798,21 @@ class ControlCenter(tk.Tk):
             key: self.video[key] if self.video_enabled.get() else 0.0
             for key in ("brightness", "contrast", "hue", "saturation", "gamma")
         }
+        scaler = {
+            "Bilinear": "bilinear",
+            "Bicubic": "bicubic",
+            "Lanczos": "lanczos",
+            "EWA Lanczos Sharp": "ewa_lanczossharp",
+        }.get(self.video_scaler_var.get(), "lanczos")
         lines = [
             START_MARK, "[flash-igcc-video]",
             *(f"{key}={value:g}" for key, value in values.items()),
             f"deinterlace={'yes' if self.deinterlace_enabled.get() else 'no'}",
             f"deband={'yes' if self.deband_enabled.get() else 'no'}",
-            f"scale={self.video_scaler_var.get().lower().replace(' ', '_')}",
-            f"cscale={self.video_scaler_var.get().lower().replace(' ', '_')}",
+            "deband-iterations=2",
+            "deband-threshold=48",
+            f"scale={scaler}",
+            f"cscale={scaler}",
             f"tone-mapping={self.video_tone_map_var.get().lower()}",
         ]
         filters: list[str] = []
