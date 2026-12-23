@@ -31,7 +31,9 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("findstr.exe", self.lowered)
 
     def test_validate_mode_executes_read_only_windows_build_detection(self):
-        validation = self.lowered.split(":validateonly", 1)[1].split(":parsearguments", 1)[0]
+        validation_start = self.lowered.index("\\n:validateonly")
+        validation_end = self.lowered.index("\\n:parsearguments", validation_start)
+        validation = self.lowered[validation_start:validation_end]
         self.assertIn('set "log=nul"', validation)
         self.assertIn("call :detectwindowsversion", validation)
         self.assertIn("detected windows build", validation)
@@ -156,7 +158,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("CurrentBuildNumber", section)
         self.assertIn("falls back to", section)
         self.assertIn("BuildLabEx", section)
-        self.assertIn("CMD VER", section)
+        self.assertIn("cmd.exe ver", section.lower())
         self.assertNotIn("Set-Windows-Legacy-Media.ps1", section)
 
     def test_ci_runs_batch_validation_and_contract_tests(self):
