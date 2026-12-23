@@ -31,8 +31,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("findstr.exe", self.lowered)
 
     def test_validate_mode_executes_read_only_windows_build_detection(self):
-        validation_start = self.lowered.index("\\n:validateonly")
-        validation_end = self.lowered.index("\\n:parsearguments", validation_start)
+        validation_start = self.lowered.index("\n:validateonly")
+        validation_end = self.lowered.index("\n:parsearguments", validation_start)
         validation = self.lowered[validation_start:validation_end]
         self.assertIn('set "log=nul"', validation)
         self.assertIn("call :detectwindowsversion", validation)
