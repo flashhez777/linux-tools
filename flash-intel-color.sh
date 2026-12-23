@@ -18,6 +18,8 @@ AUTOSTART_WRAPPER="$BIN_DIR/${APP}-autostart"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/$APP"
 UI_FILE="$DATA_DIR/flash-intel-control-center.py"
 UI_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-control-center.py"
+APP_MENU_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+MENU_SHORTCUT="$APP_MENU_DIR/flash-intel-control-center.desktop"
 
 BRIGHTNESS=0
 CONTRAST=100
@@ -140,6 +142,48 @@ install_ui() {
   install -m 0755 "$tmp" "$UI_FILE"
   rm -f -- "$tmp"
   info "Desktop UI installed: $UI_FILE"
+}
+
+write_desktop_shortcuts() {
+  [[ -x "$INSTALLED_SCRIPT" ]] || die "Cannot create desktop shortcuts: installed launcher is missing at $INSTALLED_SCRIPT."
+
+  local desktop_dir="" desktop_exec="" tmp=""
+  if command -v xdg-user-dir >/dev/null 2>&1; then
+    desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+  fi
+  [[ -n "$desktop_dir" ]] || desktop_dir="$HOME/Desktop"
+  [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
+
+  # Escape the executable path for the Desktop Entry Exec key.
+  desktop_exec="${INSTALLED_SCRIPT//\\/\\\\}"
+  desktop_exec="${desktop_exec//\"/\\\"}"
+
+  install -d -m 0755 "$desktop_dir" "$APP_MENU_DIR"
+  DESKTOP_SHORTCUT="$desktop_dir/FLASH Graphics Control Center.desktop"
+
+  for target in "$DESKTOP_SHORTCUT" "$MENU_SHORTCUT"; do
+    tmp="$(mktemp "${target}.XXXXXX")"
+    cat > "$tmp" <<EOF
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=FLASH Graphics Control Center
+Comment=Intel graphics display, color and video settings
+Exec="$desktop_exec" ui
+Icon=video-display
+Terminal=false
+Categories=Settings;HardwareSettings;
+StartupNotify=true
+EOF
+    chmod 0755 "$tmp"
+    mv -f -- "$tmp" "$target"
+    if command -v gio >/dev/null 2>&1; then
+      gio set "$target" metadata::trusted true >/dev/null 2>&1 || true
+    fi
+  done
+
+  info "Desktop shortcut created: $DESKTOP_SHORTCUT"
+  info "Application menu entry created: $MENU_SHORTCUT"
 }
 
 install_launcher_copy() {
@@ -696,8 +740,9 @@ main() {
       install_ui
       if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
       install_launcher_copy
+      write_desktop_shortcuts
       if [[ -f "$INSTALLED_SCRIPT" ]]; then write_autostart; fi
-      info "Installation complete. Run: $INSTALLED_SCRIPT ui"
+      info "Installation complete. Launch FLASH Graphics Control Center from your Desktop shortcut or application menu."
       ;;
 
     ui)
@@ -706,6 +751,7 @@ main() {
       install_ui
       install_launcher_copy
       [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed launcher is missing. Run this script from a saved .sh file, then retry."
+      write_desktop_shortcuts
       exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"
       ;;
 
@@ -786,8 +832,15 @@ main() {
       ;;
 
     uninstall)
-      rm -f "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE"
-      info "Removed helper, desktop UI and autostart. Saved color settings remain at $CONFIG_FILE; display config was retained at $DISPLAY_CONFIG."
+      local desktop_dir=""
+      if command -v xdg-user-dir >/dev/null 2>&1; then
+        desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+      fi
+      [[ -n "$desktop_dir" ]] || desktop_dir="$HOME/Desktop"
+      [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
+      rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT"
+      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE"
+      info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings remain at $CONFIG_FILE; display config was retained at $DISPLAY_CONFIG."
       ;;
 
     *)
