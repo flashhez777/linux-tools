@@ -210,7 +210,7 @@ else:
             self.assertIn("animation-name: none", gtk_css)
             gsettings_log = (home / "gsettings-set.log").read_text(encoding="utf-8")
             gsettings_rows = [line.split("\t") for line in gsettings_log.splitlines()]
-            self.assertIn(["org.gnome.desktop.interface", "color-scheme", "'prefer-dark'"], gsettings_rows)
+            self.assertIn(["org.gnome.desktop.interface", "color-scheme", "prefer-dark"], gsettings_rows)
             self.assertIn(["org.gnome.desktop.interface", "enable-animations", "false"], gsettings_rows)
             self.assertIn(["org.mate.interface", "gtk-enable-animations", "false"], gsettings_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "flash-oled-pitch-black"], gsettings_rows)
