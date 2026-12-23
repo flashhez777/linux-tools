@@ -13,11 +13,8 @@ GPU_SELECTORS = {"default", "secondary"}
 PCI_SELECTOR = re.compile(r"^pci-[0-9a-fA-F]{4}_[0-9a-fA-F]{2}_[0-9a-fA-F]{2}_[0-7]$")
 SHADER_CACHE_SIZES = {"256M", "512M", "1G", "2G", "4G", "8G", "16G"}
 
-MANGOHUD_METRICS = {
-    "fps",
-    "frame_timing",
-    "gpu_stats",
-    "cpu_stats",
+MANGOHUD_DEFAULT_METRICS = {"fps", "frame_timing", "gpu_stats", "cpu_stats"}
+MANGOHUD_METRICS = MANGOHUD_DEFAULT_METRICS | {
     "gpu_temp",
     "cpu_temp",
     "gpu_core_clock",
@@ -46,7 +43,6 @@ def _validate_profile_options(
     mangohud: bool,
     fps_limit: int,
     shader_cache: bool,
-    opengl_vsync: str,
     mesa_glthread: bool,
     shader_cache_max_size: str,
     overlay_metrics: list[str] | None,
@@ -64,13 +60,11 @@ def _validate_profile_options(
         fps_limit == 0 or 15 <= fps_limit <= 360
     ):
         raise ValueError("FPS limit must be 0 (unlimited) or between 15 and 360.")
-    if opengl_vsync not in {"driver", "off", "on"}:
-        raise ValueError("OpenGL VSync must be driver default, off or on.")
     if not isinstance(mesa_glthread, bool):
         raise ValueError("Mesa threaded rendering must be a boolean value.")
     if shader_cache_max_size not in SHADER_CACHE_SIZES:
         raise ValueError("Shader-cache size must be one of 256M, 512M, 1G, 2G, 4G, 8G or 16G.")
-    if mangohud_vsync not in MANGOHUD_VSYNC:
+    if not isinstance(mangohud_vsync, str) or mangohud_vsync not in MANGOHUD_VSYNC:
         raise ValueError("MangoHud VSync must be driver default, adaptive, off, mailbox or on.")
     if (
         isinstance(mangohud_gl_vsync, bool)
@@ -81,7 +75,7 @@ def _validate_profile_options(
     ):
         raise ValueError("MangoHud OpenGL VSync must be driver default or an integer from 0 to 4.")
 
-    metrics = overlay_metrics if overlay_metrics is not None else []
+    metrics = list(MANGOHUD_DEFAULT_METRICS) if overlay_metrics is None else overlay_metrics
     if not isinstance(metrics, list) or any(
         not isinstance(item, str) or item not in MANGOHUD_METRICS for item in metrics
     ):
@@ -89,14 +83,15 @@ def _validate_profile_options(
     if len(set(metrics)) != len(metrics):
         raise ValueError("MangoHud overlay metrics must not contain duplicates.")
 
-    wants_overlay = bool(mangohud or fps_limit > 0 or metrics or mangohud_vsync != "driver"
-                         or mangohud_gl_vsync != "driver")
+    wants_overlay = bool(
+        mangohud or fps_limit > 0 or metrics
+        or mangohud_vsync != "driver" or mangohud_gl_vsync != "driver"
+    )
     return {
         "gpu": gpu,
         "mangohud": wants_overlay,
         "fps_limit": fps_limit,
         "shader_cache": shader_cache,
-        "opengl_vsync": opengl_vsync,
         "mesa_glthread": mesa_glthread,
         "shader_cache_max_size": shader_cache_max_size,
         "overlay_metrics": list(metrics),
@@ -113,7 +108,6 @@ def validate_profile(
     fps_limit: int = 0,
     shader_cache: bool = True,
     *,
-    opengl_vsync: str = "driver",
     mesa_glthread: bool = False,
     shader_cache_max_size: str = "1G",
     overlay_metrics: list[str] | None = None,
@@ -131,7 +125,6 @@ def validate_profile(
         mangohud=mangohud,
         fps_limit=fps_limit,
         shader_cache=shader_cache,
-        opengl_vsync=opengl_vsync,
         mesa_glthread=mesa_glthread,
         shader_cache_max_size=shader_cache_max_size,
         overlay_metrics=overlay_metrics,
@@ -175,10 +168,9 @@ def parse_profile_document(content: str) -> list[dict[str, Any]]:
                 mangohud=profile.get("mangohud", False),
                 fps_limit=profile.get("fps_limit", 0),
                 shader_cache=profile.get("shader_cache", True),
-                opengl_vsync=profile.get("opengl_vsync", "driver"),
                 mesa_glthread=profile.get("mesa_glthread", False),
                 shader_cache_max_size=profile.get("shader_cache_max_size", "1G"),
-                overlay_metrics=profile.get("overlay_metrics", []),
+                overlay_metrics=profile.get("overlay_metrics"),
                 mangohud_vsync=profile.get("mangohud_vsync", "driver"),
                 mangohud_gl_vsync=profile.get("mangohud_gl_vsync", "driver"),
             )
@@ -207,10 +199,9 @@ def serialize_profile_document(profiles: list[dict[str, Any]]) -> str:
             item.get("mangohud", False),
             item.get("fps_limit", 0),
             item.get("shader_cache", True),
-            opengl_vsync=item.get("opengl_vsync", "driver"),
             mesa_glthread=item.get("mesa_glthread", False),
             shader_cache_max_size=item.get("shader_cache_max_size", "1G"),
-            overlay_metrics=item.get("overlay_metrics", []),
+            overlay_metrics=item.get("overlay_metrics"),
             mangohud_vsync=item.get("mangohud_vsync", "driver"),
             mangohud_gl_vsync=item.get("mangohud_gl_vsync", "driver"),
         )
@@ -235,8 +226,10 @@ def _mangohud_config(profile: Mapping[str, Any]) -> str:
         parts.append(f"gl_vsync={gl_vsync}")
 
     metrics = set(profile["overlay_metrics"])
-    for metric in sorted(MANGOHUD_METRICS):
-        parts.append(f"{metric}={'1' if metric in metrics else '0'}")
+    for metric in sorted(MANGOHUD_DEFAULT_METRICS):
+        parts.append(metric if metric in metrics else f"{metric}=0")
+    for metric in sorted(metrics - MANGOHUD_DEFAULT_METRICS):
+        parts.append(metric)
     return ",".join(parts)
 
 
@@ -254,10 +247,9 @@ def build_launch_spec(
         profile.get("mangohud", False),
         profile.get("fps_limit", 0),
         profile.get("shader_cache", True),
-        opengl_vsync=profile.get("opengl_vsync", "driver"),
         mesa_glthread=profile.get("mesa_glthread", False),
         shader_cache_max_size=profile.get("shader_cache_max_size", "1G"),
-        overlay_metrics=profile.get("overlay_metrics", []),
+        overlay_metrics=profile.get("overlay_metrics"),
         mangohud_vsync=profile.get("mangohud_vsync", "driver"),
         mangohud_gl_vsync=profile.get("mangohud_gl_vsync", "driver"),
     )
@@ -283,8 +275,6 @@ def build_launch_spec(
     else:
         env.pop("mesa_glthread", None)
 
-    # OpenGL VSync is controlled through MangoHud's GL hook; it is not a
-    # display-wide compositor or Vulkan presentation override.
     if clean["mangohud"]:
         if not mangohud_path or not Path(mangohud_path).is_file():
             raise FileNotFoundError(
