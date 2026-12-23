@@ -577,7 +577,7 @@ The installer downloads Microsoft's [DirectX End-User Runtimes (June 2010)](http
 
 The installer also downloads abbodi1406's [Visual C++ Redistributable AIO](https://github.com/abbodi1406/vcredist/releases/tag/v0.107.0), verifies its architecture-specific SHA-256 digest, and runs its documented `/ai /gm2` all-packages unattended mode. The AIO includes Visual C++ 2005, 2008, 2010, 2012, 2013, current v14 runtimes, the Visual Studio 2010 Tools for Office Runtime, and legacy supporting runtimes as listed by its upstream project. The upstream release is pinned at `v0.107.0` in this script; update the tag and all three architecture hashes together when refreshing it.
 
-The redist and VC++ installers are idempotent maintenance installers and can be run again. Verified downloads are cached below `%ProgramData%\\FLASH\\Packages`. Use `--skip-directx` and/or `--skip-vcredist` to omit either dependency stage.
+The redist and VC++ installers are idempotent maintenance installers and can be run again. Verified downloads are cached below `%ProgramData%\FLASH\Packages`. Use `--skip-directx` and/or `--skip-vcredist` to omit either dependency stage.
 
 ### Microsoft references
 
