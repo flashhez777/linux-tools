@@ -40,6 +40,8 @@ GREEN=100
 BLUE=100
 BACKEND=auto
 QUIET=0
+TARGET_OUTPUT=""
+OUTPUT_CONFIG_DIR="$CONFIG_DIR/displays"
 
 info() { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -415,8 +417,7 @@ static int x11_status(void) {
     return active ? 0 : 1;
 }
 
-static int apply_x11(const struct settings *s, int reset) {
-    (void)reset;
+static int apply_x11(const struct settings *s, const char *target_output) {
     Display *dpy = XOpenDisplay(NULL);
     if (!dpy) {
         fprintf(stderr, "Cannot open X display. Use an X11 session or the explicit kms backend.\n");
@@ -440,6 +441,33 @@ static int apply_x11(const struct settings *s, int reset) {
         if (ci->mode == None) {
             XRRFreeCrtcInfo(ci);
             continue;
+        }
+        if (target_output) {
+            int matched = 0;
+            int connected_outputs = 0;
+            for (int j = 0; j < ci->noutput; ++j) {
+                XRROutputInfo *oi = XRRGetOutputInfo(dpy, res, ci->outputs[j]);
+                if (!oi) continue;
+                if (oi->connection == RR_Connected) {
+                    ++connected_outputs;
+                    if (oi->name && oi->nameLen >= 0 &&
+                        strlen(target_output) == (size_t)oi->nameLen &&
+                        memcmp(target_output, oi->name, (size_t)oi->nameLen) == 0)
+                        matched = 1;
+                }
+                XRRFreeOutputInfo(oi);
+            }
+            if (!matched) {
+                XRRFreeCrtcInfo(ci);
+                continue;
+            }
+            if (connected_outputs > 1) {
+                fprintf(stderr, "Output '%s' shares a CRTC with another connected output; per-display gamma changes are refused.\n",
+                        target_output);
+                ++failed;
+                XRRFreeCrtcInfo(ci);
+                continue;
+            }
         }
         int size = XRRGetCrtcGammaSize(dpy, crtc_id);
         if (size < 2) {
@@ -633,19 +661,40 @@ int main(int argc, char **argv) {
     }
 
     struct settings s = {0.0, 100.0, 1.0, 100.0, 100.0, 100.0};
+    const char *target_output = NULL;
     if (strcmp(command, "apply") == 0) {
-        if (parse_settings(argc - 3, argv + 3, &s)) {
+        if (argc != 9 && argc != 10) {
+            fprintf(stderr, "Usage: apply BACKEND BRIGHTNESS CONTRAST GAMMA RED GREEN BLUE [OUTPUT]\n");
+            return 2;
+        }
+        if (argc == 10) {
+            target_output = argv[9];
+            if (!target_output || !*target_output) return 2;
+            for (const char *p = target_output; *p; ++p) {
+                if (!( (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') ||
+                       (*p >= '0' && *p <= '9') || *p == '.' || *p == '_' ||
+                       *p == ':' || *p == '-' )) {
+                    fprintf(stderr, "Invalid XRandR output name.\n");
+                    return 2;
+                }
+            }
+        }
+        if (parse_settings(6, argv + 3, &s)) {
             fprintf(stderr, "Invalid settings. Expected: BRIGHTNESS CONTRAST GAMMA RED GREEN BLUE within documented ranges.\n");
             return 2;
         }
-    } else if (strcmp(command, "reset") != 0) {
-        fprintf(stderr, "Unknown helper command '%s'.\n", command);
+    } else if (strcmp(command, "reset") != 0 || argc != 3) {
+        fprintf(stderr, "Unknown or invalid helper command '%s'.\n", command);
         return 2;
     }
 
     if (backend == -1) return 2;
-    if (backend == 1) return apply_x11(&s, strcmp(command, "reset") == 0);
-    if (backend == 2) return kms_scan_or_apply(&s, 1);
+    if (target_output && backend != 1) {
+        fprintf(stderr, "Per-output gamma control requires an active X11/XRandR session.\n");
+        return 2;
+    }
+    if (backend == 1) return apply_x11(&s, target_output);
+    if (backend == 2 && !target_output) return kms_scan_or_apply(&s, 1);
     return 2;
 }
 C_SOURCE
