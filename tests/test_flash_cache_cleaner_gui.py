@@ -2,6 +2,7 @@
 """Safety and UI contract tests for the FLASH cache-cleaner desktop app."""
 
 from pathlib import Path
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import flash_kali_cache_cleaner_core as core  # noqa: E402
-from flash_kali_cache_cleaner_ui import build_scan_report, target_ids_for_profile  # noqa: E402
+
+GUI_SPEC = importlib.util.spec_from_file_location(
+    "flash_kali_cache_cleaner_ui", ROOT / "flash-kali-cache-cleaner-ui.py"
+)
+if GUI_SPEC is None or GUI_SPEC.loader is None:
+    raise RuntimeError("Could not load the FLASH cache-cleaner GUI module for tests")
+GUI_MODULE = importlib.util.module_from_spec(GUI_SPEC)
+GUI_SPEC.loader.exec_module(GUI_MODULE)
+build_scan_report = GUI_MODULE.build_scan_report
+target_ids_for_profile = GUI_MODULE.target_ids_for_profile
 
 
 class CacheCleanerCoreTests(unittest.TestCase):
