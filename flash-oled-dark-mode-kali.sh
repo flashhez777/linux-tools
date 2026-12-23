@@ -1,0 +1,380 @@
+#!/usr/bin/env bash
+# FLASH OLED Dark Mode for Kali Linux
+# Reversible, per-user dark styling for GTK2/3/4, GNOME preference, and Xfce Terminal.
+# No sudo, package installation, system-file writes, or service are required.
+set -Eeuo pipefail
+
+APP="flash-oled-dark-mode"
+INSTALL_PATH="${HOME}/.local/bin/flash-oled-dark-mode-kali.sh"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
+BACKUP_DIR="$STATE_DIR/original"
+MANIFEST="$STATE_DIR/manifest"
+GNOME_BACKUP="$STATE_DIR/gnome-color-scheme"
+
+info() { printf '[FLASH][INFO] %s\n' "$*"; }
+warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
+error() { printf '[FLASH][ERROR] %s\n' "$*" >&2; }
+die() { error "$*"; exit 1; }
+
+usage() {
+  cat <<'HELP'
+FLASH OLED Dark Mode — Kali Linux
+
+Usage:
+  flash-oled-dark-mode-kali.sh [install|apply|status|restore|uninstall|help]
+
+Commands:
+  install    Back up current settings, apply OLED-dark styling, and install the CLI
+  apply      Apply or re-apply the theme (keeps the first original backup)
+  status     Show supported desktop/session and installation state
+  restore    Restore the exact configuration files backed up on the first apply
+  uninstall  Restore settings and remove the installed FLASH command
+  help       Show this help
+
+What it changes (current user only):
+  GTK 2       ~/.gtkrc-2.0
+  GTK 3       ~/.config/gtk-3.0/gtk.css and settings.ini
+  GTK 4       ~/.config/gtk-4.0/gtk.css and settings.ini
+  Xfce        ~/.config/xfce4/terminal/terminalrc (black terminal palette)
+  GNOME      Sets color-scheme=prefer-dark when that setting exists
+
+The theme uses #000000 application surfaces with readable light text and
+subtle borders. It does not theme every application's private UI, websites,
+boot/login screens, TTY consoles, or applications that ignore GTK styling.
+Qt applications need a Qt-specific theme backend; this script does not force
+QT_QPA_PLATFORMTHEME or overwrite qt5ct/qt6ct settings.
+
+Run as your normal desktop user, never with sudo. No packages are installed.
+HELP
+}
+
+check_user() {
+  (( EUID != 0 )) || die "Run as your normal desktop user, not root or sudo. No system-wide files are changed."
+  [[ -n "${HOME:-}" && "$HOME" != "/" ]] || die "HOME is missing or unsafe."
+}
+
+check_os() {
+  [[ -r /etc/os-release ]] || die "Cannot identify the operating system (/etc/os-release is missing)."
+  # Kali is the target; other Debian-family distributions are allowed with a warning.
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  if [[ "${ID:-}" != "kali" && "${ID:-}" != "debian" && "${ID:-}" != "ubuntu" && " ${ID_LIKE:-} " != *" debian "* ]]; then
+    die "Unsupported distribution: ${PRETTY_NAME:-unknown}. This installer targets Kali/Debian-family systems."
+  fi
+  [[ "${ID:-}" == "kali" ]] || warn "Detected ${PRETTY_NAME:-Debian-family Linux}; Kali is the primary target."
+}
+
+# Save every target only once. The manifest distinguishes pre-existing files
+# from files created by FLASH, allowing an exact restore without guessing.
+target_files() {
+  printf '%s\n' \
+    '.gtkrc-2.0' \
+    '.config/gtk-3.0/gtk.css' \
+    '.config/gtk-3.0/settings.ini' \
+    '.config/gtk-4.0/gtk.css' \
+    '.config/gtk-4.0/settings.ini' \
+    '.config/xfce4/terminal/terminalrc'
+}
+
+create_backup() {
+  if [[ -f "$MANIFEST" ]]; then
+    info "Original configuration backup already exists; preserving the first snapshot."
+    return
+  fi
+
+  install -d -m 0700 "$BACKUP_DIR"
+  : > "$MANIFEST"
+  chmod 0600 "$MANIFEST"
+  while IFS= read -r relative; do
+    [[ -n "$relative" ]] || continue
+    local source="$HOME/$relative"
+    local backup="$BACKUP_DIR/$relative"
+    if [[ -e "$source" || -L "$source" ]]; then
+      install -d -m 0700 "$(dirname "$backup")"
+      cp -a -- "$source" "$backup"
+      printf 'PRESENT|%s\n' "$relative" >> "$MANIFEST"
+    else
+      printf 'ABSENT|%s\n' "$relative" >> "$MANIFEST"
+    fi
+  done < <(target_files)
+
+  # Preserve only the GNOME dark-preference key when the schema is available.
+  if command -v gsettings >/dev/null 2>&1 && \
+     gsettings list-schemas 2>/dev/null | grep -Fxq 'org.gnome.desktop.interface' && \
+     gsettings list-keys org.gnome.desktop.interface 2>/dev/null | grep -Fxq 'color-scheme'; then
+    gsettings get org.gnome.desktop.interface color-scheme > "$GNOME_BACKUP"
+    chmod 0600 "$GNOME_BACKUP"
+  fi
+  info "Saved original user settings in $STATE_DIR"
+}
+
+# Set a key in an INI section without discarding unrelated settings.
+ini_set() {
+  local file="$1" section="$2" key="$3" value="$4" tmp
+  install -d -m 0700 "$(dirname "$file")"
+  [[ -f "$file" ]] || : > "$file"
+  tmp="$(mktemp "${file}.XXXXXX")"
+  awk -v section="$section" -v key="$key" -v value="$value" '
+    BEGIN { target=0; section_seen=0; key_seen=0 }
+    {
+      if ($0 == "[" section "]") {
+        target=1; section_seen=1; print; next
+      }
+      if ($0 ~ /^\[[^]]+\]$/) {
+        if (target && !key_seen) { print key "=" value; key_seen=1 }
+        target=0
+      }
+      if (target && index($0, key "=") == 1) {
+        if (!key_seen) print key "=" value
+        key_seen=1
+        next
+      }
+      print
+    }
+    END {
+      if (section_seen && target && !key_seen) print key "=" value
+      if (!section_seen) { print ""; print "[" section "]"; print key "=" value }
+    }
+  ' "$file" > "$tmp"
+  cat "$tmp" > "$file"
+  rm -f -- "$tmp"
+  chmod 0600 "$file"
+}
+
+write_gtk3_css() {
+  install -d -m 0700 "$HOME/.config/gtk-3.0"
+  cat > "$HOME/.config/gtk-3.0/gtk.css" <<'GTK3'
+/* FLASH OLED Dark Mode — generated; restore with flash-oled-dark-mode-kali.sh restore */
+@define-color theme_bg_color #000000;
+@define-color theme_base_color #000000;
+@define-color theme_fg_color #eeeeee;
+@define-color theme_text_color #eeeeee;
+@define-color theme_selected_bg_color #303030;
+@define-color theme_selected_fg_color #ffffff;
+@define-color insensitive_bg_color #080808;
+@define-color insensitive_fg_color #777777;
+
+* { color: #eeeeee; }
+window, dialog, popover, menu, .background, .view, textview,
+treeview, iconview, notebook, headerbar, toolbar, menubar,
+infobar, statusbar, list, row, frame {
+  background-color: #000000;
+  color: #eeeeee;
+}
+entry, spinbutton, combobox, button, switch, scale trough,
+scrollbar trough, .frame, .sidebar {
+  background-color: #080808;
+  color: #eeeeee;
+  border-color: #292929;
+}
+button:hover, menuitem:hover, row:hover, treeview.view:hover {
+  background-color: #181818;
+}
+button:checked, button:active, row:selected, treeview.view:selected,
+*:selected {
+  background-color: #303030;
+  color: #ffffff;
+}
+headerbar, titlebar { background-color: #000000; color: #ffffff; }
+separator { background-color: #242424; }
+tooltip { background-color: #050505; color: #eeeeee; }
+GTK3
+  chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
+  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
+}
+
+write_gtk4_css() {
+  install -d -m 0700 "$HOME/.config/gtk-4.0"
+  cat > "$HOME/.config/gtk-4.0/gtk.css" <<'GTK4'
+/* FLASH OLED Dark Mode — generated; restore with flash-oled-dark-mode-kali.sh restore */
+@define-color window_bg_color #000000;
+@define-color window_fg_color #eeeeee;
+@define-color view_bg_color #000000;
+@define-color view_fg_color #eeeeee;
+@define-color headerbar_bg_color #000000;
+@define-color headerbar_fg_color #ffffff;
+@define-color card_bg_color #050505;
+@define-color card_fg_color #eeeeee;
+@define-color popover_bg_color #000000;
+@define-color popover_fg_color #eeeeee;
+@define-color dialog_bg_color #000000;
+@define-color dialog_fg_color #eeeeee;
+@define-color sidebar_bg_color #000000;
+@define-color secondary_sidebar_bg_color #050505;
+@define-color accent_bg_color #d8d8d8;
+@define-color accent_fg_color #000000;
+@define-color borders #292929;
+
+* { color: #eeeeee; }
+window, dialog, popover, menu, tooltip, .background, .view,
+textview, listview, gridview, columnview, headerbar, .sidebar,
+.navigation-sidebar, .card, .toolbar, .osd {
+  background-color: #000000;
+  color: #eeeeee;
+}
+entry, button, dropdown, combobox, spinbutton, .card {
+  background-color: #080808;
+  color: #eeeeee;
+  border-color: #292929;
+}
+button:hover, row:hover { background-color: #181818; }
+button:checked, button:active, row:selected, *:selected {
+  background-color: #303030;
+  color: #ffffff;
+}
+separator { background-color: #242424; }
+GTK4
+  chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
+  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
+}
+
+write_gtk2_theme() {
+  cat > "$HOME/.gtkrc-2.0" <<'GTK2'
+# FLASH OLED Dark Mode — generated; restore with flash-oled-dark-mode-kali.sh restore
+style "flash-oled-dark" {
+  bg[NORMAL] = "#000000"
+  bg[ACTIVE] = "#151515"
+  bg[PRELIGHT] = "#181818"
+  bg[SELECTED] = "#303030"
+  bg[INSENSITIVE] = "#080808"
+  fg[NORMAL] = "#eeeeee"
+  fg[ACTIVE] = "#ffffff"
+  fg[PRELIGHT] = "#ffffff"
+  fg[SELECTED] = "#ffffff"
+  fg[INSENSITIVE] = "#777777"
+  base[NORMAL] = "#000000"
+  base[ACTIVE] = "#151515"
+  base[SELECTED] = "#303030"
+  text[NORMAL] = "#eeeeee"
+  text[SELECTED] = "#ffffff"
+}
+class "*" style "flash-oled-dark"
+GTK2
+  chmod 0600 "$HOME/.gtkrc-2.0"
+}
+
+write_xfce_terminal() {
+  local file="$HOME/.config/xfce4/terminal/terminalrc"
+  # Keep the user's existing terminal profile and alter only color-related keys.
+  ini_set "$file" Configuration ColorForeground '#eeeeee'
+  ini_set "$file" Configuration ColorBackground '#000000'
+  ini_set "$file" Configuration ColorCursor '#ffffff'
+  ini_set "$file" Configuration ColorSelection '#303030'
+  ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
+  ini_set "$file" Configuration ColorPalette '#000000;#cc0000;#4e9a06;#c4a000;#3465a4;#75507b;#06989a;#d3d7cf;#555753;#ef2929;#8ae234;#fce94f;#729fcf;#ad7fa8;#34e2e2;#eeeeec'
+}
+
+apply_gnome_dark_preference() {
+  if command -v gsettings >/dev/null 2>&1 && \
+     gsettings list-schemas 2>/dev/null | grep -Fxq 'org.gnome.desktop.interface' && \
+     gsettings list-keys org.gnome.desktop.interface 2>/dev/null | grep -Fxq 'color-scheme'; then
+    gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' || \
+      warn "Could not set the GNOME color preference; GTK overrides were still applied."
+  fi
+}
+
+apply_theme() {
+  create_backup
+  write_gtk3_css
+  write_gtk4_css
+  write_gtk2_theme
+  write_xfce_terminal
+  apply_gnome_dark_preference
+
+  info "OLED-dark user theme applied."
+  info "GTK2/3/4 and Xfce Terminal settings are configured for pure-black backgrounds."
+  info "Restart affected applications or log out and back in to reload every theme setting."
+}
+
+restore_theme() {
+  [[ -f "$MANIFEST" ]] || die "No FLASH backup was found. Nothing was restored."
+  while IFS='|' read -r state relative; do
+    [[ -n "$relative" ]] || continue
+    local target="$HOME/$relative"
+    case "$state" in
+      PRESENT)
+        local backup="$BACKUP_DIR/$relative"
+        [[ -e "$backup" || -L "$backup" ]] || die "Backup file is missing: $backup"
+        install -d -m 0700 "$(dirname "$target")"
+        rm -f -- "$target"
+        cp -a -- "$backup" "$target"
+        ;;
+      ABSENT)
+        rm -f -- "$target"
+        ;;
+      *) die "Invalid backup manifest entry: $state|$relative" ;;
+    esac
+  done < "$MANIFEST"
+
+  if [[ -f "$GNOME_BACKUP" ]] && command -v gsettings >/dev/null 2>&1; then
+    local old_value
+    old_value="$(cat "$GNOME_BACKUP")"
+    if [[ -n "$old_value" ]]; then
+      gsettings set org.gnome.desktop.interface color-scheme "$old_value" || \
+        warn "Could not restore the saved GNOME color preference."
+    fi
+  fi
+  rm -rf -- "$STATE_DIR"
+  info "Original user settings restored. Restart affected applications or log out and back in."
+}
+
+status() {
+  printf 'FLASH OLED Dark Mode\n'
+  printf '  User: %s\n' "${USER:-$(id -un)}"
+  printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
+  printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
+  if [[ -f "$MANIFEST" ]]; then
+    printf '  Backup: present (%s)\n' "$STATE_DIR"
+    printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
+    printf '  GTK4 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-4.0/gtk.css" ]] && echo present || echo missing )"
+  else
+    printf '  Backup: not created\n'
+  fi
+  printf '  Installed command: %s\n' "$( [[ -x "$INSTALL_PATH" ]] && echo yes || echo no )"
+}
+
+install_self() {
+  local source="${BASH_SOURCE[0]}"
+  if [[ -f "$source" ]]; then
+    install -d -m 0755 "$(dirname "$INSTALL_PATH")"
+    install -m 0755 "$(readlink -f "$source")" "$INSTALL_PATH"
+    info "Installed command: $INSTALL_PATH"
+  else
+    warn "Could not locate the downloaded script to install a local copy. The theme is applied; rerun from a saved file to install the command."
+  fi
+}
+
+main() {
+  local command="${1:-install}"
+  case "$command" in
+    help|-h|--help)
+      usage ;;
+    status)
+      status ;;
+    install|apply)
+      check_user
+      check_os
+      (($# <= 1)) || die "Unexpected arguments. Run '$0 help'."
+      apply_theme
+      [[ "$command" != "install" ]] || install_self
+      ;;
+    restore)
+      check_user
+      (($# == 1)) || die "restore does not accept additional arguments."
+      restore_theme ;;
+    uninstall)
+      check_user
+      (($# == 1)) || die "uninstall does not accept additional arguments."
+      restore_theme
+      if [[ "$INSTALL_PATH" != "${BASH_SOURCE[0]}" ]]; then
+        rm -f -- "$INSTALL_PATH"
+      fi
+      info "FLASH OLED Dark Mode uninstalled."
+      ;;
+    *)
+      usage
+      die "Unknown command: $command" ;;
+  esac
+}
+
+main "$@"
