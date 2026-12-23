@@ -25,6 +25,7 @@ jobs:
           bash -n flash-kali-cache-cleaner.sh
           bash -n flash-kali-cache-cleaner-service.sh
           bash -n flash-nethunter-pc-bridge.sh
+          bash -n flash-nethunter-rootless-ssh-legacy.sh
           bash -n flash-nethunter-phone-ssh.sh
           bash -n flash-nethunter-adb-direct.sh
       - name: Run repository regression tests
