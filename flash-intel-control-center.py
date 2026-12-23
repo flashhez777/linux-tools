@@ -319,6 +319,13 @@ class ControlCenter(tk.Tk):
                 block.append(line)
         return "\n".join(block)
 
+    def current_colorspace(self, output: str) -> str:
+        for line in self.output_properties(output).splitlines():
+            match = re.match(r"^\\s*Colorspace:\\s*(\\S+)", line)
+            if match:
+                return match.group(1)
+        return "Default"
+
     def supported_colorspaces(self, output: str) -> list[str]:
         lines = self.output_properties(output).splitlines()
         for index, line in enumerate(lines):
@@ -429,8 +436,13 @@ class ControlCenter(tk.Tk):
                                  values=("1.0x1.0", "0.9x0.9", "0.8x0.8", "1.1x1.1", "1.2x1.2"),
                                  state="readonly", width=18)
         scale_box.pack(anchor="w", padx=16, pady=(4, 14))
-        self.action_button(card, "APPLY DISPLAY MODE",
-                           self.apply_display_mode, primary=True).pack(anchor="w", padx=16, pady=(4, 16))
+        apply_mode_button = self.action_button(card, "APPLY DISPLAY MODE",
+                                                self.apply_display_mode, primary=True)
+        apply_mode_button.pack(anchor="w", padx=16, pady=(4, 16))
+        if self.is_wayland_session():
+            apply_mode_button.configure(state="disabled", disabledforeground=MUTED)
+            self.label(card, "Wayland is compositor-managed. XRandR may expose only an XWayland virtual output, so FLASH disables physical display-mode changes in this session.",
+                       color=WARN, wraplength=850).pack(anchor="w", padx=16, pady=(0, 12))
         if not self.outputs:
             self.label(card, "Display mode controls are unavailable because XRandR did not return connected outputs.",
                        color=WARN).pack(anchor="w", padx=16, pady=(0, 14))
@@ -467,7 +479,14 @@ class ControlCenter(tk.Tk):
         if labels and self.rate_var.get() not in labels:
             self.rate_var.set(current_rate if current_rate in labels else labels[0])
 
+    @staticmethod
+    def is_wayland_session() -> bool:
+        return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+
     def apply_display_mode(self) -> None:
+        if self.is_wayland_session():
+            messagebox.showwarning(APP_NAME, "Physical display-mode changes must be made through your Wayland compositor.")
+            return
         output = self.selected_output()
         if not output:
             messagebox.showwarning(APP_NAME, "No connected XRandR output is selected.")
@@ -544,6 +563,7 @@ class ControlCenter(tk.Tk):
             if state["after"]:
                 dialog.after_cancel(state["after"])
             dialog.destroy()
+            self.persist_display_profile()
             self.refresh_outputs()
 
         buttons = tk.Frame(dialog, bg=PANEL)
@@ -588,8 +608,13 @@ class ControlCenter(tk.Tk):
                                      "A global hue matrix needs DRM CTM or compositor color-management support. The active XRandR gamma backend cannot mix color channels.")
         self._add_unavailable_slider(advanced, "Saturation", "0–200%",
                                      "A global saturation matrix needs DRM CTM or compositor color-management support. It is not exposed by the active XRandR gamma backend.")
-        self.action_button(parent, "APPLY AND SAVE COLOR PROFILE",
-                           self.apply_color, primary=True).pack(anchor="w", pady=(6, 10))
+        apply_color_button = self.action_button(parent, "APPLY AND SAVE COLOR PROFILE",
+                                                self.apply_color, primary=True)
+        apply_color_button.pack(anchor="w", pady=(6, 10))
+        if self.is_wayland_session():
+            apply_color_button.configure(state="disabled", disabledforeground=MUTED)
+            self.label(parent, "Global gamma-LUT control is not available through a compositor-independent Wayland interface. Use the compositor color-management controls or an X11 session.",
+                       color=WARN, wraplength=850).pack(anchor="w", pady=(0, 8))
         ycc = self.card(parent, "Output color space")
         ycc.pack(fill="x", pady=8)
         out = self.selected_output()
@@ -600,11 +625,15 @@ class ControlCenter(tk.Tk):
         ycc_options = [v for v in values if v in ("Default", "BT709_YCC", "BT2020_YCC", "SMPTE_170M_YCC", "XVYCC_601", "XVYCC_709")]
         if any(v.endswith("_YCC") for v in ycc_options):
             self.label(ycc, "Colorspace / YCbCr signaling (connector-advertised values)", color=MUTED).pack(anchor="w", padx=16)
-            self.colorspace_var.set("Default" if "Default" in ycc_options else ycc_options[0])
+            current_space = self.current_colorspace(str(out["name"]))
+            self.colorspace_var.set(current_space if current_space in ycc_options else ("Default" if "Default" in ycc_options else ycc_options[0]))
             combo = ttk.Combobox(ycc, textvariable=self.colorspace_var, values=ycc_options,
                                  state="readonly", width=24)
             combo.pack(anchor="w", padx=16, pady=5)
-            self.action_button(ycc, "APPLY COLORSPACE", self.apply_colorspace).pack(anchor="w", padx=16, pady=(4, 14))
+            apply_space_button = self.action_button(ycc, "APPLY COLORSPACE", self.apply_colorspace)
+            apply_space_button.pack(anchor="w", padx=16, pady=(4, 14))
+            if self.is_wayland_session():
+                apply_space_button.configure(state="disabled", disabledforeground=MUTED)
             self.label(ycc, "YCbCr signaling is hardware-dependent. The kernel driver selects the actual wire encoding based on connector, mode and sink support; a YCC colorimetry value is not a guarantee of YCbCr output.",
                        color=WARN, wraplength=800).pack(anchor="w", padx=16, pady=(0, 12))
         else:
@@ -711,15 +740,35 @@ class ControlCenter(tk.Tk):
             messagebox.showerror("Color profile failed", (result.stderr or result.stdout).strip())
 
     def apply_colorspace(self) -> None:
+        if self.is_wayland_session():
+            messagebox.showwarning(APP_NAME, "Connector colorspace changes must be managed by the active Wayland compositor.")
+            return
         output = self.selected_output()
         if not output:
             return
         prop = self.colorspace_var.get()
         result = run(["xrandr", "--output", str(output["name"]), "--set", "Colorspace", prop])
         if result.returncode == 0:
+            self.persist_display_profile()
             messagebox.showinfo("Output colorspace", f"Requested {prop} on {output['name']}.\nThe driver and sink determine the resulting wire format.")
         else:
             messagebox.showerror("Colorspace failed", (result.stderr or result.stdout).strip())
+
+    def persist_display_profile(self) -> None:
+        output = self.selected_output()
+        if not output or not self.mode_var.get():
+            return
+        args = [
+            "save-display", "--output", str(output["name"]),
+            "--mode", self.mode_var.get(),
+            "--rate", self.rate_var.get(),
+            "--rotation", self.rotation_var.get(),
+            "--scale", self.scale_var.get(),
+            "--colorspace", self.colorspace_var.get() or "Default",
+        ]
+        result = self.cli_run(args)
+        if result.returncode != 0:
+            messagebox.showwarning("Display profile", (result.stderr or result.stdout).strip())
 
     def build_display_info(self, parent: tk.Widget) -> None:
         out = self.selected_output()
