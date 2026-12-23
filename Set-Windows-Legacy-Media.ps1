@@ -853,7 +853,8 @@ function Set-SystemWideDefaultAssociations {
         }
     }
 
-    Add-WarningMessage ("Windows edition '{0}' does not have Microsoft's documented machine-wide default-associations policy. DISM import applies to new profiles on first sign-in; existing users must choose defaults in Settings." -f $EditionId)
+    $policyWarning = 'Windows edition ' + $EditionId + ' does not have the documented machine-wide default-associations policy. DISM import applies to new profiles on first sign-in; existing users must choose defaults in Settings.'
+    Add-WarningMessage $policyWarning
     return $false
 }
 
