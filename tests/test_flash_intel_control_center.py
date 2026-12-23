@@ -94,6 +94,8 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("subprocess.Popen", self.ui)
         self.assertIn("SYSTEM_KERNEL_HELPER", self.ui)
         self.assertIn("st_uid != 0", self.ui)
+        self.assertIn("if os.geteuid() == 0:", self.ui)
+        self.assertIn('run([str(system_helper), *arguments]', self.ui)
         self.assertIn("[pkexec, str(system_helper), *arguments]", self.ui)
         self.assertNotIn("[pkexec, *command]", self.ui)
         self.assertNotIn("os.system(", self.ui)
