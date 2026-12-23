@@ -1,0 +1,425 @@
+#!/usr/bin/env python3
+"""Read Intel DRM/sysfs telemetry and make narrowly-scoped Xe frequency requests.
+
+The module is deliberately read-only by default. It never writes MMIO, MSRs,
+debugfs, module parameters, or undocumented i915 controls. The only write path
+is Xe's documented min_freq/max_freq sysfs API, after validating hardware limits.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+INTEL_VENDOR = "0x8086"
+DRM_ROOT = Path("/sys/class/drm")
+PROC_ROOT = Path("/proc")
+HWMON_ROOT = Path("/sys/class/hwmon")
+
+
+def read_text(path: Path, default: str = "") -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return default
+
+
+def read_int(path: Path) -> int | None:
+    raw = read_text(path)
+    if not raw:
+        return None
+    match = re.fullmatch(r"[+-]?\d+", raw)
+    return int(raw) if match else None
+
+
+def read_frequency_group(freq_dir: Path, driver: str = "xe") -> dict[str, Any]:
+    """Read the documented Xe GT frequency directory without changing it."""
+    values = {
+        "minimum_mhz": read_int(freq_dir / "min_freq"),
+        "maximum_mhz": read_int(freq_dir / "max_freq"),
+        "actual_mhz": read_int(freq_dir / "act_freq"),
+        "requested_mhz": read_int(freq_dir / "cur_freq"),
+        "minimum_cap_mhz": read_int(freq_dir / "rpn_freq"),
+        "efficient_mhz": read_int(freq_dir / "rpe_freq"),
+        "maximum_cap_mhz": read_int(freq_dir / "rp0_freq"),
+    }
+    reasons = read_text(freq_dir / "throttle" / "reasons", "not exposed")
+    values.update({
+        "id": f"{freq_dir.parent.parent.name}/{freq_dir.parent.name}",
+        "path": str(freq_dir),
+        "driver": driver,
+        "throttle_reasons": reasons or "not exposed",
+        "write_supported": (
+            driver == "xe" and freq_dir.name == "freq0"
+            and values["minimum_mhz"] is not None
+            and values["maximum_mhz"] is not None
+            and values["minimum_cap_mhz"] is not None
+            and values["maximum_cap_mhz"] is not None
+        ),
+    })
+    return values
+
+
+def read_i915_legacy_frequency(device_path: Path) -> dict[str, Any]:
+    """Read legacy i915 frequency attributes, explicitly never writable here."""
+    names = {
+        "minimum_mhz": "gt_min_freq_mhz",
+        "maximum_mhz": "gt_max_freq_mhz",
+        "actual_mhz": "gt_cur_freq_mhz",
+        "minimum_cap_mhz": "gt_RPn_freq_mhz",
+        "efficient_mhz": "gt_RPe_freq_mhz",
+        "maximum_cap_mhz": "gt_RP0_freq_mhz",
+        "boost_mhz": "gt_boost_freq_mhz",
+    }
+    result: dict[str, Any] = {
+        key: read_int(device_path / filename) for key, filename in names.items()
+    }
+    result.update({
+        "id": "i915 GT",
+        "path": str(device_path),
+        "driver": "i915",
+        "throttle_reasons": "not exposed through this read-only interface",
+        "write_supported": False,
+    })
+    return result
+
+
+def _device_driver(device_path: Path) -> str:
+    driver_link = device_path / "driver"
+    try:
+        return driver_link.resolve(strict=True).name
+    except OSError:
+        return "unbound"
+
+
+def discover_devices(drm_root: Path = DRM_ROOT) -> list[dict[str, Any]]:
+    """Find Intel DRM cards by PCI vendor ID, not by card-number assumptions."""
+    devices: list[dict[str, Any]] = []
+    try:
+        cards = sorted(drm_root.glob("card[0-9]*"))
+    except OSError:
+        return devices
+
+    for card in cards:
+        device_link = card / "device"
+        try:
+            device_path = device_link.resolve(strict=True)
+        except OSError:
+            continue
+        if read_text(device_path / "vendor").lower() != INTEL_VENDOR:
+            continue
+
+        driver = _device_driver(device_path)
+        pci_address = device_path.name if re.fullmatch(
+            r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]", device_path.name
+        ) else ""
+        frequency_groups: list[dict[str, Any]] = []
+        for freq_dir in sorted(device_path.glob("tile[0-9]*/gt[0-9]*/freq0")):
+            if freq_dir.is_dir():
+                frequency_groups.append(read_frequency_group(freq_dir, driver=driver))
+
+        legacy_frequency: dict[str, Any] | None = None
+        if driver == "i915":
+            legacy_frequency = read_i915_legacy_frequency(device_path)
+
+        runtime_power_dir = device_path / "power"
+        runtime_power = {
+            "status": read_text(runtime_power_dir / "runtime_status", "not exposed"),
+            "control": read_text(runtime_power_dir / "control", "not exposed"),
+            "active_time_ms": read_int(runtime_power_dir / "runtime_active_time"),
+            "suspended_time_ms": read_int(runtime_power_dir / "runtime_suspended_time"),
+        }
+        module_version = ""
+        if driver in {"i915", "xe"}:
+            version_file = Path("/sys/module") / driver / "version"
+            module_version = read_text(version_file)
+        devices.append({
+            "card": card.name,
+            "pci_address": pci_address or device_path.name,
+            "vendor_id": INTEL_VENDOR,
+            "device_id": read_text(device_path / "device", "unknown"),
+            "driver": driver,
+            "device_path": str(device_path),
+            "module_version": module_version or "not reported",
+            "runtime_power": runtime_power,
+            "frequency_groups": frequency_groups,
+            "legacy_frequency": legacy_frequency,
+        })
+    return devices
+
+
+def _parse_metric(raw: str) -> float | None:
+    match = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([A-Za-z]*)\s*", raw)
+    if not match:
+        return None
+    value = float(match.group(1))
+    unit = match.group(2)
+    if unit == "ns":
+        return value / 1_000_000.0
+    if unit == "us":
+        return value / 1_000.0
+    if unit == "ms":
+        return value
+    if unit == "s":
+        return value * 1000.0
+    if unit == "KiB":
+        return value / 1024.0
+    if unit == "MiB":
+        return value
+    if unit == "GiB":
+        return value * 1024.0
+    if unit in {"", "B"}:
+        return value / (1024.0 * 1024.0)
+    return None
+
+
+def parse_fdinfo(content: str) -> dict[str, Any]:
+    """Parse documented DRM fdinfo engine and memory counters."""
+    fields: dict[str, str] = {}
+    for line in content.splitlines():
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        fields[key.strip()] = value.strip()
+    engines: dict[str, float] = {}
+    memory: dict[str, float] = {}
+    for key, value in fields.items():
+        if key.startswith("drm-engine-"):
+            metric = _parse_metric(value)
+            if metric is not None:
+                engines[key.removeprefix("drm-engine-")] = metric
+        elif key.startswith(("drm-resident-", "drm-total-", "drm-active-", "drm-shared-")):
+            metric = _parse_metric(value)
+            if metric is not None:
+                memory[key.removeprefix("drm-resident-").removeprefix("drm-total-")
+                      .removeprefix("drm-active-").removeprefix("drm-shared-")] = metric
+    return {
+        "driver": fields.get("drm-driver", ""),
+        "pci_address": fields.get("drm-pdev", ""),
+        "client_id": fields.get("drm-client-id", ""),
+        "client_name": fields.get("drm-client-name", ""),
+        "engines_ms": engines,
+        "memory_mib": memory,
+    }
+
+
+def collect_clients(
+    proc_root: Path = PROC_ROOT,
+    driver: str | None = None,
+    pci_address: str | None = None,
+    limit: int = 24,
+) -> list[dict[str, Any]]:
+    """Read per-DRM-client counters from /proc/*/fdinfo without elevated access."""
+    clients: list[dict[str, Any]] = []
+    try:
+        process_dirs = sorted(
+            (entry for entry in proc_root.iterdir() if entry.name.isdigit()),
+            key=lambda entry: int(entry.name),
+        )
+    except OSError:
+        return clients
+
+    for process_dir in process_dirs:
+        if len(clients) >= limit:
+            break
+        pid = process_dir.name
+        process_name = read_text(process_dir / "comm", "unknown")[:80]
+        try:
+            fdinfo_paths = sorted((process_dir / "fdinfo").glob("*"))
+        except OSError:
+            continue
+        for fdinfo_path in fdinfo_paths:
+            if len(clients) >= limit:
+                break
+            info = parse_fdinfo(read_text(fdinfo_path))
+            if not info["driver"]:
+                continue
+            if driver and info["driver"] != driver:
+                continue
+            if pci_address and info["pci_address"] and info["pci_address"] != pci_address:
+                continue
+            clients.append({
+                "pid": int(pid),
+                "process": process_name,
+                "fd": fdinfo_path.name,
+                **info,
+            })
+    clients.sort(
+        key=lambda item: sum(item["engines_ms"].values()),
+        reverse=True,
+    )
+    return clients
+
+
+def collect_temperatures(hwmon_root: Path = HWMON_ROOT) -> list[dict[str, Any]]:
+    """Read temperature sensors whose hwmon name identifies an Intel GPU."""
+    sensors: list[dict[str, Any]] = []
+    try:
+        hwmons = sorted(hwmon_root.glob("hwmon*"))
+    except OSError:
+        return sensors
+    for hwmon in hwmons:
+        name = read_text(hwmon / "name").lower()
+        if name not in {"i915", "xe", "intel_gpu", "gpu"} and "gpu" not in name:
+            continue
+        for input_path in sorted(hwmon.glob("temp*_input")):
+            value = read_int(input_path)
+            if value is None:
+                continue
+            label = read_text(
+                hwmon / input_path.name.replace("_input", "_label"),
+                input_path.name.removesuffix("_input"),
+            )
+            sensors.append({
+                "name": name,
+                "label": label,
+                "celsius": round(value / 1000.0, 1),
+            })
+    return sensors
+
+
+def collect_snapshot(
+    drm_root: Path = DRM_ROOT,
+    proc_root: Path = PROC_ROOT,
+    hwmon_root: Path = HWMON_ROOT,
+) -> dict[str, Any]:
+    devices = discover_devices(drm_root)
+    primary = devices[0] if devices else None
+    driver = primary["driver"] if primary else None
+    pci_address = primary["pci_address"] if primary else None
+    paranoid = read_text(Path("/proc/sys/kernel/perf_event_paranoid"), "unknown")
+    return {
+        "kernel": os.uname().release,
+        "devices": devices,
+        "temperatures": collect_temperatures(hwmon_root),
+        "clients": collect_clients(proc_root, driver, pci_address),
+        "tools": {
+            "intel_gpu_top": shutil.which("intel_gpu_top") or "",
+            "modetest": shutil.which("modetest") or "",
+            "perf_event_paranoid": paranoid,
+        },
+    }
+
+
+def _write_int(path: Path, value: int) -> None:
+    with path.open("w", encoding="ascii") as stream:
+        stream.write(f"{value}\n")
+
+
+def _write_pair_safely(freq_dir: Path, minimum: int, maximum: int) -> None:
+    min_path = freq_dir / "min_freq"
+    max_path = freq_dir / "max_freq"
+    old_min = read_int(min_path)
+    old_max = read_int(max_path)
+    if old_min is None or old_max is None:
+        raise ValueError("The kernel did not provide both current Xe frequency limits.")
+
+    if minimum > old_max:
+        operations = ((max_path, maximum), (min_path, minimum))
+    elif maximum < old_min:
+        operations = ((min_path, minimum), (max_path, maximum))
+    else:
+        operations = ((min_path, minimum), (max_path, maximum))
+
+    try:
+        for path, value in operations:
+            _write_int(path, value)
+    except OSError:
+        # Best-effort restore of the original valid range if the second write fails.
+        try:
+            current_min = read_int(min_path)
+            current_max = read_int(max_path)
+            if current_min is not None and current_max is not None and old_min > current_max:
+                _write_int(max_path, old_max)
+                _write_int(min_path, old_min)
+            elif current_min is not None and current_max is not None and old_max < current_min:
+                _write_int(min_path, old_min)
+                _write_int(max_path, old_max)
+            else:
+                _write_int(min_path, old_min)
+                _write_int(max_path, old_max)
+        except OSError:
+            pass
+        raise
+
+
+def apply_frequency_limits(freq_dir: Path, minimum: int, maximum: int) -> dict[str, int]:
+    """Apply validated Xe min/max requests to a discovered freq0 sysfs directory."""
+    freq_dir = Path(freq_dir)
+    if freq_dir.name != "freq0" or not freq_dir.is_dir():
+        raise ValueError("Frequency writes are restricted to a discovered Xe freq0 directory.")
+    required = ("min_freq", "max_freq", "rpn_freq", "rp0_freq")
+    if any(not (freq_dir / item).is_file() for item in required):
+        raise ValueError("This device does not expose the complete documented Xe frequency API.")
+
+    low = read_int(freq_dir / "rpn_freq")
+    high = read_int(freq_dir / "rp0_freq")
+    if low is None or high is None or high <= low:
+        raise ValueError("The kernel did not provide a valid supported frequency range.")
+    if minimum < low or maximum > high or minimum >= maximum:
+        raise ValueError(
+            f"Choose a minimum/maximum within {low}–{high} MHz, with minimum below maximum."
+        )
+
+    _write_pair_safely(freq_dir, int(minimum), int(maximum))
+    actual_min = read_int(freq_dir / "min_freq")
+    actual_max = read_int(freq_dir / "max_freq")
+    if actual_min != minimum or actual_max != maximum:
+        raise OSError("The kernel did not accept the requested frequency limits.")
+    return {"minimum_mhz": actual_min, "maximum_mhz": actual_max}
+
+
+def resolve_xe_frequency_dir(
+    card: str, tile: str, gt: str, drm_root: Path = DRM_ROOT
+) -> Path:
+    """Resolve user-supplied identifiers only; never accepts an arbitrary sysfs path."""
+    if not re.fullmatch(r"card[0-9]+", card):
+        raise ValueError("Invalid DRM card identifier.")
+    if not re.fullmatch(r"tile[0-9]+", tile) or not re.fullmatch(r"gt[0-9]+", gt):
+        raise ValueError("Invalid Xe tile/GT identifier.")
+    device_link = drm_root / card / "device"
+    device_path = device_link.resolve(strict=True)
+    if read_text(device_path / "vendor").lower() != INTEL_VENDOR:
+        raise ValueError("The selected DRM card is not an Intel GPU.")
+    if _device_driver(device_path) != "xe":
+        raise ValueError("Frequency writes are supported here only for the documented Xe sysfs API.")
+    freq_dir = device_path / tile / gt / "freq0"
+    if not freq_dir.is_dir():
+        raise ValueError("The selected Xe tile/GT frequency interface is not present.")
+    return freq_dir
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="FLASH Intel kernel graphics backend")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("probe", help="Read Intel GPU kernel and DRM telemetry")
+    write = sub.add_parser("write-frequency", help="Apply documented Xe frequency limits")
+    write.add_argument("--card", required=True)
+    write.add_argument("--tile", required=True)
+    write.add_argument("--gt", required=True)
+    write.add_argument("--min", required=True, type=int, dest="minimum")
+    write.add_argument("--max", required=True, type=int, dest="maximum")
+    args = parser.parse_args(argv)
+
+    try:
+        if args.command == "probe":
+            print(json.dumps(collect_snapshot(), indent=2))
+            return 0
+        freq_dir = resolve_xe_frequency_dir(args.card, args.tile, args.gt)
+        if os.geteuid() != 0 and not os.access(freq_dir / "min_freq", os.W_OK):
+            raise PermissionError("Writing GPU frequency limits requires authorization.")
+        result = apply_frequency_limits(freq_dir, args.minimum, args.maximum)
+        print(json.dumps(result))
+        return 0
+    except (OSError, ValueError) as exc:
+        print(f"FLASH kernel backend: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
