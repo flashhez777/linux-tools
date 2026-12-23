@@ -17,6 +17,7 @@ import subprocess
 import stat
 import sys
 import tempfile
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
@@ -55,6 +56,7 @@ NEUTRAL_COLOR = {
 VIDEO_DEFAULTS = {
     "brightness": 0.0, "contrast": 0.0, "hue": 0.0,
     "saturation": 0.0, "gamma": 0.0, "sharpness": 0.0,
+    "denoise": 0.0,
 }
 START_MARK = "# >>> FLASH IGCC VIDEO PROFILE >>>"
 END_MARK = "# <<< FLASH IGCC VIDEO PROFILE <<<"
@@ -98,7 +100,17 @@ class ControlCenter(tk.Tk):
         self.video = dict(VIDEO_DEFAULTS)
         self.video_enabled = tk.BooleanVar(value=True)
         self.sharp_enabled = tk.BooleanVar(value=False)
+        self.denoise_enabled = tk.BooleanVar(value=False)
+        self.deinterlace_enabled = tk.BooleanVar(value=False)
+        self.deband_enabled = tk.BooleanVar(value=False)
         self.skin_enabled = tk.BooleanVar(value=False)
+        self.video_profile_var = tk.StringVar(value="Standard")
+        self.video_scaler_var = tk.StringVar(value="Lanczos")
+        self.video_tone_map_var = tk.StringVar(value="Auto")
+        self.performance_auto = tk.BooleanVar(value=False)
+        self._performance_refresh_id: str | None = None
+        self._engine_samples: dict[str, dict[str, float]] = {}
+        self._last_engine_sample: float | None = None
         self.rgb_mode = tk.StringVar(value="RGB")
         self.output_var = tk.StringVar()
         self.profile_var = tk.StringVar(value="Default")
@@ -252,6 +264,12 @@ class ControlCenter(tk.Tk):
         )
 
     def show_page(self, name: str) -> None:
+        if self.page == "Performance" and self._performance_refresh_id is not None:
+            try:
+                self.after_cancel(self._performance_refresh_id)
+            except tk.TclError:
+                pass
+            self._performance_refresh_id = None
         self.page = name
         self.page_title.configure(text=name)
         for key, btn in self.nav_buttons.items():
@@ -1277,6 +1295,50 @@ class ControlCenter(tk.Tk):
         else:
             messagebox.showerror("Panel brightness failed", (result.stderr or result.stdout).strip())
 
+
+    def _engine_busy_sample(self, clients: list[dict[str, object]]) -> dict[str, dict[str, float]]:
+        now = time.monotonic()
+        elapsed_ms = (now - self._last_engine_sample) * 1000.0 if self._last_engine_sample is not None else 0.0
+        current: dict[str, dict[str, float]] = {}
+        busy: dict[str, dict[str, float]] = {}
+        for item in clients:
+            key = f"{item.get('pid')}:{item.get('fd')}:{item.get('client_id')}"
+            engines = item.get("engines_ms", {})
+            if not isinstance(engines, dict):
+                continue
+            current[key] = {str(name): float(value) for name, value in engines.items()}
+            previous = self._engine_samples.get(key, {})
+            if elapsed_ms > 1.0:
+                busy[key] = {
+                    str(name): min(100.0, max(0.0, (float(value) - float(previous.get(name, value))) * 100.0 / elapsed_ms))
+                    for name, value in engines.items()
+                }
+        self._engine_samples = current
+        self._last_engine_sample = now
+        return busy
+
+    def _toggle_performance_refresh(self) -> None:
+        if not self.performance_auto.get():
+            if self._performance_refresh_id is not None:
+                try:
+                    self.after_cancel(self._performance_refresh_id)
+                except tk.TclError:
+                    pass
+                self._performance_refresh_id = None
+            return
+        self._schedule_performance_refresh()
+
+    def _schedule_performance_refresh(self) -> None:
+        if self.page != "Performance" or not self.performance_auto.get():
+            return
+        if self._performance_refresh_id is None:
+            self._performance_refresh_id = self.after(3500, self._refresh_performance_page)
+
+    def _refresh_performance_page(self) -> None:
+        self._performance_refresh_id = None
+        if self.page == "Performance" and self.performance_auto.get():
+            self.show_page("Performance")
+
     def build_performance(self) -> None:
         assert self.content is not None
         header = tk.Frame(self.content, bg=BG)
@@ -1285,7 +1347,11 @@ class ControlCenter(tk.Tk):
             header, text="GPU telemetry and kernel controls", bg=BG, fg=TEXT,
             font=("Arial", 15, "bold"),
         ).pack(side="left")
-        self.action_button(header, "REFRESH", lambda: self.show_page("performance")).pack(side="right")
+        ttk.Checkbutton(
+            header, text="AUTO REFRESH (3.5s)", variable=self.performance_auto,
+            command=self._toggle_performance_refresh,
+        ).pack(side="right", padx=(8, 10))
+        self.action_button(header, "REFRESH", lambda: self.show_page("Performance")).pack(side="right")
 
         if kernel_backend is None:
             self.label(
@@ -1384,6 +1450,9 @@ class ControlCenter(tk.Tk):
                 color=MUTED,
             ).pack(anchor="w", padx=16, pady=(0, 14))
 
+        clients = snapshot.get("clients", [])
+        busy_samples = self._engine_busy_sample(clients)
+
         tools = snapshot.get("tools", {})
         tool_card = self.card(self.content, "Low-level monitoring tools")
         tool_card.pack(fill="x", pady=8)
@@ -1407,6 +1476,25 @@ class ControlCenter(tk.Tk):
                 color=MUTED, wraplength=850,
             ).pack(fill="x", padx=16, pady=(0, 14))
 
+        power_card = self.card(self.content, "GPU power telemetry")
+        power_card.pack(fill="x", pady=8)
+        power_readings = snapshot.get("power", [])
+        if power_readings:
+            for reading in power_readings:
+                if "watts" in reading:
+                    text = f"{reading['label']}: {reading['watts']:.2f} W"
+                elif "joules" in reading:
+                    text = f"{reading['label']}: {reading['joules']:.2f} J"
+                else:
+                    continue
+                self.label(power_card, text, color=TEXT).pack(anchor="w", padx=16, pady=3)
+        else:
+            self.label(
+                power_card,
+                "No GPU power or energy channel was exported through hwmon on this driver/platform.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+
         client_card = self.card(self.content, "DRM clients • process engine time and memory")
         client_card.pack(fill="x", pady=8)
         self.label(
@@ -1416,13 +1504,13 @@ class ControlCenter(tk.Tk):
             "reported only where the driver exports it.",
             color=MUTED, wraplength=860,
         ).pack(fill="x", padx=16, pady=(0, 10))
-        clients = snapshot.get("clients", [])
         if clients:
-            columns = ("process", "pid", "engines", "memory")
+            columns = ("process", "pid", "busy", "engines", "memory")
             table = ttk.Treeview(client_card, columns=columns, show="headings", height=min(10, len(clients)))
             for key, title, width in (
                 ("process", "PROCESS", 160), ("pid", "PID", 70),
-                ("engines", "CUMULATIVE ENGINE TIME", 340), ("memory", "RESIDENT / ALLOCATED MEMORY", 250),
+                ("busy", "LIVE ENGINE BUSY", 170),
+                ("engines", "CUMULATIVE ENGINE TIME", 300), ("memory", "RESIDENT / ALLOCATED MEMORY", 230),
             ):
                 table.heading(key, text=title)
                 table.column(key, width=width, anchor="w")
@@ -1433,10 +1521,15 @@ class ControlCenter(tk.Tk):
                 memory = ", ".join(
                     f"{name}: {value:.1f} MiB" for name, value in sorted(item["memory_mib"].items())
                 ) or "not exported"
+                sample_key = f"{item.get('pid')}:{item.get('fd')}:{item.get('client_id')}"
+                usage = busy_samples.get(sample_key, {})
+                busy_text = ", ".join(
+                    f"{name}: {value:.0f}%" for name, value in sorted(usage.items())
+                ) or "sampling…"
                 table.insert(
                     "", "end",
                     values=(f"{item['process']}  (client {item.get('client_id') or '?'})",
-                            item["pid"], engines, memory),
+                            item["pid"], busy_text, engines, memory),
                 )
             table.pack(fill="x", padx=12, pady=(0, 14))
         else:
@@ -1455,6 +1548,7 @@ class ControlCenter(tk.Tk):
             "freq0 interface; thermal and firmware policy can still override the request.",
             color=MUTED, wraplength=860,
         ).pack(fill="x", padx=16, pady=(0, 14))
+        self._schedule_performance_refresh()
 
     def _build_frequency_control(
         self, parent: tk.Widget, device: dict[str, object], group: dict[str, object]
