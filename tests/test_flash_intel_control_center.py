@@ -79,9 +79,11 @@ class IntelControlCenterTests(unittest.TestCase):
     def test_performance_page_uses_kernel_telemetry_and_guarded_controls(self):
         for token in ("build_performance", "collect_snapshot", "freq0",
                       "write-frequency", "write-backlight", "pkexec",
-                      "intel_gpu_top", "drm-engine-", "thermal sensors",
+                      "intel_gpu_top", "thermal sensors",
                       "i915 frequency telemetry", "telemetry-only"):
             self.assertIn(token.lower(), self.ui.lower())
+        backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
+        self.assertIn("drm-engine-", backend.lower())
 
     def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
         self.assertIn("flash_intel_kernel_backend", self.ui)
