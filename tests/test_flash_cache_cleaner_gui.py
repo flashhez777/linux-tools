@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import flash_kali_cache_cleaner_core as core  # noqa: E402
+from flash_kali_cache_cleaner_core import build_scan_report, target_ids_for_profile  # noqa: E402
 
 
 class CacheCleanerCoreTests(unittest.TestCase):
@@ -108,6 +109,79 @@ class CacheCleanerCoreTests(unittest.TestCase):
                 self.assertNotIn("..", Path(relative_path).parts)
 
 
+
+class CacheCleanerFeatureTests(unittest.TestCase):
+    def test_profiles_only_select_known_user_cache_categories(self):
+        defaults = {item["id"] for item in core.CACHE_TARGETS if item["default"]}
+        self.assertEqual(set(target_ids_for_profile("Recommended")), defaults)
+        self.assertEqual(
+            set(target_ids_for_profile("Developer caches")),
+            {item["id"] for item in core.CACHE_TARGETS if item["group"] == "Developer caches"},
+        )
+        self.assertEqual(
+            set(target_ids_for_profile("All user caches")),
+            {item["id"] for item in core.CACHE_TARGETS},
+        )
+        self.assertNotIn("apt", target_ids_for_profile("All user caches"))
+
+    def test_unknown_profile_is_rejected(self):
+        with self.assertRaises(ValueError):
+            target_ids_for_profile("Delete system files")
+
+    def test_scan_report_contains_relative_paths_and_selection_without_home_path(self):
+        report = build_scan_report(
+            [
+                {
+                    "id": "thumbnails",
+                    "group": "Desktop & graphics",
+                    "label": "Thumbnail previews",
+                    "description": "Rebuildable previews.",
+                    "size": 1536,
+                    "found_paths": (".cache/thumbnails",),
+                    "skipped_paths": ("../../etc",),
+                }
+            ],
+            selected_ids={"thumbnails"},
+            apt_selected=True,
+            apt_size=4096,
+            generated_at="2026-12-23T12:00:00+00:00",
+        )
+        self.assertEqual(report["generated_at"], "2026-12-23T12:00:00+00:00")
+        self.assertEqual(report["targets"][0]["size_bytes"], 1536)
+        self.assertEqual(report["targets"][0]["found_paths"], [".cache/thumbnails"])
+        self.assertEqual(report["targets"][0]["skipped_paths"], [])
+        self.assertTrue(report["apt"]["selected"])
+        self.assertEqual(report["apt"]["size_bytes"], 4096)
+        self.assertNotIn("home_directory", report)
+        self.assertNotIn("../../etc", str(report))
+
+    def test_scan_report_omits_absolute_or_traversal_paths(self):
+        report = build_scan_report(
+            [{
+                "id": "thumbnails",
+                "group": "Untrusted group",
+                "label": "Untrusted label",
+                "description": "Untrusted description",
+                "size": 0,
+                "found_paths": ("/etc", "../Documents", ".cache/thumbnails", ".cache/not-allowlisted"),
+                "skipped_paths": ("../../../tmp",),
+            }],
+            selected_ids=set(),
+        )
+        self.assertEqual(report["targets"][0]["found_paths"], [".cache/thumbnails"])
+        self.assertEqual(report["targets"][0]["skipped_paths"], [])
+        self.assertEqual(report["targets"][0]["group"], "Desktop & graphics")
+        self.assertEqual(report["targets"][0]["label"], "Thumbnail previews")
+
+    def test_scan_report_ignores_unknown_target_ids(self):
+        report = build_scan_report(
+            [{"id": "system-root", "size": 999999, "found_paths": ("/",)}],
+            selected_ids={"system-root"},
+        )
+        self.assertEqual(report["targets"], [])
+        self.assertEqual(report["selected_target_ids"], [])
+
+
 class CacheCleanerInstallerTests(unittest.TestCase):
     def test_gui_and_installer_have_valid_python_and_bash_syntax(self):
         gui = ROOT / "flash-kali-cache-cleaner-ui.py"
@@ -143,6 +217,9 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         self.assertIn("pkexec", gui)
         self.assertNotIn('["sudo"', gui)
         self.assertIn("browser", gui.lower())
+        self.assertIn("export_report", gui)
+        self.assertIn("preview_selected", gui)
+        self.assertIn("_filter_categories", gui)
 
     def test_readme_documents_ui_install_and_cache_categories(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
