@@ -4,17 +4,29 @@ title FLASH - Windows Legacy Media Installer
 color 07
 
 rem FLASH native batch installer. It relies on inbox Windows command-line utilities.
-set "SCRIPT_VERSION=2.1.0"
+set "SCRIPT_VERSION=2.2.0"
 set "DISM=%SystemRoot%\System32\dism.exe"
 set "REG=%SystemRoot%\System32\reg.exe"
 set "FINDSTR=%SystemRoot%\System32\findstr.exe"
 set "SCHTASKS=%SystemRoot%\System32\schtasks.exe"
 set "ICACLS=%SystemRoot%\System32\icacls.exe"
 set "TIMEOUT=%SystemRoot%\System32\timeout.exe"
+set "CURL=%SystemRoot%\System32\curl.exe"
+set "BITSADMIN=%SystemRoot%\System32\bitsadmin.exe"
+set "CERTUTIL=%SystemRoot%\System32\certutil.exe"
+
+rem Fixed upstream versions and published SHA-2 digests prevent executing moving or tampered downloads.
+set "DX_URL=https://download.microsoft.com/download/8/4/a/84a35bf1-dafe-4ae8-82af-ad2ae20b6b14/directx_Jun2010_redist.exe"
+set "DX_SHA512=04c6347e6db6cff037a1292a88bf062c3e4042fb265a665afdbe7616aed7936f4955a35637a86c30332731762e0052b6f5c721f9fe7682d147e0965a7fb77a63"
+set "VCREDIST_VERSION=v0.107.0"
+set "VCREDIST_SHA256_X86_X64=1990ebb978d80b7a2abdd76fa6562f5969e39b775dc4a846ca9398a354d27b6b"
+set "VCREDIST_SHA256_X86=22c656ca8243d7a58d4e253e4373d244c2ae7ae5c5c85529aa4d73f7fc180bd"
+set "VCREDIST_SHA256_ARM64=9fe33bc4521fa565dcb87c7cf7bafb8c442c12c6de21df242d0ea57c2af43bd6"
 set "REGVIEW="
 if defined ProgramFiles(x86) set "REGVIEW=/reg:64"
 
-set "SKIP_DIRECTX=1"
+set "SKIP_DIRECTX=0"
+set "SKIP_VCREDIST=0"
 set "NETFX_SOURCE_PATH="
 set "RESTART_REQUIRED=0"
 set "FAILURES=0"
@@ -70,6 +82,14 @@ if not exist "%ICACLS%" (
 )
 if not exist "%TIMEOUT%" (
     echo [FLASH ERROR] TIMEOUT.EXE was not found: "%TIMEOUT%"
+    endlocal & exit /b 2
+)
+if not exist "%CERTUTIL%" (
+    echo [FLASH ERROR] CERTUTIL.EXE was not found: "%CERTUTIL%"
+    endlocal & exit /b 2
+)
+if not exist "%CURL%" if not exist "%BITSADMIN%" (
+    echo [FLASH ERROR] Neither CURL.EXE nor BITSADMIN.EXE is available for package downloads.
     endlocal & exit /b 2
 )
 echo [FLASH] Required inbox Windows tools are present.
@@ -140,6 +160,16 @@ if /i "%~1"=="--install-directx" (
     shift
     goto :ParseArguments
 )
+if /i "%~1"=="--skip-vcredist" (
+    set "SKIP_VCREDIST=1"
+    shift
+    goto :ParseArguments
+)
+if /i "%~1"=="--install-vcredist" (
+    set "SKIP_VCREDIST=0"
+    shift
+    goto :ParseArguments
+)
 if /i "%~1"=="--netfx-source" (
     if "%~2"=="" (
         echo [FLASH ERROR] --netfx-source requires a path to the matching ISO sources\sxs folder.
@@ -151,7 +181,7 @@ if /i "%~1"=="--netfx-source" (
     goto :ParseArguments
 )
 echo [FLASH ERROR] Unknown argument: %~1
-echo [FLASH] Supported arguments: --skip-directx, --install-directx and --netfx-source "D:\sources\sxs"
+echo [FLASH] Supported arguments: --skip-directx, --install-directx, --skip-vcredist, --install-vcredist and --netfx-source "D:\sources\sxs"
 exit /b 1
 
 :ArgumentFailure
@@ -242,8 +272,10 @@ if "!WMP_READY!"=="1" (
 )
 
 call :WriteDefaultAssociations
+
+rem Keep dependency installations independent so one failure does not block the other.
 call :InstallDirectX
-if errorlevel 1 goto :MainFailure
+call :InstallVCRedist
 
 call :Log "Installer operation sequence completed."
 if "!RESTART_REQUIRED!"=="1" (
@@ -964,13 +996,188 @@ exit /b 0
 
 :InstallDirectX
 if "!SKIP_DIRECTX!"=="1" (
-    call :Log "Optional DirectX June 2010 installation was skipped. It is not downloaded or executed automatically."
+    call :Log "DirectX June 2010 redist was skipped by --skip-directx."
     exit /b 0
 )
-call :Log "DirectX June 2010 is an optional legacy component. Opening Microsoft's official Download Center for manual review."
-call :Log "Do not bypass Windows Defender or add exclusions for this package. FLASH does not download or execute it."
-start "" "https://www.microsoft.com/en-us/download/details.aspx?id=8109"
+set "DX_PACKAGE_DIR=%ProgramData%\FLASH\Packages\DirectX-June2010"
+set "DX_FILE=!DX_PACKAGE_DIR!\directx_Jun2010_redist.exe"
+set "DX_EXTRACT_DIR=!DX_PACKAGE_DIR!\Extracted"
+if not exist "!DX_PACKAGE_DIR!" mkdir "!DX_PACKAGE_DIR!" >nul 2>&1
+if not exist "!DX_PACKAGE_DIR!" (
+    call :Fail "Could not create the DirectX package cache."
+    exit /b 0
+)
+
+rem Reuse only a cached binary whose Microsoft-published SHA-512 digest matches.
+if exist "!DX_FILE!" (
+    call :CalculateHash "!DX_FILE!" SHA512
+    if /i not "!HASH_VALUE!"=="!DX_SHA512!" (
+        call :Warn "Cached DirectX June 2010 package failed SHA-512 validation; deleting it."
+        del /q "!DX_FILE!" >nul 2>&1
+    )
+)
+if not exist "!DX_FILE!" (
+    set "DX_DOWNLOAD_TARGET=!DX_FILE!.partial"
+    if exist "!DX_DOWNLOAD_TARGET!" del /q "!DX_DOWNLOAD_TARGET!" >nul 2>&1
+    call :Log "Downloading official Microsoft DirectX End-User Runtimes (June 2010), version 9.29.1974.1."
+    call :DownloadFile "!DX_URL!" "!DX_DOWNLOAD_TARGET!"
+    if errorlevel 1 (
+        call :Fail "DirectX June 2010 download failed. Check network access and the installer log."
+        exit /b 0
+    )
+    call :CalculateHash "!DX_DOWNLOAD_TARGET!" SHA512
+    if /i not "!HASH_VALUE!"=="!DX_SHA512!" (
+        del /q "!DX_DOWNLOAD_TARGET!" >nul 2>&1
+        call :Fail "DirectX June 2010 package SHA-512 validation failed; the file was not executed."
+        exit /b 0
+    )
+    move /y "!DX_DOWNLOAD_TARGET!" "!DX_FILE!" >nul
+    if errorlevel 1 (
+        del /q "!DX_DOWNLOAD_TARGET!" >nul 2>&1
+        call :Fail "Could not move the verified DirectX package into the cache."
+        exit /b 0
+    )
+)
+if exist "!DX_EXTRACT_DIR!" rmdir /s /q "!DX_EXTRACT_DIR!" >nul 2>&1
+mkdir "!DX_EXTRACT_DIR!" >nul 2>&1
+if not exist "!DX_EXTRACT_DIR!" (
+    call :Fail "Could not create the DirectX extraction directory."
+    exit /b 0
+)
+call :Log "Extracting the SHA-512-verified DirectX June 2010 redistributable."
+start /wait "" "!DX_FILE!" /Q /T:"!DX_EXTRACT_DIR!" >>"%LOG%" 2>&1
+set "DX_EXTRACT_RC=!ERRORLEVEL!"
+if not "!DX_EXTRACT_RC!"=="0" (
+    rmdir /s /q "!DX_EXTRACT_DIR!" >nul 2>&1
+    call :Fail "DirectX June 2010 self-extraction failed. Exit code: !DX_EXTRACT_RC!."
+    exit /b 0
+)
+if not exist "!DX_EXTRACT_DIR!\DXSETUP.exe" (
+    rmdir /s /q "!DX_EXTRACT_DIR!" >nul 2>&1
+    call :Fail "The verified DirectX package did not produce DXSETUP.exe."
+    exit /b 0
+)
+call :Log "Installing DirectX June 2010 side-by-side runtime components using DXSETUP /silent."
+start /wait "" "!DX_EXTRACT_DIR!\DXSETUP.exe" /silent >>"%LOG%" 2>&1
+set "DX_SETUP_RC=!ERRORLEVEL!"
+rmdir /s /q "!DX_EXTRACT_DIR!" >nul 2>&1
+if "!DX_SETUP_RC!"=="0" (
+    call :Log "DirectX June 2010 redistributable installation completed."
+    exit /b 0
+)
+if "!DX_SETUP_RC!"=="3010" (
+    set "RESTART_REQUIRED=1"
+    call :Warn "DirectX June 2010 installed; a Windows restart is required."
+    exit /b 0
+)
+if "!DX_SETUP_RC!"=="1641" (
+    set "RESTART_REQUIRED=1"
+    call :Warn "DirectX June 2010 installed and requested a restart."
+    exit /b 0
+)
+call :Fail "DirectX June 2010 DXSETUP failed. Exit code: !DX_SETUP_RC!."
 exit /b 0
+
+:InstallVCRedist
+if "!SKIP_VCREDIST!"=="1" (
+    call :Log "Visual C++ Redistributable AIO installation was skipped by --skip-vcredist."
+    exit /b 0
+)
+set "VCREDIST_ASSET=VisualCppRedist_AIO_x86_x64.exe"
+set "VCREDIST_SHA256=!VCREDIST_SHA256_X86_X64!"
+if /i "%PROCESSOR_ARCHITEW6432%"=="ARM64" (
+    set "VCREDIST_ASSET=VisualCppRedist_AIO-arm64.exe"
+    set "VCREDIST_SHA256=!VCREDIST_SHA256_ARM64!"
+) else if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
+    set "VCREDIST_ASSET=VisualCppRedist_AIO-arm64.exe"
+    set "VCREDIST_SHA256=!VCREDIST_SHA256_ARM64!"
+) else if /i "%PROCESSOR_ARCHITECTURE%"=="x86" if not defined PROCESSOR_ARCHITEW6432 (
+    set "VCREDIST_ASSET=VisualCppRedist_AIO_x86only.exe"
+    set "VCREDIST_SHA256=!VCREDIST_SHA256_X86!"
+)
+set "VCREDIST_URL=https://github.com/abbodi1406/vcredist/releases/download/%VCREDIST_VERSION%/!VCREDIST_ASSET!"
+set "VCREDIST_DIR=%ProgramData%\FLASH\Packages\VCRedist-AIO"
+set "VCREDIST_PATH=!VCREDIST_DIR!\!VCREDIST_ASSET!"
+if not exist "!VCREDIST_DIR!" mkdir "!VCREDIST_DIR!" >nul 2>&1
+if not exist "!VCREDIST_DIR!" (
+    call :Fail "Could not create the Visual C++ Redistributable AIO package cache."
+    exit /b 0
+)
+
+rem Architecture-specific official release assets have independent published SHA-256 digests.
+if exist "!VCREDIST_PATH!" (
+    call :CalculateHash "!VCREDIST_PATH!" SHA256
+    if /i not "!HASH_VALUE!"=="!VCREDIST_SHA256!" (
+        call :Warn "Cached VC++ AIO package failed SHA-256 validation; deleting it."
+        del /q "!VCREDIST_PATH!" >nul 2>&1
+    )
+)
+if not exist "!VCREDIST_PATH!" (
+    set "VCREDIST_DOWNLOAD_TARGET=!VCREDIST_PATH!.partial"
+    if exist "!VCREDIST_DOWNLOAD_TARGET!" del /q "!VCREDIST_DOWNLOAD_TARGET!" >nul 2>&1
+    call :Log "Downloading abbodi1406 Visual C++ Redistributable AIO %VCREDIST_VERSION% (!VCREDIST_ASSET!)."
+    call :DownloadFile "!VCREDIST_URL!" "!VCREDIST_DOWNLOAD_TARGET!"
+    if errorlevel 1 (
+        call :Fail "Visual C++ Redistributable AIO download failed. Check network access and the installer log."
+        exit /b 0
+    )
+    call :CalculateHash "!VCREDIST_DOWNLOAD_TARGET!" SHA256
+    if /i not "!HASH_VALUE!"=="!VCREDIST_SHA256!" (
+        del /q "!VCREDIST_DOWNLOAD_TARGET!" >nul 2>&1
+        call :Fail "Visual C++ AIO SHA-256 validation failed; the file was not executed."
+        exit /b 0
+    )
+    move /y "!VCREDIST_DOWNLOAD_TARGET!" "!VCREDIST_PATH!" >nul
+    if errorlevel 1 (
+        del /q "!VCREDIST_DOWNLOAD_TARGET!" >nul 2>&1
+        call :Fail "Could not move the verified VC++ AIO package into the cache."
+        exit /b 0
+    )
+)
+call :Log "Installing all applicable Visual C++ runtimes from the verified AIO package using /ai /gm2."
+start /wait "" "!VCREDIST_PATH!" /ai /gm2 >>"%LOG%" 2>&1
+set "VCREDIST_RC=!ERRORLEVEL!"
+if "!VCREDIST_RC!"=="0" (
+    call :Log "Visual C++ Redistributable AIO installation completed."
+    exit /b 0
+)
+if "!VCREDIST_RC!"=="3010" (
+    set "RESTART_REQUIRED=1"
+    call :Warn "Visual C++ Redistributable AIO installed; a Windows restart is required."
+    exit /b 0
+)
+if "!VCREDIST_RC!"=="1641" (
+    set "RESTART_REQUIRED=1"
+    call :Warn "Visual C++ Redistributable AIO installed and requested a restart."
+    exit /b 0
+)
+call :Fail "Visual C++ Redistributable AIO installation failed. Exit code: !VCREDIST_RC!."
+exit /b 0
+
+:DownloadFile
+set "DOWNLOAD_RC=1"
+if exist "%CURL%" (
+    call :Log "Downloading package with Windows curl.exe."
+    "%CURL%" --fail --location --silent --show-error --retry 3 --connect-timeout 30 --output "%~2" "%~1" >>"%LOG%" 2>&1
+    set "DOWNLOAD_RC=!ERRORLEVEL!"
+) else if exist "%BITSADMIN%" (
+    call :Log "curl.exe is unavailable; using the inbox BITSAdmin downloader."
+    "%BITSADMIN%" /transfer "FLASH-LegacyMedia-%RANDOM%-%RANDOM%" /download /priority foreground "%~1" "%~2" >>"%LOG%" 2>&1
+    set "DOWNLOAD_RC=!ERRORLEVEL!"
+)
+if not "!DOWNLOAD_RC!"=="0" (
+    if exist "%~2" del /q "%~2" >nul 2>&1
+    exit /b 1
+)
+if not exist "%~2" exit /b 1
+exit /b 0
+
+:CalculateHash
+set "HASH_VALUE="
+for /f "skip=1 delims=" %%H in ('"%CERTUTIL%" -hashfile "%~1" %~2 2^>nul ^| "%FINDSTR%" /r /v "^CertUtil:"') do if not defined HASH_VALUE set "HASH_VALUE=%%H"
+set "HASH_VALUE=!HASH_VALUE: =!"
+exit /b 0
+
 :Log
 echo [FLASH] %~1
 if defined LOG >>"%LOG%" echo [%DATE% %TIME%] [FLASH] %~1
