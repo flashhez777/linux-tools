@@ -57,6 +57,17 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn("Do not delete lock files", self.source)
         self.assertNotIn("rm -f /var/lib/dpkg/lock", self.source)
 
+    def test_installs_and_removes_kernel_backend_with_ui(self):
+        for value in (
+            "KERNEL_BACKEND_FILE",
+            "KERNEL_BACKEND_REPO_URL",
+            "flash_intel_kernel_backend.py",
+            'python3 -m py_compile "$tmp" "$backend_tmp"',
+        ):
+            self.assertIn(value, self.source)
+        uninstall = self.source.split("    uninstall)", 1)[1]
+        self.assertIn("$KERNEL_BACKEND_FILE", uninstall)
+
 
 if __name__ == "__main__":
     unittest.main()
