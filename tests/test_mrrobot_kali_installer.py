@@ -34,6 +34,15 @@ class MrRobotKaliInstallerTests(unittest.TestCase):
         self.assertNotIn("apt-get remove", self.source)
         self.assertNotIn("apt-get purge", self.source)
 
+    def test_waits_for_apt_locks_without_deleting_or_killing_processes(self):
+        self.assertIn("APT_LOCK_TIMEOUT_SECONDS=900", self.source)
+        self.assertIn("wait_for_apt_locks()", self.source)
+        self.assertIn('sudo fuser "$lock"', self.source)
+        self.assertIn('DPkg::Lock::Timeout=${APT_LOCK_TIMEOUT_SECONDS}', self.source)
+        self.assertGreaterEqual(self.source.count("apt_get update"), 2)
+        self.assertNotIn("rm -f /var/lib/dpkg/lock", self.source)
+        self.assertNotIn("kill -9", self.source)
+
     def test_preserves_existing_theme_and_icon_directories(self):
         self.assertIn("preserving the existing theme directory", self.source)
         self.assertIn("already exists; preserving it.", self.source)
