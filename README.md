@@ -57,6 +57,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-kali-cache-cleaner-service.sh</code> | Installs and manages the weekly systemd user timer for automatic cache cleanup | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
+| <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS | Available |
 | <code>flash-laptop-speaker-clarity.json</code> | SHA-256-verified 10-band EasyEffects output EQ preset | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
 | <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
@@ -64,6 +65,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_kali_cache_cleaner_service.py</code> | systemd timer, installer, and user-only cleanup regression tests | Available |
 | <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
 | <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
+| <code>tests/test_flash_intel_color.py</code> | Intel color-tuner CLI, display backend, persistence, and safety contract tests | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
 ## // Quick start
@@ -151,6 +153,29 @@ tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashh
 ```
 
 **Important hardware limitation:** Intel UHD is an integrated GPU and uses shared system memory. Installing drivers enables the capabilities supported by the actual GPU, but it cannot turn the iGPU into a physically dedicated GPU or create a missing PCI device. Many Intel iGPUs are correctly identified as a **VGA compatible controller**, not a **3D controller**. The script does not install NVIDIA packages, alter BIOS/UEFI or bootloader settings, force a kernel-module reload, restart the desktop, or reboot automatically.
+
+## // Intel display color tuning
+
+The FLASH Intel Color Tuner changes the display pipeline's per-CRTC RGB gamma lookup table. It offers brightness offset, contrast, gamma, and independent red/green/blue gain controls. Settings are saved in the user's configuration directory and automatically reapplied at login in X11 sessions. Run it as your normal desktop user; do not start the installer with `sudo`.
+
+Download to a temporary file, validate its Bash syntax, then install:
+
+```bash
+tmp="$(mktemp)" || exit 1
+trap 'rm -f -- "$tmp"' EXIT
+curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-color.sh -o "$tmp" && bash -n "$tmp" && bash "$tmp" install
+```
+
+Example adjustments after installation:
+
+```bash
+~/.local/bin/flash-intel-color.sh set --brightness 4 --contrast 108 --gamma 1.05
+~/.local/bin/flash-intel-color.sh set --red 105 --green 100 --blue 94
+~/.local/bin/flash-intel-color.sh status
+~/.local/bin/flash-intel-color.sh reset
+```
+
+The X11 backend uses RandR to submit a gamma LUT through the active display server. Direct KMS mode uses `libdrm` and requires DRM-master access; a running compositor normally owns that access, and running as root does not bypass compositor ownership. Wayland has no compositor-independent gamma API, so use the compositor's own color-management controls there. This is a GPU output LUT adjustment, not a physical panel-backlight control; it does not provide a universal hue/saturation matrix or guarantee every Intel Graphics Command Center feature.
 
 ## // ThinkPad battery & power management
 
@@ -279,6 +304,7 @@ bash -n flash-mrrobot-kali.sh
 bash -n thinkpad-battery-manager.sh
 bash -n flash-audio-enhancement-kali.sh
 bash -n flash-intel-graphics-kali.sh
+bash -n flash-intel-color.sh
 bash -n flash-kali-cache-cleaner.sh
 bash -n flash-kali-cache-cleaner-service.sh
 python3 -m unittest discover -s tests -v
@@ -302,7 +328,9 @@ linux-tools/
 │   ├── test_thinkpad_battery_manager.py
 │   ├── test_kali_cache_cleaner.py
 │   └── test_kali_cache_cleaner_service.py
-│   └── test_flash_audio_enhancement.py
+│   ├── test_flash_audio_enhancement.py
+│   ├── test_intel_graphics_installer.py
+│   └── test_flash_intel_color.py
 ├── install-discord-phoenix-sunbird-kali.sh
 ├── flash-mrrobot-kali.sh
 ├── thinkpad-battery-manager.sh
@@ -314,6 +342,7 @@ linux-tools/
 │       └── flash-kali-cache-cleaner.timer
 ├── flash-audio-enhancement-kali.sh
 ├── flash-intel-graphics-kali.sh
+├── flash-intel-color.sh
 ├── flash-laptop-speaker-clarity.json
 └── README.md
 ~~~~
