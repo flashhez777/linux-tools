@@ -20,5 +20,6 @@ jobs:
           bash -n install-discord-phoenix-sunbird-kali.sh
           bash -n flash-mrrobot-kali.sh
           bash -n thinkpad-battery-manager.sh
+          bash -n flash-kali-cache-cleaner.sh
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
