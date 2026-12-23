@@ -56,6 +56,11 @@ class IntelControlCenterTests(unittest.TestCase):
         for token in ("content_canvas", "ttk.Scrollbar", "yview_scroll"):
             self.assertIn(token, self.ui)
 
+    def test_display_mode_changes_are_persisted_and_wayland_is_guarded(self):
+        for token in ("persist_display_profile", "save-display", "is_wayland_session",
+                      "Physical display-mode changes must be made through your Wayland compositor"):
+            self.assertIn(token, self.ui)
+
 
 if __name__ == "__main__":
     unittest.main()
