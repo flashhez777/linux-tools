@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Contract tests for the unified FLASH performance suite installer."""
+
+from pathlib import Path
+import subprocess
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "flash-performance-suite-install.sh"
+
+
+class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
+
+    def test_installer_exists_and_has_valid_bash_syntax(self):
+        self.assertTrue(SCRIPT.is_file(), "Unified performance suite installer is missing")
+        result = subprocess.run(
+            ["bash", "-n", str(SCRIPT)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_runs_as_desktop_user_and_requests_sudo_explicitly(self):
+        self.assertIn("[[ $EUID -ne 0 ]]", self.source)
+        self.assertIn("sudo -v", self.source)
+        self.assertNotIn("curl | sudo bash", self.source)
+
+    def test_downloads_and_validates_every_existing_performance_component(self):
+        for filename in (
+            "flash-performance-tuner.py",
+            "flash-performance-tuner-install.sh",
+            "systemd/flash-performance-tuner.service",
+            "flash-intel-color.sh",
+            "thinkpad-battery-manager.sh",
+        ):
+            self.assertIn(filename, self.source)
+        self.assertIn("bash -n", self.source)
+        self.assertIn("python3 -m py_compile", self.source)
+        self.assertIn("FLASH_THINKPAD_BATTERY_MANAGER_V1", self.source)
+
+    def test_intel_control_center_is_hardware_gated_and_runs_as_user(self):
+        self.assertIn('== "0x8086"', self.source)
+        self.assertIn('[[ "$class" == 0x03* ]]', self.source)
+        self.assertIn('bash "$TMP/flash-intel-color.sh" install', self.source)
+        self.assertNotIn('sudo bash "$TMP/flash-intel-color.sh" install', self.source)
+
+    def test_thinkpad_tlp_is_gated_by_model_battery_support_and_conflicts(self):
+        self.assertIn("*ThinkPad*", self.source)
+        self.assertIn("charge_control_start_threshold", self.source)
+        self.assertIn("charge_control_end_threshold", self.source)
+        for service in (
+            "power-profiles-daemon.service",
+            "auto-cpufreq.service",
+            "tuned.service",
+            "intel-lpmd.service",
+            "laptop-mode.service",
+            "system76-power.service",
+        ):
+            self.assertIn(service, self.source)
+
+    def test_adaptive_service_is_installed_and_verified(self):
+        self.assertIn('sudo bash "$TMP/flash-performance-tuner-install.sh"', self.source)
+        self.assertIn("systemctl is-enabled --quiet flash-performance-tuner.service", self.source)
+        self.assertIn("systemctl is-active --quiet flash-performance-tuner.service", self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()
