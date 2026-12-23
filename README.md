@@ -42,7 +42,7 @@ A Kali Linux–focused toolkit with a terminal-first aesthetic inspired by *Mr. 
 
 <code>linux-tools</code> is the Linux home for FLASH utilities: small, focused tools that automate setup and maintenance tasks without hiding what they do.
 
-The project currently includes an automated **Discord Phoenix + Sunbird installer** for Kali Linux and compatible Debian-family distributions. It installs the recommended supported build, handles dependencies, verifies Sunbird loader downloads, recovers from interrupted loader installation, and creates a desktop shortcut.
+The project currently includes an automated **Discord Phoenix + Sunbird installer** for Kali Linux and compatible Debian-family distributions, plus an **Elliot Alderson / Mr. Robot desktop setup script** for existing Kali installations. It installs the recommended supported build, handles dependencies, verifies Sunbird loader downloads, recovers from interrupted loader installation, and creates a desktop shortcut.
 
 The repository is actively evolving. This README describes functionality that is present in the repository today.
 
@@ -51,6 +51,7 @@ The repository is actively evolving. This README describes functionality that is
 | Tool | Purpose | Status |
 |---|---|---|
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
+| <code>flash-mrrobot-kali.sh</code> | MATE desktop setup inspired by Elliot Alderson's workstation, including themes, terminal styling, folders, and settings backup/restore | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
@@ -76,6 +77,25 @@ chmod +x install-discord-phoenix-sunbird-kali.sh
 ~~~~
 
 Do **not** run the script with <code>sudo</code>. It installs applications into the user's home directory and requests elevated privileges only when APT dependencies need to be installed.
+
+### Mr. Robot / Elliot desktop setup
+
+This installer configures an **existing Kali Linux installation**. It does not reinstall Kali or remove XFCE or another desktop environment. It installs the MATE desktop only when MATE is not already present.
+
+~~~~bash
+chmod +x flash-mrrobot-kali.sh
+./flash-mrrobot-kali.sh
+~~~~
+
+The installer attempts to download the original Elliot wallpaper and RaveH2O icon pack, installs the B00merang Dark GTK theme when available, and configures MATE Terminal with Hack 12, gray-on-black colours, and a hidden scrollbar. It also creates <code>Desktop/payloads</code> and <code>Desktop/wordlists</code>, enables Caja's Computer icon, and selects MATE as the default session manager. Unavailable legacy theme assets are reported and handled with fallbacks; exact appearance can vary by Kali release.
+
+The first run saves MATE settings and the previous session-manager selection under <code>~/.local/share/flash-mrrobot-kali/original-state</code>. Restore those settings with:
+
+~~~~bash
+./flash-mrrobot-kali.sh restore
+~~~~
+
+Run the installer as your normal desktop user, not as root. Log out and choose the MATE session to use the configured desktop.
 
 When installation completes, open **Sunbird** from the application menu or the <code>Sunbird.desktop</code> shortcut on your Desktop.
 
@@ -124,6 +144,7 @@ Run the repository checks locally:
 
 ~~~~bash
 bash -n install-discord-phoenix-sunbird-kali.sh
+bash -n flash-mrrobot-kali.sh
 python3 -m unittest discover -s tests -v
 ~~~~
 
@@ -141,6 +162,7 @@ linux-tools/
 ├── tests/
 │   └── test_sunbird_loader_metadata.py
 ├── install-discord-phoenix-sunbird-kali.sh
+├── flash-mrrobot-kali.sh
 └── README.md
 ~~~~
 
