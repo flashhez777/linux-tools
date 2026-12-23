@@ -60,19 +60,16 @@ class IntelKernelBackendTests(unittest.TestCase):
             card = Path(tmp) / "card0"
             legacy = card / "gt_cur_freq_mhz"
             card.mkdir()
-            (card / "gt_min_freq_mhz").write_text("300\\n", encoding="utf-8")
-            (card / "gt_max_freq_mhz").write_text("1000\\n", encoding="utf-8")
-            legacy.write_text("640\\n", encoding="utf-8")
-            (card / "gt_act_freq_mhz").write_text("620\\n", encoding="utf-8")
+            (card / "gt_min_freq_mhz").write_text("300\n", encoding="utf-8")
+            (card / "gt_max_freq_mhz").write_text("1000\n", encoding="utf-8")
+            legacy.write_text("640\n", encoding="utf-8")
+            (card / "gt_act_freq_mhz").write_text("620\n", encoding="utf-8")
             gt = card / "gt" / "gt0"
             gt.mkdir(parents=True)
-            (gt / "rps_cur_freq_mhz").write_text("700\\n", encoding="utf-8")
-            (gt / "rps_act_freq_mhz").write_text("680\\n", encoding="utf-8")
-            (gt / "rc6_residency_ms").write_text("12345\\n", encoding="utf-8")
+            (gt / "rps_cur_freq_mhz").write_text("700\n", encoding="utf-8")
+            (gt / "rps_act_freq_mhz").write_text("680\n", encoding="utf-8")
+            (gt / "rc6_residency_ms").write_text("12345\n", encoding="utf-8")
             result = backend.read_i915_legacy_frequency(card)
-        self.assertEqual(result["requested_mhz"], 700)
-        self.assertEqual(result["actual_mhz"], 680)
-        self.assertEqual(result["rc6_residency_ms"], 12345)
         self.assertEqual(result["requested_mhz"], 700)
         self.assertEqual(result["actual_mhz"], 680)
         self.assertEqual(result["rc6_residency_ms"], 12345)
@@ -87,6 +84,7 @@ class IntelKernelBackendTests(unittest.TestCase):
             "drm-engine-render: 250000000 ns\n"
             "drm-engine-video: 125000000 ns\n"
             "drm-resident-system: 64 MiB\n"
+            "drm-total-system: 96 MiB\n"
         )
         self.assertEqual(parsed["driver"], "i915")
         self.assertEqual(parsed["client_id"], "7")
