@@ -304,10 +304,6 @@ set "IS_N_EDITION=0"
 if /i "!EDITION:~-1!"=="N" set "IS_N_EDITION=1"
 if "!IS_N_EDITION!"=="1" (
     call :InstallMediaFeaturePack
-    if errorlevel 1 (
-        call :Fail "The Windows N-edition Media Feature Pack could not be installed."
-        exit /b 1
-    )
 )
 
 call :EnableFeature WindowsMediaPlayer OPTIONAL
@@ -345,21 +341,42 @@ if not defined WMP_EXE (
 exit /b 0
 
 :InstallMediaFeaturePack
-call :Log "Discovering the Windows N-edition Media Feature Pack capability."
-call :DiscoverCapability "Media.MediaFeaturePack" "Media.MediaFeaturePack~~~~0.0.1.0"
+call :Log "Discovering the Media Feature Pack from the capabilities exposed by this Windows image."
+call :DiscoverCapability "Media.MediaFeaturePack"
 if not defined FOUND_CAPABILITY (
-    call :Warn "No Media Feature Pack capability was returned by DISM."
-    exit /b 1
+    call :Warn "This Windows image does not advertise Media.MediaFeaturePack as a DISM capability. No unlisted capability name will be guessed."
+    call :PromptForMediaFeaturePack
+    exit /b 0
 )
+call :Log "Windows servicing reported Media Feature Pack capability: !FOUND_CAPABILITY!."
 call :EnableCapability "!FOUND_CAPABILITY!" "Windows Media Feature Pack"
-if errorlevel 1 exit /b 1
+if errorlevel 1 (
+    call :Warn "DISM could not install the discovered Media Feature Pack capability. Falling back to Windows Optional Features."
+    call :PromptForMediaFeaturePack
+    exit /b 0
+)
 set "MEDIA_PACK_READY=1"
 if "!CAPABILITY_PENDING!"=="1" set "MEDIA_PACK_RESTART=1"
 exit /b 0
 
+:PromptForMediaFeaturePack
+set "MEDIA_PACK_RESTART=1"
+set "RESTART_REQUIRED=1"
+call :Warn "Media Feature Pack installation is deferred to the supported Windows Optional Features interface."
+echo.
+echo [FLASH] Open Settings and install **Media Feature Pack**:
+echo [FLASH] Settings - Apps - Optional features - Add a feature.
+echo [FLASH] On Windows 10 1909 and later, Microsoft distributes this pack as an Optional Feature.
+echo [FLASH] Complete the installation, return here, and press any key.
+echo [FLASH] Restart Windows when this installer finishes, then run it again to complete WMP registration.
+start "" "ms-settings:optionalfeatures"
+pause
+call :Log "Media Feature Pack installation was deferred. Windows Media Player registration will be retried after restart."
+exit /b 0
+
 :InstallWmpCapability
 call :Log "Checking the Windows Media Player Legacy Feature on Demand capability."
-call :DiscoverCapability "Media.WindowsMediaPlayer" "Media.WindowsMediaPlayer~~~~0.0.12.0"
+call :DiscoverCapability "Media.WindowsMediaPlayer"
 if not defined FOUND_CAPABILITY (
     call :Warn "DISM did not list a Windows Media Player Legacy capability."
     exit /b 1
@@ -375,12 +392,16 @@ set "FOUND_CAPABILITY="
 "%DISM%" /Online /English /Get-Capabilities /Format:Table /LogPath:"%DISM_LOG%" > "%CAPABILITY_LIST%" 2>&1
 if errorlevel 1 (
     type "%CAPABILITY_LIST%" >>"%LOG%"
-    call :Warn "DISM could not enumerate Windows capabilities."
+    call :Warn "DISM could not enumerate Windows capabilities. No guessed capability name will be sent to DISM."
     exit /b 1
 )
 for /f "tokens=1 delims=|" %%A in ('"%FINDSTR%" /i /c:"%~1" "%CAPABILITY_LIST%"') do if not defined FOUND_CAPABILITY set "FOUND_CAPABILITY=%%A"
 for /f "tokens=* delims= " %%A in ("!FOUND_CAPABILITY!") do set "FOUND_CAPABILITY=%%A"
-if not defined FOUND_CAPABILITY set "FOUND_CAPABILITY=%~2"
+if defined FOUND_CAPABILITY (
+    call :Log "Discovered capability identity: !FOUND_CAPABILITY!."
+) else (
+    call :Log "No capability matching %~1 is present in the DISM capability inventory."
+)
 exit /b 0
 
 :EnableCapability
