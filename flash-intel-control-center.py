@@ -1377,22 +1377,185 @@ class ControlCenter(tk.Tk):
         box.insert("1.0", props or "No connector properties were returned.")
         box.configure(state="disabled")
 
+
+    def randr_property_info(self, output: str, property_name: str) -> dict[str, object] | None:
+        lines = self.output_properties(output).splitlines()
+        for index, line in enumerate(lines):
+            match = re.match(r"^\\s*" + re.escape(property_name) + r":\\s*(.*?)\\s*$", line, re.IGNORECASE)
+            if not match:
+                continue
+            result: dict[str, object] = {"current": match.group(1)}
+            for detail in lines[index + 1:index + 5]:
+                if re.match(r"^\\s*[A-Za-z][A-Za-z0-9 _-]*:\\s*", detail):
+                    supported = re.search(r"supported:\\s*(.+)", detail, re.IGNORECASE)
+                    range_match = re.search(r"range:\\s*\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)", detail, re.IGNORECASE)
+                    if supported:
+                        result["supported"] = [value.strip() for value in supported.group(1).split(",") if value.strip()]
+                    if range_match:
+                        result["minimum"] = int(range_match.group(1))
+                        result["maximum"] = int(range_match.group(2))
+                    if supported or range_match:
+                        continue
+                    break
+            return result
+        return None
+
+    def apply_randr_property_confirmed(
+        self, output: str, property_name: str, value: str, previous_value: str
+    ) -> None:
+        if self.is_wayland_session():
+            messagebox.showwarning(APP_NAME, "Physical connector properties must be changed through the active Wayland compositor.")
+            return
+        if not previous_value:
+            messagebox.showwarning(APP_NAME, "The current connector property value could not be read; refusing to change it without a rollback value.")
+            return
+        result = run(["xrandr", "--output", output, "--set", property_name, value], timeout=15)
+        if result.returncode != 0:
+            messagebox.showerror("Connector property update failed", (result.stderr or result.stdout).strip())
+            return
+
+        dialog = tk.Toplevel(self)
+        dialog.title("Confirm connector setting")
+        dialog.configure(bg=BG)
+        dialog.transient(self)
+        dialog.grab_set()
+        state = {"seconds": 15, "after": None, "finished": False}
+        self.label(
+            dialog,
+            f"Keep {property_name} = {value} on {output}? The previous setting will be restored automatically in 15 seconds.",
+            bg=BG, wraplength=430,
+        ).pack(fill="x", padx=20, pady=20)
+        countdown = self.label(dialog, "Reverting in 15 seconds unless confirmed.", color=WARN, bg=BG)
+        countdown.pack(anchor="w", padx=20, pady=(0, 10))
+
+        def rollback() -> None:
+            if state["finished"]:
+                return
+            state["finished"] = True
+            if state["after"]:
+                try:
+                    dialog.after_cancel(state["after"])
+                except tk.TclError:
+                    pass
+            revert = run(["xrandr", "--output", output, "--set", property_name, previous_value], timeout=15)
+            if revert.returncode != 0:
+                messagebox.showerror("Connector rollback failed", (revert.stderr or revert.stdout).strip())
+            dialog.destroy()
+
+        def tick() -> None:
+            if not dialog.winfo_exists():
+                return
+            state["seconds"] -= 1
+            if state["seconds"] <= 0:
+                rollback()
+                return
+            countdown.configure(text=f"Reverting in {state['seconds']} seconds unless confirmed.")
+            state["after"] = dialog.after(1000, tick)
+
+        def keep() -> None:
+            if state["finished"]:
+                return
+            state["finished"] = True
+            if state["after"]:
+                try:
+                    dialog.after_cancel(state["after"])
+                except tk.TclError:
+                    pass
+            dialog.destroy()
+            messagebox.showinfo("Connector property", f"Kept {property_name} = {value}. This session setting is not automatically reapplied at login.")
+
+        buttons = tk.Frame(dialog, bg=BG)
+        buttons.pack(anchor="e", side="bottom", padx=18, pady=18)
+        self.action_button(buttons, "REVERT", rollback).pack(side="left", padx=5)
+        self.action_button(buttons, "KEEP", keep, primary=True).pack(side="left", padx=5)
+        state["after"] = dialog.after(1000, tick)
+
     def build_global_settings(self, parent: tk.Widget) -> None:
         card = self.card(parent, "Display global settings")
         card.pack(fill="x", pady=14)
         out = self.selected_output()
-        props = self.output_properties(str(out["name"])) if out else ""
-        vrr = re.search(r"(?im)^\s*(vrr_capable|VRR_ENABLED|vrr_enabled)\s*:\s*(.+)$", props)
+        output_name = str(out["name"]) if out else ""
+        props = self.output_properties(output_name) if output_name else ""
+        vrr = re.search(r"(?im)^\\s*(vrr_capable|VRR_ENABLED|vrr_enabled)\\s*:\\s*(.+)$", props)
         if vrr:
             self.label(card, f"Adaptive Sync / VRR property: {vrr.group(1)} = {vrr.group(2)}",
                        color=GOOD).pack(anchor="w", padx=16, pady=5)
         else:
             self.label(card, "Adaptive Sync: not exposed as a controllable XRandR property for this output.",
                        color=WARN, wraplength=850).pack(anchor="w", padx=16, pady=5)
-        self.label(card, "IGCC features such as panel self-refresh, DPST, dynamic refresh switching and OEM power controls are driver/OEM-specific Windows interfaces. FLASH does not create unsupported sysfs or kernel controls.",
-                   color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(6, 16))
-        self.action_button(card, "OPEN DESKTOP DISPLAY SETTINGS",
-                           self.open_display_settings).pack(anchor="w", padx=16, pady=(0, 16))
+
+        signal = self.card(parent, "Connector signal and color range")
+        signal.pack(fill="x", pady=10)
+        if not output_name:
+            self.label(signal, "Select a connected output to inspect connector properties.", color=WARN).pack(
+                anchor="w", padx=16, pady=(0, 14)
+            )
+        else:
+            broadcast = self.randr_property_info(output_name, "Broadcast RGB")
+            if broadcast and broadcast.get("supported"):
+                values = list(broadcast["supported"])
+                current = str(broadcast.get("current", ""))
+                self.label(signal, f"Broadcast RGB current value: {current}", color=MUTED).pack(
+                    anchor="w", padx=16, pady=(0, 5)
+                )
+                choice = tk.StringVar(value=current if current in values else values[0])
+                line = tk.Frame(signal, bg=PANEL)
+                line.pack(fill="x", padx=16, pady=(0, 10))
+                ttk.Combobox(line, textvariable=choice, values=values, state="readonly", width=28).pack(side="left")
+                self.action_button(
+                    line, "APPLY RGB RANGE",
+                    lambda o=output_name, p=str(current), v=choice: self.apply_randr_property_confirmed(
+                        o, "Broadcast RGB", v.get(), p
+                    ),
+                ).pack(side="left", padx=8)
+            else:
+                self.label(
+                    signal, "Broadcast RGB range control is not advertised by this connector.",
+                    color=MUTED,
+                ).pack(anchor="w", padx=16, pady=5)
+
+            bpc = self.randr_property_info(output_name, "max bpc")
+            if bpc and isinstance(bpc.get("minimum"), int) and isinstance(bpc.get("maximum"), int):
+                minimum, maximum = int(bpc["minimum"]), int(bpc["maximum"])
+                current = str(bpc.get("current", ""))
+                values = [str(value) for value in range(minimum, maximum + 1)]
+                self.label(
+                    signal, f"Maximum bits per channel: {current}  •  advertised range {minimum}–{maximum}",
+                    color=MUTED,
+                ).pack(anchor="w", padx=16, pady=(4, 5))
+                choice = tk.StringVar(value=current if current in values else values[-1])
+                line = tk.Frame(signal, bg=PANEL)
+                line.pack(fill="x", padx=16, pady=(0, 10))
+                ttk.Combobox(line, textvariable=choice, values=values, state="readonly", width=10).pack(side="left")
+                self.action_button(
+                    line, "APPLY MAX BPC",
+                    lambda o=output_name, p=current, v=choice: self.apply_randr_property_confirmed(
+                        o, "max bpc", v.get(), p
+                    ),
+                ).pack(side="left", padx=8)
+            else:
+                self.label(
+                    signal, "Maximum bits-per-channel selection is not exposed by this connector.",
+                    color=MUTED,
+                ).pack(anchor="w", padx=16, pady=5)
+
+            hdr_supported = "HDR_OUTPUT_METADATA" in props or "HDR_OUTPUT_METADATA" in props.upper()
+            self.label(
+                signal,
+                "HDR output metadata property detected; actual HDR mode and metadata are managed by the display server." if hdr_supported else
+                "HDR output metadata property was not exposed through this XRandR connector.",
+                color=GOOD if hdr_supported else MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(2, 14))
+
+        self.label(
+            card,
+            "Adaptive Sync, maximum link depth and HDR metadata are hardware-, cable-, mode- and compositor-dependent. FLASH only exposes writable connector properties reported by XRandR and uses a timed rollback before accepting a signal change.",
+            color=MUTED, wraplength=850,
+        ).pack(fill="x", padx=16, pady=(6, 16))
+        self.action_button(
+            card, "OPEN DESKTOP DISPLAY SETTINGS",
+            self.open_display_settings,
+        ).pack(anchor="w", padx=16, pady=(0, 16))
 
     def open_display_settings(self) -> None:
         candidates = [
