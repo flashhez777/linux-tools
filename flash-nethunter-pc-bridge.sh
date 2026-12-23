@@ -102,7 +102,8 @@ NEXT — ONE-TIME PHONE SETUP
 
    nh -r
    passwd $SSH_USER
-   bash "$PHONE_PATH"
+   curl -fsSL "$RAW_BASE/flash-nethunter-phone-ssh.sh" -o /tmp/flash-nethunter-phone-ssh.sh
+   bash /tmp/flash-nethunter-phone-ssh.sh
 
    The phone helper installs OpenSSH server if needed and starts a localhost-only SSH service.
 3. On this PC, connect with:
@@ -127,7 +128,7 @@ show_status() {
 stop_bridge() {
   ensure_deps
   adb forward --remove "tcp:$LOCAL_PORT" >/dev/null 2>&1 || true
-  info "Removed local forward tcp:$LOCAL_PORT (if it existed)."
+  info "Removed local forward tcp:$LOCAL_PORT [if it existed)."
 }
 
 connect_bridge() {
