@@ -142,7 +142,7 @@ class GamingBackendTests(unittest.TestCase):
         self.assertEqual(argv, [str(mangohud), str(executable)])
         self.assertEqual(
             env["MANGOHUD_CONFIG"],
-            "fps_limit=90,vsync=1,gl_vsync=0,cpu_stats=0,fps,frame_timing,gpu_stats,vram",
+            "fps_limit=90,vsync=1,gl_vsync=0,cpu_stats=0,frame_timing,fps,gpu_stats,vram",
         )
 
     def test_profile_document_store_rejects_corrupt_or_unexpected_shapes(self):
