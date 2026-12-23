@@ -1023,10 +1023,10 @@ try {
         Write-Host '[FLASH] A Windows restart is required to complete one or more installations.' -ForegroundColor Yellow
     }
     else { Write-Host '[FLASH] No servicing restart was reported.' -ForegroundColor Green }
-    Write-Host ("[FLASH] Log saved to: {0}" -f $logPath) -ForegroundColor DarkGray
-    if ($script:Warnings.Count -gt 0) { Write-Host ("[FLASH] Warnings: {0}" -f $script:Warnings.Count) -ForegroundColor Yellow }
+    Write-Host ('FLASH log saved to: ' + $logPath) -ForegroundColor DarkGray
+    if ($script:Warnings.Count -gt 0) { Write-Host ('Warnings: ' + [string]$script:Warnings.Count) -ForegroundColor Yellow }
     if ($script:Failures.Count -gt 0) {
-        Write-Host ("[FLASH] Failed operations: {0}" -f $script:Failures.Count) -ForegroundColor Red
+        Write-Host ('Failed operations: ' + [string]$script:Failures.Count) -ForegroundColor Red
         foreach ($failure in $script:Failures) { Write-Host ("  - {0}" -f $failure) -ForegroundColor Red }
         Wait-ForFailureAcknowledgement
         exit 1
@@ -1036,8 +1036,8 @@ try {
 }
 catch {
     Add-Failure ("Unexpected installer failure in the main workflow: {0}" -f $_.Exception.Message)
-    if ($_.ScriptStackTrace) { Write-Host ("[FLASH] Stack: {0}" -f $_.ScriptStackTrace) -ForegroundColor DarkGray }
-    if ($logPath) { Write-Host ("[FLASH] See log: {0}" -f $logPath) -ForegroundColor DarkGray }
+    if ($_.ScriptStackTrace) { Write-Host ('Stack: ' + [string]$_.ScriptStackTrace) -ForegroundColor DarkGray }
+    if ($logPath) { Write-Host ('See log: ' + $logPath) -ForegroundColor DarkGray }
     Wait-ForFailureAcknowledgement
     exit 1
 }
