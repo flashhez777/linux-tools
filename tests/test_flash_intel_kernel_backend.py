@@ -29,6 +29,7 @@ class IntelKernelBackendTests(unittest.TestCase):
 
     def test_backend_exists_and_compiles(self):
         self.assertTrue(BACKEND_PATH.is_file())
+        self.assertEqual(BACKEND_PATH.open(encoding="utf-8").readline().strip(), "#!/usr/bin/python3")
         self.assertIsNotNone(spec)
         self.assertIsNotNone(backend)
 
