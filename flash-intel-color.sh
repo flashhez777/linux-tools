@@ -68,8 +68,10 @@ Backends:
   kms         Direct libdrm DRM_IOCTL_MODE_SETGAMMA access. Usually requires
               DRM-master access; a running Wayland/X11 compositor normally owns it.
 
-This controls the RGB gamma LUT. It does not expose a universal Intel-style
-hue/saturation matrix. Wayland has no compositor-independent gamma API.
+The CLI applies the RGB gamma LUT. The desktop UI adds XRandR display controls,
+connector-advertised color-space selection and MPV-only video profiles. Global
+hue/saturation remain unavailable where the active driver/backend exposes no CTM
+or compositor color-management API. Wayland behavior depends on the compositor.
 EOF
 }
 
