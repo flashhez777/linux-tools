@@ -90,7 +90,7 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn('"ManagePreviewBuildsPolicyValue"=dword:00000002', self.reg)
         self.assertIn('"BranchReadinessLevel"=dword:00000002', self.reg)
         self.assertIn('"AllowTelemetry"=dword:00000003', self.reg)
-        self.assertIn("Experimental Windows Insider preview policy", self.reg)
+        self.assertIn("Experimental Windows Insider preview channel", self.reg)
         self.assertIn("A .reg file cannot authenticate an account or accept terms", self.reg)
 
     def test_successful_windows_11_apply_opens_insider_settings_for_account_enrollment(self):
