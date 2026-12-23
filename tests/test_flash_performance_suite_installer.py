@@ -53,6 +53,7 @@ class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
         self.assertIn("*ThinkPad*", self.source)
         self.assertIn("charge_control_start_threshold", self.source)
         self.assertIn("charge_control_end_threshold", self.source)
+        self.assertIn('sudo bash "$TMP/thinkpad-battery-manager.sh" --root-install', self.source)
         for service in (
             "power-profiles-daemon.service",
             "auto-cpufreq.service",
@@ -62,6 +63,15 @@ class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
             "system76-power.service",
         ):
             self.assertIn(service, self.source)
+
+    def test_competing_power_managers_are_never_disabled(self):
+        for command in (
+            "systemctl disable --now power-profiles-daemon.service",
+            "systemctl disable --now auto-cpufreq.service",
+            "systemctl disable --now tuned.service",
+            "systemctl disable --now intel-lpmd.service",
+        ):
+            self.assertNotIn(command, self.source)
 
     def test_adaptive_service_is_installed_and_verified(self):
         self.assertIn('sudo bash "$TMP/flash-performance-tuner-install.sh"', self.source)
