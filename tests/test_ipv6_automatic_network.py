@@ -30,9 +30,35 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
         self.assertIn("all native IPv6 components enabled", self.engine)
 
     def test_ipv4_address_gateway_and_subnet_are_returned_to_dhcp(self):
-        self.assertIn("'interface', 'ipv4', 'set', 'address'", self.engine)
-        self.assertIn("'source=dhcp'", self.engine)
         self.assertIn("-AddressFamily IPv4 -Dhcp Enabled", self.engine)
+        self.assertIn("Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv4", self.engine)
+        self.assertIn("PrefixOrigin", self.engine)
+        self.assertIn("Remove-NetIPAddress -InterfaceIndex $interfaceIndex -IPAddress $address.IPAddress", self.engine)
+        self.assertIn("Get-NetRoute -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0'", self.engine)
+        self.assertIn("Remove-NetRoute -InterfaceIndex $interfaceIndex -DestinationPrefix '0.0.0.0/0'", self.engine)
+        self.assertNotIn("'interface', 'ipv4', 'set', 'address'", self.engine)
+        self.assertNotIn("'source=dhcp'", self.engine)
+
+    def test_ipv4_static_addresses_and_default_routes_are_removed_even_when_dhcp_is_already_enabled(self):
+        self.assertIn("$manualIPv4Addresses = @(", self.engine)
+        self.assertIn("$manualIPv4DefaultRoutes = @(", self.engine)
+        self.assertIn("[string]$_.Protocol -eq 'NetMgmt'", self.engine)
+        self.assertIn("Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled", self.engine)
+
+    def test_validate_only_diagnoses_ipv6_bindings_without_changing_configuration(self):
+        validation = self.engine.split("if ($ValidateOnly) {", 1)[1].split("if (-not (Test-IsAdministrator))", 1)[0]
+        self.assertIn("Get-IPv6AdapterBindings -Adapter $adapter", validation)
+        self.assertIn("IPv6 binding:", validation)
+        self.assertIn("IPv4 DHCP:", validation)
+        self.assertIn("IPv6 DHCP:", validation)
+        self.assertNotIn("Enable-NetAdapterBinding", validation)
+        self.assertNotIn("Set-NetIPInterface", validation)
+        self.assertNotIn("Remove-NetIPAddress", validation)
+
+    def test_dhcp_renewal_targets_connected_adapters_only(self):
+        self.assertIn("$connectedAdapters = @($adapters | Where-Object { $_.Status.ToString() -eq 'Up' })", self.engine)
+        self.assertIn("ipconfig.exe\" /renew $adapter.Name", self.engine)
+        self.assertIn("ipconfig.exe\" /renew6 $adapter.Name", self.engine)
 
     def test_ipv6_binding_lookup_uses_exact_interface_description(self):
         self.assertIn("$interfaceDescription = [string]$Adapter.InterfaceDescription", self.engine)
