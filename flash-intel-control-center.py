@@ -471,7 +471,7 @@ class ControlCenter(tk.Tk):
         output_box = ttk.Combobox(card, textvariable=self.output_var, values=names,
                                   state="readonly", width=28)
         output_box.pack(anchor="w", padx=16, pady=(4, 12))
-        output_box.bind("<<ComboboxSelected>>", lambda _e: self.update_mode_choices())
+        output_box.bind("<<ComboboxSelected>>", lambda _e: self.show_page("Display"))
         line = tk.Frame(card, bg=PANEL)
         line.pack(fill="x", padx=16, pady=4)
         line.columnconfigure((0, 1, 2), weight=1)
@@ -1456,12 +1456,16 @@ class ControlCenter(tk.Tk):
                 return
             self.color = dict(NEUTRAL_COLOR)
             self.color.update(profile)
-        result = self.cli_run(["set", "--brightness", f"{self.color['BRIGHTNESS']:g}",
-                               "--contrast", f"{self.color['CONTRAST']:g}",
-                               "--gamma", f"{self.color['GAMMA']:g}",
-                               "--red", f"{self.color['RED']:g}",
-                               "--green", f"{self.color['GREEN']:g}",
-                               "--blue", f"{self.color['BLUE']:g}"])
+        profile_args = ["set", "--brightness", f"{self.color['BRIGHTNESS']:g}",
+                        "--contrast", f"{self.color['CONTRAST']:g}",
+                        "--gamma", f"{self.color['GAMMA']:g}",
+                        "--red", f"{self.color['RED']:g}",
+                        "--green", f"{self.color['GREEN']:g}",
+                        "--blue", f"{self.color['BLUE']:g}"]
+        output = self.selected_output()
+        if output:
+            profile_args.extend(["--output", str(output["name"])])
+        result = self.cli_run(profile_args)
         if result.returncode != 0:
             messagebox.showerror("Color profile", (result.stderr or result.stdout).strip())
             return
