@@ -102,25 +102,53 @@ function Set-AdapterAutomaticNetworkConfiguration {
     $adapterName = [string]$Adapter.Name
     Write-Log "Processing adapter '$adapterName' (ifIndex $interfaceIndex)."
 
-    # Enable the native IPv6 protocol binding on this adapter.
-    $binding = Get-NetAdapterBinding -Name $adapterName -ComponentID 'ms_tcpip6' -ErrorAction Stop
-    if (-not $binding.Enabled) {
-        Enable-NetAdapterBinding -Name $adapterName -ComponentID 'ms_tcpip6' -Confirm:$false -ErrorAction Stop
+    # Adapter aliases can contain literal wildcard characters (for example,
+    # "Local Area Connection* 1"). Get-NetAdapterBinding -Name interprets those
+    # characters as wildcard syntax. Query by the non-wildcard interface
+    # description, then select the exact adapter alias in PowerShell.
+    $interfaceDescription = [string]$Adapter.InterfaceDescription
+    if ([string]::IsNullOrWhiteSpace($interfaceDescription)) {
+        throw "Adapter '$adapterName' has no interface description; its IPv6 binding cannot be identified safely."
     }
 
-    $binding = Get-NetAdapterBinding -Name $adapterName -ComponentID 'ms_tcpip6' -ErrorAction Stop
-    if (-not $binding.Enabled) {
-        throw "The IPv6 protocol binding (ms_tcpip6) remains disabled on '$adapterName'."
+    $bindings = @(
+        Get-NetAdapterBinding -InterfaceDescription $interfaceDescription -ComponentID 'ms_tcpip6' -IncludeHidden -ErrorAction Stop |
+            Where-Object { [string]$_.Name -eq $adapterName }
+    )
+
+    if ($bindings.Count -eq 0) {
+        throw "No IPv6 protocol binding (ms_tcpip6) was found for '$adapterName' ($interfaceDescription)."
+    }
+
+    $disabledBindings = @($bindings | Where-Object { -not $_.Enabled })
+    if ($disabledBindings.Count -gt 0) {
+        Enable-NetAdapterBinding -InputObject $disabledBindings -Confirm:$false -ErrorAction Stop
+    }
+
+    $bindings = @(
+        Get-NetAdapterBinding -InterfaceDescription $interfaceDescription -ComponentID 'ms_tcpip6' -IncludeHidden -ErrorAction Stop |
+            Where-Object { [string]$_.Name -eq $adapterName }
+    )
+    if ($bindings.Count -eq 0 -or @($bindings | Where-Object { -not $_.Enabled }).Count -gt 0) {
+        throw "The IPv6 protocol binding (ms_tcpip6) remains disabled or unavailable on '$adapterName'."
     }
 
     # Set IPv4 address, subnet mask and default gateway back to DHCP.
-    # netsh's DHCP source resets manually configured IPv4 address/gateway data.
-    $netshName = 'name="' + $adapterName + '"'
-    Invoke-Netsh -Arguments @(
-        'interface', 'ipv4', 'set', 'address',
-        $netshName,
-        'source=dhcp'
-    )
+    # Only invoke netsh when DHCP is currently disabled. On some Windows builds,
+    # netsh returns exit code 1 with "DHCP is already enabled" even though the
+    # requested state is already correct; treating that as a failure is not idempotent.
+    $ipv4Before = Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -ErrorAction Stop
+    if ([string]$ipv4Before.Dhcp -ne 'Enabled') {
+        Invoke-Netsh -Arguments @(
+            'interface', 'ipv4', 'set', 'address',
+            ('name=' + $interfaceIndex),
+            'source=dhcp'
+        )
+        Write-Log "Enabled IPv4 DHCP and cleared any static IPv4 address/default gateway on '$adapterName'."
+    }
+    else {
+        Write-Log "Adapter '$adapterName' already has IPv4 DHCP enabled; no netsh reset is needed."
+    }
 
     Set-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -Dhcp Enabled -ErrorAction Stop
     $ipv4 = Get-NetIPInterface -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -ErrorAction Stop
