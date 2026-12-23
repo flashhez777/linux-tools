@@ -105,6 +105,19 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("currentbuild registry query", self.lowered)
         self.assertIn("^[0-9][0-9]*", self.script)
 
+    def test_uses_buildlabex_and_cmd_ver_when_currentbuild_values_are_missing(self):
+        current_build_fallback = self.lowered.index("/v currentbuild ")
+        buildlab_fallback = self.lowered.index("/v buildlabex")
+        ver_fallback = self.lowered.index("in ('ver')")
+        fatal = self.lowered.index("could not read the windows build")
+        self.assertLess(current_build_fallback, buildlab_fallback)
+        self.assertLess(buildlab_fallback, ver_fallback)
+        self.assertLess(ver_fallback, fatal)
+        self.assertIn("tokens=3 delims=.", self.lowered)
+        self.assertIn("tokens=2 delims=[]", self.lowered)
+        self.assertIn("buildlabex registry query", self.lowered)
+        self.assertIn("cmd ver fallback", self.lowered)
+
     def test_handles_reboot_exit_codes_and_pauses_on_fatal_error(self):
         self.assertIn("3010", self.script)
         self.assertIn("1641", self.script)
