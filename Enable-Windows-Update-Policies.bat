@@ -15,6 +15,8 @@ echo.
 echo  Enables public Windows Update sources for quality, feature,
 echo  driver and other updates, Microsoft Update and automatic updates.
 echo  Default channel: All (current Experimental preview track).
+echo  On supported Windows 11 builds, the Insider setup page opens after apply.
+echo  You must still link your registered Microsoft account and accept terms.
 echo.
 echo  Canary and Dev now map to Experimental. Beta and ReleasePreview
 echo  are separate choices. A PC can use only one preview channel.
@@ -93,7 +95,18 @@ echo.
 if "%RESULT%"=="0" (
     echo [SUCCESS] Windows Update policies have been configured.
     echo [INFO] Review the selected channel and eligibility notes above.
+    if /I "%INSIDER_CHANNEL%"=="Public" goto :OPEN_WINDOWS_UPDATE
+    set "FLASH_BUILD="
+    for /f "tokens=3" %%B in ('reg.exe query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuildNumber 2^>nul') do set "FLASH_BUILD=%%B"
+    if not defined FLASH_BUILD goto :OPEN_WINDOWS_UPDATE
+    if %FLASH_BUILD% LSS 22000 goto :OPEN_WINDOWS_UPDATE
+    echo [ACTION REQUIRED] Finish Windows Insider enrollment in Settings.
+    echo [INFO] Select Get started, link your registered Microsoft account, and accept program terms.
+    start "" "ms-settings:windowsinsiderprogram"
+    goto :SETTINGS_OPENED
+:OPEN_WINDOWS_UPDATE
     start "" "ms-settings:windowsupdate"
+:SETTINGS_OPENED
 ) else if "%RESULT%"=="3" (
     echo [SKIPPED] Organization or WSUS management was detected. No changes were made.
 ) else (
