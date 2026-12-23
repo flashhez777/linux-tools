@@ -73,8 +73,8 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertIn(value, self.source)
 
     def test_backup_manifest_extension_writes_real_newline_delimiters(self):
-        self.assertIn(r"printf 'PRESENT|%s\\n'", self.source)
-        self.assertIn(r"printf 'ABSENT|%s\\n'", self.source)
+        self.assertIn(r"printf 'PRESENT|%s\n'", self.source)
+        self.assertIn(r"printf 'ABSENT|%s\n'", self.source)
 
     def test_elliot_wallpaper_is_a_reversible_user_file(self):
         self.assertIn(".local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg",
