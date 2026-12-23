@@ -64,8 +64,17 @@ class IPv6AutomaticNetworkContractTests(unittest.TestCase):
     def test_launcher_supports_admin_elevation_and_non_mutating_validation(self):
         self.assertIn("fltmc", self.launcher.lower())
         self.assertIn("Start-Process", self.launcher)
+        self.assertIn("-Verb RunAs", self.launcher)
+        self.assertIn("-Wait -PassThru", self.launcher)
         self.assertIn("--validate", self.launcher)
         self.assertIn("-ValidateOnly", self.launcher)
+
+    def test_admin_elevation_does_not_use_broken_split_path_working_directory(self):
+        self.assertNotIn("Split-Path", self.launcher)
+        self.assertNotIn("-WorkingDirectory", self.launcher)
+        self.assertIn("Test-Path -LiteralPath $engine -PathType Leaf", self.launcher)
+        self.assertIn("[System.IO.Path]::GetFullPath($engine)", self.launcher)
+        self.assertIn("-File ' + [char]34 + $engine + [char]34", self.launcher)
 
     def test_validate_only_branch_precedes_all_configuration_writes(self):
         validation = self.engine.split("if ($ValidateOnly) {", 1)[1].split("if (-not (Test-IsAdministrator))", 1)[0]
