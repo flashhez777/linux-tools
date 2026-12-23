@@ -167,12 +167,15 @@ function Get-DismOptionalFeatureState {
     param([Parameter(Mandatory = $true)][string]$FeatureName)
     $result = Invoke-DismCommand -ArgumentList @('/Online', '/English', '/Get-FeatureInfo', ("/FeatureName:{0}" -f $FeatureName)) -ProcessName ("DISM query optional feature: {0}" -f $FeatureName) -NonFatal
     if (-not $result.Succeeded) { return $null }
-    $stateLine = $result.Output | Where-Object { $_ -match '^\s*State\s*:\s*(?<State>.+?)\s*$' } | Select-Object -First 1
-    if (-not $stateLine -or $stateLine -notmatch '^\s*State\s*:\s*(?<State>.+?)\s*$') {
+
+    $stateLine = $result.Output | Where-Object { [string]$_ -match '^\s*State\s*:\s*.+$' } | Select-Object -First 1
+    if (-not $stateLine) {
         Add-WarningMessage ("DISM did not return a feature state for '{0}'." -f $FeatureName)
         return $null
     }
-    $state = ([string]$Matches.State -replace '\s+', ' ').Trim()
+    $match = [regex]::Match([string]$stateLine, '^\s*State\s*:\s*(?<State>.+?)\s*$')
+    if (-not $match.Success) { return $null }
+    $state = ($match.Groups['State'].Value -replace '\s+', ' ').Trim()
     switch -Regex ($state) {
         '^Enable Pending$' { return 'EnablePending' }
         '^Disable Pending$' { return 'DisablePending' }
@@ -185,19 +188,44 @@ function Get-DismOptionalFeatureState {
 function Get-OnlineWindowsCapabilities {
     $result = Invoke-DismCommand -ArgumentList @('/Online', '/English', '/Get-Capabilities', '/Format:Table') -ProcessName 'DISM enumerate Windows capabilities' -NonFatal
     if (-not $result.Succeeded) { return @() }
+
     $capabilities = @()
-    foreach ($line in $result.Output) {
-        if ([string]$line -match '^\s*(?<Identity>[A-Za-z0-9._~+\-]+)\s*\|\s*(?<State>[^|]+?)\s*$') {
-            $identity = [string]$Matches.Identity
-            $state = ([string]$Matches.State -replace '\s+', ' ').Trim()
-            switch -Regex ($state) {
-                '^Not Present$' { $state = 'NotPresent'; break }
-                '^Install Pending$' { $state = 'InstallPending'; break }
-                '^Uninstall Pending$' { $state = 'UninstallPending'; break }
-            }
-            $capabilities += [pscustomobject]@{ Name = $identity; State = $state }
+    $pendingIdentity = $null
+    foreach ($lineObject in $result.Output) {
+        $line = [string]$lineObject
+        # DISM table output: Capability Identity | State
+        $tableMatch = [regex]::Match($line, '^\s*(?<Identity>[A-Za-z0-9._~+\-]+)\s*\|\s*(?<State>[^|]+?)\s*$')
+        if ($tableMatch.Success) {
+            $identity = $tableMatch.Groups['Identity'].Value.Trim()
+            $state = $tableMatch.Groups['State'].Value.Trim()
         }
+        else {
+            # Also accept the key/value layout emitted by some DISM versions.
+            $identityMatch = [regex]::Match($line, '^\s*Capability Identity\s*:\s*(?<Identity>\S+)\s*$')
+            if ($identityMatch.Success) {
+                $pendingIdentity = $identityMatch.Groups['Identity'].Value.Trim()
+                continue
+            }
+            $stateMatch = [regex]::Match($line, '^\s*State\s*:\s*(?<State>.+?)\s*$')
+            if ($stateMatch.Success -and $pendingIdentity) {
+                $identity = $pendingIdentity
+                $state = $stateMatch.Groups['State'].Value.Trim()
+                $pendingIdentity = $null
+            }
+            else {
+                continue
+            }
+        }
+
+        $state = ($state -replace '\s+', ' ').Trim()
+        switch -Regex ($state) {
+            '^Not Present$' { $state = 'NotPresent'; break }
+            '^Install Pending$' { $state = 'InstallPending'; break }
+            '^Uninstall Pending$' { $state = 'UninstallPending'; break }
+        }
+        $capabilities += [pscustomobject]@{ Name = $identity; State = $state }
     }
+
     if ($capabilities.Count -eq 0) {
         Add-WarningMessage 'DISM returned no parseable capability rows. Optional capability-based media installation may not be available on this image.'
     }
@@ -458,7 +486,11 @@ function Install-WindowsCapabilitiesByPattern {
         [Parameter(Mandatory = $true)][string]$FriendlyName
     )
     $matches = @($Capabilities | Where-Object { $_.Name -like $NamePattern })
-    if ($matches.Count -eq 0) { return $false }
+    if ($matches.Count -eq 0) {
+        Write-Host ("[FLASH] No {0} capability is listed by Windows servicing." -f $FriendlyName) -ForegroundColor DarkGray
+        return $false
+    }
+
     $allReady = $true
     foreach ($capability in $matches) {
         if ($capability.State -eq 'Installed') {
@@ -470,7 +502,7 @@ function Install-WindowsCapabilitiesByPattern {
             $script:RestartRequired = $true
             continue
         }
-        if ($capability.State -notin @('NotPresent', 'Staged')) {
+        if ($capability.State -notin @('NotPresent', 'Staged', 'Removed')) {
             Add-WarningMessage ("Skipping {0}; current capability state is '{1}'." -f $capability.Name, $capability.State)
             $allReady = $false
             continue
@@ -479,18 +511,21 @@ function Install-WindowsCapabilitiesByPattern {
             $allReady = $false
             continue
         }
+
         try {
             [void](Invoke-DismCapabilityInstall -CapabilityName $capability.Name)
-            $confirmed = Get-WindowsCapability -Online -Name $capability.Name -ErrorAction Stop
-            if ($confirmed.State -eq 'Installed') {
+            $refreshedCapabilities = Get-OnlineWindowsCapabilities
+            $confirmed = $refreshedCapabilities | Where-Object { $_.Name -eq $capability.Name } | Select-Object -First 1
+            if ($confirmed -and $confirmed.State -eq 'Installed') {
                 Write-Host ("[FLASH] Installed and verified: {0}" -f $capability.Name) -ForegroundColor Green
             }
-            elseif ($confirmed.State -eq 'InstallPending') {
+            elseif ($confirmed -and $confirmed.State -eq 'InstallPending') {
                 Write-Host ("[FLASH] Installation is pending a restart: {0}" -f $capability.Name) -ForegroundColor Yellow
                 $script:RestartRequired = $true
             }
             else {
-                Add-WarningMessage ("Windows did not confirm installation of '{0}' (state: {1})." -f $capability.Name, $confirmed.State)
+                $state = if ($confirmed) { $confirmed.State } else { 'not reported by DISM' }
+                Add-WarningMessage ("Windows did not confirm installation of '{0}' (state: {1})." -f $capability.Name, $state)
                 $allReady = $false
             }
         }
@@ -503,51 +538,15 @@ function Install-WindowsCapabilitiesByPattern {
 }
 function Invoke-DismCapabilityInstall {
     param([Parameter(Mandatory = $true)][string]$CapabilityName)
-
-    # Use inbox DISM directly; this avoids Add-WindowsCapability provider/module
-    # loading failures while using the capability identity returned by Windows.
-    $dismExecutable = Join-Path $env:WINDIR 'System32\dism.exe'
-    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
-        $sysnativeDism = Join-Path $env:WINDIR 'Sysnative\dism.exe'
-        if (Test-Path -LiteralPath $sysnativeDism) { $dismExecutable = $sysnativeDism }
+    $arguments = @('/Online', '/English', '/Add-Capability', ("/CapabilityName:{0}" -f $CapabilityName), '/NoRestart')
+    Write-Host ("[FLASH] Installing capability with inbox DISM: {0}" -f $CapabilityName) -ForegroundColor Cyan
+    $result = Invoke-DismCommand -ArgumentList $arguments -ProcessName ("DISM Add-Capability: {0}" -f $CapabilityName) -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641) -NonFatal
+    if (-not $result.Succeeded) {
+        $details = ($result.Output | Select-Object -Last 12) -join ' | '
+        throw ("DISM could not install capability '{0}' (exit code {1}): {2}" -f $CapabilityName, $result.ExitCode, $details)
     }
-    if (-not (Test-Path -LiteralPath $dismExecutable)) {
-        throw ("The inbox DISM executable was not found: {0}" -f $dismExecutable)
-    }
-
-    $tempPrefix = Join-Path $env:TEMP ("FLASH-DISM-Capability-{0}-{1}" -f $PID, [Guid]::NewGuid().ToString('N'))
-    $stdoutPath = $tempPrefix + '.stdout.log'
-    $stderrPath = $tempPrefix + '.stderr.log'
-    try {
-        $arguments = @('/Online', '/Add-Capability', ('/CapabilityName:{0}' -f $CapabilityName), '/NoRestart', '/English')
-        Write-Host ("[FLASH] Installing capability with inbox DISM: {0}" -f $CapabilityName) -ForegroundColor Cyan
-        $process = Invoke-CheckedProcess -FilePath $dismExecutable -ArgumentList $arguments -ProcessName ("DISM Add-Capability: {0}" -f $CapabilityName) -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641)
-        if ($null -eq $process) { throw ("DISM could not install capability '{0}'. See the process error above." -f $CapabilityName) }
-
-        $outputLines = @()
-        if (Test-Path -LiteralPath $stdoutPath) { $outputLines += @(Get-Content -LiteralPath $stdoutPath -ErrorAction SilentlyContinue) }
-        if (Test-Path -LiteralPath $stderrPath) { $outputLines += @(Get-Content -LiteralPath $stderrPath -ErrorAction SilentlyContinue) }
-        foreach ($line in $outputLines) {
-            if (-not [string]::IsNullOrWhiteSpace([string]$line)) { Write-Host ("[DISM] {0}" -f $line) }
-        }
-
-        if ($process.ExitCode -eq 3010 -or $process.ExitCode -eq 1641) {
-            $script:RestartRequired = $true
-            Write-Host ("[FLASH] DISM completed with restart required (exit code {0})." -f $process.ExitCode) -ForegroundColor Yellow
-        }
-        elseif ($process.ExitCode -ne 0) {
-            $details = ($outputLines | Select-Object -Last 12) -join ' | '
-            if ([string]::IsNullOrWhiteSpace($details)) { $details = 'DISM did not return additional diagnostic text.' }
-            throw ("DISM /Add-Capability failed with exit code {0}: {1}" -f $process.ExitCode, $details)
-        }
-        else {
-            Write-Host ("[FLASH] DISM completed successfully for {0}." -f $CapabilityName) -ForegroundColor Green
-        }
-        return $process.ExitCode
-    }
-    finally {
-        Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
-    }
+    if ($result.ExitCode -in @(3010, 1641)) { $script:RestartRequired = $true }
+    return $result.ExitCode
 }
 
 function Get-ImageAssociationMap {
