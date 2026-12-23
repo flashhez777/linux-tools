@@ -148,6 +148,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("--netfx-source", section)
         self.assertIn("CurrentBuildNumber", section)
         self.assertIn("falls back to", section)
+        self.assertIn("BuildLabEx", section)
+        self.assertIn("CMD VER", section)
         self.assertNotIn("Set-Windows-Legacy-Media.ps1", section)
 
     def test_ci_runs_batch_validation_and_contract_tests(self):
