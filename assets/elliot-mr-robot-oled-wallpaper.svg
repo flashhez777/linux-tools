@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160">
+  <title>FLASH Elliot OLED pitch-black desktop wallpaper</title>
+  <defs>
+    <radialGradient id="tealBloom" cx="12%" cy="82%" r="66%">
+      <stop offset="0" stop-color="#00545A" stop-opacity=".38"/>
+      <stop offset=".25" stop-color="#00343B" stop-opacity=".27"/>
+      <stop offset=".62" stop-color="#00151B" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="coldBloom" cx="83%" cy="20%" r="56%">
+      <stop offset="0" stop-color="#06232B" stop-opacity=".25"/>
+      <stop offset=".45" stop-color="#001017" stop-opacity=".13"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fadeLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#00A6A6" stop-opacity="0"/>
+      <stop offset=".2" stop-color="#00A6A6" stop-opacity=".12"/>
+      <stop offset=".78" stop-color="#00A6A6" stop-opacity=".035"/>
+      <stop offset="1" stop-color="#00A6A6" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="scanlines" width="4" height="6" patternUnits="userSpaceOnUse">
+      <path d="M0 0H4" stroke="#8FE7E0" stroke-opacity=".025" stroke-width="1"/>
+    </pattern>
+    <pattern id="microgrid" width="96" height="96" patternUnits="userSpaceOnUse">
+      <path d="M96 0H0V96" fill="none" stroke="#00A6A6" stroke-opacity=".018" stroke-width="1"/>
+    </pattern>
+    <filter id="softBlur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="30"/>
+    </filter>
+  </defs>
+
+  <rect width="3840" height="2160" fill="#000000"/>
+  <rect width="3840" height="2160" fill="url(#tealBloom)"/>
+  <rect width="3840" height="2160" fill="url(#coldBloom)"/>
+  <rect width="3840" height="2160" fill="url(#microgrid)"/>
+  <rect width="3840" height="2160" fill="url(#scanlines)"/>
+
+  <g fill="none" stroke="url(#fadeLine)" stroke-width="2">
+    <path d="M0 1640H740L830 1550H1140"/>
+    <path d="M0 1680H690L820 1810H1100"/>
+    <path d="M3840 410H3500L3410 500H3180"/>
+    <path d="M3840 448H3540L3450 358H3280"/>
+  </g>
+  <g fill="none" stroke="#00A6A6" stroke-opacity=".075" stroke-width="2">
+    <circle cx="640" cy="1760" r="220"/>
+    <circle cx="640" cy="1760" r="236" stroke-opacity=".025"/>
+    <path d="M640 1500V2020M380 1760H900" stroke-opacity=".035"/>
+  </g>
+  <g fill="#5EEAD4" fill-opacity=".12">
+    <circle cx="830" cy="1550" r="4"/>
+    <circle cx="820" cy="1810" r="4"/>
+    <circle cx="3410" cy="500" r="4"/>
+    <circle cx="3450" cy="358" r="4"/>
+  </g>
+  <path d="M0 2118H3840" stroke="#00A6A6" stroke-opacity=".035" stroke-width="2"/>
+  <rect width="3840" height="2160" fill="#000000" opacity=".14"/>
+</svg>
