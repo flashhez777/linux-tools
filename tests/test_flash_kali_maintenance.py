@@ -86,6 +86,7 @@ class FilesystemDiscoveryTests(unittest.TestCase):
             root = Path(temp)
             (root / "a").write_bytes(b"duplicate")
             (root / "b").write_bytes(b"duplicate")
+            (root / "c").write_bytes(b"different")
             (root / "link").symlink_to(root / "a")
             result = maintenance.find_duplicate_files(root, min_size=1, max_files=2)
             self.assertEqual(len(result["groups"]), 1)
