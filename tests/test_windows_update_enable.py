@@ -54,6 +54,36 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn('-InsiderChannel "%INSIDER_CHANNEL%"', self.enable)
         self.assertIn("set \"INSIDER_CHANNEL=%~1\"", self.enable)
 
+    def test_launcher_banner_reports_the_effective_windows_10_channel(self):
+        self.assertIn('set "FLASH_BUILD=0"', self.enable)
+        self.assertIn("CurrentBuildNumber", self.enable)
+        self.assertIn(
+            'if %FLASH_BUILD% GEQ 10240 if %FLASH_BUILD% LSS 22000 set "FLASH_IS_WINDOWS10=1"',
+            self.enable,
+        )
+        self.assertIn(
+            'if "%FLASH_IS_WINDOWS10%"=="1" set "FLASH_CHANNEL_LABEL=Public (Windows 10; Insider previews unavailable)"',
+            self.enable,
+        )
+        self.assertIn("Selected servicing channel: %FLASH_CHANNEL_LABEL%.", self.enable)
+        self.assertNotIn("Default channel: All (current Experimental preview track).", self.enable)
+        self.assertLess(
+            self.enable.index('set "FLASH_BUILD=0"'),
+            self.enable.index("Selected servicing channel: %FLASH_CHANNEL_LABEL%."),
+        )
+
+    def test_launcher_does_not_duplicate_the_engine_success_summary(self):
+        self.assertEqual(
+            self.engine.count("Write-Host '[SUCCESS] Windows Update policies have been configured.'"),
+            1,
+        )
+        self.assertNotIn("echo [SUCCESS] Windows Update policies have been configured.", self.enable)
+        self.assertNotIn("Review the selected channel and eligibility notes above.", self.enable)
+        self.assertIn(
+            'if "%RESULT%"=="0" (\n    call :OPEN_UPDATE_SETTINGS',
+            self.enable,
+        )
+
     def test_legacy_canary_and_dev_aliases_map_to_current_experimental(self):
         for channel in ("All", "Canary", "Dev", "Experimental"):
             self.assertIn("'" + channel + "'", self.engine)
@@ -120,6 +150,10 @@ class WindowsUpdateEnableContractTests(unittest.TestCase):
         self.assertIn("link your registered Microsoft account", self.enable)
         self.assertIn("call :OPEN_UPDATE_SETTINGS", self.enable)
         self.assertIn(":OPEN_UPDATE_SETTINGS", self.enable)
+        self.assertEqual(
+            self.enable.count('if /I "%INSIDER_CHANNEL%"=="Public" goto :OPEN_NORMAL_UPDATE_SETTINGS'),
+            1,
+        )
         self.assertIn("if %FLASH_BUILD% GEQ 22000 (", self.enable)
         self.assertIn("Do not direct-import", self.reg)
         self.assertIn("on Windows 10", self.reg)
