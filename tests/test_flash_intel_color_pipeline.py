@@ -80,12 +80,33 @@ class IntelColorPipelineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pipeline.build_hue_saturation_matrix(*values)
 
+    def test_neutral_white_point_is_identity(self):
+        self.assertEqual(pipeline.build_white_balance_matrix(6500), pipeline.identity_matrix())
+
+    def test_white_point_transform_warms_and_cools_output(self):
+        warm = pipeline.build_white_balance_matrix(3500)
+        cool = pipeline.build_white_balance_matrix(9000)
+        self.assertEqual(len(warm), 9)
+        self.assertEqual(len(cool), 9)
+        self.assertNotEqual(warm, cool)
+        self.assertGreater(warm[0], warm[2])
+        self.assertGreater(cool[2], cool[0])
+
+    def test_white_point_rejects_unsupported_temperature(self):
+        for temperature in (0, 2499, 10001, float("nan")):
+            with self.assertRaises(ValueError):
+                pipeline.build_white_balance_matrix(temperature)
+
     def test_composed_matrix_is_finite_and_within_hardware_safety_bound(self):
         for hue in range(-180, 181, 15):
             for saturation in (0, 50, 100, 150, 200):
                 matrix = pipeline.build_hue_saturation_matrix(hue, saturation)
                 self.assertTrue(all(math.isfinite(value) for value in matrix))
                 self.assertTrue(all(abs(value) <= 4.0 for value in matrix))
+        for temperature in range(2500, 10001, 250):
+            matrix = pipeline.build_white_balance_matrix(temperature)
+            self.assertTrue(all(math.isfinite(value) for value in matrix))
+            self.assertTrue(all(abs(value) <= 4.0 for value in matrix))
 
 
 if __name__ == "__main__":
