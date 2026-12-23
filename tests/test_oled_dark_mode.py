@@ -45,6 +45,13 @@ class OledDarkModeTests(unittest.TestCase):
                       "apply_reduced_motion", "restore_gsettings_key"):
             self.assertIn(value, self.source)
 
+    def test_mousepad_pitch_black_scheme_is_installed_and_selected(self):
+        for value in ("write_mousepad_colorscheme", "flash-oled-pitch-black",
+                      "gtksourceview-3.0/styles", "gtksourceview-4/styles",
+                      "gtksourceview-5/styles", "org.xfce.mousepad.preferences.view",
+                      "show-line-numbers", "highlight-current-line"):
+            self.assertIn(value, self.source)
+
     def test_installer_creates_user_desktop_autostart(self):
         for value in ("install_autostart", "AUTOSTART_FILE", "AUTOSTART_WRAPPER",
                       "FLASH_OLED_AUTOSTART", "remove_autostart"):
@@ -142,8 +149,15 @@ store = Path(os.environ["HOME"]) / "gsettings-set.log"
 schemas = {
     "org.gnome.desktop.interface": ["color-scheme", "enable-animations"],
     "org.mate.interface": ["gtk-enable-animations"],
+    "org.xfce.mousepad.preferences.view": [
+        "color-scheme", "show-line-numbers", "highlight-current-line"
+    ],
 }
 def initial(schema, key):
+    if schema == "org.xfce.mousepad.preferences.view":
+        if key == "color-scheme":
+            return "'classic'"
+        return "false"
     if key == "color-scheme":
         return "'prefer-light'"
     return "true"
@@ -197,6 +211,17 @@ else:
             self.assertIn("org.gnome.desktop.interface\\tcolor-scheme\\t'prefer-dark'", gsettings_log)
             self.assertIn("org.gnome.desktop.interface\\tenable-animations\\tfalse", gsettings_log)
             self.assertIn("org.mate.interface\\tgtk-enable-animations\\tfalse", gsettings_log)
+            self.assertIn("org.xfce.mousepad.preferences.view\\tcolor-scheme\\tflash-oled-pitch-black", gsettings_log)
+            self.assertIn("org.xfce.mousepad.preferences.view\\tshow-line-numbers\\ttrue", gsettings_log)
+            self.assertIn("org.xfce.mousepad.preferences.view\\thighlight-current-line\\ttrue", gsettings_log)
+            mousepad_scheme = home / ".local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml"
+            self.assertTrue(mousepad_scheme.is_file())
+            mousepad_xml = mousepad_scheme.read_text(encoding="utf-8")
+            self.assertIn('id="flash-oled-pitch-black"', mousepad_xml)
+            self.assertIn('<style name="text" foreground="white" background="black"/>', mousepad_xml)
+            self.assertIn('background="#000000"', mousepad_xml)
+            self.assertTrue((home / ".local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml").is_file())
+            self.assertTrue((home / ".local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml").is_file())
             self.assertIn("#0078D4", gtk_css)
             self.assertIn(".xfce4-panel.background", gtk_css)
             self.assertIn(".tasklist button", gtk_css)
@@ -224,6 +249,12 @@ else:
             self.assertIn("org.gnome.desktop.interface\\tcolor-scheme\\t'prefer-light'", restored_gsettings)
             self.assertIn("org.gnome.desktop.interface\\tenable-animations\\ttrue", restored_gsettings)
             self.assertIn("org.mate.interface\\tgtk-enable-animations\\ttrue", restored_gsettings)
+            self.assertIn("org.xfce.mousepad.preferences.view\\tcolor-scheme\\t'classic'", restored_gsettings)
+            self.assertIn("org.xfce.mousepad.preferences.view\\tshow-line-numbers\\tfalse", restored_gsettings)
+            self.assertIn("org.xfce.mousepad.preferences.view\\thighlight-current-line\\tfalse", restored_gsettings)
+            self.assertFalse((home / ".local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml").exists())
+            self.assertFalse((home / ".local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml").exists())
+            self.assertFalse((home / ".local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml").exists())
             self.assertFalse((home / ".gtkrc-2.0").exists())
             self.assertFalse((home / ".config/gtk-4.0/gtk.css").exists())
             self.assertFalse((state / "flash-oled-dark-mode").exists())
