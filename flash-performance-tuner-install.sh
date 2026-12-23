@@ -17,14 +17,14 @@ fail(){ printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 [[ -r /etc/os-release ]] || fail "Cannot identify the operating system."
 # shellcheck disable=SC1091
 . /etc/os-release
-case " \${ID:-} \${ID_LIKE:-} " in
+case " ${ID:-} ${ID_LIKE:-} " in
   *kali*|*debian*) ;;
   *) fail "This installer supports Kali Linux and Debian-family systems only." ;;
 esac
 command -v python3 >/dev/null 2>&1 || fail "python3 is required."
 command -v systemctl >/dev/null 2>&1 || fail "systemd is required."
 
-if [[ "\${1:-}" == "--uninstall" ]]; then
+if [[ "${1:-}" == "--uninstall" ]]; then
   info "Stopping and restoring FLASH performance settings..."
   systemctl disable --now flash-performance-tuner.service >/dev/null 2>&1 || true
   if [[ -x "$APP_DIR/flash-performance-tuner.py" ]]; then
@@ -46,8 +46,8 @@ else
 fi
 
 info "Downloading and validating the performance engine..."
-"\${FETCH[@]}" "$REPO/flash-performance-tuner.py" > "$TMP/flash-performance-tuner.py"
-"\${FETCH[@]}" "$REPO/systemd/flash-performance-tuner.service" > "$TMP/flash-performance-tuner.service"
+"${FETCH[@]}" "$REPO/flash-performance-tuner.py" > "$TMP/flash-performance-tuner.py"
+"${FETCH[@]}" "$REPO/systemd/flash-performance-tuner.service" > "$TMP/flash-performance-tuner.service"
 [[ -s "$TMP/flash-performance-tuner.py" ]] || fail "Performance engine download is empty."
 [[ -s "$TMP/flash-performance-tuner.service" ]] || fail "systemd unit download is empty."
 python3 -m py_compile "$TMP/flash-performance-tuner.py" || fail "Python syntax validation failed."
