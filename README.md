@@ -56,12 +56,14 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-kali-cache-cleaner.sh</code> | Safe cache cleanup for APT archives and allowlisted user caches, with disk-space reporting | Available |
 | <code>flash-kali-cache-cleaner-service.sh</code> | Installs and manages the weekly systemd user timer for automatic cache cleanup | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
+| <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-laptop-speaker-clarity.json</code> | SHA-256-verified 10-band EasyEffects output EQ preset | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
 | <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
 | <code>tests/test_kali_cache_cleaner.py</code> | Cache-cleaner safety and interface contract tests | Available |
 | <code>tests/test_kali_cache_cleaner_service.py</code> | systemd timer, installer, and user-only cleanup regression tests | Available |
 | <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
+| <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
 ## // Quick start
@@ -131,6 +133,24 @@ tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashh
 After installation on PipeWire, open EasyEffects → Output → Presets and select **FLASH Laptop Speaker Clarity**. The preset is a conservative equalizer starting point, not a calibrated profile for every speaker.
 
 **Dolby / Windows driver limitation:** Windows Dolby Audio components are commonly OEM-specific and may include proprietary Windows Audio Processing Objects (APOs). They are not Linux kernel drivers and cannot be installed on Kali as Windows driver packages. This utility provides Linux firmware and audio EQ; it does not install genuine Dolby software, Dolby Atmos licensing, or a proprietary OEM DSP chain.
+
+## // Intel UHD graphics & 3D acceleration
+
+The FLASH Intel Graphics installer sets up the **Linux-native Intel graphics stack** for Intel UHD and other Intel GPUs. Linux supplies the in-kernel `i915` or `xe` driver; the installer adds Intel graphics firmware where available, Mesa OpenGL/3D support, Mesa Vulkan, and VA-API video acceleration packages.
+
+Run it as your normal desktop user (not with `sudo`):
+
+```bash
+tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-graphics-kali.sh -o "$tmp" && bash -n "$tmp" && bash "$tmp"; flash_exit_code=$?; rm -f -- "$tmp"; exit "$flash_exit_code"
+```
+
+Run hardware and acceleration diagnostics without installing anything:
+
+```bash
+tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-graphics-kali.sh -o "$tmp" && bash -n "$tmp" && bash "$tmp" --diagnose; flash_exit_code=$?; rm -f -- "$tmp"; exit "$flash_exit_code"
+```
+
+**Important hardware limitation:** Intel UHD is an integrated GPU and uses shared system memory. Installing drivers enables the capabilities supported by the actual GPU, but it cannot turn the iGPU into a physically dedicated GPU or create a missing PCI device. Many Intel iGPUs are correctly identified as a **VGA compatible controller**, not a **3D controller**. The script does not install NVIDIA packages, alter BIOS/UEFI or bootloader settings, force a kernel-module reload, restart the desktop, or reboot automatically.
 
 ## // ThinkPad battery & power management
 
@@ -258,6 +278,7 @@ bash -n install-discord-phoenix-sunbird-kali.sh
 bash -n flash-mrrobot-kali.sh
 bash -n thinkpad-battery-manager.sh
 bash -n flash-audio-enhancement-kali.sh
+bash -n flash-intel-graphics-kali.sh
 bash -n flash-kali-cache-cleaner.sh
 bash -n flash-kali-cache-cleaner-service.sh
 python3 -m unittest discover -s tests -v
@@ -290,6 +311,7 @@ linux-tools/
 │       ├── flash-kali-cache-cleaner.service
 │       └── flash-kali-cache-cleaner.timer
 ├── flash-audio-enhancement-kali.sh
+├── flash-intel-graphics-kali.sh
 ├── flash-laptop-speaker-clarity.json
 └── README.md
 ~~~~
