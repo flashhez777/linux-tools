@@ -1021,13 +1021,14 @@ try {
     }
 
     Write-Section 'Default application policy'
-    if ($editionId -match '^(Professional|Enterprise|Education|IoTEnterprise|EnterpriseS|IoTEnterpriseS)') {
-        Write-Host '[FLASH] System-wide defaults are configured and will be applied when users next sign in.' -ForegroundColor Green
+    $policySupportedEdition = $editionId -in @('Professional', 'Enterprise', 'Education', 'IoTEnterprise', 'EnterpriseS', 'IoTEnterpriseS')
+    if ($policySupportedEdition) {
+        Write-Host 'System-wide defaults are configured and will be applied when users next sign in.' -ForegroundColor Green
     }
     else {
-        Write-Host '[FLASH] This Windows edition does not support the documented machine-wide association policy. DISM import covers new profiles; configure defaults for existing users in Settings.' -ForegroundColor Yellow
+        Write-Host 'This Windows edition does not support the documented machine-wide association policy. DISM import covers new profiles; configure defaults in Settings.' -ForegroundColor Yellow
     }
-    $needsPerUserDefaultSelection = ($script:PhotoViewerRegistryScope -eq 'CurrentUser' -or $script:MediaPlayerRegistryScope -eq 'CurrentUser' -or $editionId -notmatch '^(Professional|Enterprise|Education|IoTEnterprise|EnterpriseS|IoTEnterpriseS)')
+    $needsPerUserDefaultSelection = ($script:PhotoViewerRegistryScope -eq 'CurrentUser' -or $script:MediaPlayerRegistryScope -eq 'CurrentUser' -or -not $policySupportedEdition)
     if ($needsPerUserDefaultSelection -and -not $SkipDefaultAppsSettings -and -not $script:RestartRequired) {
         if ($script:CommandRuntime.ShouldProcess('Windows Default Apps settings', 'Open Settings for this user to select default apps')) {
             try { Start-Process 'ms-settings:defaultapps' -ErrorAction Stop }
