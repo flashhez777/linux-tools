@@ -2529,6 +2529,7 @@ class ControlCenter(tk.Tk):
             if self.gaming_profile_var.get() in profile_names
             else (profile_names[0] if profile_names else "")
         )
+        self.load_selected_gaming_profile()
         profile_row = tk.Frame(profile_card, bg=PANEL)
         profile_row.pack(fill="x", padx=16, pady=(0, 10))
         profile_box = ttk.Combobox(
@@ -2608,9 +2609,6 @@ class ControlCenter(tk.Tk):
                 profile_card, "No application profiles yet. Select ADD APPLICATION to create the first one.",
                 color=MUTED,
             ).pack(anchor="w", padx=16, pady=(0, 12))
-        else:
-            self.load_selected_gaming_profile()
-
         overlay = self.card(self.content, "MangoHud availability")
         overlay.pack(fill="x", pady=8)
         self.label(
@@ -3024,7 +3022,11 @@ class ControlCenter(tk.Tk):
         for text in (f"Kernel: {platform.release()}",
                      f"Session: {os.environ.get('XDG_SESSION_TYPE', 'unknown')}",
                      f"OpenGL: {self.command_version(['glxinfo', '-B'])}",
+                     f"Vulkan: {self.command_version(['vulkaninfo', '--summary'])}",
                      f"VA-API: {self.command_version(['vainfo'])}",
+                     f"MangoHud: {shutil_which('mangohud') or 'not installed'}",
+                     f"DDC/CI: {shutil_which('ddcutil') or 'not installed'}",
+                     f"Color management: {shutil_which('colormgr') or 'not installed'}",
                      *(driver_versions or ["Kernel module version: unavailable"])):
             self.label(details, text, color=MUTED, wraplength=850).pack(anchor="w", padx=16, pady=4)
 
