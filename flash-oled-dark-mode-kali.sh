@@ -151,7 +151,16 @@ xfconf_targets() {
     'xsettings|/Net/ThemeName' \
     'xsettings|/Net/IconThemeName' \
     'xfwm4|/general/theme' \
-    'xfwm4|/general/title_font'
+    'xfwm4|/general/title_font' \
+    'xfce4-terminal|/color-background' \
+    'xfce4-terminal|/color-foreground' \
+    'xfce4-terminal|/color-cursor' \
+    'xfce4-terminal|/color-selection' \
+    'xfce4-terminal|/color-palette' \
+    'xfce4-terminal|/color-selection-use-default' \
+    'xfce4-terminal|/color-cursor-use-default' \
+    'xfce4-terminal|/font-name' \
+    'xfce4-terminal|/font-use-system'
 }
 
 save_xfconf_backup() {
@@ -161,7 +170,7 @@ save_xfconf_backup() {
   local channel property value encoded
   while IFS='|' read -r channel property; do
     [[ -n "$channel" && -n "$property" ]] || continue
-    if value="$(xfconf-query -c "$channel" -p "$property" --get 2>/dev/null)"; then
+    if value="$(xfconf-query -c "$channel" -p "$property" 2>/dev/null)"; then
       encoded="$(printf '%s' "$value" | base64 -w0)"
       printf 'PRESENT|%s|%s|%s\n' "$channel" "$property" "$encoded" >> "$XFCONF_BACKUP"
     else
@@ -171,12 +180,12 @@ save_xfconf_backup() {
 }
 
 xfconf_set() {
-  local channel="$1" property="$2" value="$3"
+  local channel="$1" property="$2" value="$3" type="${4:-string}"
   command -v xfconf-query >/dev/null 2>&1 || return 1
-  if xfconf-query -c "$channel" -p "$property" --get >/dev/null 2>&1; then
+  if xfconf-query -c "$channel" -p "$property" >/dev/null 2>&1; then
     xfconf-query -c "$channel" -p "$property" --set "$value" >/dev/null
   else
-    xfconf-query -c "$channel" -p "$property" --create --type string --set "$value" >/dev/null
+    xfconf-query -c "$channel" -p "$property" --type "$type" --set "$value" --create >/dev/null
   fi
 }
 
@@ -251,6 +260,18 @@ apply_xfce_appearance() {
   [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set available icon theme $icon_theme."
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
+
+  # Xfce Terminal 1.1+ stores settings in this Xfconf channel. Older versions
+  # continue to read terminalrc, which is also managed below.
+  xfconf_set xfce4-terminal /color-background '#000000' || warn "Could not set Xfce Terminal background."
+  xfconf_set xfce4-terminal /color-foreground '#eeeeee' || warn "Could not set Xfce Terminal foreground."
+  xfconf_set xfce4-terminal /color-cursor '#60CDFF' || warn "Could not set Xfce Terminal cursor color."
+  xfconf_set xfce4-terminal /color-selection '#004578' || warn "Could not set Xfce Terminal selection color."
+  xfconf_set xfce4-terminal /color-palette '#000000;#CD3131;#0DBC79;#E5E510;#2472C8;#BC3FBC;#11A8CD;#E5E5E5;#666666;#F14C4C;#23D18B;#F5F543;#3B8EEA;#D670D6;#29B8DB;#FFFFFF' || warn "Could not set Xfce Terminal palette."
+  xfconf_set xfce4-terminal /color-selection-use-default false bool || warn "Could not set Xfce Terminal selection mode."
+  xfconf_set xfce4-terminal /color-cursor-use-default false bool || warn "Could not set Xfce Terminal cursor mode."
+  xfconf_set xfce4-terminal /font-name "$MONO_FONT 10" || warn "Could not set Xfce Terminal font."
+  xfconf_set xfce4-terminal /font-use-system false bool || warn "Could not set Xfce Terminal font mode."
   if pgrep -x xfce4-panel >/dev/null 2>&1; then
     xfce4-panel --restart >/dev/null 2>&1 || warn "Could not restart xfce4-panel; new CSS loads at next login."
   fi
@@ -443,10 +464,9 @@ write_xfce_terminal() {
   # Keep the user's existing terminal profile and alter only color-related keys.
   ini_set "$file" Configuration ColorForeground '#eeeeee'
   ini_set "$file" Configuration ColorBackground '#000000'
-  ini_set "$file" Configuration ColorCursor '#ffffff'
+  ini_set "$file" Configuration ColorCursor '#60CDFF'
   ini_set "$file" Configuration ColorSelection '#004578'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
-  ini_set "$file" Configuration ColorCursor '#60CDFF'
   ini_set "$file" Configuration ColorPalette '#000000;#CD3131;#0DBC79;#E5E510;#2472C8;#BC3FBC;#11A8CD;#E5E5E5;#666666;#F14C4C;#23D18B;#F5F543;#3B8EEA;#D670D6;#29B8DB;#FFFFFF'
   ini_set "$file" Configuration FontName "$MONO_FONT 10"
   ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
