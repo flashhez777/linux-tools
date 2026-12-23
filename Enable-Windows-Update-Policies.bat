@@ -7,6 +7,23 @@ color 1F
 set "INSIDER_CHANNEL=%~1"
 if not defined INSIDER_CHANNEL set "INSIDER_CHANNEL=All"
 
+:: Resolve the OS build before displaying the banner. This keeps the
+:: channel description accurate on Windows 10, where preview tracks do not apply.
+set "FLASH_BUILD=0"
+for /f "tokens=3" %%B in ('reg.exe query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuildNumber 2^>nul') do set "FLASH_BUILD=%%B"
+set "FLASH_IS_WINDOWS10=0"
+if %FLASH_BUILD% GEQ 10240 if %FLASH_BUILD% LSS 22000 set "FLASH_IS_WINDOWS10=1"
+
+set "FLASH_CHANNEL_LABEL=%INSIDER_CHANNEL%"
+if /I "%INSIDER_CHANNEL%"=="All" set "FLASH_CHANNEL_LABEL=All (Experimental preview track)"
+if /I "%INSIDER_CHANNEL%"=="Canary" set "FLASH_CHANNEL_LABEL=Experimental (Canary alias)"
+if /I "%INSIDER_CHANNEL%"=="Dev" set "FLASH_CHANNEL_LABEL=Experimental (Dev alias)"
+if /I "%INSIDER_CHANNEL%"=="Experimental" set "FLASH_CHANNEL_LABEL=Experimental"
+if /I "%INSIDER_CHANNEL%"=="Beta" set "FLASH_CHANNEL_LABEL=Beta"
+if /I "%INSIDER_CHANNEL%"=="ReleasePreview" set "FLASH_CHANNEL_LABEL=Release Preview"
+if /I "%INSIDER_CHANNEL%"=="Public" set "FLASH_CHANNEL_LABEL=Public"
+if "%FLASH_IS_WINDOWS10%"=="1" set "FLASH_CHANNEL_LABEL=Public (Windows 10; Insider previews unavailable)"
+
 echo.
 echo  ============================================================
 echo   FLASH - Enable Windows Update and Insider Servicing
@@ -14,13 +31,19 @@ echo  ============================================================
 echo.
 echo  Enables public Windows Update sources for quality, feature,
 echo  driver and other updates, Microsoft Update and automatic updates.
-echo  Default channel: All (current Experimental preview track).
-echo  On supported Windows 11 builds, the Insider setup page opens after apply.
-echo  You must still link your registered Microsoft account and accept terms.
-echo.
-echo  Canary and Dev now map to Experimental. Beta and ReleasePreview
-echo  are separate choices. A PC can use only one preview channel.
-echo  Windows 10 uses the public channel only.
+echo  Selected servicing channel: %FLASH_CHANNEL_LABEL%.
+if "%FLASH_IS_WINDOWS10%"=="1" (
+    echo  Windows 10 uses the public channel only; Insider preview requests
+    echo  are automatically reduced to Public.
+) else if /I "%INSIDER_CHANNEL%"=="Public" (
+    echo  Preview policies are disabled; public servicing is selected.
+) else (
+    echo  On supported Windows 11 builds, the Insider setup page opens after apply.
+    echo  You must still link your registered Microsoft account and accept terms.
+    echo.
+    echo  Canary and Dev map to Experimental. Beta and Release Preview
+    echo  are separate choices. A PC can use only one preview channel.
+)
 echo.
 
 :: Request elevation and preserve the selected channel.
@@ -93,8 +116,6 @@ set "RESULT=%ERRORLEVEL%"
 
 echo.
 if "%RESULT%"=="0" (
-    echo [SUCCESS] Windows Update policies have been configured.
-    echo [INFO] Review the selected channel and eligibility notes above.
     call :OPEN_UPDATE_SETTINGS
 ) else if "%RESULT%"=="3" (
     echo [SKIPPED] Organization or WSUS management was detected. No changes were made.
@@ -107,8 +128,7 @@ exit /b %RESULT%
 
 :OPEN_UPDATE_SETTINGS
 if /I "%INSIDER_CHANNEL%"=="Public" goto :OPEN_NORMAL_UPDATE_SETTINGS
-set "FLASH_BUILD=0"
-for /f "tokens=3" %%B in ('reg.exe query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuildNumber 2^>nul') do set "FLASH_BUILD=%%B"
+if /I "%INSIDER_CHANNEL%"=="Public" goto :OPEN_NORMAL_UPDATE_SETTINGS
 if %FLASH_BUILD% GEQ 22000 (
     echo [ACTION REQUIRED] Finish Windows Insider enrollment in Settings.
     echo [INFO] Select Get started, link your registered Microsoft account, and accept program terms.
