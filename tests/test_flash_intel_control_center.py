@@ -67,7 +67,7 @@ class IntelControlCenterTests(unittest.TestCase):
             self.assertIn(token, self.ui)
 
     def test_video_controls_save_an_optional_mpv_profile(self):
-        for token in ("Sharpness", "Skin tone", "flash-igcc-video", "mpv.conf"):
+        for token in ("Sharpness", "Intel skin-tone enhancement", "deinterlace", "deband", "hqdn3d", "flash-igcc-video", "mpv.conf"):
             self.assertIn(token, self.ui)
 
     def test_gui_does_not_claim_unavailable_driver_features(self):
@@ -94,7 +94,7 @@ class IntelControlCenterTests(unittest.TestCase):
                       "i915 frequency telemetry", "telemetry-only", "rc6 residency"):
             self.assertIn(token.lower(), self.ui.lower())
         self.assertIn('if self.page == "display":', self.ui)
-        self.assertIn('self.show_page("performance")', self.ui)
+        self.assertIn('self.show_page("Performance")', self.ui)
         # DRM fdinfo parsing belongs to the standalone kernel backend.
         backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
         self.assertIn("drm-engine-", backend.lower())
@@ -102,15 +102,16 @@ class IntelControlCenterTests(unittest.TestCase):
     def test_video_page_exposes_mpV_processing_options_and_profiles(self):
         for token in ("video_profile_var", "apply_video_preset", "deinterlace_enabled",
                       "deband_enabled", "denoise_enabled", "hqdn3d",
-                      "unsharp", "tone-mapping", "cscale", "ewa_lanczossharp"):
+                      "unsharp", "tone-mapping", "cscale", "EWA Lanczos Sharp"):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_performance_page_has_optional_live_sampling_and_gpu_power(self):
         for token in ("performance_auto", "AUTO REFRESH (3.5s)", "LIVE ENGINE BUSY",
-                      "_engine_busy_sample", "power telemetry", "collect_power"):
+                      "_engine_busy_sample", "power telemetry"):
             self.assertIn(token.lower(), self.ui.lower())
         backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
         self.assertIn("def collect_power", backend)
+        self.assertIn('"power": collect_power(hwmon_root)', backend)
 
     def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
         self.assertIn("flash_intel_kernel_backend", self.ui)
