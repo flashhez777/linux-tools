@@ -196,6 +196,45 @@ function Get-OptionalRegistryValue {
     }
 }
 
+function Remove-RegistryValue {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    if (-not $Path.StartsWith('HKLM:\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Unsupported registry path for FLASH policy removal: $Path"
+    }
+    $subKeyPath = $Path.Substring(6)
+    $view = [Microsoft.Win32.RegistryView]::Default
+    if ([Environment]::Is64BitOperatingSystem) {
+        $view = [Microsoft.Win32.RegistryView]::Registry64
+    }
+
+    $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+        [Microsoft.Win32.RegistryHive]::LocalMachine,
+        $view
+    )
+    try {
+        $registryKey = $baseKey.OpenSubKey($subKeyPath, $true)
+        if ($null -eq $registryKey) {
+            return
+        }
+        try {
+            if ($registryKey.GetValueNames() -contains $Name) {
+                $registryKey.DeleteValue($Name, $false)
+                $registryKey.Flush()
+            }
+        }
+        finally {
+            $registryKey.Dispose()
+        }
+    }
+    finally {
+        $baseKey.Dispose()
+    }
+}
+
 function Set-DwordPolicy {
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -314,8 +353,9 @@ function Set-InsiderServicingPolicy {
 
     if ($resolvedChannel -eq 'Public') {
         Set-DwordPolicy -Path $WindowsUpdatePath -Name 'ManagePreviewBuilds' -Value 0
-        Remove-ItemProperty -LiteralPath $WindowsUpdatePath -Name @('ManagePreviewBuildsPolicyValue', 'BranchReadinessLevel') -ErrorAction SilentlyContinue
-        Remove-ItemProperty -LiteralPath $DataCollectionPath -Name 'AllowTelemetry' -ErrorAction SilentlyContinue
+        Remove-RegistryValue -Path $WindowsUpdatePath -Name 'ManagePreviewBuildsPolicyValue'
+        Remove-RegistryValue -Path $WindowsUpdatePath -Name 'BranchReadinessLevel'
+        Remove-RegistryValue -Path $DataCollectionPath -Name 'AllowTelemetry'
         Write-Log 'Configured the public release channel. Preview-build policies were disabled or removed.'
     }
     else {
@@ -563,7 +603,7 @@ try {
         'DeferUpdatePeriod',
         'Pause'
     )) {
-        Remove-ItemProperty -LiteralPath $wuPolicy -Name $name -ErrorAction SilentlyContinue
+        Remove-RegistryValue -Path $wuPolicy -Name $name
     }
     Write-Log 'Removed update deferrals, pauses, target-release pins and legacy Insider readiness values.'
 
