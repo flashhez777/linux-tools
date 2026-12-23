@@ -119,13 +119,13 @@ When PipeWire is already active in the current desktop session, the installer al
 Install from a terminal as your normal desktop user (do not run with `sudo`):
 
 ~~~~bash
-tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh -o "$tmp" && bash "$tmp"; status=$?; rm -f -- "$tmp"; exit "$status"
+tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh -o "$tmp" && bash "$tmp"; flash_exit_code=$?; rm -f -- "$tmp"; exit "$flash_exit_code"
 ~~~~
 
 Run a hardware and audio-stack report without installing anything:
 
 ~~~~bash
-tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh -o "$tmp" && bash "$tmp" --diagnose; status=$?; rm -f -- "$tmp"; exit "$status"
+tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh -o "$tmp" && bash "$tmp" --diagnose; flash_exit_code=$?; rm -f -- "$tmp"; exit "$flash_exit_code"
 ~~~~
 
 After installation on PipeWire, open EasyEffects → Output → Presets and select **FLASH Laptop Speaker Clarity**. The preset is a conservative equalizer starting point, not a calibrated profile for every speaker.
