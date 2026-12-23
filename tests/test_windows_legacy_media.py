@@ -170,18 +170,51 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("/reg:64", self.lowered)
         self.assertIn("programfiles(x86)", self.lowered)
 
-    def test_directx_is_opt_in_and_never_automatically_downloaded_or_executed(self):
-        self.assertIn('set "skip_directx=1"', self.lowered)
-        self.assertIn('if /i "%~1"=="--install-directx"', self.lowered)
-        directx_start = self.lowered.index("\n:installdirectx")
-        directx_end = self.lowered.index("\n:log", directx_start)
+    def test_directx_june_2010_redist_is_automatic_and_hash_verified(self):
+        self.assertIn('set "skip_directx=0"', self.lowered)
+        self.assertIn('if /i "%~1"=="--skip-directx"', self.lowered)
+        self.assertIn("directx_jun2010_redist.exe", self.lowered)
+        self.assertIn("download.microsoft.com/download/8/4/a/", self.lowered)
+        self.assertIn("04c6347e6db6cff037a1292a88bf062c3e4042fb265a665afdbe7616aed7936f", self.lowered)
+        self.assertIn('call :calculatehash "!dx_download_target!" sha512', self.lowered)
+        directx_start = self.lowered.index("\\n:installdirectx")
+        directx_end = self.lowered.index("\\n:installvcredist", directx_start)
         directx = self.lowered[directx_start:directx_end]
-        self.assertIn("microsoft.com/en-us/download/details.aspx?id=8109", directx)
-        self.assertIn("do not bypass windows defender", directx)
-        self.assertNotIn("certutil", directx)
-        self.assertNotIn("download.microsoft.com", directx)
-        self.assertNotIn("dxsetup.exe", directx)
-        self.assertNotIn("/silent", directx)
+        self.assertIn('/q /t:', directx)
+        self.assertIn('dxsetup.exe" /silent', directx)
+        self.assertIn('if /i not "!hash_value!"=="!dx_sha512!"', directx)
+        self.assertLess(directx.index('if /i not "!hash_value!"=="!dx_sha512!"'), directx.index('dxsetup.exe" /silent'))
+        self.assertNotIn("defender exclusion", directx)
+        self.assertNotIn("set-mppreference", directx)
+
+    def test_vcredist_aio_installs_all_architecture_appropriate_packages(self):
+        self.assertIn('set "skip_vcredist=0"', self.lowered)
+        self.assertIn('if /i "%~1"=="--skip-vcredist"', self.lowered)
+        self.assertIn("abbodi1406/vcredist/releases/download/v0.107.0/", self.lowered)
+        self.assertIn("visualcppredist_aio_x86_x64.exe", self.lowered)
+        self.assertIn("visualcppredist_aio_x86only.exe", self.lowered)
+        self.assertIn("visualcppredist_aio-arm64.exe", self.lowered)
+        self.assertIn("/ai /gm2", self.lowered)
+        self.assertIn("1990ebb978d80b7a2abdd76fa6562f5969e39b775dc4a846ca9398a354d27b6b", self.lowered)
+        self.assertIn("22c656ca8243d7a58d4e253e4373d244c2ae7ae5c5c85529aa4d73f7fc180bd", self.lowered)
+        self.assertIn("9fe33bc4521fa565dcb87c7cf7bafb8c442c12c6de21df242d0ea57c2af43bd6", self.lowered)
+        self.assertIn('call :calculatehash "!vcredist_download_target!" sha256', self.lowered)
+        vc_start = self.lowered.index("\\n:installvcredist")
+        vc_end = self.lowered.index("\\n:downloadfile", vc_start)
+        vc = self.lowered[vc_start:vc_end]
+        self.assertLess(vc.index('if /i not "!hash_value!"=="!vcredist_sha256!"'), vc.index('start /wait "" "!vcredist_path!" /ai /gm2'))
+        self.assertIn("2005", self.readme)
+        self.assertIn("2026", self.readme)
+
+    def test_package_downloader_and_digest_verifier_are_native_and_validated(self):
+        self.assertIn("curl.exe", self.lowered)
+        self.assertIn("bitsadmin.exe", self.lowered)
+        self.assertIn("certutil.exe", self.lowered)
+        self.assertIn(":downloadfile", self.lowered)
+        self.assertIn(":calculatehash", self.lowered)
+        self.assertIn("neither curl.exe nor bitsadmin.exe is available", self.lowered)
+        self.assertNotIn("powershell.exe", self.lowered)
+        self.assertNotIn("pwsh.exe", self.lowered)
 
     def test_reads_currentbuildnumber_with_legacy_fallback_and_diagnostics(self):
         primary = self.lowered.index("/v currentbuildnumber")
