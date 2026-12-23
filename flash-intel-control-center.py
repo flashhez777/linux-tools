@@ -17,7 +17,7 @@ import sys
 import tempfile
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 APP_NAME = "FLASH Graphics Control Center"
 BG = "#071b2d"
@@ -84,6 +84,7 @@ class ControlCenter(tk.Tk):
         self.skin_enabled = tk.BooleanVar(value=False)
         self.rgb_mode = tk.StringVar(value="RGB")
         self.output_var = tk.StringVar()
+        self.profile_var = tk.StringVar(value="Default")
         self.mode_var = tk.StringVar()
         self.rate_var = tk.StringVar()
         self.rotation_var = tk.StringVar(value="normal")
@@ -189,8 +190,9 @@ class ControlCenter(tk.Tk):
         return frame
 
     def label(self, parent: tk.Widget, text: str, *, size: int = 10,
-              color: str = TEXT, bold: bool = False, **kwargs: object) -> tk.Label:
-        return tk.Label(parent, text=text, bg=PANEL, fg=color,
+              color: str = TEXT, bold: bool = False, bg: str = PANEL,
+              **kwargs: object) -> tk.Label:
+        return tk.Label(parent, text=text, bg=bg, fg=color,
                         font=("Arial", size, "bold" if bold else "normal"),
                         justify="left", anchor="w", **kwargs)
 
@@ -523,6 +525,13 @@ class ControlCenter(tk.Tk):
     def build_display_color(self, parent: tk.Widget) -> None:
         self.color = dict(NEUTRAL_COLOR)
         self.color.update({k: self._number(v, NEUTRAL_COLOR[k]) for k, v in read_kv(self.config_file).items() if k in NEUTRAL_COLOR})
+        profile_row = self.card(parent, "Color profiles")
+        profile_row.pack(fill="x", pady=(10, 4))
+        profile_names = ["Default", *sorted(self.load_profiles().keys())]
+        ttk.Combobox(profile_row, textvariable=self.profile_var, values=profile_names,
+                     state="readonly", width=24).pack(side="left", padx=16, pady=10)
+        self.action_button(profile_row, "LOAD", self.load_selected_profile).pack(side="left", padx=4)
+        self.action_button(profile_row, "SAVE AS", self.save_color_profile).pack(side="left", padx=4)
         card = self.card(parent, "Brightness enhancement")
         card.pack(fill="x", pady=(14, 10))
         self.label(card, "Adjust screen brightness for all colors. RGB channel gain controls are available below.",
@@ -571,6 +580,59 @@ class ControlCenter(tk.Tk):
         else:
             self.label(ycc, "YCbCr controls are unavailable for this output. No compatible Colorspace property with YCC modes was advertised by the selected connector.",
                        color=WARN, wraplength=850).pack(fill="x", padx=16, pady=(0, 14))
+
+    def load_profiles(self) -> dict[str, dict[str, float]]:
+        try:
+            raw = json.loads(self.profiles_file.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                return {}
+            valid: dict[str, dict[str, float]] = {}
+            for name, values in raw.items():
+                if not isinstance(name, str) or not isinstance(values, dict):
+                    continue
+                valid[name] = {key: self._number(values.get(key), NEUTRAL_COLOR[key])
+                               for key in NEUTRAL_COLOR}
+            return valid
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def save_color_profile(self) -> None:
+        name = simpledialog.askstring("Save color profile", "Profile name:", parent=self)
+        if not name or not name.strip():
+            return
+        name = name.strip()
+        profiles = self.load_profiles()
+        profiles[name] = dict(self.color)
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.profiles_file.with_name(self.profiles_file.name + ".tmp")
+        tmp.write_text(json.dumps(profiles, indent=2) + "\n", encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        tmp.replace(self.profiles_file)
+        self.profile_var.set(name)
+        messagebox.showinfo("Color profile", f"Saved profile '{name}'.")
+
+    def load_selected_profile(self) -> None:
+        name = self.profile_var.get()
+        if name == "Default":
+            self.color = dict(NEUTRAL_COLOR)
+        else:
+            profile = self.load_profiles().get(name)
+            if profile is None:
+                messagebox.showerror("Color profile", "The selected profile could not be found.")
+                return
+            self.color = dict(NEUTRAL_COLOR)
+            self.color.update(profile)
+        result = self.cli_run(["set", "--brightness", f"{self.color['BRIGHTNESS']:g}",
+                               "--contrast", f"{self.color['CONTRAST']:g}",
+                               "--gamma", f"{self.color['GAMMA']:g}",
+                               "--red", f"{self.color['RED']:g}",
+                               "--green", f"{self.color['GREEN']:g}",
+                               "--blue", f"{self.color['BLUE']:g}"])
+        if result.returncode != 0:
+            messagebox.showerror("Color profile", (result.stderr or result.stdout).strip())
+            return
+        messagebox.showinfo("Color profile", f"Loaded profile '{name}'.")
+        self.show_page("Display")
 
     def _add_slider(self, parent: tk.Widget, title: str, key: str,
                     low: float, high: float, resolution: float,
