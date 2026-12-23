@@ -323,6 +323,14 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         self.assertIn("open_schedule_manager", gui)
         self.assertIn("export_tool_report", gui)
 
+    def test_gui_analyze_scans_only_selected_categories_and_reports_progress(self):
+        gui = (ROOT / "flash-kali-cache-cleaner-ui.py").read_text(encoding="utf-8")
+        self.assertIn("selected_ids = self._selected_ids()", gui)
+        self.assertIn("target_ids=selected_ids", gui)
+        self.assertIn("progress_callback=report_progress", gui)
+        self.assertIn('kind == "scan_progress"', gui)
+        self.assertIn("self.progress.configure(", gui)
+
     def test_readme_documents_ui_install_and_cache_categories(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(
