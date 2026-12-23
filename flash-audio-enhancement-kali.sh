@@ -22,11 +22,11 @@ A Linux-native audio setup helper for Kali Linux. It installs suitable ALSA
 utilities, UCM profiles, and firmware for detected Intel/Realtek audio
 hardware. EasyEffects is installed only when PipeWire is already active.
 
-Quick install (run as your normal desktop user):
-  curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh | bash
+Quick install (run as your normal desktop user; download fully before execution):
+  tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh -o "$tmp" && bash "$tmp"; status=$?; rm -f -- "$tmp"; exit "$status"
 
 Diagnostics without installing anything:
-  curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh | bash -s -- --diagnose
+  tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-enhancement-kali.sh -o "$tmp" && bash "$tmp" --diagnose; status=$?; rm -f -- "$tmp"; exit "$status"
 
 Then, when installed, open EasyEffects from the application menu to tune the
 Output equalizer and effects for the built-in speakers.
