@@ -94,8 +94,10 @@ fi
 DMI_VENDOR="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true)"
 DMI_PRODUCT="$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)"
 IS_THINKPAD=0
+THINKPAD_STATUS="skipped (not a ThinkPad)"
 if [[ "$DMI_PRODUCT" == *ThinkPad* ]] && [[ "$DMI_VENDOR" == *Lenovo* || "$DMI_VENDOR" == *IBM* ]]; then
   IS_THINKPAD=1
+  THINKPAD_STATUS="skipped (no supported battery charge controls)"
 fi
 
 if (( IS_THINKPAD )); then
@@ -125,20 +127,20 @@ if (( IS_THINKPAD )); then
     done
 
     if (("${#CONFLICTS[@]}" > 0)); then
+      THINKPAD_STATUS="skipped (conflicting manager: ${CONFLICTS[*]})"
       warn "ThinkPad/TLP auto-setup skipped because competing power managers are active: ${CONFLICTS[*]}."
       warn "The adaptive service will respect the active manager and continue RAM, swap and telemetry work."
     else
       info "Supported ThinkPad battery controls found. Installing TLP battery policy (85% start / 88% stop) and boot/resume automation..."
-      # The existing manager self-validates, waits safely for APT locks and elevates itself.
-      if ! bash "$TMP/thinkpad-battery-manager.sh"; then
+      # Use the staged, validated source rather than downloading a second copy.
+      if ! sudo bash "$TMP/thinkpad-battery-manager.sh" --root-install; then
         fail "ThinkPad/TLP setup failed. The adaptive service remains installed; review the battery-manager output."
       fi
+      THINKPAD_STATUS="installed (85% start / 88% stop)"
     fi
   else
     warn "ThinkPad detected, but the kernel did not expose both charge-threshold controls. TLP battery policy was not installed."
   fi
-else
-  info "No supported ThinkPad model detected. Skipping the ThinkPad-specific TLP battery manager."
 fi
 
 if ! sudo systemctl is-enabled --quiet flash-performance-tuner.service; then
@@ -154,7 +156,7 @@ printf ' FLASH // UNIFIED PERFORMANCE SUITE\n'
 printf '============================================================\n'
 printf 'Adaptive CPU / EPP / RAM / swap : installed and enabled\n'
 printf 'Intel Control Center            : %s\n' "$([[ $INTEL_GPU -eq 1 ]] && printf 'installed' || printf 'skipped (no Intel display GPU)')"
-printf 'ThinkPad TLP battery manager    : %s\n' "$([[ $IS_THINKPAD -eq 1 ]] && printf 'hardware-gated; see installer result above' || printf 'skipped (not a ThinkPad)')"
+printf 'ThinkPad TLP battery manager    : %s\n' "$THINKPAD_STATUS"
 printf '\n'
 printf 'Hardware report : sudo flash-performance-tuner status\n'
 printf 'Service status  : sudo systemctl status flash-performance-tuner\n'
