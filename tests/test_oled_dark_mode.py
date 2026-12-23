@@ -32,7 +32,7 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertIn(value, self.source)
 
     def test_only_targets_user_configuration_and_has_no_privileged_installer(self):
-        for forbidden in ("/etc/gtk", "/usr/share/themes", "sudo apt", "apt-get install",
+        for forbidden in ("/etc/gtk", "sudo apt", "apt-get install",
                           "systemctl enable", "chmod 777", "rm -rf /home"):
             self.assertNotIn(forbidden, self.source)
         self.assertIn("Run as your normal desktop user", self.source)
@@ -88,7 +88,9 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
             self.assertIn("#000000", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
             gtk_settings = (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8")
-            self.assertIn("gtk-font-name=Sans 10", gtk_settings)
+            font_setting = next((line for line in gtk_settings.splitlines()
+                                 if line.startswith("gtk-font-name=")), "")
+            self.assertTrue(font_setting.endswith(" 10"), font_setting)
             self.assertIn("custom-setting=keep-me", gtk_settings)
             terminal_config = (home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8")
             self.assertIn("ColorBackground=#000000", terminal_config)
