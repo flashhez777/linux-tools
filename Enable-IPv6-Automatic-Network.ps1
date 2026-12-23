@@ -467,9 +467,16 @@ try {
             }
         }
         catch {
-            $ipv6Status = 'Failed'
-            $adapterIssues.Add("IPv6: $($_.Exception.Message)")
-            Write-Log "IPv6 configuration failed on '$adapterName': $($_.Exception.Message)" 'ERROR'
+            $message = $_.Exception.Message
+            if ($message -match 'has not registered an IPv6 IP interface') {
+                $ipv6Status = 'Unavailable'
+                Write-Log "Skipping IPv6 configuration on '$adapterName': $message" 'WARN'
+            }
+            else {
+                $ipv6Status = 'Failed'
+                $adapterIssues.Add("IPv6: $message")
+                Write-Log "IPv6 configuration failed on '$adapterName': $message" 'ERROR'
+            }
         }
 
         if ($ipv4Succeeded -or $ipv6Succeeded) {
