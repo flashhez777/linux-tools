@@ -198,7 +198,7 @@ function Set-AdapterIPv4Configuration {
             Get-NetIPAddress -InterfaceIndex $interfaceIndex -AddressFamily IPv4 -PolicyStore $policyStore -ErrorAction SilentlyContinue |
                 Where-Object {
                     [string]$_.PrefixOrigin -eq 'Manual' -and
-                    $_.IPAddress -notmatch '^(?i)127\\.'
+                    $_.IPAddress -notmatch '^(?i)127\.'
                 }
         )
 
