@@ -283,7 +283,7 @@ For a graphical interface inspired by CCleaner, install the FLASH desktop applic
 curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh | bash
 ```
 
-Open **FLASH Cache Cleaner** from the Kali application menu. The installer uses the system Python Tk interface; when `python3-tk` is missing, it asks for administrator authentication and installs that GUI dependency only.
+Open **FLASH Cache Cleaner** from the Kali application menu or double-click `flash-kali-cache-cleaner.desktop` on your Desktop. The installer uses the configured XDG Desktop folder (`xdg-user-dir DESKTOP`) and falls back to `~/Desktop`; it marks the shortcut executable and sets desktop trust metadata when `gio` is available. The installer uses the system Python Tk interface; when `python3-tk` is missing, it asks for administrator authentication and installs that GUI dependency only.
 
 The interface scans selected categories, estimates reclaimable space, and requires a separate confirmation before cleaning. It provides these options:
 
@@ -299,7 +299,7 @@ Recommended categories are selected by default. Developer and browser caches are
 
 **Protected data:** the GUI does not target browser profiles, cookies, saved passwords, bookmarks, application settings, project folders, source code, installed packages, system configuration, system logs, `/tmp`, or `/var/tmp`. APT cleanup only runs `apt-get clean` and `apt-get autoclean`; it does not uninstall or upgrade packages. The weekly systemd timer remains a separate, conservative user-cache-only job.
 
-Remove the desktop interface without changing the weekly timer or deleting cache contents:
+Remove the desktop interface, its Desktop shortcut, and its application-menu entry without changing the weekly timer or deleting cache contents:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh | bash -s -- --uninstall
