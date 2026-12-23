@@ -236,7 +236,7 @@ if not defined BUILD (
 
 echo(!BUILD!|"%FINDSTR%" /r "^[0-9][0-9]*$" >nul
 if errorlevel 1 (
-    call :Fail "The Windows build registry value is not numeric: !BUILD!."
+    call :Fail "The detected Windows build value is not numeric: !BUILD!."
     exit /b 1
 )
 if not defined EDITION set "EDITION=Unknown"
