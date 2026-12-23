@@ -533,7 +533,9 @@ The contract tests inspect the batch script and documentation. Actual effective 
 - Registers **Windows Photo Viewer** if `PhotoViewer.dll` exists. Registers **Windows Media Player Legacy** if `wmplayer.exe` exists. Both first try an elevated machine-wide registry write. If registry access is denied, the BAT stages a one-shot Task Scheduler job running as `NT AUTHORITY\SYSTEM`, with its worker and result directory ACL-restricted to LocalSystem and local Administrators. The worker verifies the LocalSystem SID before writing HKLM. If SYSTEM registration is still denied, the BAT records the failure and only then falls back to HKCU for the signed-in user.
 - Registers the built-in Windows Imaging Component image extensions supported by Photo Viewer, and the Microsoft-documented Windows Media Player video/container and video-playlist extensions. The same machine registrations feed the default-associations XML.
 - Creates `%ProgramData%\FLASH\WindowsLegacyMedia\DefaultAssociations.xml` for successfully machine-registered apps and imports it with DISM for new user profiles. On editions that support the ApplicationDefaults policy, it also configures the machine policy.
-- **DirectX June 2010 is disabled by default.** FLASH no longer downloads or executes the redistributable automatically. The optional `--install-directx` switch only opens Microsoft's official Download Center page for a manual download and user-controlled installation. FLASH does not add Defender exclusions, disable security controls, or bypass a Defender detection.
+- Downloads and installs Microsoft's **DirectX End-User Runtimes (June 2010)** automatically. The installer verifies the package against Microsoft's published SHA-512 digest, extracts it to a temporary directory, runs `DXSETUP.exe /silent`, and retains the verified download in the FLASH package cache. Use `--skip-directx` to omit it. The package supplies legacy side-by-side D3DX, XInput, XAudio and related libraries; it does not upgrade the DirectX version built into Windows.
+- Downloads and installs **Visual C++ Redistributable AIO** from [abbodi1406/vcredist](https://github.com/abbodi1406/vcredist/releases). The architecture-specific release executable is verified against its published SHA-256 digest and run with the documented unattended `/ai /gm2` switches. It installs all packages applicable to the detected Windows architecture. Use `--skip-vcredist` to omit it. The pinned release is `v0.107.0` so the URL and checksums remain deterministic until deliberately updated.
+- Downloads use Windows `curl.exe`, falling back to inbox `BITSAdmin.exe`; SHA-2 checks use `certutil.exe`. No PowerShell dependency is added. FLASH does not add Defender exclusions, disable security controls, or bypass Defender detections.
 
 ### Run
 
@@ -543,10 +545,11 @@ Double-click `Set-Windows-Legacy-Media.bat` and approve the Windows administrato
 Set-Windows-Legacy-Media.bat
 Set-Windows-Legacy-Media.bat --validate
 Set-Windows-Legacy-Media.bat --netfx-source "D:\sources\sxs"
-Set-Windows-Legacy-Media.bat --install-directx
+Set-Windows-Legacy-Media.bat --skip-directx
+Set-Windows-Legacy-Media.bat --skip-vcredist
 ~~~
 
-Use `--install-directx` only to open Microsoft's official Download Center page. Review Windows Security results normally; do not restore the old automated download/execution flow or exclude the file from Defender merely to make installation proceed.
+DirectX June 2010 and VC++ AIO are installed by default. Use `--skip-directx` or `--skip-vcredist` when a deployment intentionally omits either package. The legacy `--install-directx` switch remains accepted as an explicit way to keep the default DirectX installation enabled. Review Windows Security results normally; do not exclude packages from Defender merely to force execution.
 
 The source directory must come from installation media matching the installed Windows version, edition and architecture. Microsoft warns that using a mismatched `sources\sxs` payload can cause installation failure or leave Windows unserviceable.
 
@@ -568,9 +571,13 @@ Windows Photo Viewer registration covers the built-in Windows Imaging Component 
 
 A custom or debloated image may not contain `PhotoViewer.dll`. In that case the BAT reports that Windows Photo Viewer is unavailable and does not download an unofficial copy. Windows N media installation may require a restart before `wmplayer.exe` appears.
 
-### DirectX scope
+### DirectX and Visual C++ runtime scope
 
-The DirectX June 2010 package supplies optional side-by-side components used by older applications; it does **not** upgrade or replace the DirectX runtime built into Windows. The installer leaves this package untouched by default. Use `--install-directx` to open the official Microsoft Download Center page; download and run it manually only when Windows Security allows it and an older application actually requires those legacy libraries.
+The installer downloads Microsoft's [DirectX End-User Runtimes (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=8109), verifies its SHA-512 digest, extracts it, and executes the included `DXSETUP.exe /silent`. This is the end-user redistributable containing the optional side-by-side components from the legacy June 2010 DirectX SDK. It does **not** upgrade or replace the DirectX runtime built into Windows. The separate `DXSDK_Jun10.exe` developer SDK is not installed: Microsoft marks that SDK end-of-life and recommends it only for maintaining older software. Runtime support for older games and applications is provided by the End-User Runtimes package.
+
+The installer also downloads abbodi1406's [Visual C++ Redistributable AIO](https://github.com/abbodi1406/vcredist/releases/tag/v0.107.0), verifies its architecture-specific SHA-256 digest, and runs its documented `/ai /gm2` all-packages unattended mode. The AIO includes Visual C++ 2005, 2008, 2010, 2012, 2013, current v14 runtimes, the Visual Studio 2010 Tools for Office Runtime, and legacy supporting runtimes as listed by its upstream project. The upstream release is pinned at `v0.107.0` in this script; update the tag and all three architecture hashes together when refreshing it.
+
+The redist and VC++ installers are idempotent maintenance installers and can be run again. Verified downloads are cached below `%ProgramData%\\FLASH\\Packages`. Use `--skip-directx` and/or `--skip-vcredist` to omit either dependency stage.
 
 ### Microsoft references
 
@@ -581,7 +588,9 @@ The DirectX June 2010 package supplies optional side-by-side components used by 
 - [ApplicationDefaults Policy CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationdefaults) — policy applicability is limited to Pro, Enterprise, Education and IoT Enterprise on Windows 10 version 1703 and later.
 - [DISM default application association commands](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/export-or-import-default-application-associations) — default associations are imported into the Windows image for deployment.
 - [File types supported by Windows Media Player](https://support.microsoft.com/en-us/windows/apps/windowsmediaplayer/file-types-supported-by-windows-media-player) — supported containers and codec caveats.
-- [DirectX End-User Runtimes (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=8109) — official Microsoft download page. FLASH does not automatically download or execute this file.
+- [DirectX End-User Runtimes (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=8109) — official Microsoft runtime download, version 9.29.1974.1. Its side-by-side legacy libraries do not change the Windows DirectX runtime.
+- [DirectX SDK (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=6812) — separate, end-of-life developer SDK; intentionally not installed by this runtime setup.
+- [Visual C++ Redistributable AIO](https://github.com/abbodi1406/vcredist) — upstream package contents and documented unattended switches.
 
 ### Validation
 
