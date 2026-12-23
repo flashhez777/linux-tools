@@ -95,17 +95,7 @@ echo.
 if "%RESULT%"=="0" (
     echo [SUCCESS] Windows Update policies have been configured.
     echo [INFO] Review the selected channel and eligibility notes above.
-    set "FLASH_BUILD=0"
-    for /f "tokens=3" %%B in ('reg.exe query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuildNumber 2^>nul') do set "FLASH_BUILD=%%B"
-    if /I "%INSIDER_CHANNEL%"=="Public" (
-        start "" "ms-settings:windowsupdate"
-    ) else if %FLASH_BUILD% GEQ 22000 (
-        echo [ACTION REQUIRED] Finish Windows Insider enrollment in Settings.
-        echo [INFO] Select Get started, link your registered Microsoft account, and accept program terms.
-        start "" "ms-settings:windowsinsiderprogram"
-    ) else (
-        start "" "ms-settings:windowsupdate"
-    )
+    call :OPEN_UPDATE_SETTINGS
 ) else if "%RESULT%"=="3" (
     echo [SKIPPED] Organization or WSUS management was detected. No changes were made.
 ) else (
@@ -114,3 +104,18 @@ if "%RESULT%"=="0" (
 echo.
 pause
 exit /b %RESULT%
+
+:OPEN_UPDATE_SETTINGS
+if /I "%INSIDER_CHANNEL%"=="Public" goto :OPEN_NORMAL_UPDATE_SETTINGS
+set "FLASH_BUILD=0"
+for /f "tokens=3" %%B in ('reg.exe query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuildNumber 2^>nul') do set "FLASH_BUILD=%%B"
+if %FLASH_BUILD% GEQ 22000 (
+    echo [ACTION REQUIRED] Finish Windows Insider enrollment in Settings.
+    echo [INFO] Select Get started, link your registered Microsoft account, and accept program terms.
+    start "" "ms-settings:windowsinsiderprogram"
+    goto :EOF
+)
+
+:OPEN_NORMAL_UPDATE_SETTINGS
+start "" "ms-settings:windowsupdate"
+goto :EOF
