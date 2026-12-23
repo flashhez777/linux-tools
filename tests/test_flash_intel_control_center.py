@@ -30,7 +30,7 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("KERNEL_BACKEND_REPO_URL", self.launcher)
         self.assertIn("$KERNEL_BACKEND_FILE", self.launcher)
         self.assertIn("install_kernel_privileged_helper", self.launcher)
-        self.assertIn("sudo install -o root -g root -m 0755", self.launcher)
+        self.assertIn("sudo install -D -o root -g root -m 0755", self.launcher)
         self.assertIn("SYSTEM_KERNEL_HELPER", self.launcher)
 
     def test_installer_creates_desktop_and_app_menu_shortcuts(self):
