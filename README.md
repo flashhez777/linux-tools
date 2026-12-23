@@ -285,7 +285,15 @@ curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-
 
 Open **FLASH Cache Cleaner** from the Kali application menu or double-click `flash-kali-cache-cleaner.desktop` on your Desktop. The installer uses the configured XDG Desktop folder (`xdg-user-dir DESKTOP`) and falls back to `~/Desktop`; it marks the shortcut executable and sets desktop trust metadata when `gio` is available. The installer uses the system Python Tk interface; when `python3-tk` is missing, it asks for administrator authentication and installs that GUI dependency only.
 
-The interface scans selected categories, estimates reclaimable space, and requires a separate confirmation before cleaning. It provides these options:
+The interface scans selected categories, estimates reclaimable space, and requires a separate confirmation before cleaning. New controls include:
+
+- **Cleanup profiles:** Recommended, Desktop & graphics, Package-manager caches, Developer caches, Browser caches, and All user caches. Profiles only select entries from the fixed user-cache allowlist; APT is never included in a profile.
+- **Category search:** Filter the category list by name, group, or description without changing the existing selections.
+- **Preview:** Review the selected targets, their relative cache paths, estimated sizes, and browser-process warnings before cleanup.
+- **JSON scan export:** Save scan results, selected categories, and safe relative cache paths to a JSON file. The report does not include your home-directory path.
+- **Cleanup results:** Review the status of each category after a cleanup pass, followed by an automatic re-scan.
+
+It provides these cache options:
 
 | Category | Cache targets |
 |---|---|
