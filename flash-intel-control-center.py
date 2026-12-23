@@ -42,6 +42,16 @@ try:
 except ImportError:
     display_backend = None
 
+try:
+    import flash_intel_memory_backend as memory_backend
+except ImportError:
+    memory_backend = None
+
+try:
+    import flash_intel_gaming_backend as gaming_backend
+except ImportError:
+    gaming_backend = None
+
 SYSTEM_KERNEL_HELPER = Path("/usr/libexec/flash-intel-kernel-control")
 CTM_HELPER_PATH = Path(__file__).with_name("flash-intel-color-ctm-helper")
 
@@ -102,6 +112,7 @@ class ControlCenter(tk.Tk):
         self.config_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "flash-intel-color"
         self.config_file = self.config_dir / "settings.conf"
         self.profiles_file = self.config_dir / "profiles.json"
+        self.gaming_profiles_file = self.config_dir / "gaming-profiles.json"
         self.ctm_state_file = self.config_dir / "ctm-state.json"
         self.state_dir = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-intel-color"
         self.video_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "mpv"
@@ -141,6 +152,12 @@ class ControlCenter(tk.Tk):
         self.display_tabs: ttk.Notebook | None = None
         self.content: tk.Frame | None = None
         self.nav_buttons: dict[str, tk.Button] = {}
+        self.gaming_profile_var = tk.StringVar(value="")
+        self.gaming_gpu_var = tk.StringVar(value="default")
+        self.gaming_mangohud_var = tk.BooleanVar(value=False)
+        self.gaming_shader_cache_var = tk.BooleanVar(value=True)
+        self.gaming_fps_var = tk.StringVar(value="0")
+        self.gaming_profiles: list[dict[str, object]] = []
         self.outputs = self.detect_outputs()
         self.title(APP_NAME)
         self.geometry("1220x820")
@@ -193,7 +210,7 @@ class ControlCenter(tk.Tk):
         tk.Label(brand, text="INTEL UHD / i915 / xe", bg=SIDEBAR, fg=MUTED,
                  font=("Arial", 8)).pack(anchor="w", pady=(6, 0))
 
-        for label in ("Home", "Display", "Video", "Performance", "System", "Support", "Preferences"):
+        for label in ("Home", "Graphics", "Display", "Video", "Performance", "System", "Support", "Preferences"):
             button = tk.Button(
                 sidebar, text="   " + label, anchor="w", relief="flat",
                 borderwidth=0, bg=SIDEBAR, fg=MUTED, activebackground=PANEL_ALT,
