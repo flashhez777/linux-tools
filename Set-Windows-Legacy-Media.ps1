@@ -542,15 +542,18 @@ function Install-WindowsCapabilitiesByPattern {
 }
 function Invoke-DismCapabilityInstall {
     param([Parameter(Mandatory = $true)][string]$CapabilityName)
+
     $arguments = @('/Online', '/English', '/Add-Capability', ("/CapabilityName:{0}" -f $CapabilityName), '/NoRestart')
     Write-Host ("[FLASH] Installing capability with inbox DISM: {0}" -f $CapabilityName) -ForegroundColor Cyan
     $result = Invoke-DismCommand -ArgumentList $arguments -ProcessName ("DISM Add-Capability: {0}" -f $CapabilityName) -AllowedExitCodes @(0, 3010, 1641) -RestartExitCodes @(3010, 1641) -NonFatal;
-    if (-not $result.Succeeded) {
-        $detailLines = $result.Output | Select-Object -Last 12
-        $details = [string]::Join(' | ', [string[]]@($detailLines))
-        throw ("DISM could not install capability '{0}' (exit code {1}): {2}" -f $CapabilityName, $result.ExitCode, $details)
+
+    if ($result.Succeeded -eq $false) {
+        throw ("DISM could not install capability '{0}' (exit code {1}). Review the DISM output above and C:\Windows\Logs\DISM\dism.log." -f $CapabilityName, $result.ExitCode)
     }
-    if ($result.ExitCode -in @(3010, 1641)) { $script:RestartRequired = $true }
+
+    if ($result.ExitCode -in @(3010, 1641)) {
+        $script:RestartRequired = $true
+    }
     return $result.ExitCode
 }
 
