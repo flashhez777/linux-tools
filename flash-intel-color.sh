@@ -20,6 +20,7 @@ UI_FILE="$DATA_DIR/flash-intel-control-center.py"
 UI_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-control-center.py"
 KERNEL_BACKEND_FILE="$DATA_DIR/flash_intel_kernel_backend.py"
 KERNEL_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_kernel_backend.py"
+SYSTEM_KERNEL_HELPER="/usr/libexec/flash-intel-kernel-control"
 APP_MENU_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 MENU_SHORTCUT="$APP_MENU_DIR/flash-intel-control-center.desktop"
 
@@ -148,6 +149,53 @@ install_ui() {
   info "Desktop UI installed: $UI_FILE"
   info "Kernel telemetry backend installed: $KERNEL_BACKEND_FILE"
 }
+
+install_kernel_privileged_helper() {
+  [[ -f "$KERNEL_BACKEND_FILE" ]] || die "Kernel backend is missing; cannot install the privileged control helper."
+
+  local owner_mode=""
+  if [[ -f "$SYSTEM_KERNEL_HELPER" && ! -L "$SYSTEM_KERNEL_HELPER" ]]; then
+    owner_mode="$(stat -c '%u:%g:%a' "$SYSTEM_KERNEL_HELPER" 2>/dev/null || true)"
+    if [[ "$owner_mode" == "0:0:755" ]] && cmp -s -- "$KERNEL_BACKEND_FILE" "$SYSTEM_KERNEL_HELPER"; then
+      info "Root-owned kernel control helper is current: $SYSTEM_KERNEL_HELPER"
+      return 0
+    fi
+  fi
+
+  info "Installing the root-owned, restricted kernel control helper. Authorization is required once."
+  if (( EUID == 0 )); then
+    install -D -o root -g root -m 0755 "$KERNEL_BACKEND_FILE" "$SYSTEM_KERNEL_HELPER"
+  elif [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
+    sudo install -D -o root -g root -m 0755 "$KERNEL_BACKEND_FILE" "$SYSTEM_KERNEL_HELPER"
+  elif command -v pkexec >/dev/null 2>&1; then
+    pkexec /usr/bin/install -D -o root -g root -m 0755 "$KERNEL_BACKEND_FILE" "$SYSTEM_KERNEL_HELPER"
+  else
+    die "Cannot install the root-owned kernel helper. Run this installer in a terminal with sudo or install PolicyKit (pkexec)."
+  fi
+
+  owner_mode="$(stat -c '%u:%g:%a' "$SYSTEM_KERNEL_HELPER" 2>/dev/null || true)"
+  [[ "$owner_mode" == "0:0:755" ]] || die "Kernel helper ownership or permissions are unsafe: $SYSTEM_KERNEL_HELPER ($owner_mode)."
+  info "Verified root-owned kernel helper: $SYSTEM_KERNEL_HELPER"
+}
+
+remove_kernel_privileged_helper() {
+  [[ -e "$SYSTEM_KERNEL_HELPER" || -L "$SYSTEM_KERNEL_HELPER" ]] || return 0
+  [[ -f "$SYSTEM_KERNEL_HELPER" && ! -L "$SYSTEM_KERNEL_HELPER" ]] || die "Refusing to remove an unexpected non-regular kernel helper path."
+  local owner_mode
+  owner_mode="$(stat -c '%u:%g:%a' "$SYSTEM_KERNEL_HELPER" 2>/dev/null || true)"
+  [[ "$owner_mode" == "0:0:755" ]] || die "Refusing to remove a kernel helper with unexpected ownership or mode: $owner_mode."
+  if (( EUID == 0 )); then
+    rm -f -- "$SYSTEM_KERNEL_HELPER"
+  elif [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
+    sudo rm -f -- "$SYSTEM_KERNEL_HELPER"
+  elif command -v pkexec >/dev/null 2>&1; then
+    pkexec /usr/bin/rm -f -- "$SYSTEM_KERNEL_HELPER"
+  else
+    die "Cannot remove the root-owned helper. Run uninstall in a terminal with sudo or install PolicyKit (pkexec)."
+  fi
+  info "Removed root-owned kernel control helper."
+}
+
 
 write_desktop_shortcuts() {
   [[ -x "$INSTALLED_SCRIPT" ]] || die "Cannot create desktop shortcuts: installed launcher is missing at $INSTALLED_SCRIPT."
@@ -743,6 +791,7 @@ main() {
     install)
       build_helper
       install_ui
+      install_kernel_privileged_helper
       if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
       install_launcher_copy
       write_desktop_shortcuts
@@ -754,6 +803,7 @@ main() {
       install_dependencies
       ensure_helper
       install_ui
+      install_kernel_privileged_helper
       install_launcher_copy
       [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed launcher is missing. Run this script from a saved .sh file, then retry."
       write_desktop_shortcuts
@@ -844,6 +894,7 @@ main() {
       [[ -n "$desktop_dir" ]] || desktop_dir="$HOME/Desktop"
       [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
       rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT"
+      remove_kernel_privileged_helper
       rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE"
       info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings remain at $CONFIG_FILE; display config was retained at $DISPLAY_CONFIG."
       ;;
