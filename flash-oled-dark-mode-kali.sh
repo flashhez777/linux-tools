@@ -46,6 +46,7 @@ What it changes (current user only):
   GTK 3       ~/.config/gtk-3.0/gtk.css and settings.ini
   GTK 4       ~/.config/gtk-4.0/gtk.css and settings.ini
   Xfce        Panel/taskbar CSS, window theme, fonts, and terminal palette
+  Mousepad    Pitch-black editor canvas, white text, blue selection and syntax colors
   PowerShell  User profile colors and prompt, when pwsh exists
   Motion      Disables GTK/Xfce toolkit animation and cursor blinking
   GNOME      Sets color-scheme=prefer-dark when that setting exists
@@ -783,7 +784,7 @@ apply_theme() {
   apply_reduced_motion
 
   info "OLED pitch-black, reduced-motion desktop theme applied."
-  info "GTK apps, Xfce taskbar, GTK Task Manager, window title font, terminal and optional PowerShell profile are configured."
+  info "GTK apps, Xfce taskbar, GTK Task Manager, Mousepad editor, terminal and optional PowerShell profile are configured."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
