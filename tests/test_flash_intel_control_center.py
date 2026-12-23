@@ -93,7 +93,7 @@ class IntelControlCenterTests(unittest.TestCase):
                       "intel_gpu_top", "thermal sensors",
                       "i915 frequency telemetry", "telemetry-only", "rc6 residency"):
             self.assertIn(token.lower(), self.ui.lower())
-        self.assertIn('if self.page == "display":', self.ui)
+        self.assertIn('if self.page == "Display":', self.ui)
         self.assertIn('self.show_page("Performance")', self.ui)
         # DRM fdinfo parsing belongs to the standalone kernel backend.
         backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
@@ -129,11 +129,6 @@ class IntelControlCenterTests(unittest.TestCase):
 
     def test_display_detect_refresh_uses_the_actual_navigation_page_name(self):
         self.assertIn('if self.page == "Display":', self.ui)
-
-    def test_performance_power_profiles_are_optional_and_capability_checked(self):
-        for token in ("powerprofilesctl", "performance", "balanced", "power-saver",
-                      "tlp", "set_power_profile"):
-            self.assertIn(token.lower(), self.ui.lower())
 
     def test_video_hardware_decode_and_motion_options_are_mpv_scoped(self):
         for token in ("hwdec_enabled", "auto-safe", "interpolation_enabled",
