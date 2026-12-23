@@ -233,6 +233,19 @@ class IntelKernelBackendTests(unittest.TestCase):
             finally:
                 backend._write_int = original
             self.assertEqual(backend.read_int(panel / "brightness"), 400)
+    def test_collect_power_reads_gpu_hwmon_power_and_energy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hwmon = root / "hwmon0"
+            hwmon.mkdir()
+            (hwmon / "name").write_text("i915\\n", encoding="utf-8")
+            (hwmon / "power1_input").write_text("12500000\\n", encoding="utf-8")
+            (hwmon / "power1_label").write_text("GPU package\\n", encoding="utf-8")
+            (hwmon / "energy1_input").write_text("75000000\\n", encoding="utf-8")
+            readings = backend.collect_power(root)
+        self.assertEqual(readings[0]["label"], "GPU package")
+        self.assertEqual(readings[0]["watts"], 12.5)
+        self.assertEqual(readings[1]["joules"], 75.0)
 
 if __name__ == "__main__":
     unittest.main()
