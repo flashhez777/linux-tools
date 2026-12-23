@@ -30,6 +30,15 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("reg.exe", self.lowered)
         self.assertIn("findstr.exe", self.lowered)
 
+    def test_validate_mode_executes_read_only_windows_build_detection(self):
+        validation_start = self.lowered.index("\n:validateonly")
+        validation_end = self.lowered.index("\n:parsearguments", validation_start)
+        validation = self.lowered[validation_start:validation_end]
+        self.assertIn('set "log=nul"', validation)
+        self.assertIn("call :detectwindowsversion", validation)
+        self.assertIn("detected windows build", validation)
+        self.assertIn("no registry or windows component changes were made", validation)
+
     def test_uses_inbox_dism_for_netfx3_and_all_legacy_features(self):
         for feature in ("netfx3", "legacycomponents", "directplay", "mediaplayback", "windowsmediaplayer"):
             with self.subTest(feature=feature):
@@ -105,6 +114,19 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("currentbuild registry query", self.lowered)
         self.assertIn("^[0-9][0-9]*", self.script)
 
+    def test_uses_buildlabex_and_cmd_ver_when_currentbuild_values_are_missing(self):
+        current_build_fallback = self.lowered.index("/v currentbuild ")
+        buildlab_fallback = self.lowered.index("/v buildlabex")
+        ver_fallback = self.lowered.index("in ('ver')")
+        fatal = self.lowered.index("could not determine the windows build")
+        self.assertLess(current_build_fallback, buildlab_fallback)
+        self.assertLess(buildlab_fallback, ver_fallback)
+        self.assertLess(ver_fallback, fatal)
+        self.assertIn("tokens=3 delims=.", self.lowered)
+        self.assertIn("tokens=2 delims=[]", self.lowered)
+        self.assertIn("buildlabex registry query", self.lowered)
+        self.assertIn("cmd ver fallback", self.lowered)
+
     def test_handles_reboot_exit_codes_and_pauses_on_fatal_error(self):
         self.assertIn("3010", self.script)
         self.assertIn("1641", self.script)
@@ -135,6 +157,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("--netfx-source", section)
         self.assertIn("CurrentBuildNumber", section)
         self.assertIn("falls back to", section)
+        self.assertIn("BuildLabEx", section)
+        self.assertIn("cmd.exe ver", section.lower())
         self.assertNotIn("Set-Windows-Legacy-Media.ps1", section)
 
     def test_ci_runs_batch_validation_and_contract_tests(self):

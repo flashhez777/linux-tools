@@ -63,6 +63,14 @@ if not exist "%CERTUTIL%" (
     endlocal & exit /b 2
 )
 echo [FLASH] Required inbox Windows tools are present.
+set "LOG=NUL"
+echo [FLASH] Checking Windows build detection without changing system settings.
+call :DetectWindowsVersion
+if errorlevel 1 (
+    echo [FLASH ERROR] Windows build detection failed in validation mode.
+    endlocal & exit /b 2
+)
+echo [FLASH] Detected Windows build !BUILD!, edition !EDITION!, version !DISPLAY_VERSION!.
 echo [FLASH] No registry or Windows component changes were made.
 endlocal & exit /b 0
 
@@ -211,18 +219,32 @@ for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT
 for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v DisplayVersion !REGVIEW! 2^>nul') do if /i "%%A"=="DisplayVersion" set "DISPLAY_VERSION=%%C"
 
 if not defined BUILD (
-    call :Log "Windows build lookup failed; recording both registry query results."
+    call :Log "CurrentBuildNumber and CurrentBuild are unavailable; trying BuildLabEx."
+    for /f "tokens=1,2,*" %%A in ('"%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v BuildLabEx !REGVIEW! 2^>nul') do if /i "%%A"=="BuildLabEx" for /f "tokens=1 delims=." %%D in ("%%C") do set "BUILD=%%D"
+)
+
+if not defined BUILD (
+    call :Log "Registry build values are unavailable; trying the native CMD VER version."
+    for /f "tokens=2 delims=[]" %%A in ('ver') do for /f "tokens=3 delims=." %%B in ("%%A") do set "BUILD=%%B"
+)
+
+if not defined BUILD (
+    call :Log "All build lookups failed; recording registry query results and CMD VER output."
     >>"%LOG%" echo --- CurrentBuildNumber registry query ---
     "%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuildNumber !REGVIEW! >>"%LOG%" 2>&1
     >>"%LOG%" echo --- CurrentBuild registry query ---
     "%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v CurrentBuild !REGVIEW! >>"%LOG%" 2>&1
-    call :Fail "Could not read the Windows build from CurrentBuildNumber or CurrentBuild in the registry."
+    >>"%LOG%" echo --- BuildLabEx registry query ---
+    "%REG%" query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion" /v BuildLabEx !REGVIEW! >>"%LOG%" 2>&1
+    >>"%LOG%" echo --- CMD VER fallback ---
+    ver >>"%LOG%" 2>&1
+    call :Fail "Could not determine the Windows build from the registry or CMD VER."
     exit /b 1
 )
 
 echo(!BUILD!|"%FINDSTR%" /r "^[0-9][0-9]*$" >nul
 if errorlevel 1 (
-    call :Fail "The Windows build registry value is not numeric: !BUILD!."
+    call :Fail "The detected Windows build value is not numeric: !BUILD!."
     exit /b 1
 )
 if not defined EDITION set "EDITION=Unknown"
