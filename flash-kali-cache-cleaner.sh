@@ -181,8 +181,8 @@ fi
 printf '\nThe cleaner will only empty the listed cache folders and APT downloaded-package archive.\n'
 printf 'Installed packages, browser profiles, documents, downloads, logs, and system settings are not targets.\n'
 if ((!AUTO_APPROVE)); then
-    [[ -t 0 ]] || fail "No interactive terminal is available. Review with --dry-run, or rerun with --yes to approve cleanup."
-    read -r -p "Proceed with cache cleanup? [y/N] " answer
+    [[ -r /dev/tty ]] || fail "No interactive terminal is available. Review with --dry-run, or rerun with --yes to approve cleanup."
+    read -r -p "Proceed with cache cleanup? [y/N] " answer </dev/tty
     case "$answer" in
         [yY]|[yY][eE][sS]) ;;
         *) log "Cancelled. No files were changed."; exit 0 ;;
