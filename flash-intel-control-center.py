@@ -1016,6 +1016,8 @@ class ControlCenter(tk.Tk):
                     f"{label}: {legacy[key]} MHz"
                     for label, key in fields if legacy.get(key) is not None
                 ]
+                if legacy.get("rc6_residency_ms") is not None:
+                    shown.append(f"RC6 residency: {legacy['rc6_residency_ms']} ms")
                 self.label(
                     legacy_card, "  •  ".join(shown) if shown else "No i915 frequency attributes were exported.",
                     color=TEXT, wraplength=850,
