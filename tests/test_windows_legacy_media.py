@@ -122,6 +122,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("icacls.exe", self.lowered)
         self.assertIn("system registration succeeded", self.lowered)
         self.assertIn("worker.bat", self.lowered)
+        self.assertIn('set "system_task_run=%comspec% /d /c ""!system_worker!" !system_switch!""', self.lowered)
         self.assertIn("S-1-5-18", self.script)
         self.assertIn("S-1-5-32-544", self.script)
 
@@ -131,7 +132,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("registry operation failed", self.lowered)
 
     def test_unsupported_default_association_policy_is_explained_without_false_failure(self):
-        self.assertIn("disM-imported xml remains available for new profiles", self.lowered)
+        self.assertIn("dism-imported xml remains available for new profiles", self.lowered)
         self.assertIn("choose defaults for this account in settings", self.lowered)
         self.assertIn('start "" "ms-settings:defaultapps"', self.lowered)
         self.assertIn("policy_supported", self.lowered)
