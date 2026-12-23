@@ -5,6 +5,9 @@ param(
     [ValidateSet('Apply', 'Restore')]
     [string]$Mode = 'Apply',
 
+    [ValidateSet('All', 'Canary', 'Dev', 'Experimental', 'Beta', 'ReleasePreview', 'Public')]
+    [string]$InsiderChannel = 'All',
+
     [string]$RegistryFile
 )
 
@@ -169,7 +172,6 @@ function Verify-UpdatePolicyState {
         @{ Path = $WindowsUpdatePath; Name = 'ExcludeWUDriversInQualityUpdate'; Value = 0 },
         @{ Path = $WindowsUpdatePath; Name = 'AllowOptionalContent'; Value = 1 },
         @{ Path = $WindowsUpdatePath; Name = 'AllowTemporaryEnterpriseFeatureControl'; Value = 1 },
-        @{ Path = $WindowsUpdatePath; Name = 'ManagePreviewBuilds'; Value = 0 },
         @{ Path = $WindowsUpdatePath; Name = 'SetPolicyDrivenUpdateSourceForQualityUpdates'; Value = 0 },
         @{ Path = $WindowsUpdatePath; Name = 'SetPolicyDrivenUpdateSourceForFeatureUpdates'; Value = 0 },
         @{ Path = $WindowsUpdatePath; Name = 'SetPolicyDrivenUpdateSourceForDriverUpdates'; Value = 0 },
@@ -186,6 +188,107 @@ function Verify-UpdatePolicyState {
             throw "Policy verification failed: $($item.Name) expected $($item.Value), received $actual."
         }
         Write-Log "Verified $($item.Name)=$actual"
+    }
+}
+
+function Set-InsiderServicingPolicy {
+    param(
+        [Parameter(Mandatory)][string]$WindowsUpdatePath,
+        [Parameter(Mandatory)][string]$DataCollectionPath,
+        [Parameter(Mandatory)][ValidateSet('All', 'Canary', 'Dev', 'Experimental', 'Beta', 'ReleasePreview', 'Public')][string]$RequestedChannel,
+        [Parameter(Mandatory)][int]$BuildNumber
+    )
+
+    # Microsoft consolidated the former Canary and Dev channels into
+    # Experimental in 2026. "All" and the old names are compatibility aliases
+    # for the current earliest preview channel; they do not subscribe a device
+    # to multiple Insider channels at once.
+    $resolvedChannel = $RequestedChannel
+    $branchReadinessLevel = $null
+
+    if ($RequestedChannel -in @('All', 'Canary', 'Dev', 'Experimental')) {
+        $resolvedChannel = 'Experimental'
+        $branchReadinessLevel = 2
+    }
+    elseif ($RequestedChannel -eq 'Beta') {
+        $resolvedChannel = 'Beta'
+        $branchReadinessLevel = 4
+    }
+    elseif ($RequestedChannel -eq 'ReleasePreview') {
+        $resolvedChannel = 'ReleasePreview'
+        $branchReadinessLevel = 8
+    }
+    else {
+        $resolvedChannel = 'Public'
+    }
+
+    # The current Windows Insider servicing channels are Windows 11 channels.
+    # Windows 10 remains on the public servicing path; its eligibility depends
+    # on ESU or the lifecycle of the installed LTSC edition.
+    if ($BuildNumber -lt 22000 -and $resolvedChannel -ne 'Public') {
+        Write-Warning 'Windows 10 is not enrolled in the current Windows 11 Insider channel model. Applying public Windows Update policies only.'
+        Write-Log "Requested Insider channel '$RequestedChannel' was reduced to Public because build $BuildNumber is Windows 10."
+        $resolvedChannel = 'Public'
+        $branchReadinessLevel = $null
+    }
+
+    if ($resolvedChannel -eq 'Public') {
+        Set-DwordPolicy -Path $WindowsUpdatePath -Name 'ManagePreviewBuilds' -Value 0
+        Remove-ItemProperty -LiteralPath $WindowsUpdatePath -Name @('ManagePreviewBuildsPolicyValue', 'BranchReadinessLevel') -ErrorAction SilentlyContinue
+        Remove-ItemProperty -LiteralPath $DataCollectionPath -Name 'AllowTelemetry' -ErrorAction SilentlyContinue
+        Write-Log 'Configured the public release channel. Preview-build policies were disabled or removed.'
+    }
+    else {
+        Set-DwordPolicy -Path $WindowsUpdatePath -Name 'ManagePreviewBuilds' -Value 2
+        Set-DwordPolicy -Path $WindowsUpdatePath -Name 'ManagePreviewBuildsPolicyValue' -Value 2
+        Set-DwordPolicy -Path $WindowsUpdatePath -Name 'BranchReadinessLevel' -Value $branchReadinessLevel
+        Set-DwordPolicy -Path $DataCollectionPath -Name 'AllowTelemetry' -Value 3
+
+        Write-Log "Enabled Windows Insider preview policy for $resolvedChannel (BranchReadinessLevel=$branchReadinessLevel)."
+        Write-Log 'Enabled optional diagnostic data (AllowTelemetry=3), required for current Insider Preview eligibility.'
+        Write-Warning 'Insider Preview eligibility also requires supported Windows edition, enrollment, account/program terms and Microsoft availability. Optional diagnostic data is enabled.'
+    }
+
+    $expectedPreviewValue = if ($resolvedChannel -eq 'Public') { 0 } else { 2 }
+    $actualPreviewValue = Get-ItemPropertyValue -LiteralPath $WindowsUpdatePath -Name 'ManagePreviewBuilds' -ErrorAction Stop
+    if ([int]$actualPreviewValue -ne $expectedPreviewValue) {
+        throw "Preview policy verification failed: ManagePreviewBuilds expected $expectedPreviewValue, received $actualPreviewValue."
+    }
+
+    if ($resolvedChannel -eq 'Public') {
+        foreach ($name in @('ManagePreviewBuildsPolicyValue', 'BranchReadinessLevel')) {
+            $value = Get-ItemPropertyValue -LiteralPath $WindowsUpdatePath -Name $name -ErrorAction SilentlyContinue
+            if ($null -ne $value) {
+                throw "Public-channel verification failed: stale $name policy remains set to $value."
+            }
+        }
+        $telemetry = Get-ItemPropertyValue -LiteralPath $DataCollectionPath -Name 'AllowTelemetry' -ErrorAction SilentlyContinue
+        if ($null -ne $telemetry) {
+            throw "Public-channel verification failed: helper-managed AllowTelemetry remains set to $telemetry."
+        }
+    }
+    else {
+        $actualPolicyValue = Get-ItemPropertyValue -LiteralPath $WindowsUpdatePath -Name 'ManagePreviewBuildsPolicyValue' -ErrorAction Stop
+        $actualBranch = Get-ItemPropertyValue -LiteralPath $WindowsUpdatePath -Name 'BranchReadinessLevel' -ErrorAction Stop
+        $actualTelemetry = Get-ItemPropertyValue -LiteralPath $DataCollectionPath -Name 'AllowTelemetry' -ErrorAction Stop
+
+        if ([int]$actualPolicyValue -ne 2) {
+            throw "Preview policy verification failed: ManagePreviewBuildsPolicyValue expected 2, received $actualPolicyValue."
+        }
+        if ([int]$actualBranch -ne $branchReadinessLevel) {
+            throw "Preview policy verification failed: BranchReadinessLevel expected $branchReadinessLevel, received $actualBranch."
+        }
+        if ([int]$actualTelemetry -ne 3) {
+            throw "Insider eligibility verification failed: AllowTelemetry expected 3, received $actualTelemetry."
+        }
+    }
+
+    Write-Log "Verified Windows servicing channel: $resolvedChannel."
+    return [pscustomobject]@{
+        RequestedChannel = $RequestedChannel
+        Channel = $resolvedChannel
+        BranchReadinessLevel = $branchReadinessLevel
+        IsPreview = ($resolvedChannel -ne 'Public')
     }
 }
 
@@ -341,7 +444,6 @@ try {
     Set-DwordPolicy -Path $wuPolicy -Name 'AllowTemporaryEnterpriseFeatureControl' -Value 1
     Set-DwordPolicy -Path $wuPolicy -Name 'SetDisableUXWUAccess' -Value 0
     Set-DwordPolicy -Path $wuPolicy -Name 'SetDisablePauseUXAccess' -Value 0
-    Set-DwordPolicy -Path $wuPolicy -Name 'ManagePreviewBuilds' -Value 0
     Set-DwordPolicy -Path $auPolicy -Name 'UseUpdateClassPolicySource' -Value 1
 
     foreach ($name in @(
@@ -388,11 +490,8 @@ try {
     Set-DwordPolicy -Path $auPolicy -Name 'NoAutoRebootWithLoggedOnUsers' -Value 1
     Set-DwordPolicy -Path $auPolicy -Name 'AllowMUUpdateService' -Value 1
 
-    # The previous version of this helper forced optional diagnostic data for
-    # Insider eligibility. It is not required for normal Windows Update.
     $dataCollection = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'
-    Remove-ItemProperty -LiteralPath $dataCollection -Name 'AllowTelemetry' -ErrorAction SilentlyContinue
-    Write-Log 'Removed the helper-managed diagnostic-data policy; no Insider telemetry requirement is imposed.'
+    $insiderState = Set-InsiderServicingPolicy -WindowsUpdatePath $wuPolicy -DataCollectionPath $dataCollection -RequestedChannel $InsiderChannel -BuildNumber ([int]$os.BuildNumber)
 
     Verify-UpdatePolicyState -WindowsUpdatePath $wuPolicy -AuPath $auPolicy
 
@@ -403,8 +502,16 @@ try {
     Write-Host ''
     Write-Host '[SUCCESS] Windows Update policies have been configured.'
     Write-Host 'Enabled: public Windows Update sources, applicable drivers, Microsoft Update, automatic updates and supported optional updates.'
-    Write-Host 'Future public feature updates are not pinned or deferred by this policy package.'
-    Write-Host 'Windows Insider preview builds are disabled; Microsoft safeguard holds remain enabled.'
+    Write-Host ("Configured servicing channel: {0}." -f $insiderState.Channel)
+    if ($insiderState.IsPreview) {
+        Write-Host ("Preview policy: ManagePreviewBuilds=2; BranchReadinessLevel={0}." -f $insiderState.BranchReadinessLevel)
+        Write-Host 'Canary and Dev are treated as the current Experimental channel; Beta and Release Preview are selectable separately.'
+    }
+    else {
+        Write-Host 'Configured the public release channel; preview-build policies are disabled.'
+    }
+    Write-Host 'Public Windows Update remains the source for quality, feature, driver and other updates.'
+    Write-Host 'Microsoft safeguard holds, account eligibility, channel availability and phased rollouts remain in effect.'
     Write-Host 'Automatic downloads are not forced over metered connections.'
     Write-Host 'A scan was requested. Available updates may take time to appear.'
     Write-Host "Backup: $backupFolder"

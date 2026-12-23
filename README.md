@@ -56,9 +56,9 @@ Never publish credentials, personal backups, private URLs, or user-specific stat
 
 ## Windows Update and Insider Experimental Enabler
 
-The enablement profile configures Windows Update on a personally managed Windows 11 PC. It does not enroll a Microsoft account into Windows Insider or replace account eligibility and program terms.
+The enablement profile configures public Windows Update on personally managed Windows 10 and Windows 11 client PCs. On Windows 11, it can also request a Windows Insider preview channel. It does not enroll a Microsoft account into Windows Insider or replace account eligibility and program terms.
 
-This package configures Windows Update on a personally managed Windows 11 PC and requests the earliest Windows Insider preview track descended from Canary. It is not intended for domain-, Entra-, WSUS-, Intune-, or other organization-managed PCs.
+This package is intended for personally managed PCs. It detects domain-, Entra-, and WSUS-managed configurations and exits without modifying them. Windows 10 receives the public servicing configuration only; current Windows Insider channel servicing is configured for Windows 11.
 
 ### What it configures
 
@@ -68,28 +68,44 @@ This package configures Windows Update on a personally managed Windows 11 PC and
 - Driver updates offered by Windows Update, including OEM drivers/firmware only when the hardware maker publishes them to Microsoft's catalog for that device.
 - Microsoft Store application auto-updates.
 - Optional updates and monthly servicing feature enablement.
-- Windows Insider preview policy: `ManagePreviewBuildsPolicyValue=2` and `BranchReadinessLevel=128` (the legacy Canary selector).
-- Optional diagnostic data (`AllowTelemetry=3`), which is required for Insider Preview eligibility.
+- Windows Insider preview policy on Windows 11. The default `All` choice resolves to Experimental (`ManagePreviewBuilds=2`, `ManagePreviewBuildsPolicyValue=2`, `BranchReadinessLevel=2`).
+- Optional diagnostic data (`AllowTelemetry=3`) when an Insider preview channel is requested, as required for current Insider Preview eligibility.
 - "Get the latest updates as soon as they're available" preference where supported.
 
-### Important: Canary is now Experimental
+### Insider channels and servicing scope
 
-Microsoft transitioned the former Canary channel into the **Experimental** channel in April 2026. Former Canary 29500-series devices moved to **Experimental (Future Platforms)**; former Canary 28000-series devices moved to Experimental (26H1). The package writes the documented legacy Canary CSP value `128` as the preview-channel policy selector. Current Windows Insider naming and enrollment are managed in Settings, so the registry value alone does not enroll the Microsoft account or guarantee that the current Insider UI will offer the desired Future Platforms option.
+Microsoft's April 2026 channel transition consolidated the former Canary and Dev channels into **Experimental**. **Beta** and **Release Preview** remain separate channels. The engine maps the old `Canary` and `Dev` names, plus `All`, to the current Experimental policy value (`BranchReadinessLevel=2`). Beta uses `4`; Release Preview uses `8`. Public release servicing is selected by `Public`, which removes the preview-channel selector.
 
-After running the BAT launcher:
+A device can select only one Insider preview channel at a time. `All` therefore means the earliest current preview channel (Experimental), not simultaneous enrollment in Experimental, Beta and Release Preview. Normal public quality, feature, driver and other update classes remain enabled as the applicable channel and device eligibility allow. The script does not contact every update server or bypass Microsoft's rollout and compatibility controls.
+
+The launcher defaults to `All` / Experimental. To select a different track, pass one of these values as the first argument:
+
+~~~bat
+Enable-Windows-Update-Policies.bat
+Enable-Windows-Update-Policies.bat Canary
+Enable-Windows-Update-Policies.bat Dev
+Enable-Windows-Update-Policies.bat Beta
+Enable-Windows-Update-Policies.bat ReleasePreview
+Enable-Windows-Update-Policies.bat Public
+~~~
+
+After running the BAT launcher on Windows 11:
 
 1. Open Settings > Windows Update > Windows Insider Program.
-2. Select **Get started**, sign in with the Microsoft account enrolled in the Windows Insider Program, and accept the program terms.
-3. Choose **Experimental** and, where offered, select **Future Platforms** under the advanced/version choices to follow the earliest platform builds.
+2. Select **Get started**, sign in with an eligible Microsoft account, and accept the program terms.
+3. Confirm the selected channel in Settings. Select **Future Platforms** only if it is offered and you explicitly want that Windows core version.
 4. Return to Settings > Windows Update and select **Check for updates**.
+
+Windows 10 does not receive the current Windows 11 Insider channel selection from this helper. The script falls back to public Windows Update policies on Windows 10. Windows 10 22H2 reached end of support on October 14, 2025; continued updates depend on applicable ESU enrollment or a separately supported LTSC lifecycle. The policy helper cannot extend Microsoft's product lifecycle.
 
 Keep feature-update deferral at zero. The package removes local deferrals, pause markers, and target-release pins.
 
 ### Risks and limitations
 
 - Experimental / Future Platforms builds are pre-release software, can be unstable, and may contain bugs, breaking changes, unfinished features, or features that never ship.
+- Enabling an Insider channel also enables optional diagnostic data (`AllowTelemetry=3`). This sends additional device diagnostic information to Microsoft; review Windows diagnostic-data privacy controls before proceeding.
+- Windows 10 22H2 Home, Pro, Enterprise and Education reached end of support on October 14, 2025. The helper does not create ESU entitlement or make unsupported Windows 10 builds eligible for servicing.
 - Microsoft documents that leaving Experimental (Future Platforms) for a different Windows core version can require a clean Windows 11 installation. Back up files and recovery keys before enrolling.
-- Optional diagnostic data is enabled to meet Insider Preview requirements. This sends additional device diagnostic information to Microsoft; review Windows diagnostic-data privacy controls before proceeding.
 - Windows Insider enrollment also requires a supported, activated Windows edition, a linked and eligible Microsoft account, and acceptance of the Insider Program terms. Some enterprise Insider scenarios have separate Entra/Intune requirements.
 - The tool does not disable Microsoft's compatibility safeguard holds.
 - It does not enroll Windows Insider by itself, create an account, accept terms, or force the selected track through a Microsoft account.
@@ -110,8 +126,8 @@ Run **Restore-Windows-Update-Policies.bat** as administrator to select and resto
 
 - `Enable-Windows-Update-Policies.bat` — administrator launcher.
 - `Enable-Windows-Update-Policies.reg` — direct policy import; unlike the BAT, this bypasses managed-device detection and backup.
-- `WindowsUpdatePolicyEngine.ps1` — configuration, source selection, logging, backup and scan engine.
-- `Restore-Windows-Update-Policies.bat` — registry rollback launcher.
+- `WindowsUpdatePolicyEngine.ps1` — configuration, source selection, Insider channel policy, logging, backup and scan engine. If the local helper is missing or fails SHA-256 verification, the BAT launcher retrieves the pinned helper into the FLASH ProgramData cache.
+- `Restore-Windows-Update-Policies.bat` — registry rollback launcher with the same verified helper recovery behavior.
 
 ### Microsoft references
 

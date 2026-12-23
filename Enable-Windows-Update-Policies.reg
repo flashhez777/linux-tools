@@ -3,10 +3,13 @@ Windows Registry Editor Version 5.00
 ; FLASH Windows Update enablement policy.
 ; Intended for Windows 10 and Windows 11 client editions.
 ;
-; This configures the public Windows Update source for quality, feature,
+; This configures the public Windows Update baseline for quality, feature,
 ; driver and other updates; enables Microsoft Update and supported optional
-; updates; removes update deferrals and target-release pins; and keeps the
-; device on the public release channel rather than Insider preview builds.
+; updates; and removes update deferrals and target-release pins.
+;
+; This REG file deliberately does not enroll Insider preview channels.
+; Use Enable-Windows-Update-Policies.bat to select Experimental, Beta,
+; Release Preview or Public through the backed-up PowerShell engine.
 ;
 ; Directly importing this file bypasses the helper's managed-device check
 ; and registry backup. Prefer Enable-Windows-Update-Policies.bat.
@@ -20,6 +23,8 @@ Windows Registry Editor Version 5.00
 "SetDisableUXWUAccess"=dword:00000000
 "SetDisablePauseUXAccess"=dword:00000000
 "ManagePreviewBuilds"=dword:00000000
+"ManagePreviewBuildsPolicyValue"=-
+"BranchReadinessLevel"=-
 "SetPolicyDrivenUpdateSourceForQualityUpdates"=dword:00000000
 "SetPolicyDrivenUpdateSourceForFeatureUpdates"=dword:00000000
 "SetPolicyDrivenUpdateSourceForDriverUpdates"=dword:00000000
@@ -35,8 +40,6 @@ Windows Registry Editor Version 5.00
 "TargetReleaseVersion"=-
 "TargetReleaseVersionInfo"=-
 "ProductVersion"=-
-"BranchReadinessLevel"=-
-"ManagePreviewBuildsPolicyValue"=-
 "DeferUpgrade"=-
 "DeferUpgradePeriod"=-
 "DeferUpdatePeriod"=-
