@@ -133,6 +133,8 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         self.assertIn("batch", section.lower())
         self.assertIn("does not call powershell", section.lower())
         self.assertIn("--netfx-source", section)
+        self.assertIn("CurrentBuildNumber", section)
+        self.assertIn("CurrentBuild fallback", section)
         self.assertNotIn("Set-Windows-Legacy-Media.ps1", section)
 
     def test_ci_runs_batch_validation_and_contract_tests(self):
