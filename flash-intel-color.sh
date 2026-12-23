@@ -44,6 +44,8 @@ Commands:
   apply  [--backend auto|x11|kms]  Apply saved settings
   set    [options]                Change settings, apply them, and save on success
   reset  [--backend auto|x11|kms]  Set neutral values and save them
+  save-display --output ...        Save accepted XRandR mode for X11 login restore
+  reset-display                    Remove saved display-mode restoration
   autostart enable|disable         Enable/disable automatic login restore
   uninstall                       Remove helper and autostart (keeps settings)
   help
