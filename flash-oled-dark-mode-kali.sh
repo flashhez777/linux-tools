@@ -201,6 +201,54 @@ restore_gsettings_key() {
     warn "Could not restore $schema:$key."
 }
 
+# Back up appearance and background keys only when the installed desktop
+# schema actually exposes them. These are per-user GSettings values.
+gsettings_appearance_targets() {
+  printf '%s\\n' \\
+    'org.gnome.desktop.interface|gtk-theme' \\
+    'org.gnome.desktop.interface|icon-theme' \\
+    'org.gnome.desktop.interface|cursor-theme' \\
+    'org.gnome.desktop.interface|font-name' \\
+    'org.gnome.desktop.interface|monospace-font-name' \\
+    'org.gnome.desktop.background|picture-uri' \\
+    'org.gnome.desktop.background|picture-uri-dark' \\
+    'org.gnome.desktop.background|picture-options' \\
+    'org.gnome.desktop.background|primary-color' \\
+    'org.gnome.desktop.background|secondary-color' \\
+    'org.gnome.desktop.background|color-shading-type' \\
+    'org.mate.interface|gtk-theme' \\
+    'org.mate.interface|icon-theme' \\
+    'org.mate.interface|cursor-theme' \\
+    'org.mate.interface|font-name' \\
+    'org.mate.interface|monospace-font-name' \\
+    'org.mate.background|picture-filename' \\
+    'org.mate.background|picture-options' \\
+    'org.mate.background|primary-color' \\
+    'org.mate.background|secondary-color' \\
+    'org.mate.background|color-shading-type'
+}
+
+gsettings_backup_path() {
+  local schema="$1" key="$2"
+  printf '%s/gsettings-%s-%s' "$STATE_DIR" "${schema//./_}" "$key"
+}
+
+save_gsettings_appearance_backup() {
+  local schema key
+  while IFS='|' read -r schema key; do
+    [[ -n "$schema" && -n "$key" ]] || continue
+    save_gsettings_key "$schema" "$key" "$(gsettings_backup_path "$schema" "$key")"
+  done < <(gsettings_appearance_targets)
+}
+
+restore_gsettings_appearance_backup() {
+  local schema key
+  while IFS='|' read -r schema key; do
+    [[ -n "$schema" && -n "$key" ]] || continue
+    restore_gsettings_key "$schema" "$key" "$(gsettings_backup_path "$schema" "$key")"
+  done < <(gsettings_appearance_targets)
+}
+
 font_available() {
   local candidate="$1"
   command -v fc-list >/dev/null 2>&1 || return 1
