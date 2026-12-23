@@ -980,7 +980,7 @@ try {
         $mediaPackWasInstalled = ($mediaPackBefore.Count -gt 0 -and $mediaPackBefore[0].State -eq 'Installed')
         $mediaPackInstalled = Install-WindowsCapabilitiesByPattern -Capabilities $capabilities -NamePattern 'Media.MediaFeaturePack*' -FriendlyName 'Media Feature Pack'
         if (-not $mediaPackInstalled) {
-            Add-Failure 'This is a Windows N edition but the Media Feature Pack capability was not found or could not be installed. Use Settings > Apps > Optional features or matching installation media.'
+            Add-Failure 'Windows N edition Media Feature Pack capability could not be installed. Use the Optional features page in Windows Settings or matching installation media.'
         }
         else {
             if (-not $mediaPackWasInstalled) { $script:RestartRequired = $true }
