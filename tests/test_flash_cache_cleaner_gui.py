@@ -124,12 +124,17 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         )
         self.assertEqual(bash_check.returncode, 0, bash_check.stderr)
 
-    def test_installer_creates_desktop_entry_and_downloads_over_https(self):
+    def test_installer_creates_menu_and_desktop_shortcuts_and_downloads_over_https(self):
         installer = (ROOT / "flash-kali-cache-cleaner-ui.sh").read_text(encoding="utf-8")
         self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main/", installer)
         self.assertIn("--proto '=https'", installer)
         self.assertIn('readonly LAUNCHER_DIR="$HOME/.local/share/applications"', installer)
         self.assertIn("flash-kali-cache-cleaner.desktop", installer)
+        self.assertIn("xdg-user-dir DESKTOP", installer)
+        self.assertIn('desktop_shortcut="$desktop_dir/flash-kali-cache-cleaner.desktop"', installer)
+        self.assertIn('chmod 0755 "$desktop_shortcut"', installer)
+        self.assertIn('rm -f -- "$desktop_shortcut"', installer)
+        self.assertIn('gio set --type=string "$desktop_shortcut" metadata::trusted true', installer)
         self.assertIn("python3-tk", installer)
 
     def test_gui_keeps_apt_optional_and_uses_polkit_not_sudo(self):
