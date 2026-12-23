@@ -1193,11 +1193,19 @@ call :Fail "Visual C++ Redistributable AIO installation failed. Exit code: !VCRE
 exit /b 0
 
 :SecurePackageDirectory
-"%ICACLS%" "%~1" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" >nul 2>&1
+"%ICACLS%" "%~1" /setowner "*S-1-5-32-544" /T /C >nul 2>&1
+if errorlevel 1 exit /b 1
+"%ICACLS%" "%~1" /reset /T /C >nul 2>&1
+if errorlevel 1 exit /b 1
+"%ICACLS%" "%~1" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /C >nul 2>&1
 if errorlevel 1 exit /b 1
 exit /b 0
 
 :SecurePackageFile
+"%ICACLS%" "%~1" /setowner "*S-1-5-32-544" >nul 2>&1
+if errorlevel 1 exit /b 1
+"%ICACLS%" "%~1" /reset >nul 2>&1
+if errorlevel 1 exit /b 1
 "%ICACLS%" "%~1" /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" >nul 2>&1
 if errorlevel 1 exit /b 1
 exit /b 0
