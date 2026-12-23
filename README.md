@@ -51,7 +51,7 @@ The repository is actively evolving. This README describes functionality that is
 | Tool | Purpose | Status |
 |---|---|---|
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
-| <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for current MATE or XFCE sessions; detects Kali Undercover and preserves its Windows 10 theme while styling XFCE Terminal | Available |
+| <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Safe cache cleanup for APT archives and allowlisted user caches, with disk-space reporting | Available |
 | <code>flash-kali-cache-cleaner-service.sh</code> | Installs and manages the weekly systemd user timer for automatic cache cleanup | Available |
@@ -98,9 +98,9 @@ chmod +x flash-mrrobot-kali.sh
 ./flash-mrrobot-kali.sh
 ~~~~
 
-On **XFCE**, the installer installs/uses XFCE Terminal and configures Hack Regular 12, #AAAAAA foreground and palette, a #000000 background, and no scrollbar. It detects Kali Undercover by reading the active XFCE GTK, icon, and window-manager theme names. When the Windows 10 Undercover theme is active, it deliberately leaves the Undercover GTK theme, Windows icons, window borders, panel profile, desktop icons, and wallpaper untouched. It does not run <code>kali-undercover</code>, because that command toggles the mode rather than reporting its state. It also does not install MATE or change the login-session default in this path.
+On **XFCE**, the installer installs/uses XFCE Terminal and configures Hack Regular 12, #AAAAAA foreground and palette, a #000000 background, and no scrollbar. It detects Kali Undercover by reading the active XFCE GTK, icon, and window-manager theme names. When the Windows 10 Undercover theme is active, it preserves the Undercover GTK theme, Windows icons, window borders, panel profile, and desktop icons, while applying the bundled FLASH dark-teal wallpaper. It does not run <code>kali-undercover</code>, because that command toggles the mode rather than reporting its state. It also does not install MATE or change the login-session default in this path.
 
-When Undercover is not active, the XFCE path may apply the downloaded Mr. Robot GTK theme, icon pack, window theme, and wallpaper where compatible theme/property names are available. On **MATE**, it retains the existing MATE Terminal and MATE theme configuration. Both paths create <code>Desktop/payloads</code> and <code>Desktop/wordlists</code>. Legacy wallpaper/icon downloads are best-effort; unavailable assets are reported rather than silently treated as installed.
+When Undercover is not active, the XFCE path may apply the downloaded Mr. Robot GTK theme, icon pack, window theme, and wallpaper where compatible theme/property names are available. On **MATE**, it retains the existing MATE Terminal and MATE theme configuration. Both paths create <code>Desktop/payloads</code> and <code>Desktop/wordlists</code>. The default wallpaper is stored in <code>assets/elliot-mr-robot-wallpaper.svg</code> in this repository and is downloaded directly from the project, without relying on the old third-party wallpaper page. The RaveH2O icon-pack download remains best-effort.
 
 The first run saves the relevant MATE or XFCE configuration under <code>~/.local/share/flash-mrrobot-kali/original-state</code>. XFCE backup includes its theme, window-manager, desktop wallpaper, and terminal configuration. Restore the saved settings with:
 
@@ -295,6 +295,8 @@ linux-tools/
 ├── .github/
 │   └── workflows/
 │       └── validate-linux-tools.yml
+├── assets/
+│   └── elliot-mr-robot-wallpaper.svg
 ├── tests/
 │   ├── test_sunbird_loader_metadata.py
 │   ├── test_thinkpad_battery_manager.py
