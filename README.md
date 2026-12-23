@@ -517,6 +517,7 @@ linux-tools/
 │   ├── test_flash_intel_ddc.py
 │   └── test_oled_dark_mode.py
 │   └── test_flash_performance_tuner.py
+│   └── test_flash_performance_suite_installer.py
 ├── install-discord-phoenix-sunbird-kali.sh
 ├── flash-mrrobot-kali.sh
 ├── thinkpad-battery-manager.sh
@@ -545,6 +546,7 @@ linux-tools/
 ├── flash-oled-dark-mode-kali.sh
 ├── flash-performance-tuner.py
 ├── flash-performance-tuner-install.sh
+├── flash-performance-suite-install.sh
 ├── flash-laptop-speaker-clarity.json
 └── README.md
 ~~~~
