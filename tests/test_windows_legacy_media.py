@@ -109,7 +109,7 @@ class WindowsLegacyMediaBatchTests(unittest.TestCase):
         current_build_fallback = self.lowered.index("/v currentbuild ")
         buildlab_fallback = self.lowered.index("/v buildlabex")
         ver_fallback = self.lowered.index("in ('ver')")
-        fatal = self.lowered.index("could not read the windows build")
+        fatal = self.lowered.index("could not determine the windows build")
         self.assertLess(current_build_fallback, buildlab_fallback)
         self.assertLess(buildlab_fallback, ver_fallback)
         self.assertLess(ver_fallback, fatal)
