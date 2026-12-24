@@ -17,6 +17,7 @@ class MesaProfileTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.config_home = Path(self.temp.name) / ".config"
+        self.config_home.mkdir(mode=0o700)
         self.env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.config_home)})
         self.env.start()
         self.addCleanup(self.env.stop)
