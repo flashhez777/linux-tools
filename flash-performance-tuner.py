@@ -1696,7 +1696,7 @@ def run_daemon(interval: int) -> int:
     snapshot_settings()
     signal.signal(signal.SIGTERM, signal_handler)
     signal.signal(signal.SIGINT, signal_handler)
-    systemd_notify("READY=1\\nSTATUS=FLASH adaptive CPU, turbo and hybrid topology tuner ready")
+    systemd_notify("READY=1\nSTATUS=FLASH adaptive CPU, turbo and hybrid topology tuner ready")
     log(f"Adaptive tuner {VERSION} started; polling every {interval}s.")
     consecutive_failures = 0
     try:
