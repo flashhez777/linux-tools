@@ -113,3 +113,36 @@ Type: Unknown
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class FlashVainViewerInstallPolicyTests(unittest.TestCase):
+    INSTALLER = ROOT / "install-flash-vain-viewer.sh"
+    HELPER = ROOT / "flash_vain_viewer_root.py"
+    VIEWER = ROOT / "flash_vain_viewer.py"
+
+    def test_installer_autoloads_only_the_standard_msr_module_on_x86(self):
+        source = self.INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("/etc/modules-load.d/flash-vain-viewer.conf", source)
+        self.assertIn("modprobe msr", source)
+        self.assertRegex(source, r"uname -m")
+        self.assertRegex(source, r"msr\\s*['\"]?\\s*>")
+        self.assertNotRegex(source, r"(?m)^\\s*(?:i2c-dev|io|uio_pdrv_genirq)\\s*$")
+
+    def test_installer_does_not_enable_legacy_or_arbitrary_io_driver_names(self):
+        source = self.INSTALLER.read_text(encoding="utf-8")
+        self.assertNotIn("policykit-1", source)
+        self.assertNotRegex(source, r"(?i)\\b(?:winring0|pawnio|inpoutx|winio)\\b")
+
+    def test_privileged_helper_stays_allowlisted_and_read_only(self):
+        source = self.HELPER.read_text(encoding="utf-8")
+        self.assertIn('{"inventory", "spd", "enable-msr"}', source)
+        self.assertIn("read_allowlisted_msrs", source)
+        self.assertNotIn("wrmsr", source.lower())
+        self.assertNotIn("/dev/mem", source)
+        self.assertNotIn("ioperm", source.lower())
+
+    def test_viewer_documents_boot_autoload_without_claiming_full_root_gui(self):
+        source = self.VIEWER.read_text(encoding="utf-8")
+        self.assertIn("configured to load at boot", source)
+        self.assertIn("PRIVILEGE: ON-DEMAND", source)
