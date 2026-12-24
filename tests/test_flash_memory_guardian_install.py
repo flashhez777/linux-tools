@@ -104,7 +104,7 @@ class MemoryGuardianBundleResolverTests(unittest.TestCase):
         self.assertIn("Usage: sudo bash", result.stdout)
 
     def test_installer_downloads_and_pins_adaptive_controller_components(self):
-        self.assertIn('ADAPTIVE_SHA256="dbba9b99c266de066de92290f2e7722c68a6dbab5431f9f2b10dd4d570b93738"', self.source)
+        self.assertIn('ADAPTIVE_SHA256="3b094760c36d6680f64ec64144d578257a00bec813bb5d136dd286caf7899f69"', self.source)
         self.assertIn('ADAPTIVE_SERVICE_SHA256="d8528b9886c04d32292e4a48567aeca458c513214cde45caa41ec8c51f60e9fc"', self.source)
         self.assertIn('ADAPTIVE_TIMER_SHA256="ef0f7f79d4c8a5338d41ed4a6536f65855b1def4955b3075cfdb0f80e44e2ee4"', self.source)
         self.assertIn('fetch_verified_component "flash_memory_adaptive.py"', self.source)
