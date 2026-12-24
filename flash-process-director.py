@@ -325,6 +325,14 @@ def apply_rules_cycle(
 
     if state is None:
         state = {"version": VERSION, "rules_signature": signature, "threads": []}
+        # Persist the new rules baseline even when no matching process exists yet.
+        # This prevents repeated restore attempts and lets future threads join
+        # the same exact rule generation.
+        if not save_json(STATE_FILE, state):
+            return {
+                "applied": 0, "matched_threads": 0,
+                "message": "Could not save process rules baseline; no process values changed.",
+            }
     existing = state.get("threads", [])
     if not isinstance(existing, list):
         return {"applied": 0, "matched_threads": 0, "message": "Saved process-director state is invalid; no changes made."}
