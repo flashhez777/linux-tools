@@ -12,8 +12,8 @@ AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
 OLED_PITCH_BLACK_VERSION=3
 PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
-WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg"
-WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/elliot-mr-robot-oled-wallpaper.svg"
+WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg"
+WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/kali-modern-animated-oled-design/assets/flash-fallen-angelcore-wallpaper.svg"
 BACKUP_DIR="$STATE_DIR/original"
 MANIFEST="$STATE_DIR/manifest"
 GNOME_BACKUP="$STATE_DIR/gnome-color-scheme"
@@ -92,6 +92,7 @@ Commands:
   performance status      Show service and hardware-tuner status.
   performance restore     Stop the service and restore its managed system settings.
   restore                 Restore the original user theme/settings backup.
+  repair                  Restore the saved pre-FLASH UI, then safely re-apply Angelcore Mono.
   uninstall               Restore the theme and remove its CLI/autostart entry.
   status                  Show theme and performance service status.
 
@@ -148,20 +149,35 @@ target_files() {
   printf '%s\n' \
     '.gtkrc-2.0' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
+    '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.config/gtk-3.0/gtk.css' \
+    '.config/gtk-3.0/flash-angelcore-mono.css' \
+    '.config/gtk-4.0/flash-angelcore-mono.css' \
     '.config/gtk-3.0/settings.ini' \
     '.config/gtk-4.0/gtk.css' \
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
     '.local/share/gtksourceview-3.0/styles/flash-angelcore-mono.xml' \
     '.local/share/gtksourceview-4/styles/flash-angelcore-mono.xml' \
-    '.local/share/gtksourceview-5/styles/flash-angelcore-mono.xml' \
+    '.local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
+    '.local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
+    '.local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-angelcore-mono.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-angelcore-mono.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-angelcore-mono.xml' \
     '.config/kdeglobals' \
     '.config/plasma-org.kde.plasma.desktop-appletsrc' \
+    '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
     '.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors' \
+    '.themes/FLASH-Elliot-OLED/index.theme' \
+    '.themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css' \
+    '.themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css' \
+    '.themes/FLASH-Elliot-OLED/cinnamon/metadata.json' \
+    '.themes/FLASH-Elliot-OLED/cinnamon/cinnamon.css' \
+    '.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css' \
     '.themes/FLASH-Fallen-Angelcore-Mono/index.theme' \
     '.themes/FLASH-Fallen-Angelcore-Mono/gtk-3.0/gtk.css' \
     '.themes/FLASH-Fallen-Angelcore-Mono/gtk-4.0/gtk.css' \
@@ -1026,28 +1042,28 @@ gsettings_set_if_available() {
   fi
 }
 
-download_elliot_wallpaper() {
+download_angelcore_wallpaper() {
   local tmp
   install -d -m 0700 "$(dirname "$WALLPAPER_FILE")"
   if [[ -s "$WALLPAPER_FILE" ]] && grep -q '<svg' "$WALLPAPER_FILE" &&
      grep -q 'viewBox="0 0 3840 2160"' "$WALLPAPER_FILE" &&
-     grep -q 'data-flash-oled-version="3"' "$WALLPAPER_FILE"; then
+     grep -q 'data-flash-angelcore-version="1"' "$WALLPAPER_FILE"; then
     return 0
   fi
   command -v curl >/dev/null 2>&1 || {
-    warn "curl is unavailable; the Fallen Angelcore Mono wallpaper was not downloaded."
+    warn "curl is unavailable; the Fallen Angelcore wallpaper was not downloaded."
     return 1
   }
-  tmp="$(mktemp "${WALLPAPER_FILE}.XXXXXX")" || return 1
+  tmp="$(mktemp "\${WALLPAPER_FILE}.XXXXXX")" || return 1
   if curl -fsSL --retry 2 --connect-timeout 8 --max-time 45 "$WALLPAPER_URL" -o "$tmp" &&
-     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-oled-version="3"' "$tmp"; then
+     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-angelcore-version="1"' "$tmp"; then
     mv -f -- "$tmp" "$WALLPAPER_FILE"
     chmod 0644 "$WALLPAPER_FILE"
     info "Installed the FLASH Fallen Angelcore Mono 4K wallpaper."
     return 0
   fi
   rm -f -- "$tmp"
-  warn "The Fallen Angelcore Mono wallpaper download or SVG validation failed; the existing desktop background was left unchanged."
+  warn "The Angelcore wallpaper download or SVG validation failed; the existing desktop background was left unchanged."
   return 1
 }
 
@@ -1603,12 +1619,12 @@ apply_theme() {
   write_gtk2_theme
   write_xfce_terminal
   write_mousepad_colorscheme
-  download_elliot_wallpaper || true
+  download_angelcore_wallpaper || true
   apply_desktop_specific
   apply_motion_profile
 
-  info "FLASH Fallen Angelcore Mono applied: OLED surfaces, modern graphite controls, teal focus, blue technical accents and $MOTION_PROFILE motion."
-  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK, shell/panel surfaces, terminal/editor colors, animated controls and $MOTION_PROFILE motion where supported."
+  info "FLASH Fallen Angelcore Mono applied: obsidian surfaces, ash panels, pearl text, silver focus and $MOTION_PROFILE motion."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: scoped GTK styling, monochrome shell surfaces, terminal/editor colors and $MOTION_PROFILE motion where supported."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -1655,6 +1671,25 @@ restore_theme() {
   remove_autostart
   rm -rf -- "$STATE_DIR"
   info "Original user settings restored and automatic login apply disabled. Restart affected applications or log out and back in."
+}
+
+repair_theme() {
+  check_user
+  check_os
+  if [[ -f "$MANIFEST" ]]; then
+    # Extend older backups before restore so new FLASH-managed paths are removed
+    # only when they were absent at first use, and pre-existing files survive.
+    extend_file_backup_manifest
+    restore_theme
+  else
+    warn "No previous FLASH snapshot exists; the previous broken appearance cannot be reconstructed automatically."
+  fi
+  set_motion_profile
+  apply_theme
+  if [[ -x "$INSTALL_PATH" ]]; then
+    install_autostart
+  fi
+  info "Desktop repair completed: backed-up settings restored, then Fallen Angelcore Mono applied."
 }
 
 performance_status() {
@@ -1774,6 +1809,9 @@ main() {
       check_user
       (($# == 1)) || die "restore does not accept additional arguments."
       restore_theme ;;
+    repair)
+      (($# == 1)) || die "repair does not accept additional arguments."
+      repair_theme ;;
     uninstall)
       check_user
       (($# == 1)) || die "uninstall does not accept additional arguments."
