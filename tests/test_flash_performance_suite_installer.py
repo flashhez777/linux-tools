@@ -49,7 +49,7 @@ class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
     def test_adaptive_engine_identity_uses_a_stable_versioned_marker(self):
         marker = "# FLASH_PERFORMANCE_TUNER_ENGINE_V1"
         self.assertIn(marker, self.engine_source)
-        self.assertIn(f"grep -Fq '{marker}' \"$TMP/flash-performance-tuner.py\"", self.source)
+        self.assertIn(f"grep -Fq '{marker}' \"$engine\"", self.source)
         self.assertNotIn("grep -Fq 'FLASH Adaptive Performance Tuner'", self.source)
 
     def test_engine_download_bypasses_raw_file_caches(self):
