@@ -414,10 +414,12 @@ class ControlCenter(tk.Tk):
         # Navigation labels are presentation strings (for example
         # "Auto-Tune"), while Python method names use underscores.
         builder_name = "build_" + name.casefold().replace(" ", "_").replace("-", "_")
-        builder = getattr(self, builder_name, None)
+        # Resolve against the class itself, not Tk's dynamic Tcl attribute
+        # namespace. Only methods declared by this UI class are valid pages.
+        builder = getattr(type(self), builder_name, None)
         if not callable(builder):
             raise ValueError(f"Unknown control-center page: {name!r}")
-        builder()
+        builder(self)
 
     def detect_gpu(self) -> list[str]:
         """Discover all supported PCI display adapters without assuming a dGPU."""
