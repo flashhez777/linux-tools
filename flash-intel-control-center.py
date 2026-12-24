@@ -270,7 +270,7 @@ class ControlCenter(tk.Tk):
         try:
             if self._live_color_preview_active:
                 self.restore_color_preview()
-        except (OSError, RuntimeError, subprocess.SubprocessError, tk.TclError) as exc:
+        except Exception as exc:
             print(f"FLASH: could not fully restore the temporary color preview: {exc}", file=sys.stderr)
         finally:
             try:
