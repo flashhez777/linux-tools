@@ -4070,6 +4070,60 @@ class ControlCenter(tk.Tk):
                     color=TEXT if metrics else MUTED, wraplength=850,
                 ).pack(anchor="w", padx=16, pady=(0, 10))
 
+                pci_hardware = device.get("pci_hardware", {})
+                pci_link = pci_hardware.get("link", {})
+                pci_details: list[str] = []
+                current_link: list[str] = []
+                maximum_link: list[str] = []
+                if isinstance(pci_link.get("current_width"), int):
+                    current_link.append(f"x{pci_link['current_width']}")
+                if pci_link.get("current_speed"):
+                    current_link.append(str(pci_link["current_speed"]))
+                if isinstance(pci_link.get("maximum_width"), int):
+                    maximum_link.append(f"x{pci_link['maximum_width']}")
+                if pci_link.get("maximum_speed"):
+                    maximum_link.append(str(pci_link["maximum_speed"]))
+                if current_link or maximum_link:
+                    line = "PCIe link: " + (" @ ".join(current_link) if current_link else "current unknown")
+                    if maximum_link:
+                        line += " (maximum " + " @ ".join(maximum_link) + ")"
+                    pci_details.append(line)
+                if pci_hardware.get("revision") or pci_hardware.get("subsystem_vendor") or pci_hardware.get("subsystem_device"):
+                    identifiers = [
+                        str(pci_hardware.get("subsystem_vendor") or "????"),
+                        str(pci_hardware.get("subsystem_device") or "????"),
+                    ]
+                    pci_details.append(
+                        f"Revision {pci_hardware.get('revision') or 'unknown'} • subsystem "
+                        + ":".join(identifiers)
+                    )
+                numa_node = pci_hardware.get("numa_node")
+                if isinstance(numa_node, int) and numa_node >= 0:
+                    pci_details.append(f"NUMA node {numa_node}")
+                if pci_hardware.get("local_cpulist"):
+                    pci_details.append(f"local CPUs {pci_hardware['local_cpulist']}")
+                if pci_hardware.get("iommu_group") is not None:
+                    pci_details.append(f"IOMMU group {pci_hardware['iommu_group']}")
+                runtime_power = pci_hardware.get("runtime_power", {})
+                power_status = runtime_power.get("status")
+                power_policy = runtime_power.get("control")
+                if power_status or power_policy:
+                    state = str(power_status or "unknown")
+                    if power_policy:
+                        state += f" • policy {power_policy}"
+                    pci_details.append(f"Runtime PM {state}")
+                if pci_details:
+                    self.label(
+                        card, "  •  ".join(pci_details),
+                        color=MUTED, wraplength=850,
+                    ).pack(anchor="w", padx=16, pady=(0, 8))
+                    if current_link:
+                        self.label(
+                            card,
+                            "PCIe link speed may downshift while the GPU is idle; a lower current speed alone does not prove a fault.",
+                            color=MUTED, wraplength=850,
+                        ).pack(anchor="w", padx=16, pady=(0, 8))
+
                 controls = device.get("controls", {})
                 if vendor == "NVIDIA":
                     index_value = telemetry.get("index")
