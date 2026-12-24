@@ -140,8 +140,9 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn(r"printf 'ABSENT|%s\n'", self.source)
 
     def test_angelcore_wallpaper_is_a_reversible_user_file(self):
-        self.assertIn(".local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg", self.source)
+        self.assertIn(".local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg", self.source)
         self.assertIn("WALLPAPER_FILE", self.source)
+        self.assertIn("data-flash-windows11-canary", self.source)
         self.assertIn("restore_xfconf", self.source)
 
     def test_does_not_change_panel_geometry_or_plugin_layout(self):
@@ -306,11 +307,13 @@ else:
             self.assertTrue(font_setting.endswith(" 10"), font_setting)
             self.assertIn("custom-setting=keep-me", gtk_settings)
             terminal_config = (home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8")
-            self.assertIn("ColorBackground=#07080B", terminal_config)
+            self.assertIn("ColorBackground=#000000", terminal_config)
+            self.assertIn("ColorCursor=#60CDFF", terminal_config)
+            self.assertIn("ColorSelection=#003E68", terminal_config)
             self.assertIn("FontName=", terminal_config)
-            wallpaper = home / ".local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg"
+            wallpaper = home / ".local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg"
             self.assertTrue(wallpaper.is_file())
-            self.assertIn("FLASH Fallen Angelcore Mono", wallpaper.read_text(encoding="utf-8"))
+            self.assertIn('data-flash-windows11-canary="29728.1002"', wallpaper.read_text(encoding="utf-8"))
             xfconf_entries = xfconf_store.read_text(encoding="utf-8").splitlines()
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/color-background" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/font-name" in line for line in xfconf_entries))
@@ -340,13 +343,16 @@ else:
             self.assertTrue(mousepad_scheme.is_file())
             mousepad_xml = mousepad_scheme.read_text(encoding="utf-8")
             self.assertIn('id="flash-angelcore-mono"', mousepad_xml)
-            self.assertIn('<color name="black" value="#07080B"/>', mousepad_xml)
+            self.assertIn('<color name="black" value="#000000"/>', mousepad_xml)
+            self.assertIn('<color name="silver" value="#60CDFF"/>', mousepad_xml)
             self.assertIn('<style name="text" foreground="white" background="black"/>', mousepad_xml)
             parsed_scheme = ET.fromstring(mousepad_xml)
             self.assertEqual(parsed_scheme.attrib.get("id"), "flash-angelcore-mono")
             self.assertTrue((home / ".local/share/gtksourceview-3.0/styles/flash-angelcore-mono.xml").is_file())
             self.assertTrue((home / ".local/share/gtksourceview-5/styles/flash-angelcore-mono.xml").is_file())
-            self.assertIn("#DDE1E8", gtk_css)
+            self.assertIn("#60CDFF", gtk_css)
+            self.assertIn("#003E68", gtk_css)
+            self.assertIn("FLASH_WINDOWS11_CANARY_GTK3_BEGIN", gtk_css)
             self.assertNotIn("#60A5FA", gtk_css)
             self.assertIn("FLASH_ANGELCORE_GTK3_BEGIN", gtk_css)
             self.assertIn(original_css.strip(), gtk_css)
@@ -359,7 +365,7 @@ else:
             wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
             self.assertTrue(autostart.is_file())
             self.assertTrue(wrapper.is_file())
-            self.assertIn("FLASH Fallen Angelcore Mono", autostart.read_text(encoding="utf-8"))
+            self.assertIn("FLASH Windows 11 Canary OLED", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
 
             repaired = subprocess.run(["bash", str(SCRIPT), "repair"], env=env,
