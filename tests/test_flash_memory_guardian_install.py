@@ -122,6 +122,22 @@ class MemoryGuardianBundleResolverTests(unittest.TestCase):
         self.assertIn('python3 "$ADAPTIVE_APP" --restore', self.source)
         self.assertIn('rm -f -- "$UNIT" "$ADAPTIVE_UNIT" "$ADAPTIVE_TIMER"', self.source)
 
+    def test_adaptive_service_runs_as_root_with_scoped_vm_and_zram_sysfs_write_access(self):
+        unit = (ROOT / "systemd" / "flash-memory-adaptive.service").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("User=root", unit)
+        self.assertIn("Group=root", unit)
+        self.assertIn("ProtectKernelTunables=false", unit)
+        self.assertIn("ReadWritePaths=/proc/sys/vm /sys/block /var/lib/flash-memory-guardian", unit)
+        self.assertNotIn("CapabilityBoundingSet=", unit)
+
+    def test_installer_registers_only_new_zram_devices_for_root_autotuning(self):
+        self.assertIn("list_active_zram()", self.source)
+        self.assertIn("comm -13", self.source)
+        self.assertIn('--register-zram "${new_zram[0]}"', self.source)
+        self.assertIn("No newly created FLASH zram device", self.source)
+
     def test_installer_can_be_sourced_without_running_main(self):
         result = subprocess.run(
             [
