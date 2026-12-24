@@ -38,16 +38,19 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn('readonly CORE_MODULE="flash_kali_cache_cleaner_core.py"', self.installer)
         self.assertIn('fetch "$CLI_MODULE" "$temp_dir/$CLI_MODULE"', self.installer)
         self.assertIn('fetch "$CORE_MODULE" "$temp_dir/$CORE_MODULE"', self.installer)
+        self.assertIn('fetch "systemd/user/$SERVICE_NAME" "$temp_dir/$SERVICE_NAME"', self.installer)
+        self.assertNotIn('fetch "systemd/user/$TIMER_NAME"', self.installer)
         self.assertIn("FLASH_KALI_CACHE_CLEANER_CLI_V1", self.installer)
         self.assertIn("FLASH_KALI_CACHE_CLEANER_CORE_V1", self.installer)
         self.assertIn("python3 -m py_compile", self.installer)
         self.assertIn('install -m 0644 "$temp_dir/$CLI_MODULE" "$LIB_DIR/$CLI_MODULE"', self.installer)
         self.assertIn('install -m 0644 "$temp_dir/$CORE_MODULE" "$LIB_DIR/$CORE_MODULE"', self.installer)
         self.assertIn("systemctl --user daemon-reload", self.installer)
-        self.assertIn('systemctl --user enable --now "$TIMER_NAME"', self.installer)
+        self.assertIn('systemctl --user enable --now "$SERVICE_NAME"', self.installer)
+        self.assertIn('systemctl --user disable --now "$TIMER_NAME"', self.installer)
 
     def test_systemd_service_runs_python_cli_without_privilege_escalation_or_apt(self):
-        self.assertIn("/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick", self.service)
+        self.assertIn("/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick --watch --watch-interval 1 --watch-cooldown 300", self.service)
         self.assertIn("NoNewPrivileges=yes", self.service)
         self.assertNotIn("sudo", self.service)
         self.assertNotIn("apt-get", self.service)
@@ -71,12 +74,14 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("?build=$build_nonce", self.installer)
         self.assertNotIn("build=20261224-storage-sense1", self.installer)
 
-    def test_timer_is_daily_persistent_and_jittered(self):
-        self.assertIn("OnCalendar=*-*-* 04:15:00", self.timer)
-        self.assertIn("Persistent=true", self.timer)
-        self.assertIn("RandomizedDelaySec=30m", self.timer)
-        self.assertIn("AccuracySec=1m", self.timer)
-        self.assertIn("Unit=flash-kali-cache-cleaner.service", self.timer)
+    def test_service_is_a_persistent_continuous_user_service_not_a_timer(self):
+        self.assertFalse(TIMER.exists(), "daily timer must be removed from the repository")
+        self.assertIn("Type=simple", self.service)
+        self.assertIn("Restart=always", self.service)
+        self.assertIn("RestartSec=5s", self.service)
+        self.assertIn("WantedBy=default.target", self.service)
+        self.assertIn("--watch-interval 1", self.service)
+        self.assertIn("loginctl enable-linger", self.installer)
 
     def test_service_installer_removes_legacy_gui_and_shortcuts_without_deleting_user_files(self):
         self.assertIn("remove_legacy_gui()", self.installer)
@@ -108,6 +113,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
 
     def test_uninstaller_removes_only_managed_timer_cli_and_python_module(self):
         self.assertIn("--uninstall", self.installer)
+        self.assertIn('systemctl --user disable --now "$SERVICE_NAME"', self.installer)
+        self.assertIn('systemctl --user disable --now "$TIMER_NAME"', self.installer)
         self.assertIn('"$UNIT_DIR/$TIMER_NAME"', self.installer)
         self.assertIn('"$UNIT_DIR/$SERVICE_NAME"', self.installer)
         self.assertIn('"$LIB_DIR/$CLI_MODULE"', self.installer)
@@ -126,8 +133,9 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
             "curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash",
             readme,
         )
-        self.assertIn("systemctl --user status flash-kali-cache-cleaner.timer", readme)
-        self.assertIn("daily", readme.lower())
+        self.assertIn("systemctl --user status flash-kali-cache-cleaner.service", readme)
+        self.assertIn("every second", readme.lower())
+        self.assertNotIn("daily at 04:15", readme.lower())
         self.assertIn("--storage-sense", readme)
         self.assertIn("service-only", readme.lower())
         self.assertNotIn("flash-kali-cache-cleaner-ui.py", readme)
@@ -143,8 +151,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertNotIn("sudo", self.service)
         self.assertNotIn("apt-get", self.service)
 
-    def test_installer_documents_daily_low_space_cleanup(self):
-        self.assertIn("OnCalendar=*-*-* 04:15:00", self.timer)
+    def test_installer_documents_continuous_low_space_cleanup(self):
+        self.assertIn("every second", self.installer.lower())
         self.assertIn("Storage Sense", self.installer)
         self.assertIn("low-space", self.installer)
 
