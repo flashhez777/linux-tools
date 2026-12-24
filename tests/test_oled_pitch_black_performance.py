@@ -55,6 +55,9 @@ class Windows10LightOLEDPerformanceTests(unittest.TestCase):
         gtk3_css = source[gtk3_start:gtk4_start]
         self.assertIn("border-radius: 0;", gtk3_css)
         self.assertIn("accent_color #0078D7", source)
+        self.assertIn("button.suggested-action", source)
+        self.assertIn("color: #FFFFFF;", source)
+        self.assertIn("switch:checked", source)
         # Legacy profile filenames remain only in the backup/restore target
         # list so upgrades can remove or restore old user-owned assets safely.
 
