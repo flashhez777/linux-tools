@@ -111,9 +111,10 @@ class BoreRestoreTests(unittest.TestCase):
             root = Path(temporary) / "sysctl"
             root.mkdir()
             (root / "sched_bore").write_text("0\n", encoding="utf-8")
+            (root / "sched_burst_smoothness").write_text("0\n", encoding="utf-8")
             state = Path(temporary) / "state.json"
-            MODULE.apply_bore_values({"sched_bore": 1}, sysctl_root=root, state_file=state)
-            (root / "sched_bore").write_text("0\n", encoding="utf-8")
+            MODULE.apply_bore_values({"sched_burst_smoothness": 2}, sysctl_root=root, state_file=state)
+            (root / "sched_burst_smoothness").write_text("1\n", encoding="utf-8")
             result = MODULE.restore_bore_values(sysctl_root=root, state_file=state)
         self.assertEqual(result["conflicts"], 1)
         self.assertEqual(result["restored"], 0)
