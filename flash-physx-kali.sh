@@ -272,10 +272,16 @@ package_available() {
     [[ -n "$candidate" && "$candidate" != "(none)" ]]
 }
 
+package_installed() {
+    local status
+    status="$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null)" || return 1
+    [[ "$status" == "installed" ]]
+}
+
 apt_update_with_lock_retry() {
     local timeout="${1:-$APT_LOCK_TIMEOUT}"
     local retry_interval="${2:-$APT_UPDATE_RETRY_INTERVAL}"
-    local output_file start elapsed status wait_seconds remaining lock_owner
+    local output_file start elapsed status wait_seconds remaining lock_owner owner_pid last_report=-30
 
     [[ "$timeout" =~ ^[1-9][0-9]*$ ]] ||
         fail "APT update lock timeout must be a positive integer."
@@ -306,43 +312,62 @@ apt_update_with_lock_retry() {
         fi
 
         elapsed=$((SECONDS - start))
+        lock_owner="$(grep -m1 -Eo 'held by process [0-9]+ \([^)]*\)' "$output_file" || true)"
         if (( elapsed >= timeout )); then
+            if [[ -n "$lock_owner" ]]; then
+                owner_pid="${lock_owner#held by process }"
+                owner_pid="${owner_pid%% *}"
+                if [[ "$owner_pid" =~ ^[0-9]+$ ]]; then
+                    warn "APT lock owner process snapshot (PID $owner_pid):"
+                    ps -p "$owner_pid" -o pid=,ppid=,stat=,etime=,pcpu=,pmem=,args= >&2 ||
+                        warn "Could not read PID $owner_pid; it may have exited or changed."
+                fi
+            fi
             cat -- "$output_file" >&2
             rm -f -- "$output_file"
-            fail "APT lists lock remained busy for ${timeout}s. Let the active apt/packagekit process finish, then rerun; no lock files were removed."
+            fail "APT lists lock remained busy for ${timeout}s. Inspect the reported owner process; do not delete APT lock files or terminate it without confirming what it is doing."
         fi
 
         remaining=$((timeout - elapsed))
         wait_seconds="$retry_interval"
         (( wait_seconds > remaining )) && wait_seconds="$remaining"
-        lock_owner="$(grep -m1 -Eo 'held by process [0-9]+ \([^)]*\)' "$output_file" || true)"
-        warn "APT lists lock is busy${lock_owner:+ (${lock_owner})}; retrying in ${wait_seconds}s (${elapsed}/${timeout}s elapsed)."
+        if (( elapsed - last_report >= 30 )); then
+            warn "APT lists lock is busy${lock_owner:+ (${lock_owner})}; retrying in ${wait_seconds}s (${elapsed}/${timeout}s elapsed)."
+            last_report="$elapsed"
+        fi
         sleep "$wait_seconds"
     done
 }
-
 install_dependencies() {
     local required=(build-essential cmake git curl python3 ca-certificates pciutils)
     [[ "$(uname -m)" == "x86_64" ]] && required+=(clang)
     local missing=() package
 
+    for package in "${required[@]}"; do
+        package_installed "$package" || missing+=("$package")
+    done
+
+    if ((${#missing[@]} == 0)); then
+        log "All required build dependencies are already installed; skipping APT metadata refresh."
+        return 0
+    fi
+
+    log "Missing build dependencies: ${missing[*]}"
     log "Refreshing APT metadata; no system upgrade will be run..."
     apt_update_with_lock_retry ||
         fail "apt-get update failed. Check Kali repositories/network."
 
-    for package in "${required[@]}"; do
+    for package in "${missing[@]}"; do
         package_available "$package" || fail "Required APT package '$package' is unavailable. Check Kali repositories."
-        missing+=("$package")
     done
 
-    log "Installing PhysX build dependencies..."
+    log "Installing missing PhysX build dependencies..."
     log "APT will wait up to $APT_LOCK_TIMEOUT seconds for dpkg. Never delete dpkg lock files."
     if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get \
         -o "DPkg::Lock::Timeout=$APT_LOCK_TIMEOUT" install -y --no-install-recommends "${missing[@]}"; then
         fail "APT dependency installation failed. Let any active package manager finish, then rerun."
     fi
 }
-
 calculate_jobs() {
     local cpus memory_gib
     cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '1')"
