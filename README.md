@@ -65,6 +65,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-intel-control-center.py</code> | Cross-vendor GPU Control plus Graphics profiles, per-monitor Display/Color, MPV Video, GPU Memory, Performance, System and Support pages | Available |
 | <code>flash_gpu_control_backend.py</code> | NVIDIA/AMD/Intel PCI detection, vendor telemetry, and capability-gated PowerMizer, NVIDIA power-limit, AMD DPM and hwmon power-cap interfaces | Available |
 | <code>flash_intel_kernel_backend.py</code> | Intel DRM telemetry, guarded Xe frequency/backlight writes, bounded AMD DPM/power-cap writes, and sanitized root-authorized read-only OS/hardware inventory | Available |
+| <code>flash_fan_control_backend.py</code> | Read-only inventory of laptop/desktop hwmon fan RPM, alarms, and exposed PWM channels; reports standard fancontrol tooling without overriding OEM curves | Available |
 | <code>flash_intel_display_backend.py</code> | EDID decoding, kernel connector inventory, allowlisted connector-property validation, ICC file validation and colord display-profile mapping | Available |
 | <code>flash_intel_memory_backend.py</code> | Read-only GPU VRAM/GTT accounting, explicit Graphics Stolen Memory ranges and DedicatedSegmentSize explanation | Available |
 | <code>flash_intel_gaming_backend.py</code> | Per-game Mesa/MangoHud profiles, Gamescope FSR/NIS wrappers and clearly marked native DLSS/FSR/XeSS preferences | Available |
