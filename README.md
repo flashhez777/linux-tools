@@ -1553,6 +1553,16 @@ Use the serial shown by `adb devices -l`; `YOUR_ADB_SERIAL` is a placeholder. Th
 **Safety scope:** no root, Shizuku, Termux, app installs, package changes, bootloader unlock, private overlays, or system-file edits. The script requires one unambiguous authorized ADB device, checks the CUBOT/NOTE 9 identity and Android API 30 before applying, saves original settings first, verifies each change, and rolls settings back if an apply operation fails. It does not change CPU/GPU settings, refresh rate, brightness, resolution, fonts, launcher layout, fingerprint animation, or app-specific themes.
 
 
+### FLASH Network Adapter Tuner
+
+Install and automatically configure physical Ethernet/Wi-Fi adapters on Kali:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-network-tuner.sh | sudo bash
+```
+
+The installer places the executable at `/usr/local/sbin/flash-network-tuner`, installs required tools, applies the gaming profile, and enables a systemd reconciliation timer. Profiles include balanced, gaming, low-latency, throughput, streaming, server, power-efficient and Wi-Fi save. See [the tuner guide](docs/FLASH-NETWORK-ADAPTER-TUNER.md).
+
 ### FLASH Windows Gaming control center
 
 Launch the installed graphical control center with `flash-windows-gaming-kali-ui`. Its Home page starts before hardware probes finish; **Compatibility** audits the local runtime and graphics stack, while **Performance** reports read-only CPU, memory, GPU and load telemetry. Startup errors are logged to `~/.local/state/flash-windows-gaming-kali/ui-startup.log` (or the configured `XDG_STATE_HOME`). See [the full gaming guide](docs/FLASH-WINDOWS-GAMING-KALI.md).

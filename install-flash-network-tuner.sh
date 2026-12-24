@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
-readonly BUNDLE_SHA256="7990a0a806bb730c3326cb8f4b747c2f0243a1bda2ec92ed38faaaaf6c9ee222"
+readonly BUNDLE_SHA256="9a26b52c83ad1a16981c443168ed76f3e53c946fba8a648c81f89d171702fef3"
 readonly BUNDLE_PATH="assets/flash-network-adapter-tuner.tar.xz"
 TMP_DIR=""
 
