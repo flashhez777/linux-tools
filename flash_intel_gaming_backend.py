@@ -342,6 +342,47 @@ def _mangohud_config(profile: Mapping[str, Any]) -> str:
     return ",".join(parts)
 
 
+def _is_vkbasalt_manifest(path: Path) -> bool:
+    """Return true only for the vkBasalt post-processing Vulkan layer manifest."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    layer = document.get("layer") if isinstance(document, dict) else None
+    return (
+        isinstance(layer, dict)
+        and layer.get("name") == "VK_LAYER_VKBASALT_post_processing"
+    )
+
+
+def find_vkbasalt_layer_manifest(
+    search_paths: list[Path | str] | None = None,
+) -> Path | None:
+    """Find a genuine vkBasalt layer manifest in loader and standard data paths."""
+    if search_paths is None:
+        search_paths = [
+            Path(item) for item in os.environ.get("VK_LAYER_PATH", "").split(os.pathsep)
+            if item
+        ]
+        data_home = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share")))
+        search_paths.extend([
+            data_home / "vulkan" / "implicit_layer.d",
+            data_home / "vulkan" / "explicit_layer.d",
+            Path("/usr/share/vulkan/implicit_layer.d"),
+            Path("/usr/share/vulkan/explicit_layer.d"),
+            Path("/usr/local/share/vulkan/implicit_layer.d"),
+            Path("/usr/local/share/vulkan/explicit_layer.d"),
+        ])
+    filenames = ("vkBasalt.json", "VkBasalt.json", "vkbasalt.json")
+    for directory in search_paths:
+        root = Path(directory).expanduser()
+        for filename in filenames:
+            candidate = root / filename
+            if _is_vkbasalt_manifest(candidate):
+                return candidate
+    return None
+
+
 def serialize_vkbasalt_config(profile: Mapping[str, Any]) -> str:
     """Serialize a minimal vkBasalt config from allowlisted per-game effects."""
     if not isinstance(profile, Mapping):
@@ -401,6 +442,7 @@ def build_launch_spec(
     output_resolution: tuple[int, int] | None = None,
     gamemoderun_path: str | None = None,
     vkbasalt_config_path: str | None = None,
+    vkbasalt_manifest_path: str | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """Build a safe argv/environment pair; no shell command is ever evaluated."""
     clean = validate_profile(
@@ -455,6 +497,15 @@ def build_launch_spec(
         env["MESA_VK_WSI_PRESENT_MODE"] = clean["vulkan_present_mode"]
 
     if clean["vkbasalt"]:
+        manifest = (
+            Path(vkbasalt_manifest_path).expanduser()
+            if vkbasalt_manifest_path else find_vkbasalt_layer_manifest()
+        )
+        if manifest is None or not _is_vkbasalt_manifest(manifest):
+            raise FileNotFoundError(
+                "The vkBasalt Vulkan layer is not installed or its manifest was not found. "
+                "Install the vkbasalt package, then retry."
+            )
         if not vkbasalt_config_path:
             raise FileNotFoundError(
                 "vkBasalt is enabled but no generated config path was supplied."
