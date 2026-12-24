@@ -123,8 +123,7 @@ class GovernorSnapshotTests(unittest.TestCase):
             os.chmod(rules_file, 0o600)
             with (
                 patch.object(MODULE, "process_rules_path", return_value=rules_file),
-                patch.object(MODULE, "os", wraps=os),
-                patch.object(MODULE.os, "getuid", return_value=current_uid),
+                patch.object(os, "getuid", return_value=current_uid),
             ):
                 snapshot = MODULE.collect_process_governor_snapshot(proc_root)
         self.assertEqual([item["pid"] for item in snapshot["processes"]], [101])
