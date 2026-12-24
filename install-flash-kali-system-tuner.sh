@@ -13,6 +13,9 @@ COMMAND_PATH="$BIN_DIR/flash-kali-system-tuner"
 STATE_DIR="$STATE_BASE/flash-kali-system-tuner"
 CPU_SERVICE_MARKER="$STATE_DIR/cpu-service-installed-by-flash"
 SYSTEM_SERVICE="flash-performance-tuner.service"
+USER_UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+DWM_USER_SERVICE="$USER_UNIT_DIR/flash-kali-dwm-tuner.service"
+DWM_USER_SERVICE_MARKER="# FLASH_KALI_DWM_TUNER_SERVICE_V1"
 
 NO_CPU_SERVICE=0
 NO_PICOM=0
@@ -114,26 +117,15 @@ install_dwm_dependencies() {
         return 0
     fi
 
-    command -v pgrep >/dev/null 2>&1 || {
-        log "pgrep is unavailable; DWM auto-detection skipped."
-        return 0
-    }
-    if ! pgrep -x dwm >/dev/null 2>&1; then
-        log "Suckless DWM is not running; Picom packages are not needed for this session."
-        return 0
-    fi
-
     local missing=()
     local package
-    local missing_count=0
-    for package in picom mesa-utils wmctrl; do
+    for package in picom mesa-utils wmctrl procps; do
         if ! is_package_installed "$package"; then
             missing+=("$package")
-            missing_count=$((missing_count + 1))
         fi
     done
-    if (( missing_count == 0 )); then
-        log "DWM utilities are already installed."
+    if ((${#missing[@]} == 0)); then
+        log "DWM and process-detection utilities are already installed."
         return 0
     fi
 
@@ -155,7 +147,93 @@ install_dwm_dependencies() {
         return 0
     fi
 }
+install_dwm_user_service() {
+    if (( NO_PICOM )); then
+        log "Automatic DWM/Picom user service skipped by --no-picom."
+        return 0
+    fi
+    [[ -d "$USER_UNIT_DIR" || ! -L "$USER_UNIT_DIR" ]] || fail "User systemd unit directory is a symbolic link."
+    install -d -m 0755 "$USER_UNIT_DIR"
+    if [[ -L "$DWM_USER_SERVICE" ]]; then
+        warn "DWM user service path is a symbolic link; preserving it and skipping service installation."
+        return 0
+    fi
+    if [[ -e "$DWM_USER_SERVICE" ]] && ! grep -Fqx "$DWM_USER_SERVICE_MARKER" "$DWM_USER_SERVICE"; then
+        warn "A custom flash-kali-dwm-tuner.service exists without the FLASH marker; it was preserved."
+        return 0
+    fi
 
+    cat > "$TMP_DIR/flash-kali-dwm-tuner.service" <<'UNIT'
+# FLASH_KALI_DWM_TUNER_SERVICE_V1
+[Unit]
+Description=FLASH automatic DWM session and Picom tuner
+Documentation=https://github.com/flashhez777/linux-tools
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/flash-kali-system-tuner daemon --interval 10
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=default.target
+UNIT
+    grep -Fqx "$DWM_USER_SERVICE_MARKER" "$TMP_DIR/flash-kali-dwm-tuner.service" || fail "DWM user service identity check failed."
+    install -m 0644 "$TMP_DIR/flash-kali-dwm-tuner.service" "$DWM_USER_SERVICE.new"
+    mv -f -- "$DWM_USER_SERVICE.new" "$DWM_USER_SERVICE"
+    log "Installed automatic DWM user service: $DWM_USER_SERVICE"
+
+    if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
+        warn "systemd user manager is not available now. The unit is installed; enable it after login with: systemctl --user enable --now flash-kali-dwm-tuner.service"
+        return 0
+    fi
+    local import_vars=()
+    local name
+    for name in DISPLAY XAUTHORITY XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS XDG_SESSION_TYPE; do
+        [[ -n "${!name:-}" ]] && import_vars+=("$name")
+    done
+    if ((${#import_vars[@]})); then
+        systemctl --user import-environment "${import_vars[@]}" >/dev/null 2>&1 || true
+    fi
+    systemctl --user daemon-reload
+    if systemctl --user enable --now flash-kali-dwm-tuner.service; then
+        if systemctl --user is-active --quiet flash-kali-dwm-tuner.service; then
+            log "Automatic DWM session service is enabled and running."
+        else
+            warn "DWM service was enabled but is not active. Inspect: journalctl --user -u flash-kali-dwm-tuner.service -n 80 --no-pager"
+        fi
+    else
+        warn "Could not enable the DWM user service. Inspect systemd --user availability and retry."
+    fi
+}
+
+disable_dwm_user_service() {
+    if [[ -f "$DWM_USER_SERVICE" ]] && ! grep -Fqx "$DWM_USER_SERVICE_MARKER" "$DWM_USER_SERVICE"; then
+        warn "The DWM user service is not FLASH-owned; leaving it untouched."
+        return 0
+    fi
+    if [[ -f "$DWM_USER_SERVICE" ]]; then
+        if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+            systemctl --user disable --now flash-kali-dwm-tuner.service >/dev/null 2>&1 || warn "Could not stop the DWM user service cleanly."
+        fi
+        rm -f -- "$DWM_USER_SERVICE"
+        if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+            systemctl --user daemon-reload >/dev/null 2>&1 || true
+        fi
+        log "Removed FLASH automatic DWM user service."
+    fi
+}
 install_app() {
     TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-kali-system-tuner.XXXXXX")"
     log "Downloading FLASH Kali System Tuner and its CPU tuning dependency..."
@@ -217,7 +295,11 @@ install_app() {
     if (( NO_CPU_SERVICE )); then
         log "CPU service installation skipped by request. CPU tuner remains available from the CLI."
     elif service_unit_exists; then
-        log "Existing $SYSTEM_SERVICE detected; it was left unchanged."
+        command -v systemctl >/dev/null 2>&1 || fail "systemctl is required to activate the existing CPU service."
+        command -v sudo >/dev/null 2>&1 || fail "sudo is required to activate the existing CPU service."
+        sudo -v || fail "Administrator authorization is required to activate the CPU service."
+        sudo systemctl enable --now "$SYSTEM_SERVICE" || fail "Could not enable/start the existing FLASH CPU service."
+        log "Existing $SYSTEM_SERVICE was enabled and started."
     else
         command -v systemctl >/dev/null 2>&1 || fail "systemctl is required to install the automatic CPU service."
         command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the automatic CPU service."
@@ -232,12 +314,9 @@ install_app() {
 
     install_dwm_dependencies
 
-    if command -v pgrep >/dev/null 2>&1 && pgrep -x dwm >/dev/null 2>&1; then
-        log "DWM detected; creating the FLASH picom profile and starting it only if no compositor is active."
-        "$COMMAND_PATH" dwm --backend auto --start || warn "DWM profile could not be activated; use '$COMMAND_PATH dwm' to inspect."
-    else
-        log "DWM is not active; no window-manager or compositor configuration was changed."
-    fi
+    install_dwm_user_service
+
+    log "The DWM user service monitors future/current DWM sessions and applies the FLASH Picom profile automatically."
 
     log "Installation completed."
     printf '\nCommands:\n'
@@ -255,6 +334,7 @@ uninstall_app() {
         log "FLASH Kali System Tuner is not installed in $APP_DIR."
         return 0
     }
+    disable_dwm_user_service
     if [[ -x "$COMMAND_PATH" ]]; then
         "$COMMAND_PATH" restore || warn "Some user-level FLASH settings could not be restored."
     fi
