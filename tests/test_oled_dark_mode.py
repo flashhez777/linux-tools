@@ -234,7 +234,7 @@ args = sys.argv[1:]
 if "-o" not in args:
     sys.exit(2)
 target = Path(args[args.index("-o") + 1])
-target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-angelcore-version="1"><title>FLASH Fallen Angelcore Mono</title></svg>', encoding="utf-8")
+target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-angelcore-version="1" data-flash-windows11-canary="29728.1002"><title>FLASH Windows 11 Canary OLED</title></svg>', encoding="utf-8")
 """, encoding="utf-8")
             fake_curl.chmod(0o755)
             fake_gsettings = fake_bin / "gsettings"
