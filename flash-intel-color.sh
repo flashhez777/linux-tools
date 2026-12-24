@@ -71,7 +71,7 @@ die() { error "$*"; exit 1; }
 
 launch_failure() {
   local message="$1"
-  local state_dir="\${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
+  local state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
   local log_file="$state_dir/startup.log"
   error "$message"
   if mkdir -p -- "$state_dir" 2>/dev/null && [[ ! -L "$log_file" ]]; then
