@@ -132,6 +132,14 @@ The viewer does **not** implement arbitrary MSR writes, PCI configuration writes
 
 If pkexec has no desktop authentication agent, the privileged features may be unavailable in that desktop session. The basic /proc, /sys, PCI and sensor pages can still work without administrator access.
 
+## FLASH Linux hardware-access compatibility driver
+
+Version 0.7 adds an optional original x86-64 kernel module, `flash_vain_ro.ko`, built through DKMS when matching kernel headers are available. It exposes a fixed read-only per-CPU APERF/MPERF snapshot, plus Intel thermal-status values where applicable, through `/dev/flash-vain-ro`. Access requires `CAP_SYS_RAWIO`; the device has no write, ioctl or mmap operation and accepts no caller-supplied MSR address.
+
+The installer configures DKMS auto-install for future kernels and creates `/etc/modules-load.d/flash-vain-ro.conf` only after a successful build, load and device-node check. If headers or a trusted module signature are missing, the optional module is skipped and the in-tree MSR/SPD and other Linux interfaces remain active. Secure Boot and module-signature enforcement are never weakened.
+
+The clean-room compatibility layer is described in [FLASH Linux Hardware Access Compatibility](FLASH-LINUX-HARDWARE-ACCESS.md). It maps safe functionality to Linux APIs: CPU counters through the fixed driver, PCI identity through sysfs, and sensors through hwmon/thermal/powercap/IIO. Generic I/O-port access, physical-memory mapping, PCI config writes and MSR writes are deliberately not exposed. No WinRing0, InpOutx or WinIO source code is copied.
+
 ## Tests
 
 From the repository root:
@@ -146,9 +154,12 @@ The parser tests use synthetic CPU, SMBIOS and memory examples; they do not clai
 - flash_vain_viewer_core.py — CPU/SMBIOS/SPD parsing and formatting
 - flash_vain_viewer_advanced.py — HWiNFO/GPU-Z/CPU-Z-style extended read-only inventory
 - flash_vain_viewer_root.py — fixed-action privileged helper
+- flash_vain_hardware_access.py — clean-room Linux hardware access compatibility API
+- drivers/flash-vain-ro/ — original fixed-allowlist read-only DKMS kernel module
 - install-flash-vain-viewer.sh — Kali/Debian installer
 - tests/test_flash_vain_viewer.py — parser regression tests
 - tests/test_flash_vain_viewer_advanced.py — extended sensor/GPU/storage/access regression tests
+- tests/test_flash_vain_kernel_driver.py — kernel driver build/permission/allow-list contract tests
 
 
 ## Extended kernel hardware inventory (v0.4)
