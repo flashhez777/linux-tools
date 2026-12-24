@@ -397,5 +397,55 @@ class GameThreadAnalysisTests(unittest.TestCase):
 
 
 
+
+    def test_apply_refuses_to_replace_corrupt_hardware_recovery_journal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "sys"
+            root.mkdir()
+            state = Path(temporary) / "state.json"
+            state.write_text("{ broken json", encoding="utf-8")
+            with patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE, "active_external_power_managers", return_value=[]), \
+                 patch.object(MODULE, "discover_network_eee", return_value=[]):
+                result = MODULE.apply_kali_hardware_profile("gaming", root, state)
+            self.assertIn("invalid recovery journal", result["error"].lower())
+            self.assertEqual(state.read_text(encoding="utf-8"), "{ broken json")
+
+    def test_restore_refuses_symlinked_hardware_recovery_journal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "sys"
+            root.mkdir()
+            target = Path(temporary) / "external-state.json"
+            target.write_text('{"controls":{}}', encoding="utf-8")
+            state = Path(temporary) / "state.json"
+            state.symlink_to(target)
+            with patch.object(MODULE.os, "geteuid", return_value=0):
+                result = MODULE.restore_kali_hardware_profile(root, state)
+            self.assertTrue(result["conflicts"])
+            self.assertTrue(state.is_symlink())
+            self.assertTrue(target.exists())
+
+    def test_game_inspect_cli_is_read_only_and_returns_json(self):
+        from io import StringIO
+        report = {"pid": 42, "thread_count": 1, "read_only": True}
+        output = StringIO()
+        with patch.object(MODULE, "analyze_game_threads", return_value=report), \
+             patch("sys.stdout", output):
+            result = MODULE.main(["game", "inspect", "--pid", "42"])
+        self.assertEqual(result, 0)
+        self.assertIn('"read_only": true', output.getvalue())
+
+    def test_hardware_cli_plan_is_read_only_and_returns_json(self):
+        from io import StringIO
+        report = {"profile": "gaming", "targets": [], "read_only": True}
+        output = StringIO()
+        with patch.object(MODULE, "build_kali_hardware_plan", return_value=report), \
+             patch("sys.stdout", output):
+            result = MODULE.main(["hardware", "plan", "--profile", "gaming"])
+        self.assertEqual(result, 0)
+        self.assertIn('"read_only": true', output.getvalue())
+
+
+
 if __name__ == "__main__":
     unittest.main()
