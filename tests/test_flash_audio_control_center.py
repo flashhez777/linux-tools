@@ -153,8 +153,11 @@ class FlashAudioControlCenterTests(unittest.TestCase):
                     self.assertIn("limiter" + suffix, output)
 
     def test_dynamic_intensity_changes_compressor_and_rejects_non_finite_values(self):
+        zero = MODULE.build_preset("dynamic", 8, 0)["output"]["compressor#0"]
         low = MODULE.build_preset("dynamic", 8, 10)["output"]["compressor#0"]
         high = MODULE.build_preset("dynamic", 8, 95)["output"]["compressor#0"]
+        self.assertEqual(zero["ratio"], 1.0)
+        self.assertEqual(zero["makeup"], 0.0)
         self.assertGreater(high["ratio"], low["ratio"])
         self.assertLess(high["threshold"], low["threshold"])
         with self.assertRaises(ValueError):
