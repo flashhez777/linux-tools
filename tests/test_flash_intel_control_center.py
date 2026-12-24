@@ -28,7 +28,7 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("flash-intel-control-center.py", self.launcher)
         self.assertIn("python3 -m", self.launcher)
         self.assertIn("flash_intel_kernel_backend.py", self.launcher)
-        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"', self.launcher)
+        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"', self.launcher)
         self.assertIn("COLOR_PIPELINE_REPO_URL", self.launcher)
         self.assertIn("CTM_SOURCE_REPO_URL", self.launcher)
         self.assertIn('cc -O2 -Wall -Wextra -Wpedantic', self.launcher)
