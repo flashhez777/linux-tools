@@ -73,6 +73,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
 | <code>flash-performance-tuner.py</code> | Adaptive CPUFreq governor/EPP tuning, thermal safeguards, RAM-aware thread limits, and GPU VRAM telemetry | Available |
 | <code>flash-kali-system-tuner.py</code> | Kali system diagnostics and safe orchestration of the adaptive CPU/swap tuner, optional SSD trim, and isolated DWM/Picom profile | Available |
+| <code>install-flash-kali-system-tuner.sh</code> | One-command curl installer for the Kali system tuner, optional CPU service, and DWM/Picom dependencies | Available |
+| <code>tests/test_flash_kali_system_tuner_install.py</code> | Installer validation, ownership, DWM gating, and safe-uninstall contract tests | Available |
 | <code>tests/test_flash_kali_system_tuner.py</code> | DWM detection, Picom profile preservation, compositor conflict protection, and backend selection tests | Available |
 | <code>flash-performance-tuner-install.sh</code> | Installs, enables, and removes the adaptive performance systemd service | Available |
 | <code>flash-performance-suite-install.sh</code> | Hardware-aware unified installer for FLASH CPU/swap tuning, Intel Control Center and supported ThinkPad/TLP power features | Available |
@@ -716,6 +718,31 @@ tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashh
 For systems with temperature or VRAM telemetry unavailable, those fields are reported as unavailable; the service will not invent readings or attempt unsupported hardware controls.
 
 ---
+
+### One-command automatic installation
+
+Install the FLASH Kali System & DWM Tuner directly from GitHub. Run this as your normal desktop user, without prefixing the command with <code>sudo</code>:
+
+~~~~bash
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash
+~~~~
+
+The installer downloads the system tuner and CPU tuning engine, validates Python compilation and component identity, installs the command at <code>~/.local/bin/flash-kali-system-tuner</code>, and enables the existing FLASH CPU performance service when one is not already installed. It preserves any pre-existing CPU tuning service. If suckless DWM is currently running, it checks for Picom, Mesa utilities and wmctrl, installs missing packages through APT, then creates the separate FLASH Picom profile. Picom is started only if no known compositor is already running.
+
+Options:
+
+~~~~bash
+# Install the CLI without creating/enabling the CPU background service
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash -s -- --no-cpu-service
+
+# Skip optional Picom packages and DWM compositor activation
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash -s -- --no-picom
+
+# Uninstall the CLI and only a CPU service originally installed by this installer
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash -s -- --uninstall
+~~~~
+
+APT and system service installation may request your administrator password through <code>sudo</code>. The installer itself must remain unprivileged. It does not remove packages, disable existing power managers, replace another compositor, or overwrite user DWM configuration.
 
 ## FLASH Kali System & DWM Tuner
 

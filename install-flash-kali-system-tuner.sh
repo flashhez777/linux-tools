@@ -1,0 +1,294 @@
+#!/usr/bin/env bash
+# FLASH_KALI_SYSTEM_TUNER_INSTALLER_V1
+set -Eeuo pipefail
+
+RAW_BASE="https://rawg.githubusercontent.com/flashhez777/linux-tools/main"
+APP_BASE="$HOME/.local/share"
+BIN_DIR="$HOME/.local/bin"
+STATE_BASE="$HOME/.local/state"
+if [[ -v XDG_DATA_HOME && -n "$XDG_DATA_HOME" ]]; then APP_BASE="$XDG_DATA_HOME"; fi
+if [[ -v XDG_STATE_HOME && -n "$XDG_STATE_HOME" ]]; then STATE_BASE="$XDG_STATE_HOME"; fi
+APP_DIR="$APP_BASE/flash-kali-system-tuner"
+COMMAND_PATH="$BIN_DIR/flash-kali-system-tuner"
+STATE_DIR="$STATE_BASE/flash-kali-system-tuner"
+CPU_SERVICE_MARKER="$STATE_DIR/cpu-service-installed-by-flash"
+SYSTEM_SERVICE="flash-performance-tuner.service"
+
+NO_CPU_SERVICE=0
+NO_PICOM=0
+UNINSTALL=0
+TMP_DIR=""
+
+log() { printf '[FLASH][INFO] %s\n' "$*"; }
+warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
+fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    cat <<'USAGE'
+FLASH // Kali System & DWM Tuner installer
+
+Install automatically (run as your normal desktop user):
+  curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash
+
+Options:
+  --no-cpu-service  Install the CLI but do not install/enable the CPU tuning service.
+  --no-picom        Do not install Picom utilities or start the DWM Picom profile.
+  --uninstall       Remove the FLASH CLI and only a CPU service installed by this installer.
+  --help            Show this help.
+
+The installer validates downloaded Python/Bash files before installation.
+It uses sudo only for the optional system CPU service and missing DWM APT
+dependencies. Existing CPU power managers and existing Picom/compositor
+processes are not disabled or replaced.
+USAGE
+}
+
+cleanup() {
+    if [[ -n "$TMP_DIR" && -d "$TMP_DIR" ]]; then
+        rm -rf -- "$TMP_DIR"
+    fi
+}
+trap cleanup EXIT
+
+parse_args() {
+    while (($#)); do
+        case "$1" in
+            --no-cpu-service) NO_CPU_SERVICE=1 ;;
+            --no-picom) NO_PICOM=1 ;;
+            --uninstall) UNINSTALL=1 ;;
+            --help|-h) usage; exit 0 ;;
+            *) fail "Unknown option: $1 (use --help)." ;;
+        esac
+        shift
+    done
+    if (( UNINSTALL && (NO_CPU_SERVICE || NO_PICOM) )); then
+        fail "--uninstall cannot be combined with install options."
+    fi
+}
+
+require_user() {
+    [[ $EUID -ne 0 ]] || fail "Run this installer as your normal desktop user, not with sudo."
+    [[ -n "$HOME" && -d "$HOME" ]] || fail "HOME is missing or invalid."
+    [[ -r /etc/os-release ]] || fail "Cannot identify the operating system."
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    case " $ID $ID_LIKE " in
+        *kali*|*debian*|*ubuntu*) ;;
+        *) fail "Kali Linux and Debian-family distributions are supported. Detected: $PRETTY_NAME." ;;
+    esac
+    command -v curl >/dev/null 2>&1 || fail "curl is required."
+    command -v python3 >/dev/null 2>&1 || fail "Python 3 is required."
+    command -v install >/dev/null 2>&1 || fail "GNU install is required."
+    command -v mktemp >/dev/null 2>&1 || fail "mktemp is required."
+}
+
+fetch_file() {
+    local relative_path="$1"
+    local destination="$2"
+    curl --fail --location --silent --show-error \
+        --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 \
+        --proto '=https' --tlsv1.2 \
+        -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+        "$RAW_BASE/$relative_path?flash-installer=20261224-1" \
+        --output "$destination"
+    [[ -s "$destination" ]] || fail "Downloaded file is empty: $relative_path"
+}
+
+service_unit_exists() {
+    [[ -f "/etc/systemd/system/$SYSTEM_SERVICE" ]] ||
+    [[ -f "/lib/systemd/system/$SYSTEM_SERVICE" ]] ||
+    [[ -f "/usr/lib/systemd/system/$SYSTEM_SERVICE" ]]
+}
+
+is_package_installed() {
+    command -v dpkg-query >/dev/null 2>&1 || return 1
+    [[ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true)" == "installed" ]]
+}
+
+install_dwm_dependencies() {
+    if (( NO_PICOM )); then
+        log "Picom dependency installation was disabled by --no-picom."
+        return 0
+    fi
+
+    command -v pgrep >/dev/null 2>&1 || {
+        log "pgrep is unavailable; DWM auto-detection skipped."
+        return 0
+    }
+    if ! pgrep -x dwm >/dev/null 2>&1; then
+        log "Suckless DWM is not running; Picom packages are not needed for this session."
+        return 0
+    fi
+
+    local missing=()
+    local package
+    local missing_count=0
+    for package in picom mesa-utils wmctrl; do
+        if ! is_package_installed "$package"; then
+            missing+=("$package")
+            missing_count=$((missing_count + 1))
+        fi
+    done
+    if (( missing_count == 0 )); then
+        log "DWM utilities are already installed."
+        return 0
+    fi
+
+    command -v sudo >/dev/null 2>&1 || {
+        warn "sudo is unavailable; skipping optional DWM packages: ${missing[*]}"
+        return 0
+    }
+    log "Installing missing DWM utilities: ${missing[*]}"
+    sudo -v || {
+        warn "Administrator authorization was not granted; skipping optional DWM packages."
+        return 0
+    }
+    if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get update; then
+        warn "APT index refresh failed; skipping optional DWM packages."
+        return 0
+    fi
+    if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"; then
+        warn "DWM dependency installation failed; the FLASH CLI remains installed."
+        return 0
+    fi
+}
+
+install_app() {
+    TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-kali-system-tuner.XXXXXX")"
+    log "Downloading FLASH Kali System Tuner and its CPU tuning dependency..."
+    fetch_file "flash-kali-system-tuner.py" "$TMP_DIR/flash-kali-system-tuner.py"
+    fetch_file "flash-performance-tuner.py" "$TMP_DIR/flash-performance-tuner.py"
+
+    grep -Fq 'INSTALL_ID = "FLASH_KALI_SYSTEM_TUNER_V1"' "$TMP_DIR/flash-kali-system-tuner.py" ||
+        fail "System tuner identity check failed."
+    grep -Fq 'FLASH adaptive performance tuner for Kali Linux / Debian.' "$TMP_DIR/flash-performance-tuner.py" ||
+        fail "CPU tuner identity check failed."
+
+    python3 -m py_compile \
+        "$TMP_DIR/flash-kali-system-tuner.py" \
+        "$TMP_DIR/flash-performance-tuner.py" ||
+        fail "Downloaded Python validation failed."
+    python3 "$TMP_DIR/flash-kali-system-tuner.py" --help >/dev/null ||
+        fail "System tuner command-line validation failed."
+
+    if (( ! NO_CPU_SERVICE )) && ! service_unit_exists; then
+        fetch_file "flash-performance-tuner-install.sh" "$TMP_DIR/flash-performance-tuner-install.sh"
+        grep -Fq '# FLASH_PERFORMANCE_TUNER_INSTALLER_V1' "$TMP_DIR/flash-performance-tuner-install.sh" ||
+            fail "CPU service installer identity check failed."
+        bash -n "$TMP_DIR/flash-performance-tuner-install.sh" ||
+            fail "CPU service installer Bash syntax check failed."
+    fi
+
+    if [[ -L "$APP_DIR" ]]; then
+        fail "Refusing to install through a symbolic-link application directory: $APP_DIR"
+    fi
+    if [[ -e "$APP_DIR" && ! -d "$APP_DIR" ]]; then
+        fail "Application path exists and is not a directory: $APP_DIR"
+    fi
+    if [[ -d "$APP_DIR" ]] && [[ "$(stat -c '%u' "$APP_DIR")" != "$EUID" ]]; then
+        fail "Application directory is not owned by the current user: $APP_DIR"
+    fi
+
+    install -d -m 0755 "$APP_DIR" "$BIN_DIR"
+    local file
+    for file in flash-kali-system-tuner.py flash-performance-tuner.py; do
+        install -m 0644 "$TMP_DIR/$file" "$APP_DIR/$file.new"
+        chmod 0755 "$APP_DIR/$file.new"
+        mv -f -- "$APP_DIR/$file.new" "$APP_DIR/$file"
+    done
+    if [[ -f "$TMP_DIR/flash-performance-tuner-install.sh" ]]; then
+        install -m 0644 "$TMP_DIR/flash-performance-tuner-install.sh" "$APP_DIR/flash-performance-tuner-install.sh.new"
+        mv -f -- "$APP_DIR/flash-performance-tuner-install.sh.new" "$APP_DIR/flash-performance-tuner-install.sh"
+    fi
+
+    printf '#!/usr/bin/env bash\nset -Eeuo pipefail\nexec python3 %q "$@"\n' \
+        "$APP_DIR/flash-kali-system-tuner.py" > "$TMP_DIR/flash-kali-system-tuner"
+    install -m 0755 "$TMP_DIR/flash-kali-system-tuner" "$COMMAND_PATH.new"
+    mv -f -- "$COMMAND_PATH.new" "$COMMAND_PATH"
+
+    log "Installed CLI: $COMMAND_PATH"
+    if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
+        warn "$BIN_DIR is not currently in PATH. Run: export PATH=\"$BIN_DIR:\$PATH\""
+    fi
+
+    if (( NO_CPU_SERVICE )); then
+        log "CPU service installation skipped by request. CPU tuner remains available from the CLI."
+    elif service_unit_exists; then
+        log "Existing $SYSTEM_SERVICE detected; it was left unchanged."
+    else
+        command -v systemctl >/dev/null 2>&1 || fail "systemctl is required to install the automatic CPU service."
+        command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the automatic CPU service."
+        log "Installing and enabling the existing FLASH Adaptive Performance Tuner service..."
+        sudo -v || fail "Administrator authorization is required for the CPU service."
+        sudo bash "$APP_DIR/flash-performance-tuner-install.sh" ||
+            fail "CPU service installation failed. The user-level FLASH CLI remains installed."
+        install -d -m 0700 "$STATE_DIR"
+        printf 'installed-by=install-flash-kali-system-tuner.sh\n' > "$CPU_SERVICE_MARKER"
+        chmod 0600 "$CPU_SERVICE_MARKER"
+    fi
+
+    install_dwm_dependencies
+
+    if command -v pgrep >/dev/null 2>&1 && pgrep -x dwm >/dev/null 2>&1; then
+        log "DWM detected; creating the FLASH picom profile and starting it only if no compositor is active."
+        "$COMMAND_PATH" dwm --backend auto --start || warn "DWM profile could not be activated; use '$COMMAND_PATH dwm' to inspect."
+    else
+        log "DWM is not active; no window-manager or compositor configuration was changed."
+    fi
+
+    log "Installation completed."
+    printf '\nCommands:\n'
+    printf '  flash-kali-system-tuner status\n'
+    printf '  flash-kali-system-tuner apply\n'
+    printf '  flash-kali-system-tuner dwm --backend auto --start\n'
+    printf '  flash-kali-system-tuner restore\n'
+    printf '  curl -fsSL %s/install-flash-kali-system-tuner.sh | bash -s -- --uninstall\n' "$RAW_BASE"
+    printf '\n'
+    "$COMMAND_PATH" status || warn "Installed, but the initial status report could not be completed."
+}
+
+uninstall_app() {
+    [[ -d "$APP_DIR" && ! -L "$APP_DIR" ]] || {
+        log "FLASH Kali System Tuner is not installed in $APP_DIR."
+        return 0
+    }
+    if [[ -x "$COMMAND_PATH" ]]; then
+        "$COMMAND_PATH" restore || warn "Some user-level FLASH settings could not be restored."
+    fi
+
+    if [[ -f "$CPU_SERVICE_MARKER" ]]; then
+        if [[ -f "$APP_DIR/flash-performance-tuner-install.sh" ]]; then
+            command -v sudo >/dev/null 2>&1 || fail "sudo is required to remove the CPU service installed by FLASH."
+            sudo -v || fail "Administrator authorization is required to remove the CPU service."
+            sudo bash "$APP_DIR/flash-performance-tuner-install.sh" --uninstall ||
+                fail "CPU service uninstallation failed; user CLI was retained."
+        else
+            warn "CPU service ownership marker exists, but its installer is missing; service was not removed."
+        fi
+    else
+        log "CPU service was not installed by this installer; leaving it untouched."
+    fi
+
+    rm -f -- \
+        "$APP_DIR/flash-kali-system-tuner.py" \
+        "$APP_DIR/flash-performance-tuner.py" \
+        "$APP_DIR/flash-performance-tuner-install.sh" \
+        "$COMMAND_PATH" \
+        "$COMMAND_PATH.new"
+    rmdir "$APP_DIR" 2>/dev/null || warn "Kept $APP_DIR because it contains files not owned by this installer."
+    rm -f -- "$CPU_SERVICE_MARKER"
+    rmdir "$STATE_DIR" 2>/dev/null || true
+    log "FLASH Kali System Tuner CLI removed."
+}
+
+main() {
+    parse_args "$@"
+    require_user
+    if (( UNINSTALL )); then
+        uninstall_app
+        return 0
+    fi
+    install_app
+}
+
+main "$@"

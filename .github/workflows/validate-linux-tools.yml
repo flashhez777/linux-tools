@@ -31,6 +31,7 @@ jobs:
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
           bash -n flash-oled-dark-mode-kali.sh
           bash -n flash-performance-tuner-install.sh
+          bash -n install-flash-kali-system-tuner.sh
           bash -n flash-performance-suite-install.sh
           python3 -m py_compile flash-performance-tuner.py
           python3 -m py_compile flash-kali-system-tuner.py
