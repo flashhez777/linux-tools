@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH // Unified Adaptive CPU, Swap, Intel Performance and ThinkPad Power Setup
-# FLASH_PERFORMANCE_SUITE_INSTALLER_V2
+# FLASH_PERFORMANCE_SUITE_INSTALLER_V3
 # Run as the normal desktop user. The script requests sudo only when required.
 set -Eeuo pipefail
 
@@ -52,14 +52,79 @@ if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
 fi
 
 fetch_file() {
-  local url="$1" destination="$2"
+  local url="$1" destination="$2" separator="?"
+  [[ "$url" == *\?* ]] && separator="&"
+  local cache_url="\${url}\${separator}flash_cache=flash-suite-v3-engine-v1"
   if command -v curl >/dev/null 2>&1; then
     curl --fail --location --silent --show-error --retry 3 \
       --retry-delay 2 --connect-timeout 15 --max-time 180 \
-      --proto '=https' --tlsv1.2 "$url" --output "$destination"
+      --proto '=https' --tlsv1.2 \
+      -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+      "$cache_url" --output "$destination"
   else
-    wget --https-only --tries=3 --timeout=30 --output-document="$destination" "$url"
+    wget --https-only --tries=3 --timeout=30 --output-document="$destination" "$cache_url"
   fi
+}
+
+validate_engine_identity() {
+  local engine="$TMP/flash-performance-tuner.py"
+  if grep -Fq '# FLASH_PERFORMANCE_TUNER_ENGINE_V1' "$engine"; then
+    return 0
+  fi
+
+  # Compatibility path for a valid cached v1.5.x engine that predates the
+  # explicit marker. Verify its parsed module identity and entry points rather
+  # than trusting a loose substring or rejecting the known compatible engine.
+  if python3 - "$engine" <<'PY'
+import ast
+import re
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+try:
+    source = path.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(path))
+except (OSError, UnicodeError, SyntaxError):
+    raise SystemExit(1)
+
+module_doc = ast.get_docstring(tree, clean=False) or ""
+version = None
+functions = {
+    node.name
+    for node in tree.body
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+}
+for node in tree.body:
+    if isinstance(node, ast.Assign) and any(
+        isinstance(target, ast.Name) and target.id == "VERSION"
+        for target in node.targets
+    ) and isinstance(node.value, ast.Constant):
+        version = node.value.value
+        break
+    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) \
+            and node.target.id == "VERSION" and isinstance(node.value, ast.Constant):
+        version = node.value.value
+        break
+
+identity_matches = (
+    "FLASH" in module_doc
+    and "performance" in module_doc.lower()
+    and "tuner" in module_doc.lower()
+    and isinstance(version, str)
+    and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version)
+    and {"main", "run_daemon"}.issubset(functions)
+)
+if not identity_matches:
+    raise SystemExit(1)
+print(f"[FLASH][SUITE][WARN] Accepted legacy-compatible FLASH adaptive engine VERSION={version}; refresh the download cache.")
+PY
+  then
+    warn "Adaptive engine is a compatible versioned FLASH tuner without the new explicit marker; cached content was accepted after structural validation."
+    return 0
+  fi
+
+  fail "Adaptive engine identity validation failed: the download has neither FLASH_PERFORMANCE_TUNER_ENGINE_V1 nor the verified FLASH adaptive-tuner module signature. Downloaded file: $engine"
 }
 
 info "Downloading all relevant FLASH power/performance installers..."
@@ -75,7 +140,7 @@ fetch_file "$RAW/thinkpad-battery-manager.sh" "$TMP/thinkpad-battery-manager.sh"
 [[ -s "$TMP/thinkpad-battery-manager.sh" ]] || fail "ThinkPad power manager download is empty."
 
 grep -Fq 'FLASH Adaptive CPU and Memory Performance Tuner' "$TMP/flash-performance-tuner.service" || fail "systemd unit identity validation failed."
-grep -Fq '# FLASH_PERFORMANCE_TUNER_ENGINE_V1' "$TMP/flash-performance-tuner.py" || fail "Adaptive engine identity validation failed."
+validate_engine_identity
 grep -Fq 'FLASH Intel Color Tuner' "$TMP/flash-intel-color.sh" || fail "Intel control-center installer identity validation failed."
 grep -Fq 'FLASH_THINKPAD_BATTERY_MANAGER_V1' "$TMP/thinkpad-battery-manager.sh" || fail "ThinkPad power-manager identity validation failed."
 
