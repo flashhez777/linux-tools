@@ -815,7 +815,7 @@ def _steam_library_roots(steam_root: Path) -> list[Path]:
         contents = vdf.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return paths
-    for raw_path in re.findall(r'"path"\\s+"((?:\\\\.|[^"])*)"', contents):
+    for raw_path in re.findall(r'"path"\s+"((?:\\.|[^"])*)"', contents):
         decoded = raw_path.replace("\\\\", "\\").replace("\\\"", '"')
         candidate = Path(decoded).expanduser()
         try:
