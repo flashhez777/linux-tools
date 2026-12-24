@@ -75,7 +75,7 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
 
         self.assertTrue(report["module_loaded"])
         self.assertEqual(report["gpu_backend"], "vkms")
-        self.assertFalse(report["nvidia_pci_device"])
+        self.assertFalse(report["creates_nvidia_pci_device"])
         self.assertFalse(report["nvidia_prime_offload"])
         self.assertEqual(report["devices"][0]["node"], "card7")
 
@@ -109,7 +109,7 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
 
         self.assertFalse(report["module_loaded"])
         self.assertEqual(report["devices"], [])
-        self.assertFalse(report["nvidia_pci_device"])
+        self.assertFalse(report["creates_nvidia_pci_device"])
         self.assertFalse(report["nvidia_prime_offload"])
 
     def test_simulation_uses_synthetic_pci_data_and_never_authorizes_installation(self):
