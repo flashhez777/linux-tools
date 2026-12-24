@@ -34,6 +34,11 @@ except ImportError:
     color_pipeline = None
 
 try:
+    import flash_intel_ctm_restore as ctm_restore
+except ImportError:
+    ctm_restore = None
+
+try:
     import flash_intel_ddc as ddc_controls
 except ImportError:
     ddc_controls = None
@@ -166,6 +171,7 @@ class ControlCenter(tk.Tk):
         self.ddc_display_number: int | None = None
         self.ddc_detected_values: dict[int, dict[str, int]] = {}
         self.ddc_value_vars: dict[int, tk.IntVar] = {}
+        self._ctm_live_apply_id: str | None = None
         self.preferred_display_tab = "General"
         self.page = "Home"
         self.display_tabs: ttk.Notebook | None = None
@@ -199,6 +205,8 @@ class ControlCenter(tk.Tk):
         self._configure_style()
         self._build_shell()
         self.show_page("Home")
+        if not self.is_wayland_session():
+            self.after(900, self.restore_saved_ctm_profiles)
 
     @staticmethod
     def _number(value: object, default: float) -> float:
@@ -487,7 +495,11 @@ class ControlCenter(tk.Tk):
         top.pack(fill="x", pady=(0, 10))
         tk.Label(top, text="Connected Displays", bg=BG, fg=TEXT,
                  font=("Arial", 15, "bold")).pack(side="left")
-        self.action_button(top, "DETECT", self.refresh_outputs).pack(side="right")
+        self.action_button(top, "DETECT", self.refresh_outputs).pack(side="right", padx=(6, 0))
+        self.action_button(
+            top, "AUTO CONFIGURE & APPLY SAVED SETTINGS",
+            self.auto_configure_display, primary=True,
+        ).pack(side="right")
         if not self.outputs:
             self.label(self.content, "No XRandR outputs found. Display mode controls need an X11/XWayland RandR provider.",
                        color=WARN, bg=BG).pack(anchor="w", pady=20)
@@ -1173,6 +1185,77 @@ class ControlCenter(tk.Tk):
                 pass
             raise
 
+    def restore_saved_ctm_profiles(self) -> list[dict[str, str]]:
+        """Reapply saved per-output CTM adjustments without overwriting external changes."""
+        if self.is_wayland_session() or ctm_restore is None or not self.ctm_state_file.is_file():
+            return []
+        try:
+            return ctm_restore.restore_saved_ctm_states(
+                self.ctm_state_file, CTM_HELPER_PATH,
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            return [{"output": "", "status": f"restore-error: {exc}"}]
+
+    def auto_configure_display(self) -> None:
+        """Re-detect the active output and reapply saved, validated FLASH settings."""
+        if self.is_wayland_session():
+            messagebox.showwarning(
+                APP_NAME,
+                "Automatic display configuration uses XRandR and is available only in an X11 session. Wayland display settings belong to its compositor.",
+            )
+            return
+        self.outputs = self.detect_outputs()
+        if not self.outputs:
+            messagebox.showwarning(APP_NAME, "XRandR did not report a connected display.")
+            return
+        names = [str(item["name"]) for item in self.outputs]
+        selected = self.output_var.get()
+        if selected not in names:
+            selected = next(
+                (str(item["name"]) for item in self.outputs if " connected primary " in str(item.get("raw", ""))),
+                names[0],
+            )
+            self.output_var.set(selected)
+        output = next(item for item in self.outputs if str(item["name"]) == selected)
+        current_mode = str(output.get("current", ""))
+        if current_mode and current_mode != "unknown":
+            self.mode_var.set(current_mode)
+            active_rate = next(
+                (f"{rate:g}" for size, rate, active, _preferred in output.get("modes", [])
+                 if size == current_mode and active),
+                "",
+            )
+            if active_rate:
+                self.rate_var.set(active_rate)
+        self.update_mode_choices()
+        result = self.cli_run(["apply", "--backend", "x11", "--quiet"])
+        if result.returncode != 0:
+            messagebox.showerror(
+                "Automatic display configuration",
+                (result.stderr or result.stdout).strip()
+                or "Saved FLASH display and color settings could not be applied.",
+            )
+            return
+        ctm_results = self.restore_saved_ctm_profiles()
+        self.outputs = self.detect_outputs()
+        self.update_mode_choices()
+        restored = sum(item.get("status") == "restored" for item in ctm_results)
+        skipped = sum(
+            item.get("status") in {
+                "external-change", "unavailable", "invalid-state",
+                "probe-failed", "apply-failed", "verification-failed",
+            }
+            for item in ctm_results
+        )
+        message = (
+            f"Detected output: {selected}\\n"
+            f"Current mode: {current_mode or 'unchanged'}\\n"
+            "Saved gamma LUT, per-output color and display settings were re-applied."
+        )
+        if ctm_results:
+            message += f"\\nHue/saturation CTM profiles restored: {restored}; safely skipped: {skipped}."
+        messagebox.showinfo("Automatic display configuration", message)
+
     def probe_ctm(self, output: str) -> dict[str, object]:
         if self.is_wayland_session():
             return {"available": False, "reason": "Wayland color management is owned by the active compositor."}
@@ -1645,7 +1728,7 @@ class ControlCenter(tk.Tk):
         if available and not self.is_wayland_session():
             self.label(
                 advanced,
-                "ACTIVE: this output exposes a writable XRandR CTM. Hue/saturation and Bradford-adapted white-point temperature are composed into the linear-light display color pipeline.",
+                "ACTIVE: writable XRandR CTM detected. Hue, saturation and white-point temperature apply automatically as you move the sliders (350 ms debounce) and are saved per output.",
                 color=GOOD, wraplength=850,
             ).pack(fill="x", padx=16, pady=(0, 7))
             self._add_slider(advanced, "Selected display Hue", "HUE", -180, 180, 1, self.color, suffix="°")
@@ -1659,7 +1742,7 @@ class ControlCenter(tk.Tk):
                 self.action_button(controls, "ADOPT CURRENT TRANSFORM", self.adopt_current_ctm).pack(side="left", padx=3)
             self.label(
                 advanced,
-                "FLASH records the original CTM and checks for external changes before replacing it. Temperature is referenced to 6500 K. Reset restores the saved base matrix. Cloned outputs sharing one CRTC are deliberately disabled.",
+                "FLASH records the original CTM, verifies each write, and checks for external changes before replacing it. Temperature is referenced to 6500 K. Slider changes apply automatically; RESET restores the saved base matrix. Cloned outputs sharing one CRTC are deliberately disabled.",
                 color=MUTED, wraplength=850,
             ).pack(fill="x", padx=16, pady=(0, 12))
         else:
@@ -1907,6 +1990,21 @@ class ControlCenter(tk.Tk):
         messagebox.showinfo("Color profile", f"Loaded profile '{name}'.")
         self.show_page("Display")
 
+    def schedule_live_ctm_apply(self) -> None:
+        """Debounce hue/saturation edits and write one verified CTM update."""
+        if self.is_wayland_session() or not self.selected_output() or color_pipeline is None:
+            return
+        if self._ctm_live_apply_id is not None:
+            try:
+                self.after_cancel(self._ctm_live_apply_id)
+            except tk.TclError:
+                pass
+        self._ctm_live_apply_id = self.after(350, self._apply_live_ctm)
+
+    def _apply_live_ctm(self) -> None:
+        self._ctm_live_apply_id = None
+        self.apply_ctm(show_messages=True)
+
     def _add_slider(self, parent: tk.Widget, title: str, key: str,
                     low: float, high: float, resolution: float,
                     values: dict[str, float], suffix: str = "") -> None:
@@ -1922,6 +2020,8 @@ class ControlCenter(tk.Tk):
         def changed(value: str) -> None:
             values[key] = float(value)
             value_label.configure(text=f"{float(value):g}{suffix}")
+            if key in {"HUE", "SATURATION", "TEMPERATURE"}:
+                self.schedule_live_ctm_apply()
 
         scale = tk.Scale(parent, variable=variable, from_=low, to=high,
                          resolution=resolution, orient="horizontal",
