@@ -133,6 +133,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("MemoryHigh=64M", self.system_service)
         self.assertIn("Root background monitor", self.installer)
         self.assertIn("cleanup cooldown 300 seconds", self.installer)
+        self.assertIn("systemd watchdog 45-second heartbeat", self.installer)
+        self.assertIn("64 MiB soft memory.high threshold", self.installer)
 
     def test_service_is_a_persistent_continuous_user_service_not_a_timer(self):
         self.assertFalse(TIMER.exists(), "daily timer must be removed from the repository")
