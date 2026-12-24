@@ -101,5 +101,28 @@ class DesktopUiContractTests(unittest.TestCase):
         self.assertIn("never disables, spoofs, hides from, or modifies anti-cheat", source)
 
 
+
+
+    def test_home_page_defers_full_system_scan_until_after_window_render(self):
+        source = UI_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("status = self.core.build_status()", source)
+        self.assertIn("def refresh_home_status", source)
+        self.assertIn("self.root.after", source)
+
+    def test_ui_exposes_compatibility_and_performance_pages(self):
+        source = UI_PATH.read_text(encoding="utf-8")
+        self.assertIn('("Compatibility"', source)
+        self.assertIn('("Performance"', source)
+        self.assertIn("def page_compatibility", source)
+        self.assertIn("def page_performance", source)
+        self.assertIn("performance_report", source)
+
+    def test_ui_has_portable_tk_default_font_and_startup_diagnostics(self):
+        source = UI_PATH.read_text(encoding="utf-8")
+        self.assertIn("TkDefaultFont", source)
+        self.assertIn("ui-startup.log", source)
+        self.assertIn("traceback.format_exc", source)
+
+
 if __name__ == "__main__":
     unittest.main()
