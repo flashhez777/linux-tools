@@ -196,6 +196,32 @@ install_animated_wallpaper_dependencies() {
         return 0
     fi
 }
+disable_animated_wallpaper_if_requested() {
+    (( NO_ANIMATED_WALLPAPER )) || return 0
+    if [[ -f "$WALLPAPER_COMMAND_PATH" && ! -L "$WALLPAPER_COMMAND_PATH" ]] &&
+       grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$WALLPAPER_COMMAND_PATH"; then
+        "$WALLPAPER_COMMAND_PATH" stop || warn "Could not stop the existing FLASH animated wallpaper."
+        rm -f -- "$WALLPAPER_COMMAND_PATH"
+    fi
+    if [[ -f "$APP_DIR/flash-kali-animated-wallpaper.sh" ]] &&
+       grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$APP_DIR/flash-kali-animated-wallpaper.sh"; then
+        rm -f -- "$APP_DIR/flash-kali-animated-wallpaper.sh"
+    fi
+    if [[ -f "$APP_DIR/lowpaper" ]] &&
+       grep -Fq '# FLASH_LOWPPAPER_VENDOR_V1' "$APP_DIR/lowpaper"; then
+        rm -f -- "$APP_DIR/lowpaper"
+        rm -f -- "$APP_DIR/third_party/lowpaper/LICENSE"
+        if [[ -f "$WALLPAPER_COMMAND_PATH" && ! -L "$WALLPAPER_COMMAND_PATH" ]] &&
+       grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$WALLPAPER_COMMAND_PATH"; then
+        rm -f -- "$WALLPAPER_COMMAND_PATH" "$WALLPAPER_COMMAND_PATH.new"
+    else
+        log "Non-FLASH animated wallpaper command was preserved."
+    fi
+    rmdir "$APP_DIR/third_party/lowpaper" "$APP_DIR/third_party" 2>/dev/null || true
+    fi
+    log "FLASH animated wallpaper disabled; static wallpaper retained."
+}
+
 install_dwm_user_service() {
     if (( NO_PICOM )); then
         log "Automatic DWM/Picom user service skipped by --no-picom."
@@ -351,6 +377,15 @@ install_app() {
     fi
 
     install -d -m 0755 "$APP_DIR" "$BIN_DIR"
+    if (( ! NO_ANIMATED_WALLPAPER )) &&
+       { [[ -e "$WALLPAPER_COMMAND_PATH" || -L "$WALLPAPER_COMMAND_PATH" ]] &&
+         ! grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$WALLPAPER_COMMAND_PATH" 2>/dev/null; }; then
+        fail "A non-FLASH wallpaper command already exists at $WALLPAPER_COMMAND_PATH; preserving it. Use --no-animated-wallpaper."
+    fi
+    if (( ! NO_ANIMATED_WALLPAPER )) && [[ -e "$APP_DIR/lowpaper" ]] &&
+       ! grep -Fq '# FLASH_LOWPPAPER_VENDOR_V1' "$APP_DIR/lowpaper" 2>/dev/null; then
+        fail "A non-FLASH renderer exists at $APP_DIR/lowpaper; preserving it."
+    fi
     local file
     for file in flash-kali-system-tuner.py flash-kali-desktop-tuner.py flash-performance-tuner.py; do
         install -m 0644 "$TMP_DIR/$file" "$APP_DIR/$file.new"
@@ -429,6 +464,7 @@ install_app() {
 
     install_dwm_dependencies
     install_animated_wallpaper_dependencies
+    disable_animated_wallpaper_if_requested
 
     install_dwm_user_service
 
@@ -503,8 +539,6 @@ uninstall_app() {
         "$APP_DIR/flash-kali-animated-wallpaper.sh" \
         "$APP_DIR/lowpaper" \
         "$APP_DIR/third_party/lowpaper/LICENSE" \
-        "$WALLPAPER_COMMAND_PATH" \
-        "$WALLPAPER_COMMAND_PATH.new" \
         "$APP_DIR/flash-performance-tuner.py" \
         "$DESKTOP_COMMAND_PATH" \
         "$DESKTOP_COMMAND_PATH.new" \
