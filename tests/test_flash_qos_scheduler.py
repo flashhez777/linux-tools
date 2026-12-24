@@ -160,6 +160,8 @@ class FlashQosSchedulerTests(unittest.TestCase):
         self.assertIn("FLASH_QOS_MODULES_LOAD_V1", installer)
         self.assertIn("FLASH_QOS_ENABLE_DOWNLOAD=1", installer)
         self.assertIn("FLASH_QOS_DOWNLOAD_KBIT=0", installer)
+        self.assertIn("printf '%s\\n' \"${MODULES[@]}\"", installer)
+        self.assertNotIn("printf '%s\\\\n' \"${MODULES[@]}\"", installer)
         self.assertIn("MODULES+=(\"sch_cake\")", installer)
         self.assertIn("MODULES+=(\"ifb\")", installer)
         self.assertIn("FLASH_QOS_MODULES_LOAD_V1", uninstaller)
