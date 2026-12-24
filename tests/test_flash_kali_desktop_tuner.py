@@ -154,7 +154,7 @@ class AnimatedWallpaperIntegrationTests(unittest.TestCase):
     def test_restore_stops_the_animated_wallpaper_when_installed(self):
         with tempfile.TemporaryDirectory() as temp:
             script = Path(temp) / "flash-kali-animated-wallpaper.sh"
-            script.write_text('#!/usr/bin/env bash\\nprintf "WALLPAPER:%s\\n" "$*"\\n', encoding="utf-8")
+            script.write_text('#!/usr/bin/env bash\\n# FLASH_KALI_ANIMATED_WALLPAPER_V1\\nprintf "WALLPAPER:%s\\n" "$*"\\n', encoding="utf-8")
             with patch.object(MODULE, "ANIMATED_WALLPAPER_COMMAND", script):
                 messages = MODULE.restore_animated_wallpaper()
         self.assertIn("WALLPAPER:stop", "\\n".join(messages))
