@@ -249,12 +249,12 @@ class FlashVainViewerAutomaticHardwareProbeTests(unittest.TestCase):
 class FlashVainViewerPerCpuMsrTests(unittest.TestCase):
     def test_all_cpu_msr_reader_maps_rdmsr_values_to_online_cpu_ids(self):
         with patch.object(root_helper, "online_cpu_ids", return_value=[0, 2, 4]):
-            with patch.object(root_helper, "run", return_value=(0, "aa\\nbb\\ncc\\n", "")):
+            with patch.object(root_helper, "run", return_value=(0, "aa\nbb\ncc\n", "")):
                 result = root_helper.read_allowlisted_msr_all_cpus("/usr/bin/rdmsr", "0xE8")
         self.assertEqual(result, {"0": "aa", "2": "bb", "4": "cc"})
 
     def test_all_cpu_msr_reader_marks_mismatched_cpu_output_unavailable(self):
         with patch.object(root_helper, "online_cpu_ids", return_value=[0, 1, 2]):
-            with patch.object(root_helper, "run", return_value=(0, "aa\\nbb\\n", "")):
+            with patch.object(root_helper, "run", return_value=(0, "aa\nbb\n", "")):
                 result = root_helper.read_allowlisted_msr_all_cpus("/usr/bin/rdmsr", "0xE8")
         self.assertTrue(all(value.startswith("Unavailable:") for value in result.values()))
