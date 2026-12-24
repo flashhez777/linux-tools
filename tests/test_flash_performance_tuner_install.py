@@ -153,7 +153,7 @@ class PerformanceInstallerTests(unittest.TestCase):
 
     def test_uninstaller_disables_runtime_services_before_removing_their_files(self):
         stop_runtime = self.uninstaller.index("systemctl disable --now flash-linux-csrss.service")
-        remove_runtime = self.uninstaller.index('rm -f -- "$runtime_unit"')
+        remove_runtime = self.uninstaller.index('rm -f -- "$WININIT_SERVICE"')
         self.assertLess(stop_runtime, remove_runtime)
 
     def test_combined_installer_exposes_integrated_scheduler_and_runtime_commands(self):
