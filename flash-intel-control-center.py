@@ -63,6 +63,11 @@ try:
 except ImportError:
     gpu_control_backend = None
 
+try:
+    import flash_fan_control_backend as fan_control_backend
+except ImportError:
+    fan_control_backend = None
+
 SYSTEM_KERNEL_HELPER = Path("/usr/libexec/flash-intel-kernel-control")
 CTM_HELPER_PATH = Path(__file__).with_name("flash-intel-color-ctm-helper")
 
@@ -178,6 +183,10 @@ class ControlCenter(tk.Tk):
         self.ddc_detected_values: dict[int, dict[str, int]] = {}
         self.ddc_value_vars: dict[int, tk.IntVar] = {}
         self._ctm_live_apply_id: str | None = None
+        self._live_color_apply_id: str | None = None
+        self._color_slider_vars: dict[str, tk.DoubleVar] = {}
+        self._color_saved_values: dict[str, float] = dict(self.color)
+        self._color_preview_status_label: tk.Label | None = None
         self.preferred_display_tab = "General"
         self.page = "Home"
         self.display_tabs: ttk.Notebook | None = None
@@ -655,50 +664,50 @@ class ControlCenter(tk.Tk):
 
 
     def build_driver_scaling_controls(self, parent: tk.Widget, output_name: str) -> None:
-        card = self.card(parent, "Hardware scaling mode")
+        card = self.card(parent, "GPU scaling • NVIDIA-style hardware scaling modes")
         card.pack(fill="x", padx=16, pady=(0, 12))
         property_info = self.randr_property_info(output_name, "scaling mode") if output_name else None
         values = property_info.get("supported", []) if property_info else []
         current = str(property_info.get("current", "")) if property_info else ""
-        if values:
+        choices = display_backend.scaling_mode_choices(values) if display_backend else []
+        if choices:
             row = tk.Frame(card, bg=PANEL)
             row.pack(fill="x", padx=12, pady=10)
-            label_map = {
-                "Full": "Full-screen / fill",
-                "Full aspect": "Preserve aspect ratio",
-                "Center": "Center / no display scaling",
-                "None": "No display scaling",
-            }
-            self.label(row, "Driver-advertised scaling mode", color=TEXT).pack(side="left")
-            choice = tk.StringVar(value=current if current in values else values[0])
+            label_to_value = {item["label"]: item["value"] for item in choices}
+            selected_label = next(
+                (item["label"] for item in choices if item["value"] == current),
+                choices[0]["label"],
+            )
+            self.label(row, "GPU / connector hardware scaler", color=TEXT).pack(side="left")
+            choice = tk.StringVar(value=selected_label)
             display = ttk.Combobox(
-                row, textvariable=choice, values=values, state="readonly", width=24,
+                row, textvariable=choice,
+                values=[item["label"] for item in choices],
+                state="readonly", width=28,
             )
             display.pack(side="right", padx=5)
             self.action_button(
-                row, "APPLY SCALING MODE",
-                lambda o=output_name, p=current, v=choice:
-                    self.apply_randr_property_confirmed(o, "scaling mode", v.get(), p),
+                row, "APPLY GPU SCALING",
+                lambda o=output_name, p=current, v=choice, mapping=label_to_value:
+                    self.apply_randr_property_confirmed(
+                        o, "scaling mode", mapping.get(v.get(), v.get()), p
+                    ),
             ).pack(side="right", padx=5)
-            descriptions = [
-                f"{value}: {label_map.get(value, 'driver-defined scaling')}"
-                for value in values
-            ]
             self.label(
-                card, "Available modes: " + " • ".join(descriptions),
+                card,
+                "Available driver modes: " + " • ".join(item["label"] for item in choices) +
+                ". The selected mode is applied through the active DRM/RandR driver's advertised scaler property.",
                 color=MUTED, wraplength=840,
             ).pack(anchor="w", padx=12, pady=(0, 10))
         else:
             self.label(
                 card,
-                "No connector scaling mode is advertised as writable by this display driver. "
-                "FLASH will not invent Full-screen, aspect-ratio or Center hardware controls.",
+                "GPU scaling is unavailable for this output: the active driver did not advertise a writable 'scaling mode' property. FLASH will not fabricate a hardware scaler control.",
                 color=WARN, wraplength=850,
             ).pack(anchor="w", padx=12, pady=(0, 10))
         self.label(
             card,
-            "GPU versus display scaling is not a universal Linux connector control. This selector appears only when the driver exposes a writable scaling mode. "
-            "Integer scaling is available per-game through Gamescope on supported sessions; it is not claimed as a global desktop feature.",
+            "Mode mapping: Full = Stretched; Full aspect = Aspect ratio; Center / None = No scaling. These are driver-managed connector/GPU scaling modes, not a universal switch for choosing the monitor's internal scaler. The separate XRandR desktop transform remains available above where the X server supports it.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=12, pady=(0, 10))
 
@@ -777,7 +786,7 @@ class ControlCenter(tk.Tk):
                     self.custom_refresh_var.set(f"{current_rate:g}")
         self.label(
             card,
-            "Select a conservative native/preferred mode with the best refresh rate the monitor and X server advertise, or generate a CVT custom timing. Each output gets its own saved resolution, refresh, rotation, scaling and colorspace profile, recreated at later X11 logins. This is a software profile, not a physical EDID rewrite.",
+            "Select a conservative native/preferred mode or generate a CVT custom timing. TEST applies the mode only after an XRandR dry-run and opens a 15-second Keep/Revert prompt. KEEP saves the per-output profile for later X11 logins; REVERT restores the previous mode. This is a software profile, not a physical EDID rewrite.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=14, pady=(0, 8))
         mode_actions = tk.Frame(card, bg=PANEL)
@@ -813,7 +822,7 @@ class ControlCenter(tk.Tk):
         )
         timing_box.pack(side="right")
         self.action_button(
-            card, "GENERATE + APPLY CUSTOM MODE",
+            card, "TEST CUSTOM RESOLUTION",
             self.create_custom_display_mode, primary=True,
         ).pack(anchor="w", padx=14, pady=(4, 8))
         export = self.action_button(
@@ -1387,13 +1396,13 @@ class ControlCenter(tk.Tk):
         persist: bool = True,
     ) -> None:
         dialog = tk.Toplevel(self)
-        dialog.title("Confirm display mode")
+        dialog.title("Test display resolution")
         dialog.configure(bg=PANEL)
         dialog.transient(self)
         dialog.grab_set()
         dialog.geometry("460x205")
         tk.Label(
-            dialog, text="Keep these display settings?", bg=PANEL, fg=TEXT,
+            dialog, text="Test this display mode. Keep or revert.", bg=PANEL, fg=TEXT,
             font=("Arial", 12, "bold"),
         ).pack(anchor="w", padx=20, pady=(18, 8))
         countdown = tk.Label(
@@ -2056,6 +2065,9 @@ class ControlCenter(tk.Tk):
                 self.color["HUE"] = float(saved_ctm["hue"])
                 self.color["SATURATION"] = float(saved_ctm["saturation"])
                 self.color["TEMPERATURE"] = float(saved_ctm.get("temperature", 6500.0))
+        self._color_saved_values = dict(self.color)
+        self._color_slider_vars = {}
+        self._color_preview_status_label = None
 
         profile_row = self.card(parent, "Color profiles")
         profile_row.pack(fill="x", pady=(10, 4))
@@ -2136,8 +2148,21 @@ class ControlCenter(tk.Tk):
         gamma.pack(fill="x", pady=10)
         self._add_slider(gamma, "Gamma", "GAMMA", 0.1, 3.0, 0.01, self.color, suffix="×")
 
-        apply_color_button = self.action_button(parent, "APPLY AND SAVE COLOR PROFILE", self.apply_color, primary=True)
-        apply_color_button.pack(anchor="w", pady=(6, 10))
+        color_actions = tk.Frame(parent, bg=BG)
+        color_actions.pack(fill="x", pady=(6, 4))
+        apply_color_button = self.action_button(
+            color_actions, "APPLY AND SAVE COLOR PROFILE", self.apply_color, primary=True
+        )
+        apply_color_button.pack(side="left", padx=(0, 8))
+        self.action_button(
+            color_actions, "RESTORE SAVED COLOR", self.restore_color_preview
+        ).pack(side="left")
+        self._color_preview_status_label = self.label(
+            parent,
+            "Live preview is enabled for brightness, contrast, gamma and RGB sliders. Use Apply and Save to persist; Restore Saved Color discards the preview.",
+            color=MUTED, bg=BG, wraplength=850,
+        )
+        self._color_preview_status_label.pack(anchor="w", pady=(0, 8))
         if self.is_wayland_session():
             apply_color_button.configure(state="disabled", disabledforeground=MUTED)
             self.label(parent, "Global gamma-LUT and CTM changes are not exposed through a compositor-independent Wayland interface. Use the compositor color-management controls or an X11 session.", color=WARN, wraplength=850).pack(anchor="w", pady=(0, 8))
@@ -2363,6 +2388,65 @@ class ControlCenter(tk.Tk):
         messagebox.showinfo("Color profile", f"Loaded profile '{name}'.")
         self.show_page("Display")
 
+    def schedule_live_color_apply(self) -> None:
+        """Debounce gamma-LUT edits into a non-persistent preview for the selected output."""
+        if self.is_wayland_session() or not self.selected_output():
+            return
+        if self._live_color_apply_id is not None:
+            try:
+                self.after_cancel(self._live_color_apply_id)
+            except tk.TclError:
+                pass
+        self._live_color_apply_id = self.after(220, self._apply_live_color_preview)
+
+    def _apply_live_color_preview(self) -> None:
+        self._live_color_apply_id = None
+        output = self.selected_output()
+        if self.is_wayland_session() or not output:
+            return
+        args = ["preview"]
+        for key in ("BRIGHTNESS", "CONTRAST", "GAMMA", "RED", "GREEN", "BLUE"):
+            args.extend(["--" + key.lower(), f"{self.color[key]:g}"])
+        args.extend(["--output", str(output["name"])])
+        result = self.cli_run(args)
+        status = self._color_preview_status_label
+        if result.returncode != 0:
+            message = (result.stderr or result.stdout).strip() or "The color preview could not be applied."
+            if status is not None:
+                status.configure(text=f"Preview unavailable: {message}", fg=WARN)
+            return
+        ctm_ok = self.apply_ctm(show_messages=False)
+        if status is not None:
+            if ctm_ok:
+                status.configure(
+                    text="LIVE PREVIEW ACTIVE — apply and save to keep these values, or restore the saved profile.",
+                    fg=GOOD,
+                )
+            else:
+                status.configure(
+                    text="Gamma/RGB live preview is active; the selected output did not accept its CTM adjustment.",
+                    fg=WARN,
+                )
+
+    def restore_color_preview(self) -> None:
+        """Return the UI and hardware to the values loaded from the saved profile."""
+        if self._live_color_apply_id is not None:
+            try:
+                self.after_cancel(self._live_color_apply_id)
+            except tk.TclError:
+                pass
+            self._live_color_apply_id = None
+        self.color = dict(self._color_saved_values)
+        for key, variable in self._color_slider_vars.items():
+            if key in self.color:
+                variable.set(float(self.color[key]))
+        self._apply_live_color_preview()
+        if self._color_preview_status_label is not None:
+            self._color_preview_status_label.configure(
+                text="Restored the saved color profile. No settings file was changed.",
+                fg=GOOD,
+            )
+
     def schedule_live_ctm_apply(self) -> None:
         """Debounce hue/saturation edits and write one verified CTM update."""
         if self.is_wayland_session() or not self.selected_output() or color_pipeline is None:
@@ -2389,12 +2473,15 @@ class ControlCenter(tk.Tk):
                                 fg=ACCENT_HI, font=("Arial", 9, "bold"))
         value_label.pack(side="right")
         variable = tk.DoubleVar(value=float(values[key]))
+        self._color_slider_vars[key] = variable
 
         def changed(value: str) -> None:
             values[key] = float(value)
             value_label.configure(text=f"{float(value):g}{suffix}")
             if key in {"HUE", "SATURATION", "TEMPERATURE"}:
                 self.schedule_live_ctm_apply()
+            elif key in {"BRIGHTNESS", "CONTRAST", "GAMMA", "RED", "GREEN", "BLUE"}:
+                self.schedule_live_color_apply()
 
         scale = tk.Scale(parent, variable=variable, from_=low, to=high,
                          resolution=resolution, orient="horizontal",
@@ -2433,6 +2520,11 @@ class ControlCenter(tk.Tk):
             return False
         if not self.apply_ctm(show_messages=show_message):
             return False
+        self._color_saved_values = dict(self.color)
+        if self._color_preview_status_label is not None:
+            self._color_preview_status_label.configure(
+                text="Color values applied and saved for the selected output.", fg=GOOD
+            )
         if show_message:
             messagebox.showinfo(
                 "Color profile",
@@ -3121,6 +3213,74 @@ class ControlCenter(tk.Tk):
                 temperature_card,
                 "No Intel GPU temperature sensor was exported through hwmon on this driver/platform.",
                 color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+
+        fan_card = self.card(self.content, "Fan control & cooling")
+        fan_card.pack(fill="x", pady=8)
+        if fan_control_backend is None:
+            self.label(
+                fan_card,
+                "System fan inventory backend is missing. Re-run the FLASH installer.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+        else:
+            try:
+                fan_snapshot = fan_control_backend.collect_snapshot()
+                fan_records = fan_snapshot.get("fans", [])
+            except (OSError, RuntimeError, ValueError) as exc:
+                fan_records = []
+                fan_snapshot = {"tools": {}}
+                self.label(
+                    fan_card, f"Fan telemetry could not be read: {exc}",
+                    color=WARN, wraplength=850,
+                ).pack(anchor="w", padx=16, pady=(0, 8))
+            if fan_records:
+                for fan in fan_records:
+                    details = [
+                        f"{fan.get('label', 'Fan')}: {fan.get('rpm', 'not reported')} RPM",
+                        f"chip {fan.get('chip', 'unknown')}",
+                        str(fan.get("hwmon", "hwmon?")),
+                    ]
+                    if fan.get("minimum_rpm") is not None:
+                        details.append(f"min {fan['minimum_rpm']} RPM")
+                    if fan.get("maximum_rpm") is not None:
+                        details.append(f"max {fan['maximum_rpm']} RPM")
+                    if fan.get("target_rpm") is not None:
+                        details.append(f"target {fan['target_rpm']} RPM")
+                    if fan.get("alarm") or fan.get("fault"):
+                        details.append("ALARM / FAULT")
+                    if fan.get("pwm_exposed"):
+                        pwm_value = fan.get("pwm")
+                        pwm_mode = fan.get("pwm_enable")
+                        details.append(
+                            f"PWM channel {fan.get('fan_index')}: "
+                            f"{pwm_value if pwm_value is not None else 'not readable'}/255"
+                        )
+                        if pwm_mode is not None:
+                            mode_text = "manual" if pwm_mode == 1 else "full speed" if pwm_mode == 0 else "automatic"
+                            details.append(f"PWM policy {mode_text}")
+                    self.label(
+                        fan_card, "  •  ".join(details),
+                        color=BAD if fan.get("alarm") or fan.get("fault") else TEXT,
+                        wraplength=850,
+                    ).pack(anchor="w", padx=16, pady=4)
+            else:
+                self.label(
+                    fan_card,
+                    "No fan RPM sensors are exposed through /sys/class/hwmon. Many laptops route fan control through firmware/embedded-controller interfaces that do not provide a generic Linux fan sensor.",
+                    color=MUTED, wraplength=850,
+                ).pack(anchor="w", padx=16, pady=(0, 8))
+            fan_tools = fan_snapshot.get("tools", {})
+            self.label(
+                fan_card,
+                f"pwmconfig: {fan_tools.get('pwmconfig') or 'not installed'}  •  "
+                f"fancontrol: {fan_tools.get('fancontrol') or 'not installed'}",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(4, 8))
+            self.label(
+                fan_card,
+                "FLASH inventories fan RPM and driver-advertised PWM channels but does not override fan curves or embedded-controller firmware. For compatible desktop boards, the standard pwmconfig/fancontrol workflow can configure a temperature curve; pwmconfig actively tests fan outputs and must be run manually while supervising temperatures. An RPM channel and a same-numbered PWM channel are not guaranteed to control the same physical fan.",
+                color=WARN, wraplength=850,
             ).pack(anchor="w", padx=16, pady=(0, 14))
 
         clients = snapshot.get("clients", [])
