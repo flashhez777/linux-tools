@@ -496,6 +496,23 @@ This is a physics SDK for programs and engines, not a graphics driver or system-
 
 The FLASH Intel Color Tuner changes the display pipeline's per-CRTC RGB gamma lookup table. It offers brightness offset, contrast, gamma, and independent red/green/blue gain controls. Settings are saved in the user's configuration directory and automatically reapplied at login in X11 sessions. Run it as your normal desktop user; do not start the installer with `sudo`.
 
+### GUI launch, repair, and diagnostics
+
+The desktop shortcut launches the already-installed GUI locally; it does not run APT, download source files, compile helpers, or request administrator privileges on every click. Install or repair the application explicitly from a terminal as your normal desktop user:
+
+```bash
+~/.local/bin/flash-intel-color.sh install
+~/.local/bin/flash-intel-color.sh ui
+```
+
+If the GUI fails during initialization, the launcher prints the immediate error and the application records a private Python traceback at `~/.local/state/flash-intel-color/startup.log` (or `$XDG_STATE_HOME/flash-intel-color/startup.log`). Review it with:
+
+```bash
+tail -n 120 "${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log"
+```
+
+The CI pipeline also builds every primary page using Tkinter under Xvfb, in addition to Python compilation and the unit/contract tests. This catches failures in widget construction and optional-page initialization without requiring physical GPU hardware.
+
 **Automatic reboot restoration:** accepted per-output resolution/refresh/custom timing, rotation, X/Y transform and allowlisted connector settings are stored under `~/.config/flash-intel-color/`. At X11 desktop login, FLASH waits for XRandR to become available, restores display modes and connector signalling first, then the global and per-output gamma/color profiles, then saved hue/saturation/white-point CTM adjustments. A restore log is written to `~/.local/state/flash-intel-color/restore-last.log` (or `$XDG_STATE_HOME/flash-intel-color/restore-last.log`).
 
 Intel i915/Xe frequency limits and physical panel backlight values are saved in a private `hardware-settings.json` profile. The installer enables the root-owned `flash-intel-hardware-restore@USER.service`; it starts after kernel module loading, udev settle and the display manager, matches the GPU by PCI address (not unstable `card0` numbering), retries hardware discovery for a bounded period, validates the user-owned profile and writes only the documented bounded driver/backlight sysfs controls. Inspect boot restoration with:
