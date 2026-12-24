@@ -109,5 +109,44 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         self.assertIn("startup.log", branch)
 
 
+    def test_root_invocations_return_to_the_original_desktop_user(self):
+        helper = self.launcher.split("run_as_desktop_user() {", 1)[1].split(
+            "\nfetch_file()", 1
+        )[0]
+        self.assertIn("SUDO_USER", helper)
+        self.assertIn("getent passwd", helper)
+        self.assertIn("sudo -u", helper)
+        self.assertIn("XDG_RUNTIME_DIR", helper)
+        self.assertIn("DISPLAY", helper)
+
+    def test_install_repairs_and_smoke_tests_the_installed_gui(self):
+        branch = self.launcher.split("    install)", 1)[1].split(
+            "\n    install-evdi)", 1
+        )[0]
+        self.assertLess(branch.index("install_launcher_copy"), branch.index("install_ui"))
+        self.assertIn("verify_installed_ui", branch)
+        self.assertIn("repair)", self.launcher)
+        self.assertIn("doctor)", self.launcher)
+
+    def test_gui_launcher_sets_backend_path_and_captures_startup_log(self):
+        branch = self.launcher.split("    ui)", 1)[1].split(
+            "\n    save-connector-property)", 1
+        )[0]
+        self.assertIn("PYTHONPATH", branch)
+        self.assertIn("PYTHONUNBUFFERED", branch)
+        self.assertIn("startup.log", branch)
+        self.assertIn("run_gui", branch)
+
+    def test_doctor_checks_display_and_runs_gui_smoke_test(self):
+        doctor = self.launcher.split("run_gui_doctor() {", 1)[1].split(
+            "\nrun_gui() {", 1
+        )[0]
+        self.assertIn("DISPLAY", doctor)
+        self.assertIn("WAYLAND_DISPLAY", doctor)
+        self.assertIn("--smoke-test", doctor)
+        self.assertIn("tkinter", doctor)
+
+
+
 if __name__ == "__main__":
     unittest.main()
