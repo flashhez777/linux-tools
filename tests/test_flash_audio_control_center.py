@@ -70,6 +70,11 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         self.assertIn("outputs = [ mix_l:Out mix_r:Out ]", config)
         self.assertEqual(config.count("label = spatializer"), 6)
 
+    def test_hrtf_preserves_left_and_right_channel_orientation(self):
+        config = MODULE.build_hrtf_config(Path('/usr/share/libmysofa/default.sofa'))
+        self.assertIn('"Azimuth" = 30.0', config)
+        self.assertIn('"Azimuth" = 330.0', config)
+
     def test_hrtf_config_escapes_paths(self):
         config = MODULE.build_hrtf_config(Path('/tmp/HRTF "profile".sofa'))
         self.assertIn(r'/tmp/HRTF \"profile\".sofa', config)
@@ -99,7 +104,7 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         for marker in (
             "FLASH Dynamic", "FLASH Cinema", "Dolby endpoint capabilities",
             "Enable HRTF sink", "Remove HRTF sink", "Open EasyEffects",
-            "pactl", "easyeffects",
+            "pactl", "easyeffects", "Dolby passthrough setup", "show_dolby_help",
         ):
             self.assertIn(marker, source)
 
