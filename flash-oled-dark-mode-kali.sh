@@ -712,7 +712,7 @@ button, entry, spinbutton, combobox, dropdown, .linked > button {
   border-radius: 0;
 }
 button:hover, entry:hover, spinbutton:hover, combobox:hover {
-  background-color: #1B202A;
+  background-color: #3E3E42;
   border-color: #66666A;
 }
 button:active, button:checked, row:selected, treeview.view:selected {
@@ -725,7 +725,7 @@ button:disabled, entry:disabled {
 }
 *:focus, entry:focus, button:focus {
   outline-color: #FFFFFF;
-  border-color: #AEB5C0;
+  border-color: #0078D7;
 }
 entry selection, textview text selection {
   background-color: #094771;
@@ -744,7 +744,7 @@ entry selection, textview text selection {
 .source-list row:selected {
   background-color: #094771;
   color: #FFFFFF;
-  border-left: 2px solid #FFFFFF;
+  border-left: 2px solid #0078D7;
 }
 .card, .view.card, .content-view.card {
   background-color: #252526;
@@ -803,7 +803,7 @@ scrollbar slider {
   border-radius: 0;
 }
 tooltip {
-  background-color: #12151C;
+  background-color: #2D2D30;
   color: #F4F5F7;
   border: 1px solid #094771;
 }
@@ -934,7 +934,7 @@ entry, button, dropdown, combobox, spinbutton, switch {
   border-radius: 0;
 }
 button:hover, row:hover {
-  background-color: #1B202A;
+  background-color: #3E3E42;
   border-color: #66666A;
 }
 button:checked, button:active, row:selected, listview row:selected {
@@ -1035,11 +1035,11 @@ apply_thunar_explorer_preferences() {
 
 write_windows10_dark_shell() {
   local target style_tmp theme
-  # FLASH_WINDOWS10_DARK: GTK and Qt Fluent desktop skin.
+  # FLASH_WINDOWS10_DARK: GTK and Qt classic desktop skin.
   target="$HOME/.config/gtk-3.0/gtk.css"
   style_tmp="$(mktemp "$HOME/.config/gtk-3.0/.flash-win10-gtk3.XXXXXX")"
   cat > "$style_tmp" <<'WIN10GTK3'
-/* Windows 10 Dark — Fluent dark shell and Explorer surfaces. */
+/* Windows 10 Dark — classic dark shell and Explorer surfaces. */
 @define-color theme_bg_color #1E1E1E;
 @define-color theme_base_color #1E1E1E;
 @define-color theme_fg_color #F3F4F6;
@@ -1208,7 +1208,7 @@ WIN11GTK3
   target="$HOME/.config/gtk-4.0/gtk.css"
   style_tmp="$(mktemp "$HOME/.config/gtk-4.0/.flash-win10-gtk4.XXXXXX")"
   cat > "$style_tmp" <<'WIN10GTK4'
-/* Windows 10 Dark — GTK4 Fluent surfaces and Explorer layout. */
+/* Windows 10 Dark — GTK4 dark surfaces and Explorer layout. */
 /* Theme color definitions are overridden in the base GTK4 stylesheet. */
 window, dialog, window.background, .background, .view, textview,
 listview, gridview, columnview, .sidebar, .navigation-sidebar {
@@ -1241,7 +1241,7 @@ entry selection, textview text selection {
   color: #FFFFFF;
 }
 popover, menu, tooltip {
-  background-color: rgba(10, 13, 19, 0.97);
+  background-color: rgba(37, 37, 38, 0.98);
   color: #F3F4F6;
   border: 1px solid #2B3442;
   border-radius: 0;
@@ -1298,7 +1298,7 @@ WIN11GTK4
 .popup-menu, .menu, .menu-background, .popup-menu-content,
 .modal-dialog, .notification-applet, .calendar {
   color: #F3F4F6;
-  background-color: rgba(10, 13, 19, 0.97);
+  background-color: rgba(37, 37, 38, 0.98);
   border: 1px solid #2B3442;
   border-radius: 0;
 }
@@ -1336,7 +1336,7 @@ WIN11CINNAMON
 }
 .popup-menu, .calendar, .modal-dialog {
   color: #F3F4F6;
-  background-color: rgba(10, 13, 19, 0.97);
+  background-color: rgba(37, 37, 38, 0.98);
   border: 1px solid #2B3442;
   border-radius: 0;
 }
@@ -1819,7 +1819,6 @@ apply_plasma_appearance() {
     balanced) animation_factor=0.65 ;;
     reduced) animation_factor=0 ;;
   esac
-  write_kde_colorscheme
   write_windows10_kde_colorscheme
   if command -v kwriteconfig6 >/dev/null 2>&1; then
     kwrite="$(command -v kwriteconfig6)"
@@ -1863,14 +1862,14 @@ write_cinnamon_theme() {
 [Desktop Entry]
 Type=X-GNOME-Metatheme
 Name=FLASH Windows 10 Dark
-Comment=Graphite Fluent shell styling and Windows blue accent
+Comment=Windows 10 graphite shell styling and classic blue accent
 CINNAMONINDEX
   chmod 0644 "$theme/index.theme"
   cat > "$theme/cinnamon/metadata.json" <<'CINNAMONMETA'
 {
   "uuid": "FLASH-Windows10-Dark",
   "name": "FLASH Windows 10 Dark",
-  "description": "Pitch-black Fluent Cinnamon panel, flyouts and applets",
+  "description": "Windows 10 graphite Cinnamon panel, menus and applets",
   "author": "FLASH",
   "version": "1.0"
 }
@@ -1968,7 +1967,7 @@ apply_cinnamon_appearance() {
     gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#1E1E1E'"
     gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
   fi
-  info "Cinnamon shell configured with the Windows 10 Dark Fluent theme."
+  info "Cinnamon shell configured with the Windows 10 Dark theme."
 }
 
 apply_gsettings_appearance() {
@@ -2239,7 +2238,7 @@ apply_theme() {
   apply_motion_profile
 
   info "FLASH Windows 10 Dark applied: graphite surfaces, square-corner controls, classic blue taskbar/focus accents and $MOTION_PROFILE motion."
-  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK/Qt Fluent styling, Linux-native compositor and Explorer-equivalent file-manager preferences, terminal/editor colors and $MOTION_PROFILE motion where supported."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK/Qt Windows 10 styling, Linux-native compositor and Explorer-equivalent file-manager preferences, terminal/editor colors and $MOTION_PROFILE motion where supported."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
