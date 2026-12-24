@@ -12,6 +12,11 @@ PROFILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 GPU_SELECTORS = {"default", "secondary"}
 PCI_SELECTOR = re.compile(r"^pci-[0-9a-fA-F]{4}_[0-9a-fA-F]{2}_[0-9a-fA-F]{2}_[0-7]$")
 SHADER_CACHE_SIZES = {"256M", "512M", "1G", "2G", "4G", "8G", "16G"}
+UPSCALER_MODES = {
+    "off", "gamescope-fsr", "gamescope-nis",
+    "native-dlss", "native-fsr", "native-xess",
+}
+RENDER_SCALES = {50, 60, 67, 70, 75, 80, 85, 90}
 
 MANGOHUD_DEFAULT_METRICS = {"fps", "frame_timing", "gpu_stats", "cpu_stats"}
 MANGOHUD_METRICS = MANGOHUD_DEFAULT_METRICS | {
@@ -48,8 +53,11 @@ def _validate_profile_options(
     overlay_metrics: list[str] | None,
     mangohud_vsync: str,
     mangohud_gl_vsync: int | str,
+    upscaler: str,
+    render_scale: int,
+    upscaler_sharpness: int,
 ) -> dict[str, Any]:
-    """Validate portable Mesa variables and MangoHud's documented config keys."""
+    """Validate portable Mesa, MangoHud and Gamescope per-game settings."""
     if not isinstance(gpu, str) or (
         gpu not in GPU_SELECTORS and not PCI_SELECTOR.fullmatch(gpu)
     ):
@@ -83,6 +91,13 @@ def _validate_profile_options(
     if len(set(metrics)) != len(metrics):
         raise ValueError("MangoHud overlay metrics must not contain duplicates.")
 
+    if not isinstance(upscaler, str) or upscaler not in UPSCALER_MODES:
+        raise ValueError("Choose Off, Gamescope FSR/NIS, or a game-integrated DLSS/FSR/XeSS mode.")
+    if isinstance(render_scale, bool) or not isinstance(render_scale, int) or render_scale not in RENDER_SCALES:
+        raise ValueError("Render scale must be one of 50, 60, 67, 70, 75, 80, 85 or 90 percent.")
+    if isinstance(upscaler_sharpness, bool) or not isinstance(upscaler_sharpness, int) or not 0 <= upscaler_sharpness <= 20:
+        raise ValueError("Gamescope sharpness must be an integer from 0 to 20.")
+
     wants_overlay = bool(
         mangohud or fps_limit > 0
         or mangohud_vsync != "driver" or mangohud_gl_vsync != "driver"
@@ -97,6 +112,9 @@ def _validate_profile_options(
         "overlay_metrics": list(metrics),
         "mangohud_vsync": mangohud_vsync,
         "mangohud_gl_vsync": mangohud_gl_vsync,
+        "upscaler": upscaler,
+        "render_scale": render_scale,
+        "upscaler_sharpness": upscaler_sharpness,
     }
 
 
@@ -113,6 +131,9 @@ def validate_profile(
     overlay_metrics: list[str] | None = None,
     mangohud_vsync: str = "driver",
     mangohud_gl_vsync: int | str = "driver",
+    upscaler: str = "off",
+    render_scale: int = 67,
+    upscaler_sharpness: int = 5,
 ) -> dict[str, Any]:
     """Validate a saved game profile and its executable before persistence."""
     if not isinstance(name, str) or not PROFILE_NAME.fullmatch(name.strip()):
@@ -130,6 +151,9 @@ def validate_profile(
         overlay_metrics=overlay_metrics,
         mangohud_vsync=mangohud_vsync,
         mangohud_gl_vsync=mangohud_gl_vsync,
+        upscaler=upscaler,
+        render_scale=render_scale,
+        upscaler_sharpness=upscaler_sharpness,
     )
     return {
         "name": name.strip(),
@@ -173,6 +197,9 @@ def parse_profile_document(content: str) -> list[dict[str, Any]]:
                 overlay_metrics=profile.get("overlay_metrics"),
                 mangohud_vsync=profile.get("mangohud_vsync", "driver"),
                 mangohud_gl_vsync=profile.get("mangohud_gl_vsync", "driver"),
+                upscaler=profile.get("upscaler", "off"),
+                render_scale=profile.get("render_scale", 67),
+                upscaler_sharpness=profile.get("upscaler_sharpness", 5),
             )
         except ValueError:
             continue
@@ -204,6 +231,9 @@ def serialize_profile_document(profiles: list[dict[str, Any]]) -> str:
             overlay_metrics=item.get("overlay_metrics"),
             mangohud_vsync=item.get("mangohud_vsync", "driver"),
             mangohud_gl_vsync=item.get("mangohud_gl_vsync", "driver"),
+            upscaler=item.get("upscaler", "off"),
+            render_scale=item.get("render_scale", 67),
+            upscaler_sharpness=item.get("upscaler_sharpness", 5),
         )
         if profile["name"].casefold() in seen:
             raise ValueError("Duplicate gaming profile names are not allowed.")
@@ -238,6 +268,8 @@ def build_launch_spec(
     environ: Mapping[str, str],
     *,
     mangohud_path: str | None = None,
+    gamescope_path: str | None = None,
+    output_resolution: tuple[int, int] | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """Build a safe argv/environment pair; no shell command is ever evaluated."""
     clean = validate_profile(
@@ -252,6 +284,9 @@ def build_launch_spec(
         overlay_metrics=profile.get("overlay_metrics"),
         mangohud_vsync=profile.get("mangohud_vsync", "driver"),
         mangohud_gl_vsync=profile.get("mangohud_gl_vsync", "driver"),
+        upscaler=profile.get("upscaler", "off"),
+        render_scale=profile.get("render_scale", 67),
+        upscaler_sharpness=profile.get("upscaler_sharpness", 5),
     )
     command = [clean["executable"]]
     env = dict(environ)
@@ -291,4 +326,32 @@ def build_launch_spec(
         env.pop("MANGOHUD", None)
         env.pop("MANGOHUD_CONFIG", None)
 
+    if clean["upscaler"] in {"gamescope-fsr", "gamescope-nis"}:
+        if not gamescope_path or not Path(gamescope_path).is_file() or not os.access(gamescope_path, os.X_OK):
+            raise FileNotFoundError(
+                "Gamescope is required for Gamescope FSR/NIS. Install the gamescope package or select a game-integrated mode."
+            )
+        if (
+            not isinstance(output_resolution, tuple)
+            or len(output_resolution) != 2
+            or any(isinstance(value, bool) or not isinstance(value, int) for value in output_resolution)
+        ):
+            raise ValueError("Gamescope upscaling needs a detected output resolution.")
+        output_width, output_height = output_resolution
+        if not (320 <= output_width <= 16384 and 240 <= output_height <= 8640):
+            raise ValueError("The detected output resolution is outside the supported Gamescope range.")
+        scale = clean["render_scale"]
+        render_width = max(320, (output_width * scale // 100) // 2 * 2)
+        render_height = max(240, (output_height * scale // 100) // 2 * 2)
+        filter_name = "fsr" if clean["upscaler"] == "gamescope-fsr" else "nis"
+        command = [
+            gamescope_path, "-f", "-b",
+            "-W", str(output_width), "-H", str(output_height),
+            "-w", str(render_width), "-h", str(render_height),
+            "-F", filter_name, "--sharpness", str(clean["upscaler_sharpness"]),
+            "--", *command,
+        ]
+
+    # native-dlss/native-fsr/native-xess intentionally do not inject overrides:
+    # these techniques must be integrated and enabled by the game itself.
     return command, env
