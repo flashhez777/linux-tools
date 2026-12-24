@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contract tests for the opt-in FLASH controller bridge installer and service."""
+"""Contract tests for the FLASH controller bridge installer and service."""
 from pathlib import Path
 import unittest
 
@@ -28,6 +28,14 @@ class ControllerBridgeInstallerTests(unittest.TestCase):
         self.assertIn("modprobe uinput", source)
         self.assertIn("uinput", source)
         self.assertIn("systemctl enable --now flash-geforce-now-controller-bridge.service", source)
+
+    def test_installer_adds_python3_evdev_even_when_python_is_initially_missing(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("if ! command -v python3", source)
+        self.assertIn("add_missing python3", source)
+        self.assertIn("add_missing python3-evdev", source)
+        self.assertIn("add_missing kmod", source)
+        self.assertIn("python3 -c 'import evdev'", source)
 
     def test_installer_has_a_reversible_uninstall_path(self):
         source = INSTALLER.read_text(encoding="utf-8")
