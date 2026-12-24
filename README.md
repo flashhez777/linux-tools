@@ -203,12 +203,19 @@ Inspect the actual host PCI GPUs, OpenGL renderer, QEMU VirtIO device support an
 flash-hybrid-gpu status
 ```
 
-Create a guest disk and boot an installer ISO:
+Create and run a prebuilt Kali guest without an installer ISO. On first run FLASH downloads the official Kali QEMU disk, checks its pinned SHA-256, extracts the QCOW2 image and starts it:
 
 ```bash
-flash-hybrid-gpu create --name kali-guest --disk-gb 64
-flash-hybrid-gpu run --name kali-guest --iso "$HOME/Downloads/kali-linux-installer-amd64.iso" --memory-mib 4096 --cpus 4
+flash-hybrid-gpu run --name kali-guest --memory-mib 4096 --cpus 4
 ```
+
+Or download and verify the image without launching it:
+
+```bash
+flash-hybrid-gpu bootstrap --name kali-guest
+```
+
+The initial prebuilt image login is `kali` / `kali`; change the password after first login. The archive is approximately 3.6 GiB. See [docs/FLASH-HYBRID-GPU.md](docs/FLASH-HYBRID-GPU.md) for the cache, checksum and blank-disk/ISO fallback details.
 
 The host Intel iGPU remains the real host adapter; the guest sees a VirtIO GPU rendered through the host Mesa/OpenGL stack. This is not an NVIDIA emulator and does not provide NVIDIA CUDA, NVENC, VRAM, PCI identity, or host PRIME. See [docs/FLASH-HYBRID-GPU.md](docs/FLASH-HYBRID-GPU.md) for requirements, 2D fallback, operation and removal.
 
