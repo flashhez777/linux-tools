@@ -116,15 +116,15 @@ The repository is actively evolving. This README describes functionality that is
 | <code>install-flash-hardware-scheduler.sh</code> / <code>uninstall-flash-hardware-scheduler.sh</code> | TLS-validated scheduler install/update and ownership-checked IRQ rollback | Available |
 | <code>systemd/user/flash-hardware-scheduler-dwm.service</code> | Optional per-user DWM interactive CPU-affinity watcher | Available |
 | <code>docs/FLASH-HARDWARE-SCHEDULER.md</code> / <code>tests/test_flash_hardware_scheduler.py</code> | Scheduler architecture, Linux idle/interrupt semantics, and regression coverage | Available |
-| <code>flash-grub-performance-tuner.py</code> | Reversible GRUB menu profile with two-second default timeout, visible recovery menu, syntax validation, backup checksum and rollback | Available |
-| <code>flash-grub-performance-tuner.py --hardware</code> | Read-only CPUFreq, turbo, BIOS/UEFI, RAM/swap, THP/zswap, GPU driver, VRAM and GTT capability inventory | Available |
+| <code>flash-grub-performance-tuner.py</code> | Reversible GRUB menu plus capability-gated gaming/latency/throughput CPU and kernel-preemption profiles, with syntax validation, first-install backup and rollback | Available |
+| <code>flash-grub-performance-tuner.py --hardware</code> | CPUFreq/EPP/turbo, CPU vendor P-State mode, PREEMPT_DYNAMIC kernel config, RAM/swap, GPU driver, VRAM/GTT and BIOS/UEFI limits | Available |
 | <code>flash-qos-scheduler.py</code> | Offline autonomous network QoS policy engine using CAKE/fq_codel, throughput, queue backlog and latency telemetry | Available |
 | <code>install-flash-qos-scheduler.sh</code> | Validated installer for the privileged systemd network QoS service | Available |
 | <code>flash-qos-scheduler-uninstall.sh</code> | Ownership-checked service removal and qdisc restore | Available |
 | <code>systemd/flash-qos-scheduler.service</code> | Hardened CAP_NET_ADMIN/CAP_NET_RAW service with automatic startup and restart | Available |
 | <code>docs/FLASH-QOS-SCHEDULER.md</code> | Network shaping configuration, offline policy-engine scope, safety boundaries and recovery guide | Available |
 | <code>tests/test_flash_qos_scheduler.py</code> | Route detection, congestion policy, hysteresis, command validation, config and service contract tests | Available |
-| <code>install-flash-grub-performance-tuner.sh</code> | Validated one-command installer for the GRUB boot-menu tuner | Available |
+| <code>install-flash-grub-performance-tuner.sh</code> | Validated one-command installer for the hardware-aware GRUB CPU profile and adaptive runtime CPU/RAM/GPU suite | Available |
 | <code>tests/test_flash_grub_performance_tuner.py</code> | GRUB config preservation, idempotency, backup/rollback, syntax-failure recovery and installer contract tests | Available |
 | <code>flash-kali-system-tuner.py</code> | Kali system diagnostics and safe orchestration of the adaptive CPU/swap tuner, optional SSD trim, and isolated DWM/Picom profile | Available |
 | <code>install-flash-kali-system-tuner.sh</code> | One-command curl installer for the Kali system tuner, optional CPU service, and DWM/Picom dependencies | Available |
@@ -786,7 +786,7 @@ See [the full Elliot workstation guide](docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md) fo
 
 ## // GRUB + hardware performance boot profile
 
-The FLASH boot-performance installer configures the visible GRUB menu and installs the existing adaptive runtime hardware services. GRUB is responsible for the menu; systemd services handle supported CPU/RAM policy after Linux starts.
+The FLASH boot-performance installer configures the visible GRUB menu, applies the default **gaming** kernel profile when the detected CPU and running kernel expose supported controls, and installs the existing adaptive runtime hardware services. GRUB handles boot-time CPU P-State mode and preemption selection; the systemd services handle supported CPU frequency/EPP, turbo permission, GPU controls and memory policy after Linux starts.
 
 Run one command from Kali as your normal user (do not prefix it with <code>sudo</code>):
 
@@ -796,7 +796,7 @@ curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/m
 
 By default, the installer:
 
-1. Validates and installs the FLASH GRUB tuner, saves the original <code>/etc/default/grub</code>, sets a visible two-second menu, and runs <code>update-grub</code>.
+1. Validates and installs the FLASH GRUB tuner, saves the original <code>/etc/default/grub</code>, sets a visible two-second menu, evaluates the gaming profile against CPU/kernel capabilities, and runs <code>update-grub</code>.
 2. Installs and enables the FLASH Adaptive Performance Tuner system service for boot-time CPUFreq/EPP policy where FLASH owns that interface, hardware turbo permission where the kernel exposes it, memory-aware worker hints, GPU-memory telemetry and adaptive live swap policy.
 3. Detects Intel, AMD and NVIDIA PCI display controllers. When supported display hardware is present, it installs the cross-vendor FLASH Graphics Control Center and enables its saved-profile restore service.
 4. Preserves active TLP, Power Profiles Daemon, auto-cpufreq and tuned policies rather than stopping or masking them. FLASH defers CPUFreq/EPP writes when another manager owns that policy.
@@ -813,7 +813,11 @@ sudo systemctl status flash-performance-tuner
 sudo journalctl -u flash-performance-tuner -f
 ```
 
-The hardware report includes CPU model, CPUFreq driver/governor/EPP, kernel-exposed turbo permission, BIOS vendor/version, RAM and swap, Transparent Huge Pages and zswap state, GPU vendor/driver, and driver-reported dedicated VRAM or shared GTT. Serial numbers and system UUIDs are not queried.
+The hardware report includes CPU model, CPUFreq driver/governor/EPP, Intel/AMD P-State status, kernel preemption model and PREEMPT_DYNAMIC availability, kernel command line, BIOS vendor/version, RAM and swap, Transparent Huge Pages and zswap state, GPU vendor/driver, and driver-reported dedicated VRAM or shared GTT. Serial numbers and system UUIDs are not queried.
+
+Available boot profiles are <code>balanced</code> (no added kernel arguments), <code>gaming</code> (full preemption where supported), <code>latency</code> (full preemption plus threaded IRQs where appropriate), and <code>throughput</code> (no preemption where dynamic preemption is supported). Intel/AMD P-State mode selection is added only when its existing driver/status proves the target mode is supported. Existing kernel parameters always take precedence. Preview a profile with <code>sudo flash-grub-performance-tuner --dry-run --profile gaming</code>; apply a selected profile with <code>sudo flash-grub-performance-tuner --apply --profile gaming</code>.
+
+GRUB cannot manufacture VRAM, increase a GPU's physical memory, raise firmware power limits, overclock a CPU/GPU, or unlock BIOS/UEFI settings. Intel iGPUs use shared system memory/GTT; the firmware's UMA/stolen-memory reservation, if exposed, must be changed in BIOS/UEFI. AMD/NVIDIA dedicated VRAM is physical. The installer does not use AMDGPU's VRAM testing limit or deprecated GTT sizing as fake upgrades.
 
 Optional installer arguments:
 
@@ -826,6 +830,12 @@ curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/m
 
 # Use a three-second GRUB menu wait
 curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash -s -- --timeout 3
+
+# Select a different boot-time CPU profile
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash -s -- --profile latency
+
+# Preview without editing /etc/default/grub
+sudo flash-grub-performance-tuner --dry-run --profile gaming
 ```
 
 Rollback the original GRUB file:
