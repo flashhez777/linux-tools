@@ -1286,7 +1286,7 @@ X-GNOME-Autostart-enabled=true
 NoDisplay=true
 EOF
   chmod 0644 "$AUTOSTART_FILE"
-  info "Login auto-restore enabled. X11 mode/color profiles wait for saved outputs before restoration; Wayland remains compositor-managed."
+  info "Login auto-restore enabled (X11 sessions only for XRandR display modes). Saved outputs are restored after detection; Wayland remains compositor-managed."
 }
 
 parse_common_backend() {
