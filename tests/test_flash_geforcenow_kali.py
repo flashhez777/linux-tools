@@ -122,7 +122,7 @@ class SafeTuningTests(unittest.TestCase):
                 self.assertIn("increases power use", message)
 
     def test_freedesktop_runtime_metadata_is_parsed_from_nvidia_app_manifest(self):
-        metadata = "[Application]\\nruntime=org.freedesktop.Platform/x86_64/26.08\\n"
+        metadata = "[Application]\nruntime=org.freedesktop.Platform/x86_64/26.08\n"
         self.assertEqual(
             app.parse_freedesktop_runtime_ref(metadata),
             "org.freedesktop.Platform//26.08",
@@ -140,12 +140,12 @@ class SafeTuningTests(unittest.TestCase):
         responses = [
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
-            type("R", (), {"returncode": 0, "stdout": "[Application]\\nruntime=org.freedesktop.Platform/x86_64/24.08\\n", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "[Application]\nruntime=org.freedesktop.Platform/x86_64/24.08\n", "stderr": ""})(),
         ]
         with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
              patch.object(app, "date", return_value=app.date(2026, 12, 24)), \
              patch.object(app, "run_command", side_effect=responses) as run:
-            message = app.install_official_client()
+            message = app.install_official_client(as_of=app.date(2026, 12, 24))
         self.assertIn("Native NVIDIA Flatpak skipped", message)
         self.assertIn("24.08", message)
         self.assertIn("2026-10-01", message)
@@ -155,14 +155,14 @@ class SafeTuningTests(unittest.TestCase):
         responses = [
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
-            type("R", (), {"returncode": 0, "stdout": "[Application]\\nruntime=org.freedesktop.Platform/x86_64/26.08\\n", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "[Application]\nruntime=org.freedesktop.Platform/x86_64/26.08\n", "stderr": ""})(),
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
         ]
         with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
              patch.object(app, "date", return_value=app.date(2026, 12, 24)), \
              patch.object(app, "run_command", side_effect=responses) as run:
-            message = app.install_official_client()
+            message = app.install_official_client(as_of=app.date(2026, 12, 24))
         self.assertIn("26.08 Freedesktop runtime", message)
         calls = [call.args[0] for call in run.call_args_list]
         self.assertEqual(calls[0], ["flatpak", "remote-add", "--user", "--if-not-exists", app.FLATHUB_REMOTE, app.FLATHUB_REMOTE_URL])
@@ -175,7 +175,7 @@ class SafeTuningTests(unittest.TestCase):
         responses = [
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
-            type("R", (), {"returncode": 0, "stdout": "[Application]\\nruntime=org.freedesktop.Platform/x86_64/26.08\\n", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "[Application]\nruntime=org.freedesktop.Platform/x86_64/26.08\n", "stderr": ""})(),
             type("R", (), {"returncode": 1, "stdout": "", "stderr": "runtime not found"})(),
         ]
         with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
