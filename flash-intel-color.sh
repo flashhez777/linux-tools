@@ -88,6 +88,8 @@ Commands:
   autotune show                    Show the saved persistent Auto-Tune policy
   autotune set-profile PROFILE     Persist auto|balanced|performance|battery|gaming
   autotune enable|disable          Enable/disable the root systemd policy service
+  autotune video show|set-profile  Persist Standard/Cinema/Vivid/Low-light/Natural MPV settings
+  autotune video reset             Remove only FLASH-managed MPV settings
   save-display --output ...        Save accepted display mode for X11 login restore
   save-connector-property ...      Save accepted DRM connector setting
   reset-display                    Remove saved display-mode restoration
@@ -1074,6 +1076,16 @@ install_headless_components() {
   rm -f -- "$backend_tmp" "$autotune_tmp" "$service_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
   rm -f -- "$DATA_DIR/flash-intel-control-center.py" "$DATA_DIR"/__pycache__/flash-intel-control-center*.pyc
   remove_legacy_gui_artifacts
+  local current_video_profile
+  current_video_profile="$(PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-video 2>/dev/null || true)"
+  if [[ "$current_video_profile" == "not-configured" ]]; then
+    PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure-video --profile Standard ||
+      warn "Could not install the optional MPV Standard profile; existing user video settings were left unchanged."
+  elif [[ "$current_video_profile" == "invalid-or-not-configured" ]]; then
+    warn "MPV contains malformed FLASH profile markers; leaving its configuration unchanged."
+  else
+    info "Preserving the existing MPV profile: $current_video_profile"
+  fi
   info "Headless color, display, MPV/video, GPU telemetry, gaming and kernel policy modules installed."
 }
 
@@ -2249,6 +2261,23 @@ autotune_command() {
       PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile "$profile" --interval "$interval"
       run_privileged_command /usr/bin/systemctl restart "$instance"
       info "Saved $profile as the persistent graphics policy. The root service has been restarted."
+      ;;
+    video)
+      local video_action="${1:-show}" video_profile
+      [[ $# -eq 0 ]] || shift
+      case "$video_action" in
+        show)
+          (($# == 0)) || die "Usage: $INSTALLED_SCRIPT autotune video show|set-profile NAME|reset"
+          PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-video ;;
+        set-profile)
+          video_profile="${1:-}"
+          (($# == 1)) || die "Usage: $INSTALLED_SCRIPT autotune video set-profile Standard|Cinema|Vivid|Low-light|Natural"
+          PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure-video --profile "$video_profile" ;;
+        reset)
+          (($# == 0)) || die "Usage: $INSTALLED_SCRIPT autotune video reset"
+          PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" reset-video ;;
+        *) die "Usage: $INSTALLED_SCRIPT autotune video show|set-profile NAME|reset" ;;
+      esac
       ;;
     enable) install_autotune_service ;;
     disable) remove_autotune_service ;;
