@@ -421,5 +421,5 @@ if __name__ == "__main__":
             'flash-intel-autotune@',
         ):
             self.assertIn(token, optimize)
-        self.assertIn('"optimize")', self.source)
+        self.assertIn("    optimize)", self.source)
         self.assertIn('autotune optimize', self.source)
