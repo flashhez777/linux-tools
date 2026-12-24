@@ -40,13 +40,13 @@ The local policy engine is offline and does not use Ollama, hosted LLMs, or APIs
 USAGE
 }
 
-[[ \${EUID:-$(id -u)} -eq 0 ]] || fail "Run with sudo: curl ... | sudo bash"
+[[ ${EUID:-$(id -u)} -eq 0 ]] || fail "Run with sudo: curl ... | sudo bash"
 [[ -r /etc/os-release ]] || fail "Cannot identify this operating system."
 # shellcheck disable=SC1091
 . /etc/os-release
-case " \${ID:-} \${ID_LIKE:-} " in
+case " ${ID:-} ${ID_LIKE:-} " in
   *kali*|*debian*|*ubuntu*) ;;
-  *) fail "Kali Linux and Debian/Ubuntu-family systems are supported. Detected: \${PRETTY_NAME:-unknown}." ;;
+  *) fail "Kali Linux and Debian/Ubuntu-family systems are supported. Detected: ${PRETTY_NAME:-unknown}." ;;
 esac
 command -v systemctl >/dev/null 2>&1 || fail "systemd is required."
 command -v python3 >/dev/null 2>&1 || fail "Python 3 is required."
