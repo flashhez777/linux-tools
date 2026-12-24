@@ -24,13 +24,15 @@ class DwmDetectionTests(unittest.TestCase):
 
 
 class PicomProfileTests(unittest.TestCase):
-    def test_generated_profile_disables_expensive_effects_and_keeps_vsync(self):
+    def test_generated_profile_disables_vsync_and_expensive_effects(self):
         config = MODULE.build_picom_config("glx")
         self.assertIn('backend = "glx";', config)
-        self.assertIn("vsync = true;", config)
+        self.assertIn("vsync = false;", config)
         self.assertIn("shadow = false;", config)
         self.assertIn("fading = false;", config)
         self.assertIn("use-damage = true;", config)
+        self.assertIn("unredir-if-possible = true;", config)
+        self.assertIn("glx-no-stencil = true;", config)
 
     def test_rejects_unknown_backend(self):
         with self.assertRaises(ValueError):
