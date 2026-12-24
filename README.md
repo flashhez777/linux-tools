@@ -99,6 +99,22 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_oled_dark_mode.py</code> | OLED dark-mode syntax, safety, configuration-preservation, and restore regression tests | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
+
+| <code>flash-android11-termux-tuner.sh</code> | Android 11 Termux maintenance, device diagnostics, root/Shizuku detection, reversible UI animation tuning and restore | Available |
+ 
+### Android 11 / Termux tuner
+
+Run this from **Termux**:
+
+```bash
+pkg install -y curl
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-android11-termux-tuner.sh -o "$HOME/flash-android11-termux-tuner.sh" &&
+chmod +x "$HOME/flash-android11-termux-tuner.sh" &&
+bash "$HOME/flash-android11-termux-tuner.sh" --auto
+```
+
+The tuner performs Termux package maintenance and read-only device diagnostics without root. When root or an authorized Shizuku `rish` shell is already available, it can also apply reversible Android animation-scale settings after saving the original values. It does not exploit the device, self-grant root, bypass ADB pairing, silently unlock the bootloader, change CPU voltage/governors/thermal limits, disable Android packages, or delete user data. Use `--restore` to restore the saved animation values and `--adb-guide` for the supported ADB/Shizuku setup guidance.
+
 ## // Quick start
 
 **1. Clone the repository**
