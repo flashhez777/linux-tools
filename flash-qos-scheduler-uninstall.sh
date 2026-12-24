@@ -5,6 +5,7 @@ set -Eeuo pipefail
 readonly APP_PATH="/usr/local/sbin/flash-qos-scheduler"
 readonly UNIT_PATH="/etc/systemd/system/flash-qos-scheduler.service"
 readonly CONFIG_PATH="/etc/default/flash-qos-scheduler"
+readonly MODULES_FILE="/etc/modules-load.d/flash-qos-scheduler.conf"
 
 log(){ printf '[FLASH][QOS][INFO] %s\n' "$*"; }
 fail(){ printf '[FLASH][QOS][ERROR] %s\n' "$*" >&2; exit 1; }
@@ -22,6 +23,9 @@ if [[ -x "$APP_PATH" ]]; then
 fi
 if [[ -e "$UNIT_PATH" ]]; then
   rm -f -- "$UNIT_PATH"
+fi
+if [[ -e "$MODULES_FILE" ]] && grep -Fqx "# FLASH_QOS_MODULES_LOAD_V1" "$MODULES_FILE"; then
+  rm -f -- "$MODULES_FILE"
 fi
 systemctl daemon-reload
 rm -f -- "$APP_PATH"
