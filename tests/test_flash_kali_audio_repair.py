@@ -160,6 +160,15 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
         self.assertIn("--setup-automatic --stack pulseaudio", self.source)
         self.assertIn("Installed and applied FLASH Dynamic EasyEffects profile", self.source)
 
+
+    def test_downloads_and_installs_validated_adaptive_latency_tuner(self):
+        self.assertIn("LATENCY_TUNER_URL", self.source)
+        self.assertIn("FLASH_AUDIO_LATENCY_TUNER_V1", self.source)
+        self.assertIn('grep -Fq "$LATENCY_TUNER_MARKER" "$LATENCY_TUNER_TMP"', self.source)
+        self.assertIn('python3 -m py_compile "$CONTROL_CENTER_TMP" "$LATENCY_TUNER_TMP"', self.source)
+        self.assertIn('sudo install -m 0644 "$LATENCY_TUNER_TMP" /usr/local/lib/flash-audio-control-center/flash-audio-latency-tuner.py', self.source)
+
+
     def test_kernel_privilege_boundary_keeps_audio_server_in_user_session(self):
         self.assertIn("Audio processing stays in the logged-in user session", self.source)
         self.assertIn("systemctl --user restart", self.source)
