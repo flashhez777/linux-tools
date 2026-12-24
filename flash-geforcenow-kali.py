@@ -31,6 +31,7 @@ US_MEMBERSHIPS_URL = "https://www.nvidia.com/en-us/geforce-now/premium-membershi
 SYSTEM_REQUIREMENTS_URL = "https://www.nvidia.com/en-eu/geforce-now/system-reqs/"
 NETWORK_TEST_URL = "https://nvidia.custhelp.com/app/answers/detail/a_id/5224"
 SERVER_LOCATION_URL = "https://nvidia.custhelp.com/app/answers/detail/a_id/5283"
+QOS_SCHEDULER_DOCS_URL = "https://github.com/flashhez777/linux-tools/blob/main/docs/FLASH-QOS-SCHEDULER.md"
 CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-geforce-now-kali"
 WIFI_STATE_FILE = STATE_DIR / "wifi-power-save.json"
@@ -431,6 +432,7 @@ class FlashApp:
             ("US membership page", lambda: webbrowser.open(US_MEMBERSHIPS_URL)),
             ("NVIDIA network test guide", lambda: webbrowser.open(NETWORK_TEST_URL)),
             ("Server location guide", lambda: webbrowser.open(SERVER_LOCATION_URL)),
+            ("QoS / bufferbloat guide", lambda: webbrowser.open(QOS_SCHEDULER_DOCS_URL)),
             ("System requirements", lambda: webbrowser.open(SYSTEM_REQUIREMENTS_URL)),
         ]
         for index, (label, callback) in enumerate(actions):
