@@ -197,14 +197,17 @@ printf '============================================================\n'
 printf ' FLASH // UNIFIED PERFORMANCE SUITE\n'
 printf '============================================================\n'
 printf 'Adaptive CPU / EPP / RAM / swap : installed and enabled\n'
-printf 'Intel Control Center            : %s\n' "$([[ $INTEL_GPU -eq 1 ]] && printf 'installed' || printf 'skipped (no Intel display GPU)')"
+printf 'Graphics Control Center         : %s\n' "$([[ $DISPLAY_GPU -eq 1 ]] && printf 'installed (%s)' "${GPU_VENDORS[*]}" || printf 'skipped (no supported display GPU)')"
 printf 'ThinkPad TLP battery manager    : %s\n' "$THINKPAD_STATUS"
 printf '\n'
 printf 'Hardware report : sudo flash-performance-tuner status\n'
 printf 'Service status  : sudo systemctl status flash-performance-tuner\n'
 printf 'Live logs       : sudo journalctl -u flash-performance-tuner -f\n'
-if (( INTEL_GPU )); then
-  printf 'Intel UI        : launch FLASH Graphics Control Center from the application menu\n'
+if (( DISPLAY_GPU )); then
+  printf 'Graphics UI     : launch FLASH Graphics Control Center from the application menu\n'
+fi
+if (( RESPECT_POWER_MANAGERS )); then
+  printf 'Power managers  : existing TLP/PPD/auto-cpufreq/tuned services preserved\n'
 fi
 printf '\n'
 printf 'The CPU policy owner is selected safely: FLASH CPUFreq, TLP, or an active\n'
