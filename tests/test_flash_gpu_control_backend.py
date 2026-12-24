@@ -358,8 +358,8 @@ Valid values for 'GPUPowerMizerMode' are: 0 and 1.
             for name, value in {
                 "control": "auto",
                 "runtime_status": "suspended",
-                "runtime_active_time": "125000",
-                "runtime_suspended_time": "875000",
+                "runtime_active_time": "125",
+                "runtime_suspended_time": "875",
             }.items():
                 (power / name).write_text(value, encoding="utf-8")
 
