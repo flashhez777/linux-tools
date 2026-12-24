@@ -76,8 +76,8 @@ DESKTOP
 chmod 0644 "$DESKTOP_FILE"
 
 # Create a desktop shortcut for the invoking desktop user (not root).
-TARGET_USER="\${SUDO_USER:-}"
-if [[ -z "$TARGET_USER" && -n "\${PKEXEC_UID:-}" ]]; then
+TARGET_USER="${SUDO_USER:-}"
+if [[ -z "$TARGET_USER" && -n "${PKEXEC_UID:-}" ]]; then
   TARGET_USER="$(getent passwd "$PKEXEC_UID" | cut -d: -f1 || true)"
 fi
 
