@@ -109,10 +109,25 @@ class IntelControlCenterTests(unittest.TestCase):
                       "xdpyinfo", "APPLY MAX BPC", "APPLY RGB RANGE"):
             self.assertIn(token.lower(), self.ui.lower())
 
-    def test_custom_resolution_is_x11_only_and_temporary_until_session_end(self):
-        for token in ("Custom modelines are temporary for this X11 session",
-                      "custom mode was not saved to login restoration",
-                      "is_wayland_session", "xrandr", "--rmmode"):
+    def test_custom_resolution_is_persistent_per_output_and_recreated_on_x11_login(self):
+        for token in ("--dryrun", "old_transform", "--transform",
+                      "persist_display_profile", "--custom-name", "--custom-clock",
+                      "--custom-timings", "--custom-flags",
+                      "recreated on subsequent X11 logins",
+                      "prepare_saved_custom_mode", "CUSTOM_NAME",
+                      "CUSTOM_TIMINGS", "XDG_SESSION_TYPE"):
+            self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+
+    def test_automatic_monitor_mode_uses_edid_preference_and_advertised_refresh_rates(self):
+        for token in ("AUTO SELECT NATIVE + MAX REFRESH",
+                      "auto_select_monitor_mode", "select_optimal_mode",
+                      "edid-preferred", "xrandr-preferred",
+                      "AUTO TUNE COLOR", "sRGB/D65"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_monitor_edid_override_is_export_only_and_never_flashes_monitor_eeprom(self):
+        for token in ("EXPORT CRU-STYLE EDID OVERRIDE", "add_edid_detailed_timing",
+                      "asksaveasfilename", "does not write monitor EEPROM"):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_performance_page_uses_kernel_telemetry_and_guarded_controls(self):
