@@ -6,6 +6,7 @@ connector controls. This module never writes sysfs, DRM registers, or firmware.
 """
 from __future__ import annotations
 
+import math
 import re
 import shlex
 from pathlib import Path
@@ -86,6 +87,195 @@ def validate_xrandr_scale(value: str) -> str:
     if not all(0.25 <= item <= 4.0 for item in (horizontal, vertical)):
         raise ValueError("Each desktop scaling axis must be between 0.25x and 4.0x.")
     return f"{horizontal:g}x{vertical:g}"
+
+
+def build_xrandr_mode_command(
+    output: str,
+    mode_name: str,
+    rotation: str,
+    scale: str,
+    rate: str | float | None = None,
+    *,
+    dry_run: bool = False,
+) -> list[str]:
+    """Build a validated XRandR mode command; leave CRTC allocation to RandR."""
+    if not isinstance(output, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output):
+        raise ValueError("Invalid XRandR output name.")
+    if not isinstance(mode_name, str) or not re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", mode_name):
+        raise ValueError("Invalid XRandR mode name.")
+    if rotation not in {"normal", "left", "right", "inverted"}:
+        raise ValueError("Rotation must be normal, left, right, or inverted.")
+    normalized_scale = validate_xrandr_scale(scale)
+    args = ["xrandr"]
+    if dry_run:
+        args.append("--dryrun")
+    args.extend(["--output", output, "--mode", mode_name])
+    if rate is not None and str(rate).strip():
+        try:
+            numeric_rate = float(rate)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Refresh rate must be a finite number.") from exc
+        if not math.isfinite(numeric_rate) or not 1.0 <= numeric_rate <= 1000.0:
+            raise ValueError("Refresh rate must be between 1 and 1000 Hz.")
+        args.extend(["--rate", f"{numeric_rate:g}"])
+    args.extend(["--rotate", rotation, "--scale", normalized_scale])
+    return args
+
+
+def parse_xrandr_transform(output_block: str) -> list[float] | None:
+    """Parse the nine-value RandR transform matrix from one verbose output block."""
+    if not isinstance(output_block, str):
+        return None
+    lines = output_block.splitlines()
+    for index, line in enumerate(lines):
+        match = re.match(r"^(\\s*)Transform:\\s*(.*)$", line)
+        if not match:
+            continue
+        base_indent = len(match.group(1))
+        values: list[float] = []
+        candidates = [match.group(2), *lines[index + 1:]]
+        for candidate_index, candidate in enumerate(candidates):
+            if candidate_index:
+                if not candidate.strip():
+                    continue
+                indent = len(candidate) - len(candidate.lstrip())
+                if indent <= base_indent:
+                    break
+                if re.match(r"^\\s*[A-Za-z][A-Za-z0-9 _-]*:", candidate):
+                    break
+            for token in re.findall(
+                r"(?<![A-Za-z])[-+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?",
+                candidate,
+            ):
+                try:
+                    value = float(token)
+                except ValueError:
+                    return None
+                if not math.isfinite(value):
+                    return None
+                values.append(value)
+                if len(values) == 9:
+                    return values
+                if len(values) > 9:
+                    return None
+        return None
+    return None
+
+
+def build_xrandr_transform_args(matrix: list[float] | tuple[float, ...] | None) -> list[str]:
+    """Convert a validated RandR 3x3 matrix into --transform argv."""
+    if matrix is None:
+        return []
+    if not isinstance(matrix, (list, tuple)) or len(matrix) != 9:
+        raise ValueError("An XRandR transform must contain exactly nine numbers.")
+    values: list[str] = []
+    for item in matrix:
+        if isinstance(item, bool):
+            raise ValueError("An XRandR transform must contain finite numeric values.")
+        try:
+            number = float(item)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("An XRandR transform must contain finite numeric values.") from exc
+        if not math.isfinite(number) or abs(number) > 10000:
+            raise ValueError("An XRandR transform contains an out-of-range value.")
+        values.append(f"{number:.12g}")
+    return ["--transform", ",".join(values)]
+
+
+def add_edid_detailed_timing(raw: bytes, modeline: dict[str, Any]) -> bytes:
+    """Return a checksum-correct EDID with one CVT DTD in an unused base descriptor.
+
+    This creates an EDID override file payload. It never writes monitor EEPROM or
+    activates a kernel/boot override. Only an all-zero 18-byte base descriptor is
+    considered free; existing monitor descriptors and extension blocks are kept.
+    """
+    if not isinstance(raw, bytes):
+        raise ValueError("EDID input must be immutable bytes.")
+    info = parse_edid(raw)
+    if not info.get("checksum_valid"):
+        raise ValueError("Cannot export an EDID override from a checksum-invalid source EDID.")
+    if raw[126] != len(raw) // 128 - 1:
+        raise ValueError("EDID extension count does not match the supplied EDID data.")
+    if not isinstance(modeline, dict):
+        raise ValueError("A parsed CVT modeline is required.")
+    try:
+        pixel_clock_mhz = float(modeline["pixel_clock_mhz"])
+        timing = modeline["timings"]
+        flags = [str(flag).casefold() for flag in modeline.get("flags", [])]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("The custom modeline is incomplete.") from exc
+    if not math.isfinite(pixel_clock_mhz) or not 0 < pixel_clock_mhz <= 655.35:
+        raise ValueError("EDID detailed timings support pixel clocks up to 655.35 MHz.")
+    if not isinstance(timing, (list, tuple)) or len(timing) != 8:
+        raise ValueError("The custom modeline must contain eight timing integers.")
+    if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in timing):
+        raise ValueError("The custom modeline contains invalid timing values.")
+    hdisplay, hsync_start, hsync_end, htotal, vdisplay, vsync_start, vsync_end, vtotal = timing
+    if not (hdisplay < hsync_start < hsync_end < htotal and
+            vdisplay < vsync_start < vsync_end < vtotal):
+        raise ValueError("The custom modeline timing sequence is invalid.")
+    if "doublescan" in flags:
+        raise ValueError("EDID export does not support doublescan modelines.")
+    allowed_flags = {"-hsync", "+hsync", "-vsync", "+vsync", "interlace"}
+    if any(flag not in allowed_flags for flag in flags):
+        raise ValueError("The custom modeline contains unsupported EDID sync flags.")
+
+    hblank, vblank = htotal - hdisplay, vtotal - vdisplay
+    hsync_offset, hsync_width = hsync_start - hdisplay, hsync_end - hsync_start
+    vsync_offset, vsync_width = vsync_start - vdisplay, vsync_end - vsync_start
+    if (hdisplay > 4095 or hblank > 4095 or vdisplay > 4095 or vblank > 4095 or
+            hsync_offset > 1023 or hsync_width > 1023 or
+            vsync_offset > 63 or vsync_width > 63):
+        raise ValueError("The custom timing exceeds EDID detailed-timing field limits.")
+
+    clock_units = int(round(pixel_clock_mhz * 100))
+    if not 1 <= clock_units <= 65535:
+        raise ValueError("The custom pixel clock cannot be represented in an EDID descriptor.")
+    dtd = bytearray(18)
+    dtd[0:2] = clock_units.to_bytes(2, "little")
+    dtd[2] = hdisplay & 0xFF
+    dtd[3] = hblank & 0xFF
+    dtd[4] = ((hdisplay >> 8) << 4) | (hblank >> 8)
+    dtd[5] = vdisplay & 0xFF
+    dtd[6] = vblank & 0xFF
+    dtd[7] = ((vdisplay >> 8) << 4) | (vblank >> 8)
+    dtd[8] = hsync_offset & 0xFF
+    dtd[9] = hsync_width & 0xFF
+    dtd[10] = ((vsync_offset & 0x0F) << 4) | (vsync_width & 0x0F)
+    dtd[11] = (
+        ((hsync_offset >> 8) & 0x03) << 6 |
+        ((hsync_width >> 8) & 0x03) << 4 |
+        ((vsync_offset >> 4) & 0x03) << 2 |
+        ((vsync_width >> 4) & 0x03)
+    )
+    image_width_mm, image_height_mm = raw[21] * 10, raw[22] * 10
+    dtd[12] = image_width_mm & 0xFF
+    dtd[13] = image_height_mm & 0xFF
+    dtd[14] = ((image_width_mm >> 8) << 4) | (image_height_mm >> 8)
+    dtd[15] = 0
+    dtd[16] = 0x18
+    if "+hsync" in flags:
+        dtd[16] |= 0x02
+    if "+vsync" in flags:
+        dtd[16] |= 0x04
+    if "interlace" in flags:
+        dtd[16] |= 0x80
+    dtd[17] = 0
+
+    free_offset = next(
+        (offset for offset in range(54, 126, 18)
+         if raw[offset:offset + 18] == bytes(18)),
+        None,
+    )
+    if free_offset is None:
+        raise ValueError("The EDID base block has no unused detailed-timing descriptor slot.")
+    patched = bytearray(raw)
+    patched[free_offset:free_offset + 18] = dtd
+    patched[127] = (-sum(patched[:127])) & 0xFF
+    verified = parse_edid(bytes(patched))
+    if not verified.get("checksum_valid"):
+        raise ValueError("Generated EDID checksum verification failed.")
+    return bytes(patched)
 
 
 def parse_cvt_modeline(output: str) -> dict[str, Any]:
@@ -247,6 +437,12 @@ def parse_edid(raw: bytes) -> dict[str, Any]:
                 "maximum_pixel_clock_mhz": descriptor[9] * 10,
             }
     first_timing = _detailed_timing(raw[54:72])
+    detailed_timings = []
+    for descriptor_offset in range(54, 126, 18):
+        timing = _detailed_timing(raw[descriptor_offset:descriptor_offset + 18])
+        if timing:
+            timing["descriptor_offset"] = descriptor_offset
+            detailed_timings.append(timing)
     gamma_raw = raw[23]
     return {
         "valid": True,
@@ -263,6 +459,7 @@ def parse_edid(raw: bytes) -> dict[str, Any]:
         "gamma": None if gamma_raw == 0xFF else round(1.0 + gamma_raw / 100.0, 2),
         "chromaticity": _decode_chromaticity(raw),
         "preferred_timing": first_timing,
+        "detailed_timings": detailed_timings,
         "range_limits": range_limits,
         "extension_count": raw[126],
         "block_count": len(blocks),
