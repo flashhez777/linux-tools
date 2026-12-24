@@ -47,6 +47,15 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
         self.assertNotIn("sudo systemctl --user", self.source)
         self.assertIn("Run this script as your normal desktop user", self.source)
 
+    def test_native_pulseaudio_is_not_mistaken_for_pipewire(self):
+        pipewire_pulse = self.source.index("unit_is_active pipewire-pulse.service")
+        pulseaudio_unit = self.source.index("unit_is_active pulseaudio.service")
+        pulseaudio_process = self.source.index("grep -qx 'pulseaudio'")
+        pipewire_core = self.source.index("unit_is_active pipewire.service")
+        self.assertLess(pipewire_pulse, pulseaudio_unit)
+        self.assertLess(pulseaudio_unit, pulseaudio_process)
+        self.assertLess(pulseaudio_process, pipewire_core)
+
     def test_installs_alsa_profiles_and_detected_intel_sof_firmware(self):
         self.assertIn("alsa-utils", self.source)
         self.assertIn("alsa-ucm-conf", self.source)
