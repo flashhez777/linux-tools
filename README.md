@@ -144,7 +144,7 @@ curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
   https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-nodejs-termux.sh | bash
 ```
 
-The installer refreshes package indexes but does not run a full Termux package upgrade. It falls back to the standard `nodejs` package only if `nodejs-lts` cannot be installed. Use `--skip-update` after the pipe to skip the index refresh. No root privileges or desktop Linux package manager are required.
+The installer refreshes package indexes but does not run a full Termux package upgrade. It falls back to the standard `nodejs` package only if `nodejs-lts` cannot be installed. To skip the index refresh, use `curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-nodejs-termux.sh | bash -s -- --skip-update`. No root privileges or desktop Linux package manager are required.
 
 ## // Quick start
 
