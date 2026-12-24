@@ -561,7 +561,16 @@ rm -f -- "$tmp"
 exit "$flash_exit_code"
 ```
 
-The root-owned `flash-intel-autotune@USERNAME.service` starts at boot, reads a private user-owned policy and checks the active Intel `i915`/`xe` interfaces every 30 seconds. The default `auto` policy selects the driver's balanced dynamic range on AC and a capped battery profile on battery. `balanced`, `performance`, `gaming` and `battery` profiles remain limited to live kernel-advertised frequency bounds. The daemon does not write firmware, MSRs, MMIO, debugfs, arbitrary kernel memory or undocumented driver settings.
+The root-owned `flash-intel-autotune@USERNAME.service` starts at boot and reapplies saved policy every 30 seconds. It manages Intel `i915`/`xe` frequencies within kernel-advertised bounds, AMD `amdgpu` DPM (`auto` / `high` / `low` for balanced / performance / battery), and optional AMD/NVIDIA power caps explicitly saved against a PCI BDF. Default `auto` mode adapts to AC/battery state. The daemon does not write firmware, MSRs, MMIO, debugfs, arbitrary kernel memory or undocumented driver settings.
+
+Set optional power caps only after checking the target GPU's cooling and driver limits. FLASH verifies the active driver's minimum and maximum on every cycle; it does not automatically raise a power limit:
+
+```bash
+# Replace BDF and watts with a supported value for the selected GPU
+~/.local/bin/flash-intel-color.sh autotune gpu-limit set 0000:01:00.0 180
+~/.local/bin/flash-intel-color.sh autotune show
+~/.local/bin/flash-intel-color.sh autotune gpu-limit clear 0000:01:00.0
+```
 
 ```bash
 # Inspect the saved policy and service state
@@ -600,7 +609,7 @@ MPV video settings are stored in the user's `mpv.conf` and applied by MPV during
 ~/.local/bin/flash-intel-color.sh autotune video set-profile Natural
 ```
 
-These are persistent MPV settings, not system-wide filters for every video application. The headless Auto-Tune daemon specifically manages supported Intel GPU frequency and (when installed and not managed by a conflicting power manager) `power-profiles-daemon` state. Cross-vendor NVIDIA/AMD controls, monitor DDC/CI, ICC assignment, fan curves and game-specific options require their own documented driver/session/application interfaces and are not universally valid boot-time controls.
+These are persistent MPV settings, not system-wide filters for every video application. AMD/NVIDIA power caps and AMD DPM use kernel/driver interfaces; Intel frequency policy and compatible system power profiles are handled by the same root service. Display gamma, CTM and mode restore stay in the display-session hook. NVIDIA PowerMizer/Digital Vibrance, monitor DDC/CI, ICC activation and per-game Vulkan/Mesa/Gamescope choices remain session, monitor or application scoped. Fan PWM writes are intentionally excluded from automatic root tuning.
 
 Full CLI and persistence documentation: [docs/FLASH-INTEL-HEADLESS.md](docs/FLASH-INTEL-HEADLESS.md).
 
