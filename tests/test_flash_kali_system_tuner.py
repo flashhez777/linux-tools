@@ -138,9 +138,9 @@ class DwmSessionServiceTests(unittest.TestCase):
             config = Path(temp) / "picom-dwm.conf"
             config.write_text("user-owned Picom settings\n")
             with patch.dict(MODULE.os.environ, {"DISPLAY": ":1"}), \\
-                 with patch.object(MODULE, "detect_window_manager", return_value="dwm"), \
-                 patch.object(MODULE, "import_dwm_session_environment", return_value=True), \
-                 patch.object(MODULE, "choose_picom_backend", return_value="xrender"), \
+                 patch.object(MODULE, "detect_window_manager", return_value="dwm"), \\
+                 patch.object(MODULE, "import_dwm_session_environment", return_value=True), \\
+                 patch.object(MODULE, "choose_picom_backend", return_value="xrender"), \\
                  patch.object(MODULE, "start_picom") as start:
                 result = MODULE.manage_dwm_session(config)
             self.assertIn("preserved", result.lower())
@@ -157,6 +157,7 @@ class DwmSessionServiceTests(unittest.TestCase):
                 result = MODULE.manage_dwm_session()
             self.assertIn("stopped FLASH Picom", result)
             stop.assert_called_once()
+
 
     def test_daemon_rejects_root_and_normalizes_poll_interval(self):
         self.assertEqual(MODULE.normalize_daemon_interval(1), 5)
