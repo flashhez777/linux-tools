@@ -144,10 +144,16 @@ def parse_cpu_info(contents: str, machine: str | None = None) -> dict[str, Any]:
     feature_match = re.search(r"(?mi)^\s*(?:flags|features)\s*:\s*(.+?)\s*$", contents)
     flags = set(feature_match.group(1).lower().split()) if feature_match else set()
     known = {
-        "aes", "sha_ni", "vaes", "sse2", "sse4_1", "sse4_2", "avx", "avx2",
-        "avx_vnni", "avx512f", "avx512_vnni", "avx512_bf16", "avx512_fp16",
-        "amx_tile", "amx_int8", "amx_bf16", "amx_fp16", "fma", "bmi1", "bmi2",
-        "asimd", "neon", "sve", "sve2", "sme", "sme2",
+        "aes", "sha_ni", "vaes", "gfni", "sse", "sse2", "sse3", "ssse3",
+        "sse4_1", "sse4_2", "xop", "fma", "fma4", "f16c", "bmi1", "bmi2",
+        "avx", "avx2", "avx_vnni", "avx_vnni_int8", "avx_vnni_int16",
+        "avx10_1", "avx10_2", "avx512f", "avx512bw", "avx512cd", "avx512dq",
+        "avx512vl", "avx512vbmi", "avx512_vbmi2", "avx512_vnni",
+        "avx512_bf16", "avx512_fp16", "avx512_ifma", "avx512_bitalg",
+        "avx512_vpopcntdq", "amx_tile", "amx_int8", "amx_bf16", "amx_fp16",
+        "amx_complex", "asimd", "neon", "asimddp", "asimdfhm", "sve", "sve2",
+        "sve2p1", "sveaes", "svebitperm", "sve2sha3", "sve2sm4", "sme",
+        "sme2", "sme_i16i64", "sme_f64f64",
     }
     features = sorted(flags & known)
     if "amx_tile" in flags:
@@ -158,7 +164,11 @@ def parse_cpu_info(contents: str, machine: str | None = None) -> dict[str, Any]:
         matrix_engine = "arm-sme"
     else:
         matrix_engine = "none-reported"
-    if "avx512f" in flags:
+    if "avx10_2" in flags:
+        vector_tier = "avx10.2"
+    elif "avx10_1" in flags:
+        vector_tier = "avx10.1"
+    elif "avx512f" in flags:
         vector_tier = "avx512"
     elif "avx2" in flags:
         vector_tier = "avx2"
@@ -187,6 +197,7 @@ def parse_cpu_info(contents: str, machine: str | None = None) -> dict[str, Any]:
         "vector_tier": vector_tier,
         "matrix_engine": matrix_engine,
         "instruction_features": features,
+        "kernel_reported_flags": sorted(flags),
         "kernel_reported_features": bool(feature_match),
     }
 
@@ -578,6 +589,7 @@ def build_workload_environment(
     current = dict(os.environ if environ is None else environ)
     cpu = hardware.get("cpu", {})
     features = cpu.get("instruction_features", []) if isinstance(cpu, Mapping) else []
+    raw_flags = cpu.get("kernel_reported_flags", []) if isinstance(cpu, Mapping) else []
     accelerators = hardware.get("accelerators", [])
     kinds = [str(item.get("kind", "unknown")) for item in accelerators if isinstance(item, Mapping)]
     count = max(1, int(cpu_count))
@@ -589,6 +601,7 @@ def build_workload_environment(
         "FLASH_CPU_VECTOR_TIER": str(cpu.get("vector_tier", "unknown")),
         "FLASH_CPU_MATRIX_ENGINE": str(cpu.get("matrix_engine", "unknown")),
         "FLASH_CPU_ISA_FEATURES": ",".join(features),
+        "FLASH_CPU_KERNEL_FLAGS": ",".join(raw_flags),
         "FLASH_ACCELERATOR_KINDS": ",".join(sorted(set(kinds))) or "none-detected",
         "FLASH_ACCELERATOR_COUNT": str(len(accelerators)),
     }

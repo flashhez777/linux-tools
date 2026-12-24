@@ -7,7 +7,7 @@ FLASH Hardware Scheduler is an opt-in Linux process-placement tool for Kali/Debi
 The inventory reads the running kernel's exposed data rather than attempting to infer unsupported hardware:
 
 - Intel and AMD CPU vendor/model/family/stepping/microcode, online CPUs, SMT siblings, hybrid CPU capacity and Intel Core/Atom CPU-type groups when available.
-- CPU instruction features exposed in /proc/cpuinfo: SSE, AVX, AVX2, AVX-512, VNNI, AMX, ARM NEON/SVE/SVE2/SME and other listed features.
+- CPU instruction features exposed in /proc/cpuinfo: SSE, AVX/AVX10, AVX2, AVX-512 subsets, VNNI, AMX, ARM NEON/SVE/SVE2/SME and other listed features. FLASH retains the complete raw kernel flag set (including extensions unknown to its curated vector-tier labels) and exports it to workloads.
 - AMD P-State preferred-core enablement and per-core ranking, plus Intel ITMT status, where the kernel exposes them. These remain kernel scheduler inputs; FLASH reads rather than replaces them.
 - Intel NPU (intel_vpu) and Intel GNA (intel_gna/gna driver plus exposed PCI device node), AMD XDNA NPU (amdxdna), AMD ROCm KFD, Intel/AMD/NVIDIA GPU-compute device indicators, Coral Edge TPU and TPU runtime-library indicators. GNA is detected only if a driver is actually bound; it may require a platform-specific or out-of-tree driver.
 - Linux cpuidle states, per-CPU idle/iowait/IRQ/softirq counters, hard-IRQ/softirq counters, IRQ affinity, and IRQ NUMA-node locality.

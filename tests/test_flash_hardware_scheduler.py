@@ -22,6 +22,15 @@ class HardwareSchedulerTests(unittest.TestCase):
         self.assertEqual(info["vector_tier"], "avx512")
         self.assertEqual(info["matrix_engine"], "intel-amx")
 
+    def test_kernel_reported_isa_flags_are_preserved_losslessly(self):
+        info = MODULE.parse_cpu_info(
+            "vendor_id : GenuineIntel\nmodel name : Test\nflags : avx10_1 avx512bw amx_fp16 new_future_flag\n",
+            "x86_64",
+        )
+        self.assertIn("new_future_flag", info["kernel_reported_flags"])
+        self.assertIn("avx512bw", info["instruction_features"])
+        self.assertEqual(info["vector_tier"], "avx10.1")
+
     def test_amd_cpu_is_classified_without_guessing_isa(self):
         info = MODULE.parse_cpu_info("vendor_id : AuthenticAMD\nmodel name : AMD test\n", "x86_64")
         self.assertEqual(info["family"], "amd-x86")
@@ -62,12 +71,14 @@ class HardwareSchedulerTests(unittest.TestCase):
 
     def test_thread_hints_preserve_existing_environment(self):
         env = MODULE.build_workload_environment(
-            {"cpu": {"vendor": "AuthenticAMD", "family": "amd-x86", "instruction_features": ["avx2"]},
-             "accelerators": [{"kind": "amd-npu"}]},
+            {"cpu": {"vendor": "AuthenticAMD", "family": "amd-x86", "instruction_features": ["avx2"],
+                     "kernel_reported_flags": ["avx2", "future_flag"]},
+             "accelerators": [{"kind": "amd-npu"]]},
             "ai", 16, {"OMP_NUM_THREADS": "4"},
         )
         self.assertEqual(env["OMP_NUM_THREADS"], "4")
         self.assertEqual(env["FLASH_ACCELERATOR_KINDS"], "amd-npu")
+        self.assertEqual(env["FLASH_CPU_KERNEL_FLAGS"], "avx2,future_flag")
 
     def test_idle_uses_sched_idle_not_realtime(self):
         policy = MODULE.profile_policy("idle")
