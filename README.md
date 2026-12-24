@@ -644,64 +644,77 @@ The upstream support matrix distinguishes live physical-silicon testing from off
 
 The former Tkinter graphics control center is no longer installed or launched by FLASH Intel Color Tuner. The headless CLI exposes the supported persistent workflows: Intel i915/Xe Auto-Tune, display gamma/color settings, saved X11 display/connector profiles and MPV video presets. The former Tkinter control-center source and GUI-only test suite have been removed from the repository. No desktop shortcut or GUI dependency is installed. Cross-vendor capability research remains available in [the NVIDIA-to-Intel Linux feature-parity notes](docs/intel-graphics-nvidia-feature-parity.md).
 
-## // Fallen Angelcore Mono Workstation — Kali/Linux only
+## // Windows 11 Canary OLED Workstation — Kali/Linux only
 
-**FLASH Fallen Angelcore Mono** is a reversible, Linux-native monochrome desktop profile for Kali Linux and compatible Debian-family systems. Its direction is gothic angelcore / darkcode: obsidian backgrounds, layered charcoal surfaces, ash-grey borders, pearl typography, silver focus states, gothic cathedral geometry, broken halos and feathered wings. It deliberately avoids neon colours and does not imitate a Windows shell.
+**FLASH Windows 11 Canary OLED** is a reversible, Linux-native desktop redesign based on Microsoft's Windows 11 Canary / Experimental (Future Platforms) design target, build **29728.1002** (preview dated December 14, 2026). It uses a true #000000 OLED canvas, near-black layered Fluent surfaces, a Windows blue accent, rounded controls, compact navigation, and an original 3840×2160 abstract wallpaper.
 
-**Palette:** obsidian #07080B, deep surface #090B10, raised graphite #0D1016 / #141821, borders #2A303A, selection #343A45, silver #DDE1E8, pearl text #E9EBF0, and muted ash #9299A5.
+This recreates the desktop's appearance and practical interaction patterns through Linux components. It does **not** load or bundle Microsoft's `dwm.exe` or `explorer.exe`, and does not pretend those Windows processes can run as native Linux components. Xfwm4/KWin remain the actual Linux window managers and Thunar/Dolphin/Nautilus remain the actual file managers.
 
 ### Desktop coverage
 
-| Desktop / application | Native configuration |
+| Desktop / application | Native implementation |
 |---|---|
-| Kali / Xfce | GTK 2/3/4 monochrome styling, Xfce Terminal palette, Mousepad / GtkSourceView grayscale syntax scheme, panel tasklist CSS, Xfwm's existing native dark theme and the static Angelcore wallpaper |
-| KDE Plasma 5/6 | Generated FLASH monochrome KDE colour scheme, silver accent and supported animation-duration preference; KWin retains compositor ownership |
-| Cinnamon | A user-level Cinnamon shell theme for panels, menus and applets, GTK application styling, fonts and wallpaper |
-| GNOME / MATE | GTK application styling, dark preference, supported typography and monochrome wallpaper; GNOME Shell's private theme system is not forcibly replaced |
-| Other GTK desktops | Scoped GTK CSS overlay with the user's installed GTK, icon and cursor themes preserved |
+| Kali / Xfce | GTK 2/3/4 Fluent OLED styling, Xfwm4 compositor/shadow/title-bar settings, Windows-like tasklist treatment, Thunar details view, breadcrumb path bar, shortcuts navigation pane, terminal palette and wallpaper |
+| KDE Plasma 5/6 | Native Qt color scheme, Windows blue accent, KWin blur preference for transient surfaces, Dolphin full paths/tooltips, and wallpaper |
+| Cinnamon | Dedicated local theme identity with pitch-black panel, rounded applet controls, dark popups/calendar/notifications, and GTK styling |
+| GNOME | GTK styling and an optional GNOME User Themes stylesheet; it is only activated through the already-installed User Themes extension/schema |
+| MATE / other GTK desktops | Pitch-black GTK styling, dark preference and supported typography; no unsupported shell replacement |
 
-GTK 3/4 styles are inserted as identifiable FLASH-managed blocks in the user's existing stylesheet. Existing custom CSS is retained. The profile does not select an incomplete GTK theme, globally recolour every widget, change panel geometry, replace panel plugins, restart the Xfce panel, or take ownership of an existing compositor. The original configuration files and native desktop preferences are recorded in a first-run snapshot.
+GTK 3/4 styling is inserted as unique FLASH-managed blocks into the user's existing CSS. The profile keeps installed icon/cursor themes, unrelated user CSS, panel position/size, and panel plugins. Xfwm4 and KWin remain the active compositor/window-manager processes: the tool configures their supported settings rather than installing a substitute compositor. The original theme files, Xfconf values, GSettings keys, and relevant KDE config files are snapshotted for rollback.
 
 ### Design and interaction
 
-- **Gothic atmosphere:** a new 3840×2160 Fallen Angelcore wallpaper with a dark cathedral nave, rose-window geometry, fractured silver halo, layered wings, bowed angelic silhouette and restrained silver detail.
-- **Darkcode applications:** GTK views, dialogs, sidebars, menus, popovers, buttons, entries, selection states and tooltips use a coordinated obsidian / ash / pearl palette.
-- **Technical typography:** available Inter/Noto Sans and JetBrains Mono/Hack/Fira Code fonts are detected; no font packages are installed as part of the theme.
-- **Terminal and editor:** Xfce Terminal receives a sixteen-step grayscale palette. Mousepad and GtkSourceView 3/4/5 receive a monochrome syntax scheme with readable keyword, string, comment, type and line-number contrast.
-- **Motion profiles:** full, balanced and reduced modes control native animation preferences, short hover/focus transitions, spinners and a one-shot active-task pulse. Reduced mode disables non-essential motion and cursor blinking.
-- **Wallpaper motion:** supported non-Xfce X11/Wayland sessions can render an eight-second, 960×540, 12 FPS H.264 loop locally from the Angelcore SVG. Its movement is grayscale: slow silver light shafts, a subtle ash grid and a restrained luminance pulse. Fullscreen/maximized pause is handled by the pinned lowpaper renderer.
-- **Xfce safety:** Xfce uses its native static wallpaper and keeps xfdesktop responsible for desktop icons. The previous transparent video overlay and its LD_PRELOAD shim are not used; recovery restarts xfdesktop only when the old preload is actually detected.
+- **OLED surfaces:** #000000 content canvas, near-black #080B10 top-level surfaces, #11151C controls, soft #252B36 separators, white/grey text, and blue #60CDFF focus/selection.
+- **Explorer-equivalent file managers:** Thunar receives a details-first view, breadcrumb location buttons, shortcuts sidebar, status bar and maximized-window preference. Dolphin retains the user's current view/tabs while enabling full paths and tooltips. Nautilus receives the GTK surface treatment.
+- **DWM-equivalent window handling:** Xfwm4 compositing, frame/dock/popup shadows, centered title text, title-bar buttons and opacity preferences are applied only in Xfce and are reversible. Plasma keeps KWin and enables its blur plugin preference when available.
+- **Fluent taskbar and flyouts:** Xfce/Cinnamon/GNOME shell styling uses a black panel, rounded task buttons, restrained hover surfaces, blue active indicators and dark popup surfaces. Panel geometry and applet/plugin order are not rearranged.
+- **Typography:** Segoe UI is preferred when installed; Inter, Noto Sans and common distro fonts are fallback choices. No font packages are installed automatically.
+- **Terminal and editor:** black terminal/editor canvases, Windows blue cursor/selection accents, and readable neutral syntax contrast.
+- **Motion:** full, balanced and reduced modes retain the existing reversible native animation controls.
 
-### Install on Kali Linux
+The Windows UI references are mapped to Linux capabilities; Acrylic/Mica are not Windows rendering APIs available on Linux. KWin blur is requested only through KWin's own effect configuration, and GTK flyouts receive dark translucent styling where their compositor supports it.
 
-Run this as your normal desktop user, **not with sudo**. The following installs the current development branch, keeps the optional CPU service disabled and lets Xfce use its native static wallpaper:
+### Install on Kali / compatible Linux
 
-<pre><code>curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh \
-  | env FLASH_RAW_BASE=https://raw.githubusercontent.com/flashhez777/linux-tools/main \
-    bash -s -- --no-cpu-service</code></pre>
+Run as the normal desktop user, **not with sudo**. This command installs the feature-branch version, applies the detected desktop profile, installs the CLI, and enables login re-apply. The visual profile does not request root privileges.
 
-Check the state and apply the theme:
+```bash
+tmp="$(mktemp)" || exit 1
+trap 'rm -f -- "$tmp"' EXIT
+curl -fsSL --retry 3 --connect-timeout 10 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/feat/windows11-canary-oled-shell/flash-oled-dark-mode-kali.sh \
+  -o "$tmp" &&
+bash -n "$tmp" &&
+bash "$tmp" install --desktop auto --motion balanced
+```
 
-<pre><code>flash-kali-desktop-tuner status
-flash-oled-dark-mode-kali.sh status
-flash-kali-animated-wallpaper.sh status</code></pre>
+Check the state:
+
+```bash
+~/.local/bin/flash-oled-dark-mode-kali.sh status
+```
 
 ### Repair and rollback
 
-Use the repair command to restore the saved pre-FLASH configuration and then apply Fallen Angelcore Mono again:
+```bash
+# Rebuild the theme after restoring the last known user snapshot
+~/.local/bin/flash-oled-dark-mode-kali.sh repair
 
-<pre><code>flash-kali-desktop-tuner repair
-# Or use the appearance engine directly:
-flash-oled-dark-mode-kali.sh repair</code></pre>
+# Restore the original user settings and disable theme autostart
+~/.local/bin/flash-oled-dark-mode-kali.sh restore
 
-Use restore to return to the original saved desktop appearance rather than reapplying the theme:
+# Remove the CLI and autostart entry after restoration
+~/.local/bin/flash-oled-dark-mode-kali.sh uninstall
+```
 
-<pre><code>flash-kali-desktop-tuner restore
-# Or restore only the appearance engine:
-flash-oled-dark-mode-kali.sh restore</code></pre>
+The optional adaptive performance service is independent from appearance and remains opt-in via `--performance`. It must not be confused with DWM/Explorer appearance emulation.
 
-Xfce's video overlay is intentionally disabled. Other supported desktops retain the animated wallpaper path. The CPU performance service is optional and separate from appearance. The profile does not alter kernel parameters, boot settings, GPU clocks, firmware, voltage, or hardware state.
+### Compatibility and OLED limits
+
+- GTK styling covers GTK apps; Qt styling is supplied through Plasma's native color-scheme interface. Electron apps, browsers' internal pages, games, login screens, boot splash and TTYs are not forcibly re-themed.
+- The profile does not replace Xfwm4, KWin, GNOME Shell, Cinnamon, Thunar, Dolphin or Nautilus with Windows executables or proprietary Windows code.
+- A pitch-black theme reduces pixel power only on emissive displays such as OLED. On IPS/LCD panels, black remains backlit.
+- Restart affected applications or log out and back in where a desktop does not reload its theme immediately.
 
 ---
 
