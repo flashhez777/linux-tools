@@ -144,7 +144,8 @@ class ControlCenter(tk.Tk):
         self.profiles_file = self.config_dir / "profiles.json"
         self.gaming_profiles_file = self.config_dir / "gaming-profiles.json"
         self.ctm_state_file = self.config_dir / "ctm-state.json"
-        self.hardware_settings_file = self.config_dir / "hardware-settings.json"
+        # The root-owned boot service uses this canonical per-user location independent of XDG_CONFIG_HOME.
+        self.hardware_settings_file = Path.home() / ".config" / "flash-intel-color" / "hardware-settings.json"
         self.state_dir = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-intel-color"
         self.video_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "mpv"
         self.color = dict(NEUTRAL_COLOR)
@@ -3950,8 +3951,9 @@ class ControlCenter(tk.Tk):
     def save_hardware_restore_profile(self, profile: dict[str, object]) -> bool:
         """Atomically save only the FLASH-owned user settings used by the root boot service."""
         try:
-            self.config_dir.mkdir(parents=True, exist_ok=True)
-            if self.config_dir.is_symlink() or self.hardware_settings_file.is_symlink():
+            profile_dir = self.hardware_settings_file.parent
+            profile_dir.mkdir(parents=True, exist_ok=True)
+            if profile_dir.is_symlink() or self.hardware_settings_file.is_symlink():
                 raise OSError("The hardware restore profile path contains a symbolic link.")
             payload = {
                 "version": 1,
@@ -3960,7 +3962,7 @@ class ControlCenter(tk.Tk):
                 "backlights": profile.get("backlights", {}),
             }
             descriptor, temporary_name = tempfile.mkstemp(
-                prefix=".hardware-settings.", dir=str(self.config_dir)
+                prefix=".hardware-settings.", dir=str(profile_dir)
             )
             try:
                 with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
