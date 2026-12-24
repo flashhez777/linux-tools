@@ -88,40 +88,24 @@ is_xfce_session() {
 }
 
 restore_xfce_desktop() {
-    local was_running=0 status_output="" property style_property
     if [[ -f "$LOWPAPER_PATH" && ! -L "$LOWPAPER_PATH" ]] &&
        grep -Fq '# FLASH_LOWPPAPER_VENDOR_V1' "$LOWPAPER_PATH"; then
         export FLASH_LOWPP_CONFIG_DIR="$LOWPAPER_CONFIG_DIR"
-        status_output="$("$LOWPAPER_PATH" status 2>/dev/null || true)"
-        [[ "$status_output" == *playing* || "$status_output" == *paused* ]] && was_running=1
         "$LOWPAPER_PATH" stop >/dev/null 2>&1 || warn "Could not fully stop the old FLASH wallpaper layer."
     fi
 
-    # Restore a native Xfce-managed static backdrop; never rely on the video overlay.
-    if command -v xfconf-query >/dev/null 2>&1 && [[ -s "$WALLPAPER_IMAGE" ]]; then
-        while IFS= read -r property; do
-            case "$property" in
-                */last-image)
-                    xfconf-query -c xfce4-desktop -p "$property" --set "$WALLPAPER_IMAGE" >/dev/null 2>&1 || true
-                    style_property="${property%last-image}image-style"
-                    xfconf-query -c xfce4-desktop -p "$style_property" --set 5 >/dev/null 2>&1 || true
-                    ;;
-            esac
-        done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
-    fi
-
-    # Drop an inherited LD_PRELOAD before starting the desktop shell again.
-    if (( was_running )) || ! pgrep -x xfdesktop >/dev/null 2>&1; then
-        if command -v xfdesktop >/dev/null 2>&1; then
-            xfdesktop --quit >/dev/null 2>&1 || true
-            for _ in {1..30}; do
-                pgrep -x xfdesktop >/dev/null 2>&1 || break
-                sleep 0.1
-            done
-            env -u LD_PRELOAD setsid xfdesktop </dev/null >/dev/null 2>&1 9>&- &
-        else
-            warn "xfdesktop is not installed; cannot restart the Xfce desktop shell."
-        fi
+    # Do not rewrite the user's Xfce wallpaper properties. lowpaper stop restores
+    # only its own saved backdrop state; xfdesktop retains the selected image.
+    if command -v xfdesktop >/dev/null 2>&1; then
+        xfdesktop --quit >/dev/null 2>&1 || true
+        for _ in {1..30}; do
+            pgrep -x xfdesktop >/dev/null 2>&1 || break
+            sleep 0.1
+        done
+        # Always launch without the old LD_PRELOAD transparency shim.
+        env -u LD_PRELOAD setsid xfdesktop </dev/null >/dev/null 2>&1 9>&- &
+    else
+        warn "xfdesktop is not installed; cannot restart the Xfce desktop shell."
     fi
 }
 
