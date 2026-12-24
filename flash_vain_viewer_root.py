@@ -313,58 +313,9 @@ def read_allowlisted_msrs() -> dict[str, Any]:
 
 
 def read_flash_vain_ro_driver(device_path: str | Path = "/dev/flash-vain-ro") -> dict[str, Any]:
-    """Read the fixed, read-only FLASH kernel-driver snapshot.
-
-    The character device accepts no register, CPU, port, PCI or memory address
-    from userspace. This parser only consumes the driver's bounded text report.
-    """
-    path = Path(device_path)
-    if not path.exists():
-        return {
-            "available": False,
-            "reason": "The optional flash_vain_ro DKMS module is not installed or loaded.",
-            "per_cpu": [],
-        }
-    try:
-        with path.open("r", encoding="ascii", errors="replace") as handle:
-            raw = handle.read(65536)
-    except OSError as exc:
-        return {
-            "available": False,
-            "reason": f"Cannot read the read-only kernel telemetry device: {exc}",
-            "per_cpu": [],
-        }
-
-    if not raw.startswith("format=flash-vain-ro/"):
-        return {
-            "available": False,
-            "reason": "The kernel device returned an unknown report format.",
-            "per_cpu": [],
-        }
-
-    result: dict[str, Any] = {
-        "available": True,
-        "raw": raw,
-        "per_cpu": [],
-    }
-    for line in raw.splitlines():
-        if line.startswith("format="):
-            result["format"] = line.partition("=")[2].strip()
-        elif line.startswith("vendor="):
-            for token in line.split():
-                key, separator, value = token.partition("=")
-                if separator:
-                    result[key] = value
-        elif line.startswith("cpu="):
-            row: dict[str, str] = {}
-            for token in line.split():
-                key, separator, value = token.partition("=")
-                if separator:
-                    row[key] = value
-            result["per_cpu"].append(row)
-        elif line.startswith("status="):
-            result["status"] = line.partition("=")[2].strip()
-    return result
+    """Read the fixed, bounded FLASH VAIN kernel telemetry report."""
+    from flash_vain_hardware_access import read_driver_snapshot
+    return read_driver_snapshot(device_path)
 
 
 def inventory() -> dict[str, Any]:
