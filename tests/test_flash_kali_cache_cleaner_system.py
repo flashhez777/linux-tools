@@ -472,5 +472,9 @@ class SystemCacheCleanerTests(unittest.TestCase):
             self.assertEqual(system.managed_user_homes(), [])
 
 
+    def test_root_sweep_includes_explicit_ai_cache_allowlist(self):
+        self.assertIn("ai-apps", system.USER_CACHE_TARGETS)
+
+
 if __name__ == "__main__":
     unittest.main()
