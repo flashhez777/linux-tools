@@ -85,7 +85,7 @@ class KaliCacheCleanerTests(unittest.TestCase):
             "curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner.sh | bash",
             readme,
         )
-        self.assertIn("FLASH Kali Cache Cleaner", readme)
+        self.assertIn("FLASH Cache Cleaner", readme)
         self.assertIn("Python", readme)
 
 
