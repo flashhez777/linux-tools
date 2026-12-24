@@ -389,7 +389,7 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         }
         with patch.object(MODULE, "probe_audio_stack", side_effect=[unhealthy, unhealthy, unhealthy]), \\
              patch.object(MODULE, "recover_audio_stack", return_value=["pipewire.service"]) as recover, \\
-             patch.object(MODULE.time, "sleep", side_effect=StopLoop):
+             patch.object(MODULE.time, "sleep", side_effect=[None, None, StopLoop()]):
             with self.assertRaises(StopLoop):
                 MODULE.watch_audio_recovery("pipewire", interval=20)
         recover.assert_called_once_with("pipewire")
