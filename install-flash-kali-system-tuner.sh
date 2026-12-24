@@ -12,6 +12,7 @@ if [[ -v XDG_STATE_HOME && -n "$XDG_STATE_HOME" ]]; then STATE_BASE="$XDG_STATE_
 APP_DIR="$APP_BASE/flash-kali-system-tuner"
 COMMAND_PATH="$BIN_DIR/flash-kali-system-tuner"
 DESKTOP_COMMAND_PATH="$BIN_DIR/flash-kali-desktop-tuner"
+OLED_THEME_COMMAND_PATH="$BIN_DIR/flash-oled-dark-mode-kali.sh"
 STATE_DIR="$STATE_BASE/flash-kali-system-tuner"
 CPU_SERVICE_MARKER="$STATE_DIR/cpu-service-installed-by-flash"
 SYSTEM_SERVICE="flash-performance-tuner.service"
@@ -253,9 +254,10 @@ disable_dwm_user_service() {
 }
 install_app() {
     TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-kali-system-tuner.XXXXXX")"
-    log "Downloading FLASH Kali System Tuner and its CPU tuning dependency..."
+    log "Downloading FLASH Kali System Tuner, OLED appearance engine and CPU tuning dependency..."
     fetch_file "flash-kali-system-tuner.py" "$TMP_DIR/flash-kali-system-tuner.py"
     fetch_file "flash-kali-desktop-tuner.py" "$TMP_DIR/flash-kali-desktop-tuner.py"
+    fetch_file "flash-oled-dark-mode-kali.sh" "$TMP_DIR/flash-oled-dark-mode-kali.sh"
     fetch_file "flash-performance-tuner.py" "$TMP_DIR/flash-performance-tuner.py"
 
     grep -Fq 'INSTALL_ID = "FLASH_KALI_SYSTEM_TUNER_V1"' "$TMP_DIR/flash-kali-system-tuner.py" ||
@@ -264,6 +266,10 @@ install_app() {
         fail "Desktop tuner identity check failed."
     grep -Fq 'INSTALL_ID = "FLASH_PERFORMANCE_TUNER_V1"' "$TMP_DIR/flash-performance-tuner.py" ||
         fail "CPU tuner identity check failed."
+    grep -Fq '# FLASH_OLED_DARK_MODE_KALI_V1' "$TMP_DIR/flash-oled-dark-mode-kali.sh" ||
+        fail "OLED appearance engine identity check failed."
+    bash -n "$TMP_DIR/flash-oled-dark-mode-kali.sh" ||
+        fail "OLED appearance engine Bash syntax check failed."
 
     python3 -m py_compile \
         "$TMP_DIR/flash-kali-system-tuner.py" \
@@ -298,6 +304,9 @@ install_app() {
         chmod 0755 "$APP_DIR/$file.new"
         mv -f -- "$APP_DIR/$file.new" "$APP_DIR/$file"
     done
+    install -m 0755 "$TMP_DIR/flash-oled-dark-mode-kali.sh" "$APP_DIR/flash-oled-dark-mode-kali.sh.new"
+    mv -f -- "$APP_DIR/flash-oled-dark-mode-kali.sh.new" "$APP_DIR/flash-oled-dark-mode-kali.sh"
+
     if [[ -f "$TMP_DIR/flash-performance-tuner-install.sh" ]]; then
         install -m 0644 "$TMP_DIR/flash-performance-tuner-install.sh" "$APP_DIR/flash-performance-tuner-install.sh.new"
         mv -f -- "$APP_DIR/flash-performance-tuner-install.sh.new" "$APP_DIR/flash-performance-tuner-install.sh"
@@ -358,6 +367,13 @@ install_app() {
 
     log "The DWM user service monitors future/current DWM sessions and applies the FLASH Picom profile automatically."
 
+    log "Applying the full OLED application appearance profile..."
+    if bash "$APP_DIR/flash-oled-dark-mode-kali.sh" install --desktop auto; then
+        log "OLED appearance profile is installed and applied; user-login auto-apply is enabled."
+    else
+        warn "The OLED appearance engine could not fully apply. Its CLI remains available when installed."
+    fi
+
     log "Applying the detected Kali desktop profile automatically..."
     if "$DESKTOP_COMMAND_PATH" apply --desktop auto --motion balanced --vblank auto; then
         log "Automatic desktop tuning completed for the detected session."
@@ -369,6 +385,7 @@ install_app() {
     printf '\nCommands:\n'
     printf '  flash-kali-system-tuner status\n'
     printf '  flash-kali-desktop-tuner status\n'
+    printf '  flash-oled-dark-mode-kali.sh status\n'
     printf '  flash-kali-desktop-tuner apply\n'
     printf '  flash-kali-desktop-tuner restore\n'
     printf '  flash-kali-system-tuner apply\n'
@@ -387,6 +404,8 @@ uninstall_app() {
     disable_dwm_user_service
     if [[ -x "$DESKTOP_COMMAND_PATH" ]]; then
         "$DESKTOP_COMMAND_PATH" restore || warn "Some FLASH desktop settings could not be restored."
+    elif [[ -x "$OLED_THEME_COMMAND_PATH" ]]; then
+        "$OLED_THEME_COMMAND_PATH" restore || warn "Some FLASH OLED appearance settings could not be restored."
     fi
     if [[ -x "$COMMAND_PATH" ]]; then
         "$COMMAND_PATH" restore || warn "Some user-level FLASH settings could not be restored."
@@ -408,9 +427,12 @@ uninstall_app() {
     rm -f -- \
         "$APP_DIR/flash-kali-system-tuner.py" \
         "$APP_DIR/flash-kali-desktop-tuner.py" \
+        "$APP_DIR/flash-oled-dark-mode-kali.sh" \
         "$APP_DIR/flash-performance-tuner.py" \
         "$DESKTOP_COMMAND_PATH" \
         "$DESKTOP_COMMAND_PATH.new" \
+        "$OLED_THEME_COMMAND_PATH" \
+        "$OLED_THEME_COMMAND_PATH.new" \
         "$APP_DIR/flash-performance-tuner-install.sh" \
         "$COMMAND_PATH" \
         "$COMMAND_PATH.new"
