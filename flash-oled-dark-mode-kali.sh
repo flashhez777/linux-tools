@@ -1678,7 +1678,7 @@ install_autostart() {
 FLASH_MOTION="$MOTION_PROFILE"
 export FLASH_MOTION
 FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_OLED_AUTOSTART=1 "$INSTALL_PATH" apply --motion "$FLASH_MOTION" >/dev/null 2>&1 || true
-if [[ -x "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" ]]; then
+if [[ -x "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" ]] && grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$HOME/.local/bin/flash-kali-animated-wallpaper.sh"; then
   if [[ "$MOTION_PROFILE" == "reduced" ]]; then
     "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" stop >/dev/null 2>&1 || true
   else
