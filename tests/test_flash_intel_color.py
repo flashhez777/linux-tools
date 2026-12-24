@@ -412,6 +412,8 @@ class IntelColorTunerTests(unittest.TestCase):
         )[0]
         for token in (
             'configure --profile auto --interval 30',
+            'configure-mesa',
+            'configure-video --profile Standard',
             'install_autotune_service',
             'apply_saved_display',
             'apply_current',
