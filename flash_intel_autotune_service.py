@@ -601,6 +601,85 @@ def run_service(
 
 
 
+MESA_START_MARK = "# >>> FLASH MESA PERFORMANCE PROFILE >>>"
+MESA_END_MARK = "# <<< FLASH MESA PERFORMANCE PROFILE <<<"
+MESA_PROFILE_VALUES = {"MESA_SHADER_CACHE_MAX_SIZE": "2G"}
+
+
+def _mesa_environment_path() -> Path:
+    config_home = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
+    base = Path(config_home).expanduser()
+    if not base.is_absolute() or "\x00" in str(base):
+        raise ValueError("XDG_CONFIG_HOME must be an absolute path for persistent Mesa configuration.")
+    return base / "environment.d" / "90-flash-mesa.conf"
+
+
+def write_mesa_profile() -> Path:
+    if os.geteuid() == 0:
+        raise PermissionError("Run Mesa profile commands as the normal desktop user, without sudo.")
+    uid = os.getuid()
+    config = _mesa_environment_path()
+    _ensure_owned_directory(config.parent.parent, uid)
+    _ensure_owned_directory(config.parent, uid)
+    if config.exists() or config.is_symlink():
+        meta = config.lstat()
+        if (not stat.S_ISREG(meta.st_mode) or stat.S_ISLNK(meta.st_mode)
+                or meta.st_uid != uid or meta.st_size > 1_048_576):
+            raise PermissionError("Existing Mesa environment file must be a user-owned regular file no larger than 1 MiB.")
+        existing = config.read_text(encoding="utf-8")
+    else:
+        existing = ""
+    block = "\n".join([
+        MESA_START_MARK,
+        "# Bound Mesa's on-disk shader cache; no experimental driver flags are forced.",
+        *(f"{key}={value}" for key, value in MESA_PROFILE_VALUES.items()),
+        MESA_END_MARK,
+    ])
+    updated = _replace_mpv_block(existing, block, MESA_START_MARK, MESA_END_MARK)
+    _write_mpv_text(config, updated, uid)
+    verified = config.read_text(encoding="utf-8")
+    if MESA_START_MARK not in verified or "MESA_SHADER_CACHE_MAX_SIZE=2G" not in verified:
+        raise OSError("Mesa environment profile read-back verification failed.")
+    try:
+        activated = _run(subprocess.run, ["systemctl", "--user", "set-environment", "MESA_SHADER_CACHE_MAX_SIZE=2G"])
+        if activated.returncode != 0:
+            LOG.warning("Mesa cache preference is saved; the active user manager will pick it up at next login.")
+    except OSError:
+        LOG.warning("Mesa cache preference is saved for next login; the current user manager was unavailable.")
+    return config
+
+
+def read_mesa_profile() -> str:
+    config = _mesa_environment_path()
+    if not config.exists() or config.is_symlink():
+        return "not-configured"
+    text = config.read_text(encoding="utf-8")
+    if text.count(MESA_START_MARK) != 1 or text.count(MESA_END_MARK) != 1:
+        return "invalid-or-not-configured"
+    return "performance-cache-2G" if "MESA_SHADER_CACHE_MAX_SIZE=2G" in text else "unknown"
+
+
+def reset_mesa_profile() -> bool:
+    if os.geteuid() == 0:
+        raise PermissionError("Run Mesa profile commands as the normal desktop user, without sudo.")
+    config = _mesa_environment_path()
+    if not config.exists():
+        return False
+    if config.is_symlink():
+        raise PermissionError("Refusing to edit Mesa environment configuration through a symbolic link.")
+    meta = config.lstat()
+    if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid() or meta.st_size > 1_048_576:
+        raise PermissionError("Existing Mesa environment file is not a safe user-owned regular file.")
+    existing = config.read_text(encoding="utf-8")
+    updated = _replace_mpv_block(existing, None, MESA_START_MARK, MESA_END_MARK)
+    _write_mpv_text(config, updated, os.getuid())
+    try:
+        _run(subprocess.run, ["systemctl", "--user", "unset-environment", "MESA_SHADER_CACHE_MAX_SIZE"])
+    except OSError:
+        LOG.warning("Mesa preference was removed from disk; the active user manager could not be updated.")
+    return True
+
+
 MPV_START_MARK = "# >>> FLASH IGCC VIDEO PROFILE >>>"
 MPV_END_MARK = "# <<< FLASH IGCC VIDEO PROFILE <<<"
 MPV_PROFILES: dict[str, dict[str, str]] = {
@@ -663,14 +742,19 @@ def _ensure_owned_directory(path: Path, uid: int) -> None:
         raise PermissionError(f"MPV configuration directory is group/world writable: {path}")
 
 
-def _replace_mpv_block(existing: str, replacement: str | None) -> str:
-    starts = existing.count(MPV_START_MARK)
-    ends = existing.count(MPV_END_MARK)
+def _replace_mpv_block(
+    existing: str,
+    replacement: str | None,
+    start_marker: str = MPV_START_MARK,
+    end_marker: str = MPV_END_MARK,
+) -> str:
+    starts = existing.count(start_marker)
+    ends = existing.count(end_marker)
     if starts != ends or starts > 1:
-        raise ValueError("Existing MPV configuration has duplicate or mismatched FLASH markers; refusing to rewrite it.")
+        raise ValueError("Existing configuration has duplicate or mismatched FLASH markers; refusing to rewrite it.")
     if starts == 1:
-        start = existing.index(MPV_START_MARK)
-        end = existing.index(MPV_END_MARK, start) + len(MPV_END_MARK)
+        start = existing.index(start_marker)
+        end = existing.index(end_marker, start) + len(end_marker)
         if end < len(existing) and existing[end:end + 1] == "\n":
             end += 1
         existing = (existing[:start] + existing[end:]).rstrip()
@@ -793,6 +877,9 @@ def main(argv: list[str] | None = None) -> int:
 
     video_status = commands.add_parser("show-video", help="Show the user's saved FLASH MPV profile")
     video_reset = commands.add_parser("reset-video", help="Remove only the FLASH-managed MPV settings block")
+    commands.add_parser("configure-mesa", help="Persist conservative Mesa shader-cache tuning")
+    commands.add_parser("show-mesa", help="Show the user's saved Mesa profile")
+    commands.add_parser("reset-mesa", help="Remove only FLASH-managed Mesa environment settings")
 
     set_gpu_limit = commands.add_parser(
         "set-gpu-power-limit",
@@ -856,6 +943,17 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "reset-video":
             print("Removed FLASH MPV settings." if reset_mpv_profile() else "No FLASH MPV settings were present.")
+            return 0
+        if args.command == "configure-mesa":
+            path = write_mesa_profile()
+            print(f"Saved persistent Mesa shader-cache profile: {path}")
+            print("The setting applies to newly launched Mesa applications; environment.d also persists it across logins.")
+            return 0
+        if args.command == "show-mesa":
+            print(read_mesa_profile())
+            return 0
+        if args.command == "reset-mesa":
+            print("Removed FLASH Mesa settings." if reset_mesa_profile() else "No FLASH Mesa settings were present.")
             return 0
     except (OSError, ValueError, PermissionError, json.JSONDecodeError) as exc:
         LOG.error("%s", exc)

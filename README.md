@@ -563,7 +563,7 @@ rm -f -- "$tmp"
 exit "$flash_exit_code"
 ```
 
-The root-owned `flash-intel-autotune@USERNAME.service` starts at boot and reapplies saved policy every 30 seconds. It manages Intel `i915`/`xe` frequencies within kernel-advertised bounds, AMD `amdgpu` DPM (`auto` / `high` / `low` for balanced / performance / battery), and optional AMD/NVIDIA power caps explicitly saved against a PCI BDF. Default `auto` mode adapts to AC/battery state. The daemon does not write firmware, MSRs, MMIO, debugfs, arbitrary kernel memory or undocumented driver settings.
+The root-owned `flash-intel-autotune@USERNAME.service` starts at boot and reapplies saved policy every 30 seconds. Run `~/.local/bin/flash-intel-color.sh autotune optimize` to enable the complete safe, capability-detected adaptive policy in one command and reapply only display modes/color profiles you have explicitly saved. The same command configures the user's MPV profile only when no FLASH video profile already exists, and writes a persistent `environment.d` Mesa shader-cache limit (`MESA_SHADER_CACHE_MAX_SIZE=2G`) for newly launched applications. Mesa is a userspace OpenGL/Vulkan driver stack; the kernel-side DRM driver remains `i915`, `xe` or `amdgpu`, so Mesa environment preferences are not kernel-module settings. FLASH does not force undocumented Mesa options, experimental RADV flags, global VSync disablement, or GPU overclocking. It does not guess resolution, refresh rate, gamma, white point or color calibration. It manages Intel `i915`/`xe` frequencies within kernel-advertised bounds, AMD `amdgpu` DPM (`auto` / `high` / `low` for balanced / performance / battery), and optional AMD/NVIDIA power caps explicitly saved against a PCI BDF. Default `auto` mode adapts to AC/battery state. The daemon does not write firmware, MSRs, MMIO, debugfs, arbitrary kernel memory or undocumented driver settings.
 
 Set optional power caps only after checking the target GPU's cooling and driver limits. FLASH verifies the active driver's minimum and maximum on every cycle; it does not automatically raise a power limit:
 
@@ -611,7 +611,17 @@ MPV video settings are stored in the user's `mpv.conf` and applied by MPV during
 ~/.local/bin/flash-intel-color.sh autotune video set-profile Natural
 ```
 
-These are persistent MPV settings, not system-wide filters for every video application. AMD/NVIDIA power caps and AMD DPM use kernel/driver interfaces; Intel frequency policy and compatible system power profiles are handled by the same root service. Display gamma, CTM and mode restore stay in the display-session hook. NVIDIA PowerMizer/Digital Vibrance, monitor DDC/CI, ICC activation and per-game Vulkan/Mesa/Gamescope choices remain session, monitor or application scoped. Fan PWM writes are intentionally excluded from automatic root tuning.
+These are persistent MPV settings, not system-wide filters for every video application.
+
+Mesa's OpenGL/Vulkan shader cache is configured separately as a persistent per-user environment preference. Inspect, apply, or remove only the FLASH-owned setting with:
+
+```bash
+~/.local/bin/flash-intel-color.sh autotune mesa show
+~/.local/bin/flash-intel-color.sh autotune mesa apply
+~/.local/bin/flash-intel-color.sh autotune mesa reset
+```
+
+The profile sets `MESA_SHADER_CACHE_MAX_SIZE=2G`; it does not change Mesa source code or kernel modules. The Mesa stack runs in userspace (OpenGL/Vulkan), while `i915`, `xe`, and `amdgpu` are kernel DRM drivers. Kernel-side tuning remains limited to documented, driver-exposed controls. AMD/NVIDIA power caps and AMD DPM use kernel/driver interfaces; Intel frequency policy and compatible system power profiles are handled by the same root service. Display gamma, CTM and mode restore stay in the display-session hook. NVIDIA PowerMizer/Digital Vibrance, monitor DDC/CI, ICC activation and per-game Vulkan/Mesa/Gamescope choices remain session, monitor or application scoped. Fan PWM writes are intentionally excluded from automatic root tuning.
 
 Full CLI and persistence documentation: [docs/FLASH-INTEL-HEADLESS.md](docs/FLASH-INTEL-HEADLESS.md).
 
