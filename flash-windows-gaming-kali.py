@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -31,10 +32,21 @@ KERNEL_INPUT_MODULES = (
 
 
 def run_command(command: Sequence[str], *, env: dict[str, str] | None = None,
-                timeout: int = 120) -> subprocess.CompletedProcess[str]:
+                 timeout: int = 120) -> subprocess.CompletedProcess[str]:
     """Run an argument vector without a shell."""
     return subprocess.run(list(command), env=env, text=True, capture_output=True,
                           check=False, timeout=timeout)
+
+
+def _optional_probe_lines(command: Sequence[str], *, timeout: int = 3) -> list[str]:
+    """Run a best-effort diagnostic probe; optional hardware tools must never abort the UI."""
+    try:
+        result = run_command(command, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if result.returncode != 0:
+        return []
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
 
 def parse_input_devices(contents: str) -> list[dict[str, Any]]:
@@ -101,20 +113,17 @@ def input_device_report(proc_path: Path = Path("/proc/bus/input/devices"),
             hidraw.append({"node": str(node), "name": device_name})
     modules = [name for name in KERNEL_INPUT_MODULES if (modules_root / name).exists()]
     usb_devices: list[str] = []
-    if shutil.which("lsusb"):
-        usb = run_command([shutil.which("lsusb") or "lsusb"], timeout=10)
-        if usb.returncode == 0:
-            usb_devices = [line.strip() for line in usb.stdout.splitlines() if line.strip()]
+    lsusb = shutil.which("lsusb")
+    if lsusb:
+        usb_devices = _optional_probe_lines([lsusb])
     bluetooth_devices: list[str] = []
-    if shutil.which("bluetoothctl"):
-        bluetooth = run_command([shutil.which("bluetoothctl") or "bluetoothctl", "devices"], timeout=10)
-        if bluetooth.returncode == 0:
-            bluetooth_devices = [line.strip() for line in bluetooth.stdout.splitlines() if line.strip()]
+    bluetoothctl = shutil.which("bluetoothctl")
+    if bluetoothctl:
+        bluetooth_devices = _optional_probe_lines([bluetoothctl, "devices"])
     sdl_devices: list[str] = []
-    if shutil.which("sdl2-jstest"):
-        sdl = run_command([shutil.which("sdl2-jstest") or "sdl2-jstest", "--list"], timeout=10)
-        if sdl.returncode == 0:
-            sdl_devices = [line.strip() for line in sdl.stdout.splitlines() if line.strip()]
+    sdl_jstest = shutil.which("sdl2-jstest")
+    if sdl_jstest:
+        sdl_devices = _optional_probe_lines([sdl_jstest, "--list"])
     return {
         "input_devices": parse_input_devices(contents),
         "persistent_input_nodes": nodes,
@@ -542,6 +551,222 @@ def detect_os() -> dict[str, str]:
         pass
     return {"id": result.get("ID", "unknown"),
             "pretty_name": result.get("PRETTY_NAME", "unknown")}
+
+
+def _parse_proc_cpu_counters(contents: str) -> tuple[int, int] | None:
+    """Return aggregate busy/total CPU counters from /proc/stat."""
+    line = next((item for item in contents.splitlines() if item.startswith("cpu ")), "")
+    fields = line.split()[1:]
+    try:
+        values = [int(value) for value in fields[:8]]
+    except (TypeError, ValueError):
+        return None
+    if len(values) < 4:
+        return None
+    total = sum(values)
+    idle = values[3] + (values[4] if len(values) > 4 else 0)
+    return max(0, total - idle), total
+
+
+def performance_report(*, proc_root: Path = Path("/proc"), sys_root: Path = Path("/sys"),
+                       sample_interval: float = 0.25) -> dict[str, Any]:
+    """Collect read-only CPU, memory, frequency and GPU telemetry."""
+    try:
+        interval = min(1.0, max(0.0, float(sample_interval)))
+    except (TypeError, ValueError):
+        raise ValueError("sample_interval must be a number between 0 and 1 second.")
+
+    cpu_model = "Unknown"
+    try:
+        for line in (proc_root / "cpuinfo").read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.lower().startswith(("model name", "hardware", "processor")) and ":" in line:
+                cpu_model = line.split(":", 1)[1].strip()
+                if cpu_model:
+                    break
+    except OSError:
+        pass
+
+    usage_percent = None
+    try:
+        before = _parse_proc_cpu_counters((proc_root / "stat").read_text(encoding="utf-8"))
+        if interval:
+            time.sleep(interval)
+        after = _parse_proc_cpu_counters((proc_root / "stat").read_text(encoding="utf-8"))
+        if before and after:
+            busy_delta = after[0] - before[0]
+            total_delta = after[1] - before[1]
+            if total_delta > 0 and busy_delta >= 0:
+                usage_percent = round(max(0.0, min(100.0, busy_delta * 100.0 / total_delta)), 1)
+    except OSError:
+        pass
+
+    memory_values: dict[str, int] = {}
+    try:
+        for line in (proc_root / "meminfo").read_text(encoding="utf-8", errors="replace").splitlines():
+            match = re.match(r"^(MemTotal|MemAvailable|MemFree|Buffers|Cached|SwapTotal|SwapFree):\s+(\d+)", line)
+            if match:
+                memory_values[match.group(1)] = int(match.group(2))
+    except OSError:
+        pass
+    total_kib = memory_values.get("MemTotal", 0)
+    available_kib = memory_values.get("MemAvailable", memory_values.get("MemFree", 0)
+                       + memory_values.get("Buffers", 0) + memory_values.get("Cached", 0))
+    swap_total_kib = memory_values.get("SwapTotal", 0)
+    swap_free_kib = memory_values.get("SwapFree", 0)
+    memory = {
+        "total_mib": total_kib // 1024 if total_kib else None,
+        "used_mib": max(0, total_kib - available_kib) // 1024 if total_kib else None,
+        "available_mib": available_kib // 1024 if total_kib else None,
+        "swap_total_mib": swap_total_kib // 1024,
+        "swap_used_mib": max(0, swap_total_kib - swap_free_kib) // 1024,
+    }
+
+    frequencies: list[int] = []
+    governors: set[str] = set()
+    cpu_root = sys_root / "devices/system/cpu"
+    try:
+        for cpu_dir in sorted(cpu_root.glob("cpu[0-9]*")):
+            try:
+                value = int((cpu_dir / "cpufreq/scaling_cur_freq").read_text(encoding="ascii").strip())
+                if value > 0:
+                    frequencies.append(value)
+            except (OSError, ValueError):
+                pass
+            try:
+                governor = (cpu_dir / "cpufreq/scaling_governor").read_text(encoding="ascii").strip()
+                if governor:
+                    governors.add(governor)
+            except OSError:
+                pass
+    except OSError:
+        pass
+    cpu = {
+        "model": cpu_model,
+        "usage_percent": usage_percent,
+        "frequency_mhz": round(sum(frequencies) / len(frequencies) / 1000, 0) if frequencies else None,
+        "governors": sorted(governors),
+    }
+
+    gpus: list[dict[str, Any]] = []
+    drm_root = sys_root / "class/drm"
+    try:
+        for card in sorted(drm_root.glob("card[0-9]*")):
+            if not re.fullmatch(r"card\d+", card.name):
+                continue
+            device = card / "device"
+            if not device.exists():
+                continue
+            try:
+                vendor_id = (device / "vendor").read_text(encoding="ascii").strip().lower()
+            except OSError:
+                vendor_id = "unknown"
+            vendor_names = {"0x10de":"NVIDIA", "0x1002":"AMD", "0x8086":"Intel"}
+            gpu = {"name":card.name, "vendor":vendor_names.get(vendor_id, vendor_id),
+                   "busy_percent":None, "temperature_c":None, "frequency_mhz":None}
+            try:
+                busy = int((device / "gpu_busy_percent").read_text(encoding="ascii").strip())
+                gpu["busy_percent"] = max(0, min(100, busy))
+            except (OSError, ValueError):
+                pass
+            try:
+                freq = int((device / "gt_cur_freq_mhz").read_text(encoding="ascii").strip())
+                if freq > 0:
+                    gpu["frequency_mhz"] = freq
+            except (OSError, ValueError):
+                pass
+            try:
+                for hwmon in sorted((device / "hwmon").glob("hwmon*")):
+                    temp_path = next(iter(sorted(hwmon.glob("temp*_input"))), None)
+                    if temp_path:
+                        temperature = int(temp_path.read_text(encoding="ascii").strip())
+                        gpu["temperature_c"] = round(temperature / 1000, 1)
+                        break
+            except (OSError, ValueError):
+                pass
+            gpus.append(gpu)
+    except OSError:
+        pass
+
+    nvidia_smi = shutil.which("nvidia-smi")
+    if nvidia_smi:
+        output = _optional_probe_lines([
+            nvidia_smi, "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw",
+            "--format=csv,noheader,nounits"
+        ], timeout=4)
+        for line in output:
+            fields = [part.strip() for part in line.split(",")]
+            if len(fields) < 6:
+                continue
+            try:
+                nvidia_gpu = {
+                    "name":fields[0], "vendor":"NVIDIA",
+                    "busy_percent":int(fields[1]) if fields[1].isdigit() else None,
+                    "memory_used_mib":int(fields[2]) if fields[2].isdigit() else None,
+                    "memory_total_mib":int(fields[3]) if fields[3].isdigit() else None,
+                    "temperature_c":float(fields[4]) if fields[4].replace(".", "", 1).isdigit() else None,
+                    "power_w":float(fields[5]) if fields[5].replace(".", "", 1).isdigit() else None,
+                }
+            except (TypeError, ValueError):
+                continue
+            match = next((item for item in gpus if item["vendor"] == "NVIDIA"), None)
+            if match:
+                match.update(nvidia_gpu)
+            else:
+                gpus.append(nvidia_gpu)
+
+    try:
+        load_average = [round(float(value), 2) for value in os.getloadavg()]
+    except (AttributeError, OSError):
+        load_average = []
+    return {"cpu":cpu, "memory":memory, "load_average":load_average, "gpus":gpus,
+            "note":"Read-only telemetry. No clocks, voltages, fan curves, power limits or governors are changed."}
+
+
+def compatibility_report() -> dict[str, Any]:
+    """Summarize installed runtimes and graphics tools without changing the host."""
+    commands = command_status()
+    proton = discover_proton_runtimes()
+    checks = [
+        {"name":"Wine", "available":bool(commands.get("wine")), "detail":commands.get("wine") or "Not installed"},
+        {"name":"Winetricks", "available":bool(commands.get("winetricks")), "detail":commands.get("winetricks") or "Not installed"},
+        {"name":"Steam", "available":bool(commands.get("steam") or commands.get("flatpak")), "detail":commands.get("steam") or ("Flatpak available" if commands.get("flatpak") else "Not installed")},
+        {"name":"Proton runtime", "available":bool(proton), "detail":str(len(proton)) + " runtime(s) found"},
+        {"name":"Vulkan tools", "available":bool(commands.get("vulkaninfo")), "detail":commands.get("vulkaninfo") or "vulkaninfo unavailable"},
+        {"name":"GameMode", "available":bool(commands.get("gamemoderun")), "detail":commands.get("gamemoderun") or "Not installed"},
+        {"name":"MangoHud", "available":bool(commands.get("mangohud")), "detail":commands.get("mangohud") or "Not installed"},
+        {"name":"Gamescope", "available":bool(commands.get("gamescope")), "detail":commands.get("gamescope") or "Not installed"},
+        {"name":"SDL gamepad tests", "available":bool(commands.get("sdl2-jstest")), "detail":commands.get("sdl2-jstest") or "Not installed"},
+    ]
+    graphics_diagnostics: dict[str, str] = {}
+    for name, args in (("vulkaninfo", ["--summary"]), ("glxinfo", ["-B"])):
+        binary = shutil.which(name)
+        if not binary:
+            graphics_diagnostics[name] = "Not installed"
+            continue
+        try:
+            result = run_command([binary, *args], timeout=6)
+        except (OSError, subprocess.TimeoutExpired):
+            graphics_diagnostics[name] = "Probe timed out or could not start"
+            continue
+        output = (result.stdout or "") + (result.stderr or "")
+        interesting = [line.strip() for line in output.splitlines()
+                       if re.search(r"deviceName|driverName|apiVersion|OpenGL renderer|OpenGL core profile|Vulkan Instance Version", line, re.I)]
+        graphics_diagnostics[name] = "\n".join(interesting[:12]) or (
+            "Probe returned no recognized device details (exit " + str(result.returncode) + ")."
+        )
+    architectures: list[str] = []
+    dpkg = shutil.which("dpkg")
+    if dpkg:
+        architectures = _optional_probe_lines([dpkg, "--print-foreign-architectures"], timeout=3)
+    return {
+        "system":detect_os(),
+        "architecture":os.uname().machine if hasattr(os, "uname") else "unknown",
+        "foreign_architectures":architectures,
+        "checks":checks,
+        "graphics_diagnostics":graphics_diagnostics,
+        "proton_runtimes":[item.get("name", item.get("path", "Unknown")) for item in proton],
+        "note":"This report identifies installed local components; it does not certify every game or anti-cheat as compatible.",
+    }
 
 
 def build_status() -> dict[str, Any]:
