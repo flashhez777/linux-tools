@@ -739,7 +739,7 @@ class ControlCenter(tk.Tk):
             ).pack(side="left", padx=4)
             self.label(
                 card,
-                "The selected count is saved through the EVDI initial_device_count module option and modules-load configuration. Existing live outputs are not removed if you later lower the count; the lower count applies on a future module load.",
+                "The selected count is saved through the EVDI initial_device_count module option in /etc/modprobe.d/ and /etc/modules-load.d/. Existing live outputs are not removed if you later lower the count; the lower count applies on a future module load.",
                 color=MUTED, wraplength=850,
             ).pack(anchor="w", padx=16, pady=(0, 10))
         self.label(
