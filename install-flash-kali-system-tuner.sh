@@ -295,7 +295,6 @@ ProtectHome=read-only
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 ProtectKernelTunables=no
-ReadWritePaths=/sys/bus/pci /sys/devices /sys/class/net /var/lib/flash-kali-system-tuner
 StandardOutput=journal
 StandardError=journal
 
