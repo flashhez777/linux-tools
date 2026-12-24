@@ -203,6 +203,11 @@ install_animated_wallpaper_dependencies() {
         log "Xfce uses its native static wallpaper; video-overlay dependencies are not installed."
         return 0
     fi
+    local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
+    if [[ -n "${WAYLAND_DISPLAY:-}" && ( "$desktop" == *GNOME* || "$desktop" == *gnome* ) ]]; then
+        log "GNOME Wayland uses its native static wallpaper; layer-shell video dependencies are not installed."
+        return 0
+    fi
     local missing=()
     local package
     for package in mpv libmpv2 ffmpeg gcc python3 x11-utils x11-xserver-utils librsvg2-bin libwayland-egl1; do
