@@ -24,6 +24,8 @@ try:
         parse_key_value_lines,
         parse_meminfo,
         redact_sensitive_dmi,
+        redact_cpuinfo,
+        redact_kernel_cmdline,
     )
 except ImportError:
     from pathlib import Path as _Path
@@ -37,6 +39,8 @@ except ImportError:
         parse_key_value_lines,
         parse_meminfo,
         redact_sensitive_dmi,
+        redact_cpuinfo,
+        redact_kernel_cmdline,
     )
 
 try:
@@ -233,6 +237,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
     numa_text, numa_error = run_command(["numactl", "-H"], timeout=5)
 
     cpu = parse_cpuinfo(cpuinfo_text)
+    cpuinfo_safe = redact_cpuinfo(cpuinfo_text)
     lscpu_fields = parse_key_value_lines(lscpu_text)
     meminfo = parse_meminfo(meminfo_text)
     dmi_records = parse_dmi_sections(dmi_text)
@@ -249,7 +254,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
             "python": platform.python_version(),
             "architecture": platform.architecture()[0],
             "distribution": read_text("/etc/os-release", 5000),
-            "kernel_cmdline": read_text("/proc/cmdline", 8000).strip(),
+            "kernel_cmdline": redact_kernel_cmdline(read_text("/proc/cmdline", 8000).strip()),
             "efi_present": Path("/sys/firmware/efi").exists(),
         },
         "cpu": {
@@ -257,7 +262,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
             "lscpu": lscpu_text,
             "lscpu_error": lscpu_error,
             "lscpu_fields": lscpu_fields,
-            "cpuinfo": cpuinfo_text,
+            "cpuinfo": cpuinfo_safe,
             "cpufreq": collect_cpufreq(),
             "cache": collect_cache_info(),
         },
