@@ -75,6 +75,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_vain_viewer_hardware.py</code> | GPU/Network page rendering, NVIDIA telemetry parsing, ethtool features and privacy regression tests | Available |
 | <code>tests/test_flash_vain_viewer_governor.py</code> | Process/thread inspection, per-user rules validation, atomic config writes and permission checks | Available |
 | <code>flash-intel-control-center.py</code> | FLASH NVIDIA-style iGPU control panel for Intel/AMD laptop graphics, plus cross-vendor GPU controls, display/color/video, memory, gaming and performance pages | Available |
+| <code>install-flash-igpu-control-panel.sh</code> | One-command Kali/Debian installer for the Intel/AMD iGPU control panel and NVIDIA Control Panel desktop shortcut | Available |
 | <code>flash_gpu_control_backend.py</code> | Intel/AMD/NVIDIA PCI graphics detection, telemetry and capability-gated vendor controls; hardware capabilities are never guessed | Available |
 | <code>flash_intel_kernel_backend.py</code> | Intel DRM telemetry, guarded Xe/i915 frequency writes, validated boot-time iGPU/backlight restoration, bounded AMD DPM/power-cap writes, restricted EVDI virtual outputs and sanitized inventory | Available |
 | <code>flash_fan_control_backend.py</code> | Read-only inventory of laptop/desktop hwmon fan RPM, alarms, and exposed PWM channels; reports standard fancontrol tooling without overriding OEM curves | Available |
@@ -320,7 +321,7 @@ Example adjustments after installation:
 ```
 
 
-### FLASH NVIDIA Control Panel — iGPU Edition (Intel / AMD)
+### FLASH NVIDIA Control Panel (iGPU Edition)
 
 The installer creates an executable **FLASH Graphics Control Center** shortcut and a second Desktop/application-menu shortcut named **NVIDIA Control Panel**. Both launch the same FLASH iGPU control panel through <code>~/.local/bin/flash-intel-color.sh ui</code>. The NVIDIA-named shortcut is a compatibility name for the requested interface; its desktop-entry comment and in-app notice explicitly state that it is not NVIDIA software or an NVIDIA kernel driver. The panel uses the laptop's existing Linux <code>i915</code>, <code>xe</code> or <code>amdgpu</code> kernel driver and Mesa userspace drivers. It does not create an NVIDIA GPU or replace vendor kernel drivers.
 
@@ -335,7 +336,7 @@ On AMD laptops, the installer checks for an AMD PCI display controller and insta
 
 The navy desktop combines feature categories found in **NVIDIA Control Panel / NVIDIA App**, **AMD Software: Adrenalin Edition**, **Intel Graphics Software** and **Intel Graphics Command Center**. Its pages are Home, Graphics, GPU Control, Display, Video, Performance, System, Support and Preferences. Display contains General, Color, Information and Global Settings tabs. FLASH provides Linux equivalents where the active GPU driver, kernel, display server and monitor expose the underlying interface; it is not a binary or feature-for-feature clone of those Windows products.
 
-The Home page reports every supported PCI display adapter. When exactly one adapter is enumerated, it states that **only one PCI display adapter is visible to Linux**; this is deliberately not treated as proof of the silicon's integrated/discrete classification, since firmware can hide devices. The control panel targets laptops using Intel and AMD integrated graphics, including single-GPU systems that have no separate dGPU. It is also able to inspect other supported PCI graphics devices when present. It also remains able to inspect other supported PCI graphics devices when present.
+The Home page reports every supported PCI display adapter. When exactly one adapter is enumerated, it states that **only one PCI display adapter is visible to Linux**; this is deliberately not treated as proof of the silicon's integrated/discrete classification, since firmware can hide devices. The control panel targets laptops using Intel and AMD integrated graphics, including single-GPU systems that have no separate dGPU. It remains able to inspect other supported PCI graphics devices when present.
 
 The iGPU control panel is a userspace manager, not a replacement driver. Intel Xe frequency requests are bounded and the kernel's PCODE/firmware and thermal controls still decide actual clocks. AMD DPM and hwmon controls are shown only when <code>amdgpu</code> publishes them. On AMD APUs, the documented <code>power1_average</code>/<code>power1_input</code> values may represent SoC power including the CPU, not GPU-only power. [Linux Xe frequency documentation](https://www.kernel.org/doc/html/latest/gpu/xe/xe_gt_freq.html) · [Linux AMDGPU thermal and power interfaces](https://docs.kernel.org/gpu/amdgpu/thermal.html) · [Mesa driver platforms](https://docs.mesa3d.org/systems.html) · [Mesa DRI_PRIME environment variables](https://docs.mesa3d.org/envvars.html).
 
