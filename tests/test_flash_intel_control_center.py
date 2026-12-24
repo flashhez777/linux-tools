@@ -113,9 +113,10 @@ class IntelControlCenterTests(unittest.TestCase):
         backend = (ROOT / "flash_intel_display_backend.py").read_text(encoding="utf-8")
         for token in ("--dryrun", "old_transform", "persist_display_profile",
                       "--custom-name", "--custom-clock", "--custom-timings",
-                      "--custom-flags", "recreated on subsequent X11 logins",
+                      "--custom-flags", "recreated at later X11 logins",
                       "prepare_saved_custom_mode", "CUSTOM_NAME",
-                      "CUSTOM_TIMINGS", "XDG_SESSION_TYPE"):
+                      "CUSTOM_TIMINGS", "display-modes", "load_saved_custom_modeline",
+                      "XDG_SESSION_TYPE"):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
         self.assertIn("build_xrandr_transform_args", self.ui)
         self.assertIn('"--transform"', backend)
@@ -124,7 +125,7 @@ class IntelControlCenterTests(unittest.TestCase):
         backend = (ROOT / "flash_intel_display_backend.py").read_text(encoding="utf-8")
         for token in ("AUTO SELECT NATIVE + MAX REFRESH",
                       "auto_select_monitor_mode", "select_optimal_mode",
-                      "AUTO TUNE COLOR", "sRGB/D65"):
+                      "APPLY NEUTRAL / D65 BASELINE", "neutral display baseline"):
             self.assertIn(token.lower(), self.ui.lower())
         for token in ("edid-preferred", "xrandr-preferred", "largest-advertised",
                       "advertised_rates_hz"):
