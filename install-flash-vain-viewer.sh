@@ -21,10 +21,29 @@ log "Refreshing APT metadata."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 
-log "Installing GUI, SMBIOS, PCI, sensor, SPD and optional MSR readout dependencies."
+# Debian/Kali split PolicyKit into polkitd and pkexec on newer releases.
+# Prefer the split packages, but retain compatibility with older releases
+# that still publish the policykit-1 package.
+apt_package_has_candidate() {
+  local package="$1"
+  local candidate
+  candidate="$(apt-cache policy "$package" 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }')"
+  [[ -n "$candidate" && "$candidate" != "(none)" ]]
+}
+
+POLKIT_PACKAGES=()
+if apt_package_has_candidate polkitd && apt_package_has_candidate pkexec; then
+  POLKIT_PACKAGES=(polkitd pkexec)
+elif apt_package_has_candidate policykit-1; then
+  POLKIT_PACKAGES=(policykit-1)
+else
+  die "No installable PolicyKit packages found. Expected polkitd + pkexec or the older policykit-1 package. Check APT sources and run apt-get update."
+fi
+
+log "Installing GUI, SMBIOS, PCI, sensor, SPD, optional MSR and PolicyKit dependencies: ${POLKIT_PACKAGES[*]}."
 apt-get install -y --no-install-recommends \
   python3 python3-tk curl dmidecode pciutils usbutils \
-  lm-sensors i2c-tools msr-tools policykit-1
+  lm-sensors i2c-tools msr-tools "${POLKIT_PACKAGES[@]}"
 
 for package in numactl edac-utils lshw hwloc cpuid; do
   if ! dpkg-query -W "$package" >/dev/null 2>&1; then
