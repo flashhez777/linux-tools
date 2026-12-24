@@ -112,10 +112,12 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_intel_memory_backend.py</code> | GPU memory-region, GTT and Intel dedicated-memory semantics tests | Available |
 | <code>tests/test_flash_intel_gaming_backend.py</code> | Safe per-game profiles, Gamescope render scaling, FSR/NIS wrapper and native upscaler semantics tests | Available |
 | <code>tests/test_oled_dark_mode.py</code> | OLED dark-mode syntax, safety, configuration-preservation, and restore regression tests | Available |
+| <code>tests/test_nodejs_termux_installer.py</code> | Termux Node.js installer syntax, package selection, npm installation, and runtime verification tests | Available |
 | <code>.github/workflows/validate-linux-tools.yml</code> | Bash syntax and Python regression-test checks on pushes and pull requests | Available |
 
 
 | <code>flash-android11-termux-tuner.sh</code> | Android 11 Termux maintenance, device diagnostics, root/Shizuku detection, reversible UI animation tuning and restore | Available |
+| <code>install-nodejs-termux.sh</code> | Automatic Termux Node.js LTS installer with npm verification and a Node.js fallback | Available |
  
 ### Android 11 / Termux tuner
 
@@ -129,6 +131,19 @@ bash "$HOME/flash-android11-termux-tuner.sh" --auto
 ```
 
 The tuner performs Termux package maintenance and read-only device diagnostics without root. When root or an authorized Shizuku `rish` shell is already available, it can also apply reversible Android animation-scale settings after saving the original values. It does not exploit the device, self-grant root, bypass ADB pairing, silently unlock the bootloader, change CPU voltage/governors/thermal limits, disable Android packages, or delete user data. Use `--restore` to restore the saved animation values and `--adb-guide` for the supported ADB/Shizuku setup guidance.
+
+### Termux Node.js LTS installer
+
+Run this directly inside **Termux**. It installs the official Termux Node.js LTS package, verifies both `node` and `npm`, and installs the separate `npm` package only when the command is missing:
+
+```bash
+pkg install -y curl
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  -H 'Cache-Control: no-cache' \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-nodejs-termux.sh | bash
+```
+
+The installer refreshes package indexes but does not run a full Termux package upgrade. It falls back to the standard `nodejs` package only if `nodejs-lts` cannot be installed. Use `--skip-update` after the pipe to skip the index refresh. No root privileges or desktop Linux package manager are required.
 
 ## // Quick start
 
