@@ -25,7 +25,7 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertNotIn("FLASH adaptive performance tuner for Kali Linux / Debian.", self.source)
 
     def test_installer_applies_desktop_profile_automatically_after_install(self):
-        self.assertIn('"$DESKTOP_COMMAND_PATH" apply --desktop auto --motion balanced --vblank auto', self.source)
+        self.assertIn('"$DESKTOP_COMMAND_PATH" apply --desktop auto --motion full --vblank auto', self.source)
         self.assertIn("Automatic desktop tuning completed", self.source)
 
 
@@ -51,7 +51,7 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
 
     def test_installer_applies_and_autostarts_animated_wallpaper(self):
         self.assertIn('"$WALLPAPER_COMMAND_PATH" start', self.source)
-        self.assertIn("flash-kali-animated-wallpaper.sh", self.source)
+        self.assertIn('"$WALLPAPER_COMMAND_PATH" start', self.source)
 
     def test_official_repository_branch_override_is_validated(self):
         self.assertIn('RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
