@@ -79,6 +79,7 @@ fi
 AUDIO_CONTROLLERS=""
 AUDIO_INTEL=0
 AUDIO_STACK=""
+NEW_INTEL_FIRMWARE=0
 
 collect_audio_hardware() {
     if command -v lspci >/dev/null 2>&1; then
@@ -200,6 +201,34 @@ print_diagnostics() {
         printf 'wpctl is unavailable.\n'
     fi
 
+    printf '\nALSA kernel card registry:\n'
+    if [[ -r /proc/asound/cards ]]; then
+        cat /proc/asound/cards
+    else
+        printf '/proc/asound/cards is not available.\n'
+    fi
+
+    printf '\nAudio driver bindings:\n'
+    for device in /sys/bus/pci/devices/*; do
+        [[ -r "$device/class" ]] || continue
+        device_class="$(<"$device/class")"
+        [[ "$device_class" == 0x0401* || "$device_class" == 0x0403* ]] || continue
+        printf '%s: ' "${device##*/}"
+        if [[ -L "$device/driver" ]]; then
+            readlink -f "$device/driver" | sed 's#^.*/##'
+        else
+            printf 'NO DRIVER BOUND\n'
+        fi
+    done
+
+    printf '\nAudio firmware repository configuration:\n'
+    if grep -RhsE '^[[:space:]]*(Components:.*non-free-firmware|deb .*non-free-firmware)' \
+        /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | head -n 10; then
+        :
+    else
+        printf 'No active non-free-firmware component found in the standard APT source files.\n'
+    fi
+
     printf '\nLoaded sound modules:\n'
     if command -v lsmod >/dev/null 2>&1; then
         lsmod 2>/dev/null | grep -E '^(snd|soundwire)' || true
@@ -270,8 +299,12 @@ if [[ "$AUDIO_INTEL" -eq 1 ]]; then
     for firmware_package in firmware-sof-signed firmware-intel-sound; do
         if package_available "$firmware_package"; then
             PACKAGES+=("$firmware_package")
+            if ! package_is_installed "$firmware_package"; then
+                NEW_INTEL_FIRMWARE=1
+            fi
         else
-            warn "$firmware_package has no APT candidate in the current repositories; skipping it. Check Kali non-free-firmware repository availability if SOF firmware is required."
+            warn "$firmware_package has no APT candidate in the current repositories; skipping it."
+            warn "Check that Kali's non-free-firmware component is enabled: https://www.kali.org/docs/general-use/kali-apt-sources/"
         fi
     done
 fi
@@ -298,6 +331,50 @@ if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get \
     -o "DPkg::Lock::Timeout=$APT_DPKG_LOCK_TIMEOUT_SECONDS" \
     install -y --no-install-recommends "${AVAILABLE_PACKAGES[@]}"; then
     fail "APT could not install the requested audio packages. Let the active package manager finish, then rerun. Never delete dpkg or APT lock files."
+fi
+
+printf '\n'
+log "Rebuilding the kernel module dependency map and asking the kernel module alias database to probe detected audio hardware..."
+if command -v depmod >/dev/null 2>&1; then
+    sudo depmod -a "$(uname -r)" || warn "depmod could not rebuild the module dependency map for the running kernel."
+fi
+if command -v modprobe >/dev/null 2>&1; then
+    PROBED_AUDIO_DEVICES=0
+    for device in /sys/bus/pci/devices/*; do
+        [[ -r "$device/class" && -r "$device/modalias" ]] || continue
+        device_class="$(<"$device/class")"
+        [[ "$device_class" == 0x0401* || "$device_class" == 0x0403* ]] || continue
+        modalias="$(<"$device/modalias")"
+        [[ -n "$modalias" ]] || continue
+        PROBED_AUDIO_DEVICES=$((PROBED_AUDIO_DEVICES + 1))
+        if sudo modprobe -b "$modalias"; then
+            log "Requested the kernel-matched driver for PCI audio device ${device##*/}."
+        else
+            warn "No loadable kernel module matched PCI audio device ${device##*/} (or its probe failed)."
+        fi
+    done
+
+    # USB Audio interfaces are independent of PCI audio controllers.
+    for interface in /sys/bus/usb/devices/*:*; do
+        [[ -r "$interface/bInterfaceClass" && -r "$interface/modalias" ]] || continue
+        [[ "$(<"$interface/bInterfaceClass")" == "01" ]] || continue
+        modalias="$(<"$interface/modalias")"
+        [[ -n "$modalias" ]] || continue
+        PROBED_AUDIO_DEVICES=$((PROBED_AUDIO_DEVICES + 1))
+        if sudo modprobe -b "$modalias"; then
+            log "Requested the kernel-matched driver for USB audio interface ${interface##*/}."
+        else
+            warn "Could not load a kernel module for USB audio interface ${interface##*/}."
+        fi
+    done
+    if (( PROBED_AUDIO_DEVICES == 0 )); then
+        warn "No PCI audio controller or USB Audio interface was found in sysfs."
+    fi
+else
+    warn "modprobe is unavailable; audio hardware drivers could not be re-probed."
+fi
+if command -v udevadm >/dev/null 2>&1; then
+    sudo udevadm settle --timeout=15 || warn "udevadm did not settle within 15 seconds."
 fi
 
 printf '\n'
@@ -369,11 +446,24 @@ fi
 
 if [[ -n "$SINKS" ]] && grep -Eiv 'auto_null|dummy|null_output' <<<"$SINKS" | grep -q .; then
     log "A non-dummy audio output sink is now visible. Check the desktop sound menu and select the intended speakers/headphones."
-    log "Repair finished. No reboot is forced; a reboot may be useful if Intel SOF firmware was newly installed."
+    log "Repair finished. No reboot is forced."
     exit 0
 fi
 
-warn "The audio stack was repaired/restarted, but no real output sink is visible yet; the desktop may still show Dummy Output."
+if command -v aplay >/dev/null 2>&1 && aplay -l 2>&1 | grep -qE '^card [0-9]+'; then
+    warn "ALSA now sees a hardware card, but the sound server has not exposed a real output sink. Inspect the sound-server journal and card profile."
+    warn "Reboot once if Intel SOF firmware was newly installed: new firmware may not be picked up until the kernel probes the device again."
+    exit 2
+fi
+
+warn "ALSA still reports no hardware sound cards. This is a kernel-driver/firmware/hardware-enumeration problem, not an equalizer or PipeWire-only problem."
+if [[ "$NEW_INTEL_FIRMWARE" -eq 1 ]]; then
+    warn "New Intel firmware was installed. Reboot once now, then run: aplay -l"
+fi
+warn "Check detected devices and driver bindings with: lspci -nnk | grep -A4 -i audio"
+warn "Check kernel probe errors with: sudo dmesg | grep -Ei 'snd|sof|hda|audio|firmware' | tail -100"
+warn "Check whether the firmware repository is enabled: https://www.kali.org/docs/general-use/kali-apt-sources/"
+warn "If no audio controller appears in lspci/sysfs, check BIOS/UEFI onboard audio or VM audio-device passthrough. No dummy card will be created."
 if command -v aplay >/dev/null 2>&1 && ! aplay -l 2>&1 | grep -qE '^card [0-9]+'; then
     warn "ALSA reports no playback cards. This points below PipeWire/PulseAudio: inspect the controller/driver/firmware, BIOS audio setting, or VM audio-device passthrough."
 fi
