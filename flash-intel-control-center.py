@@ -5928,7 +5928,16 @@ class ControlCenter(tk.Tk):
                     parsed_devices = display_backend.parse_colormgr_devices(colord_devices.stdout)
                     parsed_profiles = display_backend.parse_colormgr_profiles(colord_profiles.stdout)
                     matched_device = display_backend.match_display_device(parsed_devices, output_name)
-                    icc = bool(matched_device and parsed_profiles)
+                    assigned_profiles = matched_device.get("profiles", []) if matched_device else []
+                    active_ids = {
+                        str(profile.get("object_path") or profile.get("profile") or "")
+                        for profile in parsed_profiles if isinstance(profile, dict)
+                    }
+                    icc = bool(
+                        matched_device
+                        and isinstance(assigned_profiles, list)
+                        and any(str(item) in active_ids for item in assigned_profiles)
+                    )
                 except (OSError, ValueError, TypeError):
                     icc = False
         backlight = bool(list(Path("/sys/class/backlight").glob("*/brightness"))) or self.ddc_display_number is not None
