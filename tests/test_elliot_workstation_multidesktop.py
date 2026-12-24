@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for the FLASH Fallen Angelcore Mono Linux desktop profile."""
+"""Regression tests for the FLASH Windows 10 Dark Linux desktop profile."""
 
 from pathlib import Path
 import subprocess
@@ -25,7 +25,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         help_text = help_result.stdout.lower()
         for value in ("--desktop", "plasma", "gnome", "cinnamon", "mint",
                       "xfce", "mate", "performance", "restore",
-                      "windows 11", "canary", "oled", "fluent"):
+                      "windows 10", "graphite", "blue", "square-corner"):
             self.assertIn(value, help_text)
 
     def test_all_supported_desktops_have_native_linux_appearance_handlers(self):
@@ -33,7 +33,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         for value in (
             "detect_desktop",
             "apply_plasma_appearance",
-            "write_kde_colorscheme",
+            "write_windows10_kde_colorscheme",
             "FLASH-Elliot-OLED.colors",
             "plasma-apply-colorscheme",
             "plasma-apply-wallpaperimage",
@@ -50,36 +50,37 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         ):
             self.assertIn(value, source)
 
-    def test_windows11_canary_oled_hierarchy_is_linux_native_fluent_gtk_css(self):
+    def test_windows10_dark_hierarchy_is_linux_native_graphite_and_blue_css(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
         for value in (
-            'WINDOWS11_CANARY_BUILD="29728.1002"',
-            "FLASH_WINDOWS11_CANARY_GTK3_BEGIN",
-            "FLASH_WINDOWS11_CANARY_GTK4_BEGIN",
+            'WINDOWS10_RELEASE="22H2"',
+            "FLASH_WINDOWS10_DARK_GTK3_BEGIN",
+            "FLASH_WINDOWS10_DARK_GTK4_BEGIN",
             ".xfce4-panel.background",
             ".tasklist button",
             "navigation-sidebar row:selected",
             "popup-menu",
             "suggested-action",
-            "#000000",
-            "#60CDFF",
-            "#003E68",
-            "write_windows11_oled_shell",
-            "write_windows11_kde_colorscheme",
+            "#1E1E1E",
+            "#2D2D30",
+            "#0078D7",
+            "#094771",
+            "border-radius: 0;",
+            "write_windows10_dark_shell",
+            "write_windows10_kde_colorscheme",
             "apply_thunar_explorer_preferences",
             "DWM-equivalent",
             "Explorer-equivalent",
         ):
             self.assertIn(value, source)
-        active_windows_css = source[
-            source.index("write_windows11_oled_shell() {"):
-            source.index("write_gtk2_theme() {")
-        ]
-        self.assertNotIn("#00E5C0", active_windows_css)
-        self.assertNotIn("#60A5FA", active_windows_css)
+        gtk3_start = source.index("write_gtk3_css() {")
+        gtk4_start = source.index("write_gtk4_css() {", gtk3_start)
+        active_windows_css = source[gtk3_start:gtk4_start]
+        self.assertNotIn("#000000", active_windows_css)
+        self.assertNotIn("#60CDFF", active_windows_css)
         self.assertIn("apply_desktop_specific", source)
 
-    def test_angelcore_theme_assets_are_in_first_run_backup_and_restore_manifest(self):
+    def test_legacy_theme_assets_remain_in_first_run_backup_and_restore_manifest(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
         for value in (
             ".local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors",
@@ -103,14 +104,15 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         self.assertNotIn(".ps1", source)
         self.assertIn("kali/linux-only", source)
 
-    def test_repository_documents_windows11_canary_oled_linux_design(self):
+    def test_repository_documents_windows10_dark_linux_design(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         for value in (
-            "Windows 11 Canary OLED Workstation",
+            "Windows 10 Dark Workstation",
             "KDE Plasma",
             "Cinnamon",
-            "29728.1002",
-            "#000000",
+            "22H2",
+            "#1E1E1E",
+            "#0078D7",
             "Linux-native",
             "Explorer-equivalent",
         ):
