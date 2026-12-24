@@ -191,7 +191,7 @@ class FlashVainViewerHardwareTreeTests(unittest.TestCase):
                 }
             ],
         }
-        report = "\\n".join(viewer.format_lshw_summary(tree))
+        report = "\n".join(viewer.format_lshw_summary(tree))
         self.assertIn("Example Workstation", report)
         self.assertIn("Example NVMe Controller", report)
         self.assertIn("driver: nvme", report)
