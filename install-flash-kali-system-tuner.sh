@@ -13,6 +13,7 @@ APP_DIR="$APP_BASE/flash-kali-system-tuner"
 COMMAND_PATH="$BIN_DIR/flash-kali-system-tuner"
 DESKTOP_COMMAND_PATH="$BIN_DIR/flash-kali-desktop-tuner"
 OLED_THEME_COMMAND_PATH="$BIN_DIR/flash-oled-dark-mode-kali.sh"
+WALLPAPER_COMMAND_PATH="$BIN_DIR/flash-kali-animated-wallpaper.sh"
 STATE_DIR="$STATE_BASE/flash-kali-system-tuner"
 CPU_SERVICE_MARKER="$STATE_DIR/cpu-service-installed-by-flash"
 SYSTEM_SERVICE="flash-performance-tuner.service"
@@ -22,6 +23,7 @@ DWM_USER_SERVICE_MARKER="# FLASH_KALI_DWM_TUNER_SERVICE_V1"
 
 NO_CPU_SERVICE=0
 NO_PICOM=0
+NO_ANIMATED_WALLPAPER=0
 UNINSTALL=0
 TMP_DIR=""
 
@@ -39,6 +41,7 @@ Install automatically (run as your normal desktop user):
 Options:
   --no-cpu-service  Install the CLI but do not install/enable the CPU tuning service.
   --no-picom        Do not install Picom utilities or start the DWM Picom profile.
+  --no-animated-wallpaper  Keep the static wallpaper and skip video/rendering dependencies.
   --uninstall       Remove the FLASH CLI and only a CPU service installed by this installer.
   --help            Show this help.
 
@@ -71,13 +74,14 @@ parse_args() {
         case "$1" in
             --no-cpu-service) NO_CPU_SERVICE=1 ;;
             --no-picom) NO_PICOM=1 ;;
+            --no-animated-wallpaper) NO_ANIMATED_WALLPAPER=1 ;;
             --uninstall) UNINSTALL=1 ;;
             --help|-h) usage; exit 0 ;;
             *) fail "Unknown option: $1 (use --help)." ;;
         esac
         shift
     done
-    if (( UNINSTALL && (NO_CPU_SERVICE || NO_PICOM) )); then
+    if (( UNINSTALL && (NO_CPU_SERVICE || NO_PICOM || NO_ANIMATED_WALLPAPER) )); then
         fail "--uninstall cannot be combined with install options."
     fi
 }
@@ -124,9 +128,18 @@ is_package_installed() {
     [[ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true)" == "installed" ]]
 }
 
+is_dwm_session() {
+    local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
+    [[ "$desktop" == *dwm* || "$desktop" == *DWM* ]] || pgrep -x dwm >/dev/null 2>&1
+}
+
 install_dwm_dependencies() {
     if (( NO_PICOM )); then
         log "Picom dependency installation was disabled by --no-picom."
+        return 0
+    fi
+    if ! is_dwm_session; then
+        log "DWM/Picom packages are skipped because this is not a DWM session."
         return 0
     fi
 
@@ -160,9 +173,99 @@ install_dwm_dependencies() {
         return 0
     fi
 }
+is_xfce_session() {
+    local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
+    [[ "$desktop" == *XFCE* || "$desktop" == *xfce* ]] ||
+        { command -v pgrep >/dev/null 2>&1 && { pgrep -x xfce4-panel >/dev/null 2>&1 || pgrep -x xfdesktop >/dev/null 2>&1; }; }
+}
+
+restart_xfce_shell_clean() {
+    is_xfce_session || return 0
+    command -v xfdesktop >/dev/null 2>&1 || {
+        warn "xfdesktop is unavailable; the Xfce session may need a logout/login."
+        return 0
+    }
+    xfdesktop --quit >/dev/null 2>&1 || true
+    for _ in {1..30}; do
+        pgrep -x xfdesktop >/dev/null 2>&1 || break
+        sleep 0.1
+    done
+    env -u LD_PRELOAD setsid xfdesktop </dev/null >/dev/null 2>&1 9>&- &
+    log "Restarted xfdesktop without the FLASH transparency preload."
+}
+
+install_animated_wallpaper_dependencies() {
+    if (( NO_ANIMATED_WALLPAPER )); then
+        log "Animated wallpaper dependencies skipped by --no-animated-wallpaper."
+        return 0
+    fi
+    if is_xfce_session; then
+        log "Xfce uses its native static wallpaper; video-overlay dependencies are not installed."
+        return 0
+    fi
+    local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
+    if [[ -n "${WAYLAND_DISPLAY:-}" && ( "$desktop" == *GNOME* || "$desktop" == *gnome* ) ]]; then
+        log "GNOME Wayland uses its native static wallpaper; layer-shell video dependencies are not installed."
+        return 0
+    fi
+    local missing=()
+    local package
+    for package in mpv libmpv2 ffmpeg gcc python3 x11-utils x11-xserver-utils librsvg2-bin libwayland-egl1; do
+        if ! is_package_installed "$package"; then missing+=("$package"); fi
+    done
+    if [[ -z "${missing[*]}" ]]; then
+        log "Animated wallpaper dependencies are already installed."
+        return 0
+    fi
+    command -v sudo >/dev/null 2>&1 || {
+        warn "sudo is unavailable; skipping animated wallpaper packages: ${missing[*]}"
+        return 0
+    }
+    log "Installing animated wallpaper dependencies: ${missing[*]}"
+    sudo -v || {
+        warn "Administrator authorization was not granted; skipping animated wallpaper packages."
+        return 0
+    }
+    if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get update; then
+        warn "APT index refresh failed; animated wallpaper dependencies were not installed."
+        return 0
+    fi
+    if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"; then
+        warn "Animated wallpaper dependency installation failed; the static OLED wallpaper remains available."
+        return 0
+    fi
+}
+disable_animated_wallpaper_if_requested() {
+    (( NO_ANIMATED_WALLPAPER )) || return 0
+    if [[ -f "$WALLPAPER_COMMAND_PATH" && ! -L "$WALLPAPER_COMMAND_PATH" ]] &&
+       grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$WALLPAPER_COMMAND_PATH"; then
+        "$WALLPAPER_COMMAND_PATH" stop || warn "Could not stop the existing FLASH animated wallpaper."
+        rm -f -- "$WALLPAPER_COMMAND_PATH" "$WALLPAPER_COMMAND_PATH.new"
+    elif [[ -e "$WALLPAPER_COMMAND_PATH" || -L "$WALLPAPER_COMMAND_PATH" ]]; then
+        log "Non-FLASH animated wallpaper command was preserved."
+    fi
+    # The previous renderer could leave xfdesktop running with an injected
+    # LD_PRELOAD library. Restore the stock shell before removing its backend.
+    restart_xfce_shell_clean
+    if [[ -f "$APP_DIR/flash-kali-animated-wallpaper.sh" ]] &&
+       grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$APP_DIR/flash-kali-animated-wallpaper.sh"; then
+        rm -f -- "$APP_DIR/flash-kali-animated-wallpaper.sh" "$APP_DIR/flash-kali-animated-wallpaper.sh.new"
+    fi
+    if [[ -f "$APP_DIR/lowpaper" ]] &&
+       grep -Fq '# FLASH_LOWPPAPER_VENDOR_V1' "$APP_DIR/lowpaper"; then
+        rm -f -- "$APP_DIR/lowpaper" "$APP_DIR/third_party/lowpaper/LICENSE"
+        rmdir "$APP_DIR/third_party/lowpaper" "$APP_DIR/third_party" 2>/dev/null || true
+    fi
+    log "FLASH animated wallpaper disabled; static wallpaper retained."
+}
+
 install_dwm_user_service() {
     if (( NO_PICOM )); then
         log "Automatic DWM/Picom user service skipped by --no-picom."
+        return 0
+    fi
+    if ! is_dwm_session; then
+        log "Automatic DWM/Picom user service skipped because this is not a DWM session."
         return 0
     fi
     [[ ! -L "$USER_UNIT_DIR" ]] || fail "User systemd unit directory is a symbolic link."
@@ -254,11 +357,16 @@ disable_dwm_user_service() {
 }
 install_app() {
     TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-kali-system-tuner.XXXXXX")"
-    log "Downloading FLASH Kali System Tuner, OLED appearance engine and CPU tuning dependency..."
+    log "Downloading FLASH Kali System Tuner, OLED theme and CPU tuning dependency..."
     fetch_file "flash-kali-system-tuner.py" "$TMP_DIR/flash-kali-system-tuner.py"
     fetch_file "flash-kali-desktop-tuner.py" "$TMP_DIR/flash-kali-desktop-tuner.py"
     fetch_file "flash-oled-dark-mode-kali.sh" "$TMP_DIR/flash-oled-dark-mode-kali.sh"
     fetch_file "flash-performance-tuner.py" "$TMP_DIR/flash-performance-tuner.py"
+    if (( ! NO_ANIMATED_WALLPAPER )); then
+        fetch_file "flash-kali-animated-wallpaper.sh" "$TMP_DIR/flash-kali-animated-wallpaper.sh"
+        fetch_file "third_party/lowpaper/lowpaper" "$TMP_DIR/lowpaper"
+        fetch_file "third_party/lowpaper/LICENSE" "$TMP_DIR/lowpaper-LICENSE"
+    fi
 
     grep -Fq 'INSTALL_ID = "FLASH_KALI_SYSTEM_TUNER_V1"' "$TMP_DIR/flash-kali-system-tuner.py" ||
         fail "System tuner identity check failed."
@@ -270,6 +378,18 @@ install_app() {
         fail "OLED appearance engine identity check failed."
     bash -n "$TMP_DIR/flash-oled-dark-mode-kali.sh" ||
         fail "OLED appearance engine Bash syntax check failed."
+    if (( ! NO_ANIMATED_WALLPAPER )); then
+        grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$TMP_DIR/flash-kali-animated-wallpaper.sh" ||
+            fail "Animated wallpaper controller identity check failed."
+        grep -Fq '# FLASH_LOWPPAPER_VENDOR_V1' "$TMP_DIR/lowpaper" ||
+            fail "Vendored lowpaper renderer identity check failed."
+        grep -Fq 'Pinned commit: b1f780329fa9b9b658df646f6b69a3391d6764fa' "$TMP_DIR/lowpaper" ||
+            fail "Vendored lowpaper renderer pin check failed."
+        grep -Fq 'MIT License' "$TMP_DIR/lowpaper-LICENSE" ||
+            fail "Vendored lowpaper license check failed."
+        bash -n "$TMP_DIR/flash-kali-animated-wallpaper.sh" "$TMP_DIR/lowpaper" ||
+            fail "Animated wallpaper Bash syntax validation failed."
+    fi
 
     python3 -m py_compile \
         "$TMP_DIR/flash-kali-system-tuner.py" \
@@ -298,6 +418,15 @@ install_app() {
     fi
 
     install -d -m 0755 "$APP_DIR" "$BIN_DIR"
+    if (( ! NO_ANIMATED_WALLPAPER )) &&
+       { [[ -e "$WALLPAPER_COMMAND_PATH" || -L "$WALLPAPER_COMMAND_PATH" ]] &&
+         ! grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$WALLPAPER_COMMAND_PATH" 2>/dev/null; }; then
+        fail "A non-FLASH wallpaper command already exists at $WALLPAPER_COMMAND_PATH; preserving it. Use --no-animated-wallpaper."
+    fi
+    if (( ! NO_ANIMATED_WALLPAPER )) && [[ -e "$APP_DIR/lowpaper" ]] &&
+       ! grep -Fq '# FLASH_LOWPPAPER_VENDOR_V1' "$APP_DIR/lowpaper" 2>/dev/null; then
+        fail "A non-FLASH renderer exists at $APP_DIR/lowpaper; preserving it."
+    fi
     local file
     for file in flash-kali-system-tuner.py flash-kali-desktop-tuner.py flash-performance-tuner.py; do
         install -m 0644 "$TMP_DIR/$file" "$APP_DIR/$file.new"
@@ -306,6 +435,19 @@ install_app() {
     done
     install -m 0755 "$TMP_DIR/flash-oled-dark-mode-kali.sh" "$APP_DIR/flash-oled-dark-mode-kali.sh.new"
     mv -f -- "$APP_DIR/flash-oled-dark-mode-kali.sh.new" "$APP_DIR/flash-oled-dark-mode-kali.sh"
+
+    if (( ! NO_ANIMATED_WALLPAPER )); then
+        install -d -m 0755 "$APP_DIR/third_party/lowpaper"
+        install -m 0755 "$TMP_DIR/lowpaper" "$APP_DIR/lowpaper.new"
+        mv -f -- "$APP_DIR/lowpaper.new" "$APP_DIR/lowpaper"
+        install -m 0644 "$TMP_DIR/lowpaper-LICENSE" "$APP_DIR/third_party/lowpaper/LICENSE.new"
+        mv -f -- "$APP_DIR/third_party/lowpaper/LICENSE.new" "$APP_DIR/third_party/lowpaper/LICENSE"
+        install -m 0755 "$TMP_DIR/flash-kali-animated-wallpaper.sh" "$APP_DIR/flash-kali-animated-wallpaper.sh.new"
+        mv -f -- "$APP_DIR/flash-kali-animated-wallpaper.sh.new" "$APP_DIR/flash-kali-animated-wallpaper.sh"
+        install -m 0755 "$APP_DIR/flash-kali-animated-wallpaper.sh" "$WALLPAPER_COMMAND_PATH.new"
+        mv -f -- "$WALLPAPER_COMMAND_PATH.new" "$WALLPAPER_COMMAND_PATH"
+        log "Installed the pinned lowpaper renderer and FLASH animated wallpaper controller."
+    fi
 
     if [[ -f "$TMP_DIR/flash-performance-tuner-install.sh" ]]; then
         install -m 0644 "$TMP_DIR/flash-performance-tuner-install.sh" "$APP_DIR/flash-performance-tuner-install.sh.new"
@@ -362,29 +504,36 @@ install_app() {
     fi
 
     install_dwm_dependencies
+    install_animated_wallpaper_dependencies
+    disable_animated_wallpaper_if_requested
 
     install_dwm_user_service
 
     log "The DWM user service monitors future/current DWM sessions and applies the FLASH Picom profile automatically."
 
-    log "Applying the full OLED application appearance profile..."
-    if bash "$APP_DIR/flash-oled-dark-mode-kali.sh" install --desktop auto; then
+    log "Applying the Fallen Angelcore Mono application appearance profile..."
+    if bash "$APP_DIR/flash-oled-dark-mode-kali.sh" install --desktop auto --motion full; then
         log "OLED appearance profile is installed and applied; user-login auto-apply is enabled."
     else
         warn "The OLED appearance engine could not fully apply. Its CLI remains available when installed."
     fi
 
     log "Applying the detected Kali desktop profile automatically..."
-    if "$DESKTOP_COMMAND_PATH" apply --desktop auto --motion balanced --vblank auto; then
+    if "$DESKTOP_COMMAND_PATH" apply --desktop auto --motion full --vblank auto; then
         log "Automatic desktop tuning completed for the detected session."
     else
         warn "Installation completed, but automatic desktop tuning could not be fully applied. Run: flash-kali-desktop-tuner apply"
+    fi
+    if (( ! NO_ANIMATED_WALLPAPER )) && [[ -x "$WALLPAPER_COMMAND_PATH" ]]; then
+        "$WALLPAPER_COMMAND_PATH" start || warn "Animated wallpaper did not start; the static OLED wallpaper remains active."
     fi
 
     log "Installation completed."
     printf '\nCommands:\n'
     printf '  flash-kali-system-tuner status\n'
     printf '  flash-kali-desktop-tuner status\n'
+    printf '  flash-kali-animated-wallpaper.sh status\n'
+    printf '  flash-kali-animated-wallpaper.sh pause|resume|stop\n'
     printf '  flash-oled-dark-mode-kali.sh status\n'
     printf '  flash-kali-desktop-tuner apply\n'
     printf '  flash-kali-desktop-tuner restore\n'
@@ -428,6 +577,9 @@ uninstall_app() {
         "$APP_DIR/flash-kali-system-tuner.py" \
         "$APP_DIR/flash-kali-desktop-tuner.py" \
         "$APP_DIR/flash-oled-dark-mode-kali.sh" \
+        "$APP_DIR/flash-kali-animated-wallpaper.sh" \
+        "$APP_DIR/lowpaper" \
+        "$APP_DIR/third_party/lowpaper/LICENSE" \
         "$APP_DIR/flash-performance-tuner.py" \
         "$DESKTOP_COMMAND_PATH" \
         "$DESKTOP_COMMAND_PATH.new" \
@@ -436,6 +588,7 @@ uninstall_app() {
         "$APP_DIR/flash-performance-tuner-install.sh" \
         "$COMMAND_PATH" \
         "$COMMAND_PATH.new"
+    rmdir "$APP_DIR/third_party/lowpaper" "$APP_DIR/third_party" 2>/dev/null || true
     rmdir "$APP_DIR" 2>/dev/null || warn "Kept $APP_DIR because it contains files not owned by this installer."
     rm -f -- "$CPU_SERVICE_MARKER"
     rmdir "$STATE_DIR" 2>/dev/null || true
