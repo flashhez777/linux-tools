@@ -60,6 +60,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-kali-audio-repair.sh</code> | PipeWire/PulseAudio/ALSA recovery for Kali's Dummy Output problem, Intel SOF firmware checks, user-service restart and output-sink verification | Available |
+| <code>flash-kali-intel-avs-audio-fix.sh</code> | Reversible Intel AVS-to-legacy-HDA fallback, Intel sound firmware, modprobe/GRUB configuration and initramfs regeneration | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-physx-kali.sh</code> | Pinned NVIDIA PhysX 5.13.0 source build, NVIDIA/AMD/Intel and iGPU inventory, CPU SDK installation, and NVIDIA CUDA-gated optional GPU PhysX | Available |
 | <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS | Available |
@@ -92,6 +93,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_kali_cache_cleaner_service.py</code> | systemd timer, installer, and user-only cleanup regression tests | Available |
 | <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
 | <code>tests/test_flash_kali_audio_repair.py</code> | Dummy Output repair interface, active-stack preservation, service recovery, package and safety regression tests | Available |
+| <code>tests/test_flash_kali_intel_avs_audio_fix.py</code> | Intel PCI gating, DSP driver parameter, firmware, GRUB/initramfs persistence, rollback and safety regression tests | Available |
 | <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
 | <code>tests/test_flash_intel_color.py</code> | Intel color-tuner CLI, display backend, persistence, and safety contract tests | Available |
 | <code>tests/test_flash_intel_control_center.py</code> | Desktop UI syntax, navigation, vendor GPU controls, per-monitor display profiles, kernel performance and safe subprocess contract tests | Available |
@@ -175,6 +177,20 @@ The FLASH Audio Enhancement installer provides a **Linux-native** setup for audi
 When PipeWire is already active in the current desktop session, the installer also installs EasyEffects and adds the FLASH 10-band **Laptop Speaker Clarity** output preset. It does not force a PulseAudio-to-PipeWire migration, restart the sound server, reset mixer values, blacklist drivers, or overwrite audio configuration. PulseAudio-only sessions are left as they are.
 
 For the separate **Dummy Output** problem, <code>flash-kali-audio-repair.sh</code> detects whether the current desktop is using PipeWire or native PulseAudio, installs the corresponding audio stack and ALSA/UCM packages, checks Intel SOF firmware when Intel PCI audio hardware is detected, restarts that user's audio services, and checks whether a real output sink returns. It does not remove <code>pipewire-pulse</code>, remove either sound server, switch stacks, rewrite audio configuration, or reset mixer levels. It must run as the normal logged-in desktop user, not with <code>sudo</code>. If ALSA sees no hardware playback card, the script reports that remaining kernel/firmware/BIOS/VM issue rather than claiming that a userspace reinstall fixed it.
+
+The separate <code>flash-kali-intel-avs-audio-fix.sh</code> targets Intel systems where the kernel log shows the Intel AVS probe path (<code>snd_soc_avs</code> / <code>avs_pci_probe</code>) but ALSA registers no card. It installs <code>firmware-intel-sound</code> when available, verifies the kernel's <code>snd_intel_dspcfg.dsp_driver</code> parameter, and applies the legacy HDA fallback (<code>dsp_driver=1</code>) through both modprobe configuration and the GRUB kernel command line. It rebuilds initramfs and GRUB, backs up the original files, and provides a rollback mode. This fallback may restore speakers/headphones but can disable digital-microphone capture or DSP features; a reboot and hardware test are required. The supplied diagnostic excerpt does not contain the exact PCI audio device ID, so the script gates on a real Intel PCI audio controller rather than a hard-coded model.
+
+Apply the reversible Intel fallback from the logged-in desktop as the normal user (not <code>sudo</code>):
+
+~~~~bash
+tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-intel-avs-audio-fix.sh -o "$tmp" && bash "$tmp"; flash_exit_code=$?; rm -f -- "$tmp"; exit "$flash_exit_code"
+~~~~
+
+After reboot, check <code>aplay -l</code> and <code>cat /proc/asound/cards</code>. To restore the original GRUB and modprobe configuration, run:
+
+~~~~bash
+tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-intel-avs-audio-fix.sh -o "$tmp" && bash "$tmp" --rollback; flash_exit_code=$?; rm -f -- "$tmp"; exit "$flash_exit_code"
+~~~~
 
 Repair the audio stack:
 
