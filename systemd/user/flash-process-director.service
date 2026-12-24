@@ -23,6 +23,7 @@ ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
+ReadWritePaths=%h/.config/flash-performance-tuner %h/.local/state/flash-process-director
 
 [Install]
 WantedBy=default.target
