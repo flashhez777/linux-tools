@@ -35,6 +35,7 @@ jobs:
           bash -n flash-oled-dark-mode-kali.sh
           bash -n flash-oled-dark-mode-android.sh
           bash -n flash-oled-dark-mode-termux.sh
+          bash -n install-nodejs-termux.sh
           python3 -m py_compile assets/generate_elliot_android_wallpaper.py
           bash -n flash-performance-tuner-install.sh
           bash -n install-flash-kali-system-tuner.sh
