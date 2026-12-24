@@ -607,4 +607,3 @@ def collect_kernel_hardware(roots: Mapping[str, str | Path] | None = None) -> di
         "display_connectors": collect_drm_connectors(roots.get("drm", "/sys/class/drm")),
         "read_only": True,
     }
-}
