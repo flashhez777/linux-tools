@@ -142,8 +142,8 @@ for path in dict.fromkeys(paths):
 PY
         fi
     }
-    restore_exe_mime_default "application/x-ms-dos-executable" "$STATE_DIR/previous-exe-mime-default.txt"
-    restore_exe_mime_default "application/x-msdownload" "$STATE_DIR/previous-msdownload-mime-default.txt"
+    restore_exe_mime_default "application/x-ms-dos-executable" "$STATE_DIR/previous-x-ms-dos-executable-mime-default.txt"
+    restore_exe_mime_default "application/x-msdownload" "$STATE_DIR/previous-x-msdownload-mime-default.txt"
     if [ -f "$MENU_FILE" ] && grep -Fq 'X-FLASH-WindowsGaming-Managed=true' "$MENU_FILE"; then rm -f -- "$MENU_FILE"; fi
     if [ -f "$DESKTOP_FILE" ] && grep -Fq 'X-FLASH-WindowsGaming-Managed=true' "$DESKTOP_FILE"; then rm -f -- "$DESKTOP_FILE"; fi
     USER_UNIT_DIR="$HOME/.config/systemd/user"
@@ -284,11 +284,11 @@ chmod 0644 "$EXE_DESKTOP_FILE"
 if command -v xdg-mime >/dev/null 2>&1; then
     for mime_type in application/x-ms-dos-executable application/x-msdownload; do
         state_file="$STATE_DIR/previous-${mime_type##*/}-mime-default.txt"
+        [ ! -L "$state_file" ] || fail "Refusing symbolic-link MIME association state: $state_file"
         if [ ! -e "$state_file" ]; then
             xdg-mime query default "$mime_type" 2>/dev/null > "$state_file" || : > "$state_file"
             chmod 0600 "$state_file"
         fi
-        [ ! -L "$state_file" ] || fail "Refusing symbolic-link MIME association state: $state_file"
         xdg-mime default "$EXE_DESKTOP_NAME" "$mime_type" || warn "Could not set $mime_type default handler."
     done
     log "Windows .exe files are associated with FLASH and launch through Proton when available."
@@ -349,10 +349,13 @@ log "Launch: $BIN_FILE run --performance --mangohud -- /absolute/path/to/game.ex
 log "Steam/Proton and Lutris packages are installed when Kali APT exposes them; Steam owns Proton runtime installation and updates."
 PROTON_FOUND=0
 for steam_root in "$HOME/.steam/steam" "$HOME/.local/share/Steam" "$HOME/.var/app/com.valvesoftware.Steam/data/Steam"; do
-    if [ -d "$steam_root/steamapps/common" ] && find "$steam_root/steamapps/common" "$steam_root/compatibilitytools.d" -maxdepth 3 -type f -name proton -print -quit 2>/dev/null | grep -q .; then
-        PROTON_FOUND=1
-        break
-    fi
+    for runtime_parent in "$steam_root/steamapps/common" "$steam_root/compatibilitytools.d"; do
+        [ -d "$runtime_parent" ] || continue
+        if find "$runtime_parent" -maxdepth 3 -type f -name proton -print -quit 2>/dev/null | grep -q .; then
+            PROTON_FOUND=1
+            break 2
+        fi
+    done
 done
 if [ "$PROTON_FOUND" -eq 0 ]; then
     if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
