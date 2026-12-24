@@ -52,8 +52,9 @@ Usage:
 
 Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square controls,
-  Explorer navigation and a locally generated 4K wallpaper. On Xfce, the installer creates
-  a bottom Start menu/taskbar with pinned File Explorer, Task Manager and Terminal launchers,
+  Explorer navigation and a locally generated 4K wallpaper. GTK 2/3/4 and Qt applications
+  receive supported light surfaces. On Xfce, the installer creates a bottom Start menu/taskbar
+  with pinned File Explorer, Task Manager and Terminal launchers,
   grouped window buttons, a system tray, clock and show-desktop control. Xfwm4 remains the
   Linux-native window manager and Thunar remains the file manager. Panel arrays, plugin
   settings and shortcuts are backed up for rollback. Other desktops keep their native shell
@@ -555,7 +556,7 @@ save_xfconf_array_backup() {
     fi
     if value="$(xfconf-query -c "$channel" -p "$property" 2>/dev/null)"; then
       if [[ "$value" == "Value is an array with "* ]]; then
-        values="$(printf '%s\n' "$value" | sed '1d; s/^[[:space:]]*[0-9][[:space:]]*=[[:space:]]*//')"
+        values="$(printf '%s\n' "$value" | sed '1d; s/^[[:space:]]*[0-9][0-9]*[[:space:]]*=[[:space:]]*//')"
       else
         values="$value"
       fi
