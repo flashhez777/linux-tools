@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
-# FLASH Elliot Desktop Widgets 3.0 — packet-aware security and developer observability HUD.
+# FLASH Elliot Desktop Widgets 3.1 — minimal low-overhead workstation HUD.
 set -Eeuo pipefail
 
 APP_NAME='FLASH Elliot Desktop Widgets'
-APP_VERSION='3.0.2'
+APP_VERSION='3.1.0'
 REPOSITORY='https://raw.githubusercontent.com/flashhez777/linux-tools/main'
-DATA_SHA256='0ab63fff9db9c4bc81aa96ece136fb152ece396de49d2f985f8d6172a3751eda'
-PACKET_SHA256='9c30fcbe141db49aeb50c44b13501ad855ce9df6dd4c2581fdf935911da45742'
+DATA_SHA256='b567bebfd827d32b25524431b2089b18369a2a9b0538042f1b964d7a0fdd1cb1'
 CHAT_SHA256='ad9a5cbe6963e6cd50b9362ed4c4a7190e115c7cd3b84fa207c902a2d65936a3'
 CHAT_BRIDGE_SHA256='d7e03506e59e0403137dece6ed6454ca80ea3bb87c2fd5380ee8528c61b6fd3c'
 CHATGPT_SDK_COMMIT='0a36fefeb913055c8c7a1a29b63d82b96b2e841a'
-PANEL_SYSTEM_SHA256='8acba2643e0c5d7715719c4b6e717b1c39f3803b8cb2502cd79a38c209b44e64'
+PANEL_SYSTEM_SHA256='73eeb87c340ba02c1ed70c67cf8348f401fef2be3caa86e1a9bdacae1526178d'
 PANEL_NETWORK_SHA256='73e96ba8db0175086d318cb26e54e40c413b9321ca8c170510ab3360fe5463bf'
 PANEL_PROCESSES_SHA256='0450b9731dffa56679d6d820842e5feb668de32479e14ceef4801916aea108b1'
 PANEL_HARDWARE_SHA256='a491e997ff7c5b932ea8e352d5e72e1a32c399ab17599f45bf3d94fb10b1b0c6'
@@ -24,7 +23,8 @@ PANEL_PROCESSES_V2_SHA256='2bd34b447b4d66d26152130a68e615bc13e86aac'
 PANEL_HARDWARE_V2_SHA256='91bd814ae20eb4e9810c779811b8e36d2e559808'
 PANEL_STORAGE_V2_SHA256='98894aaeb6251ce9a67b3fa67d4a13fa15ce15e4'
 PANEL_MARKET_V2_SHA256='bc4cc7644723dfb20865210bdcb01eadfbf66a34'
-PANEL_IDS=(system network processes hardware storage market security developer)
+PANEL_IDS=(system)
+LEGACY_PANEL_IDS=(network processes hardware storage market security developer)
 
 CONFIG_HOME="$(printenv XDG_CONFIG_HOME || printf '%s/.config' "$HOME")"
 CACHE_HOME="$(printenv XDG_CACHE_HOME || printf '%s/.cache' "$HOME")"
@@ -108,39 +108,37 @@ panel_legacy_hash() {
 
 usage() {
   cat <<'USAGE'
-FLASH Elliot Workstation HUD — packet-aware security and developer observability
+FLASH Elliot Desktop Widgets — minimal local workstation HUD
 
 Usage:
   ./flash-elliot-desktop-widgets.sh install
   ~/.local/bin/flash-elliot-desktop-widgets start|stop|restart|status
   ~/.local/bin/flash-elliot-desktop-widgets uninstall [--purge]
-  ~/.local/bin/flash-elliot-mini-chat [--toggle|--start-minimized|--stop]
+  ~/.local/bin/flash-elliot-mini-chat
 
-Eight panels:
-  SYSTEM      CPU, per-core, memory, swap, thermal and GPU counters
-  NETWORK     Interface, TCP/UDP sockets, live packet metadata and top peers
-  PROCESSES   Top CPU/RAM processes and process-to-socket visibility
-  HARDWARE    CPU/GPU, PCI drivers, sensors, power and kernel pressure
-  SECURITY    Failed services, security posture and recent kernel errors
-  DEVELOPER   Compilers, runtimes, debuggers, containers and tracing tools
-  STORAGE     Block I/O, filesystem usage and pressure indicators
-  MARKET      Cached BTC/ETH/SOL market references
+One compact panel:
+  CPU usage, load, memory, swap, temperature when exported, and uptime
+  Network throughput for the default-route interface
+  Top five local processes by CPU or resident-memory pressure
 
-The shared telemetry service samples each subsystem once and serves cached panel
-snapshots. Packet capture uses TShark/dumpcap on the local default-route interface,
-non-promiscuously, with a 128-byte snap length and a metadata-only field allow-list.
-No PCAP files, packet payloads, credentials, DNS names, remote scans or firewall
-changes are performed. Only dumpcap receives capture privileges.
+Performance profile:
+  One Conky window; 5-second display refresh
+  CPU/memory and network sampling every 5 seconds
+  Process ranking every 30 seconds; two bounded workers
+  Cache service: nice 10, 2% CPU quota, 96 MiB memory cap
+  No packet capture, socket-owner scans, external market polling, hardware
+  inventory, developer-tool inventory, journal scans or chat autostart.
 
-The mini-chat offers ChatGPT browser OAuth, Gemini through Google Cloud ADC/API key,
-and DeepSeek through its account-issued API key. Provider credentials are held in
-the Linux Secret Service keyring. ChatGPT's upstream sign-in SDK is licensed for
-noncommercial use only; review its bundled license before using or redistributing it.
+Mini-chat remains available on demand. Run it manually to open ChatGPT, Gemini
+or DeepSeek. Provider auth remains separate from the monitoring HUD.
 
-Run as your logged-in desktop user, NOT with sudo. Xfce/X11 is the primary HUD
-target. Unavailable hardware counters remain unavailable; no data is fabricated.
+Run as your logged-in desktop user, NOT with sudo. Xfce/X11 is the primary
+target. Unavailable temperature counters remain unavailable; no data is made up.
+The installer stops and retires old panel/packet-capture services. Customized
+legacy panels are moved to disabled backup files rather than deleted.
+ChatGPT sign-in uses an upstream SDK licensed for noncommercial use only.
 Use uninstall --purge to remove configuration, local metadata and saved keyring
-credentials. The installer does not remove system packages or the wireshark group.
+credentials. The installer does not remove system packages or user groups.
 USAGE
 }
 
@@ -182,21 +180,17 @@ apt_try_optional_install() {
 
 install_dependencies() {
   local node_major=0
-  local -a required_packages=() gui_packages=() keyring_packages=() capture_packages=()
+  local -a required_packages=() gui_packages=() keyring_packages=()
   command -v conky >/dev/null 2>&1 || required_packages+=(conky-all)
   command -v python3 >/dev/null 2>&1 || required_packages+=(python3)
   if ! python3 -c 'import tkinter' >/dev/null 2>&1; then gui_packages+=(python3-tk); fi
   command -v secret-tool >/dev/null 2>&1 || keyring_packages+=(libsecret-tools gnome-keyring)
-  if ! command -v tshark >/dev/null 2>&1 || ! command -v dumpcap >/dev/null 2>&1; then
-    capture_packages+=(tshark)
-  fi
-
-  if (( ${#required_packages[@]} + ${#gui_packages[@]} + ${#keyring_packages[@]} + ${#capture_packages[@]} == 0 )); then
+  if (( ${#required_packages[@]} + ${#gui_packages[@]} + ${#keyring_packages[@]} == 0 )); then
     log 'Required Conky/Python dependencies are already present.'
   else
     command -v apt-get >/dev/null 2>&1 || {
       (( ${#required_packages[@]} == 0 )) || fail 'APT is required to install Conky/Python dependencies.'
-      warn 'APT is unavailable; optional GUI, keyring and packet-capture dependencies were skipped.'
+      warn 'APT is unavailable; optional GUI and keyring dependencies were skipped.'
     }
     if command -v apt-get >/dev/null 2>&1; then
       command -v sudo >/dev/null 2>&1 || {
@@ -204,7 +198,6 @@ install_dependencies() {
         warn 'sudo is unavailable; optional dependencies were skipped.'
         gui_packages=()
         keyring_packages=()
-        capture_packages=()
       }
       if command -v sudo >/dev/null 2>&1; then
         log 'Refreshing APT metadata before installing missing dependencies...'
@@ -213,10 +206,9 @@ install_dependencies() {
         elif (( ${#required_packages[@]} > 0 )); then
           fail 'APT metadata refresh failed; required Conky/Python packages cannot be installed safely.'
         else
-          warn 'APT metadata refresh failed; continuing with the already-installed dashboard dependencies.'
+          warn 'APT metadata refresh failed; continuing with installed dashboard dependencies.'
           gui_packages=()
           keyring_packages=()
-          capture_packages=()
         fi
       fi
       if (( ${#required_packages[@]} > 0 )); then
@@ -231,21 +223,14 @@ install_dependencies() {
       if (( ${#keyring_packages[@]} > 0 )); then
         apt_try_optional_install 'Secret Service keyring' "${keyring_packages[@]}"
       fi
-      if (( ${#capture_packages[@]} > 0 )); then
-        apt_try_optional_install 'TShark packet capture' "${capture_packages[@]}"
-      fi
     fi
   fi
-
-  command -v conky >/dev/null 2>&1 || fail 'Conky installation failed.'
-  command -v python3 >/dev/null 2>&1 || fail 'Python 3 installation failed.'
+  command -v conky >/dev/null 2>&1 || fail 'Conky is not installed.'
+  command -v python3 >/dev/null 2>&1 || fail 'Python 3 is not installed.'
   python3 -c 'import tkinter' >/dev/null 2>&1 ||
-    warn 'Tkinter is unavailable; the Conky HUD will run, but the mini-chat GUI cannot start.'
+    warn 'Tkinter is unavailable; the HUD will run, but the on-demand mini-chat GUI cannot start.'
   command -v secret-tool >/dev/null 2>&1 ||
     warn 'Secret Service tools unavailable; provider credentials cannot be stored in the system keyring.'
-  command -v tshark >/dev/null 2>&1 && command -v dumpcap >/dev/null 2>&1 ||
-    warn 'TShark/dumpcap unavailable; packet metadata capture will be skipped. The eight dashboard panels can still run.'
-
   if command -v node >/dev/null 2>&1; then
     node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || printf '0')"
     [[ "$node_major" =~ ^[0-9]+$ ]] || node_major=0
@@ -257,68 +242,32 @@ install_dependencies() {
   fi
 }
 
-enable_packet_capture_access() {
-  local capture_user
-  if ! command -v tshark >/dev/null 2>&1 || ! command -v dumpcap >/dev/null 2>&1; then
-    warn 'Packet capture setup skipped because TShark/dumpcap is unavailable; the dashboard remains installable.'
-    return 0
-  fi
-  if ! command -v sg >/dev/null 2>&1; then
-    warn 'Packet capture setup skipped because the sg utility is unavailable.'
-    return 0
-  fi
-  command -v sudo >/dev/null 2>&1 || {
-    warn 'Packet capture setup skipped because sudo is unavailable.'
-    return 0
-  }
-  capture_user="$(id -un)"
-  if command -v debconf-set-selections >/dev/null 2>&1; then
-    printf '%s\n' 'wireshark-common wireshark-common/install-setuid boolean true' |
-      sudo debconf-set-selections
-    sudo env DEBIAN_FRONTEND=noninteractive dpkg-reconfigure wireshark-common ||
-      warn 'Could not automatically reconfigure wireshark-common.'
-  fi
-  getent group wireshark >/dev/null 2>&1 || sudo groupadd --system wireshark
-  sudo usermod -aG wireshark "$capture_user"
-  if sg wireshark -c 'dumpcap -D' >/dev/null 2>&1; then
-    log 'dumpcap is accessible through the dedicated wireshark group.'
-  else
-    warn 'dumpcap permission check failed. Packet capture will remain inactive until Debian Wireshark capture permissions are repaired.'
-  fi
-}
-
-
 verify_download() {
   local file="$1" expected="$2" label="$3" actual
   actual="$(sha256sum "$file" | awk '{print $1}')"
   [[ "$actual" == "$expected" ]] || fail "$label checksum mismatch; refusing to install."
 }
 download_assets() {
-  local stage="$1" panel source expected
+  local stage="$1" source expected
   command -v curl >/dev/null 2>&1 || fail 'curl is required to fetch verified assets.'
   command -v sha256sum >/dev/null 2>&1 || fail 'sha256sum is required to verify downloaded assets.'
   curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 --proto '=https' --tlsv1.2 \
     "$REPOSITORY/flash-elliot-widget-data.py" -o "$stage/flash-elliot-widget-data.py"
   verify_download "$stage/flash-elliot-widget-data.py" "$DATA_SHA256" 'Telemetry collector'
   curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 --proto '=https' --tlsv1.2 \
-    "$REPOSITORY/flash-elliot-packet-monitor.py" -o "$stage/flash-elliot-packet-monitor.py"
-  verify_download "$stage/flash-elliot-packet-monitor.py" "$PACKET_SHA256" 'Packet metadata monitor'
-  curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 --proto '=https' --tlsv1.2 \
     "$REPOSITORY/flash-elliot-mini-chat.py" -o "$stage/flash-elliot-mini-chat.py"
   verify_download "$stage/flash-elliot-mini-chat.py" "$CHAT_SHA256" 'Mini-chat client'
   curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 --proto '=https' --tlsv1.2 \
     "$REPOSITORY/flash-elliot-chatgpt-bridge.mjs" -o "$stage/flash-elliot-chatgpt-bridge.mjs"
   verify_download "$stage/flash-elliot-chatgpt-bridge.mjs" "$CHAT_BRIDGE_SHA256" 'ChatGPT sign-in bridge'
-  for panel in system network processes hardware storage market security developer; do
-    source="$(panel_source_name "$panel")"
-    curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 --proto '=https' --tlsv1.2 \
-      "$REPOSITORY/$source" -o "$stage/$panel.conkyrc"
-    expected="$(panel_hash "$panel")"
-    [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || fail "No valid checksum is configured for panel: $panel"
-    verify_download "$stage/$panel.conkyrc" "$expected" "$panel panel"
-  done
-  python3 -m py_compile "$stage/flash-elliot-widget-data.py" "$stage/flash-elliot-packet-monitor.py" "$stage/flash-elliot-mini-chat.py"
+  source="$(panel_source_name system)"
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 --proto '=https' --tlsv1.2 \
+    "$REPOSITORY/$source" -o "$stage/system.conkyrc"
+  expected="$(panel_hash system)"
+  verify_download "$stage/system.conkyrc" "$expected" 'Compact system panel'
+  python3 -m py_compile "$stage/flash-elliot-widget-data.py" "$stage/flash-elliot-mini-chat.py"
 }
+
 install_chatgpt_sdk() {
   local stage="$1" sdk_tmp node_major
   sdk_tmp="$stage/sdk-source"
@@ -385,24 +334,6 @@ JSON
 }
 
 
-write_default_crypto_config() {
-  local path="$APP_DIR/config.json"
-  [[ ! -L "$path" ]] || fail "Refusing to overwrite symlinked configuration: $path"
-  if [[ ! -e "$path" ]]; then
-    cat > "$path" <<'JSON'
-{
-  "currency": "usd",
-  "coins": ["bitcoin", "ethereum", "solana"],
-  "refresh_seconds": 300,
-  "api_key": ""
-}
-JSON
-    chmod 600 "$path"
-    log "Created default crypto configuration: $path"
-  else
-    log 'Preserving existing crypto configuration.'
-  fi
-}
 write_cache_service() {
   mkdir -p "$SYSTEMD_USER_DIR"
   [[ ! -L "$CACHE_UNIT" ]] || fail "Refusing to overwrite symlinked cache unit: $CACHE_UNIT"
@@ -434,9 +365,12 @@ content = "\n".join([
     "ReadWritePaths=" + q(cache),
     "ProtectKernelTunables=yes",
     "ProtectControlGroups=yes",
-    "MemoryMax=192M",
-    "CPUQuota=20%",
-    "TasksMax=32",
+    "MemoryMax=96M",
+    "CPUQuota=2%",
+    "CPUWeight=10",
+    "IOWeight=10",
+    "Nice=10",
+    "TasksMax=8",
     "KillMode=control-group",
     "TimeoutStopSec=5",
     "StandardOutput=journal",
@@ -459,80 +393,13 @@ except Exception:
     raise
 PY
 }
-write_capture_service() {
-  mkdir -p "$SYSTEMD_USER_DIR"
-  [[ ! -L "$CAPTURE_UNIT" ]] || fail "Refusing to overwrite symlinked capture unit: $CAPTURE_UNIT"
-  python3 - "$CAPTURE_UNIT" "$PACKET_PROGRAM" "$CACHE_DIR" "$(command -v sg)" <<'PY'
-import os
-import shlex
-import sys
-import tempfile
-unit, program, cache, sg = sys.argv[1:]
-def q(value):
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("\n", "") + '"'
-shell = "exec " + shlex.quote(program) + " --interface auto --state " + shlex.quote(cache + "/packet-state.json") + " --log " + shlex.quote(cache + "/packet-metadata.jsonl")
-content = "\n".join([
-    "[Unit]",
-    "Description=FLASH Elliot local non-promiscuous packet metadata capture",
-    "After=default.target",
-    "",
-    "[Service]",
-    "Type=simple",
-    "ExecStart=" + q(sg) + " wireshark -c " + q(shell),
-    "Restart=on-failure",
-    "RestartSec=4",
-    "StartLimitIntervalSec=0",
-    "UMask=0077",
-    "NoNewPrivileges=no",
-    "ProtectSystem=strict",
-    "ReadWritePaths=" + q(cache),
-    "ProtectKernelTunables=yes",
-    "ProtectControlGroups=yes",
-    "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_PACKET",
-    "MemoryMax=128M",
-    "CPUQuota=10%",
-    "TasksMax=16",
-    "KillMode=control-group",
-    "TimeoutStopSec=5",
-    "StandardOutput=journal",
-    "StandardError=journal",
-    "",
-    "[Install]",
-    "WantedBy=default.target",
-    "",
-])
-os.makedirs(os.path.dirname(unit), mode=0o700, exist_ok=True)
-fd, temporary = tempfile.mkstemp(prefix=".flash-capture.", dir=os.path.dirname(unit), text=True)
-try:
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(content)
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, unit)
-except Exception:
-    try: os.unlink(temporary)
-    except OSError: pass
-    raise
-PY
-}
 start_background_services() {
-  command -v systemctl >/dev/null 2>&1 || { warn 'systemd user manager unavailable; background collectors are installed but not enabled.'; return 0; }
+  command -v systemctl >/dev/null 2>&1 || { warn 'systemd user manager unavailable; telemetry will warm only when Conky requests it.'; return 0; }
   systemctl --user daemon-reload >/dev/null 2>&1 || { warn 'systemd user manager is unavailable in this graphical session.'; return 0; }
   if systemctl --user enable --now "$CACHE_SERVICE_NAME" >/dev/null 2>&1; then
-    log 'Shared telemetry cache service is active.'
+    log 'Low-priority telemetry cache service is active.'
   else
     warn 'Could not start the shared telemetry cache; Conky will show cache-warming messages.'
-  fi
-  if command -v sg >/dev/null 2>&1 && command -v tshark >/dev/null 2>&1 &&
-     command -v dumpcap >/dev/null 2>&1 &&
-     sg wireshark -c 'dumpcap -D' >/dev/null 2>&1; then
-    if systemctl --user enable --now "$CAPTURE_SERVICE_NAME" >/dev/null 2>&1; then
-      log 'Local packet-metadata capture service is active.'
-    else
-      systemctl --user enable "$CAPTURE_SERVICE_NAME" >/dev/null 2>&1 || true
-      warn 'Packet capture did not start. Check: journalctl --user -u flash-elliot-packet-monitor.service'
-    fi
-  else
-    warn 'Packet metadata capture is inactive because TShark/dumpcap or capture-group access is unavailable; telemetry and all eight panels continue normally.'
   fi
 }
 stop_background_services() {
@@ -546,47 +413,6 @@ remove_background_services() {
     systemctl --user daemon-reload >/dev/null 2>&1 || true
   fi
   rm -f -- "$CAPTURE_UNIT" "$CACHE_UNIT"
-}
-write_chat_autostart() {
-  mkdir -p "$AUTOSTART_DIR"
-  [[ ! -L "$CHAT_AUTOSTART_FILE" ]] || fail "Refusing to overwrite symlinked mini-chat autostart entry: $CHAT_AUTOSTART_FILE"
-  python3 - "$CHAT_AUTOSTART_FILE" "$CHAT_PROGRAM" <<'PY'
-import os
-import sys
-import tempfile
-path, executable = sys.argv[1:]
-quoted = '"' + executable.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$") + '"'
-content = "\n".join([
-    "[Desktop Entry]", "Type=Application", "Version=1.0",
-    "Name=FLASH Mini Chat",
-    "Comment=Local mini-chat window for ChatGPT, Gemini and DeepSeek",
-    "Exec=" + quoted + " --start-minimized",
-    "Terminal=false", "NoDisplay=true", "X-GNOME-Autostart-enabled=true", "",
-])
-os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-fd, temporary = tempfile.mkstemp(prefix=".flash-mini-chat.", dir=os.path.dirname(path), text=True)
-try:
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(content)
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
-except Exception:
-    try: os.unlink(temporary)
-    except OSError: pass
-    raise
-PY
-  if command -v xfconf-query >/dev/null 2>&1; then
-    local current_shortcut
-    current_shortcut="$(xfconf-query -c xfce4-keyboard-shortcuts -p "$XFCE_SHORTCUT_PROPERTY" 2>/dev/null || true)"
-    if [[ -z "$current_shortcut" ]]; then
-      xfconf-query -c xfce4-keyboard-shortcuts -p "$XFCE_SHORTCUT_PROPERTY" --create -t string -s "$CHAT_PROGRAM --toggle" >/dev/null 2>&1 ||
-        warn 'Could not register Ctrl+Alt+Space in Xfce. Use the FLASH Mini Chat desktop entry.'
-    elif [[ "$current_shortcut" != "$CHAT_PROGRAM --toggle" ]]; then
-      warn "Xfce shortcut $XFCE_SHORTCUT_PROPERTY is already assigned; existing binding was preserved."
-    fi
-  else
-    log 'Xfce shortcut tool unavailable; use the FLASH Mini Chat desktop entry or run flash-elliot-mini-chat --toggle.'
-  fi
 }
 remove_chat_autostart() {
   rm -f -- "$CHAT_AUTOSTART_FILE"
@@ -610,7 +436,7 @@ path, executable = sys.argv[1:]
 content = "\n".join([
     "[Desktop Entry]", "Type=Application", "Version=1.0",
     "Name=FLASH Elliot Desktop Widgets",
-    "Comment=Eight-panel packet-aware security and developer telemetry HUD",
+    "Comment=Single low-overhead CPU, memory, network and process HUD",
     'Exec="' + executable.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$') + '" start',
     "Terminal=false", "NoDisplay=true", "X-GNOME-Autostart-enabled=true", "",
 ])
@@ -667,7 +493,7 @@ start_panel() {
     if process_matches_config "$pid" "$config"; then log "$panel: already running (PID $pid)."; return 0; fi
     rm -f -- "$pid_file"
   fi
-  nohup conky -c "$config" >/dev/null 2>&1 &
+  nohup nice -n 10 conky -c "$config" >/dev/null 2>&1 &
   pid=$!
   printf '%s\n' "$pid" > "$pid_file"
   chmod 600 "$pid_file"
@@ -679,7 +505,7 @@ start_panel() {
 }
 panel_pids() {
   local panel file
-  for panel in system network processes hardware storage market security developer; do
+  for panel in "${PANEL_IDS[@]}"; do
     file="$PANEL_PID_DIR/$panel.pid"
     if [[ -f "$file" && ! -L "$file" ]]; then printf '%s %s\n' "$panel" "$(cat "$file" 2>/dev/null || true)"; fi
   done
@@ -692,23 +518,72 @@ stop_panel() {
   pid="$(cat "$file" 2>/dev/null || true)"
   stop_pid_for_config "$pid" "$config" "$file"
 }
+stop_obsolete_panels() {
+  local panel failed=0
+  for panel in "${LEGACY_PANEL_IDS[@]}"; do
+    stop_panel "$panel" || failed=1
+  done
+  (( failed == 0 )) || return 1
+}
+backup_active_system_panel() {
+  local config="$1" backup suffix=1
+  [[ -e "$config" || -L "$config" ]] || return 0
+  [[ ! -L "$config" ]] || fail "Refusing to move symlinked system panel config: $config"
+  [[ -f "$config" ]] || fail "Existing system panel config is not a regular file: $config"
+  backup="$config.pre-v3.1.bak"
+  while [[ -e "$backup" || -L "$backup" ]]; do
+    backup="$config.pre-v3.1.bak.$suffix"
+    suffix=$((suffix + 1))
+  done
+  mv -- "$config" "$backup"
+  log "Saved previous system panel config: $backup"
+}
+cleanup_obsolete_panel_configs() {
+  local panel config current_hash old_hash expected destination suffix
+  for panel in "${LEGACY_PANEL_IDS[@]}"; do
+    config="$(panel_config_path "$panel")"
+    if [[ -L "$config" ]]; then
+      warn "Preserving symlinked legacy config without following it: $config"
+    elif [[ -f "$config" ]]; then
+      current_hash="$(sha256sum "$config" | awk '{print $1}')"
+      old_hash="$(panel_legacy_hash "$panel")"
+      expected="$(panel_hash "$panel")"
+      if [[ "$current_hash" == "$expected" || ( -n "$old_hash" && "$current_hash" == "$old_hash" ) ]]; then
+        rm -f -- "$config"
+        log "Removed obsolete managed $panel panel."
+      else
+        destination="$config.disabled"
+        suffix=1
+        while [[ -e "$destination" || -L "$destination" ]]; do
+          destination="$config.disabled.$suffix"
+          suffix=$((suffix + 1))
+        done
+        mv -- "$config" "$destination"
+        warn "Disabled obsolete customized $panel panel and preserved it at $destination"
+      fi
+    fi
+    rm -f -- "$PANEL_PID_DIR/$panel.pid"
+  done
+  rm -f -- "$PACKET_PROGRAM" "$CACHE_DIR/packet-state.json" \
+    "$CACHE_DIR/packet-metadata.jsonl" "$CACHE_DIR/packet-metadata.jsonl.1"
+}
 start_widgets() {
   command -v conky >/dev/null 2>&1 || fail 'Conky is not installed. Run install first.'
   [[ -x "$DATA_PROGRAM" ]] || fail 'Telemetry collector missing/not executable. Run install first.'
-  [[ -x "$PACKET_PROGRAM" ]] || warn 'Packet metadata monitor is not installed.'
   mkdir -p "$PANEL_PID_DIR" "$CACHE_DIR"
   chmod 700 "$CACHE_DIR" "$PANEL_PID_DIR"
   stop_legacy_widgets || fail 'Could not stop the old single-window dashboard.'
+  stop_obsolete_panels || fail 'Could not stop all obsolete FLASH panels.'
   start_background_services
   local panel
-  for panel in system network processes hardware storage market security developer; do
+  for panel in "${PANEL_IDS[@]}"; do
     if ! start_panel "$panel"; then
       warn 'Panel startup was incomplete; stopping already-started FLASH panels.'
       stop_widgets || true
       fail "Could not start the $panel panel. Check Conky and the panel config."
     fi
   done
-  log 'Eight separate desktop panels are active.'
+  log 'One compact, low-priority desktop HUD is active.'
   if [[ "$(printenv XDG_SESSION_TYPE || true)" == wayland ]]; then
     log 'Wayland placement depends on compositor support for Conky desktop windows; Xfce/X11 is the primary target.'
   fi
@@ -717,19 +592,22 @@ stop_widgets() {
   local panel failed=0
   stop_background_services
   stop_legacy_widgets || failed=1
-  for panel in system network processes hardware storage market security developer; do
+  for panel in "${PANEL_IDS[@]}" "${LEGACY_PANEL_IDS[@]}"; do
     stop_panel "$panel" || failed=1
   done
   (( failed == 0 )) || return 1
-  log 'All managed FLASH desktop panels and background services stopped.'
+  log 'Compact HUD and all obsolete FLASH panels/background capture services stopped.'
 }
-
 install_widgets() {
   require_user_session
   is_supported_system
+  stop_widgets || fail 'Could not stop the previous FLASH widget processes safely.'
+  remove_background_services
+  "$CHAT_PROGRAM" --stop >/dev/null 2>&1 || true
+  "$CHAT_PROGRAM" --stop-bridge >/dev/null 2>&1 || true
+  rm -f -- "$CHAT_AUTOSTART_FILE"
   install_dependencies
-  enable_packet_capture_access
-  local source_path panel config current_hash old_hash expected
+  local source_path config
   source_path="$(readlink -f -- "$0")"
   [[ -f "$source_path" ]] || fail 'Cannot locate installer source. Download it to a file before running.'
   FLASH_WIDGETS_STAGE="$(mktemp -d)"
@@ -738,40 +616,23 @@ install_widgets() {
   chmod 700 "$APP_DIR" "$PANEL_CONFIG_DIR" "$CACHE_DIR" "$PANEL_PID_DIR" "$CHAT_LIB_DIR"
   if [[ "$source_path" != "$INSTALLED_CLI" ]]; then install -m 0755 "$source_path" "$INSTALLED_CLI"; fi
   install -m 0755 "$FLASH_WIDGETS_STAGE/flash-elliot-widget-data.py" "$DATA_PROGRAM"
-  install -m 0755 "$FLASH_WIDGETS_STAGE/flash-elliot-packet-monitor.py" "$PACKET_PROGRAM"
+  rm -f -- "$PACKET_PROGRAM"
   install -m 0755 "$FLASH_WIDGETS_STAGE/flash-elliot-mini-chat.py" "$CHAT_PROGRAM"
   install -m 0755 "$FLASH_WIDGETS_STAGE/flash-elliot-chatgpt-bridge.mjs" "$CHAT_BRIDGE"
   install_chatgpt_sdk "$FLASH_WIDGETS_STAGE"
-  for panel in system network processes hardware storage market security developer; do
-    config="$(panel_config_path "$panel")"
-    [[ ! -L "$config" ]] || fail "Refusing to overwrite symlinked panel config: $config"
-    if [[ ! -e "$config" ]]; then
-      install -m 0600 "$FLASH_WIDGETS_STAGE/$panel.conkyrc" "$config"
-      log "Installed default $panel panel."
-    else
-      current_hash="$(sha256sum "$config" | awk '{print $1}')"
-      old_hash="$(panel_legacy_hash "$panel")"
-      expected="$(panel_hash "$panel")"
-      if [[ "$current_hash" == "$old_hash" || "$current_hash" == "$expected" ]]; then
-        cp -p -- "$config" "$config.pre-v3.bak"
-        install -m 0600 "$FLASH_WIDGETS_STAGE/$panel.conkyrc" "$config"
-        log "Updated managed $panel panel; previous config saved as .pre-v3.bak."
-      else
-        log "Preserving customized $panel panel config."
-      fi
-    fi
-  done
+  config="$(panel_config_path system)"
+  [[ ! -L "$config" ]] || fail "Refusing to overwrite symlinked panel config: $config"
+  backup_active_system_panel "$config"
+  install -m 0600 "$FLASH_WIDGETS_STAGE/system.conkyrc" "$config"
+  log 'Activated the compact 5-second system panel.'
+  cleanup_obsolete_panel_configs
   write_cache_service
-  write_capture_service
-  write_default_crypto_config
   write_autostart
-  write_chat_autostart
-  log 'Installed eight panels, shared telemetry cache, packet metadata capture and mini-chat.'
-  log "Panel configs: $PANEL_CONFIG_DIR"
+  log 'Installed one compact telemetry panel and retained mini-chat for manual launch.'
+  log "Panel config: $config"
   log "Mini-chat command: $CHAT_PROGRAM"
   start_widgets
 }
-
 uninstall_widgets() {
   local purge=0
   if [[ $# -gt 0 && "$1" == --purge ]]; then purge=1; shift; fi
@@ -781,7 +642,7 @@ uninstall_widgets() {
   "$CHAT_PROGRAM" --stop-bridge >/dev/null 2>&1 || true
   remove_background_services
   remove_chat_autostart
-  rm -f -- "$AUTOSTART_FILE" "$INSTALLED_CLI" "$DATA_PROGRAM" "$PACKET_PROGRAM" "$CHAT_PROGRAM" "$CHAT_BRIDGE"
+  rm -f -- "$AUTOSTART_FILE" "$CHAT_AUTOSTART_FILE" "$INSTALLED_CLI" "$DATA_PROGRAM" "$PACKET_PROGRAM" "$CHAT_PROGRAM" "$CHAT_BRIDGE"
   [[ ! -L "$CHAT_LIB_DIR" ]] || fail "Refusing to remove symlinked chat library directory: $CHAT_LIB_DIR"
   rm -rf -- "$CHAT_LIB_DIR"
   if (( purge )); then
@@ -793,9 +654,9 @@ uninstall_widgets() {
       secret-tool clear service flash-elliot-mini-chat account gemini-api-key >/dev/null 2>&1 || true
       secret-tool clear service flash-elliot-mini-chat item oauth-encryption-key >/dev/null 2>&1 || true
     fi
-    log 'Removed app settings, telemetry and packet metadata, encrypted local OAuth state, and provider keyring entries (--purge).'
+    log 'Removed app settings, telemetry cache, encrypted local OAuth state, and provider keyring entries (--purge).'
   else
-    log 'Preserved panel configuration, provider settings, packet metadata and OAuth state. Use uninstall --purge to remove local data and keyring secrets.'
+    log 'Preserved compact panel configuration, provider settings and OAuth state. Use uninstall --purge to remove local data and keyring secrets.'
   fi
   log 'FLASH HUD and mini-chat executables removed. APT dependencies and the wireshark group were left unchanged.'
 }
@@ -811,23 +672,20 @@ case "$COMMAND" in
     [[ $# -eq 0 ]] || fail 'Usage: status'
     printf '%s %s\n' "$APP_NAME" "$APP_VERSION"
     printf 'Conky: %s\n' "$(command -v conky || printf 'not installed')"
-    printf 'Panel configs: %s\n' "$PANEL_CONFIG_DIR"
-    local_running=0
-    if [[ -f "$LEGACY_PID_FILE" && ! -L "$LEGACY_PID_FILE" ]] && process_matches_config "$(cat "$LEGACY_PID_FILE" 2>/dev/null || true)" "$LEGACY_CONFIG"; then
-      printf 'Legacy panel: running\n'; local_running=1
+    printf 'Panel config: %s\n' "$(panel_config_path system)"
+    running=0
+    file="$PANEL_PID_DIR/system.pid"
+    config="$(panel_config_path system)"
+    if [[ -f "$file" && ! -L "$file" ]] && process_matches_config "$(cat "$file" 2>/dev/null || true)" "$config"; then
+      printf 'Compact HUD: running (PID %s)\n' "$(cat "$file")"
+      running=1
+    else
+      printf 'Compact HUD: stopped\n'
     fi
-    for panel in system network processes hardware storage market security developer; do
-      file="$PANEL_PID_DIR/$panel.pid"
-      config="$(panel_config_path "$panel")"
-      if [[ -f "$file" && ! -L "$file" ]] && process_matches_config "$(cat "$file" 2>/dev/null || true)" "$config"; then
-        printf '%-10s running (PID %s)\n' "$panel" "$(cat "$file")"
-        local_running=$((local_running + 1))
-      else printf '%-10s stopped\n' "$panel"; fi
-    done
-    printf 'Running panels: %s/8\n' "$local_running"
+    printf 'Running panels: %s/1\n' "$running"
     printf 'Telemetry cache service: %s\n' "$(systemctl --user is-active "$CACHE_SERVICE_NAME" 2>/dev/null || printf 'inactive')"
     printf 'Packet capture service: %s\n' "$(systemctl --user is-active "$CAPTURE_SERVICE_NAME" 2>/dev/null || printf 'inactive')"
-    printf 'Mini-chat: %s\n' "$(if [[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/flash-elliot-mini-chat.sock" ]]; then printf 'running'; else printf 'stopped'; fi)"
+    printf 'Mini-chat: %s\n' "$(if [[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/flash-elliot-mini-chat.sock" ]]; then printf 'running'; else printf 'stopped/on-demand'; fi)"
     ;;
   uninstall) uninstall_widgets "$@" ;;
   help|-h|--help) [[ $# -eq 0 ]] || fail 'Usage: help'; usage ;;
