@@ -312,6 +312,37 @@ if ! DEBIAN_FRONTEND=noninteractive apt-get \
     fail "APT package installation failed. No driver override has been applied."
 fi
 
+# Install the unprivileged user-session audio panel. A missing optional GUI
+# dependency must never block the underlying kernel audio repair.
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import tkinter' >/dev/null 2>&1; then
+    CONTROL_CENTER_TMP="$(mktemp "${TMPDIR:-/tmp}/flash-audio-control-center.XXXXXX.py")"
+    if fetch_file "$CONTROL_CENTER_URL" "$CONTROL_CENTER_TMP" && grep -Fq "$CONTROL_CENTER_MARKER" "$CONTROL_CENTER_TMP" && python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"), sys.argv[1], "exec")' "$CONTROL_CENTER_TMP"; then
+        install -d -m 0755 /usr/local/lib/flash-audio-control-center /usr/share/flash-audio-control-center/presets /usr/share/applications
+        install -m 0644 "$CONTROL_CENTER_TMP" /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py
+        cat > /usr/local/bin/flash-audio-control-center <<'FLASH_LAUNCHER'
+#!/bin/sh
+exec /usr/bin/python3 /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py "$@"
+FLASH_LAUNCHER
+        chmod 0755 /usr/local/bin/flash-audio-control-center
+        cat > /usr/share/applications/flash-audio-control-center.desktop <<'FLASH_DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=FLASH Audio Control Center
+Comment=Audio devices, dynamic enhancement, HRTF surround and Dolby format status
+Exec=/usr/local/bin/flash-audio-control-center
+Icon=audio-card
+Terminal=false
+Categories=Settings;AudioVideo;
+FLASH_DESKTOP
+        chmod 0644 /usr/share/applications/flash-audio-control-center.desktop
+        log "Installed FLASH Audio Control Center and desktop launcher."
+    else
+        warn "Audio control panel download or Python validation failed; continuing with the kernel audio repair."
+    fi
+    rm -f -- "$CONTROL_CENTER_TMP"
+else
+    warn "Tkinter is unavailable; the kernel audio repair will continue without the graphical audio control panel."
+fi
 if [[ ! -d "$BACKUP_DIR" ]]; then
     mkdir -p -- "$BACKUP_DIR"
     chmod 0700 "$BACKUP_DIR"
