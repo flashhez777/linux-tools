@@ -78,7 +78,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertFalse(TIMER.exists(), "daily timer must be removed from the repository")
         self.assertIn("Type=simple", self.service)
         self.assertIn("Restart=always", self.service)
-        self.assertIn("RestartSec=5s", self.service)
+        self.assertIn("RestartSec=10s", self.service)
         self.assertIn("WantedBy=default.target", self.service)
         self.assertIn("--watch-interval 1", self.service)
         self.assertIn("loginctl enable-linger", self.installer)
