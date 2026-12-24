@@ -98,9 +98,14 @@ START_MARK = "# >>> FLASH IGCC VIDEO PROFILE >>>"
 END_MARK = "# <<< FLASH IGCC VIDEO PROFILE <<<"
 GAMING_OVERLAY_METRICS = (
     "fps", "frame_timing", "gpu_stats", "cpu_stats",
-    "gpu_temp", "cpu_temp", "gpu_core_clock", "gpu_mem_clock",
-    "gpu_power", "vram", "ram", "battery", "io_read", "io_write",
+    "gpu_temp", "gpu_junction_temp", "gpu_fan", "gpu_name",
+    "gpu_core_clock", "gpu_mem_clock", "gpu_power", "gpu_power_limit",
+    "gpu_voltage", "vram", "ram", "swap", "battery", "io_read", "io_write",
+    "cpu_temp", "cpu_power", "cpu_mhz", "core_load", "refresh_rate",
+    "resolution", "present_mode", "vulkan_driver", "gamemode",
+    "throttling_status", "throttling_status_graph",
 )
+VKBASALT_EFFECTS = ("cas", "dls", "fxaa", "smaa")
 DEFAULT_GAMING_OVERLAY_METRICS = {"fps", "frame_timing", "gpu_stats", "cpu_stats"}
 GAMING_UPSCALER_OPTIONS = {
     "Off": "off",
@@ -207,6 +212,13 @@ class ControlCenter(tk.Tk):
         self.gaming_fps_var = tk.StringVar(value="0")
         self.gaming_shader_cache_size_var = tk.StringVar(value="1G")
         self.gaming_mesa_glthread_var = tk.BooleanVar(value=False)
+        self.gaming_gamemode_var = tk.BooleanVar(value=False)
+        self.gaming_vulkan_present_mode_var = tk.StringVar(value="driver")
+        self.gaming_vkbasalt_var = tk.BooleanVar(value=False)
+        self.gaming_vkbasalt_effects_vars = {
+            effect: tk.BooleanVar(value=effect == "cas") for effect in VKBASALT_EFFECTS
+        }
+        self.gaming_vkbasalt_cas_sharpness_var = tk.StringVar(value="0.4")
         self.gaming_upscaler_var = tk.StringVar(value="off")
         self.gaming_render_scale_var = tk.StringVar(value="67")
         self.gaming_upscaler_sharpness_var = tk.StringVar(value="5")
@@ -1265,7 +1277,7 @@ class ControlCenter(tk.Tk):
                     self.custom_refresh_var.set(f"{current_rate:g}")
         self.label(
             card,
-            "Select a conservative native/preferred mode or generate a CVT custom timing. TEST applies the mode only after an XRandR dry-run and opens a 15-second Keep/Revert prompt. KEEP saves the per-output profile for later X11 logins; REVERT restores the previous mode. This is a software profile, not a physical EDID rewrite.",
+            "Select a conservative native/preferred mode or generate a CVT custom timing. TEST applies the mode only after an XRandR dry-run and opens a 15-second Keep/Revert prompt. KEEP saves the full FLASH modeline (profile identity, pixel clock, all eight timing values and sync flags) inside the same per-output display-mode profile. At X11 login, FLASH recreates and attaches that exact mode before restoring it. This is a software profile, not a physical EDID rewrite.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=14, pady=(0, 8))
         mode_actions = tk.Frame(card, bg=PANEL)
@@ -1316,7 +1328,7 @@ class ControlCenter(tk.Tk):
         ).pack(anchor="w", padx=14, pady=(0, 8))
         self.label(
             card,
-            "TEST CUSTOM RESOLUTION previews the generated timing without saving it to your login profile. ADD RESOLUTION uses the same 15-second Keep/Revert safety check and saves the timing for later X11 logins only after KEEP.",
+            "TEST CUSTOM RESOLUTION previews the generated timing without saving it to your login profile. ADD RESOLUTION uses the same 15-second Keep/Revert safety check and saves the complete modeline into FLASH's per-output profile; boot/login restore rebuilds it with xrandr --newmode and --addmode before selecting the custom refresh. No monitor EEPROM is changed.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=14, pady=(0, 8))
         export = self.action_button(
@@ -5242,8 +5254,7 @@ class ControlCenter(tk.Tk):
         header.pack(fill="x", pady=(8, 12))
         self.label(
             header,
-            "Create settings for individual games and applications, similar to NVIDIA and AMD application profiles. "
-            "FLASH uses supported Mesa environment controls for GPU selection and shader-cache behavior, with an optional MangoHud overlay and FPS cap.",
+            "Create per-application Intel/Mesa launch profiles. Supported controls include GPU selection, shader cache, Vulkan presentation mode, optional vkBasalt post-processing, GameMode process optimization, MangoHud telemetry and Gamescope spatial upscaling. Only controls backed by the installed Linux graphics stack are applied.",
             color=MUTED, wraplength=860,
         ).pack(fill="x", padx=16, pady=(0, 12))
 
@@ -5259,8 +5270,7 @@ class ControlCenter(tk.Tk):
             ).pack(anchor="w", padx=16, pady=4)
         self.label(
             capabilities,
-            "Portable per-app controls: Mesa DRI_PRIME GPU selection, Mesa disk shader-cache enable/disable, "
-            "MangoHud telemetry overlay and an optional FPS limit. The current driver and installed APIs determine which are applicable.",
+            "Mesa exposes a documented Vulkan WSI presentation-mode override; GameMode can request temporary host/process optimizations; vkBasalt adds Vulkan post-processing effects; MangoHud supplies supported telemetry and an FPS limiter. Each control is scoped to applications launched through FLASH and remains dependent on the installed driver/layer.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=16, pady=(4, 12))
 
@@ -5443,6 +5453,11 @@ class ControlCenter(tk.Tk):
 
         advanced = self.card(self.content, "Advanced Mesa and presentation controls")
         advanced.pack(fill="x", pady=8)
+        ttk.Checkbutton(
+            advanced,
+            text="Request GameMode while this application runs (gamemoderun)",
+            variable=self.gaming_gamemode_var,
+        ).pack(anchor="w", padx=16, pady=(4, 8))
         self.label(
             advanced,
             "These are per-application environment and MangoHud settings. VSync overrides require MangoHud; "
@@ -5519,6 +5534,73 @@ class ControlCenter(tk.Tk):
                 self.gaming_mangohud_gl_vsync_var.set(mapping.get(display.get(), "driver")),
         )
 
+        present_choices = {
+            "Driver / game default": "driver",
+            "FIFO (VSync)": "fifo",
+            "FIFO relaxed": "relaxed",
+            "Mailbox": "mailbox",
+            "Immediate (tearing possible)": "immediate",
+        }
+        present_label = next(
+            (label for label, value in present_choices.items()
+             if value == self.gaming_vulkan_present_mode_var.get()),
+            "Driver / game default",
+        )
+        present_display_var = tk.StringVar(value=present_label)
+        present_row = tk.Frame(advanced, bg=PANEL)
+        present_row.pack(fill="x", padx=16, pady=6)
+        self.label(present_row, "Mesa Vulkan WSI present mode", color=TEXT).pack(side="left")
+        present_box = ttk.Combobox(
+            present_row, textvariable=present_display_var,
+            values=list(present_choices), state="readonly", width=33,
+        )
+        present_box.pack(side="right")
+        present_box.bind(
+            "<<ComboboxSelected>>",
+            lambda _event, display=present_display_var, mapping=present_choices:
+                self.gaming_vulkan_present_mode_var.set(mapping.get(display.get(), "driver")),
+        )
+        self.label(
+            advanced,
+            "The Mesa WSI mode changes Vulkan swapchain presentation only. Immediate can tear; FIFO follows the display's refresh cadence. It does not override an application's OpenGL VSync policy or guarantee lower latency.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(2, 8))
+
+        vkbasalt_card = self.card(self.content, "Vulkan post-processing • vkBasalt")
+        vkbasalt_card.pack(fill="x", pady=8)
+        ttk.Checkbutton(
+            vkbasalt_card,
+            text="Enable vkBasalt for this Vulkan application",
+            variable=self.gaming_vkbasalt_var,
+        ).pack(anchor="w", padx=16, pady=(4, 6))
+        effects_row = tk.Frame(vkbasalt_card, bg=PANEL)
+        effects_row.pack(fill="x", padx=16, pady=5)
+        for effect in VKBASALT_EFFECTS:
+            ttk.Checkbutton(
+                effects_row, text={"cas": "CAS sharpen", "dls": "DLS sharpen",
+                                   "fxaa": "FXAA", "smaa": "SMAA"}[effect],
+                variable=self.gaming_vkbasalt_effects_vars[effect],
+            ).pack(side="left", padx=(0, 14))
+        sharpness_row = tk.Frame(vkbasalt_card, bg=PANEL)
+        sharpness_row.pack(fill="x", padx=16, pady=(5, 6))
+        self.label(sharpness_row, "CAS sharpness (0.0–1.0)", color=TEXT).pack(side="left")
+        tk.Entry(
+            sharpness_row, textvariable=self.gaming_vkbasalt_cas_sharpness_var,
+            width=8, bg=PANEL_ALT, fg=TEXT, insertbackground=TEXT, relief="flat",
+        ).pack(side="right")
+        vkbasalt_manifest = gaming_backend.find_vkbasalt_layer_manifest()
+        self.label(
+            vkbasalt_card,
+            f"Vulkan layer: {vkbasalt_manifest or 'not installed — sudo apt install vkbasalt'}",
+            color=GOOD if vkbasalt_manifest else WARN,
+            wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(2, 4))
+        self.label(
+            vkbasalt_card,
+            "vkBasalt is a Vulkan post-processing layer, not a driver-wide Direct3D/OpenGL override. Available effects are CAS, DLS, FXAA and SMAA. The selected effects and sharpness are written to a private per-game config file. FLASH verifies the layer manifest before enabling it.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(3, 12))
+
         metrics_card = self.card(self.content, "MangoHud telemetry overlay fields")
         metrics_card.pack(fill="x", pady=8)
         self.label(
@@ -5562,6 +5644,23 @@ class ControlCenter(tk.Tk):
             overlay,
             f"MangoHud executable: {shutil_which('mangohud') or 'not installed'}",
             color=GOOD if shutil_which("mangohud") else WARN,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
+        capture = self.card(self.content, "Game capture and recording")
+        capture.pack(fill="x", pady=8)
+        obs_binary = shutil_which("obs") or shutil_which("obs-studio")
+        self.label(
+            capture,
+            f"OBS Studio: {obs_binary or 'not installed'}",
+            color=GOOD if obs_binary else WARN,
+        ).pack(anchor="w", padx=16, pady=(0, 6))
+        self.action_button(
+            capture, "OPEN OBS STUDIO",
+            self.launch_obs_studio,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+        self.label(
+            capture,
+            "OBS Studio is the Linux capture/recording integration. FLASH launches the installed OBS application; recording sources, encoder choice, streams and replay buffer are configured inside OBS. This is not a ShadowPlay implementation.",
+            color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=16, pady=(0, 12))
 
     def add_gaming_profile(self) -> None:
@@ -5616,6 +5715,15 @@ class ControlCenter(tk.Tk):
         self.gaming_gamescope_scaler_var.set(str(profile.get("gamescope_scaler", "auto")))
         self.gaming_mangohud_vsync_var.set(str(profile.get("mangohud_vsync", "driver")))
         self.gaming_mangohud_gl_vsync_var.set(profile.get("mangohud_gl_vsync", "driver"))
+        self.gaming_gamemode_var.set(bool(profile.get("gamemode", False)))
+        self.gaming_vulkan_present_mode_var.set(str(profile.get("vulkan_present_mode", "driver")))
+        self.gaming_vkbasalt_var.set(bool(profile.get("vkbasalt", False)))
+        self.gaming_vkbasalt_cas_sharpness_var.set(
+            str(profile.get("vkbasalt_cas_sharpness", 0.4))
+        )
+        vkbasalt_effects = set(profile.get("vkbasalt_effects", []))
+        for effect, variable in self.gaming_vkbasalt_effects_vars.items():
+            variable.set(effect in vkbasalt_effects)
         metrics = set(profile.get("overlay_metrics", DEFAULT_GAMING_OVERLAY_METRICS))
         for metric, variable in self.gaming_overlay_metrics_vars.items():
             variable.set(metric in metrics)
@@ -5667,6 +5775,14 @@ class ControlCenter(tk.Tk):
                 render_scale=int(self.gaming_render_scale_var.get().strip()),
                 upscaler_sharpness=int(self.gaming_upscaler_sharpness_var.get().strip()),
                 gamescope_scaler=self.gaming_gamescope_scaler_var.get(),
+                gamemode=self.gaming_gamemode_var.get(),
+                vulkan_present_mode=self.gaming_vulkan_present_mode_var.get(),
+                vkbasalt=self.gaming_vkbasalt_var.get(),
+                vkbasalt_effects=[
+                    effect for effect, variable in self.gaming_vkbasalt_effects_vars.items()
+                    if variable.get()
+                ],
+                vkbasalt_cas_sharpness=float(self.gaming_vkbasalt_cas_sharpness_var.get().strip()),
             )
         except (ValueError, AttributeError) as exc:
             if show_message:
@@ -5691,11 +5807,25 @@ class ControlCenter(tk.Tk):
         if profile is None or gaming_backend is None:
             return
         try:
+            vkbasalt_config_path = None
+            vkbasalt_manifest_path = None
+            if profile.get("vkbasalt"):
+                vkbasalt_manifest_path = gaming_backend.find_vkbasalt_layer_manifest()
+                if vkbasalt_manifest_path is None:
+                    raise FileNotFoundError(
+                        "The vkBasalt Vulkan layer is not installed. Install it with: sudo apt install vkbasalt"
+                    )
+                profile_id = hashlib.sha256(str(profile["name"]).encode("utf-8")).hexdigest()[:16]
+                vkbasalt_config_path = self.config_dir / "vkbasalt-profiles" / f"{profile_id}.conf"
+                gaming_backend.write_vkbasalt_config(profile, vkbasalt_config_path)
             command, environment = gaming_backend.build_launch_spec(
                 profile, os.environ,
                 mangohud_path=shutil_which("mangohud"),
                 gamescope_path=shutil_which("gamescope"),
                 output_resolution=(self.winfo_screenwidth(), self.winfo_screenheight()),
+                gamemoderun_path=shutil_which("gamemoderun"),
+                vkbasalt_config_path=str(vkbasalt_config_path) if vkbasalt_config_path else None,
+                vkbasalt_manifest_path=str(vkbasalt_manifest_path) if vkbasalt_manifest_path else None,
             )
             executable = Path(str(profile["executable"]))
             subprocess.Popen(
@@ -5723,6 +5853,27 @@ class ControlCenter(tk.Tk):
         else:
             detail = f"Started {profile['name']} with its saved per-application environment profile."
         messagebox.showinfo("Application launched", detail)
+
+    def launch_obs_studio(self) -> None:
+        executable = shutil_which("obs") or shutil_which("obs-studio")
+        if not executable:
+            messagebox.showwarning(
+                "OBS Studio",
+                "OBS Studio is not installed. On Kali/Debian, install it with: sudo apt install obs-studio",
+            )
+            return
+        try:
+            subprocess.Popen(
+                [executable],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                shell=False,
+                close_fds=True,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            messagebox.showerror("OBS Studio", f"Could not launch OBS Studio: {exc}")
 
     def remove_gaming_profile(self) -> None:
         selected = self.gaming_profile_var.get()

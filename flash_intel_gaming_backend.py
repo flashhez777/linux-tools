@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -22,16 +24,35 @@ GAMESCOPE_SCALERS = {"auto", "integer", "fit", "fill", "stretch"}
 MANGOHUD_DEFAULT_METRICS = {"fps", "frame_timing", "gpu_stats", "cpu_stats"}
 MANGOHUD_METRICS = MANGOHUD_DEFAULT_METRICS | {
     "gpu_temp",
-    "cpu_temp",
+    "gpu_junction_temp",
+    "gpu_fan",
+    "gpu_name",
     "gpu_core_clock",
     "gpu_mem_clock",
     "gpu_power",
+    "gpu_power_limit",
+    "gpu_voltage",
     "vram",
     "ram",
+    "swap",
     "battery",
     "io_read",
     "io_write",
+    "cpu_temp",
+    "cpu_power",
+    "cpu_mhz",
+    "core_load",
+    "refresh_rate",
+    "resolution",
+    "present_mode",
+    "vulkan_driver",
+    "gamemode",
+    "throttling_status",
+    "throttling_status_graph",
 }
+
+VULKAN_PRESENT_MODES = {"driver", "fifo", "relaxed", "mailbox", "immediate"}
+VKBASALT_EFFECTS = ("cas", "dls", "fxaa", "smaa")
 
 # MangoHud's Vulkan Present Mode selector: 0 adaptive, 1 off, 2 mailbox, 3 on.
 MANGOHUD_VSYNC = {
@@ -58,8 +79,13 @@ def _validate_profile_options(
     render_scale: int,
     upscaler_sharpness: int,
     gamescope_scaler: str,
+    gamemode: bool,
+    vulkan_present_mode: str,
+    vkbasalt: bool,
+    vkbasalt_effects: list[str] | None,
+    vkbasalt_cas_sharpness: float,
 ) -> dict[str, Any]:
-    """Validate portable Mesa, MangoHud and Gamescope per-game settings."""
+    """Validate portable Mesa, MangoHud, GameMode and vkBasalt per-game settings."""
     if not isinstance(gpu, str) or (
         gpu not in GPU_SELECTORS and not PCI_SELECTOR.fullmatch(gpu)
     ):
@@ -72,6 +98,25 @@ def _validate_profile_options(
         raise ValueError("FPS limit must be 0 (unlimited) or between 15 and 360.")
     if not isinstance(mesa_glthread, bool):
         raise ValueError("Mesa threaded rendering must be a boolean value.")
+    if not isinstance(gamemode, bool) or not isinstance(vkbasalt, bool):
+        raise ValueError("GameMode and vkBasalt options must be boolean values.")
+    if not isinstance(vulkan_present_mode, str) or vulkan_present_mode not in VULKAN_PRESENT_MODES:
+        raise ValueError("Vulkan present mode must be driver, fifo, relaxed, mailbox or immediate.")
+    effects = [] if vkbasalt_effects is None else vkbasalt_effects
+    if not isinstance(effects, list) or any(
+        not isinstance(item, str) or item not in VKBASALT_EFFECTS for item in effects
+    ):
+        raise ValueError("vkBasalt effects must be selected from CAS, DLS, FXAA and SMAA.")
+    if len(set(effects)) != len(effects):
+        raise ValueError("vkBasalt effects must not contain duplicates.")
+    if vkbasalt and not effects:
+        raise ValueError("Enable at least one vkBasalt effect when vkBasalt is enabled.")
+    try:
+        cas_sharpness = float(vkbasalt_cas_sharpness)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("vkBasalt CAS sharpness must be a number from 0.0 to 1.0.") from exc
+    if not math.isfinite(cas_sharpness) or not 0.0 <= cas_sharpness <= 1.0:
+        raise ValueError("vkBasalt CAS sharpness must be a finite number from 0.0 to 1.0.")
     if shader_cache_max_size not in SHADER_CACHE_SIZES:
         raise ValueError("Shader-cache size must be one of 256M, 512M, 1G, 2G, 4G, 8G or 16G.")
     if not isinstance(mangohud_vsync, str) or mangohud_vsync not in MANGOHUD_VSYNC:
@@ -120,6 +165,11 @@ def _validate_profile_options(
         "render_scale": render_scale,
         "upscaler_sharpness": upscaler_sharpness,
         "gamescope_scaler": gamescope_scaler,
+        "gamemode": gamemode,
+        "vulkan_present_mode": vulkan_present_mode,
+        "vkbasalt": vkbasalt,
+        "vkbasalt_effects": list(effects),
+        "vkbasalt_cas_sharpness": round(cas_sharpness, 3),
     }
 
 
@@ -140,6 +190,11 @@ def validate_profile(
     render_scale: int = 67,
     upscaler_sharpness: int = 5,
     gamescope_scaler: str = "auto",
+    gamemode: bool = False,
+    vulkan_present_mode: str = "driver",
+    vkbasalt: bool = False,
+    vkbasalt_effects: list[str] | None = None,
+    vkbasalt_cas_sharpness: float = 0.4,
 ) -> dict[str, Any]:
     """Validate a saved game profile and its executable before persistence."""
     if not isinstance(name, str) or not PROFILE_NAME.fullmatch(name.strip()):
@@ -161,6 +216,11 @@ def validate_profile(
         render_scale=render_scale,
         upscaler_sharpness=upscaler_sharpness,
         gamescope_scaler=gamescope_scaler,
+        gamemode=gamemode,
+        vulkan_present_mode=vulkan_present_mode,
+        vkbasalt=vkbasalt,
+        vkbasalt_effects=vkbasalt_effects,
+        vkbasalt_cas_sharpness=vkbasalt_cas_sharpness,
     )
     return {
         "name": name.strip(),
@@ -208,6 +268,11 @@ def parse_profile_document(content: str) -> list[dict[str, Any]]:
                 render_scale=profile.get("render_scale", 67),
                 upscaler_sharpness=profile.get("upscaler_sharpness", 5),
                 gamescope_scaler=profile.get("gamescope_scaler", "auto"),
+                gamemode=profile.get("gamemode", False),
+                vulkan_present_mode=profile.get("vulkan_present_mode", "driver"),
+                vkbasalt=profile.get("vkbasalt", False),
+                vkbasalt_effects=profile.get("vkbasalt_effects", []),
+                vkbasalt_cas_sharpness=profile.get("vkbasalt_cas_sharpness", 0.4),
             )
         except ValueError:
             continue
@@ -243,6 +308,11 @@ def serialize_profile_document(profiles: list[dict[str, Any]]) -> str:
             render_scale=item.get("render_scale", 67),
             upscaler_sharpness=item.get("upscaler_sharpness", 5),
             gamescope_scaler=item.get("gamescope_scaler", "auto"),
+            gamemode=item.get("gamemode", False),
+            vulkan_present_mode=item.get("vulkan_present_mode", "driver"),
+            vkbasalt=item.get("vkbasalt", False),
+            vkbasalt_effects=item.get("vkbasalt_effects", []),
+            vkbasalt_cas_sharpness=item.get("vkbasalt_cas_sharpness", 0.4),
         )
         if profile["name"].casefold() in seen:
             raise ValueError("Duplicate gaming profile names are not allowed.")
@@ -272,6 +342,97 @@ def _mangohud_config(profile: Mapping[str, Any]) -> str:
     return ",".join(parts)
 
 
+def _is_vkbasalt_manifest(path: Path) -> bool:
+    """Return true only for the vkBasalt post-processing Vulkan layer manifest."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    layer = document.get("layer") if isinstance(document, dict) else None
+    return (
+        isinstance(layer, dict)
+        and layer.get("name") == "VK_LAYER_VKBASALT_post_processing"
+    )
+
+
+def find_vkbasalt_layer_manifest(
+    search_paths: list[Path | str] | None = None,
+) -> Path | None:
+    """Find a genuine vkBasalt layer manifest in loader and standard data paths."""
+    if search_paths is None:
+        search_paths = [
+            Path(item) for item in os.environ.get("VK_LAYER_PATH", "").split(os.pathsep)
+            if item
+        ]
+        data_home = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share")))
+        search_paths.extend([
+            data_home / "vulkan" / "implicit_layer.d",
+            data_home / "vulkan" / "explicit_layer.d",
+            Path("/usr/share/vulkan/implicit_layer.d"),
+            Path("/usr/share/vulkan/explicit_layer.d"),
+            Path("/usr/local/share/vulkan/implicit_layer.d"),
+            Path("/usr/local/share/vulkan/explicit_layer.d"),
+        ])
+    filenames = ("vkBasalt.json", "VkBasalt.json", "vkbasalt.json")
+    for directory in search_paths:
+        root = Path(directory).expanduser()
+        for filename in filenames:
+            candidate = root / filename
+            if _is_vkbasalt_manifest(candidate):
+                return candidate
+    return None
+
+
+def serialize_vkbasalt_config(profile: Mapping[str, Any]) -> str:
+    """Serialize a minimal vkBasalt config from allowlisted per-game effects."""
+    if not isinstance(profile, Mapping):
+        raise ValueError("A validated application profile is required.")
+    effects = profile.get("vkbasalt_effects", [])
+    if not isinstance(effects, list) or any(
+        not isinstance(effect, str) or effect not in VKBASALT_EFFECTS for effect in effects
+    ):
+        raise ValueError("The vkBasalt effect list contains an unsupported value.")
+    if len(set(effects)) != len(effects):
+        raise ValueError("The vkBasalt effect list contains duplicates.")
+    if not profile.get("vkbasalt") or not effects:
+        raise ValueError("Enable vkBasalt and select at least one effect before writing its config.")
+    try:
+        sharpness = float(profile.get("vkbasalt_cas_sharpness", 0.4))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("vkBasalt CAS sharpness must be a number from 0.0 to 1.0.") from exc
+    if not math.isfinite(sharpness) or not 0.0 <= sharpness <= 1.0:
+        raise ValueError("vkBasalt CAS sharpness must be a finite number from 0.0 to 1.0.")
+    ordered_effects = [effect for effect in VKBASALT_EFFECTS if effect in effects]
+    return (
+        "# Generated by FLASH. Edit the profile in FLASH instead of this file.\n"
+        f"effects = {':'.join(ordered_effects)}\n"
+        "enableOnLaunch = True\n"
+        f"casSharpness = {sharpness:g}\n"
+    )
+
+
+def write_vkbasalt_config(profile: Mapping[str, Any], path: Path | str) -> str:
+    """Atomically write a private per-application vkBasalt config and return its path."""
+    content = serialize_vkbasalt_config(profile)
+    target = Path(path).expanduser()
+    if not target.is_absolute():
+        raise ValueError("vkBasalt config path must be absolute.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".flash-vkbasalt-", dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(content)
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, target)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+    return str(target)
+
+
 def build_launch_spec(
     profile: Mapping[str, Any],
     environ: Mapping[str, str],
@@ -279,6 +440,9 @@ def build_launch_spec(
     mangohud_path: str | None = None,
     gamescope_path: str | None = None,
     output_resolution: tuple[int, int] | None = None,
+    gamemoderun_path: str | None = None,
+    vkbasalt_config_path: str | None = None,
+    vkbasalt_manifest_path: str | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """Build a safe argv/environment pair; no shell command is ever evaluated."""
     clean = validate_profile(
@@ -297,6 +461,11 @@ def build_launch_spec(
         render_scale=profile.get("render_scale", 67),
         upscaler_sharpness=profile.get("upscaler_sharpness", 5),
         gamescope_scaler=profile.get("gamescope_scaler", "auto"),
+        gamemode=profile.get("gamemode", False),
+        vulkan_present_mode=profile.get("vulkan_present_mode", "driver"),
+        vkbasalt=profile.get("vkbasalt", False),
+        vkbasalt_effects=profile.get("vkbasalt_effects", []),
+        vkbasalt_cas_sharpness=profile.get("vkbasalt_cas_sharpness", 0.4),
     )
     command = [clean["executable"]]
     env = dict(environ)
@@ -319,6 +488,38 @@ def build_launch_spec(
         env["mesa_glthread"] = "true"
     else:
         env.pop("mesa_glthread", None)
+
+    # This Mesa override affects Vulkan WSI only; OpenGL presentation policy
+    # remains controlled by the application, compositor and driver.
+    if clean["vulkan_present_mode"] == "driver":
+        env.pop("MESA_VK_WSI_PRESENT_MODE", None)
+    else:
+        env["MESA_VK_WSI_PRESENT_MODE"] = clean["vulkan_present_mode"]
+
+    if clean["vkbasalt"]:
+        manifest = (
+            Path(vkbasalt_manifest_path).expanduser()
+            if vkbasalt_manifest_path else find_vkbasalt_layer_manifest()
+        )
+        if manifest is None or not _is_vkbasalt_manifest(manifest):
+            raise FileNotFoundError(
+                "The vkBasalt Vulkan layer is not installed or its manifest was not found. "
+                "Install the vkbasalt package, then retry."
+            )
+        if not vkbasalt_config_path:
+            raise FileNotFoundError(
+                "vkBasalt is enabled but no generated config path was supplied."
+            )
+        config_path = Path(vkbasalt_config_path).expanduser()
+        if not config_path.is_absolute() or not config_path.is_file():
+            raise FileNotFoundError(
+                "The per-application vkBasalt config is missing. Save the profile again to generate it."
+            )
+        env["ENABLE_VKBASALT"] = "1"
+        env["VKBASALT_CONFIG_FILE"] = str(config_path)
+    else:
+        env.pop("ENABLE_VKBASALT", None)
+        env.pop("VKBASALT_CONFIG_FILE", None)
 
     if clean["mangohud"]:
         if not mangohud_path or not Path(mangohud_path).is_file():
@@ -362,6 +563,19 @@ def build_launch_spec(
             "-F", filter_name, "--sharpness", str(clean["upscaler_sharpness"]),
             "--", *command,
         ]
+
+    # GameMode is an outer wrapper so it covers the complete launch graph,
+    # including a Gamescope compositor when one was selected.
+    if clean["gamemode"]:
+        if (
+            not gamemoderun_path
+            or not Path(gamemoderun_path).is_file()
+            or not os.access(gamemoderun_path, os.X_OK)
+        ):
+            raise FileNotFoundError(
+                "GameMode was selected but gamemoderun is unavailable. Install the gamemode package."
+            )
+        command = [gamemoderun_path, *command]
 
     # native-dlss/native-fsr/native-xess intentionally do not inject overrides:
     # these techniques must be integrated and enabled by the game itself.
