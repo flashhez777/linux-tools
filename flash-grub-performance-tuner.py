@@ -480,8 +480,8 @@ def plan_kernel_profile(
         else:
             arguments.append("intel_pstate=active")
             notes.append(
-                "Intel's intel_cpufreq passive driver is exposed; requesting the documented "
-                "intel_pstate active mode so its performance/EPP policy can manage P-states."
+                "Intel P-State is currently exposed through its passive intel_cpufreq driver; "
+                "requesting the documented active mode so its performance/EPP policy can manage P-states."
             )
     elif vendor == "AuthenticAMD":
         status = str(cpu.get("amd_pstate_status", "not exposed")).strip().lower()
@@ -503,7 +503,7 @@ def plan_kernel_profile(
     elif vendor == "GenuineIntel" and "intel-pstate" in drivers:
         notes.append("Intel P-State active mode is already running; no duplicate boot parameter needed.")
     elif vendor in {"GenuineIntel", "AuthenticAMD"}:
-        notes.append("No supported vendor P-State driver mode change was detected; leaving it unchanged.")
+        notes.append("No supported vendor P-State driver mode change was detected; the CPU driver is left unchanged.")
 
     if profile in {"gaming", "latency"}:
         desired_preempt = "preempt=full"
