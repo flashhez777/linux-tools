@@ -90,7 +90,7 @@ Type: Unknown
         self.assertEqual(core.infer_memory_generation([], ""), "Not exposed")
 
     def test_cpuinfo_and_kernel_cmdline_redactors_hide_unique_identifiers(self):
-        cpuinfo = "processor : 0\\nSerial : 0123456789abcdef\\nmodel name : Example CPU\\n"
+        cpuinfo = "processor : 0\nSerial : 0123456789abcdef\nmodel name : Example CPU\n"
         self.assertNotIn("0123456789abcdef", core.redact_cpuinfo(cpuinfo))
         self.assertIn("model name : Example CPU", core.redact_cpuinfo(cpuinfo))
         cmdline = "BOOT_IMAGE=/vmlinuz root=UUID=deadbeef-1234 ro cryptdevice=UUID=abc:crypt"
