@@ -11,9 +11,10 @@ AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
 ANGELCORE_VERSION=1
+WINDOWS11_CANARY_BUILD="29728.1002"
 PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
-WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg"
-WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/flash-fallen-angelcore-wallpaper.svg"
+WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg"
+WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/feat/windows11-canary-oled-shell/assets/flash-windows11-canary-oled-wallpaper.svg"
 BACKUP_DIR="$STATE_DIR/original"
 MANIFEST="$STATE_DIR/manifest"
 GNOME_BACKUP="$STATE_DIR/gnome-color-scheme"
@@ -153,6 +154,8 @@ target_files() {
     '.gtkrc-2.0' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
+    '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
+    '.config/dolphinrc' \
     '.config/gtk-3.0/gtk.css' \
     '.config/gtk-3.0/settings.ini' \
     '.config/gtk-4.0/gtk.css' \
@@ -359,7 +362,7 @@ choose_fonts() {
   local candidate
   UI_FONT="Sans"
   MONO_FONT="Monospace"
-  for candidate in "Inter" "Noto Sans" "DejaVu Sans" "Liberation Sans"; do
+  for candidate in "Segoe UI" "Inter" "Noto Sans" "DejaVu Sans" "Liberation Sans"; do
     if font_available "$candidate"; then UI_FONT="$candidate"; break; fi
   done
   for candidate in "JetBrains Mono" "Hack" "Fira Code" "Source Code Pro" "Cascadia Code" "DejaVu Sans Mono" "Liberation Mono"; do
@@ -378,6 +381,23 @@ xfconf_targets() {
     'xsettings|/Net/IconThemeName' \
     'xfwm4|/general/theme' \
     'xfwm4|/general/title_font' \
+    'xfwm4|/general/use_compositing' \
+    'xfwm4|/general/show_frame_shadow' \
+    'xfwm4|/general/show_dock_shadow' \
+    'xfwm4|/general/show_popup_shadow' \
+    'xfwm4|/general/title_alignment' \
+    'xfwm4|/general/button_layout' \
+    'xfwm4|/general/active_opacity' \
+    'xfwm4|/general/inactive_opacity' \
+    'xfwm4|/general/frame_opacity' \
+    'xfwm4|/general/shadow_opacity' \
+    'thunar|/last-view' \
+    'thunar|/last-location-bar' \
+    'thunar|/last-side-pane' \
+    'thunar|/last-menubar-visible' \
+    'thunar|/last-show-hidden' \
+    'thunar|/last-statusbar-visible' \
+    'thunar|/last-window-maximized' \
     'xfce4-terminal|/color-background' \
     'xfce4-terminal|/color-foreground' \
     'xfce4-terminal|/color-cursor' \
@@ -510,6 +530,17 @@ apply_xfce_appearance() {
   xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
+  # Xfwm4 provides Linux-native DWM-equivalent window composition.
+  xfconf_set xfwm4 /general/use_compositing true bool || warn "Could not enable Xfwm compositing."
+  xfconf_set xfwm4 /general/show_frame_shadow true bool || warn "Could not enable window-frame shadows."
+  xfconf_set xfwm4 /general/show_dock_shadow true bool || warn "Could not enable dock shadows."
+  xfconf_set xfwm4 /general/show_popup_shadow true bool || warn "Could not enable popup shadows."
+  xfconf_set xfwm4 /general/title_alignment center || warn "Could not center Xfwm window titles."
+  xfconf_set xfwm4 /general/button_layout "O|HMC" || warn "Could not set titlebar button layout."
+  xfconf_set xfwm4 /general/active_opacity 100 int || warn "Could not set active-window opacity."
+  xfconf_set xfwm4 /general/inactive_opacity 96 int || warn "Could not set inactive-window opacity."
+  xfconf_set xfwm4 /general/frame_opacity 100 int || warn "Could not set frame opacity."
+  xfconf_set xfwm4 /general/shadow_opacity 55 int || warn "Could not set frame-shadow opacity."
 
   # Xfce Terminal 1.1+ stores settings in this Xfconf channel. Older versions
   # continue to read terminalrc, which is also managed below.
@@ -923,6 +954,370 @@ EOF
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-enable-animations "$GTK_ANIMATIONS"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-cursor-blink "$GTK_CURSOR_BLINK"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
+}
+
+apply_thunar_explorer_preferences() {
+  # Thunar is the Explorer-equivalent on Kali/Xfce. Xfconf values are
+  # snapshotted before apply and restored by the existing restore command.
+  if command -v xfconf-query >/dev/null 2>&1; then
+    xfconf_set thunar /last-view ThunarDetailsView string || warn "Could not set Thunar details view."
+    xfconf_set thunar /last-location-bar ThunarLocationButtons string || warn "Could not set Thunar breadcrumb navigation."
+    xfconf_set thunar /last-side-pane ThunarShortcutsPane string || warn "Could not keep the navigation pane."
+    xfconf_set thunar /last-menubar-visible false bool || warn "Could not hide the legacy Thunar menu bar."
+    xfconf_set thunar /last-show-hidden false bool || warn "Could not set the default hidden-file view."
+    xfconf_set thunar /last-statusbar-visible true bool || warn "Could not retain the Thunar status bar."
+    xfconf_set thunar /last-window-maximized true bool || warn "Could not maximize new Thunar windows."
+  fi
+
+  # Dolphin inherits the Plasma color scheme. Preserve the user's view mode,
+  # tabs and split-pane layout while enabling path context and tooltips.
+  if command -v kwriteconfig6 >/dev/null 2>&1; then
+    kwriteconfig6 --file dolphinrc --group General --key ShowFullPath true || warn "Could not enable Dolphin full paths."
+    kwriteconfig6 --file dolphinrc --group General --key ShowToolTips true || warn "Could not enable Dolphin tooltips."
+  elif command -v kwriteconfig5 >/dev/null 2>&1; then
+    kwriteconfig5 --file dolphinrc --group General --key ShowFullPath true || warn "Could not enable Dolphin full paths."
+    kwriteconfig5 --file dolphinrc --group General --key ShowToolTips true || warn "Could not enable Dolphin tooltips."
+  else
+    ini_set "$HOME/.config/dolphinrc" General ShowFullPath true
+    ini_set "$HOME/.config/dolphinrc" General ShowToolTips true
+  fi
+}
+
+write_windows11_oled_shell() {
+  local target style_tmp theme
+  target="$HOME/.config/gtk-3.0/gtk.css"
+  style_tmp="$(mktemp "$HOME/.config/gtk-3.0/.flash-win11-gtk3.XXXXXX")"
+  cat > "$style_tmp" <<'WIN11GTK3'
+/* Windows 11 Canary OLED — Fluent dark shell and Explorer surfaces. */
+@define-color theme_bg_color #000000;
+@define-color theme_base_color #000000;
+@define-color theme_fg_color #F3F4F6;
+@define-color theme_text_color #F3F4F6;
+@define-color theme_selected_bg_color #003E68;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color accent_color #60CDFF;
+window, dialog, window.background, .background, .view, textview,
+treeview, iconview, list, listview, gridview, columnview {
+  background-color: #000000;
+  color: #F3F4F6;
+}
+headerbar, .titlebar, toolbar {
+  background-color: #080B10;
+  color: #F3F4F6;
+  border-color: #252B36;
+  min-height: 38px;
+}
+headerbar:backdrop, .titlebar:backdrop {
+  background-color: #05070A;
+  color: #A1A7B2;
+}
+button, entry, spinbutton, combobox, dropdown, .linked > button {
+  background-color: #11151C;
+  color: #F3F4F6;
+  border: 1px solid #252B36;
+  border-radius: 8px;
+  padding: 6px 11px;
+}
+button:hover, entry:hover, spinbutton:hover, combobox:hover, dropdown:hover {
+  background-color: #1A202A;
+  border-color: #465365;
+}
+button:active, button:checked, row:selected, treeview.view:selected,
+listview row:selected, .view:selected {
+  background-color: #003E68;
+  color: #FFFFFF;
+}
+button:disabled, entry:disabled {
+  color: #7E8794;
+  background-color: #080B10;
+  border-color: #1A1F28;
+}
+*:focus, entry:focus, button:focus {
+  outline-color: #60CDFF;
+  border-color: #60CDFF;
+}
+entry selection, textview text selection {
+  background-color: #005A9E;
+  color: #FFFFFF;
+}
+.sidebar, .navigation-sidebar, .source-list, .places-treeview,
+.sidebar-pane, .content-view {
+  background-color: #05070A;
+  color: #DDE2EA;
+}
+.sidebar row, .navigation-sidebar row, .source-list row {
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+.sidebar row:selected, .navigation-sidebar row:selected,
+.source-list row:selected {
+  background-color: #003E68;
+  color: #FFFFFF;
+  border-left: 3px solid #60CDFF;
+}
+.ThunarWindow .view, .ThunarWindow .standard-view,
+.NautilusWindow .view, .DolphinView, .dolphin-view, .file-list {
+  background-color: #000000;
+  color: #F3F4F6;
+}
+.ThunarWindow .sidebar-pane, .ThunarWindow .shortcuts-pane,
+.NautilusWindow .sidebar, .DolphinSidebar, .places-panel {
+  background-color: #05070A;
+  color: #DDE2EA;
+}
+.ThunarWindow .path-bar button, .location-toolbar button,
+.pathbar button, .breadcrumb button {
+  border-radius: 7px;
+  background-color: transparent;
+  border-color: transparent;
+}
+.ThunarWindow .path-bar button:hover, .location-toolbar button:hover,
+.pathbar button:hover, .breadcrumb button:hover {
+  background-color: #151B24;
+  border-color: #293242;
+}
+.card, .view.card, .content-view.card {
+  background-color: #080B10;
+  color: #F3F4F6;
+  border: 1px solid #252B36;
+  border-radius: 11px;
+}
+menu, .menu, popover contents, .popover, tooltip {
+  background-color: rgba(10, 13, 19, 0.97);
+  color: #F3F4F6;
+  border: 1px solid #2B3442;
+  border-radius: 10px;
+}
+menuitem, .menuitem {
+  color: #F3F4F6;
+  padding: 7px 12px;
+}
+menuitem:hover, .menuitem:hover, menuitem:focus {
+  background-color: #003E68;
+  color: #FFFFFF;
+}
+button.suggested-action, .suggested-action {
+  background-color: #60CDFF;
+  color: #00131F;
+  border-color: #60CDFF;
+}
+button.suggested-action:hover, .suggested-action:hover {
+  background-color: #8AD9FF;
+  color: #00131F;
+}
+button.destructive-action, .destructive-action {
+  background-color: #2A1116;
+  color: #FFDDE1;
+  border-color: #6C2C38;
+}
+switch:checked, check:checked, radio:checked {
+  background-color: #60CDFF;
+  color: #00131F;
+}
+scale highlight, progressbar progress { background-color: #60CDFF; }
+progressbar trough { background-color: #11151C; border: 1px solid #252B36; }
+separator { background-color: #252B36; }
+scrollbar trough { background-color: #080B10; }
+scrollbar slider {
+  background-color: #465365;
+  border: 1px solid #59677B;
+  border-radius: 7px;
+}
+tooltip {
+  background-color: #11151C;
+  color: #F3F4F6;
+  border: 1px solid #465365;
+}
+/* Windows 11-style OLED taskbar; panel position remains user-controlled. */
+.xfce4-panel.background, #panel, .panel {
+  background-color: rgba(0, 0, 0, 0.96);
+  color: #F3F4F6;
+  border-top: 1px solid #252B36;
+}
+.xfce4-panel .tasklist button, #panel .panel-button {
+  background-color: transparent;
+  border-color: transparent;
+  border-radius: 9px;
+  padding: 5px 10px;
+  margin: 3px 3px;
+}
+.xfce4-panel .tasklist button:hover, #panel .panel-button:hover {
+  background-color: #171D27;
+  border-color: #293242;
+}
+.xfce4-panel .tasklist button:checked, #panel .panel-button:checked {
+  background-color: #111925;
+  color: #FFFFFF;
+  border-bottom: 2px solid #60CDFF;
+  border-radius: 9px 9px 2px 2px;
+}
+WIN11GTK3
+  merge_managed_block "$target" "$style_tmp" "/* FLASH_WINDOWS11_CANARY_GTK3_BEGIN */" "/* FLASH_WINDOWS11_CANARY_GTK3_END */"
+
+  target="$HOME/.config/gtk-4.0/gtk.css"
+  style_tmp="$(mktemp "$HOME/.config/gtk-4.0/.flash-win11-gtk4.XXXXXX")"
+  cat > "$style_tmp" <<'WIN11GTK4'
+/* Windows 11 Canary OLED — GTK4 Fluent surfaces and Explorer layout. */
+@define-color window_bg_color #000000;
+@define-color window_fg_color #F3F4F6;
+@define-color view_bg_color #000000;
+@define-color view_fg_color #F3F4F6;
+@define-color headerbar_bg_color #080B10;
+@define-color headerbar_fg_color #F3F4F6;
+@define-color card_bg_color #080B10;
+@define-color card_fg_color #F3F4F6;
+@define-color popover_bg_color #0A0D13;
+@define-color popover_fg_color #F3F4F6;
+@define-color dialog_bg_color #000000;
+@define-color dialog_fg_color #F3F4F6;
+@define-color sidebar_bg_color #05070A;
+@define-color secondary_sidebar_bg_color #080B10;
+@define-color accent_bg_color #60CDFF;
+@define-color accent_fg_color #00131F;
+@define-color borders #252B36;
+@define-color theme_base_color #000000;
+@define-color theme_text_color #F3F4F6;
+@define-color theme_selected_bg_color #003E68;
+@define-color theme_selected_fg_color #FFFFFF;
+window, dialog, window.background, .background, .view, textview,
+listview, gridview, columnview, .sidebar, .navigation-sidebar {
+  background-color: #000000;
+  color: #F3F4F6;
+}
+headerbar, .titlebar, .card {
+  background-color: #080B10;
+  color: #F3F4F6;
+  border-color: #252B36;
+}
+entry, button, dropdown, combobox, spinbutton, switch {
+  background-color: #11151C;
+  color: #F3F4F6;
+  border: 1px solid #252B36;
+  border-radius: 8px;
+  padding: 6px 11px;
+}
+button:hover, row:hover {
+  background-color: #1A202A;
+  border-color: #465365;
+}
+button:checked, button:active, row:selected, listview row:selected {
+  background-color: #003E68;
+  color: #FFFFFF;
+}
+*:focus { outline-color: #60CDFF; }
+entry selection, textview text selection {
+  background-color: #005A9E;
+  color: #FFFFFF;
+}
+popover, menu, tooltip {
+  background-color: rgba(10, 13, 19, 0.97);
+  color: #F3F4F6;
+  border: 1px solid #2B3442;
+  border-radius: 10px;
+}
+button.suggested-action {
+  background-color: #60CDFF;
+  color: #00131F;
+  border-color: #60CDFF;
+}
+button.suggested-action:hover { background-color: #8AD9FF; }
+separator { background-color: #252B36; }
+scrollbar trough { background-color: #080B10; }
+scrollbar slider { background-color: #465365; border-radius: 7px; }
+progressbar trough { background-color: #11151C; border: 1px solid #252B36; }
+progressbar progress { background-color: #60CDFF; }
+.ThunarWindow .view, .ThunarWindow .standard-view,
+.NautilusWindow .view, .DolphinView, .dolphin-view {
+  background-color: #000000;
+  color: #F3F4F6;
+}
+.ThunarWindow .sidebar-pane, .NautilusWindow .sidebar,
+.DolphinSidebar, .places-panel {
+  background-color: #05070A;
+  color: #DDE2EA;
+}
+WIN11GTK4
+  merge_managed_block "$target" "$style_tmp" "/* FLASH_WINDOWS11_CANARY_GTK4_BEGIN */" "/* FLASH_WINDOWS11_CANARY_GTK4_END */"
+
+  theme="$HOME/.themes/FLASH-Fallen-Angelcore-Mono"
+  if [[ -f "$theme/cinnamon/cinnamon.css" ]]; then
+    cat >> "$theme/cinnamon/cinnamon.css" <<'WIN11CINNAMON'
+
+/* FLASH Windows 11 Canary OLED shell override. */
+#panel, .panel, .panel-top, .panel-bottom, .panel-left, .panel-right {
+  background-color: #000000;
+  color: #F3F4F6;
+  border-color: #252B36;
+}
+#panel .panel-button, .panel .panel-button {
+  color: #F3F4F6;
+  border-radius: 9px;
+  padding: 4px 9px;
+  transition-duration: 140ms;
+}
+#panel .panel-button:hover, .panel .panel-button:hover {
+  color: #FFFFFF;
+  background-color: #171D27;
+}
+#panel .panel-button:checked, .panel .panel-button:checked {
+  color: #FFFFFF;
+  background-color: #111925;
+  border-bottom: 2px solid #60CDFF;
+}
+.popup-menu, .menu, .menu-background, .popup-menu-content,
+.modal-dialog, .notification-applet, .calendar {
+  color: #F3F4F6;
+  background-color: rgba(10, 13, 19, 0.97);
+  border: 1px solid #2B3442;
+  border-radius: 12px;
+}
+.popup-menu-item, .menu-item {
+  color: #F3F4F6;
+  border-radius: 7px;
+}
+.popup-menu-item:hover, .menu-item:hover,
+.popup-menu-item:focus, .menu-item:focus {
+  color: #FFFFFF;
+  background-color: #003E68;
+}
+WIN11CINNAMON
+  fi
+  if [[ -f "$theme/gnome-shell/gnome-shell.css" ]]; then
+    cat >> "$theme/gnome-shell/gnome-shell.css" <<'WIN11GNOME'
+
+/* FLASH Windows 11 Canary OLED shell override. */
+#panel {
+  background-color: #000000;
+  color: #F3F4F6;
+  border-bottom: 1px solid #252B36;
+}
+#panel .panel-button {
+  color: #F3F4F6;
+  border-radius: 9px;
+}
+#panel .panel-button:hover {
+  color: #FFFFFF;
+  background-color: #171D27;
+}
+#panel .panel-button:active, #panel .panel-button:checked {
+  color: #FFFFFF;
+  box-shadow: inset 0 -2px #60CDFF;
+}
+.popup-menu, .calendar, .modal-dialog {
+  color: #F3F4F6;
+  background-color: rgba(10, 13, 19, 0.97);
+  border: 1px solid #2B3442;
+  border-radius: 12px;
+}
+.popup-menu-item:hover, .popup-menu-item:focus {
+  color: #FFFFFF;
+  background-color: #003E68;
+}
+WIN11GNOME
+  fi
+
+  apply_thunar_explorer_preferences
+  info "Windows 11 Canary OLED styling applied to GTK apps, native shells and file-manager surfaces."
 }
 
 write_gtk2_theme() {
