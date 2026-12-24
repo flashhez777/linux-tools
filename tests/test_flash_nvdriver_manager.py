@@ -139,37 +139,73 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
         self.assertEqual(env["LOAD_DESKTOP_KMS"], "0")
         self.assertEqual(env["STANDALONE_DESKTOP"], "0")
 
-    def test_prime_mode_requires_matching_580_glx_egl_and_vulkan_userspace(self):
+    def _make_prime_userspace_tree(self, root, version="580.196.07", cuda_version=None, with_layer=True):
+        libs = root / "libs"
+        libs.mkdir()
+        cuda_version = cuda_version or version
+        for soname in (
+            f"libcuda.so.{cuda_version}",
+            f"libGLX_nvidia.so.{version}",
+            f"libEGL_nvidia.so.{version}",
+        ):
+            (libs / soname).write_text("", encoding="ascii")
+        (libs / "libcuda.so.1").symlink_to(f"libcuda.so.{cuda_version}")
+        (libs / "libGLX_nvidia.so.0").symlink_to(f"libGLX_nvidia.so.{version}")
+        (libs / "libEGL_nvidia.so.0").symlink_to(f"libEGL_nvidia.so.{version}")
+        vulkan = root / "vulkan"
+        vulkan.mkdir()
+        (vulkan / "nvidia_icd.json").write_text(
+            '{"file_format_version":"1.0.0","ICD":{"library_path":"libGLX_nvidia.so.0","api_version":"1.3.280"}}',
+            encoding="utf-8",
+        )
+        layers = root / "layers"
+        layers.mkdir()
+        if with_layer:
+            (layers / "nvidia_layers.json").write_text(
+                '{"file_format_version":"1.2.0","layer":{"name":"VK_LAYER_NV_optimus"}}',
+                encoding="utf-8",
+            )
+        return libs, vulkan, layers
+
+    def test_prime_mode_requires_matching_cuda_glx_egl_and_vulkan_userspace(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            libs = root / "libs"
-            libs.mkdir()
-            for soname in ("libGLX_nvidia.so.580.196.07", "libEGL_nvidia.so.580.196.07"):
-                (libs / soname).write_text("", encoding="ascii")
-            (libs / "libGLX_nvidia.so.0").symlink_to("libGLX_nvidia.so.580.196.07")
-            (libs / "libEGL_nvidia.so.0").symlink_to("libEGL_nvidia.so.580.196.07")
-            vulkan = root / "vulkan"
-            vulkan.mkdir()
-            (vulkan / "nvidia_icd.json").write_text("{}", encoding="ascii")
-            report = manager.nvidia_prime_userspace_status([libs], [vulkan])
+            libs, vulkan, layers = self._make_prime_userspace_tree(Path(tmp))
+            report = manager.nvidia_prime_userspace_status([libs], [vulkan], [layers])
             self.assertTrue(report["eligible"], report["blockers"])
             self.assertEqual(report["version"], "580.196.07")
+            self.assertEqual(set(report["libraries"]), {"CUDA", "GLX", "EGL"})
+            self.assertTrue(report["vulkan_optimus_layer"])
 
     def test_prime_mode_rejects_mismatched_or_unsupported_550_userspace(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            libs = root / "libs"
-            libs.mkdir()
-            for soname in ("libGLX_nvidia.so.550.163.01", "libEGL_nvidia.so.550.163.01"):
-                (libs / soname).write_text("", encoding="ascii")
-            (libs / "libGLX_nvidia.so.0").symlink_to("libGLX_nvidia.so.550.163.01")
-            (libs / "libEGL_nvidia.so.0").symlink_to("libEGL_nvidia.so.550.163.01")
-            vulkan = root / "vulkan"
-            vulkan.mkdir()
-            (vulkan / "nvidia_icd.json").write_text("{}", encoding="ascii")
-            report = manager.nvidia_prime_userspace_status([libs], [vulkan])
+            libs, vulkan, layers = self._make_prime_userspace_tree(Path(tmp), version="550.163.01")
+            report = manager.nvidia_prime_userspace_status([libs], [vulkan], [layers])
             self.assertFalse(report["eligible"])
             self.assertTrue(any("580" in item for item in report["blockers"]))
+
+    def test_prime_mode_rejects_cuda_glx_version_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            libs, vulkan, layers = self._make_prime_userspace_tree(
+                Path(tmp), version="580.196.07", cuda_version="550.163.01"
+            )
+            report = manager.nvidia_prime_userspace_status([libs], [vulkan], [layers])
+            self.assertFalse(report["eligible"])
+            self.assertTrue(any("CUDA" in item or "libcuda" in item for item in report["blockers"]))
+
+    def test_prime_mode_requires_nvidia_vulkan_optimus_layer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            libs, vulkan, layers = self._make_prime_userspace_tree(Path(tmp), with_layer=False)
+            report = manager.nvidia_prime_userspace_status([libs], [vulkan], [layers])
+            self.assertFalse(report["eligible"])
+            self.assertTrue(any("OPTIMUS" in item.upper() for item in report["blockers"]))
+
+    def test_prime_mode_rejects_invalid_vulkan_icd_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            libs, vulkan, layers = self._make_prime_userspace_tree(Path(tmp))
+            (vulkan / "nvidia_icd.json").write_text("{not-json", encoding="utf-8")
+            report = manager.nvidia_prime_userspace_status([libs], [vulkan], [layers])
+            self.assertFalse(report["eligible"])
+            self.assertTrue(any("ICD" in item for item in report["blockers"]))
 
     def test_prime_mode_rejects_kernel_without_drm_kms_support(self):
         report = manager.parse_kernel_drm_config(
