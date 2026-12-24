@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FLASH Elliot OLED Pitch-Black profile for Android / OxygenOS.
+# FLASH Elliot OLED Pitch-Black profile for CUBOT NOTE 9 / Android 11.
 # ADB host-side helper; no root, package installs, bootloader unlock, or overlays.
 set -Eeuo pipefail
 
@@ -10,6 +10,12 @@ ADB_BIN="${ADB:-adb}"
 SERIAL=""
 COMMAND="apply"
 NO_WALLPAPER=0
+TARGET_ANDROID_API=30
+DEVICE_MANUFACTURER=""
+DEVICE_BRAND=""
+DEVICE_PRODUCT=""
+DEVICE_NAME=""
+DEVICE_MARKET_NAME=""
 SERIAL_SAFE=""
 DEVICE_STATE_DIR=""
 SNAPSHOT_DIR=""
@@ -24,7 +30,7 @@ die() { error "$*"; exit 1; }
 
 usage() {
   cat <<'HELP'
-FLASH Elliot OLED Pitch-Black — Android / OxygenOS
+FLASH Elliot OLED Pitch-Black — CUBOT NOTE 9 / Android 11
 
 Usage:
   flash-oled-dark-mode-android.sh [--serial SERIAL] [--no-wallpaper] [apply|status|restore]
@@ -43,13 +49,14 @@ Options:
 Requirements:
   - Run this script on your Linux PC, not in an unprivileged Android app shell.
   - adb, curl, and Python 3 on the PC.
-  - Android 10/API 29 or newer, USB debugging enabled, and this PC authorized.
+  - CUBOT NOTE 9 running Android 11/API 30, USB debugging enabled, and this PC authorized.
   - No root, Shizuku, Termux, package installation, or bootloader changes.
 
 The wallpaper is staged in /sdcard/Pictures and Android's own image attachment
 flow is opened. Confirm Set wallpaper and choose Home screen, Lock screen, or both.
-Then open Settings > Wallpapers & style > Colors to choose a teal wallpaper/system
-accent. OxygenOS owns that color picker; this script does not force private overlays.
+Android 11 stock firmware does not expose a universal, supported ADB control for
+system accent colours. If your firmware offers an Accent colour option in Developer
+options, select teal manually; otherwise the profile leaves accent overlays untouched.
 
 Backup:
   PC: ${STATE_ROOT}/<device-serial>/first-run
@@ -135,8 +142,28 @@ read_device_info() {
   ANDROID_SDK="$(adb_device shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r')"
   ANDROID_RELEASE="$(adb_device shell getprop ro.build.version.release 2>/dev/null | tr -d '\r')"
   DEVICE_MODEL="$(adb_device shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
-  [[ "$ANDROID_SDK" =~ ^[0-9]+$ ]] || die "Could not determine Android API level."
-  (( ANDROID_SDK >= 29 )) || die "Android 10/API 29 or newer is required for system dark mode."
+  DEVICE_MANUFACTURER="$(adb_device shell getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')"
+  DEVICE_BRAND="$(adb_device shell getprop ro.product.brand 2>/dev/null | tr -d '\r')"
+  DEVICE_PRODUCT="$(adb_device shell getprop ro.product.product 2>/dev/null | tr -d '\r')"
+  DEVICE_NAME="$(adb_device shell getprop ro.product.name 2>/dev/null | tr -d '\r')"
+  DEVICE_MARKET_NAME="$(adb_device shell getprop ro.product.marketname 2>/dev/null | tr -d '\r')"
+  [[ -n "$ANDROID_SDK" ]] || ANDROID_SDK="unknown"
+  [[ -n "$ANDROID_RELEASE" ]] || ANDROID_RELEASE="unknown"
+  [[ -n "$DEVICE_MODEL" ]] || DEVICE_MODEL="unknown"
+}
+
+target_device_matches() {
+  local vendor_identity model_identity
+  vendor_identity="$(printf '%s' "$DEVICE_MANUFACTURER $DEVICE_BRAND" | tr '[:upper:]' '[:lower:]' | tr -cd '[:alnum:]')"
+  model_identity="$(printf '%s' "$DEVICE_MODEL $DEVICE_PRODUCT $DEVICE_NAME $DEVICE_MARKET_NAME" | tr '[:upper:]' '[:lower:]' | tr -cd '[:alnum:]')"
+  [[ "$vendor_identity" == *cubot* && "$model_identity" == *note9* ]]
+}
+
+validate_target_device() {
+  [[ "$ANDROID_SDK" == "$TARGET_ANDROID_API" ]] ||
+    die "This profile targets CUBOT NOTE 9 / Android 11 (API 30); detected Android $ANDROID_RELEASE/API $ANDROID_SDK. No device settings were changed."
+  target_device_matches ||
+    die "This profile is specifically for CUBOT NOTE 9. Detected manufacturer='$DEVICE_MANUFACTURER', brand='$DEVICE_BRAND', model='$DEVICE_MODEL'. No device settings were changed."
 }
 
 read_night_mode() {
@@ -278,9 +305,14 @@ stage_wallpaper() {
 show_status() {
   local key mode
   mode="$(read_night_mode || printf unknown)"
-  printf 'FLASH Elliot OLED Android\n'
-  printf '  Device: %s (%s)\n' "$DEVICE_MODEL" "$SERIAL"
+  printf 'FLASH Elliot OLED — CUBOT NOTE 9 profile\n'
+  printf '  Device: %s %s (%s)\n' "$DEVICE_MANUFACTURER" "$DEVICE_MODEL" "$SERIAL"
   printf '  Android: %s / API %s\n' "$ANDROID_RELEASE" "$ANDROID_SDK"
+  if [[ "$ANDROID_SDK" == "$TARGET_ANDROID_API" ]] && target_device_matches; then
+    printf '  Target profile: matched\n'
+  else
+    printf '  Target profile: not matched (read-only status)\n'
+  fi
   printf '  Dark mode: %s\n' "$mode"
   for key in "${ANIMATION_KEYS[@]}"; do
     printf '  %-27s %s\n' "$key:" "$(adb_device shell settings get global "$key" 2>/dev/null | tr -d '\r')"
@@ -304,15 +336,18 @@ main() {
   check_host
   select_device
   read_device_info
-  info "Selected $DEVICE_MODEL (serial $SERIAL; Android $ANDROID_RELEASE/API $ANDROID_SDK)."
+  info "Detected $DEVICE_MANUFACTURER $DEVICE_MODEL (serial $SERIAL; Android $ANDROID_RELEASE/API $ANDROID_SDK)."
 
   case "$COMMAND" in
     apply)
+      validate_target_device
+      info "CUBOT NOTE 9 / Android 11 target verified."
       save_first_run_backup
       apply_settings
       if (( NO_WALLPAPER == 0 )); then
         stage_wallpaper
-        info "For the teal system accent, open Settings > Wallpapers & style > Colors and choose a teal wallpaper/custom colour."
+        info "Wallpaper is sized for the CUBOT NOTE 9 720x1600 portrait display. Set it in the phone's image viewer."
+        info "Android 11 accent colour, when exposed by this firmware, must be selected manually in Developer options."
       fi
       info "Apply complete. No root access, packages, or system overlays were used."
       ;;
