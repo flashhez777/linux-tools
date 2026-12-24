@@ -54,7 +54,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertNotIn("FLASH_CACHE_CLEANER_INTERNAL", self.service)
 
     def test_timer_is_weekly_persistent_and_jittered(self):
-        self.assertIn("OnCalendar=daily", self.timer)
+        self.assertIn("OnCalendar=*-*-* 04:15:00", self.timer)
         self.assertIn("Persistent=true", self.timer)
         self.assertIn("RandomizedDelaySec=30m", self.timer)
         self.assertIn("Unit=flash-kali-cache-cleaner.service", self.timer)
