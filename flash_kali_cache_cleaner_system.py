@@ -197,7 +197,7 @@ def systemd_notify(message: str, *, notify_socket: str | None = None) -> bool:
     if not address:
         return False
     if address.startswith("@"):
-        address = "\\0" + address[1:]
+        address = "\0" + address[1:]
     payload = message.encode("utf-8")
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
@@ -318,7 +318,7 @@ def watch_system_cleanup(
     heartbeat_stop = threading.Event()
     heartbeat_thread = None
 
-    send_notification("READY=1\\nSTATUS=Root Storage Sense monitor is ready")
+    send_notification("READY=1\nSTATUS=Root Storage Sense monitor is ready")
     if heartbeat_interval is not None:
         heartbeat_thread = threading.Thread(
             target=watchdog_heartbeat_loop,
@@ -354,7 +354,7 @@ def watch_system_cleanup(
         heartbeat_stop.set()
         if heartbeat_thread is not None:
             heartbeat_thread.join(timeout=max(1.0, heartbeat_interval or 1.0) + 1.0)
-        send_notification("STOPPING=1\\nSTATUS=Root Storage Sense monitor is stopping")
+        send_notification("STOPPING=1\nSTATUS=Root Storage Sense monitor is stopping")
 
     print("[FLASH][INFO] Root Storage Sense monitor stopped.", flush=True)
     return 0
