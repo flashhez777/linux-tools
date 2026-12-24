@@ -153,7 +153,9 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn("ExecStopPost=/usr/local/bin/flash-hardware-scheduler noise restore", self.noise_unit)
         self.assertIn("NoNewPrivileges=true", self.noise_unit)
         self.assertNotIn("User=root", self.noise_unit)
-        self.assertIn("ReadWritePaths=%h/.local/state/flash-hardware-scheduler", self.noise_unit)
+        self.assertIn("ExecStartPre=/usr/bin/install -d -m 0700 %h/.local/state/flash-hardware-scheduler", self.noise_unit)
+        self.assertIn("ProtectSystem=full", self.noise_unit)
+        self.assertNotIn("ProtectHome=read-only", self.noise_unit)
         self.assertIn("WantedBy=default.target", self.noise_unit)
 
     def test_uninstaller_restores_cachyos_loader_and_noise_before_removing_scheduler(self):
