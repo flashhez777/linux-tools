@@ -885,22 +885,30 @@ def setup_automatic_audio(
         raise ValueError("Profile intensity must be between 0 and 100.")
     messages: List[str] = []
     if stack == "pipewire":
-        path, changed = write_pipewire_tuning(latency)
-        messages.append(("Wrote " if changed else "Verified ") + str(path))
-        if changed and pipewire_active():
-            restart_pipewire()
-            messages.append("Restarted the user PipeWire service to load latency settings.")
+        try:
+            path, changed = write_pipewire_tuning(latency)
+            messages.append(("Wrote " if changed else "Verified ") + str(path))
+            if changed and pipewire_active():
+                restart_pipewire()
+                messages.append("Restarted the user PipeWire service to load latency settings.")
+        except (AudioCenterError, OSError, ValueError, subprocess.SubprocessError) as exc:
+            messages.append("PipeWire latency setup failed: " + str(exc))
+
         if shutil.which("easyeffects") is None:
             messages.append("EasyEffects is not installed; preset installation was skipped.")
         else:
-            preset_name = write_profile_preset(profile, intensity)
-            messages.append("Installed tuned EasyEffects preset: " + preset_name)
-            write_login_profile(profile, intensity)
-            if pipewire_active():
-                applied_name = apply_profile_to_session(profile, intensity)
-                messages.append("Applied now and saved for desktop login: " + applied_name)
-            else:
-                messages.append("Saved the profile for login; PipeWire is not currently responding.")
+            try:
+                preset_name = write_profile_preset(profile, intensity)
+                messages.append("Installed tuned EasyEffects preset: " + preset_name)
+                write_login_profile(profile, intensity)
+                if pipewire_active():
+                    applied_name = apply_profile_to_session(profile, intensity)
+                    messages.append("Applied now and saved for desktop login: " + applied_name)
+                else:
+                    messages.append("Saved the profile for login; PipeWire is not currently responding.")
+            except (AudioCenterError, OSError, ValueError, subprocess.SubprocessError) as exc:
+                messages.append("EasyEffects profile setup failed: " + str(exc))
+
     service = install_recovery_service(stack)
     messages.append("Enabled user recovery service: " + str(service))
     return messages
