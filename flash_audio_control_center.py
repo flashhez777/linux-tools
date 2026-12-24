@@ -1511,11 +1511,17 @@ def main(argv: Optional[List[str]] = None) -> int:
             )
             for message in messages:
                 print("[FLASH][AUDIO] " + message)
-            if args.stack == "pipewire" and not any(
-                message.startswith("Applied now and saved for desktop login:")
-                for message in messages
-            ):
-                return 1
+            if args.stack == "pipewire":
+                profile_applied = any(
+                    message.startswith("Applied now and saved for desktop login:")
+                    for message in messages
+                )
+                adaptive_enabled = any(
+                    message.startswith("Enabled adaptive XRUN-aware latency tuner:")
+                    for message in messages
+                )
+                if not profile_applied or not adaptive_enabled:
+                    return 1
             return 0
         if args.apply_profile:
             if not 0 <= args.intensity <= 100:
@@ -1526,16 +1532,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.latency_profile:
             if not pipewire_active():
                 raise AudioCenterError("Latency profiles require an active PipeWire session.")
+            stop_latency_tuner_service()
             path, changed = write_pipewire_tuning(args.latency_profile)
             if changed:
                 restart_pipewire()
-            print(("Applied " if changed else "Already active: ") + args.latency_profile + " (" + str(path) + ")")
-            return 0
+            adaptive_started = start_latency_tuner_service()
+            print(
+                ("Applied " if changed else "Already active: ") + args.latency_profile
+                + " (" + str(path) + ")"
+                + ("; adaptive XRUN tuner enabled." if adaptive_started else "; adaptive tuner unavailable.")
+            )
+            return 0 if adaptive_started or not latency_tuner_service_installed() else 1
         if args.restore_latency:
+            stop_latency_tuner_service()
             changed = restore_pipewire_tuning()
             if changed and pipewire_active():
                 restart_pipewire()
-            print("Previous PipeWire tuning restored." if changed else "No FLASH latency profile was installed.")
+            disabled = disable_latency_tuner_service()
+            print(
+                ("Previous PipeWire tuning restored." if changed else "No FLASH latency profile was installed.")
+                + (" Adaptive latency service disabled." if disabled else "")
+            )
             return 0
     except (AudioCenterError, OSError, ValueError, subprocess.SubprocessError) as exc:
         print("FLASH audio operation failed: " + str(exc), file=sys.stderr)
