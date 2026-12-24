@@ -88,6 +88,12 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
 | <code>flash-performance-tuner.py</code> | Adaptive CPUFreq governor/EPP tuning, thermal safeguards, RAM-aware thread limits, and GPU VRAM telemetry | Available |
 | <code>flash-grub-performance-tuner.py</code> | Reversible GRUB menu profile with two-second default timeout, visible recovery menu, syntax validation, backup checksum and rollback | Available |
+| <code>flash-qos-scheduler.py</code> | Offline autonomous network QoS policy engine using CAKE/fq_codel, throughput, queue backlog and latency telemetry | Available |
+| <code>install-flash-qos-scheduler.sh</code> | Validated installer for the privileged systemd network QoS service | Available |
+| <code>flash-qos-scheduler-uninstall.sh</code> | Ownership-checked service removal and qdisc restore | Available |
+| <code>systemd/flash-qos-scheduler.service</code> | Hardened CAP_NET_ADMIN/CAP_NET_RAW service with automatic startup and restart | Available |
+| <code>docs/FLASH-QOS-SCHEDULER.md</code> | Network shaping configuration, offline policy-engine scope, safety boundaries and recovery guide | Available |
+| <code>tests/test_flash_qos_scheduler.py</code> | Route detection, congestion policy, hysteresis, command validation, config and service contract tests | Available |
 | <code>install-flash-grub-performance-tuner.sh</code> | Validated one-command installer for the GRUB boot-menu tuner | Available |
 | <code>tests/test_flash_grub_performance_tuner.py</code> | GRUB config preservation, idempotency, backup/rollback, syntax-failure recovery and installer contract tests | Available |
 | <code>flash-kali-system-tuner.py</code> | Kali system diagnostics and safe orchestration of the adaptive CPU/swap tuner, optional SSD trim, and isolated DWM/Picom profile | Available |
@@ -127,6 +133,25 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-android11-termux-tuner.sh</code> | Android 11 Termux maintenance, device diagnostics, root/Shizuku detection, reversible UI animation tuning and restore | Available |
 | <code>install-nodejs-termux.sh</code> | Automatic Termux Node.js LTS installer with npm verification and a Node.js fallback | Available |
  
+### FLASH Autonomous Network QoS Scheduler
+
+Install the autonomous, offline network service on Kali Linux or Debian/Ubuntu:
+
+```bash
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-qos-scheduler.sh | sudo bash
+```
+
+The root-owned service detects the default-route interface, monitors throughput, queue backlog and latency, and adapts CAKE queue policy with hysteresis. It falls back to fq_codel when CAKE is unavailable and the interface can safely be managed. Download shaping is disabled by default; set `FLASH_QOS_ENABLE_DOWNLOAD=1` for CAKE autorate-ingress or supply a measured `FLASH_QOS_DOWNLOAD_KBIT` for fixed-rate shaping. The in-repository policy engine is a constrained offline decision model, not a general-purpose pretrained LLM; it has no Ollama, OpenAI, hosted inference, model download or telemetry-upload dependency.
+
+Status and logs:
+
+```bash
+sudo flash-qos-scheduler status
+sudo journalctl -u flash-qos-scheduler -f
+```
+
+See [docs/FLASH-QOS-SCHEDULER.md](docs/FLASH-QOS-SCHEDULER.md) for configuration, capability limits, ownership checks and the uninstaller.
+
 ### Android 11 / Termux tuner
 
 Run this from **Termux**:

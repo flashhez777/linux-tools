@@ -44,9 +44,13 @@ jobs:
           bash -n install-flash-vain-viewer.sh
           bash -n flash-performance-suite-install.sh
           bash -n install-flash-grub-performance-tuner.sh
+          bash -n install-flash-qos-scheduler.sh
+          bash -n flash-qos-scheduler-uninstall.sh
           python3 -m py_compile flash-performance-tuner.py flash-grub-performance-tuner.py
+          python3 -m py_compile flash-qos-scheduler.py
           python3 -m py_compile flash-kali-system-tuner.py
           systemd-analyze verify systemd/flash-performance-tuner.service
+          systemd-analyze verify systemd/flash-qos-scheduler.service
           systemd-analyze verify systemd/flash-intel-hardware-restore@.service
           systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service
           bash -n flash-kali-cache-cleaner.sh
@@ -71,6 +75,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer.py -v
       - name: Run FLASH VAIN Viewer hardware profile regression tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_profiles.py -v
+      - name: Run FLASH QoS scheduler regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_qos_scheduler.py -v
       - name: Run GRUB performance tuner regression tests
         run: python3 -m unittest discover -s tests -p test_flash_grub_performance_tuner.py -v
       - name: Run repository regression tests
