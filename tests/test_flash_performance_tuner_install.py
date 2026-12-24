@@ -26,6 +26,10 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn('"$REPO/systemd/user/flash-audio-latency-tuner.service"', self.source)
         self.assertIn('"$TMP/flash-audio-latency-tuner.py"', self.source)
         self.assertIn("py_compile", self.source)
+        self.assertIn("Cache-Control: no-cache", self.source)
+        self.assertIn("Pragma: no-cache", self.source)
+        self.assertIn("flash_cache=engine-v1", self.source)
+        self.assertIn("FLASH_PERFORMANCE_TUNER_ENGINE_V1", self.source)
         self.assertIn("FLASH_AUDIO_LATENCY_TUNER_V1", self.source)
         self.assertIn("FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1", self.source)
 
