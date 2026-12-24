@@ -706,7 +706,11 @@ class ControlCenter(tk.Tk):
         """Load the selected output's validated custom mode from its non-executable profile."""
         if not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output_name):
             return None
-        values = read_kv(self.config_dir / "display.conf")
+        profile_file = self.config_dir / "display-modes" / f"{output_name}.conf"
+        if not profile_file.is_file():
+            # Read the former single-monitor profile for an existing installation.
+            profile_file = self.config_dir / "display.conf"
+        values = read_kv(profile_file)
         if values.get("OUTPUT") != output_name:
             return None
         name = values.get("CUSTOM_NAME", "")
@@ -773,7 +777,7 @@ class ControlCenter(tk.Tk):
                     self.custom_refresh_var.set(f"{current_rate:g}")
         self.label(
             card,
-            "Select a conservative native/preferred mode with the best refresh rate the monitor and X server advertise, or generate a CVT custom timing. Accepted custom modes are saved per output and recreated on later X11 logins. This is a software profile, not a physical EDID rewrite.",
+            "Select a conservative native/preferred mode with the best refresh rate the monitor and X server advertise, or generate a CVT custom timing. Each output gets its own saved resolution, refresh, rotation, scaling and colorspace profile, recreated at later X11 logins. This is a software profile, not a physical EDID rewrite.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=14, pady=(0, 8))
         mode_actions = tk.Frame(card, bg=PANEL)
@@ -783,7 +787,7 @@ class ControlCenter(tk.Tk):
             self.auto_select_monitor_mode, primary=True,
         ).pack(side="left", padx=(0, 8))
         self.action_button(
-            mode_actions, "AUTO TUNE COLOR • sRGB / D65",
+            mode_actions, "APPLY NEUTRAL / D65 BASELINE",
             self.auto_tune_monitor_color_profile,
         ).pack(side="left")
         row = tk.Frame(card, bg=PANEL)
@@ -984,7 +988,7 @@ class ControlCenter(tk.Tk):
         self.preferred_display_tab = "Color"
         messagebox.showinfo(
             "Monitor color profile",
-            f"Applied and saved the neutral sRGB/D65 baseline for {output['name']}: identity gamma, neutral RGB gains, 100% saturation and 6500 K white point. This is a safe baseline, not a factory calibration; an accurate monitor-specific ICC profile requires a colorimeter or a measured ICC/ICM file.",
+            f"Applied and saved a neutral display baseline for {output['name']}: identity gamma, neutral RGB gains, 100% saturation and 6500 K white point. This is not a measured sRGB calibration or factory profile; an accurate monitor-specific ICC profile requires a colorimeter or a measured ICC/ICM file.",
         )
         self.show_page("Display")
 
