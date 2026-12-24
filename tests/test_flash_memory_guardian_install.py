@@ -138,6 +138,14 @@ class MemoryGuardianBundleResolverTests(unittest.TestCase):
         self.assertIn('--register-zram "${newly_created_zram[0]}"', self.source)
         self.assertIn("No newly created FLASH zram device", self.source)
 
+    def test_installer_can_adopt_one_existing_zram_only_on_upgrade_from_flash_guardian(self):
+        self.assertIn("prior_guardian_installed=false", self.source)
+        self.assertIn('systemctl is-enabled --quiet "$UNIT_NAME"', self.source)
+        self.assertIn('mapfile -t preexisting_zram < "$before_zram"', self.source)
+        self.assertIn('if [[ "$prior_guardian_installed" == true ]] && (("${#preexisting_zram[@]}" == 1)); then', self.source)
+        self.assertIn('--register-zram "${preexisting_zram[0]}"', self.source)
+        self.assertIn("Multiple existing zram devices detected during upgrade", self.source)
+
     def test_installer_can_be_sourced_without_running_main(self):
         result = subprocess.run(
             [
