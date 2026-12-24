@@ -11,6 +11,8 @@ readonly APT_METADATA_LOCK_TIMEOUT_SECONDS=600
 readonly APT_LOCK_RETRY_INTERVAL_SECONDS=5
 readonly CONTROL_CENTER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_audio_control_center.py"
 readonly CONTROL_CENTER_MARKER="FLASH_AUDIO_CONTROL_CENTER_V1"
+readonly AVS_FIX_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-intel-avs-audio-fix.sh"
+readonly AVS_FIX_MARKER="FLASH_KALI_INTEL_AVS_AUDIO_FIX_V1"
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -45,9 +47,12 @@ Safety:
   - Does not remove PulseAudio or PipeWire packages or switch sound servers.
   - Does not run a full system upgrade or automatically reboot.
   - Does not overwrite audio configuration or reset ALSA mixer levels.
-  - Does not unload/blacklist kernel drivers or delete package lock files.
-  - A software repair cannot create a hardware device missing from the kernel
-    or from a virtual machine's hardware configuration.
+  - Does not unload drivers or delete package lock files.
+  - If Intel hardware has no ALSA card and the kernel log shows the AVS probe
+    call trace, the installer applies the bundled reversible legacy-HDA fallback.
+  - The control panel includes Soft, Dynamic/loudness and Cinema profiles,
+    HRTF virtual surround and Dolby endpoint/passthrough reporting.
+  - A software repair cannot create hardware missing from the kernel or VM.
 USAGE
 }
 
@@ -155,6 +160,34 @@ detect_audio_stack() {
         # Current standard Kali XFCE/GNOME installations use PipeWire.
         AUDIO_STACK="pipewire"
     fi
+}
+
+should_apply_intel_avs_fallback() {
+    # Never apply the Intel-specific boot workaround to other vendors or to a
+    # machine where ALSA has already registered a working hardware card.
+    [[ "$AUDIO_INTEL" -eq 1 ]] || return 1
+    command -v aplay >/dev/null 2>&1 || return 1
+    if aplay -l 2>&1 | grep -qE '^card [0-9]+'; then
+        return 1
+    fi
+    # If the fallback is already active, do not repeatedly rewrite boot files.
+    if [[ -r /proc/cmdline ]] && grep -qw 'module_blacklist=snd_soc_avs' /proc/cmdline &&
+       grep -qw 'snd_intel_dspcfg.dsp_driver=1' /proc/cmdline; then
+        return 1
+    fi
+
+    local kernel_log
+    if command -v dmesg >/dev/null 2>&1; then
+        kernel_log="$(sudo dmesg --color=never 2>/dev/null || dmesg --color=never 2>/dev/null || true)"
+    else
+        return 1
+    fi
+
+    # Require the AVS probe symbols plus a kernel call trace/warning. An Intel
+    # PCI ID alone is not evidence that AVS is broken.
+    grep -Fq 'avs_pci_probe' <<<"$kernel_log" &&
+        grep -Fq 'snd_intel_dsp_driver_probe' <<<"$kernel_log" &&
+        grep -Eq 'Call Trace:|WARNING:|BUG:|Oops:' <<<"$kernel_log"
 }
 
 print_diagnostics() {
@@ -515,7 +548,31 @@ if command -v aplay >/dev/null 2>&1 && aplay -l 2>&1 | grep -qE '^card [0-9]+'; 
     exit 2
 fi
 
-warn "ALSA still reports no hardware sound cards. This is a kernel-driver/firmware/hardware-enumeration problem, not an equalizer or PipeWire-only problem."
+warn "ALSA still reports no hardware sound cards. No ALSA hardware card is registered. This is a kernel-driver/firmware/hardware-enumeration problem, not an equalizer or PipeWire-only problem."
+if [[ "$AUDIO_INTEL" -eq 1 ]]; then
+    if should_apply_intel_avs_fallback; then
+        warn "Intel hardware and the AVS probe call trace are present without an ALSA card. Applying the bundled, reversible AVS-to-legacy-HDA fallback."
+        AVS_FIX_TMP="$(mktemp "${TMPDIR:-/tmp}/flash-intel-avs-audio-fix.XXXXXX.sh")"
+        if curl --fail --location --silent --show-error --retry 3 \
+            --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
+            "$AVS_FIX_URL" --output "$AVS_FIX_TMP" &&
+            grep -Fq "$AVS_FIX_MARKER" "$AVS_FIX_TMP" &&
+            bash -n "$AVS_FIX_TMP"; then
+            if bash "$AVS_FIX_TMP" --apply; then
+                warn "A reboot is required before the Intel AVS fallback takes effect. After reboot, rerun this repair and check aplay -l."
+                rm -f -- "$AVS_FIX_TMP"
+                exit 2
+            else
+                warn "The Intel AVS fallback installer reported an error; no reboot was initiated."
+            fi
+        else
+            warn "The Intel AVS fallback download or validation failed; no boot configuration was changed."
+        fi
+        rm -f -- "$AVS_FIX_TMP"
+    else
+        warn "Intel AVS probe failure was not confirmed (or the fallback is already active); no Intel boot settings were changed."
+    fi
+fi
 if [[ "$NEW_INTEL_FIRMWARE" -eq 1 ]]; then
     warn "New Intel firmware was installed. Reboot once now, then run: aplay -l"
 fi
