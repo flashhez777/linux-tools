@@ -105,5 +105,25 @@ class FlashKaliIntelAvsAudioFixTests(unittest.TestCase):
         self.assertIn("/proc/asound/cards", self.source)
 
 
+    def test_integrates_audio_control_center_and_dolby_endpoint_reporting(self):
+        self.assertIn("flash_audio_control_center.py", self.source)
+        self.assertIn("FLASH_AUDIO_CONTROL_CENTER_V1", self.source)
+        self.assertIn("flash-audio-control-center.desktop", self.source)
+        self.assertIn("AUDIO OUTPUT / DOLBY FORMATS", self.source)
+        self.assertIn("flash-audio-control-center", self.source)
+
+    def test_adds_pipewire_only_enhancement_dependencies_without_switching_servers(self):
+        self.assertIn('FLASH_AVS_AUDIO_PIPEWIRE', self.source)
+        self.assertIn('OPTIONAL_PACKAGES+=(easyeffects lsp-plugins-lv2 libmysofa1)', self.source)
+        self.assertIn('OPTIONAL_PACKAGES=(pulseaudio-utils pavucontrol python3-tk)', self.source)
+        self.assertIn('PipeWire was not detected', self.source)
+        self.assertNotIn('apt-get remove pipewire', self.source)
+        self.assertNotIn('apt-get remove pulseaudio', self.source)
+
+    def test_audio_control_panel_failure_does_not_abort_kernel_repair(self):
+        self.assertIn('Audio control panel download or Python validation failed; continuing with the kernel audio repair.', self.source)
+        self.assertIn('Tkinter is unavailable; the kernel audio repair will continue', self.source)
+
+
 if __name__ == "__main__":
     unittest.main()
