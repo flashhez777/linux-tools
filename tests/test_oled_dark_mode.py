@@ -63,11 +63,11 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertNotIn('animation-name: none', self.source)
 
     def test_generated_partial_theme_is_never_selected_as_a_native_gtk_theme(self):
-        self.assertNotIn('candidates=("FLASH-Windows10-Dark"', self.source)
-        self.assertNotIn('gtk-theme-name "FLASH-Windows10-Dark"', self.source)
-        self.assertIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Windows10-Dark\'"', self.source)
-        self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Windows10-Dark\'"', self.source)
-        self.assertNotIn('gtk-theme-name "FLASH-Windows10-Dark"', self.source)
+        self.assertNotIn('candidates=("FLASH-Windows10-Light-OLED"', self.source)
+        self.assertNotIn('gtk-theme-name "FLASH-Windows10-Light-OLED"', self.source)
+        self.assertIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Windows10-Light-OLED\'"', self.source)
+        self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Windows10-Light-OLED\'"', self.source)
+        self.assertNotIn('gtk-theme-name "FLASH-Windows10-Light-OLED"', self.source)
 
     def test_autostart_preserves_the_selected_motion_profile(self):
         self.assertIn('FLASH_MOTION="$MOTION_PROFILE"', self.source)
@@ -163,7 +163,7 @@ class OledDarkModeTests(unittest.TestCase):
     def test_windows10_light_oled_wallpaper_is_a_reversible_user_file(self):
         self.assertIn(".local/share/backgrounds/flash-windows10-light-oled-wallpaper.svg", self.source)
         self.assertIn("WALLPAPER_FILE", self.source)
-        self.assertIn("data-flash-windows10-release", self.source)
+        self.assertIn("data-flash-windows10-light-oled-release", self.source)
         self.assertIn("restore_xfconf", self.source)
 
     def test_does_not_change_panel_geometry_or_plugin_layout(self):
