@@ -30,6 +30,13 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('Exec="$BIN_FILE" --browser', self.source)
         self.assertIn("dedicated FLASH Chromium app profile", self.source)
 
+    def test_installer_prints_optional_controller_bridge_info_line(self):
+        self.assertIn(
+            'log "Optional controller compatibility bridge is bundled but not enabled; '
+            'use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."',
+            self.source,
+        )
+
     def test_installer_provisions_runtime_and_nvidia_app_in_user_scope(self):
         self.assertIn('FLATHUB_URL="https://dl.flathub.org/repo/flathub.flatpakrepo"', self.source)
         self.assertIn('FREEDESKTOP_RUNTIME="org.freedesktop.Platform//24.08"', self.source)
