@@ -5,7 +5,7 @@ Description=Run FLASH Storage Sense daily low-space check
 OnCalendar=*-*-* 04:15:00
 Persistent=true
 RandomizedDelaySec=30m
-AccuracySec=1h
+AccuracySec=1m
 Unit=flash-kali-cache-cleaner.service
 
 [Install]
