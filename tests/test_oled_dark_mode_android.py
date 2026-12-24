@@ -41,6 +41,9 @@ if args[0] != "-s" or len(args) < 3 or args[1] != serial:
     sys.exit(2)
 
 cmd = args[2:]
+if cmd == ["get-state"]:
+    print("device")
+    sys.exit(0)
 if cmd[:1] == ["push"] and len(cmd) >= 3:
     storage = Path(os.environ["FLASH_FAKE_ADB_STORAGE"])
     storage.mkdir(parents=True, exist_ok=True)
@@ -53,7 +56,9 @@ if cmd[:1] == ["shell"]:
 else:
     sys.exit(2)
 
-if cmd[:1] == ["getprop"]:
+if cmd[:2] == ["mkdir", "-p"]:
+    sys.exit(0)
+elif cmd[:1] == ["getprop"]:
     prop = cmd[1] if len(cmd) > 1 else ""
     values = {
         "ro.build.version.sdk": os.environ.get("FLASH_FAKE_ANDROID_SDK", "35"),
