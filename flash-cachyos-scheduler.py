@@ -672,12 +672,11 @@ def update_loader_config(contents: str, scheduler: str, mode: str) -> str:
     alias = normalize_scheduler_name(scheduler)
     if alias not in SCHEDULER_CATALOG:
         raise ValueError(f"Unsupported CachyOS catalog scheduler: {alias}")
-    if mode not in SCX_MODES:
-        raise ValueError(f"Unknown scheduler profile: {mode}")
+    normalized_mode = normalize_scx_profile(mode)
     mode_names = {"auto": "Auto", "gaming": "Gaming", "lowlatency": "LowLatency", "powersave": "PowerSave", "server": "Server"}
     defaults = {
         "default_sched": f'"scx_{alias}"',
-        "default_mode": f'"{mode_names[mode]}"',
+        "default_mode": f'"{mode_names[normalized_mode]}"',
     }
     lines = contents.splitlines()
     found: set[str] = set()
@@ -964,7 +963,7 @@ def auto_configure() -> dict[str, Any]:
     ):
         report["sched_ext"] = {
             "status": "skipped",
-            "reason": "The running kernel does not expose a usable CONFIG_SCHED_CLASS_EXT and /sys/kernel/sched_ext interface; the native kernel scheduler remains active.",
+            "reason": "The running kernel does not expose sched-ext kernel support or the /sys/kernel/sched_ext sysfs interface; the native kernel scheduler remains active.",
         }
         return report
     if not systemd_unit_exists("scx_loader.service"):
