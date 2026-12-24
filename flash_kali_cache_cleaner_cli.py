@@ -612,7 +612,7 @@ def _watch_storage_sense(
                 or now - last_cleanup_at >= args.watch_cooldown
             )
             if (low_space or scheduled_due) and cooldown_elapsed:
-                scheduled_only = scheduled_due and not low_space
+                scheduled_only = scheduled_due
                 if scheduled_only:
                     print("[FLASH][INFO] Daily maintenance is due; cleaning all discovered app caches and expired application logs.", file=stdout, flush=True)
                     original_storage_sense = args.storage_sense
