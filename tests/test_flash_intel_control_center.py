@@ -28,7 +28,7 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("flash-intel-control-center.py", self.launcher)
         self.assertIn("python3 -m", self.launcher)
         self.assertIn("flash_intel_kernel_backend.py", self.launcher)
-        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp"', self.launcher)
+        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"', self.launcher)
         self.assertIn("COLOR_PIPELINE_REPO_URL", self.launcher)
         self.assertIn("CTM_SOURCE_REPO_URL", self.launcher)
         self.assertIn('cc -O2 -Wall -Wextra -Wpedantic', self.launcher)
@@ -344,7 +344,7 @@ class IntelControlCenterTests(unittest.TestCase):
     def test_custom_resolution_uses_explicit_test_keep_revert_workflow(self):
         for token in ("TEST CUSTOM RESOLUTION", "confirm_display_mode",
                       "Reverting in 15 seconds", "REVERT", "KEEP",
-                      "persist=True", "xrandr", "--dryrun"):
+                      "persist=True", "xrandr", "dry_run=True"):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_performance_page_inventories_all_hwmon_fans_and_reports_control_support(self):
@@ -353,8 +353,8 @@ class IntelControlCenterTests(unittest.TestCase):
         fan_source = backend.read_text(encoding="utf-8")
         for token in ("def collect_fans", "fan*_input", "pwm", "read-only"):
             self.assertIn(token.lower(), fan_source.lower())
-        for token in ("Fan control & cooling", "fan_control_backend.collect_fans",
-                      "fancontrol", "pwmconfig", "fan speed", "firmware"):
+        for token in ("Fan control & cooling", "fan_control_backend.collect_snapshot",
+                      "fancontrol", "pwmconfig", "RPM", "firmware"):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
 
 
