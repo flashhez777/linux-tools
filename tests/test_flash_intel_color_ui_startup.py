@@ -160,5 +160,25 @@ class IntelControlCenterStartupTests(unittest.TestCase):
 
 
 
+    def test_dependency_checks_select_a_python_with_working_tk(self):
+        dependencies = self.launcher.split("install_dependencies() {", 1)[1].split(
+            "\nfetch_file()", 1
+        )[0]
+        self.assertIn("resolve_tk_python", dependencies)
+        self.assertNotIn("python3 -c 'import tkinter'", dependencies)
+
+    def test_root_reentry_sanitizes_xdg_paths_and_repairs_flash_owned_permissions(self):
+        helper = self.launcher.split("run_as_desktop_user() {", 1)[1].split(
+            "\ninstall_ui()", 1
+        )[0]
+        self.assertIn("stat -c %u", helper)
+        self.assertIn("chown -hR", helper)
+        self.assertIn("XDG_CONFIG_HOME", helper)
+        self.assertIn("XDG_DATA_HOME", helper)
+        self.assertIn("XDG_STATE_HOME", helper)
+        self.assertIn("/run/user/$uid", helper)
+
+
+
 if __name__ == "__main__":
     unittest.main()
