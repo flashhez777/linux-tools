@@ -29,6 +29,11 @@ except ImportError:
     kernel_backend = None
 
 try:
+    import flash_intel_autotune as autotune_backend
+except ImportError:
+    autotune_backend = None
+
+try:
     import flash_intel_color_pipeline as color_pipeline
 except ImportError:
     color_pipeline = None
@@ -64,14 +69,20 @@ except ImportError:
     gpu_control_backend = None
 
 try:
+    import flash_gpu_color_backend as gpu_color_backend
+except ImportError:
+    gpu_color_backend = None
+
+try:
     import flash_fan_control_backend as fan_control_backend
 except ImportError:
     fan_control_backend = None
 
 SYSTEM_KERNEL_HELPER = Path("/usr/libexec/flash-intel-kernel-control")
+SYSTEM_KMS_CTM_HELPER = Path("/usr/libexec/flash-intel-kms-ctm")
 CTM_HELPER_PATH = Path(__file__).with_name("flash-intel-color-ctm-helper")
 
-APP_NAME = "FLASH NVIDIA Control Panel (iGPU Edition)"
+APP_NAME = "FLASH Intel Graphics Control Center"
 BG = "#071b2d"
 SIDEBAR = "#082641"
 PANEL = "#0b3152"
@@ -152,6 +163,9 @@ class ControlCenter(tk.Tk):
         self.display_layout_file = self.config_dir / "display-layout.json"
         # The root-owned boot service uses this canonical per-user location independent of XDG_CONFIG_HOME.
         self.hardware_settings_file = Path.home() / ".config" / "flash-intel-color" / "hardware-settings.json"
+        self.autotune_state_file = self.config_dir / "auto-tune-last.json"
+        self._auto_tune_current_plan: dict[str, object] | None = None
+        self.autotune_profile_var = tk.StringVar(value="auto")
         self.state_dir = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-intel-color"
         self.video_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "mpv"
         self.color = dict(NEUTRAL_COLOR)
@@ -288,12 +302,12 @@ class ControlCenter(tk.Tk):
         brand.pack(fill="x", padx=20, pady=(24, 28))
         tk.Label(brand, text="FLASH", bg=SIDEBAR, fg=ACCENT_HI,
                  font=("Arial", 19, "bold")).pack(anchor="w")
-        tk.Label(brand, text="NVIDIA CONTROL PANEL", bg=SIDEBAR, fg=TEXT,
+        tk.Label(brand, text="INTEL GRAPHICS CONTROL CENTER", bg=SIDEBAR, fg=TEXT,
                  font=("Arial", 9, "bold")).pack(anchor="w", pady=(1, 0))
         tk.Label(brand, text="FLASH iGPU EDITION • INTEL / AMD / MESA", bg=SIDEBAR, fg=MUTED,
                  font=("Arial", 8)).pack(anchor="w", pady=(6, 0))
 
-        for label in ("Home", "Graphics", "GPU Control", "Display", "Video", "Performance", "System", "Support", "Preferences"):
+        for label in ("Home", "Auto-Tune", "Graphics", "GPU Control", "Display", "Video", "Performance", "System", "Support", "Preferences"):
             button = tk.Button(
                 sidebar, text="   " + label, anchor="w", relief="flat",
                 borderwidth=0, bg=SIDEBAR, fg=MUTED, activebackground=PANEL_ALT,
@@ -577,8 +591,16 @@ class ControlCenter(tk.Tk):
         else:
             self.label(display_card, "XRandR display information is unavailable in this session.",
                        color=WARN).pack(anchor="w", padx=16, pady=6)
-        self.action_button(self.content, "OPEN DISPLAY CONTROLS",
-                           lambda: self.show_page("Display"), primary=True).pack(anchor="w")
+        action_row = tk.Frame(self.content, bg=BG)
+        action_row.pack(fill="x", pady=(8, 0))
+        self.action_button(
+            action_row, "OPEN AUTO-TUNE ENGINE",
+            lambda: self.show_page("Auto-Tune"), primary=True,
+        ).pack(side="left", padx=(0, 8))
+        self.action_button(
+            action_row, "OPEN DISPLAY CONTROLS",
+            lambda: self.show_page("Display"),
+        ).pack(side="left")
 
         note = self.card(self.content, "Capability model")
         note.pack(fill="x", pady=16)
@@ -2843,6 +2865,7 @@ class ControlCenter(tk.Tk):
         for title, hue, saturation, red, green, blue in (
             ("STANDARD", 0.0, 100.0, 100.0, 100.0, 100.0),
             ("VIVID", 0.0, 125.0, 100.0, 100.0, 100.0),
+            ("VIVID GAMING", 0.0, 135.0, 102.0, 100.0, 98.0),
             ("CINEMA", -2.0, 105.0, 100.0, 100.0, 98.0),
             ("COOL", 0.0, 100.0, 96.0, 100.0, 106.0),
             ("WARM", 0.0, 100.0, 106.0, 100.0, 94.0),
@@ -2865,7 +2888,7 @@ class ControlCenter(tk.Tk):
         for key, title in (("RED", "Red"), ("GREEN", "Green"), ("BLUE", "Blue")):
             self._add_slider(channels, title, key, 0, 200, 1, self.color, suffix="%")
 
-        advanced = self.card(parent, "Advanced hardware color matrix — Hue and saturation")
+        advanced = self.card(parent, "AMD Adrenalin-style display colour — Hue, saturation and white point")
         advanced.pack(fill="x", pady=10)
         available, reason = self.ctm_controls_available(output_name) if output_name else (
             False, "No connected XRandR output is selected."
@@ -2944,6 +2967,8 @@ class ControlCenter(tk.Tk):
         else:
             self.label(ycc, "YCbCr controls are unavailable for this output. No compatible Colorspace property with YCC modes was advertised by the selected connector.", color=WARN, wraplength=850).pack(fill="x", padx=16, pady=(0, 14))
 
+        self.build_nvidia_color_controls(parent)
+        self.build_kms_ctm_controls(parent, output_name)
         self.build_ddc_controls(parent)
         self.build_icc_color_management(parent)
 
@@ -3812,20 +3837,31 @@ class ControlCenter(tk.Tk):
         result = run(["powerprofilesctl", "list"], timeout=8)
         if result.returncode != 0:
             return []
-        supported = {"performance", "balanced", "power-saver"}
+        if autotune_backend is not None:
+            return autotune_backend.parse_power_profile_list(result.stdout)
         found: list[str] = []
         for line in result.stdout.splitlines():
             match = re.match(r"^\\s*[*]?\\s*(performance|balanced|power-saver)\\s*:\\s*$", line, re.IGNORECASE)
-            if match:
-                value = match.group(1).lower()
-                if value in supported and value not in found:
-                    found.append(value)
+            if match and match.group(1).lower() not in found:
+                found.append(match.group(1).lower())
         return found
 
     def power_profile_conflict(self) -> bool:
-        tlp_running = run(["systemctl", "is-active", "--quiet", "tlp"], timeout=4)
-        tlp_process = run(["pgrep", "-x", "tlp"], timeout=4)
-        return tlp_running.returncode == 0 or tlp_process.returncode == 0
+        """Detect competing power managers before changing system power policy."""
+        managers = (
+            ("tlp.service", "tlp"),
+            ("auto-cpufreq.service", "auto-cpufreq"),
+            ("tuned.service", "tuned"),
+            ("laptop-mode.service", "laptop_mode"),
+        )
+        for service, process in managers:
+            service_state = run(
+                ["systemctl", "is-active", "--quiet", service], timeout=4
+            )
+            process_state = run(["pgrep", "-x", process], timeout=4)
+            if service_state.returncode == 0 or process_state.returncode == 0:
+                return True
+        return False
 
     def set_power_profile(self, profile: str) -> None:
         allowed = {"performance", "balanced", "power-saver"}
@@ -3835,7 +3871,7 @@ class ControlCenter(tk.Tk):
         if self.power_profile_conflict():
             messagebox.showwarning(
                 "Power profile not changed",
-                "TLP appears to be active. FLASH will not change power-profiles-daemon settings while another power manager may control the same hardware.",
+                "Another system power manager appears to be active. FLASH will not change power-profiles-daemon settings while that manager may control the same hardware.",
             )
             return
         available = self.available_power_profiles()
@@ -3894,6 +3930,343 @@ class ControlCenter(tk.Tk):
                 lambda selected=profile: self.set_power_profile(selected),
                 primary=(current == profile),
             ).pack(side="left", padx=3)
+
+    def _collect_auto_tune_plan(self) -> dict[str, object]:
+        if autotune_backend is None or kernel_backend is None:
+            raise RuntimeError("The Auto-Tune or Intel kernel backend is missing. Re-run the FLASH installer.")
+        snapshot = kernel_backend.collect_snapshot()
+        power_source = autotune_backend.detect_power_source()
+        available = self.available_power_profiles()
+        current_result = run(["powerprofilesctl", "get"], timeout=8) if shutil_which("powerprofilesctl") else None
+        current = (
+            autotune_backend.parse_current_power_profile(current_result.stdout)
+            if current_result is not None and current_result.returncode == 0 else None
+        )
+        return autotune_backend.build_plan(
+            snapshot,
+            profile=self.autotune_profile_var.get(),
+            power_source=power_source,
+            available_power_profiles=available,
+            current_power_profile=current,
+            power_manager_conflict=self.power_profile_conflict(),
+            session_type=os.environ.get("XDG_SESSION_TYPE", "unknown"),
+        )
+
+    @staticmethod
+    def _auto_tune_action_label(action: dict[str, object]) -> str:
+        action_type = str(action.get("type", ""))
+        if action_type == "power-profile":
+            return f"System power profile: {action.get('previous')} → {action.get('target')}"
+        previous = action.get("previous", {})
+        target = action.get("target", {})
+        identity = str(action.get("group_id") or action.get("card") or "Intel GT")
+        driver = "Xe" if action_type == "xe-frequency" else "i915"
+        if not isinstance(previous, dict) or not isinstance(target, dict):
+            return f"{driver} {identity}: validated frequency change"
+        return (
+            f"Intel {driver} {identity}: "
+            f"{previous.get('minimum_mhz')}–{previous.get('maximum_mhz')} → "
+            f"{target.get('minimum_mhz')}–{target.get('maximum_mhz')} MHz"
+        )
+
+    def _apply_auto_tune_action(self, action: dict[str, object]) -> None:
+        action_type = str(action.get("type", ""))
+        if action_type == "power-profile":
+            target = str(action.get("target", ""))
+            result = run(["powerprofilesctl", "set", target], timeout=15)
+            if result.returncode != 0:
+                raise RuntimeError((result.stderr or result.stdout).strip() or "powerprofilesctl rejected the request.")
+            verified = run(["powerprofilesctl", "get"], timeout=8)
+            actual = (
+                autotune_backend.parse_current_power_profile(verified.stdout)
+                if verified.returncode == 0 else None
+            )
+            if actual != target:
+                raise RuntimeError(
+                    f"power-profiles-daemon did not retain the requested profile {target!r}; "
+                    f"read-back returned {actual!r}."
+                )
+            return
+
+        target = action.get("target")
+        if not isinstance(target, dict):
+            raise ValueError("The Auto-Tune action has no target frequency values.")
+        minimum = str(target.get("minimum_mhz", ""))
+        maximum = str(target.get("maximum_mhz", ""))
+        card = str(action.get("card", ""))
+        if action_type == "xe-frequency":
+            tile = str(action.get("tile", ""))
+            gt = str(action.get("gt", ""))
+            path = Path(str(action.get("path", ""))) / "min_freq"
+            args = [
+                "write-frequency", "--card", card, "--tile", tile, "--gt", gt,
+                "--min", minimum, "--max", maximum,
+            ]
+        elif action_type == "i915-frequency":
+            path = Path(str(action.get("path", ""))) / "gt_min_freq_mhz"
+            args = [
+                "write-i915-frequency", "--card", card,
+                "--min", minimum, "--max", maximum,
+            ]
+        else:
+            raise ValueError(f"Unsupported Auto-Tune action: {action_type}")
+        result = self._run_kernel_write(args, path)
+        if result.returncode != 0:
+            raise RuntimeError((result.stderr or result.stdout).strip() or "The Intel kernel helper rejected the frequency request.")
+
+    def _rollback_auto_tune_action(self, action: dict[str, object]) -> None:
+        if autotune_backend is None:
+            raise RuntimeError("The Auto-Tune backend is unavailable for rollback.")
+        inverse = autotune_backend.inverse_plan({"actions": [action]})["actions"][0]
+        self._apply_auto_tune_action(inverse)
+
+    def _persist_auto_tune_frequencies(self, actions: list[dict[str, object]]) -> list[str]:
+        warnings: list[str] = []
+        for action in actions:
+            action_type = str(action.get("type", ""))
+            if action_type not in {"xe-frequency", "i915-frequency"}:
+                continue
+            target = action.get("target", {})
+            if not isinstance(target, dict):
+                continue
+            driver = "xe" if action_type == "xe-frequency" else "i915"
+            saved = self.persist_intel_frequency_profile(
+                {
+                    "card": action.get("card"),
+                    "pci_address": action.get("pci_address"),
+                },
+                driver,
+                int(target["minimum_mhz"]),
+                int(target["maximum_mhz"]),
+                group_id=str(action.get("group_id")) if driver == "xe" else None,
+            )
+            if not saved:
+                warnings.append(f"{driver} frequency profile for {action.get('pci_address')} was not saved for reboot.")
+        return warnings
+
+    def _restore_auto_tune_state(self, *, show_message: bool = True) -> bool:
+        if autotune_backend is None:
+            messagebox.showerror(APP_NAME, "The Auto-Tune backend is unavailable.")
+            return False
+        try:
+            state = autotune_backend.read_undo_state(self.autotune_state_file)
+            restore_plan = autotune_backend.inverse_plan(state)
+            result = autotune_backend.execute_plan(
+                restore_plan,
+                apply_action=self._apply_auto_tune_action,
+                rollback_action=self._rollback_auto_tune_action,
+            )
+            warnings = self._persist_auto_tune_frequencies(restore_plan["actions"])
+            autotune_backend.remove_undo_state(self.autotune_state_file)
+        except (OSError, RuntimeError, ValueError, TypeError, autotune_backend.AutoTuneExecutionError) as exc:
+            detail = str(exc)
+            if getattr(exc, "rollback_errors", ()):
+                detail += "\nRollback errors: " + "; ".join(exc.rollback_errors)
+            messagebox.showerror("Restore Auto-Tune baseline", detail)
+            return False
+        if show_message:
+            message = f"Restored {result['count']} previous Auto-Tune setting(s)."
+            if warnings:
+                message += "\n" + "\n".join(warnings)
+            messagebox.showinfo("Auto-Tune restored", message)
+        return True
+
+    def restore_auto_tune(self) -> None:
+        if not self.autotune_state_file.exists():
+            messagebox.showinfo("Auto-Tune", "There is no saved Auto-Tune baseline to restore.")
+            return
+        if self._restore_auto_tune_state(show_message=True):
+            self.show_page("Auto-Tune")
+
+    def run_auto_tune(self) -> None:
+        if autotune_backend is None or kernel_backend is None:
+            messagebox.showerror(APP_NAME, "The Auto-Tune backend is missing. Re-run the FLASH installer.")
+            return
+
+        if self.autotune_state_file.exists() or self.autotune_state_file.is_symlink():
+            if not messagebox.askyesno(
+                "Replace current Auto-Tune profile?",
+                "A previous Auto-Tune baseline is saved. FLASH will restore that original baseline first, then analyze and apply the newly selected profile.",
+            ):
+                return
+            if not self._restore_auto_tune_state(show_message=False):
+                return
+
+        try:
+            plan = self._collect_auto_tune_plan()
+        except (OSError, RuntimeError, ValueError, TypeError) as exc:
+            messagebox.showerror("Auto-Tune analysis failed", str(exc))
+            return
+        actions = plan.get("actions", [])
+        if not isinstance(actions, list) or not actions:
+            details = [str(item.get("reason", "")) for item in plan.get("skipped", []) if isinstance(item, dict)]
+            message = "No supported setting needs to change.\n" + "\n".join(details[:8])
+            messagebox.showinfo("Auto-Tune analysis", message)
+            self.show_page("Auto-Tune")
+            return
+
+        lines = [
+            f"Requested profile: {plan.get('profile')}",
+            f"Detected power source: {plan.get('power_source')}",
+            f"Effective profile: {plan.get('effective_profile')}",
+            "",
+            "Changes to apply:",
+        ]
+        lines.extend("• " + self._auto_tune_action_label(item) for item in actions)
+        lines.extend([
+            "",
+            "FLASH will use only documented Intel i915/Xe frequency ranges and advertised system power profiles.",
+            "Firmware, workload and thermal protections remain authoritative. Existing color/ICC and display profiles are preserved.",
+            "",
+            "Apply these changes?",
+        ])
+        if not messagebox.askyesno("FLASH Intel Auto-Tune", "\n".join(lines)):
+            return
+
+        try:
+            autotune_backend.write_undo_state(self.autotune_state_file, plan)
+            result = autotune_backend.execute_plan(
+                plan,
+                apply_action=self._apply_auto_tune_action,
+                rollback_action=self._rollback_auto_tune_action,
+            )
+        except (OSError, RuntimeError, ValueError, TypeError, autotune_backend.AutoTuneExecutionError) as exc:
+            rollback_errors = getattr(exc, "rollback_errors", ())
+            if not rollback_errors:
+                try:
+                    autotune_backend.remove_undo_state(self.autotune_state_file)
+                except (OSError, ValueError):
+                    pass
+            detail = str(exc)
+            if rollback_errors:
+                detail += "\nA rollback did not complete. The protected undo file was retained for recovery."
+            messagebox.showerror("Auto-Tune failed", detail)
+            self.show_page("Auto-Tune")
+            return
+
+        warnings = self._persist_auto_tune_frequencies(actions)
+        message = f"Applied {result['count']} supported Auto-Tune change(s)."
+        message += "\nThe previous values are saved; use RESTORE LAST AUTO-TUNE to undo."
+        if warnings:
+            message += "\n\n" + "\n".join(warnings)
+        messagebox.showinfo("FLASH Auto-Tune complete", message)
+        self.show_page("Auto-Tune")
+
+    def build_auto_tune(self) -> None:
+        assert self.content is not None
+        header = tk.Frame(self.content, bg=BG)
+        header.pack(fill="x", pady=(0, 12))
+        tk.Label(
+            header, text="Intel graphics • automatic hardware tuning", bg=BG, fg=TEXT,
+            font=("Arial", 15, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            self.content,
+            text="Analyze the active Intel driver, AC/battery state and exposed frequency limits. Auto-Tune applies only verified settings and saves a reversible baseline.",
+            bg=BG, fg=MUTED, wraplength=880, justify="left",
+        ).pack(anchor="w", pady=(0, 12))
+
+        selector = self.card(self.content, "Optimization profile")
+        selector.pack(fill="x", pady=6)
+        row = tk.Frame(selector, bg=PANEL)
+        row.pack(fill="x", padx=16, pady=(0, 12))
+        self.label(row, "Profile", color=TEXT).pack(side="left", padx=(0, 14))
+        choices = (
+            "Auto (AC / battery)", "Balanced", "Performance", "Battery saver", "Gaming",
+        )
+        display_to_profile = {
+            "Auto (AC / battery)": "auto",
+            "Balanced": "balanced",
+            "Performance": "performance",
+            "Battery saver": "battery",
+            "Gaming": "gaming",
+        }
+        profile_display = next(
+            (label for label, value in display_to_profile.items() if value == self.autotune_profile_var.get()),
+            choices[0],
+        )
+        display_var = tk.StringVar(value=profile_display)
+        combo = ttk.Combobox(row, textvariable=display_var, values=choices, state="readonly", width=28)
+        combo.pack(side="left")
+        combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _event: (
+                self.autotune_profile_var.set(display_to_profile.get(display_var.get(), "auto")),
+                self.show_page("Auto-Tune"),
+            ),
+        )
+        self.action_button(
+            row, "ANALYZE",
+            lambda: self.show_page("Auto-Tune"),
+        ).pack(side="right", padx=(8, 0))
+        self.action_button(
+            row, "AUTO-TUNE EVERYTHING",
+            self.run_auto_tune, primary=True,
+        ).pack(side="right")
+
+        restore = self.action_button(
+            self.content, "RESTORE LAST AUTO-TUNE",
+            self.restore_auto_tune,
+        )
+        restore.pack(anchor="w", pady=(8, 12))
+        restore.configure(state="normal" if self.autotune_state_file.exists() else "disabled")
+
+        try:
+            plan = self._collect_auto_tune_plan()
+            self._auto_tune_current_plan = plan
+        except (OSError, RuntimeError, ValueError, TypeError) as exc:
+            card = self.card(self.content, "Hardware analysis unavailable")
+            card.pack(fill="x", pady=8)
+            self.label(card, str(exc), color=WARN, wraplength=850).pack(anchor="w", padx=16, pady=12)
+            return
+
+        overview = self.card(self.content, "Detected tuning environment")
+        overview.pack(fill="x", pady=8)
+        self.label(
+            overview,
+            f"Power source: {plan.get('power_source')}  •  requested: {plan.get('profile')}  •  selected: {plan.get('effective_profile')}  •  session: {plan.get('session_type')}",
+            color=TEXT, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+        actions = plan.get("actions", [])
+        changes = self.card(self.content, f"Supported changes • {len(actions) if isinstance(actions, list) else 0}")
+        changes.pack(fill="x", pady=8)
+        if actions:
+            for action in actions:
+                self.label(
+                    changes, self._auto_tune_action_label(action),
+                    color=GOOD, wraplength=850,
+                ).pack(anchor="w", padx=16, pady=3)
+        else:
+            self.label(
+                changes, "No supported change is currently required for this profile.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+
+        skipped = plan.get("skipped", [])
+        if skipped:
+            card = self.card(self.content, "Unavailable or unchanged controls")
+            card.pack(fill="x", pady=8)
+            for item in skipped:
+                self.label(
+                    card, f"{item.get('category')}: {item.get('reason')}",
+                    color=WARN, wraplength=850,
+                ).pack(anchor="w", padx=16, pady=3)
+
+        preserved = self.card(self.content, "Settings deliberately preserved")
+        preserved.pack(fill="x", pady=8)
+        for item in plan.get("preserved", []):
+            self.label(
+                preserved, f"{item.get('category')}: {item.get('reason')}",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=3)
+
+        safety = self.card(self.content, "Hardware safety and recovery")
+        safety.pack(fill="x", pady=8)
+        self.label(
+            safety,
+            "No voltage offsets, undocumented registers, firmware writes, fan-curve overrides, VRAM resizing, driver reloads or thermal-limit changes are performed. Intel frequency requests remain inside the live kernel-reported RPn/RPe/RP0 range. The previous request and system power profile are saved before changes; a failed action triggers reverse-order rollback.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
 
     def build_performance(self) -> None:
         assert self.content is not None
@@ -5090,19 +5463,565 @@ class ControlCenter(tk.Tk):
 
         self.build_intel_kernel_driver_controls(self.content)
 
-        compatibility = self.card(self.content, "GPU vendor feature map • NVIDIA App / AMD Adrenalin / Intel Graphics")
-        compatibility.pack(fill="x", pady=10)
-        self.label(
-            compatibility,
-            "Capability-gated Linux interfaces only: NVIDIA telemetry, driver-advertised PowerMizer and supported board power limits are exposed here. DLSS, DLAA, Reflex, RTX HDR, RTX Video and many RTX effects remain hardware-, driver-, API- or game-integrated; FLASH does not force them globally. Game profiles are in Graphics, display and color controls are in Display, and MangoHud / OBS provide Linux overlay and capture workflows rather than pretending to be ShadowPlay or NVIDIA Freestyle.",
-            color=MUTED, wraplength=860,
-        ).pack(anchor="w", padx=16, pady=(0, 8))
-        self.label(
-            compatibility,
-            "AMD: DPM policy and bounded hwmon power cap are available only when amdgpu exports them. Fan curves, voltage offsets and manual clocks remain unavailable unless a separate, verified driver interface is present. Intel: Xe frequency requests use the documented per-GT min/max API. i915 min/max/boost controls are enabled only when the running kernel exports writable gt_*_freq_mhz attributes and valid RPn/RP0 bounds. All vendors use per-application profiles where supported.",
-            color=MUTED, wraplength=860,
-        ).pack(anchor="w", padx=16, pady=(0, 14))
+        self.build_vendor_feature_matrix_card(self.content)
 
+
+    def _find_drm_connector_for_output(self, output_name: str) -> tuple[str, str] | None:
+        if display_backend is None:
+            return None
+        wanted = self._normalize_connector_name(output_name)
+        for record in display_backend.collect_connector_inventory():
+            if record.get("status") != "connected":
+                continue
+            card = str(record.get("card") or "")
+            connector = str(record.get("connector") or "")
+            if not re.fullmatch(r"card[0-9]{1,2}", card):
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", connector):
+                continue
+            if self._normalize_connector_name(connector) == wanted:
+                return card, f"{card}-{connector}"
+        return None
+
+    def _run_kms_ctm_helper(self, arguments: list[str]) -> subprocess.CompletedProcess[str]:
+        helper = SYSTEM_KMS_CTM_HELPER
+        try:
+            if helper.is_symlink() or not helper.is_file():
+                raise OSError("the fixed root KMS CTM helper is missing or is a symbolic link")
+            helper_stat = helper.stat()
+            parent_stat = helper.parent.stat()
+        except OSError as exc:
+            return subprocess.CompletedProcess(
+                arguments, 126, "", f"Safe root KMS CTM helper unavailable: {exc}. Re-run the FLASH installer."
+            )
+        unsafe_bits = stat.S_IWGRP | stat.S_IWOTH
+        if (
+            helper_stat.st_uid != 0
+            or helper_stat.st_gid != 0
+            or helper_stat.st_mode & unsafe_bits
+            or not helper_stat.st_mode & stat.S_IXUSR
+            or parent_stat.st_uid != 0
+            or parent_stat.st_mode & unsafe_bits
+        ):
+            return subprocess.CompletedProcess(
+                arguments, 126, "", "The fixed KMS CTM helper is not root-owned and protected against modification."
+            )
+        if os.geteuid() == 0:
+            return run([str(helper), *arguments], timeout=35)
+        pkexec = shutil_which("pkexec")
+        if not pkexec:
+            return subprocess.CompletedProcess(
+                arguments, 126, "", "Administrator authorization is required for direct KMS CTM access, but pkexec is unavailable."
+            )
+        return run([pkexec, str(helper), *arguments], timeout=35)
+
+    def _kms_ctm_state_path(self) -> Path:
+        return self.config_dir / "kms-ctm-state.json"
+
+    def _load_kms_ctm_state(self) -> dict[str, dict[str, object]]:
+        path = self._kms_ctm_state_path()
+        try:
+            metadata = path.lstat()
+        except FileNotFoundError:
+            return {}
+        if (
+            path.is_symlink() or not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_uid != os.geteuid()
+            or stat.S_IMODE(metadata.st_mode) & 0o077
+        ):
+            raise OSError("The saved kernel CTM baseline has unsafe ownership or permissions.")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or payload.get("version") != 1:
+            raise ValueError("The saved kernel CTM baseline has an unsupported format.")
+        entries = payload.get("outputs", {})
+        if not isinstance(entries, dict):
+            raise ValueError("The saved kernel CTM baseline is malformed.")
+        valid: dict[str, dict[str, object]] = {}
+        for output, item in entries.items():
+            if (
+                isinstance(output, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", output)
+                and isinstance(item, dict)
+                and isinstance(item.get("baseline"), list) and len(item["baseline"]) == 9
+                and isinstance(item.get("last_applied"), list) and len(item["last_applied"]) == 9
+            ):
+                try:
+                    baseline = [float(value) for value in item["baseline"]]
+                    last = [float(value) for value in item["last_applied"]]
+                except (TypeError, ValueError):
+                    continue
+                if all(math.isfinite(value) and abs(value) <= 4.0 for value in baseline + last):
+                    valid[output] = {"baseline": baseline, "last_applied": last}
+        return valid
+
+    def _save_kms_ctm_state(self, entries: dict[str, dict[str, object]]) -> None:
+        path = self._kms_ctm_state_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.parent.is_symlink() or path.is_symlink():
+            raise OSError("Refusing to write a kernel CTM baseline through a symbolic link.")
+        descriptor, temporary = tempfile.mkstemp(prefix=".kms-ctm-state.", dir=str(path.parent))
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                json.dump({"version": 1, "outputs": entries}, stream, indent=2, allow_nan=False)
+                stream.write("\n")
+            os.replace(temporary, path)
+            os.chmod(path, 0o600)
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+
+    def probe_kms_ctm(self, output_name: str) -> dict[str, object]:
+        target = self._find_drm_connector_for_output(output_name)
+        if not target:
+            return {
+                "available": False,
+                "reason": "No connected DRM connector could be mapped safely to the selected display output.",
+            }
+        card, connector = target
+        result = self._run_kms_ctm_helper(["probe", card, connector])
+        try:
+            payload = json.loads(result.stdout)
+        except (json.JSONDecodeError, TypeError):
+            return {
+                "available": False,
+                "reason": (result.stderr or result.stdout or "The root DRM CTM helper returned invalid data.").strip(),
+            }
+        if not isinstance(payload, dict):
+            return {"available": False, "reason": "The root DRM CTM helper returned an unexpected response."}
+        payload["card"] = card
+        payload["connector"] = connector
+        payload["output"] = output_name
+        if result.returncode != 0:
+            payload["available"] = False
+            payload.setdefault("reason", (result.stderr or "Root DRM CTM probe failed.").strip())
+        return payload
+
+    def probe_kms_ctm_from_ui(self, output_name: str) -> None:
+        probe = self.probe_kms_ctm(output_name)
+        self._kms_ctm_probe_state = probe
+        if probe.get("available"):
+            messagebox.showinfo(
+                "Root DRM CTM",
+                f"Writable DRM CTM found on {output_name}. This path is active only while FLASH can obtain DRM master without displacing a compositor.",
+            )
+        else:
+            messagebox.showwarning(
+                "Root DRM CTM unavailable",
+                str(probe.get("reason") or "The active display server owns DRM master."),
+            )
+        self.show_page("Display")
+
+    def _set_kms_ctm(self, probe: dict[str, object], matrix: list[float]) -> subprocess.CompletedProcess[str]:
+        if len(matrix) != 9 or not all(math.isfinite(float(value)) and abs(float(value)) <= 4.0 for value in matrix):
+            return subprocess.CompletedProcess([], 2, "", "The DRM CTM must contain nine finite, bounded coefficients.")
+        return self._run_kms_ctm_helper([
+            "set", str(probe["card"]), str(probe["connector"]),
+            *(f"{float(value):.12g}" for value in matrix),
+        ])
+
+    def apply_kms_ctm(self, *, show_message: bool = True) -> bool:
+        output = self.selected_output()
+        if not output or color_pipeline is None:
+            if show_message:
+                messagebox.showwarning(APP_NAME, "Select a display and make sure the FLASH color pipeline is installed.")
+            return False
+        output_name = str(output["name"])
+        probe = self.probe_kms_ctm(output_name)
+        if not probe.get("available"):
+            if show_message:
+                messagebox.showwarning(
+                    "Root DRM CTM unavailable",
+                    str(probe.get("reason") or "The compositor owns DRM master; FLASH will not override it."),
+                )
+            return False
+        matrix = probe.get("matrix")
+        if not isinstance(matrix, list) or len(matrix) != 9:
+            if show_message:
+                messagebox.showerror(APP_NAME, "The kernel helper did not return a valid nine-coefficient CTM.")
+            return False
+        try:
+            states = self._load_kms_ctm_state()
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            if show_message:
+                messagebox.showerror("Kernel CTM state", str(exc))
+            return False
+        existing = states.get(output_name)
+        if existing:
+            last = existing["last_applied"]
+            if not self._matrix_close(matrix, last):
+                if show_message:
+                    messagebox.showwarning(
+                        "External kernel CTM change",
+                        "Another application changed the kernel CTM. FLASH will not overwrite it; restore or remove the saved FLASH baseline first.",
+                    )
+                return False
+            baseline = list(existing["baseline"])
+        else:
+            baseline = [float(value) for value in matrix]
+        try:
+            hue_matrix = color_pipeline.build_hue_saturation_matrix(
+                float(self.color.get("HUE", 0.0)),
+                float(self.color.get("SATURATION", 100.0)),
+            )
+            white = color_pipeline.build_white_balance_matrix(
+                float(self.color.get("TEMPERATURE", 6500.0))
+            )
+            adjustment = color_pipeline.multiply_matrices(white, hue_matrix)
+            composed = list(color_pipeline.compose_color_matrix(baseline, adjustment))
+        except (TypeError, ValueError) as exc:
+            if show_message:
+                messagebox.showerror("Invalid kernel colour transform", str(exc))
+            return False
+        result = self._set_kms_ctm(probe, composed)
+        if result.returncode != 0:
+            if show_message:
+                messagebox.showerror("Kernel CTM update failed", (result.stderr or result.stdout).strip())
+            return False
+        try:
+            states[output_name] = {"baseline": baseline, "last_applied": composed}
+            self._save_kms_ctm_state(states)
+        except (OSError, TypeError, ValueError) as exc:
+            rollback = self._set_kms_ctm(probe, [float(value) for value in matrix])
+            if show_message:
+                messagebox.showerror(
+                    "Kernel CTM state save failed",
+                    f"The settings file could not be saved. Hardware rollback: {'success' if rollback.returncode == 0 else 'failed'}.\n{exc}",
+                )
+            return False
+        if show_message:
+            messagebox.showinfo(
+                "Kernel colour transform",
+                f"Applied hue {self.color.get('HUE', 0):g}°, saturation {self.color.get('SATURATION', 100):g}% and white point {self.color.get('TEMPERATURE', 6500):g} K through DRM atomic CTM. The baseline is saved privately for explicit restore.",
+            )
+        return True
+
+    def reset_kms_ctm(self, *, show_message: bool = True) -> bool:
+        output = self.selected_output()
+        if not output:
+            return False
+        output_name = str(output["name"])
+        try:
+            states = self._load_kms_ctm_state()
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            if show_message:
+                messagebox.showerror("Kernel CTM state", str(exc))
+            return False
+        existing = states.get(output_name)
+        if not existing:
+            if show_message:
+                messagebox.showinfo("Kernel CTM", "FLASH has no saved root-KMS baseline for this output.")
+            return False
+        probe = self.probe_kms_ctm(output_name)
+        if not probe.get("available"):
+            if show_message:
+                messagebox.showwarning("Kernel CTM restore unavailable", str(probe.get("reason", "")))
+            return False
+        if not self._matrix_close(probe.get("matrix"), existing["last_applied"]):
+            if show_message:
+                messagebox.showwarning(
+                    "External kernel CTM change",
+                    "The active CTM no longer matches FLASH's last value. FLASH will not overwrite an external transform.",
+                )
+            return False
+        result = self._set_kms_ctm(probe, list(existing["baseline"]))
+        if result.returncode != 0:
+            if show_message:
+                messagebox.showerror("Kernel CTM restore failed", (result.stderr or result.stdout).strip())
+            return False
+        states.pop(output_name, None)
+        try:
+            self._save_kms_ctm_state(states)
+        except (OSError, TypeError, ValueError) as exc:
+            rollback = self._set_kms_ctm(probe, list(existing["last_applied"]))
+            if show_message:
+                messagebox.showerror(
+                    "Kernel CTM restore state error",
+                    f"The previous kernel transform was reapplied: {'success' if rollback.returncode == 0 else 'failed'}.\n{exc}",
+                )
+            return False
+        self.color.update({"HUE": 0.0, "SATURATION": 100.0, "TEMPERATURE": 6500.0})
+        if show_message:
+            messagebox.showinfo("Kernel CTM", f"Restored the original root-KMS CTM baseline for {output_name}.")
+            self.show_page("Display")
+        return True
+
+    def build_kms_ctm_controls(self, parent: tk.Widget, output_name: str) -> None:
+        card = self.card(parent, "Privileged kernel colour fallback • DRM atomic CTM")
+        card.pack(fill="x", pady=10)
+        self.label(
+            card,
+            "This optional root-authorized path addresses the standard DRM CRTC CTM blob directly. It only operates if the fixed helper can obtain DRM master. A logged-in X11/Wayland display server normally owns DRM master; FLASH will not steal it or bypass the compositor. The usual desktop path remains XRandR CTM on X11 or the compositor's colour controls on Wayland.",
+            color=WARN, wraplength=860,
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+        self.action_button(
+            card, "PROBE ROOT KERNEL CTM",
+            lambda target=output_name: self.probe_kms_ctm_from_ui(target),
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+        probe = getattr(self, "_kms_ctm_probe_state", {})
+        if output_name and probe.get("available") and probe.get("output") == output_name:
+            for key, title, low, high, step, suffix in (
+                ("HUE", "Kernel CTM hue", -180, 180, 1, "°"),
+                ("SATURATION", "Kernel CTM saturation", 0, 200, 1, "%"),
+                ("TEMPERATURE", "Kernel CTM white point", 2500, 10000, 100, " K"),
+            ):
+                value = tk.DoubleVar(value=float(self.color.get(key, 0.0)))
+                def update_color(value_text: str, field=key) -> None:
+                    self.color[field] = float(value_text)
+                tk.Scale(
+                    card, label=title, variable=value, from_=low, to=high,
+                    resolution=step, orient="horizontal", showvalue=True,
+                    bd=0, highlightthickness=0, troughcolor="#164a70",
+                    activebackground=ACCENT_HI, bg=PANEL, fg=TEXT,
+                    sliderrelief="flat", command=update_color,
+                ).pack(fill="x", padx=14, pady=4)
+            controls = tk.Frame(card, bg=PANEL)
+            controls.pack(anchor="w", padx=14, pady=(0, 12))
+            self.action_button(
+                controls, "APPLY VIA ROOT DRM CTM",
+                self.apply_kms_ctm, primary=True,
+            ).pack(side="left", padx=3)
+            self.action_button(
+                controls, "RESTORE KMS BASELINE",
+                self.reset_kms_ctm,
+            ).pack(side="left", padx=3)
+
+    def build_nvidia_color_controls(self, parent: tk.Widget) -> None:
+        card = self.card(parent, "NVIDIA display colour • Digital Vibrance and dithering")
+        card.pack(fill="x", pady=10)
+        if gpu_control_backend is None or gpu_color_backend is None:
+            self.label(
+                card, "The NVIDIA colour backend is unavailable. Re-run the FLASH installer.",
+                color=WARN,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        try:
+            inventory = gpu_control_backend.collect_snapshot()
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.label(card, f"NVIDIA inventory unavailable: {exc}", color=WARN).pack(
+                anchor="w", padx=16, pady=(0, 12)
+            )
+            return
+        if not any(item.get("vendor") == "NVIDIA" for item in inventory.get("devices", [])):
+            self.label(
+                card, "No NVIDIA display adapter detected. This section becomes active only when the NVIDIA driver and nvidia-settings expose display attributes.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        found = 0
+        for display_index in range(4):
+            attributes = {
+                name: gpu_color_backend.query_nvidia_color_attribute(display_index, name)
+                for name in ("DigitalVibrance", "Dithering", "DitheringDepth")
+            }
+            available = {name: value for name, value in attributes.items() if value is not None}
+            if not available:
+                continue
+            found += 1
+            display_card = self.card(card, f"NVIDIA display target :{display_index}")
+            display_card.pack(fill="x", padx=12, pady=(0, 8))
+            vibrance = available.get("DigitalVibrance")
+            if vibrance:
+                row = tk.Frame(display_card, bg=PANEL)
+                row.pack(fill="x", padx=12, pady=6)
+                self.label(
+                    row,
+                    f"Digital Vibrance ({vibrance['minimum']}–{vibrance['maximum']})",
+                    color=TEXT,
+                ).pack(anchor="w")
+                value_label = self.label(row, f"Current: {vibrance['current']}", color=ACCENT_HI)
+                value_label.pack(anchor="e")
+                value_var = tk.IntVar(value=int(vibrance["current"]))
+                def update_vibrance_label(value: str, target=value_label) -> None:
+                    target.configure(text=f"Requested: {int(float(value))}")
+                tk.Scale(
+                    row, variable=value_var,
+                    from_=int(vibrance["minimum"]), to=int(vibrance["maximum"]),
+                    resolution=1, orient="horizontal", showvalue=False,
+                    bd=0, highlightthickness=0, troughcolor="#164a70",
+                    activebackground=ACCENT_HI, bg=PANEL, fg=TEXT,
+                    sliderrelief="flat", command=update_vibrance_label,
+                ).pack(fill="x", pady=(0, 4))
+                self.action_button(
+                    row, "APPLY DIGITAL VIBRANCE",
+                    lambda d=display_index, v=value_var:
+                        self.apply_nvidia_color_attribute_from_ui(d, "DigitalVibrance", v.get()),
+                    primary=True,
+                ).pack(anchor="w", pady=(4, 8))
+            for name, title in (("Dithering", "Dithering"), ("DitheringDepth", "Dithering depth")):
+                info = available.get(name)
+                if not info or not info.get("supported"):
+                    continue
+                row = tk.Frame(display_card, bg=PANEL)
+                row.pack(fill="x", padx=12, pady=5)
+                self.label(row, title, color=TEXT).pack(side="left")
+                value_var = tk.StringVar(value=str(info["current"]))
+                ttk.Combobox(
+                    row, textvariable=value_var,
+                    values=[str(value) for value in info["supported"]],
+                    state="readonly", width=16,
+                ).pack(side="right", padx=(6, 0))
+                self.action_button(
+                    row, "APPLY",
+                    lambda d=display_index, a=name, v=value_var:
+                        self.apply_nvidia_color_attribute_from_ui(d, a, v.get()),
+                ).pack(side="right")
+        if not found:
+            self.label(
+                card,
+                "nvidia-settings did not expose Digital Vibrance or dithering attributes for display targets :0–:7 in this X session.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+        self.label(
+            card,
+            "NVIDIA Digital Vibrance and dithering are queried per X display target. Values and discrete choices are taken from the active driver; this does not change NVIDIA firmware or force an unsupported attribute.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
+
+    def apply_nvidia_color_attribute_from_ui(self, display_index: int, attribute: str, value: object) -> None:
+        if gpu_color_backend is None:
+            messagebox.showerror("NVIDIA colour", "The FLASH vendor colour backend is missing.")
+            return
+        try:
+            result = gpu_color_backend.apply_nvidia_color_attribute(display_index, attribute, value)
+        except (OSError, ValueError, TypeError) as exc:
+            messagebox.showerror("NVIDIA colour control", str(exc))
+            return
+        messagebox.showinfo(
+            "NVIDIA colour control",
+            f"Display target :{display_index} • {attribute}: {result['previous']} → {result['current']}. The driver accepted and verified the value.",
+        )
+        self.show_page("Display")
+
+    def _vendor_display_capabilities(self) -> dict[str, object]:
+        output = self.selected_output()
+        output_name = str(output["name"]) if output else ""
+        ctm, _reason = self.ctm_controls_available(output_name) if output_name else (False, "No output selected.")
+        gamma_lut = bool(not self.is_wayland_session() and shutil_which("xrandr"))
+        properties = self.output_properties(output_name) if output_name else ""
+        colorspace = bool(self.supported_colorspaces(output_name)) if output_name else False
+        connector = None
+        if output_name and display_backend is not None:
+            normalized = self._normalize_connector_name(output_name)
+            connector = next(
+                (
+                    item for item in display_backend.collect_connector_inventory()
+                    if item.get("status") == "connected"
+                    and self._normalize_connector_name(str(item.get("connector", ""))) == normalized
+                ),
+                None,
+            )
+        edid = connector.get("edid") if connector else {}
+        hdr = bool(
+            isinstance(edid, dict)
+            and (edid.get("hdr_static_metadata") or edid.get("hdr_eotfs") or edid.get("hdr"))
+        )
+        vrr = bool(re.search(r"(?im)^\s*(vrr_capable|vrr_min|vrr_max)\s*:", properties))
+        icc = False
+        if output_name and display_backend is not None and shutil_which("colormgr"):
+            colord_devices = run(["colormgr", "get-devices"], timeout=15)
+            colord_profiles = run(["colormgr", "get-profiles"], timeout=15)
+            if colord_devices.returncode == 0 and colord_profiles.returncode == 0:
+                try:
+                    parsed_devices = display_backend.parse_colormgr_devices(colord_devices.stdout)
+                    parsed_profiles = display_backend.parse_colormgr_profiles(colord_profiles.stdout)
+                    matched_device = display_backend.match_display_device(parsed_devices, output_name)
+                    assigned_profiles = matched_device.get("profiles", []) if matched_device else []
+                    active_ids = {
+                        str(profile.get("object_path") or profile.get("profile") or "")
+                        for profile in parsed_profiles if isinstance(profile, dict)
+                    }
+                    icc = bool(
+                        matched_device
+                        and isinstance(assigned_profiles, list)
+                        and any(str(item) in active_ids for item in assigned_profiles)
+                    )
+                except (OSError, ValueError, TypeError):
+                    icc = False
+        backlight = bool(list(Path("/sys/class/backlight").glob("*/brightness"))) or self.ddc_display_number is not None
+        nvidia_color: dict[str, bool] = {}
+        if gpu_control_backend is not None and gpu_color_backend is not None:
+            snapshot = gpu_control_backend.collect_snapshot()
+            if any(item.get("vendor") == "NVIDIA" for item in snapshot.get("devices", [])):
+                for name in ("DigitalVibrance", "Dithering", "DitheringDepth"):
+                    nvidia_color[name] = any(
+                        gpu_color_backend.query_nvidia_color_attribute(index, name) is not None
+                        for index in range(4)
+                    )
+        tools = {
+            "mesa_profiles": bool(shutil_which("vulkaninfo") or os.environ.get("MESA_VK_DEVICE_SELECT")),
+            "gamemode": bool(shutil_which("gamemoderun")),
+            "gamescope": bool(shutil_which("gamescope")),
+            "vkbasalt": bool(shutil_which("vkbasalt")),
+            "mangohud": bool(shutil_which("mangohud")),
+            "obs": bool(shutil_which("obs")),
+            "vulkan": bool(shutil_which("vulkaninfo")),
+            "vaapi": bool(shutil_which("vainfo")),
+        }
+        return {
+            "display": {
+                "ctm": ctm, "gamma_lut": gamma_lut, "icc": icc,
+                "colorspace": colorspace, "hdr": hdr, "vrr": vrr,
+                "backlight": backlight,
+            },
+            "tools": tools,
+            "nvidia_color": nvidia_color,
+        }
+
+    def build_vendor_feature_matrix_card(self, parent: tk.Widget) -> None:
+        card = self.card(parent, "Driver feature matrix • NVIDIA / AMD / Intel")
+        card.pack(fill="x", pady=10)
+        if gpu_control_backend is None or gpu_color_backend is None:
+            self.label(
+                card, "GPU discovery or vendor colour backend is unavailable. Re-run the FLASH installer.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        try:
+            snapshot = gpu_control_backend.collect_snapshot()
+            capabilities = self._vendor_display_capabilities()
+            rows = gpu_color_backend.build_vendor_feature_matrix(
+                snapshot.get("devices", []),
+                display=capabilities["display"],
+                tools=capabilities["tools"],
+                nvidia_color=capabilities["nvidia_color"],
+            )
+        except (OSError, RuntimeError, ValueError, TypeError) as exc:
+            self.label(card, f"Capability scan failed: {exc}", color=WARN, wraplength=850).pack(
+                anchor="w", padx=16, pady=(0, 12)
+            )
+            return
+        if not rows:
+            self.label(
+                card, "No Intel, AMD or NVIDIA display adapter was detected.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        for vendor in ("NVIDIA", "AMD", "Intel"):
+            vendor_rows = [item for item in rows if item["vendor"] == vendor]
+            if not vendor_rows:
+                continue
+            vendor_card = self.card(card, f"{vendor} • reported capabilities")
+            vendor_card.pack(fill="x", padx=12, pady=(0, 8))
+            for item in vendor_rows:
+                status = str(item["status"])
+                color = GOOD if status == "supported" else WARN if status == "partial" else MUTED
+                row = tk.Frame(vendor_card, bg=PANEL)
+                row.pack(fill="x", padx=10, pady=4)
+                self.label(row, str(item["feature"]), color=TEXT, width=30).pack(side="left", anchor="w")
+                self.label(row, status.upper(), color=color, width=12).pack(side="left", padx=6)
+                self.label(
+                    vendor_card,
+                    f"{item['backend']}: {item['reason']}",
+                    color=MUTED, wraplength=830,
+                ).pack(anchor="w", padx=14, pady=(0, 6))
+        self.label(
+            card,
+            "The matrix lists real Linux driver and userspace controls. Windows-only features such as DLSS, RTX Video, Radeon Anti-Lag, Dynamic Contrast or vendor-specific global game overrides are not fabricated; their game/API dependencies are shown as unavailable unless a real local backend exists.",
+            color=WARN, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
 
     def build_intel_kernel_driver_controls(self, parent: tk.Widget) -> None:
         """Show Intel i915/xe module parameters and low-level interfaces read-only."""

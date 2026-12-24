@@ -58,6 +58,23 @@ class GpuControlBackendTests(unittest.TestCase):
         self.assertEqual(devices[0]["telemetry"]["frequencies_mhz"], [800.0])
         self.assertTrue(devices[2]["controls"]["amd_power_cap"])
 
+    def test_detects_i915_frequency_control_only_when_both_sysfs_files_are_writable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_device(root, "0000:00:02.0", "0x8086", "0x9a49", "i915", "card0")
+            card = root / "drm" / "card0"
+            minimum = card / "gt_min_freq_mhz"
+            maximum = card / "gt_max_freq_mhz"
+            minimum.write_text("300", encoding="ascii")
+            maximum.write_text("1200", encoding="ascii")
+            minimum.chmod(0o660)
+            maximum.chmod(0o660)
+            device = gpu.detect_gpu_devices(pci_root=root / "pci", drm_root=root / "drm")[0]
+            self.assertTrue(device["controls"]["intel_i915_frequency"])
+            maximum.chmod(0o440)
+            device = gpu.detect_gpu_devices(pci_root=root / "pci", drm_root=root / "drm")[0]
+            self.assertFalse(device["controls"]["intel_i915_frequency"])
+
     def test_ignores_non_display_pci_devices_and_unrecognized_vendor_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -304,6 +304,18 @@ def detect_gpu_devices(
         performance_file = entry / "power_dpm_force_performance_level"
         intel_freq = sorted(entry.glob("tile*/gt*/freq0"))
         intel_freq.extend(sorted(entry.glob("gt*/freq0")))
+        i915_min = (drm_path / card / "gt_min_freq_mhz") if card else Path("/nonexistent")
+        i915_max = (drm_path / card / "gt_max_freq_mhz") if card else Path("/nonexistent")
+        try:
+            import stat
+            i915_frequency = (
+                driver == "i915"
+                and i915_min.is_file() and i915_max.is_file()
+                and bool(i915_min.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+                and bool(i915_max.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+            )
+        except OSError:
+            i915_frequency = False
         device: dict[str, Any] = {
             "id": entry.name,
             "pci_address": entry.name,
@@ -327,6 +339,7 @@ def detect_gpu_devices(
                     for item in hwmon
                 ),
                 "intel_xe_frequency": vendor == "Intel" and driver == "xe" and bool(intel_freq),
+                "intel_i915_frequency": vendor == "Intel" and i915_frequency,
                 "nvidia_settings": vendor == "NVIDIA" and bool(shutil.which("nvidia-settings")),
                 "nvidia_smi": vendor == "NVIDIA" and bool(shutil.which("nvidia-smi")),
             },
