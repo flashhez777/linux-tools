@@ -8,7 +8,7 @@ On Kali Linux or a compatible Debian-family distribution:
 
     curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-vain-viewer.sh | sudo bash
 
-Launch it from the desktop application menu or run:
+Launch it from the desktop application menu, the **FLASH VAIN Viewer.desktop** shortcut created on the installing user's Desktop, or run:
 
     flash-vain-viewer
 
