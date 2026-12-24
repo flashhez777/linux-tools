@@ -3984,7 +3984,7 @@ class ControlCenter(tk.Tk):
         *, group_id: str | None = None, boost: int | None = None,
     ) -> bool:
         pci_address = str(device.get("pci_address", "")).lower()
-        if not re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]", pci_address):
+        if not re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", pci_address):
             messagebox.showwarning(
                 "Automatic hardware restore",
                 "The PCI device identity is unavailable. The live setting was applied but could not be matched safely across reboot.",
