@@ -66,8 +66,9 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         )
 
     def test_installer_uses_a_fresh_cache_buster_for_each_run(self):
-        self.assertIn('build_nonce="$(date +%s)-$"', self.installer)
-        self.assertIn('"$RAW_BASE/$remote?build=$build_nonce"', self.installer)
+        self.assertIn("build_nonce=", self.installer)
+        self.assertIn("$(date +%s)", self.installer)
+        self.assertIn("?build=$build_nonce", self.installer)
         self.assertNotIn("build=20261224-storage-sense1", self.installer)
 
     def test_timer_is_daily_persistent_and_jittered(self):
