@@ -781,7 +781,7 @@ def collect_intel_driver_inventory(
     debug_root = Path(debugfs_root)
     try:
         card_dirs = sorted(
-            (item for item in debug_root.iterdir() if re.fullmatch(r"card[0-9]+", item.name)),
+            (item for item in debug_root.iterdir() if re.fullmatch(r"(?:card)?[0-9]+", item.name)),
             key=lambda item: item.name,
         )
     except OSError:
