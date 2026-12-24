@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 SAFE_PREFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
 DEFAULT_PREFIX = "default"
 STATE_ROOT = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))) / "flash-windows-gaming-kali"
@@ -23,7 +23,7 @@ PREFIX_ROOT = STATE_ROOT / "prefixes"
 OPTIONAL_COMMANDS = (
     "wine", "wineboot", "winecfg", "winetricks", "steam", "lutris", "heroic",
     "flatpak", "vulkaninfo", "glxinfo", "gamemoderun", "mangohud", "gamescope",
-    "evtest", "sdl2-jstest", "jstest", "lsusb", "bluetoothctl", "nvidia-smi",
+    "evtest", "sdl2-jstest", "jstest", "lsusb", "bluetoothctl", "nvidia-smi", "umu-run", "protontricks",
 )
 KERNEL_INPUT_MODULES = (
     "hid", "usbhid", "hid_generic", "xpad", "hid_playstation", "hid_nintendo",
@@ -734,6 +734,8 @@ def compatibility_report() -> dict[str, Any]:
         {"name":"Winetricks", "available":bool(commands.get("winetricks")), "detail":commands.get("winetricks") or "Not installed"},
         {"name":"Steam client", "available":steam_available, "detail":steam_detail},
         {"name":"Proton runtime", "available":bool(proton), "detail":str(len(proton)) + " runtime(s) found"},
+        {"name":"umu-run", "available":bool(commands.get("umu-run")), "detail":commands.get("umu-run") or "Direct Proton runtime fallback will be used"},
+        {"name":"Protontricks", "available":bool(commands.get("protontricks")), "detail":commands.get("protontricks") or "Not installed"},
         {"name":"Vulkan tools", "available":bool(commands.get("vulkaninfo")), "detail":commands.get("vulkaninfo") or "vulkaninfo unavailable"},
         {"name":"GameMode", "available":bool(commands.get("gamemoderun")), "detail":commands.get("gamemoderun") or "Not installed"},
         {"name":"MangoHud", "available":bool(commands.get("mangohud")), "detail":commands.get("mangohud") or "Not installed"},
@@ -1039,10 +1041,17 @@ def launch_game(program: str, arguments: Sequence[str], *, name: str = DEFAULT_P
     missing = [command for command in requested if not shutil.which(command)]
     if runner == "proton":
         assert proton_runtime is not None
-        env["STEAM_COMPAT_DATA_PATH"] = str(compat_data)
-        env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = proton_runtime["steam_root"]
-        env["WINEPREFIX"] = str(compat_data / "pfx")
-        runner_command = [proton_runtime["path"], "run", str(executable), *arguments]
+        umu = shutil.which("umu-run")
+        if umu:
+            env["WINEPREFIX"] = str(compat_data / "pfx")
+            env["GAMEID"] = "flash-" + name
+            env["PROTONPATH"] = str(Path(proton_runtime["path"]).parent)
+            runner_command = [umu, str(executable), *arguments]
+        else:
+            env["STEAM_COMPAT_DATA_PATH"] = str(compat_data)
+            env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = proton_runtime["steam_root"]
+            env["WINEPREFIX"] = str(compat_data / "pfx")
+            runner_command = [proton_runtime["path"], "run", str(executable), *arguments]
     else:
         wine = shutil.which("wine")
         if not wine:
@@ -1065,7 +1074,7 @@ def launch_game(program: str, arguments: Sequence[str], *, name: str = DEFAULT_P
             key: env[key] for key in ("WINEPREFIX", "WINEDEBUG", "DXVK_LOG_LEVEL",
                                       "VKD3D_DEBUG", "MESA_SHADER_CACHE_MAX_SIZE", "MANGOHUD",
                                       "STEAM_COMPAT_DATA_PATH", "STEAM_COMPAT_CLIENT_INSTALL_PATH",
-                                      "MANGOHUD_CONFIG") if key in env}}, indent=2))
+                                      "GAMEID", "PROTONPATH", "MANGOHUD_CONFIG") if key in env}}, indent=2))
         return 0
     return subprocess.call(command, env=env)
 
@@ -1114,7 +1123,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     init = sub.add_parser("init", help="Initialize a managed 64-bit Wine prefix and install DXVK/VKD3D")
     init.add_argument("--prefix", default=DEFAULT_PREFIX)
     init.add_argument("--no-graphics", action="store_true")
-    run = sub.add_parser("run", help="Launch a Windows .exe in a managed Wine prefix")
+    run = sub.add_parser("run", help="Launch a Windows .exe using the default Proton runner or Wine")
     run.add_argument("--prefix", default=DEFAULT_PREFIX)
     run.add_argument("--performance", action="store_true", help="Use GameMode")
     run.add_argument("--mangohud", action="store_true", help="Show MangoHud overlay")
