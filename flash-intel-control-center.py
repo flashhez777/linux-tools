@@ -187,6 +187,7 @@ class ControlCenter(tk.Tk):
         self._color_slider_vars: dict[str, tk.DoubleVar] = {}
         self._color_saved_values: dict[str, float] = dict(self.color)
         self._color_preview_status_label: tk.Label | None = None
+        self._live_color_preview_active = False
         self.preferred_display_tab = "General"
         self.page = "Home"
         self.display_tabs: ttk.Notebook | None = None
@@ -219,9 +220,16 @@ class ControlCenter(tk.Tk):
         self.configure(bg=BG)
         self._configure_style()
         self._build_shell()
+        self.protocol("WM_DELETE_WINDOW", self._close_control_center)
         self.show_page("Home")
         if not self.is_wayland_session():
             self.after(900, self.restore_saved_ctm_profiles)
+
+    def _close_control_center(self) -> None:
+        """Restore an uncommitted gamma/RGB preview before closing the control center."""
+        if self._live_color_preview_active:
+            self.restore_color_preview()
+        self.destroy()
 
     @staticmethod
     def _number(value: object, default: float) -> float:
@@ -2416,6 +2424,7 @@ class ControlCenter(tk.Tk):
                 status.configure(text=f"Preview unavailable: {message}", fg=WARN)
             return
         ctm_ok = self.apply_ctm(show_messages=False)
+        self._live_color_preview_active = True
         if status is not None:
             if ctm_ok:
                 status.configure(
@@ -2441,6 +2450,7 @@ class ControlCenter(tk.Tk):
             if key in self.color:
                 variable.set(float(self.color[key]))
         self._apply_live_color_preview()
+        self._live_color_preview_active = False
         if self._color_preview_status_label is not None:
             self._color_preview_status_label.configure(
                 text="Restored the saved color profile. No settings file was changed.",
@@ -2521,6 +2531,7 @@ class ControlCenter(tk.Tk):
         if not self.apply_ctm(show_messages=show_message):
             return False
         self._color_saved_values = dict(self.color)
+        self._live_color_preview_active = False
         if self._color_preview_status_label is not None:
             self._color_preview_status_label.configure(
                 text="Color values applied and saved for the selected output.", fg=GOOD
