@@ -380,12 +380,15 @@ def _module_alias_matches_device(
 
 def _rollback_upstream_install(source: Path, kernel: str, *, restore_nouveau: bool) -> None:
     print("[FLASH][NVDRIVER][ROLLBACK] Reverting nvdriver module files and managed boot configuration.", file=sys.stderr)
-    helper = Path("/usr/local/bin/flash-nvidia-offload")
-    if "FLASH_NVIDIA_PRIME_OFFLOAD_HELPER" in _read(helper):
-        try:
-            helper.unlink()
-        except OSError as exc:
-            print(f"[FLASH][WARN] Could not remove {helper}: {exc}", file=sys.stderr)
+    for helper in (
+        Path("/usr/local/bin/flash-nvidia-offload"),
+        Path("/usr/local/bin/flash-nvidia-display"),
+    ):
+        if "FLASH_NVIDIA_" in _read(helper):
+            try:
+                helper.unlink()
+            except OSError as exc:
+                print(f"[FLASH][WARN] Could not remove {helper}: {exc}", file=sys.stderr)
     env = os.environ.copy()
     env.update({"UNLOAD": "1", "REMOVE_FIRMWARE": "1"})
     try:
@@ -678,13 +681,21 @@ def install_secondary_driver(
     drm_options_ok = ("options nvidia_rs_drm modeset=1" in modprobe_text) if prime_mode else True
     policy_ok = policy_ok and boot_lines_ok and drm_options_ok
     if prime_mode:
-        helper_source = ROOT / "flash-nvidia-offload"
-        helper_install = subprocess.run(
-            ["install", "-D", "-m", "0755", str(helper_source), "/usr/local/bin/flash-nvidia-offload"],
-            check=False,
-            timeout=30,
-        ) if helper_source.is_file() else subprocess.CompletedProcess([], 1)
-        helper_ok = helper_install.returncode == 0
+        helper_specs = (
+            (ROOT / "flash-nvidia-offload", "/usr/local/bin/flash-nvidia-offload"),
+            (ROOT / "flash_nvidia_display.py", "/usr/local/bin/flash-nvidia-display"),
+        )
+        helper_results = []
+        for source_path, destination in helper_specs:
+            if not source_path.is_file():
+                helper_results.append(subprocess.CompletedProcess([], 1))
+            else:
+                helper_results.append(subprocess.run(
+                    ["install", "-D", "-m", "0755", str(source_path), destination],
+                    check=False,
+                    timeout=30,
+                ))
+        helper_ok = all(result.returncode == 0 for result in helper_results)
     else:
         helper_ok = True
     display_modules_ok = (
@@ -725,15 +736,17 @@ def install_secondary_driver(
         "nvidia_drm_kms": prime_mode,
         "nvidia_drm_cards": nvidia_drm_cards,
         "nvidia_offload_helper": "/usr/local/bin/flash-nvidia-offload" if prime_mode else None,
+        "nvidia_display_helper": "/usr/local/bin/flash-nvidia-display" if prime_mode else None,
         "initramfs_updated": True,
     })
     if prime_mode:
         print("[FLASH][NVDRIVER] Native nvidia_rs_modeset + nvidia_rs_drm are loaded and registered for boot.")
         print("[FLASH][NVDRIVER] Use 'flash-nvidia-offload glxinfo -B', 'flash-nvidia-offload vulkaninfo --summary', or 'flash-nvidia-offload steam'.")
-        print("[FLASH][NVDRIVER] NVIDIA-connected outputs are exposed through /sys/class/drm; select them in your desktop display settings.")
+        print("[FLASH][NVDRIVER] Xorg Reverse PRIME helper: flash-nvidia-display status; attach the NVIDIA output provider with flash-nvidia-display enable.")
+        print("[FLASH][NVDRIVER] On Wayland, connectors are exposed through /sys/class/drm; select them in the desktop display settings.")
     else:
         print("[FLASH][NVDRIVER] Registered and verified. Intel/AMD remains primary; NVIDIA is compute-only.")
-    print("[FLASH][NVDRIVER] Reboot recommended after verifying recovery access. Use 'flash-nvidia-driver status' for inventory.")
+    print("[FLASH][NVDRIVER] Reboot recommended after verifying recovery access. Run the manager's status command from the checkout for inventory.")
     return 0
 
 def source_status(source_dir: Path | str = DEFAULT_SOURCE) -> dict[str, Any]:
@@ -910,7 +923,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
 
     install = subparsers.add_parser(
         "install",
-        help="Install nvdriver as a boot-persistent compute-only secondary NVIDIA dGPU on Kali/Debian",
+        help="Install nvdriver as a boot-persistent secondary NVIDIA dGPU with PRIME DRM/KMS or compute-only mode on Kali/Debian",
     )
     install.add_argument("--source-dir", type=Path, default=DEFAULT_SOURCE)
     install.add_argument("--timeout", type=int, default=7200)
@@ -947,6 +960,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     for name in ("nvidia", "nvidia_rs", "nvidia_drm", "nvidia_rs_modeset", "nvidia_rs_drm")
                 },
                 "nvidia_drm_inventory": nvidia_drm_inventory(args.pci_root),
+                "prime_userspace": nvidia_prime_userspace_status() if devices else None,
+                "kernel_drm_kms": kernel_drm_config_status(platform.uname().release) if devices else None,
                 "source": source,
                 "runtime_testable": bool(devices),
                 "secondary_gpu_layout": secondary_gpu_layout_status(args.pci_root, allow_nvidia_connected_output=True),
