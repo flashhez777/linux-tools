@@ -225,13 +225,28 @@ class AutoTunePlanTests(unittest.TestCase):
         categories = {item["category"] for item in plan["preserved"]}
         self.assertTrue({"Color / ICC", "Cooling", "GPU memory", "HDR / VRR", "Per-game profiles"}.issubset(categories))
 
-    def test_invalid_profile_and_frequency_ranges_are_rejected(self):
+    def test_invalid_profile_is_rejected_but_invalid_hardware_range_is_skipped(self):
         with self.assertRaises(ValueError):
             autotune.build_plan(xe_snapshot(), profile="maximum-overclock", power_source="ac")
         invalid = xe_snapshot()
         invalid["devices"][0]["frequency_groups"][0]["maximum_cap_mhz"] = 200
-        with self.assertRaises(ValueError):
-            autotune.build_plan(invalid, profile="performance", power_source="ac")
+        plan = autotune.build_plan(invalid, profile="performance", power_source="ac")
+        self.assertFalse(any(action["type"] == "xe-frequency" for action in plan["actions"]))
+        self.assertTrue(any("invalid frequency data" in item["reason"].lower() for item in plan["skipped"]))
+
+    def test_battery_profile_skips_xe_frequency_without_exposed_rpe(self):
+        snapshot = xe_snapshot()
+        snapshot["devices"][0]["frequency_groups"][0]["efficient_mhz"] = None
+        plan = autotune.build_plan(snapshot, profile="battery", power_source="battery")
+        self.assertFalse(any(action["type"] == "xe-frequency" for action in plan["actions"]))
+        self.assertTrue(any("RPe" in item["reason"] for item in plan["skipped"]))
+
+    def test_battery_profile_skips_i915_frequency_without_exposed_rpe(self):
+        snapshot = i915_snapshot()
+        snapshot["devices"][0]["legacy_frequency"]["efficient_mhz"] = None
+        plan = autotune.build_plan(snapshot, profile="battery", power_source="battery")
+        self.assertFalse(any(action["type"] == "i915-frequency" for action in plan["actions"]))
+        self.assertTrue(any("RPe" in item["reason"] for item in plan["skipped"]))
 
 
 class AutoTuneExecutionTests(unittest.TestCase):
