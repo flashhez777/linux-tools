@@ -45,10 +45,13 @@ SYSTEM_INVENTORY_COMMANDS: tuple[tuple[str, tuple[str, ...], int], ...] = (
 
 
 def _redact_inventory_output(value: str, limit: int) -> str:
-    """Remove common device identifiers before displaying an inventory report."""
+    """Remove common device identifiers from normal and escaped diagnostic text."""
+    sensitive_label = (
+        r"\b(?:serial(?: number)?|system uuid|uuid|asset tag|service tag|"
+        r"product serial number|chassis serial number)\s*:\s*"
+    )
     value = re.sub(
-        r"(?im)^(\s*(?:serial(?: number)?|system uuid|uuid|asset tag|service tag|"
-        r"product serial number|chassis serial number)\s*:\s*).*$",
+        rf"(?i)({sensitive_label})(.*?)(?=\\[nr]|[\r\n,}}]|$)",
         r"\1[redacted]",
         value,
     )
