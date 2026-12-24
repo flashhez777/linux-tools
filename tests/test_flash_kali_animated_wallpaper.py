@@ -35,6 +35,11 @@ class AnimatedWallpaperTests(unittest.TestCase):
                       "-t 8 -r 12", "libx264", "no remote video is fetched"):
             self.assertIn(value, self.source)
 
+    def test_controller_uses_fallen_angelcore_wallpaper_and_isolates_new_cache(self):
+        self.assertIn("flash-fallen-angelcore-wallpaper.svg", self.source)
+        self.assertIn("angelcore-v1", self.source)
+        self.assertNotIn("flash-elliot-mr-robot-oled-wallpaper.svg", self.source)
+
     def test_fullscreen_auto_pause_is_enabled_in_the_pinned_backend(self):
         self.assertIn("AUTOPAUSE=1", self.backend)
         self.assertIn("FULLSCREEN", self.backend)
