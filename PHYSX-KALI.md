@@ -138,7 +138,7 @@ Uninstall removes only the FLASH **current** symlink and its generated shell env
 
 - No NVIDIA driver, CUDA driver, kernel module, BIOS/UEFI setting, bootloader, CPU/GPU clock, voltage or thermal limit is changed.
 - No automatic reboot, display-manager restart, driver unload/reload or system upgrade is performed.
-- Only required build packages are installed through APT. The metadata refresh retries contention on `/var/lib/apt/lists/lock` for up to 600 seconds; dependency installation asks APT to wait up to 600 seconds for the dpkg frontend lock. Never remove APT/dpkg lock files manually.
+- The installer first checks whether the required build packages are already installed. When they are, it skips APT completely, avoiding an unnecessary metadata-lock wait. If packages are missing, the metadata refresh retries contention on `/var/lib/apt/lists/lock` for up to 600 seconds and reports the owning process at timeout; dependency installation asks APT to wait up to 600 seconds for the dpkg frontend lock. Never remove APT/dpkg lock files or terminate their owners blindly.
 - Build parallelism is capped using CPU-thread and available-memory information; override with **MAX_JOBS** only when you understand the memory cost.
 - PhysX does not render graphics. Rendering remains the responsibility of the application and its graphics API.
 - Third-party component licenses remain governed by their respective upstream license files.

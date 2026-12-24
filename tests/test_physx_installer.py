@@ -178,6 +178,115 @@ class PhysXInstallerTests(unittest.TestCase):
             self.assertIn("APT_UPDATE_SUCCEEDED", result.stdout)
             self.assertEqual(count_file.read_text(encoding="utf-8").strip(), "2")
 
+    def test_skips_apt_when_all_build_dependencies_are_already_installed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            calls = root / "commands.log"
+
+            dpkg_query = fake_bin / "dpkg-query"
+            dpkg_query.write_text(
+                "\n".join(["#!/bin/sh", "printf 'installed\\n'", ""]),
+                encoding="utf-8",
+            )
+            dpkg_query.chmod(0o755)
+
+            for command in ("sudo", "apt-get"):
+                executable = fake_bin / command
+                executable.write_text(
+                    "\n".join([
+                        "#!/bin/sh",
+                        'printf "%s\\n" "$0 $*" >> "$FLASH_APT_TEST_CALLS"',
+                        "exit 99",
+                        "",
+                    ]),
+                    encoding="utf-8",
+                )
+                executable.chmod(0o755)
+
+            environment = os.environ.copy()
+            environment["PATH"] = f"{fake_bin}{os.pathsep}{environment['PATH']}"
+            environment["FLASH_APT_TEST_CALLS"] = str(calls)
+
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'source "$1" --help >/dev/null; install_dependencies',
+                    "physx-test",
+                    str(SCRIPT),
+                ],
+                capture_output=True,
+                text=True,
+                env=environment,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("already installed; skipping APT", result.stdout)
+            self.assertFalse(calls.exists(), "APT must not be invoked when all dependencies are installed")
+
+    def test_apt_lock_timeout_reports_the_owner_process(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+
+            sudo = fake_bin / "sudo"
+            sudo.write_text(
+                "\n".join([
+                    "#!/bin/sh",
+                    'if [ "${1:-}" = "-v" ]; then exit 0; fi',
+                    'exec "$@"',
+                    "",
+                ]),
+                encoding="utf-8",
+            )
+            sudo.chmod(0o755)
+
+            apt_get = fake_bin / "apt-get"
+            apt_get.write_text(
+                "\n".join([
+                    "#!/bin/sh",
+                    'printf "%s\\n" "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1391754 (apt-get)" "E: Unable to lock directory /var/lib/apt/lists/" >&2',
+                    "exit 100",
+                    "",
+                ]),
+                encoding="utf-8",
+            )
+            apt_get.chmod(0o755)
+
+            fake_ps = fake_bin / "ps"
+            fake_ps.write_text(
+                "\n".join([
+                    "#!/bin/sh",
+                    "printf '%s\\n' '1391754 1 S 10:00 0.0 0.1 apt-get update'",
+                    "",
+                ]),
+                encoding="utf-8",
+            )
+            fake_ps.chmod(0o755)
+
+            environment = os.environ.copy()
+            environment["PATH"] = f"{fake_bin}{os.pathsep}{environment['PATH']}"
+
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'source "$1" --help >/dev/null; apt_update_with_lock_retry 1 1',
+                    "physx-test",
+                    str(SCRIPT),
+                ],
+                capture_output=True,
+                text=True,
+                env=environment,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("APT lists lock remained busy", result.stderr)
+            self.assertIn("1391754 1 S 10:00", result.stderr)
+
     def test_does_not_replace_nvidia_drivers_or_modify_hardware_policy(self):
         for forbidden in (
             "apt-get install -y nvidia-driver",
