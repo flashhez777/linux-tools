@@ -194,7 +194,7 @@ package_candidate() {
     apt-cache policy "$package" 2>/dev/null | awk '/Candidate:/ { if ($2 != "(none)") found=1 } END { exit !found }'
 }
 PACKAGES=(python3-tk wine wine64 winetricks cabextract p7zip-full gamemode mangohud gamescope \
-          steam-installer lutris steam-devices protontricks joystick evtest usbutils bluez \
+          steam-installer lutris steam-devices protontricks umu-launcher joystick evtest usbutils bluez \
           libhidapi-hidraw0 libhidapi-libusb0 libsdl2-2.0-0 libvulkan1 vulkan-tools \
           mesa-vulkan-drivers mesa-utils python3-evdev xdg-utils shared-mime-info \
           libasound2-plugins libpulse0 libfaudio0 libopenal1)
