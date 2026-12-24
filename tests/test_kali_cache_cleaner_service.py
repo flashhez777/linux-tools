@@ -11,6 +11,7 @@ CLI = ROOT / "flash_kali_cache_cleaner_cli.py"
 CORE = ROOT / "flash_kali_cache_cleaner_core.py"
 INSTALLER = ROOT / "flash-kali-cache-cleaner-service.sh"
 SERVICE = ROOT / "systemd/user/flash-kali-cache-cleaner.service"
+STARTUP_SERVICE = ROOT / "systemd/user/flash-kali-cache-cleaner-startup.service"
 TIMER = ROOT / "systemd/user/flash-kali-cache-cleaner.timer"
 README = ROOT / "README.md"
 
@@ -73,6 +74,33 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("$(date +%s)", self.installer)
         self.assertIn("?build=$build_nonce", self.installer)
         self.assertNotIn("build=20261224-storage-sense1", self.installer)
+
+    def test_startup_cleanup_unit_clears_all_allowlisted_non_browser_user_caches(self):
+        self.assertTrue(STARTUP_SERVICE.is_file(), "boot-time cleanup unit is missing")
+        startup = STARTUP_SERVICE.read_text(encoding="utf-8")
+        self.assertIn("# FLASH_KALI_CACHE_CLEANER_STARTUP_SERVICE_V1", startup)
+        self.assertIn("Type=oneshot", startup)
+        self.assertIn("RemainAfterExit=yes", startup)
+        self.assertIn(
+            "/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --disk-cleanup --user-only --yes --quick",
+            startup,
+        )
+        self.assertNotIn("--storage-sense", startup)
+        self.assertNotIn("browser", startup.lower())
+        self.assertNotIn("apt-get", startup)
+        self.assertIn("WantedBy=default.target", startup)
+
+    def test_continuous_monitor_waits_for_startup_cleanup_to_finish(self):
+        self.assertIn("Requires=flash-kali-cache-cleaner-startup.service", self.service)
+        self.assertIn("After=flash-kali-cache-cleaner-startup.service", self.service)
+
+    def test_installer_installs_enables_and_uninstalls_startup_cleanup_unit(self):
+        self.assertIn('readonly STARTUP_SERVICE_NAME="flash-kali-cache-cleaner-startup.service"', self.installer)
+        self.assertIn('fetch "systemd/user/$STARTUP_SERVICE_NAME"', self.installer)
+        self.assertIn('install -m 0644 "$temp_dir/$STARTUP_SERVICE_NAME" "$UNIT_DIR/$STARTUP_SERVICE_NAME"', self.installer)
+        self.assertIn('systemctl --user enable --now "$STARTUP_SERVICE_NAME"', self.installer)
+        self.assertIn('systemctl --user disable --now "$STARTUP_SERVICE_NAME"', self.installer)
+        self.assertIn('"$UNIT_DIR/$STARTUP_SERVICE_NAME"', self.installer)
 
     def test_service_is_a_persistent_continuous_user_service_not_a_timer(self):
         self.assertFalse(TIMER.exists(), "daily timer must be removed from the repository")
