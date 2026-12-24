@@ -41,13 +41,13 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("FLASH_KALI_CACHE_CLEANER_CLI_V1", self.installer)
         self.assertIn("FLASH_KALI_CACHE_CLEANER_CORE_V1", self.installer)
         self.assertIn("python3 -m py_compile", self.installer)
-        self.assertIn('install -m 0755 "$temp_dir/$CLI_MODULE" "$BIN_DIR/$CLEANER_NAME"', self.installer)
-        self.assertIn('install -m 0644 "$temp_dir/$CORE_MODULE" "$BIN_DIR/$CORE_MODULE"', self.installer)
+        self.assertIn('install -m 0644 "$temp_dir/$CLI_MODULE" "$LIB_DIR/$CLI_MODULE"', self.installer)
+        self.assertIn('install -m 0644 "$temp_dir/$CORE_MODULE" "$LIB_DIR/$CORE_MODULE"', self.installer)
         self.assertIn("systemctl --user daemon-reload", self.installer)
         self.assertIn('systemctl --user enable --now "$TIMER_NAME"', self.installer)
 
     def test_systemd_service_runs_python_cli_without_privilege_escalation_or_apt(self):
-        self.assertIn("/usr/bin/python3 %h/.local/bin/flash-kali-cache-cleaner --user-only --yes", self.service)
+        self.assertIn("/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --user-only --yes", self.service)
         self.assertIn("NoNewPrivileges=yes", self.service)
         self.assertNotIn("sudo", self.service)
         self.assertNotIn("apt-get", self.service)
@@ -63,8 +63,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("--uninstall", self.installer)
         self.assertIn('"$UNIT_DIR/$TIMER_NAME"', self.installer)
         self.assertIn('"$UNIT_DIR/$SERVICE_NAME"', self.installer)
-        self.assertIn('"$BIN_DIR/$CLEANER_NAME"', self.installer)
-        self.assertIn('"$BIN_DIR/$CORE_MODULE"', self.installer)
+        self.assertIn('"$LIB_DIR/$CLI_MODULE"', self.installer)
+        self.assertIn('"$LIB_DIR/$CORE_MODULE"', self.installer)
         self.assertNotIn('rm -rf -- "$HOME"', self.installer)
 
     def test_legacy_shell_entrypoint_only_bootstraps_the_python_cli(self):
