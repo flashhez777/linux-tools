@@ -9,6 +9,7 @@ if [[ \${EUID:-$(id -u)} -ne 0 ]]; then
   die "Run as root: curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/uninstall-flash-nvdriver-kali.sh | sudo bash"
 fi
 command -v git >/dev/null 2>&1 || die "git is required."
+command -v sudo >/dev/null 2>&1 || die "sudo is required by the upstream uninstaller."
 command -v update-initramfs >/dev/null 2>&1 || die "update-initramfs is required."
 
 REPO_DIR="\${FLASH_NVD_REPO_DIR:-/opt/flash/linux-tools-nvdriver}"
