@@ -167,6 +167,20 @@ class AnimatedWallpaperIntegrationTests(unittest.TestCase):
         self.assertTrue(any("not installed" in item.lower() for item in messages))
 
 
+class XfceRecoveryTests(unittest.TestCase):
+    def test_clean_xfdesktop_restart_drops_inherited_preload(self):
+        self.assertTrue(callable(getattr(MODULE, "restart_xfce_desktop_clean", None)))
+        with patch.object(MODULE, "detect_desktop", return_value="xfce"), \
+             patch.object(MODULE.shutil, "which", return_value="/usr/bin/xfdesktop"), \
+             patch.object(MODULE, "run") as run_mock, \
+             patch.object(MODULE.subprocess, "Popen") as popen_mock, \
+             patch.dict(MODULE.os.environ, {"LD_PRELOAD": "/tmp/flash-test.so"}):
+            message = MODULE.restart_xfce_desktop_clean()
+        self.assertIn("xfdesktop", message.lower())
+        self.assertEqual(run_mock.call_args.args[0], ["xfdesktop", "--quit"])
+        launch_env = popen_mock.call_args.kwargs["env"]
+        self.assertNotIn("LD_PRELOAD", launch_env)
+
 class DwmAppearanceTests(unittest.TestCase):
     def test_dwm_fragment_uses_flash_oled_palette_and_standard_suckless_symbols(self):
         fragment = MODULE.build_dwm_oled_fragment()
