@@ -24,18 +24,26 @@ class AnimatedWallpaperTests(unittest.TestCase):
 
     def test_controller_is_user_scoped_and_exposes_start_stop_status(self):
         for value in ("Run as your normal desktop user", "start)", "stop)", "status)",
-                      "ANIMATED_WALLPAPER_FILE", "sha256sum", "mpv"):
+                      "WALLPAPER_IMAGE", "rsvg-convert", "generate_wallpaper",
+                      "ffmpeg", "LOWPAPER_PATH", "mpv"):
             self.assertIn(value, self.source)
         self.assertNotIn("sudo ", self.source)
         self.assertNotIn("rm -rf /home", self.source)
 
-    def test_controller_verifies_the_pinned_wallpaper_asset(self):
-        self.assertIn("606e45d3ce636edf0e77e7f6cda95f3d9e20560e4abfa7e07476b3cf57a1a071", self.source)
+    def test_controller_generates_an_eight_second_animated_loop_from_the_4k_svg(self):
+        for value in ("drawgrid=", "drawbox=", "mod(t*120,iw)", "mod(t*67.5,ih)",
+                      "-t 8 -r 12", "libx264", "no remote video is fetched"):
+            self.assertIn(value, self.source)
+
+    def test_fullscreen_auto_pause_is_enabled_in_the_pinned_backend(self):
+        self.assertIn("AUTOPAUSE=1", self.backend)
+        self.assertIn("FULLSCREEN", self.backend)
+        self.assertIn("MAXIMIZED_VERT", self.backend)
 
     def test_vendored_lowpaper_is_pinned_and_mit_licensed(self):
         self.assertTrue(BACKEND.is_file())
         self.assertTrue(LICENSE.is_file())
-        self.assertIn("LOWPAPER_UPSTREAM_COMMIT=b1f780329fa9b9b658df646f6b69a3391d6764fa", self.backend)
+        self.assertIn("Pinned commit: b1f780329fa9b9b658df646f6b69a3391d6764fa", self.backend)
         self.assertIn("MIT License", LICENSE.read_text(encoding="utf-8"))
 
     def test_vendored_backend_does_not_evaluate_config_or_state_as_shell(self):
