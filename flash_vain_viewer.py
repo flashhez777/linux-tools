@@ -830,6 +830,22 @@ def format_memory(snapshot: dict[str, Any]) -> list[str]:
             f"    Configured voltage: {dimm.get('configured_voltage')}",
             f"    Form factor: {dimm.get('form_factor')}",
         ])
+    spd_devices = memory.get("spd_devices", [])
+    if spd_devices:
+        lines.extend(["", f"[Kernel-exposed SPD EEPROM devices: {len(spd_devices)}]"])
+        for item in spd_devices:
+            lines.append(
+                "  {device} | {generation} | {size_bytes} bytes | driver: {driver}".format(
+                    device=item.get("device", "device not identified"),
+                    generation=item.get("generation", "Unknown"),
+                    size_bytes=item.get("size_bytes", 0),
+                    driver=item.get("driver", "not exposed"),
+                )
+            )
+    if memory.get("spd_modules"):
+        lines.extend(["", "[SPD kernel module status]"])
+        for module, status in sorted(memory["spd_modules"].items()):
+            lines.append(f"  {module}: {status}")
     if memory.get("spd_text"):
         lines.extend(["", "[SPD decoder output]", memory["spd_text"]])
     else:
@@ -1097,6 +1113,9 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
         section("CPU SECURITY VULNERABILITY STATUS",
                 [f"{key}: {value}" for key, value in kernel.get("vulnerabilities", {}).items()] or
                 "Kernel vulnerability status interface unavailable.")
+        section("AUTOMATIC TELEMETRY DRIVER STATUS",
+                [f"{name}: {status}" for name, status in sorted(kernel.get("telemetry_modules", {}).items())] or
+                "No additional telemetry module status was returned.")
         section("EDAC / MEMORY CONTROLLER", format_memory(snapshot)[-30:])
     elif page == "MSR":
         msr = snapshot.get("msr", {})
@@ -1130,6 +1149,8 @@ if tk is not None:
             self.snapshot: dict[str, Any] = {}
             self.current_page = "Overview"
             self.busy = False
+            self._auto_privileged_scan_pending = True
+            self._automatic_privileged_probe_active = False
             self.status_var = tk.StringVar(value="INITIALIZING")
             self._build_ui()
             self.start_scan()
@@ -1309,9 +1330,17 @@ if tk is not None:
 
         def _finish_worker(self, result: Any, error: str | None) -> None:
             self.busy = False
+            automatic_probe = self._automatic_privileged_probe_active
             if error:
-                self.set_status("Probe failed: " + error, RED)
-                messagebox.showerror(APP_NAME, error)
+                if automatic_probe:
+                    self._automatic_privileged_probe_active = False
+                    self.set_status(
+                        "Basic inventory ready; automatic privileged probe unavailable: " + error,
+                        AMBER,
+                    )
+                else:
+                    self.set_status("Probe failed: " + error, RED)
+                    messagebox.showerror(APP_NAME, error)
                 return
             if result is not None:
                 if not self.snapshot or result.get("_replace_snapshot"):
@@ -1319,24 +1348,50 @@ if tk is not None:
                     self.snapshot = result
                 else:
                     self.snapshot.update(result)
+                if automatic_probe:
+                    self._automatic_privileged_probe_active = False
                 self.set_status("Hardware snapshot updated", GREEN)
                 self.render()
+                if self._auto_privileged_scan_pending:
+                    self._auto_privileged_scan_pending = False
+                    self.after(350, self._start_automatic_privileged_probe)
 
-        def deep_probe(self) -> None:
-            if not messagebox.askyesno(
+        def _start_automatic_privileged_probe(self) -> None:
+            if not self.busy and self._auto_privileged_scan_pending is False:
+                self.deep_probe(automatic=True)
+
+        def deep_probe(self, automatic: bool = False) -> None:
+            if not automatic and not messagebox.askyesno(
                 APP_NAME,
-                "Request administrator approval for a read-only SMBIOS, sanitized full hardware inventory and allow-listed MSR probe?\n\n"
-                "The helper does not write MSRs, PCI configuration, ports, ACPI tables or memory. "
-                "Polkit will ask for authentication. Continue?",
+                "Request administrator approval for a read-only SMBIOS, sanitized full hardware inventory, automatic SPD scan and allow-listed MSR probe?\n\n"
+                "The helper loads only available standard SPD/MSR kernel drivers and reads kernel-exposed data. "
+                "It does not write SPD, MSRs, PCI configuration, ports, ACPI tables or memory. Continue?",
             ):
                 return
 
             def work() -> dict[str, Any]:
-                data = run_privileged_action("inventory", timeout=50)
+                data = run_privileged_action("inventory", timeout=75)
                 if data.get("error"):
                     raise RuntimeError(data["error"])
                 dmi = redact_sensitive_dmi(data.get("dmidecode", ""))
                 records = parse_dmi_sections(dmi)
+                spd_data = data.get("spd", {}) if isinstance(data.get("spd"), dict) else {}
+                memory = dict(self.snapshot.get("memory", {}))
+                memory.update({
+                    "dmi_dimms": extract_dimm_records(dmi),
+                    "spd_text": spd_data.get("spd", ""),
+                    "spd_error": spd_data.get("spd_error", "SPD scan did not return a status."),
+                    "spd_devices": spd_data.get("spd_devices", []),
+                    "spd_modules": spd_data.get("spd_modules", {}),
+                })
+                memory["generation"] = infer_memory_generation(
+                    memory["dmi_dimms"], memory["spd_text"]
+                )
+                kernel = dict(self.snapshot.get("kernel", {}))
+                kernel["telemetry_modules"] = {
+                    **spd_data.get("spd_modules", {}),
+                    **data.get("msr_module_status", {}),
+                }
                 return {
                     "platform": {
                         **self.snapshot.get("platform", {}),
@@ -1346,18 +1401,17 @@ if tk is not None:
                         "lshw_tree": data.get("lshw_tree", {}),
                         "lshw_error": data.get("lshw_error", ""),
                     },
-                    "memory": {
-                        **self.snapshot.get("memory", {}),
-                        "dmi_dimms": extract_dimm_records(dmi),
-                        "generation": infer_memory_generation(
-                            extract_dimm_records(dmi),
-                            self.snapshot.get("memory", {}).get("spd_text", ""),
-                        ),
-                    },
+                    "memory": memory,
+                    "kernel": kernel,
                     "msr": data.get("msr", {}),
                 }
 
-            self._start_worker("Waiting for administrator approval…", work)
+            self._automatic_privileged_probe_active = automatic
+            status = (
+                "Automatically probing SPD, MSR and full hardware inventory…"
+                if automatic else "Waiting for administrator approval…"
+            )
+            self._start_worker(status, work)
 
         def read_spd(self) -> None:
             if not messagebox.askyesno(
@@ -1375,6 +1429,8 @@ if tk is not None:
                 memory = dict(self.snapshot.get("memory", {}))
                 memory["spd_text"] = data.get("spd", "")
                 memory["spd_error"] = data.get("spd_error", "")
+                memory["spd_devices"] = data.get("spd_devices", [])
+                memory["spd_modules"] = data.get("spd_modules", {})
                 dmi_dimms = memory.get("dmi_dimms", [])
                 memory["generation"] = infer_memory_generation(dmi_dimms, memory["spd_text"])
                 return {"memory": memory}
