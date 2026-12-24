@@ -314,6 +314,7 @@ class QoSService:
         self.hysteresis = ModeHysteresis()
         self.mode = self.hysteresis.current_mode
         self.interface: str | None = None
+        self.observed_interface: str | None = None
         self.egress_owned = False
         self.egress_kind: str | None = None
         self.baseline_qdisc: str | None = None
@@ -566,11 +567,12 @@ class QoSService:
         print("[FLASH][QOS] Offline autonomous scheduler starting.", flush=True)
         while self.running:
             interface = self._detect_interface()
-            if interface != self.interface:
+            if interface != self.observed_interface:
                 if self.interface:
                     self._restore_download(self.interface)
                     self._restore_egress(self.interface)
                 self.interface = None
+                self.observed_interface = interface
                 self.egress_owned = False
                 self.download_owned = False
                 self.last_counters = None
