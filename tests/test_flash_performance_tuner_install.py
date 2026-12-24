@@ -215,6 +215,12 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertLess(stop_runtime, remove_runtime)
 
 
+    def test_installer_exposes_windows11_qos_roles_and_helpful_commands(self):
+        self.assertIn('flash-performance-tuner windows11 status', self.source)
+        self.assertIn('flash-performance-tuner windows11 plan --role game', self.source)
+        self.assertIn('flash-performance-tuner windows11 run --role game -- steam', self.source)
+        self.assertIn('flash-performance-tuner windows11 run --role multimedia -- ardour', self.source)
+
     def test_installer_integrates_cpu_engine_and_exposes_one_command_tree(self):
         self.assertIn('"$REPO/flash-kali-cpu-engine/flash_cpu_engine.py"', self.source)
         self.assertIn('FLASH_CPU_ENGINE_V1', self.source)
