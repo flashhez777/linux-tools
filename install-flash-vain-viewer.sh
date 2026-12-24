@@ -31,6 +31,30 @@ apt-get install -y --no-install-recommends \
 
 command -v pkexec >/dev/null 2>&1 || die "The pkexec executable is still missing after installing polkitd and pkexec. Check APT sources and package configuration."
 
+# Configure the standard in-tree Linux MSR module for automatic boot loading
+# on x86. This is read-only telemetry for this application; no generic I/O-port,
+# PCI-write or physical-memory interface is installed.
+ARCH="$(uname -m)"
+if [[ "$ARCH" == "x86_64" || "$ARCH" =~ ^i[3-6]86$ ]]; then
+  MODULES_LOAD_FILE="/etc/modules-load.d/flash-vain-viewer.conf"
+  if [[ -d /sys/module/msr ]] || { command -v modprobe >/dev/null 2>&1 && modprobe -n -q msr; }; then
+    install -d -m 0755 /etc/modules-load.d
+    printf '%s\\n' 'msr' > "$MODULES_LOAD_FILE"
+    chmod 0644 "$MODULES_LOAD_FILE"
+    if command -v modprobe >/dev/null 2>&1 && modprobe msr; then
+      log "The in-tree MSR module is loaded and configured for automatic loading at boot."
+    elif [[ -d /sys/module/msr ]]; then
+      log "The in-tree MSR module is already built into or loaded by the kernel."
+    else
+      warn "The MSR module is configured for boot loading, but could not be loaded now. The viewer will continue without MSR telemetry."
+    fi
+  else
+    warn "This kernel does not expose an MSR module for the running kernel; boot autoload was not configured."
+  fi
+else
+  log "Non-x86 architecture detected; x86 MSR autoload is not applicable."
+fi
+
 for package in numactl edac-utils lshw hwloc cpuid; do
   if ! dpkg-query -W "$package" >/dev/null 2>&1; then
     if ! apt-get install -y --no-install-recommends "$package"; then
