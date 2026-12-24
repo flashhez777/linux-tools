@@ -239,7 +239,7 @@ class IntelControlCenterTests(unittest.TestCase):
                       "NVIDIA board power limit", "write-nvidia-power-limit",
                       "AMD DPM performance level", "write-amd-performance-level",
                       "AMD board power cap", "write-amd-power-cap",
-                      "Intel Xe GT frequency", "capability-gated"):
+                      "Intel Xe GT frequency", "capability-gated", "self._build_frequency_control(card, kernel_device, group)") :
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
         kernel_backend_source = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
         self.assertIn("def apply_nvidia_power_limit", kernel_backend_source)
