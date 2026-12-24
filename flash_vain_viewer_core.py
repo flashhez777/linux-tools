@@ -15,6 +15,53 @@ SENSITIVE_DMI_KEYS = {
 }
 
 
+def identify_cpu_platform(cpu_info: dict[str, Any]) -> dict[str, str]:
+    """Identify only Intel platform IDs present in public Linux CPU-model tables.
+
+    Core counts, SMT state, LP-E availability and CPU placement are deliberately
+    obtained from live kernel topology, not inferred from a marketing name.
+    """
+    vendor_id = str(cpu_info.get("vendor_id", ""))
+    family_text = str(cpu_info.get("family", ""))
+    model_text = str(cpu_info.get("model", ""))
+    if vendor_id != "GenuineIntel":
+        return {
+            "platform": "Not identified",
+            "p_core_design": "Not exposed",
+            "e_core_design": "Not exposed",
+            "topology_source": "live Linux kernel sysfs",
+        }
+    try:
+        family = int(family_text, 0)
+        model = int(model_text, 0)
+    except ValueError:
+        return {
+            "platform": "Not identified",
+            "p_core_design": "Not exposed",
+            "e_core_design": "Not exposed",
+            "topology_source": "live Linux kernel sysfs",
+        }
+
+    known = {
+        (18, 0x01): "Nova Lake-S",
+        (18, 0x03): "Nova Lake-L",
+    }
+    platform = known.get((family, model), "Not identified")
+    if platform.startswith("Nova Lake"):
+        return {
+            "platform": platform,
+            "p_core_design": "Coyote Cove",
+            "e_core_design": "Arctic Wolf",
+            "topology_source": "live Linux kernel sysfs; core counts and LP-E groups are not hard-coded",
+        }
+    return {
+        "platform": platform,
+        "p_core_design": "Not exposed",
+        "e_core_design": "Not exposed",
+        "topology_source": "live Linux kernel sysfs",
+    }
+
+
 def parse_cpuinfo(text: str) -> dict[str, Any]:
     """Parse the first /proc/cpuinfo processor record without assuming Intel."""
     record: dict[str, str] = {}
