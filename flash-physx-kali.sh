@@ -266,7 +266,8 @@ package_available() {
 }
 
 install_dependencies() {
-    local required=(build-essential cmake clang git curl python3 ca-certificates)
+    local required=(build-essential cmake git curl python3 ca-certificates)
+    [[ "$(uname -m)" == "x86_64" ]] && required+=(clang)
     local missing=() package
 
     log "Refreshing APT metadata; no system upgrade will be run..."
@@ -280,7 +281,7 @@ install_dependencies() {
 
     log "Installing PhysX build dependencies..."
     log "APT will wait up to $APT_LOCK_TIMEOUT seconds for dpkg. Never delete dpkg lock files."
-    if ! sudo DEBIAN_FRONTEND=noninteractive apt-get \
+    if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get \
         -o "DPkg::Lock::Timeout=$APT_LOCK_TIMEOUT" install -y --no-install-recommends "${missing[@]}"; then
         fail "APT dependency installation failed. Let any active package manager finish, then rerun."
     fi
