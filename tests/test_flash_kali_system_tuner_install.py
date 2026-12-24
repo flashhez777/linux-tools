@@ -29,6 +29,17 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn("Automatic desktop tuning completed", self.source)
 
 
+    def test_installs_and_applies_full_oled_appearance_engine(self):
+        self.assertIn('fetch_file "flash-oled-dark-mode-kali.sh"', self.source)
+        self.assertIn("FLASH_OLED_DARK_MODE_KALI_V1", self.source)
+        self.assertIn('bash -n "$TMP_DIR/flash-oled-dark-mode-kali.sh"', self.source)
+        self.assertIn('"$APP_DIR/flash-oled-dark-mode-kali.sh" install --desktop auto', self.source)
+        self.assertIn("OLED appearance profile", self.source)
+
+    def test_uninstaller_removes_oled_appearance_engine(self):
+        self.assertIn('"$OLED_THEME_COMMAND_PATH"', self.source)
+        self.assertIn('"$APP_DIR/flash-oled-dark-mode-kali.sh"', self.source)
+
     def test_official_repository_branch_override_is_validated(self):
         self.assertIn('RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
         self.assertIn("validate_raw_base", self.source)
