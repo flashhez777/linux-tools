@@ -33,9 +33,10 @@ jobs:
           bash -n flash-nvidia-driver.sh
           bash -n flash-nvidia-offload
           bash -n install-flash-nvdriver-kali.sh
+          bash -n install-flash-hybrid-gpu.sh
           bash -n uninstall-flash-nvdriver-kali.sh
           bash -n install-flash-igpu-control-panel.sh
-          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_nvdriver_manager.py flash_nvidia_display.py
+          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
           bash -n flash-oled-dark-mode-kali.sh
           bash -n flash-oled-dark-mode-android.sh
@@ -65,6 +66,8 @@ jobs:
           bash -n flash-nethunter-adb-direct.sh
       - name: Run NVIDIA secondary dGPU installer contract tests
         run: python3 -m unittest discover -s tests -p test_flash_nvdriver_manager.py -v
+      - name: Run FLASH hybrid GPU virtualization tests
+        run: python3 -m unittest discover -s tests -p test_flash_hybrid_gpu.py -v
       - name: Run OLED desktop regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode.py -v
       - name: Run OLED performance profile regression tests
