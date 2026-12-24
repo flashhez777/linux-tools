@@ -1094,7 +1094,7 @@ class ControlCenter(tk.Tk):
             elif custom_mode is not None:
                 messagebox.showinfo(
                     "Custom display resolution kept",
-                    "The custom modeline is active for this X11 session. It is not saved to login restoration because the X server removes dynamically created modes when the session ends.",
+                    "The custom mode was not saved to login restoration. Custom modelines are temporary for this X11 session because the X server removes dynamically created modes when the session ends.",
                 )
             self.refresh_outputs()
 
