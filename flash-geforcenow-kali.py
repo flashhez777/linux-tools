@@ -309,6 +309,22 @@ def controller_bridge_install_command(uninstall: bool = False) -> str:
     )
 
 
+def controller_bridge_startup_message() -> str:
+    """Report the actual bridge state; retain the requested install hint when inactive."""
+    systemctl = shutil.which("systemctl")
+    if systemctl:
+        try:
+            status = run_command(
+                [systemctl, "is-active", "flash-geforce-now-controller-bridge.service"],
+                timeout=5,
+            )
+            if status.returncode == 0 and status.stdout.strip() == "active":
+                return "[FLASH][INFO] Controller compatibility bridge is installed and active."
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return CONTROLLER_BRIDGE_INFO
+
+
 def run_qos_installer(uninstall: bool = False) -> str:
     """Download a marker-checked FLASH QoS script, then request privileged execution."""
     pkexec = shutil.which("pkexec")
@@ -793,7 +809,7 @@ class FlashApp:
         self._build_ui()
         self.root.after(120, self._drain_events)
         self._write("FLASH GeForce NOW for Kali Linux loaded.")
-        self._write(CONTROLLER_BRIDGE_INFO)
+        self._write(controller_bridge_startup_message())
         self._write("Native client: " + ("installed" if flatpak_installed() else "not installed"))
         for line in hardware_summary():
             self._write(line)
