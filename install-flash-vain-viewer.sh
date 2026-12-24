@@ -26,7 +26,7 @@ apt-get update -y
 # obsolete transitional package name.
 log "Installing GUI, SMBIOS, PCI, sensor, SPD, optional MSR and PolicyKit dependencies."
 apt-get install -y --no-install-recommends \
-  python3 python3-tk curl dmidecode pciutils usbutils ethtool \
+  python3 python3-tk curl dmidecode pciutils usbutils ethtool lshw \
   lm-sensors i2c-tools msr-tools polkitd pkexec
 
 command -v pkexec >/dev/null 2>&1 || die "The pkexec executable is still missing after installing polkitd and pkexec. Check APT sources and package configuration."
@@ -55,7 +55,7 @@ else
   log "Non-x86 architecture detected; x86 MSR autoload is not applicable."
 fi
 
-for package in numactl edac-utils lshw hwloc cpuid; do
+for package in numactl edac-utils hwloc cpuid; do
   if ! dpkg-query -W "$package" >/dev/null 2>&1; then
     if ! apt-get install -y --no-install-recommends "$package"; then
       warn "Optional package $package could not be installed; its data will be unavailable."
@@ -159,6 +159,6 @@ printf '\n'
 printf 'Launch from the application menu or run:\n'
 printf '  flash-vain-viewer\n\n'
 printf 'Desktop shortcut: FLASH VAIN Viewer.desktop (for the invoking user)\n\n'
-printf 'Optional probes request administrator authentication only when selected.\n'
-printf 'The msr module is not loaded automatically and no hardware settings are changed.\n'
+printf 'The main GUI runs unprivileged; fixed hardware probes request administrator authentication only when needed.\n'
+printf 'The standard in-tree msr module is configured for automatic x86 boot loading when available.\n'
 printf 'The application does not configure startup services or persistent kernel parameters.\n'
