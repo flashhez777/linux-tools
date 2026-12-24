@@ -218,5 +218,184 @@ class DwmSessionServiceTests(unittest.TestCase):
 
 
 
+
+class NativeHardwareDiscoveryTests(unittest.TestCase):
+    def write(self, root, relative, value):
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(value, encoding="utf-8")
+        return target
+
+    def test_parse_bracketed_sysfs_policy(self):
+        current, available = MODULE.parse_bracketed_choice(
+            "[default] performance powersave powersupersave"
+        )
+        self.assertEqual(current, "default")
+        self.assertEqual(available, ["default", "performance", "powersave", "powersupersave"])
+
+    def test_detects_hid_usb_peripheral_but_excludes_hub_and_storage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.write(root, "bus/usb/devices/1-2/power/control", "auto\n")
+            self.write(root, "bus/usb/devices/1-2/bDeviceClass", "00\n")
+            self.write(root, "bus/usb/devices/1-2/manufacturer", "Example\n")
+            self.write(root, "bus/usb/devices/1-2/product", "Gaming Keyboard\n")
+            self.write(root, "bus/usb/devices/1-2:1.0/bInterfaceClass", "03\n")
+            self.write(root, "bus/usb/devices/1-3/power/control", "auto\n")
+            self.write(root, "bus/usb/devices/1-3/bDeviceClass", "08\n")
+            self.write(root, "bus/usb/devices/1-4/power/control", "auto\n")
+            self.write(root, "bus/usb/devices/1-4/bDeviceClass", "09\n")
+            found = MODULE.discover_usb_low_latency_devices(root)
+        self.assertEqual([item["name"] for item in found], ["1-2"])
+        self.assertIn("HID", found[0]["roles"])
+        self.assertEqual(found[0]["current"], "auto")
+
+    def test_discovers_bound_gpu_network_audio_and_usb_controller_runtime_pm(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cases = {
+                "0000:01:00.0": "0x030000",
+                "0000:02:00.0": "0x020000",
+                "0000:03:00.0": "0x040300",
+                "0000:04:00.0": "0x0c0300",
+                "0000:05:00.0": "0x060000",
+            }
+            for address, class_code in cases.items():
+                self.write(root, f"bus/pci/devices/{address}/class", class_code)
+                self.write(root, f"bus/pci/devices/{address}/vendor", "0x1234")
+                self.write(root, f"bus/pci/devices/{address}/device", "0xabcd")
+                self.write(root, f"bus/pci/devices/{address}/power/control", "auto")
+                driver_dir = root / "drivers" / "test-driver"
+                driver_dir.mkdir(parents=True, exist_ok=True)
+                (root / f"bus/pci/devices/{address}/driver").symlink_to(driver_dir)
+            found = MODULE.discover_pci_runtime_pm_devices(root)
+        self.assertEqual(len(found), 4)
+        self.assertEqual({item["role"] for item in found}, {"GPU", "network", "audio", "USB-controller"})
+
+    def test_builds_gaming_plan_only_for_kernel_exposed_low_latency_controls(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.write(root, "module/pcie_aspm/parameters/policy", "[default] performance powersave\n")
+            self.write(root, "bus/usb/devices/1-2/power/control", "auto\n")
+            self.write(root, "bus/usb/devices/1-2/bDeviceClass", "03\n")
+            self.write(root, "bus/pci/devices/0000:01:00.0/class", "0x030000")
+            self.write(root, "bus/pci/devices/0000:01:00.0/power/control", "auto\n")
+            (root / "bus/pci/devices/0000:01:00.0/driver").symlink_to(root / "drivers/nvidia")
+            (root / "drivers/nvidia").mkdir(parents=True, exist_ok=True)
+            self.write(root, "class/scsi_host/host0/link_power_management_policy", "med_power_with_dipm\n")
+            self.write(root, "class/scsi_host/host0/available_link_power_management_policy", "min_power medium_power med_power_with_dipm max_performance\n")
+            with patch.object(MODULE, "discover_network_eee", return_value=[]), \
+                 patch.object(MODULE, "active_external_power_managers", return_value=[]):
+                plan = MODULE.build_kali_hardware_plan("gaming", root)
+        keys = {item["key"] for item in plan["targets"]}
+        self.assertEqual(keys, {"pcie-aspm", "usb:1-2", "pci:0000:01:00.0", "sata:host0"})
+        self.assertTrue(plan["can_apply"])
+        self.assertTrue(plan["read_only"])
+
+    def test_apply_and_restore_are_root_owned_and_conflict_aware(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "sys"
+            root.mkdir()
+            state = Path(temporary) / "state.json"
+            self.write(root, "module/pcie_aspm/parameters/policy", "[default] performance powersave\n")
+            self.write(root, "bus/usb/devices/1-2/power/control", "auto\n")
+            self.write(root, "bus/usb/devices/1-2/bDeviceClass", "03\n")
+            with patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE, "active_external_power_managers", return_value=[]), \
+                 patch.object(MODULE, "discover_network_eee", return_value=[]):
+                result = MODULE.apply_kali_hardware_profile("gaming", root, state)
+            self.assertEqual(set(result["applied"]), {"pcie-aspm", "usb:1-2"})
+            usb = root / "bus/usb/devices/1-2/power/control"
+            self.assertEqual(usb.read_text().strip(), "on")
+            with patch.object(MODULE.os, "geteuid", return_value=0):
+                restored = MODULE.restore_kali_hardware_profile(root, state)
+            self.assertEqual(set(restored["restored"]), {"pcie-aspm", "usb:1-2"})
+            self.assertEqual(usb.read_text().strip(), "auto")
+            self.assertFalse(state.exists())
+
+    def test_hardware_restore_preserves_external_device_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "sys"
+            root.mkdir()
+            state = Path(temporary) / "state.json"
+            control = self.write(root, "bus/usb/devices/1-2/power/control", "manual\n")
+            state.write_text(
+                MODULE.json.dumps({
+                    "controls": {
+                        "usb:1-2": {
+                            "kind": "sysfs",
+                            "path": str(control),
+                            "original": "auto",
+                            "applied": "on",
+                            "device": "Keyboard",
+                        }
+                    }
+                }),
+                encoding="utf-8",
+            )
+            with patch.object(MODULE.os, "geteuid", return_value=0):
+                result = MODULE.restore_kali_hardware_profile(root, state)
+            self.assertEqual(len(result["conflicts"]), 1)
+            self.assertEqual(control.read_text().strip(), "manual")
+            self.assertTrue(state.exists())
+
+    def test_apply_refuses_to_compete_with_tlp_or_power_profiles_daemon(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE, "active_external_power_managers", return_value=["tlp.service"]):
+                result = MODULE.apply_kali_hardware_profile("gaming", root, Path(temporary) / "state.json")
+        self.assertIn("External power manager", result["error"])
+        self.assertFalse((Path(temporary) / "state.json").exists())
+
+
+class GameThreadAnalysisTests(unittest.TestCase):
+    def write(self, path, value):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value, encoding="utf-8")
+        return path
+
+    def test_classifies_thread_roles_with_confidence_and_no_mutation(self):
+        self.assertEqual(MODULE.classify_game_thread(200, 200, "RenderThread")["role"], "render")
+        self.assertEqual(MODULE.classify_game_thread(201, 200, "AudioMixer")["role"], "audio")
+        self.assertEqual(MODULE.classify_game_thread(202, 200, "NetworkWorker")["role"], "network")
+        unknown = MODULE.classify_game_thread(203, 200, "TID203")
+        self.assertEqual(unknown["role"], "unknown")
+        self.assertEqual(unknown["recommendation"], "no automatic affinity change")
+
+    def test_analyzes_owned_process_threads_read_only(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            process = root / "200"
+            self.write(process / "status", "Name:\tgame\nUid:\t1000\t1000\t1000\t1000\n")
+            self.write(process / "cmdline", "/usr/bin/game")
+            for tid, name in ((200, "MainThread"), (201, "RenderThread"), (202, "AudioMixer")):
+                task = process / "task" / str(tid)
+                self.write(task / "comm", name)
+                self.write(task / "stat", f"{tid} ({name}) " + " ".join(["S"] + ["0"] * 36))
+                self.write(task / "wchan", "0")
+                self.write(task / "schedstat", "1000 2000 3")
+            with patch.object(MODULE.os, "geteuid", return_value=1000), \
+                 patch.object(MODULE.os, "getuid", return_value=1000):
+                result = MODULE.analyze_game_threads(200, root)
+        self.assertEqual(result["thread_count"], 3)
+        self.assertTrue(result["read_only"])
+        self.assertTrue(result["heuristic_only"])
+        self.assertEqual({item["role"] for item in result["threads"]}, {"main", "render", "audio"})
+        self.assertEqual(result["threads"][0]["schedstat"]["runtime_ns"], 1000)
+
+    def test_thread_analysis_rejects_foreign_process(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            process = Path(temporary) / "200"
+            self.write(process / "status", "Uid:\t2000\t2000\t2000\t2000\n")
+            (process / "task").mkdir()
+            with patch.object(MODULE.os, "geteuid", return_value=1000), \
+                 patch.object(MODULE.os, "getuid", return_value=1000):
+                with self.assertRaises(PermissionError):
+                    MODULE.analyze_game_threads(200, Path(temporary))
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
