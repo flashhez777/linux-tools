@@ -57,6 +57,28 @@ To exercise FLASH's secondary-GPU topology checks on a machine that has no NVIDI
 
 The simulator creates a temporary fixture containing an Intel boot-VGA adapter and a synthetic NVIDIA PCI function, runs the topology checks against that fixture, prints an explicitly marked report, and deletes the fixture when it exits. It does **not** create or spoof a PCI device in the running kernel, write to `/sys`, load a driver, install packages, change boot policy, or enable GPU runtime testing. Its output always sets `installation_allowed=false` and `runtime_testable=false`. The real installer continues to inspect the host's actual `/sys/bus/pci/devices` and refuses to proceed without a physical NVIDIA PCI function. A simulator result is not evidence that an NVIDIA GPU exists.
 
+### Kernel-backed virtual display test (VKMS)
+
+When no NVIDIA device is present, FLASH can start Linux's existing **VKMS** kernel driver for a real kernel-managed virtual DRM/KMS device:
+
+```bash
+# Inspect whether the current kernel exposes VKMS
+./flash-nvidia-driver.sh virtual-kms status
+
+# Load the in-kernel VKMS module (root required)
+sudo ./flash-nvidia-driver.sh virtual-kms start
+
+# Enumerate VKMS connectors using libdrm's read-only modetest utility
+./flash-nvidia-driver.sh virtual-kms test
+
+# Stop VKMS only after FLASH verifies its DRM nodes are not open
+sudo ./flash-nvidia-driver.sh virtual-kms stop
+```
+
+VKMS appears as a DRM card under `/sys/class/drm` and is a software-only display/KMS implementation. It can exercise the kernel DRM/KMS interface and virtual connector discovery, but it is **not a PCI GPU** and does not provide NVIDIA CUDA, NVENC, VRAM, hardware 3D execution, the `nvidia_rs` driver, or NVIDIA PRIME render offload. It does not create entries under `/sys/bus/pci/devices`, install packages, change initramfs, or create persistent boot policy. FLASH loads the distribution's existing `vkms` module only; if the current kernel was not built with `CONFIG_DRM_VKMS`, the command reports that requirement instead of downloading or compiling an unreviewed module. The stop action checks that each VKMS DRM node is unused and refuses to unload if usage cannot be established.
+
+For a paravirtualized 3D device inside a virtual machine, QEMU's `virtio-gpu` is a separate option; it exposes a VirtIO GPU, not an NVIDIA PCI device. See the [Linux VKMS documentation](https://docs.kernel.org/gpu/vkms.html) and [QEMU VirtIO GPU documentation](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html).
+
 ### One-command Kali secondary-dGPU installation
 
 The default profile is **PRIME + native NVIDIA DRM/KMS**, with Intel/AMD kept as the primary display adapter:
