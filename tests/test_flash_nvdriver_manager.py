@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import flash_nvdriver_manager as manager
+import flash_nvidia_display as nvidia_display
 
 
 class NvidiaPciDiscoveryTests(unittest.TestCase):
@@ -222,6 +223,44 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
         self.assertTrue(manager._module_alias_matches_device([three_d_alias], "0x2684", "0x030200"))
         self.assertFalse(manager._module_alias_matches_device([vga_alias], "0x1234", "0x030000"))
         self.assertFalse(manager._module_alias_matches_device([vga_alias], "0x2684", "0x030200"))
+
+
+class NvidiaDisplayRoutingTests(unittest.TestCase):
+    def test_parses_xrandr_provider_capabilities(self):
+        providers = nvidia_display.parse_xrandr_providers(
+            "Providers: number : 2\n"
+            "Provider 0: id: 0x48 cap: 0xf crtcs: 3 outputs: 6 associated providers: 1 name:modesetting\n"
+            "Provider 1: id: 0x257 cap: 0x2 crtcs: 4 outputs: 5 associated providers: 1 name:NVIDIA-G0\n"
+        )
+        self.assertEqual(len(providers), 2)
+        self.assertTrue(providers[0]["source_output"])
+        self.assertTrue(providers[1]["sink_output"])
+        self.assertEqual(providers[1]["name"], "NVIDIA-G0")
+
+    def test_selects_nvidia_output_sink_and_modesetting_output_source(self):
+        nvidia, source, error = nvidia_display.choose_reverse_prime_providers([
+            {"name": "modesetting", "source_output": True, "sink_output": True},
+            {"name": "NVIDIA-G0", "source_output": False, "sink_output": True},
+        ])
+        self.assertIsNone(error)
+        self.assertEqual(nvidia, "NVIDIA-G0")
+        self.assertEqual(source, "modesetting")
+
+    def test_refuses_ambiguous_or_missing_randr_providers(self):
+        nvidia, source, error = nvidia_display.choose_reverse_prime_providers([
+            {"name": "modesetting", "source_output": True},
+            {"name": "NVIDIA-G0", "sink_output": True},
+            {"name": "NVIDIA-G1", "sink_output": True},
+        ])
+        self.assertIsNone(nvidia)
+        self.assertIsNone(source)
+        self.assertIn("exactly one NVIDIA", error)
+
+    def test_manager_installs_owned_helpers_for_prime_mode(self):
+        manager_source = (ROOT / "flash_nvdriver_manager.py").read_text(encoding="utf-8")
+        self.assertIn("flash-nvidia-offload", manager_source)
+        self.assertIn("flash-nvidia-display", manager_source)
+        self.assertIn("flash_nvidia_display.py", manager_source)
 
 
 class NvdriverSourceContractTests(unittest.TestCase):
