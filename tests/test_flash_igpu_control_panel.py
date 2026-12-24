@@ -63,6 +63,20 @@ class FlashIGPUControlPanelTests(unittest.TestCase):
         result = subprocess.run(["bash", "-n", str(INSTALLER)], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_vendor_specific_firmware_and_tools_are_hardware_gated(self):
+        for token in (
+            "install_optional_intel_graphics()",
+            "install_optional_amd_firmware()",
+            '"0x8086"',
+            '"0x1002"',
+            "firmware-intel-graphics",
+            "firmware-amd-graphics",
+        ):
+            self.assertIn(token, self.launcher)
+        required = self.launcher.split("local -a required_packages=(", 1)[1].split("\\n  )", 1)[0]
+        for package in ("firmware-intel-graphics", "intel-gpu-tools", "intel-media-va-driver", "i965-va-driver"):
+            self.assertNotIn(package, required)
+
     def test_project_readme_documents_iGPU_mode_and_shortcut(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("FLASH NVIDIA Control Panel (iGPU Edition)", readme)
