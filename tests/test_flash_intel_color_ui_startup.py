@@ -42,7 +42,7 @@ class IntelControlCenterStartupTests(unittest.TestCase):
 
     def test_fetch_redirects_are_https_only(self):
         fetcher = self.launcher.split("fetch_file() {", 1)[1].split(
-            "\\ninstall_ui() {", 1
+            "\ninstall_ui() {", 1
         )[0]
         self.assertIn("--proto-redir '=https'", fetcher)
 
