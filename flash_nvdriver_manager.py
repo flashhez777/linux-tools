@@ -313,18 +313,17 @@ def install_secondary_driver(
             return 2
 
     had_nouveau = any(item["driver"] == "nouveau" for item in layout["nvidia_devices"])
+    if args.dry_run:
+        print("[FLASH][DRY-RUN] Hardware, kernel headers, Secure Boot and existing-install checks passed.")
+        print("[FLASH][DRY-RUN] Would build the pinned upstream module, install it, blacklist stock NVIDIA/nouveau, and enable nvidia_rs at boot with DRM/KMS disabled.")
+        print("[FLASH][DRY-RUN] No driver module, boot policy, initramfs or GPU binding was changed.")
+        return 0
+
     if had_nouveau:
         unload = subprocess.run(["modprobe", "-r", "nouveau"], check=False, timeout=60)
         if unload.returncode != 0:
             print("[FLASH][ERROR] nouveau could not be unloaded safely from the secondary GPU. Close GPU users and retry.", file=sys.stderr)
             return unload.returncode or 1
-
-    if args.dry_run:
-        print("[FLASH][DRY-RUN] Hardware, kernel headers, Secure Boot and existing-install checks passed.")
-        print("[FLASH][DRY-RUN] Would build the pinned upstream module, install it, blacklist stock NVIDIA/nouveau, and enable nvidia_rs at boot with DRM/KMS disabled.")
-        if had_nouveau:
-            print("[FLASH][DRY-RUN] nouveau was unloaded for preflight; run 'sudo modprobe nouveau' if you do not proceed.")
-        return 0
 
     preflight = subprocess.run(
         [sys.executable, "tools/install_preflight.py"],
