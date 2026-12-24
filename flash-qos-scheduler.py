@@ -32,7 +32,7 @@ CONFIG_KEYS = {
 }
 IFB_NAME = "flashqos0"
 QDISC_HANDLE = "7e57:"  # Stable FLASH marker for ownership verification.
-SAFE_DEFAULT_QDISCS = {"noqueue", "fq_codel"}
+SAFE_DEFAULT_QDISCS = {("noqueue", "0:"), ("fq_codel", "0:")}
 MODES = {"interactive", "balanced", "bulk", "idle"}
 INTERACTIVE_RATE_BPS = 256_000
 BULK_RATE_BPS = 1_500_000
@@ -331,6 +331,11 @@ def is_flash_qdisc(interface: str, kind: str = "cake") -> bool:
     return detect_root_qdisc_details(interface) == (kind, QDISC_HANDLE)
 
 
+def is_supported_default_qdisc(interface: str) -> bool:
+    """Only take over the kernel's unconfigured default root qdisc identities."""
+    return detect_root_qdisc_details(interface) in SAFE_DEFAULT_QDISCS
+
+
 def read_backlog(interface: str) -> int:
     result = run_command(["tc", "-s", "qdisc", "show", "dev", validate_interface_name(interface)])
     if result.returncode:
@@ -466,7 +471,7 @@ class QoSService:
                 return True
             print("[FLASH][QOS][WARN] Saved queue ownership no longer matches the live qdisc; not taking it over.", flush=True)
             return False
-        if current not in SAFE_DEFAULT_QDISCS:
+        if not is_supported_default_qdisc(interface):
             print(f"[FLASH][QOS][INFO] Preserving existing root qdisc '{current or 'unknown'}' on {interface}.", flush=True)
             return False
 
@@ -673,7 +678,7 @@ class QoSService:
             if (interface and interface == self.observed_interface and not self.egress_owned
                     and time.monotonic() - self.last_ownership_retry >= 30):
                 self.last_ownership_retry = time.monotonic()
-                if self._current_root(interface) in SAFE_DEFAULT_QDISCS:
+                if is_supported_default_qdisc(interface):
                     self.interface = None
                     if self._setup_egress(interface):
                         self._setup_download(interface)
