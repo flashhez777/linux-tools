@@ -132,6 +132,17 @@ The viewer does **not** implement arbitrary MSR writes, PCI configuration writes
 
 If pkexec has no desktop authentication agent, the privileged features may be unavailable in that desktop session. The basic /proc, /sys, PCI and sensor pages can still work without administrator access.
 
+## Safe Controls page (v0.8)
+
+The Viewer now offers two bounded, administrator-approved write operations through the existing fixed-action PolicyKit helper:
+
+- **CPUFreq policy:** choose a discovered policy, an advertised governor and optional minimum/maximum frequencies within that policy's hardware-reported range.
+- **PCI runtime power:** choose a discovered PCI BDF and set its runtime-PM policy to `auto` or `on`.
+
+No changes are applied automatically. Values are validated by the helper, and failed changes are reported; CPUFreq updates attempt to restore the original settings after a partial failure.
+
+The page explicitly keeps these four generic operations disabled: arbitrary MSR writes, generic I/O-port access, arbitrary physical-memory mapping and raw PCI configuration writes. CPUFreq and runtime-PM settings are safer Linux-native alternatives, not register-level equivalents.
+
 ## FLASH Linux hardware-access compatibility driver
 
 Version 0.7 adds an optional original x86-64 kernel module, `flash_vain_ro.ko`, built through DKMS when matching kernel headers are available. It exposes a fixed read-only per-CPU APERF/MPERF snapshot, plus Intel thermal-status values where applicable, through `/dev/flash-vain-ro`. Access requires `CAP_SYS_RAWIO`; the device has no write, ioctl or mmap operation and accepts no caller-supplied MSR address.
@@ -155,11 +166,13 @@ The parser tests use synthetic CPU, SMBIOS and memory examples; they do not clai
 - flash_vain_viewer_advanced.py — HWiNFO/GPU-Z/CPU-Z-style extended read-only inventory
 - flash_vain_viewer_root.py — fixed-action privileged helper
 - flash_vain_hardware_access.py — clean-room Linux hardware access compatibility API
+- flash_vain_safe_controls.py — validated CPUFreq and PCI runtime-PM controls
 - drivers/flash-vain-ro/ — original fixed-allowlist read-only DKMS kernel module
 - install-flash-vain-viewer.sh — Kali/Debian installer
 - tests/test_flash_vain_viewer.py — parser regression tests
 - tests/test_flash_vain_viewer_advanced.py — extended sensor/GPU/storage/access regression tests
 - tests/test_flash_vain_kernel_driver.py — kernel driver build/permission/allow-list contract tests
+- tests/test_flash_vain_safe_controls.py — bounded control validation and UI tests
 
 
 ## Extended kernel hardware inventory (v0.4)
