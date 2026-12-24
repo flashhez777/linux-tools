@@ -121,8 +121,8 @@ class FlashVainViewerInstallPolicyTests(unittest.TestCase):
         self.assertIn("/etc/modules-load.d/flash-vain-viewer.conf", source)
         self.assertIn("modprobe msr", source)
         self.assertRegex(source, r"uname -m")
-        self.assertRegex(source, r"msr\\s*['\"]?\\s*>")
-        self.assertNotRegex(source, r"(?m)^\\s*(?:i2c-dev|io|uio_pdrv_genirq)\\s*$")
+        self.assertIn("printf '%s\\n' 'msr' > \"$MODULES_LOAD_FILE\"", source)
+        self.assertIn('if [[ "$ARCH" == "x86_64" || "$ARCH" =~ ^i[3-6]86$ ]]; then', source)
 
     def test_installer_does_not_enable_legacy_or_arbitrary_io_driver_names(self):
         source = self.INSTALLER.read_text(encoding="utf-8")
