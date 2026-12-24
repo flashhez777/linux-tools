@@ -1,0 +1,837 @@
+#!/usr/bin/env python3
+"""FLASH VAIN Viewer - independent, read-only Linux hardware inventory GUI."""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+try:
+    from flash_vain_viewer_core import (
+        extract_dimm_records,
+        format_bytes,
+        infer_memory_generation,
+        parse_cpuinfo,
+        parse_dmi_sections,
+        parse_key_value_lines,
+        parse_meminfo,
+        redact_sensitive_dmi,
+    )
+except ImportError:
+    from pathlib import Path as _Path
+    sys.path.insert(0, str(_Path(__file__).resolve().parent))
+    from flash_vain_viewer_core import (
+        extract_dimm_records,
+        format_bytes,
+        infer_memory_generation,
+        parse_cpuinfo,
+        parse_dmi_sections,
+        parse_key_value_lines,
+        parse_meminfo,
+        redact_sensitive_dmi,
+    )
+
+try:
+    import tkinter as tk
+    from tkinter import filedialog, messagebox
+    from tkinter.scrolledtext import ScrolledText
+except ImportError:
+    tk = None
+    filedialog = None
+    messagebox = None
+    ScrolledText = None
+
+
+APP_NAME = "FLASH VAIN VIEWER"
+APP_VERSION = "0.1.0"
+BG = "#07090c"
+SIDEBAR = "#0b0f13"
+PANEL = "#10161c"
+PANEL_2 = "#141c23"
+BORDER = "#26333d"
+TEXT = "#e7edf2"
+MUTED = "#8795a1"
+ACCENT = "#56d8cc"
+GREEN = "#7ed6a3"
+AMBER = "#e7bd72"
+RED = "#e47e82"
+
+PRIV_HELPER = Path("/usr/libexec/flash-vain-viewer/root-helper.py")
+
+
+def read_text(path: str | Path, limit: int = 200_000) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace")[:limit]
+    except (OSError, PermissionError):
+        return ""
+
+
+def run_command(argv: list[str], timeout: float = 6.0) -> tuple[str, str]:
+    """Run an installed tool without a shell; return (stdout, diagnostic)."""
+    try:
+        completed = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+            env={
+                "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "LANG": "C",
+                "LC_ALL": "C",
+            },
+        )
+        output = completed.stdout[:1_000_000]
+        if completed.returncode != 0:
+            return output, completed.stderr.strip() or f"exit status {completed.returncode}"
+        return output, ""
+    except FileNotFoundError:
+        return "", f"{argv[0]} is not installed"
+    except subprocess.TimeoutExpired:
+        return "", f"{argv[0]} timed out"
+    except OSError as exc:
+        return "", str(exc)
+
+
+def collect_cpufreq() -> list[dict[str, str]]:
+    result: list[dict[str, str]] = []
+    cpu_root = Path("/sys/devices/system/cpu")
+    for cpu_path in sorted(cpu_root.glob("cpu[0-9]*")):
+        if not cpu_path.name[3:].isdigit():
+            continue
+        freq = cpu_path / "cpufreq"
+        if not freq.is_dir():
+            continue
+        row = {"cpu": cpu_path.name}
+        for key in ("scaling_driver", "scaling_governor", "scaling_cur_freq",
+                    "cpuinfo_min_freq", "cpuinfo_max_freq", "bios_limit"):
+            value = read_text(freq / key, 1000).strip()
+            if value:
+                if key.endswith("_freq") or key == "bios_limit":
+                    try:
+                        value = f"{int(value) / 1000:.0f} MHz"
+                    except ValueError:
+                        pass
+                row[key] = value
+        result.append(row)
+    return result
+
+
+def collect_cache_info() -> list[dict[str, str]]:
+    result: list[dict[str, str]] = []
+    cpu0 = Path("/sys/devices/system/cpu/cpu0/cache")
+    for index in sorted(cpu0.glob("index*")):
+        row: dict[str, str] = {"index": index.name}
+        for key in ("level", "type", "size", "coherency_line_size", "ways_of_associativity",
+                    "number_of_sets", "shared_cpu_list"):
+            value = read_text(index / key, 1000).strip()
+            if value:
+                row[key] = value
+        if len(row) > 1:
+            result.append(row)
+    return result
+
+
+def collect_hwmon() -> list[dict[str, str]]:
+    """Read only standard hwmon sysfs attributes; never write to sysfs."""
+    result: list[dict[str, str]] = []
+    for chip in sorted(Path("/sys/class/hwmon").glob("hwmon*")):
+        chip_name = read_text(chip / "name", 256).strip() or chip.name
+        for pattern in ("temp*_input", "fan*_input", "in*_input", "power*_input",
+                        "curr*_input", "humidity*_input"):
+            for value_path in sorted(chip.glob(pattern)):
+                value = read_text(value_path, 256).strip()
+                if not value:
+                    continue
+                label_path = value_path.with_name(value_path.name.replace("_input", "_label"))
+                label = read_text(label_path, 256).strip()
+                result.append({
+                    "chip": chip_name,
+                    "label": label or value_path.name.removesuffix("_input"),
+                    "value": value,
+                    "unit": "raw sysfs units",
+                })
+    return result[:500]
+
+
+def collect_edac() -> list[dict[str, str]]:
+    """Collect kernel-exported EDAC counters and labels without changing them."""
+    root = Path("/sys/devices/system/edac")
+    result: list[dict[str, str]] = []
+    if not root.exists():
+        return result
+    allowed_names = {
+        "mc_name", "size_mb", "seconds_since_reset", "ce_count", "ue_count",
+        "dimm_label", "dimm_location", "dimm_mem_type", "dimm_dev_type",
+        "dimm_edac_mode", "dimm_size", "dimm_ce_count", "dimm_ue_count",
+        "ch0_dimm_label", "ch1_dimm_label",
+    }
+    for path in root.rglob("*"):
+        if not path.is_file() or path.name not in allowed_names:
+            continue
+        value = read_text(path, 512).strip()
+        if value:
+            result.append({"path": str(path), "value": value})
+        if len(result) >= 300:
+            break
+    return result
+
+
+def collect_vulnerabilities() -> dict[str, str]:
+    result: dict[str, str] = {}
+    root = Path("/sys/devices/system/cpu/vulnerabilities")
+    if not root.exists():
+        return result
+    for path in sorted(root.iterdir()):
+        if path.is_file():
+            value = read_text(path, 4000).strip()
+            if value:
+                result[path.name] = value
+    return result
+
+
+def collect_acpi_tables() -> list[str]:
+    root = Path("/sys/firmware/acpi/tables")
+    try:
+        return sorted(item.name for item in root.iterdir() if item.is_file())
+    except OSError:
+        return []
+
+
+def collect_basic_snapshot() -> dict[str, Any]:
+    cpuinfo_text = read_text("/proc/cpuinfo", 500_000)
+    lscpu_text, lscpu_error = run_command(["lscpu"])
+    meminfo_text = read_text("/proc/meminfo", 30_000)
+
+    dmi_text, dmi_error = run_command([
+        "dmidecode", "--quiet", "--type", "0,1,2,4,16,17,19,20"
+    ], timeout=9)
+    dmi_text = redact_sensitive_dmi(dmi_text)
+
+    sensors_json, sensors_json_error = run_command(["sensors", "-j"], timeout=7)
+    sensors_text, sensors_text_error = run_command(["sensors"], timeout=7)
+    try:
+        sensors_parsed = json.loads(sensors_json) if sensors_json.strip() else {}
+    except json.JSONDecodeError:
+        sensors_parsed = {}
+
+    pci_text, pci_error = run_command(["lspci", "-nnk"], timeout=8)
+    usb_text, usb_error = run_command(["lsusb"], timeout=5)
+    modules_text, modules_error = run_command(["lsmod"], timeout=5)
+    numa_text, numa_error = run_command(["numactl", "-H"], timeout=5)
+
+    cpu = parse_cpuinfo(cpuinfo_text)
+    lscpu_fields = parse_key_value_lines(lscpu_text)
+    meminfo = parse_meminfo(meminfo_text)
+    dmi_records = parse_dmi_sections(dmi_text)
+    dimms = extract_dimm_records(dmi_text)
+
+    return {
+        "app": {"name": APP_NAME, "version": APP_VERSION},
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+        "host": {
+            "system": platform.system(),
+            "release": platform.release(),
+            "version": platform.version(),
+            "machine": platform.machine(),
+            "python": platform.python_version(),
+            "architecture": platform.architecture()[0],
+            "distribution": read_text("/etc/os-release", 5000),
+            "kernel_cmdline": read_text("/proc/cmdline", 8000).strip(),
+            "efi_present": Path("/sys/firmware/efi").exists(),
+        },
+        "cpu": {
+            "identity": cpu,
+            "lscpu": lscpu_text,
+            "lscpu_error": lscpu_error,
+            "lscpu_fields": lscpu_fields,
+            "cpuinfo": cpuinfo_text,
+            "cpufreq": collect_cpufreq(),
+            "cache": collect_cache_info(),
+        },
+        "memory": {
+            "meminfo": meminfo,
+            "dmi_dimms": dimms,
+            "generation": infer_memory_generation(dimms),
+            "edac": collect_edac(),
+            "numa": numa_text,
+            "numa_error": numa_error,
+            "spd_text": "",
+            "spd_error": "Not scanned. Use the Read SPD button to request a read-only SPD scan.",
+        },
+        "platform": {
+            "dmi_text": dmi_text,
+            "dmi_error": dmi_error,
+            "dmi_records": dmi_records,
+            "acpi_tables": collect_acpi_tables(),
+        },
+        "sensors": {
+            "json": sensors_parsed,
+            "text": sensors_text,
+            "error": sensors_text_error or sensors_json_error,
+            "hwmon": collect_hwmon(),
+        },
+        "kernel": {
+            "pci": pci_text,
+            "pci_error": pci_error,
+            "usb": usb_text,
+            "usb_error": usb_error,
+            "modules": modules_text,
+            "modules_error": modules_error,
+            "vulnerabilities": collect_vulnerabilities(),
+        },
+        "msr": {
+            "available": False,
+            "reason": "Not scanned. Use Deep Probe; the standard msr module can be loaded on request.",
+            "registers": {},
+        },
+        "diagnostics": [],
+    }
+
+
+def helper_path() -> Path:
+    if PRIV_HELPER.exists():
+        return PRIV_HELPER
+    return Path(__file__).resolve().with_name("flash_vain_viewer_root.py")
+
+
+def run_privileged_action(action: str, timeout: int = 30) -> dict[str, Any]:
+    """Call the installed allow-listed helper through polkit; never pass arbitrary commands."""
+    helper = helper_path()
+    if not helper.is_file():
+        return {"error": f"Privileged helper not found: {helper}"}
+
+    python = "/usr/bin/python3"
+    if not Path(python).exists():
+        python = sys.executable
+
+    argv = [python, str(helper), action]
+    if os.geteuid() != 0:
+        pkexec = shutil.which("pkexec")
+        if not pkexec:
+            return {"error": "pkexec is unavailable. Install policykit-1 or run the helper manually as root."}
+        argv.insert(0, pkexec)
+
+    try:
+        result = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"error": "The privileged probe timed out."}
+    except OSError as exc:
+        return {"error": str(exc)}
+
+    if result.returncode != 0 and not result.stdout.strip():
+        reason = result.stderr.strip() or "Authentication cancelled or privileged helper failed."
+        return {"error": reason}
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return {"error": result.stderr.strip() or "Privileged helper returned invalid JSON."}
+    if result.returncode != 0 and not data.get("error"):
+        data["error"] = result.stderr.strip() or f"Helper exited with {result.returncode}."
+    return data
+
+
+def format_dmi_summary(records: list[dict[str, Any]]) -> list[str]:
+    titles = {0: "BIOS", 1: "System", 2: "Baseboard", 4: "Processor", 16: "Physical Memory Array"}
+    lines: list[str] = []
+    for record in records:
+        type_id = record.get("type_id")
+        if type_id not in titles:
+            continue
+        fields = record.get("fields", {})
+        lines.append(f"[{titles[type_id]}]")
+        lines.append(f"  {record.get('title', 'Information')}")
+        preferred = (
+            "Vendor", "Version", "Release Date", "Manufacturer", "Product Name",
+            "Family", "Socket Designation", "Processor Family", "Max Capacity",
+            "Number Of Devices", "Location", "Use", "Error Correction Type",
+        )
+        for key in preferred:
+            value = fields.get(key)
+            if value and value.lower() not in {"unknown", "not specified", "not applicable"}:
+                lines.append(f"  {key}: {value}")
+    return lines
+
+
+def format_memory(snapshot: dict[str, Any]) -> list[str]:
+    memory = snapshot.get("memory", {})
+    meminfo = memory.get("meminfo", {})
+    lines = [
+        f"Detected memory generation: {memory.get('generation', 'Not exposed')}",
+        "",
+        "[Kernel memory totals]",
+    ]
+    for key in ("MemTotal", "MemAvailable", "MemFree", "Buffers", "Cached", "SwapTotal", "SwapFree"):
+        if key in meminfo:
+            lines.append(f"  {key}: {meminfo[key]}")
+    dimms = memory.get("dmi_dimms", [])
+    lines.extend(["", f"[SMBIOS DIMM devices: {len(dimms)}]"])
+    if not dimms:
+        lines.append("  No populated DIMMs were reported by SMBIOS.")
+    for index, dimm in enumerate(dimms, 1):
+        lines.extend([
+            f"  DIMM {index} — {dimm.get('locator', 'Slot not identified')}",
+            f"    Capacity: {dimm.get('size')}",
+            f"    Type: {dimm.get('type')}",
+            f"    SPD/firmware speed: {dimm.get('speed')}",
+            f"    Configured speed: {dimm.get('configured_speed')}",
+            f"    Manufacturer: {dimm.get('manufacturer')}",
+            f"    Part number: {dimm.get('part_number')}",
+            f"    Rank: {dimm.get('rank')}",
+            f"    Configured voltage: {dimm.get('configured_voltage')}",
+            f"    Form factor: {dimm.get('form_factor')}",
+        ])
+    if memory.get("spd_text"):
+        lines.extend(["", "[SPD decoder output]", memory["spd_text"]])
+    else:
+        lines.extend(["", "[SPD]", f"  {memory.get('spd_error', 'Not scanned')}"])
+    lines.extend([
+        "",
+        "[Memory timing interpretation]",
+        "  SMBIOS speed fields are firmware inventory, not guaranteed live controller timings.",
+        "  decode-dimms reads module SPD data when the kernel exposes the EEPROM.",
+        "  Active IMC timings, PMIC values and termination settings are platform-specific;",
+        "  they are shown only when a supported kernel interface or decoder exposes them.",
+    ])
+    if memory.get("edac"):
+        lines.extend(["", "[EDAC kernel memory-controller counters]"])
+        for entry in memory["edac"]:
+            lines.append(f"  {entry['path']}: {entry['value']}")
+    if memory.get("numa"):
+        lines.extend(["", "[NUMA topology]", memory["numa"]])
+    elif memory.get("numa_error"):
+        lines.extend(["", "[NUMA]", f"  {memory['numa_error']}"])
+    return lines
+
+
+def render_report(snapshot: dict[str, Any], page: str) -> str:
+    cpu = snapshot.get("cpu", {})
+    identity = cpu.get("identity", {})
+    host = snapshot.get("host", {})
+    sections: list[str] = []
+
+    def section(title: str, body: list[str] | str) -> None:
+        content = body.splitlines() if isinstance(body, str) else body
+        sections.append(f"━━━━━━━━━━  {title}  ━━━━━━━━━━")
+        sections.extend(content or ["Not exposed"])
+
+    if page == "Overview":
+        mem = snapshot.get("memory", {})
+        dimms = mem.get("dmi_dimms", [])
+        total = mem.get("meminfo", {}).get("MemTotal", "Not exposed")
+        section("SYSTEM", [
+            f"OS: {host.get('system')} {host.get('release')}",
+            f"Architecture: {host.get('machine')}",
+            f"Kernel: {host.get('release')}",
+            f"Firmware boot: {'UEFI directory present' if host.get('efi_present') else 'Legacy / not exposed'}",
+        ])
+        section("PROCESSOR", [
+            f"Vendor: {identity.get('vendor')}",
+            f"Model: {identity.get('model_name')}",
+            f"Family / model / stepping: {identity.get('family')} / {identity.get('model')} / {identity.get('stepping')}",
+            f"Microcode: {identity.get('microcode')}",
+            f"Logical CPUs: {cpu.get('lscpu_fields', {}).get('CPU(s)', 'Not exposed')}",
+            f"CPU architecture: {cpu.get('lscpu_fields', {}).get('Architecture', host.get('machine'))}",
+        ])
+        section("MEMORY", [
+            f"Installed total: {total}",
+            f"Detected generation: {mem.get('generation')}",
+            f"Reported DIMM devices: {len(dimms)}",
+            f"SMBIOS configured speed: {', '.join(sorted({d.get('configured_speed', '') for d in dimms if d.get('configured_speed') != 'Not exposed'})) or 'Not exposed'}",
+        ])
+        section("TELEMETRY STATUS", [
+            f"Sensors: {'available' if snapshot.get('sensors', {}).get('text') else 'not exposed'}",
+            f"PCI inventory: {'available' if snapshot.get('kernel', {}).get('pci') else 'not installed'}",
+            f"SPD scan: {'complete' if mem.get('spd_text') else 'not scanned'}",
+            f"MSR telemetry: {'available' if snapshot.get('msr', {}).get('available') else snapshot.get('msr', {}).get('reason', 'not scanned')}",
+            "Access mode: read-only; administrator elevation is requested only for selected probes.",
+        ])
+        sections.append("Independent community viewer. Not affiliated with the VAIN website or its authors.")
+    elif page == "CPU":
+        section("CPU IDENTIFICATION", [
+            f"Vendor: {identity.get('vendor')}",
+            f"Vendor ID: {identity.get('vendor_id')}",
+            f"Model: {identity.get('model_name')}",
+            f"Family: {identity.get('family')}",
+            f"Model: {identity.get('model')}",
+            f"Stepping: {identity.get('stepping')}",
+            f"Microcode: {identity.get('microcode')}",
+        ])
+        section("LSCPU", cpu.get("lscpu") or cpu.get("lscpu_error", "lscpu not installed"))
+        freq_lines: list[str] = []
+        for row in cpu.get("cpufreq", []):
+            freq_lines.append("  " + " | ".join(f"{key}: {value}" for key, value in row.items()))
+        section("CPU FREQUENCY POLICY", freq_lines or "No cpufreq sysfs policy exposed.")
+        cache_lines: list[str] = []
+        for row in cpu.get("cache", []):
+            cache_lines.append("  " + " | ".join(f"{key}: {value}" for key, value in row.items()))
+        section("CACHE TOPOLOGY", cache_lines or "No cache topology exposed in sysfs.")
+    elif page == "Memory":
+        section("MEMORY / DIMM / SPD", format_memory(snapshot))
+    elif page == "Platform":
+        section("BIOS / BOARD / PROCESSOR / MEMORY FIRMWARE DATA",
+                format_dmi_summary(snapshot.get("platform", {}).get("dmi_records", [])))
+        section("SMBIOS DIAGNOSTIC", snapshot.get("platform", {}).get("dmi_error", "") or
+                "SMBIOS table decoded.")
+        section("ACPI TABLES", snapshot.get("platform", {}).get("acpi_tables", []) or
+                "ACPI table directory unavailable.")
+    elif page == "Sensors":
+        sensor = snapshot.get("sensors", {})
+        section("LM-SENSORS", sensor.get("text") or sensor.get("error", "lm-sensors not installed"))
+        hwmon_lines = [
+            f"{item['chip']} | {item['label']}: {item['value']} ({item['unit']})"
+            for item in sensor.get("hwmon", [])
+        ]
+        section("KERNEL HWMON SYSFS", hwmon_lines or
+                "No standard hwmon readings are currently exposed by loaded kernel drivers.")
+        section("RAW SENSORS JSON", json.dumps(sensor.get("json", {}), indent=2, ensure_ascii=False))
+    elif page == "PCI / Kernel":
+        kernel = snapshot.get("kernel", {})
+        section("PCI DEVICES / DRIVER BINDINGS", kernel.get("pci") or kernel.get("pci_error", "pciutils not installed"))
+        section("USB DEVICES", kernel.get("usb") or kernel.get("usb_error", "usbutils not installed"))
+        section("LOADED KERNEL MODULES", kernel.get("modules") or kernel.get("modules_error", "lsmod unavailable"))
+        section("CPU SECURITY VULNERABILITY STATUS",
+                [f"{key}: {value}" for key, value in kernel.get("vulnerabilities", {}).items()] or
+                "Kernel vulnerability status interface unavailable.")
+        section("EDAC / MEMORY CONTROLLER", format_memory(snapshot)[-30:])
+    elif page == "MSR":
+        msr = snapshot.get("msr", {})
+        section("ALLOW-LISTED MSR READINGS", [
+            f"Status: {msr.get('reason', 'readings available')}",
+            f"CPU vendor: {msr.get('cpu_vendor', identity.get('vendor', 'Not exposed'))}",
+            f"CPU family: {msr.get('cpu_family', identity.get('family', 'Not exposed'))}",
+            f"Scope: {msr.get('scope', 'Not scanned')}",
+            "",
+            *[f"{name}: {value}" for name, value in msr.get("registers", {}).items()],
+        ])
+        section("BOUNDARY", [
+            "The helper issues reads only for a fixed vendor-gated register allow-list.",
+            "No arbitrary MSR address input, wrmsr, PCI writes, port I/O or /dev/mem access is provided.",
+            "If a register is unsupported or blocked, it is reported as unavailable.",
+        ])
+    else:
+        return json.dumps(snapshot, indent=2, ensure_ascii=False)
+    return "\n".join(sections)
+
+
+if tk is not None:
+
+    class VainViewerApp(tk.Tk):
+        def __init__(self) -> None:
+            super().__init__()
+            self.title(f"{APP_NAME} {APP_VERSION}")
+            self.geometry("1280x820")
+            self.minsize(1000, 660)
+            self.configure(bg=BG)
+            self.snapshot: dict[str, Any] = {}
+            self.current_page = "Overview"
+            self.busy = False
+            self.status_var = tk.StringVar(value="INITIALIZING")
+            self._build_ui()
+            self.start_scan()
+
+        def _build_ui(self) -> None:
+            self.grid_columnconfigure(1, weight=1)
+            self.grid_rowconfigure(0, weight=1)
+
+            sidebar = tk.Frame(self, bg=SIDEBAR, width=228, highlightthickness=1,
+                               highlightbackground=BORDER)
+            sidebar.grid(row=0, column=0, sticky="ns")
+            sidebar.grid_propagate(False)
+
+            logo = tk.Frame(sidebar, bg=SIDEBAR)
+            logo.pack(fill="x", padx=20, pady=(22, 8))
+            tk.Label(logo, text="FLASH", bg=SIDEBAR, fg=ACCENT,
+                     font=("DejaVu Sans", 10, "bold")).pack(anchor="w")
+            tk.Label(logo, text="VAIN VIEWER", bg=SIDEBAR, fg=TEXT,
+                     font=("DejaVu Sans", 19, "bold")).pack(anchor="w", pady=(1, 0))
+            tk.Label(logo, text="LINUX HARDWARE TELEMETRY", bg=SIDEBAR, fg=MUTED,
+                     font=("DejaVu Sans", 8)).pack(anchor="w", pady=(4, 0))
+
+            tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=16, pady=(16, 14))
+            self.nav_buttons: dict[str, tk.Button] = {}
+            for page in ("Overview", "CPU", "Memory", "Platform", "Sensors", "PCI / Kernel", "MSR", "Raw Report"):
+                button = tk.Button(
+                    sidebar, text="   " + page.upper(), anchor="w",
+                    command=lambda selected=page: self.show_page(selected),
+                    relief="flat", borderwidth=0, padx=10, pady=11,
+                    bg=SIDEBAR, fg=MUTED, activebackground=PANEL_2,
+                    activeforeground=TEXT, font=("DejaVu Sans", 9, "bold"),
+                    cursor="hand2",
+                )
+                button.pack(fill="x", padx=10, pady=2)
+                self.nav_buttons[page] = button
+
+            spacer = tk.Frame(sidebar, bg=SIDEBAR)
+            spacer.pack(fill="both", expand=True)
+            tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=16, pady=(8, 10))
+            tk.Label(sidebar, text="READ-ONLY TELEMETRY", bg=SIDEBAR, fg=GREEN,
+                     font=("DejaVu Sans", 8, "bold")).pack(anchor="w", padx=20)
+            tk.Label(sidebar, text="Independent community build", bg=SIDEBAR, fg=MUTED,
+                     font=("DejaVu Sans", 8)).pack(anchor="w", padx=20, pady=(4, 16))
+
+            main = tk.Frame(self, bg=BG)
+            main.grid(row=0, column=1, sticky="nsew")
+            main.grid_columnconfigure(0, weight=1)
+            main.grid_rowconfigure(1, weight=1)
+
+            header = tk.Frame(main, bg=BG)
+            header.grid(row=0, column=0, sticky="ew", padx=26, pady=(20, 12))
+            header.grid_columnconfigure(0, weight=1)
+            left = tk.Frame(header, bg=BG)
+            left.grid(row=0, column=0, sticky="w")
+            self.page_title = tk.Label(left, text="HARDWARE OVERVIEW", bg=BG, fg=TEXT,
+                                       font=("DejaVu Sans", 18, "bold"))
+            self.page_title.pack(anchor="w")
+            tk.Label(left, text="CPU  /  MEMORY  /  FIRMWARE  /  KERNEL  /  SENSORS",
+                     bg=BG, fg=MUTED, font=("DejaVu Sans", 8)).pack(anchor="w", pady=(4, 0))
+
+            actions = tk.Frame(header, bg=BG)
+            actions.grid(row=0, column=1, sticky="e")
+            self._button(actions, "REFRESH", self.start_scan, ACCENT, BG).pack(side="left", padx=4)
+            self._button(actions, "DEEP PROBE  ROOT", self.deep_probe, PANEL_2, TEXT).pack(side="left", padx=4)
+            self._button(actions, "READ SPD", self.read_spd, PANEL_2, TEXT).pack(side="left", padx=4)
+            self._button(actions, "LOAD MSR", self.load_msr, PANEL_2, AMBER).pack(side="left", padx=4)
+            self._button(actions, "EXPORT", self.export_report, PANEL_2, TEXT).pack(side="left", padx=4)
+
+            self.status_bar = tk.Frame(main, bg=PANEL, highlightthickness=1,
+                                       highlightbackground=BORDER)
+            self.status_bar.grid(row=0, column=0, sticky="ew", padx=26, pady=(88, 0))
+            tk.Label(self.status_bar, textvariable=self.status_var, bg=PANEL, fg=GREEN,
+                     font=("DejaVu Sans", 8, "bold")).pack(side="left", padx=12, pady=8)
+            tk.Label(self.status_bar, text="PRIVILEGE: ON-DEMAND   ·   HARDWARE ACCESS: READ-ONLY",
+                     bg=PANEL, fg=MUTED, font=("DejaVu Sans", 8)).pack(side="right", padx=12, pady=8)
+
+            self.output = ScrolledText(
+                main, wrap="none", bg=PANEL, fg=TEXT, insertbackground=TEXT,
+                selectbackground="#26494b", relief="flat", borderwidth=0,
+                font=("DejaVu Sans Mono", 9), padx=18, pady=16,
+            )
+            self.output.grid(row=1, column=0, sticky="nsew", padx=26, pady=(12, 24))
+            self.output.tag_configure("section", foreground=ACCENT, font=("DejaVu Sans Mono", 9, "bold"))
+            self.output.tag_configure("notice", foreground=AMBER)
+            self.output.tag_configure("muted", foreground=MUTED)
+            self.output.tag_configure("good", foreground=GREEN)
+            self.show_page("Overview")
+
+        @staticmethod
+        def _button(parent: tk.Widget, text: str, command: Any, bg: str, fg: str) -> tk.Button:
+            return tk.Button(
+                parent, text=text, command=command, bg=bg, fg=fg,
+                activebackground=PANEL_2, activeforeground=TEXT,
+                relief="flat", borderwidth=0, padx=12, pady=9,
+                font=("DejaVu Sans", 8, "bold"), cursor="hand2",
+            )
+
+        def set_status(self, text: str, color: str = GREEN) -> None:
+            self.status_var.set(text.upper())
+            for child in self.status_bar.winfo_children():
+                if isinstance(child, tk.Label) and child.cget("textvariable"):
+                    child.configure(fg=color)
+
+        def show_page(self, page: str) -> None:
+            self.current_page = page
+            self.page_title.configure(text=page.upper())
+            for name, button in self.nav_buttons.items():
+                selected = name == page
+                button.configure(
+                    bg=PANEL_2 if selected else SIDEBAR,
+                    fg=ACCENT if selected else MUTED,
+                )
+            self.render()
+
+        def render(self) -> None:
+            if not self.snapshot:
+                content = "Scanning hardware interfaces. No settings are being changed."
+            else:
+                content = render_report(self.snapshot, self.current_page)
+            self.output.configure(state="normal")
+            self.output.delete("1.0", "end")
+            for line in content.splitlines():
+                tag = None
+                if line.startswith("━━━━━━━━━━"):
+                    tag = "section"
+                elif line.startswith("  ") and ("Unavailable" in line or "not " in line.lower()):
+                    tag = "notice"
+                elif line.startswith("Independent community"):
+                    tag = "muted"
+                self.output.insert("end", line + "\n", tag)
+            self.output.configure(state="disabled")
+
+        def start_scan(self) -> None:
+            if self.busy:
+                return
+            self._start_worker("Scanning documented kernel and userspace interfaces…",
+                               self._scan_worker)
+
+        def _scan_worker(self) -> None:
+            return collect_basic_snapshot()
+
+        def _start_worker(self, status: str, function: Any) -> None:
+            if self.busy:
+                return
+            self.busy = True
+            self.set_status(status, AMBER)
+
+            def worker() -> None:
+                try:
+                    result = function()
+                    error = None
+                except Exception as exc:
+                    result = None
+                    error = str(exc)
+                self.after(0, lambda: self._finish_worker(result, error))
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _finish_worker(self, result: Any, error: str | None) -> None:
+            self.busy = False
+            if error:
+                self.set_status("Probe failed: " + error, RED)
+                messagebox.showerror(APP_NAME, error)
+                return
+            if result is not None:
+                if not self.snapshot or result.get("_replace_snapshot"):
+                    result.pop("_replace_snapshot", None)
+                    self.snapshot = result
+                else:
+                    self.snapshot.update(result)
+                self.set_status("Hardware snapshot updated", GREEN)
+                self.render()
+
+        def deep_probe(self) -> None:
+            if not messagebox.askyesno(
+                APP_NAME,
+                "Request administrator approval for a read-only SMBIOS and allow-listed MSR probe?\n\n"
+                "The helper does not write MSRs, PCI configuration, ports, ACPI tables or memory. "
+                "Polkit will ask for authentication. Continue?",
+            ):
+                return
+
+            def work() -> dict[str, Any]:
+                data = run_privileged_action("inventory", timeout=25)
+                if data.get("error"):
+                    raise RuntimeError(data["error"])
+                dmi = redact_sensitive_dmi(data.get("dmidecode", ""))
+                records = parse_dmi_sections(dmi)
+                return {
+                    "platform": {
+                        "dmi_text": dmi,
+                        "dmi_error": data.get("dmi_error", ""),
+                        "dmi_records": records,
+                    },
+                    "memory": {
+                        **self.snapshot.get("memory", {}),
+                        "dmi_dimms": extract_dimm_records(dmi),
+                        "generation": infer_memory_generation(
+                            extract_dimm_records(dmi),
+                            self.snapshot.get("memory", {}).get("spd_text", ""),
+                        ),
+                    },
+                    "msr": data.get("msr", {}),
+                }
+
+            self._start_worker("Waiting for administrator approval…", work)
+
+        def read_spd(self) -> None:
+            if not messagebox.askyesno(
+                APP_NAME,
+                "Read SPD EEPROM data exposed by Linux i2c/eeprom drivers?\n\n"
+                "This runs decode-dimms in read-only mode. It does not write SPD, change memory "
+                "timings or configure SMBus. Some boards do not expose SPD data to Linux.",
+            ):
+                return
+
+            def work() -> dict[str, Any]:
+                data = run_privileged_action("spd", timeout=30)
+                if data.get("error"):
+                    raise RuntimeError(data["error"])
+                memory = dict(self.snapshot.get("memory", {}))
+                memory["spd_text"] = data.get("spd", "")
+                memory["spd_error"] = data.get("spd_error", "")
+                dmi_dimms = memory.get("dmi_dimms", [])
+                memory["generation"] = infer_memory_generation(dmi_dimms, memory["spd_text"])
+                return {"memory": memory}
+
+            self._start_worker("Reading module SPD data (read-only)…", work)
+
+        def load_msr(self) -> None:
+            if not messagebox.askyesno(
+                APP_NAME,
+                "Load the standard Linux msr kernel module for this boot session?\n\n"
+                "This is optional and is not configured to load automatically at startup. "
+                "The viewer itself still performs only vendor-gated MSR reads. Continue?",
+            ):
+                return
+
+            def work() -> dict[str, Any]:
+                result = run_privileged_action("enable-msr", timeout=15)
+                if not result.get("success"):
+                    raise RuntimeError(result.get("message", "Could not load msr module."))
+                inventory = run_privileged_action("inventory", timeout=25)
+                if inventory.get("error"):
+                    raise RuntimeError(inventory["error"])
+                return {"msr": inventory.get("msr", {})}
+
+            self._start_worker("Loading optional read-only MSR interface…", work)
+
+        def export_report(self) -> None:
+            if not self.snapshot:
+                messagebox.showinfo(APP_NAME, "Run a hardware scan before exporting.")
+                return
+            path = filedialog.asksaveasfilename(
+                title="Export hardware report",
+                defaultextension=".json",
+                filetypes=[("JSON report", "*.json")],
+                initialfile="flash-vain-viewer-report.json",
+            )
+            if not path:
+                return
+            try:
+                # The report excludes serial numbers, UUIDs and asset tags.
+                Path(path).write_text(
+                    json.dumps(self.snapshot, indent=2, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+                messagebox.showinfo(APP_NAME, f"Report saved:\n{path}")
+            except OSError as exc:
+                messagebox.showerror(APP_NAME, f"Could not save report:\n{exc}")
+
+
+def main() -> int:
+    if tk is None:
+        print("Tkinter is missing. On Kali/Debian install it with: sudo apt install python3-tk",
+              file=sys.stderr)
+        return 2
+    if os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
+        # Tk supports XWayland; display errors are handled by Tk if unavailable.
+        pass
+    app = VainViewerApp()
+    app.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
