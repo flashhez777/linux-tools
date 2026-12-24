@@ -36,6 +36,7 @@ INTEL_PSTATE_ROOT = CPU_ROOT / "intel_pstate"
 SYSCTL_SWAPPINESS = Path("/proc/sys/vm/swappiness")
 HARDWARE_SCHEDULER_BIN = Path("/usr/local/bin/flash-hardware-scheduler")
 LINUX_RUNTIME_BIN = Path("/usr/local/bin/flash-linux-runtime.py")
+STARTUP_MANAGER_BIN = Path("/usr/local/bin/flash-startup-manager")
 PROC_ROOT = Path("/proc")
 PROC_IRQ_ROOT = Path("/proc/irq")
 INTERRUPTS_FILE = Path("/proc/interrupts")
@@ -2922,6 +2923,12 @@ def run_linux_runtime(arguments: list[str]) -> int:
     )
 
 
+def run_startup_manager(arguments: list[str]) -> int:
+    return run_integrated_tool(
+        STARTUP_MANAGER_BIN, arguments, "FLASH Startup Manager"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="FLASH adaptive CPU, memory, turbo and hybrid Thread Director for Kali Linux."
@@ -2933,6 +2940,8 @@ def main() -> int:
     scheduler_parser.add_argument("scheduler_args", nargs=argparse.REMAINDER)
     runtime_parser = subparsers.add_parser("runtime", help="Run FLASH boot/session and service-host compatibility tools")
     runtime_parser.add_argument("runtime_args", nargs=argparse.REMAINDER)
+    startup_parser = subparsers.add_parser("startup", help="Review and reversibly tune startup applications and optional services")
+    startup_parser.add_argument("startup_args", nargs=argparse.REMAINDER)
     subparsers.add_parser("apply", help="Apply supported performance policy")
     subparsers.add_parser("restore", help="Restore FLASH-owned runtime changes")
     subparsers.add_parser("takeover", help="Stop and mask competing CPU power managers; saves reversible prior states")
@@ -2965,6 +2974,8 @@ def main() -> int:
         return run_hardware_scheduler(args.scheduler_args)
     if command == "runtime":
         return run_linux_runtime(args.runtime_args)
+    if command == "startup":
+        return run_startup_manager(args.startup_args)
     if command == "restore":
         if os.geteuid() != 0:
             print("Run restore with sudo.", file=sys.stderr)
