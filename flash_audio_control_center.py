@@ -630,7 +630,7 @@ def detect_latency_profile(config_home: Optional[Path] = None) -> str:
         return "balanced"
     if PIPEWIRE_TUNING_MARKER not in text:
         return "balanced"
-    profile_match = re.search(r"(?m)^# FLASH latency-profile: (balanced|low-latency|powersave)\\s*$", text)
+    profile_match = re.search(r"(?m)^# FLASH latency-profile: (balanced|low-latency|powersave)\s*$", text)
     if profile_match:
         return profile_match.group(1)
     match = re.search(r"(?m)^\s*default\.clock\.quantum\s*=\s*(\d+)\s*$", text)
