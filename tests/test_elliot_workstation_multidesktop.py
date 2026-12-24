@@ -74,6 +74,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
             ".themes/FLASH-Elliot-OLED/index.theme",
             ".themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css",
             ".themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css",
+            'install -d -m 0700 "$theme/gtk-3.0" "$theme/gtk-4.0" "$theme/cinnamon" "$theme/gnome-shell"',
             ".themes/FLASH-Elliot-OLED/cinnamon/cinnamon.css",
             ".themes/FLASH-Elliot-OLED/cinnamon/metadata.json",
             ".themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css",
