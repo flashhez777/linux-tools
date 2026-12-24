@@ -184,6 +184,8 @@ The repository is actively evolving. This README describes functionality that is
 
 
 | <code>flash-android11-termux-tuner.sh</code> | Android 11 Termux maintenance, device diagnostics, root/Shizuku detection, reversible UI animation tuning and restore | Available |
+| <code>flash-magisk-termux-setup.sh</code> | Termux prerequisites, official Magisk APK download, device-specific installation guidance, and root verification | Available |
+| <code>tests/test_flash_magisk_termux_setup.py</code> / <code>docs/FLASH-MAGISK-TERMUX-SETUP.md</code> | Magisk bootstrap validation tests and installation/recovery guide | Available |
 | <code>flash-win10-android-termux.sh</code> | Windows 10/Metro-style Android home-screen setup, zero-animation tuning with root, backup/restore, and non-interactive setup | Available |
 | <code>install-nodejs-termux.sh</code> | Automatic Termux Node.js LTS installer with npm verification and a Node.js fallback | Available |
  
@@ -298,6 +300,28 @@ bash "$HOME/flash-android11-termux-tuner.sh" --auto
 ```
 
 The tuner performs Termux package maintenance and read-only device diagnostics without root. When root or an authorized Shizuku `rish` shell is already available, it can also apply reversible Android animation-scale settings after saving the original values. It does not exploit the device, self-grant root, bypass ADB pairing, silently unlock the bootloader, change CPU voltage/governors/thermal limits, disable Android packages, or delete user data. Use `--restore` to restore the saved animation values and `--adb-guide` for the supported ADB/Shizuku setup guidance.
+
+### Magisk root bootstrap — Termux
+
+Run this from **Termux**:
+
+~~~bash
+pkg install -y curl
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-magisk-termux-setup.sh \
+  -o "$HOME/flash-magisk-termux-setup.sh" &&
+chmod 700 "$HOME/flash-magisk-termux-setup.sh" &&
+bash "$HOME/flash-magisk-termux-setup.sh" --setup
+~~~
+
+The script installs Termux prerequisites, downloads the APK from the official topjohnwu/Magisk GitHub release, checks GitHub's SHA-256 digest when supplied, and opens Android's installer. **It does not root an unrooted phone automatically.** Bootloader unlocking, exact firmware-image patching in Magisk, and the OEM/device-specific flash step remain manual. Bootloader unlocking commonly wipes user data. After completing the device-specific installation and rebooting, verify root with:
+
+~~~bash
+bash "$HOME/flash-magisk-termux-setup.sh" --verify-root
+~~~
+
+See [the full guide](docs/FLASH-MAGISK-TERMUX-SETUP.md) and the [official Magisk installation instructions](https://topjohnwu.github.io/Magisk/install).
+
 
 ### Windows 10-style Android appearance
 
