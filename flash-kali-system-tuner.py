@@ -873,15 +873,19 @@ def build_kali_hardware_plan(
 
 
 def _load_hardware_state(path: Path) -> dict[str, Any]:
+    if path.is_symlink():
+        return {"_invalid": True, "_reason": "recovery journal is a symbolic link"}
+    if not path.exists():
+        return {}
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-        return value if isinstance(value, dict) else {}
+        return value if isinstance(value, dict) else {"_invalid": True, "_reason": "recovery journal is not a JSON object"}
     except (OSError, ValueError, TypeError):
-        return {}
+        return {"_invalid": True, "_reason": "recovery journal is unreadable or corrupt"}
 
 
 def _save_hardware_state(path: Path, state: dict[str, Any]) -> bool:
-    if path.is_symlink():
+    if path.is_symlink() or path.parent.is_symlink():
         return False
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -973,6 +977,12 @@ def apply_kali_hardware_profile(
             "external_power_managers": plan["external_power_managers"],
         }
     state = _load_hardware_state(state_file)
+    if state.get("_invalid"):
+        return {
+            "applied": [], "unchanged": [], "skipped": [],
+            "conflicts": [str(state.get("_reason", "Invalid hardware recovery journal."))],
+            "error": "FLASH refused to overwrite an invalid recovery journal.",
+        }
     records = state.setdefault("controls", {})
     if not isinstance(records, dict):
         records = {}
@@ -1065,6 +1075,11 @@ def restore_kali_hardware_profile(
     if os.geteuid() != 0:
         raise PermissionError("Restoring system hardware tuning requires root; run flash-kali-system-tuner hardware restore.")
     state = _load_hardware_state(state_file)
+    if state.get("_invalid"):
+        return {
+            "restored": [], "already_original": [], "missing": [],
+            "conflicts": [str(state.get("_reason", "Invalid hardware recovery journal."))],
+        }
     records = state.get("controls", {})
     if not isinstance(records, dict):
         return {"restored": [], "already_original": [], "missing": [], "conflicts": ["Invalid hardware state format."]}
