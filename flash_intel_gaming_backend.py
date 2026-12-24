@@ -17,6 +17,7 @@ UPSCALER_MODES = {
     "native-dlss", "native-fsr", "native-xess",
 }
 RENDER_SCALES = {50, 60, 67, 70, 75, 80, 85, 90}
+GAMESCOPE_SCALERS = {"auto", "integer", "fit", "fill", "stretch"}
 
 MANGOHUD_DEFAULT_METRICS = {"fps", "frame_timing", "gpu_stats", "cpu_stats"}
 MANGOHUD_METRICS = MANGOHUD_DEFAULT_METRICS | {
@@ -56,6 +57,7 @@ def _validate_profile_options(
     upscaler: str,
     render_scale: int,
     upscaler_sharpness: int,
+    gamescope_scaler: str,
 ) -> dict[str, Any]:
     """Validate portable Mesa, MangoHud and Gamescope per-game settings."""
     if not isinstance(gpu, str) or (
@@ -97,6 +99,8 @@ def _validate_profile_options(
         raise ValueError("Render scale must be one of 50, 60, 67, 70, 75, 80, 85 or 90 percent.")
     if isinstance(upscaler_sharpness, bool) or not isinstance(upscaler_sharpness, int) or not 0 <= upscaler_sharpness <= 20:
         raise ValueError("Gamescope sharpness must be an integer from 0 to 20.")
+    if not isinstance(gamescope_scaler, str) or gamescope_scaler not in GAMESCOPE_SCALERS:
+        raise ValueError("Gamescope scaling mode must be auto, integer, fit, fill or stretch.")
 
     wants_overlay = bool(
         mangohud or fps_limit > 0
@@ -115,6 +119,7 @@ def _validate_profile_options(
         "upscaler": upscaler,
         "render_scale": render_scale,
         "upscaler_sharpness": upscaler_sharpness,
+        "gamescope_scaler": gamescope_scaler,
     }
 
 
@@ -134,6 +139,7 @@ def validate_profile(
     upscaler: str = "off",
     render_scale: int = 67,
     upscaler_sharpness: int = 5,
+    gamescope_scaler: str = "auto",
 ) -> dict[str, Any]:
     """Validate a saved game profile and its executable before persistence."""
     if not isinstance(name, str) or not PROFILE_NAME.fullmatch(name.strip()):
@@ -154,6 +160,7 @@ def validate_profile(
         upscaler=upscaler,
         render_scale=render_scale,
         upscaler_sharpness=upscaler_sharpness,
+        gamescope_scaler=gamescope_scaler,
     )
     return {
         "name": name.strip(),
@@ -200,6 +207,7 @@ def parse_profile_document(content: str) -> list[dict[str, Any]]:
                 upscaler=profile.get("upscaler", "off"),
                 render_scale=profile.get("render_scale", 67),
                 upscaler_sharpness=profile.get("upscaler_sharpness", 5),
+                gamescope_scaler=profile.get("gamescope_scaler", "auto"),
             )
         except ValueError:
             continue
@@ -234,6 +242,7 @@ def serialize_profile_document(profiles: list[dict[str, Any]]) -> str:
             upscaler=item.get("upscaler", "off"),
             render_scale=item.get("render_scale", 67),
             upscaler_sharpness=item.get("upscaler_sharpness", 5),
+            gamescope_scaler=item.get("gamescope_scaler", "auto"),
         )
         if profile["name"].casefold() in seen:
             raise ValueError("Duplicate gaming profile names are not allowed.")
@@ -287,6 +296,7 @@ def build_launch_spec(
         upscaler=profile.get("upscaler", "off"),
         render_scale=profile.get("render_scale", 67),
         upscaler_sharpness=profile.get("upscaler_sharpness", 5),
+        gamescope_scaler=profile.get("gamescope_scaler", "auto"),
     )
     command = [clean["executable"]]
     env = dict(environ)
@@ -348,6 +358,7 @@ def build_launch_spec(
             gamescope_path, "-f", "-b",
             "-W", str(output_width), "-H", str(output_height),
             "-w", str(render_width), "-h", str(render_height),
+            "-S", clean["gamescope_scaler"],
             "-F", filter_name, "--sharpness", str(clean["upscaler_sharpness"]),
             "--", *command,
         ]
