@@ -49,14 +49,28 @@ CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
 # still decide which streaming modes are actually available.
 ULTIMATE_STREAMING_PROFILES: dict[str, dict[str, Any]] = {
     "competitive-360": {
-        "label": "1080p / 360 FPS Competitive",
+        "label": "FHD / 360 FPS High Refresh",
         "resolution": "1920x1080",
         "fps": 360,
-        "minimum_mbps": 48,
+        "minimum_mbps": 55,
         "notes": "NVIDIA's Linux-specific support matrix lists FHD/360 FPS for Ultimate with an RTX 5080 Ready game and an eligible GPU. Configure high-refresh streaming in the native Linux app's Custom mode; NVIDIA's separate Reflex Competitive mode guidance specifies Windows PC, so FLASH does not claim Linux Reflex Competitive support.",
     },
+    "qhd120": {
+        "label": "QHD / 120 FPS",
+        "resolution": "2560x1440",
+        "fps": 120,
+        "minimum_mbps": 35,
+        "notes": "Ultimate supports QHD/UW-QHD at 120 FPS on supported NVIDIA GeForce 10 Series+, Intel UHD 730/750 (11th Gen+), or AMD RDNA 1+ hardware.",
+    },
+    "fhd240": {
+        "label": "FHD / 240 FPS High Refresh",
+        "resolution": "1920x1080",
+        "fps": 240,
+        "minimum_mbps": 55,
+        "notes": "NVIDIA's Linux table lists FHD/240 FPS for Ultimate on supported GPU generations. This profile does not imply the dedicated Reflex Competitive mode is available on Linux.",
+    },
     "competitive-240": {
-        "label": "1440p / 240 FPS Competitive",
+        "label": "QHD / 240 FPS High Refresh",
         "resolution": "2560x1440",
         "fps": 240,
         "minimum_mbps": 55,
@@ -91,9 +105,9 @@ ULTIMATE_LINUX_FEATURE_MATRIX: dict[str, Any] = {
     "recommended_client": "Use NVIDIA's native Linux Flatpak client for Ultimate high-resolution and high-frame-rate sessions.",
     "browser_status": "NVIDIA's desktop browser matrix lists Chrome for Windows/macOS/Chromebook, Edge and Firefox for Windows, Opera GX for Windows/macOS, and Safari for macOS. Linux desktop browsers are not listed; the FLASH Chromium browser is experimental.",
     "high_refresh_modes": (
-        "NVIDIA's Linux table lists 4K/120 FPS; QHD/FHD 240 FPS; and FHD 360 FPS for Ultimate. "
-        "5K/120 FPS is listed for Ultimate + an RTX 5080 Ready game and newer GPU generations. "
-        "Exact modes require an eligible game/rig, GPU decoder/display capability, refresh rate and current client."
+        "NVIDIA's Linux table lists QHD/UW-QHD 120 FPS, FHD 240 FPS, 4K 120 FPS, QHD 240 FPS and FHD 360 FPS for Ultimate. "
+        "QHD 240/FHD 360 and 5K/120 FPS require an RTX 5080 Ready game; 5K/120 additionally requires NVIDIA GeForce 30 Series+, "
+        "Intel Iris Xe 12th Gen+, or AMD RDNA 3+ GPU hardware. Exact modes require an eligible game/rig, GPU decoder/display capability, refresh rate and current client."
     ),
     "latency_recommended_ms": 40,
     "latency_maximum_ms": 80,
