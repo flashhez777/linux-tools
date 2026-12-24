@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH_KALI_ANIMATED_WALLPAPER_V1
-# Original FLASH motion layer generated from the user's installed OLED SVG.
+# FLASH Fallen Angelcore Mono grayscale motion layer, generated locally from its 4K SVG.
 set -Eeuo pipefail
 
 VERSION="1.0.0"
