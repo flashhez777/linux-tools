@@ -487,9 +487,17 @@ class QoSService:
                 "action", "mirred", "egress", "redirect", "dev", IFB_NAME,
             ])
         except RuntimeError as exc:
+            keep_ifb = False
             if ingress_added:
-                run_command(["tc", "qdisc", "del", "dev", interface, "ingress"])
-            if created_ifb:
+                filters = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
+                if filters.returncode == 0 and not filters.stdout.strip():
+                    run_command(["tc", "qdisc", "del", "dev", interface, "ingress"])
+                elif filters.returncode == 0 and IFB_NAME in filters.stdout:
+                    keep_ifb = True
+                    print("[FLASH][QOS][WARN] An ingress filter now references flashqos0; preserving the IFB.", flush=True)
+                else:
+                    print("[FLASH][QOS][WARN] Ingress state changed during setup; preserving the ingress qdisc.", flush=True)
+            if created_ifb and not keep_ifb:
                 run_command(["ip", "link", "del", "dev", IFB_NAME])
             print(f"[FLASH][QOS][WARN] Download shaping was not activated; upload QoS remains available: {exc}", flush=True)
             return
@@ -516,7 +524,7 @@ class QoSService:
             return
         result = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
         if result.returncode == 0 and IFB_NAME in result.stdout and "mirred" in result.stdout and "49152" in result.stdout:
-            run_command(["tc", "filter", "del", "dev", interface, "parent", "ffff:", "protocol", "all", "pref", "49152"])
+            run_command(["tc", "filter", "del", "dev", interface, "parent", "ffff:", "protocol", "all", "pref", "49152", "u32"])
             remaining = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
             if remaining.returncode == 0 and not remaining.stdout.strip():
                 run_command(["tc", "qdisc", "del", "dev", interface, "ingress"])
