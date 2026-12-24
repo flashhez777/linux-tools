@@ -3838,9 +3838,21 @@ class ControlCenter(tk.Tk):
         return found
 
     def power_profile_conflict(self) -> bool:
-        tlp_running = run(["systemctl", "is-active", "--quiet", "tlp"], timeout=4)
-        tlp_process = run(["pgrep", "-x", "tlp"], timeout=4)
-        return tlp_running.returncode == 0 or tlp_process.returncode == 0
+        """Detect competing power managers before changing system power policy."""
+        managers = (
+            ("tlp.service", "tlp"),
+            ("auto-cpufreq.service", "auto-cpufreq"),
+            ("tuned.service", "tuned"),
+            ("laptop-mode.service", "laptop_mode"),
+        )
+        for service, process in managers:
+            service_state = run(
+                ["systemctl", "is-active", "--quiet", service], timeout=4
+            )
+            process_state = run(["pgrep", "-x", process], timeout=4)
+            if service_state.returncode == 0 or process_state.returncode == 0:
+                return True
+        return False
 
     def set_power_profile(self, profile: str) -> None:
         allowed = {"performance", "balanced", "power-saver"}
@@ -3850,7 +3862,7 @@ class ControlCenter(tk.Tk):
         if self.power_profile_conflict():
             messagebox.showwarning(
                 "Power profile not changed",
-                "TLP appears to be active. FLASH will not change power-profiles-daemon settings while another power manager may control the same hardware.",
+                "Another system power manager appears to be active. FLASH will not change power-profiles-daemon settings while that manager may control the same hardware.",
             )
             return
         available = self.available_power_profiles()
