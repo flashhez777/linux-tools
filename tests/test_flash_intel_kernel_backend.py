@@ -247,5 +247,47 @@ class IntelKernelBackendTests(unittest.TestCase):
         self.assertEqual(readings[0]["watts"], 12.5)
         self.assertEqual(readings[1]["joules"], 75.0)
 
+
+    def test_system_inventory_redacts_identifiers_and_uses_only_fixed_read_only_commands(self):
+        from types import SimpleNamespace
+        calls = []
+        def which(name):
+            return f"/usr/bin/{name}"
+        def fake_run(argv, **kwargs):
+            calls.append((argv, kwargs))
+            output = (
+                "System Information\\n"
+                "Serial Number: PRIVATE-SERIAL\\n"
+                "UUID: PRIVATE-UUID\\n"
+                "link/ether aa:bb:cc:dd:ee:ff\\n"
+            )
+            return SimpleNamespace(returncode=0, stdout=output, stderr="")
+        report = backend.collect_system_inventory(
+            command_runner=fake_run, which_fn=which,
+        )
+        rendered = " ".join(
+            str(section.get("output", "")) for section in report["sections"].values()
+        )
+        self.assertNotIn("PRIVATE-SERIAL", rendered)
+        self.assertNotIn("PRIVATE-UUID", rendered)
+        self.assertNotIn("aa:bb:cc:dd:ee:ff", rendered)
+        self.assertTrue(calls)
+        self.assertTrue(all(call[1]["shell"] is False for call in calls))
+        self.assertTrue(all(call[1]["timeout"] <= 30 for call in calls))
+        self.assertTrue(all(call[0][0].startswith("/usr/bin/") for call in calls))
+
+    def test_system_inventory_records_missing_tools_without_failing(self):
+        report = backend.collect_system_inventory(
+            command_runner=lambda *args, **kwargs: None,
+            which_fn=lambda _name: None,
+        )
+        self.assertIn("os", report)
+        self.assertTrue(report["sections"])
+        self.assertTrue(all(
+            section["status"] == "not-installed"
+            for section in report["sections"].values()
+        ))
+
+
 if __name__ == "__main__":
     unittest.main()
