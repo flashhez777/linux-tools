@@ -41,7 +41,9 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         self.assertIn("if not callable(builder):", show_page)
 
     def test_fetch_redirects_are_https_only(self):
-        fetcher = self.launcher.split("fetch_file() {", 1)[1].split("}", 1)[0]
+        fetcher = self.launcher.split("fetch_file() {", 1)[1].split(
+            "\\ninstall_ui() {", 1
+        )[0]
         self.assertIn("--proto-redir '=https'", fetcher)
 
     def test_launcher_reports_and_logs_desktop_start_failures(self):
