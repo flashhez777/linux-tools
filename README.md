@@ -91,7 +91,6 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_vain_viewer_hardware.py</code> | GPU/Network page rendering, NVIDIA telemetry parsing, ethtool features and privacy regression tests | Available |
 | <code>tests/test_flash_vain_viewer_governor.py</code> | Process/thread inspection, per-user rules validation, atomic config writes and permission checks | Available |
 | <code>tests/test_flash_vain_viewer_advanced.py</code> | Sensor unit conversion, GPU identity, NVIDIA VBIOS/PCIe/VRAM queries, SMART device validation and HWiNFO page rendering | Available |
-| <code>flash-intel-control-center.py</code> | Legacy Tkinter control-center source retained for regression/reference; not installed or launched by the headless graphics tuner | Legacy source only |
 | <code>flash-nvidia-driver.sh</code> / <code>flash_nvdriver_manager.py</code> | NVIDIA PCI inventory, isolated synthetic PCI simulation, kernel-backed VKMS virtual display tests, pinned MIT nvdriver source, offline checks, kernel build/staging, and guarded persistent PRIME DRM/KMS or compute-only secondary-dGPU installation | Available |
 | <code>flash_hybrid_gpu.py</code> / <code>install-flash-hybrid-gpu.sh</code> | Intel-host QEMU/KVM hybrid virtualization with a VirGL 3D VirtIO guest GPU, truthful PCI inventory, QCOW2 creation and safe guest launch | Available |
 | <code>install-flash-nvdriver-kali.sh</code> / <code>uninstall-flash-nvdriver-kali.sh</code> | One-command Kali/Debian NVIDIA installer and owned-helper-safe uninstaller, with native 580.x DRM/KMS + PRIME profile by default and compute-only fallback | Available |
@@ -154,7 +153,6 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_kali_intel_avs_audio_fix.py</code> | Intel PCI gating, DSP driver parameter, firmware, GRUB/initramfs persistence, rollback and safety regression tests | Available |
 | <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
 | <code>tests/test_flash_intel_color.py</code> | Intel color-tuner CLI, display backend, persistence, and safety contract tests | Available |
-| <code>tests/test_flash_intel_control_center.py</code> | Desktop UI syntax, navigation, vendor GPU controls, per-monitor display profiles, kernel performance and safe subprocess contract tests | Available |
 | <code>tests/test_flash_gpu_control_backend.py</code> | Cross-vendor GPU detection, NVIDIA telemetry/PowerMizer/power-limit read-back, and driver-bounded AMD capability tests | Available |
 | <code>tests/test_flash_intel_kernel_backend.py</code> | Intel DRM/sysfs telemetry, i915 read-only paths, Xe frequency validation, DRM fdinfo, backlight and power-sensor tests | Available |
 | <code>tests/test_flash_intel_color_pipeline.py</code> | Hue/saturation transform, CTM composition, S31.32 conversion and RandR word-layout tests | Available |
@@ -602,7 +600,7 @@ The upstream support matrix distinguishes live physical-silicon testing from off
 
 ### Former graphical panel
 
-The former Tkinter graphics control center is no longer installed or launched by FLASH Intel Color Tuner. The headless CLI exposes the supported persistent workflows: Intel i915/Xe Auto-Tune, display gamma/color settings, saved X11 display/connector profiles and MPV video presets. The legacy Python GUI source is retained only for current regression coverage; no desktop shortcut or GUI dependency is installed. Cross-vendor capability research remains available in [the NVIDIA-to-Intel Linux feature-parity notes](docs/intel-graphics-nvidia-feature-parity.md).
+The former Tkinter graphics control center is no longer installed or launched by FLASH Intel Color Tuner. The headless CLI exposes the supported persistent workflows: Intel i915/Xe Auto-Tune, display gamma/color settings, saved X11 display/connector profiles and MPV video presets. The former Tkinter control-center source and GUI-only test suite have been removed from the repository. No desktop shortcut or GUI dependency is installed. Cross-vendor capability research remains available in [the NVIDIA-to-Intel Linux feature-parity notes](docs/intel-graphics-nvidia-feature-parity.md).
 
 ## // Fallen Angelcore Mono Workstation — Kali/Linux only
 
@@ -932,7 +930,7 @@ bash -n thinkpad-battery-manager.sh
 bash -n flash-audio-enhancement-kali.sh
 bash -n flash-intel-graphics-kali.sh
 bash -n flash-intel-color.sh
-python3 -m py_compile flash-intel-control-center.py flash_intel_kernel_backend.py flash_gpu_control_backend.py flash_intel_ctm_restore.py
+python3 -m py_compile flash_intel_kernel_backend.py flash_intel_autotune.py flash_intel_autotune_service.py flash_gpu_control_backend.py flash_intel_ctm_restore.py
 bash -n flash-oled-dark-mode-kali.sh
 bash -n flash-performance-tuner-install.sh
 bash -n install-flash-grub-performance-tuner.sh
@@ -967,7 +965,6 @@ linux-tools/
 │   ├── test_flash_audio_enhancement.py
 │   ├── test_intel_graphics_installer.py
 │   ├── test_flash_intel_color.py
-│   ├── test_flash_intel_control_center.py
 │   ├── test_flash_intel_kernel_backend.py
 │   ├── test_flash_intel_color_pipeline.py
 │   ├── test_flash_intel_ctm_helper.py
@@ -991,7 +988,6 @@ linux-tools/
 ├── flash-audio-enhancement-kali.sh
 ├── flash-intel-graphics-kali.sh
 ├── flash-intel-color.sh
-├── flash-intel-control-center.py
 ├── flash_intel_kernel_backend.py
 ├── flash_gpu_control_backend.py
 ├── flash_intel_ctm_restore.py
