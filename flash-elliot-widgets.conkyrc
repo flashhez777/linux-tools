@@ -14,12 +14,6 @@ conky.text = [[
 ${color 00E5C0}${font DejaVu Sans Mono:bold:size=11}F L A S H  //  S Y S T E M  S T A T U S${font}${color}
 ${color 607D8B}LOW-OVERHEAD HUD  •  5 SECOND REFRESH${color}
 ${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${execi 5 "$HOME/.local/bin/flash-elliot-widget-data.py" cache telemetry}
-${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${color 00E5C0}NETWORK THROUGHPUT${color}
-${execi 5 "$HOME/.local/bin/flash-elliot-widget-data.py" cache network}
-${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${color 00E5C0}TOP RESOURCE USERS  ${color}${color 607D8B}(30s sample)${color}
-${execi 30 "$HOME/.local/bin/flash-elliot-widget-data.py" cache processes}
+${execi 5 "$HOME/.local/bin/flash-elliot-widget-data.py" cache compact}
 ${color 607D8B}One panel • local counters only • no packet capture or external polling${color}
 ]];

@@ -994,7 +994,25 @@ def dashboard_cache_path() -> Path:
 def render_cached_section(section: str) -> str:
     snapshot = read_json(dashboard_cache_path())
     sections = snapshot.get("sections", {})
-    value = sections.get(section) if isinstance(sections, dict) else None
+    if not isinstance(sections, dict):
+        sections = {}
+    if section == "compact":
+        telemetry = sections.get("telemetry")
+        network = sections.get("network")
+        processes = sections.get("processes")
+        if not all(isinstance(value, str) and value.strip() for value in (telemetry, network, processes)):
+            return "Shared telemetry cache starting..."
+        return "\\n".join([
+            "SYSTEM",
+            telemetry,
+            "",
+            "NETWORK",
+            network,
+            "",
+            "TOP RESOURCE USERS",
+            processes,
+        ])
+    value = sections.get(section)
     if isinstance(value, str) and value.strip():
         return value
     age = time.time() - snapshot.get("updated_at", 0) if isinstance(snapshot.get("updated_at"), (int, float)) else float("inf")
@@ -1061,7 +1079,7 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             return 0
     if args.command == "cache":
-        if args.section not in ("telemetry", "cores", "network", "connections", "processes", "hardware", "security", "storage", "crypto", "capture", "developer", "events", "kernel"):
+        if args.section not in ("compact", "telemetry", "network", "processes", "cores", "connections", "hardware", "security", "storage", "crypto", "capture", "developer", "events", "kernel"):
             parser.error("cache requires a valid section name")
         print(render_cached_section(args.section))
         return 0
