@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 INSTALL_ID = "FLASH_PERFORMANCE_TUNER_V1"
 BASE = Path("/var/lib/flash-performance-tuner")
 STATE_FILE = BASE / "original-state.json"
@@ -35,6 +35,8 @@ SYS_CPUFREQ_ROOT = CPU_ROOT / "cpufreq"
 INTEL_PSTATE_ROOT = CPU_ROOT / "intel_pstate"
 SYSCTL_SWAPPINESS = Path("/proc/sys/vm/swappiness")
 HARDWARE_SCHEDULER_BIN = Path("/usr/local/bin/flash-hardware-scheduler")
+CPU_ENGINE_BIN = Path("/usr/local/bin/flash-cpu-engine")
+PROCESS_DIRECTOR_BIN = Path("/usr/local/bin/flash-process-director")
 LINUX_RUNTIME_BIN = Path("/usr/local/bin/flash-linux-runtime.py")
 STARTUP_MANAGER_BIN = Path("/usr/local/bin/flash-startup-manager")
 CACHYOS_SCHEDULER_BIN = Path("/usr/local/bin/flash-cachyos-scheduler")
@@ -2924,6 +2926,18 @@ def run_linux_runtime(arguments: list[str]) -> int:
     )
 
 
+def run_cpu_engine(arguments: list[str]) -> int:
+    return run_integrated_tool(
+        CPU_ENGINE_BIN, arguments, "FLASH CPU Engine"
+    )
+
+
+def run_mmcss(arguments: list[str]) -> int:
+    return run_integrated_tool(
+        PROCESS_DIRECTOR_BIN, arguments, "FLASH MMCSS process director"
+    )
+
+
 def run_startup_manager(arguments: list[str]) -> int:
     return run_integrated_tool(
         STARTUP_MANAGER_BIN, arguments, "FLASH Startup Manager"
@@ -2945,8 +2959,14 @@ def main() -> int:
     subparsers.add_parser("hardware", help="Show the read-only FLASH VAIN hardware inventory")
     scheduler_parser = subparsers.add_parser("scheduler", help="Run the integrated FLASH hardware-aware scheduler")
     scheduler_parser.add_argument("scheduler_args", nargs=argparse.REMAINDER)
+    windows11_parser = subparsers.add_parser("windows11", help="Run the Windows 11-inspired QoS scheduler on Linux")
+    windows11_parser.add_argument("windows11_args", nargs=argparse.REMAINDER)
     runtime_parser = subparsers.add_parser("runtime", help="Run FLASH boot/session and service-host compatibility tools")
     runtime_parser.add_argument("runtime_args", nargs=argparse.REMAINDER)
+    cpu_engine_parser = subparsers.add_parser("cpu-engine", help="Run the unified Intel/AMD CPU capability and boost engine")
+    cpu_engine_parser.add_argument("cpu_engine_args", nargs=argparse.REMAINDER)
+    mmcss_parser = subparsers.add_parser("mmcss", help="Manage the MMCSS-inspired per-user multimedia/game process director")
+    mmcss_parser.add_argument("mmcss_args", nargs=argparse.REMAINDER)
     startup_parser = subparsers.add_parser("startup", help="Review and reversibly tune startup applications and optional services")
     startup_parser.add_argument("startup_args", nargs=argparse.REMAINDER)
     cachyos_parser = subparsers.add_parser("cachyos", help="Manage CachyOS BORE and sched-ext scheduler backends")
@@ -2981,8 +3001,14 @@ def main() -> int:
         return 0
     if command == "scheduler":
         return run_hardware_scheduler(args.scheduler_args)
+    if command == "windows11":
+        return run_hardware_scheduler(["windows11", *args.windows11_args])
     if command == "runtime":
         return run_linux_runtime(args.runtime_args)
+    if command == "cpu-engine":
+        return run_cpu_engine(args.cpu_engine_args)
+    if command == "mmcss":
+        return run_mmcss(args.mmcss_args)
     if command == "startup":
         return run_startup_manager(args.startup_args)
     if command == "cachyos":

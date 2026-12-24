@@ -640,5 +640,85 @@ class SchedulerNoiseManagementTests(unittest.TestCase):
 
 
 
+
+class Windows11SchedulerPolicyTests(unittest.TestCase):
+    def make_hardware(self, hybrid=True):
+        topology = {
+            "architecture": "hybrid" if hybrid else "homogeneous-or-unclassified",
+            "online_cpus": list(range(8)),
+            "performance_cpus": [0, 1],
+            "efficiency_cpus": [2, 3, 4, 5, 6, 7] if hybrid else [],
+            "low_power_efficiency_cpus": [],
+            "sibling_groups": {str(cpu): [cpu] for cpu in range(8)},
+        }
+        return {
+            "cpu": {"vendor": "GenuineIntel", "kernel_reported_flags": ["hfi"]},
+            "topology": topology,
+            "amd_preferred_core_rankings": {},
+            "kernel_scheduler": {"intel_itmt": "1"},
+            "accelerators": [],
+        }
+
+    def test_windows11_high_and_game_qos_use_kernel_performance_class(self):
+        hardware = self.make_hardware()
+        foreground = MODULE.build_windows11_plan(hardware, "high", range(8))
+        game = MODULE.build_windows11_plan(hardware, "game", range(8))
+        self.assertEqual(foreground["cpus"], [0, 1])
+        self.assertEqual(game["cpus"], [0, 1])
+        self.assertEqual(foreground["windows_qos"], "High")
+        self.assertEqual(game["role"], "game")
+        self.assertGreater(game["uclamp"]["min"], 0)
+        self.assertFalse(game["realtime"])
+
+    def test_windows11_medium_preserves_normal_kernel_balancing(self):
+        plan = MODULE.build_windows11_plan(self.make_hardware(), "medium", range(8))
+        self.assertEqual(plan["cpus"], list(range(8)))
+        self.assertEqual(plan["windows_qos"], "Medium")
+        self.assertIsNone(plan["uclamp"]["min"])
+        self.assertIsNone(plan["uclamp"]["max"])
+
+    def test_windows11_low_and_utility_prefer_efficiency_and_cap_hints(self):
+        hardware = self.make_hardware()
+        low = MODULE.build_windows11_plan(hardware, "low", range(8))
+        utility = MODULE.build_windows11_plan(hardware, "utility", range(8))
+        self.assertEqual(low["cpus"], [2, 3, 4, 5, 6, 7])
+        self.assertEqual(low["uclamp"]["max"], 512)
+        self.assertEqual(utility["uclamp"]["max"], 256)
+        self.assertEqual(utility["nice"], 10)
+
+    def test_windows11_homogeneous_cpu_falls_back_without_fabricated_efficiency_cores(self):
+        plan = MODULE.build_windows11_plan(self.make_hardware(False), "low", range(8))
+        self.assertEqual(plan["cpus"], list(range(8)))
+        self.assertEqual(plan["cluster"], "all")
+        self.assertEqual(plan["uclamp"]["max"], 512)
+
+    def test_windows11_amd_preferred_core_is_used_when_no_hybrid_cluster_exists(self):
+        hardware = self.make_hardware(False)
+        hardware["cpu"] = {"vendor": "AuthenticAMD", "kernel_reported_flags": []}
+        hardware["amd_preferred_core_rankings"] = {str(cpu): 100 - cpu for cpu in range(8)}
+        plan = MODULE.build_windows11_plan(hardware, "high", range(8))
+        self.assertEqual(plan["cluster"], "preferred")
+        self.assertTrue(set(plan["cpus"]).issubset({0, 1}))
+
+    def test_windows11_status_reports_hardware_feedback_without_claiming_unexposed_support(self):
+        status = MODULE.windows11_scheduler_status(self.make_hardware())
+        self.assertTrue(status["intel_hfi_cpu_feature"])
+        self.assertEqual(status["intel_itmt"], "1")
+        self.assertEqual(status["scheduler_owner"], "Linux kernel")
+        no_hfi = self.make_hardware()
+        no_hfi["cpu"]["kernel_reported_flags"] = []
+        self.assertFalse(MODULE.windows11_scheduler_status(no_hfi)["intel_hfi_cpu_feature"])
+
+    def test_windows11_cli_exposes_status_plan_and_run_roles(self):
+        parser = MODULE.build_parser()
+        status = parser.parse_args(["windows11", "status"])
+        plan = parser.parse_args(["windows11", "plan", "--role", "game"])
+        run = parser.parse_args(["windows11", "run", "--role", "utility", "--", "true"])
+        self.assertEqual(status.windows11_action, "status")
+        self.assertEqual(plan.role, "game")
+        self.assertEqual(run.role, "utility")
+        self.assertEqual(run.command[-1], "true")
+
+
 if __name__ == "__main__":
     unittest.main()

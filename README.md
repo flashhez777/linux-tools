@@ -109,6 +109,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
 | <code>flash-performance-tuner.py</code> + <code>flash-hardware-scheduler.py</code> + <code>flash-linux-runtime.py</code> | Integrated maximum-frequency CPU policy, hardware-aware workload placement, idle/IRQ telemetry, DWM watcher, session runtime and RAM-based service-host cgroups | Available |
+| <code>flash-hardware-scheduler.py windows11</code> / <code>docs/FLASH-WINDOWS11-SCHEDULER.md</code> | Windows 11-inspired High/Medium/Low/Utility QoS translation using Linux HFI/ITMT/AMD CPPC, P/E placement and per-workload UCLAMP; no Windows scheduler emulation | Available |
 | <code>flash-startup-manager.py</code> + <code>docs/FLASH-STARTUP-MANAGER.md</code> | Reversible XDG autostart profiles, protected desktop/session components, allowlisted optional system-service controls, and read-only per-user process memory inventory | Available |
 | <code>tests/test_flash_startup_manager.py</code> | Startup classification, protected-component contracts, reversible user overrides, conflict-safe restore and optional-service allowlist tests | Available |
 | <code>flash-cachyos-scheduler.py</code> + <code>systemd/flash-cachyos-scheduler.service</code> | Root-owned detection and configuration of exposed BORE sysctls and installed CachyOS sched-ext schedulers through scx_loader/scxctl, with boot-aware rollback | Available |
@@ -118,7 +119,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>assets/flash-memory-guardian.tar.xz</code> | Bundled Memory Guardian engine, systemd oneshot unit, tests and operations documentation | Available |
 | <code>flash_memory_adaptive.py</code> + <code>systemd/flash-memory-adaptive.service</code> / <code>systemd/flash-memory-adaptive.timer</code> | Root-owned 30-second memory PSI, process RSS growth, swap-out and zram-pool controller; reversible swappiness/page-cluster policy, ownership-gated zram <code>mem_limit</code> tuning and guarded disk-swap fallback | Available |
 | <code>docs/FLASH-MEMORY-ADAPTIVE.md</code> + <code>tests/test_flash_memory_adaptive.py</code> | Adaptive thresholds, hysteresis, swapfile safeguards, administrator-override handling and regression tests | Available |
-| <code>flash-hardware-scheduler.py</code> | Intel/AMD-aware process placement, CPU hybrid/ISA/NPU/TPU discovery, Linux system/idle/IRQ telemetry, kernel-thread inventory and reversible IRQ-affinity controls | Available |
+| <code>flash-hardware-scheduler.py</code> | Intel/AMD-aware process placement, Windows 11-inspired QoS roles, CPU hybrid/ISA/NPU/TPU discovery, Linux system/idle/IRQ telemetry, kernel-thread inventory and reversible IRQ-affinity controls | Available |
 | <code>install-flash-hardware-scheduler.sh</code> / <code>uninstall-flash-hardware-scheduler.sh</code> | TLS-validated scheduler install/update and ownership-checked IRQ rollback | Available |
 | <code>systemd/user/flash-hardware-scheduler-dwm.service</code> | Optional per-user DWM interactive CPU-affinity watcher | Available |
 | <code>docs/FLASH-HARDWARE-SCHEDULER.md</code> / <code>tests/test_flash_hardware_scheduler.py</code> | Scheduler architecture, Linux idle/interrupt semantics, and regression coverage | Available |
@@ -1189,6 +1190,10 @@ The per-user hardware-scheduler-noise service identifies the foreground X11/EWMH
 flash-performance-tuner scheduler noise status
 flash-performance-tuner scheduler noise scan
 flash-performance-tuner scheduler noise restore
+flash-performance-tuner windows11 status
+flash-performance-tuner windows11 plan --role game
+flash-performance-tuner windows11 run --role game -- steam
+flash-performance-tuner windows11 run --role utility -- updatedb
 journalctl --user -u flash-hardware-scheduler-noise -f
 ~~~
 

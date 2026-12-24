@@ -9,6 +9,7 @@ UNIT = ROOT / "systemd" / "flash-performance-tuner.service"
 AUDIO_UNIT = ROOT / "systemd" / "user" / "flash-audio-latency-tuner.service"
 CACHYOS_UNIT = ROOT / "systemd" / "flash-cachyos-scheduler.service"
 NOISE_UNIT = ROOT / "systemd" / "user" / "flash-hardware-scheduler-noise.service"
+PROCESS_UNIT = ROOT / "systemd" / "user" / "flash-process-director.service"
 
 
 class PerformanceInstallerTests(unittest.TestCase):
@@ -19,6 +20,7 @@ class PerformanceInstallerTests(unittest.TestCase):
         cls.audio_unit = AUDIO_UNIT.read_text(encoding="utf-8")
         cls.cachyos_unit = CACHYOS_UNIT.read_text(encoding="utf-8")
         cls.noise_unit = NOISE_UNIT.read_text(encoding="utf-8")
+        cls.process_unit = PROCESS_UNIT.read_text(encoding="utf-8")
         cls.uninstaller = UNINSTALLER.read_text(encoding="utf-8")
 
     def test_uninstaller_defines_fail_helper_before_ownership_guards(self):
@@ -211,6 +213,45 @@ class PerformanceInstallerTests(unittest.TestCase):
         stop_runtime = self.uninstaller.index("systemctl disable --now flash-linux-csrss.service")
         remove_runtime = self.uninstaller.index('rm -f -- "$WININIT_SERVICE"')
         self.assertLess(stop_runtime, remove_runtime)
+
+
+    def test_installer_exposes_windows11_qos_roles_and_helpful_commands(self):
+        self.assertIn('flash-performance-tuner windows11 status', self.source)
+        self.assertIn('flash-performance-tuner windows11 plan --role game', self.source)
+        self.assertIn('flash-performance-tuner windows11 run --role game -- steam', self.source)
+        self.assertIn('flash-performance-tuner windows11 run --role multimedia -- ardour', self.source)
+
+    def test_installer_integrates_cpu_engine_and_exposes_one_command_tree(self):
+        self.assertIn('"$REPO/flash-kali-cpu-engine/flash_cpu_engine.py?flash_cache=cpu-engine-v1"', self.source)
+        self.assertIn('FLASH_CPU_ENGINE_V1', self.source)
+        self.assertIn('CPU_ENGINE_APP_DIR="/usr/local/lib/flash-cpu-engine"', self.source)
+        self.assertIn('install -m 0755 "$TMP/flash_cpu_engine.py" "$CPU_ENGINE_APP_DIR/flash_cpu_engine.py"', self.source)
+        self.assertIn('/usr/local/bin/flash-cpu-engine', self.source)
+        self.assertIn('cpu-engine detect', self.source)
+        self.assertIn('py_compile', self.source)
+
+    def test_process_director_is_the_reversible_mmcss_compatibility_service(self):
+        self.assertIn('/usr/local/bin/flash-mmcssd', self.source)
+        self.assertIn('flash-mmcssd.service', self.process_unit)
+        self.assertIn('enable', self.process_unit)
+        self.assertIn('ExecStartPre=', self.process_unit)
+        self.assertIn('NoNewPrivileges=true', self.process_unit)
+        self.assertNotIn('User=root', self.process_unit)
+
+    def test_uninstaller_restores_cpu_engine_thread_affinity_before_removal(self):
+        task_restore = self.uninstaller.index('"$CPU_ENGINE_BIN" task-restore')
+        cpu_restore = self.uninstaller.index('"$CPU_ENGINE_BIN" restore')
+        remove = self.uninstaller.index('rm -rf -- "$CPU_ENGINE_APP_DIR"')
+        self.assertLess(task_restore, cpu_restore)
+        self.assertLess(cpu_restore, remove)
+        self.assertIn('thread-affinity-state.json', self.uninstaller)
+
+    def test_uninstaller_restores_cpu_engine_and_removes_only_flash_owned_alias(self):
+        restore = self.uninstaller.index('"$CPU_ENGINE_BIN" restore')
+        remove = self.uninstaller.index('rm -rf -- "$CPU_ENGINE_APP_DIR"')
+        self.assertLess(restore, remove)
+        self.assertIn('FLASH_CPU_ENGINE_V1', self.uninstaller)
+        self.assertIn('flash-mmcssd', self.uninstaller)
 
     def test_combined_installer_exposes_integrated_scheduler_and_runtime_commands(self):
         self.assertIn("flash-performance-tuner scheduler hardware", self.source)
