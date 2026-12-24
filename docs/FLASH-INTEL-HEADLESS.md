@@ -1,6 +1,6 @@
 # FLASH Intel Graphics — Headless and Persistent Operation
 
-The FLASH Intel graphics tuner is now installed as a **headless CLI and systemd policy service**. It does not install or launch the old Tkinter control-center window. Older GUI source files may remain in the repository for regression coverage, but they are not deployed by this installer.
+The FLASH Intel graphics tuner is now installed as a **headless CLI and systemd policy service**. It does not install or launch the old Tkinter control-center window. The former Tkinter control-center source and GUI-only regression suite have been removed from the repository.
 
 ## Install or repair
 
