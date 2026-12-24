@@ -396,7 +396,7 @@ main() {
         info "Wallpaper is sized for the CUBOT NOTE 9 720x1600 portrait display. Set it in the phone's image viewer."
         info "Android 11 accent colour, when exposed by this firmware, must be selected manually in Developer options."
       fi
-      info "Apply complete. No root access, packages, or system overlays were used."
+      info "Apply complete. No Android root access, phone-side packages, or system overlays were used."
       ;;
     status)
       show_status
