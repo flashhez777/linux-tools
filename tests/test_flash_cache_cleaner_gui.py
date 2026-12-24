@@ -173,6 +173,16 @@ class CacheCleanerCoreTests(unittest.TestCase):
 
 
 
+
+    def test_gui_startup_and_post_cleanup_refresh_use_quick_detection(self):
+        source = (ROOT / "flash-kali-cache-cleaner-ui.py").read_text(encoding="utf-8")
+        constructor = source.split("    def __init__", 1)[1].split("    def _configure_theme", 1)[0]
+        self.assertIn("self.quick_detect()", constructor)
+        self.assertNotIn("self.analyze()", constructor)
+        queue_handler = source.split("    def _poll_queue", 1)[1]
+        self.assertIn('self.quick_detect()', queue_handler)
+
+
 class CacheCleanerFeatureTests(unittest.TestCase):
     def test_profiles_only_select_known_user_cache_categories(self):
         defaults = {item["id"] for item in core.CACHE_TARGETS if item["default"]}
@@ -358,7 +368,7 @@ class CacheCleanerInstallerTests(unittest.TestCase):
     def test_readme_documents_ui_install_and_cache_categories(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(
-            "curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-5' | bash",
+            "curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261224-quick1' | bash",
             readme,
         )
         self.assertIn("FLASH Cache Cleaner Desktop", readme)

@@ -230,6 +230,7 @@ def build_scan_report(
             path for path in _safe_report_paths(item.get("skipped_paths", ()))
             if path in allowed_paths
         ]
+        size_measured = bool(item.get("size_measured", True))
         targets.append({
             "id": target_id,
             "group": definition["group"],
@@ -237,7 +238,8 @@ def build_scan_report(
             "description": definition["description"],
             "selected": target_id in selected,
             "size_bytes": size,
-            "size_display": format_bytes(size),
+            "size_display": format_bytes(size) if size_measured else "Not measured (quick mode)",
+            "size_measured": size_measured,
             "found_paths": found_paths,
             "skipped_paths": skipped_paths,
         })
@@ -398,6 +400,59 @@ def format_bytes(size: int) -> str:
     return f"{value:.1f} TB"
 
 
+def detect_targets(
+    home: Optional[Path] = None,
+    target_ids=None,
+    progress_callback=None,
+) -> list:
+    """Quickly detect allowlisted cache directories without walking their contents.
+
+    This performs only path-component lstat checks and a final directory check.
+    It deliberately does not calculate directory sizes or enumerate cache files.
+    """
+    root = _home_root(home)
+    if target_ids is None:
+        definitions = list(CACHE_TARGETS)
+    else:
+        requested = {str(target_id) for target_id in target_ids}
+        known = {item["id"] for item in CACHE_TARGETS}
+        unknown = requested - known
+        if unknown:
+            raise ValueError("Unknown cache target(s): " + ", ".join(sorted(unknown)))
+        definitions = [item for item in CACHE_TARGETS if item["id"] in requested]
+
+    results = []
+    total_targets = len(definitions)
+    for index, definition in enumerate(definitions, 1):
+        found = []
+        skipped = []
+        for relative in definition["paths"]:
+            path = _safe_cache_directory(root, relative)
+            if path is None:
+                skipped.append(relative)
+                continue
+            try:
+                if path.is_dir():
+                    found.append(relative)
+            except OSError:
+                skipped.append(relative)
+
+        results.append({
+            "id": definition["id"],
+            "group": definition["group"],
+            "label": definition["label"],
+            "description": definition["description"],
+            "size": 0,
+            "size_measured": False,
+            "found_paths": tuple(found),
+            "skipped_paths": tuple(skipped),
+            "default": definition["default"],
+        })
+        if progress_callback is not None:
+            progress_callback(index, total_targets, definition["label"])
+    return results
+
+
 def scan_targets(
     home: Optional[Path] = None,
     target_ids=None,
@@ -457,6 +512,7 @@ def scan_targets(
                 "label": definition["label"],
                 "description": definition["description"],
                 "size": size,
+                "size_measured": True,
                 "found_paths": tuple(found),
                 "skipped_paths": tuple(skipped),
                 "default": definition["default"],
