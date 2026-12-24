@@ -65,7 +65,6 @@ class OledDarkModeTests(unittest.TestCase):
     def test_generated_partial_theme_is_never_selected_as_a_native_gtk_theme(self):
         self.assertNotIn('candidates=("FLASH-Fallen-Angelcore-Mono"', self.source)
         self.assertNotIn('gtk-theme-name "FLASH-Fallen-Angelcore-Mono"', self.source)
-        self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
         self.assertIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
         self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
         self.assertNotIn('gtk-theme-name "FLASH-Fallen-Angelcore-Mono"', self.source)
@@ -326,6 +325,14 @@ else:
             self.assertTrue(wrapper.is_file())
             self.assertIn("FLASH Fallen Angelcore Mono", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
+
+            repaired = subprocess.run(["bash", str(SCRIPT), "repair"], env=env,
+                                      capture_output=True, text=True)
+            self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
+            repaired_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
+            self.assertIn("FLASH_ANGELCORE_GTK3_BEGIN", repaired_css)
+            self.assertIn(original_css.strip(), repaired_css)
+            self.assertTrue(autostart.is_file())
 
             restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,
                                       capture_output=True, text=True)
