@@ -166,13 +166,28 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("data-flash-windows10-light-oled-release", self.source)
         self.assertIn("restore_xfconf", self.source)
 
-    def test_does_not_change_panel_geometry_or_plugin_layout(self):
-        for value in ("/panels/panel-1/position", "/panels/panel-1/size",
-                      "/panels/panel-1/plugin-ids"):
-            self.assertNotIn(value, self.source)
-        self.assertNotIn("xfce4-panel --restart", self.source)
+    def test_xfce_taskbar_layout_is_managed_and_reversible(self):
+        for value in (
+            "/panels/panel-1/position", "/panels/panel-1/size",
+            "/panels/panel-1/plugin-ids", "xfconf_array_set",
+            "save_xfconf_array_backup", "restore_xfconf_arrays",
+            "xfce4-panel --restart",
+        ):
+            self.assertIn(value, self.source)
         self.assertIn("XDG_SESSION_DESKTOP", self.source)
         self.assertIn("pgrep -x xfdesktop", self.source)
+
+    def test_windows10_shell_pins_explorer_task_manager_and_shortcut(self):
+        for value in (
+            "apply_xfce_windows10_taskbar",
+            "Name=File Explorer", "Name=Task Manager",
+            "xfce4-taskmanager",
+            "commands/custom/<Primary><Shift>Escape",
+            "flash-windows10-file-manager.desktop",
+            "flash-windows10-task-manager.desktop",
+            "/plugins/plugin-5/grouping", "/plugins/plugin-9",
+        ):
+            self.assertIn(value, self.source)
 
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_restore_repairs_escaped_manifest_and_skips_missing_or_stale_backups(self):
