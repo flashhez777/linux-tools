@@ -415,10 +415,10 @@ CONTROL_CENTER_CACHE=""
 CONTROL_CENTER_LAUNCHER_TMP=""
 CONTROL_CENTER_DESKTOP_TMP=""
 if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-    CONTROL_CENTER_TMP="$(mktemp "\${TMPDIR:-/tmp}/flash-audio-control-center.XXXXXX.py")"
-    CONTROL_CENTER_CACHE="\${CONTROL_CENTER_TMP}.pycache"
-    CONTROL_CENTER_LAUNCHER_TMP="$(mktemp "\${TMPDIR:-/tmp}/flash-audio-launcher.XXXXXX")"
-    CONTROL_CENTER_DESKTOP_TMP="$(mktemp "\${TMPDIR:-/tmp}/flash-audio-desktop.XXXXXX")"
+    CONTROL_CENTER_TMP="$(mktemp "${TMPDIR:-/tmp}/flash-audio-control-center.XXXXXX.py")"
+    CONTROL_CENTER_CACHE="${CONTROL_CENTER_TMP}.pycache"
+    CONTROL_CENTER_LAUNCHER_TMP="$(mktemp "${TMPDIR:-/tmp}/flash-audio-launcher.XXXXXX")"
+    CONTROL_CENTER_DESKTOP_TMP="$(mktemp "${TMPDIR:-/tmp}/flash-audio-desktop.XXXXXX")"
     if curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 "$CONTROL_CENTER_URL" --output "$CONTROL_CENTER_TMP" &&
        grep -Fq "$CONTROL_CENTER_MARKER" "$CONTROL_CENTER_TMP" &&
        PYTHONPYCACHEPREFIX="$CONTROL_CENTER_CACHE" python3 -m py_compile "$CONTROL_CENTER_TMP"; then
