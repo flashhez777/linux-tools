@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160" data-flash-oled-version="3">
-  <title>FLASH Elliot Workstation V3 — OLED black cyber-noir desktop</title>
+  <title>FLASH Elliot OLED — Workstation V3 cyber-noir desktop</title>
   <defs>
     <pattern id="grid" width="96" height="96" patternUnits="userSpaceOnUse">
       <path d="M96 0H0V96" fill="none" stroke="#00E5C0" stroke-opacity=".018" stroke-width="1"/>
