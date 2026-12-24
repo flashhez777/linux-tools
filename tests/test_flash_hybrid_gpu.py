@@ -56,7 +56,7 @@ class HybridGpuTests(unittest.TestCase):
             hybrid.select_graphics_mode({"virtio-vga"}, {"gtk"}, enable_3d=True)
 
     def test_refuses_graphics_when_no_gui_backend_is_available(self):
-        with self.assertRaisesRegex(RuntimeError, "GTK or SDL"):
+        with self.assertRaisesRegex(RuntimeError, "GTK/SDL"):
             hybrid.select_graphics_mode({"virtio-vga-gl"}, set(), enable_3d=True)
 
     def test_2d_fallback_does_not_claim_3d(self):
