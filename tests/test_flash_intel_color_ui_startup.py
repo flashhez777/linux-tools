@@ -35,14 +35,12 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         show_page = self.ui.split("    def show_page(", 1)[1].split(
             "    def detect_gpu(", 1
         )[0]
-        self.assertIn('re.sub(r"[\\\\s-]+", "_", name.casefold())', show_page)
+        self.assertIn('name.casefold().replace(" ", "_").replace("-", "_")', show_page)
         self.assertIn("builder = getattr(self, builder_name, None)", show_page)
         self.assertIn("if not callable(builder):", show_page)
 
     def test_fetch_redirects_are_https_only(self):
-        fetcher = self.launcher.split("fetch_file() {", 1)[1].split(
-            "\\n}", 1
-        )[0]
+        fetcher = self.launcher.split("fetch_file() {", 1)[1].split("}", 1)[0]
         self.assertIn("--proto-redir '=https'", fetcher)
 
     def test_gui_supports_a_real_tk_startup_smoke_test(self):
