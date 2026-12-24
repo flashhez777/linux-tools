@@ -43,6 +43,14 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         self.assertIn("limiter#0", preset)
         self.assertEqual(preset["plugins_order"][-1], "limiter#0")
 
+    def test_dynamic_limiter_uses_documented_true_peak_values_and_valid_release(self):
+        limiter = MODULE.build_preset("dynamic", 8)["output"]["limiter#0"]
+        self.assertEqual(limiter["oversampling"], "True Peak/16 bit")
+        self.assertGreaterEqual(limiter["release"], 0.25)
+        self.assertLessEqual(limiter["release"], 20.0)
+        self.assertGreaterEqual(limiter["threshold"], -48.0)
+        self.assertLessEqual(limiter["threshold"], 0.0)
+
     def test_cinema_profile_uses_schema_for_easy_effects_v7_and_v8(self):
         v7 = MODULE.build_preset("cinema", 7)["output"]
         v8 = MODULE.build_preset("cinema", 8)["output"]
@@ -109,6 +117,12 @@ class FlashAudioControlCenterTests(unittest.TestCase):
             "pactl", "easyeffects", "Dolby passthrough setup", "show_dolby_help",
         ):
             self.assertIn(marker, source)
+
+    def test_hrtf_backup_keeps_user_config_and_restores_first_backup(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("if HRTF_MARKER not in existing:", source)
+        self.assertIn("shutil.copy2(backups[0], path)", source)
+        self.assertIn("The earliest backup is the user-owned config captured on first enable.", source)
 
     def test_hrtf_removal_is_marker_gated(self):
         source = SCRIPT.read_text(encoding="utf-8")
