@@ -170,6 +170,15 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn('"$CTM_HELPER"', self.source)
         self.assertIn("XDG_SESSION_TYPE", self.source)
 
+    def test_preview_command_is_non_persistent_and_scoped_to_one_output(self):
+        self.assertIn("preview)", self.source)
+        preview = self.source.split("    preview)", 1)[1].split("    set)", 1)[0]
+        self.assertIn("load_config", preview)
+        self.assertIn("apply_current", preview)
+        self.assertIn("TARGET_OUTPUT", preview)
+        self.assertNotIn("save_config", preview)
+        self.assertNotIn("save_output_config", preview)
+
 
 if __name__ == "__main__":
     unittest.main()
