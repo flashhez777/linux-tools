@@ -545,9 +545,10 @@ class IntelControlCenterTests(unittest.TestCase):
         for token in (
             "full FLASH modeline", "pixel clock", "sync flags",
             "same per-output display-mode profile", "xrandr --newmode",
-            "xrandr --addmode",
         ):
             self.assertIn(token.lower(), self.ui.lower())
+        for token in ("xrandr --newmode", "xrandr --addmode"):
+            self.assertIn(token.lower(), self.launcher.lower())
         docs = ROOT / "docs" / "intel-graphics-nvidia-feature-parity.md"
         self.assertTrue(docs.is_file())
         parity = docs.read_text(encoding="utf-8").lower()
