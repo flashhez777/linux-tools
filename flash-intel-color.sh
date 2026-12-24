@@ -1255,11 +1255,13 @@ apply_saved_display_profile() {
   verbose="$(xrandr --verbose --query 2>/dev/null || true)"
   current_rotation="$(
     awk -v target="$output" '
-      $1 == target && $2 == "connected" { in_target=1; next }
-      in_target && /^[^[:space:]]/ { exit }
-      in_target && /^[[:space:]]*Rotation:/ {
-        sub(/^[[:space:]]*Rotation:[[:space:]]*/, "")
-        print $1
+      $1 == target && $2 == "connected" {
+        for (i = 1; i < NF; i++) {
+          if ($i ~ /^\(0x[[:xdigit:]]+\)$/ && $(i + 1) ~ /^(normal|left|right|inverted)$/) {
+            print $(i + 1)
+            exit
+          }
+        }
         exit
       }
     ' <<<"$verbose"
