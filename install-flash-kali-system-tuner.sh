@@ -72,6 +72,9 @@ require_user() {
     [[ -r /etc/os-release ]] || fail "Cannot identify the operating system."
     # shellcheck disable=SC1091
     . /etc/os-release
+    ID="${ID:-unknown}"
+    ID_LIKE="${ID_LIKE:-}"
+    PRETTY_NAME="${PRETTY_NAME:-$ID}"
     case " $ID $ID_LIKE " in
         *kali*|*debian*|*ubuntu*) ;;
         *) fail "Kali Linux and Debian-family distributions are supported. Detected: $PRETTY_NAME." ;;
