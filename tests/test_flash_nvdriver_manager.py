@@ -108,6 +108,81 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             self.assertFalse(report["eligible"])
             self.assertTrue(any("connected" in item.lower() for item in report["blockers"]))
 
+
+    def test_prime_mode_allows_nvidia_connected_outputs_but_keeps_intel_primary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            pci.mkdir()
+            self.make_device(pci, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915", 1)
+            nvidia = self.make_device(pci, "0000:01:00.0", "0x10de", "0x2684", "0x030000", "nouveau", 0)
+            drm = root / "drm"
+            (drm / "card1-HDMI-A-1").mkdir(parents=True)
+            (drm / "card1").mkdir()
+            (drm / "card1" / "device").symlink_to(nvidia)
+            (drm / "card1-HDMI-A-1" / "status").write_text("connected\n", encoding="ascii")
+            report = manager.secondary_gpu_layout_status(pci, drm, allow_nvidia_connected_output=True)
+            self.assertTrue(report["eligible"], report["blockers"])
+            self.assertEqual(report["primary"]["vendor_id"], "0x8086")
+            self.assertEqual(report["connected_nvidia_outputs"], ["0000:01:00.0 (card1-HDMI-A-1)"])
+
+    def test_prime_install_environment_loads_native_drm_modeset_without_stock_bridge(self):
+        env = manager.secondary_install_environment("prime")
+        self.assertEqual(env["AUTOLOAD"], "1")
+        self.assertEqual(env["LOAD_DESKTOP_KMS"], "1")
+        self.assertEqual(env["STANDALONE_DESKTOP"], "1")
+        self.assertEqual(env["BUILD_BRIDGES"], "0")
+
+    def test_compute_install_environment_keeps_drm_modeset_disabled(self):
+        env = manager.secondary_install_environment("compute")
+        self.assertEqual(env["LOAD_DESKTOP_KMS"], "0")
+        self.assertEqual(env["STANDALONE_DESKTOP"], "0")
+
+    def test_prime_mode_requires_matching_580_glx_egl_and_vulkan_userspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            libs = root / "libs"
+            libs.mkdir()
+            for soname in ("libGLX_nvidia.so.580.196.07", "libEGL_nvidia.so.580.196.07"):
+                (libs / soname).write_text("", encoding="ascii")
+            (libs / "libGLX_nvidia.so.0").symlink_to("libGLX_nvidia.so.580.196.07")
+            (libs / "libEGL_nvidia.so.0").symlink_to("libEGL_nvidia.so.580.196.07")
+            vulkan = root / "vulkan"
+            vulkan.mkdir()
+            (vulkan / "nvidia_icd.json").write_text("{}", encoding="ascii")
+            report = manager.nvidia_prime_userspace_status([libs], [vulkan])
+            self.assertTrue(report["eligible"], report["blockers"])
+            self.assertEqual(report["version"], "580.196.07")
+
+    def test_prime_mode_rejects_mismatched_or_unsupported_550_userspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            libs = root / "libs"
+            libs.mkdir()
+            for soname in ("libGLX_nvidia.so.550.163.01", "libEGL_nvidia.so.550.163.01"):
+                (libs / soname).write_text("", encoding="ascii")
+            (libs / "libGLX_nvidia.so.0").symlink_to("libGLX_nvidia.so.550.163.01")
+            (libs / "libEGL_nvidia.so.0").symlink_to("libEGL_nvidia.so.550.163.01")
+            vulkan = root / "vulkan"
+            vulkan.mkdir()
+            (vulkan / "nvidia_icd.json").write_text("{}", encoding="ascii")
+            report = manager.nvidia_prime_userspace_status([libs], [vulkan])
+            self.assertFalse(report["eligible"])
+            self.assertTrue(any("580" in item for item in report["blockers"]))
+
+    def test_prime_mode_rejects_kernel_without_drm_kms_support(self):
+        report = manager.parse_kernel_drm_config(
+            "CONFIG_DRM=y\n# CONFIG_DRM_KMS_HELPER is not set\n"
+        )
+        self.assertFalse(report["eligible"])
+        self.assertIn("CONFIG_DRM_KMS_HELPER", report["disabled"])
+
+    def test_prime_mode_accepts_kernel_with_drm_and_kms_helpers(self):
+        report = manager.parse_kernel_drm_config(
+            "CONFIG_DRM=y\nCONFIG_DRM_KMS_HELPER=m\n"
+        )
+        self.assertTrue(report["eligible"], report)
+
     def test_rejects_vfio_bound_nvidia_device(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -190,7 +265,7 @@ class SafeStagingTests(unittest.TestCase):
             self.assertEqual(manager.validate_stage_directory(target), target.resolve())
 
     def test_secondary_install_environment_keeps_intel_as_primary(self):
-        env = manager.secondary_install_environment()
+        env = manager.secondary_install_environment("compute")
         self.assertEqual(env["AUTOLOAD"], "1")
         self.assertEqual(env["LOAD_DESKTOP_KMS"], "0")
         self.assertEqual(env["STANDALONE_DESKTOP"], "0")
@@ -206,6 +281,8 @@ class SafeStagingTests(unittest.TestCase):
         self.assertEqual(set(choices), {"status", "init", "check", "build", "stage", "install"})
         self.assertIn("--dry-run", choices["install"].format_help())
         self.assertIn("--source-dir", choices["install"].format_help())
+        self.assertIn("--display-mode", choices["install"].format_help())
+        self.assertEqual(choices["install"].get_default("display_mode"), "prime")
 
 class KaliInstallerScriptTests(unittest.TestCase):
     def test_shell_variables_are_expanded_not_escaped_as_literals(self):
