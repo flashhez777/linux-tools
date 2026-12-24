@@ -157,7 +157,7 @@ class FlashVainViewerInstallPolicyTests(unittest.TestCase):
     def test_viewer_documents_boot_autoload_without_claiming_full_root_gui(self):
         source = self.VIEWER.read_text(encoding="utf-8")
         self.assertIn("configured to load at boot", source)
-        self.assertIn("PRIVILEGE: ON-DEMAND", source)
+        self.assertIn("PRIVILEGE: STARTUP AUTO + ON-DEMAND", source)
 
 
 if __name__ == "__main__":
@@ -239,6 +239,7 @@ class FlashVainViewerAutomaticHardwareProbeTests(unittest.TestCase):
         source = (ROOT / "flash_vain_viewer.py").read_text(encoding="utf-8")
         self.assertIn("_auto_privileged_scan_pending", source)
         self.assertIn("deep_probe(automatic=True)", source)
+        self.assertIn("_automatic_privileged_probe_attempted", source)
         self.assertIn("def deep_probe(self, automatic: bool = False)", source)
         self.assertIn('memory["spd_text"]', source)
         self.assertIn('"spd_devices"', source)
