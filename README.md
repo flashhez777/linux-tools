@@ -1097,7 +1097,7 @@ flash-kali-desktop-tuner apply --motion balanced --vblank auto
 **Linux-native controls:**
 - **Thunar (Xfce):** details view, folders-first, hidden items kept off by default, full path/status information, and local-only thumbnails via Thunar's Xfconf preferences.
 - **Nautilus (GNOME) and Nemo (Cinnamon):** list view, local-only thumbnails where supported, clear path navigation, and hidden files off by default.
-- **Dolphin (KDE):** detected and reported, but its per-folder/global view state is not rewritten using guessed KConfig keys.
+- **Dolphin (KDE):** global details view, folders-first sorting, hidden items off, full paths/title bar, persistent tabs and compact non-preview file rows through KDE's documented KConfig groups. Per-folder overrides remain user-owned.
 - **Animations:** GNOME, Cinnamon and MATE native GSettings; Xfce GTK animation/cursor preferences; Plasma's documented <code>AnimationDurationFactor</code> (balanced = 0.5, reduced = 0).
 - **Xfwm:** native <code>/general/vblank_mode</code> selection (<code>auto</code>, <code>glx</code>, <code>xpresent</code>, <code>off</code>) and compositing preference. Xfwm may need a session restart for VBlank changes to take effect.
 - **DWM/Picom:** one existing FLASH-owned user-session compositor, VSync enabled, restrained shadows, no fading and no automatic fullscreen unredirect. DWM's C <code>config.h</code> remains compile-time; the tool writes a reviewable OLED color fragment for manual integration and never rebuilds an arbitrary user fork.

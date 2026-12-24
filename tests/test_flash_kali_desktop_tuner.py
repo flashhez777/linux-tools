@@ -41,9 +41,15 @@ class FileManagerProfileTests(unittest.TestCase):
         self.assertEqual(profile["show-image-thumbnails"], "'local-only'")
         self.assertNotIn("show-hidden-files", profile)
 
-    def test_dolphin_is_detected_but_not_modified_with_unverified_kconfig_keys(self):
-        self.assertEqual(MODULE.file_manager_support("dolphin"), "detected-only")
-        self.assertIn("Dolphin", MODULE.file_manager_note("dolphin"))
+    def test_dolphin_uses_upstream_documented_kconfig_keys(self):
+        self.assertEqual(MODULE.file_manager_support("dolphin"), "managed")
+        self.assertEqual(MODULE.dolphin_general_profile()[("General", "GlobalViewProps")], "true")
+        self.assertEqual(MODULE.dolphin_general_profile()[("General", "ShowFullPathInTitlebar")], "true")
+        view = MODULE.dolphin_global_view_profile()
+        self.assertEqual(view[("Dolphin", "ViewMode")], "1")
+        self.assertEqual(view[("Dolphin", "SortFoldersFirst")], "true")
+        self.assertEqual(view[("Settings", "HiddenFilesShown")], "false")
+        self.assertEqual(view[("Dolphin", "PreviewsShown")], "false")
 
 
 class MotionAndCompositorProfileTests(unittest.TestCase):

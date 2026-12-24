@@ -68,14 +68,10 @@ def detect_file_manager() -> str:
 
 
 def file_manager_support(manager: str) -> str:
-    return "managed" if manager in ("thunar", "nautilus", "nemo") else (
-        "detected-only" if manager == "dolphin" else "unsupported"
-    )
+    return "managed" if manager in ("thunar", "nautilus", "nemo", "dolphin") else "unsupported"
 
 
 def file_manager_note(manager: str) -> str:
-    if manager == "dolphin":
-        return "Dolphin detected. Its view configuration is left to Dolphin's own per-folder/global View settings; no undocumented KConfig keys are written."
     if manager == "unknown":
         return "No supported default file manager was detected; file-manager preferences were left unchanged."
     return f"{manager.capitalize()} file-manager settings use its documented native configuration interface."
@@ -108,6 +104,31 @@ def nemo_profile() -> dict[str, str]:
         "default-folder-viewer": "'list-view'",
         "show-hidden-files": "false",
         "show-full-path-titles": "true",
+    }
+
+
+def dolphin_general_profile() -> dict[tuple[str, str], str]:
+    """Dolphin General keys verified against KDE's dolphin_generalsettings.kcfg."""
+    return {
+        ("General", "GlobalViewProps"): "true",
+        ("General", "ShowFullPath"): "true",
+        ("General", "ShowFullPathInTitlebar"): "true",
+        ("General", "AlwaysShowTabBar"): "true",
+        ("General", "ShowToolTips"): "true",
+    }
+
+
+def dolphin_global_view_profile() -> dict[tuple[str, str], str]:
+    """Global .directory keys verified against dolphin_directoryviewpropertysettings.kcfg."""
+    return {
+        ("Dolphin", "ViewMode"): "1",  # Details view
+        ("Dolphin", "PreviewsShown"): "false",
+        ("Dolphin", "GroupedSorting"): "false",
+        ("Dolphin", "SortRole"): "text",
+        ("Dolphin", "SortOrder"): "0",  # Ascending
+        ("Dolphin", "SortFoldersFirst"): "true",
+        ("Dolphin", "SortHiddenLast"): "true",
+        ("Settings", "HiddenFilesShown"): "false",
     }
 
 
@@ -403,6 +424,108 @@ def restore_kde_animation(state: dict[str, Any]) -> str:
     return "Restored KDE animation factor." if result and result.returncode == 0 else "Could not restore KDE animation factor."
 
 
+def kconfig_get(config_file: Path, group: str, key: str) -> str | None:
+    reader, _writer = kde_tools()
+    if not reader:
+        return None
+    result = run([
+        reader, "--file", str(config_file), "--group", group,
+        "--key", key, "--default", MISSING,
+    ])
+    return result.stdout.strip() if result and result.returncode == 0 else None
+
+
+def kconfig_set(config_file: Path, group: str, key: str, value: str | None) -> bool:
+    _reader, writer = kde_tools()
+    if not writer:
+        return False
+    if config_file.is_symlink() or (config_file.exists() and not config_file.is_file()):
+        return False
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    command = [writer, "--file", str(config_file), "--group", group, "--key", key]
+    if value is None:
+        command.append("--delete")
+    else:
+        command.append(value)
+    result = run(command)
+    return result is not None and result.returncode == 0
+
+
+def apply_dolphin_kconfig(
+    config_file: Path,
+    updates: dict[tuple[str, str], str],
+    state: dict[str, Any],
+    profile_name: str,
+) -> list[str]:
+    messages: list[str] = []
+    if config_file.is_symlink() or (config_file.exists() and not config_file.is_file()):
+        return [f"Skipped Dolphin {profile_name}: refusing a symlink or non-file config path."]
+    for (group, key), wanted in updates.items():
+        current = kconfig_get(config_file, group, key)
+        if current is None:
+            messages.append(f"Skipped Dolphin {group}:{key}; KDE KConfig tools are unavailable.")
+            continue
+        token = f"Dolphin|{config_file}|{group}|{key}"
+        entry = state["kconfig"].setdefault(
+            token,
+            {
+                "file": str(config_file),
+                "group": group,
+                "key": key,
+                "exists": current != MISSING,
+                "value": None if current == MISSING else current,
+            },
+        )
+        if current != wanted:
+            if not kconfig_set(config_file, group, key, wanted):
+                messages.append(f"Could not set Dolphin {group}:{key}; left it unchanged.")
+                continue
+            verified = kconfig_get(config_file, group, key)
+            if verified != wanted:
+                messages.append(f"Dolphin {group}:{key} did not verify after write.")
+                continue
+        entry["applied"] = wanted
+        save_state(state)
+        messages.append(f"Applied Dolphin {group}:{key}={wanted}.")
+    return messages
+
+
+def apply_dolphin_profile(state: dict[str, Any]) -> list[str]:
+    config_dir = CONFIG_ROOT
+    data_root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    dolphin_data = data_root / "dolphin"
+    global_view_file = dolphin_data / "view_properties" / "global" / ".directory"
+    messages = apply_dolphin_kconfig(
+        config_dir / "dolphinrc", dolphin_general_profile(), state, "general settings"
+    )
+    messages.extend(apply_dolphin_kconfig(
+        global_view_file, dolphin_global_view_profile(), state, "global view properties"
+    ))
+    return messages
+
+
+def restore_dolphin_profile(state: dict[str, Any]) -> list[str]:
+    messages: list[str] = []
+    for token, entry in state.get("kconfig", {}).items():
+        if not token.startswith("Dolphin|"):
+            continue
+        config_file = Path(str(entry.get("file", "")))
+        group, key = str(entry.get("group", "")), str(entry.get("key", ""))
+        if not group or not key or config_file.is_symlink():
+            messages.append(f"Preserved unsafe or incomplete Dolphin config entry: {token}.")
+            continue
+        current = kconfig_get(config_file, group, key)
+        if current != entry.get("applied"):
+            messages.append(f"Preserved changed Dolphin setting {group}:{key}; it no longer matches FLASH's applied value.")
+            continue
+        original = entry.get("value") if entry.get("exists", False) else None
+        if kconfig_set(config_file, group, key, original):
+            messages.append(f"Restored Dolphin {group}:{key}.")
+        else:
+            messages.append(f"Could not restore Dolphin {group}:{key}.")
+    return messages
+
+
 def build_dwm_oled_fragment() -> str:
     return """/*
  * FLASH Elliot OLED palette for suckless DWM.
@@ -475,6 +598,8 @@ def apply_profile(args: argparse.Namespace) -> int:
     elif manager == "nemo":
         updates = {("org.nemo.preferences", key): value for key, value in nemo_profile().items()}
         print("\n".join(apply_gsettings(updates, state)) or file_manager_note(manager))
+    elif manager == "dolphin":
+        print("\n".join(apply_dolphin_profile(state)) or file_manager_note(manager))
     else:
         print(file_manager_note(manager))
 
@@ -537,6 +662,7 @@ def restore(args: argparse.Namespace) -> int:
     messages = restore_gsettings(state)
     messages.extend(restore_xfconf(state))
     messages.append(restore_kde_animation(state))
+    messages.extend(restore_dolphin_profile(state))
     for message in messages:
         print(message)
     removed = remove_dwm_fragment()
