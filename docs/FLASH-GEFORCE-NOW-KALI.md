@@ -14,6 +14,17 @@ curl -fsSL --retry 3 \
 
 The installer checks Kali/Debian-family dependencies, requests administrator authorization only when APT packages are missing, downloads and syntax-checks the launcher, creates a desktop shortcut and application-menu entry, then attempts the official NVIDIA user-scope Flatpak installation.
 
+For the NVIDIA Flatpak dependency, the installer also adds the official Flathub remote in the same **user** installation and explicitly installs `org.freedesktop.Platform//24.08` before installing GeForce NOW. This resolves the common `requires the runtime org.freedesktop.Platform/x86_64/24.08 which was not found` error. Both runtime and application are installed with `--user`; do not install one in system scope and the other in user scope. The 24.08 runtime is approximately 2 GB, so allow sufficient disk space and download time. NVIDIA's own Linux installation troubleshooting instructs users to configure Flathub, and its app troubleshooting guide recommends updating the 24.08 runtime when the Flatpak graphics runtime is missing or out of sync.
+
+To repair an existing installation without reinstalling FLASH, run:
+
+~~~~bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.freedesktop.Platform//24.08
+flatpak update --user org.freedesktop.Platform//24.08
+flatpak install --user GeForceNOW com.nvidia.geforcenow
+~~~~
+
 Launch from the desktop shortcut, the application menu, or:
 
 ~~~~bash
