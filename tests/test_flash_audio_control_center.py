@@ -142,9 +142,6 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         self.assertIn("refusing to remove it", source)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_profiles_include_night_voice_and_bass_presets_for_v7_and_v8(self):
         for version in (7, 8):
             for profile in ("night", "voice", "bass"):
@@ -170,7 +167,7 @@ if __name__ == "__main__":
             target_dir = Path(directory)
             user_file = target_dir / "FLASH Dynamic 65%.json"
             user_file.write_text('{"user":"owned"}', encoding="utf-8")
-            with patch.object(MODULE, "easyeffects_version", return_value=8), \\
+            with patch.object(MODULE, "easyeffects_version", return_value=8), \
                  patch.object(MODULE, "easyeffects_preset_directory", return_value=target_dir):
                 name = MODULE.write_profile_preset("dynamic", 65)
             self.assertNotEqual(name, "FLASH Dynamic 65%")
@@ -203,3 +200,6 @@ if __name__ == "__main__":
             with self.assertRaises(MODULE.AudioCenterError):
                 MODULE.write_login_profile("dynamic", 65, path=path)
             self.assertIn("User application", path.read_text(encoding="utf-8"))
+
+if __name__ == "__main__":
+    unittest.main()
