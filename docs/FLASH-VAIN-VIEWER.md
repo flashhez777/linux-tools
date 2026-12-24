@@ -55,7 +55,7 @@ The main GUI runs as the desktop user. The standard MSR module is configured for
 
 - **Deep Probe (Root):** reads SMBIOS and a limited vendor-gated MSR list.
 - **Read SPD:** runs decode-dimms to read SPD information exposed through Linux I2C/EEPROM drivers.
-- **Load MSR:** loads the standard msr kernel module for the current boot session, only after confirmation. It is not configured to load on startup.
+- **Load MSR:** retries loading the standard in-tree msr kernel module in the current session. The installer configures automatic boot loading on supported x86 systems.
 
 The privileged helper accepts only three fixed actions: inventory, spd and enable-msr. It does not accept an arbitrary executable, file path, register address, PCI offset or memory address.
 
