@@ -51,17 +51,14 @@ Usage:
   flash-oled-dark-mode-kali.sh performance [enable|status|restore]
 
 Theme profile:
-  Obsidian-black application surfaces, layered charcoal panels, pearl text,
-  ash-grey borders and silver focus/selection. The 4K Fallen Angelcore wallpaper
-  pairs gothic nave arches, a broken halo, layered wings and a bowed angelic
-  silhouette. Terminal and Mousepad use a matching grayscale syntax hierarchy.
-  GTK 2, GTK 3 and GTK 4 receive scoped application styling that preserves the user's
-  installed GTK, icon and cursor themes and retains pre-existing custom CSS.
-  Xfce keeps its native desktop shell and static wallpaper; the unstable video
-  overlay is disabled. KDE Plasma and Cinnamon receive native monochrome shell
-  palettes where supported. No panel geometry or plugin layout is rewritten.
-  Restrained hover/focus transitions, animated spinners and one-shot focus
-  feedback complement full, balanced and reduced motion modes.
+  A true #000000 OLED canvas, near-black layered surfaces, Windows blue focus,
+  rounded controls, compact Explorer-like navigation and a 4K Fluent wallpaper.
+  GTK 2/3/4 and Qt applications receive dark surfaces while existing icon/cursor
+  themes and user CSS remain intact. Xfwm4/KWin stay the Linux-native window
+  managers (DWM-equivalent); Thunar/Dolphin/Nautilus remain the file managers
+  (Explorer-equivalent). This does not install Windows EXEs. Translucent flyout
+  styling uses KWin blur where supported. Existing panel positions and plugins
+  are preserved. Motion profiles remain full, balanced or reduced.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -1310,20 +1307,20 @@ write_gtk2_theme() {
   cat > "$style_tmp" <<'GTK2'
 # FLASH Fallen Angelcore Mono — GTK2 monochrome palette
 style "flash-angelcore-mono" {
-  bg[NORMAL] = "#090B10"
-  bg[ACTIVE] = "#0D1016"
-  bg[PRELIGHT] = "#1B202A"
-  bg[SELECTED] = "#343A45"
-  bg[INSENSITIVE] = "#0D1016"
-  fg[NORMAL] = "#E9EBF0"
-  fg[ACTIVE] = "#F4F5F7"
+  bg[NORMAL] = "#000000"
+  bg[ACTIVE] = "#080B10"
+  bg[PRELIGHT] = "#1A202A"
+  bg[SELECTED] = "#003E68"
+  bg[INSENSITIVE] = "#080B10"
+  fg[NORMAL] = "#F3F4F6"
+  fg[ACTIVE] = "#FFFFFF"
   fg[PRELIGHT] = "#FFFFFF"
   fg[SELECTED] = "#FFFFFF"
   fg[INSENSITIVE] = "#777F8B"
-  base[NORMAL] = "#090B10"
-  base[ACTIVE] = "#0D1016"
-  base[SELECTED] = "#343A45"
-  text[NORMAL] = "#E9EBF0"
+  base[NORMAL] = "#000000"
+  base[ACTIVE] = "#080B10"
+  base[SELECTED] = "#003E68"
+  text[NORMAL] = "#F3F4F6"
   text[SELECTED] = "#FFFFFF"
 }
 gtk-font-name = "$UI_FONT 10"
@@ -1335,10 +1332,10 @@ GTK2
 write_xfce_terminal() {
   local file="$HOME/.config/xfce4/terminal/terminalrc"
   # Preserve unrelated Terminal settings while applying a legible grayscale palette.
-  ini_set "$file" Configuration ColorForeground '#E9EBF0'
-  ini_set "$file" Configuration ColorBackground '#07080B'
-  ini_set "$file" Configuration ColorCursor '#E4E7ED'
-  ini_set "$file" Configuration ColorSelection '#343A45'
+  ini_set "$file" Configuration ColorForeground '#F3F4F6'
+  ini_set "$file" Configuration ColorBackground '#000000'
+  ini_set "$file" Configuration ColorCursor '#60CDFF'
+  ini_set "$file" Configuration ColorSelection '#003E68'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
   ini_set "$file" Configuration ColorPalette '#07080B;#B5BAC4;#C4CAD3;#D1D5DD;#DDE1E8;#AEB5C0;#D5D9E1;#EFF1F5;#555D68;#D0D4DC;#DDE1E8;#E5E7EC;#C4CAD3;#B8BEC8;#E7E9ED;#FFFFFF'
   ini_set "$file" Configuration FontName "$MONO_FONT 10"
@@ -1361,12 +1358,12 @@ write_mousepad_colorscheme() {
 <style-scheme id="flash-angelcore-mono" name="Fallen Angelcore Mono" version="2.0">
   <author>FLASH Linux Tools</author>
   <_description>Gothic monochrome editor palette: obsidian canvas, pearl text, ash comments and silver syntax hierarchy.</_description>
-  <color name="black" value="#07080B"/>
-  <color name="white" value="#F1F2F5"/>
-  <color name="silver" value="#DDE1E8"/>
+  <color name="black" value="#000000"/>
+  <color name="white" value="#F3F4F6"/>
+  <color name="silver" value="#60CDFF"/>
   <color name="muted" value="#9299A5"/>
-  <color name="panel" value="#0D1016"/>
-  <color name="selection" value="#343A45"/>
+  <color name="panel" value="#080B10"/>
+  <color name="selection" value="#003E68"/>
   <color name="line" value="#11151C"/>
   <style name="text" foreground="white" background="black"/>
   <style name="selection" foreground="#FFFFFF" background="selection"/>
@@ -1501,7 +1498,7 @@ apply_xfce_wallpaper() {
     esac
   done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
   if (( applied )); then
-    info "Applied the Fallen Angelcore-inspired wallpaper to existing Xfce monitor/workspace slots."
+    info "Applied the Windows 11 Canary OLED wallpaper to existing Xfce monitor/workspace slots."
   else
     warn "Xfce exposes no existing wallpaper slots; its wallpaper configuration was left unchanged."
   fi
@@ -2240,6 +2237,7 @@ status() {
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
   printf '  Desktop profile: %s\n' "${SELECTED_DESKTOP:-$(detect_desktop)}"
+  printf '  Windows design target: Canary / Experimental (Future Platforms) %s\n' "$WINDOWS11_CANARY_BUILD"
   printf '  Motion profile: %s\n' "$MOTION_PROFILE"
   if [[ -f "$MANIFEST" ]]; then
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"
