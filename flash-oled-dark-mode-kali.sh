@@ -191,7 +191,11 @@ target_files() {
     '.themes/FLASH-Fallen-Angelcore-Mono/gtk-4.0/gtk.css' \
     '.themes/FLASH-Fallen-Angelcore-Mono/cinnamon/metadata.json' \
     '.themes/FLASH-Fallen-Angelcore-Mono/cinnamon/cinnamon.css' \
-    '.themes/FLASH-Fallen-Angelcore-Mono/gnome-shell/gnome-shell.css'
+    '.themes/FLASH-Fallen-Angelcore-Mono/gnome-shell/gnome-shell.css' \
+    '.themes/FLASH-Windows11-Canary-OLED/index.theme' \
+    '.themes/FLASH-Windows11-Canary-OLED/cinnamon/metadata.json' \
+    '.themes/FLASH-Windows11-Canary-OLED/cinnamon/cinnamon.css' \
+    '.themes/FLASH-Windows11-Canary-OLED/gnome-shell/gnome-shell.css'
 }
 
 # When an older FLASH release already created a manifest, extend it for new
@@ -1219,7 +1223,7 @@ progressbar progress { background-color: #60CDFF; }
 WIN11GTK4
   merge_managed_block "$target" "$style_tmp" "/* FLASH_WINDOWS11_CANARY_GTK4_BEGIN */" "/* FLASH_WINDOWS11_CANARY_GTK4_END */"
 
-  theme="$HOME/.themes/FLASH-Fallen-Angelcore-Mono"
+  theme="$HOME/.themes/FLASH-Windows11-Canary-OLED"
   if [[ -f "$theme/cinnamon/cinnamon.css" ]]; then
     cat >> "$theme/cinnamon/cinnamon.css" <<'WIN11CINNAMON'
 
@@ -1762,7 +1766,7 @@ apply_plasma_appearance() {
 }
 
 write_cinnamon_theme() {
-  local theme="$HOME/.themes/FLASH-Fallen-Angelcore-Mono"
+  local theme="$HOME/.themes/FLASH-Windows11-Canary-OLED"
   install -d -m 0700 "$theme/cinnamon" "$theme/gnome-shell"
   cat > "$theme/index.theme" <<'CINNAMONINDEX'
 [Desktop Entry]
@@ -1773,7 +1777,7 @@ CINNAMONINDEX
   chmod 0644 "$theme/index.theme"
   cat > "$theme/cinnamon/metadata.json" <<'CINNAMONMETA'
 {
-  "uuid": "FLASH-Fallen-Angelcore-Mono",
+  "uuid": "FLASH-Windows11-Canary-OLED",
   "name": "FLASH Windows 11 Canary OLED",
   "description": "Pitch-black Fluent Cinnamon panel, flyouts and applets",
   "author": "FLASH",
@@ -1856,7 +1860,7 @@ GNOMESHELL
 }
 
 apply_cinnamon_appearance() {
-  gsettings_set_if_available org.cinnamon.theme name "'FLASH-Fallen-Angelcore-Mono'"
+  gsettings_set_if_available org.cinnamon.theme name "'FLASH-Windows11-Canary-OLED'"
   gsettings_set_if_available org.cinnamon.desktop.interface enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
