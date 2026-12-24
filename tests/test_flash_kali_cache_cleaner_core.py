@@ -4,6 +4,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import flash_kali_cache_cleaner_core as core
@@ -159,6 +160,47 @@ class CacheCleanerCoreTests(unittest.TestCase):
         self.assertEqual(report["targets"][0]["label"], "Thumbnail previews")
         unknown = core.build_scan_report([{"id": "system-root", "size": 999999, "found_paths": ("/",)}], selected_ids={"system-root"})
         self.assertEqual(unknown["targets"], [])
+
+    def test_storage_sense_triggers_when_free_percentage_reaches_threshold(self):
+        usage = SimpleNamespace(total=100 * 1024**3, free=15 * 1024**3, used=85 * 1024**3)
+        decision = core.storage_sense_decision(
+            usage, min_free_percent=15, min_free_gb=5
+        )
+        self.assertTrue(decision["low_space"])
+        self.assertEqual(decision["free_percent"], 15.0)
+
+    def test_storage_sense_triggers_when_absolute_free_space_is_low(self):
+        usage = SimpleNamespace(total=1024**4, free=4 * 1024**3, used=1020 * 1024**3)
+        decision = core.storage_sense_decision(
+            usage, min_free_percent=15, min_free_gb=5
+        )
+        self.assertTrue(decision["low_space"])
+        self.assertLess(decision["free_percent"], 1.0)
+
+    def test_storage_sense_does_not_trigger_when_both_limits_are_healthy(self):
+        usage = SimpleNamespace(total=100 * 1024**3, free=20 * 1024**3, used=80 * 1024**3)
+        decision = core.storage_sense_decision(
+            usage, min_free_percent=15, min_free_gb=5
+        )
+        self.assertFalse(decision["low_space"])
+
+    def test_storage_sense_rejects_invalid_thresholds(self):
+        usage = SimpleNamespace(total=100, free=50, used=50)
+        for percent, gigabytes in ((101, 5), (-1, 5), (15, -1), (float("nan"), 5)):
+            with self.subTest(percent=percent, gigabytes=gigabytes):
+                with self.assertRaises(ValueError):
+                    core.storage_sense_decision(
+                        usage, min_free_percent=percent, min_free_gb=gigabytes
+                    )
+
+    def test_disk_cleanup_profile_includes_safe_cache_targets_but_not_browser_data(self):
+        selected = set(core.target_ids_for_profile("Disk Cleanup"))
+        all_targets = {item["id"] for item in core.CACHE_TARGETS}
+        self.assertEqual(selected, all_targets - {"browser"})
+        self.assertIn("gradle", selected)
+        self.assertNotIn("browser", selected)
+
+
 
 
 if __name__ == "__main__":
