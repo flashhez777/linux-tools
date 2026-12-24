@@ -7,6 +7,8 @@ on:
       - 'flash-kali-system-tuner.py'
       - 'flash-performance-tuner.py'
       - 'install-flash-kali-system-tuner.sh'
+      - 'flash-performance-tuner-install.sh'
+      - 'systemd/flash-performance-tuner.service'
       - 'systemd/user/flash-kali-dwm-tuner.service'
       - 'tests/test_flash_kali_system_tuner*.py'
       - 'tests/test_flash_performance_tuner.py'
@@ -28,7 +30,7 @@ jobs:
         run: |
           bash -n install-flash-kali-system-tuner.sh
           python3 -m py_compile flash-kali-system-tuner.py flash-performance-tuner.py
-          systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service
+          systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service systemd/flash-performance-tuner.service
       - name: Run CPU, memory, and thread-scheduling tests
         run: python3 -m unittest discover -s tests -p test_flash_performance_tuner.py -v
       - name: Run system and DWM tuning tests
