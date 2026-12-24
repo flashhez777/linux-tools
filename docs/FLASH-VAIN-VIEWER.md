@@ -12,7 +12,7 @@ Launch it from the desktop application menu, the **FLASH VAIN Viewer.desktop** s
 
     flash-vain-viewer
 
-The installer installs the Python/Tk GUI, SMBIOS/PCI/sensor/SPD utilities, and a narrow privileged helper. It detects the available PolicyKit package layout, preferring `polkitd` + `pkexec` on current Kali/Debian releases and falling back to `policykit-1` on older releases. It does not configure a service, autostart entry, boot parameter, or persistent kernel setting.
+The installer installs the Python/Tk GUI, SMBIOS/PCI/sensor/SPD utilities, and a narrow privileged helper. It installs the current split PolicyKit packages `polkitd` and `pkexec` and verifies that the `pkexec` executable is present. It does not request the obsolete transitional PolicyKit package. It does not configure a service, autostart entry, boot parameter, or persistent kernel setting.
 
 ## Hardware coverage
 
