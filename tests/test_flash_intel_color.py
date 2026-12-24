@@ -178,6 +178,17 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertLess(profile.index('"${mode_args[@]}"'), profile.index('"${scale_args[@]}"'))
         self.assertNotIn('args+=(--rotate "$rotation" --scale "$scale")', profile)
         self.assertIn('if [[ "$scale" != "1x1" && "$scale" != "1.0x1.0" ]] '.rstrip(), profile)
+    def test_multi_display_layout_is_validated_and_restored_after_mode_profiles(self):
+        restore = self.source.split("restore_saved_display_layout() {", 1)[1].split(
+            "apply_saved_display() {", 1
+        )[0]
+        for token in ("display-layout.json", "os.lstat", "st_uid", "0o077",
+                      "outputs", "primary_count", "xrandr --dryrun",
+                      "--pos", "--primary"):
+            self.assertIn(token.lower(), restore.lower())
+        apply = self.source.split("    apply)", 1)[1].split("    preview)", 1)[0]
+        self.assertIn("restore_saved_display_layout", apply)
+        self.assertLess(apply.index("apply_saved_display"), apply.index("apply_current"))
     def test_custom_mode_profile_cli_accepts_and_restores_modeline_fields(self):
         for value in ("--custom-name", "--custom-clock", "--custom-timings",
                       "--custom-flags", "CUSTOM_NAME=", "CUSTOM_CLOCK=",
