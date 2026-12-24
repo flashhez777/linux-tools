@@ -7,6 +7,8 @@ INSTALLER = ROOT / "flash-performance-tuner-install.sh"
 UNINSTALLER = ROOT / "flash-performance-tuner-uninstall.sh"
 UNIT = ROOT / "systemd" / "flash-performance-tuner.service"
 AUDIO_UNIT = ROOT / "systemd" / "user" / "flash-audio-latency-tuner.service"
+CACHYOS_UNIT = ROOT / "systemd" / "flash-cachyos-scheduler.service"
+NOISE_UNIT = ROOT / "systemd" / "user" / "flash-hardware-scheduler-noise.service"
 
 
 class PerformanceInstallerTests(unittest.TestCase):
@@ -15,6 +17,8 @@ class PerformanceInstallerTests(unittest.TestCase):
         cls.source = INSTALLER.read_text(encoding="utf-8")
         cls.unit = UNIT.read_text(encoding="utf-8")
         cls.audio_unit = AUDIO_UNIT.read_text(encoding="utf-8")
+        cls.cachyos_unit = CACHYOS_UNIT.read_text(encoding="utf-8")
+        cls.noise_unit = NOISE_UNIT.read_text(encoding="utf-8")
         cls.uninstaller = UNINSTALLER.read_text(encoding="utf-8")
 
     def test_installer_has_identity_and_bash_shebang(self):
@@ -125,6 +129,44 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn("FLASH_HARDWARE_SCHEDULER_DWM_V1", self.source)
         self.assertIn('/usr/local/bin/flash-hardware-scheduler', self.source)
         self.assertIn("systemctl --global enable flash-hardware-scheduler-dwm.service", self.source)
+
+    def test_installer_downloads_and_installs_cachyos_and_noise_managers(self):
+        self.assertIn('"$REPO/flash-cachyos-scheduler.py"', self.source)
+        self.assertIn('"$REPO/systemd/flash-cachyos-scheduler.service"', self.source)
+        self.assertIn('"$REPO/systemd/user/flash-hardware-scheduler-noise.service"', self.source)
+        self.assertIn("FLASH_CACHYOS_SCHEDULER_MANAGER_V1", self.source)
+        self.assertIn("FLASH_CACHYOS_SCHEDULER_SERVICE_V1", self.source)
+        self.assertIn("FLASH_HARDWARE_SCHEDULER_NOISE_V1", self.source)
+        self.assertIn("systemctl enable flash-cachyos-scheduler.service", self.source)
+        self.assertIn("systemctl --global enable flash-hardware-scheduler-noise.service", self.source)
+        self.assertIn("systemctl start flash-cachyos-scheduler.service", self.source)
+        self.assertIn("systemctl --user enable --now flash-hardware-scheduler-noise.service", self.source)
+
+    def test_cachyos_auto_unit_runs_as_root_oneshot_at_boot(self):
+        self.assertIn("Type=oneshot", self.cachyos_unit)
+        self.assertIn("ExecStart=/usr/bin/python3 /usr/local/lib/flash-performance-tuner/flash-cachyos-scheduler.py auto", self.cachyos_unit)
+        self.assertIn("WantedBy=multi-user.target", self.cachyos_unit)
+        self.assertNotIn("User=", self.cachyos_unit)
+
+    def test_scheduler_noise_unit_is_user_scoped_and_restores_state(self):
+        self.assertIn("ExecStart=/usr/local/bin/flash-hardware-scheduler noise daemon --interval 3", self.noise_unit)
+        self.assertIn("ExecStopPost=/usr/local/bin/flash-hardware-scheduler noise restore", self.noise_unit)
+        self.assertIn("NoNewPrivileges=true", self.noise_unit)
+        self.assertNotIn("User=root", self.noise_unit)
+        self.assertIn("ReadWritePaths=%h/.local/state/flash-hardware-scheduler", self.noise_unit)
+        self.assertIn("WantedBy=default.target", self.noise_unit)
+
+    def test_uninstaller_restores_cachyos_loader_and_noise_before_removing_scheduler(self):
+        restore_service = self.uninstaller.index("restore-loader-service")
+        restore_config = self.uninstaller.index("restore-loader-config")
+        restore_bore = self.uninstaller.index("bore restore")
+        restore_noise = self.uninstaller.index('noise restore')
+        scheduler_remove = self.uninstaller.index('rm -f -- "$SCHEDULER_BIN"')
+        self.assertLess(restore_service, restore_config)
+        self.assertLess(restore_config, restore_bore)
+        self.assertLess(restore_noise, scheduler_remove)
+        self.assertIn("FLASH_CACHYOS_SCHEDULER_SERVICE_V1", self.uninstaller)
+        self.assertIn("FLASH_HARDWARE_SCHEDULER_NOISE_V1", self.uninstaller)
 
     def test_installer_adds_linux_wininit_csrss_and_memory_service_host(self):
         self.assertIn('"$REPO/flash-linux-runtime.py"', self.source)
