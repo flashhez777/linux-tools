@@ -944,9 +944,7 @@ FLASH Cache Cleaner combines automatic system-wide cleanup with an integrated Li
 Install as your normal desktop user (do not use `sudo`):
 
 ```bash
-curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
-  -H 'Cache-Control: no-cache' \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
 ```
 
 The installer enables the persistent root-owned systemd service for root and eligible interactive user homes, installs the unprivileged CLI, and installs the integrated `flash-kali-cache-cleaner-tools` command. It disables the older per-user automatic cleaner units to prevent duplicate sweeps. Administrator authentication is required for the system service.
