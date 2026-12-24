@@ -18,6 +18,7 @@ PROCESS_SERVICE_FILE="/etc/systemd/user/$PROCESS_SERVICE"
 SCHEDULER_BIN="/usr/local/bin/flash-hardware-scheduler"
 SCHEDULER_SERVICE="/etc/systemd/user/flash-hardware-scheduler-dwm.service"
 NOISE_SERVICE="/etc/systemd/user/flash-hardware-scheduler-noise.service"
+NOISE_SERVICE="/etc/systemd/user/flash-hardware-scheduler-noise.service"
 RUNTIME_APP_DIR="/usr/local/lib/flash-linux-runtime"
 RUNTIME_BIN="/usr/local/bin/flash-linux-runtime.py"
 WININIT_BIN="/usr/local/bin/flash-wininit"
@@ -137,6 +138,29 @@ else
   info "Custom hardware scheduler DWM unit preserved; it is not FLASH-owned."
 fi
 
+if [[ -f "$NOISE_SERVICE" ]] && grep -Fqx "# FLASH_HARDWARE_SCHEDULER_NOISE_V1" "$NOISE_SERVICE"; then
+  systemctl --global disable flash-hardware-scheduler-noise.service >/dev/null 2>&1 || true
+  for USER_RUNTIME in /run/user/[0-9]*; do
+    [[ -S "$USER_RUNTIME/bus" ]] || continue
+    USER_UID="$(basename "$USER_RUNTIME")"
+    USER_NAME="$(getent passwd "$USER_UID" | cut -d: -f1)"
+    [[ -n "$USER_NAME" ]] || continue
+    runuser -u "$USER_NAME" -- env HOME="$(getent passwd "$USER_UID" | cut -d: -f6)" XDG_RUNTIME_DIR="$USER_RUNTIME" DBUS_SESSION_BUS_ADDRESS="unix:path=$USER_RUNTIME/bus" systemctl --user disable --now flash-hardware-scheduler-noise.service >/dev/null 2>&1 || true
+  done
+  if [[ -x "$APP_DIR/flash-hardware-scheduler.py" ]]; then
+    for NOISE_STATE in /home/*/.local/state/flash-hardware-scheduler/noise-state.json /root/.local/state/flash-hardware-scheduler/noise-state.json; do
+      [[ -f "$NOISE_STATE" ]] || continue
+      NOISE_UID="$(stat -c '%u' "$NOISE_STATE")"
+      NOISE_USER="$(getent passwd "$NOISE_UID" | cut -d: -f1)"
+      NOISE_HOME="$(getent passwd "$NOISE_UID" | cut -d: -f6)"
+      [[ -n "$NOISE_USER" && -n "$NOISE_HOME" ]] || continue
+      runuser -u "$NOISE_USER" -- env HOME="$NOISE_HOME" python3 "$APP_DIR/flash-hardware-scheduler.py" noise restore ||
+        fail "Could not restore scheduler-noise timer slack for $NOISE_USER; preserving FLASH scheduler and recovery files."
+    done
+  fi
+  rm -f -- "$NOISE_SERVICE"
+fi
+
 if [[ -f "$SCHEDULER_BIN" ]] && grep -Fqx "# FLASH_HARDWARE_SCHEDULER_V1" "$SCHEDULER_BIN"; then
   "$SCHEDULER_BIN" interrupts restore ||
     fail "Could not restore FLASH-owned IRQ affinity; preserving hardware scheduler and recovery files."
@@ -203,7 +227,7 @@ if [[ -f "$PROCESS_SERVICE_FILE" ]] && grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVI
   rm -f -- "$PROCESS_SERVICE_FILE" "$PROCESS_BIN"
 fi
 
-rm -f -- "$BIN" "$STARTUP_MANAGER_BIN" "$CACHYOS_SCHEDULER_BIN" "$SERVICE" "$PROFILE" /etc/default/flash-performance-tuner
+rm -f -- "$BIN" "$STARTUP_MANAGER_BIN" "$CACHYOS_SCHEDULER_BIN" "$CACHYOS_SERVICE" "$SERVICE" "$PROFILE" /etc/default/flash-performance-tuner
 rm -rf -- /var/lib/flash-startup-manager /var/lib/flash-cachyos-scheduler
 rm -rf -- "$APP_DIR" "$STATE_DIR" /run/flash-performance-tuner
 systemctl daemon-reload
