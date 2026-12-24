@@ -709,10 +709,10 @@ def main():
         try:
             log_path = _startup_log_path()
             with log_path.open("a", encoding="utf-8") as stream:
-                stream.write(details + "\\n")
+                stream.write(details + "\n")
         except OSError:
             log_path = Path("~/.local/state/flash-windows-gaming-kali/ui-startup.log")
-        message = f"FLASH Gaming UI could not start: {exc}\\n\\nDetails: {log_path}"
+        message = f"FLASH Gaming UI could not start: {exc}\n\nDetails: {log_path}"
         if root is not None:
             try:
                 messagebox.showerror("FLASH Gaming startup failed", message, parent=root)
