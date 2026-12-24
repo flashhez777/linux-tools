@@ -151,8 +151,6 @@ target_files() {
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.config/gtk-3.0/gtk.css' \
-    '.config/gtk-3.0/flash-angelcore-mono.css' \
-    '.config/gtk-4.0/flash-angelcore-mono.css' \
     '.config/gtk-3.0/settings.ini' \
     '.config/gtk-4.0/gtk.css' \
     '.config/gtk-4.0/settings.ini' \
@@ -557,9 +555,32 @@ ini_set() {
   chmod 0600 "$file"
 }
 
+merge_managed_block() {
+  local target="$1" source="$2" start_marker="$3" end_marker="$4" merged
+  [[ ! -L "$target" ]] || die "Refusing to overwrite a symbolic-link style file: $target"
+  merged="$(mktemp "\${target}.flash-XXXXXX")" || die "Could not create a temporary style file."
+  if [[ -f "$target" ]]; then
+    awk -v start="$start_marker" -v end="$end_marker" '
+      $0 == start { inside=1; next }
+      $0 == end { inside=0; next }
+      !inside { print }
+    ' "$target" > "$merged"
+  fi
+  {
+    printf '%s\n' "$start_marker"
+    cat "$source"
+    printf '\n%s\n' "$end_marker"
+  } >> "$merged"
+  chmod 0600 "$merged"
+  mv -f -- "$merged" "$target"
+  rm -f -- "$source"
+}
+
 write_gtk3_css() {
+  local target="$HOME/.config/gtk-3.0/gtk.css" style_tmp
   install -d -m 0700 "$HOME/.config/gtk-3.0"
-  cat > "$HOME/.config/gtk-3.0/gtk.css" <<'GTK3'
+  style_tmp="$(mktemp "$HOME/.config/gtk-3.0/.flash-gtk3.XXXXXX")"
+  cat > "$style_tmp" <<'GTK3'
 /* FLASH Fallen Angelcore Mono — scoped GTK3 monochrome surfaces */
 @define-color theme_bg_color #07080B;
 @define-color theme_base_color #090B10;
@@ -732,7 +753,7 @@ XfdesktopIconView.view:selected {
 GTK3
   chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
-  cat >> "$HOME/.config/gtk-3.0/gtk.css" <<EOF
+  cat >> "$style_tmp" <<EOF
 /* Restrained motion: short surface transitions and one-shot focus feedback. */
 @keyframes flash-angelcore-spin {
   to { -gtk-icon-transform: rotate(1turn); }
@@ -768,15 +789,17 @@ spinner {
 }
 headerbar, .titlebar { border-bottom: 1px solid #2A303A; }
 EOF
-  chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
+  merge_managed_block "$target" "$style_tmp" "/* FLASH_ANGELCORE_GTK3_BEGIN */" "/* FLASH_ANGELCORE_GTK3_END */"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-enable-animations "$GTK_ANIMATIONS"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-cursor-blink "$GTK_CURSOR_BLINK"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
 }
 
 write_gtk4_css() {
+  local target="$HOME/.config/gtk-4.0/gtk.css" style_tmp
   install -d -m 0700 "$HOME/.config/gtk-4.0"
-  cat > "$HOME/.config/gtk-4.0/gtk.css" <<'GTK4'
+  style_tmp="$(mktemp "$HOME/.config/gtk-4.0/.flash-gtk4.XXXXXX")"
+  cat > "$style_tmp" <<'GTK4'
 /* FLASH Fallen Angelcore Mono — scoped GTK4 monochrome surfaces */
 @define-color window_bg_color #07080B;
 @define-color window_fg_color #E9EBF0;
@@ -859,7 +882,7 @@ progressbar progress { background-color: #C4CAD3; }
 GTK4
   chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
-  cat >> "$HOME/.config/gtk-4.0/gtk.css" <<EOF
+  cat >> "$style_tmp" <<EOF
 /* Restrained motion layer, disabled automatically by the reduced profile. */
 @keyframes flash-angelcore-spin {
   to { -gtk-icon-transform: rotate(1turn); }
@@ -889,14 +912,16 @@ spinner {
 }
 headerbar, .titlebar { border-bottom: 1px solid #2A303A; }
 EOF
-  chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
+  merge_managed_block "$target" "$style_tmp" "/* FLASH_ANGELCORE_GTK4_BEGIN */" "/* FLASH_ANGELCORE_GTK4_END */"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-enable-animations "$GTK_ANIMATIONS"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-cursor-blink "$GTK_CURSOR_BLINK"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
 }
 
 write_gtk2_theme() {
-  cat > "$HOME/.gtkrc-2.0" <<'GTK2'
+  local target="$HOME/.gtkrc-2.0" style_tmp
+  style_tmp="$(mktemp "$HOME/.gtkrc-2.0.flash-XXXXXX")"
+  cat > "$style_tmp" <<'GTK2'
 # FLASH Fallen Angelcore Mono — GTK2 monochrome palette
 style "flash-angelcore-mono" {
   bg[NORMAL] = "#090B10"
@@ -918,7 +943,7 @@ style "flash-angelcore-mono" {
 gtk-font-name = "$UI_FONT 10"
 class "*" style "flash-angelcore-mono"
 GTK2
-  chmod 0600 "$HOME/.gtkrc-2.0"
+  merge_managed_block "$target" "$style_tmp" "# FLASH_ANGELCORE_GTK2_BEGIN" "# FLASH_ANGELCORE_GTK2_END"
 }
 
 write_xfce_terminal() {
