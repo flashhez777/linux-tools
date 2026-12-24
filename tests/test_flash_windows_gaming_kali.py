@@ -304,5 +304,69 @@ class OptionalProbeResilienceTests(unittest.TestCase):
         self.assertTrue(any(item["name"] == "Wine" for item in report["checks"]))
 
 
+
+
+class ProtonDefaultAndExeAssociationTests(unittest.TestCase):
+    def test_discovers_proton_in_secondary_steam_library(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "Steam"
+            secondary = Path(temp) / "Games" / "SteamLibrary"
+            root.mkdir()
+            common = secondary / "steamapps" / "common" / "Proton Experimental"
+            common.mkdir(parents=True)
+            runner = common / "proton"
+            runner.write_text("#!/bin/sh\\n", encoding="utf-8")
+            runner.chmod(0o755)
+            (root / "steamapps").mkdir()
+            (root / "steamapps" / "libraryfolders.vdf").write_text(
+                '"libraryfolders" { "0" { "path" "' + str(root) +
+                '" } "1" { "path" "' + str(secondary) + '" } }',
+                encoding="utf-8")
+            found = app.discover_proton_runtimes((root,))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["name"], "Proton Experimental")
+
+    def test_default_game_runner_prefers_proton_when_runtime_exists(self):
+        with patch.object(app, "discover_proton_runtimes", return_value=[
+            {"name":"Proton Experimental","path":"/steam/Proton Experimental/proton","steam_root":"/steam"}
+        ]):
+            self.assertEqual(app.default_game_runner(), "proton")
+
+    def test_default_game_runner_falls_back_to_wine_if_proton_is_missing(self):
+        with patch.object(app, "discover_proton_runtimes", return_value=[]):
+            self.assertEqual(app.default_game_runner(), "wine")
+
+    def test_open_windows_executable_routes_through_proton(self):
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp) / "Setup.exe"
+            exe.write_bytes(b"MZ")
+            with patch.object(app, "discover_proton_runtimes", return_value=[
+                {"name":"Proton Experimental","path":"/steam/Proton Experimental/proton","steam_root":"/steam"}
+            ]), patch.object(app.shutil, "which", return_value=None), \\
+                 patch.object(app, "launch_game", return_value=0) as launch:
+                result = app.open_windows_executable(str(exe))
+        self.assertEqual(result, 0)
+        self.assertEqual(launch.call_args.kwargs["runner"], "proton")
+        self.assertEqual(launch.call_args.kwargs["name"], "exe-default")
+
+    def test_open_windows_executable_rejects_non_exe_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            file_path = Path(temp) / "installer.msi"
+            file_path.write_bytes(b"MSI")
+            with self.assertRaises(ValueError):
+                app.open_windows_executable(str(file_path))
+
+    def test_open_windows_executable_requests_steam_proton_when_runtime_is_missing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp) / "Setup.exe"
+            exe.write_bytes(b"MZ")
+            with patch.object(app, "discover_proton_runtimes", return_value=[]), \\
+                 patch.object(app.shutil, "which", return_value="/usr/bin/steam"), \\
+                 patch.object(app.subprocess, "Popen") as popen:
+                with self.assertRaisesRegex(RuntimeError, "Proton Experimental"):
+                    app.open_windows_executable(str(exe))
+        self.assertEqual(popen.call_args.args[0], ["/usr/bin/steam", "steam://install/1493710"])
+
+
 if __name__ == "__main__":
     unittest.main()
