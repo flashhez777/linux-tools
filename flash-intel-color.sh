@@ -118,6 +118,56 @@ wait_for_package_manager() {
 }
 
 
+install_optional_evdi() {
+  command -v modinfo >/dev/null 2>&1 && modinfo -n evdi >/dev/null 2>&1 && {
+    info "EVDI virtual display kernel module is already available."
+    return 0
+  }
+  command -v apt-cache >/dev/null 2>&1 || {
+    warn "APT is unavailable; optional EVDI virtual displays cannot be installed automatically."
+    return 0
+  }
+
+  local candidate headers_package headers_candidate
+  candidate="$(apt-cache policy evdi-dkms 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }')"
+  if [[ -z "$candidate" || "$candidate" == "(none)" ]]; then
+    warn "evdi-dkms is not available in the configured repositories. Physical display controls remain available; EVDI virtual displays will be unavailable."
+    return 0
+  fi
+
+  headers_package="linux-headers-$(uname -r)"
+  local headers_state
+  headers_state="$(dpkg-query -W -f='${db:Status-Status}' "$headers_package" 2>/dev/null || true)"
+  if [[ "$headers_state" != "installed" ]]; then
+    headers_candidate="$(apt-cache policy "$headers_package" 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }')"
+    if [[ -z "$headers_candidate" || "$headers_candidate" == "(none)" ]]; then
+      warn "EVDI is available, but matching headers for the running kernel ($headers_package) are not available. Install matching kernel headers before enabling EVDI."
+      return 0
+    fi
+  fi
+
+  local -a apt_cmd=(apt-get)
+  if (( EUID != 0 )); then
+    if ! command -v sudo >/dev/null 2>&1; then
+      warn "EVDI is available but sudo is unavailable; install it with: sudo apt install dkms $headers_package evdi-dkms"
+      return 0
+    fi
+    apt_cmd=(sudo apt-get)
+  fi
+
+  wait_for_package_manager
+  info "Installing optional EVDI DKMS support and headers for the running kernel..."
+  if ! "${apt_cmd[@]}" install -y --no-install-recommends dkms "$headers_package" evdi-dkms; then
+    warn "EVDI DKMS installation failed. Check kernel-header availability and Secure Boot module-signing requirements."
+    return 0
+  fi
+  if command -v modinfo >/dev/null 2>&1 && modinfo -n evdi >/dev/null 2>&1; then
+    info "EVDI kernel module is installed. It will not be loaded or made persistent until enabled from Virtual Displays."
+  else
+    warn "EVDI package installation completed, but the module is not available for the running kernel. Check DKMS build logs and Secure Boot."
+  fi
+}
+
 install_optional_gamescope() {
   command -v gamescope >/dev/null 2>&1 && return 0
   local candidate
@@ -191,6 +241,7 @@ install_dependencies() {
      command -v systemctl >/dev/null 2>&1 &&
      python3 -c 'import tkinter' >/dev/null 2>&1; then
     install_optional_gamescope
+    install_optional_evdi
     info "All FLASH required and feature dependencies are already installed."
     return 0
   fi
@@ -231,6 +282,7 @@ install_dependencies() {
   command -v lsmod >/dev/null 2>&1 || die "lsmod is unavailable after installing kmod."
   command -v systemctl >/dev/null 2>&1 || die "systemctl is unavailable; FLASH root inventory requires systemd tools."
   install_optional_gamescope
+  install_optional_evdi
   python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is unavailable after installing python3-tk."
 }
 
@@ -1191,7 +1243,29 @@ write_autostart() {
   mkdir -p "$AUTOSTART_DIR" "$BIN_DIR"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env sh
-sleep 4
+sleep 2
+if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ]; then
+  # Wait for the X server, compositor and persisted EVDI DRM connectors before applying saved modes.
+  attempt=0
+  while [ "$attempt" -lt 20 ]; do
+    ready=1
+    query="$(xrandr --query 2>/dev/null || true)"
+    [ -n "$query" ] || ready=0
+    if [ "$ready" -eq 1 ]; then
+      for profile in "$CONFIG_DIR"/display-modes/*.conf; do
+        [ -f "$profile" ] || continue
+        output="$(sed -n 's/^OUTPUT=//p' "$profile" | head -n 1)"
+        case "$output" in
+          ''|*[!A-Za-z0-9._:-]*) continue ;;
+        esac
+        printf '%s\n' "$query" | grep -Fq "$output connected" || ready=0
+      done
+    fi
+    [ "$ready" -eq 1 ] && break
+    attempt=$((attempt + 1))
+    sleep 1
+  done
+fi
 "$INSTALLED_SCRIPT" apply --backend auto --quiet
 if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ] && [ -f "$CTM_RESTORE_FILE" ] && [ -x "$CTM_HELPER" ]; then
   python3 "$CTM_RESTORE_FILE" --state-file "$CONFIG_DIR/ctm-state.json" --helper "$CTM_HELPER" || true
@@ -1209,7 +1283,7 @@ X-GNOME-Autostart-enabled=true
 NoDisplay=true
 EOF
   chmod 0644 "$AUTOSTART_FILE"
-  info "Login auto-restore enabled (X11 sessions only)."
+  info "Login auto-restore enabled. X11 mode/color profiles wait for saved outputs before restoration; Wayland remains compositor-managed."
 }
 
 parse_common_backend() {
