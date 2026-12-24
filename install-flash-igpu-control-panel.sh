@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH_IGPU_CONTROL_PANEL_INSTALLER_V1
-# Install the cross-vendor FLASH headless graphics tuner on single-GPU laptops.
+# Install the FLASH headless Intel graphics tuner on single-GPU laptops.
 set -Eeuo pipefail
 
 RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
@@ -15,7 +15,7 @@ command -v bash >/dev/null 2>&1 || fail "Bash is required."
 command -v apt-get >/dev/null 2>&1 || fail "This automated installer currently targets Kali/Debian-family systems with APT. Other distributions need the documented manual package path."
 
 SOURCE="$TMP_DIR/flash-intel-color.sh"
-info "Downloading the FLASH cross-vendor graphics installer..."
+info "Downloading the FLASH Intel headless graphics installer..."
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
   --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
   "$RAW_BASE/flash-intel-color.sh" --output "$SOURCE" ||
