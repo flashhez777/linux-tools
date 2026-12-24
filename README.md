@@ -1087,7 +1087,7 @@ curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
   https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash
 ```
 
-Then inspect and apply the desktop profile:
+The installer automatically applies the detected desktop profile with balanced animation settings and Xfwm's automatic VBlank selection. Check the detected state and reapply manually when needed:
 
 ```bash
 flash-kali-desktop-tuner status

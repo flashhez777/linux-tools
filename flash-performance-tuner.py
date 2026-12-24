@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 VERSION = "1.5.0"
+INSTALL_ID = "FLASH_PERFORMANCE_TUNER_V1"
 BASE = Path("/var/lib/flash-performance-tuner")
 STATE_FILE = BASE / "original-state.json"
 MANAGER_TAKEOVER_FILE = BASE / "manager-takeover.json"

@@ -262,7 +262,7 @@ install_app() {
         fail "System tuner identity check failed."
     grep -Fq 'INSTALL_ID = "FLASH_KALI_DESKTOP_TUNER_V1"' "$TMP_DIR/flash-kali-desktop-tuner.py" ||
         fail "Desktop tuner identity check failed."
-    grep -Fq 'FLASH adaptive performance tuner for Kali Linux / Debian.' "$TMP_DIR/flash-performance-tuner.py" ||
+    grep -Fq 'INSTALL_ID = "FLASH_PERFORMANCE_TUNER_V1"' "$TMP_DIR/flash-performance-tuner.py" ||
         fail "CPU tuner identity check failed."
 
     python3 -m py_compile \
@@ -357,6 +357,13 @@ install_app() {
     install_dwm_user_service
 
     log "The DWM user service monitors future/current DWM sessions and applies the FLASH Picom profile automatically."
+
+    log "Applying the detected Kali desktop profile automatically..."
+    if "$DESKTOP_COMMAND_PATH" apply --desktop auto --motion balanced --vblank auto; then
+        log "Automatic desktop tuning completed for the detected session."
+    else
+        warn "Installation completed, but automatic desktop tuning could not be fully applied. Run: flash-kali-desktop-tuner apply"
+    fi
 
     log "Installation completed."
     printf '\nCommands:\n'
