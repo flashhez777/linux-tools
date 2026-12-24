@@ -70,7 +70,8 @@ class FlashGamingUI:
         for key, title in (
             ("Home","⌂   Home"), ("Games","▣   Games"),
             ("Hardware","◇   Hardware"), ("Engines","▤   Engines"),
-            ("DirectX & Updates","↻   DirectX & Updates")
+            ("DirectX & Updates","↻   DirectX & Updates"),
+            ("Anti-cheat","◇   Anti-cheat")
         ):
             button = tk.Button(sidebar, text=title, anchor="w", relief="flat", bd=0,
                 bg=self.colors["nav"], fg=self.colors["text"],
@@ -86,6 +87,7 @@ class FlashGamingUI:
         tk.Label(root, textvariable=self.status_var, bg="#e4eaf3", fg=self.colors["muted"],
                  anchor="w", padx=16, pady=6, font=("Segoe UI", 9)).pack(side="bottom", fill="x")
         self.game_path = tk.StringVar()
+        self.anticheat_path = tk.StringVar()
         self.prefix = tk.StringVar(value="default")
         self.engine_key = tk.StringVar(value="custom")
         self.runner = tk.StringVar(value="Wine")
@@ -114,7 +116,8 @@ class FlashGamingUI:
                              fg=self.colors["accent"] if key == page else self.colors["text"])
         pages = {
             "Home":self.page_home, "Games":self.page_games, "Hardware":self.page_hardware,
-            "Engines":self.page_engines, "DirectX & Updates":self.page_directx_updates
+            "Engines":self.page_engines, "DirectX & Updates":self.page_directx_updates,
+            "Anti-cheat":self.page_anticheat
         }
         pages[page]()
 
@@ -278,6 +281,101 @@ class FlashGamingUI:
         listing.bind("<<ListboxSelect>>", selected)
         listing.selection_set(0)
         selected()
+
+    def page_anticheat(self):
+        self.heading("Anti-cheat preflight", "Identify known protection files and check the correct compatibility route")
+        c = self.card(self.content, "Select a game folder")
+        ttk.Label(c, text="Choose the game's installation directory or select the executable on the Games page.",
+                  style="Muted.TLabel", wraplength=900).pack(anchor="w")
+        line = ttk.Frame(c, style="Panel.TFrame")
+        line.pack(fill="x", pady=(8, 8))
+        ttk.Entry(line, textvariable=self.anticheat_path).pack(side="left", fill="x", expand=True)
+        ttk.Button(line, text="Choose folder", command=self.browse_anticheat).pack(side="left", padx=(8, 0))
+        ttk.Button(line, text="Use selected game", command=self.use_game_for_anticheat).pack(side="left", padx=(8, 0))
+        ttk.Button(c, text="Scan anti-cheat markers", style="Accent.TButton",
+                   command=self.scan_anticheat).pack(anchor="w")
+        note = self.card(self.content, "What this scan can and cannot tell you")
+        ttk.Label(note, text=(
+            "This is a bounded filename scan, not a live attestation or a guarantee of compatibility. "
+            "Easy Anti-Cheat and BattlEye can work with Proton only when the publisher enables support "
+            "for that exact game. Windows kernel anti-cheat cannot be loaded by Wine/Proton. "
+            "A Windows VM may still be rejected. FLASH never disables, spoofs, hides from, or modifies anti-cheat."
+        ), wraplength=900, style="Muted.TLabel").pack(anchor="w")
+        result = self.card(self.content, "Preflight result")
+        self.anticheat_output = tk.Text(result, height=13, wrap="word", bd=0,
+                                        bg=self.colors["panel"], fg=self.colors["text"],
+                                        font=("Segoe UI", 9))
+        self.anticheat_output.pack(fill="both", expand=True)
+        self.anticheat_output.insert("1.0", "Choose a game folder and run the preflight scan.")
+        self.anticheat_output.configure(state="disabled")
+
+    def browse_anticheat(self):
+        chosen = filedialog.askdirectory(title="Select game installation directory")
+        if chosen:
+            self.anticheat_path.set(chosen)
+
+    def use_game_for_anticheat(self):
+        path = self.game_path.get().strip()
+        if path:
+            self.anticheat_path.set(path)
+        else:
+            messagebox.showinfo("Select a game", "Choose a game executable on the Games page first.")
+
+    def scan_anticheat(self):
+        path = self.anticheat_path.get().strip() or self.game_path.get().strip()
+        if not path:
+            messagebox.showwarning("Select a game", "Choose a game folder or executable first.")
+            return
+        output = getattr(self, "anticheat_output", None)
+        if output is None:
+            return
+        output.configure(state="normal")
+        output.delete("1.0", "end")
+        output.insert("1.0", "Scanning bounded game-directory file names…")
+        output.configure(state="disabled")
+        self.status_var.set("Running anti-cheat preflight…")
+        def worker():
+            try:
+                report = self.core.anti_cheat_preflight(path)
+                lines = [
+                    "Classification: " + report["classification"],
+                    "Game folder: " + report["game_root"],
+                    "Files examined: " + str(report["files_scanned"]),
+                    "",
+                    "Detected protections:"
+                ]
+                if report["detected"]:
+                    for item in report["detected"]:
+                        lines.append("- " + item["name"] + " [" + item["support"] + "]")
+                        lines.append("  " + item["reason"])
+                        for evidence in item["evidence"]:
+                            lines.append("  Evidence: " + evidence)
+                        if item["official_reference"]:
+                            lines.append("  Reference: " + item["official_reference"])
+                else:
+                    lines.append("- No recognized anti-cheat filenames found.")
+                if report["windows_driver_files"]:
+                    lines.extend(["", "Windows driver filename markers:"] +
+                                 ["- " + item for item in report["windows_driver_files"]])
+                lines.extend(["", "Recommendation:", report["recommendation"], "",
+                              "Limitations:"] + ["- " + item for item in report["limitations"]])
+                lines.extend(["", report["policy"]])
+                content = "\n".join(lines)
+                def update_ui():
+                    widget = getattr(self, "anticheat_output", None)
+                    if widget is not None and widget.winfo_exists():
+                        widget.configure(state="normal")
+                        widget.delete("1.0", "end")
+                        widget.insert("1.0", content)
+                        widget.configure(state="disabled")
+                    self.status_var.set("Anti-cheat preflight complete.")
+                self.root.after(0, update_ui)
+            except Exception as exc:
+                def show_error(message=str(exc)):
+                    messagebox.showerror("Anti-cheat scan failed", message)
+                    self.status_var.set("Anti-cheat preflight failed.")
+                self.root.after(0, show_error)
+        threading.Thread(target=worker, daemon=True).start()
 
     def page_directx_updates(self):
         self.heading("DirectX & updates", "Agility SDK awareness, D3D12 translation, and managed application updates")

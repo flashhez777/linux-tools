@@ -233,4 +233,4 @@ if ! python3 -c 'import tkinter' >/dev/null 2>&1; then
     warn "Tkinter is unavailable; the CLI works, but the desktop UI needs python3-tk."
 fi
 log "DirectX Agility SDK reference: retail 1.621.0 (D3D12SDKVersion 621); not injected into Wine."
-log "Kernel-mode Windows drivers and kernel anti-cheat are not supported by Wine/Proton."
+log "Anti-cheat preflight is available per game: EAC/BattlEye need publisher Proton enablement; Windows kernel-driver anti-cheat requires native Windows."

@@ -93,5 +93,13 @@ class DesktopUiContractTests(unittest.TestCase):
             app.get_engine_profile("unknown-engine")
 
 
+    def test_ui_exposes_anti_cheat_preflight_page(self):
+        source = UI_PATH.read_text(encoding="utf-8")
+        self.assertIn('("Anti-cheat","◇   Anti-cheat")', source)
+        self.assertIn("def page_anticheat", source)
+        self.assertIn("anti_cheat_preflight", source)
+        self.assertIn("never disables, spoofs, hides from, or modifies anti-cheat", source)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -194,3 +194,28 @@ For the CLI:
 
 The UI has a runner selector for Wine or Steam Proton. Proton uses an isolated compatdata directory under that FLASH prefix and lets Proton create its own pfx on first launch. Proton supplies VKD3D-Proton for Direct3D 12 and DXVK for supported Direct3D 9/10/11 games. Steam remains the owner of the Proton runtime updates; the FLASH updater does not replace Steam's Proton builds.
 
+
+
+## Anti-cheat preflight and compatibility
+
+FLASH adds a read-only anti-cheat preflight page and CLI. It scans a bounded number of game-directory file names (no more than 12,000 entries and six directory levels), does not read process memory or raw game data, and never disables or modifies protection components.
+
+Run:
+
+    flash-windows-gaming-kali anticheat "/path/to/game"
+    flash-windows-gaming-kali --json anticheat "/path/to/game"
+
+Or open the desktop UI and select **Anti-cheat**. Choose the game directory (or transfer the selected executable from the Games page), then run **Scan anti-cheat markers**.
+
+Recognized filename families include Easy Anti-Cheat, BattlEye, Riot Vanguard, FACEIT Anti-Cheat, RICOCHET, EA Javelin, XIGNCODE, nProtect GameGuard, ACE Anti-Cheat and PunkBuster. This is a filename heuristic, not a full anti-cheat detector or a live attestation. A missing marker does not mean that a game is compatible or has no anti-cheat; a detected marker does not prove that the game is currently loading it.
+
+### What the compatibility result means
+
+- **Easy Anti-Cheat and BattlEye:** Proton support exists, but the game publisher must enable the Linux/Proton integration for the exact title. The presence of EAC or BattlEye files alone does not confirm that the publisher enabled it. Valve's Steamworks documentation describes the required game-specific steps: https://partner.steamgames.com/doc/steamhardware/proton
+- **Windows kernel-driver protection:** Wine/Proton cannot load Windows .sys drivers. For a title that requires such a driver, use a supported native Windows installation; dual boot is the most direct option.
+- **Other or unverified protections:** consult the publisher's current support page for the exact game, build, and anti-cheat configuration. Do not assume Proton support from the anti-cheat vendor name alone.
+- **Virtual machines:** a Windows VM can still be rejected by an anti-cheat or publisher policy. GPU passthrough does not guarantee acceptance. FLASH does not hide virtualization, spoof hardware, forge attestation, disable Secure Boot checks, or bypass anti-cheat.
+
+No general-purpose Wine/Proton patch can guarantee compatibility with all anti-cheat products. Anti-cheat support is a publisher-controlled, title-specific decision. This tool provides an honest preflight and a launch-path recommendation; it does not circumvent enforcement.
+
+The installer logs this boundary as an informational message. It is not an installation failure.

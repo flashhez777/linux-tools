@@ -157,6 +157,205 @@ def get_engine_profile(key):
             return dict(item, graphics_apis=list(item["graphics_apis"]))
     raise ValueError("Unknown engine profile: " + key)
 
+
+ANTICHEAT_PROFILES = (
+    {
+        "key": "easy-anti-cheat",
+        "name": "Easy Anti-Cheat (EAC)",
+        "patterns": ("easyanticheat", "easy_anti_cheat", "libeasyanticheat.so"),
+        "support": "conditional-proton",
+        "reason": "Proton support exists, but the game publisher must enable and ship the appropriate Linux/Proton client module for that title.",
+        "official_reference": "https://partner.steamgames.com/doc/steamhardware/proton",
+    },
+    {
+        "key": "battleye",
+        "name": "BattlEye",
+        "patterns": ("battleye", "beservice", "beclient", "bedaisy"),
+        "support": "conditional-proton",
+        "reason": "Proton support exists, but BattlEye requires a title-specific enablement step by the publisher.",
+        "official_reference": "https://partner.steamgames.com/doc/steamhardware/proton",
+    },
+    {
+        "key": "riot-vanguard",
+        "name": "Riot Vanguard",
+        "patterns": ("vgk.sys", "vgc.exe", "vgtray.exe"),
+        "support": "windows-kernel",
+        "reason": "Vanguard uses a Windows kernel driver. Wine/Proton cannot load that Windows driver.",
+        "official_reference": "https://support-valorant.riotgames.com/",
+    },
+    {
+        "key": "faceit-anti-cheat",
+        "name": "FACEIT Anti-Cheat",
+        "patterns": ("faceit.sys", "faceitservice", "faceitclient"),
+        "support": "windows-kernel",
+        "reason": "The detected FACEIT component is Windows-specific; Proton is not a supported replacement for its Windows anti-cheat driver.",
+        "official_reference": "https://support.faceit.com/",
+    },
+    {
+        "key": "ricochet",
+        "name": "RICOCHET Anti-Cheat",
+        "patterns": ("ricochet.sys", "ricochetanticheat", "ricochet anti-cheat"),
+        "support": "publisher-check",
+        "reason": "RICOCHET uses platform-specific components. Verify the exact title's official Linux/Proton status; do not assume compatibility.",
+        "official_reference": "https://support.activision.com/",
+    },
+    {
+        "key": "ea-javelin",
+        "name": "EA Javelin AntiCheat",
+        "patterns": ("eaanticheat", "ea anti cheat", "eaanticheat.gameservice"),
+        "support": "publisher-check",
+        "reason": "EA's anti-cheat stack is platform-specific. Verify the exact title with EA; Wine/Proton cannot load a Windows kernel driver.",
+        "official_reference": "https://help.ea.com/",
+    },
+    {
+        "key": "xigncode",
+        "name": "XIGNCODE",
+        "patterns": ("xhunter1.sys", "xigncode", "xhunter"),
+        "support": "publisher-check",
+        "reason": "No general Proton guarantee is available for this signature. Check the game publisher's supported platforms.",
+        "official_reference": "",
+    },
+    {
+        "key": "nprotect-gameguard",
+        "name": "nProtect GameGuard",
+        "patterns": ("npggnt", "gamemon.des", "gameguard", "npgg"),
+        "support": "publisher-check",
+        "reason": "GameGuard builds are title-specific and may depend on Windows drivers. Treat Linux support as unconfirmed until the publisher says otherwise.",
+        "official_reference": "",
+    },
+    {
+        "key": "ace-anti-cheat",
+        "name": "ACE Anti-Cheat",
+        "patterns": ("ace-base", "sguard", "anti-cheat-expert", "anticheatexpert"),
+        "support": "publisher-check",
+        "reason": "ACE support depends on the exact game and deployment. No generic Proton compatibility is assumed.",
+        "official_reference": "",
+    },
+    {
+        "key": "punkbuster",
+        "name": "PunkBuster",
+        "patterns": ("pnkbstr", "pbsvc", "punkbuster"),
+        "support": "publisher-check",
+        "reason": "Legacy PunkBuster support is title- and service-dependent. Verify whether the game publisher supports this installation on Linux.",
+        "official_reference": "",
+    },
+)
+ANTICHEAT_SCAN_MAX_ENTRIES = 12000
+ANTICHEAT_SCAN_MAX_DEPTH = 6
+
+
+def _iter_game_files(root: Path):
+    """Bounded, symlink-free directory walk that only yields file names and paths."""
+    stack = [(root, 0)]
+    visited = 0
+    while stack and visited < ANTICHEAT_SCAN_MAX_ENTRIES:
+        directory, depth = stack.pop()
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    visited += 1
+                    if visited > ANTICHEAT_SCAN_MAX_ENTRIES:
+                        break
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            if depth < ANTICHEAT_SCAN_MAX_DEPTH:
+                                stack.append((Path(entry.path), depth + 1))
+                        elif entry.is_file(follow_symlinks=False):
+                            yield Path(entry.path)
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+
+def anti_cheat_preflight(game_path: str) -> dict[str, Any]:
+    """Identify known anti-cheat filename markers; never modify, disable or evade them."""
+    if not isinstance(game_path, str) or not game_path.strip():
+        raise ValueError("Provide a game executable or game directory.")
+    selected = Path(game_path).expanduser()
+    if not selected.exists():
+        raise ValueError(f"Game path does not exist: {selected}")
+    if selected.is_symlink():
+        raise ValueError("Refusing to scan a symbolic-link game path.")
+    root = selected.parent if selected.is_file() else selected
+    if not root.is_dir():
+        raise ValueError("Select a game directory or an executable inside one.")
+
+    matches: dict[str, dict[str, Any]] = {}
+    kernel_driver_files: list[str] = []
+    scanned = 0
+    for file_path in _iter_game_files(root):
+        scanned += 1
+        filename = file_path.name.casefold()
+        for profile in ANTICHEAT_PROFILES:
+            if any(marker in filename for marker in profile["patterns"]):
+                item = matches.setdefault(profile["key"], {
+                    "key": profile["key"],
+                    "name": profile["name"],
+                    "support": profile["support"],
+                    "reason": profile["reason"],
+                    "official_reference": profile["official_reference"],
+                    "evidence": [],
+                })
+                relative = str(file_path.relative_to(root))
+                if relative not in item["evidence"] and len(item["evidence"]) < 20:
+                    item["evidence"].append(relative)
+                # EAC/BattlEye Windows driver files do not prove that the Linux
+                # publisher module is absent; these remain conditional Proton cases.
+                if (filename.endswith(".sys")
+                    and profile["support"] != "conditional-proton"
+                    and relative not in kernel_driver_files):
+                    kernel_driver_files.append(relative)
+
+    detected = sorted(matches.values(), key=lambda item: item["name"].casefold())
+    if not detected:
+        classification = "no-known-signature"
+        recommendation = (
+            "No recognized anti-cheat filename was found. This is not proof that the game has no anti-cheat. "
+            "Check the publisher's current support page and the exact game version before launching."
+        )
+    elif any(item["support"] == "windows-kernel" for item in detected) or kernel_driver_files:
+        classification = "windows-kernel-or-driver"
+        recommendation = (
+            "A Windows kernel/driver anti-cheat signature was found. It cannot be made loadable by Wine/Proton. "
+            "Use a native Windows installation for this title if its publisher requires that driver. "
+            "A Windows VM may still be rejected; do not assume GPU passthrough guarantees acceptance."
+        )
+    elif any(item["support"] == "conditional-proton" for item in detected):
+        classification = "conditional-proton"
+        recommendation = (
+            "This anti-cheat can work with Proton only when the game publisher enables the Linux/Proton support path "
+            "for this exact title. Detection alone does not confirm that enablement."
+        )
+    else:
+        classification = "publisher-verification-required"
+        recommendation = (
+            "The detected protection is title-specific or unverified for Proton. Check the publisher's official "
+            "support statement; do not disable, replace, spoof or tamper with the anti-cheat."
+        )
+    return {
+        "game_root": str(root.resolve()),
+        "files_scanned": scanned,
+        "scan_limits": {
+            "max_entries": ANTICHEAT_SCAN_MAX_ENTRIES,
+            "max_depth": ANTICHEAT_SCAN_MAX_DEPTH,
+        },
+        "classification": classification,
+        "detected": detected,
+        "windows_driver_files": kernel_driver_files[:20],
+        "recommendation": recommendation,
+        "limitations": [
+            "This is a filename heuristic, not a full anti-cheat detector or a live attestation.",
+            "A missing signature does not establish compatibility or absence of anti-cheat.",
+            "A detected file does not establish that the game currently loads or requires it.",
+            "Only the game publisher and anti-cheat vendor can confirm the current per-title support configuration.",
+        ],
+        "policy": "FLASH never disables, bypasses, injects into, hides from, spoofs or modifies anti-cheat components.",
+    }
+
+
 AGILITY_SDK_RETAIL = "1.621.0"
 AGILITY_SDK_VERSION = 621
 AGILITY_SDK_RELEASE_DATE = "2026-12-02"
@@ -607,6 +806,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     update_cmd = sub.add_parser("update", help="Check or apply FLASH core/UI updates")
     update_cmd.add_argument("--apply", action="store_true", help="Apply verified update with backups and rollback")
     sub.add_parser("controllers", help="List USB/Bluetooth/HID and input devices without reading input events")
+    anticheat = sub.add_parser("anticheat", help="Preflight known anti-cheat markers for a game directory")
+    anticheat.add_argument("game_path", help="Game directory or path to its Windows executable")
     init = sub.add_parser("init", help="Initialize a managed 64-bit Wine prefix and install DXVK/VKD3D")
     init.add_argument("--prefix", default=DEFAULT_PREFIX)
     init.add_argument("--no-graphics", action="store_true")
@@ -636,6 +837,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.action == "update":
             print_json_or_text(update_flash_files(apply=args.apply), args.json)
+            return 0
+        if args.action == "anticheat":
+            print_json_or_text(anti_cheat_preflight(args.game_path), args.json)
             return 0
         if args.action == "controllers":
             print_json_or_text(input_device_report(), args.json)

@@ -201,5 +201,72 @@ class ProtonRunnerTests(unittest.TestCase):
                 app.resolve_proton_runtime("missing-tool")
 
 
+class AntiCheatPreflightTests(unittest.TestCase):
+    def test_detects_easy_anti_cheat_and_battleye_as_conditional_proton(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "EasyAntiCheat").mkdir()
+            (root / "EasyAntiCheat" / "EasyAntiCheat_EOS_Setup.exe").write_bytes(b"MZ")
+            (root / "BattlEye").mkdir()
+            (root / "BattlEye" / "BEService.exe").write_bytes(b"MZ")
+            report = app.anti_cheat_preflight(str(root))
+        self.assertEqual(report["classification"], "conditional-proton")
+        names = {item["name"] for item in report["detected"]}
+        self.assertEqual(names, {"Easy Anti-Cheat (EAC)", "BattlEye"})
+        self.assertIn("publisher enables", report["recommendation"])
+
+    def test_detects_windows_kernel_driver_marker_and_recommends_native_windows(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "vgk.sys").write_bytes(b"driver")
+            report = app.anti_cheat_preflight(str(root))
+        self.assertEqual(report["classification"], "windows-kernel-or-driver")
+        self.assertIn("vgk.sys", report["windows_driver_files"])
+        self.assertIn("native Windows", report["recommendation"])
+
+    def test_generic_vendor_protection_requires_publisher_verification(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "XIGNCODE").mkdir()
+            (root / "XIGNCODE" / "xigncode.log").write_text("not parsed")
+            report = app.anti_cheat_preflight(str(root))
+        self.assertEqual(report["classification"], "publisher-verification-required")
+        self.assertEqual(report["detected"][0]["key"], "xigncode")
+
+    def test_no_signatures_is_not_reported_as_proof_of_no_anticheat(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = app.anti_cheat_preflight(temp)
+        self.assertEqual(report["classification"], "no-known-signature")
+        self.assertIn("not proof", report["recommendation"])
+
+    def test_scanner_rejects_missing_and_symlink_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            missing = root / "missing"
+            with self.assertRaises(ValueError):
+                app.anti_cheat_preflight(str(missing))
+            real = root / "real"
+            real.mkdir()
+            link = root / "link"
+            link.symlink_to(real, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                app.anti_cheat_preflight(str(link))
+
+    def test_scanner_is_metadata_only_and_explicitly_never_tampers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = app.anti_cheat_preflight(temp)
+        self.assertIn("never disables", report["policy"])
+        self.assertTrue(report["limitations"])
+
+
+    def test_eac_windows_driver_filename_does_not_override_conditional_proton_status(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "EasyAntiCheat_EOS.sys").write_bytes(b"driver")
+            report = app.anti_cheat_preflight(str(root))
+        self.assertEqual(report["classification"], "conditional-proton")
+        self.assertEqual(report["windows_driver_files"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
