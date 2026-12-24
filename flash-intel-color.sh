@@ -1165,7 +1165,7 @@ save_connector_property_config() {
   local output="$1" property="$2" value="$3" slug tmp
   [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "Invalid connector output name."
   slug="$(connector_property_slug "$property")" || die "Connector property is not supported for persistent restore."
-  [[ "$value" =~ ^[A-Za-z0-9._:+ -]{1,64}$ ]] || die "Invalid connector property value."
+  [[ "$value" =~ ^[A-Za-z0-9._:+\ -]{1,64}$ ]] || die "Invalid connector property value."
   case "$property" in
     "scaling mode")
       [[ "$value" == "Full" || "$value" == "Full aspect" || "$value" == "Center" || "$value" == "None" ]] ||
@@ -1226,7 +1226,7 @@ apply_saved_connector_property_profile() {
   done < "$profile_file"
   [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || { warn "Saved connector property has an invalid output name."; return 0; }
   connector_property_slug "$property" >/dev/null 2>&1 || { warn "Unknown saved connector property; skipping."; return 0; }
-  [[ "$value" =~ ^[A-Za-z0-9._:+ -]{1,64}$ ]] || { warn "Invalid saved connector value; skipping."; return 0; }
+  [[ "$value" =~ ^[A-Za-z0-9._:+\ -]{1,64}$ ]] || { warn "Invalid saved connector value; skipping."; return 0; }
 
   if ! xrandr --query 2>/dev/null | grep -Eq "^$output connected([[:space:]]|$)"; then
     warn "Saved connector '$output' is not currently connected; property restoration skipped."
