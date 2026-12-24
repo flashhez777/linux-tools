@@ -215,18 +215,18 @@ lo 00000000 00000000 0001 0 0 1 00000000
     def test_chatgpt_sdk_stage_path_is_initialized_safely_under_nounset(self):
         source = INSTALLER.read_text(encoding="utf-8")
         match = re.search(
-            r'local stage="\\$1" sdk_tmp node_major\\n\\s*sdk_tmp="\\$stage/sdk-source"',
+            r'local stage="\$1" sdk_tmp node_major\n\s*sdk_tmp="\$stage/sdk-source"',
             source,
         )
         self.assertIsNotNone(match, "SDK setup must initialize stage before deriving sdk_tmp")
         self.assertNotIn('local stage="$1" sdk_tmp="$stage/sdk-source"', source)
 
         probe = (
-            "probe() {\\n"
+            "probe() {\n"
             + match.group(0)
-            + '\\n  printf "%s" "$sdk_tmp"\\n'
-            + "}\\n"
-            + 'probe "$1"\\n'
+            + '\n  printf "%s" "$sdk_tmp"\n'
+            + "}\n"
+            + 'probe "$1"\n'
         )
         result = subprocess.run(
             ["bash", "-u", "-c", probe, "flash-test", "/tmp/flash-stage"],
