@@ -214,7 +214,7 @@ def build_preset(profile: str, major_version: int, intensity: float = 65.0) -> d
 
     if profile == "soft":
         base_gains = [-0.4, -0.2, 0.1, 0.2, 0.1, 0.0, 0.2, 0.3, 0.2, -0.2]
-        compressor = compressor_settings("Upward", -30.0, 1.2, 22.0, 260.0, 0.0)
+        compressor = compressor_settings("Upward", -30.0, 1.0 + (0.2 * level), 22.0, 260.0, 0.2 * level)
         output_gain = -3.0
     elif profile == "dynamic":
         # Downward compression reduces loud peaks; restrained makeup restores
@@ -229,21 +229,21 @@ def build_preset(profile: str, major_version: int, intensity: float = 65.0) -> d
         output_gain = -3.5
     elif profile == "cinema":
         base_gains = [0.7, 0.9, 0.6, 0.2, -0.3, 0.0, 0.5, 0.7, 0.6, 0.3]
-        compressor = compressor_settings("Downward", -22.0, 1.7, 18.0, 240.0, 0.5)
+        compressor = compressor_settings("Downward", -22.0, 1.0 + (0.7 * level), 18.0, 240.0, 0.5 * level)
         output_gain = -3.5
     elif profile == "night":
         base_gains = [-0.4, -0.2, 0.0, 0.1, 0.1, 0.1, 0.0, -0.2, -0.5, -0.7]
         threshold = -27.0 - (5.0 * level)
-        ratio = 2.5 + (1.25 * level)
-        compressor = compressor_settings("Downward", threshold, ratio, 5.0, 300.0, 1.0 + level)
+        ratio = 1.0 + (2.75 * level)
+        compressor = compressor_settings("Downward", threshold, ratio, 5.0, 300.0, 1.0 * level)
         output_gain = -4.0
     elif profile == "voice":
         base_gains = [-1.0, -0.8, -0.4, 0.0, 0.4, 0.8, 1.1, 0.8, 0.2, -0.4]
-        compressor = compressor_settings("Downward", -25.0, 2.0, 10.0, 190.0, 0.5)
+        compressor = compressor_settings("Downward", -25.0, 1.0 + (1.0 * level), 10.0, 190.0, 0.5 * level)
         output_gain = -3.5
     elif profile == "bass":
         base_gains = [1.0, 1.4, 1.0, 0.3, -0.3, -0.2, 0.1, 0.3, 0.2, 0.0]
-        compressor = compressor_settings("Downward", -23.0, 1.8, 16.0, 210.0, 0.5)
+        compressor = compressor_settings("Downward", -23.0, 1.0 + (0.8 * level), 16.0, 210.0, 0.5 * level)
         output_gain = -4.5
     else:
         raise ValueError("Unknown FLASH audio profile: " + profile)
