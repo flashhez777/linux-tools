@@ -106,7 +106,7 @@ class SafeTuningTests(unittest.TestCase):
         self.assertIn("24.08 Freedesktop runtime", message)
         calls = [call.args[0] for call in run.call_args_list]
         self.assertEqual(calls[0], ["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", app.FLATHUB_REMOTE_URL])
-        self.assertEqual(calls[1], ["flatpak", "install", "--user", "--noninteractive", "--assumeyes", "flathub", "org.freedesktop.Platform//24.08"])
+        self.assertEqual(calls[1], ["flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update", "flathub", "org.freedesktop.Platform//24.08"])
         self.assertEqual(calls[2], ["flatpak", "remote-add", "--user", "--if-not-exists", app.FLATPAK_REMOTE, app.FLATPAK_REMOTE_URL])
         self.assertEqual(calls[3][-2:], [app.FLATPAK_REMOTE, app.APP_ID])
 
