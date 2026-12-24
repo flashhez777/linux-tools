@@ -413,7 +413,7 @@ class ControlCenter(tk.Tk):
             child.destroy()
         # Navigation labels are presentation strings (for example
         # "Auto-Tune"), while Python method names use underscores.
-        builder_name = "build_" + re.sub(r"[\\s-]+", "_", name.casefold())
+        builder_name = "build_" + name.casefold().replace(" ", "_").replace("-", "_")
         builder = getattr(self, builder_name, None)
         if not callable(builder):
             raise ValueError(f"Unknown control-center page: {name!r}")
