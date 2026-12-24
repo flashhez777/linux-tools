@@ -778,7 +778,7 @@ def restore_settings(
             if current == int(last):
                 original_limit = int(record.get("original_mem_limit", 0))
                 try:
-                    path.write_text(f"{original_limit}\\n", encoding="ascii")
+                    path.write_text(f"{original_limit}\n", encoding="ascii")
                     messages.append(f"Restored {device}/mem_limit to {original_limit}.")
                 except OSError as exc:
                     messages.append(f"Could not restore {device}/mem_limit: {exc}")
