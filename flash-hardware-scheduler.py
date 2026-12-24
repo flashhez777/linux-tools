@@ -1481,6 +1481,420 @@ def inspect_process_threads(
     }
 
 
+NOISE_STATE_FILE = Path.home() / ".local/state/flash-hardware-scheduler/noise-state.json"
+NOISE_FOREGROUND_SLACK_NS = 5_000
+NOISE_BACKGROUND_SLACK_NS = 1_000_000
+NOISE_MAX_SLACK_NS = 1_000_000_000
+NOISE_PROTECTED_NAMES = {
+    "pipewire", "pipewire-pulse", "wireplumber", "pulseaudio", "pulseaudio.real",
+    "jackd", "jackdbus", "alsa", "alsactl", "rtkit-daemon",
+    "networkmanager", "wpa_supplicant", "iwd", "dhcpcd", "systemd-network",
+    "bluetoothd", "dbus-daemon", "systemd", "systemd-logind", "polkitd",
+    "xorg", "xwayland", "gnome-shell", "kwin_x11", "kwin_wayland",
+    "plasmashell", "xfce4-panel", "xfwm4", "xfsettingsd", "dwm", "picom",
+    "openbox", "mutter", "sway", "wayfire", "labwc", "weston",
+    "ibus-daemon", "fcitx", "fcitx5", "onboard", "orca",
+    "gnome-keyring-daemon", "ssh-agent", "gpg-agent",
+    "firefox", "firefox-esr", "chromium", "chromium-browser",
+    "chrome", "google-chrome", "brave", "msedge",
+    "discord", "teams", "zoom", "obs", "obs-studio",
+    "vlc", "mpv", "spotify", "clementine", "audacious",
+    "flash-process-director", "flash-hardware-scheduler",
+    "flash-performance-tuner", "flash-startup-manager",
+}
+
+
+def validate_timer_slack_ns(value: int) -> int:
+    if isinstance(value, bool):
+        raise ValueError("timer slack must be an integer number of nanoseconds")
+    parsed = int(value)
+    if parsed < 1 or parsed > NOISE_MAX_SLACK_NS:
+        raise ValueError(f"timer slack must be between 1 and {NOISE_MAX_SLACK_NS} nanoseconds")
+    return parsed
+
+
+def timer_slack_target(comm: str, role: str) -> int | None:
+    if role not in {"foreground", "background"}:
+        raise ValueError("role must be foreground or background")
+    name = comm.strip().casefold()
+    if not name or name in NOISE_PROTECTED_NAMES:
+        return None
+    if name.startswith(("pipewire", "wireplumber", "pulseaudio", "kworker", "ksoftirqd", "irq/")):
+        return None
+    return NOISE_FOREGROUND_SLACK_NS if role == "foreground" else NOISE_BACKGROUND_SLACK_NS
+
+
+def parse_xprop_active_window_pid(root_output: str, window_output: str) -> int | None:
+    window = re.search(r"window id\s*#\s*(0x[0-9a-f]+)", root_output, re.IGNORECASE)
+    if not window or window.group(1).lower() == "0x0":
+        return None
+    match = re.search(r"_NET_WM_PID(?:\([^)]*\))?\s*=\s*(\d+)", window_output)
+    if not match:
+        return None
+    pid = int(match.group(1))
+    return pid if pid > 1 else None
+
+
+def discover_active_window_pid() -> int | None:
+    """Return the active X11/EWMH window PID; never guess on Wayland."""
+    if os.environ.get("XDG_SESSION_TYPE", "").casefold() == "wayland":
+        return None
+    if not os.environ.get("DISPLAY") or not shutil.which("xprop"):
+        return None
+    try:
+        root = subprocess.run(
+            ["xprop", "-root", "_NET_ACTIVE_WINDOW"],
+            check=False, capture_output=True, text=True, timeout=2,
+        )
+        if root.returncode != 0:
+            return None
+        match = re.search(r"window id\s*#\s*(0x[0-9a-f]+)", root.stdout, re.IGNORECASE)
+        if not match or match.group(1).lower() == "0x0":
+            return None
+        window = subprocess.run(
+            ["xprop", "-id", match.group(1), "_NET_WM_PID"],
+            check=False, capture_output=True, text=True, timeout=2,
+        )
+        if window.returncode != 0:
+            return None
+        return parse_xprop_active_window_pid(root.stdout, window.stdout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _proc_start_time(path: Path) -> str:
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        close = raw.rfind(")")
+        if close < 0:
+            return ""
+        fields = raw[close + 1:].split()
+        return fields[19] if len(fields) > 19 else ""
+    except OSError:
+        return ""
+
+
+def _read_timer_slack_path(path: Path) -> int:
+    return validate_timer_slack_ns(int(path.read_text(encoding="ascii").strip(), 10))
+
+
+def _write_timer_slack_path(path: Path, value: int) -> None:
+    target = validate_timer_slack_ns(value)
+    path.write_text(f"{target}\n", encoding="ascii")
+    readback = _read_timer_slack_path(path)
+    if readback != target:
+        raise RuntimeError(f"timer slack read-back mismatch: requested {target}, received {readback}")
+
+
+def _load_noise_state(path: Path) -> dict[str, Any]:
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+        return result if isinstance(result, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _save_noise_state(path: Path, state: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    temporary.replace(path)
+
+
+def inspect_process_timer_slack(
+    pid: int,
+    proc_root: Path = Path("/proc"),
+) -> dict[str, Any]:
+    if isinstance(pid, bool) or int(pid) <= 1:
+        raise ValueError("pid must identify a user process greater than 1")
+    process = proc_root / str(int(pid))
+    if not process.is_dir():
+        raise FileNotFoundError(f"Process {pid} does not exist")
+    comm = read_text(process / "comm", "unknown")
+    uid = read_process_uid(process / "status")
+    task_root = process / "task"
+    entries: list[dict[str, Any]] = []
+    for task in sorted(
+        (item for item in task_root.iterdir() if item.is_dir() and item.name.isdigit()),
+        key=lambda item: int(item.name),
+    ):
+        timer_path = task / "timerslack_ns"
+        try:
+            value = _read_timer_slack_path(timer_path)
+        except (OSError, ValueError):
+            value = None
+        entries.append({
+            "tid": int(task.name),
+            "name": read_text(task / "comm", "unknown"),
+            "timerslack_ns": value,
+            "available": value is not None,
+        })
+    return {
+        "pid": int(pid),
+        "uid": uid,
+        "comm": comm,
+        "thread_count": len(entries),
+        "threads": entries,
+        "protected": timer_slack_target(comm, "background") is None,
+        "read_only": True,
+    }
+
+
+def apply_process_timer_slack(
+    pid: int,
+    role: str,
+    proc_root: Path = Path("/proc"),
+    state_file: Path = NOISE_STATE_FILE,
+    caller_uid: int | None = None,
+    effective_uid: int | None = None,
+) -> dict[str, Any]:
+    if isinstance(pid, bool) or int(pid) <= 1:
+        raise ValueError("pid must identify a user process greater than 1")
+    if role not in {"foreground", "background"}:
+        raise ValueError("role must be foreground or background")
+    pid = int(pid)
+    process = proc_root / str(pid)
+    if not process.is_dir():
+        raise FileNotFoundError(f"Process {pid} does not exist")
+    uid = read_process_uid(process / "status")
+    owner_uid = os.getuid() if caller_uid is None else int(caller_uid)
+    euid = os.geteuid() if effective_uid is None else int(effective_uid)
+    if uid is None:
+        raise PermissionError("Cannot verify process ownership; refusing timer-slack tuning")
+    if euid != 0 and uid != owner_uid:
+        raise PermissionError("Only root or the owning user may tune process timer slack")
+    comm = read_text(process / "comm", "")
+    target = timer_slack_target(comm, role)
+    if target is None:
+        raise ValueError(f"Process {comm or pid} is protected from automatic timer-slack changes")
+    process_start = _proc_start_time(process / "stat")
+    if not process_start:
+        raise RuntimeError(f"Cannot verify process identity for PID {pid}")
+    task_root = process / "task"
+    state_path = Path(state_file)
+    state = _load_noise_state(state_path)
+    records = state.setdefault("threads", {})
+    applied = skipped = conflicts = 0
+
+    for task in sorted(
+        (item for item in task_root.iterdir() if item.is_dir() and item.name.isdigit()),
+        key=lambda item: int(item.name),
+    ):
+        tid = int(task.name)
+        timer_path = task / "timerslack_ns"
+        thread_start = _proc_start_time(task / "stat")
+        if not thread_start or not timer_path.is_file():
+            skipped += 1
+            continue
+        key = f"{pid}:{tid}"
+        try:
+            current = _read_timer_slack_path(timer_path)
+        except (OSError, ValueError):
+            skipped += 1
+            continue
+        record = records.get(key)
+        if record:
+            identity_matches = (
+                record.get("process_start") == process_start
+                and record.get("thread_start") == thread_start
+                and record.get("comm") == comm
+                and int(record.get("uid", -1)) == uid
+            )
+            if not identity_matches or current != int(record.get("applied", -1)):
+                conflicts += 1
+                continue
+            original = int(record["original"])
+        else:
+            if current == target:
+                continue
+            original = current
+        if current != target:
+            try:
+                _write_timer_slack_path(timer_path, target)
+            except (OSError, ValueError, RuntimeError):
+                skipped += 1
+                continue
+        records[key] = {
+            "pid": pid, "tid": tid, "uid": uid, "comm": comm,
+            "process_start": process_start, "thread_start": thread_start,
+            "original": original, "applied": target, "role": role,
+        }
+        applied += 1
+
+    if applied or conflicts:
+        state["version"] = 1
+        state["updated_at"] = int(time.time())
+        _save_noise_state(state_path, state)
+    return {
+        "pid": pid, "uid": uid, "comm": comm, "role": role,
+        "target_timerslack_ns": target, "applied": applied,
+        "skipped": skipped, "conflicts": conflicts,
+        "state_file": str(state_path),
+    }
+
+
+def restore_process_timer_slack(
+    state_file: Path = NOISE_STATE_FILE,
+    proc_root: Path = Path("/proc"),
+    caller_uid: int | None = None,
+) -> dict[str, int]:
+    state_path = Path(state_file)
+    state = _load_noise_state(state_path)
+    records = state.get("threads", {})
+    if not isinstance(records, dict):
+        return {"restored": 0, "conflicts": 1, "missing": 0}
+    owner_uid = os.getuid() if caller_uid is None else int(caller_uid)
+    restored = conflicts = missing = 0
+    for key, record in list(records.items()):
+        try:
+            pid, tid = int(record["pid"]), int(record["tid"])
+            uid = int(record["uid"])
+            if pid <= 1 or tid <= 1:
+                raise ValueError("invalid process identity")
+        except (KeyError, TypeError, ValueError):
+            conflicts += 1
+            continue
+        if os.geteuid() != 0 and uid != owner_uid:
+            conflicts += 1
+            continue
+        process = proc_root / str(pid)
+        task = process / "task" / str(tid)
+        timer_path = task / "timerslack_ns"
+        if not process.is_dir() or not task.is_dir():
+            missing += 1
+            records.pop(key, None)
+            continue
+        if (
+            _proc_start_time(process / "stat") != str(record.get("process_start", ""))
+            or _proc_start_time(task / "stat") != str(record.get("thread_start", ""))
+            or read_text(process / "comm", "") != str(record.get("comm", ""))
+            or read_process_uid(process / "status") != uid
+        ):
+            conflicts += 1
+            continue
+        try:
+            current = _read_timer_slack_path(timer_path)
+            if current != int(record["applied"]):
+                conflicts += 1
+                continue
+            _write_timer_slack_path(timer_path, int(record["original"]))
+            records.pop(key, None)
+            restored += 1
+        except (OSError, ValueError, RuntimeError, KeyError):
+            conflicts += 1
+
+    if records:
+        state["threads"] = records
+        _save_noise_state(state_path, state)
+    else:
+        try:
+            state_path.unlink()
+        except FileNotFoundError:
+            pass
+    return {"restored": restored, "conflicts": conflicts, "missing": missing}
+
+
+def _discover_user_process_ids(proc_root: Path, uid: int) -> list[int]:
+    result: list[int] = []
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return result
+    for entry in entries:
+        if not entry.name.isdigit() or int(entry.name) <= 1:
+            continue
+        if read_process_uid(entry / "status") != uid:
+            continue
+        if not (entry / "exe").exists() and not read_text(entry / "cmdline"):
+            continue
+        result.append(int(entry.name))
+    return sorted(result)
+
+
+def apply_scheduler_noise_cycle(
+    active_pid: int | None,
+    proc_root: Path = Path("/proc"),
+    state_file: Path = NOISE_STATE_FILE,
+    uid: int | None = None,
+) -> dict[str, Any]:
+    """Tune only user processes when a reliable X11 active-window PID is available."""
+    owner_uid = os.getuid() if uid is None else int(uid)
+    if active_pid is None or int(active_pid) <= 1:
+        restored = restore_process_timer_slack(state_file, proc_root, caller_uid=owner_uid)
+        return {
+            "ok": False, "active_pid": None, "managed_processes": 0,
+            "reason": "No active X11/EWMH window PID was found; automatic tuning was skipped.",
+            "restore": restored,
+        }
+    process_ids = _discover_user_process_ids(proc_root, owner_uid)
+    managed = writes = conflicts = 0
+    errors: list[str] = []
+    desired_pids: set[int] = set()
+    for pid in process_ids:
+        comm = read_text(proc_root / str(pid) / "comm", "")
+        role = "foreground" if pid == int(active_pid) else "background"
+        target = timer_slack_target(comm, role)
+        if target is None:
+            continue
+        try:
+            outcome = apply_process_timer_slack(
+                pid, role, proc_root=proc_root, state_file=state_file,
+                caller_uid=owner_uid, effective_uid=os.geteuid(),
+            )
+            desired_pids.add(pid)
+            managed += 1
+            writes += outcome["applied"]
+            conflicts += outcome["conflicts"]
+        except (OSError, RuntimeError, ValueError, PermissionError) as exc:
+            errors.append(f"PID {pid} ({comm}): {exc}")
+
+    # Restore FLASH-managed processes that became protected or exited.
+    state = _load_noise_state(Path(state_file))
+    records = state.get("threads", {})
+    stale_pids = {
+        int(record.get("pid", -1))
+        for record in records.values()
+        if isinstance(record, dict) and int(record.get("pid", -1)) not in desired_pids
+    }
+    restored = 0
+    if stale_pids:
+        result = restore_process_timer_slack(Path(state_file), proc_root, caller_uid=owner_uid)
+        restored = result["restored"]
+        conflicts += result["conflicts"]
+    return {
+        "ok": not errors and not conflicts, "active_pid": int(active_pid),
+        "managed_processes": managed, "thread_values_changed": writes,
+        "restored_threads": restored, "conflicts": conflicts, "errors": errors,
+    }
+
+
+def scheduler_noise_daemon(interval: float = 3.0) -> int:
+    if os.geteuid() == 0:
+        print("[FLASH][NOISE][ERROR] Run the scheduler-noise daemon as the desktop user, not root.", file=sys.stderr)
+        return 2
+    if not 1 <= interval <= 30:
+        print("[FLASH][NOISE][ERROR] Poll interval must be between 1 and 30 seconds.", file=sys.stderr)
+        return 2
+    print("[FLASH][NOISE] Monitoring X11/EWMH foreground application; Wayland is observe-only.", flush=True)
+    last_signature: str | None = None
+    try:
+        while True:
+            active_pid = discover_active_window_pid()
+            result = apply_scheduler_noise_cycle(active_pid)
+            signature = json.dumps(result, sort_keys=True)
+            if signature != last_signature:
+                print("[FLASH][NOISE] " + signature, flush=True)
+                last_signature = signature
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        restored = restore_process_timer_slack()
+        print(f"[FLASH][NOISE] Restored {restored['restored']} FLASH-owned timer-slack value(s).", flush=True)
+    return 0
+
+
 def build_thread_affinity_assignments(
     thread_ids: Sequence[int],
     cpus: Sequence[int] | set[int],
