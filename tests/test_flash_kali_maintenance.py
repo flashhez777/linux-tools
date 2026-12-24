@@ -314,7 +314,14 @@ class SystemInspectionTests(unittest.TestCase):
         self.assertEqual(set(result["managers"]), {"apt", "flatpak", "snap"})
         self.assertTrue(result["read_only"])
         self.assertEqual(len(calls), 3)
-        self.assertFalse(any("install" in command or "upgrade" in command or "refresh" in command for command in calls))
+        self.assertEqual(
+            {tuple(command) for command in calls},
+            {
+                ("/usr/bin/apt", "list", "--upgradable"),
+                ("/usr/bin/flatpak", "remote-ls", "--updates", "--columns=application,version"),
+                ("/usr/bin/snap", "refresh", "--list"),
+            },
+        )
 
     def test_installed_application_inventory_uses_native_package_managers(self):
         calls = []
@@ -364,7 +371,9 @@ class SystemInspectionTests(unittest.TestCase):
             "apt", "editor", confirmed=False, runner=run, which=which
         )
         self.assertFalse(preview["executed"])
-        self.assertEqual(calls, [])
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0][0].endswith("dpkg-query"))
+        self.assertFalse(any("remove" in command for command in calls))
 
         removed = maintenance.uninstall_application(
             "apt", "editor", confirmed=True, runner=run, which=which
