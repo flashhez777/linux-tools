@@ -20,12 +20,44 @@ class UnifiedCleanerCLITests(unittest.TestCase):
             "--dry-run",
             "--user-only",
             "--json",
+            "--quick",
         ])
         self.assertEqual(args.profile, "Developer caches")
         self.assertEqual(args.targets, ["go-build"])
         self.assertTrue(args.dry_run)
         self.assertTrue(args.user_only)
         self.assertTrue(args.json)
+        self.assertTrue(args.quick)
+
+
+    def test_quick_mode_uses_shallow_detection_and_skips_recursive_scan(self):
+        output = StringIO()
+        detected = [{
+            "id": "thumbnails",
+            "size": 0,
+            "size_measured": False,
+            "found_paths": (".cache/thumbnails",),
+            "skipped_paths": (),
+        }]
+        cleaned = []
+
+        with patch.object(cli.core, "detect_targets", return_value=detected) as detector:
+            with patch.object(cli.core, "scan_targets", side_effect=AssertionError("recursive scan must not run")):
+                with patch.object(cli.core, "clean_target", side_effect=lambda target_id, **kwargs: (
+                    cleaned.append(target_id) or {
+                        "status": "cleaned", "message": "Cache contents removed.", "errors": []
+                    }
+                )):
+                    result = cli.main(
+                        ["--quick", "--yes", "--user-only", "--target", "thumbnails"],
+                        stdout=output,
+                        stderr=StringIO(),
+                    )
+
+        self.assertEqual(result, 0)
+        detector.assert_called_once()
+        self.assertEqual(cleaned, ["thumbnails"])
+        self.assertIn("not measured", output.getvalue().casefold())
 
     def test_recommended_profile_includes_legacy_cli_targets(self):
         targets = {item["id"]: item for item in core.CACHE_TARGETS}
