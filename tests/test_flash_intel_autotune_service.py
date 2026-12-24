@@ -123,7 +123,7 @@ class PowerPolicyTests(unittest.TestCase):
         def runner_with_performance_start(command, **kwargs):
             result = self.runner(command, **kwargs)
             if command == ["powerprofilesctl", "get"]:
-                return subprocess.CompletedProcess(command, 0, "performance\\n", "")
+                return subprocess.CompletedProcess(command, 0, "performance\n", "")
             return result
 
         with mock.patch.object(service, "apply_action") as apply, \
