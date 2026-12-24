@@ -53,7 +53,7 @@ ULTIMATE_STREAMING_PROFILES: dict[str, dict[str, Any]] = {
         "resolution": "1920x1080",
         "fps": 360,
         "minimum_mbps": 55,
-        "notes": "NVIDIA's Linux-specific support matrix lists FHD/360 FPS for Ultimate with an RTX 5080 Ready game and an eligible GPU. Configure high-refresh streaming in the native Linux app's Custom mode; NVIDIA's separate Reflex Competitive mode guidance specifies Windows PC, so FLASH does not claim Linux Reflex Competitive support.",
+        "notes": "NVIDIA's Linux-specific support matrix lists FHD/360 FPS for Ultimate with an RTX 5080 Ready game and an eligible GPU. Configure high-refresh streaming in the native Linux app's Custom mode; NVIDIA documents the dedicated Reflex Competitive mode as Windows-only, so FLASH does not claim Linux Reflex Competitive support.",
     },
     "qhd120": {
         "label": "QHD / 120 FPS",
