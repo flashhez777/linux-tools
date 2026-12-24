@@ -183,5 +183,85 @@ lowlatency_mode = ["-m", "performance"]
 
 
 
+
+    def test_sched_ext_requires_both_compiled_config_and_runtime_sysfs(self):
+        with self.assertRaises(RuntimeError):
+            MODULE.require_sched_ext_support({
+                "sched_ext": {
+                    "compiled": True,
+                    "sysfs_present": False,
+                    "active": False,
+                    "state": "unknown",
+                }
+            })
+
+    def test_tickless_requires_nohz_full_without_editing_kernel_command_line(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            cmdline = Path(temporary) / "cmdline"
+            cmdline.write_text("quiet splash", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                MODULE.require_tickless_prerequisites(cmdline)
+            cmdline.write_text("quiet nohz_full=4-7 rcu_nocbs=4-7", encoding="utf-8")
+            MODULE.require_tickless_prerequisites(cmdline)
+
+    def test_auto_selection_does_not_replace_unknown_custom_scheduler(self):
+        selected = MODULE.choose_auto_scheduler(
+            {"default_sched": "scx_custom_scheduler", "default_mode": "Gaming"},
+            {"custom_scheduler", "lavd"},
+        )
+        self.assertIsNone(selected)
+
+    def test_auto_selection_preserves_invalid_custom_mode_as_skip_candidate(self):
+        with self.assertRaises(ValueError):
+            MODULE.choose_auto_scheduler(
+                {"default_sched": "scx_lavd", "default_mode": "Balanced"},
+                {"lavd", "bpfland"},
+            )
+
+    def test_auto_configure_skips_sched_ext_when_kernel_does_not_support_it(self):
+        with patch.object(MODULE.os, "geteuid", return_value=0), patch.object(
+            MODULE, "detect_kernel_capabilities", return_value={
+                "sched_ext": {"compiled": False, "sysfs_present": False, "active": False},
+                "bore": {"compiled": False, "available": False},
+            }
+        ):
+            result = MODULE.auto_configure()
+        self.assertEqual(result["sched_ext"]["status"], "skipped")
+        self.assertEqual(result["bore"]["status"], "not-available")
+
+
+class BoreBootIdempotencyTests(unittest.TestCase):
+    def test_reapply_after_kernel_resets_sysctl_to_saved_original(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "sysctl"
+            root.mkdir()
+            path = root / "sched_bore"
+            path.write_text("0\n", encoding="utf-8")
+            state = Path(temporary) / "state.json"
+            MODULE.apply_bore_values({"sched_bore": 1}, sysctl_root=root, state_file=state)
+            path.write_text("0\n", encoding="utf-8")  # emulate the next kernel boot
+            result = MODULE.apply_bore_values({"sched_bore": 1}, sysctl_root=root, state_file=state)
+            current = path.read_text(encoding="utf-8").strip()
+        self.assertEqual(result["applied"], ["sched_bore"])
+        self.assertEqual(current, "1")
+
+    def test_restore_after_kernel_reset_treats_original_as_already_restored(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "sysctl"
+            root.mkdir()
+            path = root / "sched_bore"
+            path.write_text("0\n", encoding="utf-8")
+            state = Path(temporary) / "state.json"
+            MODULE.apply_bore_values({"sched_bore": 1}, sysctl_root=root, state_file=state)
+            path.write_text("0\n", encoding="utf-8")  # emulate reboot before uninstall
+            result = MODULE.restore_bore_values(sysctl_root=root, state_file=state)
+            current = path.read_text(encoding="utf-8").strip()
+            state_exists = state.exists()
+        self.assertEqual(result["already_original"], 1)
+        self.assertEqual(result["conflicts"], 0)
+        self.assertEqual(current, "0")
+        self.assertFalse(state_exists)
+
+
 if __name__ == "__main__":
     unittest.main()
