@@ -6,6 +6,7 @@ APP_DIR="/usr/local/lib/flash-performance-tuner"
 BIN="/usr/local/bin/flash-performance-tuner"
 STARTUP_MANAGER_BIN="/usr/local/bin/flash-startup-manager"
 CACHYOS_SCHEDULER_BIN="/usr/local/bin/flash-cachyos-scheduler"
+CACHYOS_SERVICE="/etc/systemd/system/flash-cachyos-scheduler.service"
 SERVICE="/etc/systemd/system/flash-performance-tuner.service"
 PROFILE="/etc/profile.d/flash-performance-tuner.sh"
 AUDIO_APP_DIR="/usr/local/lib/flash-audio-latency-tuner"
@@ -16,6 +17,7 @@ PROCESS_SERVICE="flash-process-director.service"
 PROCESS_SERVICE_FILE="/etc/systemd/user/$PROCESS_SERVICE"
 SCHEDULER_BIN="/usr/local/bin/flash-hardware-scheduler"
 SCHEDULER_SERVICE="/etc/systemd/user/flash-hardware-scheduler-dwm.service"
+NOISE_SERVICE="/etc/systemd/user/flash-hardware-scheduler-noise.service"
 RUNTIME_APP_DIR="/usr/local/lib/flash-linux-runtime"
 RUNTIME_BIN="/usr/local/bin/flash-linux-runtime.py"
 WININIT_BIN="/usr/local/bin/flash-wininit"
@@ -31,6 +33,12 @@ if [[ -e "$STARTUP_MANAGER_BIN" ]] && ! grep -Fqx "# FLASH_STARTUP_MANAGER_V1" "
 fi
 if [[ -e "$CACHYOS_SCHEDULER_BIN" ]] && ! grep -Fqx "# FLASH_CACHYOS_SCHEDULER_MANAGER_V1" "$CACHYOS_SCHEDULER_BIN"; then
   fail "CachyOS scheduler manager executable is not FLASH-owned; refusing to remove it."
+fi
+if [[ -e "$CACHYOS_SERVICE" ]] && ! grep -Fqx "# FLASH_CACHYOS_SCHEDULER_SERVICE_V1" "$CACHYOS_SERVICE"; then
+  fail "CachyOS scheduler service is not FLASH-owned; refusing to remove it."
+fi
+if [[ -e "$NOISE_SERVICE" ]] && ! grep -Fqx "# FLASH_HARDWARE_SCHEDULER_NOISE_V1" "$NOISE_SERVICE"; then
+  fail "Scheduler noise service is not FLASH-owned; refusing to remove it."
 fi
 
 info(){ printf '[FLASH][INFO] %s\n' "$*"; }
