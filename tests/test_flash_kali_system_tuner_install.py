@@ -66,6 +66,11 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn("Only the official repository host/path is accepted.", self.source)
 
 
+    def test_dwm_picom_services_and_packages_are_only_enabled_for_dwm(self):
+        self.assertIn("is_dwm_session()", self.source)
+        self.assertIn("DWM/Picom packages are skipped because this is not a DWM session.", self.source)
+        self.assertIn("Automatic DWM/Picom user service skipped because this is not a DWM session.", self.source)
+
     def test_refuses_root_execution_and_supports_kali_debian_family(self):
         self.assertIn('$EUID -ne 0', self.source)
         self.assertIn("/etc/os-release", self.source)
