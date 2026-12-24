@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# FLASH_GRUB_PERFORMANCE_INSTALLER_V4
+# FLASH_GRUB_PERFORMANCE_INSTALLER_V5
 
 set -Eeuo pipefail
 
 readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
-readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py?flash_cache=grub-tuner-v2"
+readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py?flash_cache=grub-tuner-v3"
 readonly SUITE_URL="$RAW_BASE/flash-performance-suite-install.sh?flash_cache=grub-suite-v4"
-readonly SCRIPT_MARKER="FLASH_GRUB_PERFORMANCE_TUNER_V2"
+readonly SCRIPT_MARKER="FLASH_GRUB_PERFORMANCE_TUNER_V3"
 readonly SUITE_MARKER="FLASH_PERFORMANCE_SUITE_INSTALLER_V4"
 readonly INSTALL_PATH="/usr/local/sbin/flash-grub-performance-tuner"
 
@@ -142,7 +142,7 @@ sudo -v || fail "Administrator authorization was not granted."
 if sudo test -e "$INSTALL_PATH" || sudo test -L "$INSTALL_PATH"; then
     sudo test -f "$INSTALL_PATH" && ! sudo test -L "$INSTALL_PATH" ||
         fail "The installation path exists but is not a regular file; preserving it."
-    sudo grep -Eq 'FLASH_GRUB_PERFORMANCE_TUNER_V(1|2)' "$INSTALL_PATH" ||
+    sudo grep -Eq 'FLASH_GRUB_PERFORMANCE_TUNER_V(1|2|3)' "$INSTALL_PATH" ||
         fail "An unrecognized file already exists at $INSTALL_PATH; preserving it."
 fi
 sudo test ! -e "$INSTALL_PATH.new" && ! sudo test -L "$INSTALL_PATH.new" ||
