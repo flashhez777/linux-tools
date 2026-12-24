@@ -590,7 +590,7 @@ class SchedulerNoiseManagementTests(unittest.TestCase):
                 caller_uid=1000, effective_uid=1000,
             )
             timer = root / "2345/task/2345/timerslack_ns"
-            timer.write_text("25000\\n", encoding="ascii")
+            timer.write_text("25000\n", encoding="ascii")
             restored = MODULE.restore_process_timer_slack(
                 state_file=state, proc_root=root, caller_uid=1000,
             )
