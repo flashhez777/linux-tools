@@ -77,6 +77,11 @@ jobs:
           bash -n flash-nethunter-adb-direct.sh
       - name: Run FLASH hybrid GPU virtualization tests
         run: python3 -m unittest discover -s tests -p test_flash_hybrid_gpu.py -v
+      - name: Run FLASH graphics installer and restore regression tests
+        run: |
+          python3 -m unittest discover -s tests -p test_flash_intel_color.py -v
+          python3 -m unittest discover -s tests -p test_flash_intel_kernel_backend.py -v
+          python3 -m unittest discover -s tests -p test_flash_performance_suite_installer.py -v
       - name: Run FLASH Windows gaming desktop UI and engine compatibility tests
         run: python3 -m unittest discover -s tests -p test_flash_windows_gaming_ui.py -v
       - name: Run FLASH Windows gaming compatibility and HID tests
