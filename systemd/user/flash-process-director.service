@@ -1,0 +1,28 @@
+# FLASH_PROCESS_DIRECTOR_SERVICE_V1
+[Unit]
+Description=FLASH per-user process and thread CPU director
+Documentation=https://github.com/flashhez777/linux-tools
+After=default.target
+ConditionPathExists=/usr/local/lib/flash-performance-tuner/flash-process-director.py
+ConditionPathExists=/usr/local/lib/flash-performance-tuner/flash-performance-tuner.py
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/flash-performance-tuner/flash-process-director.py daemon
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=default.target
