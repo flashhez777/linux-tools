@@ -44,6 +44,26 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         fetcher = self.launcher.split("fetch_file() {", 1)[1].split("}", 1)[0]
         self.assertIn("--proto-redir '=https'", fetcher)
 
+    def test_launcher_reports_and_logs_desktop_start_failures(self):
+        self.assertIn("launch_failure()", self.launcher)
+        self.assertIn("startup.log", self.launcher)
+        self.assertIn("zenity --error", self.launcher)
+        self.assertIn("notify-send --urgency=critical", self.launcher)
+
+    def test_gui_window_size_adapts_to_the_available_screen(self):
+        self.assertIn("winfo_screenwidth()", self.ui)
+        self.assertIn("winfo_screenheight()", self.ui)
+        self.assertIn("window_width = min(1220", self.ui)
+        self.assertIn("window_height = min(820", self.ui)
+
+    def test_gui_closes_even_if_color_preview_rollback_fails(self):
+        close = self.ui.split("    def _close_control_center(", 1)[1].split(
+            "    def report_callback_exception(", 1
+        )[0]
+        self.assertIn("except Exception as exc:", close)
+        self.assertIn("finally:", close)
+        self.assertIn("self.destroy()", close)
+
     def test_gui_supports_a_real_tk_startup_smoke_test(self):
         self.assertIn("--smoke-test", self.ui)
         self.assertIn("run_startup_smoke_test", self.ui)
