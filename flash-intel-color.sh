@@ -148,11 +148,14 @@ install_optional_evdi() {
 
   local -a apt_cmd=(apt-get)
   if (( EUID != 0 )); then
-    if ! command -v sudo >/dev/null 2>&1; then
-      warn "EVDI is available but sudo is unavailable; install it with: sudo apt install dkms $headers_package evdi-dkms"
+    if [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
+      apt_cmd=(sudo apt-get)
+    elif command -v pkexec >/dev/null 2>&1; then
+      apt_cmd=(pkexec /usr/bin/apt-get)
+    else
+      warn "EVDI is available but neither sudo nor pkexec can authorize package installation."
       return 0
     fi
-    apt_cmd=(sudo apt-get)
   fi
 
   wait_for_package_manager
@@ -1315,6 +1318,10 @@ main() {
       write_desktop_shortcuts
       if [[ -f "$INSTALLED_SCRIPT" ]]; then write_autostart; fi
       info "Installation complete. Launch FLASH Graphics Control Center from your Desktop shortcut or application menu."
+      ;;
+
+    install-evdi)
+      install_optional_evdi
       ;;
 
     ui)
