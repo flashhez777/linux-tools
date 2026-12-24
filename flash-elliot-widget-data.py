@@ -466,13 +466,390 @@ def collect_crypto() -> str:
     return "\n".join(lines)
 
 
+
+def parse_cpu_core_counters(text: str) -> dict[str, tuple[int, int]]:
+    result: dict[str, tuple[int, int]] = {}
+    for line in text.splitlines():
+        fields = line.split()
+        if not fields or not re.fullmatch(r"cpu[0-9]+", fields[0]) or len(fields) < 5:
+            continue
+        try:
+            values = [int(value) for value in fields[1:]]
+        except ValueError:
+            continue
+        result[fields[0]] = (sum(values), values[3] + (values[4] if len(values) > 4 else 0))
+    return result
+
+
+def cpu_core_usage(previous: Any, current: dict[str, tuple[int, int]]) -> dict[str, float | None]:
+    old = previous if isinstance(previous, dict) else {}
+    output: dict[str, float | None] = {}
+    for core, (total, idle) in current.items():
+        item = old.get(core, {})
+        try:
+            total_delta = total - int(item["total"])
+            idle_delta = idle - int(item["idle"])
+        except (KeyError, TypeError, ValueError):
+            output[core] = None
+            continue
+        output[core] = max(0.0, min(100.0, 100.0 * (1.0 - idle_delta / total_delta))) if total_delta > 0 else None
+    return output
+
+
+def collect_cores() -> str:
+    try:
+        text = Path("/proc/stat").read_text(encoding="ascii")
+    except OSError:
+        return "Per-core CPU counters unavailable"
+    current = parse_cpu_core_counters(text)
+    state_file = cache_home() / "flash-elliot-widgets" / "cores.json"
+    previous = read_json(state_file)
+    usages = cpu_core_usage(previous.get("cores"), current)
+    try:
+        write_json_atomic(state_file, {"cores": {
+            name: {"total": pair[0], "idle": pair[1]} for name, pair in current.items()
+        }})
+    except OSError:
+        pass
+    if not usages:
+        return "No per-core CPU counters exported"
+    rows = []
+    for core in sorted(usages, key=lambda value: int(value[3:])):
+        value = usages[core]
+        label = "sampling" if value is None else f"{value:5.1f}%"
+        bar = ("█" * int(value / 10) + "·" * (10 - int(value / 10))) if value is not None else "··········"
+        rows.append(f"{core.upper():<6} {label:>9}  {bar}")
+    return "\n".join(rows[:32])
+
+
+def parse_proc_stat_line(line: str) -> dict[str, Any]:
+    left = line.find("(")
+    right = line.rfind(")")
+    if left < 0 or right <= left:
+        raise ValueError("invalid proc stat record")
+    pid = int(line[:left].strip())
+    name = line[left + 1:right]
+    fields = line[right + 1:].strip().split()
+    if len(fields) < 13:
+        raise ValueError("short proc stat record")
+    return {"pid": pid, "name": name, "state": fields[0], "ticks": int(fields[11]) + int(fields[12])}
+
+
+def collect_processes() -> str:
+    previous = read_json(cache_home() / "flash-elliot-widgets" / "processes.json")
+    old_items = previous.get("items", {}) if isinstance(previous.get("items"), dict) else {}
+    try:
+        cpu_line = Path("/proc/stat").read_text(encoding="ascii").splitlines()[0]
+        cpu_values = [int(value) for value in cpu_line.split()[1:]]
+        current_total = sum(cpu_values)
+    except (OSError, ValueError, IndexError):
+        current_total = 0
+    try:
+        old_total = int(previous.get("total", 0))
+    except (TypeError, ValueError):
+        old_total = 0
+    total_delta = current_total - old_total
+    try:
+        mem_total = parse_meminfo(Path("/proc/meminfo").read_text(encoding="ascii")).get("MemTotal", 0)
+    except OSError:
+        mem_total = 0
+    page_size = os.sysconf("SC_PAGE_SIZE")
+    cpu_count = max(1, os.cpu_count() or 1)
+    rows: list[tuple[float, float, str]] = []
+    new_items: dict[str, dict[str, Any]] = {}
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = parse_proc_stat_line((entry / "stat").read_text(encoding="ascii"))
+            statm = (entry / "statm").read_text(encoding="ascii").split()
+            resident = int(statm[1]) * page_size if len(statm) > 1 else 0
+        except (OSError, ValueError, IndexError):
+            continue
+        pid_key = str(stat["pid"])
+        old = old_items.get(pid_key, {}) if isinstance(old_items, dict) else {}
+        try:
+            delta_ticks = int(stat["ticks"]) - int(old.get("ticks", stat["ticks"]))
+        except (TypeError, ValueError):
+            delta_ticks = 0
+        cpu_percent = max(0.0, min(100.0, 100.0 * delta_ticks * cpu_count / total_delta)) if total_delta > 0 else 0.0
+        mem_percent = (100.0 * resident / mem_total) if mem_total else 0.0
+        name = re.sub(r"[\r\n\t]", " ", str(stat["name"]))[:24]
+        rows.append((cpu_percent, mem_percent, f"{pid_key:>7} {cpu_percent:5.1f}% {mem_percent:5.1f}%  {name}"))
+        new_items[pid_key] = {"ticks": int(stat["ticks"])}
+    try:
+        write_json_atomic(cache_home() / "flash-elliot-widgets" / "processes.json", {
+            "total": current_total, "items": new_items
+        })
+    except OSError:
+        pass
+    if not rows:
+        return "Process table unavailable"
+    top_cpu = sorted(rows, key=lambda row: row[0], reverse=True)[:8]
+    top_mem = sorted(rows, key=lambda row: row[1], reverse=True)[:4]
+    lines = ["PID      CPU   RAM  PROCESS", *[row[2] for row in top_cpu],
+             "", "TOP MEMORY", *[row[2] for row in top_mem]]
+    return "\n".join(lines)
+
+
+TCP_STATES = {
+    "01": "ESTABLISHED", "02": "SYN_SENT", "03": "SYN_RECV", "04": "FIN_WAIT1",
+    "05": "FIN_WAIT2", "06": "TIME_WAIT", "07": "CLOSE", "08": "CLOSE_WAIT",
+    "09": "LAST_ACK", "0A": "LISTEN", "0B": "CLOSING",
+}
+
+
+def parse_socket_table(text: str) -> dict[str, Any]:
+    counts: dict[str, int] = {}
+    ports: set[int] = set()
+    for line in text.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 4:
+            continue
+        local = fields[1]
+        state = fields[3].upper()
+        label = TCP_STATES.get(state, "OTHER")
+        counts[label] = counts.get(label, 0) + 1
+        try:
+            port = int(local.rsplit(":", 1)[1], 16)
+        except (IndexError, ValueError):
+            continue
+        if label == "LISTEN" and 0 < port <= 65535:
+            ports.add(port)
+    counts["listening_ports"] = sorted(ports)
+    return counts
+
+
+def collect_connections() -> str:
+    aggregate: dict[str, int] = {}
+    ports: set[int] = set()
+    tcp_total = udp_total = 0
+    for name in ("tcp", "tcp6"):
+        try:
+            parsed = parse_socket_table(Path(f"/proc/net/{name}").read_text(encoding="ascii"))
+        except OSError:
+            continue
+        for key, value in parsed.items():
+            if key == "listening_ports":
+                ports.update(value)
+            else:
+                aggregate[key] = aggregate.get(key, 0) + value
+                tcp_total += value
+    for name in ("udp", "udp6"):
+        try:
+            lines = Path(f"/proc/net/{name}").read_text(encoding="ascii").splitlines()
+            udp_total += max(0, len(lines) - 1)
+        except OSError:
+            pass
+    listening = sorted(ports)
+    port_label = ", ".join(str(port) for port in listening[:12]) if listening else "none visible"
+    return "\n".join([
+        f"TCP  {tcp_total}  UDP  {udp_total}",
+        f"LISTEN {aggregate.get('LISTEN', 0)}  ESTAB {aggregate.get('ESTABLISHED', 0)}  TIME_WAIT {aggregate.get('TIME_WAIT', 0)}",
+        f"CLOSE_WAIT {aggregate.get('CLOSE_WAIT', 0)}  SYN_RECV {aggregate.get('SYN_RECV', 0)}",
+        f"LOCAL LISTEN PORTS  {port_label}",
+        "Counts are local kernel socket metadata; no payload capture.",
+    ])
+
+
+def parse_pressure_text(text: str) -> dict[str, float]:
+    result: dict[str, float] = {}
+    for line in text.splitlines():
+        fields = line.split()
+        if not fields:
+            continue
+        value = next((field.split("=", 1)[1] for field in fields[1:] if field.startswith("avg10=")), None)
+        if value is not None:
+            try:
+                result[fields[0]] = float(value)
+            except ValueError:
+                pass
+    return result
+
+
+def collect_hardware() -> str:
+    lines: list[str] = []
+    try:
+        cpuinfo = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+        model = next((line.split(":", 1)[1].strip() for line in cpuinfo.splitlines()
+                      if line.lower().startswith(("model name", "hardware", "processor")) and ":" in line), "CPU model unavailable")
+    except OSError:
+        model = "CPU model unavailable"
+    lines.append(f"CPU  {model[:58]}")
+    lines.append(f"CORES {os.cpu_count() or 'unknown'}  ARCH {os.uname().machine}")
+    freq_values = []
+    for path in Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_cur_freq"):
+        value = read_int(path)
+        if value:
+            freq_values.append(value / 1000)
+    if freq_values:
+        lines.append(f"CPU FREQ  {min(freq_values):.0f}-{max(freq_values):.0f} MHz")
+    else:
+        lines.append("CPU FREQ  not exported")
+    gpu_count = 0
+    for device in sorted(Path("/sys/bus/pci/devices").glob("*/")):
+        try:
+            vendor = (device / "vendor").read_text(encoding="ascii").strip()
+            dev_id = (device / "device").read_text(encoding="ascii").strip()
+        except OSError:
+            continue
+        if vendor not in {"0x10de", "0x1002", "0x8086"}:
+            continue
+        driver_path = device / "driver"
+        try:
+            driver = driver_path.resolve().name if driver_path.exists() else "unbound"
+        except OSError:
+            driver = "unknown"
+        lines.append(f"GPU {vendor}/{dev_id}  DRIVER {driver}"[:78])
+        gpu_count += 1
+        if gpu_count >= 4:
+            break
+    if not gpu_count:
+        lines.append("GPU PCI devices not detected")
+    lines.append(gpu_summary())
+    sensor_rows = []
+    for sensor in Path("/sys/class/hwmon").glob("hwmon*/temp*_input"):
+        value = read_int(sensor)
+        if value is None or not -20000 <= value <= 150000:
+            continue
+        label_path = sensor.with_name(sensor.name.replace("_input", "_label"))
+        try:
+            label = label_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            label = sensor.parent.name
+        sensor_rows.append(f"{label[:14]:<14} {value / 1000:5.1f}°C")
+    lines.append("THERMAL SENSORS")
+    lines.extend(sensor_rows[:5] or ["No hwmon temperature channels exposed"])
+    for supply in sorted(Path("/sys/class/power_supply").glob("*")):
+        try:
+            kind = (supply / "type").read_text(encoding="ascii").strip()
+        except OSError:
+            continue
+        if kind != "Battery":
+            continue
+        capacity = read_int(supply / "capacity")
+        try:
+            status = (supply / "status").read_text(encoding="ascii").strip()
+        except OSError:
+            status = "unknown"
+        lines.append(f"BATTERY {capacity if capacity is not None else 'n/a'}%  {status}")
+    return "\n".join(lines)
+
+
+def _read_first(path: Path, default: str = "not exposed") -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip().replace("\n", " ")[:90]
+    except OSError:
+        return default
+
+
+def collect_security() -> str:
+    apparmor = _read_first(Path("/sys/module/apparmor/parameters/enabled"), "not loaded")
+    aslr = _read_first(Path("/proc/sys/kernel/randomize_va_space"), "unknown")
+    lockdown = _read_first(Path("/sys/kernel/security/lockdown"), "not exposed")
+    lockdown_match = re.search(r"\[([^]]+)\]", lockdown)
+    if lockdown_match:
+        lockdown = lockdown_match.group(1)
+    secureboot = "unknown / not readable"
+    for path in Path("/sys/firmware/efi/efivars").glob("SecureBoot-*"):
+        try:
+            value = path.read_bytes()
+            if len(value) >= 5:
+                secureboot = "enabled" if value[4] else "disabled"
+                break
+        except OSError:
+            continue
+    return "\n".join([
+        f"KERNEL  {os.uname().release}",
+        f"APPARMOR {apparmor}",
+        f"ASLR    {aslr}  (2 = full randomization)",
+        f"LOCKDOWN {lockdown}",
+        f"SECURE BOOT {secureboot}",
+    ])
+
+
+def collect_storage() -> str:
+    state_file = cache_home() / "flash-elliot-widgets" / "block-io.json"
+    previous = read_json(state_file)
+    now = time.time()
+    old_devices = previous.get("devices", {}) if isinstance(previous.get("devices"), dict) else {}
+    devices: dict[str, dict[str, int]] = {}
+    io_rows: list[str] = []
+    for stat_path in sorted(Path("/sys/block").glob("*/stat")):
+        name = stat_path.parent.name
+        try:
+            fields = [int(value) for value in stat_path.read_text(encoding="ascii").split()]
+            if len(fields) < 7:
+                continue
+            read_bytes, write_bytes = fields[2] * 512, fields[6] * 512
+        except (OSError, ValueError):
+            continue
+        old = old_devices.get(name, {})
+        try:
+            elapsed = max(0.001, now - float(previous.get("time", now)))
+            read_rate = bytes_per_second(old.get("read"), read_bytes, elapsed)
+            write_rate = bytes_per_second(old.get("write"), write_bytes, elapsed)
+        except (TypeError, ValueError):
+            read_rate = write_rate = None
+        devices[name] = {"read": read_bytes, "write": write_bytes}
+        io_rows.append(f"{name:<10} READ {format_rate(read_rate):>10}  WRITE {format_rate(write_rate):>10}")
+    try:
+        write_json_atomic(state_file, {"time": now, "devices": devices})
+    except OSError:
+        pass
+
+    fs_rows: list[str] = []
+    try:
+        mounts = Path("/proc/mounts").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        mounts = []
+    seen: set[str] = set()
+    excluded = {"proc", "sysfs", "devtmpfs", "devpts", "tmpfs", "cgroup", "cgroup2", "overlay",
+                "squashfs", "securityfs", "pstore", "tracefs", "debugfs", "fusectl", "mqueue"}
+    for line in mounts:
+        fields = line.split()
+        if len(fields) < 3 or fields[2] in excluded:
+            continue
+        mountpoint = fields[1].replace(chr(92) + "040", " ")
+        if mountpoint in seen or not mountpoint.startswith("/"):
+            continue
+        seen.add(mountpoint)
+        try:
+            usage = shutil.disk_usage(mountpoint)
+        except OSError:
+            continue
+        used_percent = 100.0 * usage.used / usage.total if usage.total else 0.0
+        fs_rows.append(f"{mountpoint[:16]:<16} {used_percent:5.1f}%  {format_bytes(usage.used)}/{format_bytes(usage.total)}")
+        if len(fs_rows) >= 6:
+            break
+    try:
+        pressure_text = Path("/proc/pressure/io").read_text(encoding="ascii")
+        pressure = parse_pressure_text(pressure_text)
+    except OSError:
+        pressure = {}
+    pressure_label = "  ".join(f"{key.upper()} {value:.2f}" for key, value in pressure.items()) or "not exported"
+    return "\n".join([
+        "BLOCK DEVICE THROUGHPUT",
+        *(io_rows[:6] or ["No block I/O counters exposed"]),
+        "",
+        "FILESYSTEM CAPACITY",
+        *(fs_rows or ["No mounted filesystem capacity available"]),
+        f"IO PRESSURE avg10  {pressure_label}",
+    ])
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=APP_NAME)
-    parser.add_argument("command", choices=("telemetry", "network", "crypto"), help="data block to render")
+    parser.add_argument("command", choices=("telemetry", "cores", "network", "connections", "processes", "hardware", "security", "storage", "crypto"), help="data block to render")
     args = parser.parse_args(argv)
     try:
         output = (collect_telemetry() if args.command == "telemetry" else
-                  collect_network() if args.command == "network" else collect_crypto())
+                  collect_cores() if args.command == "cores" else
+                  collect_network() if args.command == "network" else
+                  collect_connections() if args.command == "connections" else
+                  collect_processes() if args.command == "processes" else
+                  collect_hardware() if args.command == "hardware" else
+                  collect_security() if args.command == "security" else
+                  collect_storage() if args.command == "storage" else collect_crypto())
         print(output)
         return 0
     except Exception as exc:  # Keep a widget fault local; Conky should remain alive.

@@ -60,7 +60,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_geforcenow_kali.py</code> / <code>tests/test_flash_geforcenow_kali_install.py</code> | Unit and installer-contract regression tests for the FLASH GeForce NOW Kali integration | Available |
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
-| <code>flash-elliot-desktop-widgets.sh</code> / <code>flash-elliot-widget-data.py</code> | SHA-256-verified Conky desktop overlay for read-only CPU/RAM/GPU/temperature/disk telemetry, network throughput/VPN-interface status, and cached BTC/ETH/SOL quotes | Available |
+| <code>flash-elliot-desktop-widgets.sh</code> / <code>flash-elliot-widget-data.py</code> | Six independent SHA-256-verified Conky HUD windows for per-core CPU, hardware/sensors, network/socket states, process CPU/RAM, storage/I/O, security posture and cached crypto quotes | Available |
 | <code>flash-elliot-widgets.conkyrc</code> / <code>docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md</code> | OLED-black / electric-teal widget layout, automatic APT dependency setup, XDG user autostart, configuration, and uninstall guide | Available |
 | <code>tests/test_flash_elliot_desktop_widgets.py</code> | Installer, hash pin, telemetry parsing, network selection, market-cache, and dashboard layout regression tests | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
@@ -685,19 +685,24 @@ The theme restore does not remove the independently installed performance servic
 - A pitch-black theme reduces pixel power only on emissive displays such as OLED. Kali laptops and desktops with IPS/LCD panels still display black as backlit pixels.
 - Restart affected applications or log out and back in where a desktop does not reload its theme immediately.
 
-## // FLASH Elliot Desktop Widgets — live system, network and crypto overlay
+## // FLASH Elliot Desktop Widgets — six-panel live observability HUD
 
-The separate **FLASH Elliot Desktop Widgets** package adds a compact Conky overlay to the existing Elliot Workstation / OLED design. It is not a second theme installer and does not change the desktop panel layout.
+**FLASH Elliot Desktop Widgets 2.0** expands the original single overlay into six independent, terminal-style Conky windows positioned around the desktop. The OLED-black / electric-teal presentation complements the Elliot Workstation profile while leaving the desktop panel and window-manager layout alone.
 
-The dashboard is divided into three information groups:
+| Panel | Live telemetry |
+|---|---|
+| **System core** | CPU load, per-core utilization bars, RAM, swap, uptime, temperature and GPU counters where exported |
+| **Network operations** | Default interface, IPv4, RX/TX rates, VPN-interface hints, TCP states, UDP/TCP socket counts and local listening ports |
+| **Process intel** | Top CPU and memory consumers, sampled from accessible /proc entries |
+| **Hardware watch** | CPU identity/frequency, PCI GPU and driver identity, available thermal sensors, battery, AppArmor, ASLR, kernel lockdown and Secure Boot status where readable |
+| **Storage / I/O** | Block read/write rates, mounted filesystem capacity and Linux I/O pressure where exported |
+| **Market telemetry** | BTC, ETH and SOL market estimates and 24-hour percentage changes with a local cache |
 
-- **System / performance:** CPU utilization and load, memory, swap, temperature where exported, GPU utilization/VRAM where the active driver exposes counters, root-disk capacity and uptime.
-- **Network:** default route/interface, local IPv4, receive/transmit throughput and best-effort detection of common VPN interface names.
-- **Crypto market:** BTC, ETH and SOL quote prices plus 24-hour percentage changes through CoinGecko's public simple-price endpoint. Quotes are cached locally; the default update interval is five minutes.
+The local collector refreshes system/network/process information every 1–5 seconds depending on the panel. Market quotes use a separate five-minute default cache. Every hardware metric is capability-gated: unsupported or inaccessible interfaces are reported as unavailable, never fabricated.
 
-Install from the logged-in graphical desktop as the normal user (not with `sudo`):
+Install from the logged-in graphical desktop as the normal user (not with sudo):
 
-```bash
+~~~bash
 tmp="$(mktemp)" || exit 1
 trap 'rm -f -- "$tmp"' EXIT
 curl -fsSL --retry 3 \
@@ -705,19 +710,22 @@ curl -fsSL --retry 3 \
   -o "$tmp" &&
 bash -n "$tmp" &&
 bash "$tmp" install
-```
+~~~
 
-The installer installs `conky-all` and Python 3 from configured APT repositories only when needed, downloads and SHA-256-verifies the collector and Conky layout, creates a per-user XDG autostart entry, and starts the dashboard. It does not create a root service. The collector reads local `/proc`, `/sys` and interface byte counters; it does not capture packets, scan ports, change routes/firewall policy, or request public-IP data.
+The installer installs conky-all and Python 3 from configured APT repositories only when needed, downloads and SHA-256-verifies the collector plus all six panel layouts, creates a per-user XDG autostart entry, and starts six independent Conky windows. It uses no root service. Upgrade from the previous single-window version stops the old managed Conky process before starting the six new panels.
 
-Manage the dashboard with:
+Manage all panels together:
 
-```bash
+~~~bash
 ~/.local/bin/flash-elliot-desktop-widgets status
 ~/.local/bin/flash-elliot-desktop-widgets restart
+~/.local/bin/flash-elliot-desktop-widgets stop
 ~/.local/bin/flash-elliot-desktop-widgets uninstall
-```
+~~~
 
-Configuration is under `~/.config/flash-elliot-widgets/`. See [the widget guide](docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md) for currency/coin selection, optional CoinGecko Demo API-key configuration, Wayland compositor limitations, and full uninstall instructions. The widgets are informational; GPU/temperature values remain unavailable when the kernel or driver does not export the relevant telemetry.
+Panel layouts are user-editable under ~/.config/flash-elliot-widgets/panels/; market options are in ~/.config/flash-elliot-widgets/config.json. The collector reads local /proc, /sys and interface counters. It does not capture packets, scan networks, enumerate remote hosts, alter firewall/routes, change hardware clocks, or request public-IP data. TCP listener information is limited to local kernel socket metadata.
+
+See [the full widget guide](docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md) for all panel data, sampling intervals, crypto configuration, Wayland compositor limitations, and uninstall instructions. Xfce/X11 is the primary target; desktop placement on Wayland depends on Conky and compositor support.
 
 ## // GRUB + hardware performance boot profile
 

@@ -1,0 +1,20 @@
+conky.config = {
+ alignment='bottom_left', background=false, border_width=0, default_color='D8E0E8',
+ default_outline_color='000000', default_shade_color='000000', double_buffer=true,
+ draw_borders=false, draw_graph_borders=false, draw_outline=false, draw_shades=false,
+ gap_x=24, gap_y=30, minimum_width=455, maximum_width=455,
+ own_window=true, own_window_argb_visual=true, own_window_argb_value=218,
+ own_window_class='FlashElliotStorage',
+ own_window_hints='undecorated,below,sticky,skip_taskbar,skip_pager', own_window_type='desktop',
+ own_window_transparent=false, override_utf8_locale=true, update_interval=5.0,
+ use_xft=true, xftalpha=0.96, font='DejaVu Sans Mono:size=8', uppercase=false,
+ use_spacer='none', no_buffers=true, total_run_times=0,
+};
+conky.text = [[
+${color 00E5C0}${font DejaVu Sans Mono:bold:size=11}F L A S H  //  S T O R A G E  &  I O${font}${color}
+${color 607D8B}BLOCK DEVICES / FILESYSTEMS / IO PRESSURE${color}
+${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
+${execi 5 "$HOME/.local/bin/flash-elliot-widget-data.py" storage}
+${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
+${color 607D8B}READ/WRITE RATES USE EXPORTED /sys BLOCK STATISTICS${color}
+]];
