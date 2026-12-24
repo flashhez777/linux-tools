@@ -20,7 +20,12 @@ PrivateTmp=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
-ReadWritePaths=/etc/systemd/system /var/lib/flash-linux-runtime /run/flash-linux-runtime
+StateDirectory=flash-linux-runtime
+StateDirectoryMode=0700
+RuntimeDirectory=flash-linux-runtime
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ReadWritePaths=/etc/systemd/system
 
 [Install]
 WantedBy=multi-user.target
