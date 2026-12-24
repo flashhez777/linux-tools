@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH_OLED_DARK_MODE_KALI_V1
-# FLASH Fallen Angelcore Mono Workstation: multi-desktop OLED Pitch-Black profile for Linux.
+# FLASH Windows 11 Canary OLED: Linux-native Fluent shell, compositor and Explorer-equivalent profile.
 # Reversible, per-user styling for Kali, Linux Mint, KDE Plasma, GNOME and Xfce.
 # No sudo for theme-only mode; adaptive performance is explicitly opt-in.
 set -Eeuo pipefail
@@ -14,7 +14,7 @@ ANGELCORE_VERSION=1
 WINDOWS11_CANARY_BUILD="29728.1002"
 PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
 WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg"
-WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/feat/windows11-canary-oled-shell/assets/flash-windows11-canary-oled-wallpaper.svg"
+WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/ccc3ed0bd15e5972e2a22075fcc0618d655b85b4/assets/flash-windows11-canary-oled-wallpaper.svg"
 BACKUP_DIR="$STATE_DIR/original"
 MANIFEST="$STATE_DIR/manifest"
 GNOME_BACKUP="$STATE_DIR/gnome-color-scheme"
@@ -156,6 +156,8 @@ target_files() {
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
     '.config/dolphinrc' \
+    '.config/kwinrc' \
+    '.local/share/color-schemes/FLASH-Windows11-Canary-OLED.colors' \
     '.config/gtk-3.0/gtk.css' \
     '.config/gtk-3.0/settings.ini' \
     '.config/gtk-4.0/gtk.css' \
@@ -177,6 +179,7 @@ target_files() {
     '.config/plasma-org.kde.plasma.desktop-appletsrc' \
     '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
     '.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors' \
+    '.local/share/color-schemes/FLASH-Windows11-Canary-OLED.colors' \
     '.themes/FLASH-Elliot-OLED/index.theme' \
     '.themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css' \
     '.themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css' \
@@ -959,7 +962,8 @@ EOF
 apply_thunar_explorer_preferences() {
   # Thunar is the Explorer-equivalent on Kali/Xfce. Xfconf values are
   # snapshotted before apply and restored by the existing restore command.
-  if command -v xfconf-query >/dev/null 2>&1; then
+  local desktop="${SELECTED_DESKTOP:-$DESKTOP_OVERRIDE}"
+  if [[ "$desktop" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
     xfconf_set thunar /last-view ThunarDetailsView string || warn "Could not set Thunar details view."
     xfconf_set thunar /last-location-bar ThunarLocationButtons string || warn "Could not set Thunar breadcrumb navigation."
     xfconf_set thunar /last-side-pane ThunarShortcutsPane string || warn "Could not keep the navigation pane."
@@ -971,6 +975,7 @@ apply_thunar_explorer_preferences() {
 
   # Dolphin inherits the Plasma color scheme. Preserve the user's view mode,
   # tabs and split-pane layout while enabling path context and tooltips.
+  [[ "$desktop" == "plasma" ]] || return 0
   if command -v kwriteconfig6 >/dev/null 2>&1; then
     kwriteconfig6 --file dolphinrc --group General --key ShowFullPath true || warn "Could not enable Dolphin full paths."
     kwriteconfig6 --file dolphinrc --group General --key ShowToolTips true || warn "Could not enable Dolphin tooltips."
@@ -985,6 +990,7 @@ apply_thunar_explorer_preferences() {
 
 write_windows11_oled_shell() {
   local target style_tmp theme
+  # FLASH_WINDOWS11_CANARY_OLED: GTK and Qt Fluent desktop skin.
   target="$HOME/.config/gtk-3.0/gtk.css"
   style_tmp="$(mktemp "$HOME/.config/gtk-3.0/.flash-win11-gtk3.XXXXXX")"
   cat > "$style_tmp" <<'WIN11GTK3'
@@ -2064,6 +2070,7 @@ apply_theme() {
   write_mousepad_colorscheme
   download_angelcore_wallpaper || true
   apply_desktop_specific
+  write_windows11_oled_shell
   apply_motion_profile
 
   info "FLASH Fallen Angelcore Mono applied: obsidian surfaces, ash panels, pearl text, silver focus and $MOTION_PROFILE motion."
