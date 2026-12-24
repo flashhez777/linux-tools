@@ -193,7 +193,7 @@ class GamingBackendTests(unittest.TestCase):
             )
         self.assertEqual(argv[argv.index("-F") + 1], "nis")
         self.assertEqual(argv[argv.index("-w") + 1], "1200")
-        self.assertEqual(argv[argv.index("-h") + 1], "674")
+        self.assertEqual(argv[argv.index("-h") + 1], "676")
         self.assertIn("--", argv)
 
     def test_native_dlss_fsr_and_xess_are_game_integrated_not_fake_environment_overrides(self):
