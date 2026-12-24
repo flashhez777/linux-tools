@@ -105,12 +105,15 @@ class IntelControlCenterStartupTests(unittest.TestCase):
 
 
     def test_desktop_launcher_reports_tk_startup_failures_to_the_user(self):
-        branch = self.launcher.split("    ui)\n", 1)[1].split(
+        branch = self.launcher.split("    ui)", 1)[1].split(
             "\n    save-connector-property)", 1
         )[0]
-        self.assertIn('if python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"; then', branch)
-        self.assertIn("launch_failure", branch)
-        self.assertIn("startup.log", branch)
+        runner = self.launcher.split("run_gui() {", 1)[1].split(
+            "\nrun_gui_doctor() {", 1
+        )[0]
+        self.assertIn("run_gui", branch)
+        self.assertIn("launch_failure", runner)
+        self.assertIn("startup.log", runner)
 
 
     def test_root_invocations_return_to_the_original_desktop_user(self):
