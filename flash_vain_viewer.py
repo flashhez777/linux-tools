@@ -2009,7 +2009,7 @@ if tk is not None:
                 APP_NAME,
                 "Governor (blank keeps current). Available: "
                 + ", ".join(selected.get("available_governors", [])),
-                initialvalue=selected.get("governor", ""),
+                initialvalue=(selected.get("governor", "") if selected.get("available_governors") else ""),
                 parent=self,
             )
             if governor_text is None:
