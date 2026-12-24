@@ -48,7 +48,7 @@ class MemoryParsingTests(unittest.TestCase):
 class AdaptivePolicyTests(unittest.TestCase):
     def metrics(
         self, available_ratio=0.45, some=0.0, full=0.0, swap_out=0,
-        process_growth=0, zram=True, disk_swap=True
+        process_growth=0, zram=True, disk_swap=True, zram_util=0.0
     ):
         total = 16 * GIB
         return {
@@ -82,6 +82,12 @@ class AdaptivePolicyTests(unittest.TestCase):
         targets = compute_targets(metrics, baseline_swappiness=60, baseline_page_cluster=3)
         self.assertEqual(targets["swappiness"], 100)
         self.assertEqual(targets["page_cluster"], 3)
+
+    def test_nearly_full_zram_pool_escalates_when_available_ram_is_low(self):
+        metrics = self.metrics(available_ratio=0.14, zram_util=0.96)
+        self.assertEqual(classify_pressure(metrics), "high")
+        targets = compute_targets(metrics, baseline_swappiness=60, baseline_page_cluster=3)
+        self.assertEqual(targets["swappiness"], 140)
 
     def test_fast_growth_of_a_single_process_escalates_pressure(self):
         metrics = self.metrics(
