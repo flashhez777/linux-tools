@@ -54,11 +54,16 @@ if [[ -f "$SERVICE" ]] &&
 fi
 
 info "Restoring desktop startup entries, optional services, BORE and scx_loader configuration..."
+if [[ -f "$CACHYOS_SERVICE" ]] && grep -Fqx "# FLASH_CACHYOS_SCHEDULER_SERVICE_V1" "$CACHYOS_SERVICE"; then
+  systemctl disable --now flash-cachyos-scheduler.service >/dev/null 2>&1 || true
+fi
 if [[ -x "$APP_DIR/flash-cachyos-scheduler.py" ]]; then
-  python3 "$APP_DIR/flash-cachyos-scheduler.py" bore restore ||
-    fail "Could not safely restore FLASH BORE settings; preserving recovery data."
+  python3 "$APP_DIR/flash-cachyos-scheduler.py" restore-loader-service ||
+    fail "Could not restore the original scx_loader.service state; preserving recovery data."
   python3 "$APP_DIR/flash-cachyos-scheduler.py" restore-loader-config ||
     fail "Could not safely restore the scx_loader configuration; preserving recovery data."
+  python3 "$APP_DIR/flash-cachyos-scheduler.py" bore restore ||
+    fail "Could not safely restore FLASH BORE settings; preserving recovery data."
 fi
 if [[ -d /var/lib/flash-cachyos-scheduler ]]; then
   if [[ -f /var/lib/flash-cachyos-scheduler/bore-state.json || -f /var/lib/flash-cachyos-scheduler/loader-config-state.json ]]; then
