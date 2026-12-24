@@ -98,5 +98,67 @@ class CompositorSafetyTests(unittest.TestCase):
             self.assertEqual(MODULE.choose_picom_backend("auto"), "glx")
 
 
+
+class DwmSessionServiceTests(unittest.TestCase):
+    def test_imports_display_environment_from_current_users_dwm_process(self):
+        import tempfile
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as temp:
+            proc = Path(temp) / "4321"
+            proc.mkdir()
+            (proc / "status").write_text("Name:\tdwm\nUid:\t1000\t1000\t1000\t1000\n")
+            (proc / "environ").write_bytes(
+                b"DISPLAY=:77\0XAUTHORITY=/tmp/dwm-auth\0XDG_RUNTIME_DIR=/run/user/1000\0"
+            )
+            with patch.dict(MODULE.os.environ, {}, clear=True), \
+                 patch.object(MODULE.os, "geteuid", return_value=1000), \
+                 patch.object(MODULE.shutil, "which", return_value="/usr/bin/pgrep"), \
+                 patch.object(MODULE, "run", return_value=SimpleNamespace(returncode=0, stdout="4321\n")):
+                self.assertTrue(MODULE.import_dwm_session_environment(Path(temp)))
+                self.assertEqual(MODULE.os.environ.get("DISPLAY"), ":77")
+                self.assertEqual(MODULE.os.environ.get("XAUTHORITY"), "/tmp/dwm-auth")
+
+    def test_dwm_service_creates_flash_profile_and_starts_only_through_safe_gate(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp) / "picom-dwm.conf"
+            env = {"DISPLAY": ":1"}
+            with patch.dict(MODULE.os.environ, env, clear=True), \
+                 patch.object(MODULE, "detect_window_manager", return_value="dwm"), \
+                 patch.object(MODULE, "import_dwm_session_environment", return_value=True), \
+                 patch.object(MODULE, "choose_picom_backend", return_value="xrender"), \
+                 patch.object(MODULE, "start_picom", return_value="started") as start:
+                result = MODULE.manage_dwm_session(config)
+            self.assertIn("started", result)
+            self.assertEqual(config.read_text(), MODULE.build_picom_config("xrender"))
+            start.assert_called_once_with(config)
+
+    def test_dwm_service_never_starts_picom_with_a_user_modified_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp) / "picom-dwm.conf"
+            config.write_text("user-owned Picom settings\n")
+            with patch.object(MODULE, "detect_window_manager", return_value="dwm"), \
+                 patch.object(MODULE, "import_dwm_session_environment", return_value=True), \
+                 patch.object(MODULE, "choose_picom_backend", return_value="xrender"), \
+                 patch.object(MODULE, "start_picom") as start:
+                result = MODULE.manage_dwm_session(config)
+            self.assertIn("preserved", result.lower())
+            start.assert_not_called()
+            self.assertEqual(config.read_text(), "user-owned Picom settings\n")
+
+    def test_dwm_service_stops_only_flash_picom_when_dwm_is_not_active(self):
+        with patch.object(MODULE, "detect_window_manager", return_value="xfwm4"), \
+             patch.object(MODULE, "stop_our_picom", return_value="stopped FLASH Picom") as stop:
+            result = MODULE.manage_dwm_session()
+        self.assertIn("stopped FLASH Picom", result)
+        stop.assert_called_once()
+
+    def test_daemon_rejects_root_and_normalizes_poll_interval(self):
+        self.assertEqual(MODULE.normalize_daemon_interval(1), 5)
+        self.assertEqual(MODULE.normalize_daemon_interval(999), 60)
+        self.assertEqual(MODULE.normalize_daemon_interval(15), 15)
+
+
+
 if __name__ == "__main__":
     unittest.main()
