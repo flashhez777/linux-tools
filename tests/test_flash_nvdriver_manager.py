@@ -371,7 +371,7 @@ class KaliInstallerScriptTests(unittest.TestCase):
 class KaliNvdriverUninstallerTests(unittest.TestCase):
     def test_uninstaller_has_correct_shell_expansions_and_owned_helper_cleanup(self):
         script = (ROOT / "uninstall-flash-nvdriver-kali.sh").read_text(encoding="utf-8")
-        self.assertNotIn("\\\\${", script)
+        self.assertNotIn("\\${", script)
         self.assertIn('if [[ ${EUID:-$(id -u)} -ne 0 ]]; then', script)
         self.assertIn("UNLOAD=1 bash uninstall.sh", script)
         self.assertIn("FLASH_NVIDIA_PRIME_OFFLOAD_HELPER", script)
