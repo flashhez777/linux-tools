@@ -832,6 +832,18 @@ def recover_audio_stack(stack: str) -> List[str]:
         )
         if result.returncode == 0:
             restarted.append(unit)
+    if stack == "pulseaudio" and "pulseaudio.service" not in restarted:
+        # Some desktop sessions autospawn PulseAudio without a systemd user
+        # service. If its server is unreachable, use its supported start path.
+        executable = shutil.which("pulseaudio")
+        if executable:
+            result = subprocess.run(
+                [executable, "--start"], text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=20, check=False,
+            )
+            if result.returncode == 0:
+                restarted.append("pulseaudio --start")
     return restarted
 
 
