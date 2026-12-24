@@ -247,12 +247,16 @@ main() {
     sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_MODULE" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE"
     sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_SERVICE_NAME" "$SYSTEM_UNIT_DIR/$SYSTEM_SERVICE_NAME"
     sudo systemctl daemon-reload
-    sudo systemctl enable --now "$SYSTEM_SERVICE_NAME"
+    sudo systemctl enable "$SYSTEM_SERVICE_NAME"
+    # Restart rather than relying on enable --now: upgrades must reload the
+    # updated helper and ExecStart even when the previous unit is already active.
+    sudo systemctl restart "$SYSTEM_SERVICE_NAME"
 
     log "Reloading the systemd user manager..."
     systemctl --user daemon-reload
     systemctl --user enable --now "$STARTUP_SERVICE_NAME"
-    systemctl --user enable --now "$SERVICE_NAME"
+    systemctl --user enable "$SERVICE_NAME"
+    systemctl --user restart "$SERVICE_NAME"
 
     printf '\n============================================================\n'
     printf ' FLASH // AUTOMATIC CACHE CLEANUP ENABLED\n'
