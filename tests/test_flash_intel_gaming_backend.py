@@ -312,6 +312,11 @@ class GamingBackendTests(unittest.TestCase):
             gamemoderun.write_text("#!/bin/sh\n", encoding="utf-8")
             gamemoderun.chmod(0o755)
             config = Path(tmp) / "vkBasalt.conf"
+            manifest = Path(tmp) / "vkBasalt.json"
+            manifest.write_text(
+                '{"layer":{"name":"VK_LAYER_VKBASALT_post_processing"}}',
+                encoding="utf-8",
+            )
             profile = gaming.validate_profile(
                 "Intel Game", str(executable), gamemode=True,
                 vulkan_present_mode="mailbox", vkbasalt=True,
@@ -326,6 +331,7 @@ class GamingBackendTests(unittest.TestCase):
                 restored, {"PATH": "/usr/bin", "MESA_VK_WSI_PRESENT_MODE": "fifo"},
                 gamemoderun_path=str(gamemoderun),
                 vkbasalt_config_path=str(config),
+                vkbasalt_manifest_path=str(manifest),
             )
         self.assertEqual(argv, [str(gamemoderun), str(executable)])
         self.assertEqual(env["MESA_VK_WSI_PRESENT_MODE"], "mailbox")
@@ -374,6 +380,34 @@ class GamingBackendTests(unittest.TestCase):
         self.assertFalse(profile["vkbasalt"])
         self.assertEqual(profile["vkbasalt_effects"], [])
 
+
+
+    def test_vkbasalt_launch_requires_a_real_layer_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\n", encoding="utf-8")
+            executable.chmod(0o755)
+            config = Path(tmp) / "vkBasalt.conf"
+            config.write_text("effects = cas\n", encoding="utf-8")
+            profile = gaming.validate_profile(
+                "Game", str(executable), vkbasalt=True, vkbasalt_effects=["cas"],
+            )
+            with self.assertRaises(FileNotFoundError):
+                gaming.build_launch_spec(
+                    profile, {}, vkbasalt_config_path=str(config),
+                    vkbasalt_manifest_path=str(Path(tmp) / "missing.json"),
+                )
+
+    def test_vkbasalt_manifest_finder_checks_layer_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wrong = Path(tmp) / "vkBasalt.json"
+            wrong.write_text('{"layer":{"name":"OTHER_LAYER"}}', encoding="utf-8")
+            self.assertIsNone(gaming.find_vkbasalt_layer_manifest([Path(tmp)]))
+            wrong.write_text(
+                '{"layer":{"name":"VK_LAYER_VKBASALT_post_processing"}}',
+                encoding="utf-8",
+            )
+            self.assertEqual(gaming.find_vkbasalt_layer_manifest([Path(tmp)]), wrong)
 
 if __name__ == "__main__":
     unittest.main()
