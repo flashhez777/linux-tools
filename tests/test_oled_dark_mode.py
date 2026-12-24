@@ -71,7 +71,8 @@ class OledDarkModeTests(unittest.TestCase):
 
     def test_autostart_preserves_the_selected_motion_profile(self):
         self.assertIn('FLASH_MOTION="$MOTION_PROFILE"', self.source)
-        self.assertIn('--motion "$FLASH_MOTION"', self.source)
+        self.assertIn('--motion "\\$FLASH_MOTION"', self.source)
+        self.assertIn('if [[ "\\$FLASH_MOTION" == "reduced" ]]', self.source)
 
     def test_mousepad_monochrome_scheme_is_installed_and_selected(self):
         for value in ("write_mousepad_colorscheme", "flash-angelcore-mono",
