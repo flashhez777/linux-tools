@@ -935,11 +935,12 @@ def enable_loader(
 
     if command_error or not actual_enabled or not actual_active:
         reason = command_error or "scx_loader.service did not become enabled and active."
-        rollback = restore_loader_service(state_path)
-        if rollback["conflicts"]:
-            reason += " FLASH could not fully roll back loader service state; recovery records were preserved."
+        service_rollback = restore_loader_service(state_path)
+        config_rollback = restore_loader_config(state_path)
+        if service_rollback["conflicts"] or config_rollback["conflicts"]:
+            reason += " FLASH could not fully roll back loader/service changes; recovery records were preserved."
         else:
-            reason += " The previous loader service state was restored."
+            reason += " The previous loader service state and scx_loader configuration were restored."
         raise RuntimeError(reason)
 
     result["enabled"] = True
