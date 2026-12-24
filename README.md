@@ -525,9 +525,9 @@ curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 \
   -o "$tmp" &&
 bash -n "$tmp" &&
 bash "$tmp" repair
-status=$?
+flash_exit_code=$?
 rm -f -- "$tmp"
-exit "$status"
+exit "$flash_exit_code"
 ```
 
 The root-owned `flash-intel-autotune@USERNAME.service` starts at boot, reads a private user-owned policy and checks the active Intel `i915`/`xe` interfaces every 30 seconds. The default `auto` policy selects the driver's balanced dynamic range on AC and a capped battery profile on battery. `balanced`, `performance`, `gaming` and `battery` profiles remain limited to live kernel-advertised frequency bounds. The daemon does not write firmware, MSRs, MMIO, debugfs, arbitrary kernel memory or undocumented driver settings.
