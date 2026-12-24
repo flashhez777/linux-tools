@@ -5,6 +5,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+import sys
+sys.path.insert(0, str(ROOT))
+import flash_vain_hardware_access as access
+
 DRIVER_DIR = ROOT / "drivers" / "flash-vain-ro"
 SOURCE = DRIVER_DIR / "flash_vain_ro.c"
 MAKEFILE = DRIVER_DIR / "Makefile"
@@ -39,6 +43,46 @@ class FlashVainReadOnlyDriverContractTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertNotIn(token, source)
         self.assertIn("rdmsrq_safe", source)
+
+    def test_fixed_driver_report_parser_maps_per_cpu_values(self):
+        report = (
+            "format=flash-vain-ro/1.0.0\\n"
+            "vendor=GenuineIntel family=6 model=183 stepping=1\\n"
+            "registers=allowlisted_read_only\\n"
+            "cpu=0 aperf=0x0000000000001000 mperf=0x0000000000000800 "
+            "thermal_status=0x0000000088000000\\n"
+        )
+        parsed = access.parse_driver_snapshot(report)
+        self.assertTrue(parsed["available"])
+        self.assertEqual(parsed["vendor"], "GenuineIntel")
+        self.assertEqual(parsed["family"], "6")
+        self.assertEqual(parsed["per_cpu"][0]["cpu"], "0")
+        self.assertEqual(parsed["per_cpu"][0]["aperf"], "0x0000000000001000")
+
+    def test_fixed_driver_snapshot_reader_is_bounded_and_reports_missing_device(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            device = Path(temporary) / "flash-vain-ro"
+            missing = access.read_driver_snapshot(device)
+            self.assertFalse(missing["available"])
+            device.write_text(
+                "format=flash-vain-ro/1.0.0\\n"
+                "vendor=AuthenticAMD family=25 model=97 stepping=2\\n"
+                "cpu=1 aperf=0x10 mperf=0x08 thermal_status=not_applicable\\n",
+                encoding="ascii",
+            )
+            result = access.read_driver_snapshot(device)
+            self.assertTrue(result["available"])
+            self.assertEqual(result["per_cpu"][0]["cpu"], "1")
+
+    def test_compatibility_manifest_disables_generic_raw_access(self):
+        manifest = access.capability_manifest()
+        self.assertTrue(manifest["msr_read"]["fixed_allowlist_only"])
+        self.assertFalse(manifest["msr_write"]["supported"])
+        self.assertFalse(manifest["io_ports"]["supported"])
+        self.assertFalse(manifest["physical_memory"]["supported"])
+        self.assertFalse(manifest["pci_config_write"]["supported"])
+        self.assertTrue(manifest["pci_identity"]["supported"])
 
     def test_driver_has_dkms_build_metadata_and_autoinstall(self):
         makefile = MAKEFILE.read_text(encoding="utf-8")
