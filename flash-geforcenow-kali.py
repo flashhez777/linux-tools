@@ -66,8 +66,8 @@ ULTIMATE_STREAMING_PROFILES: dict[str, dict[str, Any]] = {
         "label": "FHD / 240 FPS High Refresh",
         "resolution": "1920x1080",
         "fps": 240,
-        "minimum_mbps": 55,
-        "notes": "NVIDIA's Linux table lists FHD/240 FPS for Ultimate on supported GPU generations. This profile does not imply the dedicated Reflex Competitive mode is available on Linux.",
+        "minimum_mbps": 35,
+        "notes": "NVIDIA's detailed Linux internet-requirements bullet specifies 35 Mbps for FHD/240 FPS on Ultimate. A separate summary line groups FHD/QHD 240/360 FPS at 55 Mbps; FLASH uses the specific 35 Mbps FHD/240 floor, with 55 Mbps as a conservative extra-headroom target. This profile does not imply Linux Reflex Competitive mode support.",
     },
     "competitive-240": {
         "label": "QHD / 240 FPS High Refresh",
@@ -404,13 +404,13 @@ def bandwidth_recommendation(mbps: float | None) -> str:
     if mbps < 25:
         return f"{mbps:.1f} Mbps: meets the listed HD baseline; below the 25 Mbps FHD baseline."
     if mbps < 35:
-        return f"{mbps:.1f} Mbps: meets the listed FHD baseline; below the 35 Mbps QHD/120 FPS baseline."
+        return f"{mbps:.1f} Mbps: meets the FHD/60 FPS baseline; below the 35 Mbps QHD/120 or FHD/240 FPS baseline."
     if mbps < 45:
-        return f"{mbps:.1f} Mbps: meets the QHD/120 FPS baseline; below the 45 Mbps 4K/120 FPS baseline."
+        return f"{mbps:.1f} Mbps: meets the QHD/120 and FHD/240 FPS baselines; below the 45 Mbps 4K/120 FPS baseline."
     if mbps < 55:
-        return f"{mbps:.1f} Mbps: meets the 4K/120 FPS baseline; below the 55 Mbps Linux high-refresh (QHD/FHD 240/360 FPS) target."
+        return f"{mbps:.1f} Mbps: meets the 4K/120 and FHD/240 FPS baselines; below the 55 Mbps QHD/240 or FHD/360 FPS target."
     if mbps < 65:
-        return f"{mbps:.1f} Mbps: meets the Linux high-refresh (QHD/FHD 240/360 FPS) target; below the 65 Mbps 5K/120 FPS baseline."
+        return f"{mbps:.1f} Mbps: meets the 55 Mbps QHD/240 or FHD/360 FPS target and 35 Mbps FHD/240 FPS floor; below the 65 Mbps 5K/120 FPS baseline."
     if mbps < 100:
         return f"{mbps:.1f} Mbps: meets the published 5K/120 FPS bandwidth baseline; below NVIDIA's 100 Mbps Cinematic Quality target."
     return f"{mbps:.1f} Mbps: meets NVIDIA's 100 Mbps Cinematic Quality bandwidth recommendation."
