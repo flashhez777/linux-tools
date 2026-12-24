@@ -202,3 +202,39 @@ class FlashVainViewerHardwareTreeTests(unittest.TestCase):
         self.assertIn('"lshw_tree"', source)
         viewer_source = (ROOT / "flash_vain_viewer.py").read_text(encoding="utf-8")
         self.assertIn("format_lshw_summary", viewer_source)
+
+
+
+class FlashVainViewerAutomaticHardwareProbeTests(unittest.TestCase):
+    def test_installer_configures_known_spd_drivers_only_when_available(self):
+        source = (ROOT / "install-flash-vain-viewer.sh").read_text(encoding="utf-8")
+        self.assertIn("ee1004", source)
+        self.assertIn("spd5118", source)
+        self.assertIn("modules-load.d/flash-vain-viewer.conf", source)
+        self.assertIn("modprobe -n -q", source)
+        self.assertNotIn("i2c-dev", source)
+        self.assertNotIn("i2cdetect", source)
+
+    def test_root_inventory_runs_spd_scan_and_returns_devices_with_msr(self):
+        source = (ROOT / "flash_vain_viewer_root.py").read_text(encoding="utf-8")
+        inventory = source[source.index("def inventory()"):source.index("def spd()")]
+        self.assertIn('spd_data = spd()', inventory)
+        self.assertIn('"spd": spd_data', inventory)
+        self.assertIn('"msr": read_allowlisted_msrs()', inventory)
+
+    def test_spd_collector_reads_only_kernel_exposed_eeprom_attributes(self):
+        source = (ROOT / "flash_vain_viewer_root.py").read_text(encoding="utf-8")
+        self.assertIn("/sys/bus/i2c/devices", source)
+        self.assertIn("/sys/bus/nvmem/devices", source)
+        self.assertIn("read_bytes", source)
+        self.assertIn("decode-dimms", source)
+        self.assertNotIn("i2cset", source.lower())
+        self.assertNotIn("i2cdump", source.lower())
+
+    def test_viewer_schedules_one_automatic_privileged_probe_after_initial_scan(self):
+        source = (ROOT / "flash_vain_viewer.py").read_text(encoding="utf-8")
+        self.assertIn("_auto_privileged_scan_pending", source)
+        self.assertIn("deep_probe(automatic=True)", source)
+        self.assertIn("def deep_probe(self, automatic: bool = False)", source)
+        self.assertIn('memory["spd_text"]', source)
+        self.assertIn('"spd_devices"', source)
