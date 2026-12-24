@@ -12,6 +12,16 @@ AUDIO_SERVICE="/etc/systemd/user/flash-audio-latency-tuner.service"
 PROCESS_BIN="/usr/local/bin/flash-process-director"
 PROCESS_SERVICE="flash-process-director.service"
 PROCESS_SERVICE_FILE="/etc/systemd/user/$PROCESS_SERVICE"
+SCHEDULER_BIN="/usr/local/bin/flash-hardware-scheduler"
+SCHEDULER_SERVICE="/etc/systemd/user/flash-hardware-scheduler-dwm.service"
+RUNTIME_APP_DIR="/usr/local/lib/flash-linux-runtime"
+RUNTIME_BIN="/usr/local/bin/flash-linux-runtime.py"
+WININIT_BIN="/usr/local/bin/flash-wininit"
+CSRSS_BIN="/usr/local/bin/flash-csrss"
+SVCHOST_BIN="/usr/local/bin/flash-svchost"
+WININIT_SERVICE="/etc/systemd/system/flash-linux-wininit.service"
+CSRSS_SERVICE="/etc/systemd/system/flash-linux-csrss.service"
+RUNTIME_STATE_DIR="/var/lib/flash-linux-runtime"
 STATE_DIR="/var/lib/flash-performance-tuner"
 
 info(){ printf '[FLASH][INFO] %s\n' "$*"; }
@@ -37,6 +47,72 @@ elif [[ -f "$STATE_DIR/manager-takeover.json" ]]; then
   fail "CPU engine is missing but power-manager recovery data exists; refusing to delete recovery data."
 fi
 
+info "Stopping FLASH Linux runtime and hardware scheduler components..."
+if [[ -f "$CSRSS_SERVICE" ]] && grep -Fqx "# FLASH_LINUX_CSRSS_SERVICE_V1" "$CSRSS_SERVICE"; then
+  systemctl disable --now flash-linux-csrss.service >/dev/null 2>&1 || true
+fi
+if [[ -f "$WININIT_SERVICE" ]] && grep -Fqx "# FLASH_LINUX_WININIT_SERVICE_V1" "$WININIT_SERVICE"; then
+  systemctl disable --now flash-linux-wininit.service >/dev/null 2>&1 || true
+fi
+
+if [[ -x "$RUNTIME_BIN" ]] && ! grep -Fqx "# FLASH_LINUX_RUNTIME_V1" "$RUNTIME_BIN"; then
+  fail "Runtime executable is not FLASH-owned; refusing to remove it."
+fi
+if [[ -x "$RUNTIME_BIN" ]]; then
+  python3 /usr/local/bin/flash-linux-runtime.py svchost restore ||
+    fail "Could not restore the RAM-aware systemd service-host layout; preserving FLASH runtime recovery data."
+elif [[ -f "$RUNTIME_STATE_DIR/host-layout.json" ]]; then
+  fail "FLASH runtime executable is missing while service-host recovery state exists; refusing to delete recovery data."
+fi
+
+if [[ -f "$SCHEDULER_SERVICE" ]] && grep -Fqx "# FLASH_HARDWARE_SCHEDULER_DWM_V1" "$SCHEDULER_SERVICE"; then
+  systemctl --global disable flash-hardware-scheduler-dwm.service >/dev/null 2>&1 || true
+  for USER_RUNTIME in /run/user/[0-9]*; do
+    [[ -S "$USER_RUNTIME/bus" ]] || continue
+    USER_UID="${USER_RUNTIME##*/}"
+    USER_NAME="$(getent passwd "$USER_UID" | cut -d: -f1)"
+    [[ -n "$USER_NAME" ]] || continue
+    runuser -u "$USER_NAME" -- env \
+      XDG_RUNTIME_DIR="$USER_RUNTIME" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=$USER_RUNTIME/bus" \
+      systemctl --user disable --now flash-hardware-scheduler-dwm.service >/dev/null 2>&1 || true
+  done
+  rm -f -- "$SCHEDULER_SERVICE"
+else
+  info "Custom hardware scheduler DWM unit preserved; it is not FLASH-owned."
+fi
+
+if [[ -f "$SCHEDULER_BIN" ]] && grep -Fqx "# FLASH_HARDWARE_SCHEDULER_V1" "$SCHEDULER_BIN"; then
+  "$SCHEDULER_BIN" interrupts restore ||
+    fail "Could not restore FLASH-owned IRQ affinity; preserving hardware scheduler and recovery files."
+  rm -f -- "$SCHEDULER_BIN"
+elif [[ -e "$SCHEDULER_BIN" ]]; then
+  info "Custom hardware scheduler binary preserved; it is not FLASH-owned."
+fi
+
+for runtime_alias in "$RUNTIME_BIN" "$WININIT_BIN" "$CSRSS_BIN" "$SVCHOST_BIN"; do
+  if [[ -L "$runtime_alias" ]] &&
+     [[ "$(readlink "$runtime_alias")" == "$RUNTIME_APP_DIR/flash-linux-runtime.py" ]]; then
+    rm -f -- "$runtime_alias"
+  elif [[ -e "$runtime_alias" ]]; then
+    info "Custom FLASH runtime alias preserved: $runtime_alias"
+  fi
+done
+if [[ -f "$WININIT_SERVICE" ]] && grep -Fqx "# FLASH_LINUX_WININIT_SERVICE_V1" "$WININIT_SERVICE"; then
+  rm -f -- "$WININIT_SERVICE"
+elif [[ -e "$WININIT_SERVICE" ]]; then
+  info "Custom FLASH runtime unit preserved: $WININIT_SERVICE"
+fi
+if [[ -f "$CSRSS_SERVICE" ]] && grep -Fqx "# FLASH_LINUX_CSRSS_SERVICE_V1" "$CSRSS_SERVICE"; then
+  rm -f -- "$CSRSS_SERVICE"
+elif [[ -e "$CSRSS_SERVICE" ]]; then
+  info "Custom FLASH runtime unit preserved: $CSRSS_SERVICE"
+fi
+rm -rf -- "$RUNTIME_APP_DIR"
+if [[ ! -e "$RUNTIME_STATE_DIR/host-layout.json" ]]; then
+  rm -rf -- "$RUNTIME_STATE_DIR" /run/flash-linux-runtime
+fi
+systemctl daemon-reload
 if [[ -f "$AUDIO_SERVICE" ]] && grep -Fqx '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$AUDIO_SERVICE"; then
   systemctl --global disable flash-audio-latency-tuner.service >/dev/null 2>&1 || true
   if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then

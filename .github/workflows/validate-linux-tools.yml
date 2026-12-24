@@ -59,10 +59,14 @@ jobs:
           bash -n install-flash-grub-performance-tuner.sh
           bash -n install-flash-qos-scheduler.sh
           bash -n flash-qos-scheduler-uninstall.sh
-          python3 -m py_compile flash-performance-tuner.py flash-grub-performance-tuner.py flash-hardware-scheduler.py
+          python3 -m py_compile flash-performance-tuner.py flash-grub-performance-tuner.py flash-hardware-scheduler.py flash-linux-runtime.py
           python3 -m py_compile flash-qos-scheduler.py
           python3 -m py_compile flash-kali-system-tuner.py
           systemd-analyze verify systemd/flash-performance-tuner.service
+          sudo install -m 0755 /dev/null /usr/local/bin/flash-wininit
+          sudo install -m 0755 /dev/null /usr/local/bin/flash-csrss
+          systemd-analyze verify systemd/flash-linux-wininit.service systemd/flash-linux-csrss.service
+          sudo rm -f /usr/local/bin/flash-wininit /usr/local/bin/flash-csrss
           systemd-analyze verify systemd/flash-qos-scheduler.service
           systemd-analyze verify systemd/flash-intel-hardware-restore@.service
           systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service
@@ -112,5 +116,9 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_qos_scheduler.py -v
       - name: Run GRUB performance tuner regression tests
         run: python3 -m unittest discover -s tests -p test_flash_grub_performance_tuner.py -v
+      - name: Run FLASH Performance Tuner regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_performance_tuner.py -v
+      - name: Run FLASH Linux runtime regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_linux_runtime.py -v
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v

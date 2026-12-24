@@ -33,6 +33,8 @@ CPU_TYPES_ROOT = CPU_ROOT / "types"
 SYS_CPUFREQ_ROOT = CPU_ROOT / "cpufreq"
 INTEL_PSTATE_ROOT = CPU_ROOT / "intel_pstate"
 SYSCTL_SWAPPINESS = Path("/proc/sys/vm/swappiness")
+HARDWARE_SCHEDULER_BIN = Path("/usr/local/bin/flash-hardware-scheduler")
+LINUX_RUNTIME_BIN = Path("/usr/local/bin/flash-linux-runtime.py")
 PROC_ROOT = Path("/proc")
 PROC_IRQ_ROOT = Path("/proc/irq")
 INTERRUPTS_FILE = Path("/proc/interrupts")
@@ -1988,30 +1990,58 @@ def save_tuner_state(state: dict[str, Any]) -> bool:
         return False
 
 
-def apply_maximum_performance_limits(state: dict[str, Any]) -> dict[str, Any]:
-    """Raise exposed software maximums to firmware-reported ceilings, with rollback records."""
+def maximum_frequency_lock_requested() -> bool:
+    """Return whether the administrator requested a persistent maximum-frequency floor."""
+    return os.environ.get("FLASH_CPU_MAX_FREQUENCY_LOCK", "0").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def apply_maximum_performance_limits(
+    state: dict[str, Any], lock_minimum: bool | None = None,
+) -> dict[str, Any]:
+    """Raise software ceilings and optionally pin policy minimums to the reported maximum."""
+    if lock_minimum is None:
+        lock_minimum = maximum_frequency_lock_requested()
+    lock_minimum = bool(lock_minimum)
+    empty_lock = {
+        "requested": lock_minimum, "enabled": False, "applied": [],
+        "skipped": [], "message": "Maximum-frequency lock is not enabled.",
+    }
     if state.get("manager") != "none":
+        skipped = ["FLASH does not own the active CPU power policy."]
         return {
-            "applied": [],
-            "skipped": ["FLASH does not own the active CPU power policy."],
+            "applied": [], "skipped": skipped,
+            "frequency_lock": {
+                **empty_lock, "skipped": skipped,
+                "message": "Maximum-frequency lock was not applied because another power manager owns CPU policy.",
+            },
             "message": "Maximum CPU ceilings were not changed because FLASH does not own the active policy.",
         }
+
     limits = state.setdefault("performance_limits", {})
     if not isinstance(limits, dict):
         limits = {}
         state["performance_limits"] = limits
-    policy_records = limits.setdefault("policy_max_freq", {})
-    if not isinstance(policy_records, dict):
-        policy_records = {}
-        limits["policy_max_freq"] = policy_records
+    policy_max_records = limits.setdefault("policy_max_freq", {})
+    if not isinstance(policy_max_records, dict):
+        policy_max_records = {}
+        limits["policy_max_freq"] = policy_max_records
+    policy_min_records = limits.setdefault("policy_min_freq", {})
+    if not isinstance(policy_min_records, dict):
+        policy_min_records = {}
+        limits["policy_min_freq"] = policy_min_records
+
     applied: list[str] = []
     skipped: list[str] = []
+    lock_applied: list[str] = []
+    lock_skipped: list[str] = []
 
-    def apply_limit(key: str, path: Path, target: str) -> None:
+    def apply_limit(key: str, path: Path, target: str) -> bool:
         current = read_text(path)
         if not current.isdigit() or not target.isdigit():
             skipped.append(f"{path}: unavailable or non-numeric")
-            return
+            return False
         record = limits.get(key)
         if not isinstance(record, dict) or record.get("path") != str(path):
             record = {"path": str(path), "original": current, "applied": None}
@@ -2019,61 +2049,123 @@ def apply_maximum_performance_limits(state: dict[str, Any]) -> dict[str, Any]:
         record["applied"] = target
         if not save_tuner_state(state):
             skipped.append(f"{path}: rollback state could not be saved")
-            return
+            return False
         if current == target:
             applied.append(str(path))
-            return
+            return True
         if write_text(path, target) and read_text(path) == target:
             applied.append(str(path))
-        else:
-            record["applied"] = None
-            save_tuner_state(state)
-            skipped.append(f"{path}: kernel rejected or did not retain the requested ceiling")
+            return True
+        record["applied"] = None
+        save_tuner_state(state)
+        skipped.append(f"{path}: kernel rejected or did not retain the requested value")
+        return False
+
+    def apply_policy_limit(
+        records: dict[str, Any], record_bucket: str, policy: Path, path: Path, target: str,
+    ) -> bool:
+        current = read_text(path)
+        if not current.isdigit() or not target.isdigit():
+            skipped.append(f"{path}: unavailable or non-numeric")
+            if record_bucket == "policy_min_freq":
+                lock_skipped.append(f"{path}: minimum-frequency control is unavailable")
+            return False
+        record = records.get(str(policy))
+        if not isinstance(record, dict) or record.get("path") != str(path):
+            record = {"path": str(path), "original": current, "applied": None}
+            records[str(policy)] = record
+        record["applied"] = target
+        if not save_tuner_state(state):
+            skipped.append(f"{path}: rollback state could not be saved")
+            if record_bucket == "policy_min_freq":
+                lock_skipped.append(f"{path}: rollback state could not be saved")
+            return False
+        if current == target or (write_text(path, target) and read_text(path) == target):
+            applied.append(str(path))
+            if record_bucket == "policy_min_freq":
+                lock_applied.append(str(path))
+            return True
+        record["applied"] = None
+        save_tuner_state(state)
+        message = f"{path}: kernel rejected or did not retain the requested value"
+        skipped.append(message)
+        if record_bucket == "policy_min_freq":
+            lock_skipped.append(message)
+        return False
 
     intel_max = INTEL_PSTATE_ROOT / "max_perf_pct"
+    intel_max_ready = True
     if intel_max.is_file():
-        apply_limit("intel_pstate_max_perf_pct", intel_max, "100")
+        intel_max_ready = apply_limit("intel_pstate_max_perf_pct", intel_max, "100")
+        intel_max_ready = intel_max_ready and read_text(intel_max) == "100"
+
+    intel_min = INTEL_PSTATE_ROOT / "min_perf_pct"
+    if lock_minimum and intel_min.is_file():
+        if intel_max_ready:
+            if apply_limit("intel_pstate_min_perf_pct", intel_min, "100"):
+                lock_applied.append(str(intel_min))
+            else:
+                lock_skipped.append(f"{intel_min}: kernel rejected or did not retain the 100% minimum")
+        else:
+            lock_skipped.append(f"{intel_min}: maximum performance ceiling could not be set to 100%")
 
     for policy in policy_dirs():
         cpu_max = read_text(policy / "cpuinfo_max_freq")
         scaling_max = policy / "scaling_max_freq"
+        max_ready = False
         if cpu_max.isdigit() and scaling_max.is_file():
-            current = read_text(scaling_max)
-            record = policy_records.get(str(policy))
-            if not isinstance(record, dict):
-                record = {
-                    "path": str(scaling_max),
-                    "original": current,
-                    "applied": None,
-                }
-                policy_records[str(policy)] = record
-            record["applied"] = cpu_max
-            if not save_tuner_state(state):
-                skipped.append(f"{scaling_max}: rollback state could not be saved")
-                continue
-            if current == cpu_max or (
-                write_text(scaling_max, cpu_max) and read_text(scaling_max) == cpu_max
-            ):
-                applied.append(str(scaling_max))
-            else:
-                record["applied"] = None
-                save_tuner_state(state)
-                skipped.append(f"{scaling_max}: kernel rejected or did not retain the hardware-reported ceiling")
+            max_ready = apply_policy_limit(
+                policy_max_records, "policy_max_freq", policy, scaling_max, cpu_max
+            )
+            max_ready = max_ready and read_text(scaling_max) == cpu_max
 
+        if lock_minimum:
+            scaling_min = policy / "scaling_min_freq"
+            if cpu_max.isdigit() and scaling_min.is_file():
+                if max_ready:
+                    if not apply_policy_limit(
+                        policy_min_records, "policy_min_freq", policy, scaling_min, cpu_max
+                    ):
+                        lock_skipped.append(f"{scaling_min}: maximum operating point was not accepted")
+                else:
+                    lock_skipped.append(f"{scaling_min}: maximum ceiling unavailable; minimum was left unchanged")
+            elif not scaling_min.is_file():
+                lock_skipped.append(f"{scaling_min}: minimum-frequency control is not exposed")
+
+    lock_enabled = bool(lock_minimum and lock_applied)
+    lock_message = (
+        f"Maximum-frequency floor lock applied to {len(lock_applied)} control(s). "
+        "Normal governor scaling is constrained; hardware, thermal, current, firmware and platform limits can still reduce clock speed."
+        if lock_enabled else
+        (
+            "Maximum-frequency floor lock was requested, but no supported minimum-frequency control accepted the request."
+            if lock_minimum else
+            "Maximum-frequency floor lock is disabled; CPUs may downclock at idle."
+        )
+    )
+    frequency_lock = {
+        "requested": lock_minimum,
+        "enabled": lock_enabled,
+        "applied": lock_applied,
+        "skipped": lock_skipped,
+        "message": lock_message,
+    }
     return {
         "applied": applied,
         "skipped": skipped,
+        "frequency_lock": frequency_lock,
         "message": (
             f"Maximum CPU software ceilings applied to {len(applied)} exposed control(s). "
-            "The kernel and firmware still enforce physical, thermal, current and platform limits."
+            + lock_message + " Firmware and hardware safety limits remain authoritative."
             if applied else
-            "No writable maximum CPU performance ceiling was exposed; no firmware or hardware limits were changed."
+            "No writable maximum CPU performance ceiling was exposed; no firmware or hardware limits were changed. "
+            + lock_message
         ),
     }
 
 
 def restore_maximum_performance_limits(state: dict[str, Any]) -> list[str]:
-    """Restore maximum-performance limits only if the live value still equals FLASH's last write."""
+    """Restore FLASH-owned frequency limits; lower minimums before restoring maximum ceilings."""
     limits = state.get("performance_limits", {})
     if not isinstance(limits, dict):
         return []
@@ -2095,13 +2187,19 @@ def restore_maximum_performance_limits(state: dict[str, Any]) -> list[str]:
         if read_text(path) == applied_value and write_text(path, original) and read_text(path) == original:
             restored.append(str(path))
 
-    intel_path = INTEL_PSTATE_ROOT / "max_perf_pct"
-    restore_record(limits.get("intel_pstate_max_perf_pct"), {intel_path})
+    # Restore minimum requests first so the original maximum can be lowered safely.
+    intel_min = INTEL_PSTATE_ROOT / "min_perf_pct"
+    restore_record(limits.get("intel_pstate_min_perf_pct"), {intel_min})
+    for policy in policy_dirs():
+        record = limits.get("policy_min_freq", {}).get(str(policy), {})
+        restore_record(record, {policy / "scaling_min_freq"})
+
+    intel_max = INTEL_PSTATE_ROOT / "max_perf_pct"
+    restore_record(limits.get("intel_pstate_max_perf_pct"), {intel_max})
     for policy in policy_dirs():
         record = limits.get("policy_max_freq", {}).get(str(policy), {})
         restore_record(record, {policy / "scaling_max_freq"})
     return restored
-
 
 def tune_desktop_thread_scheduling(
     proc_root: Path | None = None, target_nice: int = DESKTOP_THREAD_NICE,
@@ -2367,7 +2465,13 @@ def collect_status() -> dict[str, Any]:
             "available_epp": available_values(policy / "energy_performance_available_preferences"),
             "max_frequency_khz": read_text(policy / "cpuinfo_max_freq") or "unavailable",
             "scaling_max_frequency_khz": read_text(policy / "scaling_max_freq") or "unavailable",
+            "minimum_frequency_khz": read_text(policy / "scaling_min_freq") or "unavailable",
+            "scaling_min_frequency_khz": read_text(policy / "scaling_min_freq") or "unavailable",
             "current_frequency_khz": read_text(policy / "scaling_cur_freq") or "unavailable",
+            "frequency_floor_locked": (
+                read_text(policy / "scaling_min_freq") != ""
+                and read_text(policy / "scaling_min_freq") == read_text(policy / "scaling_max_freq")
+            ),
         })
     return {
         "version": VERSION,
@@ -2392,6 +2496,23 @@ def collect_status() -> dict[str, Any]:
         "cpu_cache": discover_cpu_cache_topology(),
         "cpu_driver_controls": collect_cpu_driver_status(),
         "intel_pstate_max_perf_pct": read_text(INTEL_PSTATE_ROOT / "max_perf_pct") or "unavailable",
+        "intel_pstate_min_perf_pct": read_text(INTEL_PSTATE_ROOT / "min_perf_pct") or "unavailable",
+        "maximum_frequency_lock": {
+            "requested": maximum_frequency_lock_requested(),
+            "intel_pstate_locked": (
+                read_text(INTEL_PSTATE_ROOT / "min_perf_pct") == "100"
+                and read_text(INTEL_PSTATE_ROOT / "max_perf_pct") == "100"
+            ),
+            "policy_count": len(policies),
+            "locked_policy_count": sum(1 for item in policies if item["frequency_floor_locked"]),
+            "policies": [
+                {"name": item["name"], "locked": item["frequency_floor_locked"],
+                 "minimum_khz": item["minimum_frequency_khz"],
+                 "maximum_khz": item["scaling_max_frequency_khz"]}
+                for item in policies
+            ],
+            "note": "The minimum-performance request prevents ordinary governor downclocking where supported. Firmware, electrical, thermal and hardware protection can still reduce frequency.",
+        },
         "memory_speed": detect_memory_speed(),
         "interrupts": read_irq_inventory(),
         "manager": manager_state(),
@@ -2467,7 +2588,9 @@ def apply_tuning() -> dict[str, Any]:
                 messages.append("Could not save the post-takeover CPU baseline; all CPU policy writes and boost changes are being skipped.")
                 manager = "baseline-save-failed"
         if manager == "none":
-            maximum_limits = apply_maximum_performance_limits(state)
+            maximum_limits = apply_maximum_performance_limits(
+                state, lock_minimum=maximum_frequency_lock_requested()
+            )
             messages.append(maximum_limits["message"])
         turbo = apply_turbo_boost(state, temp, manager)
         messages.append(turbo["message"])
@@ -2767,6 +2890,37 @@ def run_daemon(interval: int) -> int:
     return 0
 
 
+def run_integrated_tool(executable: Path, arguments: list[str], label: str) -> int:
+    """Delegate a FLASH sub-tool without creating a competing policy daemon."""
+    args = list(arguments)
+    if args and args[0] == "--":
+        args = args[1:]
+    if not executable.is_file() or not os.access(executable, os.X_OK):
+        print(
+            f"{label} is not installed. Run the combined FLASH performance-tuner installer.",
+            file=sys.stderr,
+        )
+        return 127
+    try:
+        result = subprocess.run([str(executable), *args], check=False)
+        return int(result.returncode)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"{label} could not start: {exc}", file=sys.stderr)
+        return 126
+
+
+def run_hardware_scheduler(arguments: list[str]) -> int:
+    return run_integrated_tool(
+        HARDWARE_SCHEDULER_BIN, arguments, "FLASH Hardware Scheduler"
+    )
+
+
+def run_linux_runtime(arguments: list[str]) -> int:
+    return run_integrated_tool(
+        LINUX_RUNTIME_BIN, arguments, "FLASH Linux Runtime"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="FLASH adaptive CPU, memory, turbo and hybrid Thread Director for Kali Linux."
@@ -2774,6 +2928,10 @@ def main() -> int:
     subparsers = parser.add_subparsers(dest="command")
     subparsers.add_parser("status", help="Read CPU, turbo, memory and topology telemetry")
     subparsers.add_parser("hardware", help="Show the read-only FLASH VAIN hardware inventory")
+    scheduler_parser = subparsers.add_parser("scheduler", help="Run the integrated FLASH hardware-aware scheduler")
+    scheduler_parser.add_argument("scheduler_args", nargs=argparse.REMAINDER)
+    runtime_parser = subparsers.add_parser("runtime", help="Run FLASH boot/session and service-host compatibility tools")
+    runtime_parser.add_argument("runtime_args", nargs=argparse.REMAINDER)
     subparsers.add_parser("apply", help="Apply supported performance policy")
     subparsers.add_parser("restore", help="Restore FLASH-owned runtime changes")
     subparsers.add_parser("takeover", help="Stop and mask competing CPU power managers; saves reversible prior states")
@@ -2802,6 +2960,10 @@ def main() -> int:
     if command == "hardware":
         print_status(collect_hardware_report())
         return 0
+    if command == "scheduler":
+        return run_hardware_scheduler(args.scheduler_args)
+    if command == "runtime":
+        return run_linux_runtime(args.runtime_args)
     if command == "restore":
         if os.geteuid() != 0:
             print("Run restore with sudo.", file=sys.stderr)

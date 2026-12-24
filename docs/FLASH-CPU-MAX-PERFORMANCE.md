@@ -6,7 +6,8 @@ FLASH now uses a **maximum-performance policy** for every CPUFreq policy it owns
 - If the driver does not expose it, use the strongest available non-`powersave` fallback (`schedutil`, then `ondemand`, then `conservative`).
 - Request EPP `performance` only. Do not select `balance_power`, `power`, or a balanced EPP.
 - The installer takes exclusive policy ownership by masking and stopping detected competing services (`tlp`, `power-profiles-daemon`, `auto-cpufreq`, `tuned`, `tuned-ppd`, `intel-lpmd`, `laptop-mode`, and `system76-power`). It records their prior enabled/active states and restores them on uninstall.
-- If a supported `intel_pstate/max_perf_pct` control exists, set it to `100`; if per-policy `scaling_max_freq` exists, raise it to the firmware-reported `cpuinfo_max_freq`. These are reversible software ceilings, not firmware power-limit overrides.
+- Set a supported `intel_pstate/max_perf_pct` control to `100`; raise each per-policy `scaling_max_freq` to the driver-reported `cpuinfo_max_freq`.
+- The installer's requested `FLASH_CPU_MAX_FREQUENCY_LOCK=1` mode also sets `intel_pstate/min_perf_pct=100` and each writable `scaling_min_freq=cpuinfo_max_freq`. This pins the software performance floor at the highest operating point exposed by the active driver, so ordinary idle/governor downclocking is prevented. All writes are recorded and restored only while their values remain FLASH-owned.
 - The kernel-managed hardware turbo/boost permission is enabled whenever exposed. On Intel systems where active HWP exposes `hwp_dynamic_boost`, FLASH also enables the kernel's short I/O-wakeup P-state floor boost and restores its previous value on stop. Physical thermal/current/firmware limits still throttle the CPU when necessary.
 - NUMA nodes, per-node online CPU lists, memory capacity and distance tables are discovered from sysfs. These are exported as `FLASH_NUMA_*` environment hints alongside CPU/core/cache/ISA data; FLASH does not force a global memory policy or bind every application to one NUMA node.
 - The service runs as the root systemd unit `flash-performance-tuner.service`, is enabled for boot, is independent of terminal/login sessions, reports to the journal, and is supervised by systemd's watchdog/restart policy.
@@ -27,11 +28,33 @@ It discovers only capabilities the running kernel exposes:
 
 The generated workload environment exports these facts as `FLASH_CPU_*` hints. OpenMP and MKL receive a fixed thread count, core placement, and spread binding (`OMP_DYNAMIC=FALSE`, `MKL_DYNAMIC=FALSE`). These are workload hints: an application must use a compatible compiler/runtime/library to benefit from AVX/AMX/SVE instructions. FLASH does not patch binaries, execute unsupported instructions, force reduced precision, or fabricate Tensor Cores, CUDA, NVLink, or GPU hardware.
 
+## Linux-native boot, session and service-host compatibility
+
+The combined installer also deploys a Linux-native compatibility runtime:
+
+- **flash-wininit** is a subordinate boot coordinator. It runs under systemd and checks that PID 1 remains the existing Linux init system. It does not replace /sbin/init, take PID 1, or start a competing init system.
+- **flash-csrss** maintains a read-only inventory of logind sessions (user, seat, TTY, session type and active/remote state). It is not a replacement for the Linux kernel console, terminal emulator, desktop compositor, or systemd-logind.
+- **flash-svchost** selects a memory-aware service-host layout for the two FLASH-owned system services. At or below **3.5 GiB (3,670,016 KiB)**, their systemd units share flash-hosts-shared.slice. Above that threshold, the CPU tuner and session runtime use separate systemd slices.
+- The split operates on **systemd cgroups and resource-accounting groups**. Linux daemons remain separate executable processes; FLASH does not combine unrelated daemons into one process, inject Windows processes into /proc, or manage services outside its explicit allowlist.
+
+The hardware-aware process scheduler is installed alongside the tuner. Use the integrated entry points:
+
+```bash
+flash-performance-tuner scheduler hardware
+flash-performance-tuner scheduler system status
+flash-performance-tuner scheduler idle
+flash-performance-tuner scheduler interrupts status
+flash-performance-tuner runtime wininit status
+flash-performance-tuner runtime csrss sessions
+flash-performance-tuner runtime svchost status
+```
+
+Equivalent convenience commands are flash-wininit status, flash-csrss sessions, and flash-svchost status. The DWM watcher is a per-user systemd service and only tunes the dwm window manager's own process threads. IRQ affinity remains an explicit administrator action and is restored by the combined uninstaller when still FLASH-owned.
 ## Thermal and firmware boundaries
 
 The performance request does **not** disable thermal protection. Linux thermal governors, CPU hardware throttling, firmware limits, and platform current/power limits remain authoritative. FLASH enables the existing kernel boost permission without bypassing those protections. `max_perf_pct=100` and `scaling_max_freq=cpuinfo_max_freq` remove software caps only; they do not increase the silicon frequency rating or sustained package power budget.
 
-The request is best-effort, not a physical guarantee that every core will run at its rated maximum clock. Actual frequency depends on CPU model, workload, firmware, cooling, battery state, and kernel driver.
+The frequency-floor lock is a best-effort request, not a physical guarantee that every core will remain at its advertised maximum clock. Firmware, thermal/current limits, VRM limits, package power limits and hardware protection may still throttle the CPU. Expect higher idle power, fan noise, heat and battery drain. Some drivers do not expose writable minimum-frequency controls; those policies are reported as unsupported rather than being modified through undocumented MSRs.
 
 ## Important driver and service-manager exceptions
 
@@ -64,7 +87,7 @@ The installer automatically runs the equivalent of:
 sudo flash-performance-tuner takeover
 ```
 
-FLASH masks/stops only the known CPU power-policy services listed above. It does not uninstall their packages, change BIOS settings, disable `thermald`, disable thermal cooling devices, change kernel thermal zones, write MSRs directly, or set minimum CPU frequency to maximum. The last choice is deliberate: a high requested performance policy and maximum allowed frequency ceiling do not require forcing every idle core to remain at peak frequency.
+FLASH masks/stops only the known CPU power-policy services listed above. It does not uninstall their packages, change BIOS settings, disable `thermald`, disable thermal cooling devices, change kernel thermal zones, write MSRs directly, or bypass CPU protections. By default the installer now requests a maximum-frequency floor lock; set `FLASH_CPU_MAX_FREQUENCY_LOCK=0` in `/etc/default/flash-performance-tuner` and restart the service to restore normal idle downclocking.
 
 To restore the previous power-manager service states without uninstalling FLASH:
 
@@ -72,7 +95,7 @@ To restore the previous power-manager service states without uninstalling FLASH:
 sudo flash-performance-tuner release-takeover
 ```
 
-The dedicated `flash-performance-tuner-uninstall.sh` remover also releases the saved takeover after FLASH restores its own CPU settings. The installer itself is install/update-only and has no `--uninstall` mode. The recovery record is stored in `/var/lib/flash-performance-tuner/manager-takeover.json`. If an administrator changes a service after FLASH masks it, release leaves that service alone rather than overwriting the newer decision.
+The dedicated `flash-performance-tuner-uninstall.sh` remover disables the session runtime and DWM watcher, restores FLASH-owned IRQ affinity, removes its generated service-host drop-ins/slices, restores CPU settings, and releases the saved power-manager takeover. Custom binaries and units are preserved. The installer itself is install/update-only and has no `--uninstall` mode. The recovery record is stored in `/var/lib/flash-performance-tuner/manager-takeover.json`. If an administrator changes a service after FLASH masks it, release leaves that service alone rather than overwriting the newer decision.
 
 ## Hardware identity and acceleration
 
