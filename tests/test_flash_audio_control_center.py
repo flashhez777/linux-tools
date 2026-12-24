@@ -372,8 +372,8 @@ class FlashAudioControlCenterTests(unittest.TestCase):
             "healthy": True, "real_sinks": [], "server_name": "PipeWire",
             "failed_units": ["pipewire-pulse.service"],
         }
-        with patch.object(MODULE, "probe_audio_stack", return_value=healthy_without_sink), \\
-             patch.object(MODULE, "recover_audio_stack") as recover, \\
+        with patch.object(MODULE, "probe_audio_stack", return_value=healthy_without_sink), \
+             patch.object(MODULE, "recover_audio_stack") as recover, \
              patch.object(MODULE.time, "sleep", side_effect=StopLoop):
             with self.assertRaises(StopLoop):
                 MODULE.watch_audio_recovery("pipewire", interval=20)
@@ -387,8 +387,8 @@ class FlashAudioControlCenterTests(unittest.TestCase):
             "healthy": False, "real_sinks": [], "server_name": "unavailable",
             "failed_units": ["pipewire.service"],
         }
-        with patch.object(MODULE, "probe_audio_stack", side_effect=[unhealthy, unhealthy, unhealthy]), \\
-             patch.object(MODULE, "recover_audio_stack", return_value=["pipewire.service"]) as recover, \\
+        with patch.object(MODULE, "probe_audio_stack", side_effect=[unhealthy, unhealthy, unhealthy]), \
+             patch.object(MODULE, "recover_audio_stack", return_value=["pipewire.service"]) as recover, \
              patch.object(MODULE.time, "sleep", side_effect=[None, None, StopLoop()]):
             with self.assertRaises(StopLoop):
                 MODULE.watch_audio_recovery("pipewire", interval=20)
@@ -397,7 +397,7 @@ class FlashAudioControlCenterTests(unittest.TestCase):
     def test_pulseaudio_autospawn_is_used_when_no_systemd_service_is_managed(self):
         completed = subprocess.CompletedProcess(["systemctl"], 0, "not-found", "")
         started = subprocess.CompletedProcess(["pulseaudio", "--start"], 0, "", "")
-        with patch.object(MODULE.shutil, "which", return_value="/usr/bin/pulseaudio"), \\
+        with patch.object(MODULE.shutil, "which", return_value="/usr/bin/pulseaudio"), \
              patch.object(MODULE.subprocess, "run", side_effect=[completed, completed, started]) as mocked:
             restarted = MODULE.recover_audio_stack("pulseaudio")
         self.assertEqual(restarted, ["pulseaudio --start"])
