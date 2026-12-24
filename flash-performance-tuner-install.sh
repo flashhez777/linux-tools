@@ -39,9 +39,32 @@ if [[ -f "$SERVICE" ]] &&
   fail "Existing CPU service unit is not recognized as FLASH-owned; refusing to replace it."
 fi
 
-if (( $# > 0 )); then
-  fail "This is the install/update command and accepts no options. Use the separate FLASH performance-tuner removal script when removing it."
-fi
+RESPECT_POWER_MANAGERS=0
+while (($#)); do
+  case "$1" in
+    --respect-power-managers)
+      RESPECT_POWER_MANAGERS=1
+      ;;
+    --help|-h)
+      cat <<'USAGE'
+FLASH Adaptive Performance Tuner installer
+
+  sudo bash flash-performance-tuner-install.sh
+  sudo bash flash-performance-tuner-install.sh --respect-power-managers
+
+--respect-power-managers installs/enables the boot service without stopping,
+masking or disabling TLP, power-profiles-daemon, auto-cpufreq, tuned, or other
+external CPU power managers. The runtime tuner continues telemetry, memory and
+worker recommendations, and applies CPUFreq only when no other manager owns it.
+USAGE
+      exit 0
+      ;;
+    *)
+      fail "Unknown option: $1"
+      ;;
+  esac
+  shift
+done
 
 if command -v curl >/dev/null 2>&1; then
   FETCH=(curl -fsSL --retry 3 --connect-timeout 15 --max-time 180)
@@ -131,11 +154,15 @@ if ! command -v pw-metadata >/dev/null 2>&1 || ! command -v pw-top >/dev/null 2>
   fi
 fi
 
-info "Taking exclusive CPU power-policy ownership..."
-if python3 "$APP_DIR/flash-performance-tuner.py" takeover; then
-  info "Competing CPU power managers are stopped and masked; FLASH will own the exposed CPUFreq policy."
+if (( RESPECT_POWER_MANAGERS )); then
+  info "Skipping takeover; external CPU power managers remain untouched. FLASH will defer CPUFreq/EPP writes while another manager is active."
 else
-  warn "Power-manager takeover was incomplete. Inspect the saved state with: sudo flash-performance-tuner status"
+  info "Taking exclusive CPU power-policy ownership..."
+  if python3 "$APP_DIR/flash-performance-tuner.py" takeover; then
+    info "Competing CPU power managers are stopped and masked; FLASH will own the exposed CPUFreq policy."
+  else
+    warn "Power-manager takeover was incomplete. Inspect the saved state with: sudo flash-performance-tuner status"
+  fi
 fi
 
 info "Enabling and starting the system service..."

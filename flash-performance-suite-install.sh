@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # FLASH // Unified Adaptive CPU, Swap, Intel Performance and ThinkPad Power Setup
+# FLASH_PERFORMANCE_SUITE_INSTALLER_V2
 # Run as the normal desktop user. The script requests sudo only when required.
 set -Eeuo pipefail
 
@@ -11,6 +12,31 @@ info(){ printf '[FLASH][SUITE][INFO] %s\n' "$*"; }
 warn(){ printf '[FLASH][SUITE][WARN] %s\n' "$*" >&2; }
 fail(){ printf '[FLASH][SUITE][ERROR] %s\n' "$*" >&2; exit 1; }
 
+
+RESPECT_POWER_MANAGERS=0
+SKIP_THINKPAD_BATTERY=0
+while (($#)); do
+  case "$1" in
+    --respect-power-managers) RESPECT_POWER_MANAGERS=1 ;;
+    --skip-thinkpad-battery) SKIP_THINKPAD_BATTERY=1 ;;
+    --help|-h)
+      cat <<'USAGE'
+FLASH Unified Performance Suite
+
+  bash flash-performance-suite-install.sh
+  bash flash-performance-suite-install.sh --respect-power-managers --skip-thinkpad-battery
+
+--respect-power-managers leaves TLP, power-profiles-daemon, auto-cpufreq,
+tuned and other existing CPU power managers enabled. FLASH defers CPUFreq/EPP
+writes while another manager owns that policy.
+--skip-thinkpad-battery skips the optional ThinkPad charge-threshold policy.
+USAGE
+      exit 0
+      ;;
+    *) fail "Unknown option: $1" ;;
+  esac
+  shift
+done
 [[ $EUID -ne 0 ]] || fail "Run as your normal desktop user, not with sudo. The installer will request sudo when needed."
 [[ -r /etc/os-release ]] || fail "Cannot identify this operating system."
 # shellcheck disable=SC1091
@@ -64,30 +90,47 @@ info "Requesting administrator authorization once..."
 sudo -v
 
 info "Installing the adaptive CPU governor, EPP, RAM/thread and swap controller..."
-sudo bash "$TMP/flash-performance-tuner-install.sh"
+if (( RESPECT_POWER_MANAGERS )); then
+  sudo bash "$TMP/flash-performance-tuner-install.sh" --respect-power-managers
+else
+  sudo bash "$TMP/flash-performance-tuner-install.sh"
+fi
 
-# Detect Intel display hardware by PCI vendor and display-controller class.
-INTEL_GPU=0
+# Detect any supported PCI display controller. The FLASH Graphics Control
+# Center is cross-vendor: Intel i915/Xe, AMD amdgpu and NVIDIA driver controls
+# are shown only when the active driver actually exposes them.
+DISPLAY_GPU=0
+GPU_VENDORS=()
 for vendor_path in /sys/bus/pci/devices/*/vendor; do
   [[ -r "$vendor_path" ]] || continue
-  [[ "$(cat "$vendor_path" 2>/dev/null || true)" == "0x8086" ]] || continue
+  vendor="$(cat "$vendor_path" 2>/dev/null || true)"
+  case "$vendor" in
+    0x8086) vendor_name="Intel" ;;
+    0x1002) vendor_name="AMD" ;;
+    0x10de) vendor_name="NVIDIA" ;;
+    *) continue ;;
+  esac
   device_dir="${vendor_path%/vendor}"
   class="$(cat "$device_dir/class" 2>/dev/null || true)"
   if [[ "$class" == 0x03* ]]; then
-    INTEL_GPU=1
-    break
+    DISPLAY_GPU=1
+    [[ " ${GPU_VENDORS[*]:-} " == *" $vendor_name "* ]] || GPU_VENDORS+=("$vendor_name")
   fi
 done
 
-if (( INTEL_GPU )); then
-  info "Intel display hardware detected. Installing FLASH Intel Control Center and its feature dependencies..."
-  # Run as the desktop user: the UI, launcher and config belong in that user's home.
-  # Its installer requests sudo itself for APT packages and the root-owned helper.
+if (( DISPLAY_GPU )); then
+  info "Supported display controller(s) detected: ${GPU_VENDORS[*]}. Installing FLASH Graphics Control Center..."
+  # Run as the desktop user: UI, launchers and profiles belong in that user's home.
+  # System dependencies and the fixed privileged helper request sudo as required.
   if ! bash "$TMP/flash-intel-color.sh" install; then
-    fail "Intel Control Center installation failed. The adaptive CPU/swap service is installed; inspect the Intel installer output and rerun this suite installer."
+    fail "Graphics Control Center installation failed. The adaptive CPU/RAM service is installed; inspect the graphics installer output and rerun this suite installer."
   fi
+  # The root restore unit applies saved, explicitly accepted Intel GT/backlight
+  # settings at boot. It does not invent an overclock or GPU power limit.
+  bash "$TMP/flash-intel-color.sh" autostart enable ||
+    warn "Graphics Control Center was installed, but its saved hardware restore could not be enabled."
 else
-  info "No Intel PCI display controller detected. Skipping the Intel-only control center; adaptive CPU/swap tuning remains enabled."
+  info "No supported Intel/AMD/NVIDIA PCI display controller detected. Skipping the graphics UI; CPU/RAM service remains enabled."
 fi
 
 # ThinkPad battery thresholds and TLP are installed only on supported ThinkPads.
@@ -100,7 +143,10 @@ if [[ "$DMI_PRODUCT" == *ThinkPad* ]] && [[ "$DMI_VENDOR" == *Lenovo* || "$DMI_V
   THINKPAD_STATUS="skipped (no supported battery charge controls)"
 fi
 
-if (( IS_THINKPAD )); then
+if (( IS_THINKPAD )) && (( SKIP_THINKPAD_BATTERY )); then
+  THINKPAD_STATUS="skipped by request"
+  info "ThinkPad battery policy skipped by request; existing charge thresholds and TLP state are untouched."
+elif (( IS_THINKPAD )); then
   info "ThinkPad hardware detected. Checking native battery charge-threshold support..."
   sudo modprobe thinkpad_acpi || true
   shopt -s nullglob
@@ -155,14 +201,17 @@ printf '============================================================\n'
 printf ' FLASH // UNIFIED PERFORMANCE SUITE\n'
 printf '============================================================\n'
 printf 'Adaptive CPU / EPP / RAM / swap : installed and enabled\n'
-printf 'Intel Control Center            : %s\n' "$([[ $INTEL_GPU -eq 1 ]] && printf 'installed' || printf 'skipped (no Intel display GPU)')"
+printf 'Graphics Control Center         : %s\n' "$([[ $DISPLAY_GPU -eq 1 ]] && printf 'installed (%s)' "${GPU_VENDORS[*]}" || printf 'skipped (no supported display GPU)')"
 printf 'ThinkPad TLP battery manager    : %s\n' "$THINKPAD_STATUS"
 printf '\n'
 printf 'Hardware report : sudo flash-performance-tuner status\n'
 printf 'Service status  : sudo systemctl status flash-performance-tuner\n'
 printf 'Live logs       : sudo journalctl -u flash-performance-tuner -f\n'
-if (( INTEL_GPU )); then
-  printf 'Intel UI        : launch FLASH Graphics Control Center from the application menu\n'
+if (( DISPLAY_GPU )); then
+  printf 'Graphics UI     : launch FLASH Graphics Control Center from the application menu\n'
+fi
+if (( RESPECT_POWER_MANAGERS )); then
+  printf 'Power managers  : existing TLP/PPD/auto-cpufreq/tuned services preserved\n'
 fi
 printf '\n'
 printf 'The CPU policy owner is selected safely: FLASH CPUFreq, TLP, or an active\n'

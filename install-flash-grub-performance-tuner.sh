@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# FLASH_GRUB_PERFORMANCE_INSTALLER_V2
+# FLASH_GRUB_PERFORMANCE_INSTALLER_V3
 
 set -Eeuo pipefail
 
 readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
 readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py"
+readonly SUITE_URL="$RAW_BASE/flash-performance-suite-install.sh"
 readonly SCRIPT_MARKER="FLASH_GRUB_PERFORMANCE_TUNER_V1"
+readonly SUITE_MARKER="FLASH_PERFORMANCE_SUITE_INSTALLER_V2"
 readonly INSTALL_PATH="/usr/local/sbin/flash-grub-performance-tuner"
 
 TMP_DIR=""
 APPLY_GRUB=1
+INSTALL_HARDWARE_SUITE=1
 TIMEOUT=2
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
@@ -18,23 +21,29 @@ fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 
 usage() {
     cat <<'USAGE'
-FLASH // GRUB Performance Tuner installer
+FLASH // GRUB + Hardware Performance Setup
 
-Fully automated install + safe GRUB configuration (default):
+Fully automated boot and hardware setup (default):
   curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash
 
 Options:
   --timeout SECONDS  GRUB menu wait, 1–10 seconds (default: 2).
-  --install-only     Install the CLI but do not modify GRUB.
+  --install-only     Install the CLI and hardware services without changing GRUB.
+  --grub-only        Configure GRUB only; skip the runtime CPU/RAM/GPU suite.
   --help             Show this help.
 
-The default mode installs the CLI, requests sudo authorization, creates the
-first-install checksum-verified GRUB backup, applies the profile, validates
-the configuration, and runs update-grub. It does NOT reboot automatically.
+The default mode:
+  1. Validates and installs the FLASH GRUB tuner.
+  2. Backs up /etc/default/grub and applies the visible two-second menu.
+  3. Installs the adaptive CPU/RAM/swap service for automatic boot startup.
+  4. Detects Intel, AMD and NVIDIA display controllers and installs the
+     cross-vendor FLASH Graphics Control Center when supported.
+  5. Preserves existing CPU power managers; no TLP/PPD/tuned takeover.
+  6. Skips optional ThinkPad charge-threshold changes.
 
-After installation:
-  flash-grub-performance-tuner --status
-  sudo flash-grub-performance-tuner --rollback
+It never unlocks BIOS/UEFI locks, forces undocumented clocks, allocates fake
+VRAM, disables thermal protections or security mitigations, or reboots.
+Use --grub-only to limit the installation to GRUB.
 USAGE
 }
 
@@ -53,6 +62,9 @@ while (($#)); do
             ;;
         --install-only)
             APPLY_GRUB=0
+            ;;
+        --grub-only)
+            INSTALL_HARDWARE_SUITE=0
             ;;
         --timeout)
             (($# >= 2)) || fail "--timeout requires a value from 1 to 10."
@@ -82,7 +94,7 @@ command -v python3 >/dev/null 2>&1 || fail "Python 3 is required."
 command -v sudo >/dev/null 2>&1 || fail "sudo is required to install into /usr/local/sbin."
 
 TMP_DIR="$(mktemp -d /tmp/flash-grub-tuner.XXXXXX)"
-log "Downloading the FLASH GRUB Performance Tuner..."
+log "Downloading and validating the FLASH GRUB Performance Tuner..."
 curl --fail --location --silent --show-error \
     --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 \
     --proto '=https' --tlsv1.2 \
@@ -98,11 +110,27 @@ python3 -m py_compile "$TMP_DIR/flash-grub-performance-tuner.py" ||
 python3 "$TMP_DIR/flash-grub-performance-tuner.py" --help >/dev/null ||
     fail "Downloaded tuner command-line validation failed."
 
+if (( INSTALL_HARDWARE_SUITE )); then
+    log "Downloading and validating the unified hardware performance suite..."
+    curl --fail --location --silent --show-error \
+        --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 \
+        --proto '=https' --tlsv1.2 \
+        -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+        "$SUITE_URL" --output "$TMP_DIR/flash-performance-suite-install.sh" ||
+        fail "Could not download the hardware performance suite."
+    [[ -s "$TMP_DIR/flash-performance-suite-install.sh" ]] ||
+        fail "Downloaded hardware suite is empty."
+    grep -Fq "$SUITE_MARKER" "$TMP_DIR/flash-performance-suite-install.sh" ||
+        fail "Downloaded hardware suite failed its identity check."
+    bash -n "$TMP_DIR/flash-performance-suite-install.sh" ||
+        fail "Hardware suite failed Bash syntax validation."
+fi
+
 sudo -v || fail "Administrator authorization was not granted."
 if sudo test -e "$INSTALL_PATH" || sudo test -L "$INSTALL_PATH"; then
     sudo test -f "$INSTALL_PATH" && ! sudo test -L "$INSTALL_PATH" ||
         fail "The installation path exists but is not a regular file; preserving it."
-    sudo grep -Fq "FLASH_GRUB_PERFORMANCE_TUNER_V1" "$INSTALL_PATH" ||
+    sudo grep -Fq "$SCRIPT_MARKER" "$INSTALL_PATH" ||
         fail "An unrecognized file already exists at $INSTALL_PATH; preserving it."
 fi
 sudo test ! -e "$INSTALL_PATH.new" && ! sudo test -L "$INSTALL_PATH.new" ||
@@ -117,18 +145,39 @@ sudo mv -f -- "$INSTALL_PATH.new" "$INSTALL_PATH" ||
 log "Installed: $INSTALL_PATH"
 
 if (( APPLY_GRUB )); then
-    log "Automatically applying the safe GRUB menu profile (timeout: ${TIMEOUT}s)..."
+    log "Applying the safe GRUB menu profile (timeout: $TIMEOUT seconds)..."
     if ! sudo "$INSTALL_PATH" --apply --timeout "$TIMEOUT"; then
         fail "The CLI was installed, but automatic GRUB configuration did not complete. Inspect the error, then retry with: sudo $INSTALL_PATH --apply --timeout $TIMEOUT"
     fi
-    log "Automatic GRUB configuration completed successfully."
-    sudo "$INSTALL_PATH" --status ||
-        warn "GRUB was configured, but the final status report could not be completed."
-    log "Reboot when convenient to use the updated boot menu. No reboot was initiated."
+    log "GRUB menu configuration completed."
 else
     log "Install-only mode selected. GRUB was not modified."
-    printf 'To apply later: sudo %s --apply --timeout %s\n' "$INSTALL_PATH" "$TIMEOUT"
 fi
 
-printf '\nRollback command:\n'
+if (( INSTALL_HARDWARE_SUITE )); then
+    log "Installing adaptive CPU/RAM/swap tuning and the supported graphics control center..."
+    log "Existing CPU power managers are preserved; ThinkPad charge thresholds are not modified."
+    if ! bash "$TMP_DIR/flash-performance-suite-install.sh" \
+        --respect-power-managers --skip-thinkpad-battery; then
+        fail "The GRUB tuner is installed and the menu step (when selected) completed, but the hardware suite did not finish. Inspect the suite error and rerun this installer."
+    fi
+    log "Hardware performance services and available graphics controls are installed."
+else
+    log "GRUB-only mode selected. Runtime CPU/RAM/GPU services were not changed."
+fi
+
+sudo "$INSTALL_PATH" --status ||
+    warn "The tuner is installed, but the final GRUB status report could not be completed."
+if (( INSTALL_HARDWARE_SUITE )); then
+    sudo "$INSTALL_PATH" --hardware ||
+        warn "Hardware setup completed, but the read-only hardware report could not be completed."
+fi
+
+log "Reboot when convenient. GRUB changes and systemd services are prepared; no reboot was initiated."
+printf '\nUseful commands:\n'
+printf '  sudo flash-grub-performance-tuner --hardware\n'
+printf '  sudo flash-performance-tuner status\n'
+printf '  sudo systemctl status flash-performance-tuner\n'
+printf '  sudo journalctl -u flash-performance-tuner -f\n'
+printf '\nRollback GRUB configuration:\n'
 printf '  sudo %s --rollback\n' "$INSTALL_PATH"

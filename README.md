@@ -105,6 +105,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>systemd/user/flash-hardware-scheduler-dwm.service</code> | Optional per-user DWM interactive CPU-affinity watcher | Available |
 | <code>docs/FLASH-HARDWARE-SCHEDULER.md</code> / <code>tests/test_flash_hardware_scheduler.py</code> | Scheduler architecture, Linux idle/interrupt semantics, and regression coverage | Available |
 | <code>flash-grub-performance-tuner.py</code> | Reversible GRUB menu profile with two-second default timeout, visible recovery menu, syntax validation, backup checksum and rollback | Available |
+| <code>flash-grub-performance-tuner.py --hardware</code> | Read-only CPUFreq, turbo, BIOS/UEFI, RAM/swap, THP/zswap, GPU driver, VRAM and GTT capability inventory | Available |
 | <code>flash-qos-scheduler.py</code> | Offline autonomous network QoS policy engine using CAKE/fq_codel, throughput, queue backlog and latency telemetry | Available |
 | <code>install-flash-qos-scheduler.sh</code> | Validated installer for the privileged systemd network QoS service | Available |
 | <code>flash-qos-scheduler-uninstall.sh</code> | Ownership-checked service removal and qdisc restore | Available |
@@ -643,9 +644,9 @@ The theme restore does not remove the independently installed performance servic
 - A pitch-black theme reduces pixel power only on emissive displays such as OLED. Kali laptops and desktops with IPS/LCD panels still display black as backlit pixels.
 - Restart affected applications or log out and back in where a desktop does not reload its theme immediately.
 
-## // GRUB boot profile — FLASH GRUB Performance Tuner
+## // GRUB + hardware performance boot profile
 
-The FLASH GRUB Performance Tuner shortens the boot-menu wait without disabling the menu or removing recovery entries. Its default profile sets <code>GRUB_TIMEOUT_STYLE="menu"</code> and <code>GRUB_TIMEOUT=2</code>; an optional <code>--timeout</code> value may be set from 1 to 10 seconds.
+The FLASH boot-performance installer configures the visible GRUB menu and installs the existing adaptive runtime hardware services. GRUB is responsible for the menu; systemd services handle supported CPU/RAM policy after Linux starts.
 
 Run one command from Kali as your normal user (do not prefix it with <code>sudo</code>):
 
@@ -653,32 +654,49 @@ Run one command from Kali as your normal user (do not prefix it with <code>sudo<
 curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash
 ```
 
-By default, the installer performs the complete setup automatically: it validates the download, installs the CLI, requests administrator authorization once, creates the checksum-verified first-run backup, applies the two-second profile, validates the configuration, and runs <code>update-grub</code>. It does not reboot the computer.
+By default, the installer:
+
+1. Validates and installs the FLASH GRUB tuner, saves the original <code>/etc/default/grub</code>, sets a visible two-second menu, and runs <code>update-grub</code>.
+2. Installs and enables the FLASH Adaptive Performance Tuner system service for boot-time CPUFreq/EPP policy where FLASH owns that interface, hardware turbo permission where the kernel exposes it, memory-aware worker hints, GPU-memory telemetry and adaptive live swap policy.
+3. Detects Intel, AMD and NVIDIA PCI display controllers. When supported display hardware is present, it installs the cross-vendor FLASH Graphics Control Center and enables its saved-profile restore service.
+4. Preserves active TLP, Power Profiles Daemon, auto-cpufreq and tuned policies rather than stopping or masking them. FLASH defers CPUFreq/EPP writes when another manager owns that policy.
+5. Skips the optional ThinkPad battery charge-threshold policy so this installation does not silently change battery charging limits.
+
+The graphics control center exposes only controls advertised by the active driver: Intel i915/Xe GT frequency requests when the kernel exports safe writable bounds, AMDGPU DPM/power-cap interfaces when available, and NVIDIA PowerMizer/power-limit controls when the NVIDIA driver exposes them. NVIDIA PowerMizer is session-scoped; not every vendor setting can be made persistent across a reboot. Saved Intel GT/backlight profiles can be restored by the installed root-owned service after the user explicitly saves and accepts them.
+
+Check the live report and service:
+
+```bash
+sudo flash-grub-performance-tuner --hardware
+sudo flash-performance-tuner status
+sudo systemctl status flash-performance-tuner
+sudo journalctl -u flash-performance-tuner -f
+```
+
+The hardware report includes CPU model, CPUFreq driver/governor/EPP, kernel-exposed turbo permission, BIOS vendor/version, RAM and swap, Transparent Huge Pages and zswap state, GPU vendor/driver, and driver-reported dedicated VRAM or shared GTT. Serial numbers and system UUIDs are not queried.
 
 Optional installer arguments:
 
 ```bash
-# Use a three-second menu wait instead of the default two seconds
-curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash -s -- --timeout 3
+# Keep the default two-second GRUB timeout but skip all runtime hardware services
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash -s -- --grub-only
 
-# Install the CLI without changing GRUB
+# Install all services and hardware controls without changing /etc/default/grub
 curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash -s -- --install-only
+
+# Use a three-second GRUB menu wait
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash -s -- --timeout 3
 ```
 
-Check the result or preview a later change:
-
-```bash
-flash-grub-performance-tuner --status
-flash-grub-performance-tuner --dry-run
-```
-
-Restore the exact first-install <code>/etc/default/grub</code> snapshot:
+Rollback the original GRUB file:
 
 ```bash
 sudo flash-grub-performance-tuner --rollback
 ```
 
-The tuner validates the defaults file as shell syntax, takes a root-only checksum-verified backup, writes atomically, runs <code>update-grub</code>, and restores the original file if regeneration fails. Repeated apply operations preserve the first backup. It does not change <code>GRUB_CMDLINE_LINUX*</code>, CPU governors, CPU frequency limits, thermal controls, mitigations, watchdogs, IOMMU policy, or initramfs contents, and it never reboots automatically. This is a boot-menu delay optimization, not a claim of higher in-session CPU/GPU throughput.
+**Firmware limitation:** GRUB cannot unlock BIOS/UEFI setup menus, bypass firmware passwords, unlock CPU multipliers, change voltage, enable XMP/EXPO, or remove OEM power/thermal limits. Those are controlled by platform firmware and silicon. FLASH does not try to bypass them, manufacture VRAM, write undocumented MSRs/MMIO, or disable thermal protections, watchdogs, or security mitigations. The runtime tuner can only request controls the installed kernel and hardware driver actually expose.
+
+The installer does not reboot automatically. Reboot manually when convenient to use the new GRUB menu and start the enabled system services.
 
 ## // ThinkPad battery & power management
 

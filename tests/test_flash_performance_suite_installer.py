@@ -43,11 +43,13 @@ class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
         self.assertIn("python3 -m py_compile", self.source)
         self.assertIn("FLASH_THINKPAD_BATTERY_MANAGER_V1", self.source)
 
-    def test_intel_control_center_is_hardware_gated_and_runs_as_user(self):
-        self.assertIn('== "0x8086"', self.source)
+    def test_graphics_control_center_is_gated_to_supported_vendor_display_devices(self):
+        for vendor in ("0x8086", "0x1002", "0x10de"):
+            self.assertIn(vendor, self.source)
         self.assertIn('[[ "$class" == 0x03* ]]', self.source)
         self.assertIn('bash "$TMP/flash-intel-color.sh" install', self.source)
         self.assertNotIn('sudo bash "$TMP/flash-intel-color.sh" install', self.source)
+        self.assertIn('bash "$TMP/flash-intel-color.sh" autostart enable', self.source)
 
     def test_thinkpad_tlp_is_gated_by_model_battery_support_and_conflicts(self):
         self.assertIn("*ThinkPad*", self.source)
@@ -72,6 +74,24 @@ class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
             "systemctl disable --now intel-lpmd.service",
         ):
             self.assertNotIn(command, self.source)
+
+    def test_supports_respect_power_managers_mode_without_forcing_takeover(self):
+        self.assertIn("--respect-power-managers", self.source)
+        self.assertIn('if (( RESPECT_POWER_MANAGERS )); then', self.source)
+        self.assertIn('--respect-power-managers', self.source)
+        self.assertIn("--respect-power-managers", self.source)
+        self.assertIn('sudo bash "$TMP/flash-performance-tuner-install.sh" --respect-power-managers', self.source)
+
+    def test_can_skip_optional_thinkpad_charge_threshold_changes(self):
+        self.assertIn("--skip-thinkpad-battery", self.source)
+        self.assertIn("SKIP_THINKPAD_BATTERY=1", self.source)
+        self.assertIn("ThinkPad battery policy skipped by request", self.source)
+
+    def test_control_center_is_enabled_for_supported_intel_amd_and_nvidia_display_devices(self):
+        for vendor in ('0x8086', '0x1002', '0x10de'):
+            self.assertIn(vendor, self.source)
+        self.assertIn('DISPLAY_GPU=1', self.source)
+        self.assertIn('bash "$TMP/flash-intel-color.sh" install', self.source)
 
     def test_adaptive_service_is_installed_and_verified(self):
         self.assertIn('sudo bash "$TMP/flash-performance-tuner-install.sh"', self.source)

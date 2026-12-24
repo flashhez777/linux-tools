@@ -43,9 +43,12 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertNotIn("systemctl --user disable pulseaudio", self.source)
         self.assertNotIn("systemctl --user disable pipewire", self.source)
 
-    def test_installer_is_install_only_and_no_longer_accepts_uninstall_flag(self):
+    def test_installer_is_install_only_and_accepts_only_the_safe_manager_option(self):
         self.assertNotIn("--uninstall", self.source)
-        self.assertIn("if (( $# > 0 )); then", self.source)
+        self.assertIn("while (($#)); do", self.source)
+        self.assertIn("--respect-power-managers", self.source)
+        self.assertIn('*)', self.source)
+        self.assertIn('fail "Unknown option: $1"', self.source)
         self.assertIn("flash-performance-tuner-uninstall.sh", self.source)
 
     def test_dedicated_uninstaller_removes_only_marked_optional_services(self):
@@ -73,6 +76,14 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn("WatchdogSec=60", self.unit)
         self.assertIn("-/proc/irq", self.unit)
 
+
+    def test_respect_power_managers_option_skips_takeover(self):
+        self.assertIn("--respect-power-managers", self.source)
+        self.assertIn("RESPECT_POWER_MANAGERS=1", self.source)
+        self.assertIn("Skipping takeover; external CPU power managers remain untouched", self.source)
+
+    def test_unknown_installer_options_are_rejected(self):
+        self.assertIn("Unknown option", self.source)
 
     def test_installer_takes_exclusive_power_policy_ownership(self):
         takeover = 'python3 "$APP_DIR/flash-performance-tuner.py" takeover'
