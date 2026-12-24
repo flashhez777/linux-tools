@@ -140,10 +140,13 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             self.assertFalse(report["eligible"])
             self.assertTrue(any("no nvidia" in item.lower() for item in report["blockers"]))
 
-    def test_module_alias_validation_matches_exact_nvidia_pci_device_id(self):
-        aliases = ["pci:v000010DEd00002684sv*sd*bc03sc00i00*"]
-        self.assertTrue(manager._module_alias_matches_device(aliases, "0x2684"))
-        self.assertFalse(manager._module_alias_matches_device(aliases, "0x1234"))
+    def test_module_alias_validation_matches_device_id_and_actual_pci_class(self):
+        vga_alias = "pci:v000010DEd00002684sv*sd*bc03sc00i00*"
+        three_d_alias = "pci:v000010DEd00002684sv*sd*bc03sc02i00*"
+        self.assertTrue(manager._module_alias_matches_device([vga_alias], "0x2684", "0x030000"))
+        self.assertTrue(manager._module_alias_matches_device([three_d_alias], "0x2684", "0x030200"))
+        self.assertFalse(manager._module_alias_matches_device([vga_alias], "0x1234", "0x030000"))
+        self.assertFalse(manager._module_alias_matches_device([vga_alias], "0x2684", "0x030200"))
 
 
 class NvdriverSourceContractTests(unittest.TestCase):
@@ -203,6 +206,14 @@ class SafeStagingTests(unittest.TestCase):
         self.assertEqual(set(choices), {"status", "init", "check", "build", "stage", "install"})
         self.assertIn("--dry-run", choices["install"].format_help())
         self.assertIn("--source-dir", choices["install"].format_help())
+
+class KaliInstallerScriptTests(unittest.TestCase):
+    def test_shell_variables_are_expanded_not_escaped_as_literals(self):
+        installer = (ROOT / "install-flash-nvdriver-kali.sh").read_text(encoding="utf-8")
+        self.assertNotIn("\\${", installer)
+        self.assertIn('"${PACKAGES[@]}"', installer)
+        self.assertIn('if [[ ${EUID:-$(id -u)} -ne 0 ]]; then', installer)
+        self.assertIn('"${FLASH_NVD_REPO_DIR:-/opt/flash/linux-tools-nvdriver}"', installer)
 
 
 if __name__ == "__main__":

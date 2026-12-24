@@ -5,7 +5,7 @@ set -Eeuo pipefail
 log() { printf '[FLASH][NVDRIVER-INSTALL] %s\n' "$*"; }
 die() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 
-if [[ \${EUID:-$(id -u)} -ne 0 ]]; then
+if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
   die "Run as root: curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-nvdriver-kali.sh | sudo bash"
 fi
 command -v apt-get >/dev/null 2>&1 || die "Kali/Debian APT is required."
@@ -40,7 +40,7 @@ PACKAGES=(
 log "Installing Kali/Debian build and kernel-management prerequisites."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends "\${PACKAGES[@]}"
+apt-get install -y --no-install-recommends "${PACKAGES[@]}"
 
 if [[ ! -e "$HEADER_DIR" ]]; then
   log "Installing headers matching the running kernel: $KERNEL"
@@ -56,8 +56,8 @@ if [[ ! -e "$HEADER_DIR" ]]; then
 fi
 [[ -e "$HEADER_DIR" ]] || die "Matching headers for running kernel $KERNEL are still missing. Reboot into a kernel with installed headers, then rerun."
 
-CARGO_HOME="\${CARGO_HOME:-/root/.cargo}"
-RUSTUP_HOME="\${RUSTUP_HOME:-/root/.rustup}"
+CARGO_HOME="${CARGO_HOME:-/root/.cargo}"
+RUSTUP_HOME="${RUSTUP_HOME:-/root/.rustup}"
 export CARGO_HOME RUSTUP_HOME
 export PATH="$CARGO_HOME/bin:$PATH"
 
@@ -79,9 +79,9 @@ esac
 log "Installing the pinned upstream Rust 1.100.0 toolchain and $RUST_TARGET target."
 rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy --target "$RUST_TARGET"
 
-REPO_DIR="\${FLASH_NVD_REPO_DIR:-/opt/flash/linux-tools-nvdriver}"
-if [[ -f "\${BASH_SOURCE[0]:-}" && -f "$(dirname -- "\${BASH_SOURCE[0]}")/flash_nvdriver_manager.py" ]]; then
-  REPO_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd -P)"
+REPO_DIR="${FLASH_NVD_REPO_DIR:-/opt/flash/linux-tools-nvdriver}"
+if [[ -f "${BASH_SOURCE[0]:-}" && -f "$(dirname -- "${BASH_SOURCE[0]}")/flash_nvdriver_manager.py" ]]; then
+  REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 elif [[ -d "$REPO_DIR/.git" && -f "$REPO_DIR/flash_nvdriver_manager.py" ]]; then
   log "Using existing FLASH installer checkout at $REPO_DIR"
 else
