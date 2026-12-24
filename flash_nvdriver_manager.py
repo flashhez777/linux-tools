@@ -123,11 +123,13 @@ def validate_stage_directory(stage_dir: Path | str) -> Path:
     if stage == Path("/"):
         raise ValueError("Refusing to stage kernel modules at filesystem root.")
     forbidden_roots = (
-        Path("/lib/modules"),
+        Path("/lib"),
         Path("/usr/lib/modules"),
+        Path("/usr/local/lib/modules"),
         Path("/boot"),
         Path("/etc"),
         Path("/usr/lib"),
+        Path("/usr/local/lib"),
     )
     for forbidden in forbidden_roots:
         try:
