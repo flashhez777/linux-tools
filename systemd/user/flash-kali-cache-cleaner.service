@@ -1,11 +1,11 @@
 [Unit]
-Description=FLASH Kali Cache Cleaner (user caches only)
+Description=FLASH Cache Cleaner (Storage Sense low-space mode)
 Documentation=https://github.com/flashhez777/linux-tools
 After=default.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --user-only --yes --quick
+ExecStart=/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --user-only --yes --quick
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=yes
