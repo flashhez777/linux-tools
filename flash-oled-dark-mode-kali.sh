@@ -51,7 +51,7 @@ Usage:
   flash-oled-dark-mode-kali.sh performance [enable|status|restore]
 
 Theme profile:
-  A Windows 10 light palette with neutral surfaces, classic blue focus, square controls,
+  A Windows 10 light palette with neutral surfaces, classic blue focus, square-corner controls,
   Explorer navigation and a locally generated 4K wallpaper. GTK 2, GTK 3 and GTK 4 applications
   plus Qt apps receive supported light surfaces. On Xfce, the installer creates the Windows 10 taskbar
   and Start menu as a bottom panel with pinned File Explorer, Task Manager and Terminal launchers,
