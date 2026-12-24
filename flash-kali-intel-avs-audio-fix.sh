@@ -62,12 +62,12 @@ fetch_file() {
         "$url" --output "$destination"
 }
 
-if [[ "\${1:-}" == "--help" || "\${1:-}" == "-h" ]]; then
+if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
     usage
     exit 0
 fi
 
-MODE="\${1:---apply}"
+MODE="${1:---apply}"
 [[ "$#" -le 1 ]] || fail "Unexpected arguments: $*"
 case "$MODE" in
     --diagnose|--apply|--rollback) ;;
@@ -80,7 +80,7 @@ if [[ "$MODE" == "--diagnose" ]]; then
     if [[ -r /etc/os-release ]]; then
         # shellcheck disable=SC1091
         . /etc/os-release
-        printf 'OS: %s\n' "\${PRETTY_NAME:-unknown}"
+        printf 'OS: %s\n' "${PRETTY_NAME:-unknown}"
     fi
     printf 'Kernel: %s\n' "$(uname -r)"
     printf '\n========== PCI AUDIO ==========\n'
@@ -106,14 +106,14 @@ if [[ "$MODE" == "--diagnose" ]]; then
         dmesg 2>&1 | grep -Ei 'snd_soc_avs|avs_pci_probe|snd_intel_dsp|snd_hda|firmware.*(audio|intel)|audio.*firmware' | tail -80 || true
     fi
     printf '\n========== INSTALLED INTEL SOUND FIRMWARE ==========\n'
-    dpkg-query -W -f='\${db:Status-Status} \${Package} \${Version}\n' firmware-intel-sound alsa-utils alsa-ucm-conf 2>/dev/null || true
+    dpkg-query -W -f='${db:Status-Status} ${Package} ${Version}\n' firmware-intel-sound alsa-utils alsa-ucm-conf 2>/dev/null || true
     exit 0
 fi
 
 if [[ "$MODE" == "--apply" || "$MODE" == "--rollback" ]]; then
     [[ "$EUID" -ne 0 ]] || fail "Run this command as your normal desktop user, not sudo."
     command -v sudo >/dev/null 2>&1 || fail "sudo is required for system packages and boot configuration."
-    TEMP_DIR="$(mktemp -d "\${TMPDIR:-/tmp}/flash-intel-avs-audio.XXXXXX")"
+    TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-intel-avs-audio.XXXXXX")"
     cleanup() { rm -rf -- "$TEMP_DIR"; }
     trap cleanup EXIT
 
@@ -128,7 +128,7 @@ if [[ "$MODE" == "--apply" || "$MODE" == "--rollback" ]]; then
     sudo -v
     ROOT_MODE="--root-apply"
     [[ "$MODE" == "--rollback" ]] && ROOT_MODE="--root-rollback"
-    sudo env FLASH_AVS_AUDIO_USER="\${USER:-}" bash "$DOWNLOADED_SCRIPT" "$ROOT_MODE"
+    sudo env FLASH_AVS_AUDIO_USER="${USER:-}" bash "$DOWNLOADED_SCRIPT" "$ROOT_MODE"
     exit $?
 fi
 
@@ -137,12 +137,12 @@ fi
 [[ -r /etc/os-release ]] || fail "Cannot identify the operating system."
 # shellcheck disable=SC1091
 . /etc/os-release
-case "\${ID:-}" in
+case "${ID:-}" in
     kali|debian|ubuntu) ;;
     *)
-        case " \${ID_LIKE:-} " in
+        case " ${ID_LIKE:-} " in
             *" debian "*) ;;
-            *) fail "This fix supports Kali and Debian-family systems. Detected: \${PRETTY_NAME:-unknown}." ;;
+            *) fail "This fix supports Kali and Debian-family systems. Detected: ${PRETTY_NAME:-unknown}." ;;
         esac
         ;;
 esac
@@ -190,15 +190,15 @@ for device in /sys/bus/pci/devices/*; do
     device_id="$(<"$device/device")"
     [[ "$vendor" == "0x8086" ]] || continue
     [[ "$class" == 0x0401* || "$class" == 0x0403* ]] || continue
-    INTEL_AUDIO_DEVICES+=("\${device##*/} [8086:\${device_id#0x}] class=$class")
+    INTEL_AUDIO_DEVICES+=("${device##*/} [8086:${device_id#0x}] class=$class")
 done
 
-if (( \${#INTEL_AUDIO_DEVICES[@]} == 0 )); then
+if (( ${#INTEL_AUDIO_DEVICES[@]} == 0 )); then
     fail "No Intel PCI audio controller was detected in sysfs. No boot changes were made; run --diagnose and inspect lspci."
 fi
 
 log "Detected Intel PCI audio controller(s):"
-printf '  %s\n' "\${INTEL_AUDIO_DEVICES[@]}"
+printf '  %s\n' "${INTEL_AUDIO_DEVICES[@]}"
 log "The uploaded diagnostic includes the snd_soc_avs / avs_pci_probe path."
 warn "The legacy-HDA fallback may restore speakers/headphones but can disable digital microphones and DSP-dependent features."
 
@@ -229,10 +229,10 @@ for package in alsa-utils alsa-ucm-conf; do
     package_available "$package" || fail "Required package '$package' is unavailable from configured repositories."
 done
 
-log "Installing required ALSA packages and available Intel sound firmware: \${PACKAGES[*]}"
+log "Installing required ALSA packages and available Intel sound firmware: ${PACKAGES[*]}"
 if ! DEBIAN_FRONTEND=noninteractive apt-get \
     -o "DPkg::Lock::Timeout=$APT_DPKG_LOCK_TIMEOUT_SECONDS" \
-    install -y --no-install-recommends "\${PACKAGES[@]}"; then
+    install -y --no-install-recommends "${PACKAGES[@]}"; then
     fail "APT package installation failed. No driver override has been applied."
 fi
 
@@ -265,7 +265,7 @@ if ! grep -Fq "$KERNEL_PARAM" "$GRUB_FILE"; then
     cat >> "$GRUB_FILE" <<'GRUB'
 
 # FLASH Intel AVS audio recovery (remove with flash-kali-intel-avs-audio-fix.sh --rollback).
-GRUB_CMDLINE_LINUX_DEFAULT="\${GRUB_CMDLINE_LINUX_DEFAULT} snd_intel_dspcfg.dsp_driver=1"
+GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT} snd_intel_dspcfg.dsp_driver=1"
 GRUB
 fi
 
