@@ -125,9 +125,10 @@ class FlashVainViewerInstallPolicyTests(unittest.TestCase):
     def test_installer_autoloads_only_the_standard_msr_module_on_x86(self):
         source = self.INSTALLER.read_text(encoding="utf-8")
         self.assertIn("/etc/modules-load.d/flash-vain-viewer.conf", source)
-        self.assertIn("modprobe msr", source)
+        self.assertIn("BOOT_MODULES+=(msr)", source)
+        self.assertIn("for module in ee1004 spd5118 at24 eeprom; do", source)
+        self.assertIn('modprobe -n -q "$module"', source)
         self.assertRegex(source, r"uname -m")
-        self.assertIn("printf '%s\\n' 'msr' > \"$MODULES_LOAD_FILE\"", source)
         self.assertIn('if [[ "$ARCH" == "x86_64" || "$ARCH" =~ ^i[3-6]86$ ]]; then', source)
 
     def test_installer_includes_read_only_network_inspection_dependency(self):
@@ -228,7 +229,8 @@ class FlashVainViewerAutomaticHardwareProbeTests(unittest.TestCase):
         source = (ROOT / "flash_vain_viewer_root.py").read_text(encoding="utf-8")
         self.assertIn("/sys/bus/i2c/devices", source)
         self.assertIn("/sys/bus/nvmem/devices", source)
-        self.assertIn("read_bytes", source)
+        self.assertIn('path.open("rb")', source)
+        self.assertIn("handle.read(4096)", source)
         self.assertIn("decode-dimms", source)
         self.assertNotIn("i2cset", source.lower())
         self.assertNotIn("i2cdump", source.lower())
