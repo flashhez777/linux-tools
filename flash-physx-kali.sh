@@ -27,11 +27,12 @@ fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 
 usage() {
 cat <<'USAGE'
-FLASH // NVIDIA PhysX SDK for Kali Linux
+FLASH // PhysX SDK for Kali Linux
 
 Builds and installs NVIDIA PhysX SDK 5.13.0 for the current Linux user.
-The CPU SDK is always built. GPU support is enabled only when the system
-has a compatible NVIDIA GPU, an adequate NVIDIA driver, and CUDA Toolkit 12.8+.
+The CPU SDK works with NVIDIA, AMD and Intel systems, including systems
+that use only integrated graphics. PhysX GPU simulation is NVIDIA CUDA-only
+and is enabled only when its driver, toolkit and GPU requirements are met.
 
 Usage:
   flash-physx-kali.sh [--gpu auto|on|off]
@@ -60,11 +61,13 @@ Install from GitHub as your normal desktop user (not with sudo):
   bash "$tmp"
   result=$?; rm -f -- "$tmp"; exit "$result"
 
-GPU requirements from NVIDIA's Linux documentation:
-  - x86_64 Linux
-  - NVIDIA Volta / compute capability 7.0 or newer
-  - CUDA Toolkit 12.8 or newer (nvcc)
-  - NVIDIA display driver supporting CUDA 12.8
+GPU backend limitation and requirements:
+  - CPU PhysX supports all detected graphics vendors (NVIDIA, AMD, Intel)
+    and systems with integrated GPUs or no GPU.
+  - The upstream PhysX GPU solver is CUDA-only; it is not a generic Vulkan
+    compute backend and does not run on AMD or Intel GPUs.
+  - Optional NVIDIA GPU simulation requires x86_64, compute capability 7.0+
+    (Volta or newer), CUDA Toolkit 12.8+, and a compatible NVIDIA driver.
 
 This installer does not install or replace NVIDIA display drivers, alter
 kernel modules, overclock hardware, change boot settings, or reboot.
@@ -149,6 +152,38 @@ detect_gpu_support() {
     return 0
 }
 
+detect_all_gpus() {
+    local device vendor_id class bdf driver vendor_name model count=0
+    printf '\nDetected display devices (PCI class 0x03; includes iGPU and dGPU):\n'
+    for device in /sys/bus/pci/devices/*; do
+        [[ -r "$device/vendor" && -r "$device/class" ]] || continue
+        class="$(<"$device/class")"
+        [[ "$class" == 0x03* ]] || continue
+        vendor_id="$(<"$device/vendor")"
+        bdf="$(basename -- "$device")"
+        case "$vendor_id" in
+            0x10de) vendor_name="NVIDIA" ;;
+            0x1002) vendor_name="AMD" ;;
+            0x8086) vendor_name="Intel" ;;
+            *) vendor_name="Other ($vendor_id)" ;;
+        esac
+        driver="not bound"
+        [[ -L "$device/driver" ]] && driver="$(basename -- "$(readlink -f -- "$device/driver")")"
+        model=""
+        if command -v lspci >/dev/null 2>&1; then
+            model="$(lspci -D -s "$bdf" 2>/dev/null | sed -E 's/^[^ ]+ //')"
+        fi
+        [[ -n "$model" ]] || model="PCI display controller"
+        printf '  %s | %s | %s | driver: %s\n' "$bdf" "$vendor_name" "$model" "$driver"
+        count=$((count + 1))
+    done
+    if (( count == 0 )); then
+        printf '  No PCI display controllers detected. CPU PhysX remains available.\n'
+    fi
+    printf '  PhysX CPU simulation is independent of this graphics-vendor inventory.\n'
+    printf '  PhysX GPU simulation in this upstream SDK is NVIDIA CUDA-only.\n'
+}
+
 diagnose() {
     printf '\nFLASH // PHYSX SYSTEM DIAGNOSTICS\n'
     if [[ -r /etc/os-release ]]; then
@@ -171,7 +206,8 @@ diagnose() {
             printf '  %-12s not found\n' "$tool"
         fi
     done
-    printf '\nNVIDIA devices:\n'
+    detect_all_gpus
+    printf '\nNVIDIA CUDA devices (for optional PhysX GPU simulation):\n'
     if command -v nvidia-smi >/dev/null 2>&1; then
         nvidia-smi --query-gpu=index,name,compute_cap,driver_version --format=csv 2>&1 || true
     else
@@ -244,7 +280,7 @@ install_dependencies() {
 
     log "Installing PhysX build dependencies..."
     log "APT will wait up to $APT_LOCK_TIMEOUT seconds for dpkg. Never delete dpkg lock files."
-    if ! DEBIAN_FRONTEND=noninteractive sudo apt-get \
+    if ! sudo DEBIAN_FRONTEND=noninteractive apt-get \
         -o "DPkg::Lock::Timeout=$APT_LOCK_TIMEOUT" install -y --no-install-recommends "${missing[@]}"; then
         fail "APT dependency installation failed. Let any active package manager finish, then rerun."
     fi
@@ -344,7 +380,7 @@ PY
 write_environment() {
     local install_path="$1" gpu_enabled="$2" gpu_device="$3"
     local library_dirs
-    library_dirs="$(find "$install_path" -type f \( -name '*.so' -o -name '*.so.*' \) -printf '%h\n' 2>/dev/null | sort -u | paste -sd: -)"
+    library_dirs="$(find "$install_path" -type f \( -name '*.so' -o -name '*.so.*' -o -name '*.a' \) -printf '%h\n' 2>/dev/null | sort -u | paste -sd: -)"
     mkdir -p "$CONFIG_DIR"
     {
         printf '# FLASH_PHYSX_ENV_V1\n'
@@ -380,8 +416,12 @@ install_sdk() {
     [[ -n "$glibc" ]] || fail "Could not determine glibc version."
     version_ge "$glibc" "2.31" || fail "PhysX requires glibc 2.31 or newer; detected $glibc."
 
+    log "CPU PhysX is compatible with NVIDIA, AMD and Intel systems, including iGPU-only systems."
+    log "The upstream PhysX GPU backend is NVIDIA CUDA-only; AMD/Intel GPU compute is not provided."
+    detect_all_gpus
+
     if [[ "$GPU_MODE" == "on" ]]; then
-        detect_gpu_support || fail "GPU PhysX was requested but cannot be enabled: $GPU_REASON"
+        detect_gpu_support || fail "NVIDIA CUDA PhysX was requested but cannot be enabled: $GPU_REASON"
     elif [[ "$GPU_MODE" == "auto" ]]; then
         if detect_gpu_support; then
             log "GPU PhysX will be built: $GPU_REASON"
@@ -470,7 +510,8 @@ Upstream tag: $UPSTREAM_TAG
 Upstream commit: $UPSTREAM_COMMIT
 Build preset: $preset_name
 Build configuration: release
-GPU PhysX: $([[ "$GPU_READY" == "1" ]] && printf 'enabled' || printf 'disabled')
+GPU PhysX (NVIDIA CUDA): $([[ "$GPU_READY" == "1" ]] && printf 'enabled' || printf 'disabled')
+Graphics vendor policy: NVIDIA/AMD/Intel CPU-backend compatible
 GPU device ordinal: $GPU_DEVICE
 META
 
@@ -491,11 +532,11 @@ META
     printf 'Headers:  %s\n' "$CURRENT_LINK/include"
     printf 'Config:   %s\n' "$CONFIG_FILE"
     if (( GPU_READY == 1 )); then
-        printf 'GPU:      enabled (NVIDIA device ordinal %s)\n' "$GPU_DEVICE"
+        printf 'GPU backend: NVIDIA CUDA enabled (device ordinal %s)\n' "$GPU_DEVICE"
         printf 'GPU lib:  %s\n' "$gpu_lib"
     else
-        printf 'GPU:      not built; CPU PhysX is available.\n'
-        printf 'Reason:   %s\n' "$GPU_REASON"
+        printf 'GPU backend: not built; CPU PhysX is available on NVIDIA, AMD and Intel systems.\n'
+        printf 'Reason:      %s\n' "$GPU_REASON"
     fi
     printf '\nTo configure the current shell:\n  source %q\n' "$CONFIG_FILE"
     printf 'To inspect the installation:\n  %q --status\n' "$0"
