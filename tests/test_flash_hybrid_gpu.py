@@ -316,11 +316,11 @@ class HybridGpuTests(unittest.TestCase):
 
     def _fake_kali_archive_runner(self, archive_bytes=b"official-archive", extracted_files=("kali.qcow2",), qemu_info=None):
         def run(command, **kwargs):
-            if command[0] == "curl":
+            if Path(command[0]).name == "curl":
                 output = Path(command[command.index("--output") + 1])
                 output.write_bytes(archive_bytes)
                 return hybrid.subprocess.CompletedProcess(command, 0, "", "")
-            if command[0] in {"7zz", "7z"}:
+            if Path(command[0]).name in {"7zz", "7z"}:
                 output_dir = Path(next(item[2:] for item in command if item.startswith("-o")))
                 output_dir.mkdir(parents=True, exist_ok=True)
                 for filename in extracted_files:
@@ -328,7 +328,7 @@ class HybridGpuTests(unittest.TestCase):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(b"qcow2-image-data")
                 return hybrid.subprocess.CompletedProcess(command, 0, "", "")
-            if command[0] == "qemu-img" and command[1:3] == ["info", "--output=json"]:
+            if Path(command[0]).name == "qemu-img" and command[1:3] == ["info", "--output=json"]:
                 info = qemu_info or {"format": "qcow2", "virtual-size": 85899345920}
                 return hybrid.subprocess.CompletedProcess(command, 0, json.dumps(info), "")
             return hybrid.subprocess.CompletedProcess(command, 1, "", "unexpected command")
