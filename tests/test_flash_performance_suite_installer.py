@@ -43,11 +43,13 @@ class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
         self.assertIn("python3 -m py_compile", self.source)
         self.assertIn("FLASH_THINKPAD_BATTERY_MANAGER_V1", self.source)
 
-    def test_intel_control_center_is_hardware_gated_and_runs_as_user(self):
-        self.assertIn('== "0x8086"', self.source)
+    def test_graphics_control_center_is_gated_to_supported_vendor_display_devices(self):
+        for vendor in ("0x8086", "0x1002", "0x10de"):
+            self.assertIn(vendor, self.source)
         self.assertIn('[[ "$class" == 0x03* ]]', self.source)
         self.assertIn('bash "$TMP/flash-intel-color.sh" install', self.source)
         self.assertNotIn('sudo bash "$TMP/flash-intel-color.sh" install', self.source)
+        self.assertIn('bash "$TMP/flash-intel-color.sh" autostart enable', self.source)
 
     def test_thinkpad_tlp_is_gated_by_model_battery_support_and_conflicts(self):
         self.assertIn("*ThinkPad*", self.source)
