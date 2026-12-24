@@ -1782,7 +1782,7 @@ def apply_tuning() -> dict[str, Any]:
 
 def load_vain_viewer_core() -> Any | None:
     """Load the portable, privacy-redacting hardware parser shipped beside FLASH."""
-    core_path = Path(__file__).with_name("flash_vain_viewer_core.py")
+    core_path = Path(__file__).resolve().with_name("flash_vain_viewer_core.py")
     if not core_path.is_file():
         return None
     spec = importlib.util.spec_from_file_location("flash_vain_viewer_core", core_path)
@@ -1802,7 +1802,8 @@ def collect_hardware_report() -> dict[str, Any]:
             "message": "flash_vain_viewer_core.py is missing; reinstall FLASH to restore the hardware viewer.",
         }
 
-    cpu_info = core.parse_cpuinfo(read_text(Path("/proc/cpuinfo")))
+    cpuinfo_text = core.redact_cpuinfo(read_text(Path("/proc/cpuinfo")))
+    cpu_info = core.parse_cpuinfo(cpuinfo_text)
     platform = core.identify_cpu_platform(cpu_info)
     memory = memory_info()
     topology = discover_cpu_topology()
@@ -1873,6 +1874,7 @@ def collect_hardware_report() -> dict[str, Any]:
         "smbios_processors": processors,
         "bios": bios,
         "dmi_source": dmi_source,
+        "kernel_command_line": core.redact_kernel_cmdline(read_text(Path("/proc/cmdline"))),
         "privacy": {
             "serial_numbers": "redacted before parsing",
             "system_uuid": "not collected",
