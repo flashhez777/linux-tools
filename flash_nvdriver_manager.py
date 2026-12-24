@@ -138,7 +138,7 @@ def _resolved_library_version(path: Path) -> str | None:
         target = path.resolve(strict=True)
     except OSError:
         return None
-    match = re.search(r"\\.so\\.(\\d+(?:\\.\\d+){1,2})$", target.name)
+    match = re.search(r"\.so\.(\d+(?:\.\d+){1,2})$", target.name)
     return match.group(1) if match else None
 
 
@@ -208,7 +208,7 @@ def nvidia_drm_inventory(
     except OSError:
         return found
     for entry in entries:
-        if not re.fullmatch(r"(?:card\\d+|renderD\\d+)", entry.name):
+        if not re.fullmatch(r"(?:card\d+|renderD\d+)", entry.name):
             continue
         device_link = entry / "device"
         try:
@@ -403,7 +403,9 @@ def install_secondary_driver(
     pci_root: Path | str = Path("/sys/bus/pci/devices"),
     drm_root: Path | str = Path("/sys/class/drm"),
 ) -> int:
-    """Install upstream nvdriver as a boot-persistent, compute-only secondary dGPU."""
+    """Install upstream nvdriver as a boot-persistent secondary dGPU."""
+    display_mode = getattr(args, "display_mode", "prime")
+    prime_mode = display_mode == "prime"
     if os.geteuid() != 0:
         print("[FLASH][ERROR] Run as root (for example: curl ... | sudo bash).", file=sys.stderr)
         return 2
@@ -427,8 +429,22 @@ def install_secondary_driver(
             print(f"[FLASH][ERROR] Required pinned upstream file is missing: {required}", file=sys.stderr)
             return 2
 
-    layout = secondary_gpu_layout_status(pci_root, drm_root)
+    layout = secondary_gpu_layout_status(
+        pci_root, drm_root, allow_nvidia_connected_output=prime_mode
+    )
     _print_json({"secondary_gpu_preflight": layout})
+    if prime_mode:
+        drm_config = kernel_drm_config_status(platform.uname().release)
+        userspace = nvidia_prime_userspace_status()
+        _print_json({"kernel_drm_kms": drm_config, "nvidia_prime_userspace": userspace})
+        if not drm_config["eligible"]:
+            print("[FLASH][ERROR] PRIME mode requires a kernel built with CONFIG_DRM and CONFIG_DRM_KMS_HELPER=y/m.", file=sys.stderr)
+            print("[FLASH][ERROR] Install matching Kali kernel headers/configuration and use a DRM-enabled kernel.", file=sys.stderr)
+            return 2
+        if not userspace["eligible"]:
+            for blocker in userspace["blockers"]:
+                print(f"[FLASH][BLOCKED] {blocker}", file=sys.stderr)
+            return 2
     if not layout["eligible"]:
         for blocker in layout["blockers"]:
             print(f"[FLASH][BLOCKED] {blocker}", file=sys.stderr)
@@ -500,6 +516,12 @@ def install_secondary_driver(
 
     fuser = shutil.which("fuser")
     device_nodes = sorted(str(path) for path in Path("/dev").glob("nvidia*"))
+    if prime_mode:
+        for node in nvidia_drm_inventory(pci_root, drm_root):
+            devnode = Path("/dev/dri") / node["node"]
+            if devnode.exists():
+                device_nodes.append(str(devnode))
+        device_nodes = sorted(set(device_nodes))
     if fuser and device_nodes:
         usage = subprocess.run([fuser, "-s", *device_nodes], capture_output=True, text=True, check=False, timeout=20)
         if usage.returncode == 0:
@@ -512,7 +534,11 @@ def install_secondary_driver(
     had_nouveau = any(item["driver"] == "nouveau" for item in layout["nvidia_devices"])
     if args.dry_run:
         print("[FLASH][DRY-RUN] Hardware, kernel headers, Secure Boot and existing-install checks passed.")
-        print("[FLASH][DRY-RUN] Would build the pinned upstream module, install it, blacklist stock NVIDIA/nouveau, and enable nvidia_rs at boot with DRM/KMS disabled.")
+        if prime_mode:
+            print("[FLASH][DRY-RUN] Would build/install nvidia_rs_modeset.ko and nvidia_rs_drm.ko, enable modeset=1, and register both at boot.")
+            print("[FLASH][DRY-RUN] Would install the flash-nvidia-offload launcher for GLX/EGL/Vulkan PRIME render offload.")
+        else:
+            print("[FLASH][DRY-RUN] Would install the core compute module with NVIDIA DRM/KMS disabled.")
         print("[FLASH][DRY-RUN] No driver module, boot policy, initramfs or GPU binding was changed.")
         return 0
 
@@ -539,6 +565,20 @@ def install_secondary_driver(
             subprocess.run(["modprobe", "nouveau"], check=False, timeout=30)
         return result
 
+    if prime_mode:
+        required_kms_modules = (
+            source / "kernel-open" / "nvidia_rs_modeset.ko",
+            source / "kernel-open" / "nvidia_rs_drm.ko",
+        )
+        missing_kms = [str(path) for path in required_kms_modules if not path.is_file()]
+        if missing_kms:
+            print("[FLASH][ERROR] Upstream build did not produce both standalone DRM/KMS modules:", file=sys.stderr)
+            for path in missing_kms:
+                print(f"  - {path}", file=sys.stderr)
+            if had_nouveau:
+                subprocess.run(["modprobe", "nouveau"], check=False, timeout=30)
+            return 2
+
     module_file = source / "kernel-open" / "nvidia_rs.ko"
     aliases = subprocess.run(["modinfo", "-F", "alias", str(module_file)], capture_output=True, text=True, check=False, timeout=20)
     if aliases.returncode != 0:
@@ -558,9 +598,12 @@ def install_secondary_driver(
         return 2
 
     env = os.environ.copy()
-    env.update(secondary_install_environment())
+    env.update(secondary_install_environment(display_mode))
     env["PATH"] = str(Path.home() / ".cargo" / "bin") + os.pathsep + env.get("PATH", "")
-    print("[FLASH][NVDRIVER] Installing as a boot-persistent compute-only secondary dGPU (Intel/AMD display path unchanged).", flush=True)
+    if prime_mode:
+        print("[FLASH][NVDRIVER] Installing native NVIDIA DRM/KMS and PRIME render-offload support; Intel/AMD remains primary.", flush=True)
+    else:
+        print("[FLASH][NVDRIVER] Installing as a compute-only secondary dGPU; NVIDIA display KMS remains disabled.", flush=True)
     try:
         result = subprocess.run(["bash", "install.sh"], cwd=source, env=env, check=False, timeout=args.timeout)
     except subprocess.TimeoutExpired:
@@ -593,11 +636,34 @@ def install_secondary_driver(
         and "blacklist nouveau" in modprobe_text
         and "blacklist nvidia" in modprobe_text
     )
-    display_modules_absent = not Path("/sys/module/nvidia_rs_drm").exists() and not Path("/sys/module/nvidia_rs_modeset").exists()
+    kms_modules_loaded = (
+        Path("/sys/module/nvidia_rs_modeset").is_dir()
+        and Path("/sys/module/nvidia_rs_drm").is_dir()
+    )
+    drm_inventory = nvidia_drm_inventory(pci_root, drm_root)
+    nvidia_drm_cards = [item for item in drm_inventory if item["node"].startswith("card")]
+    boot_lines_ok = (
+        ("nvidia_rs_modeset" in boot_lines and "nvidia_rs_drm" in boot_lines)
+        if prime_mode else
+        ("nvidia_rs_modeset" not in boot_lines and "nvidia_rs_drm" not in boot_lines)
+    )
+    drm_options_ok = ("options nvidia_rs_drm modeset=1" in modprobe_text) if prime_mode else True
+    policy_ok = policy_ok and boot_lines_ok and drm_options_ok
+    if prime_mode:
+        helper_source = ROOT / "flash-nvidia-offload"
+        helper_install = subprocess.run(
+            ["install", "-D", "-m", "0755", str(helper_source), "/usr/local/bin/flash-nvidia-offload"],
+            check=False,
+            timeout=30,
+        ) if helper_source.is_file() else subprocess.CompletedProcess([], 1)
+        helper_ok = helper_install.returncode == 0
+    else:
+        helper_ok = True
+    display_modules_ok = kms_modules_loaded and bool(nvidia_drm_cards) if prime_mode else not kms_modules_loaded
     verified = (
         initramfs.returncode == 0 and modules_loaded and bool(bound)
         and module_path.returncode == 0 and "/updates/nvdriver/" in module_path.stdout
-        and policy_ok and display_modules_absent
+        and policy_ok and display_modules_ok and helper_ok
     )
     if not verified:
         print("[FLASH][ERROR] Post-install verification failed; rolling back to prior boot policy.", file=sys.stderr)
@@ -607,23 +673,34 @@ def install_secondary_driver(
             "bound_nvidia_devices": bound,
             "module_path": module_path.stdout.strip(),
             "boot_policy_valid": policy_ok,
-            "nvidia_display_modules_absent": display_modules_absent,
+            "display_mode": display_mode,
+            "nvidia_kms_modules_loaded": kms_modules_loaded,
+            "nvidia_drm_cards": nvidia_drm_cards,
+            "nvidia_offload_helper_installed": helper_ok,
+            "boot_policy_valid": policy_ok,
         })
         _rollback_upstream_install(source, kernel, restore_nouveau=had_nouveau)
         return 1
 
     _print_json({
         "status": "installed",
-        "mode": "secondary-compute-only",
+        "mode": "secondary-prime" if prime_mode else "secondary-compute-only",
         "primary_display_gpu": layout["primary"],
         "bound_nvidia_devices": bound,
         "kernel": kernel,
         "module_path": module_path.stdout.strip(),
         "autoload_at_boot": True,
-        "nvidia_drm_kms": False,
+        "nvidia_drm_kms": prime_mode,
+        "nvidia_drm_cards": nvidia_drm_cards,
+        "nvidia_offload_helper": "/usr/local/bin/flash-nvidia-offload" if prime_mode else None,
         "initramfs_updated": True,
     })
-    print("[FLASH][NVDRIVER] Registered and verified. Intel/AMD remains primary display GPU; NVIDIA is compute-only.")
+    if prime_mode:
+        print("[FLASH][NVDRIVER] Native nvidia_rs_modeset + nvidia_rs_drm are loaded and registered for boot.")
+        print("[FLASH][NVDRIVER] Use 'flash-nvidia-offload glxinfo -B', 'flash-nvidia-offload vulkaninfo --summary', or 'flash-nvidia-offload steam'.")
+        print("[FLASH][NVDRIVER] NVIDIA-connected outputs are exposed through /sys/class/drm; select them in your desktop display settings.")
+    else:
+        print("[FLASH][NVDRIVER] Registered and verified. Intel/AMD remains primary; NVIDIA is compute-only.")
     print("[FLASH][NVDRIVER] Reboot recommended after verifying recovery access. Use 'flash-nvidia-driver status' for inventory.")
     return 0
 
@@ -771,7 +848,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
         prog="flash-nvidia-driver",
         description=(
             "FLASH NVIDIA driver integration. Source management, offline validation, "
-            "build and safe secondary compute-GPU installation with no NVIDIA display KMS."
+            "build and guarded secondary-GPU installation with native 580.x DRM/KMS and PRIME offload."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -805,6 +882,12 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
     install.add_argument("--source-dir", type=Path, default=DEFAULT_SOURCE)
     install.add_argument("--timeout", type=int, default=7200)
+    install.add_argument(
+        "--display-mode",
+        choices=("prime", "compute"),
+        default="prime",
+        help="prime loads the standalone 580.x DRM/KMS stack; compute leaves NVIDIA display modules disabled",
+    )
     install.add_argument("--dry-run", action="store_true", help="Run safety checks without building or installing")
     return parser
 
@@ -829,11 +912,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "nvidia_device_count": len(devices),
                 "modules": {
                     name: (module_root / name).is_dir()
-                    for name in ("nvidia", "nvidia_rs", "nvidia_drm", "nvidia_rs_drm")
+                    for name in ("nvidia", "nvidia_rs", "nvidia_drm", "nvidia_rs_drm", "nvidia_rs_modeset")
                 },
+                "nvidia_drm_inventory": nvidia_drm_inventory(args.pci_root),
                 "source": source,
                 "runtime_testable": bool(devices),
-                "secondary_gpu_layout": secondary_gpu_layout_status(args.pci_root),
+                "secondary_gpu_layout": secondary_gpu_layout_status(args.pci_root, allow_nvidia_connected_output=True),
                 "warning": (
                     None
                     if devices
