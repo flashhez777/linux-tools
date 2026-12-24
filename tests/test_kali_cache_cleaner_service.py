@@ -47,7 +47,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn('systemctl --user enable --now "$TIMER_NAME"', self.installer)
 
     def test_systemd_service_runs_python_cli_without_privilege_escalation_or_apt(self):
-        self.assertIn("/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --user-only --yes --quick", self.service)
+        self.assertIn("/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick", self.service)
         self.assertIn("NoNewPrivileges=yes", self.service)
         self.assertNotIn("sudo", self.service)
         self.assertNotIn("apt-get", self.service)
@@ -57,6 +57,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("OnCalendar=*-*-* 04:15:00", self.timer)
         self.assertIn("Persistent=true", self.timer)
         self.assertIn("RandomizedDelaySec=30m", self.timer)
+        self.assertIn("AccuracySec=1m", self.timer)
         self.assertIn("Unit=flash-kali-cache-cleaner.service", self.timer)
 
     def test_service_installer_removes_legacy_gui_and_shortcuts_without_deleting_user_files(self):
