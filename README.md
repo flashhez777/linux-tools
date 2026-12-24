@@ -328,7 +328,7 @@ Open the graphical interface after installation:
 
 ## // Elliot Workstation Playbook — OLED Pitch-Black V3 (Kali/Linux only)
 
-FLASH Elliot Workstation V3 is a **Linux-native desktop design profile** for Kali Linux and compatible Debian-family systems. It combines the Elliott Alderson / Mr. Robot cyber-noir direction with a compact Windows 11-inspired shell aesthetic and the grouped, technical information hierarchy of the public VAIN Playbook. It is an original implementation: it does not copy VAIN logos, assets, source code, or exact page artwork, and it does not install or run a Windows/PowerShell companion.
+FLASH Elliot Workstation V3 is a **Kali/Linux-only, Linux-native desktop design profile** for Kali Linux and compatible Debian-family systems. It combines the Elliott Alderson / Mr. Robot cyber-noir direction with a compact Windows 11-inspired shell aesthetic and the grouped, technical information hierarchy of the public VAIN Playbook. It is an original implementation: it does not copy VAIN logos, assets, source code, or exact page artwork, and it does not install or run a Windows/PowerShell companion.
 
 **Palette:** OLED black `#000000`, graphite surfaces `#05080D` and `#081119`, subdued borders `#14232D`, electric teal `#00E5C0`, selection teal `#003A42`, cool-blue links/secondary accents `#60A5FA`, and high-contrast text `#F2F5FA`.
 
