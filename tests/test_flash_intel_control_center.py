@@ -231,6 +231,12 @@ class IntelControlCenterTests(unittest.TestCase):
                       "Gamescope FSR requires gamescope"):
             self.assertIn(token.lower(), self.ui.lower())
 
+
+    def test_gamescope_profiles_expose_all_documented_scaler_modes(self):
+        for token in ("gamescope_scaler", "Gamescope scaling mode",
+                      "Integer (nearest integer multiples)", "Fit", "Fill", "Stretch"):
+            self.assertIn(token.lower(), self.ui.lower())
+
     def test_system_page_offers_read_only_root_hardware_inventory_via_fixed_helper(self):
         for token in ("READ HARDWARE INVENTORY (ROOT)", "request_system_inventory",
                       '"inventory"', "SYSTEM_KERNEL_HELPER",
