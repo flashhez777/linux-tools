@@ -145,7 +145,7 @@ class IntelColorTunerTests(unittest.TestCase):
             "flash_intel_ctm_restore.py",
             "ctm_restore_tmp",
             "ctm-state.json",
-            "restore_saved_ctm_states",
+            "--state-file",
         ):
             self.assertIn(value, self.source)
         self.assertIn('install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"', self.source)
