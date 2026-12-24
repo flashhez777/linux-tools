@@ -1672,7 +1672,10 @@ install_autostart() {
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env bash
 # FLASH Elliot Workstation V3 — apply after the graphical desktop session starts.
-FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_OLED_AUTOSTART=1 exec "$INSTALL_PATH" apply >/dev/null 2>&1
+FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_MOTION="$MOTION_PROFILE" FLASH_OLED_AUTOSTART=1 "$INSTALL_PATH" apply --motion "$MOTION_PROFILE" >/dev/null 2>&1 || true
+if [[ -x "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" ]]; then
+  "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" start >/dev/null 2>&1 || true
+fi
 EOF
   chmod 0755 "$AUTOSTART_WRAPPER"
   cat > "$AUTOSTART_FILE" <<EOF
@@ -1713,6 +1716,9 @@ apply_theme() {
 
 restore_theme() {
   [[ -f "$MANIFEST" ]] || die "No FLASH backup was found. Nothing was restored."
+  if [[ -x "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" ]]; then
+    "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" stop || warn "Could not stop the FLASH animated wallpaper cleanly."
+  fi
   while IFS='|' read -r state relative; do
     [[ -n "$relative" ]] || continue
     local target="$HOME/$relative"
