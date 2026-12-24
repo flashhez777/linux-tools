@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# FLASH_KALI_PRIVACY_TUNER_INSTALLER_V2
+# FLASH_KALI_PRIVACY_TUNER_INSTALLER_V3
 set -Eeuo pipefail
 
 ENGINE_ID='FLASH_KALI_PRIVACY_TUNER_V1'
-RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"
-ARCHIVE_SHA256='4c01cb0fd504d5a387fcabc02e3ec9c03f699a5d67c316821aa7906ffcbd39bf'
+RAW_BASE='https://raw.githubusercontent.com/flashhez777/linux-tools/feature/kali-privacy-tuner'
+ARCHIVE_SHA256='cec9ceee261156aaca40474ff7bf10f0dfdf5e70bb690b017ac92848d3b43db4'
 APP_DIR='/usr/local/lib/flash-kali-privacy-tuner'
 ENGINE_PATH="$APP_DIR/flash_kali_privacy_tuner.py"
 COMMAND_PATH='/usr/local/sbin/flash-kali-privacy-tuner'
@@ -20,7 +20,7 @@ fail() { printf '[FLASH][PRIVACY][ERROR] %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'EOF'
 Usage:
-  curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-privacy-tuner.sh | sudo bash
+  curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/feature/kali-privacy-tuner/install-flash-kali-privacy-tuner.sh | sudo bash
   sudo bash install-flash-kali-privacy-tuner.sh [options]
 
 Options:
@@ -48,8 +48,6 @@ while (($#)); do
     esac
 done
 [[ "$PROFILE" == strict || "$PROFILE" == balanced ]] || fail 'Profile must be strict or balanced.'
-[[ "$RAW_BASE" == https://raw.githubusercontent.com/flasthez777/linux-tools/* ]] ||
-    fail 'Only the official raw.githubusercontent.com/flashhez777/linux-tools path is accepted.'
 [[ "$EUID" -eq 0 ]] || fail 'Run through sudo, for example: curl ... | sudo bash.'
 [[ -r /etc/os-release ]] || fail '/etc/os-release is missing.'
 # shellcheck disable=SC1091

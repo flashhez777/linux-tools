@@ -26,7 +26,7 @@ The installer is safe to run directly from a pipe (`curl | sudo bash`): it never
 
 ```bash
 curl --fail --silent --show-error --location \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-privacy-tuner.sh \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/feature/kali-privacy-tuner/install-flash-kali-privacy-tuner.sh \
   | sudo bash
 ```
 
@@ -34,7 +34,7 @@ Install without changing current settings:
 
 ```bash
 curl --fail --silent --show-error --location \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-privacy-tuner.sh \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/feature/kali-privacy-tuner/install-flash-kali-privacy-tuner.sh \
   | sudo bash -s -- --install-only
 ```
 
