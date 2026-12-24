@@ -1797,6 +1797,12 @@ def save_tuner_state(state: dict[str, Any]) -> bool:
 
 def apply_maximum_performance_limits(state: dict[str, Any]) -> dict[str, Any]:
     """Raise exposed software maximums to firmware-reported ceilings, with rollback records."""
+    if state.get("manager") != "none":
+        return {
+            "applied": [],
+            "skipped": ["FLASH does not own the active CPU power policy."],
+            "message": "Maximum CPU ceilings were not changed because FLASH does not own the active policy.",
+        }
     limits = state.setdefault("performance_limits", {})
     if not isinstance(limits, dict):
         limits = {}
@@ -2245,7 +2251,8 @@ def apply_tuning() -> dict[str, Any]:
             if rebase_policy_snapshot_after_takeover(state):
                 messages.append("Rebased original CPU settings after FLASH took exclusive power-policy ownership.")
             else:
-                messages.append("Could not save the post-takeover CPU baseline; CPU policy writes were not rolled back automatically.")
+                messages.append("Could not save the post-takeover CPU baseline; all CPU policy writes and boost changes are being skipped.")
+                manager = "baseline-save-failed"
         if manager == "none":
             maximum_limits = apply_maximum_performance_limits(state)
             messages.append(maximum_limits["message"])
