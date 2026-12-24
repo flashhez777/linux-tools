@@ -1373,3 +1373,8 @@ Use the serial shown by `adb devices -l`; `YOUR_ADB_SERIAL` is a placeholder. Th
 **Wallpaper rollback limitation:** Android does not provide a standard, unprivileged ADB command to export the current OEM wallpaper for exact restoration. `restore` returns the dark-mode and animation settings; choose your previous wallpaper again in the phone's wallpaper settings. The generated image remains in Pictures so it is not removed while Android may still be displaying it.
 
 **Safety scope:** no root, Shizuku, Termux, app installs, package changes, bootloader unlock, private overlays, or system-file edits. The script requires one unambiguous authorized ADB device, checks the CUBOT/NOTE 9 identity and Android API 30 before applying, saves original settings first, verifies each change, and rolls settings back if an apply operation fails. It does not change CPU/GPU settings, refresh rate, brightness, resolution, fonts, launcher layout, fingerprint animation, or app-specific themes.
+
+
+### FLASH Windows Gaming control center
+
+Launch the installed graphical control center with `flash-windows-gaming-kali-ui`. Its Home page starts before hardware probes finish; **Compatibility** audits the local runtime and graphics stack, while **Performance** reports read-only CPU, memory, GPU and load telemetry. Startup errors are logged to `~/.local/state/flash-windows-gaming-kali/ui-startup.log` (or the configured `XDG_STATE_HOME`). See [the full gaming guide](docs/FLASH-WINDOWS-GAMING-KALI.md).
