@@ -73,7 +73,7 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn('FLASH_MOTION="$MOTION_PROFILE"', self.source)
         self.assertIn('--motion "$FLASH_MOTION"', self.source)
 
-    def test_mousepad_pitch_black_scheme_is_installed_and_selected(self):
+    def test_mousepad_monochrome_scheme_is_installed_and_selected(self):
         for value in ("write_mousepad_colorscheme", "flash-angelcore-mono",
                       "gtksourceview-3.0/styles", "gtksourceview-4/styles",
                       "gtksourceview-5/styles", "org.xfce.mousepad.preferences.view",
@@ -85,17 +85,17 @@ class OledDarkModeTests(unittest.TestCase):
                       "FLASH_OLED_AUTOSTART", "remove_autostart"):
             self.assertIn(value, self.source)
 
-    def test_windows_inspired_desktop_appearance_is_linux_native(self):
+    def test_fallen_angelcore_desktop_appearance_is_linux_native(self):
         for value in ("#DDE1E8", ".xfce4-panel.background", ".tasklist button",
                       "xfconf-query", "/Gtk/FontName", "/Gtk/MonospaceFontName",
-                      "Fallen Angelcore Mono monochrome shell styling",
+                      "FLASH Fallen Angelcore Mono — Cinnamon desktop shell",
                       "navigation-sidebar row:selected", "popup-menu",
                       "suggested-action"):
             self.assertIn(value, self.source)
         self.assertNotIn("PowerShell", self.source)
         self.assertNotIn(".ps1", self.source)
 
-    def test_elliot_oled_profile_includes_wallpaper_teal_palette_and_desktop_backends(self):
+    def test_angelcore_profile_includes_wallpaper_monochrome_palette_and_desktop_backends(self):
         for value in ("WALLPAPER_FILE=", "download_angelcore_wallpaper",
                       "apply_xfce_wallpaper", "apply_gsettings_appearance",
                       "xfce4-desktop", "/last-image", "picture-uri-dark",
@@ -106,7 +106,7 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn(r"printf 'PRESENT|%s\n'", self.source)
         self.assertIn(r"printf 'ABSENT|%s\n'", self.source)
 
-    def test_elliot_wallpaper_is_a_reversible_user_file(self):
+    def test_angelcore_wallpaper_is_a_reversible_user_file(self):
         self.assertIn(".local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg", self.source)
         self.assertIn("WALLPAPER_FILE", self.source)
         self.assertIn("restore_xfconf", self.source)
