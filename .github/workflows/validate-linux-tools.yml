@@ -17,6 +17,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Unpack FLASH Memory Guardian sources
         run: tar -xJf assets/flash-memory-guardian.tar.xz -C .
+      - name: Unpack FLASH Network Adapter Tuner bundle
+        run: tar -xJf assets/flash-network-adapter-tuner.tar.xz -C .
       - name: Install Intel display helper build dependencies
         run: |
           sudo apt-get update
@@ -67,15 +69,19 @@ jobs:
           bash -n flash-performance-suite-install.sh
           bash -n install-flash-grub-performance-tuner.sh
           bash -n install-flash-qos-scheduler.sh
+          bash -n install-flash-network-tuner.sh setup-flash-network-tuner.sh
           bash -n flash-qos-scheduler-uninstall.sh
           python3 -m py_compile flash-kali-desktop-tuner.py flash-performance-tuner.py flash-grub-performance-tuner.py flash-hardware-scheduler.py flash-cachyos-scheduler.py flash-startup-manager.py flash-linux-runtime.py
-          python3 -m py_compile flash-qos-scheduler.py
+          python3 -m py_compile flash-qos-scheduler.py flash-network-tuner.py
           python3 -m py_compile flash-kali-system-tuner.py
           systemd-analyze verify systemd/flash-performance-tuner.service systemd/flash-cachyos-scheduler.service
           sudo install -m 0755 /dev/null /usr/local/bin/flash-wininit
           sudo install -m 0755 /dev/null /usr/local/bin/flash-csrss
           systemd-analyze verify systemd/flash-linux-wininit.service systemd/flash-linux-csrss.service
           sudo rm -f /usr/local/bin/flash-wininit /usr/local/bin/flash-csrss
+          sudo install -m 0755 /dev/null /usr/local/sbin/flash-network-tuner
+          systemd-analyze verify systemd/flash-network-tuner.service systemd/flash-network-tuner.timer
+          sudo rm -f /usr/local/sbin/flash-network-tuner
           systemd-analyze verify systemd/flash-qos-scheduler.service
           systemd-analyze verify systemd/flash-intel-hardware-restore@.service systemd/flash-intel-autotune@.service
           systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service
@@ -140,6 +146,10 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_vain_safe_controls.py -v
       - name: Run FLASH QoS scheduler regression tests
         run: python3 -m unittest discover -s tests -p test_flash_qos_scheduler.py -v
+      - name: Run FLASH network adapter tuner regression tests
+        run: |
+          python3 -m unittest discover -s tests -p test_flash_network_tuner.py -v
+          python3 -m unittest discover -s tests -p test_flash_network_tuner_install.py -v
       - name: Run GRUB performance tuner regression tests
         run: python3 -m unittest discover -s tests -p test_flash_grub_performance_tuner.py -v
       - name: Run GRUB kernel performance profile regression tests
