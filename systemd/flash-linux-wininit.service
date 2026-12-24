@@ -1,0 +1,26 @@
+# FLASH_LINUX_WININIT_SERVICE_V1
+[Unit]
+Description=FLASH Linux Boot Coordinator (systemd subordinate)
+Documentation=https://github.com/flashhez777/linux-tools
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=flash-linux-csrss.service flash-performance-tuner.service
+ConditionPathExists=/usr/local/bin/flash-wininit
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/local/bin/flash-wininit apply
+RemainAfterExit=yes
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ReadWritePaths=/etc/systemd/system /var/lib/flash-linux-runtime /run/flash-linux-runtime
+
+[Install]
+WantedBy=multi-user.target

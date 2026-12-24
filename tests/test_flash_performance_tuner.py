@@ -537,6 +537,169 @@ class MaximumPerformanceLimitTests(unittest.TestCase):
 
 
 
+
+
+class MaximumFrequencyLockTests(unittest.TestCase):
+    def test_lock_raises_minimum_to_hardware_maximum_for_intel_and_cpufreq(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            intel = root / "intel_pstate"
+            intel.mkdir()
+            (intel / "max_perf_pct").write_text("90", encoding="utf-8")
+            (intel / "min_perf_pct").write_text("20", encoding="utf-8")
+            cpufreq = root / "cpufreq"
+            policy = cpufreq / "policy0"
+            policy.mkdir(parents=True)
+            (policy / "cpuinfo_max_freq").write_text("5200000", encoding="utf-8")
+            (policy / "scaling_max_freq").write_text("4000000", encoding="utf-8")
+            (policy / "scaling_min_freq").write_text("800000", encoding="utf-8")
+            state = {"manager": "none"}
+            state_file = root / "state.json"
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", intel), \
+                 patch.object(MODULE, "SYS_CPUFREQ_ROOT", cpufreq), \
+                 patch.object(MODULE, "STATE_FILE", state_file):
+                result = MODULE.apply_maximum_performance_limits(state, lock_minimum=True)
+
+            self.assertEqual((intel / "max_perf_pct").read_text().strip(), "100")
+            self.assertEqual((intel / "min_perf_pct").read_text().strip(), "100")
+            self.assertEqual((policy / "scaling_max_freq").read_text().strip(), "5200000")
+            self.assertEqual((policy / "scaling_min_freq").read_text().strip(), "5200000")
+            self.assertEqual(
+                state["performance_limits"]["intel_pstate_min_perf_pct"]["original"], "20"
+            )
+            self.assertEqual(
+                state["performance_limits"]["policy_min_freq"][str(policy)]["original"], "800000"
+            )
+            self.assertEqual(result["frequency_lock"]["enabled"], True)
+
+    def test_frequency_lock_keeps_the_first_original_values_across_daemon_cycles(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            intel = root / "intel_pstate"
+            intel.mkdir()
+            (intel / "max_perf_pct").write_text("100", encoding="utf-8")
+            (intel / "min_perf_pct").write_text("100", encoding="utf-8")
+            cpufreq = root / "cpufreq"
+            policy = cpufreq / "policy0"
+            policy.mkdir(parents=True)
+            (policy / "cpuinfo_max_freq").write_text("5000000", encoding="utf-8")
+            (policy / "scaling_max_freq").write_text("5000000", encoding="utf-8")
+            (policy / "scaling_min_freq").write_text("5000000", encoding="utf-8")
+            state = {"manager": "none"}
+            state_file = root / "state.json"
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", intel), \
+                 patch.object(MODULE, "SYS_CPUFREQ_ROOT", cpufreq), \
+                 patch.object(MODULE, "STATE_FILE", state_file):
+                MODULE.apply_maximum_performance_limits(state, lock_minimum=True)
+                MODULE.apply_maximum_performance_limits(state, lock_minimum=True)
+
+            self.assertEqual(
+                state["performance_limits"]["policy_min_freq"][str(policy)]["original"], "5000000"
+            )
+            self.assertEqual(
+                state["performance_limits"]["policy_max_freq"][str(policy)]["original"], "5000000"
+            )
+
+    def test_frequency_lock_restores_minimum_before_maximum_and_only_while_owned(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            intel = root / "intel_pstate"
+            intel.mkdir()
+            min_pct = intel / "min_perf_pct"
+            max_pct = intel / "max_perf_pct"
+            min_pct.write_text("100", encoding="utf-8")
+            max_pct.write_text("100", encoding="utf-8")
+            cpufreq = root / "cpufreq"
+            policy = cpufreq / "policy0"
+            policy.mkdir(parents=True)
+            scaling_min = policy / "scaling_min_freq"
+            scaling_max = policy / "scaling_max_freq"
+            scaling_min.write_text("5200000", encoding="utf-8")
+            scaling_max.write_text("5200000", encoding="utf-8")
+            state = {
+                "performance_limits": {
+                    "intel_pstate_min_perf_pct": {
+                        "path": str(min_pct), "original": "20", "applied": "100"
+                    },
+                    "intel_pstate_max_perf_pct": {
+                        "path": str(max_pct), "original": "90", "applied": "100"
+                    },
+                    "policy_min_freq": {
+                        str(policy): {
+                            "path": str(scaling_min), "original": "800000", "applied": "5200000"
+                        }
+                    },
+                    "policy_max_freq": {
+                        str(policy): {
+                            "path": str(scaling_max), "original": "4000000", "applied": "5200000"
+                        }
+                    },
+                }
+            }
+            real_write = MODULE.write_text
+            writes = []
+
+            def kernel_aware_write(path, value):
+                path = Path(path)
+                if path == scaling_max and int(value) < int(scaling_min.read_text().strip()):
+                    return False
+                writes.append(path)
+                return real_write(path, value)
+
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", intel), \
+                 patch.object(MODULE, "SYS_CPUFREQ_ROOT", cpufreq), \
+                 patch.object(MODULE, "write_text", side_effect=kernel_aware_write):
+                restored = MODULE.restore_maximum_performance_limits(state)
+
+            self.assertEqual(scaling_min.read_text().strip(), "800000")
+            self.assertEqual(scaling_max.read_text().strip(), "4000000")
+            self.assertEqual(min_pct.read_text().strip(), "20")
+            self.assertEqual(max_pct.read_text().strip(), "90")
+            self.assertLess(writes.index(scaling_min), writes.index(scaling_max))
+            self.assertIn(str(scaling_min), restored)
+            self.assertIn(str(scaling_max), restored)
+
+    def test_disabled_frequency_lock_keeps_minimum_flexible(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            intel = root / "intel_pstate"
+            intel.mkdir()
+            (intel / "max_perf_pct").write_text("90", encoding="utf-8")
+            (intel / "min_perf_pct").write_text("20", encoding="utf-8")
+            cpufreq = root / "cpufreq"
+            policy = cpufreq / "policy0"
+            policy.mkdir(parents=True)
+            (policy / "cpuinfo_max_freq").write_text("5000000", encoding="utf-8")
+            (policy / "scaling_max_freq").write_text("4000000", encoding="utf-8")
+            (policy / "scaling_min_freq").write_text("800000", encoding="utf-8")
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", intel), \
+                 patch.object(MODULE, "SYS_CPUFREQ_ROOT", cpufreq), \
+                 patch.object(MODULE, "STATE_FILE", root / "state.json"):
+                result = MODULE.apply_maximum_performance_limits(
+                    {"manager": "none"}, lock_minimum=False
+                )
+            self.assertEqual((intel / "min_perf_pct").read_text().strip(), "20")
+            self.assertEqual((policy / "scaling_min_freq").read_text().strip(), "800000")
+            self.assertFalse(result["frequency_lock"]["enabled"])
+
+    def test_frequency_lock_is_skipped_when_another_manager_owns_cpu_policy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            intel = root / "intel_pstate"
+            intel.mkdir()
+            (intel / "min_perf_pct").write_text("20", encoding="utf-8")
+            cpufreq = root / "cpufreq"
+            policy = cpufreq / "policy0"
+            policy.mkdir(parents=True)
+            (policy / "scaling_min_freq").write_text("800000", encoding="utf-8")
+            result = MODULE.apply_maximum_performance_limits(
+                {"manager": "tlp"}, lock_minimum=True
+            )
+            self.assertFalse(result["frequency_lock"]["enabled"])
+            self.assertEqual((intel / "min_perf_pct").read_text().strip(), "20")
+            self.assertEqual((policy / "scaling_min_freq").read_text().strip(), "800000")
+
+
 class CpuListTests(unittest.TestCase):
     def test_counts_ranges_and_individual_cpus(self):
         self.assertEqual(MODULE.parse_cpu_list("0-3,6,8-9"), 7)
@@ -1207,6 +1370,29 @@ class ProcessInspectorTests(unittest.TestCase):
         self.assertEqual(result, 127)
         set_affinity.assert_called_once_with(0, {2, 3})
         set_priority.assert_called_once_with(MODULE.os.PRIO_PROCESS, 0, 5)
+
+
+class IntegratedHardwareSchedulerTests(unittest.TestCase):
+    def test_scheduler_wrapper_executes_the_installed_hardware_scheduler(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            executable = Path(temporary) / "flash-hardware-scheduler"
+            executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            executable.chmod(0o755)
+            completed = SimpleNamespace(returncode=0)
+            with patch.object(MODULE, "HARDWARE_SCHEDULER_BIN", executable), \
+                 patch.object(MODULE.subprocess, "run", return_value=completed) as runner:
+                result = MODULE.run_hardware_scheduler(["system", "status"])
+            self.assertEqual(result, 0)
+            self.assertEqual(
+                runner.call_args.args[0],
+                [str(executable), "system", "status"],
+            )
+
+    def test_scheduler_wrapper_reports_missing_integrated_binary(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "missing-scheduler"
+            with patch.object(MODULE, "HARDWARE_SCHEDULER_BIN", missing):
+                self.assertEqual(MODULE.run_hardware_scheduler(["hardware"]), 127)
 
 
 if __name__ == "__main__":

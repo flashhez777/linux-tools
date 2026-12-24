@@ -15,6 +15,16 @@ PROCESS_BIN="/usr/local/bin/flash-process-director"
 PROCESS_SERVICE="flash-process-director.service"
 PROCESS_SERVICE_DIR="/etc/systemd/user"
 PROCESS_SERVICE_FILE="$PROCESS_SERVICE_DIR/$PROCESS_SERVICE"
+SCHEDULER_BIN="/usr/local/bin/flash-hardware-scheduler"
+SCHEDULER_SERVICE_DIR="/etc/systemd/user"
+SCHEDULER_SERVICE="$SCHEDULER_SERVICE_DIR/flash-hardware-scheduler-dwm.service"
+RUNTIME_APP_DIR="/usr/local/lib/flash-linux-runtime"
+RUNTIME_BIN="/usr/local/bin/flash-linux-runtime.py"
+WININIT_BIN="/usr/local/bin/flash-wininit"
+CSRSS_BIN="/usr/local/bin/flash-csrss"
+SVCHOST_BIN="/usr/local/bin/flash-svchost"
+WININIT_SERVICE="/etc/systemd/system/flash-linux-wininit.service"
+CSRSS_SERVICE="/etc/systemd/system/flash-linux-csrss.service"
 TMP="$(mktemp -d)"
 trap 'rm -rf -- "$TMP"' EXIT
 
@@ -37,6 +47,30 @@ if [[ -f "$SERVICE" ]] &&
    { ! grep -Fqx 'Description=FLASH Adaptive CPU and Memory Performance Tuner' "$SERVICE" ||
      ! grep -Fq '/usr/local/lib/flash-performance-tuner/flash-performance-tuner.py daemon' "$SERVICE"; }; then
   fail "Existing CPU service unit is not recognized as FLASH-owned; refusing to replace it."
+fi
+
+if [[ -e "$WININIT_SERVICE" ]] && ! grep -Fqx "# FLASH_LINUX_WININIT_SERVICE_V1" "$WININIT_SERVICE"; then
+  fail "Existing wininit unit is not FLASH-owned; refusing to replace it."
+fi
+if [[ -e "$CSRSS_SERVICE" ]] && ! grep -Fqx "# FLASH_LINUX_CSRSS_SERVICE_V1" "$CSRSS_SERVICE"; then
+  fail "Existing csrss unit is not FLASH-owned; refusing to replace it."
+fi
+if [[ -e "$SCHEDULER_BIN" ]] && ! grep -Fqx "# FLASH_HARDWARE_SCHEDULER_V1" "$SCHEDULER_BIN"; then
+  fail "Existing hardware scheduler binary is not FLASH-owned; refusing to replace it."
+fi
+if [[ -e "$RUNTIME_BIN" ]] && ! grep -Fqx "# FLASH_LINUX_RUNTIME_V1" "$RUNTIME_BIN"; then
+  fail "Existing Linux runtime binary is not FLASH-owned; refusing to replace it."
+fi
+for runtime_alias in "$WININIT_BIN" "$CSRSS_BIN" "$SVCHOST_BIN"; do
+  if [[ -L "$runtime_alias" ]] && [[ "$(readlink "$runtime_alias")" != "$RUNTIME_APP_DIR/flash-linux-runtime.py" ]]; then
+    fail "Custom FLASH runtime alias preserved; refusing to overwrite: $runtime_alias"
+  fi
+  if [[ -e "$runtime_alias" && ! -L "$runtime_alias" ]] && ! grep -Fqx "# FLASH_LINUX_RUNTIME_V1" "$runtime_alias"; then
+    fail "Custom FLASH runtime alias preserved; refusing to overwrite: $runtime_alias"
+  fi
+done
+if [[ -e "$SCHEDULER_SERVICE" ]] && ! grep -Fqx "# FLASH_HARDWARE_SCHEDULER_DWM_V1" "$SCHEDULER_SERVICE"; then
+  warn "Custom hardware scheduler DWM unit exists; it will be preserved."
 fi
 
 RESPECT_POWER_MANAGERS=0
@@ -87,6 +121,11 @@ info "Downloading and validating the performance engine..."
 "${FETCH[@]}" "$REPO/flash-process-director.py" > "$TMP/flash-process-director.py"
 "${FETCH[@]}" "$REPO/systemd/user/flash-process-director.service" > "$TMP/flash-process-director.service"
 "${FETCH[@]}" "$REPO/flash_vain_viewer_core.py" > "$TMP/flash_vain_viewer_core.py"
+"${FETCH[@]}" "$REPO/flash-hardware-scheduler.py" > "$TMP/flash-hardware-scheduler.py"
+"${FETCH[@]}" "$REPO/systemd/user/flash-hardware-scheduler-dwm.service" > "$TMP/flash-hardware-scheduler-dwm.service"
+"${FETCH[@]}" "$REPO/flash-linux-runtime.py" > "$TMP/flash-linux-runtime.py"
+"${FETCH[@]}" "$REPO/systemd/flash-linux-wininit.service" > "$TMP/flash-linux-wininit.service"
+"${FETCH[@]}" "$REPO/systemd/flash-linux-csrss.service" > "$TMP/flash-linux-csrss.service"
 [[ -s "$TMP/flash-performance-tuner.py" ]] || fail "Performance engine download is empty."
 [[ -s "$TMP/flash-performance-tuner.service" ]] || fail "systemd unit download is empty."
 [[ -s "$TMP/flash-audio-latency-tuner.py" ]] || fail "Audio latency engine download is empty."
@@ -94,7 +133,12 @@ info "Downloading and validating the performance engine..."
 [[ -s "$TMP/flash-process-director.py" ]] || fail "Process director engine download is empty."
 [[ -s "$TMP/flash-process-director.service" ]] || fail "Process director user service download is empty."
 [[ -s "$TMP/flash_vain_viewer_core.py" ]] || fail "VAIN hardware viewer core download is empty."
-python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-audio-latency-tuner.py" "$TMP/flash-process-director.py" "$TMP/flash_vain_viewer_core.py" || fail "Python syntax validation failed."
+[[ -s "$TMP/flash-hardware-scheduler.py" ]] || fail "Hardware scheduler download is empty."
+[[ -s "$TMP/flash-hardware-scheduler-dwm.service" ]] || fail "Hardware scheduler DWM unit download is empty."
+[[ -s "$TMP/flash-linux-runtime.py" ]] || fail "FLASH Linux runtime download is empty."
+[[ -s "$TMP/flash-linux-wininit.service" ]] || fail "FLASH wininit compatibility unit download is empty."
+[[ -s "$TMP/flash-linux-csrss.service" ]] || fail "FLASH csrss compatibility unit download is empty."
+python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-audio-latency-tuner.py" "$TMP/flash-process-director.py" "$TMP/flash_vain_viewer_core.py" "$TMP/flash-hardware-scheduler.py" "$TMP/flash-linux-runtime.py" || fail "Python syntax validation failed."
 grep -Fq '# FLASH_PERFORMANCE_TUNER_ENGINE_V1' "$TMP/flash-performance-tuner.py" || fail "Adaptive CPU engine identity check failed; the cache-busted download did not contain the expected FLASH engine marker."
 grep -q "FLASH Adaptive CPU and Memory Performance Tuner" "$TMP/flash-performance-tuner.service" || fail "systemd unit identity check failed."
 grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_V1' "$TMP/flash-audio-latency-tuner.py" || fail "Audio engine identity check failed."
@@ -102,6 +146,11 @@ grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$TMP/flash-audio-latency-tune
 grep -Fq '# FLASH_PROCESS_DIRECTOR_V1' "$TMP/flash-process-director.py" || fail "Process director identity check failed."
 grep -Fq '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$TMP/flash-process-director.service" || fail "Process director user service identity check failed."
 grep -Fq 'def identify_cpu_platform' "$TMP/flash_vain_viewer_core.py" || fail "VAIN hardware viewer core validation failed."
+grep -Fqx "# FLASH_HARDWARE_SCHEDULER_V1" "$TMP/flash-hardware-scheduler.py" || fail "Hardware scheduler identity validation failed."
+grep -Fqx "# FLASH_HARDWARE_SCHEDULER_DWM_V1" "$TMP/flash-hardware-scheduler-dwm.service" || fail "Hardware scheduler DWM unit identity validation failed."
+grep -Fqx "# FLASH_LINUX_RUNTIME_V1" "$TMP/flash-linux-runtime.py" || fail "Linux runtime identity validation failed."
+grep -Fqx "# FLASH_LINUX_WININIT_SERVICE_V1" "$TMP/flash-linux-wininit.service" || fail "Wininit unit identity validation failed."
+grep -Fqx "# FLASH_LINUX_CSRSS_SERVICE_V1" "$TMP/flash-linux-csrss.service" || fail "Csrss unit identity validation failed."
 
 info "Installing FLASH performance engine..."
 install -d -m 0755 "$APP_DIR"
@@ -109,6 +158,24 @@ install -m 0755 "$TMP/flash-performance-tuner.py" "$APP_DIR/flash-performance-tu
 install -m 0644 "$TMP/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer_core.py"
 install -m 0644 "$TMP/flash-performance-tuner.service" "$SERVICE"
 ln -sfn "$APP_DIR/flash-performance-tuner.py" "$BIN"
+
+info "Installing integrated hardware scheduler and Linux runtime..."
+install -m 0755 "$TMP/flash-hardware-scheduler.py" "$SCHEDULER_BIN"
+install -d -m 0755 "$RUNTIME_APP_DIR" /etc/systemd/system
+install -m 0755 "$TMP/flash-linux-runtime.py" "$RUNTIME_APP_DIR/flash-linux-runtime.py"
+install -m 0644 "$TMP/flash-linux-wininit.service" "$WININIT_SERVICE"
+install -m 0644 "$TMP/flash-linux-csrss.service" "$CSRSS_SERVICE"
+ln -sfn "$RUNTIME_APP_DIR/flash-linux-runtime.py" "$RUNTIME_BIN"
+ln -sfn "$RUNTIME_APP_DIR/flash-linux-runtime.py" "$WININIT_BIN"
+ln -sfn "$RUNTIME_APP_DIR/flash-linux-runtime.py" "$CSRSS_BIN"
+ln -sfn "$RUNTIME_APP_DIR/flash-linux-runtime.py" "$SVCHOST_BIN"
+if [[ ! -e "$SCHEDULER_SERVICE" ]] || grep -Fqx "# FLASH_HARDWARE_SCHEDULER_DWM_V1" "$SCHEDULER_SERVICE"; then
+  install -d -m 0755 "$SCHEDULER_SERVICE_DIR"
+  install -m 0644 "$TMP/flash-hardware-scheduler-dwm.service" "$SCHEDULER_SERVICE"
+  systemctl --global enable flash-hardware-scheduler-dwm.service
+else
+  warn "Custom hardware scheduler DWM unit preserved; it was not enabled or replaced."
+fi
 
 if [[ ! -e "$AUDIO_SERVICE" ]] || grep -Fqx '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$AUDIO_SERVICE"; then
   install -d -m 0755 "$AUDIO_APP_DIR" "$AUDIO_SERVICE_DIR"
@@ -132,8 +199,20 @@ fi
 cat > /etc/default/flash-performance-tuner <<'EOF'
 # FLASH tuner polling interval (seconds; accepted range 5..300).
 FLASH_PERFORMANCE_INTERVAL=15
+
+# Pin the minimum CPU performance request to the highest driver-reported point.
+# svchost-style cgroup grouping split boundary: 3670016 KiB (3.5 GiB).
+# Hardware and firmware thermal/current/power protections remain authoritative.
+FLASH_CPU_MAX_FREQUENCY_LOCK=1
 EOF
 chmod 0644 /etc/default/flash-performance-tuner
+
+info "Applying automatic RAM-aware systemd service-host grouping..."
+python3 "$RUNTIME_BIN" wininit apply ||
+  fail "FLASH Linux runtime could not apply the RAM-aware service-host layout."
+systemctl daemon-reload
+systemctl enable --now flash-linux-wininit.service
+systemctl enable --now flash-linux-csrss.service
 
 cat > "$PROFILE" <<'EOF'
 # FLASH Adaptive Performance Tuner: thread hints for newly started login shells.
@@ -197,6 +276,14 @@ if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
       systemctl --user daemon-reload || true
 
+    if [[ -f "$SCHEDULER_SERVICE" ]] && grep -Fqx "# FLASH_HARDWARE_SCHEDULER_DWM_V1" "$SCHEDULER_SERVICE"; then
+      runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
+        XDG_RUNTIME_DIR="/run/user/$PROCESS_UID" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
+        systemctl --user enable --now flash-hardware-scheduler-dwm.service ||
+        warn "Hardware scheduler DWM watcher is enabled globally but did not start in this session."
+    fi
+
     if [[ -f "$AUDIO_SERVICE" ]] && grep -Fqx '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$AUDIO_SERVICE"; then
       if runuser -u "$SUDO_USER" -- env \
         HOME="$PROCESS_HOME" \
@@ -240,6 +327,12 @@ fi
 info "Installation complete."
 printf '\n'
 printf 'Hardware: sudo flash-performance-tuner hardware\n'
+printf 'Integrated hardware scheduler: flash-performance-tuner scheduler hardware\n'
+printf 'System/idle/IRQ view: flash-performance-tuner scheduler system status\n'
+printf 'Wininit compatibility role: flash-wininit status\n'
+printf 'CSRSS-compatible sessions: flash-csrss sessions\n'
+printf 'SVCHOST-compatible split policy: flash-svchost status\n'
+printf 'Combined runtime view: flash-performance-tuner runtime svchost status\n'
 printf 'Status:   sudo flash-performance-tuner status\n'
 printf 'Process view: sudo flash-performance-tuner processes\n'
 printf 'IRQ plan: sudo flash-performance-tuner irq-plan\n'

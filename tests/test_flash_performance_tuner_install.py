@@ -118,5 +118,61 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn("WantedBy=multi-user.target", self.unit)
 
 
+    def test_installer_downloads_and_installs_hardware_scheduler(self):
+        self.assertIn('"$REPO/flash-hardware-scheduler.py"', self.source)
+        self.assertIn('"$REPO/systemd/user/flash-hardware-scheduler-dwm.service"', self.source)
+        self.assertIn("FLASH_HARDWARE_SCHEDULER_V1", self.source)
+        self.assertIn("FLASH_HARDWARE_SCHEDULER_DWM_V1", self.source)
+        self.assertIn('/usr/local/bin/flash-hardware-scheduler', self.source)
+        self.assertIn("systemctl --global enable flash-hardware-scheduler-dwm.service", self.source)
+
+    def test_installer_adds_linux_wininit_csrss_and_memory_service_host(self):
+        self.assertIn('"$REPO/flash-linux-runtime.py"', self.source)
+        self.assertIn("FLASH_LINUX_RUNTIME_V1", self.source)
+        self.assertIn("flash-linux-wininit.service", self.source)
+        self.assertIn("flash-linux-csrss.service", self.source)
+        self.assertIn("flash-hosts-shared.slice", self.source)
+        self.assertIn("3670016", self.source)
+
+    def test_installer_enables_wininit_and_csrss_at_boot(self):
+        self.assertIn("systemctl enable --now flash-linux-wininit.service", self.source)
+        self.assertIn("systemctl enable --now flash-linux-csrss.service", self.source)
+
+    def test_installer_preserves_custom_runtime_aliases_and_units(self):
+        self.assertIn("Custom FLASH runtime alias preserved", self.source)
+        self.assertIn("FLASH_LINUX_WININIT_SERVICE_V1", self.source)
+        self.assertIn("FLASH_LINUX_CSRSS_SERVICE_V1", self.source)
+
+    def test_uninstaller_removes_only_flash_owned_runtime_and_scheduler_files(self):
+        self.assertIn("FLASH_LINUX_RUNTIME_V1", self.uninstaller)
+        self.assertIn("FLASH_HARDWARE_SCHEDULER_V1", self.uninstaller)
+        self.assertIn("FLASH_LINUX_WININIT_SERVICE_V1", self.uninstaller)
+        self.assertIn("FLASH_LINUX_CSRSS_SERVICE_V1", self.uninstaller)
+        self.assertIn("flash-linux-runtime.py svchost restore", self.uninstaller)
+        self.assertIn("Custom FLASH runtime alias preserved", self.uninstaller)
+
+    def test_uninstaller_disables_runtime_services_before_removing_their_files(self):
+        stop_runtime = self.uninstaller.index("systemctl disable --now flash-linux-csrss.service")
+        remove_runtime = self.uninstaller.index('rm -f -- "$runtime_unit"')
+        self.assertLess(stop_runtime, remove_runtime)
+
+    def test_combined_installer_exposes_integrated_scheduler_and_runtime_commands(self):
+        self.assertIn("flash-performance-tuner scheduler hardware", self.source)
+        self.assertIn("flash-performance-tuner runtime svchost status", self.source)
+        self.assertIn("flash-wininit status", self.source)
+        self.assertIn("flash-csrss sessions", self.source)
+        self.assertIn("flash-svchost status", self.source)
+
+    def test_install_default_enables_maximum_frequency_floor(self):
+        self.assertIn("FLASH_CPU_MAX_FREQUENCY_LOCK=1", self.source)
+
+    def test_combined_uninstaller_stops_dwm_and_restores_irq_before_removing_scheduler(self):
+        scheduler_disable = self.uninstaller.index("systemctl --global disable flash-hardware-scheduler-dwm.service")
+        irq_restore = self.uninstaller.index("interrupts restore")
+        scheduler_remove = self.uninstaller.index('rm -f -- "$SCHEDULER_BIN"')
+        self.assertLess(scheduler_disable, irq_restore)
+        self.assertLess(irq_restore, scheduler_remove)
+
+
 if __name__ == "__main__":
     unittest.main()

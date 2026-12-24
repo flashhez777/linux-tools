@@ -1,0 +1,29 @@
+# FLASH_LINUX_CSRSS_SERVICE_V1
+[Unit]
+Description=FLASH Linux Session Runtime (CSRSS-compatible inventory)
+Documentation=https://github.com/flashhez777/linux-tools
+After=local-fs.target systemd-logind.service flash-linux-wininit.service
+Requires=flash-linux-wininit.service
+ConditionPathExists=/usr/local/bin/flash-csrss
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/local/bin/flash-csrss daemon --interval 15
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ReadOnlyPaths=/run/systemd/sessions /proc
+ReadWritePaths=/run/flash-linux-runtime
+
+[Install]
+WantedBy=multi-user.target
