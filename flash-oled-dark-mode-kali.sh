@@ -1267,7 +1267,9 @@ apply_gsettings_appearance() {
   gsettings_set_if_available org.mate.background primary-color "'#000000'"
   gsettings_set_if_available org.mate.background secondary-color "'#000000'"
   gsettings_set_if_available org.mate.background color-shading-type "'solid'"
-}apply_gnome_dark_preference() {
+}
+
+apply_gnome_dark_preference() {
   gsettings_set_if_available org.gnome.desktop.interface color-scheme "'prefer-dark'"
   # Newer GNOME releases expose a named accent-color preference. Older releases
   # simply skip this key and retain the GTK teal stylesheet.
@@ -1277,7 +1279,9 @@ apply_gsettings_appearance() {
   if [[ -f "$HOME/.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css" ]]; then
     gsettings_set_if_available org.gnome.shell.extensions.user-theme name "'FLASH-Elliot-OLED'"
   fi
-}apply_reduced_motion() {
+}
+
+apply_reduced_motion() {
   local schema key
   if command -v gsettings >/dev/null 2>&1; then
     for schema in org.gnome.desktop.interface org.mate.interface org.cinnamon.desktop.interface; do
@@ -1292,7 +1296,45 @@ apply_gsettings_appearance() {
       done
     done
   fi
-}download_performance_installer() {
+}
+
+
+apply_desktop_specific() {
+  local selected="$DESKTOP_OVERRIDE"
+  if [[ "$selected" == "auto" ]]; then
+    selected="$(detect_desktop)"
+  fi
+  case "$selected" in
+    plasma)
+      apply_plasma_appearance
+      ;;
+    cinnamon)
+      apply_cinnamon_appearance
+      apply_gsettings_appearance
+      ;;
+    gnome)
+      apply_gsettings_appearance
+      apply_gnome_dark_preference
+      ;;
+    xfce)
+      apply_xfce_appearance
+      apply_xfce_wallpaper
+      ;;
+    mate)
+      apply_gsettings_appearance
+      ;;
+    generic)
+      apply_gsettings_appearance
+      ;;
+    *)
+      die "Unsupported desktop '$selected'. Choose auto, xfce, plasma, gnome, cinnamon, or mate."
+      ;;
+  esac
+  SELECTED_DESKTOP="$selected"
+  info "Desktop profile selected: $SELECTED_DESKTOP"
+}
+
+download_performance_installer() {
   local destination="$1"
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL --retry 3 --connect-timeout 10 --max-time 180 --proto '=https' --tlsv1.2 "$PERFORMANCE_INSTALLER_URL" -o "$destination" || return 1
@@ -1417,11 +1459,8 @@ apply_theme() {
   write_xfce_terminal
   write_mousepad_colorscheme
   write_powershell_profile
-  apply_xfce_appearance
   download_elliot_wallpaper || true
-  apply_xfce_wallpaper
-  apply_gsettings_appearance
-  apply_gnome_dark_preference
+  apply_desktop_specific
   apply_reduced_motion
 
   info "FLASH OLED Pitch Black V2 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
@@ -1495,6 +1534,7 @@ status() {
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
+  printf '  Desktop profile: %s\n' "${SELECTED_DESKTOP:-$(detect_desktop)}"
   if [[ -f "$MANIFEST" ]]; then
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
