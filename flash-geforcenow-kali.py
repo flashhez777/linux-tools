@@ -16,7 +16,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-import webbrowser
+from urllib.parse import urlsplit
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -37,6 +37,8 @@ SERVER_LOCATION_URL = "https://nvidia.custhelp.com/app/answers/detail/a_id/5283"
 QOS_SCHEDULER_DOCS_URL = "https://github.com/flashhez777/linux-tools/blob/main/docs/FLASH-QOS-SCHEDULER.md"
 CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-geforce-now-kali"
+DATA_DIR = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))) / "flash-geforce-now-kali"
+BROWSER_PROFILE_DIR = DATA_DIR / "chromium-profile"
 WIFI_STATE_FILE = STATE_DIR / "wifi-power-save.json"
 
 
@@ -312,10 +314,70 @@ def install_official_client() -> str:
     return "Installed/updated the 24.08 Freedesktop runtime from Flathub and NVIDIA's official GeForce NOW Flatpak for this user."
 
 
+def find_chromium_executable() -> str | None:
+    """Find an installed Chromium-family executable; never consult the default-browser handler."""
+    for candidate in ("chromium", "chromium-browser", "google-chrome-stable", "google-chrome"):
+        executable = shutil.which(candidate)
+        if executable:
+            return executable
+    return None
+
+
+def launch_flash_browser(url: str = WEB_CLIENT_URL) -> str:
+    """Launch a dedicated Chromium app window with its own FLASH-only profile."""
+    parsed = urlsplit(url)
+    local_gamepad = (
+        parsed.scheme == "http"
+        and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+        and parsed.port is not None
+    )
+    if parsed.scheme != "https" and not local_gamepad:
+        raise ValueError("FLASH browser only opens HTTPS pages, plus its own loopback gamepad test.")
+    if not parsed.hostname:
+        raise ValueError("FLASH browser URL has no valid host.")
+    executable = find_chromium_executable()
+    if not executable:
+        raise RuntimeError(
+            "FLASH Engine Browser requires Chromium. Run the FLASH installer to install "
+            "the dedicated Chromium runtime, or install the Kali package: sudo apt install chromium."
+        )
+    profile = BROWSER_PROFILE_DIR
+    if profile.is_symlink():
+        raise RuntimeError(f"Refusing a symbolic-link FLASH browser profile: {profile}")
+    profile.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    profile.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(profile, 0o700)
+    command = [
+        executable,
+        f"--app={url}",
+        f"--user-data-dir={profile}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-extensions",
+        "--disable-sync",
+    ]
+    subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    return (
+        "Started FLASH Chromium in a dedicated app window with an isolated profile. "
+        "Browser sync and extensions are disabled for this streaming profile; "
+        "Chromium's normal GPU, WebRTC, QUIC and video-decoder selection remains automatic."
+    )
+
+
+def open_flash_page(url: str) -> str:
+    """Open an external service or support page in FLASH's dedicated Chromium profile."""
+    return launch_flash_browser(url)
+
+
 def launch_native() -> str:
     if not flatpak_installed():
-        webbrowser.open(WEB_CLIENT_URL)
-        return "The native app is not installed; opened NVIDIA's official web client instead."
+        return "The NVIDIA native app is not installed; " + launch_flash_browser(WEB_CLIENT_URL)
     subprocess.Popen(["flatpak", "run", APP_ID], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return "Started NVIDIA's official GeForce NOW Flatpak."
 
@@ -358,7 +420,12 @@ def open_gamepad_tester() -> tuple[ThreadingHTTPServer, str]:
     server = GamepadHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True, name="flash-gamepad-test").start()
     url = f"http://127.0.0.1:{server.server_address[1]}/gamepad-test"
-    webbrowser.open(url)
+    try:
+        launch_flash_browser(url)
+    except Exception:
+        server.shutdown()
+        server.server_close()
+        raise
     return server, url
 
 
@@ -426,20 +493,20 @@ class FlashApp:
         buttons = ttk.Frame(self.root, padding=(18, 0, 18, 12))
         buttons.pack(fill="x")
         actions = [
-            ("Launch native client", self._launch_native),
-            ("Open web client", lambda: webbrowser.open(WEB_CLIENT_URL)),
+            ("Launch FLASH Engine Browser", lambda: self._open_flash_browser()),
+            ("Launch NVIDIA native app", self._launch_native),
             ("Install / repair official app", lambda: self._background(install_official_client, "Install")),
             ("Network diagnostics", lambda: self._background(lambda: format_network_report(network_diagnostics()), "Network test")),
             ("8 MB bandwidth test", lambda: self._background(lambda: format_network_report(network_diagnostics(include_speed=True)), "Bandwidth test")),
             ("Gamepad tester", self._launch_gamepad_test),
             ("Wi-Fi low-latency mode", lambda: self._background(apply_wifi_low_latency, "Wi-Fi tuning")),
             ("Restore Wi-Fi setting", lambda: self._background(restore_wifi_power_save, "Wi-Fi restore")),
-            ("Ultimate / memberships", lambda: webbrowser.open(EU_MEMBERSHIPS_URL)),
-            ("US membership page", lambda: webbrowser.open(US_MEMBERSHIPS_URL)),
-            ("NVIDIA network test guide", lambda: webbrowser.open(NETWORK_TEST_URL)),
-            ("Server location guide", lambda: webbrowser.open(SERVER_LOCATION_URL)),
-            ("QoS / bufferbloat guide", lambda: webbrowser.open(QOS_SCHEDULER_DOCS_URL)),
-            ("System requirements", lambda: webbrowser.open(SYSTEM_REQUIREMENTS_URL)),
+            ("Ultimate / memberships", lambda: open_flash_page(EU_MEMBERSHIPS_URL)),
+            ("US membership page", lambda: open_flash_page(US_MEMBERSHIPS_URL)),
+            ("NVIDIA network test guide", lambda: open_flash_page(NETWORK_TEST_URL)),
+            ("Server location guide", lambda: open_flash_page(SERVER_LOCATION_URL)),
+            ("QoS / bufferbloat guide", lambda: open_flash_page(QOS_SCHEDULER_DOCS_URL)),
+            ("System requirements", lambda: open_flash_page(SYSTEM_REQUIREMENTS_URL)),
         ]
         for index, (label, callback) in enumerate(actions):
             ttk.Button(buttons, text=label, command=callback).grid(row=index // 3, column=index % 3, sticky="ew", padx=4, pady=4)
@@ -479,6 +546,12 @@ class FlashApp:
             self._write(f"[{kind.upper()}] {value}")
         self.root.after(120, self._drain_events)
 
+    def _open_flash_browser(self) -> None:
+        try:
+            self._write("[OK] " + launch_flash_browser())
+        except Exception as exc:
+            self._write(f"[ERROR] FLASH browser: {exc}")
+
     def _launch_native(self) -> None:
         try:
             message = launch_native()
@@ -505,8 +578,9 @@ class FlashApp:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH GeForce NOW helper for Kali Linux")
-    parser.add_argument("--launch", action="store_true", help="launch the official NVIDIA Flatpak client")
-    parser.add_argument("--web", action="store_true", help="open the official GeForce NOW web client")
+    parser.add_argument("--launch", action="store_true", help="launch the official NVIDIA Flatpak client, falling back to FLASH Chromium")
+    parser.add_argument("--web", action="store_true", help="open GeForce NOW in the dedicated FLASH Chromium browser")
+    parser.add_argument("--browser", action="store_true", help="launch the dedicated FLASH Chromium browser")
     parser.add_argument("--install-native", action="store_true", help="install/update the official NVIDIA Flatpak for this user")
     parser.add_argument("--network-test", action="store_true", help="run network diagnostics")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
@@ -528,8 +602,8 @@ def main(argv: list[str] | None = None) -> int:
             print(install_official_client())
         if args.launch:
             print(launch_native())
-        if args.web:
-            webbrowser.open(WEB_CLIENT_URL)
+        if args.web or args.browser:
+            print(launch_flash_browser(WEB_CLIENT_URL))
         if args.network_test or args.speed_test:
             print(format_network_report(network_diagnostics(include_speed=args.speed_test)))
         if args.gamepad_test:
