@@ -131,8 +131,8 @@ class UnifiedCleanerCLITests(unittest.TestCase):
             size = cli.apt_archive_size(root)
             self.assertEqual(size, 7)
 
-    @patch("flash_kali_cache_cleaner_cli.shutil.which")
-    @patch("flash_kali_cache_cleaner_cli.subprocess.run")
+    @patch("flash_kali_cache_cleaner_core.shutil.which")
+    @patch("flash_kali_cache_cleaner_core.subprocess.run")
     def test_apt_cleanup_skips_when_package_manager_is_active(self, run, which):
         which.side_effect = lambda name: "/usr/bin/" + name if name in {"pgrep", "apt-get", "sudo"} else None
         class Active:
