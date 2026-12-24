@@ -1841,6 +1841,14 @@ def apply_scheduler_noise_cycle(
             "restore": restored,
         }
     process_ids = _discover_user_process_ids(proc_root, owner_uid)
+    manageable_pids = set(process_ids) - {os.getpid()}
+    if int(active_pid) not in manageable_pids:
+        restored = restore_process_timer_slack(state_file, proc_root, caller_uid=owner_uid)
+        return {
+            "ok": False, "active_pid": int(active_pid), "managed_processes": 0,
+            "reason": "The active window PID is not a live process owned by this desktop user; automatic tuning was skipped.",
+            "restore": restored,
+        }
     managed = writes = conflicts = 0
     errors: list[str] = []
     desired_pids: set[int] = set()
