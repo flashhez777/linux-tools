@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -16,7 +18,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
-SCRIPT_MARKER = "FLASH_GRUB_PERFORMANCE_TUNER_V1"
+SCRIPT_MARKER = "FLASH_GRUB_PERFORMANCE_TUNER_V2"
 GRUB_FILE = Path("/etc/default/grub")
 BACKUP_DIR = Path("/var/backups/flash-grub-performance-tuner")
 DEFAULT_TIMEOUT = 2
@@ -29,6 +31,8 @@ _ASSIGNMENT_PATTERNS = {
     "GRUB_TIMEOUT_STYLE": re.compile(r"^(?P<prefix>[ \t]*(?:export[ \t]+)?)GRUB_TIMEOUT_STYLE[ \t]*=(?P<value>.*)$"),
     "GRUB_TIMEOUT": re.compile(r"^(?P<prefix>[ \t]*(?:export[ \t]+)?)GRUB_TIMEOUT[ \t]*=(?P<value>.*)$"),
 }
+_CMDLINE_PATTERN = re.compile(r"^(?P<prefix>[ \t]*(?:export[ \t]+)?)GRUB_CMDLINE_LINUX_DEFAULT[ \t]*=(?P<value>.*)$")
+PROFILES = ("balanced", "gaming", "latency", "throughput")
 
 UpdateGrub = Callable[[], tuple[bool, str]]
 
@@ -40,8 +44,8 @@ def validate_timeout(timeout: int) -> None:
         raise ValueError(f"GRUB timeout must be between {MIN_TIMEOUT} and {MAX_TIMEOUT} seconds.")
 
 
-def update_grub_defaults_text(source: str, timeout: int = DEFAULT_TIMEOUT) -> str:
-    """Set only the GRUB menu visibility and timeout, preserving other settings."""
+def update_grub_defaults_text(source: str, timeout: int = DEFAULT_TIMEOUT, kernel_args: list[str] | None = None) -> str:
+    """Set the menu profile and append validated, capability-approved kernel arguments."""
     validate_timeout(timeout)
     replacements = {
         "GRUB_TIMEOUT_STYLE": '"menu"',
@@ -70,6 +74,8 @@ def update_grub_defaults_text(source: str, timeout: int = DEFAULT_TIMEOUT) -> st
     for name in replacements:
         if not found[name]:
             result += f"{name}={replacements[name]}\n"
+    if kernel_args:
+        result = append_kernel_arguments(result, kernel_args)
     return result
 
 
@@ -194,6 +200,7 @@ def apply_config(
     backup_dir: Path,
     timeout: int = DEFAULT_TIMEOUT,
     update_grub: UpdateGrub = _default_update_grub,
+    kernel_args: list[str] | None = None,
 ) -> None:
     """Apply the reversible settings. The caller is responsible for root/OS checks."""
     validate_timeout(timeout)
@@ -203,7 +210,7 @@ def apply_config(
 
     try:
         original_text = config_path.read_text(encoding="utf-8")
-        updated_text = update_grub_defaults_text(original_text, timeout)
+        updated_text = update_grub_defaults_text(original_text, timeout, kernel_args)
         current_stat = config_path.stat(follow_symlinks=False)
         _atomic_write(
             config_path,
@@ -247,6 +254,8 @@ def rollback_config(
 
 def parse_grub_value(source: str, name: str) -> str | None:
     pattern = _ASSIGNMENT_PATTERNS.get(name)
+    if name == "GRUB_CMDLINE_LINUX_DEFAULT":
+        pattern = _CMDLINE_PATTERN
     if pattern is None:
         raise ValueError(f"Unsupported GRUB setting: {name}")
     value = None
