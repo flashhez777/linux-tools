@@ -54,9 +54,9 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Fast allowlist-only cache detection and cleanup; optional deep size analysis and APT archives | Available |
-| <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, legacy GUI removal, and weekly systemd user timer | Available |
-| <code>flash_kali_cache_cleaner_cli.py</code> | Quick-by-default terminal interface for manual and scheduled cache cleanup | Available |
-| <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe cache detection, optional size analysis, profiles, and allowlisted cache deletion engine | Available |
+| <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, legacy GUI removal, and daily low-space Storage Sense user timer | Available |
+| <code>flash_kali_cache_cleaner_cli.py</code> | Quick CLI with low-space Storage Sense automation and manual Disk Cleanup mode | Available |
+| <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe cache detection, free-space thresholds, profiles, and allowlisted cache deletion engine | Available |
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
@@ -339,9 +339,9 @@ Before using APT, the installer waits for active dpkg/APT lock holders (includin
 **Hardware note:** the 88% limit requires firmware and a Linux kernel driver that expose writable `charge_control_start_threshold` and `charge_control_end_threshold` attributes. Unsupported hardware is reported rather than silently treated as configured. A battery already above 88% will not be discharged by the threshold.
 
 
-## // FLASH Cache Cleaner — service-only
+## // FLASH Cache Cleaner — Storage Sense and Disk Cleanup
 
-FLASH Cache Cleaner is distributed as a **systemd user service and weekly timer**. There is no desktop GUI, Tk application, application-menu entry, or Desktop shortcut.
+FLASH Cache Cleaner is distributed as a **systemd user service and daily timer**. There is no desktop GUI, Tk application, application-menu entry, or Desktop shortcut.
 
 Install and enable the automation as your normal desktop user (do not use `sudo`):
 
@@ -351,7 +351,25 @@ curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/m
 
 The installer also migrates older FLASH desktop installations: it removes the previous FLASH application-menu entry, Desktop shortcut, managed GUI Python modules, and GUI application folder when empty. It preserves unrelated files in that folder and does not uninstall system packages. The terminal command remains available at `~/.local/bin/flash-kali-cache-cleaner`.
 
-**Automation schedule:** every Sunday at 04:15 local time, with up to 30 minutes of randomized delay. The timer is persistent and runs in the logged-in user's systemd manager. It uses quick detection, skips recursive size measurement, and cleans only the recommended regenerable user-cache categories. It never uses sudo or changes installed packages.
+**Storage Sense automation:** every day at 04:15 local time, with up to 30 minutes of randomized delay, the user timer checks free space on the filesystem containing your home directory. It does nothing while storage is healthy. It triggers when either free space is at or below **15%** or the free-space floor is at or below **10 GiB**. When triggered, it clears only the recommended regenerable user-cache categories. The check is persistent, so a missed run is caught after the user systemd manager becomes available.
+
+**Manual Disk Cleanup:** use the wider allowlisted cache profile when you explicitly choose to reclaim more user-space storage. It includes the non-browser cache categories and excludes browser caches by design:
+
+```bash
+flash-kali-cache-cleaner --disk-cleanup --analyze --user-only
+```
+
+Inspect the automatic policy without deleting anything:
+
+```bash
+flash-kali-cache-cleaner --storage-sense --dry-run --user-only
+```
+
+You can adjust the trigger thresholds for a manual Storage Sense run:
+
+```bash
+flash-kali-cache-cleaner --storage-sense --min-free-percent 12 --min-free-gb 8 --dry-run --user-only
+```
 
 Check the timer and service:
 
@@ -361,21 +379,13 @@ systemctl --user list-timers flash-kali-cache-cleaner.timer
 journalctl --user -u flash-kali-cache-cleaner.service -n 50 --no-pager
 ```
 
-Run a cleanup immediately:
+Run the Storage Sense check immediately:
 
 ```bash
 systemctl --user start flash-kali-cache-cleaner.service
 ```
 
-Run the CLI manually or inspect a plan:
-
-```bash
-flash-kali-cache-cleaner --user-only
-flash-kali-cache-cleaner --dry-run --user-only
-flash-kali-cache-cleaner --analyze --dry-run --user-only
-```
-
-Quick detection is the default. Use `--analyze` when you need recursive size estimates. The cache engine uses a fixed allowlist and does not remove installed packages, system binaries, drivers, kernels, boot files, personal documents, application configuration, logs, project directories, `/tmp`, or `/var/tmp`. APT archive cleanup remains a separate optional CLI operation; the scheduled service does not touch APT.
+The cache engine uses a fixed allowlist and rejects unsafe paths and symbolic-link traversal. Storage Sense runs without root privileges and never touches APT. Neither mode deletes Downloads, Trash, documents, project directories, browser profiles, cookies, passwords, application settings, logs, installed packages, system binaries, drivers, kernels, boot files, `/tmp`, or `/var/tmp`. Manual APT archive cleanup remains a separate, administrator-authorized operation; it does not remove installed packages.
 
 Uninstall the timer, service, CLI launcher, and its installed Python engine:
 
