@@ -91,8 +91,8 @@ class IntelControlCenterTests(unittest.TestCase):
     def test_custom_display_resolution_has_cvt_mode_generation_and_timed_rollback(self):
         for token in ("CUSTOM RESOLUTION", "TEST CUSTOM RESOLUTION",
                       "create_custom_display_mode", "cvt", "--newmode", "--addmode",
-                      "validate_custom_mode_request", "parse_cvt_modeline",
-                      "confirm_display_mode", "custom_mode"):
+                      "validate_custom_mode_request", "generate_automatic_cvt_modeline",
+                      "Automatic timing", "confirm_display_mode", "custom_mode"):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_display_scaling_exposes_xrandr_presets_and_driver_advertised_scaling(self):
