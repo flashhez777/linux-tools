@@ -128,6 +128,7 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
         self.assertIn("easyeffects", self.source)
         self.assertIn("lsp-plugins-lv2", self.source)
         self.assertIn("libmysofa1", self.source)
+        self.assertIn("pipewire-bin", self.source)
         self.assertIn("does not switch", self.source.lower())
         self.assertNotIn("apt-get remove pipewire", self.source)
         self.assertNotIn("apt-get purge pulseaudio", self.source)
