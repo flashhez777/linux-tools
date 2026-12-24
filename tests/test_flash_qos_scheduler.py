@@ -3,6 +3,7 @@
 
 import importlib.util
 from pathlib import Path
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -10,6 +11,7 @@ SCRIPT = ROOT / "flash-qos-scheduler.py"
 SPEC = importlib.util.spec_from_file_location("flash_qos_scheduler", SCRIPT)
 MODULE = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader
+sys.modules[SPEC.name] = MODULE
 SPEC.loader.exec_module(MODULE)
 
 
