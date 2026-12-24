@@ -18,7 +18,7 @@ import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -28,7 +28,7 @@ FLATPAK_REMOTE = "GeForceNOW"
 FLATPAK_REMOTE_URL = "https://international.download.nvidia.com/GFNLinux/flatpak/geforcenow.flatpakrepo"
 FLATHUB_REMOTE = "flathub"
 FLATHUB_REMOTE_URL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
-FREEDESKTOP_RUNTIME = "org.freedesktop.Platform//24.08"
+FREEDESKTOP_RUNTIME_ID = "org.freedesktop.Platform"
 WEB_CLIENT_URL = "https://play.geforcenow.com/mall/"
 EU_MEMBERSHIPS_URL = "https://www.nvidia.com/en-eu/geforce-now/premium-memberships/"
 US_MEMBERSHIPS_URL = "https://www.nvidia.com/en-us/geforce-now/premium-memberships/"
@@ -638,22 +638,97 @@ def flatpak_installed() -> bool:
     return bool(shutil.which("flatpak") and run_command(["flatpak", "info", APP_ID], timeout=15).returncode == 0)
 
 
-def install_official_client() -> str:
+def parse_freedesktop_runtime_ref(metadata: str) -> str:
+    """Return the Freedesktop runtime ref declared by an app metadata file."""
+    match = re.search(
+        r"(?m)^\\s*runtime\\s*=\\s*org\\.freedesktop\\.Platform/[^/\\s]+/(\\d{2}\\.\\d{2})\\s*$",
+        metadata,
+    )
+    if not match:
+        raise ValueError(
+            "NVIDIA's Flatpak metadata does not declare a recognized "
+            "org.freedesktop.Platform runtime; refusing to guess or substitute one."
+        )
+    return f"{FREEDESKTOP_RUNTIME_ID}//{match.group(1)}"
+
+
+def freedesktop_runtime_eol_date(branch: str) -> date:
+    """Return the first day after the Freedesktop branch's documented support window."""
+    match = re.fullmatch(r"(\\d{2})\\.(\\d{2})", branch)
+    if not match:
+        raise ValueError(f"Unrecognized Freedesktop runtime branch: {branch!r}")
+    year = 2000 + int(match.group(1))
+    month = int(match.group(2))
+    if not 1 <= month <= 12:
+        raise ValueError(f"Unrecognized Freedesktop runtime branch: {branch!r}")
+    # Freedesktop branches receive two years of support. For the annual .08
+    # branches, the timeline lists support through September, so EOL begins
+    # on October 1 two years after the August release.
+    absolute_month = year * 12 + (month - 1) + 26
+    return date(absolute_month // 12, absolute_month % 12 + 1, 1)
+
+
+def freedesktop_runtime_is_supported(branch: str, as_of: date | None = None) -> bool:
+    """Check branch support against the published two-year Freedesktop lifecycle."""
+    check_date = as_of or date.today()
+    return check_date < freedesktop_runtime_eol_date(branch)
+
+
+def install_official_client(as_of: date | None = None) -> str:
     if not shutil.which("flatpak"):
         raise RuntimeError("Flatpak is missing. Run the FLASH installer to install Flatpak dependencies first.")
     commands = [
         # Keep the application and its runtime in the same per-user Flatpak installation.
         ["flatpak", "remote-add", "--user", "--if-not-exists", FLATHUB_REMOTE, FLATHUB_REMOTE_URL],
-        ["flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update", FLATHUB_REMOTE, FREEDESKTOP_RUNTIME],
         ["flatpak", "remote-add", "--user", "--if-not-exists", FLATPAK_REMOTE, FLATPAK_REMOTE_URL],
-        ["flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update", FLATPAK_REMOTE, APP_ID],
     ]
     for command in commands:
+        result = run_command(command, timeout=120)
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise RuntimeError(f"Command failed ({' '.join(command)}): {detail or 'unknown Flatpak error'}")
+
+    metadata_command = [
+        "flatpak", "remote-info", "--user", "--show-metadata", FLATPAK_REMOTE, APP_ID
+    ]
+    metadata_result = run_command(metadata_command, timeout=120)
+    if metadata_result.returncode != 0:
+        detail = (metadata_result.stderr or metadata_result.stdout).strip()
+        raise RuntimeError(
+            f"Could not inspect NVIDIA's published Flatpak metadata: "
+            f"{detail or 'unknown Flatpak error'}"
+        )
+
+    runtime_ref = parse_freedesktop_runtime_ref(metadata_result.stdout)
+    runtime_branch = runtime_ref.rsplit("//", 1)[1]
+    check_date = as_of or date.today()
+    eol_date = freedesktop_runtime_eol_date(runtime_branch)
+    if check_date >= eol_date:
+        return (
+            f"Native NVIDIA Flatpak skipped: NVIDIA's published app currently requires "
+            f"{runtime_ref}, which reached end of life on {eol_date.isoformat()}. "
+            "FLASH will not install or force an unsupported runtime. The dedicated "
+            "FLASH Chromium launcher remains available. Re-run the installer after "
+            "NVIDIA republishes GeForce NOW against a supported Freedesktop branch."
+        )
+
+    runtime_command = [
+        "flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update",
+        FLATHUB_REMOTE, runtime_ref,
+    ]
+    app_command = [
+        "flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update",
+        FLATPAK_REMOTE, APP_ID,
+    ]
+    for command in (runtime_command, app_command):
         result = run_command(command, timeout=900)
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
             raise RuntimeError(f"Command failed ({' '.join(command)}): {detail or 'unknown Flatpak error'}")
-    return "Installed/updated the 24.08 Freedesktop runtime from Flathub and NVIDIA's official GeForce NOW Flatpak for this user."
+    return (
+        f"Installed/updated NVIDIA's official GeForce NOW Flatpak and its "
+        f"manifest-declared Freedesktop {runtime_branch} runtime for this user."
+    )
 
 
 def find_chromium_executable() -> str | None:
