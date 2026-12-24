@@ -10,7 +10,7 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
-OLED_PITCH_BLACK_VERSION=3
+ANGELCORE_VERSION=1
 PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
 WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg"
 WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/kali-modern-animated-oled-design/assets/flash-fallen-angelcore-wallpaper.svg"
@@ -41,7 +41,7 @@ die() { error "$*"; exit 1; }
 
 usage() {
   cat <<'HELP'
-FLASH ELLIOT WORKSTATION — OLED PITCH-BLACK V3
+FLASH FALLEN ANGELCORE MONO — GOTHIC MONOCHROME WORKSTATION
 
 Usage:
   flash-oled-dark-mode-kali.sh [install|apply] [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--motion full|balanced|reduced] [--performance]
@@ -50,15 +50,17 @@ Usage:
   flash-oled-dark-mode-kali.sh performance [enable|status|restore]
 
 Theme profile:
-  Pure-black (#000000) application surfaces, graphite micro-surfaces,
-  high-contrast text, electric-teal focus/selection, cool-blue secondary
-  syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
-  GTK 2, GTK 3 and GTK 4, Xfce, KDE Plasma, GNOME, Linux Mint/Cinnamon and MATE receive
-  desktop-aware styling, with a Windows-11-inspired compact shell layout.
-  Modern interaction design adds responsive hover/focus transitions, animated
-  spinners and focus pulses, rounded graphite controls, refined panels and
-  native desktop animation preferences. Motion can be set to full, balanced
-  or reduced without replacing the dark color palette.
+  Obsidian-black application surfaces, layered charcoal panels, pearl text,
+  ash-grey borders and silver focus/selection. The 4K Fallen Angelcore wallpaper
+  pairs gothic nave arches, a broken halo, layered wings and a bowed angelic
+  silhouette. Terminal and Mousepad use a matching grayscale syntax hierarchy.
+  GTK 2/3/4 receive scoped application styling that preserves the user's
+  installed GTK, icon and cursor themes and retains pre-existing custom CSS.
+  Xfce keeps its native desktop shell and static wallpaper; the unstable video
+  overlay is disabled. KDE Plasma and Cinnamon receive native monochrome shell
+  palettes where supported. No panel geometry or plugin layout is rewritten.
+  Restrained hover/focus transitions, animated spinners and one-shot focus
+  feedback complement full, balanced and reduced motion modes.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -72,7 +74,7 @@ Desktop selection:
   --desktop auto       Detect the running desktop from the session environment.
   --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
   --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
-  --desktop gnome      GNOME dark preference and teal accent when supported.
+  --desktop gnome      GNOME dark preference and slate/monochrome accent when supported.
   --desktop xfce       Existing Kali/Xfce profile.
   --desktop mate       MATE appearance profile.
   --motion full        Enable GTK/shell animations and cursor blink (default).
@@ -80,8 +82,9 @@ Desktop selection:
   --motion reduced     Disable non-essential motion and cursor blinking.
 
 Design language:
-  Elliot cyber-noir, OLED-black surfaces, graphite glass-like controls, teal
-  focus states, cool-blue accents, rounded widgets and animated microinteractions.
+  Fallen Angelcore Mono: gothic cathedral geometry, broken silver halos,
+  feathered wings, obsidian surfaces, ash panels, pearl typography and
+  grayscale technical syntax. No neon or chromatic accent colors.
 
 Commands:
   install                 Apply theme, install CLI, and enable login apply.
