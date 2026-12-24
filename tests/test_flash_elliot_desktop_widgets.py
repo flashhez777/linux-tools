@@ -212,6 +212,20 @@ lo 00000000 00000000 0001 0 0 1 00000000
             for marker in markers:
                 self.assertIn(marker, source)
 
+    def test_installer_avoids_mixed_nodejs_npm_and_tolerates_optional_apt_conflicts(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("apt_try_optional_install", source)
+        self.assertIn("required_packages", source)
+        self.assertIn("capture_packages", source)
+        self.assertNotIn("nodejs npm", source)
+        self.assertNotIn("command -v npm >/dev/null 2>&1 || missing=1", source)
+        self.assertIn("NodeSource Node.js", source)
+        self.assertIn("ChatGPT SDK build will be skipped", source)
+        self.assertIn("packet metadata capture will be skipped", source)
+        self.assertIn("dashboard installation will continue", source)
+        self.assertNotIn("fail 'TShark installed without dumpcap.'", source)
+        self.assertNotIn("lsof strace", source)
+
     def test_installer_manages_eight_panels_cache_capture_and_chat(self):
         source = INSTALLER.read_text(encoding="utf-8")
         for marker in (
