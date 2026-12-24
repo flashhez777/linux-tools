@@ -144,10 +144,10 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             "devices": [{"node": "card7"}],
         }
         completed = subprocess.CompletedProcess(["modprobe", "vkms"], 0, "", "")
-        with patch.object(manager.os, "geteuid", return_value=0), \\
-             patch.object(manager.shutil, "which", side_effect=lambda name: "/sbin/modprobe" if name == "modprobe" else None), \\
-             patch.object(manager, "virtual_kms_status", side_effect=[inactive, active]), \\
-             patch.object(manager.subprocess, "run", return_value=completed) as run, \\
+        with patch.object(manager.os, "geteuid", return_value=0), \
+             patch.object(manager.shutil, "which", side_effect=lambda name: "/sbin/modprobe" if name == "modprobe" else None), \
+             patch.object(manager, "virtual_kms_status", side_effect=[inactive, active]), \
+             patch.object(manager.subprocess, "run", return_value=completed) as run, \
              redirect_stdout(io.StringIO()):
             result = manager.virtual_kms_command(argparse.Namespace(action="start"))
 
@@ -162,9 +162,9 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             "module_available": False,
             "devices": [],
         }
-        with patch.object(manager.os, "geteuid", return_value=0), \\
-             patch.object(manager, "virtual_kms_status", return_value=disabled), \\
-             patch.object(manager.subprocess, "run") as run, \\
+        with patch.object(manager.os, "geteuid", return_value=0), \
+             patch.object(manager, "virtual_kms_status", return_value=disabled), \
+             patch.object(manager.subprocess, "run") as run, \
              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             result = manager.virtual_kms_command(argparse.Namespace(action="start"))
 
@@ -175,8 +175,8 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "config"
             config.write_text("CONFIG_DRM_VKMS=y\n", encoding="ascii")
-            with patch.object(manager.os, "geteuid", return_value=0), \\
-                 patch.object(manager.subprocess, "run") as run, \\
+            with patch.object(manager.os, "geteuid", return_value=0), \
+                 patch.object(manager.subprocess, "run") as run, \
                  redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 result = manager.virtual_kms_command(
                     argparse.Namespace(action="start"),
@@ -205,8 +205,8 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             (drm_root / "card7").mkdir()
             (drm_root / "card7" / "device").symlink_to(platform_device)
 
-            with patch.object(manager.os, "geteuid", return_value=0), \\
-                 patch.object(manager.subprocess, "run") as run, \\
+            with patch.object(manager.os, "geteuid", return_value=0), \
+                 patch.object(manager.subprocess, "run") as run, \
                  redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 result = manager.virtual_kms_command(
                     argparse.Namespace(action="stop"),
