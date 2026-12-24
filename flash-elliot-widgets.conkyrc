@@ -1,26 +1,19 @@
 conky.config = {
- alignment='top_left', background=false, border_width=0, cpu_avg_samples=2,
+ alignment='top_right', background=false, border_width=0, cpu_avg_samples=2,
  default_color='D8E0E8', default_outline_color='000000', default_shade_color='000000',
- double_buffer=true, draw_borders=false, draw_graph_borders=true, draw_outline=false, draw_shades=false,
- gap_x=24, gap_y=40, minimum_width=455, maximum_width=455,
+ double_buffer=true, draw_borders=false, draw_graph_borders=false, draw_outline=false, draw_shades=false,
+ gap_x=24, gap_y=40, minimum_width=390, maximum_width=390,
  own_window=true, own_window_argb_visual=true, own_window_argb_value=218,
  own_window_class='FlashElliotSystem',
  own_window_hints='undecorated,below,sticky,skip_taskbar,skip_pager', own_window_type='desktop',
- own_window_transparent=false, override_utf8_locale=true, update_interval=2.0,
+ own_window_transparent=false, override_utf8_locale=true, update_interval=5.0,
  use_xft=true, xftalpha=0.96, font='DejaVu Sans Mono:size=9', uppercase=false,
  use_spacer='none', no_buffers=true, total_run_times=0,
 };
 conky.text = [[
-${color 00E5C0}${font DejaVu Sans Mono:bold:size=11}F L A S H  //  S Y S T E M  C O R E${font}${color}
-${color 607D8B}CPU / MEMORY / LOAD / RUNTIME  •  1 SECOND SAMPLE${color}
-${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${execi 3 "$HOME/.local/bin/flash-elliot-widget-data.py" cache telemetry}
-${color 00E5C0}CPU UTILIZATION${color}  ${cpu cpu0}%
-${cpugraph cpu0 30,410 00E5C0 14232D}
-${color 00E5C0}MEMORY${color}  ${memperc}%   ${membar 7,410}
-${color 00E5C0}SWAP${color}     ${swapperc}%   ${swapbar 7,410}
-${color 607D8B}PER-CORE ACTIVITY${color}
-${execi 3 "$HOME/.local/bin/flash-elliot-widget-data.py" cache cores}
-${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${color 607D8B}SCHEDULER / LOAD / MEMORY PRESSURE  •  LIVE KERNEL COUNTERS${color}
+${color 00E5C0}${font DejaVu Sans Mono:bold:size=11}F L A S H  //  S Y S T E M  S T A T U S${font}${color}
+${color 607D8B}LOW-OVERHEAD HUD  •  5 SECOND REFRESH${color}
+${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
+${execi 5 "$HOME/.local/bin/flash-elliot-widget-data.py" cache compact}
+${color 607D8B}One panel • local counters only • no packet capture or external polling${color}
 ]];
