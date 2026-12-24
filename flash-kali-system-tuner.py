@@ -20,6 +20,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -34,6 +35,7 @@ PICOM_CONFIG = FLASH_CONFIG_DIR / "picom-dwm.conf"
 PID_STATE = STATE_ROOT / "flash-kali-system-tuner" / "picom.pid.json"
 TRIM_STATE = STATE_ROOT / "flash-kali-system-tuner" / "trim-state.json"
 COMPOSITORS = ("picom", "compton", "xcompmgr", "compiz")
+DAEMON_STOP = False
 
 
 def run(command: Sequence[str], timeout: float = 5.0) -> subprocess.CompletedProcess[str] | None:
@@ -86,7 +88,7 @@ def detect_window_manager() -> str:
     pgrep = shutil.which("pgrep")
     if pgrep:
         for name in ("dwm", "xfwm4", "kwin_x11", "openbox", "i3", "bspwm", "awesome"):
-            result = run([pgrep, "-x", name], timeout=2)
+            result = run([pgrep, "-u", str(os.geteuid()), "-x", name], timeout=2)
             if result and result.returncode == 0:
                 return name
     return "unknown"
@@ -109,6 +111,98 @@ def detect_dwm(wm_name: str | None = None) -> bool:
     name = (wm_name if wm_name is not None else detect_window_manager()).strip().lower()
     return name == "dwm" or name.endswith("/dwm")
 
+
+def import_dwm_session_environment(proc_root: Path = Path("/proc")) -> bool:
+    """Import display/session variables from this user's live DWM process."""
+    pgrep = shutil.which("pgrep")
+    if not pgrep:
+        return bool(os.environ.get("DISPLAY"))
+    result = run([pgrep, "-u", str(os.geteuid()), "-x", "dwm"], timeout=2)
+    if result is None or result.returncode != 0:
+        return bool(os.environ.get("DISPLAY"))
+    allowed = {"DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_TYPE"}
+    for raw_pid in result.stdout.split():
+        if not raw_pid.isdigit():
+            continue
+        process_dir = proc_root / raw_pid
+        status = read_text(process_dir / "status")
+        uid_match = re.search(r"(?m)^Uid:\\s+\\d+\\s+(\\d+)", status)
+        if not uid_match or int(uid_match.group(1)) != os.geteuid():
+            continue
+        try:
+            entries = (process_dir / "environ").read_bytes().split(b"\\0")
+        except OSError:
+            continue
+        imported: dict[str, str] = {}
+        for entry in entries:
+            key, separator, value = entry.partition(b"=")
+            if not separator:
+                continue
+            try:
+                name, text_value = key.decode("utf-8"), value.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            if name in allowed and text_value:
+                imported[name] = text_value
+        if imported.get("DISPLAY"):
+            os.environ.update(imported)
+            return True
+    return bool(os.environ.get("DISPLAY"))
+
+
+def normalize_daemon_interval(interval: int) -> int:
+    return max(5, min(int(interval), 60))
+
+
+def manage_dwm_session(config_path: Path = PICOM_CONFIG) -> str:
+    """Keep the FLASH Picom profile aligned with the active DWM session."""
+    wm = detect_window_manager()
+    if not detect_dwm(wm):
+        if PID_STATE.is_file():
+            return stop_our_picom()
+        return f"DWM is not active (detected {wm}); waiting for a DWM session."
+    import_dwm_session_environment()
+    if not os.environ.get("DISPLAY"):
+        return "DWM detected; waiting for its X11 DISPLAY environment."
+    backend = choose_picom_backend("auto")
+    try:
+        write_result = write_dwm_profile(config_path, backend)
+    except (OSError, FileExistsError, ValueError) as exc:
+        return f"User Picom configuration preserved; FLASH profile skipped: {exc}"
+    if read_text(config_path) != build_picom_config(backend).strip():
+        return "User Picom configuration changed; FLASH left it untouched."
+    return f"DWM Picom profile {write_result} ({backend}). {start_picom(config_path)}"
+
+
+def run_dwm_daemon(interval: int = 10) -> int:
+    """Continuously configure DWM and manage only the Picom process FLASH owns."""
+    global DAEMON_STOP
+    if os.geteuid() == 0:
+        print("Run the DWM session service as your normal desktop user, not root.", file=sys.stderr)
+        return 2
+    DAEMON_STOP = False
+    previous_term, previous_int = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
+    def request_stop(_signum: int, _frame: Any) -> None:
+        global DAEMON_STOP
+        DAEMON_STOP = True
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    poll_interval = normalize_daemon_interval(interval)
+    last_message = ""
+    print(f"[FLASH][DWM] User service active; checking DWM every {poll_interval} seconds.", flush=True)
+    try:
+        while not DAEMON_STOP:
+            message = manage_dwm_session()
+            if message != last_message:
+                print(f"[FLASH][DWM] {message}", flush=True)
+                last_message = message
+            time.sleep(poll_interval)
+    finally:
+        if PID_STATE.is_file():
+            print(f"[FLASH][DWM] {stop_our_picom()}", flush=True)
+        signal.signal(signal.SIGTERM, previous_term)
+        signal.signal(signal.SIGINT, previous_int)
+    return 0
 
 def choose_picom_backend(requested: str) -> str:
     """Choose GLX only when glxinfo confirms direct rendering; otherwise XRender."""
