@@ -810,21 +810,43 @@ def restore_loader_service(state_file: Path | str = LOADER_STATE_FILE) -> dict[s
     record = state.get("service")
     if not isinstance(record, dict):
         return {"restored": 0, "conflicts": 0}
+
     enabled_now = systemd_unit_enabled("scx_loader.service")
     active_now = systemd_unit_active("scx_loader.service")
     expected_enabled = bool(record.get("expected_enabled", True))
     expected_active = bool(record.get("expected_active", True))
     if enabled_now != expected_enabled or active_now != expected_active:
         return {"restored": 0, "conflicts": 1}
+
+    was_enabled = bool(record.get("was_enabled", False))
+    was_active = bool(record.get("was_active", False))
     try:
-        if active_now and not bool(record.get("was_active")):
-            result = _run([SYSTEMCTL, "stop", "scx_loader.service"], timeout=30)
+        # Restore enablement and activity independently: a service can be
+        # active while disabled, or enabled while stopped.
+        if was_enabled and not enabled_now:
+            result = _run([SYSTEMCTL, "enable", "scx_loader.service"], timeout=30)
             if result.returncode != 0:
                 return {"restored": 0, "conflicts": 1}
-        if enabled_now and not bool(record.get("was_enabled")):
+        elif not was_enabled and enabled_now:
             result = _run([SYSTEMCTL, "disable", "scx_loader.service"], timeout=30)
             if result.returncode != 0:
                 return {"restored": 0, "conflicts": 1}
+
+        if was_active and not active_now:
+            result = _run([SYSTEMCTL, "start", "scx_loader.service"], timeout=30)
+            if result.returncode != 0:
+                return {"restored": 0, "conflicts": 1}
+        elif not was_active and active_now:
+            result = _run([SYSTEMCTL, "stop", "scx_loader.service"], timeout=30)
+            if result.returncode != 0:
+                return {"restored": 0, "conflicts": 1}
+
+        if (
+            systemd_unit_enabled("scx_loader.service") != was_enabled
+            or systemd_unit_active("scx_loader.service") != was_active
+        ):
+            return {"restored": 0, "conflicts": 1}
+
         state.pop("service", None)
         if state:
             _save_state(state_path, state)
@@ -848,25 +870,54 @@ def enable_loader(
         raise PermissionError("Enabling the system-wide sched-ext loader requires root.")
     require_sched_ext_support()
     ensure_loader_exclusive()
-    if normalize_scheduler_name(scheduler) == "tickless":
+    alias = normalize_scheduler_name(scheduler)
+    if alias == "tickless":
         require_tickless_prerequisites()
     if not systemd_unit_exists("scx_loader.service"):
         raise RuntimeError("scx_loader.service is not installed.")
+
     state_path = Path(state_file)
+    # Validate the target scheduler and persist the config rollback record
+    # before creating any service-state record or starting a privileged daemon.
+    result = save_loader_default(alias, profile, config_path, state_path)
     state = _load_state(state_path)
     if "service" not in state:
+        was_enabled = systemd_unit_enabled("scx_loader.service")
+        was_active = systemd_unit_active("scx_loader.service")
         state["service"] = {
-            "was_enabled": systemd_unit_enabled("scx_loader.service"),
-            "was_active": systemd_unit_active("scx_loader.service"),
-            "expected_enabled": True,
-            "expected_active": True,
+            "was_enabled": was_enabled,
+            "was_active": was_active,
+            "expected_enabled": was_enabled,
+            "expected_active": was_active,
         }
         state["version"] = 1
         _save_state(state_path, state)
-    result = save_loader_default(scheduler, profile, config_path, state_path)
-    command = _run([SYSTEMCTL, "enable", "--now", "scx_loader.service"], timeout=60)
-    if command.returncode != 0:
-        raise RuntimeError((command.stderr or command.stdout or "Could not enable scx_loader.service").strip())
+
+    command_error = ""
+    try:
+        command = _run([SYSTEMCTL, "enable", "--now", "scx_loader.service"], timeout=60)
+        if command.returncode != 0:
+            command_error = (command.stderr or command.stdout or f"systemctl exited {command.returncode}").strip()
+    except RuntimeError as exc:
+        command_error = str(exc)
+
+    actual_enabled = systemd_unit_enabled("scx_loader.service")
+    actual_active = systemd_unit_active("scx_loader.service")
+    service_record = state.get("service")
+    if isinstance(service_record, dict):
+        service_record["expected_enabled"] = actual_enabled
+        service_record["expected_active"] = actual_active
+        _save_state(state_path, state)
+
+    if command_error or not actual_enabled or not actual_active:
+        reason = command_error or "scx_loader.service did not become enabled and active."
+        rollback = restore_loader_service(state_path)
+        if rollback["conflicts"]:
+            reason += " FLASH could not fully roll back loader service state; recovery records were preserved."
+        else:
+            reason += " The previous loader service state was restored."
+        raise RuntimeError(reason)
+
     result["enabled"] = True
     return result
 
