@@ -210,11 +210,16 @@ chmod 0644 /etc/default/flash-performance-tuner
 
 info "Starting the FLASH Linux boot coordinator; systemd provisions its state/runtime directories..."
 systemctl daemon-reload
-if ! systemctl enable --now flash-linux-wininit.service; then
+systemctl reset-failed flash-linux-wininit.service flash-linux-csrss.service >/dev/null 2>&1 || true
+systemctl enable flash-linux-wininit.service
+if ! systemctl restart flash-linux-wininit.service; then
+  systemctl status flash-linux-wininit.service --no-pager -l >&2 || true
   journalctl -u flash-linux-wininit.service -n 80 --no-pager >&2 || true
-  fail "FLASH Linux boot coordinator failed. The last service logs are shown above; inspect with: journalctl -xeu flash-linux-wininit.service"
+  fail "FLASH Linux boot coordinator failed. Inspect with: journalctl -xeu flash-linux-wininit.service"
 fi
-if ! systemctl enable --now flash-linux-csrss.service; then
+systemctl enable flash-linux-csrss.service
+if ! systemctl restart flash-linux-csrss.service; then
+  systemctl status flash-linux-csrss.service --no-pager -l >&2 || true
   journalctl -u flash-linux-csrss.service -n 80 --no-pager >&2 || true
   fail "FLASH Linux session runtime failed. Inspect with: journalctl -xeu flash-linux-csrss.service"
 fi
