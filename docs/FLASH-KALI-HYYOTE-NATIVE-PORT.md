@@ -64,7 +64,7 @@ flash-kali-system-tuner hardware restore
 flash-kali-system-tuner restore --hardware
 ~~~
 
-Restore changes only values that still equal FLASH's last applied value. If a user, administrator, kernel or another tool has changed a setting, FLASH reports a conflict and leaves that value untouched. Missing devices are reported and their recovery records are retained.
+Restore changes only values that still equal FLASH's last applied value. If a user, administrator, kernel or another tool has changed a setting, FLASH reports a conflict and leaves that value untouched. Missing devices are reported and their recovery records are retained; the Kali Tuner uninstaller stops until the missing device is reconnected and restored.
 
 ## DARKSTAR-inspired game-thread analysis
 
