@@ -13,7 +13,8 @@ fi
 
 if [[ ! -d /sys/module/nvidia_rs || ! -d /sys/module/nvidia_rs_drm || ! -d /sys/module/nvidia_rs_modeset ]]; then
   echo "[FLASH][ERROR] NVIDIA PRIME DRM/KMS modules are not all loaded." >&2
-  echo "[FLASH][ERROR] Check: sudo flash-nvidia-driver.sh status" >&2
+  echo "[FLASH][ERROR] Check loaded modules: lsmod | grep nvidia_rs" >&2
+  echo "[FLASH][ERROR] Check DRM devices: ls -l /dev/dri /sys/class/drm" >&2
   exit 1
 fi
 
