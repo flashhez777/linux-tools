@@ -397,9 +397,10 @@ class LoaderRollbackTests(unittest.TestCase):
                  patch.object(MODULE, "systemd_unit_active", return_value=True), \
                  patch.object(MODULE, "_run") as run:
                 result = MODULE.restore_loader_service(state_file)
+                state_exists = state_file.exists()
             self.assertEqual(result, {"restored": 0, "conflicts": 1})
             run.assert_not_called()
-            self.assertTrue(state_file.exists())
+            self.assertTrue(state_exists)
 
     def test_enable_loader_validates_config_before_creating_service_recovery_record(self):
         with tempfile.TemporaryDirectory() as temporary:
