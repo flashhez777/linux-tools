@@ -343,7 +343,7 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL) -> str:
         )
     profile = BROWSER_PROFILE_DIR
     if profile.is_symlink():
-        raise RuntimeError(f"Refusing a symbolic-link FLASH browser profile: {profile}")
+        raise RuntimeError(f"Refusing a symbolic link FLASH browser profile: {profile}")
     profile.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     profile.mkdir(mode=0o700, exist_ok=True)
     os.chmod(profile, 0o700)
