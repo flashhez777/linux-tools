@@ -95,6 +95,8 @@ class DwmAppearanceTests(unittest.TestCase):
         ):
             self.assertIn(value, fragment)
         self.assertIn("manual", fragment.lower())
+        self.assertIn("replace the existing borderpx and colors declarations", fragment.lower())
+        self.assertNotIn("static const char flash_norm_fg", fragment)
 
     def test_fragment_restore_only_removes_unchanged_generated_file(self):
         with tempfile.TemporaryDirectory() as temp:

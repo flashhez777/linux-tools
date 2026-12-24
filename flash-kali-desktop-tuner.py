@@ -406,23 +406,18 @@ def restore_kde_animation(state: dict[str, Any]) -> str:
 def build_dwm_oled_fragment() -> str:
     return """/*
  * FLASH Elliot OLED palette for suckless DWM.
- * MANUAL INTEGRATION: DWM colors, border width and layout are compiled from
- * config.h. Review this block and merge it into your own config.h, then rebuild
+ * MANUAL INTEGRATION: DWM reads borderpx and colors from config.h at compile
+ * time. REPLACE the existing borderpx and colors declarations with this block;
+ * do not paste a second copy beside the existing declarations. Then rebuild
  * DWM using your distribution/fork's normal build process. FLASH never patches
  * or rebuilds an arbitrary DWM source tree.
  */
+#define FLASH_OLED_GRAPHITE_SURFACE "#05080D"
+#define FLASH_OLED_URGENT_ACCENT "#60A5FA"
 static const unsigned int borderpx = 2;
-static const char flash_norm_fg[] = "#F2F5FA";
-static const char flash_alt_bg[] = "#05080D";
-static const char flash_norm_bg[] = "#000000";
-static const char flash_norm_border[] = "#14232D";
-static const char flash_sel_fg[] = "#F2F5FA";
-static const char flash_sel_bg[] = "#003A42";
-static const char flash_sel_border[] = "#00E5C0";
-static const char flash_urgent[] = "#60A5FA";
 static const char *colors[][3] = {
-    [SchemeNorm] = { flash_norm_fg, flash_norm_bg, flash_norm_border },
-    [SchemeSel]  = { flash_sel_fg, flash_sel_bg, flash_sel_border },
+    [SchemeNorm] = { "#F2F5FA", "#000000", "#14232D" },
+    [SchemeSel]  = { "#F2F5FA", "#003A42", "#00E5C0" },
 };
 """
 
