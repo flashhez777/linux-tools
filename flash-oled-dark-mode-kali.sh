@@ -1078,6 +1078,34 @@ restore_performance_tuner() {
 }
 
 
+
+install_autostart() {
+  [[ -x "$INSTALL_PATH" ]] || die "Cannot enable login apply: installed command is missing at $INSTALL_PATH."
+  install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
+  cat > "$AUTOSTART_WRAPPER" <<EOF
+#!/usr/bin/env bash
+# FLASH OLED Pitch Black V2 — apply after the graphical desktop session starts.
+FLASH_OLED_AUTOSTART=1 exec "$INSTALL_PATH" apply >/dev/null 2>&1
+EOF
+  chmod 0755 "$AUTOSTART_WRAPPER"
+  cat > "$AUTOSTART_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=FLASH OLED Pitch Black V2
+Comment=Re-apply FLASH OLED-black V2 styling at login
+Exec="$AUTOSTART_WRAPPER"
+Terminal=false
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
+EOF
+  chmod 0644 "$AUTOSTART_FILE"
+  info "Automatic desktop-login apply enabled: $AUTOSTART_FILE"
+}
+
+remove_autostart() {
+  rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
+}
+
 apply_theme() {
   create_backup
   choose_fonts
