@@ -26,6 +26,7 @@ jobs:
           bash -n thinkpad-battery-manager.sh
           bash -n flash-audio-enhancement-kali.sh
           bash -n flash-kali-audio-repair.sh
+          bash -n flash-kali-intel-avs-audio-fix.sh
           bash -n flash-intel-graphics-kali.sh
           bash -n flash-physx-kali.sh
           bash -n flash-intel-color.sh
