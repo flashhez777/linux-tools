@@ -22,6 +22,7 @@ STATE_FILE = STATE_DIR / "first-run.json"
 DWM_FRAGMENT = FLASH_CONFIG_DIR / "dwm-oled-colors.h"
 MISSING = "__FLASH_DESKTOP_TUNER_MISSING__"
 OLED_THEME_COMMAND = Path.home() / ".local/bin/flash-oled-dark-mode-kali.sh"
+ANIMATED_WALLPAPER_COMMAND = Path.home() / ".local/bin/flash-kali-animated-wallpaper.sh"
 OLED_STATE_MANIFEST = Path(
     os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")
 ) / "flash-oled-dark-mode" / "manifest"
@@ -158,7 +159,7 @@ def xfconf_motion_profile(motion: str) -> dict[str, tuple[str, str]]:
 
 
 def kde_animation_factor(motion: str) -> str:
-    return {"reduced": "0", "balanced": "0.5", "normal": "1.0"}[motion]
+    return {"reduced": "0", "balanced": "0.5", "full": "1.0", "normal": "1.0"}[motion]
 
 
 def validate_vblank(value: str) -> str:
@@ -593,7 +594,7 @@ def apply_oled_appearance() -> list[str]:
     if not OLED_THEME_COMMAND.is_file():
         return ["Full OLED application appearance engine is not installed; run the FLASH Kali tuner installer."]
     result = run(
-        ["bash", str(OLED_THEME_COMMAND), "apply", "--desktop", "auto"],
+        ["bash", str(OLED_THEME_COMMAND), "apply", "--desktop", "auto", "--motion", "full"],
         timeout=240,
     )
     if result is None:
@@ -630,6 +631,41 @@ def restore_oled_appearance() -> list[str]:
         )
     return messages
 
+
+def apply_animated_wallpaper() -> list[str]:
+    """Start the bundled animated wallpaper without creating a system service."""
+    if ANIMATED_WALLPAPER_COMMAND.is_symlink():
+        return ["Refused to run the animated wallpaper controller through a symbolic link."]
+    if not ANIMATED_WALLPAPER_COMMAND.is_file():
+        return ["Animated wallpaper engine is not installed; desktop appearance remains static."]
+    result = run(["bash", str(ANIMATED_WALLPAPER_COMMAND), "start"], timeout=90)
+    if result is None:
+        return ["Could not start the animated wallpaper controller."]
+    messages = [line for line in result.stdout.splitlines() if line.strip()]
+    messages.extend(line for line in result.stderr.splitlines() if line.strip())
+    if result.returncode == 0:
+        messages.append("Animated Kali wallpaper is active.")
+    else:
+        messages.append(f"Animated wallpaper could not start (exit code {result.returncode}); the static wallpaper remains available.")
+    return messages
+
+
+def restore_animated_wallpaper() -> list[str]:
+    """Stop the FLASH animated wallpaper and restore the previous backdrop."""
+    if ANIMATED_WALLPAPER_COMMAND.is_symlink():
+        return ["Refused to run the animated wallpaper controller through a symbolic link."]
+    if not ANIMATED_WALLPAPER_COMMAND.is_file():
+        return ["Animated wallpaper controller is not installed; skipped."]
+    result = run(["bash", str(ANIMATED_WALLPAPER_COMMAND), "stop"], timeout=45)
+    if result is None:
+        return ["Could not stop the animated wallpaper controller."]
+    messages = [line for line in result.stdout.splitlines() if line.strip()]
+    messages.extend(line for line in result.stderr.splitlines() if line.strip())
+    if result.returncode == 0:
+        messages.append("Animated wallpaper stopped and previous backdrop restored.")
+    else:
+        messages.append(f"Animated wallpaper stop returned exit code {result.returncode}.")
+    return messages
 
 def apply_profile(args: argparse.Namespace) -> int:
     if os.geteuid() == 0:
@@ -676,6 +712,7 @@ def apply_profile(args: argparse.Namespace) -> int:
         print("Unknown desktop session; no window-manager/compositor settings were forced.")
 
     print("\n".join(apply_oled_appearance()))
+    print("\n".join(apply_animated_wallpaper()))
     save_state(state)
     print("The integrated FLASH Elliot OLED engine now applies the GTK/application theme, wallpaper, terminal/editor colors and supported desktop surfaces.")
     print("No packages, kernel parameters, GPU clocks, boot settings, power-manager services, or unrelated compositor processes were changed.")
@@ -711,7 +748,8 @@ def restore(args: argparse.Namespace) -> int:
         print("Run as your logged-in Kali desktop user, not with sudo.", file=sys.stderr)
         return 2
     state = load_state()
-    messages = restore_oled_appearance()
+    messages = restore_animated_wallpaper()
+    messages.extend(restore_oled_appearance())
     messages.extend(restore_gsettings(state))
     messages.extend(restore_xfconf(state))
     messages.append(restore_kde_animation(state))
