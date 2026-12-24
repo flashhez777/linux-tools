@@ -188,7 +188,7 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn("xrandr --query", wrapper)
         self.assertIn("apply --backend auto --quiet", wrapper)
         self.assertIn("attempt", wrapper)
-        self.assertIn("30", wrapper)
+        self.assertIn("20", wrapper)
         self.assertIn("XDG_SESSION_TYPE", wrapper)
         self.assertIn("write_autostart", self.source)
 
