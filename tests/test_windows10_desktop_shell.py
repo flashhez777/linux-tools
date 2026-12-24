@@ -38,10 +38,10 @@ class Windows10DesktopShellTests(unittest.TestCase):
             'xfconf_set xfce4-panel /plugins/plugin-1 "$menu_plugin"',
             '"applicationsmenu"',
             '"whiskermenu"',
-            '"/plugins/plugin-5" "tasklist"',
-            '"/plugins/plugin-7" "systray"',
-            '"/plugins/plugin-8" "clock"',
-            '"/plugins/plugin-9" "showdesktop"',
+            "xfconf_set xfce4-panel /plugins/plugin-5 tasklist",
+            "xfconf_set xfce4-panel /plugins/plugin-7 systray",
+            "xfconf_set xfce4-panel /plugins/plugin-8 clock",
+            "xfconf_set xfce4-panel /plugins/plugin-9 showdesktop",
             "xfce4-panel --restart",
         ):
             self.assertIn(value, self.source)
