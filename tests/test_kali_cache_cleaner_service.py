@@ -91,7 +91,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("WantedBy=default.target", startup)
 
     def test_continuous_monitor_waits_for_startup_cleanup_to_finish(self):
-        self.assertIn("Requires=flash-kali-cache-cleaner-startup.service", self.service)
+        self.assertIn("Wants=flash-kali-cache-cleaner-startup.service", self.service)
         self.assertIn("After=flash-kali-cache-cleaner-startup.service", self.service)
 
     def test_installer_installs_enables_and_uninstalls_startup_cleanup_unit(self):
