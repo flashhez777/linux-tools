@@ -76,6 +76,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_vain_viewer_governor.py</code> | Process/thread inspection, per-user rules validation, atomic config writes and permission checks | Available |
 | <code>flash-intel-control-center.py</code> | FLASH NVIDIA-style iGPU control panel for Intel/AMD laptop graphics, plus cross-vendor GPU controls, display/color/video, memory, gaming and performance pages | Available |
 | <code>flash-nvidia-driver.sh</code> / <code>flash_nvdriver_manager.py</code> | NVIDIA PCI inventory, isolated synthetic PCI simulation, kernel-backed VKMS virtual display tests, pinned MIT nvdriver source, offline checks, kernel build/staging, and guarded persistent PRIME DRM/KMS or compute-only secondary-dGPU installation | Available |
+| <code>flash_hybrid_gpu.py</code> / <code>install-flash-hybrid-gpu.sh</code> | Intel-host QEMU/KVM hybrid virtualization with a VirGL 3D VirtIO guest GPU, truthful PCI inventory, QCOW2 creation and safe guest launch | Available |
 | <code>install-flash-nvdriver-kali.sh</code> / <code>uninstall-flash-nvdriver-kali.sh</code> | One-command Kali/Debian NVIDIA installer and owned-helper-safe uninstaller, with native 580.x DRM/KMS + PRIME profile by default and compute-only fallback | Available |
 | <code>flash-nvidia-offload</code> | Per-application NVIDIA PRIME render-offload launcher for GLX, Vulkan and EGL applications | Available |
 | <code>flash_nvidia_display.py</code> | NVIDIA-owned DRM connector inventory and capability-checked Xorg Reverse-PRIME output-provider attachment | Available |
@@ -171,6 +172,29 @@ To remove the integration and its FLASH helper programs:
 ```bash
 curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/uninstall-flash-nvdriver-kali.sh | sudo bash
 ```
+
+### FLASH Hybrid GPU Virtualization — Intel host + VirtIO guest GPU
+
+Install the QEMU/KVM guest virtualization path with a VirtIO GPU and VirGL 3D rendering:
+
+```bash
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-hybrid-gpu.sh | sudo bash
+```
+
+Inspect the actual host PCI GPUs, OpenGL renderer, QEMU VirtIO device support and KVM access:
+
+```bash
+flash-hybrid-gpu status
+```
+
+Create a guest disk and boot an installer ISO:
+
+```bash
+flash-hybrid-gpu create --name kali-guest --disk-gb 64
+flash-hybrid-gpu run --name kali-guest --iso "$HOME/Downloads/kali-linux-installer-amd64.iso" --memory-mib 4096 --cpus 4
+```
+
+The host Intel iGPU remains the real host adapter; the guest sees a VirtIO GPU rendered through the host Mesa/OpenGL stack. This is not an NVIDIA emulator and does not provide NVIDIA CUDA, NVENC, VRAM, PCI identity, or host PRIME. See [docs/FLASH-HYBRID-GPU.md](docs/FLASH-HYBRID-GPU.md) for requirements, 2D fallback, operation and removal.
 
 ### FLASH Autonomous Network QoS Scheduler
 
