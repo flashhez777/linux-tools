@@ -283,10 +283,8 @@ else:
             self.assertIn(".xfce4-panel.background", gtk_css)
             self.assertIn(".tasklist button", gtk_css)
             self.assertTrue((home / ".local/bin/flash-oled-dark-mode-kali.sh").is_file())
-            ps_contents = ps_profile.read_text(encoding="utf-8")
-            self.assertIn("# original PowerShell profile", ps_contents)
-            self.assertIn("Set-PSReadLineOption", ps_contents)
-            self.assertIn("FLASH OLED Dark Mode", ps_contents)
+            # This Kali/Linux appearance profile must not modify PowerShell files.
+            self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             autostart = home / ".config/autostart/flash-oled-dark-mode.desktop"
             wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
             self.assertTrue(autostart.is_file())
