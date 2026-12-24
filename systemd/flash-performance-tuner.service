@@ -6,7 +6,10 @@ After=multi-user.target
 ConditionPathExists=/usr/local/lib/flash-performance-tuner/flash-performance-tuner.py
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
+WatchdogSec=60
+TimeoutStartSec=30
 User=root
 Group=root
 EnvironmentFile=-/etc/default/flash-performance-tuner
@@ -14,7 +17,7 @@ ExecStart=/usr/bin/python3 /usr/local/lib/flash-performance-tuner/flash-performa
 Restart=on-failure
 RestartSec=5
 KillSignal=SIGTERM
-TimeoutStopSec=15
+TimeoutStopSec=30
 Nice=5
 NoNewPrivileges=true
 PrivateTmp=true
@@ -26,7 +29,7 @@ ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
-ReadWritePaths=-/sys/devices/system/cpu/cpufreq -/proc/sys/vm/swappiness /var/lib/flash-performance-tuner /run/flash-performance-tuner
+ReadWritePaths=-/sys/devices/system/cpu/cpufreq -/sys/devices/system/cpu/intel_pstate -/proc/sys/vm/swappiness -/proc/irq -/sys/kernel/irq /var/lib/flash-performance-tuner /run/flash-performance-tuner
 
 [Install]
 WantedBy=multi-user.target
