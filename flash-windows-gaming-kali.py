@@ -726,10 +726,13 @@ def compatibility_report() -> dict[str, Any]:
     """Summarize installed runtimes and graphics tools without changing the host."""
     commands = command_status()
     proton = discover_proton_runtimes()
+    steam_flatpak_data = (Path.home() / ".var/app/com.valvesoftware.Steam").is_dir()
+    steam_available = bool(commands.get("steam") or steam_flatpak_data)
+    steam_detail = commands.get("steam") or ("Steam Flatpak data directory detected" if steam_flatpak_data else "Steam client not detected")
     checks = [
         {"name":"Wine", "available":bool(commands.get("wine")), "detail":commands.get("wine") or "Not installed"},
         {"name":"Winetricks", "available":bool(commands.get("winetricks")), "detail":commands.get("winetricks") or "Not installed"},
-        {"name":"Steam", "available":bool(commands.get("steam") or commands.get("flatpak")), "detail":commands.get("steam") or ("Flatpak available" if commands.get("flatpak") else "Not installed")},
+        {"name":"Steam client", "available":steam_available, "detail":steam_detail},
         {"name":"Proton runtime", "available":bool(proton), "detail":str(len(proton)) + " runtime(s) found"},
         {"name":"Vulkan tools", "available":bool(commands.get("vulkaninfo")), "detail":commands.get("vulkaninfo") or "vulkaninfo unavailable"},
         {"name":"GameMode", "available":bool(commands.get("gamemoderun")), "detail":commands.get("gamemoderun") or "Not installed"},
