@@ -170,6 +170,25 @@ class FlashVainViewerProfilesTests(unittest.TestCase):
         self.assertIn("GRAPHICS API / COMPUTE RUNTIMES", report)
         self.assertIn("Example Device", report)
 
+    def test_snapshot_csv_export_flattens_nested_data_and_quotes_values(self):
+        import csv
+        import io
+        output = profiles.serialize_snapshot_csv({
+            "gpu": {"name": "Example, GPU", "memory": {"total_mib": 8192}},
+            "items": ["one", "two"],
+        })
+        rows = list(csv.reader(io.StringIO(output)))
+        self.assertEqual(rows[0], ["field", "value"])
+        self.assertIn(["gpu.name", "Example, GPU"], rows)
+        self.assertIn(["gpu.memory.total_mib", "8192"], rows)
+        self.assertIn(["items[1]", "two"], rows)
+
+    def test_snapshot_html_export_escapes_values(self):
+        output = profiles.serialize_snapshot_html({"gpu": {"name": "<Example GPU>"}})
+        self.assertIn("&lt;Example GPU&gt;", output)
+        self.assertIn("<table>", output)
+        self.assertNotIn("<Example GPU>", output)
+
     def test_pci_inventory_caps_device_count(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
