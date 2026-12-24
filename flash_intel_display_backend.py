@@ -476,6 +476,21 @@ def run_xrandr_position_transaction(
         }
 
 
+def parse_xrandr_output_rotation(output_block: str) -> str | None:
+    """Read the active rotation token, not the list of supported rotations."""
+    if not isinstance(output_block, str) or not output_block:
+        return None
+    header = output_block.splitlines()[0]
+    outside_parentheses = re.sub(r"\([^)]*\)", " ", header)
+    parts = outside_parentheses.split()
+    if len(parts) < 3 or parts[1] != "connected":
+        return None
+    for token in parts[2:]:
+        if token in {"normal", "left", "right", "inverted"}:
+            return token
+    return None
+
+
 def parse_xrandr_transform(output_block: str) -> list[float] | None:
     """Parse the nine-value RandR transform matrix from one verbose output block."""
     if not isinstance(output_block, str):
