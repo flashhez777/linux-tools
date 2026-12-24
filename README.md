@@ -119,7 +119,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_intel_color_pipeline.py</code> | Tested hue/saturation CTM matrix construction, composition and RandR S31.32 conversion | Available |
 | <code>flash-intel-ctm.c</code> | Unprivileged XRandR CTM probe/set helper with read-back verification and cloned-output protection | Available |
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
-| <code>flash-oled-dark-mode-kali.sh</code> | Reversible Windows 10-inspired graphite desktop, classic blue accent, compositor and Explorer-equivalent file-manager profile | Available |
+| <code>flash-oled-dark-mode-kali.sh</code> | Reversible Windows 10 Light OLED desktop, white canvas, classic blue accent, compositor and Explorer-equivalent file-manager profile | Available |
 | <code>flash-performance-tuner.py</code> + <code>flash-hardware-scheduler.py</code> + <code>flash-linux-runtime.py</code> | Integrated maximum-frequency CPU policy, hardware-aware workload placement, idle/IRQ telemetry, DWM watcher, session runtime and RAM-based service-host cgroups | Available |
 | <code>flash-hardware-scheduler.py windows11</code> / <code>docs/FLASH-WINDOWS11-SCHEDULER.md</code> | Windows 11-inspired High/Medium/Low/Utility QoS translation using Linux HFI/ITMT/AMD CPPC, P/E placement and per-workload UCLAMP; no Windows scheduler emulation | Available |
 | <code>flash-startup-manager.py</code> + <code>docs/FLASH-STARTUP-MANAGER.md</code> | Reversible XDG autostart profiles, protected desktop/session components, allowlisted optional system-service controls, and read-only per-user process memory inventory | Available |
@@ -657,37 +657,39 @@ The upstream support matrix distinguishes live physical-silicon testing from off
 
 The former Tkinter graphics control center is no longer installed or launched by FLASH Intel Color Tuner. The headless CLI exposes the supported persistent workflows: Intel i915/Xe Auto-Tune, display gamma/color settings, saved X11 display/connector profiles and MPV video presets. The former Tkinter control-center source and GUI-only test suite have been removed from the repository. No desktop shortcut or GUI dependency is installed. Cross-vendor capability research remains available in [the NVIDIA-to-Intel Linux feature-parity notes](docs/intel-graphics-nvidia-feature-parity.md).
 
-## // Windows 10 Dark Workstation — Kali/Linux only
+## // Windows 10 Light OLED Workstation — Kali/Linux only
 
-**FLASH Windows 10 Dark** is a reversible, Linux-native desktop appearance profile inspired by Windows 10 22H2. It replaces the prior Windows 11 Canary OLED styling with graphite surfaces (#1E1E1E, #252526 and #2D2D30), the classic Windows blue accent (#0078D7), dark-blue selection (#094771), square-corner controls, compact Explorer-like navigation, and a locally generated 3840×2160 Windows 10-inspired wallpaper.
+**FLASH Windows 10 Light OLED** is a reversible, Linux-native desktop appearance profile inspired by the Windows 10 22H2 Light theme. It uses a true-white canvas (#FFFFFF), light-neutral surfaces (#F6F6F6, #EEEEEE and #E3E3E3), dark readable text (#1F1F1F), the classic Windows blue accent (#0078D7), pale-blue selection (#CDE8FF), square-corner controls, compact Explorer-like navigation, and a locally generated 3840×2160 wallpaper.
 
-This recreates supported appearance patterns through Linux components. It does **not** install or run Microsoft's Windows shell binaries. Xfwm4/KWin remain the actual Linux window managers and Thunar/Dolphin/Nautilus remain the actual file managers.
+This recreates supported Windows 10 appearance patterns through native Linux components. It does **not** install or run Microsoft's Windows shell binaries. Xfwm4/KWin remain the actual Linux window managers and Thunar/Dolphin/Nautilus remain the actual file managers.
 
 ### Desktop coverage
 
 | Desktop / application | Native implementation |
 |---|---|
-| Kali / Xfce | GTK 2/3/4 graphite styling, Xfwm4 compositor/shadow/title-bar settings, Windows 10-style panel/tasklist treatment, Thunar details view, breadcrumb path bar, shortcuts navigation pane, terminal palette and wallpaper |
-| KDE Plasma 5/6 | Native Qt color scheme, classic blue accent, KWin blur preference for transient surfaces, Dolphin full paths/tooltips, and wallpaper |
-| Cinnamon | Dedicated local theme identity with graphite panel, square applet controls, dark menus/calendar/notifications, and GTK styling |
-| GNOME | GTK styling and an optional GNOME User Themes stylesheet; it is only activated through the already-installed User Themes extension/schema |
-| MATE / other GTK desktops | Graphite GTK styling, dark preference and supported typography; no unsupported shell replacement |
+| Kali / Xfce | GTK 2/3/4 white/light-neutral styling, Xfwm4 compositor/shadow/title-bar settings, Windows 10-style panel/tasklist treatment, Thunar details view, breadcrumb path bar, shortcuts navigation pane, light terminal palette and wallpaper |
+| KDE Plasma 5/6 | Native Qt light color scheme, classic blue accent, KWin blur preference for transient surfaces, Dolphin full paths/tooltips, and wallpaper |
+| Cinnamon | Dedicated local theme identity with light panel, square applet controls, light menus/calendar/notifications, and GTK styling |
+| GNOME | GTK styling, GNOME light preference, supported blue accent, and optional GNOME User Themes stylesheet; it is only activated through the already-installed User Themes extension/schema |
+| MATE / other GTK desktops | Light GTK styling, light preference and supported typography; no unsupported shell replacement |
 
-GTK 3/4 styling is inserted as unique FLASH-managed blocks into the user's existing CSS. The profile keeps installed icon/cursor themes, unrelated user CSS, panel position/size, and panel plugins. Xfwm4 and KWin remain the active compositor/window-manager processes: the tool configures their supported settings rather than installing a substitute compositor. The original theme files, Xfconf values, GSettings keys, and relevant KDE config files are snapshotted for rollback.
+GTK 3/4 styling is inserted as unique FLASH-managed blocks into the user's existing CSS. The profile keeps installed icon/cursor themes, unrelated user CSS, panel position/size, and panel plugins. Xfwm4 and KWin remain the active Linux window managers and compositors: the tool configures their supported settings rather than installing a substitute compositor. The original theme files, Xfconf values, GSettings keys, and relevant KDE config files are snapshotted for rollback.
 
 ### Design and interaction
 
-- **Windows 10 dark palette:** #1E1E1E primary canvas, #252526 side/content surfaces, #2D2D30 chrome, #333337 controls, #3F3F46 borders, white/grey text, #0078D7 focus and taskbar accent, and #094771 selection.
-- **Square desktop controls:** GTK buttons, inputs, menus, tooltips, cards and panel task buttons use square corners instead of Windows 11-style rounded geometry.
-- **Explorer-equivalent file managers:** Thunar receives a details-first view, breadcrumb location buttons, shortcuts sidebar, status bar and maximized-window preference. Dolphin retains the user's current view/tabs while enabling full paths and tooltips. Nautilus receives the GTK surface treatment.
+- **Windows 10 Light OLED palette:** #FFFFFF primary canvas, #F6F6F6 side/content surfaces, #EEEEEE chrome, #E3E3E3 controls, #D0D0D0 borders, dark text, #0078D7 focus/taskbar accent, and #CDE8FF selection.
+- **Square desktop controls:** GTK buttons, inputs, menus, tooltips, cards and panel task buttons use square corners rather than Windows 11-style rounded geometry.
+- **Explorer-equivalent file managers:** Thunar receives a details-first view, breadcrumb location buttons, shortcuts sidebar, status bar and maximized-window preference. Dolphin retains the user's current view/tabs while enabling full paths and tooltips. Nautilus receives the light GTK surface treatment.
 - **Windows 10 window handling:** Xfwm4 compositing, frame/dock/popup shadows, left-aligned title text, title-bar buttons and opacity preferences are applied only in Xfce and are reversible. Plasma keeps KWin and enables its blur plugin preference when available.
-- **Taskbar and menus:** Xfce/Cinnamon/GNOME shell styling uses graphite panels, classic blue active indicators, square task buttons, restrained hover surfaces and dark menus. Panel geometry and applet/plugin order are not rearranged.
+- **Taskbar and menus:** Xfce/Cinnamon/GNOME shell styling uses light-neutral panels, classic blue active indicators, square task buttons, restrained hover surfaces and light menus. Panel geometry and applet/plugin order are not rearranged.
 - **Typography:** Segoe UI is preferred when installed; Inter, Noto Sans and common distro fonts are fallback choices. No font packages are installed automatically.
-- **Terminal and editor:** graphite terminal/editor canvases, Windows blue cursor/selection accents, and readable neutral syntax contrast.
+- **Terminal and editor:** white terminal/editor canvases, dark text, Windows blue cursor/focus, pale-blue selection, and a high-contrast syntax hierarchy.
 - **Wallpaper:** generated locally by the installer; applying the theme does not need to fetch a remote wallpaper asset.
 - **Motion:** full, balanced and reduced modes retain the existing reversible native animation controls.
 
 This is an appearance layer, not a Windows compatibility environment. It does not create a real Windows Start menu, taskbar process, Action Center, Windows Settings app, Acrylic/Mica APIs, or Windows services. It styles the installed Linux shell and applications using their native interfaces; panel plugin layout remains under the user's control.
+
+**OLED power note:** a light/white theme is not an OLED power-saving mode. On emissive OLED panels, displaying white generally uses more panel power than displaying black. This profile is for the Windows 10 Light visual style and uses a true-white canvas; it does not claim reduced display power consumption.
 
 ### Install on Kali / compatible Linux
 
@@ -732,7 +734,7 @@ The optional adaptive performance service is independent from appearance and rem
 
 - GTK styling covers GTK apps; Qt styling is supplied through Plasma's native color-scheme interface. Electron apps, browsers' internal pages, games, login screens, boot splash and TTYs are not forcibly re-themed.
 - The profile does not replace Xfwm4, KWin, GNOME Shell, Cinnamon, Thunar, Dolphin or Nautilus with Windows executables or proprietary Windows code.
-- A dark graphite palette does not provide OLED-specific power savings guarantees; actual display power behavior depends on the panel technology.
+- A white/light appearance is not an OLED power optimization; white pixels are emissive on OLED panels and can consume more power than dark pixels.
 - Restart affected applications or log out and back in where a desktop does not reload its theme immediately.
 
 ---
@@ -1489,11 +1491,11 @@ flash-oled-dark-mode-kali.sh status
 flash-oled-dark-mode-kali.sh repair
 flash-oled-dark-mode-kali.sh restore</code></pre>
 
-The desktop tuner keeps its own preference snapshot under the user's XDG state directory. The appearance engine keeps the first-run file and Xfconf snapshot under ~/.local/state/flash-oled-dark-mode. The repair command restores the saved pre-FLASH UI settings and re-applies Windows 10 Dark; restore returns to the saved original appearance.
+The desktop tuner keeps its own preference snapshot under the user's XDG state directory. The appearance engine keeps the first-run file and Xfconf snapshot under ~/.local/state/flash-oled-dark-mode. The repair command restores the saved pre-FLASH UI settings and re-applies Windows 10 Light OLED; restore returns to the saved original appearance.
 
 ### Wallpaper and compositor boundaries
 
-The Windows 10 Dark wallpaper is a local 4K SVG. Supported non-Xfce X11/Wayland sessions can render a grayscale 8-second H.264 loop locally; playback pauses under fullscreen/maximized applications when the compositor/backend exposes the required state. Xfce intentionally uses its native static wallpaper because the previous transparent desktop-video overlay could disrupt xfdesktop and desktop icons. Recovery stops the old FLASH layer and restarts xfdesktop only when its environment contains the old LD_PRELOAD shim or the desktop process is missing.
+The Windows 10 Light OLED wallpaper is a local 4K SVG. Supported non-Xfce X11/Wayland sessions can render a grayscale 8-second H.264 loop locally; playback pauses under fullscreen/maximized applications when the compositor/backend exposes the required state. Xfce intentionally uses its native static wallpaper because the previous transparent desktop-video overlay could disrupt xfdesktop and desktop icons. Recovery stops the old FLASH layer and restarts xfdesktop only when its environment contains the old LD_PRELOAD shim or the desktop process is missing.
 
 The profile does not edit DWM source or config.h, change panel geometry/plugin layout, replace a user's icon/cursor theme, install a GNOME Shell extension, start Picom outside DWM, alter kernel/boot settings, change GPU clocks, or modify firmware. VBlank is a visual-stability tradeoff, not a guarantee of minimum input latency. The DWM color fragment remains a manual compile-time integration.
 
