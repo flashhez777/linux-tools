@@ -254,6 +254,19 @@ class CacheCleanerCoreTests(unittest.TestCase):
             "vivaldi", "vivaldi-bin", "opera", "opera-gx", "librewolf",
         }.issubset(set(core.BROWSER_PROCESSES)))
 
+    def test_browser_cleanup_includes_discovered_hidden_profile_cache_directories(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            cache = home / ".config" / "google-chrome" / "Default" / "Cache"
+            cache.mkdir(parents=True)
+            payload = cache / "entry.bin"
+            payload.write_bytes(b"browser cache")
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("browser", home=home, running_browsers=[])
+            self.assertEqual(result["status"], "cleaned")
+            self.assertFalse(payload.exists())
+            self.assertTrue(cache.is_dir())
+
     def test_browser_cache_is_skipped_when_browser_is_running(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
