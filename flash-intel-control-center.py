@@ -176,6 +176,8 @@ class ControlCenter(tk.Tk):
         self.rate_var = tk.StringVar()
         self.rotation_var = tk.StringVar(value="normal")
         self.scale_var = tk.StringVar(value="1.0x1.0")
+        self.layout_relation_var = tk.StringVar(value="right-of")
+        self.layout_reference_var = tk.StringVar(value="")
         self.custom_width_var = tk.StringVar(value="")
         self.custom_height_var = tk.StringVar(value="")
         self.custom_refresh_var = tk.StringVar(value="")
@@ -1015,6 +1017,7 @@ class ControlCenter(tk.Tk):
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=16, pady=(0, 8))
         self.build_driver_scaling_controls(card, str(output["name"]) if (output := self.selected_output()) else "")
+        self.build_xrandr_multi_display_controls(parent)
         apply_mode_button = self.action_button(card, "APPLY DISPLAY MODE",
                                                 self.apply_display_mode, primary=True)
         apply_mode_button.pack(anchor="w", padx=16, pady=(4, 8))
@@ -1714,6 +1717,188 @@ class ControlCenter(tk.Tk):
     @staticmethod
     def is_wayland_session() -> bool:
         return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+
+    def build_xrandr_multi_display_controls(self, parent: tk.Widget) -> None:
+        """Expose safe RandR multi-monitor placement and primary-output controls."""
+        card = self.card(parent, "Multi-display layout")
+        card.pack(fill="x", pady=10)
+        if self.is_wayland_session():
+            self.label(
+                card,
+                "Wayland owns physical output topology. Use the compositor's display settings; XRandR layout controls are disabled here.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=12)
+            return
+        selected = self.selected_output()
+        output_name = str(selected.get("name", "")) if selected else ""
+        references = [
+            str(item.get("name", "")) for item in self.outputs
+            if str(item.get("name", "")) and str(item.get("name", "")) != output_name
+        ]
+        if references and self.layout_reference_var.get() not in references:
+            self.layout_reference_var.set(references[0])
+        self.label(
+            card,
+            "Position the selected monitor relative to another connected output. RandR calculates the final framebuffer layout and chooses the CRTC; FLASH does not hard-code CRTC IDs. Each change is preflighted and the previous position is restored if the apply fails.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 9))
+        row = tk.Frame(card, bg=PANEL)
+        row.pack(fill="x", padx=14, pady=5)
+        self.label(row, "Place selected output", color=TEXT).pack(side="left")
+        ttk.Combobox(
+            row, textvariable=self.layout_relation_var,
+            values=("left-of", "right-of", "above", "below", "same-as"),
+            state="readonly", width=13,
+        ).pack(side="left", padx=8)
+        self.label(row, "relative to", color=TEXT).pack(side="left", padx=(6, 3))
+        ttk.Combobox(
+            row, textvariable=self.layout_reference_var,
+            values=references, state="readonly" if references else "disabled",
+            width=18,
+        ).pack(side="left", padx=4)
+        self.action_button(
+            card, "APPLY RELATIVE POSITION", self.apply_output_layout,
+            primary=True,
+        ).pack(anchor="w", padx=16, pady=(8, 5))
+        self.action_button(
+            card, "SET PRIMARY DISPLAY", self.set_primary_output,
+        ).pack(anchor="w", padx=16, pady=(0, 9))
+        if not references:
+            self.label(
+                card,
+                "Connect a second display to enable relative-position controls. Primary-display selection remains available for a single output.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 10))
+
+    def apply_output_layout(self) -> None:
+        """Move the selected output relative to a connected reference display."""
+        if self.is_wayland_session():
+            messagebox.showwarning(APP_NAME, "Display layout is managed by the active Wayland compositor.")
+            return
+        if display_backend is None:
+            messagebox.showerror(APP_NAME, "The FLASH display backend is missing. Re-run the installer.")
+            return
+        selected = self.selected_output()
+        if not selected:
+            messagebox.showwarning(APP_NAME, "Select a connected display before changing its position.")
+            return
+        output_name = str(selected.get("name", ""))
+        reference = self.layout_reference_var.get().strip()
+        relation = self.layout_relation_var.get().strip()
+        query = run(["xrandr", "--query"], timeout=12)
+        if query.returncode != 0:
+            messagebox.showerror("XRandR layout", (query.stderr or query.stdout).strip() or "XRandR could not read the current display layout.")
+            return
+        try:
+            layout = display_backend.parse_xrandr_layout(query.stdout)
+            outputs = layout.get("outputs", {})
+            target = outputs.get(output_name) if isinstance(outputs, dict) else None
+            if not isinstance(target, dict) or not target.get("connected"):
+                raise ValueError(f"{output_name} is no longer connected.")
+            if target.get("position") is None:
+                raise ValueError(
+                    f"{output_name} has no active CRTC position. Enable it through the desktop display settings before moving it."
+                )
+            if reference not in outputs:
+                raise ValueError("Choose another connected output as the reference.")
+            runner = lambda args, **kwargs: run(args, timeout=int(kwargs.get("timeout", 12)))
+            result = display_backend.run_xrandr_position_transaction(
+                output_name, relation, reference=reference,
+                old_position=target["position"], runner=runner,
+            )
+        except (ValueError, TypeError, OSError) as exc:
+            messagebox.showerror("XRandR layout", str(exc))
+            return
+        if result.get("status") != "applied":
+            detail = f"XRandR {result.get('stage', 'position')} failed:\n{result.get('error', 'Unknown XRandR error')}"
+            if result.get("rollback_succeeded") is True:
+                detail += "\nThe previous output position was restored."
+            elif result.get("rollback_succeeded") is False:
+                detail += "\nWARNING: automatic position rollback also failed: " + str(result.get("rollback_error", "unknown error"))
+            messagebox.showerror("Display position failed", detail)
+            return
+        self.refresh_outputs()
+        messagebox.showinfo(
+            "Display layout",
+            f"{output_name} was positioned {relation} {reference}. The X server selected a compatible CRTC.",
+        )
+
+    def set_primary_output(self) -> None:
+        """Set the selected connected output as primary and verify XRandR read-back."""
+        if self.is_wayland_session():
+            messagebox.showwarning(APP_NAME, "Primary display selection is managed by the active Wayland compositor.")
+            return
+        if display_backend is None:
+            messagebox.showerror(APP_NAME, "The FLASH display backend is missing. Re-run the installer.")
+            return
+        selected = self.selected_output()
+        if not selected:
+            messagebox.showwarning(APP_NAME, "Select a connected display first.")
+            return
+        output_name = str(selected.get("name", ""))
+        query = run(["xrandr", "--query"], timeout=12)
+        if query.returncode != 0:
+            messagebox.showerror("Primary display", (query.stderr or query.stdout).strip() or "XRandR could not read the current display layout.")
+            return
+        try:
+            layout = display_backend.parse_xrandr_layout(query.stdout)
+            outputs = layout.get("outputs", {})
+            if output_name not in outputs:
+                raise ValueError(f"{output_name} is not a connected XRandR output.")
+            previous = next(
+                (name for name, info in outputs.items()
+                 if isinstance(info, dict) and info.get("primary")),
+                None,
+            )
+            if previous == output_name:
+                messagebox.showinfo("Primary display", f"{output_name} is already the primary output.")
+                return
+            dryrun = run(
+                display_backend.build_xrandr_primary_command(output_name, dry_run=True),
+                timeout=15,
+            )
+            if dryrun.returncode != 0:
+                raise RuntimeError((dryrun.stderr or dryrun.stdout).strip() or "XRandR rejected the primary-output preflight.")
+            applied = run(display_backend.build_xrandr_primary_command(output_name), timeout=15)
+            if applied.returncode != 0:
+                raise RuntimeError((applied.stderr or applied.stdout).strip() or "XRandR rejected the primary-output change.")
+            verify = run(["xrandr", "--query"], timeout=12)
+            verified = (
+                display_backend.parse_xrandr_layout(verify.stdout)
+                if verify.returncode == 0 else {"outputs": {}}
+            )
+            if not verified.get("outputs", {}).get(output_name, {}).get("primary"):
+                if previous and previous in outputs:
+                    run(display_backend.build_xrandr_primary_command(previous), timeout=15)
+                raise RuntimeError("The X server did not report the requested output as primary; the previous primary output was restored where possible.")
+        except (ValueError, TypeError, OSError, RuntimeError) as exc:
+            messagebox.showerror("Primary display", str(exc))
+            return
+        self.refresh_outputs()
+        messagebox.showinfo("Primary display", f"{output_name} is now the primary display.")
+
+    def run_display_mode_transaction(
+        self,
+        output: str,
+        mode: str,
+        rate: str | None,
+        rotation: str | None,
+        scale: str,
+        *,
+        old_mode: str,
+        old_rate: str,
+        old_rotation: str,
+        old_transform: list[float] | None,
+    ) -> dict[str, object]:
+        if display_backend is None:
+            raise RuntimeError("The FLASH XRandR display backend is missing. Re-run the installer.")
+        runner = lambda args, **kwargs: run(args, timeout=int(kwargs.get("timeout", 12)))
+        return display_backend.run_xrandr_mode_transaction(
+            output, mode, rotation, scale, rate=rate or None,
+            old_mode=old_mode or None, old_rate=old_rate or None,
+            old_rotation=old_rotation or None, old_transform=old_transform,
+            runner=runner,
+        )
 
     def apply_display_mode(self, *, success_message: str | None = None) -> None:
         if self.is_wayland_session():
