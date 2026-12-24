@@ -545,12 +545,19 @@ run_as_desktop_user() {
 
   local key xdg_value xdg_owner
   local -a session_env=()
-  for key in DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS \
-             XDG_SESSION_TYPE XDG_CURRENT_DESKTOP; do
+  for key in DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP; do
     if [[ -n "${!key:-}" ]]; then
       session_env+=("$key=${!key}")
     fi
   done
+  if [[ -n "${XAUTHORITY:-}" ]]; then
+    case "$XAUTHORITY" in
+      "$desktop_home/"*|"/run/user/$uid/"*)
+        session_env+=("XAUTHORITY=$XAUTHORITY") ;;
+      *)
+        warn "Ignoring XAUTHORITY inherited from the privileged shell because it is outside the desktop user's home/runtime directory." ;;
+    esac
+  fi
   # Never copy root's XDG_CONFIG_HOME/DATA_HOME/STATE_HOME into the desktop
   # process. Preserve an override only when it is below the user's HOME or
   # points to an existing non-symlink directory owned by that user.
@@ -572,7 +579,9 @@ run_as_desktop_user() {
   if [[ -d "/run/user/$uid" ]]; then
     session_env+=("XDG_RUNTIME_DIR=/run/user/$uid")
   fi
-  if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" && -S "/run/user/$uid/bus" ]]; then
+  if [[ "${DBUS_SESSION_BUS_ADDRESS:-}" == *"/run/user/$uid/"* ]]; then
+    session_env+=("DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS")
+  elif [[ -S "/run/user/$uid/bus" ]]; then
     session_env+=("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus")
   fi
 
