@@ -137,6 +137,24 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
         self.assertIn("Tkinter is unavailable", self.source)
         self.assertIn("python3 -m py_compile", self.source)
 
+    def test_integrates_intel_avs_fallback_only_for_detected_probe_failure(self):
+        self.assertIn("AVS_FIX_URL", self.source)
+        self.assertIn("FLASH_KALI_INTEL_AVS_AUDIO_FIX_V1", self.source)
+        self.assertIn("should_apply_intel_avs_fallback", self.source)
+        self.assertIn("avs_pci_probe", self.source)
+        self.assertIn("snd_intel_dsp_driver_probe", self.source)
+        self.assertIn("No ALSA hardware card is registered", self.source)
+        self.assertIn('if should_apply_intel_avs_fallback; then', self.source)
+        self.assertIn('bash "$AVS_FIX_TMP" --apply', self.source)
+        self.assertIn("A reboot is required before the Intel AVS fallback takes effect", self.source)
+        self.assertNotIn('bash "$AVS_FIX_TMP" --apply\n', self.source.split("if should_apply_intel_avs_fallback; then", 1)[0])
+
+    def test_does_not_apply_intel_avs_fallback_to_non_intel_or_working_alsa_devices(self):
+        self.assertIn('[[ "$AUDIO_INTEL" -eq 1 ]]', self.source)
+        self.assertIn("aplay -l", self.source)
+        self.assertIn("Call Trace:", self.source)
+        self.assertIn("Intel AVS probe failure was not confirmed", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()
