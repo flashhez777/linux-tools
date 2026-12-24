@@ -37,8 +37,9 @@ class NetworkParserTests(unittest.TestCase):
         self.assertIn("below NVIDIA's 15 Mbps HD baseline", app.bandwidth_recommendation(10))
         self.assertIn("25 Mbps FHD baseline", app.bandwidth_recommendation(20))
         self.assertIn("35 Mbps QHD/120 FPS baseline", app.bandwidth_recommendation(30))
+        self.assertIn("FHD/240 FPS baseline", app.bandwidth_recommendation(40))
         self.assertIn("45 Mbps 4K/120 FPS baseline", app.bandwidth_recommendation(40))
-        self.assertIn("55 Mbps Linux high-refresh", app.bandwidth_recommendation(50))
+        self.assertIn("55 Mbps QHD/240 or FHD/360 FPS target", app.bandwidth_recommendation(50))
         self.assertIn("65 Mbps 5K/120 FPS baseline", app.bandwidth_recommendation(60))
         self.assertIn("5K/120 FPS bandwidth baseline", app.bandwidth_recommendation(70))
 

@@ -74,7 +74,7 @@ class UltimateProfileTests(unittest.TestCase):
     def test_ultimate_streaming_targets_reflect_current_nvidia_recommendations(self):
         profiles = app.ULTIMATE_STREAMING_PROFILES
         self.assertEqual(profiles["competitive-360"]["minimum_mbps"], 55)
-        self.assertEqual(profiles["fhd240"]["minimum_mbps"], 55)
+        self.assertEqual(profiles["fhd240"]["minimum_mbps"], 35)
         self.assertEqual(profiles["competitive-240"]["minimum_mbps"], 55)
         self.assertEqual(profiles["qhd120"]["minimum_mbps"], 35)
         self.assertEqual(profiles["4k120"]["minimum_mbps"], 45)
@@ -128,7 +128,7 @@ class UltimateLinuxFeatureMatrixTests(unittest.TestCase):
     def test_linux_high_refresh_bandwidth_recommendation_uses_55_mbps(self):
         message = app.bandwidth_recommendation(50.0).lower()
         self.assertIn("below the 55 mbps", message)
-        self.assertIn("240/360 fps", message)
+        self.assertIn("qhd/240 or fhd/360", message)
 
 
 class NetworkDetailsTests(unittest.TestCase):
