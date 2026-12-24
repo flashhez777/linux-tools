@@ -11,6 +11,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -352,6 +353,15 @@ def _sysctl_path(proc_root: Path, key: str) -> Path:
 
 def _init_state(state: dict[str, Any], boot_id: str, current: dict[str, int]) -> dict[str, Any]:
     if state.get("boot_id") != boot_id:
+        # Keep the zram ownership allowlist across boots, but treat the device
+        # configuration as freshly initialized by the FLASH boot service.
+        zram_devices = state.get("zram_devices", {})
+        if not isinstance(zram_devices, dict):
+            zram_devices = {}
+        for record in zram_devices.values():
+            if isinstance(record, dict):
+                record["last_applied_mem_limit"] = None
+                record["user_override"] = False
         return {
             "version": 1,
             "boot_id": boot_id,
@@ -363,6 +373,7 @@ def _init_state(state: dict[str, Any], boot_id: str, current: dict[str, int]) ->
             "pending_count": 0,
             "processes": {},
             "vmstat": {},
+            "zram_devices": zram_devices,
             "updated_at": 0,
         }
     state.setdefault("original", dict(current))
@@ -373,7 +384,131 @@ def _init_state(state: dict[str, Any], boot_id: str, current: dict[str, int]) ->
     state.setdefault("pending_count", 0)
     state.setdefault("processes", {})
     state.setdefault("vmstat", {})
+    state.setdefault("zram_devices", {})
     return state
+
+
+def register_owned_zram(
+    devices: list[str],
+    proc_root: Path = Path("/proc"),
+    sys_root: Path = Path("/sys"),
+    state_file: Path = STATE_FILE,
+) -> list[str]:
+    """Record only active zram devices newly created by the FLASH installer."""
+    active = {
+        Path(item["name"]).name
+        for item in parse_swaps(_read_text(proc_root / "swaps"))
+        if item["zram"]
+    }
+    current = {
+        "swappiness": _read_int(_sysctl_path(proc_root, "swappiness"), 60),
+        "page-cluster": _read_int(_sysctl_path(proc_root, "page-cluster"), 3),
+    }
+    state = _init_state(_load_state(state_file), _boot_id(proc_root), current)
+    owned = state.setdefault("zram_devices", {})
+    registered: list[str] = []
+
+    for device in sorted(set(devices)):
+        if not re.fullmatch(r"zram[0-9]+", device):
+            raise ValueError(f"Refusing invalid zram device name: {device}")
+        if device not in active:
+            raise ValueError(f"Refusing to register inactive or foreign device: {device}")
+        device_dir = sys_root / "block" / device
+        mem_limit_path = device_dir / "mem_limit"
+        mm_stat_path = device_dir / "mm_stat"
+        initstate_path = device_dir / "initstate"
+        if not device_dir.is_dir() or not mem_limit_path.is_file() or not mm_stat_path.is_file():
+            raise ValueError(f"Required zram sysfs controls are missing for {device}.")
+        initstate = _read_text(initstate_path, "1").strip()
+        if initstate != "1":
+            raise ValueError(f"Refusing to register uninitialized zram device: {device}")
+        original_limit = _read_int(mem_limit_path, -1)
+        if original_limit < 0:
+            raise ValueError(f"Cannot read the original mem_limit for {device}.")
+        if device not in owned:
+            owned[device] = {
+                "original_mem_limit": original_limit,
+                "last_applied_mem_limit": None,
+                "user_override": False,
+            }
+            registered.append(device)
+
+    _save_state(state_file, state)
+    return registered
+
+
+def _tune_owned_zram(
+    snapshot: dict[str, Any],
+    state: dict[str, Any],
+    sys_root: Path = Path("/sys"),
+) -> dict[str, int]:
+    """Tune mem_limit only for devices explicitly registered by the installer."""
+    owned = state.get("zram_devices", {})
+    if not isinstance(owned, dict) or not owned:
+        return {}
+
+    active = {
+        Path(item["name"]).name
+        for item in snapshot.get("active_swaps", [])
+        if item.get("zram")
+    }
+    stats = {
+        str(item.get("device")): item
+        for item in snapshot.get("zram_stats", [])
+    }
+    factors = {"normal": 1.00, "moderate": 0.92, "high": 0.82, "critical": 0.72}
+    level = str(snapshot.get("pressure_level", "normal"))
+    disk_swap = bool(snapshot.get("disk_swap_active"))
+    total = max(0, int(snapshot.get("mem_total_bytes", 0)))
+    headroom = max(64 * MIB, int(total * 0.02))
+    applied: dict[str, int] = {}
+
+    for device, record in owned.items():
+        if not re.fullmatch(r"zram[0-9]+", device) or device not in active:
+            continue
+        if not isinstance(record, dict) or record.get("user_override"):
+            continue
+        original = int(record.get("original_mem_limit", 0))
+        # A zero mem_limit means unlimited. Do not invent a cap for a
+        # device whose owner explicitly configured it as unlimited.
+        if original <= 0:
+            continue
+
+        mem_limit_path = sys_root / "block" / device / "mem_limit"
+        current = _read_int(mem_limit_path, -1)
+        if current < 0:
+            warn(f"Cannot read {device}/mem_limit; leaving it unchanged.")
+            continue
+
+        previous = record.get("last_applied_mem_limit")
+        if previous is not None and current != int(previous):
+            record["user_override"] = True
+            warn(f"{device}/mem_limit changed outside FLASH; adaptive control relinquished this device.")
+            continue
+
+        # Reducing the zram RAM ceiling is useful only when disk swap can
+        # receive additional pages. Never tighten it without that fallback.
+        target = original
+        if disk_swap:
+            target = int(original * factors.get(level, 1.0))
+            used = int(stats.get(device, {}).get("mem_used_bytes", 0))
+            target = max(target, min(original, used + headroom))
+            target = min(original, target)
+
+        if target != current:
+            try:
+                mem_limit_path.write_text(f"{target}\n", encoding="ascii")
+            except OSError as exc:
+                warn(f"Could not tune {device}/mem_limit: {exc}")
+                continue
+            verified = _read_int(mem_limit_path, -1)
+            if verified != target:
+                warn(f"{device}/mem_limit read-back mismatch; expected {target}, got {verified}.")
+                continue
+        record["last_applied_mem_limit"] = target
+        applied[device] = target
+
+    return applied
 
 
 def _safe_apply_sysctl(
@@ -452,6 +587,7 @@ def run_once(
     )
     _safe_apply_sysctl("swappiness", targets["swappiness"], state, proc_root)
     _safe_apply_sysctl("page-cluster", targets["page_cluster"], state, proc_root)
+    snapshot["zram_mem_limit_targets"] = _tune_owned_zram(snapshot | {"pressure_level": current_level}, state, sys_root)
     state["processes"] = snapshot.get("processes", {})
     state["vmstat"] = snapshot.get("vmstat", {})
     state["updated_at"] = int(time.time())
@@ -605,6 +741,7 @@ def restore_settings(
     state_file: Path = STATE_FILE,
     fstab: Path = FSTAB,
     swap_path: Path = SWAPFILE,
+    sys_root: Path = Path("/sys"),
 ) -> list[str]:
     messages: list[str] = []
     state = _load_state(state_file)
@@ -627,6 +764,26 @@ def restore_settings(
                 messages.append(f"Left vm.{key} unchanged because it no longer matches FLASH's last value.")
     elif state:
         messages.append("Kernel reboot detected; runtime sysctl values were left unchanged.")
+
+    zram_devices = state.get("zram_devices", {})
+    if isinstance(zram_devices, dict):
+        for device, record in zram_devices.items():
+            if not isinstance(record, dict) or record.get("user_override"):
+                continue
+            last = record.get("last_applied_mem_limit")
+            if last is None:
+                continue
+            path = sys_root / "block" / device / "mem_limit"
+            current = _read_int(path, -1)
+            if current == int(last):
+                original_limit = int(record.get("original_mem_limit", 0))
+                try:
+                    path.write_text(f"{original_limit}\\n", encoding="ascii")
+                    messages.append(f"Restored {device}/mem_limit to {original_limit}.")
+                except OSError as exc:
+                    messages.append(f"Could not restore {device}/mem_limit: {exc}")
+            else:
+                messages.append(f"Left {device}/mem_limit unchanged because it no longer matches FLASH's last value.")
 
     is_active, used = _swap_used_bytes(proc_root, swap_path)
     if swap_path.exists() and SWAP_MARKER in _read_text(fstab):
@@ -655,6 +812,15 @@ def status(proc_root: Path = Path("/proc"), sys_root: Path = Path("/sys")) -> di
     snapshot["pressure_level"] = classify_pressure(snapshot)
     snapshot["swappiness"] = _read_int(_sysctl_path(proc_root, "swappiness"), -1)
     snapshot["page_cluster"] = _read_int(_sysctl_path(proc_root, "page-cluster"), -1)
+    saved = _load_state(STATE_FILE)
+    snapshot["root_mode"] = {
+        "effective_uid": os.geteuid(),
+        "is_root": os.geteuid() == 0,
+        "managed_zram_devices": sorted(
+            name for name in saved.get("zram_devices", {})
+            if re.fullmatch(r"zram[0-9]+", name)
+        ) if isinstance(saved.get("zram_devices", {}), dict) else [],
+    }
     return snapshot
 
 
@@ -665,6 +831,7 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--status", action="store_true", help="show memory, swap, PSI and top process usage")
     group.add_argument("--provision-swapfile", action="store_true", help="create a safe disk-swap fallback when none exists")
     group.add_argument("--restore", action="store_true", help="restore managed sysctls and remove an unused managed fallback")
+    group.add_argument("--register-zram", nargs="+", metavar="DEVICE", help="register newly activated FLASH-owned zram devices for adaptive tuning")
     args = parser.parse_args(argv)
 
     if os.geteuid() != 0:
@@ -680,6 +847,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.restore:
         for message in restore_settings():
             log(message)
+        return 0
+    if args.register_zram:
+        try:
+            registered = register_owned_zram(args.register_zram)
+        except (OSError, ValueError) as exc:
+            warn(str(exc))
+            return 2
+        if registered:
+            log("Registered FLASH-owned zram device(s): " + ", ".join(registered))
+        else:
+            log("Requested zram devices were already registered; no ownership was changed.")
         return 0
 
     LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
