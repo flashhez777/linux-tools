@@ -128,7 +128,7 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
         installer = INSTALLER.read_text(encoding="utf-8")
         self.assertIn("FLASH_GRUB_PERFORMANCE_INSTALLER_V4", installer)
         self.assertIn('readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"', installer)
-        self.assertIn('readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py"', installer)
+        self.assertIn('readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py?flash_cache=grub-tuner-v2"', installer)
         self.assertIn("python3 -m py_compile", installer)
         self.assertIn("sudo install -o root -g root -m 0755", installer)
         self.assertIn("FLASH_PERFORMANCE_SUITE_INSTALLER_V4", installer)
