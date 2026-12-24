@@ -432,7 +432,7 @@ choose_existing_theme() {
   local kind="$1" candidate directory
   local -a candidates
   if [[ "$kind" == "xfwm" ]]; then
-    candidates=("DustBlue" "Dust-Blue" "Kali-Dark" "Adwaita-dark" "Yaru-dark")
+    candidates=("Kali-Dark" "Adwaita-dark" "Yaru-dark" "DustBlue" "Dust-Blue")
   else
     candidates=("FLASH-Elliot-OLED" "B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
   fi
@@ -1430,7 +1430,6 @@ GNOMESHELL
 }
 
 apply_cinnamon_appearance() {
-  write_cinnamon_theme
   gsettings_set_if_available org.cinnamon.theme name "'FLASH-Elliot-OLED'"
   gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'FLASH-Elliot-OLED'"
   gsettings_set_if_available org.cinnamon.desktop.interface enable-animations "$GTK_ANIMATIONS_BOOL"
@@ -1547,6 +1546,9 @@ apply_desktop_specific() {
     selected="$(detect_desktop)"
   fi
   case "$selected" in
+    plasma|cinnamon|gnome|xfce|mate) write_cinnamon_theme ;;
+  esac
+  case "$selected" in
     plasma)
       apply_plasma_appearance
       ;;
@@ -1554,7 +1556,6 @@ apply_desktop_specific() {
       apply_cinnamon_appearance
       ;;
     gnome)
-      write_cinnamon_theme
       ;;
     xfce)
       apply_xfce_appearance
