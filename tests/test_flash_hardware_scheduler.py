@@ -80,6 +80,10 @@ class HardwareSchedulerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MODULE.make_sched_attr(1025, None)
         self.assertEqual(MODULE.make_sched_attr(300, 900).sched_util_min, 300)
+        self.assertEqual(MODULE.SCHED_FLAG_UTIL_CLAMP_MIN, 1 << 5)
+        self.assertEqual(MODULE.SCHED_FLAG_UTIL_CLAMP_MAX, 1 << 6)
+        both = MODULE.make_sched_attr(300, 900)
+        self.assertEqual(both.sched_flags, (1 << 5) | (1 << 6))
 
     def test_proc_stat_idle_irq_and_softirq_percentages(self):
         old = {"cpu": {"user": 10, "nice": 0, "system": 5, "idle": 80, "iowait": 0, "irq": 2, "softirq": 3, "steal": 0},
@@ -173,6 +177,42 @@ class HardwareSchedulerTests(unittest.TestCase):
                 set_affinity=lambda *_: self.fail("other UID must not be changed"),
                 get_affinity=lambda tid: {0, 1})
         self.assertEqual(result["pids"], [])
+
+
+class AdditionalSchedulerRegressionTests(unittest.TestCase):
+    def test_aggregate_idle_uses_kernel_total_row(self):
+        before = {
+            "cpu": {"user": 0, "nice": 0, "system": 0, "idle": 0, "iowait": 0, "irq": 0, "softirq": 0, "steal": 0},
+            "cpu0": {"user": 0, "nice": 0, "system": 0, "idle": 0, "iowait": 0, "irq": 0, "softirq": 0, "steal": 0},
+        }
+        after = {
+            "cpu": {"user": 80, "nice": 0, "system": 0, "idle": 20, "iowait": 0, "irq": 0, "softirq": 0, "steal": 0},
+            "cpu0": {"user": 90, "nice": 0, "system": 0, "idle": 10, "iowait": 0, "irq": 0, "softirq": 0, "steal": 0},
+        }
+        report = MODULE.calculate_cpu_time_percentages(before, after)
+        self.assertEqual(report["aggregate"]["idle_percent"], 20.0)
+        self.assertEqual(report["aggregate"]["kernel_total_row"]["idle_percent"], 20.0)
+
+    def test_reapplying_irq_affinity_preserves_original_pre_flash_mask(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            irq_root = root / "irq"
+            affinity = irq_root / "40" / "smp_affinity_list"
+            affinity.parent.mkdir(parents=True)
+            affinity.write_text("0-3")
+            state_file = root / "state.json"
+            first = {"status": "planned", "apply_allowed": True, "items": [
+                {"irq": 40, "original": "0-3", "desired": "1"}
+            ]}
+            second = {"status": "planned", "apply_allowed": True, "items": [
+                {"irq": 40, "original": "1", "desired": "2"}
+            ]}
+            with patch.object(MODULE.os, "geteuid", return_value=0):
+                MODULE.apply_irq_affinity_plan(first, irq_root, state_file, False)
+                MODULE.apply_irq_affinity_plan(second, irq_root, state_file, False)
+                restored = MODULE.restore_irq_affinity(irq_root, state_file)
+            self.assertTrue(restored["ok"])
+            self.assertEqual(affinity.read_text().strip(), "0-3")
 
 
 if __name__ == "__main__":

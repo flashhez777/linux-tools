@@ -46,8 +46,9 @@ ITMT_PATHS = (
     Path("/proc/sys/kernel/sched_itmt_enabled"),
 )
 PROFILES = {"balanced", "interactive", "compute", "background", "idle", "ai"}
-SCHED_FLAG_UTIL_CLAMP_MIN = 1 << 3
-SCHED_FLAG_UTIL_CLAMP_MAX = 1 << 4
+# sched_attr UCLAMP flags are bits 5 and 6 in the Linux UAPI.
+SCHED_FLAG_UTIL_CLAMP_MIN = 1 << 5
+SCHED_FLAG_UTIL_CLAMP_MAX = 1 << 6
 SCHED_ATTR_SIZE = 56
 
 # Linux syscall numbers for sched_setattr on the common 64-bit targets used by
@@ -755,23 +756,28 @@ def calculate_cpu_time_percentages(
             global_row = row
         else:
             rows.append(row)
-        aggregate_total += total
-        aggregate_idle += delta["idle"]
-        aggregate_iowait += delta["iowait"]
-        aggregate_irq += delta["irq"]
-        aggregate_softirq += delta["softirq"]
-    return {
-        "cpus": rows,
-        "aggregate": {
+            # Use per-CPU sums only when procfs does not provide the aggregate row.
+            # Do not combine the aggregate row with individual CPU rows.
+            aggregate_total += total
+            aggregate_idle += delta["idle"]
+            aggregate_iowait += delta["iowait"]
+            aggregate_irq += delta["irq"]
+            aggregate_softirq += delta["softirq"]
+    if global_row is not None:
+        aggregate = {
+            key: global_row[key]
+            for key in ("idle_percent", "iowait_percent", "irq_percent", "softirq_percent", "busy_percent")
+        }
+    else:
+        aggregate = {
             "idle_percent": round(aggregate_idle * 100.0 / aggregate_total, 2) if aggregate_total else None,
             "iowait_percent": round(aggregate_iowait * 100.0 / aggregate_total, 2) if aggregate_total else None,
             "irq_percent": round(aggregate_irq * 100.0 / aggregate_total, 2) if aggregate_total else None,
             "softirq_percent": round(aggregate_softirq * 100.0 / aggregate_total, 2) if aggregate_total else None,
             "busy_percent": round((aggregate_total - aggregate_idle - aggregate_iowait) * 100.0 / aggregate_total, 2) if aggregate_total else None,
-            "kernel_total_row": global_row,
-        },
-        "source": "/proc/stat",
-    }
+        }
+    aggregate["kernel_total_row"] = global_row
+    return {"cpus": rows, "aggregate": aggregate, "source": "/proc/stat"}
 
 
 def sample_cpu_time_percentages(
@@ -1023,7 +1029,9 @@ def apply_irq_affinity_plan(
         if entry and (entry.get("path") != str(path) or entry.get("applied") != current):
             skipped.append(f"IRQ {irq}: existing FLASH ownership no longer matches; left untouched")
             continue
-        record = {"irq": irq, "path": str(path), "original": current, "applied": desired}
+        # Preserve the first pre-FLASH affinity when updating an already-owned IRQ.
+        original = str(entry.get("original", current)) if entry else current
+        record = {"irq": irq, "path": str(path), "original": original, "applied": desired}
         records[irq] = record
         state["entries"] = [records[key] for key in sorted(records)]
         try:
