@@ -192,5 +192,68 @@ class PowerPolicyTests(unittest.TestCase):
                 service.apply_frequency_action(action)
 
 
+
+class MPVProfileTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.config = Path(self.temp.name) / ".config" / "mpv" / "mpv.conf"
+        self.config.parent.mkdir(parents=True, mode=0o700)
+        os.chmod(self.config.parent.parent, 0o700)
+        os.chmod(self.config.parent, 0o700)
+        self.patch_path = mock.patch.object(service, "_mpv_config_path", return_value=self.config)
+        self.patch_path.start()
+        self.addCleanup(self.patch_path.stop)
+
+    def test_video_profiles_write_persistent_global_mpv_settings_and_preserve_user_config(self):
+        self.config.write_text("volume=65\n", encoding="utf-8")
+        os.chmod(self.config, 0o644)
+        result = service.write_mpv_profile("Cinema")
+        content = self.config.read_text(encoding="utf-8")
+        self.assertEqual(result, self.config)
+        self.assertTrue(content.startswith("volume=65\n"))
+        self.assertIn("# FLASH profile: Cinema", content)
+        self.assertIn("hwdec=auto-safe", content)
+        self.assertIn("deband=yes", content)
+        self.assertEqual(os.stat(self.config).st_mode & 0o777, 0o600)
+        self.assertEqual(service.read_mpv_profile(), "Cinema")
+
+    def test_repeated_video_profile_updates_replace_one_managed_block(self):
+        service.write_mpv_profile("Cinema")
+        service.write_mpv_profile("Vivid")
+        content = self.config.read_text(encoding="utf-8")
+        self.assertEqual(content.count(service.MPV_START_MARK), 1)
+        self.assertEqual(content.count(service.MPV_END_MARK), 1)
+        self.assertIn("# FLASH profile: Vivid", content)
+        self.assertNotIn("# FLASH profile: Cinema", content)
+
+    def test_video_reset_removes_only_managed_block(self):
+        self.config.write_text(
+            "volume=70\n" + service.MPV_START_MARK + "\n# FLASH profile: Natural\nsaturation=-8\n"
+            + service.MPV_END_MARK + "\nsub-auto=fuzzy\n",
+            encoding="utf-8",
+        )
+        os.chmod(self.config, 0o600)
+        self.assertTrue(service.reset_mpv_profile())
+        content = self.config.read_text(encoding="utf-8")
+        self.assertIn("volume=70", content)
+        self.assertIn("sub-auto=fuzzy", content)
+        self.assertNotIn(service.MPV_START_MARK, content)
+        self.assertNotIn(service.MPV_END_MARK, content)
+
+    def test_video_writer_rejects_symlinked_mpv_conf(self):
+        target = self.config.with_suffix(".target")
+        target.write_text("volume=50\n", encoding="utf-8")
+        self.config.symlink_to(target)
+        with self.assertRaises(PermissionError):
+            service.write_mpv_profile("Standard")
+
+    def test_video_writer_rejects_mismatched_managed_markers(self):
+        self.config.write_text(service.MPV_START_MARK + "\nvolume=50\n", encoding="utf-8")
+        os.chmod(self.config, 0o600)
+        with self.assertRaises(ValueError):
+            service.write_mpv_profile("Standard")
+
+
 if __name__ == "__main__":
     unittest.main()
