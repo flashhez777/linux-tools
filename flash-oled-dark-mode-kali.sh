@@ -691,7 +691,7 @@ write_gtk3_css() {
 @define-color flash_muted #666666;
 
 window, dialog {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
 }
 window.background, .background {
@@ -704,7 +704,7 @@ window.background, .background {
 }
 headerbar, .titlebar, toolbar {
   background-color: #F6F6F6;
-  color: #F8F8F8;
+  color: #1F1F1F;
   border-color: #D0D0D0;
 }
 headerbar:backdrop, .titlebar:backdrop {
@@ -730,7 +730,7 @@ button:disabled, entry:disabled {
   background-color: #F6F6F6;
 }
 *:focus, entry:focus, button:focus {
-  outline-color: #1F1F1F;
+  outline-color: #0078D7;
   border-color: #0078D7;
 }
 entry selection, textview text selection {
@@ -739,7 +739,7 @@ entry selection, textview text selection {
 }
 .sidebar, .navigation-sidebar, .source-list, .places-treeview,
 .sidebar-pane, .content-view {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #303030;
 }
 .sidebar row, .navigation-sidebar row, .source-list row {
@@ -773,9 +773,9 @@ menuitem:hover, .menuitem:hover, menuitem:focus {
   color: #1F1F1F;
 }
 button.suggested-action, .suggested-action {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
-  border-color: #F8F8F8;
+  border-color: #1F1F1F;
 }
 button.suggested-action:hover, .suggested-action:hover {
   background-color: #006CC1;
@@ -787,7 +787,7 @@ button.destructive-action, .destructive-action {
   border-color: #909090;
 }
 switch:checked, check:checked, radio:checked {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
 }
 scale highlight, progressbar progress {
@@ -810,11 +810,11 @@ scrollbar slider {
 }
 tooltip {
   background-color: #EEEEEE;
-  color: #F8F8F8;
+  color: #1F1F1F;
   border: 1px solid #CDE8FF;
 }
 .xfce4-panel.background {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
   border-top: 1px solid #D0D0D0;
 }
@@ -920,7 +920,7 @@ write_gtk4_css() {
 @define-color flash_silver #FFFFFF;
 
 window, dialog {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
 }
 window.background, .background, .view, textview,
@@ -930,7 +930,7 @@ listview, gridview, columnview, .sidebar, .navigation-sidebar {
 }
 headerbar, .titlebar, .card {
   background-color: #F6F6F6;
-  color: #F8F8F8;
+  color: #1F1F1F;
   border-color: #D0D0D0;
 }
 entry, button, dropdown, combobox, spinbutton, switch {
@@ -947,7 +947,7 @@ button:checked, button:active, row:selected, listview row:selected {
   background-color: #CDE8FF;
   color: #1F1F1F;
 }
-*:focus { outline-color: #1F1F1F; }
+*:focus { outline-color: #0078D7; }
 entry selection, textview text selection {
   background-color: #CDE8FF;
   color: #1F1F1F;
@@ -959,12 +959,12 @@ popover, menu, tooltip {
   border-radius: 0;
 }
 button.suggested-action {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
-  border-color: #F8F8F8;
+  border-color: #1F1F1F;
 }
 button.suggested-action:hover {
-  background-color: #F8F8F8;
+  background-color: #1F1F1F;
   color: #1F1F1F;
 }
 separator { background-color: #D0D0D0; }
@@ -1055,7 +1055,7 @@ write_windows10_light_oled_shell() {
 @define-color accent_color #0078D7;
 window, dialog, window.background, .background, .view, textview,
 treeview, iconview, list, listview, gridview, columnview {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
 }
 headerbar, .titlebar, toolbar {
@@ -1114,7 +1114,7 @@ entry selection, textview text selection {
 }
 .ThunarWindow .view, .ThunarWindow .standard-view,
 .NautilusWindow .view, .DolphinView, .dolphin-view, .file-list {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
 }
 .ThunarWindow .sidebar-pane, .ThunarWindow .shortcuts-pane,
@@ -1163,8 +1163,8 @@ button.suggested-action:hover, .suggested-action:hover {
   color: #1F1F1F;
 }
 button.destructive-action, .destructive-action {
-  background-color: #2A1116;
-  color: #1F1F1F;
+  background-color: #C50F1F;
+  color: #FFFFFF;
   border-color: #A4262C;
 }
 switch:checked, check:checked, radio:checked {
@@ -1218,7 +1218,7 @@ WIN10GTK3
 /* Theme color definitions are overridden in the base GTK4 stylesheet. */
 window, dialog, window.background, .background, .view, textview,
 listview, gridview, columnview, .sidebar, .navigation-sidebar {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
 }
 headerbar, .titlebar, .card {
@@ -1265,7 +1265,7 @@ progressbar trough { background-color: #E3E3E3; border: 1px solid #D0D0D0; }
 progressbar progress { background-color: #0078D7; }
 .ThunarWindow .view, .ThunarWindow .standard-view,
 .NautilusWindow .view, .DolphinView, .dolphin-view {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
 }
 .ThunarWindow .sidebar-pane, .NautilusWindow .sidebar,
@@ -1282,7 +1282,7 @@ WIN10GTK4
 
 /* FLASH Windows 10 Light OLED shell override. */
 #panel, .panel, .panel-top, .panel-bottom, .panel-left, .panel-right {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
   border-color: #D0D0D0;
 }
@@ -1324,7 +1324,7 @@ WIN10CINNAMON
 
 /* FLASH Windows 10 Light OLED shell override. */
 #panel {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
   border-bottom: 1px solid #D0D0D0;
 }
@@ -1784,7 +1784,7 @@ CINNAMONMETA
   cat > "$theme/cinnamon/cinnamon.css" <<'CINNAMONCSS'
 /* FLASH Windows 10 Light OLED — Cinnamon desktop shell */
 #panel, .panel, .panel-top, .panel-bottom, .panel-left, .panel-right {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
   border-color: #D0D0D0;
 }
@@ -1830,7 +1830,7 @@ CINNAMONCSS
   cat > "$theme/gnome-shell/gnome-shell.css" <<'GNOMESHELL'
 /* Optional GNOME User Themes extension stylesheet. */
 #panel {
-  background-color: #1F1F1F;
+  background-color: #FFFFFF;
   color: #1F1F1F;
   border-bottom: 1px solid #D0D0D0;
 }
