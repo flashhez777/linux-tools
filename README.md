@@ -736,3 +736,61 @@ python3 flash-kali-system-tuner.py restore --cpu
 **Safety boundaries:** the tool does not alter kernel parameters, bootloader settings, <code>/etc/fstab</code>, permanent <code>sysctl.d</code> files, CPU voltage/frequency limits, GPU clocks or VRAM allocation. It does not disable thermal controls, stop another compositor, disable a power manager, update/remove packages, or rewrite DWM source. Existing CPU policy remains owned by TLP, Power Profiles Daemon, auto-cpufreq, tuned and other recognized managers. <code>--enable-trim</code> is explicitly opt-in. The DWM profile is written under <code>~/.config/flash-kali-system-tuner/</code> and only an unchanged FLASH-generated file is removed by <code>restore</code>.
 
 The script uses Python 3's standard library. <code>picom</code>, <code>glxinfo</code>, <code>wmctrl</code>, <code>systemctl</code> and <code>sudo</code> are optional; missing utilities cause the related feature to be skipped rather than installed automatically.
+
+---
+
+## // Android Elliot OLED pitch-black profile
+
+\`flash-oled-dark-mode-android.sh\` is a **separate Android implementation** of the FLASH OLED / Elliot-inspired appearance. It runs on your Linux PC and controls one explicitly selected, authorized Android device through ADB. It is designed for OnePlus OxygenOS, including the Nord 3 EU/global model \`CPH2493\`, but supports other Android 10/API 29+ devices that expose the standard ADB controls.
+
+**Appearance and controls:**
+
+| Area | Android implementation |
+|---|---|
+| System theme | Enables Android dark mode through \`cmd uimode night yes\` |
+| Animations | Sets window, activity-transition and animator duration scales to \`0.0\` |
+| Wallpaper | Generates a portrait 620 × 1386 OLED-black wallpaper with restrained teal circuit details, then copies it to the phone's Pictures folder |
+| Teal system accent | Choose the wallpaper-derived/custom teal colour in OxygenOS **Settings → Wallpapers & style → Colors** |
+| App appearance | Apps that follow Android's system dark theme use their supported dark palettes; the script does not forcibly recolour apps that ignore it |
+| Rollback | Restores the original night-mode setting and each original animation-scale value from a per-device PC backup |
+
+The Android dark theme is supported by Android 10 and newer. The three animation-scale keys are Android's documented \`Settings.Global\` controls; setting the scales to zero disables those framework-managed transitions and animations. These controls do not disable animations implemented privately by an app. [Android dark-theme documentation](https://developer.android.com/develop/ui/views/theming/darktheme) · [Android Settings.Global reference](https://developer.android.com/reference/android/provider/Settings.Global).
+
+### Install from Ubuntu / Linux
+
+On the phone, enable **Developer options → USB debugging**, connect it to the PC, and approve the computer's RSA debugging prompt. Install Android Platform Tools (\`adb\`) on the PC first. Do not run this script with \`sudo\`.
+
+\`\`\`bash
+adb devices -l
+
+tmp="$(mktemp)" &&
+curl -fsSL --retry 3 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-android.sh \
+  -o "$tmp" &&
+bash -n "$tmp" &&
+bash "$tmp" apply
+result=$?
+rm -f -- "$tmp"
+exit "$result"
+\`\`\`
+
+When exactly one authorized device is connected, it is selected automatically. With multiple phones or emulators, pass the serial shown by \`adb devices -l\`:
+
+\`\`\`bash
+bash flash-oled-dark-mode-android.sh --serial CPH2493-TEST apply
+\`\`\`
+
+The wallpaper generator uses Python 3's standard library only. The installer copies the generated PNG to \`/sdcard/Pictures/\` and opens Android's image attachment flow. Confirm **Set wallpaper** on the phone and select Home screen, Lock screen, or both. Then open **Settings → Wallpapers & style → Colors** and choose a teal wallpaper/custom accent. On OnePlus Nord 3, OxygenOS exposes wallpaper-derived and custom system colours in this picker; the exact appearance can vary by OxygenOS release. [OnePlus Nord 3 user manual](https://service.oneplus.com/content/dam/support/user-manuals/en/OnePlus_Nord_3_5G_User_Manual_EN.pdf).
+
+### Check and restore
+
+\`\`\`bash
+bash flash-oled-dark-mode-android.sh --serial CPH2493-TEST status
+bash flash-oled-dark-mode-android.sh --serial CPH2493-TEST restore
+\`\`\`
+
+The first-run backup is kept on the PC under \`~/.local/state/flash-oled-dark-mode-android/<serial>/first-run\`. Re-applying the profile preserves the original snapshot.
+
+**Wallpaper rollback limitation:** Android does not provide a standard, unprivileged ADB command to export the current OEM wallpaper for exact restoration. The script therefore does not pretend to back it up. \`restore\` returns the dark-mode and animation settings; choose your previous wallpaper again in **Wallpapers & style**. The generated wallpaper file remains in Pictures so it is not removed while Android may still be displaying it.
+
+**Safety scope:** no root, Shizuku, Termux, app installs, package changes, bootloader unlock, private OxygenOS overlays, or system-file edits. The script refuses Android versions older than API 29, requires one unambiguous authorized device, saves settings before changing them, verifies the applied animation values, and rolls settings back if an apply operation fails. It does not change screen refresh rate, brightness, resolution, font, launcher layout, fingerprint animation, or app-specific themes.
