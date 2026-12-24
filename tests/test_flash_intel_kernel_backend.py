@@ -730,7 +730,9 @@ class IntelKernelBackendTests(unittest.TestCase):
         pci.mkdir(parents=True)
         (pci / "vendor").write_text("0x8086\\n", encoding="ascii")
         (pci / "device").write_text("0x9a49\\n", encoding="ascii")
-        (pci / "driver").symlink_to("/sys/bus/pci/drivers/i915")
+        driver_path = pci_root.parent / "drivers" / "i915"
+        driver_path.mkdir(parents=True, exist_ok=True)
+        (pci / "driver").symlink_to(driver_path)
         card = drm_root / "card0"
         card.mkdir(parents=True)
         (card / "device").symlink_to(pci)
@@ -815,7 +817,9 @@ class IntelKernelBackendTests(unittest.TestCase):
             pci.mkdir(parents=True)
             (pci / "vendor").write_text("0x8086\\n", encoding="ascii")
             (pci / "device").write_text("0x56a0\\n", encoding="ascii")
-            (pci / "driver").symlink_to("/sys/bus/pci/drivers/xe")
+            driver_path = pci.parent.parent / "drivers" / "xe"
+            driver_path.mkdir(parents=True, exist_ok=True)
+            (pci / "driver").symlink_to(driver_path)
             freq = self.make_freq(pci)
             card = drm_root / "card7"
             card.mkdir(parents=True)
