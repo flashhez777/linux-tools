@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# FLASH_NVIDIA_PRIME_OFFLOAD_HELPER
+# Launch one application using the NVIDIA secondary GPU through PRIME render offload.
+set -Eeuo pipefail
+
+if [[ $# -lt 1 ]]; then
+  printf '%s\n' \
+    "Usage: flash-nvidia-offload COMMAND [ARGUMENTS...]" \
+    "Example: flash-nvidia-offload glxinfo -B" \
+    "Example: flash-nvidia-offload steam"
+  exit 2
+fi
+
+if [[ ! -d /sys/module/nvidia_rs || ! -d /sys/module/nvidia_rs_drm || ! -d /sys/module/nvidia_rs_modeset ]]; then
+  echo "[FLASH][ERROR] NVIDIA PRIME DRM/KMS modules are not all loaded." >&2
+  echo "[FLASH][ERROR] Check: sudo flash-nvidia-driver.sh status" >&2
+  exit 1
+fi
+
+command -v "$1" >/dev/null 2>&1 || {
+  echo "[FLASH][ERROR] Command not found: $1" >&2
+  exit 127
+}
+
+exec env \
+  __NV_PRIME_RENDER_OFFLOAD=1 \
+  __GLX_VENDOR_LIBRARY_NAME=nvidia \
+  __VK_LAYER_NV_optimus=NVIDIA_only \
+  "$@"
