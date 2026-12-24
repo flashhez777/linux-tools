@@ -107,7 +107,7 @@ class FlashGamingUI:
         self.anticheat_path = tk.StringVar()
         self.prefix = tk.StringVar(value="default")
         self.engine_key = tk.StringVar(value="custom")
-        self.runner = tk.StringVar(value="Wine")
+        self.runner = tk.StringVar(value="Steam Proton" if self.core.discover_proton_runtimes() else "Wine")
         self.use_gamemode = tk.BooleanVar(value=True)
         self.use_mangohud = tk.BooleanVar(value=True)
         self.use_gamescope = tk.BooleanVar(value=False)
