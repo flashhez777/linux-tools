@@ -1,0 +1,39 @@
+# FLASH_QOS_SCHEDULER_SERVICE_V1
+[Unit]
+Description=FLASH Autonomous Network QoS Scheduler
+Documentation=https://github.com/flashhez777/linux-tools
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/usr/local/sbin/flash-qos-scheduler
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+EnvironmentFile=-/etc/default/flash-qos-scheduler
+ExecStart=/usr/local/sbin/flash-qos-scheduler daemon
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+StateDirectory=flash-qos-scheduler
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/flash-qos-scheduler
+
+[Install]
+WantedBy=multi-user.target
