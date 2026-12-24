@@ -677,7 +677,7 @@ def apply_profile(args: argparse.Namespace) -> int:
 
     print("\\n".join(apply_oled_appearance()))
     save_state(state)
-    print("The OLED GTK/KDE/Cinnamon appearance is provided by FLASH Elliot Workstation V3; this tuner changes file-manager defaults, motion and supported compositor settings.")
+    print("The integrated FLASH Elliot OLED engine now applies the GTK/application theme, wallpaper, terminal/editor colors and supported desktop surfaces.")
     print("No packages, kernel parameters, GPU clocks, boot settings, power-manager services, or unrelated compositor processes were changed.")
     return 0
 
