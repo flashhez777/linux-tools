@@ -285,6 +285,8 @@ def nvidia_prime_userspace_status(
 def nvidia_drm_inventory(
     pci_root: Path | str = Path("/sys/bus/pci/devices"),
     drm_root: Path | str = Path("/sys/class/drm"),
+    *,
+    driver_filter: str | None = "nvidia_rs",
 ) -> list[dict[str, Any]]:
     """Inventory DRM cards/render nodes whose sysfs device is an NVIDIA PCI function."""
     pci, drm = Path(pci_root), Path(drm_root)
@@ -308,7 +310,7 @@ def nvidia_drm_inventory(
             driver = driver_link.resolve(strict=True).name if driver_link.is_symlink() else "unbound"
         except OSError:
             driver = "unbound"
-        if driver != "nvidia_rs":
+        if driver_filter is not None and driver != driver_filter:
             continue
         connectors = []
         if entry.name.startswith("card"):
@@ -665,7 +667,9 @@ def install_secondary_driver(
     fuser = shutil.which("fuser")
     device_nodes = sorted(str(path) for path in Path("/dev").glob("nvidia*"))
     if prime_mode:
-        for node in nvidia_drm_inventory(pci_root, drm_root):
+        # Include stock nvidia/nouveau DRM cards here too: their /dev/dri/card*
+        # nodes may be held by the desktop even when /dev/nvidia* is not open.
+        for node in nvidia_drm_inventory(pci_root, drm_root, driver_filter=None):
             devnode = Path("/dev/dri") / node["node"]
             if devnode.exists():
                 device_nodes.append(str(devnode))
