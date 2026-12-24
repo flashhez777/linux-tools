@@ -128,9 +128,18 @@ is_package_installed() {
     [[ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true)" == "installed" ]]
 }
 
+is_dwm_session() {
+    local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
+    [[ "$desktop" == *dwm* || "$desktop" == *DWM* ]] || pgrep -x dwm >/dev/null 2>&1
+}
+
 install_dwm_dependencies() {
     if (( NO_PICOM )); then
         log "Picom dependency installation was disabled by --no-picom."
+        return 0
+    fi
+    if ! is_dwm_session; then
+        log "DWM/Picom packages are skipped because this is not a DWM session."
         return 0
     fi
 
@@ -247,6 +256,10 @@ disable_animated_wallpaper_if_requested() {
 install_dwm_user_service() {
     if (( NO_PICOM )); then
         log "Automatic DWM/Picom user service skipped by --no-picom."
+        return 0
+    fi
+    if ! is_dwm_session; then
+        log "Automatic DWM/Picom user service skipped because this is not a DWM session."
         return 0
     fi
     [[ ! -L "$USER_UNIT_DIR" ]] || fail "User systemd unit directory is a symbolic link."
