@@ -142,7 +142,7 @@ sudo -v || fail "Administrator authorization was not granted."
 if sudo test -e "$INSTALL_PATH" || sudo test -L "$INSTALL_PATH"; then
     sudo test -f "$INSTALL_PATH" && ! sudo test -L "$INSTALL_PATH" ||
         fail "The installation path exists but is not a regular file; preserving it."
-    sudo grep -Fq "$SCRIPT_MARKER" "$INSTALL_PATH" ||
+    sudo grep -Eq 'FLASH_GRUB_PERFORMANCE_TUNER_V(1|2)' "$INSTALL_PATH" ||
         fail "An unrecognized file already exists at $INSTALL_PATH; preserving it."
 fi
 sudo test ! -e "$INSTALL_PATH.new" && ! sudo test -L "$INSTALL_PATH.new" ||
