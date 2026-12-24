@@ -65,7 +65,12 @@ def managed_user_homes(*, user_records=None) -> list[tuple[int, Path]]:
     configured interactive shell. Missing homes, symlinked path components,
     and ambiguous shared home directories are excluded.
     """
-    records = pwd.getpwall() if user_records is None else user_records
+    try:
+        records = pwd.getpwall() if user_records is None else user_records
+    except (OSError, KeyError) as exc:
+        print(f"[FLASH][WARN] User account inventory is unavailable; home cleanup skipped: {exc}", flush=True)
+        return []
+
     accepted = []
     owners_by_home = {}
     rejected_shared_homes = set()
