@@ -20,7 +20,8 @@ class FlashIGPUControlPanelTests(unittest.TestCase):
         cls.installer = INSTALLER.read_text(encoding="utf-8") if INSTALLER.exists() else ""
 
     def test_control_panel_has_explicit_iGPU_brand_and_vendor_disclaimer(self):
-        self.assertIn('APP_NAME = "FLASH NVIDIA Control Panel (iGPU Edition)"', self.ui)
+        self.assertIn('APP_NAME = "FLASH Intel Graphics Control Center"', self.ui)
+        self.assertIn("INTEL GRAPHICS CONTROL CENTER", self.ui)
         self.assertIn("not NVIDIA software or an NVIDIA kernel driver", self.ui)
         self.assertIn("Intel", self.ui)
         self.assertIn("AMD", self.ui)
