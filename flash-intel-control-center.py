@@ -643,7 +643,7 @@ class ControlCenter(tk.Tk):
                 ).pack(anchor="w", padx=16, pady=3)
             self.label(
                 card,
-                "EDID advertises sink capability; it does not prove HDR is currently active or that the GPU/link can drive this mode. The compositor must perform color management and submit frame metadata.",
+                "EDID advertises sink capability; it does not prove HDR is currently active or that the GPU/link can drive this mode. The compositor-managed display pipeline must perform color management and submit frame metadata.",
                 color=MUTED, wraplength=850,
             ).pack(anchor="w", padx=16, pady=(7, 12))
 
@@ -4868,7 +4868,7 @@ class ControlCenter(tk.Tk):
         ).grid(row=1, column=2, sticky="w", pady=(5, 8), padx=(18, 0))
         self.label(
             quality,
-            "These settings are passed to MPV and depend on its build, FFmpeg filters and video output. Hardware acceleration is still controlled by the active VA-API/Vulkan driver path. HDR hints are playback-only; they do not enable HDR system-wide or guarantee HDR10+ dynamic-metadata passthrough.",
+            "These settings are passed to MPV and depend on its build, FFmpeg filters and video output. Hardware acceleration is still controlled by the active VA-API/Vulkan driver path. HDR hints are playback-only; they do not enable HDR system-wide and are not full HDR10+ metadata passthrough.",
             color=MUTED, wraplength=850,
         ).pack(fill="x", padx=16, pady=(0, 14))
 
@@ -4947,7 +4947,7 @@ class ControlCenter(tk.Tk):
             "Source (dynamic)": "source-dynamic",
         }
         hdr_hint_mode = hdr_hint_modes.get(self.video_hdr_mode_var.get(), "")
-        if hdr_hint_mode:
+        if hdr_hint_mode and self.is_wayland_session():
             lines.extend([
                 "target-colorspace-hint=yes",
                 f"target-colorspace-hint-mode={hdr_hint_mode}",
