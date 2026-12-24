@@ -960,63 +960,109 @@ Before using APT, the installer waits for active dpkg/APT lock holders (includin
 **Hardware note:** the 88% limit requires firmware and a Linux kernel driver that expose writable `charge_control_start_threshold` and `charge_control_end_threshold` attributes. Unsupported hardware is reported rather than silently treated as configured. A battery already above 88% will not be discharged by the threshold.
 
 
-## // FLASH Cache Cleaner — Storage Sense and Disk Cleanup
+## // FLASH Cache Cleaner — Linux Maintenance Suite
 
-FLASH Cache Cleaner is distributed as a **single persistent root-owned systemd service** plus an unprivileged CLI. There is no desktop GUI, Tk application, application-menu entry, or Desktop shortcut.
+FLASH Cache Cleaner is a single persistent root-owned systemd service plus an integrated Linux maintenance toolkit for all interactive user homes. It uses original FLASH code and distro-native interfaces; it does not embed or copy proprietary CCleaner source.
 
-Install and enable the automation as your normal desktop user (do not use `sudo`):
+Install as your normal desktop user (do not use `sudo`):
 
 ```bash
 curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
 ```
 
-The installer migrates older FLASH desktop and user-service installations. It retires the previous per-user automatic cleanup units to prevent duplicate cleaners from racing over the same files, installs the shared cache engine for the root service under `/usr/libexec`, and leaves the normal-user CLI at `~/.local/bin/flash-kali-cache-cleaner`. Administrator authentication is required to install and start the system service. User-manager lingering is not required.
+The installer enables the persistent root-owned systemd service for root and eligible interactive user homes, installs the unprivileged CLI, and installs the integrated `flash-kali-cache-cleaner-tools` command. It disables the older per-user automatic cleaner units to prevent duplicate sweeps. Administrator authentication is required for the system service.
 
-**System-wide account scope:** FLASH now handles all interactive user homes: the root service includes UID 0 (root) and accounts with UID 1000 or higher that have a configured interactive login shell and an existing, non-symlinked home directory. System-range UIDs, nologin/false-shell accounts, missing homes, symlinked home paths and ambiguous shared home directories are excluded. The service uses the same fixed cache discovery/deletion engine as the CLI, passing the target UID to open-file checks so another user's files are not treated as idle merely because the cleaner itself runs as root.
-
-**Automatic all-user cleanup:** at service startup and every 24 hours, the root service scans managed home directories for rebuildable application caches and expired application logs. It discovers hidden XDG, Flatpak, Snap, desktop-app and common developer/package-cache locations. It deletes only closed `.log` and rotated `.log` files older than **30 days**. It checks supported browsers system-wide and clears browser temporary-cache directories only when no supported browser is running and open-file checks succeed. A failed or unavailable browser/process/file-handle check causes the affected cache to be preserved, not forcibly removed.
-
-**Reactive Storage Sense:** the root service checks `/`, `/var` and each discovered managed home filesystem once every second using lightweight free-space queries. When the configured low-space threshold is reached (**15% free or 10 GiB free**), it runs the bounded all-user cache/log maintenance pass, subject to a minimum **300-second cooldown**. Scheduled daily maintenance takes priority when both conditions are due. The one-second cadence is not a one-second deletion loop.
-
-**System maintenance:** each maintenance pass also runs `systemd-tmpfiles --clean` according to configured file ages, runs `apt-get clean` only when package management is idle and process checks succeed, rotates the system journal, and vacuums archived journal data to a **14-day / 200 MiB** retention target. APT indexes, installed packages, dependencies, kernels, drivers and package-manager databases are preserved. Ordinary files in `/var/log` remain under logrotate policy; `/tmp` and `/var/tmp` are never blindly emptied.
-
-**Safety boundaries:** the cache engine rejects symlink traversal, bounds discovery to 20,000 directories and a depth of 8, preserves cache roots, skips active/open cache trees, and never targets Downloads, Trash, documents, project folders, game installs, browser profiles, cookies, passwords, bookmarks, history, extensions, sessions, application settings or arbitrary system directories. The root service has access to the selected home trees (`ProtectHome=no`) but retains `NoNewPrivileges=yes`, `ProtectKernelModules=yes`, `ProtectKernelTunables=yes` and `ProtectControlGroups=yes`. No custom kernel module, unrestricted kernel interface, Secure Boot change or kernel security relaxation is needed for file/cache maintenance.
-
-**Manual CLI:** commands continue to run as the normal logged-in user and apply only to that user's home. Use the wider profile when explicitly reclaiming more user-space cache storage:
+**Continuous Storage Sense:** the root monitor checks `/`, `/var` and managed home filesystems once every second. This is a lightweight capacity check, not a one-second deletion loop. The original user CLI remains available for read-only inspection and manual runs:
 
 ```bash
-flash-kali-cache-cleaner --disk-cleanup --analyze --user-only
-
-# Include supported browser temporary-cache directories too (close browsers first)
-flash-kali-cache-cleaner --profile "All user caches" --analyze --user-only
-
-# Inspect the current user's automatic Storage Sense policy without deleting anything
 flash-kali-cache-cleaner --storage-sense --dry-run --user-only
+flash-kali-cache-cleaner --storage-sense --min-free-percent 12 --min-free-gb 8 --dry-run --user-only
+```
+### Automatic maintenance
+
+The root service checks `/`, `/var` and managed home filesystems every second. It runs its bounded cleanup pass at boot, every 24 hours, or after low-space thresholds when the five-minute cooldown allows. It cleans rebuildable XDG, Flatpak, Snap, desktop-app, browser, developer and explicitly allowlisted AI-client caches; removes closed application log files older than 30 days; and runs guarded system temporary-file, APT archive and journal maintenance.
+
+AI-client handling is deliberately narrow: only known disposable cache, code-cache and GPU-cache directories for supported local clients are included. Conversation history, prompts, sessions, downloaded model weights, credentials, application settings and project files are not cache targets. Browser temporary caches are only cleaned while supported browsers are closed and process/open-file checks succeed.
+
+### Integrated toolkit
+
+Run `flash-kali-cache-cleaner-tools --help` for the complete command list.
+
+| Area | Command | Behavior |
+|---|---|---|
+| Custom Clean | `flash-kali-cache-cleaner-tools clean` | Preview allowlisted cache profiles; explicit `--yes` applies cleanup |
+| Health Check | `flash-kali-cache-cleaner-tools health` | Read-only disk, memory, startup, software-update and browser-extension inventory |
+| Disk Analyzer | `flash-kali-cache-cleaner-tools disk-analyze` | Directory and file-type space usage |
+| Large Files | `flash-kali-cache-cleaner-tools large-files` | Find large files without deleting them |
+| Duplicate Finder | `flash-kali-cache-cleaner-tools duplicates` | SHA-256 comparison; optional confirmed move to desktop Trash |
+| Startup Manager | `flash-kali-cache-cleaner-tools startup list` | List user autostart entries; disable/restore with byte-for-byte backups and explicit `--yes` |
+| Software Updater | `flash-kali-cache-cleaner-tools updates` | Read-only APT, Flatpak and Snap update checks |
+| App Manager | `flash-kali-cache-cleaner-tools apps list` | Inventory installed APT, Flatpak and Snap apps; explicit uninstall preview/confirmation |
+| Browser Extensions | `flash-kali-cache-cleaner-tools browser-extensions` | Read-only Chromium and Firefox extension inventory |
+| Cloud Drive Cleaner | `flash-kali-cache-cleaner-tools cloud-scan` | Local sync-folder size/large-file metadata only; no remote account access |
+| Performance | `flash-kali-cache-cleaner-tools performance` | Read-only process/startup report; no automatic kill or reprioritization |
+| AI App Cache | `flash-kali-cache-cleaner-tools clean-ai` | Preview explicit disposable AI-client cache directories; add `--yes` to clean |
+
+Examples:
+
+```bash
+# Machine-readable health report
+flash-kali-cache-cleaner-tools health --json
+
+# Preview the recommended cache-cleaning profile
+flash-kali-cache-cleaner-tools clean --profile "Recommended"
+
+# Apply a selected profile after reviewing the preview
+flash-kali-cache-cleaner-tools clean --profile "Disk Cleanup" --yes
+
+# Largest files under your home
+flash-kali-cache-cleaner-tools large-files --min-size 500000000
+
+# Preview duplicate handling, preserving the newest copy
+flash-kali-cache-cleaner-tools duplicates --keep newest
+
+# Move verified duplicates to desktop Trash after reviewing the preview
+flash-kali-cache-cleaner-tools duplicates --keep newest --trash --yes
+
+# Check updates; this never installs them
+flash-kali-cache-cleaner-tools updates
+
+# Inventory apps and browser add-ons
+flash-kali-cache-cleaner-tools apps list
+flash-kali-cache-cleaner-tools browser-extensions
+
+# Preview AI assistant cache cleanup; --yes explicitly applies it
+flash-kali-cache-cleaner-tools clean-ai
+flash-kali-cache-cleaner-tools clean-ai --yes
+
+# Disable one startup entry with exact-byte backup, then restore later
+flash-kali-cache-cleaner-tools startup disable example.desktop --yes
+flash-kali-cache-cleaner-tools startup restore example.desktop --yes
 ```
 
-Check or inspect the system-wide service:
+Package updates and application removal are never run by the read-only inventory commands. Update application uses `updates --apply --yes`; uninstall uses `apps uninstall MANAGER IDENTIFIER --yes`. APT removals use `remove`, not `purge` or `autoremove`; Flatpak data deletion is not requested; Snap removal does not use purge. Review the exact command and package-manager consequences before confirmation.
+
+### Linux-specific limits
+
+This is a Linux-native feature-equivalent suite, not a byte-for-byte port of Windows internals. Linux has no Windows Registry, so Registry Cleaner has no direct equivalent. Secure drive wiping is not offered: SSD wear-leveling, encryption layers, filesystem snapshots and device firmware mean an ordinary file overwrite cannot promise secure erasure. Cloud scanning inspects local sync folders only; it does not sign in to cloud accounts or delete remote files. Driver inventory is read-only and does not replace kernel drivers automatically. Performance reports processes but does not freeze, terminate or reprioritize them without a separately designed and explicitly approved policy.
+
+The root service retains `NoNewPrivileges=yes`, `ProtectKernelModules=yes` and `ProtectKernelTunables=yes`; it does not need a custom kernel module to maintain caches.
+
+### Service management
 
 ```bash
 sudo systemctl status flash-kali-cache-cleaner-system.service
-sudo systemctl show flash-kali-cache-cleaner-system.service -p ActiveState -p SubState -p WatchdogUSec -p MemoryCurrent
 sudo journalctl -u flash-kali-cache-cleaner-system.service -f
-sudo journalctl -u flash-kali-cache-cleaner-system.service -b --no-pager
-```
-
-Stop or restart automatic all-user maintenance:
-
-```bash
 sudo systemctl disable --now flash-kali-cache-cleaner-system.service
 sudo systemctl enable --now flash-kali-cache-cleaner-system.service
 ```
 
-Uninstall the system service and user CLI:
+Uninstall the service and installed FLASH CLI/tool modules (cache contents and user documents are preserved):
 
 ```bash
-curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
 ```
-
-The uninstaller removes the FLASH service and its installed helpers but does not delete cache contents, user documents, unrelated files, packages or system data.
 
 ## // Run the tests
 
