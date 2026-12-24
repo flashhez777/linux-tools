@@ -433,8 +433,8 @@ apply_xfce_appearance() {
   # continue to read terminalrc, which is also managed below.
   xfconf_set xfce4-terminal /color-background '#000000' || warn "Could not set Xfce Terminal background."
   xfconf_set xfce4-terminal /color-foreground '#eeeeee' || warn "Could not set Xfce Terminal foreground."
-  xfconf_set xfce4-terminal /color-cursor '#5EEAD4' || warn "Could not set Xfce Terminal cursor color."
-  xfconf_set xfce4-terminal /color-selection '#003E46' || warn "Could not set Xfce Terminal selection color."
+  xfconf_set xfce4-terminal /color-cursor '#00E5C0' || warn "Could not set Xfce Terminal cursor color."
+  xfconf_set xfce4-terminal /color-selection '#003A42' || warn "Could not set Xfce Terminal selection color."
   xfconf_set xfce4-terminal /color-palette '#000000;#E06C75;#64D8CB;#D4C28A;#3B9B9B;#C678DD;#56B6C2;#D8E5E8;#4C5964;#F07178;#8EE6D4;#F0DFAF;#61AFEF;#D8A0DF;#75D7E3;#FFFFFF' || warn "Could not set Xfce Terminal palette."
   xfconf_set xfce4-terminal /color-selection-use-default false bool || warn "Could not set Xfce Terminal selection mode."
   xfconf_set xfce4-terminal /color-cursor-use-default false bool || warn "Could not set Xfce Terminal cursor mode."
@@ -599,66 +599,88 @@ GTK3
 }write_gtk4_css() {
   install -d -m 0700 "$HOME/.config/gtk-4.0"
   cat > "$HOME/.config/gtk-4.0/gtk.css" <<'GTK4'
-/* FLASH Elliot OLED Pitch-Black — generated; restore with flash-oled-dark-mode-kali.sh restore */
+/* FLASH OLED Pitch Black — V2 / GTK4 */
 @define-color window_bg_color #000000;
-@define-color window_fg_color #eeeeee;
+@define-color window_fg_color #F2F5FA;
 @define-color view_bg_color #000000;
-@define-color view_fg_color #eeeeee;
-@define-color headerbar_bg_color #000000;
-@define-color headerbar_fg_color #ffffff;
-@define-color card_bg_color #000000;
-@define-color card_fg_color #eeeeee;
-@define-color popover_bg_color #000000;
-@define-color popover_fg_color #eeeeee;
+@define-color view_fg_color #F2F5FA;
+@define-color headerbar_bg_color #05080D;
+@define-color headerbar_fg_color #FFFFFF;
+@define-color card_bg_color #05080D;
+@define-color card_fg_color #F2F5FA;
+@define-color popover_bg_color #05080D;
+@define-color popover_fg_color #F2F5FA;
 @define-color dialog_bg_color #000000;
-@define-color dialog_fg_color #eeeeee;
+@define-color dialog_fg_color #F2F5FA;
 @define-color sidebar_bg_color #000000;
-@define-color secondary_sidebar_bg_color #000000;
-@define-color accent_bg_color #00A6A6;
-@define-color accent_fg_color #ffffff;
-@define-color borders #151B24;
+@define-color secondary_sidebar_bg_color #05080D;
+@define-color accent_bg_color #00E5C0;
+@define-color accent_fg_color #00110F;
+@define-color borders #14232D;
+@define-color theme_base_color #000000;
+@define-color theme_text_color #F2F5FA;
+@define-color theme_selected_bg_color #003A42;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color flash_surface_1 #05080D;
+@define-color flash_surface_2 #081119;
+@define-color flash_blue #60A5FA;
 
 * {
-  color: #eeeeee;
+  color: #F2F5FA;
   transition-property: none;
   transition-duration: 0s;
   animation-name: none;
   animation-duration: 0s;
 }
 window, dialog, popover, menu, tooltip, .background, .view,
-textview, listview, gridview, columnview, headerbar, .sidebar,
-.navigation-sidebar, .card, .toolbar, .osd {
+textview, listview, gridview, columnview, .sidebar,
+.navigation-sidebar, .toolbar, .osd {
   background-color: #000000;
-  color: #eeeeee;
+  color: #F2F5FA;
 }
-entry, button, dropdown, combobox, spinbutton, .card {
-  background-color: #000000;
-  color: #eeeeee;
-  border-color: #151B24;
+headerbar, .titlebar, .card {
+  background-color: #05080D;
+  background-image: linear-gradient(90deg, #000000, #05080D);
+  color: #FFFFFF;
+  border-color: #14232D;
 }
-button:hover, row:hover { background-color: #070B12; }
-*:focus { outline-color: #00A6A6; }
+entry, button, dropdown, combobox, spinbutton, switch {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border-color: #14232D;
+}
+button:hover, row:hover {
+  background-color: #081119;
+  border-color: #17434A;
+}
 button:checked, button:active, row:selected, *:selected {
-  background-color: #003E46;
-  color: #ffffff;
+  background-color: #003A42;
+  color: #FFFFFF;
 }
-separator { background-color: #151B24; }
+*:focus { outline-color: #00E5C0; }
+entry selection, textview text selection {
+  background-color: #003A42;
+  color: #FFFFFF;
+}
+separator { background-color: #14232D; }
+scrollbar trough { background-color: #05080D; }
+scrollbar slider { background-color: #1A343C; border-radius: 6px; }
+progressbar trough { background-color: #081119; border: 1px solid #14232D; }
+progressbar progress { background-color: #00E5C0; }
 GTK4
   chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-enable-animations 0
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-cursor-blink 0
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
-}
-
-write_gtk2_theme() {
+}write_gtk2_theme() {
   cat > "$HOME/.gtkrc-2.0" <<'GTK2'
 # FLASH OLED Dark Mode — generated; restore with flash-oled-dark-mode-kali.sh restore
 style "flash-oled-dark" {
   bg[NORMAL] = "#000000"
   bg[ACTIVE] = "#000000"
-  bg[PRELIGHT] = "#070B12"
-  bg[SELECTED] = "#00A6A6"
+  bg[PRELIGHT] = "#081119"
+  bg[SELECTED] = "#00E5C0"
   bg[INSENSITIVE] = "#080808"
   fg[NORMAL] = "#eeeeee"
   fg[ACTIVE] = "#ffffff"
@@ -667,7 +689,7 @@ style "flash-oled-dark" {
   fg[INSENSITIVE] = "#777777"
   base[NORMAL] = "#000000"
   base[ACTIVE] = "#000000"
-  base[SELECTED] = "#003E46"
+  base[SELECTED] = "#003A42"
   text[NORMAL] = "#eeeeee"
   text[SELECTED] = "#ffffff"
 }
@@ -682,8 +704,8 @@ write_xfce_terminal() {
   # Keep the user's existing terminal profile and alter only color-related keys.
   ini_set "$file" Configuration ColorForeground '#eeeeee'
   ini_set "$file" Configuration ColorBackground '#000000'
-  ini_set "$file" Configuration ColorCursor '#5EEAD4'
-  ini_set "$file" Configuration ColorSelection '#003E46'
+  ini_set "$file" Configuration ColorCursor '#00E5C0'
+  ini_set "$file" Configuration ColorSelection '#003A42'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
   ini_set "$file" Configuration ColorPalette '#000000;#E06C75;#64D8CB;#D4C28A;#3B9B9B;#C678DD;#56B6C2;#D8E5E8;#4C5964;#F07178;#8EE6D4;#F0DFAF;#61AFEF;#D8A0DF;#75D7E3;#FFFFFF'
   ini_set "$file" Configuration FontName "$MONO_FONT 10"
@@ -703,25 +725,27 @@ write_mousepad_colorscheme() {
     xml="$directory/flash-oled-pitch-black.xml"
     cat > "$xml" <<'MOUSEPAD'
 <?xml version="1.0" encoding="UTF-8"?>
-<style-scheme id="flash-oled-pitch-black" name="FLASH OLED Pitch Black" version="1.0">
+<style-scheme id="flash-oled-pitch-black" name="FLASH OLED Pitch Black — V2" version="2.0">
   <author>FLASH Linux Tools</author>
   <_description>Pure-black editor canvas, clear white text, restrained blue accents, and readable syntax colors.</_description>
   <color name="black" value="#000000"/>
   <color name="white" value="#F2F5FA"/>
   <color name="blue" value="#60A5FA"/>
+  <color name="teal" value="#00E5C0"/>
   <color name="cyan" value="#67E8F9"/>
   <color name="green" value="#86EFAC"/>
   <color name="yellow" value="#FDE68A"/>
   <color name="purple" value="#C4B5FD"/>
   <color name="muted" value="#718096"/>
   <color name="line" value="#05080D"/>
-  <color name="selection" value="#003E46"/>
+  <color name="selection" value="#003A42"/>
   <style name="text" foreground="white" background="black"/>
   <style name="selection" foreground="#FFFFFF" background="selection"/>
-  <style name="cursor" foreground="#5EEAD4"/>
+  <style name="cursor" foreground="#00E5C0"/>
+  <style name="def:link" foreground="#60A5FA" underline="true"/>
   <style name="current-line" background="line"/>
   <style name="line-numbers" foreground="#526174" background="black"/>
-  <style name="current-line-number" foreground="#5EEAD4" background="black" bold="true"/>
+  <style name="current-line-number" foreground="#00E5C0" background="black" bold="true"/>
   <style name="right-margin" foreground="#1D2938" background="black"/>
   <style name="bracket-match" foreground="#FFFFFF" background="#123A5A" bold="true"/>
   <style name="bracket-mismatch" foreground="#FFFFFF" background="#8B1E2D" bold="true"/>
@@ -852,7 +876,8 @@ download_elliot_wallpaper() {
   local tmp
   install -d -m 0700 "$(dirname "$WALLPAPER_FILE")"
   if [[ -s "$WALLPAPER_FILE" ]] && grep -q '<svg' "$WALLPAPER_FILE" &&
-     grep -q 'viewBox="0 0 3840 2160"' "$WALLPAPER_FILE"; then
+     grep -q 'viewBox="0 0 3840 2160"' "$WALLPAPER_FILE" &&
+     grep -q 'data-flash-oled-version="2"' "$WALLPAPER_FILE"; then
     return 0
   fi
   command -v curl >/dev/null 2>&1 || {
@@ -1003,7 +1028,7 @@ apply_theme() {
   apply_gnome_dark_preference
   apply_reduced_motion
 
-  info "Elliot-inspired OLED pitch-black desktop profile and reduced-motion preferences applied."
+  info "FLASH OLED Pitch Black V2 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
   info "GTK apps, supported Xfce wallpaper/panel/window/icon/cursor settings, GTK Task Manager, Mousepad, terminal and optional PowerShell profile are configured."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
