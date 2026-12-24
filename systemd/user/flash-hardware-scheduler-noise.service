@@ -1,0 +1,23 @@
+# FLASH_HARDWARE_SCHEDULER_NOISE_V1
+[Unit]
+Description=FLASH per-user foreground/background timer-slack manager
+Documentation=https://github.com/flashhez777/linux-tools
+After=graphical-session.target
+ConditionPathExists=/usr/local/bin/flash-hardware-scheduler
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/flash-hardware-scheduler noise daemon --interval 3
+ExecStopPost=/usr/local/bin/flash-hardware-scheduler noise restore
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=%h/.local/state/flash-hardware-scheduler
+
+[Install]
+WantedBy=default.target
