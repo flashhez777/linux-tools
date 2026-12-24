@@ -71,11 +71,13 @@ add_missing() {
         *) MISSING="${MISSING:+$MISSING }$1" ;;
     esac
 }
-command -v python3 >/dev/null 2>&1 || add_missing python3
-command -v modprobe >/dev/null 2>&1 || add_missing kmod
-if command -v python3 >/dev/null 2>&1 && ! python3 -c 'import evdev' >/dev/null 2>&1; then
+if ! command -v python3 >/dev/null 2>&1; then
+    add_missing python3
+    add_missing python3-evdev
+elif ! python3 -c 'import evdev' >/dev/null 2>&1; then
     add_missing python3-evdev
 fi
+command -v modprobe >/dev/null 2>&1 || add_missing kmod
 if [ -n "$MISSING" ]; then
     log "Installing controller bridge dependencies: $MISSING"
     sudo env DEBIAN_FRONTEND=noninteractive apt-get update || fail "APT update failed."
@@ -95,6 +97,7 @@ printf 'uinput\n' | sudo tee "$MODULES_FILE" >/dev/null
 sudo modprobe uinput || fail "Could not load kernel uinput. Check that the kernel provides CONFIG_INPUT_UINPUT."
 sudo systemctl daemon-reload
 sudo systemctl enable --now flash-geforce-now-controller-bridge.service || fail "Could not enable/start the controller bridge."
+sudo systemctl restart flash-geforce-now-controller-bridge.service || fail "Could not restart the controller bridge after updating its files."
 systemctl is-active --quiet flash-geforce-now-controller-bridge.service || fail "Controller bridge service did not become active; inspect: systemctl status flash-geforce-now-controller-bridge.service"
 
 log "Controller bridge is active. It only forwards joystick-class evdev devices."
