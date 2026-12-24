@@ -88,6 +88,7 @@ is_xfce_session() {
 }
 
 restore_xfce_desktop() {
+    local shell_pid="" needs_restart=0
     if [[ -f "$LOWPAPER_PATH" && ! -L "$LOWPAPER_PATH" ]] &&
        grep -Fq '# FLASH_LOWPPAPER_VENDOR_V1' "$LOWPAPER_PATH"; then
         export FLASH_LOWPP_CONFIG_DIR="$LOWPAPER_CONFIG_DIR"
@@ -96,16 +97,31 @@ restore_xfce_desktop() {
 
     # Do not rewrite the user's Xfce wallpaper properties. lowpaper stop restores
     # only its own saved backdrop state; xfdesktop retains the selected image.
-    if command -v xfdesktop >/dev/null 2>&1; then
+    if ! command -v xfdesktop >/dev/null 2>&1; then
+        warn "xfdesktop is not installed; cannot restart the Xfce desktop shell."
+        return 0
+    fi
+
+    shell_pid="$(pgrep -xo xfdesktop || true)"
+    if [[ -z "$shell_pid" ]]; then
+        needs_restart=1
+    elif [[ -r "/proc/$shell_pid/environ" ]] &&
+         tr '\0' '\n' < "/proc/$shell_pid/environ" 2>/dev/null | grep -q '^LD_PRELOAD='; then
+        # The previous overlay injected the RGBA shim into xfdesktop's startup.
+        needs_restart=1
+    fi
+
+    if (( needs_restart )); then
         xfdesktop --quit >/dev/null 2>&1 || true
         for _ in {1..30}; do
             pgrep -x xfdesktop >/dev/null 2>&1 || break
             sleep 0.1
         done
-        # Always launch without the old LD_PRELOAD transparency shim.
+        # Launch without any inherited library injection.
         env -u LD_PRELOAD setsid xfdesktop </dev/null >/dev/null 2>&1 9>&- &
+        log "Restarted xfdesktop without the previous transparency preload."
     else
-        warn "xfdesktop is not installed; cannot restart the Xfce desktop shell."
+        log "Native xfdesktop is already clean; left the running desktop shell untouched."
     fi
 }
 
