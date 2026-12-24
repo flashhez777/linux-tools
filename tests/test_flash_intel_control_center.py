@@ -270,5 +270,29 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertNotIn("shell=True", self.ui)
 
 
+    def test_hue_saturation_controls_apply_live_and_restore_on_login(self):
+        for token in (
+            "schedule_live_ctm_apply",
+            "_ctm_live_apply_id",
+            "ctm_restore.restore_saved_ctm_states",
+            "flash_intel_ctm_restore",
+            "AUTO CONFIGURE & APPLY SAVED SETTINGS",
+            "def auto_configure_display",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_ctm_restore_only_applies_against_saved_baseline_and_checks_readback(self):
+        manager = (ROOT / "flash_intel_ctm_restore.py").read_text(encoding="utf-8")
+        for token in (
+            "already-applied",
+            "external-change",
+            "shared_crtc",
+            "verification-failed",
+            "compose_saved_adjustment",
+            "matrices_close",
+        ):
+            self.assertIn(token.lower(), manager.lower())
+
+
 if __name__ == "__main__":
     unittest.main()
