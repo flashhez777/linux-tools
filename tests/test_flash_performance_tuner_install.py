@@ -43,9 +43,12 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertNotIn("systemctl --user disable pulseaudio", self.source)
         self.assertNotIn("systemctl --user disable pipewire", self.source)
 
-    def test_installer_is_install_only_and_no_longer_accepts_uninstall_flag(self):
+    def test_installer_is_install_only_and_accepts_only_the_safe_manager_option(self):
         self.assertNotIn("--uninstall", self.source)
-        self.assertIn("if (( $# > 0 )); then", self.source)
+        self.assertIn("while (($#)); do", self.source)
+        self.assertIn("--respect-power-managers", self.source)
+        self.assertIn('*)', self.source)
+        self.assertIn('fail "Unknown option: $1"', self.source)
         self.assertIn("flash-performance-tuner-uninstall.sh", self.source)
 
     def test_dedicated_uninstaller_removes_only_marked_optional_services(self):
