@@ -74,10 +74,26 @@ class IntegratedQosSchedulerTests(unittest.TestCase):
         run.assert_not_called()
 
     def test_requires_pkexec_or_interactive_sudo(self):
+        class NonInteractiveStdin:
+            def isatty(self):
+                return False
+
         with patch.object(app.shutil, "which", return_value=None), \
-             patch.object(app.sys.stdin, "isatty", return_value=False):
+             patch.object(app.sys, "stdin", NonInteractiveStdin()):
             with self.assertRaisesRegex(RuntimeError, "authorization"):
                 app.run_qos_installer()
+
+    def test_qos_status_is_read_only_and_reports_active_qdisc(self):
+        with patch.object(app, "detect_default_interface", return_value={"interface": "eth0"}), \
+             patch.object(app.shutil, "which", return_value="/usr/sbin/tc"), \
+             patch.object(app, "run_command", side_effect=[
+                 type("R", (), {"returncode": 0, "stdout": "active", "stderr": ""})(),
+                 type("R", (), {"returncode": 0, "stdout": "qdisc cake 7e57: root bandwidth 900Mbit\\n", "stderr": ""})(),
+             ]):
+            report = app.qos_scheduler_status()
+        self.assertIn("Service: active", report)
+        self.assertIn("qdisc cake 7e57: root", report)
+        self.assertIn("does not alter", report)
 
     def test_reports_privileged_installer_failure(self):
         source = "#!/bin/bash\n# FLASH_QOS_SCHEDULER_INSTALLER_V1\n"
