@@ -34,7 +34,7 @@ Desktop shortcut and managed GUI files, and installs no desktop application or
 Tk dependency. The CLI remains available in ~/.local/bin.
 The timer checks the home filesystem daily at 04:15 local time with up to 30
 minutes of randomized delay. It cleans recommended user caches only when free
-space is at or below 15% or 10 GiB. The background service never touches APT.
+space is at or below 15% or 10 GiB. If still critically low after that pass, it clears the remaining non-browser cache categories at 5% or 3 GiB. The background service never touches APT.
 USAGE
 }
 
@@ -210,7 +210,9 @@ main() {
     printf 'Mode     : Storage Sense — clean recommended caches only when space is low\n'
     printf 'GUI      : Removed; no desktop shortcut or menu entry\n'
     printf 'CLI      : %s/flash-kali-cache-cleaner\n' "$BIN_DIR"
-    printf 'Threshold: 15% free space or 10 GiB free space (whichever is reached first)\nAPT      : Not touched by the background service\n'
+    printf 'Threshold: 15% free space or 10 GiB free space (whichever is reached first)\n'
+    printf 'Escalate : Additional non-browser caches only at 5% or 3 GiB free space\n'
+    printf 'APT      : Not touched by the background service\n'
     printf '\nStatus:\n'
     systemctl --user status "$TIMER_NAME" --no-pager --full || true
     printf '\nUseful commands:\n'
