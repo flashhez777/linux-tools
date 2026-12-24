@@ -13,6 +13,9 @@ readonly UNIT_DIR="$HOME/.config/systemd/user"
 readonly CLI_MODULE="flash_kali_cache_cleaner_cli.py"
 readonly CORE_MODULE="flash_kali_cache_cleaner_core.py"
 readonly SYSTEM_MODULE="flash_kali_cache_cleaner_system.py"
+readonly MAINTENANCE_MODULE="flash_kali_maintenance.py"
+readonly TOOLS_MODULE="flash_kali_cache_cleaner_tools.py"
+readonly TOOLS_LAUNCHER_NAME="flash-kali-cache-cleaner-tools"
 readonly SERVICE_NAME="flash-kali-cache-cleaner.service"
 readonly STARTUP_SERVICE_NAME="flash-kali-cache-cleaner-startup.service"
 readonly SYSTEM_SERVICE_NAME="flash-kali-cache-cleaner-system.service"
@@ -33,6 +36,12 @@ Install and enable continuous low-space Storage Sense monitoring (one-second che
 
 Remove the service unit and installed Python cleaner:
   curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
+
+Run the integrated maintenance suite:
+  flash-kali-cache-cleaner-tools --help
+  flash-kali-cache-cleaner-tools health
+  flash-kali-cache-cleaner-tools disk-analyze
+  flash-kali-cache-cleaner-tools apps list
 
 This is a service-only installation: it removes the legacy FLASH GUI menu entry,
 Desktop shortcut and managed GUI files, and installs no desktop application or
@@ -132,11 +141,33 @@ LAUNCHER
     fi
 }
 
+write_tools_launcher() {
+    local destination temporary
+    install -d -m 0755 "$BIN_DIR"
+    destination="$BIN_DIR/$TOOLS_LAUNCHER_NAME"
+    [[ ! -d "$destination" ]] || fail "Tools launcher path is a directory; refusing to replace it."
+
+    temporary="$(mktemp "$BIN_DIR/.flash-kali-cache-cleaner-tools.XXXXXX")"
+    if ! cat > "$temporary" <<LAUNCHER
+#!/bin/sh
+exec /usr/bin/python3 "$LIB_DIR/$TOOLS_MODULE" "\$@"
+LAUNCHER
+    then
+        rm -f -- "$temporary"
+        fail "Could not write the maintenance tools launcher."
+    fi
+    chmod 0755 "$temporary"
+    if ! mv -fT -- "$temporary" "$destination"; then
+        rm -f -- "$temporary"
+        fail "Could not install the maintenance tools launcher."
+    fi
+}
+
 uninstall_service() {
     require_user_session
     log "Stopping the FLASH system-wide root cleaner and removing its user CLI..."
     remove_legacy_gui
-    rm -f -- "$BIN_DIR/flash-kali-cache-cleaner"
+    rm -f -- "$BIN_DIR/flash-kali-cache-cleaner" "$BIN_DIR/$TOOLS_LAUNCHER_NAME"
     systemctl --user disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
     systemctl --user disable --now "$STARTUP_SERVICE_NAME" >/dev/null 2>&1 || true
     systemctl --user disable --now "$TIMER_NAME" >/dev/null 2>&1 || true
@@ -145,7 +176,9 @@ uninstall_service() {
         "$UNIT_DIR/$SERVICE_NAME" \
         "$UNIT_DIR/$STARTUP_SERVICE_NAME" \
         "$LIB_DIR/$CLI_MODULE" \
-        "$LIB_DIR/$CORE_MODULE"
+        "$LIB_DIR/$CORE_MODULE" \
+        "$LIB_DIR/$MAINTENANCE_MODULE" \
+        "$LIB_DIR/$TOOLS_MODULE"
     systemctl --user daemon-reload
     systemctl --user reset-failed "$SERVICE_NAME" "$STARTUP_SERVICE_NAME" "$TIMER_NAME" >/dev/null 2>&1 || true
     log "Removed the FLASH continuous service, legacy timer, CLI launcher, and installed Python engine."
@@ -209,20 +242,27 @@ main() {
     fetch "$CLI_MODULE" "$temp_dir/$CLI_MODULE"
     fetch "$CORE_MODULE" "$temp_dir/$CORE_MODULE"
     fetch "$SYSTEM_MODULE" "$temp_dir/$SYSTEM_MODULE"
+    fetch "$MAINTENANCE_MODULE" "$temp_dir/$MAINTENANCE_MODULE"
+    fetch "$TOOLS_MODULE" "$temp_dir/$TOOLS_MODULE"
     fetch "systemd/$SYSTEM_SERVICE_NAME" "$temp_dir/$SYSTEM_SERVICE_NAME"
 
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CLI_V1" "$temp_dir/$CLI_MODULE" || fail "Python CLI identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/$CORE_MODULE" || fail "Python core identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_SYSTEM_V1" "$temp_dir/$SYSTEM_MODULE" || fail "System maintenance helper identity check failed."
+    grep -Fq "FLASH_KALI_MAINTENANCE_V1" "$temp_dir/$MAINTENANCE_MODULE" || fail "Maintenance engine identity check failed."
+    grep -Fq "FLASH_KALI_CACHE_CLEANER_TOOLS_V1" "$temp_dir/$TOOLS_MODULE" || fail "Maintenance tools identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_SYSTEM_SERVICE_V1" "$temp_dir/$SYSTEM_SERVICE_NAME" || fail "System maintenance service identity check failed."
-    python3 -m py_compile "$temp_dir/$CLI_MODULE" "$temp_dir/$CORE_MODULE" "$temp_dir/$SYSTEM_MODULE" || fail "Python cleaner modules failed compilation."
+    python3 -m py_compile "$temp_dir/$CLI_MODULE" "$temp_dir/$CORE_MODULE" "$temp_dir/$SYSTEM_MODULE" "$temp_dir/$MAINTENANCE_MODULE" "$temp_dir/$TOOLS_MODULE" || fail "Python cleaner modules failed compilation."
 
     install -d -m 0755 "$LIB_DIR" "$UNIT_DIR"
     install -m 0644 "$temp_dir/$CLI_MODULE" "$LIB_DIR/$CLI_MODULE"
     install -m 0644 "$temp_dir/$CORE_MODULE" "$LIB_DIR/$CORE_MODULE"
+    install -m 0644 "$temp_dir/$MAINTENANCE_MODULE" "$LIB_DIR/$MAINTENANCE_MODULE"
+    install -m 0644 "$temp_dir/$TOOLS_MODULE" "$LIB_DIR/$TOOLS_MODULE"
 
     remove_legacy_gui
     write_cli_launcher
+    write_tools_launcher
 
     command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the root-owned OS maintenance service."
     log "Installing the restricted root-owned OS maintenance helper and system unit..."
@@ -262,6 +302,7 @@ main() {
     printf 'Mode     : Automatic daily maintenance plus reactive Storage Sense cleanup\n'
     printf 'GUI      : Removed; no desktop shortcut or menu entry\n'
     printf 'CLI      : %s/flash-kali-cache-cleaner\n' "$BIN_DIR"
+    printf 'Tools    : %s/%s (health, disk, duplicates, startup, updates, apps, browser, cloud, AI)\n' "$BIN_DIR" "$TOOLS_LAUNCHER_NAME"
     printf 'Threshold: 15% free space or 10 GiB free space (whichever is reached first)\n'
     printf 'Escalate : Full safe cache/log sweep after the configured low-space threshold\n'
     printf 'OS       : Root background monitor; all-user maintenance; 300-second cooldown\n'
