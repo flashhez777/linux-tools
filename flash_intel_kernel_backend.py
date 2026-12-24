@@ -1775,8 +1775,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             raise ValueError(f"Unsupported kernel helper command: {args.command}")
         print(json.dumps(result))
+        if args.command == "restore-user-profiles" and result.get("status") == "partial":
+            return 1
         return 0
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"FLASH kernel backend: {exc}", file=sys.stderr)
         return 2
 
