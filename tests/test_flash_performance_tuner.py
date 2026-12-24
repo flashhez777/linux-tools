@@ -12,6 +12,36 @@ assert SPEC.loader is not None
 SPEC.loader.exec_module(MODULE)
 
 
+
+class CgroupMemoryBudgetTests(unittest.TestCase):
+    def test_worker_budget_uses_available_cgroup_memory_not_host_free_memory(self):
+        host = {
+            "total_kib": 16 * 1024 * 1024,
+            "available_kib": 8 * 1024 * 1024,
+            "used_percent": 50.0,
+            "swap_total_kib": 0,
+            "swap_free_kib": 0,
+        }
+        effective = MODULE.apply_cgroup_memory_limit(
+            host, 4 * 1024 * 1024, 3 * 1024 * 1024
+        )
+        self.assertEqual(effective["total_kib"], 4 * 1024 * 1024)
+        self.assertEqual(effective["available_kib"], 1 * 1024 * 1024)
+        self.assertEqual(effective["cgroup_available_kib"], 1 * 1024 * 1024)
+
+    def test_unlimited_cgroup_does_not_change_host_memory_values(self):
+        host = {
+            "total_kib": 16 * 1024 * 1024,
+            "available_kib": 8 * 1024 * 1024,
+            "used_percent": 50.0,
+            "swap_total_kib": 0,
+            "swap_free_kib": 0,
+        }
+        effective = MODULE.apply_cgroup_memory_limit(host, None, None)
+        self.assertEqual(effective["total_kib"], host["total_kib"])
+        self.assertEqual(effective["available_kib"], host["available_kib"])
+
+
 class PowerManagerDetectionTests(unittest.TestCase):
     def run_manager_probe(self, active_services):
         from types import SimpleNamespace
