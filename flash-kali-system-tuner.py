@@ -702,7 +702,7 @@ def discover_network_eee(sys_root: Path = SYSFS_ROOT) -> list[dict[str, Any]]:
             continue
         result = run([ethtool, "--show-eee", interface.name], timeout=4)
         output = (result.stdout + result.stderr) if result else ""
-        match = re.search(r"(?im)^\s*EEE status:\s*(enabled|disabled)\s*$", output)
+        match = re.search(r"(?im)^\s*EEE status:\s*(enabled|disabled)\b.*$", output)
         if not match:
             continue
         found.append({
@@ -1186,13 +1186,17 @@ def classify_game_thread(
     wait_channel: str = "",
 ) -> dict[str, Any]:
     """Conservative name/wchan heuristic inspired by DARKSTAR's thread taxonomy."""
-    text_value = f"{name} {wait_channel}".casefold()
+    # Split common CamelCase and separator-based names before matching whole
+    # tokens. A substring like "main" inside "DomainManager" is not a role.
+    text_value = f"{name} {wait_channel}"
+    text_value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text_value)
+    text_value = re.sub(r"[_./:-]+", " ", text_value).casefold()
     rules = (
-        ("render", r"(render|renderer|rhi|gfx|graphics|gpu|draw|present|swapchain|frame)", 0.88, "performance"),
-        ("audio", r"(audio|alsa|pipewire|pulse|sound|mixer|mix|voice)", 0.86, "performance"),
-        ("network", r"(network|socket|recv|receive|send|poll|epoll|http|tcp|udp)", 0.78, "efficiency-candidate"),
-        ("main", r"(main|logic|simulation|game-loop|gameloop|update|tick)", 0.80, "performance"),
-        ("worker", r"(worker|pool|job|task|async|executor|background)", 0.72, "efficiency-candidate"),
+        ("render", r"\\b(render|renderer|rhi|gfx|graphics|gpu|draw|present|swapchain|frame)\\b", 0.88, "performance"),
+        ("audio", r"\\b(audio|alsa|pipewire|pulse|sound|mixer|mix|voice)\\b", 0.86, "performance"),
+        ("network", r"\\b(network|socket|recv|receive|send|poll|epoll|http|tcp|udp)\\b", 0.78, "efficiency-candidate"),
+        ("main", r"\\b(main|logic|simulation|game loop|gameloop|update|tick)\\b", 0.80, "performance"),
+        ("worker", r"\\b(worker|pool|job|task|async|executor|background)\\b", 0.72, "efficiency-candidate"),
     )
     for role, pattern, confidence, recommendation in rules:
         if re.search(pattern, text_value):
@@ -1418,7 +1422,7 @@ def restore(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Conservative Kali Linux system and suckless DWM tuner.")
+    parser = argparse.ArgumentParser(description="FLASH Kali native system, hardware and game-performance tuner.")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("status", help="Read-only hardware, power, storage and DWM report")
     apply_parser = sub.add_parser("apply", help="Apply safe tuning through the existing FLASH tuner and optional DWM profile")
