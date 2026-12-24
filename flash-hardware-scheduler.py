@@ -31,6 +31,7 @@ CPU_TYPES_ROOT = CPU_ROOT / "types"
 CPUFREQ_ROOT = CPU_ROOT / "cpufreq"
 PROC_CPUINFO = Path("/proc/cpuinfo")
 SYS_CLASS_ACCEL = Path("/sys/class/accel")
+PCI_DEVICES_ROOT = Path("/sys/bus/pci/devices")
 DEV_ROOT = Path("/dev")
 PROC_STAT = Path("/proc/stat")
 PROC_INTERRUPTS = Path("/proc/interrupts")
@@ -351,6 +352,8 @@ def classify_accelerator(driver: str, vendor_id: str = "", device_id: str = "", 
     label = name.lower()
     if "intel_vpu" in driver_name or "intel-vpu" in driver_name:
         return "intel-npu"
+    if driver_name in {"intel_gna", "gna"}:
+        return "intel-gna"
     if "amdxdna" in driver_name or "xdna" in driver_name:
         return "amd-npu"
     if "apex" in driver_name or "gasket" in driver_name or "edgetpu" in label:
@@ -372,6 +375,7 @@ def discover_accelerators(
     sys_class_accel: Path = SYS_CLASS_ACCEL,
     dev_root: Path = DEV_ROOT,
     find_library: Callable[[str], str | None] = ctypes.util.find_library,
+    pci_devices_root: Path = PCI_DEVICES_ROOT,
 ) -> list[dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {}
     try:
@@ -418,6 +422,34 @@ def discover_accelerators(
             "scheduler_control": "ROCm-runtime-managed",
         }
 
+    # Intel GNA predates the generic accel class on many systems. Some
+    # supported/out-of-tree driver builds expose it via a PCI-bound intel_gna
+    # driver and /dev/intel_gnaN (or legacy /dev/gnaN) device node.
+    try:
+        pci_devices = sorted(path for path in pci_devices_root.iterdir() if path.is_dir())
+    except OSError:
+        pci_devices = []
+    for pci_device in pci_devices:
+        driver_link = pci_device / "driver"
+        try:
+            driver = driver_link.resolve(strict=False).name if driver_link.exists() or driver_link.is_symlink() else ""
+        except OSError:
+            driver = ""
+        if driver not in {"intel_gna", "gna"}:
+            continue
+        vendor = read_text(pci_device / "vendor")
+        device_id = read_text(pci_device / "device")
+        nodes = sorted(dev_root.glob("intel_gna*")) + sorted(dev_root.glob("gna*"))
+        found[f"pci:{pci_device.name}"] = {
+            "name": f"Intel Gaussian & Neural Accelerator ({pci_device.name})",
+            "kind": "intel-gna",
+            "driver": driver,
+            "vendor_id": vendor or "unknown",
+            "device_id": device_id or "unknown",
+            "device_node": str(nodes[0]) if nodes else "not-exposed",
+            "scheduler_control": "OpenVINO-or-GNA-runtime-managed",
+        }
+
     for library, kind, display in (
         ("tpu", "google-cloud-tpu-runtime", "Google Cloud TPU runtime library"),
         ("edgetpu", "google-coral-edgetpu-runtime", "Coral Edge TPU runtime library"),
@@ -444,11 +476,12 @@ def discover_hardware(
     dev_root: Path = DEV_ROOT,
     itmt_paths: Sequence[Path] = ITMT_PATHS,
     find_library: Callable[[str], str | None] = ctypes.util.find_library,
+    pci_devices_root: Path = PCI_DEVICES_ROOT,
 ) -> dict[str, Any]:
     cpu = parse_cpu_info(read_text(cpuinfo_path))
     topology = discover_cpu_topology(cpu_root, cpu_types_root)
     rankings = discover_amd_prefcore_rankings(cpufreq_root)
-    accelerators = discover_accelerators(sys_class_accel, dev_root, find_library)
+    accelerators = discover_accelerators(sys_class_accel, dev_root, find_library, pci_devices_root)
     return {
         "version": VERSION,
         "cpu": cpu,

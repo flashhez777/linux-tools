@@ -9,7 +9,7 @@ The inventory reads the running kernel's exposed data rather than attempting to 
 - Intel and AMD CPU vendor/model/family/stepping/microcode, online CPUs, SMT siblings, hybrid CPU capacity and Intel Core/Atom CPU-type groups when available.
 - CPU instruction features exposed in /proc/cpuinfo: SSE, AVX, AVX2, AVX-512, VNNI, AMX, ARM NEON/SVE/SVE2/SME and other listed features.
 - AMD P-State preferred-core enablement and per-core ranking, plus Intel ITMT status, where the kernel exposes them. These remain kernel scheduler inputs; FLASH reads rather than replaces them.
-- Intel NPU (intel_vpu), AMD XDNA NPU (amdxdna), AMD ROCm KFD, Intel/AMD/NVIDIA GPU-compute device indicators, Coral Edge TPU and TPU runtime-library indicators.
+- Intel NPU (intel_vpu) and Intel GNA (intel_gna/gna driver plus exposed PCI device node), AMD XDNA NPU (amdxdna), AMD ROCm KFD, Intel/AMD/NVIDIA GPU-compute device indicators, Coral Edge TPU and TPU runtime-library indicators. GNA is detected only if a driver is actually bound; it may require a platform-specific or out-of-tree driver.
 - Linux cpuidle states, per-CPU idle/iowait/IRQ/softirq counters, hard-IRQ/softirq counters, IRQ affinity, and IRQ NUMA-node locality.
 
 A detected runtime library is not proof that a physical accelerator is attached. NPU/TPU discovery is metadata-only. The vendor driver/runtime owns device queues, memory placement, synchronization and inference dispatch; there is no generic Linux userspace API that lets FLASH globally schedule every vendor's accelerator queue.

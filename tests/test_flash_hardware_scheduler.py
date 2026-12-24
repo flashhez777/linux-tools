@@ -56,6 +56,7 @@ class HardwareSchedulerTests(unittest.TestCase):
 
     def test_accelerator_classifier_detects_intel_amd_and_coral(self):
         self.assertEqual(MODULE.classify_accelerator("intel_vpu"), "intel-npu")
+        self.assertEqual(MODULE.classify_accelerator("intel_gna"), "intel-gna")
         self.assertEqual(MODULE.classify_accelerator("amdxdna"), "amd-npu")
         self.assertEqual(MODULE.classify_accelerator("apex"), "google-coral-edgetpu")
 
@@ -216,6 +217,35 @@ class AdditionalSchedulerRegressionTests(unittest.TestCase):
 
 
 
+
+
+class IntelGnaDiscoveryTests(unittest.TestCase):
+    def test_detects_intel_gna_only_when_driver_is_bound(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            accel = root / "accel"
+            accel.mkdir()
+            pci = root / "pci"
+            pci.mkdir()
+            device = pci / "0000:00:08.0"
+            device.mkdir()
+            (device / "vendor").write_text("0x8086", encoding="utf-8")
+            (device / "device").write_text("0x1234", encoding="utf-8")
+            drivers = root / "drivers" / "intel_gna"
+            drivers.mkdir(parents=True)
+            (device / "driver").symlink_to(drivers)
+            dev = root / "dev"
+            dev.mkdir()
+            node = dev / "intel_gna0"
+            node.write_text("", encoding="utf-8")
+            found = MODULE.discover_accelerators(
+                accel, dev, lambda _name: None, pci,
+            )
+        gna = next(item for item in found if item["kind"] == "intel-gna")
+        self.assertEqual(gna["driver"], "intel_gna")
+        self.assertEqual(gna["vendor_id"], "0x8086")
+        self.assertEqual(gna["device_node"], str(node))
+        self.assertEqual(gna["scheduler_control"], "OpenVINO-or-GNA-runtime-managed")
 
 
 class SystemActivityTelemetryTests(unittest.TestCase):
