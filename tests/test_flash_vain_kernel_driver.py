@@ -9,6 +9,9 @@ import sys
 sys.path.insert(0, str(ROOT))
 import flash_vain_hardware_access as access
 
+import flash_vain_viewer as viewer
+import flash_vain_viewer_root as root_helper
+
 DRIVER_DIR = ROOT / "drivers" / "flash-vain-ro"
 SOURCE = DRIVER_DIR / "flash_vain_ro.c"
 MAKEFILE = DRIVER_DIR / "Makefile"
@@ -83,6 +86,42 @@ class FlashVainReadOnlyDriverContractTests(unittest.TestCase):
         self.assertFalse(manifest["physical_memory"]["supported"])
         self.assertFalse(manifest["pci_config_write"]["supported"])
         self.assertTrue(manifest["pci_identity"]["supported"])
+
+    def test_privileged_helper_uses_the_same_fixed_driver_report_parser(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            device = Path(temporary) / "flash-vain-ro"
+            device.write_text(
+                "format=flash-vain-ro/1.0.0\\n"
+                "vendor=GenuineIntel family=6 model=183 stepping=1\\n"
+                "cpu=3 aperf=0x44 mperf=0x22 thermal_status=not_applicable\\n",
+                encoding="ascii",
+            )
+            result = root_helper.read_flash_vain_ro_driver(device)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["per_cpu"][0]["cpu"], "3")
+
+    def test_kernel_access_page_displays_per_cpu_driver_report(self):
+        report = viewer.render_report({
+            "flash_vain_ro_driver": {
+                "available": True,
+                "format": "flash-vain-ro/1.0.0",
+                "vendor": "GenuineIntel",
+                "family": "6",
+                "model": "183",
+                "stepping": "1",
+                "per_cpu": [{
+                    "cpu": "0", "aperf": "0x100", "mperf": "0x80",
+                    "thermal_status": "0x80000000",
+                }],
+            },
+            "hardware": {},
+        }, "Kernel Access")
+        self.assertIn("FLASH VAIN READ-ONLY KERNEL DRIVER", report)
+        self.assertIn("APERF=0x100", report)
+        self.assertIn("MPERF=0x80", report)
+        self.assertIn("CAP_SYS_RAWIO", viewer.__dict__.get("__doc__", "") or
+                      (ROOT / "drivers/flash-vain-ro/flash_vain_ro.c").read_text())
 
     def test_driver_has_dkms_build_metadata_and_autoinstall(self):
         makefile = MAKEFILE.read_text(encoding="utf-8")
