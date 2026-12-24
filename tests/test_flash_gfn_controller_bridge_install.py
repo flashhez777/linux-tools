@@ -31,9 +31,11 @@ class ControllerBridgeInstallerTests(unittest.TestCase):
 
     def test_installer_adds_python3_evdev_even_when_python_is_initially_missing(self):
         source = INSTALLER.read_text(encoding="utf-8")
-        self.assertIn("if ! command -v python3", source)
+        self.assertIn('SYSTEM_PYTHON3="/usr/bin/python3"', source)
+        self.assertIn('if [ ! -x "$SYSTEM_PYTHON3" ]', source)
         self.assertIn("add_missing python3", source)
         self.assertIn("add_missing python3-evdev", source)
+        self.assertIn('"$SYSTEM_PYTHON3" -c \'import evdev\'', source)
         self.assertIn("add_missing kmod", source)
         self.assertIn("python3 -c 'import evdev'", source)
 
