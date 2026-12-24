@@ -130,6 +130,7 @@ class PacketAggregator:
         self.protocol_totals: collections.Counter[str] = collections.Counter()
         self.dns_queries_total = 0
         self.dns_responses_total = 0
+        self.rate_buckets: dict[int, list[int]] = {}
         self.started_at = time.time()
 
     def ingest(self, packet: dict[str, Any]) -> None:
@@ -158,13 +159,24 @@ class PacketAggregator:
                 self.dns_responses_total += 1
             else:
                 self.dns_queries_total += 1
+        rate_bucket = int(timestamp * 10)
+        totals = self.rate_buckets.setdefault(rate_bucket, [0, 0])
+        totals[0] += 1
+        totals[1] += length
+        if len(self.rate_buckets) > 300:
+            oldest = rate_bucket - 200
+            self.rate_buckets = {key: value for key, value in self.rate_buckets.items() if key >= oldest}
 
     def snapshot(self, now: float | None = None) -> dict[str, Any]:
         current = time.time() if now is None else float(now)
         cutoff = current - self.retention_seconds
         while self.events and (self.events[0]["timestamp"] < cutoff or len(self.events) > self.max_events):
             self.events.popleft()
-        recent_window = [event for event in self.events if current - 1.0 <= event["timestamp"] <= current + 0.5]
+        rate_cutoff = int((current - 1.0) * 10)
+        rate_upper = int((current + 0.5) * 10)
+        rate_values = [value for key, value in self.rate_buckets.items() if rate_cutoff <= key <= rate_upper]
+        packets_per_second = sum(value[0] for value in rate_values)
+        bytes_per_second = sum(value[1] for value in rate_values)
         peers: collections.Counter[str] = collections.Counter()
         flows: collections.Counter[str] = collections.Counter()
         for event in self.events:
@@ -178,8 +190,8 @@ class PacketAggregator:
             "capturing": True,
             "packets_total": self.packets_total,
             "bytes_total": self.bytes_total,
-            "packets_per_second": round(len(recent_window), 2),
-            "bytes_per_second": round(sum(item["length"] for item in recent_window), 2),
+            "packets_per_second": round(packets_per_second, 2),
+            "bytes_per_second": round(bytes_per_second, 2),
             "dns_queries": self.dns_queries_total,
             "dns_responses": self.dns_responses_total,
             "elapsed_seconds": round(age, 1),

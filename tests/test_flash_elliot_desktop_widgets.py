@@ -315,7 +315,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
         collector = DATA_PROGRAM.read_text(encoding="utf-8")
         installer = INSTALLER.read_text(encoding="utf-8")
         self.assertIn("serve_dashboard_cache", collector)
-        self.assertIn("concurrent.futures.ThreadPoolExecutor(max_workers=4)", collector)
+        self.assertIn("concurrent.futures.ThreadPoolExecutor(max_workers=4,", collector)
         self.assertIn("import concurrent.futures", collector)
         self.assertIn("render_cached_section", collector)
         self.assertIn('"developer": (collect_developer, 120.0)', collector)
