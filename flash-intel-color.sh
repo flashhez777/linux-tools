@@ -431,6 +431,7 @@ install_kernel_restore_service() {
   tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/flash-intel-hardware-restore.XXXXXX")"
   tmp="$tmpdir/flash-intel-hardware-restore@.service"
   cat > "$tmp" <<'EOF'
+# Managed by FLASH Intel Graphics Control Center. Do not edit in place.
 [Unit]
 Description=FLASH hardware profile restore for desktop account %i
 Documentation=https://github.com/flashhez777/linux-tools
@@ -460,6 +461,12 @@ EOF
   if ! systemd-analyze verify "$tmp" >/dev/null 2>&1; then
     rm -rf -- "$tmpdir"
     die "The FLASH boot-restore systemd unit failed verification."
+  fi
+  if [[ -e "$SYSTEMD_RESTORE_UNIT" || -L "$SYSTEMD_RESTORE_UNIT" ]]; then
+    [[ -f "$SYSTEMD_RESTORE_UNIT" && ! -L "$SYSTEMD_RESTORE_UNIT" ]] ||
+      { rm -rf -- "$tmpdir"; die "Refusing to overwrite an unexpected restore-unit path."; }
+    grep -Fq "# Managed by FLASH Intel Graphics Control Center." "$SYSTEMD_RESTORE_UNIT" ||
+      { rm -rf -- "$tmpdir"; die "Refusing to overwrite an unmanaged systemd restore unit."; }
   fi
   owner_mode="$(stat -c '%u:%g:%a' "$SYSTEMD_RESTORE_UNIT" 2>/dev/null || true)"
   if [[ "$owner_mode" == "0:0:644" ]] && cmp -s -- "$tmp" "$SYSTEMD_RESTORE_UNIT"; then
@@ -498,6 +505,8 @@ remove_kernel_restore_service() {
   if [[ -e "$SYSTEMD_RESTORE_UNIT" || -L "$SYSTEMD_RESTORE_UNIT" ]]; then
     [[ -f "$SYSTEMD_RESTORE_UNIT" && ! -L "$SYSTEMD_RESTORE_UNIT" ]] ||
       die "Refusing to remove an unexpected FLASH systemd restore-unit path."
+    grep -Fq "# Managed by FLASH Intel Graphics Control Center." "$SYSTEMD_RESTORE_UNIT" ||
+      die "Refusing to remove an unmanaged systemd restore unit."
     owner_mode="$(stat -c '%u:%g:%a' "$SYSTEMD_RESTORE_UNIT" 2>/dev/null || true)"
     [[ "$owner_mode" == "0:0:644" ]] ||
       die "Refusing to remove a restore unit with unexpected ownership or mode: $owner_mode."
