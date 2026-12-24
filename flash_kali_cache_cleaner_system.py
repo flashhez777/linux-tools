@@ -188,6 +188,8 @@ def run_system_cleanup(
 
 MIN_WATCH_INTERVAL_SECONDS = 1.0
 MIN_CLEANUP_COOLDOWN_SECONDS = 300.0
+MIN_MAINTENANCE_INTERVAL_SECONDS = 3600.0
+DEFAULT_MAINTENANCE_INTERVAL_SECONDS = 86400.0
 SYSTEM_MONITOR_PATHS = ("/", "/var")
 
 
@@ -286,6 +288,7 @@ def watch_system_cleanup(
     *,
     interval: float = MIN_WATCH_INTERVAL_SECONDS,
     cooldown: float = MIN_CLEANUP_COOLDOWN_SECONDS,
+    maintenance_interval: float = DEFAULT_MAINTENANCE_INTERVAL_SECONDS,
     min_free_percent: float = 15.0,
     min_free_gb: float = 10.0,
     runner: Callable | None = None,
@@ -305,10 +308,13 @@ def watch_system_cleanup(
     """
     interval = float(interval)
     cooldown = float(cooldown)
+    maintenance_interval = float(maintenance_interval)
     if not math.isfinite(interval) or interval < MIN_WATCH_INTERVAL_SECONDS:
         raise ValueError("System monitor interval cannot be shorter than one second.")
     if not math.isfinite(cooldown) or cooldown < MIN_CLEANUP_COOLDOWN_SECONDS:
         raise ValueError("System cleanup cooldown cannot be shorter than 300 seconds.")
+    if not math.isfinite(maintenance_interval) or maintenance_interval < MIN_MAINTENANCE_INTERVAL_SECONDS:
+        raise ValueError("Scheduled system maintenance interval cannot be shorter than 3600 seconds.")
 
     stop_event = stop_event or threading.Event()
     disk_usage = disk_usage or shutil.disk_usage
@@ -331,7 +337,7 @@ def watch_system_cleanup(
 
     print(
         "[FLASH][INFO] Root Storage Sense active: 1-second checks; "
-        "system cleanup is limited to one pass per 300 seconds while storage is low.",
+        "scheduled maintenance every 86400 seconds; low-space cleanup has a 300-second cooldown.",
         flush=True,
     )
     try:
@@ -339,16 +345,19 @@ def watch_system_cleanup(
         last_cleanup = clock()
 
         while not stop_event.is_set():
-            if system_storage_is_low(
+            low_space = system_storage_is_low(
                 disk_usage=disk_usage,
                 min_free_percent=min_free_percent,
                 min_free_gb=min_free_gb,
-            ):
-                now = clock()
-                if now - last_cleanup >= cooldown:
-                    print("[FLASH][INFO] System storage threshold reached; starting a throttled maintenance pass.", flush=True)
-                    run_system_cleanup(runner=runner, which=which, proc_root=proc_root)
-                    last_cleanup = clock()
+            )
+            now = clock()
+            scheduled_due = now - last_cleanup >= maintenance_interval
+            low_space_due = low_space and now - last_cleanup >= cooldown
+            if scheduled_due or low_space_due:
+                reason = "daily schedule" if scheduled_due and not low_space else "low storage threshold"
+                print(f"[FLASH][INFO] {reason} reached; starting a throttled system maintenance pass.", flush=True)
+                run_system_cleanup(runner=runner, which=which, proc_root=proc_root)
+                last_cleanup = clock()
             stop_event.wait(interval)
     finally:
         heartbeat_stop.set()
@@ -378,6 +387,12 @@ def main(argv=None) -> int:
         help="minimum seconds between cleanup passes while storage is low (minimum 300; default 300)",
     )
     parser.add_argument(
+        "--maintenance-interval",
+        type=float,
+        default=DEFAULT_MAINTENANCE_INTERVAL_SECONDS,
+        help="scheduled system maintenance interval in seconds (minimum 3600; default 86400)",
+    )
+    parser.add_argument(
         "--min-free-percent",
         type=float,
         default=15.0,
@@ -399,6 +414,7 @@ def main(argv=None) -> int:
             return watch_system_cleanup(
                 interval=args.watch_interval,
                 cooldown=args.watch_cooldown,
+                maintenance_interval=args.maintenance_interval,
                 min_free_percent=args.min_free_percent,
                 min_free_gb=args.min_free_gb,
             )
