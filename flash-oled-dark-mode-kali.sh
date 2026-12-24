@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # FLASH Elliot OLED Pitch-Black Desktop Profile for Kali Linux
 # Reversible, per-user V2 styling for GTK2/3/4, GNOME/MATE, Xfce and Mousepad.
-# Theme-only mode needs no sudo or system writes; adaptive performance is explicit.
+# No sudo for theme-only mode; adaptive performance is explicitly opt-in.
 set -Eeuo pipefail
 
 INSTALL_PATH="${HOME}/.local/bin/flash-oled-dark-mode-kali.sh"
