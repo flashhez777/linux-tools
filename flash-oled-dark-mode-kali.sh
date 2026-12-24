@@ -550,306 +550,213 @@ ini_set() {
 write_gtk3_css() {
   install -d -m 0700 "$HOME/.config/gtk-3.0"
   cat > "$HOME/.config/gtk-3.0/gtk.css" <<'GTK3'
-/* FLASH Elliot Workstation V3 / cyber-noir graphite + electric teal */
-@define-color theme_bg_color #000000;
-@define-color theme_base_color #000000;
-@define-color theme_fg_color #F2F5FA;
-@define-color theme_text_color #F2F5FA;
-@define-color theme_selected_bg_color #003A42;
+/* FLASH Fallen Angelcore Mono — scoped GTK3 monochrome surfaces */
+@define-color theme_bg_color #07080B;
+@define-color theme_base_color #090B10;
+@define-color theme_fg_color #E9EBF0;
+@define-color theme_text_color #E9EBF0;
+@define-color theme_selected_bg_color #343A45;
 @define-color theme_selected_fg_color #FFFFFF;
-@define-color accent_color #00E5C0;
-@define-color flash_surface_1 #05080D;
-@define-color flash_surface_2 #081119;
-@define-color flash_border #14232D;
-@define-color flash_blue #60A5FA;
-@define-color insensitive_bg_color #000000;
-@define-color insensitive_fg_color #758391;
+@define-color accent_color #DDE1E8;
+@define-color flash_ink #07080B;
+@define-color flash_surface #0D1016;
+@define-color flash_surface_raised #141821;
+@define-color flash_border #2A303A;
+@define-color flash_silver #DDE1E8;
+@define-color flash_muted #9AA1AD;
 
-* {
-  color: #F2F5FA;
+window, dialog {
+  background-color: #07080B;
+  color: #E9EBF0;
 }
-window, dialog, popover, menu, .background, .view, textview,
-treeview, iconview, notebook, menubar, infobar, statusbar,
-list, row, frame {
-  background-color: #000000;
-  color: #F2F5FA;
+window.background, .background {
+  background-color: #090B10;
+  color: #E9EBF0;
 }
-headerbar, titlebar, toolbar {
-  background-color: #05080D;
-  background-image: linear-gradient(90deg, #000000, #05080D);
-  color: #FFFFFF;
-  border-color: #14232D;
+.view, textview, treeview, iconview, list, row {
+  background-color: #090B10;
+  color: #E9EBF0;
 }
-entry, spinbutton, combobox, button, switch, .frame, .sidebar {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border-color: #14232D;
+headerbar, .titlebar, toolbar {
+  background-color: #0D1016;
+  color: #F4F5F7;
+  border-color: #2A303A;
 }
-button:hover, menuitem:hover, row:hover, treeview.view:hover {
-  background-color: #081119;
-  border-color: #17434A;
+headerbar:backdrop, .titlebar:backdrop {
+  background-color: #0A0C11;
+  color: #AEB4BF;
 }
-button:active, button:checked, row:selected, treeview.view:selected, *:selected {
-  background-color: #003A42;
-  color: #FFFFFF;
-}
-*:focus, entry:focus {
-  outline-color: #00E5C0;
-  border-color: #00E5C0;
-}
-entry selection, textview text selection {
-  background-color: #003A42;
-  color: #FFFFFF;
-}
-separator { background-color: #14232D; }
-scrollbar trough { background-color: #05080D; }
-scrollbar slider {
-  background-color: #1A343C;
-  border: 1px solid #234752;
-  border-radius: 6px;
-}
-progressbar trough { background-color: #081119; border: 1px solid #14232D; }
-progressbar progress { background-color: #00E5C0; }
-
-/* VAIN-inspired playbook hierarchy adapted to native GTK widgets. */
-.sidebar, .navigation-sidebar, .sidebar-pane, .content-view {
-  background-color: #000000;
-  color: #DCE7EF;
-}
-.navigation-sidebar row, .sidebar row {
-  padding: 6px 9px;
-  border-radius: 4px;
-}
-.navigation-sidebar row:selected, .sidebar row:selected {
-  background-color: #003A42;
-  color: #FFFFFF;
-  border-left: 2px solid #00E5C0;
-}
-
-/* Compact Windows-11-inspired task/navigation surfaces; still GTK-native. */
-headerbar, .titlebar {
-  min-height: 34px;
-}
-button, entry, dropdown {
-  border-radius: 6px;
-}
-popover contents, menu {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border: 1px solid #14232D;
-  border-radius: 8px;
-}
-menuitem {
-  color: #F2F5FA;
-  padding: 6px 12px;
-}
-menuitem:hover {
-  background-color: #003A42;
-  color: #FFFFFF;
-}
-
-.card, .view.card {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border: 1px solid #14232D;
+button, entry, spinbutton, combobox, dropdown, .linked > button {
+  background-color: #141821;
+  color: #E9EBF0;
+  border: 1px solid #2A303A;
   border-radius: 7px;
 }
-button.suggested-action {
-  background-color: #003A42;
+button:hover, entry:hover, spinbutton:hover, combobox:hover {
+  background-color: #1B202A;
+  border-color: #626A76;
+}
+button:active, button:checked, row:selected, treeview.view:selected, *:selected {
+  background-color: #343A45;
   color: #FFFFFF;
-  border-color: #00A995;
 }
-button.suggested-action:hover {
-  background-color: #07545A;
+button:disabled, entry:disabled {
+  color: #777F8B;
+  background-color: #0D1016;
+}
+*:focus, entry:focus, button:focus {
+  outline-color: #DDE1E8;
+  border-color: #AEB5C0;
+}
+entry selection, textview text selection {
+  background-color: #454C58;
   color: #FFFFFF;
 }
-button.destructive-action {
-  background-color: #251014;
-  color: #FCA5A5;
-  border-color: #632A34;
-}
-switch:checked, check:checked, radio:checked {
-  background-color: #00E5C0;
-  color: #00110F;
-}
-scale highlight, progressbar progress { background-color: #00E5C0; }
-headerbar .title, .titlebar .title { color: #FFFFFF; font-weight: 600; }
-.dim-label, .subtitle, .secondary { color: #8A9AAF; }
-
-tooltip {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border: 1px solid #14232D;
-}
-
-/* VAIN-inspired playbook hierarchy: grouped navigation, compact data rows,
-   quiet section separators and one restrained primary-action accent. */
 .sidebar, .navigation-sidebar, .source-list, .places-treeview,
 .sidebar-pane, .content-view {
-  background-color: #000000;
-  color: #DCE7EF;
+  background-color: #07080B;
+  color: #D9DCE2;
 }
 .sidebar row, .navigation-sidebar row, .source-list row {
   padding: 6px 9px;
-  border-radius: 4px;
+  border-radius: 5px;
 }
 .sidebar row:selected, .navigation-sidebar row:selected,
 .source-list row:selected {
-  background-color: #003A42;
+  background-color: #343A45;
   color: #FFFFFF;
-  border-left: 2px solid #00E5C0;
+  border-left: 2px solid #DDE1E8;
 }
 .card, .view.card, .content-view.card {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border: 1px solid #14232D;
-  border-radius: 7px;
+  background-color: #0D1016;
+  color: #E9EBF0;
+  border: 1px solid #2A303A;
+  border-radius: 9px;
 }
-button.suggested-action, .suggested-action {
-  background-color: #003A42;
-  color: #FFFFFF;
-  border-color: #00A995;
-}
-button.suggested-action:hover, .suggested-action:hover {
-  background-color: #07545A;
-  color: #FFFFFF;
-}
-button.destructive-action, .destructive-action {
-  background-color: #251014;
-  color: #FCA5A5;
-  border-color: #632A34;
-}
-switch:checked, check:checked, radio:checked {
-  background-color: #00E5C0;
-  color: #00110F;
-}
-scale highlight, progressbar progress {
-  background-color: #00E5C0;
-}
-headerbar .title, .titlebar .title {
-  color: #FFFFFF;
-  font-weight: 600;
-}
-.dim-label, .subtitle, .secondary {
-  color: #8A9AAF;
-}
-
-
-/* Xfce panel: true-black base, fine graphite edges, restrained teal state line. */
-.xfce4-panel.background, #XfcePanelWindow {
-  background-color: #000000;
-  color: #F2F5FA;
-}
-.xfce4-panel.background button,
-.xfce4-panel.background button.flat,
-.xfce4-panel.background .tasklist button,
-.xfce4-panel.background .tasklist button.flat {
-  background-color: transparent;
-  background-image: none;
-  border-color: transparent;
-  color: #F2F5FA;
-  box-shadow: none;
-}
-.xfce4-panel.background button:hover,
-.xfce4-panel.background .tasklist button:hover {
-  background-color: #081119;
-  border-color: transparent;
-}
-.xfce4-panel.background .tasklist button:checked,
-.xfce4-panel.background .tasklist button:active {
-  background-color: #000000;
-  border-bottom: 2px solid #00E5C0;
-  color: #FFFFFF;
-}
-
-/* Windows 11-inspired compact shell treatment, rendered by Linux GTK. */
-.xfce4-panel.background {
-  background-color: #000000;
-  border-top: 1px solid #14232D;
-}
-.xfce4-panel .tasklist button {
-  border-radius: 6px;
-  padding: 3px 8px;
-  margin: 3px 2px;
-}
-.xfce4-panel .tasklist button:checked {
-  border-bottom: 2px solid #00E5C0;
-  border-radius: 5px 5px 2px 2px;
-}
-menu, .menu, .popup, popover contents {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border: 1px solid #14232D;
-  border-radius: 7px;
+menu, .menu, popover contents, .popover, tooltip {
+  background-color: #0D1016;
+  color: #E9EBF0;
+  border: 1px solid #343A45;
+  border-radius: 8px;
 }
 menuitem, .menuitem {
-  color: #F2F5FA;
-  padding: 6px 12px;
+  color: #E9EBF0;
+  padding: 6px 11px;
 }
 menuitem:hover, .menuitem:hover, menuitem:focus {
-  background-color: #003A42;
+  background-color: #343A45;
   color: #FFFFFF;
 }
-
+button.suggested-action, .suggested-action {
+  background-color: #DDE1E8;
+  color: #08090C;
+  border-color: #F4F5F7;
+}
+button.suggested-action:hover, .suggested-action:hover {
+  background-color: #F4F5F7;
+  color: #08090C;
+}
+button.destructive-action, .destructive-action {
+  background-color: #282D35;
+  color: #F2F3F5;
+  border-color: #555D68;
+}
+switch:checked, check:checked, radio:checked {
+  background-color: #DDE1E8;
+  color: #08090C;
+}
+scale highlight, progressbar progress {
+  background-color: #C4CAD3;
+}
+progressbar trough {
+  background-color: #171B23;
+  border: 1px solid #303641;
+}
+separator {
+  background-color: #2A303A;
+}
+scrollbar trough {
+  background-color: #0D1016;
+}
+scrollbar slider {
+  background-color: #555D68;
+  border: 1px solid #6A727F;
+  border-radius: 6px;
+}
+tooltip {
+  background-color: #12151C;
+  color: #F4F5F7;
+  border: 1px solid #454C58;
+}
+.xfce4-panel.background {
+  background-color: #07080B;
+  color: #E9EBF0;
+  border-top: 1px solid #2A303A;
+}
+.xfce4-panel .tasklist button {
+  background-color: transparent;
+  border-color: transparent;
+  border-radius: 6px;
+  padding: 3px 9px;
+  margin: 3px 2px;
+}
+.xfce4-panel .tasklist button:hover {
+  background-color: #171B23;
+  border-color: #343A45;
+}
+.xfce4-panel .tasklist button:checked {
+  background-color: #171B23;
+  color: #FFFFFF;
+  border-bottom: 2px solid #DDE1E8;
+  border-radius: 6px 6px 2px 2px;
+}
 XfdesktopIconView.view, .xfdesktop-icon-view {
   background-color: transparent;
-  color: #DCE7EF;
-  text-shadow: 1px 1px 2px #000000;
+  color: #E2E5EA;
+  text-shadow: 1px 1px 3px #000000;
 }
 XfdesktopIconView.view:selected {
-  background-color: #003A42;
-  color: #FFFFFF;
-}
-treeview.view:selected, .view:selected, row:selected {
-  background-color: #003A42;
+  background-color: #343A45;
   color: #FFFFFF;
 }
 GTK3
   chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
   cat >> "$HOME/.config/gtk-3.0/gtk.css" <<EOF
-/* FLASH modern motion layer: native GTK transitions and keyframe animation. */
-@keyframes flash-oled-spin {
+/* Restrained motion: short surface transitions and one-shot focus feedback. */
+@keyframes flash-angelcore-spin {
   to { -gtk-icon-transform: rotate(1turn); }
 }
-@keyframes flash-oled-focus {
-  0% { background-color: #003A42; }
-  45% { background-color: #0A5960; }
-  100% { background-color: #003A42; }
+@keyframes flash-angelcore-focus {
+  0% { background-color: #242A34; }
+  50% { background-color: #454C58; }
+  100% { background-color: #242A34; }
 }
 button, entry, dropdown, combobox, spinbutton, switch, scale slider,
 notebook tab, .tasklist button, .xfce4-panel .panel-button {
   transition-property: background-color, border-color, color;
-  transition-duration: ${CSS_TRANSITION_DURATION};
+  transition-duration: \${CSS_TRANSITION_DURATION};
   transition-timing-function: ease-out;
 }
-button, entry, dropdown, combobox, spinbutton, switch { border-radius: 8px; }
-button:hover, .tasklist button:hover { border-color: #1B5960; }
-button:active, button:checked { transition-duration: 80ms; }
 .suggested-action:focus {
-  animation-name: flash-oled-focus;
-  animation-duration: ${CSS_PULSE_DURATION};
+  animation-name: flash-angelcore-focus;
+  animation-duration: \${CSS_PULSE_DURATION};
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 spinner {
-  animation-name: flash-oled-spin;
-  animation-duration: ${CSS_SPIN_DURATION};
+  animation-name: flash-angelcore-spin;
+  animation-duration: \${CSS_SPIN_DURATION};
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
-.xfce4-panel.background .tasklist button:checked {
-  animation-name: flash-oled-focus;
-  animation-duration: ${CSS_PULSE_DURATION};
+.xfce4-panel .tasklist button:checked {
+  animation-name: flash-angelcore-focus;
+  animation-duration: \${CSS_PULSE_DURATION};
   animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
+  animation-iteration-count: 1;
 }
-headerbar, .titlebar { border-bottom: 1px solid #14232D; }
-popover contents, menu, .menu {
-  border: 1px solid #1B303C;
-  border-radius: 10px;
-}
-tooltip { border: 1px solid #1B303C; border-radius: 7px; }
+headerbar, .titlebar { border-bottom: 1px solid #2A303A; }
 EOF
   chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-enable-animations "$GTK_ANIMATIONS"
@@ -860,109 +767,117 @@ EOF
 write_gtk4_css() {
   install -d -m 0700 "$HOME/.config/gtk-4.0"
   cat > "$HOME/.config/gtk-4.0/gtk.css" <<'GTK4'
-/* FLASH Elliot Workstation V3 / GTK4 */
-@define-color window_bg_color #000000;
-@define-color window_fg_color #F2F5FA;
-@define-color view_bg_color #000000;
-@define-color view_fg_color #F2F5FA;
-@define-color headerbar_bg_color #05080D;
-@define-color headerbar_fg_color #FFFFFF;
-@define-color card_bg_color #05080D;
-@define-color card_fg_color #F2F5FA;
-@define-color popover_bg_color #05080D;
-@define-color popover_fg_color #F2F5FA;
-@define-color dialog_bg_color #000000;
-@define-color dialog_fg_color #F2F5FA;
-@define-color sidebar_bg_color #000000;
-@define-color secondary_sidebar_bg_color #05080D;
-@define-color accent_bg_color #00E5C0;
-@define-color accent_fg_color #00110F;
-@define-color borders #14232D;
-@define-color theme_base_color #000000;
-@define-color theme_text_color #F2F5FA;
-@define-color theme_selected_bg_color #003A42;
+/* FLASH Fallen Angelcore Mono — scoped GTK4 monochrome surfaces */
+@define-color window_bg_color #07080B;
+@define-color window_fg_color #E9EBF0;
+@define-color view_bg_color #090B10;
+@define-color view_fg_color #E9EBF0;
+@define-color headerbar_bg_color #0D1016;
+@define-color headerbar_fg_color #F4F5F7;
+@define-color card_bg_color #0D1016;
+@define-color card_fg_color #E9EBF0;
+@define-color popover_bg_color #0D1016;
+@define-color popover_fg_color #E9EBF0;
+@define-color dialog_bg_color #07080B;
+@define-color dialog_fg_color #E9EBF0;
+@define-color sidebar_bg_color #07080B;
+@define-color secondary_sidebar_bg_color #0D1016;
+@define-color accent_bg_color #DDE1E8;
+@define-color accent_fg_color #08090C;
+@define-color borders #2A303A;
+@define-color theme_base_color #090B10;
+@define-color theme_text_color #E9EBF0;
+@define-color theme_selected_bg_color #343A45;
 @define-color theme_selected_fg_color #FFFFFF;
-@define-color flash_surface_1 #05080D;
-@define-color flash_surface_2 #081119;
-@define-color flash_blue #60A5FA;
+@define-color flash_surface_1 #0D1016;
+@define-color flash_surface_2 #141821;
+@define-color flash_silver #DDE1E8;
 
-* {
-  color: #F2F5FA;
+window, dialog {
+  background-color: #07080B;
+  color: #E9EBF0;
 }
-window, dialog, popover, menu, tooltip, .background, .view,
-textview, listview, gridview, columnview, .sidebar,
-.navigation-sidebar, .toolbar, .osd {
-  background-color: #000000;
-  color: #F2F5FA;
+window.background, .background, .view, textview,
+listview, gridview, columnview, .sidebar, .navigation-sidebar {
+  background-color: #090B10;
+  color: #E9EBF0;
 }
 headerbar, .titlebar, .card {
-  background-color: #05080D;
-  background-image: linear-gradient(90deg, #000000, #05080D);
-  color: #FFFFFF;
-  border-color: #14232D;
+  background-color: #0D1016;
+  color: #F4F5F7;
+  border-color: #2A303A;
 }
 entry, button, dropdown, combobox, spinbutton, switch {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border-color: #14232D;
+  background-color: #141821;
+  color: #E9EBF0;
+  border: 1px solid #2A303A;
+  border-radius: 7px;
 }
 button:hover, row:hover {
-  background-color: #081119;
-  border-color: #17434A;
+  background-color: #1B202A;
+  border-color: #626A76;
 }
-button:checked, button:active, row:selected, *:selected {
-  background-color: #003A42;
+button:checked, button:active, row:selected, listview row:selected {
+  background-color: #343A45;
   color: #FFFFFF;
 }
-*:focus { outline-color: #00E5C0; }
+*:focus { outline-color: #DDE1E8; }
 entry selection, textview text selection {
-  background-color: #003A42;
+  background-color: #454C58;
   color: #FFFFFF;
 }
-separator { background-color: #14232D; }
-scrollbar trough { background-color: #05080D; }
-scrollbar slider { background-color: #1A343C; border-radius: 6px; }
-progressbar trough { background-color: #081119; border: 1px solid #14232D; }
-progressbar progress { background-color: #00E5C0; }
+popover, menu, tooltip {
+  background-color: #0D1016;
+  color: #E9EBF0;
+  border: 1px solid #343A45;
+  border-radius: 8px;
+}
+button.suggested-action {
+  background-color: #DDE1E8;
+  color: #08090C;
+  border-color: #F4F5F7;
+}
+button.suggested-action:hover {
+  background-color: #F4F5F7;
+  color: #08090C;
+}
+separator { background-color: #2A303A; }
+scrollbar trough { background-color: #0D1016; }
+scrollbar slider { background-color: #555D68; border-radius: 6px; }
+progressbar trough { background-color: #171B23; border: 1px solid #303641; }
+progressbar progress { background-color: #C4CAD3; }
 GTK4
   chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
   cat >> "$HOME/.config/gtk-4.0/gtk.css" <<EOF
-/* FLASH modern motion layer: native GTK4 transitions and keyframe animation. */
-@keyframes flash-oled-spin {
+/* Restrained motion layer, disabled automatically by the reduced profile. */
+@keyframes flash-angelcore-spin {
   to { -gtk-icon-transform: rotate(1turn); }
 }
-@keyframes flash-oled-focus {
-  0% { background-color: #003A42; }
-  45% { background-color: #0A5960; }
-  100% { background-color: #003A42; }
+@keyframes flash-angelcore-focus {
+  0% { background-color: #242A34; }
+  50% { background-color: #454C58; }
+  100% { background-color: #242A34; }
 }
 button, entry, dropdown, combobox, spinbutton, switch, scale slider,
 notebook tab, listview row, gridview child {
   transition-property: background-color, border-color, color;
-  transition-duration: ${CSS_TRANSITION_DURATION};
+  transition-duration: \${CSS_TRANSITION_DURATION};
   transition-timing-function: ease-out;
 }
-button, entry, dropdown, combobox, spinbutton, switch { border-radius: 8px; }
-button:active, button:checked { transition-duration: 80ms; }
 .suggested-action:focus {
-  animation-name: flash-oled-focus;
-  animation-duration: ${CSS_PULSE_DURATION};
+  animation-name: flash-angelcore-focus;
+  animation-duration: \${CSS_PULSE_DURATION};
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 spinner {
-  animation-name: flash-oled-spin;
-  animation-duration: ${CSS_SPIN_DURATION};
+  animation-name: flash-angelcore-spin;
+  animation-duration: \${CSS_SPIN_DURATION};
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
-headerbar, .titlebar { border-bottom: 1px solid #14232D; }
-popover contents, menu {
-  border: 1px solid #1B303C;
-  border-radius: 10px;
-}
-tooltip { border: 1px solid #1B303C; border-radius: 7px; }
+headerbar, .titlebar { border-bottom: 1px solid #2A303A; }
 EOF
   chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-enable-animations "$GTK_ANIMATIONS"
@@ -972,39 +887,39 @@ EOF
 
 write_gtk2_theme() {
   cat > "$HOME/.gtkrc-2.0" <<'GTK2'
-# FLASH OLED Dark Mode — generated; restore with flash-oled-dark-mode-kali.sh restore
-style "flash-oled-dark" {
-  bg[NORMAL] = "#000000"
-  bg[ACTIVE] = "#000000"
-  bg[PRELIGHT] = "#081119"
-  bg[SELECTED] = "#00E5C0"
-  bg[INSENSITIVE] = "#080808"
-  fg[NORMAL] = "#F2F5FA"
-  fg[ACTIVE] = "#ffffff"
-  fg[PRELIGHT] = "#ffffff"
-  fg[SELECTED] = "#ffffff"
-  fg[INSENSITIVE] = "#758391"
-  base[NORMAL] = "#000000"
-  base[ACTIVE] = "#000000"
-  base[SELECTED] = "#003A42"
-  text[NORMAL] = "#F2F5FA"
-  text[SELECTED] = "#ffffff"
+# FLASH Fallen Angelcore Mono — GTK2 monochrome palette
+style "flash-angelcore-mono" {
+  bg[NORMAL] = "#090B10"
+  bg[ACTIVE] = "#0D1016"
+  bg[PRELIGHT] = "#1B202A"
+  bg[SELECTED] = "#343A45"
+  bg[INSENSITIVE] = "#0D1016"
+  fg[NORMAL] = "#E9EBF0"
+  fg[ACTIVE] = "#F4F5F7"
+  fg[PRELIGHT] = "#FFFFFF"
+  fg[SELECTED] = "#FFFFFF"
+  fg[INSENSITIVE] = "#777F8B"
+  base[NORMAL] = "#090B10"
+  base[ACTIVE] = "#0D1016"
+  base[SELECTED] = "#343A45"
+  text[NORMAL] = "#E9EBF0"
+  text[SELECTED] = "#FFFFFF"
 }
 gtk-font-name = "$UI_FONT 10"
-class "*" style "flash-oled-dark"
+class "*" style "flash-angelcore-mono"
 GTK2
   chmod 0600 "$HOME/.gtkrc-2.0"
 }
 
 write_xfce_terminal() {
   local file="$HOME/.config/xfce4/terminal/terminalrc"
-  # Keep the user's existing terminal profile and alter only color-related keys.
-  ini_set "$file" Configuration ColorForeground '#F2F5FA'
-  ini_set "$file" Configuration ColorBackground '#000000'
-  ini_set "$file" Configuration ColorCursor '#00E5C0'
-  ini_set "$file" Configuration ColorSelection '#003A42'
+  # Preserve unrelated Terminal settings while applying a legible grayscale palette.
+  ini_set "$file" Configuration ColorForeground '#E9EBF0'
+  ini_set "$file" Configuration ColorBackground '#07080B'
+  ini_set "$file" Configuration ColorCursor '#E4E7ED'
+  ini_set "$file" Configuration ColorSelection '#343A45'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
-  ini_set "$file" Configuration ColorPalette '#000000;#F07178;#00E5C0;#FDE68A;#60A5FA;#C4B5FD;#67E8F9;#F2F5FA;#526174;#FB7185;#6EE7B7;#FACC15;#93C5FD;#D8B4FE;#22D3EE;#FFFFFF'
+  ini_set "$file" Configuration ColorPalette '#07080B;#B5BAC4;#C4CAD3;#D1D5DD;#DDE1E8;#AEB5C0;#D5D9E1;#EFF1F5;#555D68;#D0D4DC;#DDE1E8;#E5E7EC;#C4CAD3;#B8BEC8;#E7E9ED;#FFFFFF'
   ini_set "$file" Configuration FontName "$MONO_FONT 10"
   ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
 }
@@ -1019,65 +934,61 @@ write_mousepad_colorscheme() {
     "$HOME/.var/app/org.xfce.mousepad/data/gtksourceview-4/styles" \
     "$HOME/.var/app/org.xfce.mousepad/data/gtksourceview-5/styles"; do
     install -d -m 0700 "$directory"
-    xml="$directory/flash-oled-pitch-black.xml"
+    xml="$directory/flash-angelcore-mono.xml"
     cat > "$xml" <<'MOUSEPAD'
 <?xml version="1.0" encoding="UTF-8"?>
-<style-scheme id="flash-oled-pitch-black" name="FLASH Elliot Workstation V3" version="2.0">
+<style-scheme id="flash-angelcore-mono" name="Fallen Angelcore Mono" version="2.0">
   <author>FLASH Linux Tools</author>
-  <_description>Pure-black editor canvas, clear white text, restrained blue accents, and readable syntax colors.</_description>
-  <color name="black" value="#000000"/>
-  <color name="white" value="#F2F5FA"/>
-  <color name="blue" value="#60A5FA"/>
-  <color name="teal" value="#00E5C0"/>
-  <color name="cyan" value="#67E8F9"/>
-  <color name="green" value="#86EFAC"/>
-  <color name="yellow" value="#FDE68A"/>
-  <color name="purple" value="#C4B5FD"/>
-  <color name="muted" value="#718096"/>
-  <color name="line" value="#05080D"/>
-  <color name="selection" value="#003A42"/>
+  <_description>Gothic monochrome editor palette: obsidian canvas, pearl text, ash comments and silver syntax hierarchy.</_description>
+  <color name="black" value="#07080B"/>
+  <color name="white" value="#F1F2F5"/>
+  <color name="silver" value="#DDE1E8"/>
+  <color name="muted" value="#9299A5"/>
+  <color name="panel" value="#0D1016"/>
+  <color name="selection" value="#343A45"/>
+  <color name="line" value="#11151C"/>
   <style name="text" foreground="white" background="black"/>
   <style name="selection" foreground="#FFFFFF" background="selection"/>
-  <style name="cursor" foreground="#00E5C0"/>
-  <style name="def:link" foreground="#60A5FA" underline="true"/>
+  <style name="cursor" foreground="silver"/>
+  <style name="def:link" foreground="#DDE1E8" underline="true"/>
   <style name="current-line" background="line"/>
-  <style name="line-numbers" foreground="#526174" background="black"/>
-  <style name="current-line-number" foreground="#00E5C0" background="black" bold="true"/>
-  <style name="right-margin" foreground="#1D2938" background="black"/>
-  <style name="bracket-match" foreground="#FFFFFF" background="#123A5A" bold="true"/>
-  <style name="bracket-mismatch" foreground="#FFFFFF" background="#8B1E2D" bold="true"/>
-  <style name="search-match" foreground="#FFFFFF" background="#665000" bold="true"/>
+  <style name="line-numbers" foreground="#707884" background="black"/>
+  <style name="current-line-number" foreground="#E9EBF0" background="black" bold="true"/>
+  <style name="right-margin" foreground="#252B35" background="black"/>
+  <style name="bracket-match" foreground="#FFFFFF" background="#454C58" bold="true"/>
+  <style name="bracket-mismatch" foreground="#F1F2F5" background="#5B626E" bold="true"/>
+  <style name="search-match" foreground="#FFFFFF" background="#555D68" bold="true"/>
   <style name="def:comment" foreground="muted" italic="true"/>
-  <style name="def:doc-comment" foreground="#8A9AAF" italic="true"/>
-  <style name="def:doc-comment-element" foreground="cyan"/>
-  <style name="def:keyword" foreground="blue" bold="true"/>
-  <style name="def:statement" foreground="blue" bold="true"/>
-  <style name="def:type" foreground="cyan"/>
-  <style name="def:builtin" foreground="cyan"/>
-  <style name="def:constant" foreground="purple"/>
-  <style name="def:string" foreground="green"/>
-  <style name="def:special-char" foreground="yellow" bold="true"/>
-  <style name="def:decimal" foreground="yellow"/>
-  <style name="def:floating-point" foreground="yellow"/>
-  <style name="def:identifier" foreground="white"/>
-  <style name="def:function" foreground="#93C5FD"/>
-  <style name="def:operator" foreground="#A5B4C7"/>
-  <style name="def:preprocessor" foreground="#C084FC"/>
-  <style name="def:warning" foreground="#FBBF24" bold="true"/>
-  <style name="def:error" foreground="#F87171" bold="true"/>
-  <style name="xml:element-name" foreground="blue"/>
-  <style name="xml:attribute-name" foreground="cyan"/>
-  <style name="xml:attribute-value" foreground="green"/>
-  <style name="xml:tag" foreground="#A5B4C7"/>
+  <style name="def:doc-comment" foreground="#AEB4BF" italic="true"/>
+  <style name="def:doc-comment-element" foreground="#CDD1D9"/>
+  <style name="def:keyword" foreground="#E4E7ED" bold="true"/>
+  <style name="def:statement" foreground="#D6DAE1" bold="true"/>
+  <style name="def:type" foreground="#C2C8D1"/>
+  <style name="def:builtin" foreground="#C2C8D1"/>
+  <style name="def:constant" foreground="#E8EAF0"/>
+  <style name="def:string" foreground="#B9C0CA"/>
+  <style name="def:special-char" foreground="#E8EAF0" bold="true"/>
+  <style name="def:decimal" foreground="#D1D5DD"/>
+  <style name="def:floating-point" foreground="#D1D5DD"/>
+  <style name="def:identifier" foreground="#E9EBF0"/>
+  <style name="def:function" foreground="#F1F2F5"/>
+  <style name="def:operator" foreground="#AEB5C0"/>
+  <style name="def:preprocessor" foreground="#C4CAD3"/>
+  <style name="def:warning" foreground="#D6DAE1" bold="true"/>
+  <style name="def:error" foreground="#FFFFFF" bold="true"/>
+  <style name="xml:element-name" foreground="#E4E7ED"/>
+  <style name="xml:attribute-name" foreground="#C2C8D1"/>
+  <style name="xml:attribute-value" foreground="#B9C0CA"/>
+  <style name="xml:tag" foreground="#AEB5C0"/>
   <style name="xml:comment" foreground="muted" italic="true"/>
-  <style name="xml:entity" foreground="yellow"/>
-  <style name="sh:variable" foreground="cyan"/>
-  <style name="sh:keyword" foreground="blue" bold="true"/>
-  <style name="sh:string" foreground="green"/>
+  <style name="xml:entity" foreground="#D1D5DD"/>
+  <style name="sh:variable" foreground="#C2C8D1"/>
+  <style name="sh:keyword" foreground="#E4E7ED" bold="true"/>
+  <style name="sh:string" foreground="#B9C0CA"/>
   <style name="sh:comment" foreground="muted" italic="true"/>
-  <style name="python:decimal" foreground="yellow"/>
-  <style name="python:escape" foreground="yellow" bold="true"/>
-  <style name="python:module" foreground="cyan"/>
+  <style name="python:decimal" foreground="#D1D5DD"/>
+  <style name="python:escape" foreground="#E8EAF0" bold="true"/>
+  <style name="python:module" foreground="#C2C8D1"/>
 </style-scheme>
 MOUSEPAD
     chmod 0600 "$xml"
@@ -1087,8 +998,8 @@ MOUSEPAD
      gsettings list-schemas 2>/dev/null | grep -Fxq 'org.xfce.mousepad.preferences.view'; then
     local schema='org.xfce.mousepad.preferences.view'
     if gsettings list-keys "$schema" 2>/dev/null | grep -Fxq 'color-scheme'; then
-      gsettings set "$schema" color-scheme 'flash-oled-pitch-black' ||
-        warn "Could not select the FLASH Mousepad color scheme."
+      gsettings set "$schema" color-scheme 'flash-angelcore-mono' ||
+        warn "Could not select the FLASH Angelcore Mousepad color scheme."
     else
       warn "Mousepad is installed, but its color-scheme preference is unavailable."
     fi
@@ -1100,9 +1011,9 @@ MOUSEPAD
       gsettings set "$schema" highlight-current-line true ||
         warn "Could not enable Mousepad current-line highlighting."
     fi
-    info "Mousepad editor canvas set to pure black with white text and blue accents."
+    info "Mousepad editor set to Fallen Angelcore Mono with a readable grayscale syntax hierarchy."
   else
-    warn "Mousepad GSettings schema is not installed; its OLED style file is staged for selection in Edit > Preferences > View."
+    warn "Mousepad GSettings schema is not installed; its Angelcore style file is staged for selection in Edit > Preferences > View."
   fi
 }
 
