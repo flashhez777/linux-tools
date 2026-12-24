@@ -119,7 +119,7 @@ if [[ -e "$MODULES_FILE" ]] && ! grep -Fqx '# FLASH_QOS_MODULES_LOAD_V1' "$MODUL
   warn "Existing kernel module-load configuration is not FLASH-owned; preserving it."
 elif (("${#MODULES[@]}" > 0)); then
   {
-    printf '%s\\n' '# FLASH_QOS_MODULES_LOAD_V1'
+    printf '%s\n' '# FLASH_QOS_MODULES_LOAD_V1'
     printf '%s\\n' "${MODULES[@]}"
   } > "$TMP_DIR/flash-qos-modules.conf"
   install -D -o root -g root -m 0644 "$TMP_DIR/flash-qos-modules.conf" "$MODULES_FILE"
