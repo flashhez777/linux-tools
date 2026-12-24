@@ -263,6 +263,14 @@ def run_bandwidth_test() -> float:
 
 def hardware_summary() -> list[str]:
     lines = [f"OS: {detect_os()['pretty_name']}", f"Session: {os.environ.get('XDG_SESSION_TYPE', 'unknown')}"]
+    try:
+        controllers = parse_linux_gamepads(Path("/proc/bus/input/devices").read_text(encoding="utf-8", errors="replace"))
+        if controllers:
+            lines.extend([f"Gamepad: {item['name']} ({item['nodes'] or 'input device'})" for item in controllers])
+        else:
+            lines.append("Gamepads: no controller currently detected")
+    except OSError:
+        lines.append("Gamepads: Linux input inventory unavailable")
     if shutil.which("lspci"):
         pci = run_command(["lspci", "-nn"])
         gpus = [line.strip() for line in pci.stdout.splitlines() if re.search(r"VGA compatible controller|3D controller|Display controller", line, re.I)]
