@@ -101,6 +101,7 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertNotIn("policykit-1", self.source)
         self.assertIn('pkexec is still unavailable after installing the pkexec package.', self.source)
         self.assertIn("required_packages", self.source)
+        self.assertIn('command -v modinfo >/dev/null 2>&1', self.source)
         self.assertIn("apt-cache policy gamescope", self.source)
         self.assertIn("command -v cvt", self.source)
         self.assertIn("install_optional_gamescope", self.source)
