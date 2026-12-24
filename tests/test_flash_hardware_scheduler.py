@@ -400,7 +400,7 @@ class CpuThreadAndHybridTopologyTests(unittest.TestCase):
             process = root / "2345"
             (process / "task" / "2345").mkdir(parents=True)
             (process / "task" / "2346").mkdir()
-            (process / "status").write_text("Name:\\tworker\\nUid:\\t1000\\t1000\\t1000\\t1000\\n", encoding="utf-8")
+            (process / "status").write_text("Name:\tworker\nUid:\t1000\t1000\t1000\t1000\n", encoding="utf-8")
             (process / "task" / "2345" / "comm").write_text("worker-main", encoding="utf-8")
             (process / "task" / "2346" / "comm").write_text("worker-pool", encoding="utf-8")
             report = MODULE.inspect_process_threads(
@@ -411,6 +411,73 @@ class CpuThreadAndHybridTopologyTests(unittest.TestCase):
         self.assertEqual(report["threads"][0]["allowed_cpus"], [0, 2])
         self.assertEqual(report["threads"][1]["name"], "worker-pool")
 
+
+
+
+    def test_thread_tuner_spreads_only_the_target_users_threads(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            process = root / "2345"
+            (process / "task" / "2345").mkdir(parents=True)
+            (process / "task" / "2346").mkdir()
+            (process / "status").write_text(
+                "Name:\tworker\nUid:\t1000\t1000\t1000\t1000\n",
+                encoding="utf-8",
+            )
+            (process / "cmdline").write_bytes(b"/usr/bin/worker\\x00")
+            (process / "task" / "2345" / "comm").write_text("worker-main", encoding="utf-8")
+            (process / "task" / "2346" / "comm").write_text("worker-pool", encoding="utf-8")
+            hardware = {"topology": {
+                "architecture": "hybrid",
+                "online_cpus": [0, 1, 2, 3],
+                "performance_cpus": [0, 1],
+                "efficiency_cpus": [2, 3],
+                "sibling_groups": {"0": [0], "1": [1], "2": [2], "3": [3]},
+            }}
+            changed = []
+            result = MODULE.tune_process_threads(
+                2345, profile="compute", cluster="performance", smt_mode="on",
+                strategy="spread", hardware=hardware, proc_root=root,
+                get_affinity=lambda _tid: {0, 1, 2, 3},
+                set_affinity=lambda tid, cpus: changed.append((tid, cpus)),
+                caller_uid=1000, effective_uid=1000,
+            )
+        self.assertTrue(result["ok"])
+        self.assertEqual(changed, [(2345, {0}), (2346, {1})])
+
+    def test_thread_tuner_refuses_other_users_processes_without_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            process = root / "3456"
+            (process / "task" / "3456").mkdir(parents=True)
+            (process / "status").write_text(
+                "Name:\tworker\nUid:\t2000\t2000\t2000\t2000\n",
+                encoding="utf-8",
+            )
+            (process / "cmdline").write_bytes(b"/usr/bin/worker\\x00")
+            with self.assertRaises(PermissionError):
+                MODULE.tune_process_threads(
+                    3456, proc_root=root, caller_uid=1000, effective_uid=1000,
+                    hardware={"topology": {"online_cpus": [0]}},
+                    get_affinity=lambda _tid: {0},
+                    set_affinity=lambda *_: self.fail("must not tune another user's process"),
+                )
+
+    def test_parser_exposes_smt_cluster_thread_and_thread_inspection_controls(self):
+        parser = MODULE.build_parser()
+        plan = parser.parse_args([
+            "plan", "--profile", "compute", "--cluster", "performance",
+            "--smt-mode", "off", "--threads", "4",
+        ])
+        self.assertEqual((plan.cluster, plan.smt_mode, plan.threads), ("performance", "off", 4))
+        thread_tune = parser.parse_args([
+            "threads", "tune", "--pid", "1234", "--strategy", "spread",
+            "--cluster", "efficiency", "--smt-mode", "on",
+        ])
+        self.assertEqual(thread_tune.thread_action, "tune")
+        self.assertEqual(thread_tune.strategy, "spread")
+        simulated = parser.parse_args(["simulate", "--p-cores", "4", "--e-cores", "6"])
+        self.assertEqual((simulated.p_cores, simulated.e_cores), (4, 6))
 
 
 
