@@ -143,7 +143,6 @@ class SafeTuningTests(unittest.TestCase):
             type("R", (), {"returncode": 0, "stdout": "[Application]\nruntime=org.freedesktop.Platform/x86_64/24.08\n", "stderr": ""})(),
         ]
         with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
-             patch.object(app, "date", return_value=app.date(2026, 12, 24)), \
              patch.object(app, "run_command", side_effect=responses) as run:
             message = app.install_official_client(as_of=app.date(2026, 12, 24))
         self.assertIn("Native NVIDIA Flatpak skipped", message)
@@ -160,7 +159,6 @@ class SafeTuningTests(unittest.TestCase):
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
         ]
         with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
-             patch.object(app, "date", return_value=app.date(2026, 12, 24)), \
              patch.object(app, "run_command", side_effect=responses) as run:
             message = app.install_official_client(as_of=app.date(2026, 12, 24))
         self.assertIn("26.08 Freedesktop runtime", message)
@@ -179,10 +177,9 @@ class SafeTuningTests(unittest.TestCase):
             type("R", (), {"returncode": 1, "stdout": "", "stderr": "runtime not found"})(),
         ]
         with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
-             patch.object(app, "date", return_value=app.date(2026, 12, 24)), \
              patch.object(app, "run_command", side_effect=responses) as run:
             with self.assertRaisesRegex(RuntimeError, "org.freedesktop.Platform//26.08"):
-                app.install_official_client()
+                app.install_official_client(as_of=app.date(2026, 12, 24))
         self.assertEqual(run.call_count, 4)
 
     def test_launch_falls_back_to_flash_chromium_browser_when_flatpak_is_missing(self):
