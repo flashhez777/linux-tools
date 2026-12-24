@@ -85,10 +85,10 @@ class PowerProfileParsingTests(unittest.TestCase):
             battery = root / "BAT0"
             mains.mkdir()
             battery.mkdir()
-            (mains / "type").write_text("Mains\\n", encoding="ascii")
-            (mains / "online").write_text("1\\n", encoding="ascii")
-            (battery / "type").write_text("Battery\\n", encoding="ascii")
-            (battery / "capacity").write_text("74\\n", encoding="ascii")
+            (mains / "type").write_text("Mains\n", encoding="ascii")
+            (mains / "online").write_text("1\n", encoding="ascii")
+            (battery / "type").write_text("Battery\n", encoding="ascii")
+            (battery / "capacity").write_text("74\n", encoding="ascii")
             self.assertEqual(autotune.detect_power_source(root), "ac")
 
     def test_detect_power_source_reports_battery_when_no_adapter_is_online(self):
@@ -96,8 +96,8 @@ class PowerProfileParsingTests(unittest.TestCase):
             root = Path(tmp)
             battery = root / "BAT0"
             battery.mkdir()
-            (battery / "type").write_text("Battery\\n", encoding="ascii")
-            (battery / "capacity").write_text("74\\n", encoding="ascii")
+            (battery / "type").write_text("Battery\n", encoding="ascii")
+            (battery / "capacity").write_text("74\n", encoding="ascii")
             self.assertEqual(autotune.detect_power_source(root), "battery")
 
     def test_detect_power_source_is_unknown_without_supply_information(self):
