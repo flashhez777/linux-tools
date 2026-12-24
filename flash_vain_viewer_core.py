@@ -185,6 +185,28 @@ def extract_dimm_records(dmi_text: str) -> list[dict[str, str]]:
     return result
 
 
+
+def redact_cpuinfo(text: str) -> str:
+    """Redact platform-specific CPU serial identifiers from exported reports."""
+    lines: list[str] = []
+    for line in text.splitlines():
+        key = line.split(":", 1)[0].strip().lower() if ":" in line else ""
+        if key in {"serial", "serial number", "cpu serial", "processor serial"}:
+            lines.append(line.split(":", 1)[0] + ": [redacted]")
+        else:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def redact_kernel_cmdline(text: str) -> str:
+    """Remove volume identifiers and disk-encryption identifiers from boot arguments."""
+    import re
+    return re.sub(
+        r"(?i)\b(root|uuid|partuuid|cryptdevice|rd\.luks\.uuid)=\S+",
+        lambda match: match.group(1) + "=[redacted]",
+        text,
+    )
+
 def parse_meminfo(text: str) -> dict[str, str]:
     values: dict[str, str] = {}
     for line in text.splitlines():
