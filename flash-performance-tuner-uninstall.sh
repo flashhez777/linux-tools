@@ -98,13 +98,16 @@ for runtime_alias in "$RUNTIME_BIN" "$WININIT_BIN" "$CSRSS_BIN" "$SVCHOST_BIN"; 
     info "Custom FLASH runtime alias preserved: $runtime_alias"
   fi
 done
-for runtime_unit in "$WININIT_SERVICE" "$CSRSS_SERVICE"; do
-  if [[ -f "$runtime_unit" ]] && grep -Eq "^# FLASH_LINUX_(WININIT|CSRSS)_SERVICE_V1$" "$runtime_unit"; then
-    rm -f -- "$runtime_unit"
-  elif [[ -e "$runtime_unit" ]]; then
-    info "Custom FLASH runtime unit preserved: $runtime_unit"
-  fi
-done
+if [[ -f "$WININIT_SERVICE" ]] && grep -Fqx "# FLASH_LINUX_WININIT_SERVICE_V1" "$WININIT_SERVICE"; then
+  rm -f -- "$WININIT_SERVICE"
+elif [[ -e "$WININIT_SERVICE" ]]; then
+  info "Custom FLASH runtime unit preserved: $WININIT_SERVICE"
+fi
+if [[ -f "$CSRSS_SERVICE" ]] && grep -Fqx "# FLASH_LINUX_CSRSS_SERVICE_V1" "$CSRSS_SERVICE"; then
+  rm -f -- "$CSRSS_SERVICE"
+elif [[ -e "$CSRSS_SERVICE" ]]; then
+  info "Custom FLASH runtime unit preserved: $CSRSS_SERVICE"
+fi
 rm -rf -- "$RUNTIME_APP_DIR"
 if [[ ! -e "$RUNTIME_STATE_DIR/host-layout.json" ]]; then
   rm -rf -- "$RUNTIME_STATE_DIR" /run/flash-linux-runtime

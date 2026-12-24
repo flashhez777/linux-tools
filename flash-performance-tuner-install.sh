@@ -202,6 +202,7 @@ FLASH_PERFORMANCE_INTERVAL=15
 
 # Pin the minimum CPU performance request to the highest driver-reported point.
 # svchost-style cgroup grouping split boundary: 3670016 KiB (3.5 GiB).
+# At/below that threshold the FLASH units use flash-hosts-shared.slice.
 # Hardware and firmware thermal/current/power protections remain authoritative.
 FLASH_CPU_MAX_FREQUENCY_LOCK=1
 EOF
