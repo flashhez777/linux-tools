@@ -85,6 +85,7 @@ Commands:
   set [options]                   Apply and persist global/per-output color values
   preview [options]               Temporarily apply a per-output color profile
   reset [--backend auto|x11|kms]  Restore neutral gamma values
+  autotune optimize                Apply all safe, detected graphics policies automatically
   autotune show                    Show the saved persistent Auto-Tune policy
   autotune set-profile PROFILE     Persist auto|balanced|performance|battery|gaming
   autotune enable|disable          Enable/disable the root systemd policy service
@@ -2233,6 +2234,49 @@ parse_common_backend() {
   [[ "$BACKEND" == auto || "$BACKEND" == x11 || "$BACKEND" == kms ]] || die "Backend must be auto, x11, or kms."
 }
 
+
+autotune_optimize() {
+  local username instance policy_file
+  username="$(id -un)"
+  instance="${SYSTEMD_AUTOTUNE_UNIT_NAME}${username}.service"
+  policy_file="$HOME/.config/flash-intel-color/autotune-policy.json"
+
+  [[ "$EUID" -ne 0 ]] || die "Run autotune optimize as your normal desktop user, without sudo."
+  [[ -f "$AUTOTUNE_SERVICE_FILE" && -f "$AUTOTUNE_BACKEND_FILE" &&
+     -f "$KERNEL_BACKEND_FILE" && -f "$GPU_CONTROL_BACKEND_FILE" ]] ||
+    die "Graphics Auto-Tune modules are missing. Run: $INSTALLED_SCRIPT repair"
+
+  info "Saving adaptive graphics policy (AC/battery-aware)..."
+  PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile auto --interval 30 ||
+    die "Could not save the adaptive graphics policy."
+
+  info "Installing/verifying the root-owned persistent graphics service..."
+  install_autotune_service
+  run_privileged_command /usr/bin/systemctl restart "$instance" ||
+    die "The persistent graphics service could not be restarted."
+
+  # Reapply only display settings the user has explicitly saved. Never invent
+  # a resolution, refresh rate, color temperature, gamma, or connector mode.
+  if [[ "${XDG_SESSION_TYPE:-}" == "x11" && -n "${DISPLAY:-}" ]]; then
+    parse_common_backend --backend auto --quiet
+    ensure_helper
+    load_config
+    apply_saved_display
+    if [[ -f "$CONFIG_FILE" ]]; then
+      apply_current
+    fi
+    apply_saved_output_colors
+    info "Restored saved X11 display modes, connector properties, and color profiles."
+  else
+    info "Display calibration and mode settings remain with the active Wayland/compositor session; no unsupported global override was forced."
+  fi
+
+  info "Adaptive GPU policy is active and persistent across reboot."
+  info "The service applies driver-exposed Intel i915/Xe frequency limits, AMD amdgpu DPM, and only explicitly saved AMD/NVIDIA power caps."
+  info "Unsupported controls are skipped and recorded in: journalctl -u $instance -b --no-pager"
+}
+
+
 autotune_command() {
   local action="${1:-show}"
   [[ $# -eq 0 ]] || shift
@@ -2240,6 +2284,10 @@ autotune_command() {
   username="$(id -un)"
   instance="${SYSTEMD_AUTOTUNE_UNIT_NAME}${username}.service"
   case "$action" in
+    optimize)
+      (($# == 0)) || die "Usage: $INSTALLED_SCRIPT autotune optimize"
+      autotune_optimize
+      ;;
     show|status)
       PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-policy --user "$username"
       if /usr/bin/systemctl is-active --quiet "$instance" 2>/dev/null; then
@@ -2311,7 +2359,7 @@ autotune_command() {
     enable) install_autotune_service ;;
     disable) remove_autotune_service ;;
     *)
-      die "Usage: $INSTALLED_SCRIPT autotune show|set-profile PROFILE [--interval 15..300]|gpu-limit set BDF WATTS|gpu-limit clear BDF|video ...|enable|disable" ;;
+      die "Usage: $INSTALLED_SCRIPT autotune optimize|show|set-profile PROFILE [--interval 15..300]|gpu-limit set BDF WATTS|gpu-limit clear BDF|video ...|enable|disable" ;;
   esac
 }
 
