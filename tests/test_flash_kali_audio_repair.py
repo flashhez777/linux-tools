@@ -166,7 +166,11 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
         self.assertIn("FLASH_AUDIO_LATENCY_TUNER_V1", self.source)
         self.assertIn('grep -Fq "$LATENCY_TUNER_MARKER" "$LATENCY_TUNER_TMP"', self.source)
         self.assertIn('python3 -m py_compile "$CONTROL_CENTER_TMP" "$LATENCY_TUNER_TMP"', self.source)
-        self.assertIn('sudo install -m 0644 "$LATENCY_TUNER_TMP" /usr/local/lib/flash-audio-control-center/flash-audio-latency-tuner.py', self.source)
+        self.assertIn('sudo install -m 0644 "$LATENCY_TUNER_TMP" /usr/local/lib/flash-audio-latency-tuner/flash-audio-latency-tuner.py', self.source)
+        self.assertIn("LATENCY_TUNER_LAUNCHER_TMP", self.source)
+        self.assertIn('sudo install -m 0755 "$LATENCY_TUNER_LAUNCHER_TMP" /usr/local/bin/flash-audio-latency-tuner', self.source)
+        self.assertIn('cat > "$LATENCY_TUNER_LAUNCHER_TMP" <<\'FLASH_LATENCY_LAUNCHER\'', self.source)
+
 
 
     def test_kernel_privilege_boundary_keeps_audio_server_in_user_session(self):
