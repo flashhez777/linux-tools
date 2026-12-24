@@ -881,6 +881,27 @@ EOF
 }
 
 
+valid_custom_timing_vector() {
+  local timing_csv="$1"
+  local -a values=()
+  [[ "$timing_csv" =~ ^[0-9]+(,[0-9]+){7}$ ]] || return 1
+  IFS=',' read -r -a values <<< "$timing_csv"
+  (( ${#values[@]} == 8 )) || return 1
+  local index value
+  for index in "${!values[@]}"; do
+    value=$((10#${values[index]}))
+    (( value >= 1 && value <= 65535 )) || return 1
+    values[index]="$value"
+  done
+  local hd hs he ht vd vs ve vt
+  hd="${values[0]}"; hs="${values[1]}"; he="${values[2]}"; ht="${values[3]}"
+  vd="${values[4]}"; vs="${values[5]}"; ve="${values[6]}"; vt="${values[7]}"
+  (( hd >= 320 && hd <= 16384 && vd >= 240 && vd <= 8640 )) || return 1
+  (( hd < hs && hs < he && he < ht )) || return 1
+  (( vd < vs && vs < ve && ve < vt )) || return 1
+  return 0
+}
+
 xrandr_output_has_mode() {
   local target_output="$1" target_mode="$2" query_text="$3"
   local line first second rest in_target=0
@@ -910,7 +931,7 @@ cleanup_saved_custom_mode() {
 
 prepare_saved_custom_mode() {
   local output="$1" mode_name="$2" clock="$3" timings_csv="$4" flags_csv="$5"
-  local query verbose first second rest flag
+  local query verbose first second rest flag saved_rate="${6:-}" actual_rate
   local -a timing_values=() flags=()
   local created=0 attached=0
 
@@ -918,8 +939,13 @@ prepare_saved_custom_mode() {
   [[ "$mode_name" =~ ^FLASH_[A-Za-z0-9._+-]{1,64}$ ]] || { warn "Saved custom mode identity is invalid."; return 1; }
   [[ "$clock" =~ ^[0-9]+([.][0-9]+)?$ ]] || { warn "Saved custom modeline clock is invalid."; return 1; }
   awk -v v="$clock" 'BEGIN { exit !(v >= 1 && v <= 2000) }' || { warn "Saved custom modeline clock is outside the supported range."; return 1; }
-  [[ "$timings_csv" =~ ^[0-9]+(,[0-9]+){7}$ ]] || { warn "Saved custom modeline timing vector is invalid."; return 1; }
+  valid_custom_timing_vector "$timings_csv" || { warn "Saved custom modeline timing vector is invalid or out of range."; return 1; }
   IFS=',' read -r -a timing_values <<< "$timings_csv"
+  if [[ -n "$saved_rate" ]]; then
+    [[ "$saved_rate" =~ ^[0-9]+([.][0-9]+)?$ ]] || { warn "Saved custom refresh rate is invalid."; return 1; }
+    actual_rate="$(awk -v c="$clock" -v h="${timing_values[3]}" -v v="${timing_values[7]}" 'BEGIN { if (h > 0 && v > 0) printf "%.4f", c * 1000000 / (h * v); else print "0" }')"
+    awk -v a="$actual_rate" -v r="$saved_rate" 'BEGIN { d=a-r; if (d<0) d=-d; m=r*0.02; if (m<1) m=1; exit !(a>0 && d<=m) }' || { warn "Saved custom modeline refresh does not match the saved profile."; return 1; }
+  fi
   if [[ -n "$flags_csv" ]]; then
     [[ "$flags_csv" =~ ^[A-Za-z+-]+(,[A-Za-z+-]+)*$ ]] || { warn "Saved custom modeline flags are invalid."; return 1; }
     IFS=',' read -r -a flags <<< "$flags_csv"
@@ -1003,7 +1029,7 @@ apply_saved_display() {
   local -a args=(xrandr)
   local created=0 attached=0
   if [[ -n "$custom_name" ]]; then
-    if ! prepare_saved_custom_mode "$output" "$custom_name" "$custom_clock" "$custom_timings" "$custom_flags"; then
+    if ! prepare_saved_custom_mode "$output" "$custom_name" "$custom_clock" "$custom_timings" "$custom_flags" "$rate"; then
       warn "Saved custom timing could not be recreated; leaving the current display mode unchanged."
       return 0
     fi
@@ -1046,7 +1072,7 @@ save_display_config() {
     [[ "$custom_name" =~ ^FLASH_[A-Za-z0-9._+-]{1,64}$ ]] || die "Invalid custom mode identity."
     [[ "$custom_clock" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "Invalid custom modeline clock."
     awk -v v="$custom_clock" 'BEGIN { exit !(v >= 1 && v <= 2000) }' || die "Custom modeline clock is outside the supported range."
-    [[ "$custom_timings" =~ ^[0-9]+(,[0-9]+){7}$ ]] || die "Custom modeline timings must be eight comma-separated integers."
+    valid_custom_timing_vector "$custom_timings" || die "Custom modeline timings are invalid, unordered or outside safe field limits."
     local -a check_timings=() check_flags=()
     IFS=',' read -r -a check_timings <<< "$custom_timings"
     [[ "${check_timings[0]}x${check_timings[4]}" == "$mode" ]] || die "Custom modeline dimensions do not match the saved resolution."
