@@ -1,0 +1,334 @@
+#!/usr/bin/env bash
+# FLASH Elliot OLED Pitch-Black profile for Android / OxygenOS.
+# ADB host-side helper; no root, package installs, bootloader unlock, or overlays.
+set -Eeuo pipefail
+
+WALLPAPER_GENERATOR_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/generate_elliot_android_wallpaper.py"
+STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode-android"
+ANIMATION_KEYS=(window_animation_scale transition_animation_scale animator_duration_scale)
+ADB_BIN="${ADB:-adb}"
+SERIAL=""
+COMMAND="apply"
+NO_WALLPAPER=0
+SERIAL_SAFE=""
+DEVICE_STATE_DIR=""
+SNAPSHOT_DIR=""
+ANDROID_SDK=""
+ANDROID_RELEASE=""
+DEVICE_MODEL=""
+
+info() { printf '[FLASH][INFO] %s\n' "$*"; }
+warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
+error() { printf '[FLASH][ERROR] %s\n' "$*" >&2; }
+die() { error "$*"; exit 1; }
+
+usage() {
+  cat <<'HELP'
+FLASH Elliot OLED Pitch-Black — Android / OxygenOS
+
+Usage:
+  flash-oled-dark-mode-android.sh [--serial SERIAL] [--no-wallpaper] [apply|status|restore]
+
+Commands:
+  apply       Back up settings, enable dark mode, disable three system animation scales,
+              generate/push the OLED wallpaper, and open Android's Set Wallpaper flow.
+  status      Show the selected device, current settings, and backup state.
+  restore     Restore the original dark-mode setting and three animation scales.
+  help        Show this help.
+
+Options:
+  --serial SERIAL   Select one ADB device explicitly (recommended with multiple devices).
+  --no-wallpaper    Apply settings only; do not generate or stage the wallpaper.
+
+Requirements:
+  - Run this script on your Linux PC, not in an unprivileged Android app shell.
+  - adb, curl, and Python 3 on the PC.
+  - Android 10/API 29 or newer, USB debugging enabled, and this PC authorized.
+  - No root, Shizuku, Termux, package installation, or bootloader changes.
+
+The wallpaper is staged in /sdcard/Pictures and Android's own image attachment
+flow is opened. Confirm Set wallpaper and choose Home screen, Lock screen, or both.
+Then open Settings > Wallpapers & style > Colors to choose a teal wallpaper/system
+accent. OxygenOS owns that color picker; this script does not force private overlays.
+
+Backup:
+  PC: ${STATE_ROOT}/<device-serial>/first-run
+  Restore settings with: flash-oled-dark-mode-android.sh --serial SERIAL restore
+
+Wallpaper limitation:
+  Android does not expose a supported ADB operation to export and restore every
+  OEM wallpaper. The generated wallpaper is kept in Pictures; restore the prior
+  wallpaper manually in Wallpapers & style. System settings are restored exactly.
+HELP
+}
+
+parse_args() {
+  local command_seen=0
+  while (($#)); do
+    case "$1" in
+      --serial)
+        (($# >= 2)) || die "--serial requires a device serial."
+        SERIAL="$2"
+        shift 2
+        ;;
+      --no-wallpaper)
+        NO_WALLPAPER=1
+        shift
+        ;;
+      apply|status|restore|help|-h|--help)
+        ((command_seen == 0)) || die "Specify only one command."
+        COMMAND="$1"
+        command_seen=1
+        shift
+        ;;
+      *)
+        die "Unknown argument: $1 (run '$0 help')."
+        ;;
+    esac
+  done
+}
+
+check_host() {
+  (( EUID != 0 )) || die "Run as your normal Linux user, not root or sudo."
+  command -v "$ADB_BIN" >/dev/null 2>&1 || die "ADB not found. Install Android platform-tools on the PC."
+}
+
+select_device() {
+  local devices_output
+  local -a connected=()
+  "$ADB_BIN" start-server >/dev/null 2>&1 || die "Could not start the ADB server."
+  devices_output="$("$ADB_BIN" devices -l 2>&1)" || die "Could not query ADB devices: $devices_output"
+  mapfile -t connected < <(printf '%s\n' "$devices_output" | awk 'NR > 1 && $2 == "device" { print $1 }')
+
+  if [[ -n "$SERIAL" ]]; then
+    local match=0 device
+    for device in "${connected[@]}"; do
+      [[ "$device" == "$SERIAL" ]] && match=1
+    done
+    (( match == 1 )) || die "ADB device '$SERIAL' is not connected and authorized. Check 'adb devices -l'."
+  else
+    case "${#connected[@]}" in
+      0)
+        die "No authorized ADB device found. Connect the phone, enable USB debugging, and authorize this PC."
+        ;;
+      1)
+        SERIAL="${connected[0]}"
+        ;;
+      *)
+        printf '%s\n' "${connected[@]}" >&2
+        die "Multiple ADB devices are connected. Re-run with --serial SERIAL."
+        ;;
+    esac
+  fi
+
+  SERIAL_SAFE="$(printf '%s' "$SERIAL" | tr -c '[:alnum:]._-' '_')"
+  DEVICE_STATE_DIR="$STATE_ROOT/$SERIAL_SAFE"
+  SNAPSHOT_DIR="$DEVICE_STATE_DIR/first-run"
+  adb_device get-state >/dev/null 2>&1 || die "ADB cannot communicate with '$SERIAL'."
+}
+
+adb_device() {
+  "$ADB_BIN" -s "$SERIAL" "$@"
+}
+
+read_device_info() {
+  ANDROID_SDK="$(adb_device shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r')"
+  ANDROID_RELEASE="$(adb_device shell getprop ro.build.version.release 2>/dev/null | tr -d '\r')"
+  DEVICE_MODEL="$(adb_device shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
+  [[ "$ANDROID_SDK" =~ ^[0-9]+$ ]] || die "Could not determine Android API level."
+  (( ANDROID_SDK >= 29 )) || die "Android 10/API 29 or newer is required for system dark mode."
+}
+
+read_night_mode() {
+  local output
+  output="$(adb_device shell cmd uimode night 2>/dev/null | tr -d '\r')" || return 1
+  if [[ "$output" =~ (custom_schedule|custom_bedtime|custom|auto|yes|no) ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+    return 0
+  fi
+  return 1
+}
+
+save_first_run_backup() {
+  local key value night_mode temp_dir
+  install -d -m 0700 "$STATE_ROOT" "$DEVICE_STATE_DIR"
+  if [[ -f "$SNAPSHOT_DIR/.complete" ]]; then
+    info "Preserving the original first-run Android settings backup."
+    return 0
+  fi
+  [[ ! -e "$SNAPSHOT_DIR" ]] || die "An incomplete backup exists at $SNAPSHOT_DIR. Inspect it before retrying."
+
+  night_mode="$(read_night_mode)" ||
+    die "This Android build does not expose a readable uimode night setting; refusing to change dark mode without a rollback value."
+
+  temp_dir="$(mktemp -d "$DEVICE_STATE_DIR/.snapshot.XXXXXX")" || die "Could not create a settings backup."
+  for key in "${ANIMATION_KEYS[@]}"; do
+    value="$(adb_device shell settings get global "$key" 2>/dev/null | tr -d '\r')" ||
+      { rm -rf -- "$temp_dir"; die "Could not read the original '$key' setting."; }
+    [[ -n "$value" ]] || value="null"
+    printf '%s' "$value" > "$temp_dir/$key"
+  done
+  printf '%s' "$night_mode" > "$temp_dir/night-mode"
+  {
+    printf 'serial=%s\n' "$SERIAL"
+    printf 'model=%s\n' "$DEVICE_MODEL"
+    printf 'android_release=%s\n' "$ANDROID_RELEASE"
+    printf 'android_api=%s\n' "$ANDROID_SDK"
+  } > "$temp_dir/device-info"
+  touch "$temp_dir/.complete"
+  chmod 0600 "$temp_dir"/* "$temp_dir/.complete"
+  mv -- "$temp_dir" "$SNAPSHOT_DIR"
+  chmod 0700 "$SNAPSHOT_DIR"
+  info "Saved original dark-mode and animation settings to $SNAPSHOT_DIR."
+}
+
+restore_snapshot() {
+  local key value original_night
+  [[ -f "$SNAPSHOT_DIR/.complete" ]] || die "No complete backup exists for '$SERIAL'."
+  original_night="$(cat "$SNAPSHOT_DIR/night-mode")"
+  case "$original_night" in
+    yes|no|auto|custom|custom_schedule|custom_bedtime)
+      adb_device shell cmd uimode night "$original_night" >/dev/null ||
+        warn "Could not restore the previous Android night mode ($original_night)."
+      ;;
+    *)
+      warn "Saved night-mode value is not recognized; leaving the current dark-mode setting unchanged."
+      ;;
+  esac
+
+  for key in "${ANIMATION_KEYS[@]}"; do
+    value="$(cat "$SNAPSHOT_DIR/$key")"
+    if [[ "$value" == "null" ]]; then
+      adb_device shell settings delete global "$key" >/dev/null ||
+        warn "Could not delete the originally-absent setting '$key'."
+    else
+      adb_device shell settings put global "$key" "$value" >/dev/null ||
+        warn "Could not restore '$key' to '$value'."
+    fi
+  done
+}
+
+apply_settings() {
+  local key current_mode
+  adb_device shell cmd uimode night yes >/dev/null ||
+    { restore_snapshot; die "Android rejected the dark-mode change; original settings were restored where possible."; }
+
+  current_mode="$(read_night_mode || true)"
+  [[ "$current_mode" == "yes" ]] ||
+    { restore_snapshot; die "Dark mode did not verify as enabled; original settings were restored where possible."; }
+
+  for key in "${ANIMATION_KEYS[@]}"; do
+    adb_device shell settings put global "$key" 0.0 >/dev/null ||
+      { restore_snapshot; die "Could not set '$key'; original settings were restored where possible."; }
+    current_mode="$(adb_device shell settings get global "$key" 2>/dev/null | tr -d '\r')"
+    [[ "$current_mode" == "0.0" || "$current_mode" == "0" ]] ||
+      { restore_snapshot; die "The '$key' value did not verify as disabled; original settings were restored where possible."; }
+  done
+  info "Android dark mode is enabled."
+  info "Window, transition, and animator duration scales are set to 0.0."
+}
+
+stage_wallpaper() {
+  local temp_dir generator image filename remote_path uri
+  command -v curl >/dev/null 2>&1 || { warn "curl is unavailable; skipping wallpaper staging."; return 0; }
+  command -v python3 >/dev/null 2>&1 || { warn "Python 3 is unavailable; skipping wallpaper staging."; return 0; }
+
+  temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/flash-android-wallpaper.XXXXXX")" ||
+    { warn "Could not create a temporary wallpaper directory."; return 0; }
+  generator="$temp_dir/generate_wallpaper.py"
+  image="$temp_dir/flash-elliot-android-oled.png"
+  if ! curl -fsSL --retry 3 --connect-timeout 8 --max-time 45 \
+       "$WALLPAPER_GENERATOR_URL" -o "$generator"; then
+    warn "Could not retrieve the wallpaper generator; desktop settings were applied without a wallpaper."
+    rm -rf -- "$temp_dir"
+    return 0
+  fi
+  if ! python3 "$generator" "$image" >/dev/null 2>&1 ||
+     [[ ! -s "$image" ]] ||
+     [[ "$(od -An -tx1 -N8 "$image" | tr -d ' \n')" != "89504e470d0a1a0a" ]]; then
+    warn "Wallpaper generation or PNG validation failed; the existing wallpaper was left untouched."
+    rm -rf -- "$temp_dir"
+    return 0
+  fi
+
+  adb_device shell mkdir -p /sdcard/Pictures >/dev/null 2>&1 || true
+  filename="FLASH_Elliot_OLED_Android_${SERIAL_SAFE}_$(date +%Y%m%d_%H%M%S).png"
+  remote_path="/sdcard/Pictures/$filename"
+  if ! adb_device push "$image" "$remote_path"; then
+    warn "Could not copy the wallpaper to the phone. The original wallpaper remains unchanged."
+    rm -rf -- "$temp_dir"
+    return 0
+  fi
+  printf '%s' "$remote_path" > "$DEVICE_STATE_DIR/wallpaper-path"
+  uri="file://$remote_path"
+  adb_device shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+    -d "$uri" >/dev/null 2>&1 || true
+
+  if adb_device shell am start -a android.intent.action.ATTACH_DATA \
+       -d "$uri" -t image/png -e mimeType image/png >/dev/null 2>&1; then
+    info "Wallpaper copied to $remote_path."
+    info "Android's image attachment flow was opened. Confirm Set wallpaper and choose Home screen, Lock screen, or both."
+  else
+    warn "Wallpaper copied to $remote_path, but Android did not open its Set Wallpaper flow."
+    info "Open the image in Photos and choose Set as wallpaper."
+  fi
+  rm -rf -- "$temp_dir"
+}
+
+show_status() {
+  local key mode
+  mode="$(read_night_mode || printf unknown)"
+  printf 'FLASH Elliot OLED Android\n'
+  printf '  Device: %s (%s)\n' "$DEVICE_MODEL" "$SERIAL"
+  printf '  Android: %s / API %s\n' "$ANDROID_RELEASE" "$ANDROID_SDK"
+  printf '  Dark mode: %s\n' "$mode"
+  for key in "${ANIMATION_KEYS[@]}"; do
+    printf '  %-27s %s\n' "$key:" "$(adb_device shell settings get global "$key" 2>/dev/null | tr -d '\r')"
+  done
+  if [[ -f "$SNAPSHOT_DIR/.complete" ]]; then
+    printf '  Backup: %s\n' "$SNAPSHOT_DIR"
+  else
+    printf '  Backup: not created\n'
+  fi
+  if [[ -f "$DEVICE_STATE_DIR/wallpaper-path" ]]; then
+    printf '  Wallpaper copy: %s\n' "$(cat "$DEVICE_STATE_DIR/wallpaper-path")"
+  fi
+}
+
+main() {
+  parse_args "$@"
+  case "$COMMAND" in
+    help|-h|--help) usage; return 0 ;;
+  esac
+
+  check_host
+  select_device
+  read_device_info
+  info "Selected $DEVICE_MODEL (serial $SERIAL; Android $ANDROID_RELEASE/API $ANDROID_SDK)."
+
+  case "$COMMAND" in
+    apply)
+      save_first_run_backup
+      apply_settings
+      if (( NO_WALLPAPER == 0 )); then
+        stage_wallpaper
+        info "For the teal system accent, open Settings > Wallpapers & style > Colors and choose a teal wallpaper/custom colour."
+      fi
+      info "Apply complete. No root access, packages, or system overlays were used."
+      ;;
+    status)
+      show_status
+      ;;
+    restore)
+      restore_snapshot
+      info "Original Android dark-mode and animation settings restored."
+      info "The generated image remains in Pictures. Re-select your previous wallpaper manually in Wallpapers & style."
+      ;;
+    *)
+      usage
+      die "Unknown command: $COMMAND."
+      ;;
+  esac
+}
+
+main "$@"
