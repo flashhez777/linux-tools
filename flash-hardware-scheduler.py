@@ -1519,7 +1519,7 @@ def timer_slack_target(comm: str, role: str) -> int | None:
     name = comm.strip().casefold()
     if not name or name in NOISE_PROTECTED_NAMES:
         return None
-    if name.startswith(("pipewire", "wireplumber", "pulseaudio", "kworker", "ksoftirqd", "irq/")):
+    if name.startswith(("flash-", "pipewire", "wireplumber", "pulseaudio", "kworker", "ksoftirqd", "irq/")):
         return None
     return NOISE_FOREGROUND_SLACK_NS if role == "foreground" else NOISE_BACKGROUND_SLACK_NS
 
@@ -1581,8 +1581,13 @@ def _read_timer_slack_path(path: Path) -> int:
     return value
 
 
-def _write_timer_slack_path(path: Path, value: int) -> None:
-    target = validate_timer_slack_ns(value)
+def _write_timer_slack_path(path: Path, value: int, allow_original: bool = False) -> None:
+    if allow_original:
+        target = int(value)
+        if target < 0 or target > (2**63 - 1):
+            raise ValueError("saved timer slack value is outside the kernel integer range")
+    else:
+        target = validate_timer_slack_ns(value)
     path.write_text(f"{target}\n", encoding="ascii")
     readback = _read_timer_slack_path(path)
     if readback != target:
@@ -1678,7 +1683,7 @@ def apply_process_timer_slack(
     state_path = Path(state_file)
     state = _load_noise_state(state_path)
     records = state.setdefault("threads", {})
-    applied = skipped = conflicts = 0
+    applied = skipped = conflicts = unchanged = 0
 
     for task in sorted(
         (item for item in task_root.iterdir() if item.is_dir() and item.name.isdigit()),
@@ -1718,12 +1723,14 @@ def apply_process_timer_slack(
             except (OSError, ValueError, RuntimeError):
                 skipped += 1
                 continue
+            applied += 1
+        else:
+            unchanged += 1
         records[key] = {
             "pid": pid, "tid": tid, "uid": uid, "comm": comm,
             "process_start": process_start, "thread_start": thread_start,
             "original": original, "applied": target, "role": role,
         }
-        applied += 1
 
     if applied or conflicts:
         state["version"] = 1
@@ -1732,7 +1739,7 @@ def apply_process_timer_slack(
     return {
         "pid": pid, "uid": uid, "comm": comm, "role": role,
         "target_timerslack_ns": target, "applied": applied,
-        "skipped": skipped, "conflicts": conflicts,
+        "unchanged": unchanged, "skipped": skipped, "conflicts": conflicts,
         "state_file": str(state_path),
     }
 
@@ -1784,7 +1791,7 @@ def restore_process_timer_slack(
             if current != int(record["applied"]):
                 conflicts += 1
                 continue
-            _write_timer_slack_path(timer_path, int(record["original"]))
+            _write_timer_slack_path(timer_path, int(record["original"]), allow_original=True)
             records.pop(key, None)
             restored += 1
         except (OSError, ValueError, RuntimeError, KeyError):
@@ -1838,6 +1845,8 @@ def apply_scheduler_noise_cycle(
     errors: list[str] = []
     desired_pids: set[int] = set()
     for pid in process_ids:
+        if pid == os.getpid():
+            continue
         comm = read_text(proc_root / str(pid) / "comm", "")
         role = "foreground" if pid == int(active_pid) else "background"
         target = timer_slack_target(comm, role)
@@ -1858,11 +1867,18 @@ def apply_scheduler_noise_cycle(
     # Restore FLASH-managed processes that became protected or exited.
     state = _load_noise_state(Path(state_file))
     records = state.get("threads", {})
-    stale_pids = {
-        int(record.get("pid", -1))
-        for record in records.values()
-        if isinstance(record, dict) and int(record.get("pid", -1)) not in desired_pids
-    }
+    if not isinstance(records, dict):
+        records = {}
+    stale_pids: set[int] = set()
+    for record in records.values():
+        if not isinstance(record, dict):
+            continue
+        try:
+            recorded_pid = int(record.get("pid", -1))
+        except (TypeError, ValueError):
+            continue
+        if recorded_pid not in desired_pids:
+            stale_pids.add(recorded_pid)
     restored = 0
     if stale_pids:
         result = restore_process_timer_slack(
