@@ -220,12 +220,33 @@ def read_i915_legacy_frequency(card_path: Path) -> dict[str, Any]:
     if rc6 is None:
         rc6 = read_int(card_path / "power" / "rc6_residency_ms")
     result["rc6_residency_ms"] = rc6
+    import stat
+
+    minimum_path = card_path / "gt_min_freq_mhz"
+    maximum_path = card_path / "gt_max_freq_mhz"
+    boost_path = card_path / "gt_boost_freq_mhz"
+    caps_present = (
+        result["minimum_cap_mhz"] is not None
+        and result["maximum_cap_mhz"] is not None
+        and result["maximum_cap_mhz"] > result["minimum_cap_mhz"]
+    )
+    current_present = result["minimum_mhz"] is not None and result["maximum_mhz"] is not None
+    writable_pair = all(
+        path.is_file() and bool(path.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+        for path in (minimum_path, maximum_path)
+    )
+    boost_writable = (
+        boost_path.is_file()
+        and bool(boost_path.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+        and result["boost_mhz"] is not None
+    )
     result.update({
         "id": "i915 GT",
         "path": str(card_path),
         "driver": "i915",
-        "throttle_reasons": "not exposed through this read-only interface",
-        "write_supported": False,
+        "throttle_reasons": "not exposed through this interface",
+        "boost_write_supported": boost_writable,
+        "write_supported": bool(caps_present and current_present and writable_pair),
     })
     return result
 
@@ -659,6 +680,185 @@ def apply_frequency_limits(freq_dir: Path, minimum: int, maximum: int) -> dict[s
             "The kernel did not accept the requested frequency limits; previous limits were restored."
         )
     return {"minimum_mhz": actual_min, "maximum_mhz": actual_max}
+
+
+
+
+def resolve_i915_card_path(
+    card: str, drm_root: Path = DRM_ROOT
+) -> Path:
+    """Resolve a DRM card only when it is bound to an Intel i915 device."""
+    if not re.fullmatch(r"card[0-9]+", str(card)):
+        raise ValueError("Invalid DRM card identifier.")
+    card_path = Path(drm_root) / str(card)
+    try:
+        device_path = (card_path / "device").resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("The selected DRM card is not connected to a PCI device.") from exc
+    if read_text(device_path / "vendor").lower() != INTEL_VENDOR:
+        raise ValueError("The selected DRM card is not an Intel GPU.")
+    if _device_driver(device_path) != "i915":
+        raise ValueError("The selected Intel GPU is not bound to the i915 driver.")
+    return card_path
+
+
+def _write_i915_frequency_pair(
+    minimum_path: Path, maximum_path: Path, minimum: int, maximum: int
+) -> tuple[int, int]:
+    old_minimum = read_int(minimum_path)
+    old_maximum = read_int(maximum_path)
+    if old_minimum is None or old_maximum is None:
+        raise ValueError("The i915 driver did not expose both previous frequency limits.")
+    if minimum > old_maximum:
+        operations = ((maximum_path, maximum), (minimum_path, minimum))
+    elif maximum < old_minimum:
+        operations = ((minimum_path, minimum), (maximum_path, maximum))
+    else:
+        operations = ((minimum_path, minimum), (maximum_path, maximum)
+)
+    try:
+        for path, value in operations:
+            _write_int(path, value)
+    except OSError:
+        try:
+            current_minimum = read_int(minimum_path)
+            current_maximum = read_int(maximum_path)
+            if current_minimum is not None and current_maximum is not None and old_minimum > current_maximum:
+                _write_int(maximum_path, old_maximum)
+                _write_int(minimum_path, old_minimum)
+            elif current_minimum is not None and current_maximum is not None and old_maximum < current_minimum:
+                _write_int(minimum_path, old_minimum)
+                _write_int(maximum_path, old_maximum)
+            else:
+                _write_int(minimum_path, old_minimum)
+                _write_int(maximum_path, old_maximum)
+        except OSError:
+            pass
+        raise
+    return old_minimum, old_maximum
+
+
+def apply_i915_frequency_limits(
+    card_path: Path,
+    minimum: int,
+    maximum: int,
+    *,
+    boost: int | None = None,
+) -> dict[str, int | None]:
+    """Apply validated i915 min/max/boost values using only documented sysfs attributes."""
+    import stat
+
+    card_path = Path(card_path)
+    if not re.fullmatch(r"card[0-9]+", card_path.name):
+        raise ValueError("i915 writes require a named DRM card directory.")
+    device_link = card_path / "device"
+    try:
+        device_path = device_link.resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("The selected i915 DRM card no longer maps to a PCI device.") from exc
+    if read_text(device_path / "vendor").lower() != INTEL_VENDOR:
+        raise ValueError("The selected DRM card is not an Intel GPU.")
+    if _device_driver(device_path) != "i915":
+        raise ValueError("Frequency writes are restricted to a device bound to i915.")
+
+    minimum_path = card_path / "gt_min_freq_mhz"
+    maximum_path = card_path / "gt_max_freq_mhz"
+    boost_path = card_path / "gt_boost_freq_mhz"
+    low = read_int(card_path / "gt_RPn_freq_mhz")
+    high = read_int(card_path / "gt_RP0_freq_mhz")
+    old_minimum = read_int(minimum_path)
+    old_maximum = read_int(maximum_path)
+    old_boost = read_int(boost_path)
+    if low is None or high is None or high <= low:
+        raise ValueError("The i915 driver did not expose a valid RPn/RP0 frequency range.")
+    if old_minimum is None or old_maximum is None:
+        raise ValueError("The i915 driver did not expose writable min/max frequency values.")
+    for path in (minimum_path, maximum_path):
+        try:
+            mode = path.stat().st_mode
+        except OSError as exc:
+            raise ValueError(f"The i915 frequency control {path.name} is unavailable.") from exc
+        if not mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH):
+            raise PermissionError(f"The i915 driver marks {path.name} as read-only.")
+    if isinstance(minimum, bool) or isinstance(maximum, bool):
+        raise ValueError("i915 frequency requests must be integer MHz values.")
+    if minimum < low or maximum > high or minimum >= maximum:
+        raise ValueError(
+            f"Choose min/max within the driver's {low}–{high} MHz RPn/RP0 range, with min below max."
+        )
+    if boost is not None:
+        if isinstance(boost, bool) or not isinstance(boost, int):
+            raise ValueError("The i915 boost request must be an integer MHz value.")
+        if old_boost is None or not boost_path.is_file():
+            raise ValueError("This i915 driver does not expose a boost-frequency control.")
+        try:
+            boost_mode = boost_path.stat().st_mode
+        except OSError as exc:
+            raise ValueError("The i915 boost-frequency control is unavailable.") from exc
+        if not boost_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH):
+            raise PermissionError("The i915 driver marks gt_boost_freq_mhz as read-only.")
+        if boost < minimum or boost > maximum:
+            raise ValueError("The i915 boost request must be within the selected min/max range.")
+
+    if minimum == old_minimum and maximum == old_maximum and (boost is None or boost == old_boost):
+        return {
+            "previous_minimum_mhz": old_minimum,
+            "previous_maximum_mhz": old_maximum,
+            "previous_boost_mhz": old_boost,
+            "minimum_mhz": old_minimum,
+            "maximum_mhz": old_maximum,
+            "boost_mhz": old_boost,
+        }
+
+    try:
+        _write_i915_frequency_pair(minimum_path, maximum_path, minimum, maximum)
+        if boost is not None:
+            _write_int(boost_path, boost)
+    except OSError as write_error:
+        try:
+            current_minimum = read_int(minimum_path)
+            current_maximum = read_int(maximum_path)
+            if current_minimum is not None and current_maximum is not None:
+                _write_i915_frequency_pair(
+                    minimum_path, maximum_path, old_minimum, old_maximum
+                )
+            if boost is not None and old_boost is not None:
+                _write_int(boost_path, old_boost)
+        except OSError as rollback_error:
+            raise OSError(
+                "The i915 frequency update failed and restoring the previous values also failed: "
+                f"{rollback_error}"
+            ) from write_error
+        raise
+
+    actual_minimum = read_int(minimum_path)
+    actual_maximum = read_int(maximum_path)
+    actual_boost = read_int(boost_path)
+    if (
+        actual_minimum != minimum
+        or actual_maximum != maximum
+        or (boost is not None and actual_boost != boost)
+    ):
+        try:
+            _write_i915_frequency_pair(
+                minimum_path, maximum_path, old_minimum, old_maximum
+            )
+            if boost is not None and old_boost is not None:
+                _write_int(boost_path, old_boost)
+        except OSError as rollback_error:
+            raise OSError(
+                "The i915 driver rejected the request and rollback failed: "
+                f"{rollback_error}"
+            )
+        raise OSError("The i915 driver did not retain the requested values; previous settings were restored.")
+    return {
+        "previous_minimum_mhz": old_minimum,
+        "previous_maximum_mhz": old_maximum,
+        "previous_boost_mhz": old_boost,
+        "minimum_mhz": actual_minimum,
+        "maximum_mhz": actual_maximum,
+        "boost_mhz": actual_boost,
+    }
 
 
 def resolve_xe_frequency_dir(
