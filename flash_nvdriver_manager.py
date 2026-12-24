@@ -511,8 +511,21 @@ def install_secondary_driver(
                 and "blacklist nvidia" in _read(modprobe_file)
             )
             if already_persistent:
-                print("[FLASH][INFO] nvdriver is already installed, boot-registered, and bound as a secondary device: " + ", ".join(bound))
-                return 0
+                installed_prime = (
+                    Path("/sys/module/nvidia_rs_modeset").is_dir()
+                    and Path("/sys/module/nvidia_rs_drm").is_dir()
+                    and "nvidia_rs_modeset" in _read(boot_file).splitlines()
+                    and "nvidia_rs_drm" in _read(boot_file).splitlines()
+                )
+                if installed_prime == prime_mode:
+                    print("[FLASH][INFO] nvdriver is already installed, boot-registered, and bound in the requested mode: " + display_mode)
+                    return 0
+                print(
+                    "[FLASH][ERROR] nvdriver is already installed in a different display mode. "
+                    "Run the documented upstream uninstall/recovery steps before switching between compute and PRIME.",
+                    file=sys.stderr,
+                )
+                return 2
             print("[FLASH][ERROR] nvidia_rs is already bound, but its persistent secondary-GPU policy is incomplete. Refusing to overwrite a live driver.", file=sys.stderr)
             return 2
     if existing or module_dir.exists():
@@ -648,6 +661,15 @@ def install_secondary_driver(
     )
     drm_inventory = nvidia_drm_inventory(pci_root, drm_root)
     nvidia_drm_cards = [item for item in drm_inventory if item["node"].startswith("card")]
+    kms_module_paths: dict[str, str | None] = {}
+    kms_paths_ok = True
+    if prime_mode:
+        for name in ("nvidia_rs_modeset", "nvidia_rs_drm"):
+            info = subprocess.run(["modinfo", "-n", name], capture_output=True, text=True, check=False, timeout=20)
+            path = info.stdout.strip() if info.returncode == 0 else None
+            kms_module_paths[name] = path
+            if not path or "/updates/nvdriver/" not in path:
+                kms_paths_ok = False
     boot_lines_ok = (
         ("nvidia_rs_modeset" in boot_lines and "nvidia_rs_drm" in boot_lines)
         if prime_mode else
@@ -665,7 +687,10 @@ def install_secondary_driver(
         helper_ok = helper_install.returncode == 0
     else:
         helper_ok = True
-    display_modules_ok = kms_modules_loaded and bool(nvidia_drm_cards) if prime_mode else not kms_modules_loaded
+    display_modules_ok = (
+        kms_modules_loaded and bool(nvidia_drm_cards) and kms_paths_ok
+        if prime_mode else not kms_modules_loaded
+    )
     verified = (
         initramfs.returncode == 0 and modules_loaded and bool(bound)
         and module_path.returncode == 0 and "/updates/nvdriver/" in module_path.stdout
@@ -682,6 +707,7 @@ def install_secondary_driver(
             "display_mode": display_mode,
             "nvidia_kms_modules_loaded": kms_modules_loaded,
             "nvidia_drm_cards": nvidia_drm_cards,
+            "nvidia_kms_module_paths": kms_module_paths,
             "nvidia_offload_helper_installed": helper_ok,
             "boot_policy_valid": policy_ok,
         })
@@ -918,7 +944,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "nvidia_device_count": len(devices),
                 "modules": {
                     name: (module_root / name).is_dir()
-                    for name in ("nvidia", "nvidia_rs", "nvidia_drm", "nvidia_rs_drm", "nvidia_rs_modeset")
+                    for name in ("nvidia", "nvidia_rs", "nvidia_drm", "nvidia_rs_modeset", "nvidia_rs_drm")
                 },
                 "nvidia_drm_inventory": nvidia_drm_inventory(args.pci_root),
                 "source": source,
