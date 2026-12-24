@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
-SCRIPT_MARKER = "FLASH_GRUB_PERFORMANCE_TUNER_V2"
+SCRIPT_MARKER = "FLASH_GRUB_PERFORMANCE_TUNER_V3"
 GRUB_FILE = Path("/etc/default/grub")
 BACKUP_DIR = Path("/var/backups/flash-grub-performance-tuner")
 DEFAULT_TIMEOUT = 2
@@ -100,7 +100,7 @@ def _read_backup_state(backup_dir: Path, config_path: Path) -> dict:
         state = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Cannot read FLASH backup state: {exc}") from exc
-    if state.get("marker") not in {"FLASH_GRUB_PERFORMANCE_TUNER_V1", SCRIPT_MARKER} or state.get("version") != 1:
+    if state.get("marker") not in {"FLASH_GRUB_PERFORMANCE_TUNER_V1", "FLASH_GRUB_PERFORMANCE_TUNER_V2", SCRIPT_MARKER} or state.get("version") != 1:
         raise RuntimeError("FLASH backup identity/version check failed; no files were changed.")
     if state.get("config_path") != str(config_path):
         raise RuntimeError("FLASH backup belongs to a different GRUB config path; refusing to restore it.")
@@ -324,11 +324,260 @@ def _kernel_arg_key(argument: str) -> str:
     return argument.split("=", 1)[0]
 
 
+def _skip_balanced_shell_construct(text: str, start: int, opening: str, closing: str) -> int:
+    """Return the index after a balanced shell expansion; never evaluate its contents."""
+    depth = 1
+    quote = ""
+    escaped = False
+    index = start + 1
+    while index < len(text):
+        char = text[index]
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in {"'", '"'}:
+            quote = char
+        elif char == opening:
+            depth += 1
+        elif char == closing:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    raise ValueError("Unterminated shell expansion in GRUB_CMDLINE_LINUX_DEFAULT.")
+
+
+def _skip_backtick_expansion(text: str, start: int) -> int:
+    index = start + 1
+    tick = chr(96)
+    index = start + 1
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == tick:
+            return index + 1
+        index += 1
+    raise ValueError("Unterminated backtick expansion in GRUB_CMDLINE_LINUX_DEFAULT.")
+
+
+def _strip_shell_expansions(text: str) -> str:
+    """Remove dynamic shell expressions from a quoted value for static conflict checks."""
+    output: list[str] = []
+    index = 0
+    tick = chr(96)
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            output.append(text[index:index + 2])
+            index += 2
+            continue
+        if char == tick:
+            index = _skip_backtick_expansion(text, index)
+            output.append(" ")
+            continue
+        if char == "$" and index + 1 < len(text):
+            next_char = text[index + 1]
+            if next_char == "{":
+                index = _skip_balanced_shell_construct(text, index + 1, "{", "}")
+                output.append(" ")
+                continue
+            if next_char == "(":
+                index = _skip_balanced_shell_construct(text, index + 1, "(", ")")
+                output.append(" ")
+                continue
+            if re.match(r"[A-Za-z_]", next_char):
+                index += 2
+                while index < len(text) and re.match(r"[A-Za-z0-9_]", text[index]):
+                    index += 1
+                output.append(" ")
+                continue
+        output.append(char)
+        index += 1
+    return "".join(output)
+
+
+def _outer_quoted_value(value: str) -> tuple[str, str, str, str] | None:
+    """Return leading whitespace, quote, body and trailing comment for one quoted value."""
+    leading_length = len(value) - len(value.lstrip())
+    leading = value[:leading_length]
+    trimmed = value[leading_length:]
+    if not trimmed or trimmed[0] not in {"'", '"'}:
+        return None
+    quote = trimmed[0]
+    index = 1
+    tick = chr(96)
+    if quote == "'":
+        closing = trimmed.find("'", index)
+        if closing < 0:
+            raise ValueError("Unterminated single-quoted GRUB command-line value.")
+    else:
+        closing = -1
+        while index < len(trimmed):
+            char = trimmed[index]
+            if char == "\\":
+                index += 2
+                continue
+            if char == "$" and index + 1 < len(trimmed):
+                if trimmed[index + 1] == "{":
+                    index = _skip_balanced_shell_construct(trimmed, index + 1, "{", "}")
+                    continue
+                if trimmed[index + 1] == "(":
+                    index = _skip_balanced_shell_construct(trimmed, index + 1, "(", ")")
+                    continue
+            if char == tick:
+                index = _skip_backtick_expansion(trimmed, index)
+                continue
+            if char == '"':
+                closing = index
+                break
+            index += 1
+        if closing < 0:
+            raise ValueError("Unterminated double-quoted GRUB command-line value.")
+    suffix = trimmed[closing + 1:]
+    if suffix.strip() and not suffix.lstrip().startswith("#"):
+        raise ValueError(
+            "GRUB_CMDLINE_LINUX_DEFAULT has shell syntax after its quoted value; refusing to rewrite it."
+        )
+    return leading, quote, trimmed[1:closing], suffix
+
+
+def _skip_balanced_shell_construct(text: str, start: int, opening: str, closing: str) -> int:
+    """Return the index after a balanced shell expansion; never evaluate its contents."""
+    depth = 1
+    quote = ""
+    escaped = False
+    index = start + 1
+    while index < len(text):
+        char = text[index]
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in {"'", '"'}:
+            quote = char
+        elif char == opening:
+            depth += 1
+        elif char == closing:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    raise ValueError("Unterminated shell expansion in GRUB_CMDLINE_LINUX_DEFAULT.")
+
+
+def _skip_backtick_expansion(text: str, start: int) -> int:
+    tick = chr(96)
+    index = start + 1
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == tick:
+            return index + 1
+        index += 1
+    raise ValueError("Unterminated backtick expansion in GRUB_CMDLINE_LINUX_DEFAULT.")
+
+
+def _strip_shell_expansions(text: str) -> str:
+    """Remove dynamic shell expressions from a quoted value for static conflict checks."""
+    output: list[str] = []
+    index = 0
+    tick = chr(96)
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            output.append(text[index:index + 2])
+            index += 2
+            continue
+        if char == tick:
+            index = _skip_backtick_expansion(text, index)
+            output.append(" ")
+            continue
+        if char == "$" and index + 1 < len(text):
+            next_char = text[index + 1]
+            if next_char == "{":
+                index = _skip_balanced_shell_construct(text, index + 1, "{", "}")
+                output.append(" ")
+                continue
+            if next_char == "(":
+                index = _skip_balanced_shell_construct(text, index + 1, "(", ")")
+                output.append(" ")
+                continue
+            if re.match(r"[A-Za-z_]", next_char):
+                index += 2
+                while index < len(text) and re.match(r"[A-Za-z0-9_]", text[index]):
+                    index += 1
+                output.append(" ")
+                continue
+        output.append(char)
+        index += 1
+    return "".join(output)
+
+
+def _outer_quoted_value(value: str) -> tuple[str, str, str, str] | None:
+    """Return leading whitespace, quote, body and trailing comment for one quoted value."""
+    leading_length = len(value) - len(value.lstrip())
+    leading = value[:leading_length]
+    trimmed = value[leading_length:]
+    if not trimmed or trimmed[0] not in {"'", '"'}:
+        return None
+    quote = trimmed[0]
+    index = 1
+    tick = chr(96)
+    if quote == "'":
+        closing = trimmed.find("'", index)
+        if closing < 0:
+            raise ValueError("Unterminated single-quoted GRUB command-line value.")
+    else:
+        closing = -1
+        while index < len(trimmed):
+            char = trimmed[index]
+            if char == "\\":
+                index += 2
+                continue
+            if char == "$" and index + 1 < len(trimmed):
+                if trimmed[index + 1] == "{":
+                    index = _skip_balanced_shell_construct(trimmed, index + 1, "{", "}")
+                    continue
+                if trimmed[index + 1] == "(":
+                    index = _skip_balanced_shell_construct(trimmed, index + 1, "(", ")")
+                    continue
+            if char == tick:
+                index = _skip_backtick_expansion(trimmed, index)
+                continue
+            if char == '"':
+                closing = index
+                break
+            index += 1
+        if closing < 0:
+            raise ValueError("Unterminated double-quoted GRUB command-line value.")
+    suffix = trimmed[closing + 1:]
+    if suffix.strip() and not suffix.lstrip().startswith("#"):
+        raise ValueError(
+            "GRUB_CMDLINE_LINUX_DEFAULT has shell syntax after its quoted value; refusing to rewrite it."
+        )
+    return leading, quote, trimmed[1:closing], suffix
+
+
 def _parse_grub_cmdline_value(value: str) -> list[str]:
-    """Parse a simple shell-quoted GRUB cmdline without evaluating shell expressions."""
+    """Read static kernel arguments without evaluating a quoted shell expression."""
+    quoted = _outer_quoted_value(value)
+    if quoted:
+        _, quote, body, _ = quoted
+        static_body = body if quote == "'" else _strip_shell_expansions(body)
+        return static_body.split()
     if "$" in value or chr(96) in value:
         raise ValueError(
-            "GRUB_CMDLINE_LINUX_DEFAULT contains shell expansion; refusing to rewrite it automatically."
+            "Unquoted shell expansion in GRUB_CMDLINE_LINUX_DEFAULT is unsupported; "
+            "quote the complete value with double quotes so FLASH can preserve it safely."
         )
     try:
         words = shlex.split(value, comments=True, posix=True)
@@ -340,14 +589,13 @@ def _parse_grub_cmdline_value(value: str) -> list[str]:
         )
     return words[0].split() if words else []
 
-
 def _cmdline_args_from_grub(source: str) -> list[str]:
     value = parse_grub_value(source, "GRUB_CMDLINE_LINUX_DEFAULT")
     return _parse_grub_cmdline_value(value) if value is not None else []
 
 
 def append_kernel_arguments(source: str, arguments: list[str]) -> str:
-    """Append validated args to GRUB_CMDLINE_LINUX_DEFAULT, preserving all other settings."""
+    """Append validated args while preserving quoted variable/command expansions verbatim."""
     if not arguments:
         return source
     for argument in arguments:
@@ -363,8 +611,11 @@ def append_kernel_arguments(source: str, arguments: list[str]) -> str:
     if matches:
         index, match, original_line = matches[-1]
         assert match is not None
-        existing = _parse_grub_cmdline_value(match.group("value"))
+        raw_value = match.group("value")
+        quoted = _outer_quoted_value(raw_value)
+        existing = _parse_grub_cmdline_value(raw_value)
         combined = list(existing)
+        additions: list[str] = []
         for argument in arguments:
             key = _kernel_arg_key(argument)
             same_key = [item for item in combined if _kernel_arg_key(item) == key]
@@ -376,12 +627,19 @@ def append_kernel_arguments(source: str, arguments: list[str]) -> str:
                     "Review the existing kernel argument or roll back the FLASH profile first."
                 )
             combined.append(argument)
-        if combined == existing:
+            additions.append(argument)
+        if not additions:
             return source
+
         ending = original_line[len(original_line.rstrip("\r\n")):]
+        if quoted:
+            leading, quote, body, suffix = quoted
+            separator = "" if not body or body[-1].isspace() else " "
+            updated_value = f"{leading}{quote}{body}{separator}{' '.join(additions)}{quote}{suffix}"
+        else:
+            updated_value = shlex.quote(" ".join(combined))
         lines[index] = (
-            f"{match.group('prefix')}GRUB_CMDLINE_LINUX_DEFAULT="
-            f"{shlex.quote(' '.join(combined))}{ending}"
+            f"{match.group('prefix')}GRUB_CMDLINE_LINUX_DEFAULT={updated_value}{ending}"
         )
         return "".join(lines)
 
@@ -390,7 +648,6 @@ def append_kernel_arguments(source: str, arguments: list[str]) -> str:
         result += "\n"
     result += f"GRUB_CMDLINE_LINUX_DEFAULT={shlex.quote(' '.join(arguments))}\n"
     return result
-
 
 def _read_kernel_config(config_path: Path | None = None) -> tuple[str, str]:
     candidates: list[Path] = []

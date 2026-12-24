@@ -122,10 +122,38 @@ class FlashGrubKernelProfilesTests(unittest.TestCase):
         self.assertIn("preempt=full", once)
         self.assertIn('GRUB_CMDLINE_LINUX="iommu=pt"', once)
 
-    def test_grub_cmdline_update_refuses_shell_expansion_instead_of_overwriting_it(self):
-        source = 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT quiet"\n'
-        with self.assertRaises(ValueError):
+    def test_grub_cmdline_update_preserves_double_quoted_shell_expansion(self):
+        source = (
+            'GRUB_CMDLINE_LINUX_DEFAULT="$EXTRA_KERNEL_ARGS quiet" # managed by host\n'
+            'GRUB_CMDLINE_LINUX="iommu=pt"\n'
+        )
+        once = MODULE.update_grub_defaults_text(source, 2, ["preempt=full"])
+        twice = MODULE.update_grub_defaults_text(once, 2, ["preempt=full"])
+        self.assertEqual(once, twice)
+        self.assertIn('"$EXTRA_KERNEL_ARGS quiet preempt=full" # managed by host', once)
+        self.assertIn('GRUB_CMDLINE_LINUX="iommu=pt"', once)
+
+    def test_cmdline_reader_extracts_only_visible_arguments_around_expansion(self):
+        source = 'GRUB_CMDLINE_LINUX_DEFAULT="$EXTRA_KERNEL_ARGS quiet preempt=none"\n'
+        self.assertEqual(
+            MODULE._cmdline_args_from_grub(source),
+            ["quiet", "preempt=none"],
+        )
+
+    def test_grub_cmdline_update_handles_command_substitution_without_executing_it(self):
+        source = 'GRUB_CMDLINE_LINUX_DEFAULT="$(printf quiet) splash"\n'
+        result = MODULE.update_grub_defaults_text(source, 2, ["preempt=full"])
+        self.assertIn('$(printf quiet) splash preempt=full', result)
+
+    def test_grub_cmdline_update_detects_conflicts_in_visible_text_around_expansion(self):
+        source = 'GRUB_CMDLINE_LINUX_DEFAULT="$EXTRA_KERNEL_ARGS quiet preempt=none"\n'
+        with self.assertRaisesRegex(ValueError, "preempt=none"):
             MODULE.update_grub_defaults_text(source, 2, ["preempt=full"])
+
+    def test_grub_cmdline_single_quoted_dollar_is_literal_not_shell_expansion(self):
+        source = "GRUB_CMDLINE_LINUX_DEFAULT='$EXTRA_KERNEL_ARGS quiet'\n"
+        result = MODULE.update_grub_defaults_text(source, 2, ["preempt=full"])
+        self.assertIn("'$EXTRA_KERNEL_ARGS quiet preempt=full'", result)
 
     def test_grub_cmdline_conflicting_preemption_value_is_not_silently_overridden(self):
         source = 'GRUB_CMDLINE_LINUX_DEFAULT="quiet preempt=none"\n'
