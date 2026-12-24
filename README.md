@@ -50,6 +50,8 @@ The repository is actively evolving. This README describes functionality that is
 
 | Tool | Purpose | Status |
 |---|---|---|
+| <code>flash-kali-privacy-tuner</code> / <code>install-flash-kali-privacy-tuner.sh</code> | Whole-system Kali/Debian privacy hardening: Debian popularity-report opt-out, Firefox ESR telemetry/anti-tracking policies, reporter audit, opt-in stronger fingerprint resistance/uBlock/Wi-Fi MAC randomization, conflict-safe rollback | Available |
+| <code>assets/flash-kali-privacy-tuner.tar.xz</code> / <code>docs/FLASH-KALI-PRIVACY-TUNER.md</code> | Engine/test bundle, installation and recovery guide, scope limitations and upstream references | Available |
 | <code>flash-windows-gaming-kali.py anticheat</code> | Read-only per-game anti-cheat signature preflight with Proton/native-Windows recommendations; no bypass or driver tampering | Available |
 | <code>flash-windows-gaming-kali-ui.py</code> | Tkinter gaming control center with asynchronous startup, runtime/graphics compatibility audit, CPU/RAM/GPU telemetry, engine profiles, controllers, DirectX and updates | Available |
 | DirectX Agility SDK | Retail-version detection, app-local redist inspection and optional NuGet developer-reference download; no fake Wine runtime injection | Available |

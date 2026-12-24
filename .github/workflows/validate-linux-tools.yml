@@ -15,8 +15,10 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Unpack FLASH Memory Guardian sources
-        run: tar -xJf assets/flash-memory-guardian.tar.xz -C .
+      - name: Unpack FLASH Memory Guardian and privacy-tuner sources
+        run: |
+          tar -xJf assets/flash-memory-guardian.tar.xz -C .
+          tar -xJf assets/flash-kali-privacy-tuner.tar.xz -C .
       - name: Install Intel display helper build dependencies
         run: |
           sudo apt-get update
@@ -63,6 +65,7 @@ jobs:
           bash -n install-flash-hardware-scheduler.sh
           bash -n uninstall-flash-hardware-scheduler.sh
           bash -n install-flash-kali-system-tuner.sh
+          bash -n install-flash-kali-privacy-tuner.sh
           bash -n install-flash-vain-viewer.sh
           bash -n flash-performance-suite-install.sh
           bash -n install-flash-grub-performance-tuner.sh
@@ -70,7 +73,7 @@ jobs:
           bash -n flash-qos-scheduler-uninstall.sh
           python3 -m py_compile flash-kali-desktop-tuner.py flash-performance-tuner.py flash-grub-performance-tuner.py flash-hardware-scheduler.py flash-cachyos-scheduler.py flash-startup-manager.py flash-linux-runtime.py
           python3 -m py_compile flash-qos-scheduler.py
-          python3 -m py_compile flash-kali-system-tuner.py
+          python3 -m py_compile flash-kali-system-tuner.py flash_kali_privacy_tuner.py
           systemd-analyze verify systemd/flash-performance-tuner.service systemd/flash-cachyos-scheduler.service
           sudo install -m 0755 /dev/null /usr/local/bin/flash-wininit
           sudo install -m 0755 /dev/null /usr/local/bin/flash-csrss
@@ -160,6 +163,11 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p test_flash_memory_adaptive.py -v
           python3 -m unittest discover -s tests -p test_flash_memory_guardian_install.py -v
+      - name: Run FLASH Kali Privacy Tuner tests
+        run: |
+          python3 -m unittest discover -s tests -p test_flash_kali_privacy_tuner.py -v
+          python3 -m unittest discover -s tests -p test_flash_kali_privacy_tuner_install.py -v
+
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
 
