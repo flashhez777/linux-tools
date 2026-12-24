@@ -33,9 +33,9 @@ class Windows10DesktopShellTests(unittest.TestCase):
         for value in (
             "apply_xfce_windows10_taskbar",
             "xfconf_array_set",
-            '"/panels/panel-1/position" "p=6;x=0;y=0"',
-            '"/panels/panel-1/size" 44 int',
-            '"/plugins/plugin-1" "$menu_plugin"',
+            "xfconf_set xfce4-panel /panels/panel-1/position 'p=6;x=0;y=0'",
+            "xfconf_set xfce4-panel /panels/panel-1/size 44 uint",
+            'xfconf_set xfce4-panel /plugins/plugin-1 "$menu_plugin"',
             '"applicationsmenu"',
             '"whiskermenu"',
             '"/plugins/plugin-5" "tasklist"',
