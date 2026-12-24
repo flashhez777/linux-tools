@@ -11,6 +11,10 @@ AUDIO_APP_DIR="/usr/local/lib/flash-audio-latency-tuner"
 AUDIO_BIN="/usr/local/bin/flash-audio-latency-tuner"
 AUDIO_SERVICE_DIR="/etc/systemd/user"
 AUDIO_SERVICE="$AUDIO_SERVICE_DIR/flash-audio-latency-tuner.service"
+PROCESS_BIN="/usr/local/bin/flash-process-director"
+PROCESS_SERVICE="flash-process-director.service"
+PROCESS_SERVICE_DIR="/etc/systemd/user"
+PROCESS_SERVICE_FILE="$PROCESS_SERVICE_DIR/$PROCESS_SERVICE"
 TMP="$(mktemp -d)"
 trap 'rm -rf -- "$TMP"' EXIT
 
@@ -51,6 +55,25 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     rm -f -- "$AUDIO_SERVICE" "$AUDIO_BIN"
     rm -rf -- "$AUDIO_APP_DIR"
   fi
+  if [[ -f "$PROCESS_SERVICE_FILE" ]] && grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$PROCESS_SERVICE_FILE"; then
+    systemctl --global disable "$PROCESS_SERVICE" >/dev/null 2>&1 || true
+    if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
+      PROCESS_UID="$(id -u "$SUDO_USER")"
+      PROCESS_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+      if [[ -S "/run/user/$PROCESS_UID/bus" ]]; then
+        runuser -u "$SUDO_USER" -- env \
+          HOME="$PROCESS_HOME" \
+          XDG_RUNTIME_DIR="/run/user/$PROCESS_UID" \
+          DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
+          systemctl --user disable --now "$PROCESS_SERVICE" >/dev/null 2>&1 || true
+      fi
+      if [[ -x "$APP_DIR/flash-process-director.py" ]]; then
+        runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
+          python3 "$APP_DIR/flash-process-director.py" restore >/dev/null 2>&1 || true
+      fi
+    fi
+    rm -f -- "$PROCESS_SERVICE_FILE" "$PROCESS_BIN"
+  fi
   systemctl disable --now flash-performance-tuner.service >/dev/null 2>&1 || true
   if [[ -x "$APP_DIR/flash-performance-tuner.py" ]]; then
     python3 "$APP_DIR/flash-performance-tuner.py" restore || true
@@ -70,19 +93,30 @@ else
   fail "Install curl or wget, then rerun this installer."
 fi
 
+if [[ -f "$PROCESS_SERVICE_FILE" ]] &&
+   ! grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$PROCESS_SERVICE_FILE"; then
+  warn "A custom process director user unit exists; it will be preserved and not enabled by FLASH."
+fi
+
 info "Downloading and validating the performance engine..."
 "${FETCH[@]}" "$REPO/flash-performance-tuner.py" > "$TMP/flash-performance-tuner.py"
 "${FETCH[@]}" "$REPO/systemd/flash-performance-tuner.service" > "$TMP/flash-performance-tuner.service"
 "${FETCH[@]}" "$REPO/flash-audio-latency-tuner.py" > "$TMP/flash-audio-latency-tuner.py"
 "${FETCH[@]}" "$REPO/systemd/user/flash-audio-latency-tuner.service" > "$TMP/flash-audio-latency-tuner.service"
+"${FETCH[@]}" "$REPO/flash-process-director.py" > "$TMP/flash-process-director.py"
+"${FETCH[@]}" "$REPO/systemd/user/flash-process-director.service" > "$TMP/flash-process-director.service"
 [[ -s "$TMP/flash-performance-tuner.py" ]] || fail "Performance engine download is empty."
 [[ -s "$TMP/flash-performance-tuner.service" ]] || fail "systemd unit download is empty."
 [[ -s "$TMP/flash-audio-latency-tuner.py" ]] || fail "Audio latency engine download is empty."
 [[ -s "$TMP/flash-audio-latency-tuner.service" ]] || fail "Audio latency user service download is empty."
-python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-audio-latency-tuner.py" || fail "Python syntax validation failed."
+[[ -s "$TMP/flash-process-director.py" ]] || fail "Process director engine download is empty."
+[[ -s "$TMP/flash-process-director.service" ]] || fail "Process director user service download is empty."
+python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-audio-latency-tuner.py" "$TMP/flash-process-director.py" || fail "Python syntax validation failed."
 grep -q "FLASH Adaptive CPU and Memory Performance Tuner" "$TMP/flash-performance-tuner.service" || fail "systemd unit identity check failed."
 grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_V1' "$TMP/flash-audio-latency-tuner.py" || fail "Audio engine identity check failed."
 grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$TMP/flash-audio-latency-tuner.service" || fail "Audio user service identity check failed."
+grep -Fq '# FLASH_PROCESS_DIRECTOR_V1' "$TMP/flash-process-director.py" || fail "Process director identity check failed."
+grep -Fq '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$TMP/flash-process-director.service" || fail "Process director user service identity check failed."
 
 info "Installing FLASH performance engine..."
 install -d -m 0755 "$APP_DIR"
@@ -98,6 +132,15 @@ if [[ ! -e "$AUDIO_SERVICE" ]] || grep -Fqx '# FLASH_AUDIO_LATENCY_TUNER_SERVICE
   systemctl --global enable flash-audio-latency-tuner.service
 else
   warn "Custom audio latency unit preserved; FLASH audio service was not installed."
+fi
+if [[ ! -e "$PROCESS_SERVICE_FILE" ]] || grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$PROCESS_SERVICE_FILE"; then
+  install -d -m 0755 "$PROCESS_SERVICE_DIR"
+  install -m 0755 "$TMP/flash-process-director.py" "$APP_DIR/flash-process-director.py"
+  install -m 0644 "$TMP/flash-process-director.service" "$PROCESS_SERVICE_FILE"
+  ln -sfn "$APP_DIR/flash-process-director.py" "$PROCESS_BIN"
+  systemctl --global enable "$PROCESS_SERVICE"
+else
+  warn "Custom process director unit preserved; FLASH process service was not installed."
 fi
 
 cat > /etc/default/flash-performance-tuner <<'EOF'
@@ -138,6 +181,13 @@ if (( was_active )); then
   systemctl restart flash-performance-tuner.service
 fi
 if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
+  PROCESS_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+  runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
+    python3 "$APP_DIR/flash-process-director.py" init ||
+    warn "Could not initialize process-rules.json; create it with: flash-process-director init"
+fi
+
+if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
   AUDIO_UID="$(id -u "$SUDO_USER")"
   if [[ -S "/run/user/$AUDIO_UID/bus" ]]; then
     if runuser -u "$SUDO_USER" -- env \
@@ -145,6 +195,14 @@ if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$AUDIO_UID/bus" \
       systemctl --user enable --now flash-audio-latency-tuner.service; then
       info "Audio latency user service enabled in the active desktop session."
+      systemctl --user daemon-reload
+      if [[ -x "$PROCESS_BIN" ]] && [[ -f "$PROCESS_SERVICE_FILE" ]] && grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$PROCESS_SERVICE_FILE"; then
+        runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
+          XDG_RUNTIME_DIR="/run/user/$AUDIO_UID" \
+          DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$AUDIO_UID/bus" \
+          systemctl --user enable --now "$PROCESS_SERVICE" ||
+          warn "Process Director is globally enabled; inspect the user's systemd manager if it did not start."
+      fi
     else
       warn "Audio latency service is globally enabled; inspect the user's systemd manager if it did not start."
     fi
@@ -169,6 +227,9 @@ printf 'IRQ plan: sudo flash-performance-tuner irq-plan\n'
 printf 'Apply IRQ profile: sudo flash-performance-tuner irq-apply --profile latency\n'
 printf 'Audio status: flash-audio-latency-tuner status\n'
 printf 'Audio logs: journalctl --user -u flash-audio-latency-tuner -f\n'
+printf 'Process rules: flash-process-director status\n'
+printf 'Edit rules: ~/.config/flash-performance-tuner/process-rules.json\n'
+printf 'Process logs: journalctl --user -u flash-process-director -f\n'
 printf 'Logs:     sudo journalctl -u flash-performance-tuner -f\n'
 printf 'Stop:     sudo systemctl disable --now flash-performance-tuner\n'
 printf 'Uninstall: curl -fsSL %s/flash-performance-tuner-install.sh -o /tmp/flash-performance-tuner-install.sh && sudo bash /tmp/flash-performance-tuner-install.sh --uninstall\n' "$REPO"
