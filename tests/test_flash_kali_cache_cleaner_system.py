@@ -178,11 +178,11 @@ class SystemCacheCleanerTests(unittest.TestCase):
             receiver.bind(path)
             receiver.settimeout(1.0)
             try:
-                self.assertTrue(system.systemd_notify("READY=1\\nSTATUS=healthy", notify_socket=path))
+                self.assertTrue(system.systemd_notify("READY=1\nSTATUS=healthy", notify_socket=path))
                 message = receiver.recv(1024).decode("utf-8")
             finally:
                 receiver.close()
-        self.assertEqual(message, "READY=1\\nSTATUS=healthy")
+        self.assertEqual(message, "READY=1\nSTATUS=healthy")
 
     def test_watchdog_heartbeat_interval_is_bounded_by_watchdog_timeout(self):
         self.assertEqual(system.watchdog_interval_seconds(45_000_000), 10.0)
