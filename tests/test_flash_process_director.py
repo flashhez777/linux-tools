@@ -243,6 +243,20 @@ class ProcessDirectorLifecycleTests(unittest.TestCase):
             self.assertEqual(saved["rules_signature"], MODULE.config_signature(rules))
             self.assertEqual(saved["threads"], [])
 
+    def test_empty_rules_discard_stale_snapshot_after_rollback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_file = Path(temporary) / "state.json"
+            state_file.write_text(json.dumps({
+                "version": MODULE.VERSION,
+                "rules_signature": "old-generation",
+                "threads": [],
+            }), encoding="utf-8")
+            with patch.object(MODULE, "STATE_FILE", state_file), \
+                 patch.object(MODULE, "load_rules", return_value=[]):
+                result = MODULE.apply_rules_cycle()
+            self.assertFalse(state_file.exists())
+            self.assertEqual(result["applied"], 0)
+
     def test_restore_does_not_overwrite_user_changes_after_director_applies(self):
         with tempfile.TemporaryDirectory() as temporary:
             proc_root = Path(temporary) / "proc"
