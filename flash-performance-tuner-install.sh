@@ -7,6 +7,10 @@ APP_DIR="/usr/local/lib/flash-performance-tuner"
 BIN="/usr/local/bin/flash-performance-tuner"
 SERVICE="/etc/systemd/system/flash-performance-tuner.service"
 PROFILE="/etc/profile.d/flash-performance-tuner.sh"
+AUDIO_APP_DIR="/usr/local/lib/flash-audio-latency-tuner"
+AUDIO_BIN="/usr/local/bin/flash-audio-latency-tuner"
+AUDIO_SERVICE_DIR="/etc/systemd/user"
+AUDIO_SERVICE="$AUDIO_SERVICE_DIR/flash-audio-latency-tuner.service"
 TMP="$(mktemp -d)"
 trap 'rm -rf -- "$TMP"' EXIT
 
@@ -33,6 +37,20 @@ fi
 
 if [[ "${1:-}" == "--uninstall" ]]; then
   info "Stopping and restoring FLASH performance settings..."
+  if [[ -f "$AUDIO_SERVICE" ]] && grep -Fqx '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$AUDIO_SERVICE"; then
+    systemctl --global disable flash-audio-latency-tuner.service >/dev/null 2>&1 || true
+    if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
+      AUDIO_UID="$(id -u "$SUDO_USER")"
+      if [[ -S "/run/user/$AUDIO_UID/bus" ]]; then
+        runuser -u "$SUDO_USER" -- env \
+          XDG_RUNTIME_DIR="/run/user/$AUDIO_UID" \
+          DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$AUDIO_UID/bus" \
+          systemctl --user disable --now flash-audio-latency-tuner.service >/dev/null 2>&1 || true
+      fi
+    fi
+    rm -f -- "$AUDIO_SERVICE" "$AUDIO_BIN"
+    rm -rf -- "$AUDIO_APP_DIR"
+  fi
   systemctl disable --now flash-performance-tuner.service >/dev/null 2>&1 || true
   if [[ -x "$APP_DIR/flash-performance-tuner.py" ]]; then
     python3 "$APP_DIR/flash-performance-tuner.py" restore || true
@@ -55,16 +73,32 @@ fi
 info "Downloading and validating the performance engine..."
 "${FETCH[@]}" "$REPO/flash-performance-tuner.py" > "$TMP/flash-performance-tuner.py"
 "${FETCH[@]}" "$REPO/systemd/flash-performance-tuner.service" > "$TMP/flash-performance-tuner.service"
+"${FETCH[@]}" "$REPO/flash-audio-latency-tuner.py" > "$TMP/flash-audio-latency-tuner.py"
+"${FETCH[@]}" "$REPO/systemd/user/flash-audio-latency-tuner.service" > "$TMP/flash-audio-latency-tuner.service"
 [[ -s "$TMP/flash-performance-tuner.py" ]] || fail "Performance engine download is empty."
 [[ -s "$TMP/flash-performance-tuner.service" ]] || fail "systemd unit download is empty."
-python3 -m py_compile "$TMP/flash-performance-tuner.py" || fail "Python syntax validation failed."
+[[ -s "$TMP/flash-audio-latency-tuner.py" ]] || fail "Audio latency engine download is empty."
+[[ -s "$TMP/flash-audio-latency-tuner.service" ]] || fail "Audio latency user service download is empty."
+python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-audio-latency-tuner.py" || fail "Python syntax validation failed."
 grep -q "FLASH Adaptive CPU and Memory Performance Tuner" "$TMP/flash-performance-tuner.service" || fail "systemd unit identity check failed."
+grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_V1' "$TMP/flash-audio-latency-tuner.py" || fail "Audio engine identity check failed."
+grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$TMP/flash-audio-latency-tuner.service" || fail "Audio user service identity check failed."
 
 info "Installing FLASH performance engine..."
 install -d -m 0755 "$APP_DIR"
 install -m 0755 "$TMP/flash-performance-tuner.py" "$APP_DIR/flash-performance-tuner.py"
 install -m 0644 "$TMP/flash-performance-tuner.service" "$SERVICE"
 ln -sfn "$APP_DIR/flash-performance-tuner.py" "$BIN"
+
+if [[ ! -e "$AUDIO_SERVICE" ]] || grep -Fqx '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$AUDIO_SERVICE"; then
+  install -d -m 0755 "$AUDIO_APP_DIR" "$AUDIO_SERVICE_DIR"
+  install -m 0755 "$TMP/flash-audio-latency-tuner.py" "$AUDIO_APP_DIR/flash-audio-latency-tuner.py"
+  install -m 0644 "$TMP/flash-audio-latency-tuner.service" "$AUDIO_SERVICE"
+  ln -sfn "$AUDIO_APP_DIR/flash-audio-latency-tuner.py" "$AUDIO_BIN"
+  systemctl --global enable flash-audio-latency-tuner.service
+else
+  warn "Custom audio latency unit preserved; FLASH audio service was not installed."
+fi
 
 cat > /etc/default/flash-performance-tuner <<'EOF'
 # FLASH tuner polling interval (seconds; accepted range 5..300).
@@ -80,6 +114,18 @@ fi
 EOF
 chmod 0644 "$PROFILE"
 
+# Install the CLI utilities only when PipeWire itself is already installed.
+# Installing pipewire-bin does not switch the user's active audio server.
+if ! command -v pw-metadata >/dev/null 2>&1 || ! command -v pw-top >/dev/null 2>&1; then
+  if dpkg-query -W -f='${db:Status-Status}' pipewire 2>/dev/null | grep -qx installed; then
+    if command -v apt-get >/dev/null 2>&1; then
+      info "Installing pipewire-bin CLI utilities required for live latency telemetry..."
+      DEBIAN_FRONTEND=noninteractive apt-get -o "DPkg::Lock::Timeout=600" install -y --no-install-recommends pipewire-bin ||
+        warn "Could not install pipewire-bin; audio tuning will remain inactive until the utilities are available."
+    fi
+  fi
+fi
+
 info "Enabling and starting the system service..."
 was_active=0
 if systemctl is-active --quiet flash-performance-tuner.service; then
@@ -91,6 +137,22 @@ if (( was_active )); then
   info "Restarting the existing service to load the updated tuner..."
   systemctl restart flash-performance-tuner.service
 fi
+if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
+  AUDIO_UID="$(id -u "$SUDO_USER")"
+  if [[ -S "/run/user/$AUDIO_UID/bus" ]]; then
+    if runuser -u "$SUDO_USER" -- env \
+      XDG_RUNTIME_DIR="/run/user/$AUDIO_UID" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$AUDIO_UID/bus" \
+      systemctl --user enable --now flash-audio-latency-tuner.service; then
+      info "Audio latency user service enabled in the active desktop session."
+    else
+      warn "Audio latency service is globally enabled; inspect the user's systemd manager if it did not start."
+    fi
+  else
+    info "Audio latency service is globally enabled and will start at the user's next login."
+  fi
+fi
+
 sleep 1
 if systemctl is-active --quiet flash-performance-tuner.service; then
   info "Service is active."
@@ -102,6 +164,11 @@ fi
 info "Installation complete."
 printf '\n'
 printf 'Status:   sudo flash-performance-tuner status\n'
+printf 'Process view: sudo flash-performance-tuner processes\n'
+printf 'IRQ plan: sudo flash-performance-tuner irq-plan\n'
+printf 'Apply IRQ profile: sudo flash-performance-tuner irq-apply --profile latency\n'
+printf 'Audio status: flash-audio-latency-tuner status\n'
+printf 'Audio logs: journalctl --user -u flash-audio-latency-tuner -f\n'
 printf 'Logs:     sudo journalctl -u flash-performance-tuner -f\n'
 printf 'Stop:     sudo systemctl disable --now flash-performance-tuner\n'
 printf 'Uninstall: curl -fsSL %s/flash-performance-tuner-install.sh -o /tmp/flash-performance-tuner-install.sh && sudo bash /tmp/flash-performance-tuner-install.sh --uninstall\n' "$REPO"
