@@ -236,7 +236,7 @@ class PhysXInstallerTests(unittest.TestCase):
             sudo.write_text(
                 "\n".join([
                     "#!/bin/sh",
-                    'if [ "\${1:-}" = "-v" ]; then exit 0; fi',
+                    'if [ "${1:-}" = "-v" ]; then exit 0; fi',
                     'exec "$@"',
                     "",
                 ]),
