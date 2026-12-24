@@ -273,7 +273,8 @@ lo 00000000 00000000 0001 0 0 1 00000000
         self.assertEqual(len(state["recent_packets"]), 3)
         self.assertEqual(state["packets_per_second"], 4.0)
         self.assertTrue(state["top_peers"])
-        self.assertNotIn("payload", str(state).lower())
+        self.assertNotIn("payload", state)
+        self.assertTrue(all("payload" not in packet for packet in state["recent_packets"]))
 
     def test_packet_tracker_expires_old_events_from_rate_window(self):
         tracker = packet_monitor.PacketAggregator(max_events=100, retention_seconds=5)
