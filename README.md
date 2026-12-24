@@ -708,6 +708,33 @@ The script uses Python 3's standard library. <code>picom</code>, <code>glxinfo</
 
 ## // Android Elliot OLED pitch-black profile — CUBOT NOTE 9
 
+### Termux-native edition — runs directly on the phone
+
+The separate `flash-oled-dark-mode-termux.sh` runs inside Termux on the CUBOT NOTE 9 / Android 11. It does not use ADB, a PC, Shizuku, or Termux:API. Bootstrap the Termux packages and run it:
+
+```bash
+pkg update -y &&
+pkg install -y curl python &&
+curl -fsSL --retry 3 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-termux.sh \
+  -o "$HOME/flash-oled-dark-mode-termux.sh" &&
+bash "$HOME/flash-oled-dark-mode-termux.sh" apply
+```
+
+By default, the script runs **without root**. It verifies the CUBOT NOTE 9 model and Android API 30, generates the 720 × 1600 black/teal wallpaper, requests shared-storage permission, and opens the image. Confirm **Set as wallpaper** in the image viewer. It opens Display settings and prints the manual steps to enable Dark theme and turn off Window, Transition, and Animator duration scales under Developer options. Android 11 blocks ordinary Termux apps from writing those protected global settings, so this mode does not pretend to change them. Choose a teal accent manually only if the CUBOT firmware exposes that control.
+
+On an already-rooted phone, the explicitly opted-in root mode can apply those settings directly after the `su` root-manager prompt:
+
+```bash
+bash "$HOME/flash-oled-dark-mode-termux.sh" --root apply
+bash "$HOME/flash-oled-dark-mode-termux.sh" --root status
+bash "$HOME/flash-oled-dark-mode-termux.sh" --root restore
+```
+
+The first root-mode apply preserves the original night-mode and animation-scale values in Termux's private app storage. Reapplying does not overwrite that original snapshot. The wallpaper remains a user-confirmed Android action and is not automatically reverted. Use `--no-wallpaper` to skip wallpaper generation. The script does not change CPU/GPU tuning, brightness, resolution, refresh rate, private app themes, or system files. The Note 9 uses an IPS LCD; pitch-black styling is aesthetic and does not provide OLED pixel-level power savings.
+
+### ADB edition — runs from a Linux PC
+
 `flash-oled-dark-mode-android.sh` is the separate FLASH Android OLED appearance profile for the **CUBOT NOTE 9 running stock Android 11 (API 30)**. It runs on your Linux PC and controls the phone over authorized ADB. It is not a OnePlus/OxygenOS script and does not need Termux, Shizuku, root, or an app installation.
 
 CUBOT lists the Note 9 with Android 11, a 5.99-inch 18:9 display, and the Unisoc SC9863A platform. The generated wallpaper is rendered at 720 × 1600 portrait resolution to match the panel's 18:9 aspect ratio. [CUBOT Note 9 specifications](https://cubot.net/phones/smartphones/Note9-specs/68?l=en-us) · [Display resolution reference](https://www.notebookcheck.net/Cubot-Note-9.586404.0.html). The Note 9 uses an IPS LCD, so the pitch-black styling is aesthetic and should not be expected to provide the OLED pixel-level power savings associated with emissive displays.
