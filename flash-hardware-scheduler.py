@@ -730,6 +730,7 @@ def build_workload_environment(
     environ: Mapping[str, str] | None = None,
     cluster: str = "auto",
     smt_mode: str = "auto",
+    force_thread_hints: bool = False,
 ) -> dict[str, str]:
     if profile not in PROFILES:
         raise ValueError(f"Unsupported scheduler profile: {profile}")
@@ -766,7 +767,10 @@ def build_workload_environment(
         "NUMEXPR_MAX_THREADS": str(count), "VECLIB_MAXIMUM_THREADS": str(count),
     }
     for key, value in thread_hints.items():
-        current.setdefault(key, value)
+        if force_thread_hints:
+            current[key] = value
+        else:
+            current.setdefault(key, value)
     return current
 
 def make_sched_attr(uclamp_min: int | None, uclamp_max: int | None) -> SchedAttr:
@@ -1828,6 +1832,7 @@ def run_profile(
     environment = build_workload_environment(
         hardware, profile, plan["threads_effective"], cluster=plan["cluster"],
         smt_mode=plan["smt_mode"],
+        force_thread_hints=threads is not None,
     )
     print(
         f"[FLASH][SCHEDULER] profile={profile} cluster={plan['cluster']} "
