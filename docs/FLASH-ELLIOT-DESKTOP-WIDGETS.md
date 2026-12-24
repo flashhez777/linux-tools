@@ -85,7 +85,7 @@ Run in a logged-in Kali desktop session as the normal user. Do not use sudo for 
 
 ### APT dependency handling
 
-Version 3.0.1 separates required dashboard packages from optional integrations. Conky and Python are required; Tkinter, Secret Service/keyring tools and TShark packet capture are attempted independently. A resolver conflict for optional packages (for example a Kali rolling Wireshark transition) is reported but does not abort installation of the eight panels.
+Version 3.0.2 includes the APT dependency isolation and fixes strict-mode local-variable initialization in the optional ChatGPT SDK setup. Version 3.0.1 separated required dashboard packages from optional integrations. Conky and Python are required; Tkinter, Secret Service/keyring tools and TShark packet capture are attempted independently. A resolver conflict for optional packages (for example a Kali rolling Wireshark transition) is reported but does not abort installation of the eight panels.
 
 The installer deliberately does **not** request the Kali `npm` package alongside NodeSource's `nodejs` package: those packages declare a conflict. It uses an already-available compatible `npm` for the pinned ChatGPT SDK build; when it is absent, that optional SDK build is skipped rather than replacing or downgrading the user's Node.js. Likewise, TShark/dumpcap is optional: if its dependencies cannot be resolved, network telemetry and the other panels still run without packet capture.
 

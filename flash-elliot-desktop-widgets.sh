@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 APP_NAME='FLASH Elliot Desktop Widgets'
-APP_VERSION='3.0.1'
+APP_VERSION='3.0.2'
 REPOSITORY='https://raw.githubusercontent.com/flashhez777/linux-tools/main'
 DATA_SHA256='0ab63fff9db9c4bc81aa96ece136fb152ece396de49d2f985f8d6172a3751eda'
 PACKET_SHA256='9c30fcbe141db49aeb50c44b13501ad855ce9df6dd4c2581fdf935911da45742'
@@ -320,7 +320,8 @@ download_assets() {
   python3 -m py_compile "$stage/flash-elliot-widget-data.py" "$stage/flash-elliot-packet-monitor.py" "$stage/flash-elliot-mini-chat.py"
 }
 install_chatgpt_sdk() {
-  local stage="$1" sdk_tmp="$stage/sdk-source" node_major
+  local stage="$1" sdk_tmp node_major
+  sdk_tmp="$stage/sdk-source"
   command -v node >/dev/null 2>&1 || { warn 'ChatGPT OAuth requires Node.js 22+; API providers remain available.'; return 0; }
   command -v npm >/dev/null 2>&1 || { warn 'npm unavailable; ChatGPT OAuth SDK not installed.'; return 0; }
   node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || printf '0')"
