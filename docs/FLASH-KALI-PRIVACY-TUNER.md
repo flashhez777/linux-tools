@@ -22,7 +22,7 @@ The advanced `--resist-fingerprinting` option enables Firefox's `privacy.resistF
 
 ## Install
 
-The installer checks for Kali/Debian-family OS metadata, verifies the downloaded engine identity, runs Python syntax/CLI checks, and refuses to overwrite non-FLASH files. By default it installs the tool and applies the reversible strict tracking-protection profile:
+The installer is safe to run directly from a pipe (`curl | sudo bash`): it never depends on `BASH_SOURCE` or the current working directory. It bootstraps missing `curl`, `tar`, `xz`, Python 3, CA certificates, and SHA-256 utilities using APT (without performing a system upgrade), downloads the source bundle over HTTPS, verifies its pinned SHA-256, checks the engine identity and Python syntax, installs the launcher, applies the reversible strict profile, then reads the configuration back with `status`. It refuses to overwrite non-FLASH files.
 
 ```bash
 curl --fail --silent --show-error --location \
