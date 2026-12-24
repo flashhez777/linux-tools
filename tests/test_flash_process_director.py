@@ -62,6 +62,51 @@ class ProcessRuleValidationTests(unittest.TestCase):
                 self.assertFalse(MODULE.init_config())
                 self.assertEqual(MODULE.load_rules(), [])
 
+    def test_mmcss_enable_seeds_exact_process_rules_once(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            config_dir = Path(temporary) / "config"
+            config_file = config_dir / "process-rules.json"
+            with patch.object(MODULE, "CONFIG_DIR", config_dir), \
+                 patch.object(MODULE, "CONFIG_FILE", config_file):
+                MODULE.init_config()
+                result = MODULE.seed_default_rules()
+                rules = MODULE.load_rules()
+                matches = {item["match"] for item in rules}
+                self.assertTrue(result["seeded"])
+                self.assertIn("pipewire", matches)
+                self.assertIn("steam", matches)
+                self.assertIn("gamescope", matches)
+                self.assertIn("dwm", matches)
+                self.assertIn("gnome-shell", matches)
+                self.assertIn("updatedb", matches)
+                self.assertEqual(len(matches), len(rules))
+                self.assertFalse(MODULE.seed_default_rules()["seeded"])
+
+    def test_mmcss_enable_preserves_custom_rules_and_explicit_disable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            config_dir = Path(temporary) / "config"
+            config_file = config_dir / "process-rules.json"
+            config_dir.mkdir()
+            config_file.write_text(json.dumps({
+                "version": 1,
+                "rules": [{"match": "my-game", "profile": "performance"}],
+            }), encoding="utf-8")
+            with patch.object(MODULE, "CONFIG_DIR", config_dir), \
+                 patch.object(MODULE, "CONFIG_FILE", config_file):
+                result = MODULE.seed_default_rules()
+                self.assertFalse(result["seeded"])
+                self.assertEqual(MODULE.load_rules(), [
+                    {"match": "my-game", "profile": "performance"}
+                ])
+
+                config = json.loads(config_file.read_text(encoding="utf-8"))
+                config["rules"] = []
+                config["defaults_seeded"] = True
+                config_file.write_text(json.dumps(config), encoding="utf-8")
+                result = MODULE.seed_default_rules()
+                self.assertFalse(result["seeded"])
+                self.assertEqual(MODULE.load_rules(), [])
+
 
 class ProcessFixture:
     @staticmethod
