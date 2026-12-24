@@ -290,6 +290,7 @@ default_mode = "Auto"
                 encoding="utf-8",
             )
             vendor_legacy.write_text('default_sched = "scx_lavd"\n', encoding="utf-8")
+            user_legacy.parent.mkdir(parents=True, exist_ok=True)
             paths = (user_preferred, user_legacy, vendor_preferred, vendor_legacy)
             with patch.object(MODULE, "LOADER_USER_CONFIG_CANDIDATES", (user_preferred, user_legacy)), \
                  patch.object(MODULE, "LOADER_VENDOR_CONFIG_CANDIDATES", (vendor_preferred, vendor_legacy)), \
