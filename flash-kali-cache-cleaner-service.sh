@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH // Kali Cache Cleaner systemd user Storage Sense installer
-# FLASH_KALI_CACHE_CLEANER_SERVICE_INSTALLER_V2
+# FLASH_KALI_CACHE_CLEANER_SERVICE_INSTALLER_V3
 
 set -Eeuo pipefail
 
@@ -162,8 +162,9 @@ main() {
 
     command -v curl >/dev/null 2>&1 || fail "curl is required."
     command -v install >/dev/null 2>&1 || fail "install is required."
-    local temp_dir
+    local temp_dir build_nonce
     temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/flash-cache-service.XXXXXX")"
+    build_nonce="$(date +%s)-${BASHPID}"
     trap 'rm -rf -- "$temp_dir"' EXIT
 
     fetch() {
@@ -172,7 +173,7 @@ main() {
             --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 \
             -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
             --proto '=https' --tlsv1.2 \
-            "$RAW_BASE/$remote?build=20261224-storage-sense1" --output "$destination"
+            "$RAW_BASE/$remote?build=$build_nonce" --output "$destination"
         [[ -s "$destination" ]] || fail "Downloaded file is empty: $remote"
     }
 
@@ -184,7 +185,11 @@ main() {
 
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CLI_V1" "$temp_dir/$CLI_MODULE" || fail "Python CLI identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/$CORE_MODULE" || fail "Python core identity check failed."
-    grep -Fq "FLASH Cache Cleaner (Storage Sense low-space mode)" "$temp_dir/$SERVICE_NAME" || fail "Service unit identity check failed."
+    grep -Fq "FLASH_KALI_CACHE_CLEANER_SERVICE_V1" "$temp_dir/$SERVICE_NAME" || {
+        warn "Downloaded service unit failed its identity marker check; received header:"
+        sed -n '1,8p' "$temp_dir/$SERVICE_NAME" >&2
+        fail "Service unit identity check failed. The downloaded unit may be stale or incomplete."
+    }
     grep -Fq "Run FLASH Storage Sense daily low-space check" "$temp_dir/$TIMER_NAME" || fail "Timer unit identity check failed."
     python3 -m py_compile "$temp_dir/$CLI_MODULE" "$temp_dir/$CORE_MODULE" || fail "Python cleaner modules failed compilation."
 
