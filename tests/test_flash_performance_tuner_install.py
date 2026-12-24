@@ -232,7 +232,7 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertNotIn('User=root', self.process_unit)
 
     def test_uninstaller_restores_cpu_engine_and_removes_only_flash_owned_alias(self):
-        restore = self.uninstaller.index('flash-cpu-engine" restore')
+        restore = self.uninstaller.index('"$CPU_ENGINE_BIN" restore')
         remove = self.uninstaller.index('rm -rf -- "$CPU_ENGINE_APP_DIR"')
         self.assertLess(restore, remove)
         self.assertIn('FLASH_CPU_ENGINE_V1', self.uninstaller)
