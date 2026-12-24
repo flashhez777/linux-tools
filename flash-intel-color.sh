@@ -117,7 +117,7 @@ install_dependencies() {
   local -a required_packages=(
     build-essential pkg-config libx11-dev libxrandr-dev libdrm-dev
     python3 python3-tk x11-xserver-utils
-    xdg-utils xdg-user-dirs curl ca-certificates policykit-1 pkexec
+    xdg-utils xdg-user-dirs curl ca-certificates polkitd pkexec
     xfconf xfce4-settings libglib2.0-bin
     firmware-intel-graphics
     ddcutil i2c-tools colord xiccd
@@ -179,7 +179,7 @@ install_dependencies() {
   command -v vulkaninfo >/dev/null 2>&1 || die "vulkaninfo is still unavailable after installing vulkan-tools."
   command -v glxinfo >/dev/null 2>&1 || die "glxinfo is still unavailable after installing mesa-utils."
   command -v mangohud >/dev/null 2>&1 || die "MangoHud is still unavailable after installing mangohud."
-  command -v pkexec >/dev/null 2>&1 || die "pkexec is still unavailable after installing policykit-1."
+  command -v pkexec >/dev/null 2>&1 || die "pkexec is still unavailable after installing the pkexec package."
   command -v xdg-user-dir >/dev/null 2>&1 || die "xdg-user-dir is still unavailable after installing xdg-user-dirs."
   python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is unavailable after installing python3-tk."
 }
