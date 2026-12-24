@@ -1410,9 +1410,10 @@ python3 flash-kali-system-tuner.py dwm --backend auto --start
 systemctl --user status flash-kali-dwm-tuner.service
 journalctl --user -u flash-kali-dwm-tuner.service -f
 
-# Restore FLASH-owned desktop/trim changes; --cpu also restores saved CPU policy
+# Restore FLASH-owned desktop/trim changes; optional hardware and CPU rollback
 python3 flash-kali-system-tuner.py restore
-python3 flash-kali-system-tuner.py restore --cpu
+python3 flash-kali-system-tuner.py restore --hardware
+python3 flash-kali-system-tuner.py restore --cpu --hardware
 ~~~~
 
 **DWM scope:** suckless DWM's layout, border, bar and keybinding settings are compiled from its C configuration. This utility does not overwrite <code>config.h</code>, patch arbitrary DWM forks, rebuild the window manager, or change the login-session command. The DWM user service automatically manages the separate Picom compositor profile; it does not pretend to make DWM's compile-time C options dynamically configurable. DWM's official documentation describes its compile-time configuration model: [suckless DWM](https://dwm.suckless.org/).
