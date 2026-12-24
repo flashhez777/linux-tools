@@ -69,11 +69,17 @@ except ImportError:
     gpu_control_backend = None
 
 try:
+    import flash_gpu_color_backend as gpu_color_backend
+except ImportError:
+    gpu_color_backend = None
+
+try:
     import flash_fan_control_backend as fan_control_backend
 except ImportError:
     fan_control_backend = None
 
 SYSTEM_KERNEL_HELPER = Path("/usr/libexec/flash-intel-kernel-control")
+SYSTEM_KMS_CTM_HELPER = Path("/usr/libexec/flash-intel-kms-ctm")
 CTM_HELPER_PATH = Path(__file__).with_name("flash-intel-color-ctm-helper")
 
 APP_NAME = "FLASH Intel Graphics Control Center"
@@ -2859,6 +2865,7 @@ class ControlCenter(tk.Tk):
         for title, hue, saturation, red, green, blue in (
             ("STANDARD", 0.0, 100.0, 100.0, 100.0, 100.0),
             ("VIVID", 0.0, 125.0, 100.0, 100.0, 100.0),
+            ("VIVID GAMING", 0.0, 135.0, 102.0, 100.0, 98.0),
             ("CINEMA", -2.0, 105.0, 100.0, 100.0, 98.0),
             ("COOL", 0.0, 100.0, 96.0, 100.0, 106.0),
             ("WARM", 0.0, 100.0, 106.0, 100.0, 94.0),
@@ -2881,7 +2888,7 @@ class ControlCenter(tk.Tk):
         for key, title in (("RED", "Red"), ("GREEN", "Green"), ("BLUE", "Blue")):
             self._add_slider(channels, title, key, 0, 200, 1, self.color, suffix="%")
 
-        advanced = self.card(parent, "Advanced hardware color matrix — Hue and saturation")
+        advanced = self.card(parent, "AMD Adrenalin-style display colour — Hue, saturation and white point")
         advanced.pack(fill="x", pady=10)
         available, reason = self.ctm_controls_available(output_name) if output_name else (
             False, "No connected XRandR output is selected."
@@ -2960,6 +2967,8 @@ class ControlCenter(tk.Tk):
         else:
             self.label(ycc, "YCbCr controls are unavailable for this output. No compatible Colorspace property with YCC modes was advertised by the selected connector.", color=WARN, wraplength=850).pack(fill="x", padx=16, pady=(0, 14))
 
+        self.build_nvidia_color_controls(parent)
+        self.build_kms_ctm_controls(parent, output_name)
         self.build_ddc_controls(parent)
         self.build_icc_color_management(parent)
 
