@@ -18,8 +18,9 @@ class FlashIGPUHeadlessInstallerTests(unittest.TestCase):
 
     def test_graphical_control_center_has_been_removed(self):
         self.assertFalse(GUI.exists())
-        for token in ("install_ui", "run_gui", "python3-tk", "NVIDIA Control Panel.desktop"):
+        for token in ("install_ui", "run_gui", "python3-tk", "Name=NVIDIA Control Panel", "Exec=\\\"$desktop_exec\\\" ui"):
             self.assertNotIn(token, self.launcher)
+        self.assertIn("NVIDIA Control Panel.desktop", self.launcher)  # legacy shortcut cleanup only
 
     def test_installer_validates_and_runs_headless_graphics_installer(self):
         self.assertTrue(INSTALLER.is_file())
@@ -44,7 +45,7 @@ class FlashIGPUHeadlessInstallerTests(unittest.TestCase):
 
     def test_user_display_and_video_profiles_are_managed_outside_the_root_kernel_policy(self):
         for token in ("write_autostart", "apply --backend auto --quiet",
-                      "XDG_SESSION_TYPE", "MPV video presets",
+                      "XDG_SESSION_TYPE", "configure-video",
                       "autotune video set-profile"):
             self.assertIn(token, self.launcher)
 
