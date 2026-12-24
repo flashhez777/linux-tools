@@ -201,5 +201,32 @@ class FlashAudioControlCenterTests(unittest.TestCase):
                 MODULE.write_login_profile("dynamic", 65, path=path)
             self.assertIn("User application", path.read_text(encoding="utf-8"))
 
+
+    def test_saved_login_profile_and_intensity_are_read_back(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "flash-audio-profile.desktop"
+            MODULE.write_login_profile("night", 82, path=path)
+            self.assertEqual(
+                MODULE.read_login_profile(path),
+                {"profile": "night", "intensity": 82},
+            )
+
+    def test_login_profile_reader_rejects_malformed_or_out_of_range_entries(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "flash-audio-profile.desktop"
+            path.write_text(
+                MODULE.AUTOSTART_MARKER + "\\n[Desktop Entry]\\n"
+                "Exec=/usr/local/bin/flash-audio-control-center --apply-profile dynamic --intensity 999\\n",
+                encoding="utf-8",
+            )
+            self.assertIsNone(MODULE.read_login_profile(path))
+            path.write_text(
+                "[Desktop Entry]\\nExec=/usr/local/bin/flash-audio-control-center --apply-profile dynamic --intensity 50\\n",
+                encoding="utf-8",
+            )
+            self.assertIsNone(MODULE.read_login_profile(path))
+
 if __name__ == "__main__":
     unittest.main()
