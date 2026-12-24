@@ -1,0 +1,748 @@
+#!/usr/bin/env bash
+# FLASH_LOWPPAPER_VENDOR_V1
+# Upstream: https://github.com/Meinianda-L/lowpaper
+# Pinned commit: b1f780329fa9b9b658df646f6b69a3391d6764fa (MIT)
+# FLASH changes: scoped config path, allowlisted config parsing, safe NUL-delimited restore state, updater disabled.
+# lowpaper: a video/image wallpaper engine light enough for old hardware.
+# mpv does all decoding and rendering; lowpaper only puts it under the desktop and controls it.
+# X11: a one-shot python helper creates a desktop-layer window and exits (nothing stays resident).
+#      On XFCE, xfdesktop is restarted with an alpha channel so its icons stay above the video.
+# Wayland: a small C helper (built once with gcc, no -dev packages) puts libmpv on a layer-shell background surface.
+set -u
+PATH=$HOME/.local/bin:$PATH
+SELF=$(readlink -f "$0")
+CFG=${FLASH_LOWPP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/lowpaper}
+RUN=${XDG_RUNTIME_DIR:-/tmp}/lowpaper-$(id -u)
+CONF=$CFG/config STATE=$RUN/state LIST=$RUN/playlist.m3u AUTOSTART=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/lowpaper.desktop
+mkdir -p "$CFG" "$RUN"
+FIT=fill INTERVAL=300 SHUFFLE=0 AUDIO=0 AUTOPAUSE=1 HWDEC='' CACHE_MB=256 ICONS=1
+VERSION=0.1.1
+VIDEO='mp4|mkv|webm|mov|avi|m4v|gif'
+IMAGE='jpg|jpeg|png|webp|bmp|avif|jxl|tif|tiff'
+
+die() { echo "lowpaper: $*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+read_config() {
+  [ -f "$CONF" ] || return 0
+  local key value
+  while IFS='=' read -r key value; do
+    case "$key" in
+      FIT) [[ "$value" == fill || "$value" == fit || "$value" == stretch ]] && FIT="$value" ;;
+      INTERVAL) [[ "$value" =~ ^[0-9]+([.][0-9]+)?$ ]] && INTERVAL="$value" ;;
+      SHUFFLE|AUDIO|AUTOPAUSE|ICONS) [[ "$value" == 0 || "$value" == 1 ]] && printf -v "$key" '%s' "$value" ;;
+      HWDEC) [[ "$value" == auto-safe || "$value" == no || -z "$value" ]] && HWDEC="$value" ;;
+      CACHE_MB) [[ "$value" =~ ^[0-9]+$ ]] && CACHE_MB="$value" ;;
+      *) ;; # Ignore unknown entries; never execute config data as shell.
+    esac
+  done < "$CONF"
+}
+
+conf_set() {
+  local name="$1" value="$2"
+  case "$name" in
+    FIT) FIT="$value" ;;
+    INTERVAL) INTERVAL="$value" ;;
+    SHUFFLE) SHUFFLE="$value" ;;
+    AUDIO) AUDIO="$value" ;;
+    AUTOPAUSE) AUTOPAUSE="$value" ;;
+    HWDEC) HWDEC="$value" ;;
+    CACHE_MB) CACHE_MB="$value" ;;
+    ICONS) ICONS="$value" ;;
+    *) die "refusing an unsupported configuration key: $name" ;;
+  esac
+  touch "$CONF"
+  sed -i "/^$name=/d" "$CONF"
+  printf '%s=%s\\n' "$name" "$value" >> "$CONF"
+}
+is_media() { [[ ${1,,} =~ \.($VIDEO|$IMAGE)$ ]]; }
+is_image() { [[ ${1,,} =~ \.($IMAGE)$ ]]; }
+read_config
+[ -O "$RUN" ] || die "$RUN belongs to another user"
+
+py() {  # py win X Y W H [under] -> window id   |   py ipc SOCKET REQUESTS -> raw replies (fallback when nc lacks -U)
+python3 - "$@" <<'PY'
+import sys
+if sys.argv[1] == "ipc":
+    import socket
+    s = socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect(sys.argv[2])
+    s.sendall(sys.argv[3].encode() + b"\n"); want = sys.argv[3].count("\n") + 1
+    for line in s.makefile():
+        print(line, end=""); want -= '"request_id"' in line
+        if not want: break
+    sys.exit()
+
+import ctypes as C, time
+X = C.CDLL("libX11.so.6"); E = C.CDLL("libXext.so.6")
+vp, ul, i, u = C.c_void_p, C.c_ulong, C.c_int, C.c_uint
+X.XOpenDisplay.restype = vp; X.XOpenDisplay.argtypes = [C.c_char_p]
+X.XDefaultRootWindow.restype = ul; X.XDefaultRootWindow.argtypes = [vp]
+X.XCreateSimpleWindow.restype = ul; X.XCreateSimpleWindow.argtypes = [vp, ul, i, i, u, u, u, ul, ul]
+X.XInternAtom.restype = ul; X.XInternAtom.argtypes = [vp, C.c_char_p, i]
+X.XChangeProperty.argtypes = [vp, ul, ul, ul, i, i, vp, i]
+X.XMapWindow.argtypes = [vp, ul]
+X.XStoreName.argtypes = [vp, ul, C.c_char_p]
+X.XSetCloseDownMode.argtypes = [vp, i]; X.XCloseDisplay.argtypes = [vp]; X.XSync.argtypes = [vp, i]
+X.XQueryTree.argtypes = [vp, ul, C.POINTER(ul), C.POINTER(ul), C.POINTER(vp), C.POINTER(u)]
+E.XShapeCombineRectangles.argtypes = [vp, ul, i, i, i, vp, i, i, i]
+d = X.XOpenDisplay(None) or sys.exit("lowpaper: cannot open X display")
+x, y, w, h = map(int, sys.argv[2:6])
+win = X.XCreateSimpleWindow(d, X.XDefaultRootWindow(d), x, y, w, h, 0, 0, 0)
+atom = lambda n: X.XInternAtom(d, n.encode(), 0)
+def prop(name, typ, vals):
+    X.XChangeProperty(d, win, atom(name), typ, 32, 0, (C.c_long * len(vals))(*vals), len(vals))
+# a desktop-type window lives in the desktop layer; with BELOW, xfwm4 keeps it above the file manager's
+# desktop; without it ("under"), a desktop window mapped later (a restarted xfdesktop) goes on top of it
+under = sys.argv[6:] == ["under"]
+prop("_NET_WM_WINDOW_TYPE", 4, [atom("_NET_WM_WINDOW_TYPE_DESKTOP")])
+prop("_NET_WM_STATE", 4, [atom("_NET_WM_STATE_" + s) for s in ("BELOW", "STICKY", "SKIP_TASKBAR", "SKIP_PAGER")[under:]])
+prop("_NET_WM_DESKTOP", 6, [0xFFFFFFFF])
+prop("WM_HINTS", 35, [1, 0, 0, 0, 0, 0, 0, 0, 0])  # InputHint, input=False: never takes focus
+X.XStoreName(d, win, b"lowpaper")
+noinput = lambda: E.XShapeCombineRectangles(d, win, 2, 0, 0, None, 0, 0, 0)  # empty input shape
+noinput()
+X.XMapWindow(d, win)
+# the WM wraps us in a frame; setting the shape again makes it copy it there, so clicks reach the desktop
+r, p, c, n = ul(), ul(), vp(), u()
+for _ in range(40):
+    X.XSync(d, 0); X.XQueryTree(d, win, C.byref(r), C.byref(p), C.byref(c), C.byref(n))
+    if p.value != r.value: break
+    time.sleep(0.05)
+noinput(); X.XSync(d, 0)
+X.XSetCloseDownMode(d, 1)  # RetainPermanent: the window outlives this process; `xkill -id` removes it
+X.XCloseDisplay(d)
+print(hex(win))
+PY
+}
+
+# ---------- running instances ----------
+ipc() {  # ipc SOCKET JSON... -> one line of reply data per command
+  local sock=$1 req line i=0 c; local -a d; shift
+  for c; do req+=${req:+$'\n'}"{\"command\":$c,\"request_id\":$((i++))}"; done
+  # only OpenBSD nc will do: ncat (Fedora's nc) has -U but no -N
+  [ -n "${NC+x}" ] || { NC=$(nc -h 2>&1); if [[ $NC == *-U* && $NC == *-N* ]]; then NC=1; else NC=; fi; }
+  while read -r line; do
+    [[ $line =~ \"data\":\"?(.*[^\"])?\"?,\"request_id\":([0-9]+) ]] && d[BASH_REMATCH[2]]=${BASH_REMATCH[1]}
+  done < <(if [ -n "$NC" ]; then echo "$req" | nc -N -U -w 2 "$sock"; else py ipc "$sock" "$req"; fi 2>/dev/null)
+  for ((i = 0; i < $#; i++)); do echo "${d[i]:-}"; done
+}
+each() { [ -s "$STATE" ] && while read -r name pid wid sock; do "$@"; done < "$STATE"; }
+ipc_all() { _ipc() { ipc "$sock" "$1" >/dev/null; }; each _ipc "$1"; }
+first_get() { [ -s "$STATE" ] && ipc "$(awk 'NR==1{print $4}' "$STATE")" "[\"get_property\",\"$1\"]"; }
+
+stop() {  # stop [keep]: keep the windows (and STATE) for the next wallpaper
+  local w keep=${1:-}; w=$(cat "$RUN/watch.pid" 2>/dev/null) && [ "$w" != $$ ] && kill "$w" 2>/dev/null
+  _stop() {
+    [[ $(cat /proc/$pid/comm 2>/dev/null) =~ ^(mpv|lowpaper-wl) ]] && kill "$pid"
+    [ -n "$keep" ] || [ "$wid" = - ] || xkill -id "$wid" >/dev/null 2>&1
+    rm -f "$sock"
+  }
+  each _stop
+  rm -f "$RUN/paused" "$RUN/watch.pid"
+  [ -n "$keep" ] || { rm -f "$STATE"; backdrop_restore; }
+}
+
+poke() { local w; w=$(cat "$RUN/watch.pid" 2>/dev/null) && kill -USR1 "$w" 2>/dev/null; }  # watcher: re-check now
+# a manual resume wins until the next focus/window-state change
+pause()  { touch "$RUN/paused"; ipc_all '["set_property","pause",true]'; }
+resume() { rm -f "$RUN/paused"; ipc_all '["set_property","pause",false]'; }
+toggle() { if [ "$(first_get pause)" = true ]; then resume; else pause; fi; }
+
+status() {
+  [ -s "$STATE" ] || { echo "not running"; return 1; }
+  _st() {
+    kill -0 "$pid" 2>/dev/null || { echo "$name  stopped (see $RUN/$name.log)"; return; }
+    local r; mapfile -t r < <(ipc "$sock" '["get_property","pause"]' '["get_property","path"]')
+    echo "$name  $([ "${r[0]:-}" = true ] && echo paused || echo playing)  ${r[1]:-?}"
+  }
+  each _st
+}
+
+# Pause while the focused window is fullscreen/maximized or the monitor is off; clean up if mpv dies;
+# lay the wallpaper out again when a monitor is added, removed or resized.
+# Event driven: xprop -spy and xev report changes, so it costs nothing while idle.
+watch() {
+  local fifo=$RUN/watch.fifo last='' s='' a line root win='' rr='' alive p off=0 rearm=''
+  echo $$ > "$RUN/watch.pid"
+  rm -f "$fifo"; mkfifo "$fifo"; exec 3<>"$fifo"; rm -f "$fifo"
+  trap 'last=' USR1
+  trap 'rearm=1' USR2
+  trap 'kill $root $win $rr 2>/dev/null; exit' TERM EXIT
+  _xev() { have xev && { xev -root -event randr >&3 2>/dev/null & rr=$!; }; }
+  xprop -root -spy -notype _NET_ACTIVE_WINDOW >&3 2>/dev/null & root=$!
+  _xev
+  while :; do
+    if read -r -t 10 line <&3; then
+      case $line in
+        _NET_ACTIVE_WINDOW*)
+          a=${line#*# }; a=${a%%,*}; s=
+          [ -n "$win" ] && kill "$win" 2>/dev/null; win=
+          # decide when the new window's state arrives, not before: no resume/pause flicker between two maximized windows
+          [[ $a == 0x* && $a != 0x0 ]] && { xprop -id "$a" -spy -notype _NET_WM_STATE >&3 2>/dev/null & win=$!; continue; } ;;
+        _NET_WM_STATE*) s=$line ;;
+        RRScreenChangeNotify*)  # a change comes as several events: act once. restore replaces this watcher;
+          # if it fails instead (the -o monitor was unplugged), USR2 makes this one listen again
+          [ -n "$rr" ] && { kill "$rr" 2>/dev/null; rr=''
+            setsid sh -c 'sleep 2; "$0" restore || kill -USR2 "$1"' "$SELF" $$ </dev/null >/dev/null 2>&1 & } ;;
+      esac
+    else  # timeout, USR1 or USR2
+      [ -z "$rearm" ] || { rearm=; [ -n "$rr" ] || _xev; }
+      alive=0; _alive() { kill -0 "$pid" 2>/dev/null && alive=1; }; each _alive
+      [ $alive = 1 ] || { stop; exit; }
+      off=0; xset q 2>/dev/null | grep -q 'Monitor is Off' && off=1
+    fi
+    # shellcheck source=/dev/null
+    read_config
+    if [ "$AUTOPAUSE" != 1 ] || [ -e "$RUN/paused" ]; then last=; continue; fi
+    p=false; [ $off = 1 ] && p=true
+    [[ $s == *FULLSCREEN* || ($s == *MAXIMIZED_VERT* && $s == *MAXIMIZED_HORZ*) ]] && [[ $s != *HIDDEN* ]] && p=true
+    [ "$p" = "$last" ] || { ipc_all "[\"set_property\",\"pause\",$p]"; last=$p; }
+  done
+}
+
+# ---------- setting a wallpaper ----------
+monitors() {  # name w h x y
+  xrandr --listmonitors 2>/dev/null | awk 'NR>1{split($3,g,/[\/x+]/); print $NF, g[1], g[3], g[5], g[6]}'
+}
+
+win_geometry() {  # w h x y, empty when the window is gone
+  xwininfo -id "$1" 2>/dev/null | awk '/Absolute upper-left X:/{x=$NF} /Absolute upper-left Y:/{y=$NF}
+    /^ *Width:/{w=$NF} /^ *Height:/{h=$NF} END{if (w) print w, h, x, y}'
+}
+
+has_desktop() {  # a file manager owns a desktop window (xfdesktop, caja, nemo...)
+  local w
+  for w in $(xprop -root _NET_CLIENT_LIST_STACKING 2>/dev/null | sed 's/.*#//; s/,/ /g' | awk '{for(i=1;i<=NF&&i<=3;i++)print $i}'); do
+    xprop -id "$w" _NET_WM_WINDOW_TYPE 2>/dev/null | grep -q _DESKTOP && return
+  done
+  return 1
+}
+
+# ---------- XFCE ----------
+xfce() { [[ ${XDG_CURRENT_DESKTOP:-} == *XFCE* ]] && have xfconf-query; }
+xfkeys() {  # backdrop property of every monitor/workspace: xfkeys image-style
+  local k; k=$(xfconf-query -c xfce4-desktop -l | grep "workspace[0-9]*/$1\$")
+  [ -n "$k" ] && echo "$k" || monitors | while read -r n _; do echo "/backdrop/screen0/monitor$n/workspace0/$1"; done
+}
+xfset() { xfconf-query -c xfce4-desktop -p "$1" -s "$2" 2>/dev/null || xfconf-query -c xfce4-desktop -p "$1" -n -t "$3" -s "$2"; }
+
+native_image() {  # native_image FILE [MONITOR]. XFCE shows a still image itself: zero resident cost
+  local k s; s=$(case $FIT in (fit) echo 4;; (stretch) echo 3;; (*) echo 5;; esac)
+  for k in $(xfkeys last-image); do
+    [ -z "${2:-}" ] || [[ $k == */monitor$2/* ]] || continue
+    xfset "$k" "$1" string; xfset "${k%last-image}image-style" "$s" int
+  done
+}
+
+# xfdesktop paints its icons on an opaque window. Restarted with an RGBA visual (a tiny LD_PRELOAD shim)
+# and a transparent backdrop, it shows the video window underneath and keeps the icons on top.
+icons_shim() {  # prints the shim path; fails where this can't work (no xfdesktop, no compositor, no gcc)
+  local so=${XDG_CACHE_HOME:-$HOME/.cache}/lowpaper/rgba.so
+  [ "$ICONS" = 1 ] && xfce && pgrep -x xfdesktop >/dev/null || return 1
+  [ "$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null)" = true ] || return 1
+  [ -f "$so" ] || { have gcc && mkdir -p "${so%/*}" && gcc -shared -fPIC -O2 -o "$so" -x c - -ldl <<'C'; } || return 1
+#define _GNU_SOURCE
+#include <dlfcn.h>
+void *gdk_screen_get_rgba_visual(void *);
+void *gdk_screen_get_system_visual(void *s) {  /* GTK windows get the RGBA visual when there is one */
+    static void *(*real)(void *);
+    void *v = gdk_screen_get_rgba_visual(s);
+    if (v) return v;
+    if (!real) real = (void *(*)(void *))dlsym(RTLD_NEXT, "gdk_screen_get_system_visual");
+    return real(s);
+}
+C
+  echo "$so"
+}
+backdrop_clear() {  # transparent backdrop; the user's styles are saved once and restored by `lowpaper stop`
+  local k
+  [ -f "$CFG/backdrop" ] || xfconf-query -c xfce4-desktop -l -v | grep -E 'workspace[0-9]+/(color|image)-style ' > "$CFG/backdrop"
+  for k in $(xfkeys image-style); do xfset "$k" 0 int; xfset "${k%image-style}color-style" 3 int; done
+}
+backdrop_restore() {
+  local k v
+  [ -f "$CFG/backdrop" ] || return 0
+  while read -r k v; do xfconf-query -c xfce4-desktop -p "$k" -s "$v"; done < "$CFG/backdrop"
+  rm -f "$CFG/backdrop"
+}
+xfdesktop_over() {  # restart xfdesktop with the shim; mapped last, it lands above our windows
+  local p; p=$(pgrep -xo xfdesktop) && grep -qs "$1" "/proc/$p/maps" && [ "${2:-}" != new ] && return
+  xfdesktop --quit 2>/dev/null
+  for _ in $(seq 30); do pgrep -x xfdesktop >/dev/null || break; sleep 0.1; done
+  LD_PRELOAD=$1 setsid xfdesktop </dev/null >/dev/null 2>&1 9>&- &
+}
+
+# ---------- Wayland ----------
+wl_helper() {  # prints the helper path, building it on first use and again whenever its source changes
+  local src bin dir=${XDG_CACHE_HOME:-$HOME/.cache}/lowpaper
+  IFS= read -r -d '' src <<'C' || true
+/* lowpaper-wl: libmpv on a wlr-layer-shell background surface.
+ * Builds with gcc alone: the few wayland/EGL/libmpv declarations it needs are written out here,
+ * so no -dev packages are required, only the runtime libraries every Wayland desktop with mpv has.
+ *   lowpaper-wl --list                          print output names
+ *   lowpaper-wl OUTPUT [--nopause] [--restore-with=LOWPAPER] [--paused-flag=FILE] [--mpv-option=value]... FILE
+ * Hidden-wallpaper pause: the compositor stops sending frame callbacks to a surface nobody can see.
+ *   While FILE exists the user has paused by hand, and becoming visible again does not resume.
+ * Monitor hotplug: with --restore-with, an output appearing or disappearing runs `LOWPAPER restore`. */
+#include <poll.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+/* ---- wayland-client ---- */
+struct wl_proxy; struct wl_display;
+struct wl_message { const char *name, *signature; const struct wl_interface **types; };
+struct wl_interface { const char *name; int version, method_count; const struct wl_message *methods;
+                      int event_count; const struct wl_message *events; };
+extern const struct wl_interface wl_registry_interface, wl_compositor_interface, wl_surface_interface,
+  wl_region_interface, wl_output_interface, wl_callback_interface;
+struct wl_display *wl_display_connect(const char *);
+int wl_display_get_fd(struct wl_display *), wl_display_roundtrip(struct wl_display *),
+  wl_display_dispatch_pending(struct wl_display *), wl_display_flush(struct wl_display *),
+  wl_display_prepare_read(struct wl_display *), wl_display_read_events(struct wl_display *);
+void wl_display_cancel_read(struct wl_display *);
+struct wl_proxy *wl_proxy_marshal_constructor(struct wl_proxy *, uint32_t, const struct wl_interface *, ...);
+struct wl_proxy *wl_proxy_marshal_constructor_versioned(struct wl_proxy *, uint32_t, const struct wl_interface *, uint32_t, ...);
+void wl_proxy_marshal(struct wl_proxy *, uint32_t, ...);
+int wl_proxy_add_listener(struct wl_proxy *, void (**)(void), void *);
+void wl_proxy_destroy(struct wl_proxy *);
+struct wl_egl_window *wl_egl_window_create(struct wl_proxy *, int, int);
+void wl_egl_window_resize(struct wl_egl_window *, int, int, int, int);
+#define P(x) ((struct wl_proxy *)(x))
+#define LISTEN(obj, fns, data) wl_proxy_add_listener(P(obj), (void (**)(void))(fns), data)
+
+/* wlr-layer-shell-unstable-v1, only what a wallpaper needs */
+static const struct wl_interface zwlr_layer_surface_v1_interface;
+static const struct wl_interface *lt[] = { NULL, NULL, NULL, NULL,
+  &zwlr_layer_surface_v1_interface, &wl_surface_interface, &wl_output_interface, NULL, NULL };
+static const struct wl_message shell_req[] = { { "get_layer_surface", "no?ous", lt + 4 }, { "destroy", "3", lt } };
+static const struct wl_interface zwlr_layer_shell_v1_interface = { "zwlr_layer_shell_v1", 1, 2, shell_req, 0, NULL };
+static const struct wl_message surf_req[] = { { "set_size", "uu", lt }, { "set_anchor", "u", lt },
+  { "set_exclusive_zone", "i", lt }, { "set_margin", "iiii", lt }, { "set_keyboard_interactivity", "u", lt },
+  { "get_popup", "o", lt }, { "ack_configure", "u", lt }, { "destroy", "", lt } };
+static const struct wl_message surf_ev[] = { { "configure", "uuu", lt }, { "closed", "", lt } };
+static const struct wl_interface zwlr_layer_surface_v1_interface = { "zwlr_layer_surface_v1", 1, 8, surf_req, 2, surf_ev };
+
+/* ---- EGL ---- */
+typedef void *EGLDisplay, *EGLConfig, *EGLContext, *EGLSurface; typedef int32_t EGLint;
+EGLDisplay eglGetDisplay(void *);
+unsigned eglInitialize(EGLDisplay, EGLint *, EGLint *), eglBindAPI(unsigned),
+  eglChooseConfig(EGLDisplay, const EGLint *, EGLConfig *, EGLint, EGLint *),
+  eglMakeCurrent(EGLDisplay, EGLSurface, EGLSurface, EGLContext), eglSwapBuffers(EGLDisplay, EGLSurface),
+  eglSwapInterval(EGLDisplay, EGLint);
+EGLContext eglCreateContext(EGLDisplay, EGLConfig, EGLContext, const EGLint *);
+EGLSurface eglCreateWindowSurface(EGLDisplay, EGLConfig, void *, const EGLint *);
+void *eglGetProcAddress(const char *);
+
+/* ---- libmpv (client API 1 or 2) ---- */
+typedef struct mpv_handle mpv_handle; typedef struct mpv_render_context mpv_render_context;
+typedef struct { int event_id, error; uint64_t reply_userdata; void *data; } mpv_event;
+typedef struct { int type; void *data; } mpv_render_param;
+typedef struct { void *(*get_proc_address)(void *, const char *); void *ctx; const char *extra_exts; } mpv_opengl_init_params;  /* extra_exts: API 1 only */
+typedef struct { int fbo, w, h, internal_format; } mpv_opengl_fbo;
+mpv_handle *mpv_create(void);
+int mpv_set_option_string(mpv_handle *, const char *, const char *), mpv_initialize(mpv_handle *),
+  mpv_command(mpv_handle *, const char **), mpv_set_property_string(mpv_handle *, const char *, const char *);
+const char *mpv_error_string(int);
+mpv_event *mpv_wait_event(mpv_handle *, double);
+void mpv_set_wakeup_callback(mpv_handle *, void (*)(void *), void *);
+int mpv_render_context_create(mpv_render_context **, mpv_handle *, mpv_render_param *),
+  mpv_render_context_render(mpv_render_context *, mpv_render_param *);
+void mpv_render_context_set_update_callback(mpv_render_context *, void (*)(void *), void *),
+  mpv_render_context_report_swap(mpv_render_context *);
+uint64_t mpv_render_context_update(mpv_render_context *);
+
+/* ---- state ---- */
+#define MAXOUT 16
+static struct { struct wl_proxy *p; uint32_t id; char name[64]; int scale; } out[MAXOUT];
+static int nout, cur = -1, ready, changed, wakefd[2], width, height, scale = 1, configured, dirty, autopaused, nopause, hwdec;
+static const char *restore_with, *paused_flag;
+static pid_t restorer;
+static struct wl_display *dpy;
+static struct wl_proxy *compositor, *shell, *surface, *callback;
+static struct wl_egl_window *ewin;
+static EGLDisplay edpy; static EGLSurface esurf;
+static mpv_handle *mpv; static mpv_render_context *rctx;
+static double cb_since;  /* when the pending frame callback was requested */
+
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+static void die(const char *m) { fprintf(stderr, "lowpaper-wl: %s\n", m); exit(1); }
+
+static void outputs_changed(void) {  /* let lowpaper lay the wallpaper out again, once things settle */
+  if (!restore_with || changed) return;
+  changed = 1;
+  if ((restorer = fork()) == 0) { setsid(); execl("/bin/sh", "sh", "-c", "sleep 2; exec \"$0\" restore", restore_with, (char *)NULL); _exit(1); }
+}
+
+static void o_geometry(void *d, struct wl_proxy *o, int x, int y, int pw, int ph, int sp, const char *mk, const char *md, int t) {}
+static void o_mode(void *d, struct wl_proxy *o, uint32_t f, int w, int h, int r) {}
+static void o_done(void *d, struct wl_proxy *o) {}
+static void o_scale(void *d, struct wl_proxy *o, int s) {
+  out[(intptr_t)d].scale = s;
+  if (ready && (intptr_t)d == cur && s != scale) outputs_changed();  /* a new scale needs a new surface */
+}
+static void o_name(void *d, struct wl_proxy *o, const char *n) { snprintf(out[(intptr_t)d].name, 64, "%s", n); }
+static void o_desc(void *d, struct wl_proxy *o, const char *n) {}
+static void (*out_l[])() = { (void (*)())o_geometry, (void (*)())o_mode, (void (*)())o_done, (void (*)())o_scale,
+                             (void (*)())o_name, (void (*)())o_desc };
+
+static void g_add(void *d, struct wl_proxy *reg, uint32_t id, const char *iface, uint32_t ver) {
+  const struct wl_interface *i = NULL; uint32_t v = 1;
+  if (ready) { if (!strcmp(iface, "wl_output")) outputs_changed(); return; }
+  if (!strcmp(iface, "wl_compositor")) i = &wl_compositor_interface, v = ver < 4 ? ver : 4;
+  else if (!strcmp(iface, "zwlr_layer_shell_v1")) i = &zwlr_layer_shell_v1_interface;
+  else if (!strcmp(iface, "wl_output") && nout < MAXOUT) i = &wl_output_interface, v = ver < 4 ? ver : 4;
+  if (!i) return;
+  struct wl_proxy *p = wl_proxy_marshal_constructor_versioned(reg, 0, i, v, id, i->name, v, NULL);
+  if (i == &wl_compositor_interface) compositor = p;
+  else if (i == &zwlr_layer_shell_v1_interface) shell = p;
+  else { out[nout].p = p; out[nout].id = id; out[nout].scale = 1; snprintf(out[nout].name, 64, "%d", nout);
+         LISTEN(p, out_l, (void *)(intptr_t)nout); nout++; }
+}
+static void g_remove(void *d, struct wl_proxy *reg, uint32_t id) {
+  for (int i = 0; ready && i < nout; i++)
+    if (out[i].id == id) { outputs_changed(); if (i == cur) exit(0); }  /* our monitor is gone */
+}
+static void (*reg_l[])() = { (void (*)())g_add, (void (*)())g_remove };
+
+static void l_configure(void *d, struct wl_proxy *ls, uint32_t serial, uint32_t w, uint32_t h) {
+  wl_proxy_marshal(ls, 6, serial);  /* ack_configure */
+  width = w; height = h; configured = dirty = 1;
+  if (ewin) wl_egl_window_resize(ewin, w * scale, h * scale, 0, 0);
+}
+static void l_closed(void *d, struct wl_proxy *ls) { exit(0); }
+static void (*layer_l[])() = { (void (*)())l_configure, (void (*)())l_closed };
+
+static void paused_by_us(int on) {
+  autopaused = on; mpv_set_property_string(mpv, "pause", on ? "yes" : "no");
+}
+static void f_done(void *d, struct wl_proxy *cb, uint32_t t) {
+  wl_proxy_destroy(cb); callback = NULL;
+  if (!autopaused) return;  /* seen again: resume, unless the user paused by hand meanwhile */
+  if (paused_flag && !access(paused_flag, F_OK)) autopaused = 0; else paused_by_us(0);
+}
+static void (*frame_l[])() = { (void (*)())f_done };
+
+static void wake(void *d) { char c = 0; (void)!write(wakefd[1], &c, 1); }
+static void *gpa(void *c, const char *n) { return eglGetProcAddress(n); }
+
+static void draw(void) {
+  mpv_opengl_fbo fbo = { 0, width * scale, height * scale, 0 }; int flip = 1;
+  mpv_render_param p[] = { { 3, &fbo }, { 4, &flip }, { 0, NULL } };
+  mpv_render_context_render(rctx, p);
+  callback = wl_proxy_marshal_constructor(surface, 3, &wl_callback_interface, NULL);  /* frame */
+  LISTEN(callback, frame_l, NULL); cb_since = now();
+  eglSwapBuffers(edpy, esurf);  /* commits the surface */
+  mpv_render_context_report_swap(rctx);
+  dirty = 0;
+}
+
+int main(int argc, char **argv) {
+  if (argc < 2) die("usage: lowpaper-wl --list | OUTPUT [--nopause] [--opt=value]... FILE");
+  if (!(dpy = wl_display_connect(NULL))) die("cannot connect to the Wayland display");
+  struct wl_proxy *reg = wl_proxy_marshal_constructor(P(dpy), 1, &wl_registry_interface, NULL);
+  LISTEN(reg, reg_l, NULL);
+  wl_display_roundtrip(dpy); wl_display_roundtrip(dpy);  /* globals, then output names */
+  if (!strcmp(argv[1], "--list")) { for (int i = 0; i < nout; i++) puts(out[i].name); return 0; }
+  if (!compositor) die("no wl_compositor");
+  if (!shell) die("this compositor has no wlr-layer-shell (GNOME: use the Hanabi extension)");
+  int o = -1; for (int i = 0; i < nout; i++) if (!strcmp(out[i].name, argv[1])) o = i;
+  if (o < 0) die("output not found");
+  scale = out[o].scale; cur = o; ready = 1;
+
+  /* mpv: lowpaper passes the same --options it gives the mpv binary on X11 */
+  if (!(mpv = mpv_create())) die("mpv_create failed");
+  mpv_set_option_string(mpv, "vo", "libmpv");
+  const char *file = NULL, *list = NULL;
+  for (int i = 2; i < argc; i++) {
+    char *a = argv[i], k[256], *eq;
+    if (!strcmp(a, "--nopause")) { nopause = 1; continue; }
+    if (strncmp(a, "--", 2)) { file = a; continue; }
+    if (!strncmp(a, "--playlist=", 11)) { list = a + 11; continue; }
+    if (!strncmp(a, "--restore-with=", 15)) { restore_with = a + 15; continue; }
+    if (!strncmp(a, "--paused-flag=", 14)) { paused_flag = a + 14; continue; }
+    snprintf(k, sizeof k, "%s", a + 2); eq = strchr(k, '=');
+    const char *v = "yes"; if (eq) *eq = 0, v = eq + 1;
+    else if (!strncmp(k, "no-", 3)) memmove(k, k + 3, strlen(k + 3) + 1), v = "no";
+    if (!strcmp(k, "config")) continue;  /* libmpv never reads mpv.conf */
+    if (!strcmp(k, "hwdec")) hwdec = strcmp(v, "no") != 0;
+    int e = mpv_set_option_string(mpv, k, v);
+    if (e < 0) fprintf(stderr, "lowpaper-wl: --%s: %s\n", k, mpv_error_string(e));
+  }
+  if (!file && !list) die("need a file");
+  /* without hwdec, skip the GPU interop probe: it costs RAM, and some old libva builds crash in it */
+  if (!hwdec) mpv_set_option_string(mpv, "gpu-hwdec-interop", "no");
+  if (mpv_initialize(mpv) < 0) die("mpv_initialize failed");
+
+  surface = wl_proxy_marshal_constructor(compositor, 0, &wl_surface_interface, NULL);
+  struct wl_proxy *ls = wl_proxy_marshal_constructor(shell, 0, &zwlr_layer_surface_v1_interface,
+                                                     NULL, surface, out[o].p, 0, "wallpaper");  /* layer 0: background */
+  LISTEN(ls, layer_l, NULL);
+  wl_proxy_marshal(ls, 1, 15);   /* anchor all four edges */
+  wl_proxy_marshal(ls, 2, -1);   /* exclusive zone -1: cover the whole output, under panels */
+  wl_proxy_marshal(ls, 0, 0, 0); /* size 0x0: the compositor picks the output size */
+  struct wl_proxy *empty = wl_proxy_marshal_constructor(compositor, 1, &wl_region_interface, NULL);
+  wl_proxy_marshal(surface, 5, empty); wl_proxy_destroy(empty);  /* clicks go through */
+  if (scale > 1) wl_proxy_marshal(surface, 8, scale);
+  wl_proxy_marshal(surface, 6);  /* commit, then wait for the size */
+  while (!configured) if (wl_display_roundtrip(dpy) < 0) die("compositor went away");
+
+  EGLint n, cfg_attr[] = { 0x3033, 4, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3040, 8, 0x3038 };  /* window, RGB888, desktop GL */
+  EGLint es_attr[] = { 0x3033, 4, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3040, 4, 0x3038 };       /* fallback: GLES2 */
+  EGLint es_ctx[] = { 0x3098, 2, 0x3038 };
+  EGLConfig cfg; EGLContext ctx = NULL;
+  edpy = eglGetDisplay(dpy);
+  if (!edpy || !eglInitialize(edpy, NULL, NULL)) die("EGL init failed");
+  if (eglBindAPI(0x30A2) && eglChooseConfig(edpy, cfg_attr, &cfg, 1, &n) && n) ctx = eglCreateContext(edpy, cfg, NULL, NULL);
+  if (!ctx && eglBindAPI(0x30A0) && eglChooseConfig(edpy, es_attr, &cfg, 1, &n) && n) ctx = eglCreateContext(edpy, cfg, NULL, es_ctx);
+  if (!ctx) die("no usable OpenGL context");
+  ewin = wl_egl_window_create(surface, width * scale, height * scale);
+  esurf = eglCreateWindowSurface(edpy, cfg, ewin, NULL);
+  if (!esurf || !eglMakeCurrent(edpy, esurf, esurf, ctx)) die("EGL surface failed");
+  eglSwapInterval(edpy, 0);  /* pacing comes from frame callbacks, never block in swap */
+
+  mpv_opengl_init_params gl = { gpa, NULL, NULL };
+  mpv_render_param rp[] = { { 1, "opengl" }, { 2, &gl }, { hwdec ? 9 : 0, dpy }, { 0, NULL } };  /* 9: WL_DISPLAY, for hwdec */
+  if (mpv_render_context_create(&rctx, mpv, rp) < 0) die("mpv render context failed");
+  if (pipe(wakefd)) die("pipe");
+  mpv_set_wakeup_callback(mpv, wake, NULL);
+  mpv_render_context_set_update_callback(rctx, wake, NULL);
+  const char *cmd[] = { list ? "loadlist" : "loadfile", list ? list : file, NULL };
+  mpv_command(mpv, cmd);
+
+  struct pollfd pf[2] = { { wl_display_get_fd(dpy), POLLIN, 0 }, { wakefd[0], POLLIN, 0 } };
+  for (;;) {
+    while (wl_display_prepare_read(dpy)) wl_display_dispatch_pending(dpy);
+    wl_display_flush(dpy);
+    poll(pf, 2, callback ? 500 : changed ? 2000 : -1);
+    /* a finished restore that left us running has failed (the -o output is gone): watch for the next change */
+    if (changed && waitpid(restorer, NULL, WNOHANG) == restorer) changed = 0;
+    if (pf[0].revents & POLLIN) { if (wl_display_read_events(dpy) < 0) return 0; }
+    else wl_display_cancel_read(dpy);
+    if (pf[0].revents & (POLLERR | POLLHUP)) return 0;
+    wl_display_dispatch_pending(dpy);
+    if (pf[1].revents & POLLIN) { char b[64]; (void)!read(wakefd[0], b, sizeof b); }
+    for (mpv_event *e; (e = mpv_wait_event(mpv, 0))->event_id;)
+      if (e->event_id == 1) return 0;  /* shutdown: `quit` over IPC */
+    if (mpv_render_context_update(rctx) & 1) dirty = 1;
+    /* a frame callback that never comes means the surface is hidden: stop decoding until it does */
+    if (callback && !autopaused && !nopause && now() - cb_since > 1.0) paused_by_us(1);
+    if (dirty && !callback) draw();
+  }
+}
+C
+  bin=$dir/wl-$(printf '%s' "$src" | cksum | cut -d' ' -f1)/lowpaper-wl
+  [ -x "$bin" ] && { echo "$bin"; return; }
+  have gcc || die "Wayland needs gcc once, to build a small helper (sudo apt install gcc)"
+  rm -rf "$dir"/wl[0-9-]*; mkdir -p "${bin%/*}"
+  local m; for m in 2 1 ''; do  # libmpv.so.2 (mpv >= 0.35), .so.1 on older distros
+    [ -n "$m" ] || die "could not build the Wayland helper (needs libmpv2 or libmpv1, libwayland-egl1, libegl1; see $dir/build.log)"
+    gcc -O2 -o "$bin" -x c - -l:libwayland-client.so.0 -l:libwayland-egl.so.1 -l:libEGL.so.1 -l:libmpv.so.$m \
+      <<< "$src" 2>"$dir/build.log" && break
+  done
+  echo "$bin"
+}
+
+fit_opts() {  # mpv properties for a fit mode; also applied live over IPC
+  case $1 in fill) echo 1.0 yes ;; fit) echo 0 yes ;; stretch) echo 0 no ;; *) return 1 ;; esac
+}
+
+hwdec_probe() {  # merely probing hwdec costs ~50MB RSS even when it fails, so test once and remember
+  if mpv --no-config --vo=null --aid=no --frames=15 --hwdec=auto-copy-safe --msg-level=all=no,vd=v "$1" 2>&1 \
+      | grep -q 'Using hardware decoding'; then conf_set HWDEC auto-safe; else conf_set HWDEC no; fi
+}
+
+frame_cache() {  # a short loop fits in RAM: decode it once, then replay the frames (mpv CPU -85%)
+  local d r w h pf fr b=3  # b: bytes per pixel, doubled (yuv420p = 1.5)
+  [ "$CACHE_MB" -gt 0 ] || return 1
+  read -r _ d r w h pf < <(mpv --no-config --vo=null --aid=no --frames=1 \
+    --term-playing-msg='wpprobe ${=duration} ${=container-fps} ${=width} ${=height} ${=video-params/pixelformat}' "$1" 2>/dev/null | grep ^wpprobe)
+  [[ ${w:-} =~ ^[0-9]+$ ]] || return 1
+  case ${pf:-} in *p10*|*p12*|*p16*|p010*) b=6 ;; esac  # 10-bit and deeper: two bytes per sample
+  [[ ${1,,} == *.gif ]] && b=8                          # gif decodes to 4 bytes per pixel
+  fr=$(awk -v d="$d" -v r="$r" 'BEGIN{print int(d*r*1.1)+5}')  # unknown fps/duration -> 5 -> no cache
+  [ "$fr" -gt 5 ] && [ $((fr * w * h * b / 2 / 1048576)) -le "$CACHE_MB" ] || return 1
+  echo "--vf=lavfi=[loop=loop=-1:size=$fr]"
+}
+
+set_wallpaper() {  # [options] FILE|DIR...
+  local out='' mpvonly=0 a f n abs=() fo fit last bad=0
+  have flock && { exec 9>"$RUN/lock"; flock 9; }  # one at a time (a hotplug restore can meet a user command)
+  while [ $# -gt 0 ]; do case $1 in
+    -f|--fit|-i|--interval|-o|--output) [ $# -gt 1 ] || die "$1 needs a value (see: lowpaper help)" ;;&
+    -f|--fit) FIT=$2; shift 2 ;;
+    -i|--interval) INTERVAL=$2; shift 2 ;;
+    -s|--shuffle) SHUFFLE=1; shift ;;
+    -a|--audio) AUDIO=1; shift ;;
+    -o|--output) out=$2; shift 2 ;;
+    --mpv) mpvonly=1; shift ;;
+    --) shift; break ;;
+    -*) die "unknown option $1 (see: lowpaper help)" ;;
+    *) break ;;
+  esac; done
+  [ $# -gt 0 ] || die "need a file or folder"
+  have mpv || die "mpv is required"
+  fit=$(fit_opts "$FIT") || die "--fit must be fill|fit|stretch"; read -r -a fo <<< "$fit"
+  [[ $INTERVAL =~ ^[0-9]+([.][0-9]+)?$ ]] || die "--interval must be a number of seconds"
+  if [ -n "$out" ]; then  # check before stopping the current wallpaper or touching `last`
+    local names
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then local wl; wl=$(wl_helper) || exit 1; names=$("$wl" --list) || exit 1
+    else names=$(monitors | cut -d' ' -f1); fi
+    grep -qxF -- "$out" <<< "$names" || die "monitor not found: $out (available: $(echo $names))"
+  fi
+
+  : > "$LIST.new"
+  for a in "$@"; do
+    a=$(readlink -f -- "$a") || die "not found: $a"; abs+=("$a")
+    if [ -d "$a" ]; then
+      find -L "$a" -type f | sort | while IFS= read -r f; do is_media "$f" && echo "$f"; done >> "$LIST.new"
+    elif [ -f "$a" ]; then echo "$a" >> "$LIST.new"
+    else die "not found: $a"; fi
+  done
+  n=$(wc -l < "$LIST.new"); [ "$n" -gt 0 ] || die "no images or videos found"
+  mv "$LIST.new" "$LIST"; f=$(head -1 "$LIST")
+  # remember for `lowpaper restore` (autostart)
+  last=(-f "$FIT" -i "$INTERVAL"); [ "$SHUFFLE" = 1 ] && last+=(-s); [ "$AUDIO" = 1 ] && last+=(-a)
+  [ -n "$out" ] && last+=(-o "$out"); [ $mpvonly = 1 ] && last+=(--mpv)
+  printf '%s\\0' "${last[@]}" -- "${abs[@]}" > "$CFG/last"
+
+  if [ "$n" = 1 ] && is_image "$f" && [ $mpvonly = 0 ] && [ -z "${WAYLAND_DISPLAY:-}" ] && xfce; then
+    stop; native_image "$f" "$out"
+    echo "Set as desktop image (shown by XFCE, nothing kept running): $f"; return
+  fi
+  if [ -z "${WAYLAND_DISPLAY:-}" ]; then  # checked before the current wallpaper is stopped
+    [ -n "${DISPLAY:-}" ] || die "no graphical session (DISPLAY is empty)"
+    for a in python3 xrandr xprop xkill xwininfo; do have "$a" || die "X11 needs $a"; done
+  fi
+  # mpv before 0.36 has no fast profile, and refuses to start when asked for one; asked once per session
+  [ -f "$RUN/fast" ] || { mpv --no-config --profile=help 2>/dev/null | grep -qw fast; echo $? > "$RUN/fast"; }
+  stop keep
+
+  local opts=(--no-config --terminal=yes --input-terminal=no --msg-level=all=warn --msg-color=no --term-osd=no --osc=no --osd-level=0 --load-scripts=no --ytdl=no
+    --input-default-bindings=no --input-vo-keyboard=no --cursor-autohide=always --stop-screensaver=no
+    --sid=no --framedrop=vo --cache=no --demuxer-max-bytes=4MiB --demuxer-max-back-bytes=0
+    --panscan="${fo[0]}" --keepaspect="${fo[1]}")
+  [ "$(cat "$RUN/fast")" = 0 ] && opts+=(--profile=fast)
+  [ $AUDIO = 1 ] || opts+=(--aid=no)
+  [ $SHUFFLE = 1 ] && opts+=(--shuffle)
+  if [ "$n" -gt 1 ]; then opts+=(--loop-playlist=inf --image-display-duration="$INTERVAL"); set -- --playlist="$LIST"
+  else opts+=(--image-display-duration=inf); set -- "$f"; fi
+  if [ "$n" = 1 ] && [ $AUDIO = 0 ] && ! is_image "$f" && a=$(frame_cache "$f"); then
+    opts+=(--hwdec=no "$a")  # no --loop-file: looping the file would decode it again
+  else
+    [ -n "$HWDEC" ] || is_image "$f" || hwdec_probe "$f"
+    opts+=(--hwdec="${HWDEC:-no}"); [ "$n" = 1 ] && opts+=(--loop-file=inf)
+  fi
+
+  if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    local wl name; wl=$(wl_helper) || exit 1
+    local outs lead=--restore-with=$SELF np=''; outs=$("$wl" --list) || exit 1
+    [ "$AUTOPAUSE" = 1 ] || np=--nopause
+    : > "$STATE"
+    for name in $outs; do
+      [ -z "$out" ] || [ "$out" = "$name" ] || continue
+      # a socket name of its own: the instance being replaced removes its socket as it exits
+      setsid "$wl" "$name" ${np:+"$np"} ${lead:+"$lead"} --paused-flag="$RUN/paused" "${opts[@]}" \
+        --input-ipc-server="$RUN/$name.$$.sock" "$@" </dev/null >"$RUN/$name.log" 2>&1 9>&- &
+      lead=  # one helper is enough to notice a monitor change
+      echo "$name $! - $RUN/$name.$$.sock" >> "$STATE"
+    done
+    [ -s "$STATE" ] || die "output not found: ${out} (outputs: $(echo $outs))"
+  else
+    local name w h x y wid sock so new= ; local -A old
+    [ -s "$STATE" ] && while read -r name _ wid _; do old[$name]=$wid; done < "$STATE"
+    : > "$STATE"
+    so=$(icons_shim) && backdrop_clear
+    while read -r name w h x y; do
+      [ -z "$out" ] || [ "$out" = "$name" ] || continue
+      wid=${old[$name]:-}  # keep the window only if it still covers the monitor (not after a resize or a move)
+      if [ -n "$wid" ] && [ "$(win_geometry "$wid")" = "$w $h $x $y" ]; then unset "old[$name]"
+      else wid=$(py win "$x" "$y" "$w" "$h" ${so:+under}) || die "could not create window"; new=new; fi
+      sock=$RUN/$name.$$.sock
+      setsid mpv "${opts[@]}" --vo=xv,gpu,x11 --wid="$wid" --input-ipc-server="$sock" "$@" </dev/null >"$RUN/$name.log" 2>&1 9>&- &
+      echo "$name $! $wid $sock" >> "$STATE"
+    done < <(monitors)
+    for wid in ${old[@]+"${old[@]}"}; do xkill -id "$wid" >/dev/null 2>&1; done
+    [ -s "$STATE" ] || die "monitor not found: ${out}"
+    [ -n "$so" ] && xfdesktop_over "$so" $new
+    setsid "$SELF" _watch </dev/null >/dev/null 2>&1 9>&- &
+    echo $! > "$RUN/watch.pid"  # now, so a stop right after this cannot miss it
+  fi
+  sleep 0.5  # a wrong option, an unreadable file or an unsupported compositor ends it at once: say so
+  _up() { kill -0 "$pid" 2>/dev/null || { echo "lowpaper: $name failed to start:" >&2; tail -n 5 "$RUN/$name.log" >&2; bad=1; }; }
+  each _up; [ $bad = 0 ] || exit 1
+  echo "Wallpaper started ($n file(s)): $f"
+}
+
+set_fit() {  # change fit live and remember it
+  local fit fo; fit=$(fit_opts "$1") || die "fit must be fill|fit|stretch"; read -r -a fo <<< "$fit"
+  conf_set FIT "$1"
+  ipc_all "[\"set_property\",\"panscan\",${fo[0]}]"; ipc_all "[\"set_property\",\"keepaspect\",$([ "${fo[1]}" = yes ] && echo true || echo false)]"
+  [ -f "$CFG/last" ] && sed -i "s/^-f [a-z]*/-f $1/" "$CFG/last"
+}
+
+restore() {  # re-apply validated argument data from the private NUL-delimited state file
+  [ -f "$CFG/last" ] || exit 0
+  local -a saved=()
+  mapfile -d '' -t saved < "$CFG/last"
+  [ "${#saved[@]}" -ge 4 ] || die "saved wallpaper state is incomplete"
+  [ -n "${WAYLAND_DISPLAY:-}" ] || for _ in $(seq 20); do has_desktop && break; sleep 1; done
+  set_wallpaper "${saved[@]}"
+}
+
+startup() {
+  case ${1:-} in
+    on) mkdir -p "${AUTOSTART%/*}"
+        printf '[Desktop Entry]\nType=Application\nName=lowpaper\nExec="%s" restore\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n' "$SELF" > "$AUTOSTART"
+        echo "autostart on (Sway/Hyprland: add \"exec $SELF restore\" to your config)" ;;
+    off) rm -f "$AUTOSTART"; echo "autostart off" ;;
+    *) [ -f "$AUTOSTART" ] && echo on || echo off ;;
+  esac
+}
+
+autopause() {
+  case ${1:-} in
+    on) conf_set AUTOPAUSE 1; poke ;;
+    off) conf_set AUTOPAUSE 0; [ -e "$RUN/paused" ] || ipc_all '["set_property","pause",false]' ;;
+  esac
+  echo "auto-pause $([ "$AUTOPAUSE" = 1 ] && echo on || echo off)"
+}
+
+update() { die "Automatic upstream self-update is disabled; update through the FLASH installer."; }
+
+usage() { cat <<EOF
+lowpaper $VERSION - video/image wallpaper light enough for old hardware (rendered by mpv)
+  lowpaper                    show what is playing
+  lowpaper [options] FILE|DIR set the wallpaper; several files/folders = slideshow
+     -f fill|fit|stretch        scaling (default $FIT)
+     -i SECONDS                 image slideshow interval (default $INTERVAL)
+     -s                         shuffle
+     -a                         enable audio (default: muted, audio not decoded)
+     -o MONITOR                 only this monitor (a wrong name lists the available ones)
+     --mpv                      use mpv even for a single image (default on XFCE: the desktop shows it)
+  lowpaper pause|resume|toggle|next|stop|status|restore
+  lowpaper fit fill|fit|stretch   change scaling live
+  lowpaper autopause on|off       pause while a window is fullscreen/maximized (default on)
+  lowpaper startup on|off         start at login, restoring the last wallpaper
+  lowpaper update                 install the latest release over this file
+  lowpaper version
+EOF
+}
+
+case ${1:-} in
+  "") status ;;
+  stop|pause|resume|toggle|status|restore) "$1" ;;
+  next) ipc_all '["playlist-next"]' ;;
+  fit) set_fit "${2:-}" ;;
+  startup|autopause) "$1" "${2:-}" ;;
+  update) update ;;
+  version|-v|--version) echo "lowpaper $VERSION" ;;
+  _watch) watch ;;
+  _build) wl_helper ;;  # build the Wayland helper now (used by CI)
+  help|-h|--help) usage ;;
+  *) set_wallpaper "$@" ;;
+esac
