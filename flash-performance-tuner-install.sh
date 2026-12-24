@@ -206,8 +206,17 @@ if [[ ! -e "$SCHEDULER_SERVICE" ]] || grep -Fqx "# FLASH_HARDWARE_SCHEDULER_DWM_
   install -m 0644 "$TMP/flash-hardware-scheduler-dwm.service" "$SCHEDULER_SERVICE"
   systemctl --global enable flash-hardware-scheduler-dwm.service
 else
-  warn "Custom hardware scheduler DWM unit preserved; it was not enabled or replaced."
+  warn "Custom hardware scheduler DWM unit exists; it will be preserved and not enabled by FLASH."
 fi
+if [[ ! -e "$NOISE_SERVICE" ]] || grep -Fqx "# FLASH_HARDWARE_SCHEDULER_NOISE_V1" "$NOISE_SERVICE"; then
+  install -d -m 0755 "$SCHEDULER_SERVICE_DIR"
+  install -m 0644 "$TMP/flash-hardware-scheduler-noise.service" "$NOISE_SERVICE"
+  systemctl --global enable flash-hardware-scheduler-noise.service
+fi
+install -d -m 0755 /etc/systemd/system
+install -m 0644 "$TMP/flash-cachyos-scheduler.service" "$CACHYOS_SERVICE"
+systemctl enable flash-cachyos-scheduler.service
+
 
 if [[ ! -e "$AUDIO_SERVICE" ]] || grep -Fqx '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$AUDIO_SERVICE"; then
   install -d -m 0755 "$AUDIO_APP_DIR" "$AUDIO_SERVICE_DIR"
