@@ -63,7 +63,10 @@ jobs:
           python3 -m py_compile flash-qos-scheduler.py
           python3 -m py_compile flash-kali-system-tuner.py
           systemd-analyze verify systemd/flash-performance-tuner.service
+          sudo install -m 0755 /dev/null /usr/local/bin/flash-wininit
+          sudo install -m 0755 /dev/null /usr/local/bin/flash-csrss
           systemd-analyze verify systemd/flash-linux-wininit.service systemd/flash-linux-csrss.service
+          sudo rm -f /usr/local/bin/flash-wininit /usr/local/bin/flash-csrss
           systemd-analyze verify systemd/flash-qos-scheduler.service
           systemd-analyze verify systemd/flash-intel-hardware-restore@.service
           systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service
