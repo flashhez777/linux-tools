@@ -75,6 +75,19 @@ def validate_custom_mode_request(width: int, height: int, refresh_hz: float) -> 
     return {"width": width, "height": height, "refresh_hz": round(refresh, 3)}
 
 
+def validate_xrandr_scale(value: str) -> str:
+    """Validate an XRandR XxY transform without permitting malformed or extreme values."""
+    if not isinstance(value, str):
+        raise ValueError("Desktop scaling must be an XxY value.")
+    match = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]+)?)x([0-9]+(?:\.[0-9]+)?)\s*", value)
+    if not match:
+        raise ValueError("Desktop scaling must use the format XxY, for example 1.0x1.0.")
+    horizontal, vertical = map(float, match.groups())
+    if not all(0.25 <= item <= 4.0 for item in (horizontal, vertical)):
+        raise ValueError("Each desktop scaling axis must be between 0.25x and 4.0x.")
+    return f"{horizontal:g}x{vertical:g}"
+
+
 def parse_cvt_modeline(output: str) -> dict[str, Any]:
     """Parse and validate one VESA CVT Modeline, rejecting arbitrary/unsafe flags."""
     if not isinstance(output, str):
