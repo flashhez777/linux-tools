@@ -8,6 +8,8 @@ on:
       - "flash-kali-cache-cleaner-service.sh"
       - "flash_kali_cache_cleaner_cli.py"
       - "flash_kali_cache_cleaner_core.py"
+      - "flash_kali_cache_cleaner_system.py"
+      - "systemd/flash-kali-cache-cleaner-system.service"
       - "systemd/user/flash-kali-cache-cleaner.*"
       - "tests/test_kali_cache_cleaner*.py"
       - "tests/test_flash_kali_cache_cleaner_*.py"
@@ -19,6 +21,8 @@ on:
       - "flash-kali-cache-cleaner-service.sh"
       - "flash_kali_cache_cleaner_cli.py"
       - "flash_kali_cache_cleaner_core.py"
+      - "flash_kali_cache_cleaner_system.py"
+      - "systemd/flash-kali-cache-cleaner-system.service"
       - "systemd/user/flash-kali-cache-cleaner.*"
       - "tests/test_kali_cache_cleaner*.py"
       - "tests/test_flash_kali_cache_cleaner_*.py"
@@ -37,7 +41,7 @@ jobs:
         run: |
           bash -n flash-kali-cache-cleaner.sh
           bash -n flash-kali-cache-cleaner-service.sh
-          python3 -m py_compile flash_kali_cache_cleaner_cli.py flash_kali_cache_cleaner_core.py
+          python3 -m py_compile flash_kali_cache_cleaner_cli.py flash_kali_cache_cleaner_core.py flash_kali_cache_cleaner_system.py
       - name: Run cache-cleaner service and compatibility tests
         run: python3 -m unittest discover -s tests -p 'test_kali_cache_cleaner*.py' -v
       - name: Run cache-cleaner core and CLI tests
