@@ -17,6 +17,7 @@ MMCSS_BIN="/usr/local/bin/flash-mmcssd"
 CPU_ENGINE_APP_DIR="/usr/local/lib/flash-cpu-engine"
 CPU_ENGINE_BIN="/usr/local/bin/flash-cpu-engine"
 CPU_ENGINE_STATE="/var/lib/flash-cpu-engine/original-state.json"
+CPU_ENGINE_TASK_STATE="/var/lib/flash-cpu-engine/thread-affinity-state.json"
 PROCESS_SERVICE="flash-process-director.service"
 PROCESS_SERVICE_FILE="/etc/systemd/user/$PROCESS_SERVICE"
 SCHEDULER_BIN="/usr/local/bin/flash-hardware-scheduler"
@@ -117,9 +118,14 @@ fi
 
 info "Restoring the integrated Intel/AMD CPU Engine before removing it..."
 if [[ -x "$CPU_ENGINE_BIN" ]]; then
+  "$CPU_ENGINE_BIN" task-restore ||
+    fail "CPU Engine per-thread affinity restore failed; preserving its executable and recovery state."
+  if [[ -f "$CPU_ENGINE_TASK_STATE" ]]; then
+    fail "CPU Engine thread-affinity records remain or contain conflicts; inspect them before uninstalling."
+  fi
   "$CPU_ENGINE_BIN" restore ||
     fail "CPU Engine restore failed; preserving its executable and recovery state."
-elif [[ -f "$CPU_ENGINE_STATE" ]]; then
+elif [[ -f "$CPU_ENGINE_STATE" || -f "$CPU_ENGINE_TASK_STATE" ]]; then
   fail "CPU Engine executable is missing while recovery data exists; preserving recovery state."
 fi
 if [[ -f "$CPU_ENGINE_STATE" ]]; then
