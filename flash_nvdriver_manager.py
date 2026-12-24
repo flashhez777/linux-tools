@@ -145,53 +145,138 @@ def _resolved_library_version(path: Path) -> str | None:
 def nvidia_prime_userspace_status(
     library_roots: Sequence[Path] | None = None,
     vulkan_roots: Sequence[Path] | None = None,
+    vulkan_layer_roots: Sequence[Path] | None = None,
 ) -> dict[str, Any]:
-    """Require a coherent 580.x GLX/EGL userspace and NVIDIA Vulkan ICD for native Stage 2."""
-    libs = list(library_roots) if library_roots is not None else [
-        Path("/usr/lib/x86_64-linux-gnu"), Path("/usr/lib64"), Path("/usr/lib")
-    ]
+    """Require version-aligned 580.x CUDA/GLX/EGL libraries and Vulkan ICD/Optimus layer."""
+    if library_roots is None:
+        libs = [Path("/usr/lib64"), Path("/usr/lib")]
+        try:
+            libs.extend(sorted(Path("/usr/lib").glob("*-linux-gnu")))
+        except OSError:
+            pass
+    else:
+        libs = list(library_roots)
     icd_roots = list(vulkan_roots) if vulkan_roots is not None else [
         Path("/usr/share/vulkan/icd.d"), Path("/etc/vulkan/icd.d")
     ]
+    layer_roots = list(vulkan_layer_roots) if vulkan_layer_roots is not None else [
+        Path("/usr/share/vulkan/implicit_layer.d"), Path("/etc/vulkan/implicit_layer.d")
+    ]
 
+    sonames = {
+        "CUDA": "libcuda.so.1",
+        "GLX": "libGLX_nvidia.so.0",
+        "EGL": "libEGL_nvidia.so.0",
+    }
+    resolved: dict[str, str | None] = {}
     versions: dict[str, str | None] = {}
-    for label, soname in (
-        ("GLX", "libGLX_nvidia.so.0"),
-        ("EGL", "libEGL_nvidia.so.0"),
-    ):
-        version = None
+    for label, soname in sonames.items():
+        resolved[label] = None
+        versions[label] = None
         for root in libs:
-            version = _resolved_library_version(root / soname)
+            candidate = root / soname
+            version = _resolved_library_version(candidate)
             if version:
+                resolved[label] = str(candidate.resolve())
+                versions[label] = version
                 break
-        versions[label] = version
+
+    blockers: list[str] = []
+    for label, soname in sonames.items():
+        if not versions[label]:
+            blockers.append(
+                f"NVIDIA {soname} is missing; install the matching NVIDIA 580.x CUDA/GLX/EGL userspace components."
+            )
+    present_versions = {version for version in versions.values() if version}
+    if len(present_versions) > 1:
+        blockers.append(
+            "NVIDIA CUDA, GLX and EGL libraries do not have one matching version "
+            f"(found {versions}); align the userspace packages."
+        )
+    version = versions["GLX"]
+    if version and not version.startswith("580."):
+        blockers.append(
+            f"NVIDIA userspace {version} is not compatible with this pinned native standalone DRM/KMS profile; "
+            "the upstream standalone Stage 2 stack is 580.x-only."
+        )
 
     icd_paths = [
         root / "nvidia_icd.json"
         for root in icd_roots
         if (root / "nvidia_icd.json").is_file()
     ]
-    blockers: list[str] = []
-    if not versions["GLX"]:
-        blockers.append("NVIDIA libGLX_nvidia.so.0 is missing; install the matching NVIDIA 580.x userspace libraries.")
-    if not versions["EGL"]:
-        blockers.append("NVIDIA libEGL_nvidia.so.0 is missing; install the matching NVIDIA 580.x userspace libraries.")
-    present_versions = {version for version in versions.values() if version}
-    if len(present_versions) > 1:
-        blockers.append("NVIDIA GLX and EGL libraries have different versions; align the userspace packages.")
-    version = next(iter(present_versions), None)
-    if version and not version.startswith("580."):
-        blockers.append(
-            f"NVIDIA userspace {version} is not compatible with this pinned native standalone DRM/KMS profile; "
-            "the upstream standalone Stage 2 stack is 580.x-only."
-        )
+    icd_libraries: list[dict[str, str]] = []
+    for icd_path in icd_paths:
+        try:
+            manifest = json.loads(icd_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        icd = manifest.get("ICD", {}) if isinstance(manifest, dict) else {}
+        library_path = icd.get("library_path") if isinstance(icd, dict) else None
+        if not isinstance(library_path, str) or not library_path.strip():
+            continue
+        candidate = Path(library_path)
+        candidates = [candidate] if candidate.is_absolute() else [root / candidate for root in libs]
+        for library in candidates:
+            lib_version = _resolved_library_version(library)
+            if lib_version:
+                icd_libraries.append({
+                    "manifest": str(icd_path),
+                    "library": str(library.resolve()),
+                    "version": lib_version,
+                })
+                break
     if not icd_paths:
         blockers.append("NVIDIA Vulkan ICD nvidia_icd.json is missing; Vulkan PRIME offload cannot be enabled.")
+    elif not icd_libraries:
+        blockers.append("NVIDIA Vulkan ICD is invalid or its library_path does not resolve to an installed NVIDIA 580.x library.")
+    elif version and any(item["version"] != version for item in icd_libraries):
+        blockers.append("NVIDIA Vulkan ICD library version does not match the active GLX/EGL userspace.")
+
+    optimus_layer = False
+    layer_files: list[str] = []
+    for root in layer_roots:
+        try:
+            candidates = sorted(root.glob("*.json"))
+        except OSError:
+            candidates = []
+        for candidate in candidates:
+            try:
+                manifest = json.loads(candidate.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                continue
+            if not isinstance(manifest, dict):
+                continue
+            layer = manifest.get("layer")
+            if not isinstance(layer, dict) or layer.get("name") != "VK_LAYER_NV_optimus":
+                continue
+            layer_library = layer.get("library_path")
+            if not isinstance(layer_library, str) or not layer_library:
+                continue
+            library = Path(layer_library)
+            candidates_for_library = [library] if library.is_absolute() else [root_lib / library for root_lib in libs]
+            layer_version = None
+            for path in candidates_for_library:
+                layer_version = _resolved_library_version(path)
+                if layer_version:
+                    break
+            if version and layer_version == version:
+                optimus_layer = True
+                layer_files.append(str(candidate))
+    if not optimus_layer:
+        blockers.append(
+            "NVIDIA implicit Vulkan layer VK_LAYER_NV_optimus is missing or does not match the installed 580.x libraries."
+        )
+
     return {
         "eligible": not blockers,
         "version": version,
         "libraries": versions,
+        "library_paths": resolved,
         "vulkan_icd": [str(path) for path in icd_paths],
+        "vulkan_icd_libraries": icd_libraries,
+        "vulkan_optimus_layer": optimus_layer,
+        "vulkan_layer_files": layer_files,
         "blockers": blockers,
     }
 
@@ -199,6 +284,8 @@ def nvidia_prime_userspace_status(
 def nvidia_drm_inventory(
     pci_root: Path | str = Path("/sys/bus/pci/devices"),
     drm_root: Path | str = Path("/sys/class/drm"),
+    *,
+    driver_filter: str | None = "nvidia_rs",
 ) -> list[dict[str, Any]]:
     """Inventory DRM cards/render nodes whose sysfs device is an NVIDIA PCI function."""
     pci, drm = Path(pci_root), Path(drm_root)
@@ -222,7 +309,7 @@ def nvidia_drm_inventory(
             driver = driver_link.resolve(strict=True).name if driver_link.is_symlink() else "unbound"
         except OSError:
             driver = "unbound"
-        if driver != "nvidia_rs":
+        if driver_filter is not None and driver != driver_filter:
             continue
         connectors = []
         if entry.name.startswith("card"):
@@ -579,7 +666,9 @@ def install_secondary_driver(
     fuser = shutil.which("fuser")
     device_nodes = sorted(str(path) for path in Path("/dev").glob("nvidia*"))
     if prime_mode:
-        for node in nvidia_drm_inventory(pci_root, drm_root):
+        # Include stock nvidia/nouveau DRM cards too: their /dev/dri/card*
+        # nodes may be held by the desktop even when /dev/nvidia* is not open.
+        for node in nvidia_drm_inventory(pci_root, drm_root, driver_filter=None):
             devnode = Path("/dev/dri") / node["node"]
             if devnode.exists():
                 device_nodes.append(str(devnode))

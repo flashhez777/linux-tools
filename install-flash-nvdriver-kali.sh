@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install FLASH's pinned nvdriver as a compute-only secondary GPU on Kali.
+# Install FLASH's pinned nvdriver as a secondary NVIDIA GPU with PRIME DRM/KMS by default on Kali.
 set -Eeuo pipefail
 
 log() { printf '[FLASH][NVDRIVER-INSTALL] %s\n' "$*"; }
@@ -13,6 +13,7 @@ command -v dpkg-query >/dev/null 2>&1 || die "dpkg-query is required."
 
 # Do not install compilers, Rust, headers or a kernel driver on an iGPU-only host.
 NVIDIA_FOUND=0
+NVIDIA_BOOT_PRIMARY=0
 PRIMARY_IGPU_FOUND=0
 for device in /sys/bus/pci/devices/*; do
   [[ -r "$device/vendor" && -r "$device/class" ]] || continue
@@ -20,6 +21,9 @@ for device in /sys/bus/pci/devices/*; do
   class_id="$(<"$device/class")"
   if [[ "$vendor" == "0x10de" && "$class_id" == 0x03* ]]; then
     NVIDIA_FOUND=1
+    if [[ -r "$device/boot_vga" && "$(<"$device/boot_vga")" == "1" ]]; then
+      NVIDIA_BOOT_PRIMARY=1
+    fi
   fi
   if [[ ( "$vendor" == "0x8086" || "$vendor" == "0x1002" ) &&
         "$class_id" == 0x03* && -r "$device/boot_vga" &&
@@ -29,6 +33,7 @@ for device in /sys/bus/pci/devices/*; do
 done
 [[ "$NVIDIA_FOUND" -eq 1 ]] || die "No NVIDIA PCI display/3D device is visible. An Intel-only GPU cannot become an NVIDIA dGPU; no packages or driver policies were changed."
 [[ "$PRIMARY_IGPU_FOUND" -eq 1 ]] || die "No Intel/AMD boot_vga=1 primary adapter was detected. Refusing to configure NVIDIA as a secondary dGPU."
+[[ "$NVIDIA_BOOT_PRIMARY" -eq 0 ]] || die "The NVIDIA device is marked boot_vga=1 (primary display adapter); refusing to replace the active primary display driver."
 
 KERNEL="$(uname -r)"
 HEADER_DIR="/lib/modules/$KERNEL/build"
