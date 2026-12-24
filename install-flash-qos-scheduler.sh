@@ -86,6 +86,9 @@ systemd-analyze verify "$TMP_DIR/flash-qos-scheduler.service" || fail "systemd u
 
 install -D -o root -g root -m 0755 "$TMP_DIR/flash-qos-scheduler.py" "$APP_PATH"
 install -D -o root -g root -m 0644 "$TMP_DIR/flash-qos-scheduler.service" "$UNIT_PATH"
+if [[ -L "$CONFIG_PATH" ]]; then
+  fail "Existing $CONFIG_PATH is a symbolic link; refusing to read or replace it."
+fi
 if [[ ! -e "$CONFIG_PATH" ]]; then
   install -d -o root -g root -m 0755 /etc/default
   cat > "$CONFIG_PATH" <<'CONFIG'
@@ -121,12 +124,14 @@ if command -v modprobe >/dev/null 2>&1; then
     warn "ifb is unavailable; optional download shaping will remain inactive."
   fi
 fi
-if [[ -e "$MODULES_FILE" ]] && ! grep -Fqx '# FLASH_QOS_MODULES_LOAD_V1' "$MODULES_FILE"; then
+if [[ -L "$MODULES_FILE" ]]; then
+  fail "Existing $MODULES_FILE is a symbolic link; refusing to replace it."
+elif [[ -e "$MODULES_FILE" ]] && ! grep -Fqx '# FLASH_QOS_MODULES_LOAD_V1' "$MODULES_FILE"; then
   warn "Existing kernel module-load configuration is not FLASH-owned; preserving it."
 elif (("${#MODULES[@]}" > 0)); then
   {
     printf '%s\n' '# FLASH_QOS_MODULES_LOAD_V1'
-    printf '%s\\n' "${MODULES[@]}"
+    printf '%s\n' "${MODULES[@]}"
   } > "$TMP_DIR/flash-qos-modules.conf"
   install -D -o root -g root -m 0644 "$TMP_DIR/flash-qos-modules.conf" "$MODULES_FILE"
 elif [[ -e "$MODULES_FILE" ]]; then
@@ -141,4 +146,4 @@ systemctl is-active --quiet flash-qos-scheduler.service || {
 }
 log "Installed and enabled flash-qos-scheduler.service."
 log "Check status with: sudo flash-qos-scheduler status"
-log "Download shaping remains disabled until explicitly configured."
+log "Download shaping will use CAKE autorate-ingress when the interface passes ownership checks."
