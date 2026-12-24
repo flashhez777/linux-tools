@@ -120,6 +120,12 @@ class PowerPolicyTests(unittest.TestCase):
         return subprocess.CompletedProcess(command, 0, "", "")
 
     def test_ac_auto_profile_builds_a_balanced_plan(self):
+        def runner_with_performance_start(command, **kwargs):
+            result = self.runner(command, **kwargs)
+            if command == ["powerprofilesctl", "get"]:
+                return subprocess.CompletedProcess(command, 0, "performance\\n", "")
+            return result
+
         with mock.patch.object(service, "apply_action") as apply, \
              mock.patch.object(service, "rollback_action") as rollback:
             result = service.apply_policy_once(
@@ -127,7 +133,7 @@ class PowerPolicyTests(unittest.TestCase):
                 {"version": 1, "profile": "auto", "interval_seconds": 30},
                 snapshot_provider=xe_snapshot,
                 power_source_provider=lambda: "ac",
-                runner=self.runner,
+                runner=runner_with_performance_start,
                 conflict_provider=lambda: False,
             )
         self.assertEqual(result["effective_profile"], "balanced")
