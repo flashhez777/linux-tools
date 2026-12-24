@@ -244,6 +244,19 @@ static void print_unavailable(const char *connector, const char *reason) {
            connector, reason);
 }
 
+static int valid_connector_token(const char *value) {
+    if (!value) return 0;
+    size_t length = strlen(value);
+    if (length == 0 || length > 96) return 0;
+    for (const unsigned char *p = (const unsigned char *)value; *p; ++p) {
+        int alpha = (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z');
+        int digit = *p >= '0' && *p <= '9';
+        if (!alpha && !digit && *p != '-' && *p != '_' && *p != '.' && *p != ':')
+            return 0;
+    }
+    return 1;
+}
+
 static int open_card(const char *card, int *card_index) {
     int index = -1;
     char extra = '\0';
@@ -275,6 +288,10 @@ int main(int argc, char **argv) {
     }
     const int is_set = strcmp(argv[1], "set") == 0;
     if ((is_set && argc != 13) || (!is_set && argc != 4)) return 2;
+    if (!valid_connector_token(argv[3])) {
+        fprintf(stderr, "Invalid DRM connector identifier.\\n");
+        return 2;
+    }
 
     int card_index = -1;
     int fd = open_card(argv[2], &card_index);
