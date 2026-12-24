@@ -166,13 +166,28 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("data-flash-windows10-light-oled-release", self.source)
         self.assertIn("restore_xfconf", self.source)
 
-    def test_does_not_change_panel_geometry_or_plugin_layout(self):
-        for value in ("/panels/panel-1/position", "/panels/panel-1/size",
-                      "/panels/panel-1/plugin-ids"):
-            self.assertNotIn(value, self.source)
-        self.assertNotIn("xfce4-panel --restart", self.source)
+    def test_xfce_taskbar_layout_is_managed_and_reversible(self):
+        for value in (
+            "/panels/panel-1/position", "/panels/panel-1/size",
+            "/panels/panel-1/plugin-ids", "xfconf_array_set",
+            "save_xfconf_array_backup", "restore_xfconf_arrays",
+            "xfce4-panel --restart",
+        ):
+            self.assertIn(value, self.source)
         self.assertIn("XDG_SESSION_DESKTOP", self.source)
         self.assertIn("pgrep -x xfdesktop", self.source)
+
+    def test_windows10_shell_pins_explorer_task_manager_and_shortcut(self):
+        for value in (
+            "apply_xfce_windows10_taskbar",
+            "Name=File Explorer", "Name=Task Manager",
+            "xfce4-taskmanager",
+            "commands/custom/<Primary><Shift>Escape",
+            "flash-windows10-file-manager.desktop",
+            "flash-windows10-task-manager.desktop",
+            "/plugins/plugin-5/grouping", "/plugins/plugin-9",
+        ):
+            self.assertIn(value, self.source)
 
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_restore_repairs_escaped_manifest_and_skips_missing_or_stale_backups(self):
@@ -289,6 +304,15 @@ if "-l" in args or "--list" in args:
             print(entry_prop)
 elif "--reset" in args or "-r" in args:
     entries.pop(key, None)
+elif "--array" in args or "-a" in args:
+    if key not in entries and "--create" not in args and "-n" not in args:
+        sys.exit(1)
+    values = []
+    for index, token in enumerate(args[:-1]):
+        if token in ("--set", "-s"):
+            values.append(args[index + 1])
+    kind = option("--type", "-t", default="string")
+    entries[key] = ("array:" + kind, "\\x1f".join(values))
 elif "--set" in args or "-s" in args:
     value = option("--set", "-s")
     if key not in entries and "--create" not in args and "-n" not in args:
@@ -298,15 +322,36 @@ elif "--set" in args or "-s" in args:
 else:
     if key not in entries:
         sys.exit(1)
-    print(entries[key][1])
+    kind, value = entries[key]
+    if kind.startswith("array:"):
+        values = value.split("\\x1f") if value else []
+        print("Value is an array with %d items:" % len(values))
+        for index, item in enumerate(values):
+            print("  %d = %s" % (index, item))
+    else:
+        print(value)
 
-if "--reset" in args or "-r" in args or "--set" in args or "-s" in args:
+if "--reset" in args or "-r" in args or "--set" in args or "-s" in args or "--array" in args or "-a" in args:
     store.write_text("".join(
         f"{c}|{p}|{kind}|{value}\\n"
         for (c, p), (kind, value) in sorted(entries.items())
     ), encoding="utf-8")
 """, encoding="utf-8")
             fake_xfconf.chmod(0o755)
+            fake_panel = fake_bin / "xfce4-panel"
+            fake_panel.write_text("""#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+log = Path(os.environ["HOME"]) / "panel-actions.log"
+with log.open("a", encoding="utf-8") as handle:
+    handle.write(" ".join(sys.argv[1:]) + "\n")
+""", encoding="utf-8")
+            fake_panel.chmod(0o755)
+            for executable in ("thunar", "xfce4-taskmanager", "xfce4-terminal"):
+                fake = fake_bin / executable
+                fake.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                fake.chmod(0o755)
             fake_curl = fake_bin / "curl"
             fake_curl.write_text("""#!/usr/bin/env python3
 import sys
@@ -360,7 +405,10 @@ else:
             xfconf_store = home / "xfconf-state"
             xfconf_store.write_text(
                 "xfce4-desktop|/backdrop/screen0/monitor0/workspace0/last-image|string|/home/original-wallpaper.svg\n"
-                "xfce4-desktop|/backdrop/screen0/monitor0/workspace0/image-style|int|4\n",
+                "xfce4-desktop|/backdrop/screen0/monitor0/workspace0/image-style|int|4\n"
+                "xfce4-panel|/panels|array:int|0\n"
+                "xfce4-panel|/panels/panel-1/plugin-ids|array:int|10\x1f11\n"
+                "xfce4-panel|/plugins/plugin-2/items|array:string|/usr/share/applications/old-launcher.desktop\n",
                 encoding="utf-8",
             )
             env = os.environ.copy()
@@ -442,6 +490,14 @@ else:
             self.assertIn(".xfce4-panel.background", gtk_css)
             self.assertIn(".tasklist button", gtk_css)
             self.assertTrue((home / ".local/bin/flash-oled-dark-mode-kali.sh").is_file())
+            file_manager_launcher = home / ".local/share/applications/flash-windows10-file-manager.desktop"
+            task_manager_launcher = home / ".local/share/applications/flash-windows10-task-manager.desktop"
+            self.assertIn("Name=File Explorer", file_manager_launcher.read_text(encoding="utf-8"))
+            self.assertIn("Name=Task Manager", task_manager_launcher.read_text(encoding="utf-8"))
+            self.assertIn("xfce4-taskmanager", task_manager_launcher.read_text(encoding="utf-8"))
+            xfconf_after_install = xfconf_store.read_text(encoding="utf-8")
+            self.assertIn("xfce4-panel|/panels|array:int|1", xfconf_after_install)
+            self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|1", xfconf_after_install)
             # This Kali/Linux appearance profile must not modify PowerShell files.
             self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             autostart = home / ".config/autostart/flash-oled-dark-mode.desktop"
@@ -469,6 +525,11 @@ else:
             restored_xfconf = xfconf_store.read_text(encoding="utf-8")
             self.assertIn("/home/original-wallpaper.svg", restored_xfconf)
             self.assertIn("|int|4", restored_xfconf)
+            self.assertIn("xfce4-panel|/panels|array:int|0", restored_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10", restored_xfconf)
+            self.assertIn("old-launcher.desktop", restored_xfconf)
+            self.assertFalse(file_manager_launcher.exists())
+            self.assertFalse(task_manager_launcher.exists())
             self.assertFalse(wallpaper.exists())
             restored_gsettings = (home / "gsettings-set.log").read_text(encoding="utf-8")
             restored_rows = [line.split("\t") for line in restored_gsettings.splitlines()]

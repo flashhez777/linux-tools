@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Regression tests for the FLASH Windows 10 Light OLED native desktop shell."""
+
+from pathlib import Path
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "flash-oled-dark-mode-kali.sh"
+README = ROOT / "README.md"
+
+
+class Windows10DesktopShellTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = SCRIPT.read_text(encoding="utf-8")
+        cls.readme = README.read_text(encoding="utf-8")
+
+    def test_installer_parses_and_describes_the_full_shell_profile(self):
+        syntax = subprocess.run(
+            ["bash", "-n", str(SCRIPT)], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        help_result = subprocess.run(
+            ["bash", str(SCRIPT), "help"], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        for value in ("Windows 10 taskbar", "Start menu", "Task Manager",
+                      "File Explorer", "window manager", "restore"):
+            self.assertIn(value.lower(), help_result.stdout.lower())
+
+    def test_xfce_taskbar_has_bottom_start_pinned_apps_tasklist_tray_clock(self):
+        for value in (
+            "apply_xfce_windows10_taskbar",
+            "xfconf_array_set",
+            "xfconf_set xfce4-panel /panels/panel-1/position 'p=6;x=0;y=0'",
+            "xfconf_set xfce4-panel /panels/panel-1/size 44 uint",
+            'xfconf_set xfce4-panel /plugins/plugin-1 "$menu_plugin"',
+            '"applicationsmenu"',
+            '"whiskermenu"',
+            "xfconf_set xfce4-panel /plugins/plugin-5 tasklist",
+            "xfconf_set xfce4-panel /plugins/plugin-7 systray",
+            "xfconf_set xfce4-panel /plugins/plugin-8 clock",
+            "xfconf_set xfce4-panel /plugins/plugin-9 showdesktop",
+            "xfce4-panel --restart",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_explorer_and_task_manager_have_native_launchers_and_keyboard_shortcut(self):
+        for value in (
+            ".local/share/applications/flash-windows10-file-manager.desktop",
+            ".local/share/applications/flash-windows10-task-manager.desktop",
+            "Name=File Explorer",
+            "Name=Task Manager",
+            "xfce4-taskmanager",
+            "commands/custom/<Primary><Shift>Escape",
+            "flash-windows10-file-manager.desktop",
+            "flash-windows10-task-manager.desktop",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_panel_arrays_and_shortcuts_are_snapshotted_and_restored(self):
+        for value in (
+            "xfconf_array_targets",
+            "save_xfconf_array_backup",
+            "restore_xfconf_arrays",
+            "xfconf-array-manifest",
+            "ARRAY_PRESENT",
+            "ARRAY_ABSENT",
+            "xfce4-panel|/panels",
+            "xfce4-panel|/panels/panel-1/plugin-ids",
+            "restart_xfce_panel",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_xfwm_is_light_and_uses_windows_titlebar_interactions(self):
+        for value in (
+            'candidates=("Greybird" "Adwaita" "Default"',
+            "/general/title_alignment",
+            "/general/button_layout",
+            "/general/use_compositing",
+            "/general/double_click_action",
+            "/general/raise_on_click",
+            "/general/snap_to_windows",
+            "/general/tile_on_move",
+            "#EEEEEE",
+            "#1F1F1F",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_thunar_uses_explorer_navigation_and_name_sorted_details(self):
+        for value in (
+            "ThunarDetailsView",
+            "ThunarLocationButtons",
+            "ThunarShortcutsPane",
+            "/last-sort-column",
+            "THUNAR_COLUMN_NAME",
+            "/last-sort-order",
+            "GTK_SORT_ASCENDING",
+            "THUNAR_ZOOM_LEVEL_100_PERCENT",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_documentation_describes_actual_taskbar_and_native_app_limits(self):
+        for value in (
+            "Windows 10 taskbar",
+            "Start menu",
+            "Task Manager",
+            "File Explorer",
+            "Xfce panel geometry",
+            "actual Linux window managers",
+            "rollback",
+        ):
+            self.assertIn(value.lower(), self.readme.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
