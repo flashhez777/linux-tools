@@ -5,6 +5,7 @@ import importlib.util
 import os
 import re
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -375,6 +376,10 @@ lo 00000000 00000000 0001 0 0 1 00000000
         self.assertIn('action === "shutdown"', source)
         self.assertNotIn("document.cookie", source.lower())
         self.assertNotIn("chrome_cookie", source.lower())
+        node = shutil.which("node")
+        if node:
+            checked = subprocess.run([node, "--check", str(CHAT_BRIDGE)], capture_output=True, text=True)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
 
     def test_collector_is_read_only_and_does_not_change_network_policy(self):
         source = DATA_PROGRAM.read_text(encoding="utf-8").lower()

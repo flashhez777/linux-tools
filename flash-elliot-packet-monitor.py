@@ -127,6 +127,9 @@ class PacketAggregator:
         self.events: collections.deque[dict[str, Any]] = collections.deque(maxlen=self.max_events)
         self.packets_total = 0
         self.bytes_total = 0
+        self.protocol_totals: collections.Counter[str] = collections.Counter()
+        self.dns_queries_total = 0
+        self.dns_responses_total = 0
         self.started_at = time.time()
 
     def ingest(self, packet: dict[str, Any]) -> None:
@@ -149,6 +152,12 @@ class PacketAggregator:
         self.events.append(clean)
         self.packets_total += 1
         self.bytes_total += length
+        self.protocol_totals[clean["protocol"]] += 1
+        if clean["protocol"] == "DNS":
+            if clean["dns_response"]:
+                self.dns_responses_total += 1
+            else:
+                self.dns_queries_total += 1
 
     def snapshot(self, now: float | None = None) -> dict[str, Any]:
         current = time.time() if now is None else float(now)
@@ -156,18 +165,14 @@ class PacketAggregator:
         while self.events and (self.events[0]["timestamp"] < cutoff or len(self.events) > self.max_events):
             self.events.popleft()
         recent_window = [event for event in self.events if current - 1.0 <= event["timestamp"] <= current + 0.5]
-        protocols: collections.Counter[str] = collections.Counter()
         peers: collections.Counter[str] = collections.Counter()
         flows: collections.Counter[str] = collections.Counter()
         for event in self.events:
-            protocols[event["protocol"]] += 1
             peer = _peer_for(event)
             peers[peer] += event["length"]
             source = f'{event["src"]}:{event["sport"]}' if event["src"] else "?"
             destination = f'{event["dst"]}:{event["dport"]}' if event["dst"] else "?"
             flows[f"{source} → {destination}"] += event["length"]
-        dns_queries = sum(1 for event in self.events if event["protocol"] == "DNS" and not event["dns_response"])
-        dns_responses = sum(1 for event in self.events if event["protocol"] == "DNS" and event["dns_response"])
         age = max(0.001, current - self.started_at)
         return {
             "capturing": True,
@@ -175,10 +180,10 @@ class PacketAggregator:
             "bytes_total": self.bytes_total,
             "packets_per_second": round(len(recent_window), 2),
             "bytes_per_second": round(sum(item["length"] for item in recent_window), 2),
-            "dns_queries": dns_queries,
-            "dns_responses": dns_responses,
+            "dns_queries": self.dns_queries_total,
+            "dns_responses": self.dns_responses_total,
             "elapsed_seconds": round(age, 1),
-            "protocols": dict(protocols.most_common(8)),
+            "protocols": dict(self.protocol_totals.most_common(8)),
             "top_peers": [{"address": key, "bytes": value} for key, value in peers.most_common(6)],
             "top_flows": [{"flow": key, "bytes": value} for key, value in flows.most_common(6)],
             "recent_packets": list(reversed(list(self.events)[-8:])),

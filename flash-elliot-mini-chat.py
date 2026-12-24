@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import queue
+import re
 import socket
 import stat
 import subprocess
@@ -148,6 +149,304 @@ def save_config(config: dict[str, Any]) -> None:
         except OSError:
             pass
         raise
+
+def clean_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+    clean = []
+    for message in messages[-24:]:
+        role, content = message.get("role"), message.get("content")
+        if role in {"user", "assistant"} and isinstance(content, str):
+            clean.append({"role": role, "content": content[:24000]})
+    return clean
+
+
+def _http_error(exc: urllib.error.HTTPError) -> str:
+    try:
+        body = json.loads(exc.read(8192).decode("utf-8", errors="replace"))
+        error = body.get("error", {})
+        if isinstance(error, dict):
+            message = error.get("message", "The provider rejected the request.")
+        elif isinstance(error, str):
+            message = error
+        else:
+            message = "The provider rejected the request."
+    except (OSError, ValueError, json.JSONDecodeError):
+        message = "The provider rejected the request."
+    return ("HTTP " + str(exc.code) + ": " + str(message))[:500]
+
+
+def _consume_sse(request: urllib.request.Request, events: queue.Queue, cancel: threading.Event,
+                 provider: str) -> None:
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            for raw in response:
+                if cancel.is_set():
+                    break
+                line = raw.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    events.put(("done", ""))
+                    return
+                try:
+                    event = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                if provider == "deepseek":
+                    error = event.get("error")
+                    if error:
+                        message = error.get("message", "DeepSeek API error") if isinstance(error, dict) else "DeepSeek API error"
+                        events.put(("error", str(message)[:500]))
+                        return
+                    choices = event.get("choices", [])
+                    if choices:
+                        delta = choices[0].get("delta", {})
+                        text_value = delta.get("content", "") if isinstance(delta, dict) else ""
+                        if isinstance(text_value, str) and text_value:
+                            events.put(("delta", text_value))
+                else:
+                    for candidate in event.get("candidates", []) if isinstance(event, dict) else []:
+                        content = candidate.get("content", {})
+                        for part in content.get("parts", []) if isinstance(content, dict) else []:
+                            text_value = part.get("text", "") if isinstance(part, dict) else ""
+                            if isinstance(text_value, str) and text_value:
+                                events.put(("delta", text_value))
+            if not cancel.is_set():
+                events.put(("done", ""))
+    except urllib.error.HTTPError as exc:
+        events.put(("error", _http_error(exc)))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        events.put(("error", "Provider connection failed: " + type(exc).__name__ + ": " + str(exc)[:280]))
+    except Exception as exc:
+        events.put(("error", "Unexpected provider error: " + type(exc).__name__))
+
+
+def _chatgpt_socket_path() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime:
+        return Path(runtime) / "flash-elliot-chatgpt.sock"
+    return Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "flash-elliot-widgets" / "chatgpt.sock"
+
+
+def ensure_chatgpt_bridge() -> Path:
+    path = _chatgpt_socket_path()
+    if path.is_symlink():
+        raise RuntimeError("Refusing to use a symlinked ChatGPT bridge socket.")
+    if path.exists() and not path.is_socket():
+        path.unlink()
+    if path.exists():
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                probe.settimeout(3.0)
+                probe.connect(str(path))
+                probe.sendall(b'{"action":"status"}\n')
+                event = json.loads(probe.makefile("r", encoding="utf-8").readline())
+                if event.get("type") in {"result", "error"}:
+                    return path
+        except (OSError, ValueError, json.JSONDecodeError):
+            try:
+                if path.is_socket() and not path.is_symlink():
+                    path.unlink()
+            except OSError:
+                pass
+    node = shutil.which("node")
+    if not node or not CHATGPT_BRIDGE.is_file():
+        raise RuntimeError("ChatGPT sign-in is not installed. Run the FLASH Widgets installer again with Node.js 22+ and Secret Service available.")
+    try:
+        version = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=2, check=False).stdout.strip()
+        match = re.match(r"v(\d+)", version)
+        if not match or int(match.group(1)) < 22:
+            raise RuntimeError("ChatGPT sign-in bridge requires Node.js 22 or later.")
+        subprocess.Popen(
+            [node, str(CHATGPT_BRIDGE)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True, close_fds=True,
+        )
+    except OSError as exc:
+        raise RuntimeError("Could not start the ChatGPT sign-in bridge.") from exc
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if path.exists():
+            return path
+        time.sleep(0.1)
+    raise RuntimeError("ChatGPT sign-in bridge did not create its local IPC socket. Check the user journal.")
+
+
+def chatgpt_bridge_action(action: str, events: queue.Queue | None = None,
+                          messages: list[dict[str, str]] | None = None, model: str = "",
+                          cancel: threading.Event | None = None) -> dict[str, Any]:
+    path = ensure_chatgpt_bridge()
+    if cancel and cancel.is_set():
+        return {"cancelled": True}
+    request = {"action": action}
+    if messages is not None:
+        request["messages"] = clean_messages(messages)
+    if model:
+        request["model"] = model
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(610 if action == "signin" else 190)
+        client.connect(str(path))
+        client.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        reader = client.makefile("r", encoding="utf-8")
+        result: dict[str, Any] = {}
+        for line in reader:
+            if cancel and cancel.is_set():
+                try:
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as control:
+                        control.settimeout(1)
+                        control.connect(str(path))
+                        control.sendall(b'{"action":"cancel"}\n')
+                except OSError:
+                    pass
+                break
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            kind = event.get("type")
+            if kind == "delta" and events:
+                events.put(("delta", event.get("delta", "")))
+            elif kind == "status" and events:
+                events.put(("status", event.get("message", "ChatGPT sign-in in progress")))
+            elif kind == "error":
+                raise RuntimeError(str(event.get("message", "ChatGPT request failed"))[:500])
+            elif kind == "done":
+                if events:
+                    events.put(("done", ""))
+                result = event
+                break
+            elif kind == "result":
+                result = event
+                break
+        return result
+
+
+def stop_chatgpt_bridge() -> bool:
+    path = _chatgpt_socket_path()
+    if path.is_symlink() or not path.exists() or not path.is_socket():
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(4.0)
+            client.connect(str(path))
+            client.sendall(b'{"action":"shutdown"}\n')
+            response = client.makefile("r", encoding="utf-8").readline()
+            event = json.loads(response)
+            return event.get("type") == "result" and bool(event.get("shutdown"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return False
+
+
+def provider_ready(config: dict[str, Any]) -> tuple[bool, str]:
+    provider = config.get("provider", "chatgpt")
+    if provider == "chatgpt":
+        try:
+            state = chatgpt_bridge_action("status")
+            session = state.get("session", {})
+            if session.get("status") == "connected" and session.get("sharing"):
+                return True, "ChatGPT account connected"
+            if session.get("status") == "connected":
+                return False, "Enable ChatGPT plan usage for this app in the browser consent/settings."
+            return False, "Sign in with ChatGPT from Settings."
+        except Exception as exc:
+            return False, str(exc)
+    if provider == "deepseek":
+        return (bool(secret_tool_lookup("deepseek-api-key")), "DeepSeek account API key connected" if secret_tool_lookup("deepseek-api-key") else "Sign in at platform.deepseek.com and save an API key in Settings.")
+    if provider == "gemini":
+        if secret_tool_lookup("gemini-api-key"):
+            return True, "Gemini API key connected"
+        if config.get("google_project_id") and shutil.which("gcloud"):
+            try:
+                result = subprocess.run(["gcloud", "auth", "application-default", "print-access-token"],
+                                        capture_output=True, text=True, timeout=8, check=False)
+                if result.returncode == 0 and result.stdout.strip():
+                    return True, "Google account connected through Application Default Credentials"
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        return False, "Sign in with Google in Settings and set a Google Cloud project, or save a Gemini API key."
+    return False, "Unknown provider"
+
+
+def _stream_chatgpt(messages: list[dict[str, str]], config: dict[str, Any], events: queue.Queue,
+                    cancel: threading.Event) -> None:
+    try:
+        model = config.get("chatgpt_model", "")
+        if not model:
+            models = chatgpt_bridge_action("models").get("models", [])
+            if not models:
+                raise RuntimeError("No ChatGPT models are available for this account.")
+            model = models[0].get("slug", "")
+            config["chatgpt_model"] = model
+        chatgpt_bridge_action("send", events, messages, model, cancel)
+    except Exception as exc:
+        events.put(("error", str(exc)[:500]))
+
+
+def stream_response(messages: list[dict[str, str]], config: dict[str, Any], events: queue.Queue,
+                    cancel: threading.Event) -> None:
+    provider = config.get("provider", "chatgpt")
+    if provider == "chatgpt":
+        _stream_chatgpt(messages, config, events, cancel)
+        return
+    clean = clean_messages(messages)
+    if provider == "deepseek":
+        key = secret_tool_lookup("deepseek-api-key")
+        if not key:
+            events.put(("error", "Connect your DeepSeek account in Settings and save its API key."))
+            return
+        model = config.get("deepseek_model", DEFAULT_MODELS["deepseek"])
+        payload = {
+            "model": model,
+            "messages": [{"role": "system", "content": SYSTEM_INSTRUCTIONS}, *clean],
+            "stream": True,
+            "max_tokens": config.get("max_output_tokens", 2048),
+        }
+        request = urllib.request.Request(
+            "https://api.deepseek.com/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": "Bearer " + key, "Content-Type": "application/json",
+                     "Accept": "text/event-stream", "User-Agent": "FLASH-Mini-Chat/3.0"},
+            method="POST",
+        )
+        _consume_sse(request, events, cancel, "deepseek")
+        return
+    if provider == "gemini":
+        model = config.get("gemini_model", DEFAULT_MODELS["gemini"])
+        project = config.get("google_project_id", "")
+        key = secret_tool_lookup("gemini-api-key")
+        contents = [
+            {"role": "model" if item["role"] == "assistant" else "user",
+             "parts": [{"text": item["content"]}]}
+            for item in clean
+        ]
+        payload = {
+            "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTIONS}]},
+            "contents": contents,
+            "generationConfig": {"maxOutputTokens": config.get("max_output_tokens", 2048)},
+        }
+        if key:
+            url = "https://generativelanguage.googleapis.com/v1beta/models/" + urllib.parse.quote(model, safe="-") + ":streamGenerateContent?alt=sse"
+            headers = {"x-goog-api-key": key, "Content-Type": "application/json", "Accept": "text/event-stream"}
+        else:
+            if not project or not shutil.which("gcloud"):
+                events.put(("error", "Connect a Google account with gcloud ADC and set its Cloud project, or save a Gemini API key."))
+                return
+            try:
+                token = subprocess.run(
+                    ["gcloud", "auth", "application-default", "print-access-token"],
+                    capture_output=True, text=True, timeout=8, check=True,
+                ).stdout.strip()
+            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                events.put(("error", "Google ADC login is unavailable. Use Sign in with Google in Settings."))
+                return
+            location = config.get("google_location", "us-central1")
+            host = "aiplatform.googleapis.com" if location == "global" else location + "-aiplatform.googleapis.com"
+            url = "https://" + host + "/v1/projects/" + urllib.parse.quote(project, safe="-") + "/locations/" + urllib.parse.quote(location, safe="-") + "/publishers/google/models/" + urllib.parse.quote(model, safe="-") + ":streamGenerateContent?alt=sse"
+            headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "text/event-stream"}
+        request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+        _consume_sse(request, events, cancel, "gemini")
+        return
+    events.put(("error", "Unknown AI provider."))
 
 def socket_path() -> Path:
     runtime = os.environ.get("XDG_RUNTIME_DIR")
