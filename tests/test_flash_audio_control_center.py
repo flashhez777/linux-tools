@@ -68,7 +68,9 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         self.assertIn("audio.channels = 6", config)
         self.assertIn("audio.position = [ FL FR FC LFE SL SR ]", config)
         self.assertIn("outputs = [ mix_l:Out mix_r:Out ]", config)
-        self.assertEqual(config.count("label = spatializer"), 6)
+        self.assertEqual(config.count("label = spatializer"), 5)
+        self.assertIn("name = lfe_low label = bq_lowpass", config)
+        self.assertIn("Freq = 120 Q = 0.707", config)
 
     def test_hrtf_preserves_left_and_right_channel_orientation(self):
         config = MODULE.build_hrtf_config(Path('/usr/share/libmysofa/default.sofa'))
