@@ -225,7 +225,7 @@ install_optional_intel_graphics() {
       warn "Optional Intel graphics package $package has no APT candidate; its related telemetry or media feature may be unavailable."
     fi
   done
-  (("${#candidates[@]}" > 0)) || return 0
+  (( ${#candidates[@]} > 0 )) || return 0
 
   local -a apt_cmd=(apt-get)
   if (( EUID != 0 )); then
@@ -353,7 +353,7 @@ install_dependencies() {
   info "Refreshing APT indexes before installing missing FLASH dependencies..."
   "${apt_cmd[@]}" update
   wait_for_package_manager
-  info "Installing compiler, X11/DRM headers, CVT modelines, desktop display diagnostics, DDC/CI, ICC, MPV, Intel diagnostics, VA-API, Vulkan, MangoHud and hardware inventory tools..."
+  info "Installing compiler, X11/DRM headers, CVT modelines, desktop display diagnostics, DDC/CI, ICC, MPV, VA-API, Vulkan, MangoHud and hardware inventory tools..."
   "${apt_cmd[@]}" install -y --no-install-recommends "${required_packages[@]}"
 
   pkg-config --exists xrandr x11 libdrm || die "Development packages were installed, but pkg-config cannot locate xrandr/x11/libdrm."
