@@ -29,6 +29,12 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn("Automatic desktop tuning completed", self.source)
 
 
+    def test_xfce_uses_static_wallpaper_and_skips_video_overlay_dependencies(self):
+        self.assertIn("is_xfce_session()", self.source)
+        self.assertIn("restart_xfce_shell_clean", self.source)
+        self.assertIn("Xfce uses its native static wallpaper", self.source)
+        self.assertIn("video-overlay dependencies are not installed", self.source)
+
     def test_installs_and_applies_full_oled_appearance_engine(self):
         self.assertIn('fetch_file "flash-oled-dark-mode-kali.sh"', self.source)
         self.assertIn("FLASH_OLED_DARK_MODE_KALI_V1", self.source)
