@@ -807,6 +807,7 @@ treeview.view:selected, .view:selected, row:selected {
 GTK3
   chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
+  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-theme-name "FLASH-Elliot-OLED"
   cat >> "$HOME/.config/gtk-3.0/gtk.css" <<EOF
 /* FLASH modern motion layer: native GTK transitions and keyframe animation. */
 @keyframes flash-oled-spin {
@@ -927,6 +928,7 @@ progressbar progress { background-color: #00E5C0; }
 GTK4
   chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
+  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-theme-name "FLASH-Elliot-OLED"
   cat >> "$HOME/.config/gtk-4.0/gtk.css" <<EOF
 /* FLASH modern motion layer: native GTK4 transitions and keyframe animation. */
 @keyframes flash-oled-spin {
