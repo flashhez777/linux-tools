@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for safe Intel DRM/sysfs telemetry and Xe frequency requests."""
 import importlib.util
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -365,6 +366,72 @@ class IntelKernelBackendTests(unittest.TestCase):
                 backend.resolve_amd_power_cap_paths("0000:03:00.0", root / "pci")
             with self.assertRaises(ValueError):
                 backend.resolve_amd_power_cap_paths("../unsafe", root / "pci")
+
+
+    def test_nvidia_power_limit_helper_reads_bounds_sets_and_verifies(self):
+        class Runner:
+            def __init__(self):
+                self.responses = [
+                    (0, "150, 100, 200\\n", ""),
+                    (0, "", ""),
+                    (0, "175, 100, 200\\n", ""),
+                ]
+                self.calls = []
+
+            def __call__(self, args, **kwargs):
+                self.calls.append(args)
+                code, stdout, stderr = self.responses.pop(0)
+                return subprocess.CompletedProcess(args, code, stdout, stderr)
+
+        runner = Runner()
+        result = backend.apply_nvidia_power_limit(
+            0, 175, binary="/fake/nvidia-smi", runner=runner,
+        )
+        self.assertEqual(result, {"previous_w": 150.0, "current_w": 175.0})
+        self.assertIn("--query-gpu=power.limit,power.min_limit,power.max_limit", runner.calls[0])
+        self.assertEqual(runner.calls[1][1:], ["-i", "0", "-pl", "175"])
+        self.assertIn("--query-gpu=power.limit,power.min_limit,power.max_limit", runner.calls[2])
+
+    def test_nvidia_power_limit_helper_rejects_out_of_range_before_writing(self):
+        class Runner:
+            def __init__(self):
+                self.calls = []
+
+            def __call__(self, args, **kwargs):
+                self.calls.append(args)
+                return subprocess.CompletedProcess(args, 0, "150, 100, 200\\n", "")
+
+        runner = Runner()
+        with self.assertRaises(ValueError):
+            backend.apply_nvidia_power_limit(
+                0, 250, binary="/fake/nvidia-smi", runner=runner,
+            )
+        self.assertEqual(len(runner.calls), 1)
+
+    def test_nvidia_power_limit_helper_rolls_back_after_driver_readback_mismatch(self):
+        class Runner:
+            def __init__(self):
+                self.responses = [
+                    (0, "150, 100, 200\\n", ""),
+                    (0, "", ""),
+                    (0, "160, 100, 200\\n", ""),
+                    (0, "", ""),
+                    (0, "150, 100, 200\\n", ""),
+                ]
+                self.calls = []
+
+            def __call__(self, args, **kwargs):
+                self.calls.append(args)
+                code, stdout, stderr = self.responses.pop(0)
+                return subprocess.CompletedProcess(args, code, stdout, stderr)
+
+        runner = Runner()
+        with self.assertRaises(OSError):
+            backend.apply_nvidia_power_limit(
+                0, 175, binary="/fake/nvidia-smi", runner=runner,
+            )
+        self.assertEqual(runner.calls[1][1:], ["-i", "0", "-pl", "175"])
+        self.assertEqual(runner.calls[3][1:], ["-i", "0", "-pl", "150"])
 
 
 if __name__ == "__main__":
