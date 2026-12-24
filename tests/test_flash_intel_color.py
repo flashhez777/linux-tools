@@ -178,6 +178,15 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertLess(profile.index('"${mode_args[@]}"'), profile.index('"${scale_args[@]}"'))
         self.assertNotIn('args+=(--rotate "$rotation" --scale "$scale")', profile)
         self.assertIn('if [[ "$scale" != "1x1" && "$scale" != "1.0x1.0" ]] '.rstrip(), profile)
+    def test_saved_rotation_restore_reads_active_randr_header_not_supported_rotation_list(self):
+        profile = self.source.split("apply_saved_display_profile() {", 1)[1].split(
+            "restore_saved_display_layout() {", 1
+        )[0]
+        self.assertIn("xrandr --verbose --query", profile)
+        self.assertIn("0x[[:xdigit:]]+", profile)
+        self.assertIn("$(i + 1)", profile)
+        self.assertIn('"$current_rotation" == "$rotation"', profile)
+        self.assertNotIn("Rotation:", profile)
     def test_multi_display_layout_is_validated_and_restored_after_mode_profiles(self):
         restore = self.source.split("restore_saved_display_layout() {", 1)[1].split(
             "apply_saved_display() {", 1
