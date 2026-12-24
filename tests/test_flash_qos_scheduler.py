@@ -274,7 +274,7 @@ class FlashQosSchedulerTests(unittest.TestCase):
         self.assertIn("[[ ${EUID:-$(id -u)} -eq 0 ]]", installer)
         self.assertIn('case " ${ID:-} ${ID_LIKE:-} " in', installer)
         self.assertIn('Detected: ${PRETTY_NAME:-unknown}.', installer)
-        self.assertNotIn(r"\\${", installer)
+        self.assertNotIn(r"\${", installer)
 
 
 
