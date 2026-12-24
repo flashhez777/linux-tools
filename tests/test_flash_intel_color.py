@@ -26,6 +26,10 @@ class IntelColorTunerTests(unittest.TestCase):
         for option in ("--brightness", "--contrast", "--gamma", "--red", "--green", "--blue", "--output"):
             self.assertIn(option, result.stdout)
 
+    def test_graphics_component_downloads_bypass_stale_raw_cache(self):
+        self.assertIn("Cache-Control: no-cache", self.source)
+        self.assertIn("Pragma: no-cache", self.source)
+        self.assertIn("flash_cache=graphics-control-center-v2", self.source)
     def test_uses_linux_display_apis_and_intel_device_check(self):
         for value in ("XRRSetCrtcGamma", "drmModeCrtcSetGamma", "drmIsMaster",
                       "drmSetMaster", "0x8086", "/dev/dri/card"):
