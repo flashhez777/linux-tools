@@ -669,28 +669,30 @@ python3 flash-kali-system-tuner.py restore --cpu
 The script uses Python 3's standard library. <code>picom</code>, <code>glxinfo</code>, <code>wmctrl</code>, <code>systemctl</code> and <code>sudo</code> are optional; missing utilities cause the related feature to be skipped rather than installed automatically.
 ---
 
-## // Android Elliot OLED pitch-black profile
+## // Android Elliot OLED pitch-black profile — CUBOT NOTE 9
 
-\`flash-oled-dark-mode-android.sh\` is a **separate Android implementation** of the FLASH OLED / Elliot-inspired appearance. It runs on your Linux PC and controls one explicitly selected, authorized Android device through ADB. It is designed for OnePlus OxygenOS, including the Nord 3 EU/global model \`CPH2493\`, but supports other Android 10/API 29+ devices that expose the standard ADB controls.
+`flash-oled-dark-mode-android.sh` is the separate FLASH Android OLED appearance profile for the **CUBOT NOTE 9 running stock Android 11 (API 30)**. It runs on your Linux PC and controls the phone over authorized ADB. It is not a OnePlus/OxygenOS script and does not need Termux, Shizuku, root, or an app installation.
+
+CUBOT lists the Note 9 with Android 11, a 5.99-inch 18:9 display, and the Unisoc SC9863A platform. The generated wallpaper is rendered at 720 × 1600 portrait resolution to match the panel's 18:9 aspect ratio. [CUBOT Note 9 specifications](https://cubot.net/phones/smartphones/Note9-specs/68?l=en-us) · [Display resolution reference](https://www.notebookcheck.net/Cubot-Note-9.586404.0.html).
 
 **Appearance and controls:**
 
-| Area | Android implementation |
+| Area | CUBOT NOTE 9 implementation |
 |---|---|
-| System theme | Enables Android dark mode through \`cmd uimode night yes\` |
-| Animations | Sets window, activity-transition and animator duration scales to \`0.0\` |
-| Wallpaper | Generates a portrait 620 × 1386 OLED-black wallpaper with restrained teal circuit details, then copies it to the phone's Pictures folder |
-| Teal system accent | Choose the wallpaper-derived/custom teal colour in OxygenOS **Settings → Wallpapers & style → Colors** |
-| App appearance | Apps that follow Android's system dark theme use their supported dark palettes; the script does not forcibly recolour apps that ignore it |
+| System theme | Enables Android 11 dark mode with `cmd uimode night yes` |
+| Animations | Sets window, activity-transition and animator duration scales to `0.0` |
+| Wallpaper | Generates a 720 × 1600 OLED-black image with restrained teal circuit details and copies it to Pictures |
+| Teal accent | No undocumented overlays are forced. Select teal manually only if this firmware exposes an accent-colour control |
+| App appearance | Apps that follow Android's system dark theme use their supported dark palettes; apps with private theme engines are not forcibly modified |
 | Rollback | Restores the original night-mode setting and each original animation-scale value from a per-device PC backup |
 
-The Android dark theme is supported by Android 10 and newer. The three animation-scale keys are Android's documented \`Settings.Global\` controls; setting the scales to zero disables those framework-managed transitions and animations. These controls do not disable animations implemented privately by an app. [Android dark-theme documentation](https://developer.android.com/develop/ui/views/theming/darktheme) · [Android Settings.Global reference](https://developer.android.com/reference/android/provider/Settings.Global).
+The Android dark theme and the three animation-scale settings are standard framework controls. Zero animation scales affect framework-managed transitions; they do not disable animations implemented privately by an app.
 
 ### Install from Ubuntu / Linux
 
-On the phone, enable **Developer options → USB debugging**, connect it to the PC, and approve the computer's RSA debugging prompt. Install Android Platform Tools (\`adb\`) on the PC first. Do not run this script with \`sudo\`.
+On the CUBOT, enable **Developer options → USB debugging**, connect it to the PC, and approve the computer's RSA debugging prompt. If Developer options are hidden, tap **Build number** repeatedly in About phone until Android enables them; use Settings search for “USB debugging” if the menu labels differ. Install Android Platform Tools (`adb`) on the PC. Run this script as your normal Linux user, not with `sudo`.
 
-\`\`\`bash
+```bash
 adb devices -l
 
 tmp="$(mktemp)" &&
@@ -702,25 +704,27 @@ bash "$tmp" apply
 result=$?
 rm -f -- "$tmp"
 exit "$result"
-\`\`\`
+```
 
-When exactly one authorized device is connected, it is selected automatically. With multiple phones or emulators, pass the serial shown by \`adb devices -l\`:
+The installer verifies that the connected device identifies itself as CUBOT NOTE 9 and reports Android 11/API 30 before changing settings. It refuses to apply the profile to a different model or Android release. It automatically selects a single authorized device; with multiple phones or emulators, pass the exact serial shown by `adb devices -l`:
 
-\`\`\`bash
-bash flash-oled-dark-mode-android.sh --serial CPH2493-TEST apply
-\`\`\`
+```bash
+bash flash-oled-dark-mode-android.sh --serial YOUR_ADB_SERIAL apply
+```
 
-The wallpaper generator uses Python 3's standard library only. The installer copies the generated PNG to \`/sdcard/Pictures/\` and opens Android's image attachment flow. Confirm **Set wallpaper** on the phone and select Home screen, Lock screen, or both. Then open **Settings → Wallpapers & style → Colors** and choose a teal wallpaper/custom accent. On OnePlus Nord 3, OxygenOS exposes wallpaper-derived and custom system colours in this picker; the exact appearance can vary by OxygenOS release. [OnePlus Nord 3 user manual](https://service.oneplus.com/content/dam/support/user-manuals/en/OnePlus_Nord_3_5G_User_Manual_EN.pdf).
+The generated PNG is copied to `/sdcard/Pictures/` and Android's image attachment flow is opened. Confirm **Set wallpaper** on the phone and choose Home screen, Lock screen, or both. If the attachment flow is unavailable, open the PNG in the phone's image viewer and set it as wallpaper there.
+
+Android 11 does not provide a universal, supported ADB interface for changing arbitrary system accent colours. The script therefore leaves private overlays and accent settings alone. Choose teal manually only if this CUBOT firmware exposes an accent-colour option.
 
 ### Check and restore
 
-\`\`\`bash
-bash flash-oled-dark-mode-android.sh --serial CPH2493-TEST status
-bash flash-oled-dark-mode-android.sh --serial CPH2493-TEST restore
-\`\`\`
+```bash
+bash flash-oled-dark-mode-android.sh --serial YOUR_ADB_SERIAL status
+bash flash-oled-dark-mode-android.sh --serial YOUR_ADB_SERIAL restore
+```
 
-The first-run backup is kept on the PC under \`~/.local/state/flash-oled-dark-mode-android/<serial>/first-run\`. Re-applying the profile preserves the original snapshot.
+Use the serial shown by `adb devices -l`; `YOUR_ADB_SERIAL` is a placeholder. The first-run backup is kept on the PC under `~/.local/state/flash-oled-dark-mode-android/<serial>/first-run`. Re-applying the profile preserves the original snapshot. The `status` and `restore` commands remain available even if the device's Android build changes later, so you can inspect or roll back an existing backup.
 
-**Wallpaper rollback limitation:** Android does not provide a standard, unprivileged ADB command to export the current OEM wallpaper for exact restoration. The script therefore does not pretend to back it up. \`restore\` returns the dark-mode and animation settings; choose your previous wallpaper again in **Wallpapers & style**. The generated wallpaper file remains in Pictures so it is not removed while Android may still be displaying it.
+**Wallpaper rollback limitation:** Android does not provide a standard, unprivileged ADB command to export the current OEM wallpaper for exact restoration. `restore` returns the dark-mode and animation settings; choose your previous wallpaper again in the phone's wallpaper settings. The generated image remains in Pictures so it is not removed while Android may still be displaying it.
 
-**Safety scope:** no root, Shizuku, Termux, app installs, package changes, bootloader unlock, private OxygenOS overlays, or system-file edits. The script refuses Android versions older than API 29, requires one unambiguous authorized device, saves settings before changing them, verifies the applied animation values, and rolls settings back if an apply operation fails. It does not change screen refresh rate, brightness, resolution, font, launcher layout, fingerprint animation, or app-specific themes.
+**Safety scope:** no root, Shizuku, Termux, app installs, package changes, bootloader unlock, private overlays, or system-file edits. The script requires one unambiguous authorized ADB device, checks the CUBOT/NOTE 9 identity and Android API 30 before applying, saves original settings first, verifies each change, and rolls settings back if an apply operation fails. It does not change CPU/GPU settings, refresh rate, brightness, resolution, fonts, launcher layout, fingerprint animation, or app-specific themes.
