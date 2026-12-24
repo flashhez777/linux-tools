@@ -243,5 +243,31 @@ class FlashQosSchedulerTests(unittest.TestCase):
 
 
 
+    def test_download_setup_preserves_ifb_when_ingress_filters_cannot_be_verified(self):
+        service = MODULE.QoSService(MODULE.QoSConfig.from_env({
+            "FLASH_QOS_ENABLE_DOWNLOAD": "1",
+        }))
+        query_results = [
+            MODULE.subprocess.CompletedProcess(["ip"], 1, "", "not found"),
+            MODULE.subprocess.CompletedProcess(["tc"], 0, "qdisc cake 7e57: root\\n", ""),
+            MODULE.subprocess.CompletedProcess(["tc"], 2, "", "netlink unavailable"),
+        ]
+        issued = []
+
+        def fake_run(command, timeout=8.0):
+            issued.append(list(command))
+            if command[:3] == ["tc", "filter", "add"]:
+                raise RuntimeError("simulated filter setup failure")
+            return MODULE.subprocess.CompletedProcess(list(command), 0, "", "")
+
+        with mock.patch.object(MODULE, "run_command", side_effect=query_results), \
+             mock.patch.object(service, "_run", side_effect=fake_run):
+            service._setup_download("eth0")
+
+        self.assertFalse(service.download_owned)
+        self.assertFalse(any(command[:3] == ["ip", "link", "del"] for command in issued))
+
+
+
 if __name__ == "__main__":
     unittest.main()
