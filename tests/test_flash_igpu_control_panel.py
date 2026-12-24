@@ -63,6 +63,27 @@ class FlashIGPUControlPanelTests(unittest.TestCase):
         result = subprocess.run(["bash", "-n", str(INSTALLER)], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_installer_reports_progress_before_dependency_inventory_and_apt_work(self):
+        dependency_setup = self.launcher.split("install_dependencies() {", 1)[1].split(
+            "\n}\n\nfetch_file", 1
+        )[0]
+        self.assertIn('info "Checking required FLASH packages and build tools..."', dependency_setup)
+        self.assertIn('info "APT index refresh can take a while; package installation starts immediately after it."', dependency_setup)
+        self.assertIn('info "Required package and command checks passed."', dependency_setup)
+
+    def test_piped_install_uses_controlling_terminal_for_sudo_and_never_silently_switches_to_pkexec(self):
+        self.assertIn("has_interactive_terminal()", self.launcher)
+        self.assertIn('[[ -t 0 || ( -r /dev/tty && -w /dev/tty ) ]]', self.launcher)
+        self.assertIn("sudo -v", self.launcher)
+        self.assertIn("sudo -n apt-get", self.launcher)
+        for function_name in (
+            "install_kernel_privileged_helper()",
+            "install_kernel_restore_service()",
+            "run_privileged_command()",
+        ):
+            function_body = self.launcher.split(function_name, 1)[1].split("\n}\n", 1)[0]
+            self.assertIn("has_interactive_terminal", function_body)
+
     def test_vendor_specific_firmware_and_tools_are_hardware_gated(self):
         for token in (
             "install_optional_intel_graphics()",
