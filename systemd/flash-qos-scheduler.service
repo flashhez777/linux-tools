@@ -3,7 +3,7 @@
 Description=FLASH Autonomous Network QoS Scheduler
 Documentation=https://github.com/flashhez777/linux-tools
 Wants=network-online.target
-After=network-online.target
+After=network-online.target systemd-modules-load.service
 ConditionPathExists=/usr/local/sbin/flash-qos-scheduler
 
 [Service]
