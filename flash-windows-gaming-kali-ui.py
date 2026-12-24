@@ -7,8 +7,13 @@ This is a Linux desktop application, not a Windows 11 shell. It is not a Windows
 from __future__ import annotations
 
 import importlib.util
+import os
+import shutil
+import subprocess
+import sys
 import threading
 import tkinter as tk
+import traceback
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -16,11 +21,18 @@ CORE_PATH = Path(__file__).with_name("flash-windows-gaming-kali.py")
 
 
 def load_core():
+    if not CORE_PATH.is_file():
+        raise RuntimeError(f"FLASH gaming core is missing: {CORE_PATH}")
     spec = importlib.util.spec_from_file_location("flash_windows_gaming_kali", CORE_PATH)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"Cannot load FLASH gaming core: {CORE_PATH}")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(spec.name, None)
+        raise
     return module
 
 
@@ -33,10 +45,14 @@ class FlashGamingUI:
             "soft":"#e6efff", "border":"#dfe5ef", "green":"#16834b"
         }
         root.title("FLASH Gaming | Windows 11-inspired compatibility center")
-        root.geometry("1240x820")
-        root.minsize(1000, 680)
+        screen_width = max(480, root.winfo_screenwidth())
+        screen_height = max(420, root.winfo_screenheight())
+        width = max(480, min(1240, screen_width - 40))
+        height = max(420, min(820, screen_height - 80))
+        root.geometry(f"{width}x{height}+{max(0, (screen_width-width)//2)}+{max(0, (screen_height-height)//2)}")
+        root.minsize(min(760, width), min(560, height))
         root.configure(bg=self.colors["bg"])
-        root.option_add("*Font", "Segoe UI 10")
+        root.option_add("*Font", "TkDefaultFont")
         self.style = ttk.Style(root)
         try:
             self.style.theme_use("clam")
@@ -46,12 +62,12 @@ class FlashGamingUI:
         self.style.configure("Panel.TFrame", background=self.colors["panel"])
         self.style.configure("TLabel", background=self.colors["bg"], foreground=self.colors["text"])
         self.style.configure("Muted.TLabel", foreground=self.colors["muted"])
-        self.style.configure("Title.TLabel", font=("Segoe UI", 22, "bold"))
-        self.style.configure("CardTitle.TLabel", font=("Segoe UI", 12, "bold"), background=self.colors["panel"])
+        self.style.configure("Title.TLabel", font=("TkDefaultFont", 20, "bold"))
+        self.style.configure("CardTitle.TLabel", font=("TkDefaultFont", 11, "bold"), background=self.colors["panel"])
         self.style.configure("TButton", padding=(12, 8))
         self.style.configure("Accent.TButton", background=self.colors["accent"], foreground="#ffffff", padding=(14, 9))
         self.style.map("Accent.TButton", background=[("active", "#1d4ed8")])
-        self.style.configure("Treeview", rowheight=27, font=("Segoe UI", 9))
+        self.style.configure("Treeview", rowheight=27, font=("TkDefaultFont", 9))
         self.style.configure("Treeview.Heading", font=("Segoe UI", 9, "bold"))
 
         shell = tk.Frame(root, bg=self.colors["bg"])
@@ -61,14 +77,15 @@ class FlashGamingUI:
         sidebar.pack(side="left", fill="y")
         sidebar.pack_propagate(False)
         tk.Label(sidebar, text="◈  FLASH", bg=self.colors["nav"], fg=self.colors["accent"],
-                 font=("Segoe UI", 19, "bold"), anchor="w", padx=20, pady=22).pack(fill="x")
+                 font=("TkDefaultFont", 18, "bold"), anchor="w", padx=20, pady=22).pack(fill="x")
         tk.Label(sidebar, text="GAMING CENTER", bg=self.colors["nav"], fg=self.colors["muted"],
-                 font=("Segoe UI", 8, "bold"), anchor="w", padx=22, pady=4).pack(fill="x")
+                 font=("TkDefaultFont", 8, "bold"), anchor="w", padx=22, pady=4).pack(fill="x")
         self.content = ttk.Frame(shell, padding=(22, 18))
         self.content.pack(side="right", fill="both", expand=True)
         self.nav = {}
         for key, title in (
             ("Home","⌂   Home"), ("Games","▣   Games"),
+            ("Compatibility","◫   Compatibility"), ("Performance","▥   Performance"),
             ("Hardware","◇   Hardware"), ("Engines","▤   Engines"),
             ("DirectX & Updates","↻   DirectX & Updates"),
             ("Anti-cheat","◇   Anti-cheat")
@@ -82,10 +99,10 @@ class FlashGamingUI:
         tk.Frame(sidebar, bg=self.colors["border"], height=1).pack(fill="x", padx=18, pady=16)
         tk.Label(sidebar, text="LINUX-NATIVE COMPATIBILITY\nWine · Proton · Vulkan · SDL",
                  bg=self.colors["nav"], fg=self.colors["muted"], justify="left",
-                 font=("Segoe UI", 8), padx=20, pady=6).pack(side="bottom", fill="x")
+                 font=("TkDefaultFont", 8), padx=20, pady=6).pack(side="bottom", fill="x")
         self.status_var = tk.StringVar(value="Ready")
         tk.Label(root, textvariable=self.status_var, bg="#e4eaf3", fg=self.colors["muted"],
-                 anchor="w", padx=16, pady=6, font=("Segoe UI", 9)).pack(side="bottom", fill="x")
+                 anchor="w", padx=16, pady=6, font=("TkDefaultFont", 9)).pack(side="bottom", fill="x")
         self.game_path = tk.StringVar()
         self.anticheat_path = tk.StringVar()
         self.prefix = tk.StringVar(value="default")
@@ -95,6 +112,15 @@ class FlashGamingUI:
         self.use_mangohud = tk.BooleanVar(value=True)
         self.use_gamescope = tk.BooleanVar(value=False)
         self.fps_limit = tk.StringVar(value="0")
+        self.performance_auto = tk.BooleanVar(value=True)
+        self.current_page = "Home"
+        self.home_values = {}
+        self._home_refresh_running = False
+        self._compatibility_refresh_running = False
+        self._hardware_refresh_running = False
+        self._performance_refresh_running = False
+        self.performance_output = None
+        self.performance_after = None
         self.show("Home")
 
     def heading(self, title, subtitle=""):
@@ -109,6 +135,13 @@ class FlashGamingUI:
         return frame
 
     def show(self, page):
+        if self.performance_after is not None:
+            try:
+                self.root.after_cancel(self.performance_after)
+            except tk.TclError:
+                pass
+            self.performance_after = None
+        self.current_page = page
         for child in self.content.winfo_children():
             child.destroy()
         for key, button in self.nav.items():
@@ -116,6 +149,7 @@ class FlashGamingUI:
                              fg=self.colors["accent"] if key == page else self.colors["text"])
         pages = {
             "Home":self.page_home, "Games":self.page_games, "Hardware":self.page_hardware,
+            "Compatibility":self.page_compatibility, "Performance":self.page_performance,
             "Engines":self.page_engines, "DirectX & Updates":self.page_directx_updates,
             "Anti-cheat":self.page_anticheat
         }
@@ -181,25 +215,195 @@ class FlashGamingUI:
         self.status_var.set("Launching game…")
 
     def page_home(self):
-        self.heading("Gaming", "Your Windows game compatibility workspace on Kali Linux")
-        status = self.core.build_status()
+        self.heading("Gaming", "Kali Linux game compatibility workspace · diagnostics load in the background")
         row = ttk.Frame(self.content)
         row.pack(fill="x", pady=5)
-        for title, value in (("Compatibility","Wine / Proton"),
-            ("Graphics","DXVK · VKD3D-Proton"),
-            ("Input",str(len(status["input"]["input_devices"])) + " devices visible"),
-            ("Engine profiles",str(status["engine_profiles"]))):
+        self.home_values = {}
+        for title, value in (("Wine","Checking…"), ("Graphics","Checking…"),
+            ("Input","Checking…"), ("Proton runtimes","Checking…")):
             box = ttk.Frame(row, style="Panel.TFrame", padding=14)
             box.pack(side="left", fill="both", expand=True, padx=(0, 8))
             ttk.Label(box, text=title, style="Muted.TLabel").pack(anchor="w")
-            ttk.Label(box, text=value, style="CardTitle.TLabel").pack(anchor="w", pady=(5, 0))
+            label = ttk.Label(box, text=value, style="CardTitle.TLabel")
+            label.pack(anchor="w", pady=(5, 0))
+            self.home_values[title] = label
         c = self.card(self.content, "Quick launch")
         self.game_row(c)
         ttk.Button(c, text="Launch game", style="Accent.TButton", command=self.launch).pack(anchor="w", pady=12)
         c2 = self.card(self.content, "Compatibility boundary")
-        ttk.Label(c2, text="Wine/Proton translates Windows user-mode APIs. This is not a Windows 11 shell, "
-            "Windows NT kernel emulator, or a universal anti-cheat solution.",
+        ttk.Label(c2, text="Wine/Proton translates Windows user-mode APIs. This is not a Windows NT shell, "
+            "Windows kernel emulator, or a universal anti-cheat solution. Use Compatibility for a local runtime audit "
+            "and Performance for read-only system telemetry.",
             wraplength=900, style="Muted.TLabel").pack(anchor="w")
+        self.root.after(100, self.refresh_home_status)
+
+    def refresh_home_status(self):
+        if self.current_page != "Home" or self._home_refresh_running:
+            return
+        self._home_refresh_running = True
+        self.status_var.set("Collecting runtime and hardware summary…")
+        def worker():
+            try:
+                status = self.core.build_status()
+                error = None
+            except Exception as exc:
+                status, error = None, str(exc)
+            def apply_result():
+                self._home_refresh_running = False
+                if self.current_page != "Home":
+                    return
+                if error:
+                    values = {"Wine":"Unavailable", "Graphics":"Probe error",
+                              "Input":"Unavailable", "Proton runtimes":"Unavailable"}
+                    self.status_var.set("Home diagnostics failed; see Compatibility page.")
+                else:
+                    commands = status.get("commands", {})
+                    values = {
+                        "Wine":"Available" if commands.get("wine") else "Not installed",
+                        "Graphics":"Vulkan tools found" if commands.get("vulkaninfo") else "Check driver",
+                        "Input":str(len(status.get("input", {}).get("input_devices", []))) + " devices",
+                        "Proton runtimes":str(len(status.get("proton_runtimes", []))) + " found",
+                    }
+                    self.status_var.set("System summary ready.")
+                for title, value in values.items():
+                    label = self.home_values.get(title)
+                    if label is not None and label.winfo_exists():
+                        label.configure(text=value)
+            self.root.after(0, apply_result)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def page_compatibility(self):
+        self.heading("Compatibility audit", "Installed runtimes, graphics tools, Proton discovery and driver diagnostics")
+        c = self.card(self.content, "Local compatibility checks")
+        row = ttk.Frame(c, style="Panel.TFrame")
+        row.pack(anchor="w")
+        ttk.Button(row, text="Refresh audit", style="Accent.TButton",
+                   command=self.refresh_compatibility).pack(side="left")
+        self.compatibility_output = tk.Text(c, height=20, wrap="word", bd=0,
+            bg=self.colors["panel"], fg=self.colors["text"], font=("TkDefaultFont", 9))
+        self.compatibility_output.pack(fill="both", expand=True, pady=(10, 0))
+        self.compatibility_output.insert("1.0", "Collecting installed runtime and graphics details…")
+        self.compatibility_output.configure(state="disabled")
+        self.root.after(50, self.refresh_compatibility)
+
+    def refresh_compatibility(self):
+        if self.current_page != "Compatibility" or self._compatibility_refresh_running:
+            return
+        self._compatibility_refresh_running = True
+        self.status_var.set("Running compatibility audit…")
+        def worker():
+            try:
+                report = self.core.compatibility_report()
+                lines = [report["system"].get("pretty_name", "Unknown Linux") +
+                         " · " + report["architecture"],
+                         "Foreign package architectures: " +
+                         (", ".join(report["foreign_architectures"]) or "none detected"),
+                         "", "Runtime and feature availability:"]
+                for item in report["checks"]:
+                    lines.append(("[OK] " if item["available"] else "[MISSING] ") +
+                                 item["name"] + " — " + item["detail"])
+                lines.extend(["", "Detected Proton runtimes:"] +
+                             (["- " + item for item in report["proton_runtimes"]] or ["- none found"]))
+                lines.extend(["", "Graphics diagnostics:"])
+                for name, value in report["graphics_diagnostics"].items():
+                    lines.extend([name + ":", value])
+                lines.extend(["", report["note"]])
+                content, error = "\n".join(lines), None
+            except Exception as exc:
+                content, error = "Compatibility audit failed: " + str(exc), str(exc)
+            def apply_result():
+                self._compatibility_refresh_running = False
+                widget = getattr(self, "compatibility_output", None)
+                if self.current_page == "Compatibility" and widget is not None and widget.winfo_exists():
+                    widget.configure(state="normal")
+                    widget.delete("1.0", "end")
+                    widget.insert("1.0", content)
+                    widget.configure(state="disabled")
+                self.status_var.set("Compatibility audit failed." if error else "Compatibility audit complete.")
+            self.root.after(0, apply_result)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def page_performance(self):
+        self.heading("Performance monitor", "Read-only CPU, memory, frequency, GPU utilization and temperature telemetry")
+        c = self.card(self.content, "Live system telemetry")
+        controls = ttk.Frame(c, style="Panel.TFrame")
+        controls.pack(anchor="w")
+        ttk.Button(controls, text="Refresh now", style="Accent.TButton",
+                   command=self.refresh_performance).pack(side="left", padx=(0, 10))
+        ttk.Checkbutton(controls, text="Auto-refresh every 3 seconds",
+                        variable=self.performance_auto,
+                        command=self._toggle_performance_auto).pack(side="left")
+        self.performance_output = tk.Text(c, height=22, wrap="word", bd=0,
+            bg=self.colors["panel"], fg=self.colors["text"], font=("TkDefaultFont", 10))
+        self.performance_output.pack(fill="both", expand=True, pady=(10, 0))
+        self.performance_output.insert("1.0", "Waiting for telemetry…")
+        self.performance_output.configure(state="disabled")
+        self.root.after(50, self.refresh_performance)
+
+    def _toggle_performance_auto(self):
+        if self.current_page != "Performance":
+            return
+        if not self.performance_auto.get():
+            if self.performance_after is not None:
+                self.root.after_cancel(self.performance_after)
+                self.performance_after = None
+            return
+        self.refresh_performance()
+
+    def _format_performance_report(self, report):
+        cpu = report["cpu"]
+        memory = report["memory"]
+        lines = ["CPU: " + cpu["model"],
+                 "CPU utilization: " + (str(cpu["usage_percent"]) + "%" if cpu["usage_percent"] is not None else "unavailable"),
+                 "Average reported CPU frequency: " + (str(int(cpu["frequency_mhz"])) + " MHz" if cpu["frequency_mhz"] is not None else "unavailable"),
+                 "CPU governors: " + (", ".join(cpu["governors"]) or "not exported by cpufreq"),
+                 "",
+                 "Memory: " + (f'{memory["used_mib"]} / {memory["total_mib"]} MiB used' if memory["total_mib"] is not None else "unavailable"),
+                 "Memory available: " + (f'{memory["available_mib"]} MiB' if memory["available_mib"] is not None else "unavailable"),
+                 "Swap: " + f'{memory["swap_used_mib"]} / {memory["swap_total_mib"]} MiB used',
+                 "Load average: " + (", ".join(map(str, report["load_average"])) or "unavailable"),
+                 "", "GPU telemetry:"]
+        if report["gpus"]:
+            for gpu in report["gpus"]:
+                lines.append(gpu["vendor"] + " · " + gpu["name"])
+                for key, label, suffix in (("busy_percent","Utilization","%"),
+                                           ("temperature_c","Temperature"," °C"),
+                                           ("frequency_mhz","Frequency"," MHz"),
+                                           ("power_w","Board power"," W"),
+                                           ("memory_used_mib","VRAM used"," MiB")):
+                    if gpu.get(key) is not None:
+                        lines.append("  " + label + ": " + str(gpu[key]) + suffix)
+                if gpu.get("memory_total_mib") is not None:
+                    lines.append("  VRAM total: " + str(gpu["memory_total_mib"]) + " MiB")
+        else:
+            lines.append("No GPU utilization sensor was exported by the current Linux driver interfaces.")
+        lines.extend(["", report["note"]])
+        return "\n".join(lines)
+
+    def refresh_performance(self):
+        if self.current_page != "Performance" or self._performance_refresh_running:
+            return
+        self._performance_refresh_running = True
+        self.status_var.set("Sampling performance telemetry…")
+        def worker():
+            try:
+                report = self.core.performance_report()
+                content, error = self._format_performance_report(report), None
+            except Exception as exc:
+                content, error = "Performance sampling failed: " + str(exc), str(exc)
+            def apply_result():
+                self._performance_refresh_running = False
+                widget = getattr(self, "performance_output", None)
+                if self.current_page == "Performance" and widget is not None and widget.winfo_exists():
+                    widget.configure(state="normal")
+                    widget.delete("1.0", "end")
+                    widget.insert("1.0", content)
+                    widget.configure(state="disabled")
+                self.status_var.set("Performance sampling failed." if error else "Performance telemetry updated.")
+                if self.current_page == "Performance" and self.performance_auto.get():
+                    self.performance_after = self.root.after(3000, self.refresh_performance)
+            self.root.after(0, apply_result)
+        threading.Thread(target=worker, daemon=True).start()
 
     def page_games(self):
         self.heading("Games", "Create isolated Wine prefixes and launch Windows executables")
@@ -227,23 +431,57 @@ class FlashGamingUI:
 
     def page_hardware(self):
         self.heading("Hardware", "USB · Bluetooth · HID · gamepads · joysticks · keyboard and mouse")
-        report = self.core.input_device_report()
-        table = ttk.Treeview(self.content, columns=("type","handlers"), show="tree headings", height=12)
-        table.heading("#0", text="Device")
-        table.heading("type", text="Type")
-        table.heading("handlers", text="Linux input nodes")
-        table.column("#0", width=350)
-        table.column("type", width=190)
-        table.column("handlers", width=220)
-        table.pack(fill="both", expand=True, pady=6)
-        for item in report["input_devices"]:
-            table.insert("", "end", text=item["name"], values=(item["type"],", ".join(item["handlers"])))
+        self.hardware_table = ttk.Treeview(self.content, columns=("type","handlers"), show="tree headings", height=12)
+        self.hardware_table.heading("#0", text="Device")
+        self.hardware_table.heading("type", text="Type")
+        self.hardware_table.heading("handlers", text="Linux input nodes")
+        self.hardware_table.column("#0", width=350)
+        self.hardware_table.column("type", width=190)
+        self.hardware_table.column("handlers", width=220)
+        self.hardware_table.pack(fill="both", expand=True, pady=6)
         c = self.card(self.content, "USB and Bluetooth discovery")
-        for label, key in (("USB","usb_devices"),("Bluetooth","bluetooth_devices"),
-                           ("SDL gamepads","sdl_gamepad_devices"),("HID raw nodes","hidraw_devices")):
-            ttk.Label(c, text=f"{label}: {len(report[key])}", style="Muted.TLabel").pack(anchor="w")
-        ttk.Label(c, text=report["note"], wraplength=900, style="Muted.TLabel").pack(anchor="w", pady=(8,0))
-        ttk.Button(self.content, text="Refresh report", command=lambda:self.show("Hardware")).pack(anchor="w", pady=8)
+        self.hardware_summary = ttk.Label(c, text="Collecting controller and HID metadata…",
+                                          wraplength=900, style="Muted.TLabel")
+        self.hardware_summary.pack(anchor="w")
+        ttk.Button(self.content, text="Refresh report", command=self.refresh_hardware).pack(anchor="w", pady=8)
+        self.root.after(50, self.refresh_hardware)
+
+    def refresh_hardware(self):
+        if self.current_page != "Hardware" or self._hardware_refresh_running:
+            return
+        self._hardware_refresh_running = True
+        self.status_var.set("Refreshing HID and controller metadata…")
+        def worker():
+            try:
+                report = self.core.input_device_report()
+                error = None
+            except Exception as exc:
+                report, error = None, str(exc)
+            def apply_result():
+                self._hardware_refresh_running = False
+                table = getattr(self, "hardware_table", None)
+                summary = getattr(self, "hardware_summary", None)
+                if self.current_page != "Hardware":
+                    return
+                if error:
+                    if summary is not None and summary.winfo_exists():
+                        summary.configure(text="Hardware scan failed: " + error)
+                    self.status_var.set("Hardware scan failed.")
+                    return
+                if table is not None and table.winfo_exists():
+                    for row_id in table.get_children():
+                        table.delete(row_id)
+                    for item in report["input_devices"]:
+                        table.insert("", "end", text=item["name"],
+                                     values=(item["type"], ", ".join(item["handlers"])))
+                counts = [f'{label}: {len(report[key])}' for label, key in
+                          (("USB","usb_devices"),("Bluetooth","bluetooth_devices"),
+                           ("SDL gamepads","sdl_gamepad_devices"),("HID raw nodes","hidraw_devices"))]
+                if summary is not None and summary.winfo_exists():
+                    summary.configure(text=" · ".join(counts) + "\n" + report["note"])
+                self.status_var.set("Hardware inventory updated.")
+            self.root.after(0, apply_result)
+        threading.Thread(target=worker, daemon=True).start()
 
     def page_engines(self):
         self.heading("Game engines", "Graphics API routes and known compatibility blockers")
@@ -259,7 +497,7 @@ class FlashGamingUI:
         listing.pack(fill="y")
         profiles = self.core.engine_compatibility_catalog()
         detail = tk.Text(right, wrap="word", bd=0, height=24, bg=self.colors["panel"],
-                         fg=self.colors["text"], font=("Segoe UI",10))
+                         fg=self.colors["text"], font=("TkDefaultFont",10))
         detail.pack(fill="both", expand=True)
         for item in profiles:
             listing.insert("end", item["name"])
@@ -451,12 +689,44 @@ class FlashGamingUI:
         self.status_var.set("Applying verified update…")
 
 
+def _startup_log_path():
+    state_home = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
+    directory = state_home / "flash-windows-gaming-kali"
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return directory / "ui-startup.log"
+
+
 def main():
-    core = load_core()
-    root = tk.Tk()
-    FlashGamingUI(root, core)
-    root.mainloop()
+    root = None
+    try:
+        core = load_core()
+        root = tk.Tk()
+        FlashGamingUI(root, core)
+        root.mainloop()
+        return 0
+    except Exception as exc:
+        details = traceback.format_exc()
+        try:
+            log_path = _startup_log_path()
+            with log_path.open("a", encoding="utf-8") as stream:
+                stream.write(details + "\\n")
+        except OSError:
+            log_path = Path("~/.local/state/flash-windows-gaming-kali/ui-startup.log")
+        message = f"FLASH Gaming UI could not start: {exc}\\n\\nDetails: {log_path}"
+        if root is not None:
+            try:
+                messagebox.showerror("FLASH Gaming startup failed", message, parent=root)
+            except tk.TclError:
+                pass
+        elif shutil.which("notify-send"):
+            try:
+                subprocess.run(["notify-send", "FLASH Gaming UI failed to start",
+                                f"{exc} · See {log_path}"], timeout=2, check=False)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        print(message, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
