@@ -42,7 +42,7 @@ die() { error "$*"; exit 1; }
 
 usage() {
   cat <<'HELP'
-FLASH FALLEN ANGELCORE MONO — GOTHIC MONOCHROME WORKSTATION
+FLASH WINDOWS 11 CANARY OLED — PITCH-BLACK FLUENT DESKTOP
 
 Usage:
   flash-oled-dark-mode-kali.sh [install|apply] [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--motion full|balanced|reduced] [--performance]
@@ -83,9 +83,9 @@ Desktop selection:
   --motion reduced     Disable non-essential motion and cursor blinking.
 
 Design language:
-  Fallen Angelcore Mono: gothic cathedral geometry, broken silver halos,
-  feathered wings, obsidian surfaces, ash panels, pearl typography and
-  grayscale technical syntax. No neon or chromatic accent colors.
+  Windows 11 Canary / Experimental (Future Platforms) design target: build
+  29728.1002 (Microsoft preview dated 2026-12-14). Pitch-black OLED base,
+  Fluent dark surfaces, cyan-blue accent, rounded controls and subtle motion.
 
 Commands:
   install                 Apply theme, install CLI, and enable login apply.
@@ -96,7 +96,7 @@ Commands:
   performance status      Show service and hardware-tuner status.
   performance restore     Stop the service and restore its managed system settings.
   restore                 Restore the original user theme/settings backup.
-  repair                  Restore the saved pre-FLASH UI, then safely re-apply Angelcore Mono.
+  repair                  Restore the saved pre-FLASH UI, then re-apply Windows 11 OLED.
   uninstall               Restore the theme and remove its CLI/autostart entry.
   status                  Show theme and performance service status.
 
@@ -1770,7 +1770,7 @@ apply_plasma_appearance() {
     ini_set "$HOME/.config/kdeglobals" KDE AnimationDurationFactor "$animation_factor"
   fi
   if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
-    plasma-apply-colorscheme "FLASH-Fallen-Angelcore-Mono" ||
+    plasma-apply-colorscheme "FLASH-Windows11-Canary-OLED" ||
       warn "Plasma could not activate the new color scheme immediately; it remains installed."
   else
     warn "plasma-apply-colorscheme is unavailable; the color scheme is installed and selected in kdeglobals."
@@ -1793,15 +1793,15 @@ write_cinnamon_theme() {
   cat > "$theme/index.theme" <<'CINNAMONINDEX'
 [Desktop Entry]
 Type=X-GNOME-Metatheme
-Name=FLASH Fallen Angelcore Mono
-Comment=Obsidian, ash and pearl monochrome desktop shell styling
+Name=FLASH Windows 11 Canary OLED
+Comment=Pitch-black Fluent shell styling and Windows blue accent
 CINNAMONINDEX
   chmod 0644 "$theme/index.theme"
   cat > "$theme/cinnamon/metadata.json" <<'CINNAMONMETA'
 {
   "uuid": "FLASH-Fallen-Angelcore-Mono",
-  "name": "FLASH Fallen Angelcore Mono",
-  "description": "Gothic monochrome Cinnamon panel, menus and applets",
+  "name": "FLASH Windows 11 Canary OLED",
+  "description": "Pitch-black Fluent Cinnamon panel, flyouts and applets",
   "author": "FLASH",
   "version": "1.0"
 }
@@ -1899,7 +1899,7 @@ apply_cinnamon_appearance() {
     gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#07080B'"
     gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
   fi
-  info "Cinnamon shell configured with the Fallen Angelcore Mono theme."
+  info "Cinnamon shell configured with the Windows 11 Canary OLED Fluent theme."
 }
 
 apply_gsettings_appearance() {
@@ -2109,7 +2109,7 @@ install_autostart() {
   install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env bash
-# FLASH Fallen Angelcore Mono — apply after the graphical desktop session starts.
+# FLASH Windows 11 Canary OLED — apply after the graphical desktop session starts.
 FLASH_MOTION="$MOTION_PROFILE"
 export FLASH_MOTION
 FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_OLED_AUTOSTART=1 "$INSTALL_PATH" apply --motion "\$FLASH_MOTION" >/dev/null 2>&1 || true
@@ -2125,8 +2125,8 @@ EOF
   cat > "$AUTOSTART_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=FLASH Fallen Angelcore Mono
-Comment=Re-apply the FLASH Fallen Angelcore Mono workstation design at login
+Name=FLASH Windows 11 Canary OLED
+Comment=Re-apply the Windows 11 Canary OLED desktop design at login
 Exec="$AUTOSTART_WRAPPER"
 Terminal=false
 X-GNOME-Autostart-enabled=true
@@ -2168,8 +2168,8 @@ apply_theme() {
   write_windows11_oled_shell
   apply_motion_profile
 
-  info "FLASH Fallen Angelcore Mono applied: obsidian surfaces, ash panels, pearl text, silver focus and $MOTION_PROFILE motion."
-  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: scoped GTK styling, monochrome shell surfaces, terminal/editor colors and $MOTION_PROFILE motion where supported."
+  info "FLASH Windows 11 Canary OLED applied: pitch-black surfaces, Fluent taskbar and flyouts, blue focus and $MOTION_PROFILE motion."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK/Qt Fluent styling, Linux-native compositor and Explorer-equivalent file-manager preferences, terminal/editor colors and $MOTION_PROFILE motion where supported."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -2234,7 +2234,7 @@ repair_theme() {
   if [[ -x "$INSTALL_PATH" ]]; then
     install_autostart
   fi
-  info "Desktop repair completed: backed-up settings restored, then Fallen Angelcore Mono applied."
+  info "Desktop repair completed: backed-up settings restored, then Windows 11 Canary OLED applied."
 }
 
 performance_status() {
@@ -2257,7 +2257,7 @@ performance_status() {
 }
 
 status() {
-  printf 'FLASH Fallen Angelcore Mono\n'
+  printf 'FLASH Windows 11 Canary OLED (design target build %s)\n' "$WINDOWS11_CANARY_BUILD"
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
