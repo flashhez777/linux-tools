@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for the FLASH Kali OLED Dark Mode installer."""
+"""Regression tests for the FLASH Kali Windows 10 Light OLED desktop."""
 import os
 from pathlib import Path
 import subprocess
@@ -30,9 +30,9 @@ class OledDarkModeTests(unittest.TestCase):
         for value in ("install", "apply", "status", "restore", "uninstall", "GTK 2", "GTK 3", "GTK 4"):
             self.assertIn(value, result.stdout)
 
-    def test_contains_black_styles_for_supported_gtk_versions(self):
-        for value in ("#000000", "write_gtk2_theme", "write_gtk3_css", "write_gtk4_css",
-                      "gtk-application-prefer-dark-theme", "ColorBackground"):
+    def test_contains_light_oled_styles_for_supported_gtk_versions(self):
+        for value in ("#FFFFFF", "write_gtk2_theme", "write_gtk3_css", "write_gtk4_css",
+                      "gtk-application-prefer-dark-theme 0", "ColorBackground"):
             self.assertIn(value, self.source)
 
     def test_only_targets_user_configuration_and_has_no_privileged_installer(self):
@@ -49,8 +49,8 @@ class OledDarkModeTests(unittest.TestCase):
             '--motion full|balanced|reduced',
             'GTK_ANIMATIONS=1',
             'CSS_TRANSITION_DURATION=220ms',
-            '@keyframes flash-angelcore-spin',
-            'animation-name: flash-angelcore-spin',
+            '@keyframes flash-windows10-spin',
+            'animation-name: flash-windows10-spin',
             'transition-property: background-color, border-color, color',
             'transition-duration: ${CSS_TRANSITION_DURATION}',
             '/Gtk/EnableAnimations',
@@ -63,19 +63,19 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertNotIn('animation-name: none', self.source)
 
     def test_generated_partial_theme_is_never_selected_as_a_native_gtk_theme(self):
-        self.assertNotIn('candidates=("FLASH-Fallen-Angelcore-Mono"', self.source)
-        self.assertNotIn('gtk-theme-name "FLASH-Fallen-Angelcore-Mono"', self.source)
-        self.assertIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Windows11-Canary-OLED\'"', self.source)
-        self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
-        self.assertNotIn('gtk-theme-name "FLASH-Fallen-Angelcore-Mono"', self.source)
+        self.assertNotIn('candidates=("FLASH-Windows10-Light-OLED"', self.source)
+        self.assertNotIn('gtk-theme-name "FLASH-Windows10-Light-OLED"', self.source)
+        self.assertIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Windows10-Light-OLED\'"', self.source)
+        self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Windows10-Light-OLED\'"', self.source)
+        self.assertNotIn('gtk-theme-name "FLASH-Windows10-Light-OLED"', self.source)
 
     def test_autostart_preserves_the_selected_motion_profile(self):
         self.assertIn('FLASH_MOTION="$MOTION_PROFILE"', self.source)
         self.assertIn('--motion "\\$FLASH_MOTION"', self.source)
         self.assertIn('if [[ "\\$FLASH_MOTION" == "reduced" ]]', self.source)
 
-    def test_mousepad_monochrome_scheme_is_installed_and_selected(self):
-        for value in ("write_mousepad_colorscheme", "flash-angelcore-mono",
+    def test_mousepad_light_oled_scheme_is_installed_and_selected(self):
+        for value in ("write_mousepad_colorscheme", "flash-windows10-light-oled",
                       "gtksourceview-3.0/styles", "gtksourceview-4/styles",
                       "gtksourceview-5/styles", "org.xfce.mousepad.preferences.view",
                       "show-line-numbers", "highlight-current-line"):
@@ -86,32 +86,53 @@ class OledDarkModeTests(unittest.TestCase):
                       "FLASH_OLED_AUTOSTART", "remove_autostart"):
             self.assertIn(value, self.source)
 
-    def test_fallen_angelcore_desktop_appearance_is_linux_native(self):
-        for value in ("#DDE1E8", ".xfce4-panel.background", ".tasklist button",
+    def test_windows10_light_oled_desktop_appearance_is_linux_native(self):
+        for value in ("#FFFFFF", ".xfce4-panel.background", ".tasklist button",
                       "xfconf-query", "/Gtk/FontName", "/Gtk/MonospaceFontName",
-                      "FLASH Fallen Angelcore Mono — Cinnamon desktop shell",
+                      "FLASH Windows 10 Light OLED — Cinnamon desktop shell",
                       "navigation-sidebar row:selected", "popup-menu",
                       "suggested-action"):
             self.assertIn(value, self.source)
         self.assertNotIn("PowerShell", self.source)
         self.assertNotIn(".ps1", self.source)
 
-    def test_angelcore_profile_includes_wallpaper_monochrome_palette_and_desktop_backends(self):
-        for value in ("WALLPAPER_FILE=", "download_angelcore_wallpaper",
+    def test_windows10_light_oled_profile_includes_wallpaper_palette_and_desktop_backends(self):
+        for value in ("WALLPAPER_FILE=", "create_windows10_light_oled_wallpaper",
                       "apply_xfce_wallpaper", "apply_gsettings_appearance",
                       "xfce4-desktop", "/last-image", "picture-uri-dark",
-                      "#DDE1E8", "#343A45", "#DDE1E8"):
+                      "#FFFFFF", "#CDE8FF", "#FFFFFF"):
             self.assertIn(value, self.source)
 
-    def test_windows11_canary_oled_shell_and_explorer_overhaul_is_native(self):
+    def test_windows10_light_oled_tokens_are_square_and_use_classic_blue(self):
         for value in (
-            "WINDOWS11_CANARY_BUILD=\"29728.1002\"",
-            "FLASH Windows 11 Canary OLED",
-            "write_windows11_oled_shell",
-            "FLASH_WINDOWS11_CANARY_GTK3_BEGIN",
-            "FLASH_WINDOWS11_CANARY_GTK4_BEGIN",
-            "#000000",
-            "#60CDFF",
+            'WINDOWS10_RELEASE="22H2"',
+            '#FFFFFF',
+            '#F6F6F6',
+            '#EEEEEE',
+            '#1F1F1F',
+            '#0078D7',
+            '#CDE8FF',
+            '#1F1F1F',
+            'prefer-light',
+            'gtk-application-prefer-dark-theme 0',
+            'background-color: #0078D7;',
+            'color: #FFFFFF;',
+            'border-radius: 0;',
+            'Segoe UI',
+            'write_windows10_light_oled_kde_colorscheme',
+            'create_windows10_light_oled_wallpaper',
+        ):
+            self.assertIn(value, self.source)
+
+    def test_windows10_light_oled_shell_and_explorer_overhaul_is_native(self):
+        for value in (
+            "WINDOWS10_RELEASE=\"22H2\"",
+            "FLASH Windows 10 Light OLED",
+            "write_windows10_light_oled_shell",
+            "FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN",
+            "FLASH_WINDOWS10_LIGHT_OLED_GTK4_BEGIN",
+            "#FFFFFF",
+            "#0078D7",
             "ThunarWindow",
             "NautilusWindow",
             "DolphinView",
@@ -123,7 +144,7 @@ class OledDarkModeTests(unittest.TestCase):
         ):
             self.assertIn(value, self.source)
 
-    def test_windows11_oled_file_manager_preferences_are_reversible(self):
+    def test_windows10_light_oled_file_manager_preferences_are_reversible(self):
         for value in (
             "thunar|/last-view",
             "thunar|/last-location-bar",
@@ -131,7 +152,7 @@ class OledDarkModeTests(unittest.TestCase):
             "apply_thunar_explorer_preferences",
             "restore_xfconf",
             ".config/dolphinrc",
-            "FLASH_WINDOWS11_CANARY_OLED",
+            "FLASH_WINDOWS10_LIGHT_OLED",
         ):
             self.assertIn(value, self.source)
 
@@ -139,10 +160,10 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn(r"printf 'PRESENT|%s\n'", self.source)
         self.assertIn(r"printf 'ABSENT|%s\n'", self.source)
 
-    def test_angelcore_wallpaper_is_a_reversible_user_file(self):
-        self.assertIn(".local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg", self.source)
+    def test_windows10_light_oled_wallpaper_is_a_reversible_user_file(self):
+        self.assertIn(".local/share/backgrounds/flash-windows10-light-oled-wallpaper.svg", self.source)
         self.assertIn("WALLPAPER_FILE", self.source)
-        self.assertIn("data-flash-windows11-canary", self.source)
+        self.assertIn("data-flash-windows10-light-oled-release", self.source)
         self.assertIn("restore_xfconf", self.source)
 
     def test_does_not_change_panel_geometry_or_plugin_layout(self):
@@ -161,7 +182,7 @@ class OledDarkModeTests(unittest.TestCase):
             state_dir = xdg_state / "flash-oled-dark-mode"
             profile = home / ".config/powershell/Microsoft.PowerShell_profile.ps1"
             active_css = home / ".config/gtk-3.0/gtk.css"
-            wallpaper = home / ".local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg"
+            wallpaper = home / ".local/share/backgrounds/flash-windows10-light-oled-wallpaper.svg"
             profile.parent.mkdir(parents=True)
             active_css.parent.mkdir(parents=True)
             wallpaper.parent.mkdir(parents=True)
@@ -176,7 +197,7 @@ class OledDarkModeTests(unittest.TestCase):
             manifest.write_text(
                 "PRESENT|.config/powershell/Microsoft.PowerShell_profile.ps1\\n"
                 "PRESENT|.config/gtk-3.0/gtk.css\\n"
-                "ABSENT|.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg\\n",
+                "ABSENT|.local/share/backgrounds/flash-windows10-light-oled-wallpaper.svg\\n",
                 encoding="utf-8",
             )
 
@@ -294,7 +315,7 @@ args = sys.argv[1:]
 if "-o" not in args:
     sys.exit(2)
 target = Path(args[args.index("-o") + 1])
-target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-angelcore-version="1" data-flash-windows11-canary="29728.1002"><title>FLASH Windows 11 Canary OLED</title></svg>', encoding="utf-8")
+target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-windows10-version="1" data-flash-windows10-light-oled-release="22H2"><title>FLASH Windows 10 Light OLED</title></svg>', encoding="utf-8")
 """, encoding="utf-8")
             fake_curl.chmod(0o755)
             fake_gsettings = fake_bin / "gsettings"
@@ -350,30 +371,31 @@ else:
             installed = subprocess.run([ "bash", str(SCRIPT), "install", "--motion", "full"], env=env,
                                        capture_output=True, text=True)
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
-            self.assertIn("#07080B", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
-            self.assertFalse((home / ".themes/FLASH-Fallen-Angelcore-Mono/cinnamon/cinnamon.css").exists())
-            self.assertFalse((home / ".themes/FLASH-Fallen-Angelcore-Mono/gtk-3.0/gtk.css").exists())
-            self.assertFalse((home / ".themes/FLASH-Fallen-Angelcore-Mono/gtk-4.0/gtk.css").exists())
+            self.assertIn("#FFFFFF", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
+            self.assertFalse((home / ".themes/FLASH-Windows10-Light-OLED/cinnamon/cinnamon.css").exists())
+            self.assertFalse((home / ".themes/FLASH-Windows10-Light-OLED/gtk-3.0/gtk.css").exists())
+            self.assertFalse((home / ".themes/FLASH-Windows10-Light-OLED/gtk-4.0/gtk.css").exists())
             gtk_settings = (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8")
             self.assertIn("gtk-enable-animations=1", gtk_settings)
-            self.assertNotIn("gtk-theme-name=FLASH-Fallen-Angelcore-Mono", gtk_settings)
+            self.assertIn("gtk-application-prefer-dark-theme=0", gtk_settings)
+            self.assertNotIn("gtk-theme-name=FLASH-Windows10-Light-OLED", gtk_settings)
             self.assertIn("gtk-cursor-blink=1", gtk_settings)
             gtk4_settings = (home / ".config/gtk-4.0/settings.ini").read_text(encoding="utf-8")
             self.assertIn("gtk-enable-animations=1", gtk4_settings)
-            self.assertNotIn("gtk-theme-name=FLASH-Fallen-Angelcore-Mono", gtk4_settings)
+            self.assertNotIn("gtk-theme-name=FLASH-Windows10-Light-OLED", gtk4_settings)
             self.assertIn("gtk-cursor-blink=1", gtk4_settings)
             font_setting = next((line for line in gtk_settings.splitlines()
                                  if line.startswith("gtk-font-name=")), "")
             self.assertTrue(font_setting.endswith(" 10"), font_setting)
             self.assertIn("custom-setting=keep-me", gtk_settings)
             terminal_config = (home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8")
-            self.assertIn("ColorBackground=#000000", terminal_config)
-            self.assertIn("ColorCursor=#60CDFF", terminal_config)
-            self.assertIn("ColorSelection=#003E68", terminal_config)
+            self.assertIn("ColorBackground=#FFFFFF", terminal_config)
+            self.assertIn("ColorCursor=#0078D7", terminal_config)
+            self.assertIn("ColorSelection=#CDE8FF", terminal_config)
             self.assertIn("FontName=", terminal_config)
-            wallpaper = home / ".local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg"
+            wallpaper = home / ".local/share/backgrounds/flash-windows10-light-oled-wallpaper.svg"
             self.assertTrue(wallpaper.is_file(), installed.stdout + installed.stderr)
-            self.assertIn('data-flash-windows11-canary="29728.1002"', wallpaper.read_text(encoding="utf-8"))
+            self.assertIn('data-flash-windows10-light-oled-release="22H2"', wallpaper.read_text(encoding="utf-8"))
             xfconf_entries = xfconf_store.read_text(encoding="utf-8").splitlines()
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/color-background" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/font-name" in line for line in xfconf_entries))
@@ -388,33 +410,34 @@ else:
             self.assertTrue(any(row[0] == "xfce4-desktop" and row[1].endswith("/image-style") and row[3] == "5" for row in xfconf_rows))
             gtk_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
             self.assertIn("transition-property: background-color, border-color, color", gtk_css)
-            self.assertIn("@keyframes flash-angelcore-spin", gtk_css)
+            self.assertIn("@keyframes flash-windows10-spin", gtk_css)
             gsettings_log = (home / "gsettings-set.log").read_text(encoding="utf-8")
             gsettings_rows = [line.split("\t") for line in gsettings_log.splitlines()]
-            self.assertIn(["org.gnome.desktop.interface", "color-scheme", "prefer-dark"], gsettings_rows)
+            self.assertIn(["org.gnome.desktop.interface", "color-scheme", "prefer-light"], gsettings_rows)
             self.assertTrue(any(row[0] == "org.gnome.desktop.background" and row[1] == "picture-uri-dark" for row in gsettings_rows))
             self.assertTrue(any(row[0] == "org.mate.background" and row[1] == "picture-filename" for row in gsettings_rows))
             self.assertIn(["org.gnome.desktop.interface", "enable-animations", "true"], gsettings_rows)
             self.assertIn(["org.mate.interface", "gtk-enable-animations", "true"], gsettings_rows)
-            self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "flash-angelcore-mono"], gsettings_rows)
+            self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "flash-windows10-light-oled"], gsettings_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "show-line-numbers", "true"], gsettings_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "highlight-current-line", "true"], gsettings_rows)
-            mousepad_scheme = home / ".local/share/gtksourceview-4/styles/flash-angelcore-mono.xml"
+            mousepad_scheme = home / ".local/share/gtksourceview-4/styles/flash-windows10-light-oled.xml"
             self.assertTrue(mousepad_scheme.is_file())
             mousepad_xml = mousepad_scheme.read_text(encoding="utf-8")
-            self.assertIn('id="flash-angelcore-mono"', mousepad_xml)
-            self.assertIn('<color name="black" value="#000000"/>', mousepad_xml)
-            self.assertIn('<color name="silver" value="#60CDFF"/>', mousepad_xml)
-            self.assertIn('<style name="text" foreground="white" background="black"/>', mousepad_xml)
+            self.assertIn('id="flash-windows10-light-oled"', mousepad_xml)
+            self.assertIn('<color name="paper" value="#FFFFFF"/>', mousepad_xml)
+            self.assertIn('<color name="ink" value="#1F1F1F"/>', mousepad_xml)
+            self.assertIn('<color name="blue" value="#0078D7"/>', mousepad_xml)
+            self.assertIn('<style name="text" foreground="ink" background="paper"/>', mousepad_xml)
             parsed_scheme = ET.fromstring(mousepad_xml)
-            self.assertEqual(parsed_scheme.attrib.get("id"), "flash-angelcore-mono")
-            self.assertTrue((home / ".local/share/gtksourceview-3.0/styles/flash-angelcore-mono.xml").is_file())
-            self.assertTrue((home / ".local/share/gtksourceview-5/styles/flash-angelcore-mono.xml").is_file())
-            self.assertIn("#60CDFF", gtk_css)
-            self.assertIn("#003E68", gtk_css)
-            self.assertIn("FLASH_WINDOWS11_CANARY_GTK3_BEGIN", gtk_css)
+            self.assertEqual(parsed_scheme.attrib.get("id"), "flash-windows10-light-oled")
+            self.assertTrue((home / ".local/share/gtksourceview-3.0/styles/flash-windows10-light-oled.xml").is_file())
+            self.assertTrue((home / ".local/share/gtksourceview-5/styles/flash-windows10-light-oled.xml").is_file())
+            self.assertIn("#0078D7", gtk_css)
+            self.assertIn("#CDE8FF", gtk_css)
+            self.assertIn("FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN", gtk_css)
             self.assertNotIn("#60A5FA", gtk_css)
-            self.assertIn("FLASH_ANGELCORE_GTK3_BEGIN", gtk_css)
+            self.assertIn("FLASH_WINDOWS10_LIGHT_OLED_EDITOR_GTK3_BEGIN", gtk_css)
             self.assertIn(original_css.strip(), gtk_css)
             self.assertIn(".xfce4-panel.background", gtk_css)
             self.assertIn(".tasklist button", gtk_css)
@@ -425,14 +448,14 @@ else:
             wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
             self.assertTrue(autostart.is_file())
             self.assertTrue(wrapper.is_file())
-            self.assertIn("FLASH Windows 11 Canary OLED", autostart.read_text(encoding="utf-8"))
+            self.assertIn("FLASH Windows 10 Light OLED", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
 
             repaired = subprocess.run(["bash", str(SCRIPT), "repair"], env=env,
                                       capture_output=True, text=True)
             self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
             repaired_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
-            self.assertIn("FLASH_ANGELCORE_GTK3_BEGIN", repaired_css)
+            self.assertIn("FLASH_WINDOWS10_LIGHT_OLED_EDITOR_GTK3_BEGIN", repaired_css)
             self.assertIn(original_css.strip(), repaired_css)
             self.assertTrue(autostart.is_file())
 
@@ -459,9 +482,9 @@ else:
             self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "'classic'"], restored_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "show-line-numbers", "false"], restored_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "highlight-current-line", "false"], restored_rows)
-            self.assertFalse((home / ".local/share/gtksourceview-4/styles/flash-angelcore-mono.xml").exists())
-            self.assertFalse((home / ".local/share/gtksourceview-3.0/styles/flash-angelcore-mono.xml").exists())
-            self.assertFalse((home / ".local/share/gtksourceview-5/styles/flash-angelcore-mono.xml").exists())
+            self.assertFalse((home / ".local/share/gtksourceview-4/styles/flash-windows10-light-oled.xml").exists())
+            self.assertFalse((home / ".local/share/gtksourceview-3.0/styles/flash-windows10-light-oled.xml").exists())
+            self.assertFalse((home / ".local/share/gtksourceview-5/styles/flash-windows10-light-oled.xml").exists())
             self.assertFalse((home / ".gtkrc-2.0").exists())
             self.assertFalse((home / ".config/gtk-4.0/gtk.css").exists())
             self.assertFalse((state / "flash-oled-dark-mode").exists())
