@@ -300,11 +300,11 @@ def watch_system_cleanup(
     notify: Callable | None = None,
     watchdog_usec: int | None = None,
 ) -> int:
-    """Run one boot cleanup, then monitor storage continuously with safe throttling.
+    """Run boot and daily system maintenance plus throttled low-space recovery.
 
-    The monitor performs only lightweight statvfs queries during healthy
-    operation. A full system cleanup can run again only after low space has
-    been detected and the cooldown has expired.
+    The monitor performs only lightweight filesystem free-space queries during
+    healthy operation. Scheduled maintenance runs at the configured interval;
+    low-space maintenance can run sooner after the cooldown has expired.
     """
     interval = float(interval)
     cooldown = float(cooldown)
@@ -337,7 +337,8 @@ def watch_system_cleanup(
 
     print(
         "[FLASH][INFO] Root Storage Sense active: 1-second checks; "
-        "scheduled maintenance every 86400 seconds; low-space cleanup has a 300-second cooldown.",
+        f"scheduled maintenance every {maintenance_interval:g} seconds; "
+        f"low-space cleanup has a {cooldown:g}-second cooldown.",
         flush=True,
     )
     try:
