@@ -138,7 +138,7 @@ Install the autonomous, offline network service on Kali Linux or Debian/Ubuntu:
 
     curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-qos-scheduler.sh | sudo bash
 
-The service detects the default-route interface, monitors throughput/queue backlog/latency, and adapts CAKE queue policy with hysteresis. It falls back to fq_codel when CAKE is unavailable and the interface can safely be managed. Download shaping remains disabled until a measured rate is explicitly configured in /etc/default/flash-qos-scheduler. The local policy engine is custom in-repository code; it is not a pretrained general-purpose LLM and has no Ollama, OpenAI, hosted inference, or telemetry-upload dependency.
+The service detects the default-route interface, monitors throughput/queue backlog/latency, and adapts CAKE queue policy with hysteresis. It falls back to fq_codel when CAKE is unavailable and the interface can safely be managed. Download shaping is disabled by default; set FLASH_QOS_ENABLE_DOWNLOAD=1 for CAKE autorate-ingress or provide FLASH_QOS_DOWNLOAD_KBIT for fixed-rate shaping. The local policy engine is custom in-repository code; it is not a pretrained general-purpose LLM and has no Ollama, OpenAI, hosted inference, or telemetry-upload dependency.
 
 Status and logs:
 
