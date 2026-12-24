@@ -60,7 +60,9 @@ jobs:
           bash -n flash-performance-tuner-install.sh
           bash -n flash-performance-tuner-uninstall.sh
           bash -n install-flash-memory-guardian.sh
+          bash -n flash-kali-cpu-engine/install-flash-cpu-engine.sh
           python3 -m py_compile flash_memory_guardian.py flash_memory_adaptive.py
+          python3 -m py_compile flash-kali-cpu-engine/flash_cpu_engine.py
           systemd-analyze verify systemd/flash-memory-guardian.service systemd/flash-memory-adaptive.service systemd/flash-memory-adaptive.timer
           bash -n install-flash-hardware-scheduler.sh
           bash -n uninstall-flash-hardware-scheduler.sh
