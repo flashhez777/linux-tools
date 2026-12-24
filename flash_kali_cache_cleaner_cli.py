@@ -574,7 +574,7 @@ def _watch_storage_sense(
     previous_low_space = None
     print(
         f"[FLASH][INFO] Continuous monitor started; polling every {args.watch_interval:g}s, "
-        f"with a scheduled Recommended-cache pass every {args.scheduled_cleanup_interval:g}s.",
+        f"with a full application-cache and expired-log sweep every {args.scheduled_cleanup_interval:g}s.",
         file=stdout,
         flush=True,
     )
@@ -644,7 +644,7 @@ def _watch_storage_sense(
                         args.profile = original_profile
                 completed_at = time.monotonic()
                 last_cleanup_at = completed_at
-                if scheduled_due:
+                if scheduled_due and not result:
                     next_scheduled_cleanup_at = completed_at + args.scheduled_cleanup_interval
                 if result:
                     print(
