@@ -144,6 +144,26 @@ class IntelControlCenterTests(unittest.TestCase):
                       "preferred_timing", "checksum_valid"):
             self.assertIn(token.lower(), self.ui.lower())
 
+
+    def test_i915_xe_and_panel_brightness_changes_are_saved_for_boot_restore(self):
+        for token in (
+            "hardware-settings.json", "load_hardware_restore_profile",
+            "save_hardware_restore_profile", "persist_intel_frequency_profile",
+            "persist_backlight_profile", "restore-user-profiles",
+            "pci_address", "intel_frequencies", "backlights",
+            "The value is saved for automatic restoration at boot.",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_preferences_explain_ordered_restore_and_wayland_ownership(self):
+        for token in (
+            "ENABLE ALL RESTORE", "root-owned boot service",
+            "connector signals", "per-output gamma", "CTM hue/saturation",
+            "i915/Xe frequency limits", "Wayland display modes remain owned",
+            "colord", "gaming-profiles.json", "mpv.conf",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+
     def test_i915_gpu_frequency_controls_are_driver_gated_and_reversible(self):
         for token in ("_build_i915_frequency_control", "write-i915-frequency",
                       "AUTOMATIC", "PERFORMANCE", "REVERT LAST",
