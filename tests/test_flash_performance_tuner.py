@@ -4,6 +4,7 @@ import importlib.util
 import unittest
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "flash-performance-tuner.py"
