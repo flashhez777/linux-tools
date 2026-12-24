@@ -115,6 +115,13 @@ class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
         self.assertIn('DISPLAY_GPU=1', self.source)
         self.assertIn('bash "$TMP/flash-intel-color.sh" install', self.source)
 
+    def test_graphics_installer_failure_is_logged_and_does_not_abort_cpu_ram_suite(self):
+        self.assertIn("graphics-install.log", self.source)
+        self.assertIn("tee \"$GRAPHICS_LOG\"", self.source)
+        self.assertIn("tail -n", self.source)
+        self.assertIn("GRAPHICS_STATUS", self.source)
+        self.assertNotIn('fail "Graphics Control Center installation failed.', self.source)
+
     def test_adaptive_service_is_installed_and_verified(self):
         self.assertIn('sudo bash "$TMP/flash-performance-tuner-install.sh"', self.source)
         self.assertIn("systemctl is-enabled --quiet flash-performance-tuner.service", self.source)
