@@ -1453,23 +1453,25 @@ download_angelcore_wallpaper() {
   install -d -m 0700 "$(dirname "$WALLPAPER_FILE")"
   if [[ -s "$WALLPAPER_FILE" ]] && grep -q '<svg' "$WALLPAPER_FILE" &&
      grep -q 'viewBox="0 0 3840 2160"' "$WALLPAPER_FILE" &&
-     grep -q 'data-flash-angelcore-version="1"' "$WALLPAPER_FILE"; then
+     grep -q 'data-flash-angelcore-version="1"' "$WALLPAPER_FILE" &&
+      grep -q "data-flash-windows11-canary=\\\"$WINDOWS11_CANARY_BUILD\\\"" "$WALLPAPER_FILE"; then
     return 0
   fi
   command -v curl >/dev/null 2>&1 || {
-    warn "curl is unavailable; the Fallen Angelcore wallpaper was not downloaded."
+    warn "curl is unavailable; the Windows 11 Canary OLED wallpaper was not downloaded."
     return 1
   }
   tmp="$(mktemp "${WALLPAPER_FILE}.XXXXXX")" || return 1
   if curl -fsSL --retry 2 --connect-timeout 8 --max-time 45 "$WALLPAPER_URL" -o "$tmp" &&
-     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-angelcore-version="1"' "$tmp"; then
+     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-angelcore-version="1"' "$tmp" &&
+      grep -q "data-flash-windows11-canary=\\\"$WINDOWS11_CANARY_BUILD\\\"" "$tmp"; then
     mv -f -- "$tmp" "$WALLPAPER_FILE"
     chmod 0644 "$WALLPAPER_FILE"
-    info "Installed the FLASH Fallen Angelcore Mono 4K wallpaper."
+    info "Installed the FLASH Windows 11 Canary OLED 4K wallpaper."
     return 0
   fi
   rm -f -- "$tmp"
-  warn "The Angelcore wallpaper download or SVG validation failed; the existing desktop background was left unchanged."
+  warn "The Windows 11 Canary OLED wallpaper download or SVG validation failed; the existing desktop background was left unchanged."
   return 1
 }
 
