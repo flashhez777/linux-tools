@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 CPU_ROOT = Path("/sys/devices/system/cpu")
 CPU_TYPES_ROOT = CPU_ROOT / "types"
 CPU_SMT_ROOT = CPU_ROOT / "smt"
@@ -2218,6 +2218,44 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = restore_irq_affinity()
             print_json(result)
             return 0 if result.get("ok") else 2
+    if args.action == "noise":
+        if args.noise_action == "status":
+            active_pid = discover_active_window_pid()
+            print_json({
+                "session_type": os.environ.get("XDG_SESSION_TYPE", "unknown"),
+                "display": bool(os.environ.get("DISPLAY")),
+                "xprop_available": bool(shutil.which("xprop")),
+                "active_window_pid": active_pid,
+                "automatic_tuning_supported": active_pid is not None,
+                "foreground_slack_ns": NOISE_FOREGROUND_SLACK_NS,
+                "background_slack_ns": NOISE_BACKGROUND_SLACK_NS,
+                "protected_processes": sorted(NOISE_PROTECTED_NAMES),
+                "note": "The daemon makes no changes unless X11/EWMH identifies an active application. Audio, network, desktop, input, browser and communication processes are protected.",
+            })
+            return 0
+        if args.noise_action == "scan":
+            reports = []
+            for pid in _discover_user_process_ids(Path("/proc"), os.getuid()):
+                try:
+                    reports.append(inspect_process_timer_slack(pid))
+                except (OSError, ValueError):
+                    continue
+            print_json({"processes": reports, "read_only": True})
+            return 0
+        if args.noise_action == "apply":
+            try:
+                result = apply_process_timer_slack(args.pid, args.role)
+                print_json(result)
+                return 0 if not result["conflicts"] else 2
+            except (OSError, RuntimeError, ValueError, PermissionError) as exc:
+                print(f"[FLASH][NOISE][ERROR] {exc}", file=sys.stderr)
+                return 2
+        if args.noise_action == "restore":
+            result = restore_process_timer_slack()
+            print_json(result)
+            return 0 if not result["conflicts"] else 2
+        if args.noise_action == "daemon":
+            return scheduler_noise_daemon(args.interval)
     if args.action == "dwm-watch":
         return dwm_watch(args.interval)
     return 2
@@ -2349,6 +2387,17 @@ def build_parser() -> argparse.ArgumentParser:
     irq_actions.add_parser("restore", help="restore IRQ affinity values still owned by FLASH")
     dwm = subparsers.add_parser("dwm-watch", help="watch and tune this user's Linux dwm threads")
     dwm.add_argument("--interval", type=float, default=5.0, help="poll interval in seconds")
+
+    noise = subparsers.add_parser("noise", help="reduce eligible background timer wakeups without changing global kernel tick policy")
+    noise_actions = noise.add_subparsers(dest="noise_action", required=True)
+    noise_actions.add_parser("status", help="show active-window detection and timer-slack support")
+    noise_actions.add_parser("scan", help="inspect current-user timer slack and protected process classes")
+    noise_apply = noise_actions.add_parser("apply", help="set reversible timer slack for one process")
+    noise_apply.add_argument("--pid", type=_positive_int, required=True)
+    noise_apply.add_argument("--role", choices=("foreground", "background"), required=True)
+    noise_actions.add_parser("restore", help="restore timer-slack values still owned by FLASH")
+    noise_daemon = noise_actions.add_parser("daemon", help="automatically tune current-user X11 foreground/background processes")
+    noise_daemon.add_argument("--interval", type=float, default=3.0, help="poll interval in seconds")
     return parser
 
 
