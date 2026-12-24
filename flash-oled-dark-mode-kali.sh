@@ -465,6 +465,9 @@ xfconf_targets() {
     'thunar|/last-show-hidden' \
     'thunar|/last-statusbar-visible' \
     'thunar|/last-window-maximized' \
+    'thunar|/last-sort-column' \
+    'thunar|/last-sort-order' \
+    'thunar|/last-details-view-zoom-level' \
     'xfce4-terminal|/color-background' \
     'xfce4-terminal|/color-foreground' \
     'xfce4-terminal|/color-cursor' \
