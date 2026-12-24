@@ -11,6 +11,7 @@ SCRIPT = ROOT / "flash-kali-cache-cleaner.sh"
 CLI = ROOT / "flash_kali_cache_cleaner_cli.py"
 CORE = ROOT / "flash_kali_cache_cleaner_core.py"
 GUI = ROOT / "flash-kali-cache-cleaner-ui.py"
+GUI_INSTALLER = ROOT / "flash-kali-cache-cleaner-ui.sh"
 README = ROOT / "README.md"
 
 
@@ -20,7 +21,8 @@ class KaliCacheCleanerTests(unittest.TestCase):
         cls.wrapper = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
         cls.cli = CLI.read_text(encoding="utf-8") if CLI.exists() else ""
         cls.core = CORE.read_text(encoding="utf-8") if CORE.exists() else ""
-        cls.gui = GUI.read_text(encoding="utf-8") if GUI.exists() else ""
+        cls.gui_exists = GUI.exists()
+        cls.gui_installer_exists = GUI_INSTALLER.exists()
 
     def test_legacy_entrypoint_is_only_a_python_bootstrap(self):
         self.assertTrue(SCRIPT.is_file(), "Kali cache-cleaner compatibility entry point is missing")
@@ -37,11 +39,12 @@ class KaliCacheCleanerTests(unittest.TestCase):
         self.assertNotIn("apt-get clean", self.wrapper)
         self.assertNotIn("find \"$target\" -mindepth", self.wrapper)
 
-    def test_cli_and_desktop_gui_share_the_same_cache_core(self):
+    def test_cleaner_is_service_only_and_gui_sources_are_removed(self):
         self.assertTrue(CLI.is_file(), "Unified Python CLI is missing")
         self.assertTrue(CORE.is_file(), "Shared cache core is missing")
+        self.assertFalse(self.gui_exists, "Desktop GUI source must be removed")
+        self.assertFalse(self.gui_installer_exists, "Desktop GUI installer must be removed")
         self.assertIn("import flash_kali_cache_cleaner_core as core", self.cli)
-        self.assertIn("import flash_kali_cache_cleaner_core as core", self.gui)
         compile_result = subprocess.run(
             [sys.executable, "-m", "py_compile", str(CLI), str(CORE)],
             capture_output=True,
@@ -76,14 +79,16 @@ class KaliCacheCleanerTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, self.core)
 
-    def test_readme_documents_legacy_command_and_python_engine(self):
+    def test_readme_documents_service_only_install_and_python_engine(self):
         readme = README.read_text(encoding="utf-8") if README.exists() else ""
         self.assertIn(
-            "curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner.sh | bash",
+            "curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash",
             readme,
         )
-        self.assertIn("FLASH Kali Cache Cleaner", readme)
+        self.assertIn("FLASH Cache Cleaner", readme)
         self.assertIn("Python", readme)
+        self.assertIn("systemd user service and weekly timer", readme)
+        self.assertNotIn("FLASH Cache Cleaner Desktop", readme)
 
 
 if __name__ == "__main__":

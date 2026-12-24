@@ -59,6 +59,34 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("RandomizedDelaySec=30m", self.timer)
         self.assertIn("Unit=flash-kali-cache-cleaner.service", self.timer)
 
+    def test_service_installer_removes_legacy_gui_and_shortcuts_without_deleting_user_files(self):
+        self.assertIn("remove_legacy_gui()", self.installer)
+        self.assertIn('"$APP_DIR/flash-kali-cache-cleaner-ui.py"', self.installer)
+        self.assertIn('"$APP_DIR/flash_kali_cache_cleaner_core.py"', self.installer)
+        self.assertIn('"$LAUNCHER_DIR/flash-kali-cache-cleaner.desktop"', self.installer)
+        self.assertIn('"$desktop_shortcut"', self.installer)
+        self.assertIn('"$HOME/Desktop/flash-kali-cache-cleaner.desktop"', self.installer)
+        self.assertIn('rmdir -- "$APP_DIR"', self.installer)
+        self.assertIn('[[ -L "$APP_DIR" ]]', self.installer)
+        self.assertIn('[[ -L "$APP_DIR/__pycache__" ]]', self.installer)
+        self.assertNotIn('rm -rf -- "$APP_DIR"', self.installer)
+        self.assertIn("remove_legacy_gui", self.installer)
+
+    def test_service_installer_does_not_install_or_launch_a_desktop_gui(self):
+        self.assertNotIn("python3-tk", self.installer)
+        self.assertNotIn("write_launcher()", self.installer)
+        self.assertNotIn("gio set --type=string", self.installer)
+        self.assertNotIn("flash-kali-cache-cleaner.desktop", self.installer.split("remove_legacy_gui()", 1)[-1].split("write_cli_launcher()", 1)[-1])
+
+    def test_service_installer_keeps_cli_launcher_but_points_it_at_service_engine(self):
+        self.assertIn('readonly BIN_DIR="$HOME/.local/bin"', self.installer)
+        self.assertIn("write_cli_launcher()", self.installer)
+        self.assertIn('mktemp "$BIN_DIR/.flash-kali-cache-cleaner.XXXXXX"', self.installer)
+        self.assertIn('mv -fT -- "$temporary" "$destination"', self.installer)
+        self.assertIn(r'exec /usr/bin/python3 "$LIB_DIR/$CLI_MODULE" "\$@"', self.installer)
+        self.assertIn("write_cli_launcher", self.installer)
+        self.assertIn('"$BIN_DIR/flash-kali-cache-cleaner"', self.installer)
+
     def test_uninstaller_removes_only_managed_timer_cli_and_python_module(self):
         self.assertIn("--uninstall", self.installer)
         self.assertIn('"$UNIT_DIR/$TIMER_NAME"', self.installer)
@@ -76,11 +104,15 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
     def test_readme_documents_service_installation_and_management(self):
         readme = README.read_text(encoding="utf-8") if README.exists() else ""
         self.assertIn(
-            "curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash",
+            "curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash",
             readme,
         )
         self.assertIn("systemctl --user status flash-kali-cache-cleaner.timer", readme)
         self.assertIn("weekly", readme.lower())
+        self.assertIn("service-only", readme.lower())
+        self.assertNotIn("flash-kali-cache-cleaner-ui.py", readme)
+        self.assertNotIn("flash-kali-cache-cleaner-ui.sh", readme)
+        self.assertNotIn("FLASH Cache Cleaner Desktop", readme)
 
 
 if __name__ == "__main__":

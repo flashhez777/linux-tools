@@ -6,6 +6,9 @@ set -Eeuo pipefail
 
 readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
 readonly LIB_DIR="$HOME/.local/lib/flash-kali-cache-cleaner"
+readonly BIN_DIR="$HOME/.local/bin"
+readonly APP_DIR="$HOME/.local/share/flash-kali-cache-cleaner"
+readonly LAUNCHER_DIR="$HOME/.local/share/applications"
 readonly UNIT_DIR="$HOME/.config/systemd/user"
 readonly CLI_MODULE="flash_kali_cache_cleaner_cli.py"
 readonly CORE_MODULE="flash_kali_cache_cleaner_core.py"
@@ -26,7 +29,9 @@ Install and enable the weekly automatic Python cache cleanup:
 Remove the timer, service unit, and installed Python cleaner:
   curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
 
-The Python cleaner uses the same fixed cache allowlist as the desktop GUI.
+This is a service-only installation: it removes the legacy FLASH GUI menu entry,
+Desktop shortcut and managed GUI files, and installs no desktop application or
+Tk dependency. The CLI remains available in ~/.local/bin.
 The timer runs Sunday at 04:15 local time with up to 30 minutes of randomized
 delay. It cleans user caches only; the background service never touches APT.
 USAGE
@@ -40,9 +45,82 @@ require_user_session() {
     systemctl --user show-environment >/dev/null 2>&1 || fail "The systemd user manager is unavailable. Log into your Kali desktop session and retry."
 }
 
+resolve_desktop_dir() {
+    local candidate=""
+    if command -v xdg-user-dir >/dev/null 2>&1; then
+        candidate="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+    fi
+    case "$candidate" in
+        "$HOME"/*) ;;
+        *) candidate="$HOME/Desktop" ;;
+    esac
+    printf '%s\n' "$candidate"
+}
+
+remove_legacy_gui() {
+    local desktop_dir desktop_shortcut
+    desktop_dir="$(resolve_desktop_dir)"
+    desktop_shortcut="$desktop_dir/flash-kali-cache-cleaner.desktop"
+
+    # Remove the exact menu and Desktop launchers created by the former GUI installer.
+    rm -f -- \
+        "$LAUNCHER_DIR/flash-kali-cache-cleaner.desktop" \
+        "$desktop_shortcut" \
+        "$HOME/Desktop/flash-kali-cache-cleaner.desktop"
+
+    # Never traverse an app-directory symlink; remove only known GUI-managed paths.
+    if [[ -L "$APP_DIR" ]]; then
+        warn "Legacy GUI app path is a symbolic link; preserving it."
+    elif [[ -d "$APP_DIR" ]]; then
+        rm -f -- \
+            "$APP_DIR/flash-kali-cache-cleaner-ui.py" \
+            "$APP_DIR/flash_kali_cache_cleaner_core.py" \
+            "$APP_DIR/flash_kali_cache_cleaner_cli.py" \
+            "$APP_DIR/flash_kali_maintenance.py"
+
+        if [[ -L "$APP_DIR/__pycache__" ]]; then
+            warn "Legacy GUI bytecode path is a symbolic link; preserving it."
+        elif [[ -d "$APP_DIR/__pycache__" ]]; then
+            rm -f -- \
+                "$APP_DIR/__pycache__/flash-kali-cache-cleaner-ui."*.pyc \
+                "$APP_DIR/__pycache__/flash_kali_cache_cleaner_core."*.pyc \
+                "$APP_DIR/__pycache__/flash_kali_cache_cleaner_cli."*.pyc \
+                "$APP_DIR/__pycache__/flash_kali_maintenance."*.pyc
+            rmdir -- "$APP_DIR/__pycache__" 2>/dev/null || true
+        fi
+        rmdir -- "$APP_DIR" 2>/dev/null || true
+    fi
+
+    log "Removed legacy FLASH GUI launchers and managed GUI modules (where present)."
+}
+
+write_cli_launcher() {
+    local destination temporary
+    install -d -m 0755 "$BIN_DIR"
+    destination="$BIN_DIR/flash-kali-cache-cleaner"
+    [[ ! -d "$destination" ]] || fail "CLI launcher path is a directory; refusing to replace it."
+
+    temporary="$(mktemp "$BIN_DIR/.flash-kali-cache-cleaner.XXXXXX")"
+    if ! cat > "$temporary" <<LAUNCHER
+#!/bin/sh
+exec /usr/bin/python3 "$LIB_DIR/$CLI_MODULE" "\$@"
+LAUNCHER
+    then
+        rm -f -- "$temporary"
+        fail "Could not write the CLI launcher."
+    fi
+    chmod 0755 "$temporary"
+    if ! mv -fT -- "$temporary" "$destination"; then
+        rm -f -- "$temporary"
+        fail "Could not install the CLI launcher."
+    fi
+}
+
 uninstall_service() {
     require_user_session
     log "Disabling the FLASH cache-cleaner timer..."
+    remove_legacy_gui
+    rm -f -- "$BIN_DIR/flash-kali-cache-cleaner"
     systemctl --user disable --now "$TIMER_NAME" >/dev/null 2>&1 || true
     rm -f -- \
         "$UNIT_DIR/$TIMER_NAME" \
@@ -51,7 +129,7 @@ uninstall_service() {
         "$LIB_DIR/$CORE_MODULE"
     systemctl --user daemon-reload
     systemctl --user reset-failed "$SERVICE_NAME" "$TIMER_NAME" >/dev/null 2>&1 || true
-    log "Removed the FLASH cache-cleaner user timer, service, and installed Python engine."
+    log "Removed the FLASH service timer, CLI launcher, and installed Python engine."
     log "No cache files were deleted by the uninstaller."
 }
 
@@ -93,7 +171,7 @@ main() {
             --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 \
             -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
             --proto '=https' --tlsv1.2 \
-            "$RAW_BASE/$remote?build=20261224-quick1" --output "$destination"
+            "$RAW_BASE/$remote?build=20261224-service1" --output "$destination"
         [[ -s "$destination" ]] || fail "Downloaded file is empty: $remote"
     }
 
@@ -115,6 +193,9 @@ main() {
     install -m 0644 "$temp_dir/$SERVICE_NAME" "$UNIT_DIR/$SERVICE_NAME"
     install -m 0644 "$temp_dir/$TIMER_NAME" "$UNIT_DIR/$TIMER_NAME"
 
+    remove_legacy_gui
+    write_cli_launcher
+
     log "Reloading the systemd user manager..."
     systemctl --user daemon-reload
     systemctl --user enable --now "$TIMER_NAME"
@@ -122,10 +203,12 @@ main() {
     printf '\n============================================================\n'
     printf ' FLASH // AUTOMATIC CACHE CLEANUP ENABLED\n'
     printf '============================================================\n'
-    printf 'Engine   : Shared Python cleaner used by the desktop GUI and CLI\n'
+    printf 'Engine   : Shared Python CLI and cache core (service-only)\n'
     printf 'Schedule : Every Sunday at 04:15 local time\n'
     printf 'Delay    : Randomized up to 30 minutes\n'
     printf 'Scope    : Allowlisted user caches only\n'
+    printf 'GUI      : Removed; no desktop shortcut or menu entry\n'
+    printf 'CLI      : %s/flash-kali-cache-cleaner\n' "$BIN_DIR"
     printf 'APT      : Not touched by the background service\n'
     printf '\nStatus:\n'
     systemctl --user status "$TIMER_NAME" --no-pager --full || true
