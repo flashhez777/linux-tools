@@ -598,8 +598,8 @@ def virtual_kms_command(
             print("[FLASH][INFO] VKMS is already active; no changes were needed.")
             return 0
 
-        config_value = report["kernel_config"]["value"]
-        release = report["kernel_release"]
+        config_value = report.get("kernel_config", {}).get("value")
+        release = report.get("kernel_release") or kernel_release or platform.uname().release
         if config_value == "n":
             _print_json(report)
             print(
