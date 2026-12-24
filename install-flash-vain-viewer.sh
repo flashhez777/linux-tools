@@ -75,6 +75,49 @@ StartupNotify=true
 DESKTOP
 chmod 0644 "$DESKTOP_FILE"
 
+# Create a desktop shortcut for the invoking desktop user (not root).
+TARGET_USER="\${SUDO_USER:-}"
+if [[ -z "$TARGET_USER" && -n "\${PKEXEC_UID:-}" ]]; then
+  TARGET_USER="$(getent passwd "$PKEXEC_UID" | cut -d: -f1 || true)"
+fi
+
+if [[ -n "$TARGET_USER" ]] && id "$TARGET_USER" >/dev/null 2>&1; then
+  TARGET_PASSWD="$(getent passwd "$TARGET_USER")"
+  IFS=: read -r _ _ TARGET_UID TARGET_GID _ TARGET_HOME _ <<< "$TARGET_PASSWD"
+  TARGET_GROUP="$(getent group "$TARGET_GID" | cut -d: -f1)"
+  [[ -n "$TARGET_GROUP" ]] || TARGET_GROUP="$TARGET_GID"
+
+  TARGET_DESKTOP=""
+  if command -v xdg-user-dir >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1; then
+    TARGET_DESKTOP="$(runuser -u "$TARGET_USER" -- env \
+      HOME="$TARGET_HOME" \
+      XDG_CONFIG_HOME="$TARGET_HOME/.config" \
+      xdg-user-dir DESKTOP 2>/dev/null || true)"
+  fi
+
+  # Some minimal Kali installations do not install xdg-user-dirs.
+  if [[ -z "$TARGET_DESKTOP" || "$TARGET_DESKTOP" != /* ]]; then
+    TARGET_DESKTOP="$TARGET_HOME/Desktop"
+  fi
+
+  install -d -o "$TARGET_UID" -g "$TARGET_GID" -m 0755 "$TARGET_DESKTOP"
+  DESKTOP_SHORTCUT="$TARGET_DESKTOP/FLASH VAIN Viewer.desktop"
+  install -o "$TARGET_UID" -g "$TARGET_GID" -m 0755 \
+    "$DESKTOP_FILE" "$DESKTOP_SHORTCUT"
+
+  # Mark the launcher trusted on desktops that support GIO metadata.
+  if command -v gio >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1; then
+    if ! runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" \
+      gio set "$DESKTOP_SHORTCUT" metadata::trusted true >/dev/null 2>&1; then
+      warn "Could not set GIO trust metadata; the shortcut is executable. Your desktop may ask you to allow launching it once."
+    fi
+  fi
+
+  log "Desktop shortcut created for $TARGET_USER: $DESKTOP_SHORTCUT"
+else
+  warn "No invoking desktop user was detected. The application-menu entry was created, but no per-user Desktop shortcut was added. Re-run with sudo from the desktop user's session."
+fi
+
 log "Checking Python syntax."
 /usr/bin/python3 -m py_compile \
   "$APP_DIR/flash_vain_viewer.py" \
@@ -89,6 +132,7 @@ log "Installation complete."
 printf '\n'
 printf 'Launch from the application menu or run:\n'
 printf '  flash-vain-viewer\n\n'
+printf 'Desktop shortcut: FLASH VAIN Viewer.desktop (for the invoking user)\n\n'
 printf 'Optional probes request administrator authentication only when selected.\n'
 printf 'The msr module is not loaded automatically and no hardware settings are changed.\n'
 printf 'The application does not configure startup services or persistent kernel parameters.\n'
