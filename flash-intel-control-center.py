@@ -5477,6 +5477,541 @@ class ControlCenter(tk.Tk):
         ).pack(anchor="w", padx=16, pady=(0, 14))
 
 
+    def _find_drm_connector_for_output(self, output_name: str) -> tuple[str, str] | None:
+        if display_backend is None:
+            return None
+        wanted = self._normalize_connector_name(output_name)
+        for record in display_backend.collect_connector_inventory():
+            if record.get("status") != "connected":
+                continue
+            card = str(record.get("card") or "")
+            connector = str(record.get("connector") or "")
+            if not re.fullmatch(r"card[0-9]{1,2}", card):
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", connector):
+                continue
+            if self._normalize_connector_name(connector) == wanted:
+                return card, f"{card}-{connector}"
+        return None
+
+    def _run_kms_ctm_helper(self, arguments: list[str]) -> subprocess.CompletedProcess[str]:
+        helper = SYSTEM_KMS_CTM_HELPER
+        try:
+            if helper.is_symlink() or not helper.is_file():
+                raise OSError("the fixed root KMS CTM helper is missing or is a symbolic link")
+            helper_stat = helper.stat()
+            parent_stat = helper.parent.stat()
+        except OSError as exc:
+            return subprocess.CompletedProcess(
+                arguments, 126, "", f"Safe root KMS CTM helper unavailable: {exc}. Re-run the FLASH installer."
+            )
+        unsafe_bits = stat.S_IWGRP | stat.S_IWOTH
+        if (
+            helper_stat.st_uid != 0
+            or helper_stat.st_gid != 0
+            or helper_stat.st_mode & unsafe_bits
+            or not helper_stat.st_mode & stat.S_IXUSR
+            or parent_stat.st_uid != 0
+            or parent_stat.st_mode & unsafe_bits
+        ):
+            return subprocess.CompletedProcess(
+                arguments, 126, "", "The fixed KMS CTM helper is not root-owned and protected against modification."
+            )
+        if os.geteuid() == 0:
+            return run([str(helper), *arguments], timeout=35)
+        pkexec = shutil_which("pkexec")
+        if not pkexec:
+            return subprocess.CompletedProcess(
+                arguments, 126, "", "Administrator authorization is required for direct KMS CTM access, but pkexec is unavailable."
+            )
+        return run([pkexec, str(helper), *arguments], timeout=35)
+
+    def _kms_ctm_state_path(self) -> Path:
+        return self.config_dir / "kms-ctm-state.json"
+
+    def _load_kms_ctm_state(self) -> dict[str, dict[str, object]]:
+        path = self._kms_ctm_state_path()
+        try:
+            metadata = path.lstat()
+        except FileNotFoundError:
+            return {}
+        if (
+            path.is_symlink() or not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_uid != os.geteuid()
+            or stat.S_IMODE(metadata.st_mode) & 0o077
+        ):
+            raise OSError("The saved kernel CTM baseline has unsafe ownership or permissions.")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or payload.get("version") != 1:
+            raise ValueError("The saved kernel CTM baseline has an unsupported format.")
+        entries = payload.get("outputs", {})
+        if not isinstance(entries, dict):
+            raise ValueError("The saved kernel CTM baseline is malformed.")
+        valid: dict[str, dict[str, object]] = {}
+        for output, item in entries.items():
+            if (
+                isinstance(output, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", output)
+                and isinstance(item, dict)
+                and isinstance(item.get("baseline"), list) and len(item["baseline"]) == 9
+                and isinstance(item.get("last_applied"), list) and len(item["last_applied"]) == 9
+            ):
+                try:
+                    baseline = [float(value) for value in item["baseline"]]
+                    last = [float(value) for value in item["last_applied"]]
+                except (TypeError, ValueError):
+                    continue
+                if all(math.isfinite(value) and abs(value) <= 4.0 for value in baseline + last):
+                    valid[output] = {"baseline": baseline, "last_applied": last}
+        return valid
+
+    def _save_kms_ctm_state(self, entries: dict[str, dict[str, object]]) -> None:
+        path = self._kms_ctm_state_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.parent.is_symlink() or path.is_symlink():
+            raise OSError("Refusing to write a kernel CTM baseline through a symbolic link.")
+        descriptor, temporary = tempfile.mkstemp(prefix=".kms-ctm-state.", dir=str(path.parent))
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                json.dump({"version": 1, "outputs": entries}, stream, indent=2, allow_nan=False)
+                stream.write("\n")
+            os.replace(temporary, path)
+            os.chmod(path, 0o600)
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+
+    def probe_kms_ctm(self, output_name: str) -> dict[str, object]:
+        target = self._find_drm_connector_for_output(output_name)
+        if not target:
+            return {
+                "available": False,
+                "reason": "No connected DRM connector could be mapped safely to the selected display output.",
+            }
+        card, connector = target
+        result = self._run_kms_ctm_helper(["probe", card, connector])
+        try:
+            payload = json.loads(result.stdout)
+        except (json.JSONDecodeError, TypeError):
+            return {
+                "available": False,
+                "reason": (result.stderr or result.stdout or "The root DRM CTM helper returned invalid data.").strip(),
+            }
+        if not isinstance(payload, dict):
+            return {"available": False, "reason": "The root DRM CTM helper returned an unexpected response."}
+        payload["card"] = card
+        payload["connector"] = connector
+        payload["output"] = output_name
+        if result.returncode != 0:
+            payload["available"] = False
+            payload.setdefault("reason", (result.stderr or "Root DRM CTM probe failed.").strip())
+        return payload
+
+    def probe_kms_ctm_from_ui(self, output_name: str) -> None:
+        probe = self.probe_kms_ctm(output_name)
+        self._kms_ctm_probe_state = probe
+        if probe.get("available"):
+            messagebox.showinfo(
+                "Root DRM CTM",
+                f"Writable DRM CTM found on {output_name}. This path is active only while FLASH can obtain DRM master without displacing a compositor.",
+            )
+        else:
+            messagebox.showwarning(
+                "Root DRM CTM unavailable",
+                str(probe.get("reason") or "The active display server owns DRM master."),
+            )
+        self.show_page("Display")
+
+    def _set_kms_ctm(self, probe: dict[str, object], matrix: list[float]) -> subprocess.CompletedProcess[str]:
+        if len(matrix) != 9 or not all(math.isfinite(float(value)) and abs(float(value)) <= 4.0 for value in matrix):
+            return subprocess.CompletedProcess([], 2, "", "The DRM CTM must contain nine finite, bounded coefficients.")
+        return self._run_kms_ctm_helper([
+            "set", str(probe["card"]), str(probe["connector"]),
+            *(f"{float(value):.12g}" for value in matrix),
+        ])
+
+    def apply_kms_ctm(self, *, show_message: bool = True) -> bool:
+        output = self.selected_output()
+        if not output or color_pipeline is None:
+            if show_message:
+                messagebox.showwarning(APP_NAME, "Select a display and make sure the FLASH color pipeline is installed.")
+            return False
+        output_name = str(output["name"])
+        probe = self.probe_kms_ctm(output_name)
+        if not probe.get("available"):
+            if show_message:
+                messagebox.showwarning(
+                    "Root DRM CTM unavailable",
+                    str(probe.get("reason") or "The compositor owns DRM master; FLASH will not override it."),
+                )
+            return False
+        matrix = probe.get("matrix")
+        if not isinstance(matrix, list) or len(matrix) != 9:
+            if show_message:
+                messagebox.showerror(APP_NAME, "The kernel helper did not return a valid nine-coefficient CTM.")
+            return False
+        try:
+            states = self._load_kms_ctm_state()
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            if show_message:
+                messagebox.showerror("Kernel CTM state", str(exc))
+            return False
+        existing = states.get(output_name)
+        if existing:
+            last = existing["last_applied"]
+            if not self._matrix_close(matrix, last):
+                if show_message:
+                    messagebox.showwarning(
+                        "External kernel CTM change",
+                        "Another application changed the kernel CTM. FLASH will not overwrite it; restore or remove the saved FLASH baseline first.",
+                    )
+                return False
+            baseline = list(existing["baseline"])
+        else:
+            baseline = [float(value) for value in matrix]
+        try:
+            hue_matrix = color_pipeline.build_hue_saturation_matrix(
+                float(self.color.get("HUE", 0.0)),
+                float(self.color.get("SATURATION", 100.0)),
+            )
+            white = color_pipeline.build_white_balance_matrix(
+                float(self.color.get("TEMPERATURE", 6500.0))
+            )
+            adjustment = color_pipeline.multiply_matrices(white, hue_matrix)
+            composed = list(color_pipeline.compose_color_matrix(baseline, adjustment))
+        except (TypeError, ValueError) as exc:
+            if show_message:
+                messagebox.showerror("Invalid kernel colour transform", str(exc))
+            return False
+        result = self._set_kms_ctm(probe, composed)
+        if result.returncode != 0:
+            if show_message:
+                messagebox.showerror("Kernel CTM update failed", (result.stderr or result.stdout).strip())
+            return False
+        try:
+            states[output_name] = {"baseline": baseline, "last_applied": composed}
+            self._save_kms_ctm_state(states)
+        except (OSError, TypeError, ValueError) as exc:
+            rollback = self._set_kms_ctm(probe, [float(value) for value in matrix])
+            if show_message:
+                messagebox.showerror(
+                    "Kernel CTM state save failed",
+                    f"The settings file could not be saved. Hardware rollback: {'success' if rollback.returncode == 0 else 'failed'}.\n{exc}",
+                )
+            return False
+        if show_message:
+            messagebox.showinfo(
+                "Kernel colour transform",
+                f"Applied hue {self.color.get('HUE', 0):g}°, saturation {self.color.get('SATURATION', 100):g}% and white point {self.color.get('TEMPERATURE', 6500):g} K through DRM atomic CTM. The baseline is saved privately for explicit restore.",
+            )
+        return True
+
+    def reset_kms_ctm(self, *, show_message: bool = True) -> bool:
+        output = self.selected_output()
+        if not output:
+            return False
+        output_name = str(output["name"])
+        try:
+            states = self._load_kms_ctm_state()
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            if show_message:
+                messagebox.showerror("Kernel CTM state", str(exc))
+            return False
+        existing = states.get(output_name)
+        if not existing:
+            if show_message:
+                messagebox.showinfo("Kernel CTM", "FLASH has no saved root-KMS baseline for this output.")
+            return False
+        probe = self.probe_kms_ctm(output_name)
+        if not probe.get("available"):
+            if show_message:
+                messagebox.showwarning("Kernel CTM restore unavailable", str(probe.get("reason", "")))
+            return False
+        if not self._matrix_close(probe.get("matrix"), existing["last_applied"]):
+            if show_message:
+                messagebox.showwarning(
+                    "External kernel CTM change",
+                    "The active CTM no longer matches FLASH's last value. FLASH will not overwrite an external transform.",
+                )
+            return False
+        result = self._set_kms_ctm(probe, list(existing["baseline"]))
+        if result.returncode != 0:
+            if show_message:
+                messagebox.showerror("Kernel CTM restore failed", (result.stderr or result.stdout).strip())
+            return False
+        states.pop(output_name, None)
+        try:
+            self._save_kms_ctm_state(states)
+        except (OSError, TypeError, ValueError) as exc:
+            rollback = self._set_kms_ctm(probe, list(existing["last_applied"]))
+            if show_message:
+                messagebox.showerror(
+                    "Kernel CTM restore state error",
+                    f"The previous kernel transform was reapplied: {'success' if rollback.returncode == 0 else 'failed'}.\n{exc}",
+                )
+            return False
+        self.color.update({"HUE": 0.0, "SATURATION": 100.0, "TEMPERATURE": 6500.0})
+        if show_message:
+            messagebox.showinfo("Kernel CTM", f"Restored the original root-KMS CTM baseline for {output_name}.")
+            self.show_page("Display")
+        return True
+
+    def build_kms_ctm_controls(self, parent: tk.Widget, output_name: str) -> None:
+        card = self.card(parent, "Privileged kernel colour fallback • DRM atomic CTM")
+        card.pack(fill="x", pady=10)
+        self.label(
+            card,
+            "This optional root-authorized path addresses the standard DRM CRTC CTM blob directly. It only operates if the fixed helper can obtain DRM master. A logged-in X11/Wayland display server normally owns DRM master; FLASH will not steal it or bypass the compositor. The usual desktop path remains XRandR CTM on X11 or the compositor's colour controls on Wayland.",
+            color=WARN, wraplength=860,
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+        self.action_button(
+            card, "PROBE ROOT KERNEL CTM",
+            lambda target=output_name: self.probe_kms_ctm_from_ui(target),
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+        probe = getattr(self, "_kms_ctm_probe_state", {})
+        if output_name and probe.get("available") and probe.get("output") == output_name:
+            for key, title, low, high, step, suffix in (
+                ("HUE", "Kernel CTM hue", -180, 180, 1, "°"),
+                ("SATURATION", "Kernel CTM saturation", 0, 200, 1, "%"),
+                ("TEMPERATURE", "Kernel CTM white point", 2500, 10000, 100, " K"),
+            ):
+                value = tk.DoubleVar(value=float(self.color.get(key, 0.0)))
+                def update_color(value_text: str, field=key) -> None:
+                    self.color[field] = float(value_text)
+                tk.Scale(
+                    card, label=title, variable=value, from_=low, to=high,
+                    resolution=step, orient="horizontal", showvalue=True,
+                    bd=0, highlightthickness=0, troughcolor="#164a70",
+                    activebackground=ACCENT_HI, bg=PANEL, fg=TEXT,
+                    sliderrelief="flat", command=update_color,
+                ).pack(fill="x", padx=14, pady=4)
+            controls = tk.Frame(card, bg=PANEL)
+            controls.pack(anchor="w", padx=14, pady=(0, 12))
+            self.action_button(
+                controls, "APPLY VIA ROOT DRM CTM",
+                self.apply_kms_ctm, primary=True,
+            ).pack(side="left", padx=3)
+            self.action_button(
+                controls, "RESTORE KMS BASELINE",
+                self.reset_kms_ctm,
+            ).pack(side="left", padx=3)
+
+    def build_nvidia_color_controls(self, parent: tk.Widget) -> None:
+        card = self.card(parent, "NVIDIA display colour • Digital Vibrance and dithering")
+        card.pack(fill="x", pady=10)
+        if gpu_control_backend is None or gpu_color_backend is None:
+            self.label(
+                card, "The NVIDIA colour backend is unavailable. Re-run the FLASH installer.",
+                color=WARN,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        try:
+            inventory = gpu_control_backend.collect_snapshot()
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.label(card, f"NVIDIA inventory unavailable: {exc}", color=WARN).pack(
+                anchor="w", padx=16, pady=(0, 12)
+            )
+            return
+        if not any(item.get("vendor") == "NVIDIA" for item in inventory.get("devices", [])):
+            self.label(
+                card, "No NVIDIA display adapter detected. This section becomes active only when the NVIDIA driver and nvidia-settings expose display attributes.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        found = 0
+        for display_index in range(8):
+            attributes = {
+                name: gpu_color_backend.query_nvidia_color_attribute(display_index, name)
+                for name in ("DigitalVibrance", "Dithering", "DitheringDepth")
+            }
+            available = {name: value for name, value in attributes.items() if value is not None}
+            if not available:
+                continue
+            found += 1
+            display_card = self.card(card, f"NVIDIA display target :{display_index}")
+            display_card.pack(fill="x", padx=12, pady=(0, 8))
+            vibrance = available.get("DigitalVibrance")
+            if vibrance:
+                row = tk.Frame(display_card, bg=PANEL)
+                row.pack(fill="x", padx=12, pady=6)
+                self.label(
+                    row,
+                    f"Digital Vibrance ({vibrance['minimum']}–{vibrance['maximum']})",
+                    color=TEXT,
+                ).pack(anchor="w")
+                value_label = self.label(row, f"Current: {vibrance['current']}", color=ACCENT_HI)
+                value_label.pack(anchor="e")
+                value_var = tk.IntVar(value=int(vibrance["current"]))
+                def update_vibrance_label(value: str, target=value_label) -> None:
+                    target.configure(text=f"Requested: {int(float(value))}")
+                tk.Scale(
+                    row, variable=value_var,
+                    from_=int(vibrance["minimum"]), to=int(vibrance["maximum"]),
+                    resolution=1, orient="horizontal", showvalue=False,
+                    bd=0, highlightthickness=0, troughcolor="#164a70",
+                    activebackground=ACCENT_HI, bg=PANEL, fg=TEXT,
+                    sliderrelief="flat", command=update_vibrance_label,
+                ).pack(fill="x", pady=(0, 4))
+                self.action_button(
+                    row, "APPLY DIGITAL VIBRANCE",
+                    lambda d=display_index, v=value_var:
+                        self.apply_nvidia_color_attribute_from_ui(d, "DigitalVibrance", v.get()),
+                    primary=True,
+                ).pack(anchor="w", pady=(4, 8))
+            for name, title in (("Dithering", "Dithering"), ("DitheringDepth", "Dithering depth")):
+                info = available.get(name)
+                if not info or not info.get("supported"):
+                    continue
+                row = tk.Frame(display_card, bg=PANEL)
+                row.pack(fill="x", padx=12, pady=5)
+                self.label(row, title, color=TEXT).pack(side="left")
+                value_var = tk.StringVar(value=str(info["current"]))
+                ttk.Combobox(
+                    row, textvariable=value_var,
+                    values=[str(value) for value in info["supported"]],
+                    state="readonly", width=16,
+                ).pack(side="right", padx=(6, 0))
+                self.action_button(
+                    row, "APPLY",
+                    lambda d=display_index, a=name, v=value_var:
+                        self.apply_nvidia_color_attribute_from_ui(d, a, v.get()),
+                ).pack(side="right")
+        if not found:
+            self.label(
+                card,
+                "nvidia-settings did not expose Digital Vibrance or dithering attributes for display targets :0–:7 in this X session.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+        self.label(
+            card,
+            "NVIDIA Digital Vibrance and dithering are queried per X display target. Values and discrete choices are taken from the active driver; this does not change NVIDIA firmware or force an unsupported attribute.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
+
+    def apply_nvidia_color_attribute_from_ui(self, display_index: int, attribute: str, value: object) -> None:
+        if gpu_color_backend is None:
+            messagebox.showerror("NVIDIA colour", "The FLASH vendor colour backend is missing.")
+            return
+        try:
+            result = gpu_color_backend.apply_nvidia_color_attribute(display_index, attribute, value)
+        except (OSError, ValueError, TypeError) as exc:
+            messagebox.showerror("NVIDIA colour control", str(exc))
+            return
+        messagebox.showinfo(
+            "NVIDIA colour control",
+            f"Display target :{display_index} • {attribute}: {result['previous']} → {result['current']}. The driver accepted and verified the value.",
+        )
+        self.show_page("Display")
+
+    def _vendor_display_capabilities(self) -> dict[str, object]:
+        output = self.selected_output()
+        output_name = str(output["name"]) if output else ""
+        ctm, _reason = self.ctm_controls_available(output_name) if output_name else (False, "No output selected.")
+        gamma_lut = bool(not self.is_wayland_session() and shutil_which("xrandr"))
+        properties = self.output_properties(output_name) if output_name else ""
+        colorspace = bool(self.supported_colorspaces(output_name)) if output_name else False
+        connector = None
+        if output_name and display_backend is not None:
+            normalized = self._normalize_connector_name(output_name)
+            connector = next(
+                (
+                    item for item in display_backend.collect_connector_inventory()
+                    if item.get("status") == "connected"
+                    and self._normalize_connector_name(str(item.get("connector", ""))) == normalized
+                ),
+                None,
+            )
+        edid = connector.get("edid") if connector else {}
+        hdr = bool(
+            isinstance(edid, dict)
+            and (edid.get("hdr_static_metadata") or edid.get("hdr_eotfs") or edid.get("hdr"))
+        )
+        vrr = bool(re.search(r"(?im)^\s*(vrr_capable|vrr_min|vrr_max)\s*:", properties))
+        icc = bool(shutil_which("colormgr") and display_backend is not None)
+        backlight = bool(list(Path("/sys/class/backlight").glob("*/brightness"))) or bool(shutil_which("ddcutil"))
+        nvidia_color: dict[str, bool] = {}
+        if gpu_control_backend is not None and gpu_color_backend is not None:
+            snapshot = gpu_control_backend.collect_snapshot()
+            if any(item.get("vendor") == "NVIDIA" for item in snapshot.get("devices", [])):
+                for name in ("DigitalVibrance", "Dithering", "DitheringDepth"):
+                    nvidia_color[name] = any(
+                        gpu_color_backend.query_nvidia_color_attribute(index, name) is not None
+                        for index in range(4)
+                    )
+        tools = {
+            "mesa_profiles": bool(shutil_which("vulkaninfo") or os.environ.get("MESA_VK_DEVICE_SELECT")),
+            "gamemode": bool(shutil_which("gamemoderun")),
+            "gamescope": bool(shutil_which("gamescope")),
+            "vkbasalt": bool(shutil_which("vkbasalt")),
+            "vulkan": bool(shutil_which("vulkaninfo")),
+            "vaapi": bool(shutil_which("vainfo")),
+        }
+        return {
+            "display": {
+                "ctm": ctm, "gamma_lut": gamma_lut, "icc": icc,
+                "colorspace": colorspace, "hdr": hdr, "vrr": vrr,
+                "backlight": backlight,
+            },
+            "tools": tools,
+            "nvidia_color": nvidia_color,
+        }
+
+    def build_vendor_feature_matrix_card(self, parent: tk.Widget) -> None:
+        card = self.card(parent, "Driver feature matrix • NVIDIA / AMD / Intel")
+        card.pack(fill="x", pady=10)
+        if gpu_control_backend is None or gpu_color_backend is None:
+            self.label(
+                card, "GPU discovery or vendor colour backend is unavailable. Re-run the FLASH installer.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        try:
+            snapshot = gpu_control_backend.collect_snapshot()
+            capabilities = self._vendor_display_capabilities()
+            rows = gpu_color_backend.build_vendor_feature_matrix(
+                snapshot.get("devices", []),
+                display=capabilities["display"],
+                tools=capabilities["tools"],
+                nvidia_color=capabilities["nvidia_color"],
+            )
+        except (OSError, RuntimeError, ValueError, TypeError) as exc:
+            self.label(card, f"Capability scan failed: {exc}", color=WARN, wraplength=850).pack(
+                anchor="w", padx=16, pady=(0, 12)
+            )
+            return
+        if not rows:
+            self.label(
+                card, "No Intel, AMD or NVIDIA display adapter was detected.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        for vendor in ("NVIDIA", "AMD", "Intel"):
+            vendor_rows = [item for item in rows if item["vendor"] == vendor]
+            if not vendor_rows:
+                continue
+            vendor_card = self.card(card, f"{vendor} • reported capabilities")
+            vendor_card.pack(fill="x", padx=12, pady=(0, 8))
+            for item in vendor_rows:
+                status = str(item["status"])
+                color = GOOD if status == "supported" else WARN if status == "partial" else MUTED
+                row = tk.Frame(vendor_card, bg=PANEL)
+                row.pack(fill="x", padx=10, pady=4)
+                self.label(row, str(item["feature"]), color=TEXT, width=30).pack(side="left", anchor="w")
+                self.label(row, status.upper(), color=color, width=12).pack(side="left", padx=6)
+                self.label(
+                    vendor_card,
+                    f"{item['backend']}: {item['reason']}",
+                    color=MUTED, wraplength=830,
+                ).pack(anchor="w", padx=14, pady=(0, 6))
+        self.label(
+            card,
+            "The matrix lists real Linux driver and userspace controls. Windows-only features such as DLSS, RTX Video, Radeon Anti-Lag, Dynamic Contrast or vendor-specific global game overrides are not fabricated; their game/API dependencies are shown as unavailable unless a real local backend exists.",
+            color=WARN, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
+
     def build_intel_kernel_driver_controls(self, parent: tk.Widget) -> None:
         """Show Intel i915/xe module parameters and low-level interfaces read-only."""
         if gpu_control_backend is None or not hasattr(gpu_control_backend, "collect_intel_driver_inventory"):
