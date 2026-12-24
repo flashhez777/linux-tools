@@ -371,24 +371,47 @@ def current_cgroup_memory_budget(
     cgroup_root: Path | None = None,
     proc_cgroup_file: Path | None = None,
 ) -> tuple[int | None, int | None]:
-    """Read the current cgroup-v2 memory limit/current pair if one is exposed."""
+    """Find the tightest finite cgroup-v2 memory budget from leaf to mount root."""
     root = cgroup_root or CGROUP_ROOT
     proc_file = proc_cgroup_file or PROC_CGROUP_FILE
     cgroup_path: Path | None = None
     for line in read_text(proc_file).splitlines():
         fields = line.split(":", 2)
         if len(fields) == 3 and fields[0] == "0" and fields[1] == "":
-            relative = fields[2].lstrip("/")
+            relative = Path(fields[2].lstrip("/"))
+            if ".." in relative.parts:
+                return None, None
             candidate = root / relative
-            if candidate.is_dir():
-                cgroup_path = candidate
+            try:
+                if candidate.is_dir() and (candidate == root or root in candidate.parents):
+                    cgroup_path = candidate
+            except OSError:
+                pass
             break
-    cgroup_path = cgroup_path or root
-    maximum = read_text(cgroup_path / "memory.max")
-    current = read_text(cgroup_path / "memory.current")
-    if not maximum.isdigit() or not current.isdigit():
+    cursor = cgroup_path or root
+    finite_limits: list[int] = []
+    remaining_budgets: list[int] = []
+    while cursor == root or root in cursor.parents:
+        maximum = read_text(cursor / "memory.max")
+        current = read_text(cursor / "memory.current")
+        if maximum.isdigit() and current.isdigit():
+            limit_kib = int(maximum) // 1024
+            current_kib = int(current) // 1024
+            finite_limits.append(limit_kib)
+            remaining_budgets.append(max(0, limit_kib - current_kib))
+        if cursor == root:
+            break
+        parent = cursor.parent
+        if parent == cursor or (parent != root and root not in parent.parents):
+            break
+        cursor = parent
+    if not finite_limits:
         return None, None
-    return int(maximum) // 1024, int(current) // 1024
+    effective_limit = min(finite_limits)
+    effective_remaining = min(remaining_budgets)
+    # Represent the tightest remaining budget using a compatible limit/current
+    # pair so the downstream memory clamp cannot exceed any ancestor's limit.
+    return effective_limit, max(0, effective_limit - effective_remaining)
 
 
 def memory_info() -> dict[str, int]:
