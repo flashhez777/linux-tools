@@ -614,11 +614,13 @@ def _watch_storage_sense(
             if (low_space or scheduled_due) and cooldown_elapsed:
                 scheduled_only = scheduled_due and not low_space
                 if scheduled_only:
-                    print("[FLASH][INFO] Daily maintenance is due; cleaning the Recommended user-cache allowlist.", file=stdout, flush=True)
+                    print("[FLASH][INFO] Daily maintenance is due; cleaning all discovered app caches and expired application logs.", file=stdout, flush=True)
                     original_storage_sense = args.storage_sense
                     original_critical_cleanup = args.disk_cleanup_on_critical
+                    original_profile = args.profile
                     args.storage_sense = False
                     args.disk_cleanup_on_critical = False
+                    args.profile = "All user caches"
                 else:
                     print("[FLASH][INFO] Starting allowlisted low-space cache cleanup.", file=stdout, flush=True)
                     original_storage_sense = None
@@ -639,6 +641,7 @@ def _watch_storage_sense(
                     if scheduled_only:
                         args.storage_sense = original_storage_sense
                         args.disk_cleanup_on_critical = original_critical_cleanup
+                        args.profile = original_profile
                 completed_at = time.monotonic()
                 last_cleanup_at = completed_at
                 if scheduled_due:
