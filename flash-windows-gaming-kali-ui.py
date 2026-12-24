@@ -2,7 +2,7 @@
 # FLASH_WINDOWS_GAMING_KALI_UI_V1
 """Windows 11-inspired desktop console for FLASH Windows Gaming Compatibility.
 
-This is a Linux desktop application, not a Windows 11 shell or Windows NT kernel emulator.
+This is a Linux desktop application, not a Windows 11 shell. It is not a Windows NT kernel emulator and does not provide universal game support.
 """
 from __future__ import annotations
 
