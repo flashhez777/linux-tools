@@ -65,7 +65,7 @@ class GpuControlBackendTests(unittest.TestCase):
             pci.mkdir(parents=True)
             (pci / "vendor").write_text("0x10de", encoding="utf-8")
             (pci / "device").write_text("0x1234", encoding="utf-8")
-            (pci / "class").write_text("0x030200", encoding="utf-8")
+            (pci / "class").write_text("0x040300", encoding="utf-8")
             other = root / "pci" / "0000:02:00.0"
             other.mkdir(parents=True)
             (other / "vendor").write_text("0x1234", encoding="utf-8")
