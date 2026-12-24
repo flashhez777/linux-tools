@@ -1227,7 +1227,7 @@ apply_plasma_appearance() {
 
 write_cinnamon_theme() {
   local theme="$HOME/.themes/FLASH-Elliot-OLED"
-  install -d -m 0700 "$theme/gtk-3.0" "$theme/cinnamon" "$theme/gnome-shell"
+  install -d -m 0700 "$theme/gtk-3.0" "$theme/gtk-4.0" "$theme/cinnamon" "$theme/gnome-shell"
   cat > "$theme/index.theme" <<'CINNAMONINDEX'
 [Desktop Entry]
 Type=X-GNOME-Metatheme
