@@ -57,6 +57,9 @@ bash flash-physx-kali.sh --gpu auto
 # Require a compatible NVIDIA GPU and CUDA Toolkit; fail rather than falling back
 bash flash-physx-kali.sh --gpu on
 
+# Use a CUDA compiler that is not on PATH
+CUDACXX=/usr/local/cuda-12.8/bin/nvcc bash flash-physx-kali.sh --gpu on
+
 # Build the CPU library only
 bash flash-physx-kali.sh --cpu-only
 ~~~~
