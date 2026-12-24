@@ -76,3 +76,5 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_kali_system_tuner.py -v
       - name: Run automatic installer tests
         run: python3 -m unittest discover -s tests -p test_flash_kali_system_tuner_install.py -v
+      - name: Run persistent gaming profile integration tests
+        run: python3 -m unittest discover -s tests -p test_persistent_gaming_profile_integration.py -v

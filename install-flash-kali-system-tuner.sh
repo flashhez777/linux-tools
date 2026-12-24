@@ -17,6 +17,8 @@ WALLPAPER_COMMAND_PATH="$BIN_DIR/flash-kali-animated-wallpaper.sh"
 STATE_DIR="$STATE_BASE/flash-kali-system-tuner"
 CPU_SERVICE_MARKER="$STATE_DIR/cpu-service-installed-by-flash"
 SYSTEM_SERVICE="flash-performance-tuner.service"
+GAMING_PROFILE_UNIT="flash-kali-gaming-profile.service"
+GAMING_PROFILE_UNIT_MARKER="# FLASH_KALI_GAMING_PROFILE_SERVICE_V1"
 USER_UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 DWM_USER_SERVICE="$USER_UNIT_DIR/flash-kali-dwm-tuner.service"
 DWM_USER_SERVICE_MARKER="# FLASH_KALI_DWM_TUNER_SERVICE_V1"
@@ -42,7 +44,7 @@ Options:
   --no-cpu-service  Install the CLI but do not install/enable the CPU tuning service.
   --no-picom        Do not install Picom utilities or start the DWM Picom profile.
   --no-animated-wallpaper  Keep the static wallpaper and skip video/rendering dependencies.
-  --uninstall       Remove the FLASH CLI and only a CPU service installed by this installer.
+  --uninstall       Remove the FLASH CLI and FLASH-owned services, restoring hardware state.
   --help            Show this help.
 
 For an unpublished branch, set FLASH_RAW_BASE to that branch's URL under
@@ -257,6 +259,90 @@ disable_animated_wallpaper_if_requested() {
         rmdir "$APP_DIR/third_party/lowpaper" "$APP_DIR/third_party" 2>/dev/null || true
     fi
     log "FLASH animated wallpaper disabled; static wallpaper retained."
+}
+
+install_gaming_profile_service() {
+    command -v systemctl >/dev/null 2>&1 || fail "systemctl is required for persistent gaming hardware tuning."
+    command -v sudo >/dev/null 2>&1 || fail "sudo is required for persistent gaming hardware tuning."
+    sudo -v || fail "Administrator authorization is required to enable the persistent gaming profile."
+
+    local unit_path="/etc/systemd/system/$GAMING_PROFILE_UNIT"
+    if sudo test -L "$unit_path"; then
+        fail "Gaming profile unit is a symbolic link; refusing to replace it."
+    fi
+    if sudo test -e "$unit_path" && ! sudo grep -Fqx "$GAMING_PROFILE_UNIT_MARKER" "$unit_path"; then
+        warn "A non-FLASH gaming profile unit exists; preserving it and skipping boot integration."
+        return 0
+    fi
+
+    cat > "$TMP_DIR/$GAMING_PROFILE_UNIT" <<UNIT
+$GAMING_PROFILE_UNIT_MARKER
+[Unit]
+Description=FLASH persistent Kali gaming hardware profile
+Documentation=https://github.com/flashhez777/linux-tools
+After=systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+ConditionPathExists="$APP_DIR/flash-kali-system-tuner.py"
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 "$APP_DIR/flash-kali-system-tuner.py" _hardware-apply --profile gaming
+RemainAfterExit=yes
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=no
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    command -v systemd-analyze >/dev/null 2>&1 || fail "systemd-analyze is required to validate the gaming profile unit."
+    systemd-analyze verify "$TMP_DIR/$GAMING_PROFILE_UNIT" || fail "Persistent gaming profile unit validation failed."
+    sudo install -o root -g root -m 0644 "$TMP_DIR/$GAMING_PROFILE_UNIT" "$unit_path" ||
+        fail "Could not install the persistent gaming profile unit."
+    sudo systemctl daemon-reload
+    sudo systemctl enable "$GAMING_PROFILE_UNIT" ||
+        fail "Could not enable the persistent gaming profile unit."
+    if sudo systemctl start "$GAMING_PROFILE_UNIT"; then
+        log "Enabled and applied persistent gaming hardware profile: $GAMING_PROFILE_UNIT"
+    else
+        warn "Gaming profile is enabled for future boots, but the initial apply was incomplete. Inspect: journalctl -u $GAMING_PROFILE_UNIT -n 80 --no-pager"
+    fi
+
+    local intel_color="$BIN_DIR/flash-intel-color.sh"
+    if [[ -x "$intel_color" ]]; then
+        if "$intel_color" autotune enable && "$intel_color" autotune set-profile gaming; then
+            log "FLASH Intel Color is synchronized to the persistent gaming profile."
+        else
+            warn "Kali gaming profile is enabled, but FLASH Intel Color could not be synchronized. Run: $intel_color autotune set-profile gaming && $intel_color autotune enable"
+        fi
+    else
+        log "FLASH Intel Color CLI not found; its gaming policy will be synchronized automatically if installed later with the integrated installer."
+    fi
+}
+
+disable_gaming_profile_service() {
+    local unit_path="/etc/systemd/system/$GAMING_PROFILE_UNIT"
+    command -v sudo >/dev/null 2>&1 || return 0
+    if sudo test -L "$unit_path"; then
+        warn "Gaming profile unit is a symbolic link; preserving it."
+        return 0
+    fi
+    if sudo test -f "$unit_path"; then
+        if ! sudo grep -Fqx "$GAMING_PROFILE_UNIT_MARKER" "$unit_path"; then
+            warn "Gaming profile unit is not FLASH-owned; leaving it untouched."
+            return 0
+        fi
+        sudo systemctl disable --now "$GAMING_PROFILE_UNIT" >/dev/null 2>&1 || true
+        sudo rm -f -- "$unit_path"
+        sudo systemctl daemon-reload
+        log "Removed FLASH persistent gaming profile service."
+    fi
 }
 
 install_dwm_user_service() {
@@ -508,6 +594,7 @@ install_app() {
     disable_animated_wallpaper_if_requested
 
     install_dwm_user_service
+    install_gaming_profile_service
 
     log "The DWM user service monitors future/current DWM sessions and applies the FLASH Picom profile automatically."
 
@@ -556,6 +643,7 @@ uninstall_app() {
         return 0
     }
     disable_dwm_user_service
+    disable_gaming_profile_service
     if [[ -x "$DESKTOP_COMMAND_PATH" ]]; then
         "$DESKTOP_COMMAND_PATH" restore || warn "Some FLASH desktop settings could not be restored."
     elif [[ -x "$OLED_THEME_COMMAND_PATH" ]]; then
