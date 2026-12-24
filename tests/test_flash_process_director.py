@@ -97,7 +97,11 @@ class ProcessDirectorLifecycleTests(unittest.TestCase):
             ProcessFixture.make_process(root, 200, "firefox", uid + 1, [200], 2000)
             ProcessFixture.make_process(root, 300, "chrome", uid, [300], 3000)
             rules = [{"match": "firefox", "profile": "responsive"}]
-            with patch.object(MODULE, "PROC_ROOT", root):
+            with (
+                patch.object(MODULE, "PROC_ROOT", root),
+                patch.object(MODULE.os, "sched_getaffinity", return_value={0, 1}),
+                patch.object(MODULE.os, "getpriority", return_value=0),
+            ):
                 threads = MODULE.discover_user_threads(rules)
         self.assertEqual({item["tid"] for item in threads}, {100, 101})
         self.assertTrue(all(item["profile"] == "responsive" for item in threads))
