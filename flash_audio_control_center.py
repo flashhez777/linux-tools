@@ -115,8 +115,8 @@ def collect_dolby_metadata() -> str:
     try:
         full = run_command(["pactl", "list", "sinks"])
         default = run_command(["pactl", "get-default-sink"])
-        for block in re.split(r"(?=Sink #\\d+)", full):
-            name_match = re.search(r"(?m)^\\s*Name:\\s*(\\S+)", block)
+        for block in re.split(r"(?=Sink #\d+)", full):
+            name_match = re.search(r"(?m)^\s*Name:\s*(\S+)", block)
             if name_match and name_match.group(1) == default:
                 sections.append(block)
                 break
@@ -318,14 +318,15 @@ def write_hrtf_config() -> Path:
         raise AudioCenterError("No system SOFA HRTF file was found. Install libmysofa1 and retry.")
     path = hrtf_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    desired = build_hrtf_config(hrtf)
     if path.exists():
         existing = path.read_text(encoding="utf-8", errors="replace")
-        if HRTF_MARKER not in existing:
-            stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        if existing != desired:
+            stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "." + str(time.time_ns())
             backup = path.with_name(path.name + ".pre-flash-" + stamp)
             shutil.copy2(path, backup)
     temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(build_hrtf_config(hrtf), encoding="utf-8")
+    temporary.write_text(desired, encoding="utf-8")
     os.replace(temporary, path)
     return path
 
