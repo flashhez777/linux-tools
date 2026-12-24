@@ -177,7 +177,8 @@ class ControlCenter(tk.Tk):
         self.custom_width_var = tk.StringVar(value="")
         self.custom_height_var = tk.StringVar(value="")
         self.custom_refresh_var = tk.StringVar(value="")
-        self.custom_timing_var = tk.StringVar(value="reduced")
+        self.custom_timing_var = tk.StringVar(value="Automatic")
+        self._gpu_frequency_previous: dict[str, dict[str, int | None]] = {}
         self.last_custom_modeline: dict[str, object] | None = None
         self.colorspace_var = tk.StringVar(value="Default")
         self.ddc_display_number: int | None = None
@@ -842,9 +843,137 @@ class ControlCenter(tk.Tk):
         if self.page == "Display":
             self.show_page("Display")
 
+    def auto_detect_monitors(self) -> None:
+        """Rescan DRM connector/EDID state and stage a mode for a connected output."""
+        if display_backend is None:
+            messagebox.showerror(APP_NAME, "The DRM/EDID display backend is unavailable. Re-run the FLASH installer.")
+            return
+        self.outputs = self.detect_outputs()
+        connectors = display_backend.collect_connector_inventory()
+        connected = [
+            item for item in connectors
+            if str(item.get("status", "")).casefold() == "connected"
+        ]
+        if not self.outputs:
+            detail = ", ".join(
+                f"{item.get('card')}-{item.get('connector')}"
+                for item in connected
+            ) or "No connected DRM connectors were reported."
+            self.show_page("Display")
+            messagebox.showwarning(
+                "Monitor detection",
+                "The kernel DRM connector scan completed, but XRandR did not expose a connected physical output. "
+                "In Wayland, use the compositor's display settings.\n\n" + detail,
+            )
+            return
+        names = {str(item.get("name", "")) for item in self.outputs}
+        mapped = [
+            item for item in connected
+            if str(item.get("connector", "")) in names
+        ]
+        mapped_names = {str(item.get("connector", "")) for item in mapped}
+        selected = next(
+            (
+                item for item in self.outputs
+                if item.get("name") == self.output_var.get()
+                and str(item.get("name", "")) in mapped_names
+            ),
+            None,
+        )
+        if selected is None:
+            selected = next(
+                (
+                    item for item in self.outputs
+                    if str(item.get("name", "")) in mapped_names
+                    and re.search(r"\bprimary\b", str(item.get("raw", "")), re.I)
+                ),
+                None,
+            )
+        if selected is None:
+            selected = next(
+                (
+                    item for item in self.outputs
+                    if str(item.get("name", "")).startswith(("eDP-", "LVDS-", "DSI-"))
+                    and str(item.get("name", "")) in mapped_names
+                ),
+                None,
+            )
+        if selected is None and mapped:
+            mapped_name = str(mapped[0].get("connector", ""))
+            selected = next((item for item in self.outputs if str(item.get("name", "")) == mapped_name), None)
+        if selected is None:
+            selected = self.outputs[0]
+        output_name = str(selected["name"])
+        self.output_var.set(output_name)
+        connector = next(
+            (item for item in mapped if item.get("connector") == output_name),
+            None,
+        )
+        edid = connector.get("edid") if connector and isinstance(connector.get("edid"), dict) else None
+        preferred = (
+            edid.get("preferred_timing")
+            if edid and edid.get("checksum_valid")
+            else None
+        )
+        detail = f"Selected {output_name}."
+        try:
+            mode = display_backend.select_optimal_mode(selected.get("modes", []), preferred)
+            self.mode_var.set(str(mode["mode"]))
+            self.rate_var.set(f"{float(mode['refresh_hz']):g}")
+            detail += f" Preferred mode candidate: {mode['mode']} at {mode['refresh_hz']:g} Hz."
+        except (ValueError, TypeError):
+            detail += " No usable advertised mode was available for automatic selection."
+        if edid:
+            identity = str(edid.get("name") or edid.get("model") or edid.get("manufacturer") or "Monitor identity unavailable")
+            detail += f" Monitor identity: {identity}."
+            detail += " EDID checksum " + ("valid." if edid.get("checksum_valid") else "invalid.")
+        else:
+            detail += " No valid EDID identity was available from the matched DRM connector."
+        self.show_page("Display")
+        messagebox.showinfo(
+            "Automatic monitor detection",
+            detail + "\n\nThe selected mode is only staged in the controls; press APPLY DISPLAY MODE to change the output.",
+        )
+
     def build_display_general(self, parent: tk.Widget) -> None:
         card = self.card(parent, "Display settings")
         card.pack(fill="x", pady=14)
+        detection = self.card(parent, "Hardware monitor detection • DRM / EDID")
+        detection.pack(fill="x", pady=(0, 10))
+        self.action_button(
+            detection, "AUTO-DETECT MONITORS",
+            self.auto_detect_monitors, primary=True,
+        ).pack(anchor="w", padx=14, pady=(10, 8))
+        drm_connectors = (
+            display_backend.collect_connector_inventory()
+            if display_backend is not None else []
+        )
+        connected_connectors = [
+            item for item in drm_connectors
+            if str(item.get("status", "")).casefold() == "connected"
+        ]
+        if connected_connectors:
+            for connector_info in connected_connectors:
+                edid = connector_info.get("edid") if isinstance(connector_info.get("edid"), dict) else {}
+                identity = (
+                    edid.get("name") or edid.get("model")
+                    or edid.get("manufacturer") or "Monitor identity not published"
+                )
+                validity = "EDID checksum valid" if edid.get("checksum_valid") else "EDID unavailable / invalid"
+                modes = connector_info.get("modes", [])
+                self.label(
+                    detection,
+                    f"{connector_info.get('card')}-{connector_info.get('connector')}  •  {identity}  •  "
+                    f"{len(modes)} kernel-advertised mode(s)  •  {validity}",
+                    color=TEXT if edid.get("checksum_valid") else MUTED,
+                    wraplength=850,
+                ).pack(anchor="w", padx=14, pady=3)
+        else:
+            self.label(
+                detection,
+                "No connected monitors were reported by the DRM connector scan. This kernel hardware scan is independent of XRandR; virtual outputs may appear in XRandR only.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=14, pady=(0, 10))
         names = [str(o["name"]) for o in self.outputs]
         if names and self.output_var.get() not in names:
             self.output_var.set(names[0])
@@ -1108,9 +1237,14 @@ class ControlCenter(tk.Tk):
         self.label(timing_row, "Timing standard", color=TEXT).pack(side="left")
         timing_box = ttk.Combobox(
             timing_row, textvariable=self.custom_timing_var,
-            values=("reduced", "standard"), state="readonly", width=18,
+            values=("Automatic",), state="readonly", width=18,
         )
         timing_box.pack(side="right")
+        self.label(
+            card,
+            "Automatic timing prefers reduced blanking when the connected monitor's EDID limits accept it; otherwise FLASH falls back to standard CVT. The final mode still requires the XRandR preflight and 15-second Keep/Revert confirmation.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=14, pady=(0, 8))
         self.action_button(
             card, "TEST CUSTOM RESOLUTION",
             lambda: self.create_custom_display_mode(persist=False),
@@ -1424,37 +1558,22 @@ class ControlCenter(tk.Tk):
                 "The CVT timing generator is missing. Install the xcvt package, then re-open FLASH.",
             )
             return
-        cvt_args = [cvt]
-        if self.custom_timing_var.get() == "reduced":
-            cvt_args.append("-r")
-        cvt_args.extend([
-            str(request["width"]), str(request["height"]), f"{request['refresh_hz']:g}",
-        ])
-        generated = run(cvt_args, timeout=12)
-        if generated.returncode != 0:
-            messagebox.showerror(
-                "CVT modeline generation",
-                (generated.stderr or generated.stdout).strip() or "CVT could not generate the requested timing.",
-            )
-            return
+        connector = self._connector_for_output(output_name)
+        range_info = (
+            connector.get("edid", {}).get("range_limits")
+            if connector and isinstance(connector.get("edid"), dict)
+            else None
+        )
         try:
-            modeline = display_backend.parse_cvt_modeline(generated.stdout)
-            connector = self._connector_for_output(output_name)
-            range_info = (
-                connector.get("edid", {}).get("range_limits")
-                if connector and isinstance(connector.get("edid"), dict)
-                else None
+            automatic_timing = display_backend.generate_automatic_cvt_modeline(
+                cvt, request["width"], request["height"], request["refresh_hz"],
+                range_info,
             )
-            edid_check = display_backend.validate_modeline_against_edid(modeline, range_info)
-            if abs(float(modeline["refresh_hz"]) - float(request["refresh_hz"])) > max(
-                1.0, float(request["refresh_hz"]) * 0.015
-            ):
-                raise ValueError(
-                    f"CVT generated {modeline['refresh_hz']:.2f} Hz instead of the requested {request['refresh_hz']:g} Hz."
-                )
+            modeline = automatic_timing["modeline"]
+            edid_check = automatic_timing["edid_check"]
             scale = display_backend.validate_xrandr_scale(self.scale_var.get())
-        except (ValueError, KeyError, TypeError) as exc:
-            messagebox.showerror("Custom resolution rejected", str(exc))
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror("Automatic CVT modeline rejected", str(exc))
             return
 
         # Capture the previous output configuration before changing the X server.
@@ -3776,15 +3895,26 @@ class ControlCenter(tk.Tk):
             primary=True,
         ).pack(side="left", padx=(0, 8))
         self.action_button(
-            controls, "RESET TO DRIVER RANGE",
+            controls, "AUTOMATIC",
             lambda d=device, g=group: self.apply_kernel_frequency_limits(
                 d, g, str(minimum_cap), str(maximum_cap)
             ),
+        ).pack(side="left", padx=(0, 8))
+        performance_minimum = int(group.get("efficient_mhz") or minimum_cap)
+        self.action_button(
+            controls, "PERFORMANCE",
+            lambda d=device, g=group, mn=performance_minimum, mx=maximum_cap:
+                self.apply_kernel_frequency_limits(d, g, str(mn), str(mx)),
+        ).pack(side="left", padx=(0, 8))
+        self.action_button(
+            controls, "REVERT LAST",
+            lambda d=device, g=group: self.revert_kernel_frequency_limits(d, g),
         ).pack(side="left")
 
     def apply_kernel_frequency_limits(
-        self, device: dict[str, object], group: dict[str, object], minimum: str, maximum: str
-    ) -> None:
+        self, device: dict[str, object], group: dict[str, object], minimum: str, maximum: str,
+        *, record_undo: bool = True,
+    ) -> bool:
         if not group.get("write_supported"):
             messagebox.showwarning(APP_NAME, "This driver does not expose a supported writable frequency interface.")
             return
@@ -3803,14 +3933,171 @@ class ControlCenter(tk.Tk):
         ]
         result = self._run_kernel_write(args, freq_dir / "min_freq")
         if result.returncode == 0:
+            undo_key = f"xe:{device.get('card')}:{group.get('id')}"
+            if record_undo:
+                self._gpu_frequency_previous[undo_key] = {
+                    "minimum_mhz": group.get("minimum_mhz"),
+                    "maximum_mhz": group.get("maximum_mhz"),
+                }
             messagebox.showinfo(
                 "GPU frequency limits",
                 "The Xe driver accepted the requested min/max limits. Firmware, power and thermal "
                 "policy still determine the actual running frequency.",
             )
             self.show_page("GPU Control" if self.page == "GPU Control" else "Performance")
-        else:
-            messagebox.showerror("GPU frequency update failed", (result.stderr or result.stdout).strip())
+            return True
+        messagebox.showerror("GPU frequency update failed", (result.stderr or result.stdout).strip())
+        return False
+
+    def revert_kernel_frequency_limits(
+        self, device: dict[str, object], group: dict[str, object]
+    ) -> None:
+        """Restore the last in-session Xe frequency range written by FLASH."""
+        key = f"xe:{device.get('card')}:{group.get('id')}"
+        previous = self._gpu_frequency_previous.get(key)
+        if not previous:
+            messagebox.showinfo(APP_NAME, "There is no saved pre-change Xe frequency range in this session.")
+            return
+        if self.apply_kernel_frequency_limits(
+            device, group,
+            str(previous["minimum_mhz"]), str(previous["maximum_mhz"]),
+            record_undo=False,
+        ):
+            self._gpu_frequency_previous.pop(key, None)
+
+    def _build_i915_frequency_control(
+        self, parent: tk.Widget, device: dict[str, object], frequency: dict[str, object]
+    ) -> None:
+        """Expose i915 min/max controls only when the running kernel marks them writable."""
+        card = self.card(parent, "Intel i915 GT frequency • kernel sysfs")
+        card.pack(fill="x", pady=8)
+        def fmt(value: object) -> str:
+            return f"{value} MHz" if value is not None else "not exported"
+        self.label(
+            card,
+            f"Actual: {fmt(frequency.get('actual_mhz'))}  •  Requested: {fmt(frequency.get('requested_mhz'))}  •  "
+            f"Boost: {fmt(frequency.get('boost_mhz'))}  •  "
+            f"RPn/RP0: {fmt(frequency.get('minimum_cap_mhz'))} – {fmt(frequency.get('maximum_cap_mhz'))}",
+            color=TEXT, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+        if not frequency.get("write_supported"):
+            self.label(
+                card,
+                "This i915 kernel does not expose a complete writable gt_min_freq_mhz / gt_max_freq_mhz pair. Telemetry remains available; FLASH does not change file permissions to force writes.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        minimum_cap = int(frequency["minimum_cap_mhz"])
+        maximum_cap = int(frequency["maximum_cap_mhz"])
+        automatic_minimum = int(frequency.get("default_minimum_mhz") or minimum_cap)
+        automatic_maximum = int(frequency.get("default_maximum_mhz") or maximum_cap)
+        if not minimum_cap <= automatic_minimum < automatic_maximum <= maximum_cap:
+            automatic_minimum, automatic_maximum = minimum_cap, maximum_cap
+        minimum = tk.StringVar(value=str(frequency["minimum_mhz"]))
+        maximum = tk.StringVar(value=str(frequency["maximum_mhz"]))
+        row = tk.Frame(card, bg=PANEL)
+        row.pack(fill="x", padx=16, pady=(0, 8))
+        self.label(row, f"Minimum request ({minimum_cap}–{maximum_cap} MHz)", color=MUTED).grid(
+            row=0, column=0, sticky="w", padx=(0, 16)
+        )
+        self.label(row, "Maximum request (MHz)", color=MUTED).grid(row=0, column=1, sticky="w")
+        tk.Entry(
+            row, textvariable=minimum, width=12, bg=PANEL_ALT, fg=TEXT,
+            insertbackground=TEXT, relief="flat",
+        ).grid(row=1, column=0, sticky="w", pady=(4, 8), padx=(0, 16))
+        tk.Entry(
+            row, textvariable=maximum, width=12, bg=PANEL_ALT, fg=TEXT,
+            insertbackground=TEXT, relief="flat",
+        ).grid(row=1, column=1, sticky="w", pady=(4, 8))
+        buttons = tk.Frame(card, bg=PANEL)
+        buttons.pack(anchor="w", padx=16, pady=(0, 10))
+        self.action_button(
+            buttons, "APPLY FREQUENCY LIMITS",
+            lambda d=device, f=frequency, mn=minimum, mx=maximum:
+                self.apply_i915_frequency_limits_from_ui(d, f, mn.get(), mx.get()),
+            primary=True,
+        ).pack(side="left", padx=(0, 8))
+        self.action_button(
+            buttons, "AUTOMATIC",
+            lambda d=device, f=frequency, mn=automatic_minimum, mx=automatic_maximum:
+                self.apply_i915_frequency_limits_from_ui(d, f, str(mn), str(mx)),
+        ).pack(side="left", padx=(0, 8))
+        performance_minimum = max(minimum_cap, min(
+            int(frequency.get("efficient_mhz") or minimum_cap), maximum_cap - 1
+        ))
+        self.action_button(
+            buttons, "PERFORMANCE",
+            lambda d=device, f=frequency, mn=performance_minimum, mx=maximum_cap:
+                self.apply_i915_frequency_limits_from_ui(d, f, str(mn), str(mx), boost=mx),
+        ).pack(side="left", padx=(0, 8))
+        self.action_button(
+            buttons, "REVERT LAST",
+            lambda d=device, f=frequency: self.revert_i915_frequency_limits(d, f),
+        ).pack(side="left")
+        self.label(
+            card,
+            "Performance requests an RPe-or-RPn floor up to the RP0 ceiling while preserving driver frequency scaling. Automatic restores the kernel-reported default min/max range when exposed; otherwise it uses the full RPn–RP0 dynamic range. Firmware, power limits and thermal protection remain authoritative.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+
+    def apply_i915_frequency_limits_from_ui(
+        self, device: dict[str, object], frequency: dict[str, object],
+        minimum: str, maximum: str, *, boost: int | None = None,
+        save_undo: bool = True,
+    ) -> bool:
+        if not frequency.get("write_supported"):
+            messagebox.showwarning(APP_NAME, "The active i915 driver does not expose writable min/max frequency controls.")
+            return False
+        try:
+            min_value = int(str(minimum).strip())
+            max_value = int(str(maximum).strip())
+        except (ValueError, TypeError, AttributeError):
+            messagebox.showwarning(APP_NAME, "Frequency values must be whole numbers in MHz.")
+            return False
+        card_name = str(device.get("card", ""))
+        if not re.fullmatch(r"card[0-9]+", card_name):
+            messagebox.showerror(APP_NAME, "The selected Intel DRM card identifier is invalid.")
+            return False
+        args = [
+            "write-i915-frequency", "--card", card_name,
+            "--min", str(min_value), "--max", str(max_value),
+        ]
+        if boost is not None and frequency.get("boost_write_supported"):
+            args.extend(["--boost", str(int(boost))])
+        card_path = Path(str(frequency.get("path", "")))
+        result = self._run_kernel_write(args, card_path / "gt_min_freq_mhz")
+        if result.returncode == 0:
+            undo_key = f"i915:{card_name}"
+            if save_undo:
+                self._gpu_frequency_previous[undo_key] = {
+                    "minimum_mhz": frequency.get("minimum_mhz"),
+                    "maximum_mhz": frequency.get("maximum_mhz"),
+                    "boost_mhz": frequency.get("boost_mhz"),
+                }
+            messagebox.showinfo(
+                "Intel iGPU frequency limits",
+                "The i915 kernel driver accepted the bounded frequency request. Actual clocks remain controlled by firmware, workload, power and thermal policy.",
+            )
+            self.show_page("GPU Control")
+            return True
+        messagebox.showerror("i915 frequency update failed", (result.stderr or result.stdout).strip())
+        return False
+
+    def revert_i915_frequency_limits(
+        self, device: dict[str, object], frequency: dict[str, object]
+    ) -> None:
+        key = f"i915:{device.get('card')}"
+        previous = self._gpu_frequency_previous.get(key)
+        if not previous:
+            messagebox.showinfo(APP_NAME, "There is no saved pre-change i915 frequency range in this session.")
+            return
+        if self.apply_i915_frequency_limits_from_ui(
+            device, frequency,
+            str(previous["minimum_mhz"]), str(previous["maximum_mhz"]),
+            boost=previous.get("boost_mhz"),
+            save_undo=False,
+        ):
+            self._gpu_frequency_previous.pop(key, None)
 
     def open_intel_gpu_top(self) -> None:
         if not shutil_which("intel_gpu_top"):
@@ -4070,6 +4357,60 @@ class ControlCenter(tk.Tk):
                     color=TEXT if metrics else MUTED, wraplength=850,
                 ).pack(anchor="w", padx=16, pady=(0, 10))
 
+                pci_hardware = device.get("pci_hardware", {})
+                pci_link = pci_hardware.get("link", {})
+                pci_details: list[str] = []
+                current_link: list[str] = []
+                maximum_link: list[str] = []
+                if isinstance(pci_link.get("current_width"), int):
+                    current_link.append(f"x{pci_link['current_width']}")
+                if pci_link.get("current_speed"):
+                    current_link.append(str(pci_link["current_speed"]))
+                if isinstance(pci_link.get("maximum_width"), int):
+                    maximum_link.append(f"x{pci_link['maximum_width']}")
+                if pci_link.get("maximum_speed"):
+                    maximum_link.append(str(pci_link["maximum_speed"]))
+                if current_link or maximum_link:
+                    line = "PCIe link: " + (" @ ".join(current_link) if current_link else "current unknown")
+                    if maximum_link:
+                        line += " (maximum " + " @ ".join(maximum_link) + ")"
+                    pci_details.append(line)
+                if pci_hardware.get("revision") or pci_hardware.get("subsystem_vendor") or pci_hardware.get("subsystem_device"):
+                    identifiers = [
+                        str(pci_hardware.get("subsystem_vendor") or "????"),
+                        str(pci_hardware.get("subsystem_device") or "????"),
+                    ]
+                    pci_details.append(
+                        f"Revision {pci_hardware.get('revision') or 'unknown'} • subsystem "
+                        + ":".join(identifiers)
+                    )
+                numa_node = pci_hardware.get("numa_node")
+                if isinstance(numa_node, int) and numa_node >= 0:
+                    pci_details.append(f"NUMA node {numa_node}")
+                if pci_hardware.get("local_cpulist"):
+                    pci_details.append(f"local CPUs {pci_hardware['local_cpulist']}")
+                if pci_hardware.get("iommu_group") is not None:
+                    pci_details.append(f"IOMMU group {pci_hardware['iommu_group']}")
+                runtime_power = pci_hardware.get("runtime_power", {})
+                power_status = runtime_power.get("status")
+                power_policy = runtime_power.get("control")
+                if power_status or power_policy:
+                    state = str(power_status or "unknown")
+                    if power_policy:
+                        state += f" • policy {power_policy}"
+                    pci_details.append(f"Runtime PM {state}")
+                if pci_details:
+                    self.label(
+                        card, "  •  ".join(pci_details),
+                        color=MUTED, wraplength=850,
+                    ).pack(anchor="w", padx=16, pady=(0, 8))
+                    if current_link:
+                        self.label(
+                            card,
+                            "PCIe link speed may downshift while the GPU is idle; a lower current speed alone does not prove a fault.",
+                            color=MUTED, wraplength=850,
+                        ).pack(anchor="w", padx=16, pady=(0, 8))
+
                 controls = device.get("controls", {})
                 if vendor == "NVIDIA":
                     index_value = telemetry.get("index")
@@ -4225,11 +4566,14 @@ class ControlCenter(tk.Tk):
                                 for group in groups:
                                     self._build_frequency_control(card, kernel_device, group)
                             elif kernel_device.get("legacy_frequency"):
+                                legacy = kernel_device.get("legacy_frequency") or {}
+                                module_version = kernel_device.get("module_version") or "version not reported"
                                 self.label(
                                     card,
-                                    "i915 GT frequency policy is read-only on this driver interface. Current/requested frequency, RPn/RPe/RP0 bounds and RC6 residency remain visible on the Performance page.",
-                                    color=MUTED, wraplength=850,
-                                ).pack(anchor="w", padx=16, pady=5)
+                                    f"Intel kernel driver i915 • active device binding • {module_version} • all exported GT controls re-probed",
+                                    color=GOOD, wraplength=850,
+                                ).pack(anchor="w", padx=16, pady=(4, 5))
+                                self._build_i915_frequency_control(card, kernel_device, legacy)
                             else:
                                 self.label(
                                     card,
@@ -4265,7 +4609,7 @@ class ControlCenter(tk.Tk):
         ).pack(anchor="w", padx=16, pady=(0, 8))
         self.label(
             compatibility,
-            "AMD: DPM policy and bounded hwmon power cap are available only when amdgpu exports them. Fan curves, voltage offsets and manual clocks remain unavailable unless a separate, verified driver interface is present. Intel: Xe frequency requests are available only through the supported Xe sysfs API; i915 remains telemetry-only. All vendors use per-application profiles where supported.",
+            "AMD: DPM policy and bounded hwmon power cap are available only when amdgpu exports them. Fan curves, voltage offsets and manual clocks remain unavailable unless a separate, verified driver interface is present. Intel: Xe frequency requests use the documented per-GT min/max API. i915 min/max/boost controls are enabled only when the running kernel exports writable gt_*_freq_mhz attributes and valid RPn/RP0 bounds. All vendors use per-application profiles where supported.",
             color=MUTED, wraplength=860,
         ).pack(anchor="w", padx=16, pady=(0, 14))
 

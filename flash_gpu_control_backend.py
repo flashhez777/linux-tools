@@ -63,10 +63,35 @@ def _run(
     args: list[str],
     timeout: int = 12,
 ) -> subprocess.CompletedProcess[str]:
-    return runner(
-        args, text=True, capture_output=True, timeout=timeout,
-        check=False, shell=False, env={**os.environ, "LC_ALL": "C"},
-    )
+    """Run one fixed argument vector and normalize common host/tool failures.
+
+    A missing optional vendor utility or an unresponsive driver must not abort
+    discovery for other adapters. Return conventional command-style statuses so
+    query callers can report unavailable telemetry and mutators can fail closed.
+    """
+    try:
+        return runner(
+            args, text=True, capture_output=True, timeout=timeout,
+            check=False, shell=False, env={**os.environ, "LC_ALL": "C"},
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+        detail = str(stderr).strip()
+        message = f"command timed out after {timeout} seconds"
+        return subprocess.CompletedProcess(
+            args, 124, str(stdout), f"{detail}; {message}".strip("; "),
+        )
+    except FileNotFoundError as exc:
+        return subprocess.CompletedProcess(args, 127, "", str(exc) or f"{args[0]} not found")
+    except PermissionError as exc:
+        return subprocess.CompletedProcess(args, 126, "", str(exc) or "permission denied")
+    except OSError as exc:
+        return subprocess.CompletedProcess(args, 126, "", str(exc) or "command execution failed")
 
 
 def parse_nvidia_smi_csv(output: str, fields: tuple[str, ...] | list[str]) -> list[dict[str, str]]:
@@ -188,6 +213,65 @@ def _pci_to_card_map(drm_root: Path) -> dict[str, str]:
     return result
 
 
+def _optional_sysfs_int(path: Path) -> int | None:
+    raw = _read(path)
+    if raw is None:
+        return None
+    try:
+        return int(raw, 10)
+    except ValueError:
+        return None
+
+
+def _pci_hardware_info(device: Path) -> dict[str, Any]:
+    """Read stable, non-invasive PCIe and runtime-PM diagnostics from sysfs."""
+    current_width = _optional_sysfs_int(device / "current_link_width")
+    maximum_width = _optional_sysfs_int(device / "max_link_width")
+    link = {
+        "current_speed": _read(device / "current_link_speed"),
+        "current_width": current_width,
+        "maximum_speed": _read(device / "max_link_speed"),
+        "maximum_width": maximum_width,
+    }
+
+    power_root = device / "power"
+    runtime_power: dict[str, Any] = {
+        "control": _read(power_root / "control"),
+        "status": _read(power_root / "runtime_status"),
+    }
+    for source, target in (
+        ("runtime_active_time", "active_time_ms"),
+        ("runtime_suspended_time", "suspended_time_ms"),
+    ):
+        raw = _read(power_root / source)
+        try:
+            counter_us = int(raw, 10) if raw is not None else -1
+        except ValueError:
+            counter_us = -1
+        runtime_power[target] = round(counter_us / 1000.0, 3) if counter_us >= 0 else None
+
+    iommu_group: str | None = None
+    group_path = device / "iommu_group"
+    try:
+        if group_path.exists() or group_path.is_symlink():
+            resolved_group = group_path.resolve(strict=True).name
+            if re.fullmatch(r"[0-9]+", resolved_group):
+                iommu_group = resolved_group
+    except OSError:
+        pass
+
+    return {
+        "revision": _read(device / "revision"),
+        "subsystem_vendor": _read(device / "subsystem_vendor"),
+        "subsystem_device": _read(device / "subsystem_device"),
+        "link": link,
+        "numa_node": _optional_sysfs_int(device / "numa_node"),
+        "local_cpulist": _read(device / "local_cpulist"),
+        "iommu_group": iommu_group,
+        "runtime_power": runtime_power,
+    }
+
+
 def detect_gpu_devices(
     *,
     pci_root: str | Path = "/sys/bus/pci/devices",
@@ -228,6 +312,7 @@ def detect_gpu_devices(
             "name": f"{vendor} GPU ({device_id})",
             "driver": driver,
             "drm_card": card or None,
+            "pci_hardware": _pci_hardware_info(entry),
             "hwmon": hwmon,
             "telemetry": _metric_snapshot(hwmon),
             "controls": {
@@ -466,7 +551,9 @@ def collect_snapshot(
 ) -> dict[str, Any]:
     """Return all detected GPUs, vendor telemetry and only exposed controls."""
     devices = detect_gpu_devices(pci_root=pci_root, drm_root=drm_root)
-    nvidia = collect_nvidia_telemetry(runner=runner)
+    # Do not execute an optional vendor command on machines with no matching GPU.
+    has_nvidia = any(item.get("vendor") == "NVIDIA" for item in devices)
+    nvidia = collect_nvidia_telemetry(runner=runner) if has_nvidia else []
     def normalized_pci_address(value: object) -> str:
         text = str(value or "").strip().casefold()
         return re.sub(r"^[0-9a-f]{4,8}:", "", text)
