@@ -213,9 +213,11 @@ class DesktopRepairTests(unittest.TestCase):
                 args=["bash", str(script), "repair"], returncode=0,
                 stdout="ANGELCORE_REPAIRED\\n", stderr=""
             )
-            with patch.object(MODULE, "OLED_THEME_COMMAND", script), \\
-                 patch.object(MODULE.os, "geteuid", return_value=1000), \\
-                 patch.object(MODULE, "run", return_value=completed) as run_mock:
+            with (
+                patch.object(MODULE, "OLED_THEME_COMMAND", script),
+                patch.object(MODULE.os, "geteuid", return_value=1000),
+                patch.object(MODULE, "run", return_value=completed) as run_mock,
+            ):
                 self.assertEqual(MODULE.repair_desktop(MODULE.argparse.Namespace()), 0)
             self.assertEqual(
                 run_mock.call_args.args[0],
