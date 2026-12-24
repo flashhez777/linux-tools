@@ -39,7 +39,7 @@ if [[ "$ARCH" == "x86_64" || "$ARCH" =~ ^i[3-6]86$ ]]; then
   MODULES_LOAD_FILE="/etc/modules-load.d/flash-vain-viewer.conf"
   if [[ -d /sys/module/msr ]] || { command -v modprobe >/dev/null 2>&1 && modprobe -n -q msr; }; then
     install -d -m 0755 /etc/modules-load.d
-    printf '%s\\n' 'msr' > "$MODULES_LOAD_FILE"
+    printf '%s\n' 'msr' > "$MODULES_LOAD_FILE"
     chmod 0644 "$MODULES_LOAD_FILE"
     if command -v modprobe >/dev/null 2>&1 && modprobe msr; then
       log "The in-tree MSR module is loaded and configured for automatic loading at boot."
