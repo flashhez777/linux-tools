@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160" data-flash-angelcore-version="1">
+<title>FLASH Fallen Angelcore Mono</title>
+<defs>
+  <radialGradient id="void" cx="50%" cy="37%" r="80%">
+    <stop offset="0" stop-color="#20242c"/>
+    <stop offset=".42" stop-color="#0b0d12"/>
+    <stop offset="1" stop-color="#030406"/>
+  </radialGradient>
+  <linearGradient id="arch" x1="0" y1="0" x2="1" y2="1">
+    <stop stop-color="#59606b" stop-opacity=".55"/>
+    <stop offset=".5" stop-color="#171b22" stop-opacity=".08"/>
+    <stop offset="1" stop-color="#818894" stop-opacity=".36"/>
+  </linearGradient>
+  <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+    <stop stop-color="#f0f1f3"/>
+    <stop offset=".48" stop-color="#aeb4be"/>
+    <stop offset="1" stop-color="#454b56"/>
+  </linearGradient>
+  <linearGradient id="wing" x1="0" y1="0" x2="1" y2="1">
+    <stop stop-color="#e4e6ea" stop-opacity=".85"/>
+    <stop offset=".36" stop-color="#828995" stop-opacity=".65"/>
+    <stop offset="1" stop-color="#151920" stop-opacity=".05"/>
+  </linearGradient>
+  <linearGradient id="robe" x1="0" y1="0" x2="0" y2="1">
+    <stop stop-color="#b9bec7"/>
+    <stop offset=".28" stop-color="#545b66"/>
+    <stop offset="1" stop-color="#090b10"/>
+  </linearGradient>
+  <radialGradient id="halo">
+    <stop offset=".72" stop-color="#dfe2e8" stop-opacity="0"/>
+    <stop offset=".82" stop-color="#e7e9ed" stop-opacity=".72"/>
+    <stop offset=".86" stop-color="#9299a5" stop-opacity=".12"/>
+    <stop offset="1" stop-color="#dfe2e8" stop-opacity="0"/>
+  </radialGradient>
+  <filter id="soft" x="-60%" y="-60%" width="220%" height="220%">
+    <feGaussianBlur stdDeviation="26"/>
+  </filter>
+  <pattern id="grain" width="72" height="72" patternUnits="userSpaceOnUse">
+    <circle cx="7" cy="11" r="1.4" fill="#d9dde4" opacity=".14"/>
+    <circle cx="42" cy="31" r="1" fill="#d9dde4" opacity=".08"/>
+    <circle cx="61" cy="58" r="1.2" fill="#d9dde4" opacity=".1"/>
+  </pattern>
+  <path id="feather" d="M0 0 C-34 -58 -42 -114 -12 -174 C24 -123 38 -65 0 0Z"/>
+</defs>
+<rect width="3840" height="2160" fill="url(#void)"/>
+<rect width="3840" height="2160" fill="url(#grain)" opacity=".34"/>
+<!-- Distant rose window and gothic nave -->
+<g fill="none" stroke="url(#arch)" stroke-width="8">
+  <path d="M380 1860V980 C380 310 1090 90 1920 90 C2750 90 3460 310 3460 980V1860"/>
+  <path d="M560 1860V1030 C560 450 1120 260 1920 260 C2720 260 3280 450 3280 1030V1860"/>
+  <path d="M740 1860V1110 C740 600 1190 430 1920 430 C2650 430 3100 600 3100 1110V1860"/>
+  <path d="M920 1860V1160 C920 740 1300 590 1920 590 C2540 590 2920 740 2920 1160V1860"/>
+  <path d="M1100 1860V1230 C1100 850 1420 730 1920 730 C2420 730 2740 850 2740 1230V1860"/>
+  <path d="M380 1860H3460M560 1640H3280M740 1420H3100"/>
+  <path d="M1920 110V1840M900 500L2940 1840M2940 500L900 1840" opacity=".28"/>
+</g>
+<g fill="none" stroke="#7b828e" stroke-opacity=".15" stroke-width="5">
+  <path d="M600 2040V1320Q600 900 960 900Q1320 900 1320 1320V2040"/>
+  <path d="M2520 2040V1320Q2520 900 2880 900Q3240 900 3240 1320V2040"/>
+  <path d="M1550 2160V1640Q1550 1300 1920 1300Q2290 1300 2290 1640V2160"/>
+</g>
+<!-- Broken, tilted halo -->
+<g transform="translate(1920 690) rotate(-13)">
+  <circle r="480" fill="url(#halo)" filter="url(#soft)" opacity=".45"/>
+  <path d="M-452 -140 A475 475 0 0 1 270 -380" fill="none" stroke="#e5e7eb" stroke-width="13" stroke-linecap="round" opacity=".85"/>
+  <path d="M344 -322 A475 475 0 0 1 462 118" fill="none" stroke="#aab1bc" stroke-width="8" stroke-linecap="round" opacity=".58"/>
+  <path d="M-390 276 A475 475 0 0 1 -468 115" fill="none" stroke="#8c939f" stroke-width="9" stroke-linecap="round" opacity=".38"/>
+  <path d="M-300 -402l-66 -90M-280 -420l-32 -84M300 -390l54 -84M325 -366l77 -58" stroke="#e1e4e9" stroke-width="7" opacity=".45"/>
+</g>
+<!-- Left wing, folded downward -->
+<g transform="translate(1830 1050) rotate(-12)">
+  <path d="M-120 40 C-430 -120 -760 -300 -1040 -640 C-1060 -260 -920 140 -640 410 C-460 590 -270 600 -80 360Z" fill="url(#wing)" opacity=".72"/>
+  <path d="M-120 30 C-450 -60 -760 -250 -1030 -610 C-920 -200 -680 160 -360 370" fill="none" stroke="#e6e8ed" stroke-opacity=".62" stroke-width="18"/>
+  <g fill="url(#silver)" opacity=".5">
+    <use href="#feather" transform="translate(-210 135) rotate(-52) scale(1.1 1.9)"/>
+    <use href="#feather" transform="translate(-320 185) rotate(-61) scale(1.05 1.8)"/>
+    <use href="#feather" transform="translate(-430 210) rotate(-71) scale(1.05 1.65)"/>
+    <use href="#feather" transform="translate(-530 180) rotate(-82) scale(1.03 1.5)"/>
+    <use href="#feather" transform="translate(-620 120) rotate(-91) scale(1 1.45)"/>
+    <use href="#feather" transform="translate(-700 25) rotate(-104) scale(.95 1.35)"/>
+    <use href="#feather" transform="translate(-760 -85) rotate(-116) scale(.9 1.25)"/>
+    <use href="#feather" transform="translate(-820 -210) rotate(-129) scale(.85 1.2)"/>
+  </g>
+  <g fill="none" stroke="#d7dbe2" stroke-opacity=".34" stroke-width="5">
+    <path d="M-180 60Q-540 -30 -980 -550"/>
+    <path d="M-280 150Q-580 100 -920 -350"/>
+    <path d="M-390 220Q-620 180 -850 -150"/>
+    <path d="M-490 210Q-650 210 -780 40"/>
+  </g>
+</g>
+<!-- Right wing, broken and lifted -->
+<g transform="translate(2010 1030) rotate(15)">
+  <path d="M120 45 C430 -150 760 -360 1030 -700 C1080 -280 900 140 620 420 C430 600 250 570 90 350Z" fill="url(#wing)" opacity=".57"/>
+  <path d="M120 38 C455 -75 760 -300 1020 -675 C930 -230 650 150 340 380" fill="none" stroke="#d8dce3" stroke-opacity=".52" stroke-width="17"/>
+  <g fill="url(#silver)" opacity=".43">
+    <use href="#feather" transform="translate(200 125) rotate(52) scale(1.1 1.85)"/>
+    <use href="#feather" transform="translate(320 170) rotate(62) scale(1.05 1.75)"/>
+    <use href="#feather" transform="translate(430 185) rotate(72) scale(1.05 1.65)"/>
+    <use href="#feather" transform="translate(540 155) rotate(84) scale(1 1.5)"/>
+    <use href="#feather" transform="translate(640 75) rotate(96) scale(.95 1.4)"/>
+    <use href="#feather" transform="translate(725 -35) rotate(110) scale(.9 1.3)"/>
+    <use href="#feather" transform="translate(800 -160) rotate(123) scale(.85 1.2)"/>
+  </g>
+  <g fill="none" stroke="#d7dbe2" stroke-opacity=".27" stroke-width="5">
+    <path d="M180 50Q550 -40 980 -600"/>
+    <path d="M300 140Q600 80 930 -400"/>
+    <path d="M420 205Q670 150 850 -190"/>
+    <path d="M520 185Q700 170 790 -5"/>
+  </g>
+</g>
+<!-- Fallen angel silhouette -->
+<g transform="translate(1920 1190)">
+  <ellipse cx="0" cy="600" rx="510" ry="70" fill="#000000" opacity=".62" filter="url(#soft)"/>
+  <path d="M-72 -310 C-95 -430 -44 -530 46 -538 C146 -545 201 -444 165 -331 C140 -247 61 -205 -20 -235 C-48 -249 -66 -277 -72 -310Z" fill="#080A0F" stroke="#A3AAB5" stroke-width="8"/>
+  <path d="M-35 -220L-20 -140L85 -136L118 -230" fill="#080A0F"/>
+  <path d="M-38 -150 C-210 -145 -350 -38 -402 130 C-445 280 -388 455 -300 610 C-225 724 -95 770 20 760 C180 747 296 638 338 482 C390 276 290 40 122 -87 C72 -126 18 -146 -38 -150Z" fill="url(#robe)" stroke="#747C88" stroke-width="10"/>
+  <path d="M-248 30Q-116 98 -30 292Q-155 492 -112 732M176 12Q58 140 85 310Q200 465 248 630" fill="none" stroke="#D3D7DE" stroke-opacity=".38" stroke-width="12"/>
+  <path d="M-398 130Q-150 270 -280 630M338 482Q140 300 210 670" fill="none" stroke="#9098A4" stroke-opacity=".42" stroke-width="9"/>
+  <path d="M-275 30C-140 90 -45 208 64 277C130 320 198 317 245 278C275 250 246 208 205 208C108 205 37 83 -70 4" fill="none" stroke="#B5BBC5" stroke-width="47" stroke-linecap="round"/>
+  <path d="M-240 90C-126 175 -77 284 40 342C112 378 190 363 228 327" fill="none" stroke="#5B626D" stroke-width="58" stroke-linecap="round"/>
+  <path d="M-90 -378Q-26 -545 100 -480Q210 -400 172 -290Q105 -355 54 -334Q-20 -310 -90 -378Z" fill="#030406"/>
+  <path d="M-78 -375Q-30 -285 -60 -210M138 -376Q214 -290 160 -205" fill="none" stroke="#858C98" stroke-width="11" opacity=".45"/>
+  <path d="M-292 602l-68 100 76 -28 42 100 25 -92 73 70 13 -100 73 60 15 -91M144 673l56 79 15 -95 78 54 -13 -93 77 19 -38 -92" fill="none" stroke="#9CA3AE" stroke-width="12" opacity=".72"/>
+</g>
+<!-- Silver dust and fallen feathers -->
+<g fill="#d8dce3">
+  <circle cx="650" cy="520" r="4" opacity=".7"/><circle cx="980" cy="380" r="3" opacity=".6"/>
+  <circle cx="3020" cy="450" r="5" opacity=".55"/><circle cx="3290" cy="800" r="3" opacity=".7"/>
+  <circle cx="720" cy="1120" r="5" opacity=".4"/><circle cx="3060" cy="1250" r="4" opacity=".55"/>
+  <circle cx="1280" cy="260" r="3" opacity=".5"/><circle cx="2520" cy="250" r="4" opacity=".5"/>
+</g>
+<g fill="none" stroke="#adb4bf" stroke-opacity=".56" stroke-width="7">
+  <path d="M720 1460q-88 -115 -42 -230q74 112 42 230Z"/>
+  <path d="M3070 1530q-84 -95 -45 -205q71 93 45 205Z"/>
+  <path d="M1130 1780q-78 -103 -36 -195q66 91 36 195Z"/>
+</g>
+<g fill="#E2E5EA" opacity=".86" font-family="serif" text-anchor="end">
+  <text x="3460" y="1880" font-size="54" letter-spacing="22">F A L L E N   A N G E L</text>
+  <text x="3460" y="1950" font-size="25" letter-spacing="12" opacity=".58">O B S I D I A N   /   S I L V E R   /   S I L E N C E</text>
+</g>
+<path d="M2810 1995H3460" stroke="#AEB4BF" stroke-opacity=".38" stroke-width="3"/>
+<rect x="0" y="0" width="3840" height="2160" fill="none" stroke="#636B77" stroke-opacity=".22" stroke-width="10"/>
+</svg>

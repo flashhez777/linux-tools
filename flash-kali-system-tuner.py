@@ -243,7 +243,7 @@ def choose_picom_backend(requested: str) -> str:
 
 
 def build_picom_config(backend: str = "xrender") -> str:
-    """Modern OLED DWM profile: tear-free presentation and restrained shadows."""
+    """Fallen Angelcore Mono DWM profile: tear-free presentation and restrained grayscale shadows."""
     if backend not in ("glx", "xrender"):
         raise ValueError("backend must be 'glx' or 'xrender'")
     return (

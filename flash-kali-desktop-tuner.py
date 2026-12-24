@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FLASH Kali Desktop Tuner: reversible Linux-native Explorer/DWM/animation tuning."""
+"""FLASH Fallen Angelcore Mono Desktop Tuner: reversible Linux-native appearance and recovery."""
 from __future__ import annotations
 
 import argparse
@@ -22,6 +22,7 @@ STATE_FILE = STATE_DIR / "first-run.json"
 DWM_FRAGMENT = FLASH_CONFIG_DIR / "dwm-oled-colors.h"
 MISSING = "__FLASH_DESKTOP_TUNER_MISSING__"
 OLED_THEME_COMMAND = Path.home() / ".local/bin/flash-oled-dark-mode-kali.sh"
+ANIMATED_WALLPAPER_COMMAND = Path.home() / ".local/bin/flash-kali-animated-wallpaper.sh"
 OLED_STATE_MANIFEST = Path(
     os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")
 ) / "flash-oled-dark-mode" / "manifest"
@@ -532,19 +533,19 @@ def restore_dolphin_profile(state: dict[str, Any]) -> list[str]:
 
 def build_dwm_oled_fragment() -> str:
     return """/*
- * FLASH Elliot OLED palette for suckless DWM.
+ * FLASH Fallen Angelcore Mono palette for suckless DWM.
  * MANUAL INTEGRATION: DWM reads borderpx and colors from config.h at compile
  * time. REPLACE the existing borderpx and colors declarations with this block;
  * do not paste a second copy beside the existing declarations. Then rebuild
  * DWM using your distribution/fork's normal build process. FLASH never patches
  * or rebuilds an arbitrary DWM source tree.
  */
-#define FLASH_OLED_GRAPHITE_SURFACE "#05080D"
-#define FLASH_OLED_URGENT_ACCENT "#60A5FA"
+#define FLASH_ANGELCORE_SURFACE "#0D1016"
+#define FLASH_ANGELCORE_SILVER "#DDE1E8"
 static const unsigned int borderpx = 2;
 static const char *colors[][3] = {
-    [SchemeNorm] = { "#F2F5FA", "#000000", "#14232D" },
-    [SchemeSel]  = { "#F2F5FA", "#003A42", "#00E5C0" },
+    [SchemeNorm] = { "#E9EBF0", "#07080B", "#2A303A" },
+    [SchemeSel]  = { "#E9EBF0", "#343A45", "#DDE1E8" },
 };
 """
 
@@ -586,14 +587,100 @@ def remove_dwm_fragment(path: Path = DWM_FRAGMENT) -> bool:
     return True
 
 
-def apply_oled_appearance() -> list[str]:
+def apply_animated_wallpaper() -> list[str]:
+    """Start the grayscale wallpaper layer only on supported non-Xfce sessions."""
+    desktop = detect_desktop()
+    if desktop == "xfce":
+        return ["Xfce uses its native static wallpaper; the video overlay is disabled for desktop stability."]
+    if desktop == "gnome" and os.environ.get("WAYLAND_DISPLAY"):
+        return ["GNOME Wayland uses its native static wallpaper; the compositor does not expose the required layer-shell API."]
+    if ANIMATED_WALLPAPER_COMMAND.is_symlink():
+        return ["Refused to run the animated wallpaper controller through a symbolic link."]
+    if (
+        not ANIMATED_WALLPAPER_COMMAND.is_file()
+        or "FLASH_KALI_ANIMATED_WALLPAPER_V1" not in read_text(ANIMATED_WALLPAPER_COMMAND)
+    ):
+        return ["FLASH animated wallpaper engine is not installed; desktop appearance remains static."]
+    result = run(["bash", str(ANIMATED_WALLPAPER_COMMAND), "start"], timeout=90)
+    if result is None:
+        return ["Could not start the animated wallpaper controller."]
+    messages = [line for line in result.stdout.splitlines() if line.strip()]
+    messages.extend(line for line in result.stderr.splitlines() if line.strip())
+    if result.returncode == 0:
+        messages.append("Fallen Angelcore grayscale animated wallpaper is active.")
+    else:
+        messages.append(
+            f"Animated wallpaper could not start (exit code {result.returncode}); the static wallpaper remains available."
+        )
+    return messages
+
+
+def restore_animated_wallpaper() -> list[str]:
+    """Stop the FLASH animated wallpaper and restore the previous native backdrop."""
+    if ANIMATED_WALLPAPER_COMMAND.is_symlink():
+        return ["Refused to run the animated wallpaper controller through a symbolic link."]
+    if (
+        not ANIMATED_WALLPAPER_COMMAND.is_file()
+        or "FLASH_KALI_ANIMATED_WALLPAPER_V1" not in read_text(ANIMATED_WALLPAPER_COMMAND)
+    ):
+        return ["FLASH animated wallpaper controller is not installed; skipped."]
+    result = run(["bash", str(ANIMATED_WALLPAPER_COMMAND), "stop"], timeout=45)
+    if result is None:
+        return ["Could not stop the animated wallpaper controller."]
+    messages = [line for line in result.stdout.splitlines() if line.strip()]
+    messages.extend(line for line in result.stderr.splitlines() if line.strip())
+    if result.returncode == 0:
+        messages.append("Animated wallpaper stopped and previous backdrop restored.")
+    else:
+        messages.append(f"Animated wallpaper stop returned exit code {result.returncode}.")
+    return messages
+
+
+def restart_xfce_desktop_clean() -> str:
+    """Remove the legacy LD_PRELOAD shim only when xfdesktop actually needs recovery."""
+    if detect_desktop() != "xfce":
+        return "Xfce desktop-shell recovery skipped; the active desktop is not Xfce."
+    if not shutil.which("xfdesktop"):
+        return "xfdesktop is unavailable; the Xfce shell was not restarted."
+
+    shell = run(["pgrep", "-xo", "xfdesktop"], timeout=3)
+    pid = shell.stdout.strip() if shell and shell.returncode == 0 else ""
+    needs_restart = not pid
+    if pid:
+        try:
+            environment = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+            needs_restart = any(item.startswith(b"LD_PRELOAD=") for item in environment)
+        except OSError:
+            needs_restart = False
+
+    if not needs_restart:
+        return "Native xfdesktop is already clean; left the running desktop shell untouched."
+
+    run(["xfdesktop", "--quit"], timeout=6)
+    env = os.environ.copy()
+    env.pop("LD_PRELOAD", None)
+    try:
+        subprocess.Popen(
+            ["xfdesktop"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        return f"Could not restart xfdesktop cleanly: {exc}"
+    return "Restarted xfdesktop without the previous transparency preload."
+
+
+def apply_oled_appearance(motion: str = "full") -> list[str]:
     """Apply the full GTK/application OLED theme when its validated engine is installed."""
     if OLED_THEME_COMMAND.is_symlink():
         return ["Refused to run the OLED appearance engine through a symbolic link."]
     if not OLED_THEME_COMMAND.is_file():
         return ["Full OLED application appearance engine is not installed; run the FLASH Kali tuner installer."]
     result = run(
-        ["bash", str(OLED_THEME_COMMAND), "apply", "--desktop", "auto"],
+        ["bash", str(OLED_THEME_COMMAND), "apply", "--desktop", "auto", "--motion", motion],
         timeout=240,
     )
     if result is None:
@@ -675,9 +762,13 @@ def apply_profile(args: argparse.Namespace) -> int:
     else:
         print("Unknown desktop session; no window-manager/compositor settings were forced.")
 
-    print("\n".join(apply_oled_appearance()))
+    print("\n".join(apply_oled_appearance(args.motion)))
+    if args.motion == "reduced":
+        print("\n".join(restore_animated_wallpaper()))
+    else:
+        print("\n".join(apply_animated_wallpaper()))
     save_state(state)
-    print("The integrated FLASH Elliot OLED engine now applies the GTK/application theme, wallpaper, terminal/editor colors and supported desktop surfaces.")
+    print("The integrated FLASH Fallen Angelcore Mono engine now applies scoped GTK styling, monochrome wallpaper, terminal/editor palettes and supported desktop surfaces.")
     print("No packages, kernel parameters, GPU clocks, boot settings, power-manager services, or unrelated compositor processes were changed.")
     return 0
 
@@ -686,7 +777,7 @@ def status() -> int:
     desktop = detect_desktop()
     manager = detect_file_manager()
     wm = detect_window_manager()
-    print(f"FLASH Kali Desktop Tuner {VERSION}")
+    print(f"FLASH Fallen Angelcore Mono Desktop Tuner {VERSION}")
     print(f"Desktop: {desktop}")
     print(f"Window manager: {wm}")
     print(f"Compositors: {', '.join(detect_compositor_processes()) or 'none detected'}")
@@ -699,7 +790,8 @@ def status() -> int:
         picom_file = CONFIG_ROOT / "flash-kali-system-tuner" / "picom-dwm.conf"
         print(f"Picom VSync: {'true' if 'vsync = true;' in read_text(picom_file) else 'false/unknown'}")
         print(f"DWM OLED fragment: {'present' if DWM_FRAGMENT.is_file() else 'not generated'} (manual config.h integration required)")
-    print(f"Full OLED appearance engine: {'installed' if OLED_THEME_COMMAND.is_file() and not OLED_THEME_COMMAND.is_symlink() else 'not installed'}")
+    print(f"Fallen Angelcore appearance engine: {'installed' if OLED_THEME_COMMAND.is_file() and not OLED_THEME_COMMAND.is_symlink() else 'not installed'}")
+    print(f"Animated wallpaper controller: {'installed' if ANIMATED_WALLPAPER_COMMAND.is_file() and not ANIMATED_WALLPAPER_COMMAND.is_symlink() and 'FLASH_KALI_ANIMATED_WALLPAPER_V1' in read_text(ANIMATED_WALLPAPER_COMMAND) else 'not installed'}")
     print(f"Full OLED appearance backup: {'present' if OLED_STATE_MANIFEST.is_file() and not OLED_STATE_MANIFEST.is_symlink() else 'not created'}")
     state_exists = STATE_FILE.is_file() and not STATE_FILE.is_symlink()
     print(f"Restore snapshot: {'present' if state_exists else 'not created'}")
@@ -711,7 +803,8 @@ def restore(args: argparse.Namespace) -> int:
         print("Run as your logged-in Kali desktop user, not with sudo.", file=sys.stderr)
         return 2
     state = load_state()
-    messages = restore_oled_appearance()
+    messages = restore_animated_wallpaper()
+    messages.extend(restore_oled_appearance())
     messages.extend(restore_gsettings(state))
     messages.extend(restore_xfconf(state))
     messages.append(restore_kde_animation(state))
@@ -722,7 +815,39 @@ def restore(args: argparse.Namespace) -> int:
     print("Removed unchanged FLASH DWM OLED fragment." if removed else "DWM OLED fragment was absent or user-modified; preserved.")
     if STATE_FILE.exists() and not STATE_FILE.is_symlink():
         STATE_FILE.unlink()
+    print(restart_xfce_desktop_clean())
     print("Desktop preferences restore completed. The separate FLASH CPU/Picom service is managed by flash-kali-system-tuner.")
+    return 0
+
+
+def repair_desktop(args: argparse.Namespace) -> int:
+    """Restore the saved pre-FLASH UI, then safely re-apply Fallen Angelcore Mono."""
+    if os.geteuid() == 0:
+        print("Run as your logged-in Kali desktop user, not with sudo.", file=sys.stderr)
+        return 2
+    if (
+        not OLED_THEME_COMMAND.is_symlink()
+        and OLED_THEME_COMMAND.is_file()
+        and "# FLASH_OLED_DARK_MODE_KALI_V1" in read_text(OLED_THEME_COMMAND)
+    ):
+        result = run(["bash", str(OLED_THEME_COMMAND), "repair"], timeout=240)
+        if result is None:
+            print("Could not start the OLED theme recovery command.", file=sys.stderr)
+            return 1
+        for line in (result.stdout + "\n" + result.stderr).splitlines():
+            if line.strip():
+                print(line)
+        if result.returncode != 0:
+            print(f"Desktop repair failed with exit code {result.returncode}.", file=sys.stderr)
+            return result.returncode
+        print("Fallen Angelcore Mono UI recovery and re-apply completed.")
+        return 0
+
+    messages = restore_animated_wallpaper()
+    messages.append(restart_xfce_desktop_clean())
+    for message in messages:
+        print(message)
+    print("The appearance engine is unavailable; only wallpaper and Xfce shell recovery was performed.")
     return 0
 
 
@@ -733,15 +858,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     apply_parser = sub.add_parser("apply", help="Apply safe Linux-native file-manager, animation and VSync preferences")
     apply_parser.add_argument("--desktop", choices=("auto", "xfce", "plasma", "gnome", "cinnamon", "mate", "dwm"), default="auto")
     apply_parser.add_argument("--file-manager", choices=("auto", "thunar", "nautilus", "nemo", "dolphin", "none"), default="auto")
-    apply_parser.add_argument("--motion", choices=("reduced", "balanced", "normal"), default="balanced")
+    apply_parser.add_argument("--motion", choices=("full", "balanced", "reduced", "normal"), default="full")
     apply_parser.add_argument("--vblank", choices=("auto", "glx", "xpresent", "off"), default="auto")
     sub.add_parser("restore", help="Restore only unchanged FLASH-managed desktop preferences")
+    sub.add_parser("repair", help="Restore saved settings and reapply Fallen Angelcore Mono")
     args = parser.parse_args(argv)
     command = args.command or "status"
     if command == "apply":
         return apply_profile(args)
     if command == "restore":
         return restore(args)
+    if command == "repair":
+        return repair_desktop(args)
     return status()
 
 
