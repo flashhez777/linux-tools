@@ -290,6 +290,12 @@ class CrossVendorGpuPolicyTests(unittest.TestCase):
             "0000:05:00.0": 95.5,
         })
 
+    def test_normalizes_nvidia_eight_digit_bus_domain_to_linux_bdf(self):
+        self.assertEqual(service._normalize_pci_address("00000000:01:00.0"), "0000:01:00.0")
+        self.assertEqual(service._normalize_pci_address("0000:01:00.0"), "0000:01:00.0")
+        self.assertIsNone(service._normalize_pci_address("0000:01:00.8"))
+        self.assertIsNone(service._normalize_pci_address("not-a-bdf"))
+
     def test_policy_rejects_invalid_or_unbounded_gpu_power_limits(self):
         invalid = (
             {"bad-bdf": 100.0},
@@ -326,7 +332,10 @@ class CrossVendorGpuPolicyTests(unittest.TestCase):
         current = Path("/sys/devices/pci0000:00/0000:05:00.0/hwmon/hwmon3/power1_cap")
         minimum = current.with_name("power1_cap_min")
         maximum = current.with_name("power1_cap_max")
-        policy = {"gpu_power_limits_w": {"0000:05:00.0": 95.5}}
+        policy = {
+            "version": 1, "profile": "performance", "interval_seconds": 30,
+            "gpu_power_limits_w": {"0000:05:00.0": 95.5},
+        }
         with mock.patch.object(service.kernel, "resolve_amd_power_cap_paths",
                                return_value=(current, minimum, maximum)), \
              mock.patch.object(service.kernel, "apply_amd_power_cap",
@@ -339,11 +348,14 @@ class CrossVendorGpuPolicyTests(unittest.TestCase):
 
     def test_nvidia_gpu_power_limit_resolves_pci_identity_before_index_write(self):
         device = self.nvidia_device()
-        policy = {"gpu_power_limits_w": {"0000:01:00.0": 220.0}}
+        policy = {
+            "version": 1, "profile": "performance", "interval_seconds": 30,
+            "gpu_power_limits_w": {"0000:01:00.0": 220.0},
+        }
         binary = Path("/usr/bin/nvidia-smi")
         def runner(command, **kwargs):
             if command == [str(binary), "--query-gpu=index,pci.bus_id", "--format=csv,noheader,nounits"]:
-                return subprocess.CompletedProcess(command, 0, "0, 00000000:01:00.0\\n", "")
+                return subprocess.CompletedProcess(command, 0, "0, 00000000:01:00.0\n", "")
             return subprocess.CompletedProcess(command, 0, "", "")
         with mock.patch.object(service.kernel, "resolve_nvidia_smi_binary", return_value=binary), \
              mock.patch.object(service.kernel, "apply_nvidia_power_limit",
