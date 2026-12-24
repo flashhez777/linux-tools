@@ -241,7 +241,9 @@ class AutoTuneExecutionTests(unittest.TestCase):
             "effective_profile": "performance",
             "actions": [
                 {"type": "xe-frequency", "card": "card0", "tile": "tile0", "gt": "gt0",
+                 "group_id": "tile0/gt0", "path": "/sys/bus/pci/devices/0000:00:02.0/tile0/gt0/freq0",
                  "pci_address": "0000:00:02.0",
+                 "limits": {"minimum_mhz": 300, "maximum_mhz": 1500},
                  "previous": {"minimum_mhz": 300, "maximum_mhz": 1200},
                  "target": {"minimum_mhz": 800, "maximum_mhz": 1500}},
                 {"type": "power-profile", "previous": "balanced", "target": "performance"},
@@ -255,26 +257,26 @@ class AutoTuneExecutionTests(unittest.TestCase):
         self.assertEqual(inverse["actions"][1]["target"]["minimum_mhz"], 300)
 
     def test_execute_plan_rolls_back_completed_actions_in_reverse_order(self):
-        plan = {"actions": [
-            {"type": "first", "id": "a"},
-            {"type": "second", "id": "b"},
-            {"type": "third", "id": "c"},
-        ]}
+        plan = autotune.build_plan(
+            xe_snapshot(), profile="performance", power_source="ac",
+            available_power_profiles=["balanced", "performance"],
+            current_power_profile="balanced",
+        )
         applied = []
         rolled_back = []
 
         def apply(action):
-            applied.append(action["id"])
-            if action["id"] == "b":
+            applied.append(action["type"])
+            if action["type"] == "power-profile":
                 raise RuntimeError("simulated failure")
 
         def rollback(action):
-            rolled_back.append(action["id"])
+            rolled_back.append(action["type"])
 
         with self.assertRaises(autotune.AutoTuneExecutionError):
             autotune.execute_plan(plan, apply_action=apply, rollback_action=rollback)
-        self.assertEqual(applied, ["a", "b"])
-        self.assertEqual(rolled_back, ["a"])
+        self.assertEqual(applied, ["xe-frequency", "power-profile"])
+        self.assertEqual(rolled_back, ["xe-frequency"])
 
     def test_undo_state_is_written_atomically_with_private_permissions(self):
         plan = autotune.build_plan(
