@@ -190,6 +190,27 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("flash_intel_memory_backend.py", self.launcher)
         self.assertNotIn("set_dedicated_segment_size", self.ui.lower())
 
+
+    def test_graphics_profiles_expose_gamescope_and_native_game_upscaler_modes(self):
+        backend = (ROOT / "flash_intel_gaming_backend.py").read_text(encoding="utf-8")
+        for token in ("gamescope-fsr", "gamescope-nis", "native-dlss",
+                      "native-fsr", "native-xess", "render_scale",
+                      "upscaler_sharpness"):
+            self.assertIn(token.lower(), backend.lower() + self.ui.lower())
+        for token in ("Gamescope FSR 1", "Gamescope NIS",
+                      "DLSS is enabled by supported games",
+                      "XeSS is enabled by supported games",
+                      "Gamescope FSR requires gamescope"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_system_page_offers_read_only_root_hardware_inventory_via_fixed_helper(self):
+        for token in ("READ HARDWARE INVENTORY (ROOT)", "request_system_inventory",
+                      '"inventory"', "SYSTEM_KERNEL_HELPER",
+                      "pkexec", "lshw", "lspci", "lsblk", "dmidecode",
+                      "shell=False"):
+            self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+        self.assertNotIn("pkexec, *command", self.ui)
+
     def test_kernel_backend_is_installed_and_not_a_privileged_root_gui(self):
         self.assertIn("flash_intel_kernel_backend", self.ui)
         self.assertIn("flash_intel_color_pipeline", self.ui)
