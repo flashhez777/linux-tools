@@ -195,7 +195,10 @@ def compute_targets(
     has_swap = zram or bool(metrics.get("disk_swap_active"))
     if not has_swap:
         return {"swappiness": None, "page_cluster": baseline_page_cluster}
-    offsets = {"normal": 0, "moderate": 20, "high": 40, "critical": 60}
+    offsets = (
+        {"normal": 0, "moderate": 20, "high": 40, "critical": 60}
+        if zram else {"normal": 0, "moderate": 10, "high": 20, "critical": 30}
+    )
     base = max(100, baseline_swappiness) if zram else baseline_swappiness
     target = max(1, min(200, base + offsets[level]))
     return {
@@ -402,7 +405,10 @@ def _targets_for_level(
     has_swap = zram or bool(metrics.get("disk_swap_active"))
     if not has_swap:
         return {"swappiness": None, "page_cluster": baseline_page_cluster}
-    offsets = {"normal": 0, "moderate": 20, "high": 40, "critical": 60}
+    offsets = (
+        {"normal": 0, "moderate": 20, "high": 40, "critical": 60}
+        if zram else {"normal": 0, "moderate": 10, "high": 20, "critical": 30}
+    )
     base = max(100, baseline_swappiness) if zram else baseline_swappiness
     return {
         "swappiness": max(1, min(200, base + offsets[level])),
