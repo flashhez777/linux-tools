@@ -152,7 +152,7 @@ install_dwm_user_service() {
         log "Automatic DWM/Picom user service skipped by --no-picom."
         return 0
     fi
-    [[ -d "$USER_UNIT_DIR" || ! -L "$USER_UNIT_DIR" ]] || fail "User systemd unit directory is a symbolic link."
+    [[ ! -L "$USER_UNIT_DIR" ]] || fail "User systemd unit directory is a symbolic link."
     install -d -m 0755 "$USER_UNIT_DIR"
     if [[ -L "$DWM_USER_SERVICE" ]]; then
         warn "DWM user service path is a symbolic link; preserving it and skipping service installation."
@@ -219,6 +219,10 @@ UNIT
 }
 
 disable_dwm_user_service() {
+    if [[ -L "$DWM_USER_SERVICE" ]]; then
+        warn "DWM user service is a symbolic link; preserving it."
+        return 0
+    fi
     if [[ -f "$DWM_USER_SERVICE" ]] && ! grep -Fqx "$DWM_USER_SERVICE_MARKER" "$DWM_USER_SERVICE"; then
         warn "The DWM user service is not FLASH-owned; leaving it untouched."
         return 0
