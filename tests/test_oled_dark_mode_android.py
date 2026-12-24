@@ -118,9 +118,43 @@ class AndroidOledTests(unittest.TestCase):
                 "animator_duration_scale": "1.0",
             },
         }), encoding="utf-8")
+        self.fake_adb_source = self.root / "fake-adb-template"
+        self.fake_adb_source.write_text(FAKE_ADB, encoding="utf-8")
         adb = self.bin / "adb"
         adb.write_text(FAKE_ADB, encoding="utf-8")
         adb.chmod(0o755)
+        sudo = self.bin / "sudo"
+        sudo.write_text("""#!/usr/bin/env python3
+import os
+import subprocess
+import sys
+if os.environ.get("FLASH_FAKE_SUDO_DENY") == "1":
+    sys.exit(1)
+if sys.argv[1:] == ["-v"]:
+    sys.exit(0)
+raise SystemExit(subprocess.call(sys.argv[1:]))
+""", encoding="utf-8")
+        sudo.chmod(0o755)
+        apt_get = self.bin / "apt-get"
+        apt_get.write_text("""#!/usr/bin/env python3
+import os
+import shutil
+import sys
+from pathlib import Path
+args = sys.argv[1:]
+with Path(os.environ["FLASH_FAKE_PACKAGE_LOG"]).open("a", encoding="utf-8") as log:
+    log.write(" ".join(args) + "\\n")
+if args == ["update"]:
+    raise SystemExit(0)
+if args and args[0] == "install":
+    source = Path(os.environ["FLASH_FAKE_ADB_SOURCE"])
+    destination = Path(os.environ["FLASH_FAKE_ADB_DEST"])
+    shutil.copyfile(source, destination)
+    destination.chmod(0o755)
+    raise SystemExit(0)
+raise SystemExit(2)
+""", encoding="utf-8")
+        apt_get.chmod(0o755)
         curl = self.bin / "curl"
         curl.write_text("""#!/usr/bin/env python3
 import os
@@ -143,6 +177,9 @@ shutil.copyfile(os.environ["FLASH_FAKE_WALLPAPER_GENERATOR"], target)
             "FLASH_FAKE_ADB_STATE": str(self.state),
             "FLASH_FAKE_ADB_STORAGE": str(self.storage),
             "FLASH_FAKE_WALLPAPER_GENERATOR": str(WALLPAPER_GENERATOR),
+            "FLASH_FAKE_ADB_SOURCE": str(self.fake_adb_source),
+            "FLASH_FAKE_ADB_DEST": str(adb),
+            "FLASH_FAKE_PACKAGE_LOG": str(self.root / "package-installs.log"),
         })
         Path(self.env["HOME"]).mkdir(parents=True)
         Path(self.env["XDG_STATE_HOME"]).mkdir(parents=True)
@@ -161,6 +198,28 @@ shutil.copyfile(os.environ["FLASH_FAKE_WALLPAPER_GENERATOR"], target)
 
     def adb_state(self):
         return json.loads(self.state.read_text(encoding="utf-8"))
+
+    def test_missing_adb_is_installed_automatically_with_android_udev_rules(self):
+        adb = self.bin / "adb"
+        adb.unlink()
+        result = self.run_script("--serial", "CUBOTNOTE9-TEST", "apply", "--no-wallpaper")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(adb.is_file())
+        self.assertTrue(os.access(adb, os.X_OK))
+        installs = (self.root / "package-installs.log").read_text(encoding="utf-8")
+        self.assertIn("update", installs)
+        self.assertIn("adb", installs)
+        self.assertIn("android-sdk-platform-tools-common", installs)
+        self.assertEqual(self.adb_state()["night_mode"], "yes")
+
+    def test_adb_install_failure_stops_before_android_settings_change(self):
+        adb = self.bin / "adb"
+        adb.unlink()
+        result = self.run_script("--serial", "CUBOTNOTE9-TEST", "apply", "--no-wallpaper",
+                                 extra_env={"FLASH_FAKE_SUDO_DENY": "1"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("administrator", (result.stdout + result.stderr).lower())
+        self.assertEqual(self.adb_state()["night_mode"], "auto")
 
     def test_android_script_exists_and_parses(self):
         self.assertTrue(SCRIPT.is_file())
