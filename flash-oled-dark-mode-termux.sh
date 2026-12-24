@@ -212,7 +212,7 @@ open_display() {
 }
 
 apply_nonroot() {
-  info "Non-root mode: no protected Android settings are written."
+  info "Non-root mode: protected system settings will not be written."
   info "Enable Settings > Display > Dark theme manually."
   info "Developer options > Drawing: set Window, Transition and Animator duration scales to Animation off."
   info "If the firmware offers accent colours, select teal in Wallpaper & style / Colours."
