@@ -434,7 +434,7 @@ choose_existing_theme() {
   if [[ "$kind" == "xfwm" ]]; then
     candidates=("Kali-Dark" "Adwaita-dark" "Yaru-dark" "DustBlue" "Dust-Blue")
   else
-    candidates=("FLASH-Elliot-OLED" "B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
+    candidates=("B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
   fi
   for candidate in "${candidates[@]}"; do
     for directory in "$HOME/.themes" "$HOME/.local/share/themes" /usr/share/themes; do
@@ -807,7 +807,6 @@ treeview.view:selected, .view:selected, row:selected {
 GTK3
   chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
-  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-theme-name "FLASH-Elliot-OLED"
   cat >> "$HOME/.config/gtk-3.0/gtk.css" <<EOF
 /* FLASH modern motion layer: native GTK transitions and keyframe animation. */
 @keyframes flash-oled-spin {
@@ -928,7 +927,6 @@ progressbar progress { background-color: #00E5C0; }
 GTK4
   chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
-  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-theme-name "FLASH-Elliot-OLED"
   cat >> "$HOME/.config/gtk-4.0/gtk.css" <<EOF
 /* FLASH modern motion layer: native GTK4 transitions and keyframe animation. */
 @keyframes flash-oled-spin {
@@ -1432,8 +1430,6 @@ GNOMESHELL
 }
 
 apply_cinnamon_appearance() {
-  gsettings_set_if_available org.cinnamon.theme name "'FLASH-Elliot-OLED'"
-  gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'FLASH-Elliot-OLED'"
   gsettings_set_if_available org.cinnamon.desktop.interface enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
@@ -1467,11 +1463,6 @@ apply_gsettings_appearance() {
     gsettings_set_if_available "$schema" font-name "'$UI_FONT 10'"
     gsettings_set_if_available "$schema" monospace-font-name "'$MONO_FONT 10'"
   done
-
-  if [[ -d "$HOME/.themes/FLASH-Elliot-OLED" ]]; then
-    gsettings_set_if_available org.cinnamon.theme name "'FLASH-Elliot-OLED'"
-    gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'FLASH-Elliot-OLED'"
-  fi
 
   [[ -s "$WALLPAPER_FILE" ]] || return 0
   escaped="${WALLPAPER_FILE//%/%25}"
@@ -1507,11 +1498,8 @@ apply_gnome_dark_preference() {
   # Newer GNOME releases expose a named accent-color preference. Older releases
   # simply skip this key and retain the GTK teal stylesheet.
   gsettings_set_if_available org.gnome.desktop.interface accent-color "'teal'"
-  # Shell theme activation is only attempted when the User Themes extension
-  # schema is already installed; no extension is downloaded or enabled here.
-  if [[ -f "$HOME/.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css" ]]; then
-    gsettings_set_if_available org.gnome.shell.extensions.user-theme name "'FLASH-Elliot-OLED'"
-  fi
+  # The generated FLASH CSS is an application override, not a complete
+  # GNOME Shell theme. Never activate it as a GNOME Shell theme.
 }
 
 apply_motion_profile() {
