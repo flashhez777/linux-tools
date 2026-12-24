@@ -59,7 +59,7 @@ except ImportError:
 
 
 APP_NAME = "FLASH VAIN VIEWER"
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.0"
 BG = "#07090c"
 SIDEBAR = "#0b0f13"
 PANEL = "#10161c"
