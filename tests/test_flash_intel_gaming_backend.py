@@ -333,12 +333,15 @@ class GamingBackendTests(unittest.TestCase):
                 vkbasalt_config_path=str(config),
                 vkbasalt_manifest_path=str(manifest),
             )
+            config_text = config.read_text(encoding="utf-8")
+            config_mode = config.stat().st_mode & 0o777
         self.assertEqual(argv, [str(gamemoderun), str(executable)])
         self.assertEqual(env["MESA_VK_WSI_PRESENT_MODE"], "mailbox")
         self.assertEqual(env["ENABLE_VKBASALT"], "1")
         self.assertEqual(env["VKBASALT_CONFIG_FILE"], str(config))
-        self.assertIn("effects = cas:fxaa", config.read_text(encoding="utf-8"))
-        self.assertIn("casSharpness = 0.65", config.read_text(encoding="utf-8"))
+        self.assertIn("effects = cas:fxaa", config_text)
+        self.assertIn("casSharpness = 0.65", config_text)
+        self.assertEqual(config_mode, 0o600)
 
     def test_intel_graphics_options_reject_unsupported_values(self):
         with tempfile.TemporaryDirectory() as tmp:
