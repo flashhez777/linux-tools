@@ -37,7 +37,7 @@ class OledPitchBlackPerformanceTests(unittest.TestCase):
             "FLASH OLED Pitch Black — V2",
         ):
             self.assertIn(token, source)
-        self.assertIn("theme-base-color", source)
+        self.assertIn("theme_base_color", source)
         self.assertIn("write_mousepad_colorscheme", source)
         self.assertIn("download_elliot_wallpaper", source)
 
