@@ -92,6 +92,33 @@ class MemoryGuardianBundleResolverTests(unittest.TestCase):
         self.assertIn("flash-memory-guardian.service", result.stderr)
         self.assertIn("missing", result.stderr.lower())
 
+    def test_installer_runs_when_read_from_piped_stdin_under_nounset(self):
+        result = subprocess.run(
+            ["bash", "-s", "--", "--help"],
+            input=self.source,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Usage: sudo bash", result.stdout)
+
+    def test_installer_can_be_sourced_without_running_main(self):
+        result = subprocess.run(
+            [
+                "bash",
+                "-c",
+                'set -u; source "$1"; printf "SOURCED_OK\\n"',
+                "memory-guardian-source-test",
+                str(INSTALLER),
+            ],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("SOURCED_OK", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
