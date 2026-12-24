@@ -84,7 +84,8 @@ backend_ready() {
 
 is_xfce_session() {
     local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
-    [[ "$desktop" == *XFCE* || "$desktop" == *xfce* ]]
+    [[ "$desktop" == *XFCE* || "$desktop" == *xfce* ]] ||
+        { command -v pgrep >/dev/null 2>&1 && { pgrep -x xfce4-panel >/dev/null 2>&1 || pgrep -x xfdesktop >/dev/null 2>&1; }; }
 }
 
 restore_xfce_desktop() {
