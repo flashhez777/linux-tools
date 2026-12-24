@@ -37,7 +37,7 @@ fetch() {
         --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 \
         -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
         --proto '=https' --tlsv1.2 \
-        "$RAW_BASE/$module?build=20261223-python1" \
+        "$RAW_BASE/$module?build=20261224-quick1" \
         --output "$temp_dir/$module"
     [[ -s "$temp_dir/$module" ]] || fail "Downloaded Python module is empty: $module"
 }
