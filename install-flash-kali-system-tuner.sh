@@ -175,7 +175,8 @@ install_dwm_dependencies() {
 }
 is_xfce_session() {
     local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
-    [[ "$desktop" == *XFCE* || "$desktop" == *xfce* ]] || pgrep -x xfce4-panel >/dev/null 2>&1
+    [[ "$desktop" == *XFCE* || "$desktop" == *xfce* ]] ||
+        { command -v pgrep >/dev/null 2>&1 && { pgrep -x xfce4-panel >/dev/null 2>&1 || pgrep -x xfdesktop >/dev/null 2>&1; }; }
 }
 
 restart_xfce_shell_clean() {
