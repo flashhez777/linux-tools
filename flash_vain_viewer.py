@@ -54,11 +54,15 @@ except ImportError:
     from flash_vain_viewer_kernel import collect_kernel_hardware
 
 try:
-    from flash_vain_viewer_profiles import collect_hardware_profiles
+    from flash_vain_viewer_profiles import (
+        collect_hardware_profiles, serialize_snapshot_csv, serialize_snapshot_html,
+    )
 except ImportError:
     from pathlib import Path as _ProfilesPath
     sys.path.insert(0, str(_ProfilesPath(__file__).resolve().parent))
-    from flash_vain_viewer_profiles import collect_hardware_profiles
+    from flash_vain_viewer_profiles import (
+        collect_hardware_profiles, serialize_snapshot_csv, serialize_snapshot_html,
+    )
 
 try:
     import tkinter as tk
@@ -1904,17 +1908,38 @@ if tk is not None:
             path = filedialog.asksaveasfilename(
                 title="Export hardware report",
                 defaultextension=".json",
-                filetypes=[("JSON report", "*.json")],
+                filetypes=[
+                    ("JSON report", "*.json"),
+                    ("CSV spreadsheet", "*.csv"),
+                    ("HTML report", "*.html"),
+                    ("Text report", "*.txt"),
+                ],
                 initialfile="flash-vain-viewer-report.json",
             )
             if not path:
                 return
             try:
-                # The report excludes serial numbers, UUIDs and asset tags.
-                Path(path).write_text(
-                    json.dumps(self.snapshot, indent=2, ensure_ascii=False),
-                    encoding="utf-8",
-                )
+                extension = Path(path).suffix.lower()
+                if extension == ".csv":
+                    output = serialize_snapshot_csv(self.snapshot)
+                elif extension == ".html":
+                    output = serialize_snapshot_html(self.snapshot)
+                elif extension == ".txt":
+                    pages = (
+                        "Overview", "CPU", "GPU", "Memory", "Hardware Profiles",
+                        "Network", "Platform", "Sensors", "PCI / Kernel",
+                        "Kernel Access", "MSR",
+                    )
+                    output = "\n\n".join(
+                        f"========== {page.upper()} ==========\n"
+                        + render_report(self.snapshot, page)
+                        for page in pages
+                    )
+                else:
+                    output = json.dumps(self.snapshot, indent=2, ensure_ascii=False)
+                # The collectors and serializers redact serial numbers, UUIDs,
+                # MAC/IP addresses and asset tags before writing reports.
+                Path(path).write_text(output, encoding="utf-8")
                 messagebox.showinfo(APP_NAME, f"Report saved:\n{path}")
             except OSError as exc:
                 messagebox.showerror(APP_NAME, f"Could not save report:\n{exc}")
