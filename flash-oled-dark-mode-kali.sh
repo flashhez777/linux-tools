@@ -391,7 +391,6 @@ xfconf_targets() {
     'xfwm4|/general/show_popup_shadow' \
     'xfwm4|/general/title_alignment' \
     'xfwm4|/general/button_layout' \
-    'xfwm4|/general/active_opacity' \
     'xfwm4|/general/inactive_opacity' \
     'xfwm4|/general/frame_opacity' \
     'xfwm4|/general/shadow_opacity' \
@@ -541,7 +540,6 @@ apply_xfce_appearance() {
   xfconf_set xfwm4 /general/show_popup_shadow true bool || warn "Could not enable popup shadows."
   xfconf_set xfwm4 /general/title_alignment center || warn "Could not center Xfwm window titles."
   xfconf_set xfwm4 /general/button_layout "O|HMC" || warn "Could not set titlebar button layout."
-  xfconf_set xfwm4 /general/active_opacity 100 int || warn "Could not set active-window opacity."
   xfconf_set xfwm4 /general/inactive_opacity 96 int || warn "Could not set inactive-window opacity."
   xfconf_set xfwm4 /general/frame_opacity 100 int || warn "Could not set frame opacity."
   xfconf_set xfwm4 /general/shadow_opacity 55 int || warn "Could not set frame-shadow opacity."
