@@ -201,23 +201,18 @@ disable_animated_wallpaper_if_requested() {
     if [[ -f "$WALLPAPER_COMMAND_PATH" && ! -L "$WALLPAPER_COMMAND_PATH" ]] &&
        grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$WALLPAPER_COMMAND_PATH"; then
         "$WALLPAPER_COMMAND_PATH" stop || warn "Could not stop the existing FLASH animated wallpaper."
-        rm -f -- "$WALLPAPER_COMMAND_PATH"
+        rm -f -- "$WALLPAPER_COMMAND_PATH" "$WALLPAPER_COMMAND_PATH.new"
+    elif [[ -e "$WALLPAPER_COMMAND_PATH" || -L "$WALLPAPER_COMMAND_PATH" ]]; then
+        log "Non-FLASH animated wallpaper command was preserved."
     fi
     if [[ -f "$APP_DIR/flash-kali-animated-wallpaper.sh" ]] &&
        grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$APP_DIR/flash-kali-animated-wallpaper.sh"; then
-        rm -f -- "$APP_DIR/flash-kali-animated-wallpaper.sh"
+        rm -f -- "$APP_DIR/flash-kali-animated-wallpaper.sh" "$APP_DIR/flash-kali-animated-wallpaper.sh.new"
     fi
     if [[ -f "$APP_DIR/lowpaper" ]] &&
        grep -Fq '# FLASH_LOWPPAPER_VENDOR_V1' "$APP_DIR/lowpaper"; then
-        rm -f -- "$APP_DIR/lowpaper"
-        rm -f -- "$APP_DIR/third_party/lowpaper/LICENSE"
-        if [[ -f "$WALLPAPER_COMMAND_PATH" && ! -L "$WALLPAPER_COMMAND_PATH" ]] &&
-       grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$WALLPAPER_COMMAND_PATH"; then
-        rm -f -- "$WALLPAPER_COMMAND_PATH" "$WALLPAPER_COMMAND_PATH.new"
-    else
-        log "Non-FLASH animated wallpaper command was preserved."
-    fi
-    rmdir "$APP_DIR/third_party/lowpaper" "$APP_DIR/third_party" 2>/dev/null || true
+        rm -f -- "$APP_DIR/lowpaper" "$APP_DIR/third_party/lowpaper/LICENSE"
+        rmdir "$APP_DIR/third_party/lowpaper" "$APP_DIR/third_party" 2>/dev/null || true
     fi
     log "FLASH animated wallpaper disabled; static wallpaper retained."
 }
