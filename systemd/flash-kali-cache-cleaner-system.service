@@ -1,16 +1,20 @@
 [Unit]
 # FLASH_KALI_CACHE_CLEANER_SYSTEM_SERVICE_V1
-Description=FLASH Cache Cleaner (safe system cache, temporary-file and journal maintenance)
+Description=FLASH Cache Cleaner (continuous root Storage Sense maintenance)
 Documentation=https://github.com/flashhez777/linux-tools
 After=local-fs.target systemd-journald.service
 Before=multi-user.target
 
 [Service]
-Type=oneshot
+Type=simple
 User=root
 Group=root
-ExecStart=/usr/bin/python3 /usr/libexec/flash_kali_cache_cleaner_system.py
-TimeoutStartSec=10min
+ExecStart=/usr/bin/python3 /usr/libexec/flash_kali_cache_cleaner_system.py --watch --watch-interval 1 --watch-cooldown 300
+Restart=always
+RestartSec=10s
+TimeoutStopSec=30s
+KillSignal=SIGTERM
+Environment=PYTHONUNBUFFERED=1
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=yes
