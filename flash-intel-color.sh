@@ -40,6 +40,8 @@ FAN_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/
 GAMING_BACKEND_FILE="$DATA_DIR/flash_intel_gaming_backend.py"
 GAMING_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_gaming_backend.py"
 SYSTEM_KERNEL_HELPER="/usr/libexec/flash-intel-kernel-control"
+SYSTEMD_RESTORE_UNIT="/etc/systemd/system/flash-intel-hardware-restore@.service"
+SYSTEMD_RESTORE_UNIT_NAME="flash-intel-hardware-restore@"
 APP_MENU_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 MENU_SHORTCUT="$APP_MENU_DIR/flash-intel-control-center.desktop"
 
@@ -401,7 +403,99 @@ install_kernel_privileged_helper() {
   info "Verified root-owned kernel helper: $SYSTEM_KERNEL_HELPER"
 }
 
+restore_service_user() {
+  local candidate="${SUDO_USER:-${LOGNAME:-${USER:-}}}"
+  if [[ -z "$candidate" ]]; then candidate="$(id -un 2>/dev/null || true)"; fi
+  [[ "$candidate" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Cannot determine a safe desktop account name for automatic hardware restore."
+  getent passwd "$candidate" >/dev/null 2>&1 || die "Desktop account '$candidate' was not found."
+  printf '%s' "$candidate"
+}
+
+run_privileged_command() {
+  if (( EUID == 0 )); then
+    "$@"
+  elif [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
+    sudo "$@"
+  elif command -v pkexec >/dev/null 2>&1; then
+    pkexec "$@"
+  else
+    die "Administrator authorization is required to manage the FLASH boot-restore service."
+  fi
+}
+
+install_kernel_restore_service() {
+  [[ -f "$SYSTEM_KERNEL_HELPER" ]] || die "The root-owned kernel helper must be installed before the boot restore service."
+  local desktop_user instance tmp owner_mode
+  desktop_user="$(restore_service_user)"
+  instance="${SYSTEMD_RESTORE_UNIT_NAME}${desktop_user}.service"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/flash-intel-hardware-restore.XXXXXX.service")"
+  cat > "$tmp" <<'EOF'
+[Unit]
+Description=FLASH hardware profile restore for desktop account %i
+Documentation=https://github.com/flashhez777/linux-tools
+After=systemd-modules-load.service systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+ConditionPathExists=/usr/libexec/flash-intel-kernel-control
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/flash-intel-kernel-control restore-user-profiles --user %i
+TimeoutStartSec=90
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectKernelTunables=no
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  if ! systemd-analyze verify "$tmp" >/dev/null 2>&1; then
+    rm -f -- "$tmp"
+    die "The FLASH boot-restore systemd unit failed verification."
+  fi
+  if (( EUID == 0 )); then
+    install -D -o root -g root -m 0644 "$tmp" "$SYSTEMD_RESTORE_UNIT"
+  elif [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
+    sudo install -D -o root -g root -m 0644 "$tmp" "$SYSTEMD_RESTORE_UNIT"
+  elif command -v pkexec >/dev/null 2>&1; then
+    pkexec /usr/bin/install -D -o root -g root -m 0644 "$tmp" "$SYSTEMD_RESTORE_UNIT"
+  else
+    rm -f -- "$tmp"
+    die "Cannot install the FLASH root hardware restore unit without administrator authorization."
+  fi
+  rm -f -- "$tmp"
+  owner_mode="$(stat -c '%u:%g:%a' "$SYSTEMD_RESTORE_UNIT" 2>/dev/null || true)"
+  [[ "$owner_mode" == "0:0:644" ]] || die "The FLASH hardware restore unit has unsafe ownership or mode: $owner_mode."
+  run_privileged_command /usr/bin/systemctl daemon-reload
+  run_privileged_command /usr/bin/systemctl enable --now "$instance"
+  info "Enabled boot-time iGPU frequency and panel-brightness restore for $desktop_user."
+}
+
+remove_kernel_restore_service() {
+  local desktop_user instance owner_mode
+  desktop_user="$(restore_service_user)"
+  instance="${SYSTEMD_RESTORE_UNIT_NAME}${desktop_user}.service"
+  if [[ -e "$SYSTEMD_RESTORE_UNIT" || -L "$SYSTEMD_RESTORE_UNIT" ]]; then
+    [[ -f "$SYSTEMD_RESTORE_UNIT" && ! -L "$SYSTEMD_RESTORE_UNIT" ]] ||
+      die "Refusing to remove an unexpected FLASH systemd restore-unit path."
+    owner_mode="$(stat -c '%u:%g:%a' "$SYSTEMD_RESTORE_UNIT" 2>/dev/null || true)"
+    [[ "$owner_mode" == "0:0:644" ]] ||
+      die "Refusing to remove a restore unit with unexpected ownership or mode: $owner_mode."
+    run_privileged_command /usr/bin/systemctl disable --now "$instance" >/dev/null 2>&1 || true
+    run_privileged_command /usr/bin/rm -f -- "$SYSTEMD_RESTORE_UNIT"
+    run_privileged_command /usr/bin/systemctl daemon-reload
+  fi
+}
+
 remove_kernel_privileged_helper() {
+  remove_kernel_restore_service
   [[ -e "$SYSTEM_KERNEL_HELPER" || -L "$SYSTEM_KERNEL_HELPER" ]] || return 0
   [[ -f "$SYSTEM_KERNEL_HELPER" && ! -L "$SYSTEM_KERNEL_HELPER" ]] || die "Refusing to remove an unexpected non-regular kernel helper path."
   local owner_mode
@@ -1367,50 +1461,69 @@ apply_saved_output_colors() {
 }
 
 write_autostart() {
-  mkdir -p "$AUTOSTART_DIR" "$BIN_DIR"
+  mkdir -p "$AUTOSTART_DIR" "$BIN_DIR" "$(${XDG_STATE_HOME:-$HOME/.local/state})/flash-intel-color"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env sh
-sleep 2
+umask 077
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
+mkdir -p "\$STATE_DIR"
+RESTORE_LOG="\$STATE_DIR/restore-last.log"
+exec >>"\$RESTORE_LOG" 2>&1
+printf '[FLASH][RESTORE] ===== login restore started: %s =====\\n' "\$(date -Is 2>/dev/null || date)"
 if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ]; then
-  # Wait for the X server, compositor and persisted EVDI DRM connectors before applying saved modes.
+  # Wait for the X server and any saved physical outputs. Missing external monitors
+  # do not block restoration indefinitely; only connected profiles are applied.
   attempt=0
-  while [ "$attempt" -lt 20 ]; do
-    ready=1
-    query="$(xrandr --query 2>/dev/null || true)"
-    [ -n "$query" ] || ready=0
-    if [ "$ready" -eq 1 ]; then
+  while [ "\$attempt" -lt 30 ]; do
+    query="\$(xrandr --query 2>/dev/null || true)"
+    if [ -n "\$query" ]; then
+      ready=1
       for profile in "$CONFIG_DIR"/display-modes/*.conf "$CONFIG_DIR"/connector-properties/*.conf; do
-        [ -f "$profile" ] || continue
-        output="$(sed -n 's/^OUTPUT=//p' "$profile" | head -n 1)"
-        case "$output" in
+        [ -f "\$profile" ] || continue
+        output="\$(sed -n 's/^OUTPUT=//p' "\$profile" | head -n 1)"
+        case "\$output" in
           ''|*[!A-Za-z0-9._:-]*) continue ;;
         esac
-        printf '%s\n' "$query" | grep -Fq "$output connected" || ready=0
+        # Wait only for outputs which the DRM kernel scan reports connected;
+        # disconnected saved monitors are skipped by the restore command.
+        if [ -d "/sys/class/drm/card0-\$output" ] || ls "/sys/class/drm/card"*- "\$output" >/dev/null 2>&1; then
+          printf '%s\\n' "\$query" | grep -Fq "\$output connected" || ready=0
+        fi
       done
+      [ "\$ready" -eq 1 ] && break
     fi
-    [ "$ready" -eq 1 ] && break
-    attempt=$((attempt + 1))
+    attempt=\$((attempt + 1))
     sleep 1
   done
 fi
-"$INSTALLED_SCRIPT" apply --backend auto --quiet
-if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ] && [ -f "$CTM_RESTORE_FILE" ] && [ -x "$CTM_HELPER" ]; then
-  python3 "$CTM_RESTORE_FILE" --state-file "$CONFIG_DIR/ctm-state.json" --helper "$CTM_HELPER" || true
+printf '[FLASH][RESTORE] applying display modes, connector properties and gamma profiles\\n'
+if "$INSTALLED_SCRIPT" apply --backend auto --quiet; then
+  printf '[FLASH][RESTORE] display and gamma restore completed\\n'
+else
+  printf '[FLASH][ERROR] display and gamma restore returned exit code %s\\n' "\$?"
 fi
+if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ] && [ -f "$CTM_RESTORE_FILE" ] && [ -x "$CTM_HELPER" ]; then
+  printf '[FLASH][RESTORE] applying saved X11 CTM adjustments\\n'
+  if python3 "$CTM_RESTORE_FILE" --state-file "$CONFIG_DIR/ctm-state.json" --helper "$CTM_HELPER"; then
+    printf '[FLASH][RESTORE] CTM restore completed\\n'
+  else
+    printf '[FLASH][ERROR] CTM restore failed; inspect the preceding per-output status\\n'
+  fi
+fi
+printf '[FLASH][RESTORE] ===== login restore finished: %s =====\\n' "\$(date -Is 2>/dev/null || date)"
 EOF
   chmod 0755 "$AUTOSTART_WRAPPER"
-  # Desktop Exec quoting: the wrapper path is quoted to support spaces in HOME.
   cat > "$AUTOSTART_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Name=FLASH Intel Color Restore
-Comment=Restore saved Intel display gamma settings at login
+Comment=Restore saved display modes, gamma and color adjustments at desktop login
 Exec="$AUTOSTART_WRAPPER"
 X-GNOME-Autostart-enabled=true
 NoDisplay=true
 EOF
   chmod 0644 "$AUTOSTART_FILE"
-  info "Login auto-restore enabled (X11 sessions only for XRandR display modes). Saved outputs are restored after detection; Wayland remains compositor-managed."
+  info "Login restore enabled. X11 display/color/CTM settings restore after connector readiness; Intel frequency and panel brightness restore through the root systemd service. Wayland display modes remain compositor-managed."
 }
 
 parse_common_backend() {
@@ -1437,6 +1550,7 @@ main() {
       build_helper
       install_ui
       install_kernel_privileged_helper
+      install_kernel_restore_service
       if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
       install_launcher_copy
       write_desktop_shortcuts
@@ -1453,6 +1567,7 @@ main() {
       ensure_helper
       install_ui
       install_kernel_privileged_helper
+      install_kernel_restore_service
       install_launcher_copy
       [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed launcher is missing. Run this script from a saved .sh file, then retry."
       write_desktop_shortcuts
@@ -1525,10 +1640,12 @@ main() {
     apply)
       parse_common_backend "$@"
       load_config
+      # Restore physical output modes and connector signalling before gamma LUTs:
+      # xrandr mode changes can reset the CRTC gamma state.
+      apply_saved_display
       apply_current
       apply_saved_output_colors
-      apply_saved_display
-      (( QUIET )) || info "Saved global and per-display color settings applied."
+      (( QUIET )) || info "Saved display modes, connector properties, global color and per-display gamma profiles applied."
       ;;
 
     preview)
@@ -1594,10 +1711,13 @@ main() {
       case "$action" in
         enable)
           [[ -x "$INSTALLED_SCRIPT" ]] || die "Run '$0 install' first so the script is installed in $BIN_DIR."
+          install_kernel_privileged_helper
+          install_kernel_restore_service
           write_autostart ;;
         disable)
           rm -f "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
-          info "Login auto-restore disabled." ;;
+          remove_kernel_restore_service
+          info "FLASH login and boot-time hardware restoration disabled; saved profiles were kept." ;;
         *) die "Usage: $0 autostart enable|disable" ;;
       esac
       ;;
