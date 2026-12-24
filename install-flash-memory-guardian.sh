@@ -69,7 +69,7 @@ require_system() {
     [[ -r /etc/os-release ]] || fail "Cannot identify operating system."
     . /etc/os-release
     case " ${ID:-} ${ID_LIKE:-} " in *kali*|*debian*|*ubuntu*) ;; *) fail "Kali, Debian and Ubuntu are supported." ;; esac
-    for cmd in systemctl systemd-analyze python3 curl tar xz sha256sum modprobe mkswap swapon install; do
+    for cmd in systemctl systemd-analyze python3 curl tar xz sha256sum modprobe mkswap swapon install findmnt fallocate; do
         command -v "$cmd" >/dev/null 2>&1 || fail "Required command not found: $cmd"
     done
     systemctl is-system-running >/dev/null 2>&1 || [[ "$(systemctl is-system-running 2>/dev/null || true)" == degraded ]] || fail "systemd is not running."
