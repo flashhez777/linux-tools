@@ -75,6 +75,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_vain_viewer_hardware.py</code> | GPU/Network page rendering, NVIDIA telemetry parsing, ethtool features and privacy regression tests | Available |
 | <code>tests/test_flash_vain_viewer_governor.py</code> | Process/thread inspection, per-user rules validation, atomic config writes and permission checks | Available |
 | <code>flash-intel-control-center.py</code> | FLASH NVIDIA-style iGPU control panel for Intel/AMD laptop graphics, plus cross-vendor GPU controls, display/color/video, memory, gaming and performance pages | Available |
+| <code>flash-nvidia-driver.sh</code> / <code>flash_nvdriver_manager.py</code> | Safe NVIDIA driver source manager: PCI inventory, pinned MIT nvdriver submodule, offline checks, kernel build and non-system module staging; no live module install | Available |
 | <code>install-flash-igpu-control-panel.sh</code> | One-command Kali/Debian installer for the Intel/AMD iGPU control panel and NVIDIA Control Panel desktop shortcut | Available |
 | <code>flash_gpu_control_backend.py</code> | Intel/AMD/NVIDIA PCI graphics detection, telemetry and capability-gated vendor controls; hardware capabilities are never guessed | Available |
 | <code>flash_intel_kernel_backend.py</code> | Intel DRM telemetry, guarded Xe/i915 frequency writes, validated boot-time iGPU/backlight restoration, bounded AMD DPM/power-cap writes, restricted EVDI virtual outputs and sanitized inventory | Available |
@@ -345,6 +346,30 @@ Example adjustments after installation:
 ~/.local/bin/flash-intel-color.sh reset
 ```
 
+
+### FLASH NVIDIA Driver Integration (real NVIDIA hardware only)
+
+FLASH pins the upstream `nvdriver/nvdriver` MIT-licensed clean-room Rust Linux kernel driver as a submodule at commit `8e6115c3e55b41fd3e98ca43b0080c30c4d20ca0`. The complete upstream source, documentation and licence notices are available at `drivers/nvdriver` after submodule initialization. This avoids copying hundreds of megabytes of upstream analysis, capture and report artifacts into the main FLASH Git history.
+
+Initialize the source and inspect the machine:
+
+```bash
+git submodule update --init --recursive drivers/nvdriver
+./flash-nvidia-driver.sh status
+```
+
+FLASH's own manager exposes source initialization, offline validation, build and staging:
+
+```bash
+./flash-nvidia-driver.sh init
+./flash-nvidia-driver.sh check
+./flash-nvidia-driver.sh build
+./flash-nvidia-driver.sh stage --stage-dir "$HOME/nvdriver-stage"
+```
+
+The build produces kernel modules for real NVIDIA hardware; the stage command writes only to the selected non-system directory. The wrapper does not load or install modules, unload the stock NVIDIA driver, alter Secure Boot, change boot policy, or enable tuning services. This is separate from the iGPU control panel, which continues to use Intel `i915`/`xe` or AMD `amdgpu` and Mesa. A laptop with no visible NVIDIA PCI device can inspect and compile the source, but it cannot runtime-test an NVIDIA driver. See [the FLASH driver integration guide](drivers/README.md), the [upstream nvdriver source](https://github.com/nvdriver/nvdriver), its [GPU support matrix](https://github.com/nvdriver/nvdriver/blob/master/docs/GPU_SUPPORT_MATRIX.md), and its [MIT licence](https://github.com/nvdriver/nvdriver/blob/master/LICENSE).
+
+The upstream support matrix distinguishes live physical-silicon testing from offline/emulated support. Building the module does not prove that a given NVIDIA card, display path, suspend/resume cycle or CUDA workload is supported. A live replacement install requires a separate hardware-specific recovery plan.
 
 ### FLASH NVIDIA Control Panel (iGPU Edition)
 

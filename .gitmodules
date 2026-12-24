@@ -1,0 +1,4 @@
+[submodule "drivers/nvdriver"]
+	path = drivers/nvdriver
+	url = https://github.com/nvdriver/nvdriver.git
+	branch = master
