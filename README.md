@@ -53,7 +53,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
-| <code>flash-kali-cache-cleaner.sh</code> | Safe cache cleanup for APT archives and allowlisted user caches, with disk-space reporting | Available |
+| <code>flash-kali-cache-cleaner.sh</code> | Fast allowlist-only cache detection and cleanup; optional deep size analysis and APT archives | Available |
 | <code>flash-kali-cache-cleaner-service.sh</code> | Installs and manages the weekly systemd user timer for automatic cache cleanup | Available |
 | <code>flash-kali-cache-cleaner-ui.sh</code> | Installs and launches the CCleaner-style FLASH desktop application | Available |
 | <code>flash-kali-cache-cleaner-ui.py</code> | Tk desktop interface for cache analysis, category selection, and cleanup activity | Available |
