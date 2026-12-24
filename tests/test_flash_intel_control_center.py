@@ -221,7 +221,7 @@ class IntelControlCenterTests(unittest.TestCase):
                       "NVIDIA board power limit", "apply_nvidia_power_limit",
                       "AMD DPM performance level", "write-amd-performance-level",
                       "AMD board power cap", "write-amd-power-cap",
-                      "Intel Xe frequency", "capability-gated"):
+                      "Intel Xe GT frequency", "capability-gated"):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
         backend = (ROOT / "flash_gpu_control_backend.py").read_text(encoding="utf-8")
         for token in ("nvidia-smi", "nvidia-settings", "power.min_limit",
