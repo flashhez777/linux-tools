@@ -501,12 +501,16 @@ def provision_swapfile(
     active = parse_swaps(_read_text(proc_root / "swaps"))
     active_disk = [item for item in active if not item["zram"]]
     configured = _fstab_swap_entries(fstab)
+    configured_disk = [
+        entry for entry in configured
+        if not entry.startswith("/dev/zram") and "zram" not in entry.lower()
+    ]
     fstab_text = _read_text(fstab)
     managed = any(SWAP_MARKER in line for line in fstab_text.splitlines())
 
     if active_disk:
         return "Existing disk swap detected; preserved it."
-    if configured and not managed:
+    if configured_disk and not managed:
         return "Disk swap is configured in fstab; left its activation to the system administrator."
 
     swap_path = state_dir / SWAPFILE.name
