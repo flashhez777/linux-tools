@@ -43,14 +43,14 @@ class PicomProfileTests(unittest.TestCase):
             self.assertEqual(result, "upgraded-legacy-flash-profile")
             self.assertEqual(target.read_text(), MODULE.build_picom_config("glx"))
 
-    def test_upgrades_only_an_exact_legacy_flash_profile_and_disables_vsync(self):
+    def test_upgrades_only_an_exact_legacy_flash_profile_to_vsync_profile(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp) / "picom-dwm.conf"
             target.write_text(MODULE.build_legacy_picom_config("xrender"))
             result = MODULE.write_dwm_profile(target, "glx")
             self.assertEqual(result, "upgraded-legacy-flash-profile")
             self.assertEqual(target.read_text(), MODULE.build_picom_config("glx"))
-            self.assertIn("vsync = false;", target.read_text())
+            self.assertIn("vsync = true;", target.read_text())
 
     def test_restore_removes_legacy_flash_profile(self):
         with tempfile.TemporaryDirectory() as temp:
