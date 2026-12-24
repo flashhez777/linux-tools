@@ -21,20 +21,19 @@ fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 
 usage() {
     cat <<'USAGE'
-FLASH // Kali Cache Cleaner — systemd user timer
+FLASH // Kali Cache Cleaner — continuous systemd user service
 
-Install and enable daily Storage Sense-style low-space maintenance:
+Install and enable continuous low-space Storage Sense monitoring (one-second checks):
   curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
 
-Remove the timer, service unit, and installed Python cleaner:
+Remove the service unit and installed Python cleaner:
   curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
 
 This is a service-only installation: it removes the legacy FLASH GUI menu entry,
 Desktop shortcut and managed GUI files, and installs no desktop application or
 Tk dependency. The CLI remains available in ~/.local/bin.
-The timer checks the home filesystem daily at 04:15 local time with up to 30
-minutes of randomized delay. It cleans recommended user caches only when free
-space is at or below 15% or 10 GiB. If still critically low after that pass, it clears the remaining non-browser cache categories at 5% or 3 GiB. The background service never touches APT.
+The service checks home-filesystem free space every second. It cleans recommended user caches only when free
+space is at or below 15% or 10 GiB. If still critically low after that pass, it clears the remaining non-browser cache categories at 5% or 3 GiB. Cleanup passes are limited to one every five minutes while storage remains low. The background service never touches APT.
 USAGE
 }
 
@@ -44,6 +43,20 @@ require_user_session() {
     command -v systemctl >/dev/null 2>&1 || fail "systemctl is required."
     command -v python3 >/dev/null 2>&1 || fail "Python 3 is required."
     systemctl --user show-environment >/dev/null 2>&1 || fail "The systemd user manager is unavailable. Log into your Kali desktop session and retry."
+}
+
+ensure_user_linger() {
+    command -v loginctl >/dev/null 2>&1 || fail "loginctl is required for continuous operation across logout and reboot."
+    local account linger_state
+    account="$(id -un)"
+    linger_state="$(loginctl show-user "$account" --property=Linger --value 2>/dev/null || true)"
+    if [[ "$linger_state" == "yes" ]]; then
+        log "User lingering is already enabled."
+        return
+    fi
+    command -v sudo >/dev/null 2>&1 || fail "sudo is required once to enable systemd user lingering for 24/7 operation."
+    log "Enabling systemd user lingering so the cleaner stays active after logout and starts after reboot..."
+    sudo loginctl enable-linger "$account" || fail "Could not enable user lingering. Run: sudo loginctl enable-linger $account"
 }
 
 resolve_desktop_dir() {
@@ -119,9 +132,10 @@ LAUNCHER
 
 uninstall_service() {
     require_user_session
-    log "Disabling the FLASH cache-cleaner timer..."
+    log "Stopping the continuous FLASH cache-cleaner service and removing the legacy timer..."
     remove_legacy_gui
     rm -f -- "$BIN_DIR/flash-kali-cache-cleaner"
+    systemctl --user disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
     systemctl --user disable --now "$TIMER_NAME" >/dev/null 2>&1 || true
     rm -f -- \
         "$UNIT_DIR/$TIMER_NAME" \
@@ -130,7 +144,8 @@ uninstall_service() {
         "$LIB_DIR/$CORE_MODULE"
     systemctl --user daemon-reload
     systemctl --user reset-failed "$SERVICE_NAME" "$TIMER_NAME" >/dev/null 2>&1 || true
-    log "Removed the FLASH service timer, CLI launcher, and installed Python engine."
+    log "Removed the FLASH continuous service, legacy timer, CLI launcher, and installed Python engine."
+    log "Systemd user lingering is left unchanged because other user services may rely on it."
     log "No cache files were deleted by the uninstaller."
 }
 
@@ -181,7 +196,6 @@ main() {
     fetch "$CLI_MODULE" "$temp_dir/$CLI_MODULE"
     fetch "$CORE_MODULE" "$temp_dir/$CORE_MODULE"
     fetch "systemd/user/$SERVICE_NAME" "$temp_dir/$SERVICE_NAME"
-    fetch "systemd/user/$TIMER_NAME" "$temp_dir/$TIMER_NAME"
 
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CLI_V1" "$temp_dir/$CLI_MODULE" || fail "Python CLI identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/$CORE_MODULE" || fail "Python core identity check failed."
@@ -190,28 +204,30 @@ main() {
         sed -n '1,8p' "$temp_dir/$SERVICE_NAME" >&2
         fail "Service unit identity check failed. The downloaded unit may be stale or incomplete."
     }
-    grep -Fq "Run FLASH Storage Sense daily low-space check" "$temp_dir/$TIMER_NAME" || fail "Timer unit identity check failed."
     python3 -m py_compile "$temp_dir/$CLI_MODULE" "$temp_dir/$CORE_MODULE" || fail "Python cleaner modules failed compilation."
 
     install -d -m 0755 "$LIB_DIR" "$UNIT_DIR"
     install -m 0644 "$temp_dir/$CLI_MODULE" "$LIB_DIR/$CLI_MODULE"
     install -m 0644 "$temp_dir/$CORE_MODULE" "$LIB_DIR/$CORE_MODULE"
     install -m 0644 "$temp_dir/$SERVICE_NAME" "$UNIT_DIR/$SERVICE_NAME"
-    install -m 0644 "$temp_dir/$TIMER_NAME" "$UNIT_DIR/$TIMER_NAME"
+    # Retire the older timer so it cannot launch duplicate cleanup passes.
+    systemctl --user disable --now "$TIMER_NAME" >/dev/null 2>&1 || true
+    rm -f -- "$UNIT_DIR/$TIMER_NAME"
 
     remove_legacy_gui
     write_cli_launcher
+    ensure_user_linger
 
     log "Reloading the systemd user manager..."
     systemctl --user daemon-reload
-    systemctl --user enable --now "$TIMER_NAME"
+    systemctl --user enable --now "$SERVICE_NAME"
 
     printf '\n============================================================\n'
     printf ' FLASH // AUTOMATIC CACHE CLEANUP ENABLED\n'
     printf '============================================================\n'
     printf 'Engine   : Shared Python CLI and cache core (service-only)\n'
-    printf 'Schedule : Daily at 04:15 local time\n'
-    printf 'Delay    : Randomized up to 30 minutes\n'
+    printf 'Monitor  : Continuous; checks free space every 1 second\n'
+    printf 'Cooldown : At least 300 seconds between cleanup passes while space remains low\n'
     printf 'Mode     : Storage Sense — clean recommended caches only when space is low\n'
     printf 'GUI      : Removed; no desktop shortcut or menu entry\n'
     printf 'CLI      : %s/flash-kali-cache-cleaner\n' "$BIN_DIR"
@@ -219,15 +235,13 @@ main() {
     printf 'Escalate : Additional non-browser caches only at 5% or 3 GiB free space\n'
     printf 'APT      : Not touched by the background service\n'
     printf '\nStatus:\n'
-    systemctl --user status "$TIMER_NAME" --no-pager --full || true
+    systemctl --user status "$SERVICE_NAME" --no-pager --full || true
     printf '\nUseful commands:\n'
-    printf '  systemctl --user list-timers flash-kali-cache-cleaner.timer\n'
-    printf '  systemctl --user start flash-kali-cache-cleaner.service  # run now\n'
-    printf '  journalctl --user -u flash-kali-cache-cleaner.service -n 50 --no-pager\n'
-    printf '  systemctl --user disable --now flash-kali-cache-cleaner.timer\n'
+    printf '  journalctl --user -u flash-kali-cache-cleaner.service -f\n'
+    printf '  systemctl --user disable --now flash-kali-cache-cleaner.service\n'
     printf '  /usr/bin/python3 "%s/%s" --dry-run --user-only\n' "$LIB_DIR" "$CLI_MODULE"
     printf '  curl -fsSL %s/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall\n' "$RAW_BASE"
-    log "The daily Storage Sense timer is enabled. It will run at the next scheduled time."
+    log "The continuous Storage Sense service is enabled and running. It will poll once per second."
 }
 
 main "$@"

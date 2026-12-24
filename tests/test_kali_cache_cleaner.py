@@ -87,7 +87,8 @@ class KaliCacheCleanerTests(unittest.TestCase):
         )
         self.assertIn("FLASH Cache Cleaner", readme)
         self.assertIn("Python", readme)
-        self.assertIn("systemd user service and daily timer", readme)
+        self.assertIn("continuous systemd user service", readme)
+        self.assertIn("once every second", readme)
         self.assertNotIn("FLASH Cache Cleaner Desktop", readme)
 
 

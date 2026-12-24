@@ -54,7 +54,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Fast allowlist-only cache detection and cleanup; optional deep size analysis and APT archives | Available |
-| <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, legacy GUI removal, and daily low-space Storage Sense user timer | Available |
+| <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, legacy GUI removal, and persistent one-second Storage Sense monitor | Available |
 | <code>flash_kali_cache_cleaner_cli.py</code> | Quick CLI with low-space Storage Sense automation and manual Disk Cleanup mode | Available |
 | <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe cache detection, free-space thresholds, profiles, and allowlisted cache deletion engine | Available |
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
@@ -383,7 +383,7 @@ Before using APT, the installer waits for active dpkg/APT lock holders (includin
 
 ## // FLASH Cache Cleaner — Storage Sense and Disk Cleanup
 
-FLASH Cache Cleaner is distributed as a **systemd user service and daily timer**. There is no desktop GUI, Tk application, application-menu entry, or Desktop shortcut.
+FLASH Cache Cleaner is distributed as a **continuous systemd user service**. There is no desktop GUI, Tk application, application-menu entry, or Desktop shortcut.
 
 Install and enable the automation as your normal desktop user (do not use `sudo`):
 
@@ -393,7 +393,9 @@ curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/m
 
 The installer also migrates older FLASH desktop installations: it removes the previous FLASH application-menu entry, Desktop shortcut, managed GUI Python modules, and GUI application folder when empty. It preserves unrelated files in that folder and does not uninstall system packages. The terminal command remains available at `~/.local/bin/flash-kali-cache-cleaner`.
 
-**Storage Sense automation:** every day at 04:15 local time, with up to 30 minutes of randomized delay, the user timer checks free space on the filesystem containing your home directory. It does nothing while storage is healthy. It triggers when either free space is at or below **15%** or the free-space floor is at or below **10 GiB**. When triggered, it first clears only the recommended regenerable user-cache categories. It then checks free space again; if storage remains critically low (at or below **5%** or **3 GiB** free), it automatically clears the remaining allowlisted non-browser caches. Browser caches remain excluded in both automatic stages. The check is persistent, so a missed run is caught after the user systemd manager becomes available.
+**Continuous Storage Sense automation:** the service checks the filesystem containing your home directory **once every second**, without running a scheduled timer. When storage is healthy, each check performs only a filesystem free-space query and does not scan or delete cache files. It triggers when either free space is at or below **15%** or the free-space floor is at or below **10 GiB**. When triggered, it first clears only the recommended regenerable user-cache categories. It then checks free space again; if storage remains critically low (at or below **5%** or **3 GiB** free), it automatically clears the remaining allowlisted non-browser caches. Browser caches remain excluded in both automatic stages. To avoid disk churn and needless repeated deletion, cleanup passes are limited to **one every five minutes** while storage remains below the trigger. Once storage recovers above the trigger, the cooldown resets.
+
+The installer enables **systemd user lingering** using `sudo loginctl enable-linger` so the user service can continue after logout and start when the machine boots. This requires a one-time administrator authentication. The cleaner itself runs as your normal user with no root privileges. Lingering is left enabled by the uninstaller because other user services may also depend on it.
 
 **Manual Disk Cleanup:** use the wider allowlisted cache profile when you explicitly choose to reclaim more user-space storage. It includes the non-browser cache categories and excludes browser caches by design:
 
@@ -413,23 +415,23 @@ You can adjust the trigger thresholds for a manual Storage Sense run:
 flash-kali-cache-cleaner --storage-sense --min-free-percent 12 --min-free-gb 8 --dry-run --user-only
 ```
 
-Check the timer and service:
+Check and follow the continuously running service:
 
 ```bash
-systemctl --user status flash-kali-cache-cleaner.timer
-systemctl --user list-timers flash-kali-cache-cleaner.timer
-journalctl --user -u flash-kali-cache-cleaner.service -n 50 --no-pager
+systemctl --user status flash-kali-cache-cleaner.service
+journalctl --user -u flash-kali-cache-cleaner.service -f
 ```
 
-Run the Storage Sense check immediately:
+Stop or restart continuous monitoring:
 
 ```bash
-systemctl --user start flash-kali-cache-cleaner.service
+systemctl --user disable --now flash-kali-cache-cleaner.service
+systemctl --user enable --now flash-kali-cache-cleaner.service
 ```
 
 The cache engine uses a fixed allowlist and rejects unsafe paths and symbolic-link traversal. Storage Sense runs without root privileges and never touches APT. Neither mode deletes Downloads, Trash, documents, project directories, browser profiles, cookies, passwords, application settings, logs, installed packages, system binaries, drivers, kernels, boot files, `/tmp`, or `/var/tmp`. Manual APT archive cleanup remains a separate, administrator-authorized operation; it does not remove installed packages.
 
-Uninstall the timer, service, CLI launcher, and its installed Python engine:
+Uninstall the continuous service, CLI launcher, and its installed Python engine:
 
 ```bash
 curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
@@ -500,8 +502,7 @@ linux-tools/
 ├── systemd/
 │   ├── flash-performance-tuner.service
 │   └── user/
-│       ├── flash-kali-cache-cleaner.service
-│       └── flash-kali-cache-cleaner.timer
+│       └── flash-kali-cache-cleaner.service
 ├── flash-audio-enhancement-kali.sh
 ├── flash-intel-graphics-kali.sh
 ├── flash-intel-color.sh

@@ -1,12 +1,17 @@
 [Unit]
 # FLASH_KALI_CACHE_CLEANER_SERVICE_V1
-Description=FLASH Cache Cleaner (Storage Sense low-space mode)
+Description=FLASH Cache Cleaner (continuous Storage Sense monitor)
 Documentation=https://github.com/flashhez777/linux-tools
 After=default.target
 
 [Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick --watch --watch-interval 1 --watch-cooldown 300
+Restart=always
+RestartSec=10s
+TimeoutStopSec=15s
+KillSignal=SIGTERM
+Environment=PYTHONUNBUFFERED=1
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=yes
@@ -17,3 +22,6 @@ ProtectControlGroups=yes
 PrivateTmp=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+
+[Install]
+WantedBy=default.target
