@@ -147,15 +147,24 @@ if [[ -f "$NOISE_SERVICE" ]] && grep -Fqx "# FLASH_HARDWARE_SCHEDULER_NOISE_V1" 
     runuser -u "$USER_NAME" -- env HOME="$(getent passwd "$USER_UID" | cut -d: -f6)" XDG_RUNTIME_DIR="$USER_RUNTIME" DBUS_SESSION_BUS_ADDRESS="unix:path=$USER_RUNTIME/bus" systemctl --user disable --now flash-hardware-scheduler-noise.service >/dev/null 2>&1 || true
   done
   if [[ -x "$APP_DIR/flash-hardware-scheduler.py" ]]; then
-    for NOISE_STATE in /home/*/.local/state/flash-hardware-scheduler/noise-state.json /root/.local/state/flash-hardware-scheduler/noise-state.json; do
-      [[ -f "$NOISE_STATE" ]] || continue
-      NOISE_UID="$(stat -c '%u' "$NOISE_STATE")"
-      NOISE_USER="$(getent passwd "$NOISE_UID" | cut -d: -f1)"
-      NOISE_HOME="$(getent passwd "$NOISE_UID" | cut -d: -f6)"
+    while IFS=: read -r NOISE_USER _ NOISE_UID _ _ NOISE_HOME _; do
       [[ -n "$NOISE_USER" && -n "$NOISE_HOME" ]] || continue
-      runuser -u "$NOISE_USER" -- env HOME="$NOISE_HOME" python3 "$APP_DIR/flash-hardware-scheduler.py" noise restore ||
-        fail "Could not restore scheduler-noise timer slack for $NOISE_USER; preserving FLASH scheduler and recovery files."
-    done
+      NOISE_STATE="$NOISE_HOME/.local/state/flash-hardware-scheduler/noise-state.json"
+      [[ -f "$NOISE_STATE" ]] || continue
+      [[ ! -L "$NOISE_STATE" ]] ||
+        fail "Scheduler-noise state is a symlink for $NOISE_USER; inspect it before uninstalling."
+      STATE_UID="$(stat -c '%u' "$NOISE_STATE")"
+      [[ "$STATE_UID" == "$NOISE_UID" ]] ||
+        fail "Scheduler-noise state ownership does not match $NOISE_USER; preserving recovery data."
+      if [[ "$NOISE_UID" == "0" ]]; then
+        HOME="$NOISE_HOME" python3 "$APP_DIR/flash-hardware-scheduler.py" noise restore ||
+          fail "Could not restore scheduler-noise timer slack for root; preserving FLASH scheduler and recovery files."
+      else
+        runuser -u "$NOISE_USER" -- env HOME="$NOISE_HOME" \
+          python3 "$APP_DIR/flash-hardware-scheduler.py" noise restore ||
+          fail "Could not restore scheduler-noise timer slack for $NOISE_USER; preserving FLASH scheduler and recovery files."
+      fi
+    done < <(getent passwd)
   fi
   rm -f -- "$NOISE_SERVICE"
 fi
