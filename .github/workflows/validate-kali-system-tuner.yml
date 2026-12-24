@@ -6,12 +6,16 @@ on:
     paths:
       - 'flash-kali-system-tuner.py'
       - 'flash-performance-tuner.py'
+      - 'flash-audio-latency-tuner.py'
       - 'install-flash-kali-system-tuner.sh'
       - 'flash-performance-tuner-install.sh'
       - 'systemd/flash-performance-tuner.service'
+      - 'systemd/user/flash-audio-latency-tuner.service'
       - 'systemd/user/flash-kali-dwm-tuner.service'
       - 'tests/test_flash_kali_system_tuner*.py'
       - 'tests/test_flash_performance_tuner.py'
+      - 'tests/test_flash_performance_tuner_install.py'
+      - 'tests/test_flash_audio_latency_tuner.py'
       - '.github/workflows/validate-kali-system-tuner.yml'
   pull_request:
     branches: [main]
@@ -28,11 +32,15 @@ jobs:
         uses: actions/checkout@v4
       - name: Validate installer and Python syntax
         run: |
-          bash -n install-flash-kali-system-tuner.sh
-          python3 -m py_compile flash-kali-system-tuner.py flash-performance-tuner.py
-          systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service systemd/flash-performance-tuner.service
-      - name: Run CPU, memory, and thread-scheduling tests
+          bash -n install-flash-kali-system-tuner.sh flash-performance-tuner-install.sh
+          python3 -m py_compile flash-kali-system-tuner.py flash-performance-tuner.py flash-audio-latency-tuner.py
+          systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service systemd/flash-performance-tuner.service systemd/user/flash-audio-latency-tuner.service
+      - name: Run CPU, memory, process and IRQ director tests
         run: python3 -m unittest discover -s tests -p test_flash_performance_tuner.py -v
+      - name: Run adaptive PipeWire audio latency tests
+        run: python3 -m unittest discover -s tests -p test_flash_audio_latency_tuner.py -v
+      - name: Run CPU and audio installer tests
+        run: python3 -m unittest discover -s tests -p test_flash_performance_tuner_install.py -v
       - name: Run system and DWM tuning tests
         run: python3 -m unittest discover -s tests -p test_flash_kali_system_tuner.py -v
       - name: Run automatic installer tests
