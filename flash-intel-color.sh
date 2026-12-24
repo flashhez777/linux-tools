@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # FLASH Intel Color Tuner
 # FLASH_INTEL_COLOR_LAUNCHER_V1
+# FLASH_INTEL_COLOR_LAUNCHER_V2
 # X11: set the CRTC gamma LUT through RandR (the X server owns DRM master).
 # KMS: set the legacy DRM CRTC gamma LUT directly through libdrm ioctls.
 # This does not write GPU firmware, overclock, voltage, or kernel parameters.
@@ -98,7 +99,9 @@ usage() {
 FLASH Intel Color Tuner — Linux Intel UHD / i915 / xe
 
 Commands:
-  install                         Install all FLASH dependencies, display UI, and protected kernel controls
+  install                         Install/repair the complete FLASH control center and protected helpers
+  repair                          Refresh all GUI/backend files, rebuild helpers, and verify startup
+  doctor                          Diagnose Python, Tk, display session, installed modules and GUI startup
   ui                              Open the IGCC-inspired desktop control center
   status [--backend auto|x11|kms]
   apply  [--backend auto|x11|kms]  Apply saved settings
@@ -462,16 +465,92 @@ install_dependencies() {
 fetch_file() {
   local url="$1" destination="$2" separator="?"
   [[ "$url" == *\?* ]] && separator="&"
-  local cache_url="${url}${separator}flash_cache=graphics-control-center-v2"
+  local cache_url="${url}${separator}flash_cache=graphics-control-center-v3"
   curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
     --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' --tlsv1.2 \
     -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
     "$cache_url" --output "$destination"
 }
 
+# Prefer the distro Python whose python3-tk package is managed by APT. A
+# pyenv/Conda interpreter can be first on PATH but lack the Tk runtime.
+resolve_tk_python() {
+  local candidate path_candidate
+  local -a candidates=()
+  [[ -n "${FLASH_PYTHON:-}" ]] && candidates+=("$FLASH_PYTHON")
+  [[ -x /usr/bin/python3 ]] && candidates+=(/usr/bin/python3)
+  path_candidate="$(command -v python3 2>/dev/null || true)"
+  [[ -n "$path_candidate" ]] && candidates+=("$path_candidate")
+  for candidate in "${candidates[@]}"; do
+    [[ -x "$candidate" ]] || continue
+    if "$candidate" -c 'import tkinter; assert tkinter.TkVersion >= 8.6' >/dev/null 2>&1; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+run_as_desktop_user() {
+  local requested_command="$1"
+  shift
+  (( EUID == 0 )) || return 0
+  local desktop_user="${SUDO_USER:-}"
+  [[ -n "$desktop_user" && "$desktop_user" != root ]] ||
+    die "Run FLASH from your logged-in desktop account, without sudo. The installer will request sudo only for privileged system changes."
+
+  local passwd_entry uid gid desktop_home
+  passwd_entry="$(getent passwd "$desktop_user" 2>/dev/null || true)"
+  [[ -n "$passwd_entry" ]] || die "Could not resolve the invoking desktop user '$desktop_user'."
+  IFS=: read -r _ _ uid gid _ desktop_home _ <<< "$passwd_entry"
+  [[ "$uid" =~ ^[0-9]+$ && "$gid" =~ ^[0-9]+$ && "$desktop_home" == /* && "$desktop_home" != "/" ]] ||
+    die "The invoking desktop account has an invalid home-directory record."
+
+  local download_tmp
+  download_tmp="$(mktemp "${TMPDIR:-/tmp}/flash-intel-color-user-launcher.XXXXXX.sh")"
+  if ! fetch_file "$LAUNCHER_REPO_URL" "$download_tmp" ||
+     ! grep -Fq "FLASH_INTEL_COLOR_LAUNCHER_V2" "$download_tmp" ||
+     ! bash -n "$download_tmp"; then
+    rm -f -- "$download_tmp"
+    die "Could not obtain and validate the current FLASH launcher for desktop-user re-entry."
+  fi
+  chown "$uid:$gid" "$download_tmp"
+  chmod 0700 "$download_tmp"
+
+  local key
+  local -a session_env=()
+  for key in DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS \
+             XDG_RUNTIME_DIR XDG_SESSION_TYPE XDG_CURRENT_DESKTOP \
+             XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME; do
+    if [[ -n "${!key:-}" ]]; then
+      session_env+=("$key=${!key}")
+    fi
+  done
+  if [[ -z "${XDG_RUNTIME_DIR:-}" && -d "/run/user/$uid" ]]; then
+    session_env+=("XDG_RUNTIME_DIR=/run/user/$uid")
+  fi
+  if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" && -S "/run/user/$uid/bus" ]]; then
+    session_env+=("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus")
+  fi
+
+  info "Re-running '$requested_command' as the logged-in desktop user '$desktop_user'; GUI files will not be installed under /root."
+  local result=0
+  if command -v sudo >/dev/null 2>&1; then
+    sudo -u "$desktop_user" env \
+      "HOME=$desktop_home" "USER=$desktop_user" "LOGNAME=$desktop_user" \
+      "${session_env[@]}" bash "$download_tmp" "$requested_command" "$@" || result=$?
+  else
+    rm -f -- "$download_tmp"
+    die "sudo is unavailable; cannot safely switch the GUI installation back to '$desktop_user'."
+  fi
+  rm -f -- "$download_tmp"
+  exit "$result"
+}
+
 install_ui() {
-  command -v python3 >/dev/null 2>&1 || die "Python 3 is required for the desktop UI."
-  python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is missing. Run '$0 install' to install python3-tk."
+  local python_bin
+  python_bin="$(resolve_tk_python)" ||
+    die "No Python interpreter with Tk 8.6 is available. Install python3 and python3-tk, then retry."
   mkdir -p "$DATA_DIR"
   local tmp backend_tmp autotune_tmp gpu_control_tmp gpu_color_tmp pipeline_tmp ddc_tmp display_tmp memory_tmp gaming_tmp fan_tmp ctm_restore_tmp ctm_source_tmp ctm_binary_tmp kms_ctm_source_tmp kms_ctm_binary_tmp
   tmp="$(mktemp "$DATA_DIR/.control-center.XXXXXX.py")"
@@ -507,7 +586,7 @@ install_ui() {
     rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
     die "Could not download the FLASH UI, Intel kernel backend, GPU inventory backend, color pipeline, DDC/CI and display modules, or CTM helper source."
   fi
-  if ! python3 -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"; then
+  if ! "$python_bin" -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"; then
     rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "A downloaded FLASH Python component failed syntax validation."
@@ -541,7 +620,7 @@ install_ui() {
   install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"
   # Verify the complete installed module graph, not just three of its imports.
   # This is deliberately after all Python files have been placed in DATA_DIR.
-  if ! PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend'; then
+  if ! PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_bin" -c 'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend, tkinter'; then
     die "The installed GUI backend set failed its import check. Re-run install after reviewing the Python import error."
   fi
   rm -rf -- "$DATA_DIR/__pycache__"
@@ -561,6 +640,41 @@ install_ui() {
   info "GPU memory inventory backend installed: $MEMORY_BACKEND_FILE"
   info "Mesa gaming profile backend installed: $GAMING_BACKEND_FILE"
   info "System fan telemetry backend installed: $FAN_BACKEND_FILE (read-only)"
+}
+
+run_ui_smoke_test() {
+  local python_bin log_file
+  python_bin="$(resolve_tk_python)" || { error "No Tk-capable Python interpreter was found."; return 1; }
+  log_file="${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log"
+  mkdir -p "$(dirname "$log_file")"
+  chmod 0700 "$(dirname "$log_file")"
+  [[ ! -L "$log_file" ]] || { error "Refusing to write GUI diagnostics through a symbolic link: $log_file"; return 1; }
+  local -a timeout_args=() command_prefix=()
+  command -v timeout >/dev/null 2>&1 && timeout_args=(timeout 75s)
+  command_prefix=(env "PYTHONPATH=$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "PYTHONUNBUFFERED=1")
+  if [[ -n "${DISPLAY:-}" ]]; then
+    info "Testing the installed GUI against the active desktop display..."
+    if "${timeout_args[@]}" "${command_prefix[@]}" "$python_bin" "$UI_FILE" --cli "$INSTALLED_SCRIPT" --smoke-test >>"$log_file" 2>&1; then return 0; else local result=$?; error "GUI smoke test failed with exit code $result. See $log_file."; return "$result"; fi
+  fi
+  if command -v xvfb-run >/dev/null 2>&1; then
+    info "No active X11 DISPLAY was inherited; using Xvfb for the GUI smoke test..."
+    if "${timeout_args[@]}" xvfb-run -a "${command_prefix[@]}" "$python_bin" "$UI_FILE" --cli "$INSTALLED_SCRIPT" --smoke-test >>"$log_file" 2>&1; then return 0; else local result=$?; error "Xvfb GUI smoke test failed with exit code $result. See $log_file."; return "$result"; fi
+  fi
+  return 2
+}
+
+verify_installed_ui() {
+  if run_ui_smoke_test; then
+    info "Installed GUI passed its Tk window-mapping and ten-page smoke test."
+    return 0
+  else
+    local result=$?
+    if (( result == 2 )); then
+      warn "No desktop DISPLAY or xvfb-run is available. GUI imports passed, but the window-mapping smoke test was skipped; run '$INSTALLED_SCRIPT doctor' from the desktop."
+      return 0
+    fi
+    die "FLASH Graphics Control Center failed its startup smoke test. Inspect ${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log before launching."
+  fi
 }
 
 install_kernel_privileged_helper() {
