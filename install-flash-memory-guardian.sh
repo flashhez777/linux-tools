@@ -25,6 +25,10 @@ TMP_DIR=""
 log() { printf '[FLASH][INFO] %s\n' "$*"; }
 fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 cleanup() { [[ -z "$TMP_DIR" || ! -d "$TMP_DIR" ]] || rm -rf -- "$TMP_DIR"; }
+
+list_active_zram() {
+    awk 'NR > 1 && $1 ~ /^\/dev\/zram[0-9]+$/ { sub("^/dev/", "", $1); print $1 }' /proc/swaps | sort -u
+}
 resolve_bundle_component() {
     local relative_path="$1"
     local filename="${relative_path##*/}"
@@ -69,7 +73,7 @@ require_system() {
     [[ -r /etc/os-release ]] || fail "Cannot identify operating system."
     . /etc/os-release
     case " ${ID:-} ${ID_LIKE:-} " in *kali*|*debian*|*ubuntu*) ;; *) fail "Kali, Debian and Ubuntu are supported." ;; esac
-    for cmd in systemctl systemd-analyze python3 curl tar xz sha256sum modprobe mkswap swapon install findmnt fallocate; do
+    for cmd in systemctl systemd-analyze python3 curl tar xz sha256sum modprobe mkswap swapon install findmnt fallocate awk sort comm; do
         command -v "$cmd" >/dev/null 2>&1 || fail "Required command not found: $cmd"
     done
     systemctl is-system-running >/dev/null 2>&1 || [[ "$(systemctl is-system-running 2>/dev/null || true)" == degraded ]] || fail "systemd is not running."
@@ -99,7 +103,10 @@ install_service() {
     local adaptive="$TMP_DIR/flash_memory_adaptive.py"
     local adaptive_unit="$TMP_DIR/flash-memory-adaptive.service"
     local adaptive_timer="$TMP_DIR/flash-memory-adaptive.timer"
-    local nonce="$(date +%s)-$$-$RANDOM"
+    local before_zram="$TMP_DIR/preexisting-zram.txt"
+    local after_zram="$TMP_DIR/active-zram.txt"
+    local -a newly_created_zram=()
+    local nonce="$(date +%s)-$-$RANDOM"
     curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
         --proto '=https' --tlsv1.2 -H 'Cache-Control: no-cache' \
         "${RAW_BASE}/assets/flash-memory-guardian.tar.xz?build=${nonce}" -o "$bundle" || fail "Bundle download failed."
@@ -137,15 +144,27 @@ install_service() {
     install -d -o root -g root -m 0700 "$STATE_DIR"
     systemctl daemon-reload
     systemctl enable "$UNIT_NAME" || fail "Could not enable boot service."
+    # Snapshot active zram before the FLASH guardian starts so only a device
+    # newly activated by this install can enter the adaptive ownership allowlist.
+    list_active_zram > "$before_zram"
     systemctl restart "$UNIT_NAME" || { journalctl -u "$UNIT_NAME" -n 40 --no-pager >&2 || true; fail "Service activation failed; files preserved for diagnosis."; }
     systemctl is-active --quiet "$UNIT_NAME" || fail "One-shot service did not reach active state."
+    list_active_zram > "$after_zram"
+    mapfile -t newly_created_zram < <(comm -13 "$before_zram" "$after_zram")
     python3 "$ADAPTIVE_APP" --provision-swapfile
+    if (("${#newly_created_zram[@]}" == 1)); then
+        python3 "$ADAPTIVE_APP" --register-zram "${newly_created_zram[0]}" || fail "Could not register the newly created FLASH zram device for adaptive root tuning."
+    elif (("${#newly_created_zram[@]}" > 1)); then
+        log "Multiple new zram devices detected; leaving all unregistered rather than guessing ownership."
+    else
+        log "No newly created FLASH zram device detected; existing zram devices remain outside adaptive write control."
+    fi
     systemctl enable --now "$ADAPTIVE_TIMER_NAME" || fail "Could not enable adaptive memory timer."
     systemctl start "$ADAPTIVE_UNIT_NAME" || { journalctl -u "$ADAPTIVE_UNIT_NAME" -n 40 --no-pager >&2 || true; fail "Adaptive memory controller failed; files preserved for diagnosis."; }
     systemctl is-active --quiet "$ADAPTIVE_TIMER_NAME" || fail "Adaptive memory timer is not active."
     python3 "$APP" status
     python3 "$ADAPTIVE_APP" --status
-    log "Installed and enabled. Adaptive memory sampling runs every 30 seconds; no resident polling daemon was added."
+    log "Installed as root. Adaptive memory and FLASH-owned zram tuning run every 30 seconds; foreign zram devices are read-only to the controller."
 }
 
 main() {
