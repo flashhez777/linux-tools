@@ -76,7 +76,7 @@ except ImportError:
 SYSTEM_KERNEL_HELPER = Path("/usr/libexec/flash-intel-kernel-control")
 CTM_HELPER_PATH = Path(__file__).with_name("flash-intel-color-ctm-helper")
 
-APP_NAME = "FLASH NVIDIA Control Panel (iGPU Edition)"
+APP_NAME = "FLASH Intel Graphics Control Center"
 BG = "#071b2d"
 SIDEBAR = "#082641"
 PANEL = "#0b3152"
@@ -296,7 +296,7 @@ class ControlCenter(tk.Tk):
         brand.pack(fill="x", padx=20, pady=(24, 28))
         tk.Label(brand, text="FLASH", bg=SIDEBAR, fg=ACCENT_HI,
                  font=("Arial", 19, "bold")).pack(anchor="w")
-        tk.Label(brand, text="NVIDIA CONTROL PANEL", bg=SIDEBAR, fg=TEXT,
+        tk.Label(brand, text="INTEL GRAPHICS CONTROL CENTER", bg=SIDEBAR, fg=TEXT,
                  font=("Arial", 9, "bold")).pack(anchor="w", pady=(1, 0))
         tk.Label(brand, text="FLASH iGPU EDITION • INTEL / AMD / MESA", bg=SIDEBAR, fg=MUTED,
                  font=("Arial", 8)).pack(anchor="w", pady=(6, 0))
@@ -3955,6 +3955,16 @@ class ControlCenter(tk.Tk):
             result = run(["powerprofilesctl", "set", target], timeout=15)
             if result.returncode != 0:
                 raise RuntimeError((result.stderr or result.stdout).strip() or "powerprofilesctl rejected the request.")
+            verified = run(["powerprofilesctl", "get"], timeout=8)
+            actual = (
+                autotune_backend.parse_current_power_profile(verified.stdout)
+                if verified.returncode == 0 else None
+            )
+            if actual != target:
+                raise RuntimeError(
+                    f"power-profiles-daemon did not retain the requested profile {target!r}; "
+                    f"read-back returned {actual!r}."
+                )
             return
 
         target = action.get("target")
@@ -4030,13 +4040,13 @@ class ControlCenter(tk.Tk):
         except (OSError, RuntimeError, ValueError, TypeError, autotune_backend.AutoTuneExecutionError) as exc:
             detail = str(exc)
             if getattr(exc, "rollback_errors", ()):
-                detail += "\\nRollback errors: " + "; ".join(exc.rollback_errors)
+                detail += "\nRollback errors: " + "; ".join(exc.rollback_errors)
             messagebox.showerror("Restore Auto-Tune baseline", detail)
             return False
         if show_message:
             message = f"Restored {result['count']} previous Auto-Tune setting(s)."
             if warnings:
-                message += "\\n" + "\\n".join(warnings)
+                message += "\n" + "\n".join(warnings)
             messagebox.showinfo("Auto-Tune restored", message)
         return True
 
@@ -4069,7 +4079,7 @@ class ControlCenter(tk.Tk):
         actions = plan.get("actions", [])
         if not isinstance(actions, list) or not actions:
             details = [str(item.get("reason", "")) for item in plan.get("skipped", []) if isinstance(item, dict)]
-            message = "No supported setting needs to change.\\n" + "\\n".join(details[:8])
+            message = "No supported setting needs to change.\n" + "\n".join(details[:8])
             messagebox.showinfo("Auto-Tune analysis", message)
             self.show_page("Auto-Tune")
             return
@@ -4089,7 +4099,7 @@ class ControlCenter(tk.Tk):
             "",
             "Apply these changes?",
         ])
-        if not messagebox.askyesno("FLASH Intel Auto-Tune", "\\n".join(lines)):
+        if not messagebox.askyesno("FLASH Intel Auto-Tune", "\n".join(lines)):
             return
 
         try:
@@ -4108,16 +4118,16 @@ class ControlCenter(tk.Tk):
                     pass
             detail = str(exc)
             if rollback_errors:
-                detail += "\\nA rollback did not complete. The protected undo file was retained for recovery."
+                detail += "\nA rollback did not complete. The protected undo file was retained for recovery."
             messagebox.showerror("Auto-Tune failed", detail)
             self.show_page("Auto-Tune")
             return
 
         warnings = self._persist_auto_tune_frequencies(actions)
         message = f"Applied {result['count']} supported Auto-Tune change(s)."
-        message += "\\nThe previous values are saved; use RESTORE LAST AUTO-TUNE to undo."
+        message += "\nThe previous values are saved; use RESTORE LAST AUTO-TUNE to undo."
         if warnings:
-            message += "\\n\\n" + "\\n".join(warnings)
+            message += "\n\n" + "\n".join(warnings)
         messagebox.showinfo("FLASH Auto-Tune complete", message)
         self.show_page("Auto-Tune")
 
