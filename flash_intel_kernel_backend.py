@@ -47,25 +47,24 @@ SYSTEM_INVENTORY_COMMANDS: tuple[tuple[str, tuple[str, ...], int], ...] = (
 def _redact_inventory_output(value: str, limit: int) -> str:
     """Remove common device identifiers before displaying an inventory report."""
     value = re.sub(
-        r"(?im)^(\\s*(?:serial(?: number)?|system uuid|uuid|asset tag|service tag|"
-        r"product serial number|chassis serial number)\\s*:\\s*).*$",
-        r"\\1[redacted]",
+        r"(?im)^(\s*(?:serial(?: number)?|system uuid|uuid|asset tag|service tag|"
+        r"product serial number|chassis serial number)\s*:\s*).*$",
+        r"\1[redacted]",
         value,
     )
     value = re.sub(
-        r"""(?i)(["']?(?:serial|serial_number|uuid|asset_tag|service_tag)["']?\\s*:\\s*)("[^"]*"|'[^']*'|[^,\\r\\n}]+)""",
-        r'\\1"[redacted]"',
+        r"""(?i)(["']?(?:serial|serial_number|uuid|asset_tag|service_tag)["']?\s*:\s*)("[^"]*"|'[^']*'|[^,\r\n}]+)""",
+        r'\1"[redacted]"',
         value,
     )
     value = re.sub(
-        r"(?i)\\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\\b",
+        r"(?i)\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b",
         "[redacted-mac]",
         value,
     )
     if len(value) > limit:
-        value = value[:limit] + "\\n[FLASH] Output truncated for display.\\n"
+        value = value[:limit] + "\n[FLASH] Output truncated for display.\n"
     return value
-
 
 def collect_system_inventory(
     command_runner: Any = None,
