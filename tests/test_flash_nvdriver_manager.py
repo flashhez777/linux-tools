@@ -14,12 +14,14 @@ import flash_nvdriver_manager as manager
 
 
 class NvidiaPciDiscoveryTests(unittest.TestCase):
-    def make_device(self, root, bdf, vendor, device, pci_class, driver=None):
+    def make_device(self, root, bdf, vendor, device, pci_class, driver=None, boot_vga=None):
         path = Path(root) / bdf
         path.mkdir(parents=True)
         (path / "vendor").write_text(vendor, encoding="ascii")
         (path / "device").write_text(device, encoding="ascii")
         (path / "class").write_text(pci_class, encoding="ascii")
+        if boot_vga is not None:
+            (path / "boot_vga").write_text(str(boot_vga), encoding="ascii")
         if driver:
             driver_dir = Path(root).parent / "drivers" / driver
             driver_dir.mkdir(parents=True, exist_ok=True)
@@ -55,6 +57,93 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             broken.mkdir()
             (broken / "vendor").write_text("0x10de", encoding="ascii")
             self.assertEqual(manager.detect_nvidia_devices(pci_root), [])
+
+    def test_identifies_intel_primary_and_nvidia_secondary_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            pci.mkdir()
+            self.make_device(pci, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915", 1)
+            self.make_device(pci, "0000:01:00.0", "0x10de", "0x2684", "0x030200", "nouveau", 0)
+            report = manager.secondary_gpu_layout_status(pci, root / "drm")
+            self.assertTrue(report["eligible"], report["blockers"])
+            self.assertEqual(report["primary"]["pci_address"], "0000:00:02.0")
+            self.assertEqual(report["nvidia_devices"][0]["pci_address"], "0000:01:00.0")
+
+    def test_rejects_nvidia_device_marked_as_boot_display(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            pci.mkdir()
+            self.make_device(pci, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915", 0)
+            self.make_device(pci, "0000:01:00.0", "0x10de", "0x2684", "0x030000", "nvidia", 1)
+            report = manager.secondary_gpu_layout_status(pci, root / "drm")
+            self.assertFalse(report["eligible"])
+            self.assertTrue(any("primary" in item.lower() for item in report["blockers"]))
+
+    def test_rejects_unknown_primary_display_owner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            pci.mkdir()
+            self.make_device(pci, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915")
+            self.make_device(pci, "0000:01:00.0", "0x10de", "0x2684", "0x030200", "nouveau", 0)
+            report = manager.secondary_gpu_layout_status(pci, root / "drm")
+            self.assertFalse(report["eligible"])
+            self.assertTrue(report["blockers"])
+
+    def test_rejects_nvidia_gpu_with_a_connected_display_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            pci.mkdir()
+            self.make_device(pci, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915", 1)
+            nvidia = self.make_device(pci, "0000:01:00.0", "0x10de", "0x2684", "0x030000", "nouveau", 0)
+            drm = root / "drm"
+            (drm / "card1-HDMI-A-1").mkdir(parents=True)
+            (drm / "card1").mkdir()
+            (drm / "card1" / "device").symlink_to(nvidia)
+            (drm / "card1-HDMI-A-1" / "status").write_text("connected\n", encoding="ascii")
+            report = manager.secondary_gpu_layout_status(pci, drm)
+            self.assertFalse(report["eligible"])
+            self.assertTrue(any("connected" in item.lower() for item in report["blockers"]))
+
+    def test_rejects_vfio_bound_nvidia_device(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            pci.mkdir()
+            self.make_device(pci, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915", 1)
+            self.make_device(pci, "0000:01:00.0", "0x10de", "0x2684", "0x030200", "vfio-pci", 0)
+            report = manager.secondary_gpu_layout_status(pci, root / "drm")
+            self.assertFalse(report["eligible"])
+            self.assertTrue(any("vfio" in item.lower() for item in report["blockers"]))
+
+
+    def test_allows_unknown_secondary_boot_vga_when_intel_primary_is_confirmed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            pci.mkdir()
+            self.make_device(pci, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915", 1)
+            self.make_device(pci, "0000:01:00.0", "0x10de", "0x2684", "0x030200", "nouveau")
+            report = manager.secondary_gpu_layout_status(pci, root / "drm")
+            self.assertTrue(report["eligible"], report["blockers"])
+
+    def test_no_nvidia_device_is_never_an_eligible_secondary_gpu(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            pci.mkdir()
+            self.make_device(pci, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915", 1)
+            report = manager.secondary_gpu_layout_status(pci, root / "drm")
+            self.assertFalse(report["eligible"])
+            self.assertTrue(any("no nvidia" in item.lower() for item in report["blockers"]))
+
+    def test_module_alias_validation_matches_exact_nvidia_pci_device_id(self):
+        aliases = ["pci:v000010DEd00002684sv*sd*bc03sc00i00*"]
+        self.assertTrue(manager._module_alias_matches_device(aliases, "0x2684"))
+        self.assertFalse(manager._module_alias_matches_device(aliases, "0x1234"))
 
 
 class NvdriverSourceContractTests(unittest.TestCase):
@@ -97,11 +186,23 @@ class SafeStagingTests(unittest.TestCase):
             target = Path(tmp) / "staged-modules"
             self.assertEqual(manager.validate_stage_directory(target), target.resolve())
 
-    def test_live_install_is_not_an_exposed_manager_operation(self):
+    def test_secondary_install_environment_keeps_intel_as_primary(self):
+        env = manager.secondary_install_environment()
+        self.assertEqual(env["AUTOLOAD"], "1")
+        self.assertEqual(env["LOAD_DESKTOP_KMS"], "0")
+        self.assertEqual(env["STANDALONE_DESKTOP"], "0")
+        self.assertEqual(env["CONFIGURE_MODPROBE"], "1")
+        self.assertEqual(env["CONFIGURE_UDEV"], "1")
+        self.assertEqual(env["AUTO_TUNE"], "0")
+        self.assertEqual(env["INSTALL_VOLTA_FOREVER"], "0")
+        self.assertEqual(env["BUILD_BRIDGES"], "0")
+
+    def test_install_is_explicitly_a_secondary_gpu_operation(self):
         parser = manager.build_argument_parser()
         choices = parser._subparsers._group_actions[0].choices
-        self.assertEqual(set(choices), {"status", "init", "check", "build", "stage"})
-        self.assertNotIn("install", choices)
+        self.assertEqual(set(choices), {"status", "init", "check", "build", "stage", "install"})
+        self.assertIn("--dry-run", choices["install"].format_help())
+        self.assertIn("--source-dir", choices["install"].format_help())
 
 
 if __name__ == "__main__":

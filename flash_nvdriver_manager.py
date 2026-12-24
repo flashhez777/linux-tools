@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""FLASH's safe integration layer for the MIT-licensed nvdriver project.
+"""FLASH integration and guarded secondary-GPU installer for upstream nvdriver.
 
-This manager only detects hardware, initializes the pinned source submodule,
-runs offline checks, builds modules, or stages module files in a non-system
-directory. It never loads, installs, unloads, signs, or tunes a kernel driver.
+The install path is limited to a real NVIDIA dGPU behind a confirmed non-NVIDIA
+primary display adapter. It installs the core compute module, disables NVIDIA
+DRM/KMS display takeover, and registers the module at boot.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 from pathlib import Path
@@ -64,10 +65,384 @@ def detect_nvidia_devices(pci_root: Path | str = Path("/sys/bus/pci/devices")) -
                 "device_id": _read(entry / "device").lower() or "unknown",
                 "class": class_id or "unknown",
                 "driver": driver,
+                "boot_vga": _read(entry / "boot_vga") or "unknown",
             }
         )
     return devices
 
+
+
+def secondary_gpu_layout_status(
+    pci_root: Path | str = Path("/sys/bus/pci/devices"),
+    drm_root: Path | str = Path("/sys/class/drm"),
+) -> dict[str, Any]:
+    """Require an Intel/AMD boot VGA and an NVIDIA non-primary, non-display dGPU."""
+    pci, drm = Path(pci_root), Path(drm_root)
+    controllers: list[dict[str, str]] = []
+    try:
+        entries = sorted(pci.iterdir(), key=lambda item: item.name)
+    except OSError:
+        entries = []
+    for entry in entries:
+        if not PCI_BDF_RE.fullmatch(entry.name):
+            continue
+        class_id = _read(entry / "class").lower()
+        vendor = _read(entry / "vendor").lower()
+        if not class_id.startswith(DISPLAY_CLASS_PREFIX) or not vendor:
+            continue
+        try:
+            link = entry / "driver"
+            driver = link.resolve(strict=True).name if link.is_symlink() else "unbound"
+        except OSError:
+            driver = "unbound"
+        controllers.append({
+            "pci_address": entry.name,
+            "vendor_id": vendor,
+            "device_id": _read(entry / "device").lower() or "unknown",
+            "class": class_id,
+            "driver": driver,
+            "boot_vga": _read(entry / "boot_vga") or "unknown",
+        })
+
+    nvidia = [item for item in controllers if item["vendor_id"] == NVIDIA_VENDOR_ID]
+    primary = [
+        item for item in controllers
+        if item["vendor_id"] in {"0x8086", "0x1002"} and item["boot_vga"] == "1"
+    ]
+    blockers: list[str] = []
+    if not nvidia:
+        blockers.append("No NVIDIA PCI display/3D controller is visible; an Intel/AMD GPU cannot be converted into an NVIDIA dGPU.")
+    if not primary:
+        blockers.append("No Intel/AMD boot_vga=1 primary display adapter was positively identified.")
+    for item in nvidia:
+        # Some 3D-class PCI devices do not expose boot_vga. A positively identified
+        # Intel/AMD boot VGA plus no active NVIDIA display output is sufficient in
+        # that case; an NVIDIA boot_vga=1 is always a hard stop.
+        if item["boot_vga"] == "1":
+            blockers.append(f"NVIDIA device {item['pci_address']} is marked as the boot display adapter.")
+        elif item["boot_vga"] not in {"0", "unknown"}:
+            blockers.append(f"NVIDIA device {item['pci_address']} has an unrecognized boot_vga value ({item['boot_vga']}).")
+        if item["driver"] == "vfio-pci":
+            blockers.append(f"NVIDIA device {item['pci_address']} is bound to vfio-pci; refusing to take it from a VM.")
+
+    connected_nvidia: list[str] = []
+    try:
+        connectors = sorted(drm.glob("card*-*/status"))
+    except OSError:
+        connectors = []
+    for status_file in connectors:
+        if _read(status_file).lower() != "connected":
+            continue
+        card = status_file.parent.name.split("-", 1)[0]
+        try:
+            bdf = (drm / card / "device").resolve(strict=True).name
+        except OSError:
+            continue
+        if PCI_BDF_RE.fullmatch(bdf) and _read(pci / bdf / "vendor").lower() == NVIDIA_VENDOR_ID:
+            connected_nvidia.append(f"{bdf} ({status_file.parent.name})")
+    if connected_nvidia:
+        blockers.append(
+            "An active display output is connected to NVIDIA hardware; compute-only secondary mode will not take over a display: "
+            + ", ".join(connected_nvidia)
+        )
+    return {
+        "eligible": not blockers,
+        "blockers": blockers,
+        "primary": primary[0] if primary else None,
+        "nvidia_devices": nvidia,
+        "connected_nvidia_outputs": connected_nvidia,
+        "display_controllers": controllers,
+    }
+
+
+def secondary_install_environment() -> dict[str, str]:
+    """Upstream install.sh policy: persistent compute dGPU, no NVIDIA display KMS."""
+    return {
+        "AUTOLOAD": "1",
+        "LOAD_DESKTOP_KMS": "0",
+        "STANDALONE_DESKTOP": "0",
+        "BUILD_BRIDGES": "0",
+        "BIND_DEV_NODES": "1",
+        "CONFIGURE_MODPROBE": "1",
+        "CONFIGURE_UDEV": "1",
+        "AUTO_TUNE": "0",
+        "NVDRIVER_AUTO_TUNE": "0",
+        "UNLOAD_STOCK": "1",
+        "INSTALL_VOLTA_FOREVER": "0",
+    }
+
+
+def _os_release_values(path: Path = Path("/etc/os-release")) -> dict[str, str]:
+    values: dict[str, str] = {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return values
+    for line in lines:
+        if "=" not in line or line.lstrip().startswith("#"):
+            continue
+        key, value = line.split("=", 1)
+        values[key] = value.strip().strip('"').strip("'")
+    return values
+
+
+def _module_alias_matches_device(alias_lines: Sequence[str], device_id: str) -> bool:
+    try:
+        numeric_id = int(device_id, 16)
+    except (TypeError, ValueError):
+        return False
+    candidate = f"pci:v000010DEd{numeric_id:08X}sv00000000sd00000000bc03sc00i00"
+    return any(fnmatch.fnmatchcase(candidate.lower(), line.strip().lower()) for line in alias_lines)
+
+
+def _rollback_upstream_install(source: Path, kernel: str, *, restore_nouveau: bool) -> None:
+    print("[FLASH][NVDRIVER][ROLLBACK] Reverting nvdriver module files and managed boot configuration.", file=sys.stderr)
+    env = os.environ.copy()
+    env.update({"UNLOAD": "1", "REMOVE_FIRMWARE": "1"})
+    try:
+        subprocess.run(["bash", "uninstall.sh"], cwd=source, env=env, check=False, timeout=900)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"[FLASH][ERROR] Upstream rollback could not complete automatically: {exc}", file=sys.stderr)
+    try:
+        subprocess.run(["update-initramfs", "-u", "-k", kernel], check=False, timeout=900)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if restore_nouveau:
+        try:
+            subprocess.run(["modprobe", "nouveau"], check=False, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def install_secondary_driver(
+    args: argparse.Namespace,
+    *,
+    pci_root: Path | str = Path("/sys/bus/pci/devices"),
+    drm_root: Path | str = Path("/sys/class/drm"),
+) -> int:
+    """Install upstream nvdriver as a boot-persistent, compute-only secondary dGPU."""
+    if os.geteuid() != 0:
+        print("[FLASH][ERROR] Run as root (for example: curl ... | sudo bash).", file=sys.stderr)
+        return 2
+
+    distro = _os_release_values()
+    distro_ids = {distro.get("ID", "").lower(), *distro.get("ID_LIKE", "").lower().split()}
+    if not ({"kali", "debian", "ubuntu"} & distro_ids):
+        print("[FLASH][ERROR] This automated installer supports Kali and Debian/Ubuntu-family systems only.", file=sys.stderr)
+        return 2
+    if platform.machine() not in {"x86_64", "aarch64"}:
+        print(f"[FLASH][ERROR] Unsupported host architecture: {platform.machine()}.", file=sys.stderr)
+        return 2
+
+    source = Path(args.source_dir).resolve()
+    usable, reason = _source_is_usable(source)
+    if not usable:
+        print(f"[FLASH][ERROR] {reason}", file=sys.stderr)
+        return 2
+    for required in ("install.sh", "uninstall.sh", "tools/install_preflight.py"):
+        if not (source / required).is_file():
+            print(f"[FLASH][ERROR] Required pinned upstream file is missing: {required}", file=sys.stderr)
+            return 2
+
+    layout = secondary_gpu_layout_status(pci_root, drm_root)
+    _print_json({"secondary_gpu_preflight": layout})
+    if not layout["eligible"]:
+        for blocker in layout["blockers"]:
+            print(f"[FLASH][BLOCKED] {blocker}", file=sys.stderr)
+        return 2
+
+    kernel = platform.uname().release
+    missing = _check_build_prerequisites(needs_kernel=True)
+    for command in ("sudo", "modprobe", "depmod", "modinfo", "mokutil", "update-initramfs"):
+        if not shutil.which(command):
+            missing.append(command)
+    if missing:
+        print("[FLASH][ERROR] Missing prerequisites: " + ", ".join(missing), file=sys.stderr)
+        return 2
+    headers = Path(f"/lib/modules/{kernel}/build")
+    if not headers.exists():
+        print(f"[FLASH][ERROR] Matching headers for running kernel {kernel} are not installed at {headers}.", file=sys.stderr)
+        return 2
+
+    sb = subprocess.run(["mokutil", "--sb-state"], capture_output=True, text=True, check=False, timeout=20)
+    if sb.returncode != 0:
+        print("[FLASH][ERROR] mokutil could not verify Secure Boot state; refusing to proceed.", file=sys.stderr)
+        if sb.stderr.strip():
+            print(sb.stderr.strip(), file=sys.stderr)
+        return 2
+    if "secureboot enabled" in (sb.stdout + sb.stderr).lower():
+        mok_priv = Path(os.environ.get("MOK_PRIV", "/var/lib/shim-signed/mok/MOK.priv"))
+        mok_der = Path(os.environ.get("MOK_DER", "/var/lib/shim-signed/mok/MOK.der"))
+        if not mok_priv.is_file() or not mok_der.is_file():
+            print("[FLASH][ERROR] Secure Boot is enabled but the configured MOK key pair is missing.", file=sys.stderr)
+            print("Create/enroll a MOK using Kali's Secure Boot procedure, reboot to enroll it, then rerun.", file=sys.stderr)
+            return 2
+        enrolled = subprocess.run(["mokutil", "--test-key", str(mok_der)], capture_output=True, text=True, check=False, timeout=20)
+        if "is already enrolled" not in (enrolled.stdout + enrolled.stderr).lower():
+            print("[FLASH][ERROR] The configured MOK certificate is not enrolled. Enroll it and reboot before installing.", file=sys.stderr)
+            return 2
+
+    managed_paths = (
+        Path("/etc/modprobe.d/nvdriver.conf"),
+        Path("/etc/modules-load.d/nvdriver.conf"),
+        Path("/etc/udev/rules.d/70-nvdriver.rules"),
+        Path("/etc/systemd/system/nvdriver-devnodes.service"),
+        Path("/etc/systemd/system/nvdriver-tune.service"),
+    )
+    existing = [str(path) for path in managed_paths if path.exists()]
+    module_dir = Path(f"/lib/modules/{kernel}/updates/nvdriver")
+    if Path("/sys/module/nvidia_rs").is_dir():
+        bound = [
+            item["pci_address"] for item in layout["nvidia_devices"]
+            if (Path("/sys/bus/pci/drivers/nvidia_rs") / item["pci_address"]).exists()
+        ]
+        if bound:
+            boot_file = Path("/etc/modules-load.d/nvdriver.conf")
+            modprobe_file = Path("/etc/modprobe.d/nvdriver.conf")
+            already_persistent = (
+                module_dir.is_dir()
+                and "nvidia_rs" in _read(boot_file).splitlines()
+                and "blacklist nouveau" in _read(modprobe_file)
+                and "blacklist nvidia" in _read(modprobe_file)
+            )
+            if already_persistent:
+                print("[FLASH][INFO] nvdriver is already installed, boot-registered, and bound as a secondary device: " + ", ".join(bound))
+                return 0
+            print("[FLASH][ERROR] nvidia_rs is already bound, but its persistent secondary-GPU policy is incomplete. Refusing to overwrite a live driver.", file=sys.stderr)
+            return 2
+    if existing or module_dir.exists():
+        print("[FLASH][ERROR] A previous nvdriver installation or managed policy already exists; refusing to overwrite it.", file=sys.stderr)
+        print("[FLASH][ERROR] Review drivers/README.md for the upstream uninstall and recovery procedure.", file=sys.stderr)
+        return 2
+
+    fuser = shutil.which("fuser")
+    device_nodes = sorted(str(path) for path in Path("/dev").glob("nvidia*"))
+    if fuser and device_nodes:
+        usage = subprocess.run([fuser, "-s", *device_nodes], capture_output=True, text=True, check=False, timeout=20)
+        if usage.returncode == 0:
+            print("[FLASH][ERROR] NVIDIA device nodes are in use. Stop GPU workloads and rerun.", file=sys.stderr)
+            return 2
+        if usage.returncode not in (0, 1):
+            print("[FLASH][ERROR] Could not verify whether NVIDIA device nodes are in use; refusing to unload them.", file=sys.stderr)
+            return 2
+
+    had_nouveau = any(item["driver"] == "nouveau" for item in layout["nvidia_devices"])
+    if args.dry_run:
+        print("[FLASH][DRY-RUN] Hardware, kernel headers, Secure Boot and existing-install checks passed.")
+        print("[FLASH][DRY-RUN] Would build the pinned upstream module, install it, blacklist stock NVIDIA/nouveau, and enable nvidia_rs at boot with DRM/KMS disabled.")
+        print("[FLASH][DRY-RUN] No driver module, boot policy, initramfs or GPU binding was changed.")
+        return 0
+
+    if had_nouveau:
+        unload = subprocess.run(["modprobe", "-r", "nouveau"], check=False, timeout=60)
+        if unload.returncode != 0:
+            print("[FLASH][ERROR] nouveau could not be unloaded safely from the secondary GPU. Close GPU users and retry.", file=sys.stderr)
+            return unload.returncode or 1
+
+    preflight = subprocess.run(
+        [sys.executable, "tools/install_preflight.py"],
+        cwd=source, capture_output=True, text=True, check=False, timeout=120,
+    )
+    if preflight.stdout.strip():
+        print("[FLASH][NVDRIVER] Upstream install preflight report:")
+        print(preflight.stdout.strip())
+    if preflight.returncode != 0:
+        print("[FLASH][WARN] Upstream advisory preflight returned non-zero; continuing only with explicit FLASH safety gates.", file=sys.stderr)
+
+    print("[FLASH][NVDRIVER] Building pinned upstream modules before touching the installed driver.", flush=True)
+    result = _run_make(source, "modules", timeout=args.timeout)
+    if result != 0:
+        if had_nouveau:
+            subprocess.run(["modprobe", "nouveau"], check=False, timeout=30)
+        return result
+
+    module_file = source / "kernel-open" / "nvidia_rs.ko"
+    aliases = subprocess.run(["modinfo", "-F", "alias", str(module_file)], capture_output=True, text=True, check=False, timeout=20)
+    if aliases.returncode != 0:
+        print("[FLASH][ERROR] Could not inspect built-module PCI aliases; refusing installation.", file=sys.stderr)
+        if had_nouveau:
+            subprocess.run(["modprobe", "nouveau"], check=False, timeout=30)
+        return 2
+    unsupported = [
+        item for item in layout["nvidia_devices"]
+        if not _module_alias_matches_device(aliases.stdout.splitlines(), item["device_id"])
+    ]
+    if unsupported:
+        ids = ", ".join(f"{item['pci_address']}={item['device_id']}" for item in unsupported)
+        print(f"[FLASH][ERROR] The built module does not advertise a PCI alias for: {ids}. Refusing installation.", file=sys.stderr)
+        if had_nouveau:
+            subprocess.run(["modprobe", "nouveau"], check=False, timeout=30)
+        return 2
+
+    env = os.environ.copy()
+    env.update(secondary_install_environment())
+    env["PATH"] = str(Path.home() / ".cargo" / "bin") + os.pathsep + env.get("PATH", "")
+    print("[FLASH][NVDRIVER] Installing as a boot-persistent compute-only secondary dGPU (Intel/AMD display path unchanged).", flush=True)
+    try:
+        result = subprocess.run(["bash", "install.sh"], cwd=source, env=env, check=False, timeout=args.timeout)
+    except subprocess.TimeoutExpired:
+        print("[FLASH][ERROR] Upstream install.sh timed out; attempting rollback.", file=sys.stderr)
+        _rollback_upstream_install(source, kernel, restore_nouveau=had_nouveau)
+        return 124
+    except OSError as exc:
+        print(f"[FLASH][ERROR] Could not run upstream install.sh: {exc}", file=sys.stderr)
+        _rollback_upstream_install(source, kernel, restore_nouveau=had_nouveau)
+        return 127
+    if result.returncode != 0:
+        _rollback_upstream_install(source, kernel, restore_nouveau=had_nouveau)
+        return result.returncode
+
+    initramfs = subprocess.run(["update-initramfs", "-u", "-k", kernel], check=False, timeout=900)
+    bound = [
+        item["pci_address"] for item in layout["nvidia_devices"]
+        if (Path("/sys/bus/pci/drivers/nvidia_rs") / item["pci_address"]).exists()
+    ]
+    modules_loaded = Path("/sys/module/nvidia_rs").is_dir()
+    module_path = subprocess.run(["modinfo", "-n", "nvidia_rs"], capture_output=True, text=True, check=False, timeout=20)
+    boot_policy = Path("/etc/modules-load.d/nvdriver.conf")
+    modprobe_policy = Path("/etc/modprobe.d/nvdriver.conf")
+    boot_lines = _read(boot_policy).splitlines()
+    modprobe_text = _read(modprobe_policy)
+    policy_ok = (
+        boot_policy.is_file()
+        and "nvidia_rs" in boot_lines
+        and "nvidia_rs_drm" not in boot_lines
+        and "blacklist nouveau" in modprobe_text
+        and "blacklist nvidia" in modprobe_text
+    )
+    display_modules_absent = not Path("/sys/module/nvidia_rs_drm").exists() and not Path("/sys/module/nvidia_rs_modeset").exists()
+    verified = (
+        initramfs.returncode == 0 and modules_loaded and bool(bound)
+        and module_path.returncode == 0 and "/updates/nvdriver/" in module_path.stdout
+        and policy_ok and display_modules_absent
+    )
+    if not verified:
+        print("[FLASH][ERROR] Post-install verification failed; rolling back to prior boot policy.", file=sys.stderr)
+        _print_json({
+            "initramfs_updated": initramfs.returncode == 0,
+            "module_loaded": modules_loaded,
+            "bound_nvidia_devices": bound,
+            "module_path": module_path.stdout.strip(),
+            "boot_policy_valid": policy_ok,
+            "nvidia_display_modules_absent": display_modules_absent,
+        })
+        _rollback_upstream_install(source, kernel, restore_nouveau=had_nouveau)
+        return 1
+
+    _print_json({
+        "status": "installed",
+        "mode": "secondary-compute-only",
+        "primary_display_gpu": layout["primary"],
+        "bound_nvidia_devices": bound,
+        "kernel": kernel,
+        "module_path": module_path.stdout.strip(),
+        "autoload_at_boot": True,
+        "nvidia_drm_kms": False,
+        "initramfs_updated": True,
+    })
+    print("[FLASH][NVDRIVER] Registered and verified. Intel/AMD remains primary display GPU; NVIDIA is compute-only.")
+    print("[FLASH][NVDRIVER] Reboot recommended after verifying recovery access. Use 'flash-nvidia-driver status' for inventory.")
+    return 0
 
 def source_status(source_dir: Path | str = DEFAULT_SOURCE) -> dict[str, Any]:
     """Inspect the pinned submodule without fetching, building, or modifying it."""
@@ -213,7 +588,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
         prog="flash-nvidia-driver",
         description=(
             "FLASH NVIDIA driver integration. Source management, offline validation, "
-            "kernel-module build, and non-system staging only; no live driver installation."
+            "build and safe secondary compute-GPU installation with no NVIDIA display KMS."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -240,12 +615,23 @@ def build_argument_parser() -> argparse.ArgumentParser:
     stage.add_argument("--source-dir", type=Path, default=DEFAULT_SOURCE)
     stage.add_argument("--stage-dir", type=Path, required=True)
     stage.add_argument("--timeout", type=int, default=7200)
+
+    install = subparsers.add_parser(
+        "install",
+        help="Install nvdriver as a boot-persistent compute-only secondary NVIDIA dGPU on Kali/Debian",
+    )
+    install.add_argument("--source-dir", type=Path, default=DEFAULT_SOURCE)
+    install.add_argument("--timeout", type=int, default=7200)
+    install.add_argument("--dry-run", action="store_true", help="Run safety checks without building or installing")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_argument_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "install":
+        return install_secondary_driver(args)
 
     if args.command == "status":
         source = source_status(args.source_dir)
@@ -264,6 +650,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 },
                 "source": source,
                 "runtime_testable": bool(devices),
+                "secondary_gpu_layout": secondary_gpu_layout_status(args.pci_root),
                 "warning": (
                     None
                     if devices
