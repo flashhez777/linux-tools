@@ -129,7 +129,10 @@ def collect_hwmon_tree(root: str | Path = "/sys/class/hwmon") -> list[dict[str, 
                 channel["label"] = raw
             else:
                 channel["attributes"][attribute] = raw
-                if attribute in {"input", "average"}:
+                if attribute in {
+                    "input", "average", "min", "max", "crit", "lcrit",
+                    "emergency", "lowest", "highest", "target",
+                }:
                     channel.setdefault("formatted", {})[attribute] = _format_sensor(kind, attribute, raw)
         if channels:
             chips.append({
