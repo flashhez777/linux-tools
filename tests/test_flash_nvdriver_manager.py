@@ -58,25 +58,25 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
 
     def test_kernel_config_option_parser_handles_module_builtin_disabled_and_missing(self):
         self.assertEqual(
-            manager.parse_kernel_config_option("CONFIG_DRM_VKMS=m\\n", "CONFIG_DRM_VKMS"),
+            manager.parse_kernel_config_option("CONFIG_DRM_VKMS=m\n", "CONFIG_DRM_VKMS"),
             "m",
         )
         self.assertEqual(
-            manager.parse_kernel_config_option("CONFIG_DRM_VKMS=y\\n", "CONFIG_DRM_VKMS"),
+            manager.parse_kernel_config_option("CONFIG_DRM_VKMS=y\n", "CONFIG_DRM_VKMS"),
             "y",
         )
         self.assertEqual(
-            manager.parse_kernel_config_option("# CONFIG_DRM_VKMS is not set\\n", "CONFIG_DRM_VKMS"),
+            manager.parse_kernel_config_option("# CONFIG_DRM_VKMS is not set\n", "CONFIG_DRM_VKMS"),
             "n",
         )
         self.assertIsNone(
-            manager.parse_kernel_config_option("CONFIG_DRM=y\\n", "CONFIG_DRM_VKMS")
+            manager.parse_kernel_config_option("CONFIG_DRM=y\n", "CONFIG_DRM_VKMS")
         )
 
     def test_kernel_config_option_status_reads_the_running_kernel_config_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "config"
-            config.write_text("CONFIG_DRM_VKMS=y\\n", encoding="ascii")
+            config.write_text("CONFIG_DRM_VKMS=y\n", encoding="ascii")
 
             status = manager.kernel_config_option_status(
                 "CONFIG_DRM_VKMS", "test-kernel", config_paths=[config]
@@ -93,7 +93,7 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             config = root / "config"
             modules.mkdir()
             drm.mkdir()
-            config.write_text("CONFIG_DRM_VKMS=y\\n", encoding="ascii")
+            config.write_text("CONFIG_DRM_VKMS=y\n", encoding="ascii")
 
             platform_device = root / "platform" / "vkms" / "drm"
             driver = root / "platform" / "vkms"
@@ -119,7 +119,7 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             config = root / "config"
             modules.mkdir()
             drm.mkdir()
-            config.write_text("# CONFIG_DRM_VKMS is not set\\n", encoding="ascii")
+            config.write_text("# CONFIG_DRM_VKMS is not set\n", encoding="ascii")
 
             report = manager.virtual_kms_status(
                 modules, drm, kernel_release="test-kernel", config_paths=[config]
@@ -174,7 +174,7 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
     def test_virtual_kms_start_does_not_modprobe_a_builtin_kernel_driver(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "config"
-            config.write_text("CONFIG_DRM_VKMS=y\\n", encoding="ascii")
+            config.write_text("CONFIG_DRM_VKMS=y\n", encoding="ascii")
             with patch.object(manager.os, "geteuid", return_value=0), \\
                  patch.object(manager.subprocess, "run") as run, \\
                  redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
@@ -193,7 +193,7 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             config = root / "config"
-            config.write_text("CONFIG_DRM_VKMS=y\\n", encoding="ascii")
+            config.write_text("CONFIG_DRM_VKMS=y\n", encoding="ascii")
             module_root = root / "sys-module"
             drm_root = root / "drm"
             module_root.mkdir()
