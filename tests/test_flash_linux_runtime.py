@@ -186,5 +186,37 @@ class InitAndSessionCompatibilityTests(unittest.TestCase):
         self.assertIn("session metadata", roles["csrss"]["scope"])
 
 
+class RuntimeSystemdUnitTests(unittest.TestCase):
+    def test_wininit_declares_its_state_and_runtime_directories(self):
+        unit = (ROOT / "systemd" / "flash-linux-wininit.service").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("StateDirectory=flash-linux-runtime", unit)
+        self.assertIn("StateDirectoryMode=0700", unit)
+        self.assertIn("RuntimeDirectory=flash-linux-runtime", unit)
+        self.assertIn("RuntimeDirectoryMode=0700", unit)
+        self.assertIn("RuntimeDirectoryPreserve=yes", unit)
+
+    def test_wininit_only_carves_systemd_unit_tree_out_of_protect_system(self):
+        unit = (ROOT / "systemd" / "flash-linux-wininit.service").read_text(
+            encoding="utf-8"
+        )
+        read_write_paths = [
+            line for line in unit.splitlines()
+            if line.startswith("ReadWritePaths=")
+        ]
+        self.assertEqual(read_write_paths, ["ReadWritePaths=/etc/systemd/system"])
+
+    def test_csrss_requires_wininit_before_using_shared_runtime_directory(self):
+        unit = (ROOT / "systemd" / "flash-linux-csrss.service").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("After=local-fs.target systemd-logind.service flash-linux-wininit.service", unit)
+        self.assertIn("Requires=flash-linux-wininit.service", unit)
+        self.assertIn("ReadWritePaths=/run/flash-linux-runtime", unit)
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
