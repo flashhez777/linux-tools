@@ -3410,13 +3410,24 @@ class ControlCenter(tk.Tk):
             return
         try:
             watts = float(value.strip())
-            result = gpu_control_backend.apply_nvidia_power_limit(gpu_index, watts)
-        except (OSError, ValueError, TypeError, AttributeError) as exc:
-            messagebox.showerror("NVIDIA power limit", str(exc))
+        except (ValueError, AttributeError) as exc:
+            messagebox.showerror("NVIDIA power limit", f"Enter a valid power limit in watts: {exc}")
+            return
+        result = self._run_kernel_write(
+            ["write-nvidia-power-limit", "--gpu-index", str(gpu_index), "--watts", f"{watts:g}"],
+            Path("/dev/nvidiactl"),
+        )
+        if result.returncode != 0:
+            messagebox.showerror("NVIDIA power limit", (result.stderr or result.stdout).strip())
+            return
+        try:
+            data = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            messagebox.showerror("NVIDIA power limit", "The privileged helper returned an invalid result.")
             return
         messagebox.showinfo(
             "NVIDIA power limit",
-            f"GPU {gpu_index}: {result['previous']:g} W → {result['current']:g} W. The driver accepted and reported the new limit.",
+            f"GPU {gpu_index}: {data.get('previous_w', 'previous')} W → {data.get('current_w', watts)} W. The driver accepted and reported the new limit.",
         )
         self.show_page("GPU Control")
 
@@ -3453,15 +3464,6 @@ class ControlCenter(tk.Tk):
             return
         try:
             watts = float(value.strip())
-            telemetry = gpu_control_backend._metric_snapshot([{
-                "name": "amdgpu",
-                "path": hwmon_path,
-                "values": {
-                    "power1_cap": "0",
-                    "power1_cap_min": "0",
-                    "power1_cap_max": "0",
-                },
-            }])
         except (ValueError, TypeError) as exc:
             messagebox.showerror("AMD GPU power cap", f"Enter a valid power limit in watts: {exc}")
             return
