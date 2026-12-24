@@ -53,8 +53,8 @@ Usage:
 Theme profile:
   A true #000000 OLED canvas, near-black layered surfaces, Windows blue focus,
   rounded controls, compact Explorer-like navigation and a 4K Fluent wallpaper.
-  GTK 2/3/4 and Qt applications receive dark surfaces while existing icon/cursor
-  themes and user CSS remain intact. Xfwm4/KWin stay the Linux-native window
+  GTK 2, GTK 3, GTK 4 and Qt applications receive dark surfaces while existing
+  icon/cursor themes and user CSS remain intact. Xfwm4/KWin stay the Linux-native window
   managers (DWM-equivalent); Thunar/Dolphin/Nautilus remain the file managers
   (Explorer-equivalent). This does not install Windows EXEs. Translucent flyout
   styling uses KWin blur where supported. Existing panel positions and plugins
