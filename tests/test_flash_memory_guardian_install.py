@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Regression tests for FLASH Memory Guardian bundle component discovery."""
+import hashlib
 import os
 import re
 import subprocess
@@ -104,13 +105,21 @@ class MemoryGuardianBundleResolverTests(unittest.TestCase):
         self.assertIn("Usage: sudo bash", result.stdout)
 
     def test_installer_downloads_and_pins_adaptive_controller_components(self):
-        self.assertIn('ADAPTIVE_SHA256="03c524b5f0375e2a599c081d8e1777a95c42f3af7d359d3fd9d34dbe18086ab2"', self.source)
-        self.assertIn('ADAPTIVE_SERVICE_SHA256="eb59db93fb050077b5ff0d8eaee6ead7192cffbc07b35ce92833d0c899fb763f"', self.source)
-        self.assertIn('ADAPTIVE_TIMER_SHA256="ef0f7f79d4c8a5338d41ed4a6536f65855b1def4955b3075cfdb0f80e44e2ee4"', self.source)
+        pinned_files = {
+            "ADAPTIVE_SHA256": "flash_memory_adaptive.py",
+            "ADAPTIVE_SERVICE_SHA256": "systemd/flash-memory-adaptive.service",
+            "ADAPTIVE_TIMER_SHA256": "systemd/flash-memory-adaptive.timer",
+        }
+        for constant, relative_path in pinned_files.items():
+            with self.subTest(component=relative_path):
+                pattern = r'^readonly ' + re.escape(constant) + r'="([0-9a-f]{64})"$'
+                match = re.search(pattern, self.source, flags=re.MULTILINE)
+                self.assertIsNotNone(match, "installer must define " + constant)
+                actual = hashlib.sha256((ROOT / relative_path).read_bytes()).hexdigest()
+                self.assertEqual(match.group(1), actual, constant + " must match " + relative_path)
         self.assertIn('fetch_verified_component "flash_memory_adaptive.py"', self.source)
         self.assertIn('fetch_verified_component "systemd/flash-memory-adaptive.service"', self.source)
         self.assertIn('fetch_verified_component "systemd/flash-memory-adaptive.timer"', self.source)
-
     def test_installer_provisions_fallback_swap_and_enables_adaptive_timer(self):
         self.assertIn('python3 "$ADAPTIVE_APP" --provision-swapfile', self.source)
         self.assertIn('systemctl enable --now "$ADAPTIVE_TIMER_NAME"', self.source)
