@@ -56,7 +56,7 @@ class AnimatedWallpaperTests(unittest.TestCase):
     def test_backend_config_is_scoped_and_read_through_an_allowlist(self):
         self.assertIn("FLASH_LOWPP_CONFIG_DIR", self.backend)
         self.assertIn("read_config()", self.backend)
-        self.assertIn("case $key in", self.backend)
+        self.assertIn('case "$key" in', self.backend)
         self.assertNotIn("eval", self.backend)
 
 if __name__ == "__main__":
