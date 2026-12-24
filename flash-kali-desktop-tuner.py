@@ -742,7 +742,7 @@ def apply_profile(args: argparse.Namespace) -> int:
     else:
         print("\n".join(apply_animated_wallpaper()))
     save_state(state)
-    print("The integrated FLASH Elliot OLED engine now applies the GTK/application theme, wallpaper, terminal/editor colors and supported desktop surfaces.")
+    print("The integrated FLASH Fallen Angelcore Mono engine now applies the scoped GTK styling, monochrome wallpaper, terminal/editor palettes and supported desktop surfaces.")
     print("No packages, kernel parameters, GPU clocks, boot settings, power-manager services, or unrelated compositor processes were changed.")
     return 0
 
