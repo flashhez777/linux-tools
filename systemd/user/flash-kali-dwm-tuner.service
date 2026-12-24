@@ -1,0 +1,24 @@
+# FLASH_KALI_DWM_TUNER_SERVICE_V1
+[Unit]
+Description=FLASH automatic DWM session and Picom tuner
+Documentation=https://github.com/flashhez777/linux-tools
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/flash-kali-system-tuner daemon --interval 10
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=default.target
