@@ -177,6 +177,11 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         self.assertIn("XDG_DATA_HOME", helper)
         self.assertIn("XDG_STATE_HOME", helper)
         self.assertIn("/run/user/$uid", helper)
+        self.assertIn('! -L "$desktop_home/.config"', helper)
+        self.assertIn('! -L "$desktop_home/.local"', helper)
+        self.assertIn('! -L "$desktop_home/Desktop"', helper)
+        self.assertIn('mktemp "/tmp/flash-intel-color-user-launcher.', helper)
+        self.assertIn("Ignoring XAUTHORITY", helper)
 
 
 
