@@ -84,7 +84,7 @@ except ImportError:
 
 
 APP_NAME = "FLASH VAIN VIEWER"
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.7.0"
 BG = "#07090c"
 SIDEBAR = "#0b0f13"
 PANEL = "#10161c"
@@ -1427,6 +1427,26 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
         ])
     elif page == "Kernel Access":
         hardware = snapshot.get("hardware", {})
+        driver_data = snapshot.get("flash_vain_ro_driver", {})
+        driver_lines = [
+            f"Availability: {'loaded' if driver_data.get('available') else 'unavailable'}",
+            f"Device: /dev/flash-vain-ro",
+            f"Report format: {driver_data.get('format', 'Not exposed')}",
+            f"CPU vendor: {driver_data.get('vendor', 'Not exposed')}",
+            f"Family / model / stepping: {driver_data.get('family', 'N/A')} / "
+            f"{driver_data.get('model', 'N/A')} / {driver_data.get('stepping', 'N/A')}",
+        ]
+        for row in driver_data.get("per_cpu", [])[:256]:
+            driver_lines.append(
+                f"CPU {row.get('cpu', 'N/A')}: APERF={row.get('aperf', 'N/A')} | "
+                f"MPERF={row.get('mperf', 'N/A')} | "
+                f"thermal={row.get('thermal_status', 'not applicable')}"
+            )
+        if not driver_data.get("available"):
+            driver_lines.append(driver_data.get("reason", "No driver report was returned."))
+        if driver_data.get("status"):
+            driver_lines.append(f"Driver status: {driver_data['status']}")
+        section("FLASH VAIN READ-ONLY KERNEL DRIVER", driver_lines)
         thermal = hardware.get("thermal", {})
         thermal_lines: list[str] = []
         for zone in thermal.get("zones", []):
@@ -1567,6 +1587,8 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
             "IOMMU groups are topology metadata; the Viewer does not map DMA memory or detach device drivers.",
             "Values depend on firmware, kernel configuration, driver binding, hardware support and permissions.",
             "Unstable debugfs internals, raw MMIO, PCI configuration writes, port I/O and /dev/mem are not used.",
+            "arbitrary MSR selection is not exposed; the optional FLASH module reads only its compiled-in CPU telemetry allow-list.",
+            "I/O-port access and physical-memory mapping are not provided by the compatibility layer.",
         ])
     else:
         return json.dumps(snapshot, indent=2, ensure_ascii=False)
@@ -1832,6 +1854,7 @@ if tk is not None:
                 kernel["telemetry_modules"] = {
                     **spd_data.get("spd_modules", {}),
                     **data.get("msr_module_status", {}),
+                    **data.get("flash_vain_ro_module_status", {}),
                 }
                 return {
                     "platform": {
@@ -1845,12 +1868,13 @@ if tk is not None:
                     "memory": memory,
                     "kernel": kernel,
                     "msr": data.get("msr", {}),
+                    "flash_vain_ro_driver": data.get("flash_vain_ro_driver", {}),
                     "advanced": data.get("advanced", {}),
                 }
 
             self._automatic_privileged_probe_active = automatic
             status = (
-                "Automatically probing SPD, MSR and full hardware inventory…"
+                "Automatically probing SPD, MSR, read-only kernel driver and full hardware inventory…"
                 if automatic else "Waiting for administrator approval…"
             )
             self._start_worker(status, work)
