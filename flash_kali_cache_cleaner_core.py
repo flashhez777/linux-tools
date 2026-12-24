@@ -1015,7 +1015,6 @@ def clean_application_caches(
         return {"id": "app-caches", "status": "empty", "removed": 0, "errors": [],
                 "message": "No discovered application cache directories were found."}
 
-    active_browsers = find_running_browsers() if running_browsers is None else running_browsers
     opened_paths = _open_user_fd_paths()
     if opened_paths is None:
         return {"id": "app-caches", "status": "skipped", "removed": 0, "errors": [],
@@ -1026,7 +1025,7 @@ def clean_application_caches(
     skipped = []
     for cache_path in cache_directories:
         relative_parts = {part.casefold() for part in cache_path.relative_to(root).parts}
-        if active_browsers and relative_parts.intersection(BROWSER_CACHE_MARKERS):
+        if relative_parts.intersection(BROWSER_CACHE_MARKERS):
             skipped.append(cache_path.relative_to(root).as_posix())
             continue
         if _has_open_descriptor(cache_path, opened_paths, descendants=True):
@@ -1106,6 +1105,37 @@ def clean_target(
                 "errors": [],
                 "message": "Close browser applications before clearing their temporary caches.",
             }
+        opened_paths = _open_user_fd_paths()
+        if opened_paths is None:
+            return {"id": target_id, "status": "skipped", "removed": 0, "errors": [],
+                    "message": "Browser caches were preserved because open-file activity could not be verified."}
+        browser_paths = set()
+        for relative in definition["paths"]:
+            candidate = _safe_cache_directory(root, relative)
+            if candidate is not None and candidate.is_dir():
+                browser_paths.add(candidate)
+        for candidate in _discover_named_cache_directories(root):
+            relative_parts = {part.casefold() for part in candidate.relative_to(root).parts}
+            if relative_parts.intersection(BROWSER_CACHE_MARKERS):
+                browser_paths.add(candidate)
+        removed = 0
+        skipped = []
+        errors = []
+        for browser_path in sorted(browser_paths, key=lambda item: len(item.parts)):
+            if not browser_path.is_dir():
+                continue
+            if _has_open_descriptor(browser_path, opened_paths, descendants=True):
+                skipped.append(browser_path.relative_to(root).as_posix())
+                continue
+            count, path_errors = _empty_directory(browser_path)
+            removed += count
+            errors.extend(f"{browser_path.relative_to(root).as_posix()}/{item}" for item in path_errors)
+        status = "error" if errors else ("cleaned" if removed else ("skipped" if skipped else "empty"))
+        message = "Browser temporary cache contents removed." if removed else "No eligible browser cache contents were removed."
+        if skipped:
+            message += f" Preserved {len(skipped)} browser cache tree(s) with open file handles."
+        return {"id": target_id, "status": status, "removed": removed,
+                "errors": errors, "skipped": skipped, "message": message}
 
     removed = 0
     errors = []
