@@ -169,27 +169,35 @@ Valid values for 'GPUPowerMizerMode' are: 0 and 1.
         runner = FakeRunner([(0, before, "")])
         with self.assertRaises(ValueError):
             gpu.apply_nvidia_powermizer(0, 2, runner=runner)
-        after = before
-        runner = FakeRunner([(0, before, ""), (0, "", ""), (0, after, "")])
+        runner = FakeRunner([(0, before, ""), (0, "", ""), (0, before, ""), (0, "", ""), (0, before, "")])
         with self.assertRaises(OSError):
             gpu.apply_nvidia_powermizer(0, 1, runner=runner)
 
     def test_nvidia_power_limit_is_bounded_and_read_back_verified(self):
-        runner = FakeRunner([(0, "", ""), (0, "175\n", "")])
-        result = gpu.apply_nvidia_power_limit(
-            0, 175, 100, 200, runner=runner,
-        )
-        self.assertEqual(result, {"previous": 0.0, "current": 175.0})
-        self.assertEqual(runner.calls[0][1:], ["-i", "0", "-pl", "175"])
-        self.assertIn("--query-gpu=power.limit", runner.calls[1])
+        runner = FakeRunner([
+            (0, "150, 100, 200\\n", ""),
+            (0, "", ""),
+            (0, "175, 100, 200\\n", ""),
+        ])
+        result = gpu.apply_nvidia_power_limit(0, 175, runner=runner)
+        self.assertEqual(result, {"previous": 150.0, "current": 175.0})
+        self.assertEqual(runner.calls[0][1:3], ["-i", "0"])
+        self.assertEqual(runner.calls[1][1:], ["-i", "0", "-pl", "175"])
+        self.assertIn("--query-gpu=power.limit,power.min_limit,power.max_limit", runner.calls[2])
 
     def test_nvidia_power_limit_rejects_out_of_range_values_and_unverified_result(self):
-        runner = FakeRunner([])
+        runner = FakeRunner([(0, "150, 100, 200\\n", "")])
         with self.assertRaises(ValueError):
-            gpu.apply_nvidia_power_limit(0, 250, 100, 200, runner=runner)
-        runner = FakeRunner([(0, "", ""), (0, "160\n", "")])
+            gpu.apply_nvidia_power_limit(0, 250, runner=runner)
+        runner = FakeRunner([
+            (0, "150, 100, 200\\n", ""),
+            (0, "", ""),
+            (0, "160, 100, 200\\n", ""),
+            (0, "", ""),
+            (0, "150, 100, 200\\n", ""),
+        ])
         with self.assertRaises(OSError):
-            gpu.apply_nvidia_power_limit(0, 175, 100, 200, runner=runner)
+            gpu.apply_nvidia_power_limit(0, 175, runner=runner)
 
     def test_nvidia_telemetry_maps_short_and_long_pci_domain_prefixes(self):
         with tempfile.TemporaryDirectory() as tmp:
