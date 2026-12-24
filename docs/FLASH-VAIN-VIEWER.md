@@ -84,15 +84,15 @@ This build reports live controller fields only when an existing kernel interface
 
 ## Kernel module loading
 
-On supported x86 systems, the installer configures the standard in-tree Linux `msr` module in `/etc/modules-load.d/flash-vain-viewer.conf` and attempts to load it immediately. This enables the existing Linux MSR character-device interface for the current and subsequent boots when the running kernel provides the module. The Viewer still reads only its small, vendor-gated telemetry allow-list through the privileged helper.
+The installer checks which standard telemetry modules are available for the running kernel and writes only those names to `/etc/modules-load.d/flash-vain-viewer.conf`. On x86 this includes `msr` where present. For SPD it checks `ee1004` (DDR4), `spd5118` (DDR5 SPD hubs), and the generic `at24`/`eeprom` EEPROM drivers. It attempts to load those available modules immediately. If a module is not built or packaged for the installed kernel, it is omitted and its status is reported.
 
-Hardware-specific PCI, I2C/SMBus, EDAC and hwmon drivers remain under normal Linux device matching and driver binding. The installer does not force-load every driver or run broad hardware probing. Unsupported devices remain unavailable rather than being accessed through guessed register offsets.
+Hardware-specific PCI, I2C/SMBus, EDAC and hwmon drivers otherwise remain under normal Linux device matching and driver binding. The installer does not force-load arbitrary device drivers, run broad bus scans, or enable the raw `i2c-dev` interface. Unsupported devices remain unavailable rather than being accessed through guessed register offsets.
 
 This project does not embed an unrestricted generic Ring-0 interface or copy the complete source of Windows-only PawnIO, WinRing0, InpOutx64 or WinIO drivers. Their interfaces target Windows, their licensing terms differ, and a blind port would bypass Linux's device-driver ownership and safety checks. Linux-native drivers and documented kernel interfaces are used instead. The implementation is based on publicly documented VAIN Viewer functionality rather than decompilation or copied executable code. The VAIN Viewer page describes per-DIMM primary, secondary and tertiary timings, PMIC/voltage/termination readings, and currently lists AMD Zen 4/5 and Intel LGA 1700/1851 as compatible. This Linux implementation does not claim that every one of those live memory-controller fields can be read on every board.
 
 ## Administrator / kernel access
 
-The main GUI runs as the desktop user. The standard MSR module is configured for boot-time loading on supported x86 systems; the GUI requests polkit authentication only for the selected privileged probes:
+The main GUI runs as the desktop user. Standard MSR and SPD EEPROM modules are configured for boot-time loading when available. After the initial unprivileged scan, the GUI requests PolicyKit authentication once for the combined privileged hardware inventory:
 
 - **Automatic startup scan:** after the unprivileged inventory, requests PolicyKit approval once and reads SMBIOS, a sanitized lshw hardware tree, supported SPD EEPROMs and the vendor-gated MSR list.
 - **Deep Probe (Root):** manually repeats the same full inventory.
