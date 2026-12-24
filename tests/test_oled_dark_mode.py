@@ -119,7 +119,7 @@ class OledDarkModeTests(unittest.TestCase):
 
     def test_windows10_dark_shell_and_explorer_overhaul_is_native(self):
         for value in (
-            "WINDOWS11_CANARY_BUILD=\"22H2\"",
+            "WINDOWS10_RELEASE=\"22H2\"",
             "FLASH Windows 10 Dark",
             "write_windows10_dark_shell",
             "FLASH_WINDOWS10_DARK_GTK3_BEGIN",
