@@ -5919,7 +5919,18 @@ class ControlCenter(tk.Tk):
             and (edid.get("hdr_static_metadata") or edid.get("hdr_eotfs") or edid.get("hdr"))
         )
         vrr = bool(re.search(r"(?im)^\s*(vrr_capable|vrr_min|vrr_max)\s*:", properties))
-        icc = bool(shutil_which("colormgr") and display_backend is not None)
+        icc = False
+        if output_name and display_backend is not None and shutil_which("colormgr"):
+            colord_devices = run(["colormgr", "get-devices"], timeout=15)
+            colord_profiles = run(["colormgr", "get-profiles"], timeout=15)
+            if colord_devices.returncode == 0 and colord_profiles.returncode == 0:
+                try:
+                    parsed_devices = display_backend.parse_colormgr_devices(colord_devices.stdout)
+                    parsed_profiles = display_backend.parse_colormgr_profiles(colord_profiles.stdout)
+                    matched_device = display_backend.match_display_device(parsed_devices, output_name)
+                    icc = bool(matched_device and parsed_profiles)
+                except (OSError, ValueError, TypeError):
+                    icc = False
         backlight = bool(list(Path("/sys/class/backlight").glob("*/brightness"))) or self.ddc_display_number is not None
         nvidia_color: dict[str, bool] = {}
         if gpu_control_backend is not None and gpu_color_backend is not None:
