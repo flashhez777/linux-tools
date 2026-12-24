@@ -39,8 +39,13 @@ class OledPitchBlackPerformanceTests(unittest.TestCase):
         self.assertIn("theme_base_color", source)
         self.assertIn("write_mousepad_colorscheme", source)
         self.assertIn("download_angelcore_wallpaper", source)
-        self.assertNotIn("#00E5C0", source)
-        self.assertNotIn("#60A5FA", source)
+        gtk3_start = source.index("write_gtk3_css() {")
+        gtk4_start = source.index("write_gtk4_css() {", gtk3_start)
+        gtk3_css = source[gtk3_start:gtk4_start]
+        self.assertNotIn("#00E5C0", gtk3_css)
+        self.assertNotIn("#60A5FA", gtk3_css)
+        # Legacy neon tokens remain only in the migration detector so old
+        # FLASH installations can be safely restored before Angelcore applies.
 
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_performance_enable_and_restore_use_validated_existing_installer(self):
