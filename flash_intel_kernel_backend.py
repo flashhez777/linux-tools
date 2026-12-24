@@ -583,7 +583,7 @@ def apply_backlight(device: str, value: int,
 
 RESTORE_PROFILE_NAME = "hardware-settings.json"
 RESTORE_USERNAME_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
-PCI_ADDRESS_RE = re.compile(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-7]")
+PCI_ADDRESS_RE = re.compile(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]")
 BACKLIGHT_DEVICE_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 XE_GT_ID_RE = re.compile(r"tile[0-9]{1,2}/gt[0-9]{1,2}")
 MAX_RESTORE_PROFILE_BYTES = 65536
