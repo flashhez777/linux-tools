@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 INSTALL_ID = "FLASH_KALI_SYSTEM_TUNER_V1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 CPU_TUNER = SCRIPT_DIR / "flash-performance-tuner.py"
