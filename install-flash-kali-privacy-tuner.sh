@@ -4,7 +4,7 @@ set -Eeuo pipefail
 
 ENGINE_ID='FLASH_KALI_PRIVACY_TUNER_V1'
 RAW_BASE='https://raw.githubusercontent.com/flashhez777/linux-tools/feature/kali-privacy-tuner'
-ARCHIVE_SHA256='cec9ceee261156aaca40474ff7bf10f0dfdf5e70bb690b017ac92848d3b43db4'
+ARCHIVE_SHA256='cc7029efbb4e6f8a5df69b1792c29a7e72ce5b4bae59becfceacf0f520714a8a'
 APP_DIR='/usr/local/lib/flash-kali-privacy-tuner'
 ENGINE_PATH="$APP_DIR/flash_kali_privacy_tuner.py"
 COMMAND_PATH='/usr/local/sbin/flash-kali-privacy-tuner'
@@ -95,7 +95,7 @@ if [[ "$ACTION" == uninstall ]]; then
     if [[ -f "$ENGINE_PATH" ]] && grep -Fq "INSTALL_ID = \"$ENGINE_ID\"" "$ENGINE_PATH"; then rm -f -- "$ENGINE_PATH"; fi
     if [[ -f "$COMMAND_PATH" ]] && grep -Fq 'FLASH_KALI_PRIVACY_TUNER_LAUNCHER_V1' "$COMMAND_PATH"; then rm -f -- "$COMMAND_PATH"; fi
     rmdir "$APP_DIR" 2>/dev/null || true
-    log 'Uninstalled; non-FLASE files were preserved.'
+    log 'Uninstalled; non-FLASH files were preserved.'
     exit 0
 fi
 
@@ -103,7 +103,7 @@ ensure_dependencies
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-privacy.XXXXXX")"
 trap 'rm -rf -- "$TMP_DIR"' EXIT
 BUNDLE="$TMP_DIR/flash-kali-privacy-tuner.tar.xz"
-log 'Downloading the signed-official-repository source bundle over HTTPS.'
+log 'Downloading the SHA-256-pinned repository source bundle over HTTPS.'
 curl --fail --silent --show-error --location --retry 4 --retry-all-errors \
     --connect-timeout 10 --max-time 180 --proto '=https' --tlsv1.2 \
     "$RAW_BASE/assets/flash-kali-privacy-tuner.tar.xz" -o "$BUNDLE"
