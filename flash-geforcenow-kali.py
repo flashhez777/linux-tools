@@ -25,6 +25,9 @@ from typing import Any
 APP_ID = "com.nvidia.geforcenow"
 FLATPAK_REMOTE = "GeForceNOW"
 FLATPAK_REMOTE_URL = "https://international.download.nvidia.com/GFNLinux/flatpak/geforcenow.flatpakrepo"
+FLATHUB_REMOTE = "flathub"
+FLATHUB_REMOTE_URL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+FREEDESKTOP_RUNTIME = "org.freedesktop.Platform//24.08"
 WEB_CLIENT_URL = "https://play.geforcenow.com/mall/"
 EU_MEMBERSHIPS_URL = "https://www.nvidia.com/en-eu/geforce-now/premium-memberships/"
 US_MEMBERSHIPS_URL = "https://www.nvidia.com/en-us/geforce-now/premium-memberships/"
@@ -295,6 +298,9 @@ def install_official_client() -> str:
     if not shutil.which("flatpak"):
         raise RuntimeError("Flatpak is missing. Run the FLASH installer to install Flatpak dependencies first.")
     commands = [
+        # Keep the application and its runtime in the same per-user Flatpak installation.
+        ["flatpak", "remote-add", "--user", "--if-not-exists", FLATHUB_REMOTE, FLATHUB_REMOTE_URL],
+        ["flatpak", "install", "--user", "--noninteractive", "--assumeyes", FLATHUB_REMOTE, FREEDESKTOP_RUNTIME],
         ["flatpak", "remote-add", "--user", "--if-not-exists", FLATPAK_REMOTE, FLATPAK_REMOTE_URL],
         ["flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update", FLATPAK_REMOTE, APP_ID],
     ]
@@ -303,7 +309,7 @@ def install_official_client() -> str:
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
             raise RuntimeError(f"Command failed ({' '.join(command)}): {detail or 'unknown Flatpak error'}")
-    return "Installed/updated NVIDIA's unmodified official GeForce NOW Flatpak for this user."
+    return "Installed/updated the 24.08 Freedesktop runtime from Flathub and NVIDIA's official GeForce NOW Flatpak for this user."
 
 
 def launch_native() -> str:
