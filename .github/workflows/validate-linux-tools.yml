@@ -61,6 +61,7 @@ jobs:
           bash -n flash-elliot-desktop-widgets.sh
           bash -n flash-kali-animated-wallpaper.sh third_party/lowpaper/lowpaper
           bash -n flash-oled-dark-mode-android.sh
+          bash -n flash-magisk-termux-setup.sh
           bash -n flash-oled-dark-mode-termux.sh
           bash -n install-nodejs-termux.sh
           python3 -m py_compile assets/generate_elliot_android_wallpaper.py
@@ -192,6 +193,8 @@ jobs:
           python3 -m unittest discover -s tests -p test_flash_geforcenow_kali.py -v
           python3 -m unittest discover -s tests -p test_flash_geforcenow_kali_install.py -v
 
+      - name: Run FLASH Magisk Termux bootstrap regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_magisk_termux_setup.py -v
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
 
