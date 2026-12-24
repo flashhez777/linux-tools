@@ -28,6 +28,11 @@ VERSION = "1.2.0"
 INSTALL_ID = "FLASH_KALI_SYSTEM_TUNER_V1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 CPU_TUNER = SCRIPT_DIR / "flash-performance-tuner.py"
+UNIFIED_PERFORMANCE_TUNER = Path("/usr/local/bin/flash-performance-tuner")
+HARDWARE_SCHEDULER = Path("/usr/local/bin/flash-hardware-scheduler")
+CPU_ENGINE = Path("/usr/local/bin/flash-cpu-engine")
+PROCESS_DIRECTOR = Path("/usr/local/bin/flash-process-director")
+LINUX_RUNTIME = Path("/usr/local/bin/flash-linux-runtime.py")
 CONFIG_ROOT = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
 STATE_ROOT = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 FLASH_CONFIG_DIR = CONFIG_ROOT / "flash-kali-system-tuner"
@@ -49,6 +54,19 @@ def run(command: Sequence[str], timeout: float = 5.0) -> subprocess.CompletedPro
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
+
+
+def run_integrated_tool(executable: Path, arguments: Sequence[str], label: str) -> int:
+    """Delegate to a separately installed FLASH component without shell parsing."""
+    if not executable.is_file() or not os.access(executable, os.X_OK):
+        print(f"{label} is unavailable. Run the combined FLASH performance-tuner installer.", file=sys.stderr)
+        return 127
+    try:
+        completed = subprocess.run([str(executable), *list(arguments)], check=False)
+        return int(completed.returncode)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"{label} could not start: {exc}", file=sys.stderr)
+        return 126
 
 
 def read_text(path: Path, default: str = "") -> str:
@@ -1431,6 +1449,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     apply_parser.add_argument("--start-picom", action="store_true", help="Start Picom only if DWM is active and no other compositor is running")
     apply_parser.add_argument("--enable-trim", action="store_true", help="Opt in to systemd weekly SSD trim, saving prior timer state")
     apply_parser.add_argument("--hardware-profile", choices=("gaming", "low-latency"), default=None, help="Opt in to reversible PCIe/USB/SATA/Ethernet latency tuning (uses sudo)")
+    autotune_parser = sub.add_parser("autotune", help="Run the unified gaming-oriented Kali tuning pass; automatic services continue at boot")
+    autotune_parser.add_argument("--skip-cpu", action="store_true", help="Do not ask the adaptive CPU service to apply its current policy")
+    autotune_parser.add_argument("--backend", choices=("auto", "glx", "xrender"), default="auto")
+    autotune_parser.add_argument("--start-picom", action="store_true", help="Start Picom only when DWM is active and no other compositor owns the session")
+    autotune_parser.add_argument("--enable-trim", action="store_true", help="Opt in to the weekly SSD trim timer")
+    autotune_parser.add_argument("--hardware-profile", choices=("gaming", "low-latency"), default="gaming", help="Apply reversible native PCIe/USB/SATA/Ethernet settings through supported drivers")
+    scheduler_parser = sub.add_parser("scheduler", help="Control the integrated CPU topology and hardware scheduler")
+    scheduler_parser.add_argument("scheduler_args", nargs=argparse.REMAINDER)
+    cpu_engine_parser = sub.add_parser("cpu-engine", help="Control the Intel/AMD CPU capability, boost and CPPC engine")
+    cpu_engine_parser.add_argument("cpu_engine_args", nargs=argparse.REMAINDER)
+    mmcss_parser = sub.add_parser("mmcss", help="Control the per-user MMCSS-inspired multimedia/game scheduler")
+    mmcss_parser.add_argument("mmcss_args", nargs=argparse.REMAINDER)
+    runtime_parser = sub.add_parser("runtime", help="Inspect Linux session runtime and systemd service-host grouping")
+    runtime_parser.add_argument("runtime_args", nargs=argparse.REMAINDER)
     restore_parser = sub.add_parser("restore", help="Restore FLASH-owned DWM/Picom and optional trim changes")
     restore_parser.add_argument("--cpu", action="store_true", help="Also ask the existing CPU tuner to restore its saved policy")
     restore_parser.add_argument("--hardware", action="store_true", help="Also restore FLASH-owned USB/PCIe/SATA/Ethernet power values (uses sudo)")
@@ -1458,6 +1490,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     command = args.command or "status"
     if command == "daemon":
         return run_dwm_daemon(args.interval)
+    if command == "scheduler":
+        return run_integrated_tool(HARDWARE_SCHEDULER, args.scheduler_args, "FLASH hardware scheduler")
+    if command == "cpu-engine":
+        return run_integrated_tool(CPU_ENGINE, args.cpu_engine_args, "FLASH CPU Engine")
+    if command == "mmcss":
+        return run_integrated_tool(PROCESS_DIRECTOR, args.mmcss_args, "FLASH MMCSS process director")
+    if command == "runtime":
+        return run_integrated_tool(LINUX_RUNTIME, args.runtime_args, "FLASH Linux session/service runtime")
     if command == "_hardware-apply":
         if os.geteuid() != 0:
             print("Internal hardware helper requires root.", file=sys.stderr)
@@ -1502,7 +1542,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "status":
         print_status()
         return 0
-    if command == "apply":
+    if command in {"apply", "autotune"}:
         return apply(args)
     if command == "restore":
         return restore(args)
