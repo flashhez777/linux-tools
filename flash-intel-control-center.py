@@ -4373,7 +4373,7 @@ class ControlCenter(tk.Tk):
             lines.append("  DRM debugfs entries are unavailable or debugfs is not mounted.")
         lines.append("")
         lines.append("[Safety]")
-        lines.append("  Read-only inspection; no parameter, configfs, debugfs, MMIO or register writes.")
+        lines.append("  Read-only inspection; no parameter, configfs or debugfs writes, and no raw MMIO or register writes.")
         lines.append("  Module parameter permissions come from the running kernel; modinfo descriptions come from the installed module.")
         lines.append("  Xe context-restore DWords in ctx_restore_mid_bb and ctx_restore_post_bb can execute raw GPU commands/register writes and are intentionally not editable here.")
 
