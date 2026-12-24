@@ -117,6 +117,7 @@ class AdaptiveControllerIOTests(unittest.TestCase):
         self.sys = self.root / "sys"
         self.state = self.root / "state" / "adaptive-state.json"
         self.fstab = self.root / "etc" / "fstab"
+        self.fstab.parent.mkdir(parents=True, exist_ok=True)
         self.proc.mkdir()
         (self.proc / "sys" / "vm").mkdir(parents=True)
         (self.proc / "sys" / "kernel" / "random").mkdir(parents=True)
