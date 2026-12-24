@@ -743,6 +743,9 @@ For systems with temperature or VRAM telemetry unavailable, those fields are rep
 **VAIN-style Linux process and device controls:**
 
 ```bash
+# Detailed read-only CPU, SMBIOS BIOS, processor and DIMM inventory
+sudo flash-performance-tuner hardware
+
 # Machine topology, P/E/LP-E lists, SMT, turbo, memory and device telemetry
 sudo flash-performance-tuner status
 
@@ -766,6 +769,38 @@ flash-performance-tuner run --profile background -- file-indexer
 
 The profile launcher does not use real-time FIFO/RR priorities and does not change global CPU scheduler policy. It does not inject itself into existing applications. Linux's own scheduler and Intel HFI/Thread Director continue to manage dynamic per-thread placement.
 
+**Saved per-process/thread Governor rules:**
+
+The per-user <code>flash-process-director.service</code> starts with an empty rules array. It applies only explicit exact-name rules to threads belonging to the logged-in user. Rules are applied to new matching threads as they appear; when a rule is changed or the service stops, FLASH restores its saved affinity/nice values only if they still match FLASH's previous writes. If a user or another program has changed the values, FLASH yields.
+
+```bash
+# Inspect and create the initially-empty rules file
+flash-process-director init
+flash-process-director status
+
+# Edit ~/.config/flash-performance-tuner/process-rules.json:
+{
+  "version": 1,
+  "rules": [
+    { "match": "firefox", "profile": "responsive" },
+    { "match": "steam", "profile": "performance" },
+    { "match": "blender", "profile": "throughput" },
+    { "match": "updatedb", "profile": "background" }
+  ]
+}
+
+# Apply once or inspect the persistent service
+flash-process-director apply
+systemctl --user status flash-process-director.service
+journalctl --user -u flash-process-director.service -f
+```
+
+The responsive profile selects primary P-core siblings where kernel topology exposes them; performance allows all P-core logical siblings; throughput uses all permitted logical CPUs including SMT; background and efficiency choose E/LP-E groups where the kernel reports them. The background profile uses a lower normal-scheduler priority (nice +5), never real-time FIFO/RR. It never writes global scheduler policy and starts with no app rules until you add them.
+
+**FLASH VAIN hardware viewer:**
+
+<code>flash-performance-tuner hardware</code> uses the bundled portable parser to show CPU family/model/microcode, live kernel CPU topology, SMBIOS BIOS/processor information, DIMM size/type/rate and memory capacity. Firmware serial numbers, UUIDs and asset tags are redacted; the raw DMI dump is not returned. Nova Lake-S/L recognition uses the public Linux CPU model identifiers; actual P/E/LP-E counts, SMT state and process placement are taken from the running kernel's sysfs topology, never assumed from a marketing SKU.
+
 **Adaptive PipeWire audio latency:**
 
 The separate <code>flash-audio-latency-tuner.service</code> runs as the logged-in user. It begins at a moderate graph quantum, increases it when the aggregate PipeWire <code>pw-top</code> ERR counter rises, and reduces it only after six stable samples. The supported range is 128–1024 frames, constrained by PipeWire's own min/max settings. It yields if an application forces the quantum or another component changes it. It does not change ALSA mixer levels, write WirePlumber/PipeWire files, or switch an active PulseAudio session.
@@ -779,7 +814,7 @@ flash-audio-latency-tuner restore
 
 The graph-quantum estimate is not the same as end-to-end device round-trip latency; driver buffers, USB/Bluetooth transport, DAC/ADC and application buffering also contribute.
 
-**VAIN playbook mapping and limits:** This is a Linux-native implementation of the playbook's OS-level ideas (workload profiles, process/thread inspection, device IRQ planning, hardware telemetry and recovery), not a copy of VAIN's Windows internals or a claim of feature parity. Windows-only registry controls such as HAGS/MPO and Windows shell replacement have no direct Linux equivalent. The Linux tools intentionally do not disable security updates, firewall protections or kernel mitigations. Firmware setup pages, BIOS unlocks, voltage changes, RAM timings and undocumented MSRs are not altered.
+**VAIN playbook mapping and limits:** This is a Linux-native implementation of the playbook's OS-level ideas (workload profiles, saved per-process/thread rules, device IRQ planning, hardware telemetry, a CLI hardware viewer and recovery), not a copy of VAIN's Windows internals or a claim of feature parity. Windows-only registry controls such as HAGS/MPO and Windows shell replacement have no direct Linux equivalent. The Linux tools intentionally do not disable security updates, firewall protections or kernel mitigations. Firmware setup pages, BIOS unlocks, voltage changes, RAM timings and undocumented MSRs are not altered.
 
 ---
 
