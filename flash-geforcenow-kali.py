@@ -35,7 +35,50 @@ SYSTEM_REQUIREMENTS_URL = "https://www.nvidia.com/en-eu/geforce-now/system-reqs/
 NETWORK_TEST_URL = "https://nvidia.custhelp.com/app/answers/detail/a_id/5224"
 SERVER_LOCATION_URL = "https://nvidia.custhelp.com/app/answers/detail/a_id/5283"
 QOS_SCHEDULER_DOCS_URL = "https://github.com/flashhez777/linux-tools/blob/main/docs/FLASH-QOS-SCHEDULER.md"
+CONTROLLER_BRIDGE_INSTALLER_NAME = "install-flash-geforce-now-controller-bridge.sh"
+CONTROLLER_BRIDGE_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-controller-bridge.sh"
 CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
+
+# Current NVIDIA-published Ultimate bandwidth recommendations. These are preflight
+# targets only: the account, selected service client, game, region and host hardware
+# still decide which streaming modes are actually available.
+ULTIMATE_STREAMING_PROFILES: dict[str, dict[str, Any]] = {
+    "competitive-360": {
+        "label": "1080p / 360 FPS Competitive",
+        "resolution": "1920x1080",
+        "fps": 360,
+        "minimum_mbps": 48,
+        "notes": "Ultimate, an RTX 5080-ready game, a compatible Windows/macOS native client and NVIDIA Competitive/Reflex support are required.",
+    },
+    "competitive-240": {
+        "label": "1440p / 240 FPS Competitive",
+        "resolution": "2560x1440",
+        "fps": 240,
+        "minimum_mbps": 55,
+        "notes": "NVIDIA publishes this target for supported high-refresh macOS displays; availability is device/client specific.",
+    },
+    "4k120": {
+        "label": "4K / 120 FPS",
+        "resolution": "3840x2160",
+        "fps": 120,
+        "minimum_mbps": 45,
+        "notes": "Requires an eligible Ultimate session, game and supported client/display path.",
+    },
+    "5k120": {
+        "label": "5K / 120 FPS",
+        "resolution": "5120x2180",
+        "fps": 120,
+        "minimum_mbps": 65,
+        "notes": "Requires an eligible Ultimate session, game and supported client/display path.",
+    },
+    "cinematic": {
+        "label": "Cinematic Quality Streaming",
+        "resolution": "Client-selected",
+        "fps": None,
+        "minimum_mbps": 100,
+        "notes": "100 Mbps is NVIDIA's recommended connection rate for the best Cinematic Quality Streaming experience.",
+    },
+}
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-geforce-now-kali"
 DATA_DIR = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))) / "flash-geforce-now-kali"
 BROWSER_PROFILE_DIR = DATA_DIR / "chromium-profile"
@@ -76,6 +119,82 @@ def parse_ping_summary(output: str) -> dict[str, float | None]:
     }
 
 
+def parse_wifi_link(output: str) -> dict[str, int | float | None]:
+    """Extract useful Wi-Fi link properties from iw output."""
+    frequency = re.search(r"\bfreq:\s*(\d+)", output, re.IGNORECASE)
+    signal = re.search(r"\bsignal:\s*(-?\d+(?:\.\d+)?)\s*dBm", output, re.IGNORECASE)
+    bitrate = re.search(r"\btx bitrate:\s*([0-9.]+)\s*MBit/s", output, re.IGNORECASE)
+    return {
+        "frequency_mhz": int(frequency.group(1)) if frequency else None,
+        "signal_dbm": float(signal.group(1)) if signal else None,
+        "tx_bitrate_mbps": float(bitrate.group(1)) if bitrate else None,
+    }
+
+
+def parse_qdisc(output: str) -> str:
+    """Identify the root queue discipline without making a network change."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    candidates = [line for line in lines if re.search(r"\broot\b", line)]
+    selected = candidates[0] if candidates else (lines[0] if lines else "")
+    match = re.match(r"qdisc\s+([^\s]+)", selected)
+    return match.group(1) if match else "unknown"
+
+
+def assess_ultimate_profile(profile_name: str, measured_mbps: float | None = None) -> dict[str, Any]:
+    """Compare measured throughput with an NVIDIA-published Ultimate target."""
+    if profile_name not in ULTIMATE_STREAMING_PROFILES:
+        raise ValueError(f"Unknown Ultimate profile: {profile_name}")
+    profile = ULTIMATE_STREAMING_PROFILES[profile_name]
+    minimum = float(profile["minimum_mbps"])
+    headroom = round(minimum * 1.25, 2)
+    if measured_mbps is None:
+        status = "not_measured"
+    elif measured_mbps < minimum:
+        status = "below_minimum"
+    elif measured_mbps < headroom:
+        status = "meets_minimum"
+    else:
+        status = "headroom"
+    return {
+        "profile": profile_name,
+        "label": profile["label"],
+        "resolution": profile["resolution"],
+        "fps": profile["fps"],
+        "minimum_mbps": minimum,
+        "recommended_headroom_mbps": headroom,
+        "measured_mbps": measured_mbps,
+        "bandwidth_status": status,
+        "notes": profile["notes"],
+        "entitlement_note": "FLASH can assess and optimise the local PC/network path; it does not change NVIDIA account entitlements or apply server-side stream settings.",
+    }
+
+
+def format_ultimate_profile(profile_name: str, measured_mbps: float | None = None) -> str:
+    result = assess_ultimate_profile(profile_name, measured_mbps)
+    lines = [
+        f"FLASH // ULTIMATE PROFILE: {result['label']}",
+        f"Resolution/FPS target: {result['resolution']} / {result['fps'] or 'client-selected'} FPS",
+        f"NVIDIA recommended minimum: {result['minimum_mbps']:.0f} Mbps",
+        f"FLASH headroom target (+25%): {result['recommended_headroom_mbps']:.2f} Mbps",
+        f"Measured throughput: {result['measured_mbps'] if result['measured_mbps'] is not None else 'not measured'}",
+        f"Bandwidth assessment: {result['bandwidth_status'].replace('_', ' ')}",
+        f"Eligibility: {result['notes']}",
+        result['entitlement_note'],
+        "Throughput checks use Cloudflare as a reference endpoint, not the selected NVIDIA streaming data center.",
+    ]
+    return "\n".join(lines)
+
+
+def controller_bridge_install_command(uninstall: bool = False) -> str:
+    suffix = " --uninstall" if uninstall else ""
+    return (
+        "curl -fsSL --retry 3 "
+        + CONTROLLER_BRIDGE_INSTALLER_URL
+        + " | bash -s --"
+        + suffix
+    )
+
+
 def parse_linux_gamepads(contents: str) -> list[dict[str, str]]:
     """Extract controller-like entries from /proc/bus/input/devices."""
     known = re.compile(r"gamepad|joystick|controller|xbox|dual.?sense|dual.?shock|playstation|nintendo|switch|8bitdo|steam deck|steam controller", re.I)
@@ -106,7 +225,9 @@ def bandwidth_recommendation(mbps: float | None) -> str:
         return f"{mbps:.1f} Mbps: meets the QHD/120 FPS baseline; below the 45 Mbps 4K/120 FPS baseline."
     if mbps < 65:
         return f"{mbps:.1f} Mbps: meets the 4K/120 FPS baseline; below the 65 Mbps 5K/120 FPS baseline."
-    return f"{mbps:.1f} Mbps: meets the published 5K/120 FPS bandwidth baseline."
+    if mbps < 100:
+        return f"{mbps:.1f} Mbps: meets the published 5K/120 FPS bandwidth baseline; below NVIDIA's 100 Mbps Cinematic Quality target."
+    return f"{mbps:.1f} Mbps: meets NVIDIA's 100 Mbps Cinematic Quality bandwidth recommendation."
 
 
 def detect_os() -> dict[str, str]:
@@ -227,8 +348,23 @@ def network_diagnostics(include_speed: bool = False) -> dict[str, Any]:
         report["wifi_power_save"] = current_wifi_power_save(interface) or "unknown"
         iw_link = run_command(["iw", "dev", interface, "link"]) if shutil.which("iw") else None
         if iw_link and iw_link.returncode == 0:
-            freq = re.search(r"freq:\s*(\d+)", iw_link.stdout)
-            report["wifi_frequency_mhz"] = int(freq.group(1)) if freq else None
+            report.update(parse_wifi_link(iw_link.stdout))
+    if interface and re.fullmatch(r"[A-Za-z0-9_.:-]{1,32}", str(interface)):
+        speed_file = Path("/sys/class/net") / str(interface) / "speed"
+        try:
+            speed = int(speed_file.read_text(encoding="ascii").strip())
+            report["link_speed_mbps"] = speed if speed > 0 else None
+        except (OSError, ValueError):
+            report["link_speed_mbps"] = None
+        if shutil.which("tc"):
+            qdisc = run_command(["tc", "qdisc", "show", "dev", str(interface)])
+            report["active_qdisc"] = parse_qdisc(qdisc.stdout) if qdisc.returncode == 0 else "unavailable"
+        else:
+            report["active_qdisc"] = "tc not installed"
+    try:
+        report["tcp_congestion_control"] = Path("/proc/sys/net/ipv4/tcp_congestion_control").read_text(encoding="ascii").strip()
+    except OSError:
+        report["tcp_congestion_control"] = "unavailable"
     if shutil.which("ping"):
         ping = run_command(["ping", "-n", "-c", "8", "-W", "2", "1.1.1.1"], timeout=22)
         report["local_reference_ping"] = parse_ping_summary(ping.stdout + "\n" + ping.stderr)
@@ -431,7 +567,7 @@ def open_gamepad_tester() -> tuple[ThreadingHTTPServer, str]:
 
 def format_network_report(report: dict[str, Any]) -> str:
     lines = ["FLASH // NETWORK DIAGNOSTICS", "=" * 32]
-    for key in ("timestamp", "os", "connection_type", "interface", "source_ip", "gateway", "wifi_power_save", "wifi_frequency_mhz"):
+    for key in ("timestamp", "os", "connection_type", "interface", "source_ip", "gateway", "wifi_power_save", "frequency_mhz", "signal_dbm", "tx_bitrate_mbps", "link_speed_mbps", "active_qdisc", "tcp_congestion_control"):
         if report.get(key) is not None:
             lines.append(f"{key.replace('_', ' ').title()}: {report[key]}")
     ping = report.get("local_reference_ping", {})
@@ -499,6 +635,8 @@ class FlashApp:
             ("Network diagnostics", lambda: self._background(lambda: format_network_report(network_diagnostics()), "Network test")),
             ("8 MB bandwidth test", lambda: self._background(lambda: format_network_report(network_diagnostics(include_speed=True)), "Bandwidth test")),
             ("Gamepad tester", self._launch_gamepad_test),
+            ("Ultimate streaming profiles", self._show_ultimate_profiles),
+            ("Controller bridge setup", self._show_controller_bridge_instructions),
             ("Wi-Fi low-latency mode", lambda: self._background(apply_wifi_low_latency, "Wi-Fi tuning")),
             ("Restore Wi-Fi setting", lambda: self._background(restore_wifi_power_save, "Wi-Fi restore")),
             ("Ultimate / memberships", lambda: open_flash_page(EU_MEMBERSHIPS_URL)),
@@ -559,6 +697,17 @@ class FlashApp:
         except Exception as exc:
             self._write(f"[ERROR] {exc}")
 
+    def _show_ultimate_profiles(self) -> None:
+        self._write("[INFO] Ultimate targets are preflight recommendations; FLASH does not alter account entitlements or NVIDIA-side stream settings.")
+        for profile_name in ULTIMATE_STREAMING_PROFILES:
+            self._write(format_ultimate_profile(profile_name))
+
+    def _show_controller_bridge_instructions(self) -> None:
+        self._write("Controller bridge is optional. Run this command from a terminal to install the root-scoped evdev/uinput service:")
+        self._write(controller_bridge_install_command())
+        self._write("The service exclusively grabs joystick-class devices and forwards them as virtual Xbox-compatible controllers. Remove it with:")
+        self._write(controller_bridge_install_command(uninstall=True))
+
     def _launch_gamepad_test(self) -> None:
         try:
             self.gamepad_server, url = open_gamepad_tester()
@@ -585,6 +734,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--network-test", action="store_true", help="run network diagnostics")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
     parser.add_argument("--gamepad-test", action="store_true", help="open the browser Gamepad API tester")
+    parser.add_argument("--install-controller-bridge", action="store_true", help="install the optional evdev/uinput bridge (run from a terminal)")
+    parser.add_argument("--remove-controller-bridge", action="store_true", help="disable and remove the optional evdev/uinput bridge")
+    parser.add_argument("--ultimate-profile", choices=tuple(ULTIMATE_STREAMING_PROFILES), help="print a bandwidth/eligibility preflight for an Ultimate streaming target")
     parser.add_argument("--wifi-low-latency", action="store_true", help="temporarily disable active Wi-Fi power save (reversible)")
     parser.add_argument("--restore-wifi", action="store_true", help="restore the saved Wi-Fi power-save state")
     parser.add_argument("--gui", action="store_true", help="open the graphical launcher (default when no action is selected)")
@@ -604,7 +756,28 @@ def main(argv: list[str] | None = None) -> int:
             print(launch_native())
         if args.web or args.browser:
             print(launch_flash_browser(WEB_CLIENT_URL))
-        if args.network_test or args.speed_test:
+        if args.install_controller_bridge or args.remove_controller_bridge:
+            installer = Path(__file__).resolve().with_name(CONTROLLER_BRIDGE_INSTALLER_NAME)
+            if not installer.is_file():
+                raise RuntimeError(
+                    f"Controller bridge installer is missing: {installer}. "
+                    f"Run: {controller_bridge_install_command()}"
+                )
+            command = ["bash", str(installer)]
+            if args.remove_controller_bridge:
+                command.append("--uninstall")
+            completed = subprocess.run(command, check=False)
+            if completed.returncode != 0:
+                raise RuntimeError(f"Controller bridge installer exited with status {completed.returncode}.")
+            print("Controller bridge operation completed.")
+        if args.ultimate_profile:
+            measured = None
+            if args.speed_test:
+                report = network_diagnostics(include_speed=True)
+                print(format_network_report(report))
+                measured = report.get("cloudflare_download_mbps")
+            print(format_ultimate_profile(args.ultimate_profile, measured))
+        if args.network_test or (args.speed_test and not args.ultimate_profile):
             print(format_network_report(network_diagnostics(include_speed=args.speed_test)))
         if args.gamepad_test:
             server, url = open_gamepad_tester()
