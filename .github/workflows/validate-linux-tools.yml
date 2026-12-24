@@ -53,6 +53,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode.py -v
       - name: Run OLED performance profile regression tests
         run: python3 -m unittest discover -s tests -p test_oled_pitch_black_performance.py -v
+      - name: Run Elliot Workstation multi-desktop regression tests
+        run: python3 -m unittest discover -s tests -p test_elliot_workstation_multidesktop.py -v
       - name: Run Android OLED regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode_android.py -v
       - name: Run Termux Android OLED regression tests
