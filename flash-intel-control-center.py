@@ -1956,41 +1956,38 @@ class ControlCenter(tk.Tk):
         )
         try:
             old_rotation, old_transform = self.capture_output_transform(output_name)
-            scale = display_backend.validate_xrandr_scale(self.scale_var.get()) if display_backend else self.scale_var.get()
+            if display_backend is None:
+                raise RuntimeError("The FLASH XRandR display backend is missing. Re-run the installer.")
+            scale = display_backend.validate_xrandr_scale(self.scale_var.get())
             actual_mode = new_mode
             if new_rate and isinstance(mode_names, dict):
                 actual_mode = mode_names.get((new_mode, round(float(new_rate), 3)), new_mode)
-            preflight_args = display_backend.build_xrandr_mode_command(
-                output_name, actual_mode, rotation, scale,
-                rate=new_rate or None, dry_run=True,
-            ) if display_backend else [
-                "xrandr", "--dryrun", "--output", output_name, "--mode", actual_mode,
-                "--rotate", rotation, "--scale", scale,
-            ]
-            apply_args = display_backend.build_xrandr_mode_command(
-                output_name, actual_mode, rotation, scale, rate=new_rate or None,
-            ) if display_backend else [
-                "xrandr", "--output", output_name, "--mode", actual_mode,
-                "--rotate", rotation, "--scale", scale,
-            ]
-        except (RuntimeError, ValueError) as exc:
+            requested_rotation = rotation if rotation != old_rotation else None
+            transaction = self.run_display_mode_transaction(
+                output_name, actual_mode, new_rate, requested_rotation, scale,
+                old_mode=str(old_mode), old_rate=old_rate,
+                old_rotation=old_rotation, old_transform=old_transform,
+            )
+        except (RuntimeError, ValueError, TypeError, OSError) as exc:
             messagebox.showerror("Display preflight", str(exc))
             return
-        preflight = run(preflight_args, timeout=15)
-        if preflight.returncode != 0:
-            messagebox.showerror(
-                "Display mode rejected before apply",
-                (preflight.stderr or preflight.stdout).strip()
-                or "XRandR could not configure a compatible CRTC. No display change was made.",
+        if transaction.get("status") != "applied":
+            detail = (
+                f"XRandR {transaction.get('stage', 'configuration')} failed:\n"
+                f"{transaction.get('error', 'Unknown XRandR error')}"
             )
-            return
-        result = run(apply_args, timeout=20)
-        if result.returncode != 0:
-            messagebox.showerror(
-                "Display mode failed",
-                (result.stderr or result.stdout).strip()
-                or "The X server rejected the CRTC configuration. The previous mode was not intentionally changed.",
+            if transaction.get("rollback_succeeded") is True:
+                detail += "\nThe previous display mode and transform were restored."
+            elif transaction.get("rollback_succeeded") is False:
+                detail += (
+                    "\nWARNING: automatic rollback also failed: "
+                    + str(transaction.get("rollback_error", "unknown error"))
+                )
+            detail += (
+                "\n\nCheck the monitor's advertised modes, refresh rate, cable bandwidth, "
+                "other active outputs and X server framebuffer limits. FLASH does not force a CRTC."
             )
+            messagebox.showerror("Display mode failed", detail)
             return
         self.confirm_display_mode(
             output_name, old_mode, old_rate, old_rotation,
