@@ -1457,6 +1457,7 @@ apply_saved_display() {
       apply_saved_display_profile "$DISPLAY_CONFIG"
     fi
   fi
+  restore_saved_display_layout
   apply_saved_connector_properties
 }
 
