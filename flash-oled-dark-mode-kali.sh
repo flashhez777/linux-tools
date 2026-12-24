@@ -1407,17 +1407,17 @@ write_mousepad_colorscheme() {
 <?xml version="1.0" encoding="UTF-8"?>
 <style-scheme id="flash-windows10-dark" name="Windows 10 Dark" version="2.0">
   <author>FLASH Linux Tools</author>
-  <_description>Gothic monochrome editor palette: obsidian canvas, pearl text, ash comments and silver syntax hierarchy.</_description>
+  <_description>Windows 10 Dark editor palette: graphite canvas, white text, blue cursor/selection and neutral syntax contrast.</_description>
   <color name="black" value="#1E1E1E"/>
   <color name="white" value="#F3F4F6"/>
-  <color name="silver" value="#0078D7"/>
+  <color name="blue" value="#0078D7"/>
   <color name="muted" value="#9299A5"/>
   <color name="panel" value="#2D2D30"/>
   <color name="selection" value="#094771"/>
   <color name="line" value="#333337"/>
   <style name="text" foreground="white" background="black"/>
   <style name="selection" foreground="#FFFFFF" background="selection"/>
-  <style name="cursor" foreground="silver"/>
+  <style name="cursor" foreground="blue"/>
   <style name="def:link" foreground="#FFFFFF" underline="true"/>
   <style name="current-line" background="line"/>
   <style name="line-numbers" foreground="#707884" background="black"/>
@@ -1479,9 +1479,9 @@ MOUSEPAD
       gsettings set "$schema" highlight-current-line true ||
         warn "Could not enable Mousepad current-line highlighting."
     fi
-    info "Mousepad editor set to Windows 10 Dark with a readable grayscale syntax hierarchy."
+    info "Mousepad editor set to Windows 10 Dark with a blue cursor and readable neutral syntax hierarchy."
   else
-    warn "Mousepad GSettings schema is not installed; its Windows 10 style file is staged for selection in Edit > Preferences > View."
+    warn "Mousepad GSettings schema is not installed; its Windows 10 Dark style file is staged for selection in Edit > Preferences > View."
   fi
 }
 
