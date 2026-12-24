@@ -138,6 +138,14 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn("$GAMING_BACKEND_FILE", uninstall)
 
 
+    def test_display_mode_profiles_are_saved_and_restored_per_xrandr_output(self):
+        for value in ("DISPLAY_MODE_CONFIG_DIR", "display-modes", "apply_saved_display_profile",
+                      "for profile in", '"$DISPLAY_MODE_CONFIG_DIR/$output.conf"',
+                      "reset-display [--output NAME]", "former single-monitor display.conf"):
+            self.assertIn(value.lower(), self.source.lower())
+        self.assertIn('save_display_config "$display_output"', self.source)
+        self.assertIn('rm -f -- "$DISPLAY_MODE_CONFIG_DIR"/*.conf', self.source)
+
     def test_custom_mode_profile_cli_accepts_and_restores_modeline_fields(self):
         for value in ("--custom-name", "--custom-clock", "--custom-timings",
                       "--custom-flags", "CUSTOM_NAME=", "CUSTOM_CLOCK=",
