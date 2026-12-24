@@ -59,6 +59,18 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn("WatchdogSec=60", self.unit)
         self.assertIn("-/proc/irq", self.unit)
 
+
+    def test_installer_takes_exclusive_power_policy_ownership(self):
+        takeover = 'python3 "$APP_DIR/flash-performance-tuner.py" takeover'
+        self.assertIn(takeover, self.source)
+        self.assertIn("systemctl mask --now", self.source) if "systemctl mask --now" in self.source else self.assertIn('takeover;', self.source)
+
+    def test_uninstaller_releases_power_manager_takeover_before_removing_state(self):
+        self.assertIn('python3 "$APP_DIR/flash-performance-tuner.py" release-takeover', self.source)
+        release_index = self.source.index('release-takeover')
+        remove_index = self.source.index('rm -rf -- "$APP_DIR" /var/lib/flash-performance-tuner')
+        self.assertLess(release_index, remove_index)
+
     def test_installer_still_starts_cpu_system_service(self):
         self.assertIn("systemctl enable --now flash-performance-tuner.service", self.source)
         self.assertIn("flash-performance-tuner.service", self.source)

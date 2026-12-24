@@ -5,8 +5,11 @@ FLASH now uses a **maximum-performance policy** for every CPUFreq policy it owns
 - Prefer the kernel's `performance` governor.
 - If the driver does not expose it, use the strongest available non-`powersave` fallback (`schedutil`, then `ondemand`, then `conservative`).
 - Request EPP `performance` only. Do not select `balance_power`, `power`, or a balanced EPP.
-- When `power-profiles-daemon` owns the policy, request `performance` only. There is no balanced or power-saver fallback.
+- The installer takes exclusive policy ownership by masking and stopping detected competing services (`tlp`, `power-profiles-daemon`, `auto-cpufreq`, `tuned`, `tuned-ppd`, `intel-lpmd`, `laptop-mode`, and `system76-power`). It records their prior enabled/active states and restores them on uninstall.
+- If a supported `intel_pstate/max_perf_pct` control exists, set it to `100`; if per-policy `scaling_max_freq` exists, raise it to the firmware-reported `cpuinfo_max_freq`. These are reversible software ceilings, not firmware power-limit overrides.
+- The kernel-managed hardware turbo/boost permission is enabled whenever exposed. Physical thermal/current/firmware limits still throttle the CPU when necessary.
 - Reapply the policy on each daemon cycle. The system service currently polls every 15 seconds.
+- `throughput` is now the default process profile, selecting all online logical CPUs rather than pinning general work to P-cores only.
 
 ## CPU execution architecture
 
@@ -24,7 +27,7 @@ The generated workload environment exports these facts as `FLASH_CPU_*` hints. O
 
 ## Thermal and firmware boundaries
 
-The performance request does **not** disable thermal protection. Linux thermal governors, CPU hardware throttling, firmware limits, and platform current/power limits remain authoritative. At high temperature FLASH keeps the requested governor/EPP preference but does not bypass firmware protections. Hardware boost permission is still only enabled through a supported kernel control and is not changed when temperature telemetry is unavailable or the CPU is hot.
+The performance request does **not** disable thermal protection. Linux thermal governors, CPU hardware throttling, firmware limits, and platform current/power limits remain authoritative. FLASH enables the existing kernel boost permission without bypassing those protections. `max_perf_pct=100` and `scaling_max_freq=cpuinfo_max_freq` remove software caps only; they do not increase the silicon frequency rating or sustained package power budget.
 
 The request is best-effort, not a physical guarantee that every core will run at its rated maximum clock. Actual frequency depends on CPU model, workload, firmware, cooling, battery state, and kernel driver.
 
@@ -49,3 +52,29 @@ sudo flash-performance-tuner status
 sudo flash-performance-tuner hardware
 sudo journalctl -u flash-performance-tuner -f
 ```
+
+## Power-manager takeover and recovery
+
+The installer automatically runs the equivalent of:
+
+```bash
+sudo flash-performance-tuner takeover
+```
+
+FLASH masks/stops only the known CPU power-policy services listed above. It does not uninstall their packages, change BIOS settings, disable `thermald`, disable thermal cooling devices, change kernel thermal zones, write MSRs directly, or set minimum CPU frequency to maximum. The last choice is deliberate: a high requested performance policy and maximum allowed frequency ceiling do not require forcing every idle core to remain at peak frequency.
+
+To restore the previous power-manager service states without uninstalling FLASH:
+
+```bash
+sudo flash-performance-tuner release-takeover
+```
+
+The uninstaller also releases the saved takeover after FLASH restores its own CPU settings. The recovery record is stored in `/var/lib/flash-performance-tuner/manager-takeover.json`. If an administrator changes a service after FLASH masks it, release leaves that service alone rather than overwriting the newer decision.
+
+## Hardware identity and acceleration
+
+FLASH reports the CPU's actual online CPU count, kernel-exported hybrid topology, and supported instruction features. It does not inject synthetic CPUs or alter kernel CPU accounting. A host with fewer than 192 physical cores cannot be transformed into a 192-core CPU by a kernel module or a sysfs write.
+
+Intel's documented high-frequency favored-core feature is **Intel Turbo Boost Max Technology 3.0**, not a generic "Turbo Boost 4.0". It identifies favored cores and directs critical workloads to them when power and thermal headroom allow. The Linux kernel and CPU firmware own that hardware path; FLASH can expose telemetry and choose process affinity, but cannot create extra turbo bins or a proprietary new boost technology.
+
+Likewise, AVX/AVX-512, AMX, NEON, SVE and SME are real CPU instruction paths, not fabricated Tensor Cores. FLASH may expose supported ISA paths to compatible CPU compute software. CPU ray tracing or image upscaling can be implemented as software workloads, but they are not NVIDIA RT/DLSS hardware or DLSS itself.

@@ -79,6 +79,8 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   systemctl disable --now flash-performance-tuner.service >/dev/null 2>&1 || true
   if [[ -x "$APP_DIR/flash-performance-tuner.py" ]]; then
     python3 "$APP_DIR/flash-performance-tuner.py" restore || true
+    python3 "$APP_DIR/flash-performance-tuner.py" release-takeover ||
+      fail "Could not restore the original power-manager states; preserving FLASH recovery data."
   fi
   rm -f -- "$BIN" "$SERVICE" "$PROFILE" /etc/default/flash-performance-tuner
   rm -rf -- "$APP_DIR" /var/lib/flash-performance-tuner /run/flash-performance-tuner
@@ -173,6 +175,13 @@ if ! command -v pw-metadata >/dev/null 2>&1 || ! command -v pw-top >/dev/null 2>
         warn "Could not install pipewire-bin; audio tuning will remain inactive until the utilities are available."
     fi
   fi
+fi
+
+info "Taking exclusive CPU power-policy ownership..."
+if python3 "$APP_DIR/flash-performance-tuner.py" takeover; then
+  info "Competing CPU power managers are stopped and masked; FLASH will own the exposed CPUFreq policy."
+else
+  warn "Power-manager takeover was incomplete. Inspect the saved state with: sudo flash-performance-tuner status"
 fi
 
 info "Enabling and starting the system service..."

@@ -201,6 +201,229 @@ class PowerManagerDetectionTests(unittest.TestCase):
         self.assertEqual(self.run_manager_probe(set()), "none")
 
 
+class PowerManagerTakeoverTests(unittest.TestCase):
+    def test_parse_systemd_properties(self):
+        parsed = MODULE.parse_systemd_properties(
+            "LoadState=loaded\nUnitFileState=enabled\nActiveState=active\n"
+        )
+        self.assertEqual(parsed["LoadState"], "loaded")
+        self.assertEqual(parsed["UnitFileState"], "enabled")
+        self.assertEqual(parsed["ActiveState"], "active")
+
+    def test_takeover_masks_active_known_power_managers_and_skips_missing_services(self):
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as temporary:
+            state_file = Path(temporary) / "manager-takeover.json"
+            states = {
+                "tlp.service": {
+                    "LoadState": "loaded",
+                    "UnitFileState": "enabled",
+                    "ActiveState": "active",
+                },
+                "power-profiles-daemon.service": {
+                    "LoadState": "not-found",
+                    "UnitFileState": "not-found",
+                    "ActiveState": "inactive",
+                },
+            }
+
+            def fake_run(command, **_kwargs):
+                if command[1] == "show":
+                    values = states.get(command[2])
+                    if not values:
+                        return SimpleNamespace(returncode=1, stdout="", stderr="")
+                    output = "".join(f"{key}={value}\n" for key, value in values.items())
+                    return SimpleNamespace(returncode=0, stdout=output, stderr="")
+                if command[1] == "mask":
+                    service = command[-1]
+                    states[service]["UnitFileState"] = "masked"
+                    states[service]["ActiveState"] = "inactive"
+                    return SimpleNamespace(returncode=0, stdout="", stderr="")
+                if command[1] == "daemon-reload":
+                    return SimpleNamespace(returncode=0, stdout="", stderr="")
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            with patch.object(MODULE, "MANAGER_TAKEOVER_FILE", state_file), \
+                 patch.object(MODULE, "BASE", Path(temporary)), \
+                 patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE.shutil, "which", return_value="/usr/bin/systemctl"), \
+                 patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+                result = MODULE.takeover_power_managers()
+                saved = json.loads(state_file.read_text(encoding="utf-8"))
+
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["changed"], ["tlp.service"])
+            self.assertEqual(states["tlp.service"]["UnitFileState"], "masked")
+            self.assertEqual(saved["units"][0]["unit_file_state"], "enabled")
+            self.assertEqual(saved["units"][0]["active_state"], "active")
+
+    def test_release_takes_only_flash_masked_managers_back_to_original_state(self):
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as temporary:
+            state_file = Path(temporary) / "manager-takeover.json"
+            state_file.write_text(json.dumps({
+                "version": 1,
+                "units": [{
+                    "service": "tlp.service",
+                    "load_state": "loaded",
+                    "unit_file_state": "enabled",
+                    "active_state": "active",
+                }],
+            }), encoding="utf-8")
+            states = {
+                "tlp.service": {
+                    "LoadState": "loaded",
+                    "UnitFileState": "masked",
+                    "ActiveState": "inactive",
+                }
+            }
+
+            def fake_run(command, **_kwargs):
+                if command[1] == "show":
+                    values = states[command[2]]
+                    return SimpleNamespace(
+                        returncode=0,
+                        stdout="".join(f"{key}={value}\n" for key, value in values.items()),
+                        stderr="",
+                    )
+                service = command[-1]
+                if command[1] == "unmask":
+                    states[service]["UnitFileState"] = "disabled"
+                elif command[1] == "enable":
+                    states[service]["UnitFileState"] = "enabled"
+                elif command[1] == "start":
+                    states[service]["ActiveState"] = "active"
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            with patch.object(MODULE, "MANAGER_TAKEOVER_FILE", state_file), \
+                 patch.object(MODULE.shutil, "which", return_value="/usr/bin/systemctl"), \
+                 patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+                result = MODULE.release_power_managers()
+
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["restored"], ["tlp.service"])
+            self.assertEqual(states["tlp.service"]["UnitFileState"], "enabled")
+            self.assertEqual(states["tlp.service"]["ActiveState"], "active")
+            self.assertFalse(state_file.exists())
+
+    def test_release_does_not_unmask_service_changed_by_another_admin(self):
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as temporary:
+            state_file = Path(temporary) / "manager-takeover.json"
+            state_file.write_text(json.dumps({
+                "version": 1,
+                "units": [{
+                    "service": "tlp.service",
+                    "load_state": "loaded",
+                    "unit_file_state": "enabled",
+                    "active_state": "active",
+                }],
+            }), encoding="utf-8")
+            states = {"tlp.service": {
+                "LoadState": "loaded",
+                "UnitFileState": "disabled",
+                "ActiveState": "inactive",
+            }}
+
+            def fake_run(command, **_kwargs):
+                if command[1] == "show":
+                    values = states[command[2]]
+                    return SimpleNamespace(
+                        returncode=0,
+                        stdout="".join(f"{key}={value}\n" for key, value in values.items()),
+                        stderr="",
+                    )
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            with patch.object(MODULE, "MANAGER_TAKEOVER_FILE", state_file), \
+                 patch.object(MODULE.shutil, "which", return_value="/usr/bin/systemctl"), \
+                 patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE.subprocess, "run", side_effect=fake_run) as runner:
+                result = MODULE.release_power_managers()
+
+            self.assertTrue(result["ok"])
+            self.assertIn("no longer FLASH-masked", result["skipped"][0])
+            self.assertFalse(any(call.args[0][1] == "unmask" for call in runner.call_args_list))
+            self.assertFalse(state_file.exists())
+
+
+class MaximumPerformanceLimitTests(unittest.TestCase):
+    def test_sets_intel_max_perf_pct_and_policy_maximum_to_hardware_reported_ceiling(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            intel = root / "intel_pstate"
+            intel.mkdir()
+            (intel / "max_perf_pct").write_text("90", encoding="utf-8")
+            cpufreq = root / "cpufreq"
+            policy = cpufreq / "policy0"
+            policy.mkdir(parents=True)
+            (policy / "cpuinfo_max_freq").write_text("5200000", encoding="utf-8")
+            (policy / "scaling_max_freq").write_text("3600000", encoding="utf-8")
+            state_file = root / "state.json"
+            state = {"manager": "none"}
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", intel), \
+                 patch.object(MODULE, "SYS_CPUFREQ_ROOT", cpufreq), \
+                 patch.object(MODULE, "STATE_FILE", state_file):
+                result = MODULE.apply_maximum_performance_limits(state)
+
+            self.assertEqual((intel / "max_perf_pct").read_text().strip(), "100")
+            self.assertEqual((policy / "scaling_max_freq").read_text().strip(), "5200000")
+            self.assertEqual(len(result["applied"]), 2)
+            self.assertEqual(state["performance_limits"]["intel_pstate_max_perf_pct"]["original"], "90")
+            self.assertEqual(state["performance_limits"]["policy_max_freq"][str(policy)]["original"], "3600000")
+
+    def test_restores_only_limits_that_still_match_flash_last_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            intel = root / "intel_pstate"
+            intel.mkdir()
+            maximum = intel / "max_perf_pct"
+            maximum.write_text("100", encoding="utf-8")
+            cpufreq = root / "cpufreq"
+            policy = cpufreq / "policy0"
+            policy.mkdir(parents=True)
+            scaling = policy / "scaling_max_freq"
+            scaling.write_text("5000000", encoding="utf-8")
+            state = {
+                "performance_limits": {
+                    "intel_pstate_max_perf_pct": {
+                        "path": str(maximum), "original": "80", "applied": "100"
+                    },
+                    "policy_max_freq": {
+                        str(policy): {
+                            "path": str(scaling), "original": "3400000", "applied": "5000000"
+                        }
+                    },
+                }
+            }
+            scaling.write_text("4200000", encoding="utf-8")
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", intel), \
+                 patch.object(MODULE, "SYS_CPUFREQ_ROOT", cpufreq):
+                restored = MODULE.restore_maximum_performance_limits(state)
+
+            self.assertEqual(maximum.read_text().strip(), "80")
+            self.assertEqual(scaling.read_text().strip(), "4200000")
+            self.assertEqual(restored, [str(maximum)])
+
+    def test_skips_maximum_limit_writes_when_flash_does_not_own_policy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            intel = root / "intel_pstate"
+            intel.mkdir()
+            (intel / "max_perf_pct").write_text("80", encoding="utf-8")
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", intel), \
+                 patch.object(MODULE, "SYS_CPUFREQ_ROOT", root / "cpufreq"), \
+                 patch.object(MODULE, "STATE_FILE", root / "state.json"):
+                result = MODULE.apply_maximum_performance_limits({"manager": "tlp"})
+            self.assertEqual(result["applied"], [])
+            self.assertEqual((intel / "max_perf_pct").read_text().strip(), "80")
+
+
+
 class CpuListTests(unittest.TestCase):
     def test_counts_ranges_and_individual_cpus(self):
         self.assertEqual(MODULE.parse_cpu_list("0-3,6,8-9"), 7)
@@ -687,8 +910,8 @@ class TurboBoostTests(unittest.TestCase):
         self.assertEqual(info["path"], str(root / "boost"))
         self.assertEqual(info["enabled_value"], "1")
 
-    def test_turbo_is_not_forced_during_thermal_guard_or_external_power_management(self):
-        for manager, temperature in (("none", 90.0), ("tlp", 55.0)):
+    def test_turbo_permission_is_requested_even_when_hot_but_not_while_manager_owns_policy(self):
+        for manager, temperature, expected in (("none", 95.0, True), ("tlp", 55.0, False)):
             with tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 turbo = root / "no_turbo"
@@ -698,8 +921,8 @@ class TurboBoostTests(unittest.TestCase):
                      patch.object(MODULE, "STATE_FILE", root / "state.json"):
                     state = {"turbo": {"path": str(turbo), "original": "1", "applied": None}}
                     result = MODULE.apply_turbo_boost(state, temperature, manager)
-                self.assertEqual(turbo.read_text().strip(), "1")
-                self.assertFalse(result["enabled"])
+                self.assertEqual(result["enabled"], expected)
+                self.assertEqual(turbo.read_text().strip(), "0" if expected else "1")
 
     def test_turbo_restore_only_reverts_the_value_flash_applied(self):
         with tempfile.TemporaryDirectory() as temporary:

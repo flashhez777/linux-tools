@@ -24,6 +24,7 @@ from typing import Any
 VERSION = "1.4.0"
 BASE = Path("/var/lib/flash-performance-tuner")
 STATE_FILE = BASE / "original-state.json"
+MANAGER_TAKEOVER_FILE = BASE / "manager-takeover.json"
 RUN_DIR = Path("/run/flash-performance-tuner")
 LIMITS_FILE = RUN_DIR / "limits.env"
 CPU_ROOT = Path("/sys/devices/system/cpu")
@@ -38,6 +39,16 @@ CGROUP_ROOT = Path("/sys/fs/cgroup")
 PROC_CGROUP_FILE = Path("/proc/self/cgroup")
 SYS_IRQ_ROOT = Path("/sys/kernel/irq")
 DESKTOP_PROCESSES = {"dwm", "picom"}
+POWER_MANAGER_SERVICES = (
+    "tlp.service",
+    "power-profiles-daemon.service",
+    "auto-cpufreq.service",
+    "tuned.service",
+    "tuned-ppd.service",
+    "intel-lpmd.service",
+    "laptop-mode.service",
+    "system76-power.service",
+)
 DESKTOP_THREAD_NICE = -5
 STOP = False
 
@@ -952,6 +963,241 @@ def manager_state() -> str:
     return "none"
 
 
+def parse_systemd_properties(output: str) -> dict[str, str]:
+    """Parse systemctl show key=value records without executing a shell."""
+    properties: dict[str, str] = {}
+    for line in output.splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            properties[key.strip()] = value.strip()
+    return properties
+
+
+def read_systemd_unit_state(systemctl: str, service: str) -> dict[str, str] | None:
+    try:
+        result = subprocess.run(
+            [
+                systemctl, "show", service,
+                "--property=LoadState,UnitFileState,ActiveState",
+            ],
+            capture_output=True, text=True, timeout=4, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    properties = parse_systemd_properties(result.stdout)
+    if properties.get("LoadState") in ("", "not-found", None):
+        return None
+    return {
+        "load_state": properties.get("LoadState", "unknown"),
+        "unit_file_state": properties.get("UnitFileState", "unknown"),
+        "active_state": properties.get("ActiveState", "unknown"),
+    }
+
+
+def save_manager_takeover_state(state: dict[str, Any]) -> bool:
+    """Atomically save original systemd states before masking external managers."""
+    temporary = MANAGER_TAKEOVER_FILE.with_name(MANAGER_TAKEOVER_FILE.name + ".tmp")
+    try:
+        BASE.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        os.chmod(temporary, 0o600)
+        temporary.replace(MANAGER_TAKEOVER_FILE)
+        return True
+    except (OSError, TypeError, ValueError):
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
+def takeover_power_managers() -> dict[str, Any]:
+    """Mask known CPU power-policy daemons, preserving their exact prior states for release."""
+    if os.geteuid() != 0:
+        return {"ok": False, "message": "Run takeover with sudo; no power-manager services were changed."}
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        return {"ok": False, "message": "systemctl is unavailable; FLASH cannot take system power-policy ownership."}
+
+    if MANAGER_TAKEOVER_FILE.exists():
+        try:
+            state = json.loads(MANAGER_TAKEOVER_FILE.read_text(encoding="utf-8"))
+            if not isinstance(state, dict) or not isinstance(state.get("units"), list):
+                raise ValueError("unexpected takeover state format")
+        except (OSError, json.JSONDecodeError, ValueError):
+            return {"ok": False, "message": "Existing manager takeover state is unreadable; refusing to overwrite the recovery record."}
+    else:
+        units: list[dict[str, str]] = []
+        for service in POWER_MANAGER_SERVICES:
+            previous = read_systemd_unit_state(systemctl, service)
+            if previous is None:
+                continue
+            units.append({"service": service, **previous})
+        state = {"version": 1, "units": units}
+        if not save_manager_takeover_state(state):
+            return {"ok": False, "message": "Could not save service rollback state; no external power managers were changed."}
+
+    changed: list[str] = []
+    skipped: list[str] = []
+    failed: list[str] = []
+    for record in state["units"]:
+        service = str(record.get("service", ""))
+        if service not in POWER_MANAGER_SERVICES:
+            failed.append(f"invalid saved service entry: {service or 'empty'}")
+            continue
+        original_state = str(record.get("unit_file_state", "unknown"))
+        if original_state in ("masked", "masked-runtime"):
+            skipped.append(f"{service} was already masked before FLASH.")
+            continue
+        current = read_systemd_unit_state(systemctl, service)
+        if current is None:
+            skipped.append(f"{service} is no longer installed.")
+            continue
+        if current["unit_file_state"] in ("masked", "masked-runtime") and current["active_state"] in ("inactive", "failed"):
+            skipped.append(f"{service} is already masked and stopped.")
+            continue
+        try:
+            result = subprocess.run(
+                [systemctl, "mask", "--now", service],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            failed.append(f"{service}: systemctl mask command failed")
+            continue
+        verified = read_systemd_unit_state(systemctl, service)
+        if result.returncode == 0 and verified and verified["unit_file_state"] in ("masked", "masked-runtime") and verified["active_state"] in ("inactive", "failed"):
+            changed.append(service)
+        else:
+            detail = (result.stderr or result.stdout).strip() if result else ""
+            failed.append(f"{service}: could not verify masked/stopped state{': ' + detail if detail else ''}")
+
+    try:
+        subprocess.run(
+            [systemctl, "daemon-reload"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return {
+        "ok": not failed,
+        "changed": changed,
+        "skipped": skipped,
+        "failed": failed,
+        "message": (
+            f"FLASH took power-policy ownership; masked/stopped {len(changed)} competing service(s). "
+            "Kernel thermal, current, and firmware protections remain enabled."
+            if not failed else
+            f"FLASH takeover was partial: {len(changed)} service(s) masked, {len(failed)} failure(s). "
+            "The saved recovery record was retained."
+        ),
+    }
+
+
+def release_power_managers() -> dict[str, Any]:
+    """Restore only the manager services FLASH previously masked and that remain FLASH-masked."""
+    if os.geteuid() != 0:
+        return {"ok": False, "message": "Run release-takeover with sudo; no service state was changed."}
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        return {"ok": False, "message": "systemctl is unavailable; saved power-manager state was retained."}
+    if not MANAGER_TAKEOVER_FILE.exists():
+        return {"ok": True, "restored": [], "skipped": [], "failed": [], "message": "No FLASH power-manager takeover record exists."}
+    try:
+        state = json.loads(MANAGER_TAKEOVER_FILE.read_text(encoding="utf-8"))
+        if not isinstance(state, dict) or not isinstance(state.get("units"), list):
+            raise ValueError("unexpected takeover state format")
+    except (OSError, json.JSONDecodeError, ValueError):
+        return {"ok": False, "message": "Saved power-manager state is unreadable; it was not deleted."}
+
+    restored: list[str] = []
+    skipped: list[str] = []
+    failed: list[str] = []
+    remaining: list[dict[str, Any]] = []
+    for record in state["units"]:
+        service = str(record.get("service", ""))
+        if service not in POWER_MANAGER_SERVICES:
+            failed.append(f"invalid saved service entry: {service or 'empty'}")
+            remaining.append(record)
+            continue
+        original_unit_state = str(record.get("unit_file_state", "unknown"))
+        if original_unit_state in ("masked", "masked-runtime"):
+            skipped.append(f"{service} was already masked before FLASH; it remains masked.")
+            continue
+        current = read_systemd_unit_state(systemctl, service)
+        if current is None:
+            skipped.append(f"{service} is no longer installed.")
+            continue
+        if current["unit_file_state"] not in ("masked", "masked-runtime"):
+            skipped.append(f"{service} is no longer FLASH-masked; its current state was left untouched.")
+            continue
+        try:
+            unmask = subprocess.run(
+                [systemctl, "unmask", service],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            if unmask.returncode != 0:
+                raise RuntimeError((unmask.stderr or unmask.stdout).strip() or "unmask failed")
+            if original_unit_state == "enabled":
+                action = subprocess.run(
+                    [systemctl, "enable", service],
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
+                if action.returncode != 0:
+                    raise RuntimeError((action.stderr or action.stdout).strip() or "enable failed")
+            elif original_unit_state == "enabled-runtime":
+                action = subprocess.run(
+                    [systemctl, "enable", "--runtime", service],
+                    capture_output=True, text=True, timeout=10, check=False,
+                )
+                if action.returncode != 0:
+                    raise RuntimeError((action.stderr or action.stdout).strip() or "runtime enable failed")
+            if record.get("active_state") in ("active", "activating", "reloading"):
+                action = subprocess.run(
+                    [systemctl, "start", service],
+                    capture_output=True, text=True, timeout=15, check=False,
+                )
+                if action.returncode != 0:
+                    raise RuntimeError((action.stderr or action.stdout).strip() or "start failed")
+            restored.append(service)
+        except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
+            failed.append(f"{service}: {exc}")
+            remaining.append(record)
+
+    try:
+        subprocess.run(
+            [systemctl, "daemon-reload"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+    if remaining:
+        state["units"] = remaining
+        save_manager_takeover_state(state)
+    else:
+        try:
+            MANAGER_TAKEOVER_FILE.unlink()
+        except OSError as exc:
+            failed.append(f"could not remove completed takeover record: {exc}")
+    return {
+        "ok": not failed,
+        "restored": restored,
+        "skipped": skipped,
+        "failed": failed,
+        "message": (
+            f"Restored {len(restored)} competing power-manager service state(s); "
+            "services originally masked or changed by another administrator were left untouched."
+            if not failed else
+            f"Power-manager restoration incomplete: {len(restored)} restored, {len(failed)} failure(s). "
+            "Remaining recovery records were retained."
+        ),
+    }
+
+
 def available_power_profiles() -> set[str]:
     command = shutil.which("powerprofilesctl")
     if not command:
@@ -1036,10 +1282,8 @@ def apply_turbo_boost(
     """Permit hardware-managed turbo only through an exposed kernel control."""
     if manager != "none":
         return {"enabled": False, "message": f"{manager} owns power policy; turbo interface left untouched."}
-    if temperature is None:
-        return {"enabled": False, "message": "CPU temperature telemetry is unavailable; FLASH will not change turbo permission."}
-    if temperature >= 85:
-        return {"enabled": False, "message": f"Thermal safeguard at {temperature:.1f} C; no turbo-policy change."}
+    # This only enables the kernel's existing hardware-managed boost permission.
+    # It does not change thermal, current, voltage, or firmware limits.
     info = turbo_control_info()
     if not info:
         return {"enabled": False, "message": "No supported CPU turbo-enable interface is exposed."}
@@ -1133,6 +1377,7 @@ def snapshot_settings(force: bool = False) -> dict[str, Any]:
         "thread_nice": [],
         "turbo": None,
         "irq_affinity": [],
+        "performance_limits": {},
     }
     # Snapshot CPUFreq only when FLASH owns that interface. TLP and
     # power-profiles-daemon remain authoritative when either is active.
@@ -1550,6 +1795,115 @@ def save_tuner_state(state: dict[str, Any]) -> bool:
         return False
 
 
+def apply_maximum_performance_limits(state: dict[str, Any]) -> dict[str, Any]:
+    """Raise exposed software maximums to firmware-reported ceilings, with rollback records."""
+    limits = state.setdefault("performance_limits", {})
+    if not isinstance(limits, dict):
+        limits = {}
+        state["performance_limits"] = limits
+    policy_records = limits.setdefault("policy_max_freq", {})
+    if not isinstance(policy_records, dict):
+        policy_records = {}
+        limits["policy_max_freq"] = policy_records
+    applied: list[str] = []
+    skipped: list[str] = []
+
+    def apply_limit(key: str, path: Path, target: str) -> None:
+        current = read_text(path)
+        if not current.isdigit() or not target.isdigit():
+            skipped.append(f"{path}: unavailable or non-numeric")
+            return
+        record = limits.get(key)
+        if not isinstance(record, dict) or record.get("path") != str(path):
+            record = {"path": str(path), "original": current, "applied": None}
+            limits[key] = record
+        record["applied"] = target
+        if not save_tuner_state(state):
+            skipped.append(f"{path}: rollback state could not be saved")
+            return
+        if current == target:
+            applied.append(str(path))
+            return
+        if write_text(path, target) and read_text(path) == target:
+            applied.append(str(path))
+        else:
+            record["applied"] = None
+            save_tuner_state(state)
+            skipped.append(f"{path}: kernel rejected or did not retain the requested ceiling")
+
+    intel_max = INTEL_PSTATE_ROOT / "max_perf_pct"
+    if intel_max.is_file():
+        apply_limit("intel_pstate_max_perf_pct", intel_max, "100")
+
+    for policy in policy_dirs():
+        cpu_max = read_text(policy / "cpuinfo_max_freq")
+        scaling_max = policy / "scaling_max_freq"
+        if cpu_max.isdigit() and scaling_max.is_file():
+            current = read_text(scaling_max)
+            record = policy_records.get(str(policy))
+            if not isinstance(record, dict):
+                record = {
+                    "path": str(scaling_max),
+                    "original": current,
+                    "applied": None,
+                }
+                policy_records[str(policy)] = record
+            record["applied"] = cpu_max
+            if not save_tuner_state(state):
+                skipped.append(f"{scaling_max}: rollback state could not be saved")
+                continue
+            if current == cpu_max or (
+                write_text(scaling_max, cpu_max) and read_text(scaling_max) == cpu_max
+            ):
+                applied.append(str(scaling_max))
+            else:
+                record["applied"] = None
+                save_tuner_state(state)
+                skipped.append(f"{scaling_max}: kernel rejected or did not retain the hardware-reported ceiling")
+
+    return {
+        "applied": applied,
+        "skipped": skipped,
+        "message": (
+            f"Maximum CPU software ceilings applied to {len(applied)} exposed control(s). "
+            "The kernel and firmware still enforce physical, thermal, current and platform limits."
+            if applied else
+            "No writable maximum CPU performance ceiling was exposed; no firmware or hardware limits were changed."
+        ),
+    }
+
+
+def restore_maximum_performance_limits(state: dict[str, Any]) -> list[str]:
+    """Restore maximum-performance limits only if the live value still equals FLASH's last write."""
+    limits = state.get("performance_limits", {})
+    if not isinstance(limits, dict):
+        return []
+    restored: list[str] = []
+
+    def restore_record(record: Any, allowed: set[Path]) -> None:
+        if not isinstance(record, dict):
+            return
+        try:
+            path = Path(str(record.get("path", "")))
+        except (TypeError, ValueError):
+            return
+        if path not in allowed:
+            return
+        original = str(record.get("original", ""))
+        applied_value = str(record.get("applied", ""))
+        if not original.isdigit() or not applied_value.isdigit():
+            return
+        if read_text(path) == applied_value and write_text(path, original) and read_text(path) == original:
+            restored.append(str(path))
+
+    intel_path = INTEL_PSTATE_ROOT / "max_perf_pct"
+    restore_record(limits.get("intel_pstate_max_perf_pct"), {intel_path})
+    for policy in policy_dirs():
+        record = limits.get("policy_max_freq", {}).get(str(policy), {})
+        restore_record(record, {policy / "scaling_max_freq"})
+    return restored
+
+
 def tune_desktop_thread_scheduling(
     proc_root: Path | None = None, target_nice: int = DESKTOP_THREAD_NICE,
 ) -> dict[str, Any]:
@@ -1692,6 +2046,9 @@ def restore_settings() -> list[str]:
     except (OSError, json.JSONDecodeError):
         return ["Saved state is unreadable; no settings were changed."]
     messages: list[str] = []
+    restored_limits = restore_maximum_performance_limits(state)
+    if restored_limits:
+        messages.append(f"Restored {len(restored_limits)} original CPU maximum-performance limit(s).")
     if restore_turbo_boost(state):
         messages.append("Restored the original CPU turbo-permission state.")
     irq_restore = restore_irq_affinity(state)
@@ -1802,6 +2159,7 @@ def collect_status() -> dict[str, Any]:
             "epp": read_text(policy / "energy_performance_preference") or "unavailable",
             "available_epp": available_values(policy / "energy_performance_available_preferences"),
             "max_frequency_khz": read_text(policy / "cpuinfo_max_freq") or "unavailable",
+            "scaling_max_frequency_khz": read_text(policy / "scaling_max_freq") or "unavailable",
             "current_frequency_khz": read_text(policy / "scaling_cur_freq") or "unavailable",
         })
     return {
@@ -1823,6 +2181,7 @@ def collect_status() -> dict[str, Any]:
         "cpu_topology": discover_cpu_topology(),
         "cpu_capabilities": detect_cpu_capabilities(),
         "cpu_cache": discover_cpu_cache_topology(),
+        "intel_pstate_max_perf_pct": read_text(INTEL_PSTATE_ROOT / "max_perf_pct") or "unavailable",
         "memory_speed": detect_memory_speed(),
         "interrupts": read_irq_inventory(),
         "manager": manager_state(),
@@ -1830,6 +2189,32 @@ def collect_status() -> dict[str, Any]:
             online_cpu_count(), memory["available_kib"], bool(gpu.get("pressure"))
         ),
     }
+
+
+def rebase_policy_snapshot_after_takeover(state: dict[str, Any]) -> bool:
+    """Capture CPU policy values after an external manager has been stopped, before FLASH writes."""
+    if state.get("manager") == "none":
+        return False
+    state["policies"] = {}
+    for policy in policy_dirs():
+        state["policies"][str(policy)] = {
+            "governor": read_text(policy / "scaling_governor"),
+            "epp": read_text(policy / "energy_performance_preference"),
+        }
+    state["performance_limits"] = {}
+    turbo_info = turbo_control_info()
+    if turbo_info:
+        current = read_text(Path(turbo_info["path"]))
+        if current in (turbo_info["enabled_value"], turbo_info["disabled_value"]):
+            state["turbo"] = {
+                "path": turbo_info["path"],
+                "kind": turbo_info["kind"],
+                "original": current,
+                "applied": None,
+            }
+    state["manager"] = "none"
+    state["power_profile"] = ""
+    return save_tuner_state(state)
 
 
 def apply_tuning() -> dict[str, Any]:
@@ -1856,6 +2241,14 @@ def apply_tuning() -> dict[str, Any]:
     messages.append(scheduling["message"])
     try:
         state = json.loads(STATE_FILE.read_text(encoding="utf-8")) if STATE_FILE.is_file() else snapshot_settings()
+        if manager == "none" and state.get("manager") != "none":
+            if rebase_policy_snapshot_after_takeover(state):
+                messages.append("Rebased original CPU settings after FLASH took exclusive power-policy ownership.")
+            else:
+                messages.append("Could not save the post-takeover CPU baseline; CPU policy writes were not rolled back automatically.")
+        if manager == "none":
+            maximum_limits = apply_maximum_performance_limits(state)
+            messages.append(maximum_limits["message"])
         turbo = apply_turbo_boost(state, temp, manager)
         messages.append(turbo["message"])
     except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
@@ -2089,8 +2482,8 @@ def run_daemon(interval: int) -> int:
     snapshot_settings()
     signal.signal(signal.SIGTERM, signal_handler)
     signal.signal(signal.SIGINT, signal_handler)
-    systemd_notify("READY=1\nSTATUS=FLASH adaptive CPU, turbo and hybrid topology tuner ready")
-    log(f"Adaptive tuner {VERSION} started; polling every {interval}s.")
+    systemd_notify("READY=1\nSTATUS=FLASH maximum-performance CPU and hybrid scheduler tuner ready")
+    log(f"Maximum-performance tuner {VERSION} started; polling every {interval}s.")
     consecutive_failures = 0
     try:
         while not STOP:
@@ -2158,6 +2551,8 @@ def main() -> int:
     subparsers.add_parser("hardware", help="Show the read-only FLASH VAIN hardware inventory")
     subparsers.add_parser("apply", help="Apply supported performance policy")
     subparsers.add_parser("restore", help="Restore FLASH-owned runtime changes")
+    subparsers.add_parser("takeover", help="Stop and mask competing CPU power managers; saves reversible prior states")
+    subparsers.add_parser("release-takeover", help="Restore CPU power-manager states saved by FLASH takeover")
     subparsers.add_parser("processes", help="List process/thread priority, affinity and CPU placement")
     subparsers.add_parser("irq-plan", help="Inspect device IRQ affinity and print a safe latency plan")
     subparsers.add_parser("irq-restore", help="Restore FLASH-owned IRQ affinity changes")
@@ -2170,7 +2565,7 @@ def main() -> int:
     run_parser = subparsers.add_parser("run", help="Launch an application with a process-local hybrid CPU profile")
     run_parser.add_argument(
         "--profile", choices=("responsive", "performance", "throughput", "background", "efficiency", "balanced"),
-        default="balanced",
+        default="throughput",
     )
     run_parser.add_argument("program", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -2189,6 +2584,18 @@ def main() -> int:
         for message in restore_settings():
             log(message)
         return 0
+    if command == "takeover":
+        result = takeover_power_managers()
+        log(result["message"])
+        for item in result.get("failed", []):
+            log(f"ERROR: {item}")
+        return 0 if result.get("ok") else 1
+    if command == "release-takeover":
+        result = release_power_managers()
+        log(result["message"])
+        for item in result.get("failed", []):
+            log(f"ERROR: {item}")
+        return 0 if result.get("ok") else 1
     if command == "apply":
         if os.geteuid() != 0:
             print("Run apply with sudo.", file=sys.stderr)
