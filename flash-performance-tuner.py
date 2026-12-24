@@ -31,6 +31,8 @@ SYSCTL_SWAPPINESS = Path("/proc/sys/vm/swappiness")
 PROC_ROOT = Path("/proc")
 PROC_IRQ_ROOT = Path("/proc/irq")
 INTERRUPTS_FILE = Path("/proc/interrupts")
+CGROUP_ROOT = Path("/sys/fs/cgroup")
+PROC_CGROUP_FILE = Path("/proc/self/cgroup")
 SYS_IRQ_ROOT = Path("/sys/kernel/irq")
 DESKTOP_PROCESSES = {"dwm", "picom"}
 DESKTOP_THREAD_NICE = -5
@@ -341,6 +343,54 @@ def online_cpu_count() -> int:
         return max(1, os.cpu_count() or 1)
 
 
+def apply_cgroup_memory_limit(
+    memory: dict[str, int], cgroup_max_kib: int | None,
+    cgroup_current_kib: int | None,
+) -> dict[str, int]:
+    """Clamp host MemAvailable to this process's cgroup-v2 memory budget."""
+    result = dict(memory)
+    if cgroup_max_kib is None or cgroup_current_kib is None:
+        result["cgroup_limit_kib"] = 0
+        result["cgroup_available_kib"] = 0
+        return result
+    limit = max(0, int(cgroup_max_kib))
+    current = max(0, int(cgroup_current_kib))
+    remaining = max(0, limit - current)
+    result["total_kib"] = min(result.get("total_kib", 0), limit)
+    result["available_kib"] = min(result.get("available_kib", 0), remaining)
+    total = result["total_kib"]
+    result["used_percent"] = (
+        round((1 - result["available_kib"] / total) * 100, 1) if total else 0
+    )
+    result["cgroup_limit_kib"] = limit
+    result["cgroup_available_kib"] = remaining
+    return result
+
+
+def current_cgroup_memory_budget(
+    cgroup_root: Path | None = None,
+    proc_cgroup_file: Path | None = None,
+) -> tuple[int | None, int | None]:
+    """Read the current cgroup-v2 memory limit/current pair if one is exposed."""
+    root = cgroup_root or CGROUP_ROOT
+    proc_file = proc_cgroup_file or PROC_CGROUP_FILE
+    cgroup_path: Path | None = None
+    for line in read_text(proc_file).splitlines():
+        fields = line.split(":", 2)
+        if len(fields) == 3 and fields[0] == "0" and fields[1] == "":
+            relative = fields[2].lstrip("/")
+            candidate = root / relative
+            if candidate.is_dir():
+                cgroup_path = candidate
+            break
+    cgroup_path = cgroup_path or root
+    maximum = read_text(cgroup_path / "memory.max")
+    current = read_text(cgroup_path / "memory.current")
+    if not maximum.isdigit() or not current.isdigit():
+        return None, None
+    return int(maximum) // 1024, int(current) // 1024
+
+
 def memory_info() -> dict[str, int]:
     values: dict[str, int] = {}
     try:
@@ -355,13 +405,15 @@ def memory_info() -> dict[str, int]:
         pass
     total = values.get("MemTotal", 0)
     available = values.get("MemAvailable", 0)
-    return {
+    result = {
         "total_kib": total,
         "available_kib": available,
         "used_percent": round((1 - available / total) * 100, 1) if total else 0,
         "swap_total_kib": values.get("SwapTotal", 0),
         "swap_free_kib": values.get("SwapFree", 0),
     }
+    limit, current = current_cgroup_memory_budget()
+    return apply_cgroup_memory_limit(result, limit, current)
 
 
 def parse_proc_swaps(content: str) -> dict[str, Any]:
