@@ -1,10 +1,11 @@
 #!/usr/bin/python3
-"""Read Intel DRM/sysfs telemetry and make narrowly-scoped Xe frequency requests.
+"""Read Intel DRM/sysfs telemetry and make narrowly-scoped GPU control requests.
 
-The module is deliberately read-only by default. It never writes MMIO, MSRs,
-debugfs, module parameters, or undocumented i915 controls. Its bounded write
-paths are documented Xe frequency sysfs, amdgpu DPM/power-cap attributes,
-NVIDIA nvidia-smi power limits, and named kernel backlight devices.
+The module is read-only by default. Writable operations are limited to
+documented, bounded sysfs controls: Xe GT min/max, i915 GT min/max/boost when
+the running kernel explicitly exports them writable, amdgpu DPM/power caps,
+NVIDIA board power limits, and named kernel backlight devices. It never writes
+MMIO, MSRs, debugfs, module parameters, or raw GPU command buffers.
 """
 from __future__ import annotations
 
@@ -192,11 +193,11 @@ def read_frequency_group(freq_dir: Path, driver: str = "xe") -> dict[str, Any]:
 
 
 def read_i915_legacy_frequency(card_path: Path) -> dict[str, Any]:
-    """Read i915 frequency and RC6 telemetry from card-level and GT-level paths.
+    """Read i915 frequency/RC6 telemetry and detect explicitly writable controls.
 
-    All i915 values are deliberately read-only. Kernel versions expose different
-    subsets of these attributes, so missing values remain None rather than being
-    fabricated or treated as writable controls.
+    Kernel versions expose different subsets of these attributes. Frequency
+    mutation is enabled only when the running kernel exposes writable min/max
+    sysfs files and valid RPn/RP0 bounds; missing values are never inferred.
     """
     names = {
         "minimum_mhz": "gt_min_freq_mhz",
@@ -225,26 +226,39 @@ def read_i915_legacy_frequency(card_path: Path) -> dict[str, Any]:
     minimum_path = card_path / "gt_min_freq_mhz"
     maximum_path = card_path / "gt_max_freq_mhz"
     boost_path = card_path / "gt_boost_freq_mhz"
+
+    def sysfs_writable(path: Path) -> bool:
+        try:
+            return path.is_file() and bool(
+                path.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH)
+            )
+        except OSError:
+            return False
+
     caps_present = (
         result["minimum_cap_mhz"] is not None
         and result["maximum_cap_mhz"] is not None
         and result["maximum_cap_mhz"] > result["minimum_cap_mhz"]
     )
     current_present = result["minimum_mhz"] is not None and result["maximum_mhz"] is not None
-    writable_pair = all(
-        path.is_file() and bool(path.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
-        for path in (minimum_path, maximum_path)
-    )
-    boost_writable = (
-        boost_path.is_file()
-        and bool(boost_path.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
-        and result["boost_mhz"] is not None
-    )
+    writable_pair = sysfs_writable(minimum_path) and sysfs_writable(maximum_path)
+    boost_writable = sysfs_writable(boost_path) and result["boost_mhz"] is not None
+
+    defaults = card_path / "gt" / "gt0" / "defaults"
+    default_minimum = read_int(defaults / "rps_min_freq_mhz")
+    default_maximum = read_int(defaults / "rps_max_freq_mhz")
+    if default_minimum is None:
+        default_minimum = result["minimum_cap_mhz"]
+    if default_maximum is None:
+        default_maximum = result["maximum_cap_mhz"]
+
     result.update({
         "id": "i915 GT",
         "path": str(card_path),
         "driver": "i915",
         "throttle_reasons": "not exposed through this interface",
+        "default_minimum_mhz": default_minimum,
+        "default_maximum_mhz": default_maximum,
         "boost_write_supported": boost_writable,
         "write_supported": bool(caps_present and current_present and writable_pair),
     })
@@ -714,8 +728,7 @@ def _write_i915_frequency_pair(
     elif maximum < old_minimum:
         operations = ((minimum_path, minimum), (maximum_path, maximum))
     else:
-        operations = ((minimum_path, minimum), (maximum_path, maximum)
-)
+        operations = ((minimum_path, minimum), (maximum_path, maximum))
     try:
         for path, value in operations:
             _write_int(path, value)
@@ -780,7 +793,10 @@ def apply_i915_frequency_limits(
             raise ValueError(f"The i915 frequency control {path.name} is unavailable.") from exc
         if not mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH):
             raise PermissionError(f"The i915 driver marks {path.name} as read-only.")
-    if isinstance(minimum, bool) or isinstance(maximum, bool):
+    if (
+        isinstance(minimum, bool) or isinstance(maximum, bool)
+        or not isinstance(minimum, int) or not isinstance(maximum, int)
+    ):
         raise ValueError("i915 frequency requests must be integer MHz values.")
     if minimum < low or maximum > high or minimum >= maximum:
         raise ValueError(
