@@ -45,14 +45,29 @@ class NetworkParserTests(unittest.TestCase):
 
 
 class ControllerBridgeInfoTests(unittest.TestCase):
-    def test_controller_bridge_status_message_is_exact_and_shown_at_gui_startup(self):
+    def test_controller_bridge_inactive_message_is_exact_and_shown_at_gui_startup(self):
         expected = (
             "[FLASH][INFO] Optional controller compatibility bridge is bundled but not enabled; "
             "use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
         )
         self.assertEqual(app.CONTROLLER_BRIDGE_INFO, expected)
+        with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
+             patch.object(app, "run_command", return_value=type("R", (), {
+                 "returncode": 3, "stdout": "inactive\\n", "stderr": ""
+             })()):
+            self.assertEqual(app.controller_bridge_startup_message(), expected)
         import inspect
-        self.assertIn("self._write(CONTROLLER_BRIDGE_INFO)", inspect.getsource(app.FlashApp.__init__))
+        self.assertIn("self._write(controller_bridge_startup_message())", inspect.getsource(app.FlashApp.__init__))
+
+    def test_controller_bridge_active_message_reflects_live_service_state(self):
+        with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
+             patch.object(app, "run_command", return_value=type("R", (), {
+                 "returncode": 0, "stdout": "active\\n", "stderr": ""
+             })()):
+            self.assertEqual(
+                app.controller_bridge_startup_message(),
+                "[FLASH][INFO] Controller compatibility bridge is installed and active.",
+            )
 
 
 class GamepadTests(unittest.TestCase):
