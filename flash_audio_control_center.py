@@ -789,6 +789,17 @@ def start_latency_tuner_service() -> bool:
     return result.returncode == 0
 
 
+def disable_latency_tuner_service() -> bool:
+    if not latency_tuner_service_installed():
+        return False
+    result = subprocess.run(
+        ["systemctl", "--user", "disable", "--now", LATENCY_TUNER_SERVICE_NAME],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=20, check=False,
+    )
+    return result.returncode == 0
+
+
 def install_latency_tuner_service(
     config_home: Optional[Path] = None, enable: bool = True,
 ) -> Path:
@@ -1172,11 +1183,14 @@ class AudioCenter:
         ttk.Button(
             latency_row, text="Restore previous settings", command=self.restore_latency_profile,
         ).pack(side="left", padx=4)
+        ttk.Button(
+            latency_row, text="Adaptive tuner status", command=self.show_latency_tuner_status,
+        ).pack(side="left", padx=4)
         ttk.Label(
             latency,
-            text="Automatic recovery service monitors the active sound server every 20 seconds. "
-                 "It restarts managed user audio units only after repeated health-check failures; "
-                 "it does not loop-restart a server that is healthy but has no hardware card.",
+            text="Adaptive latency service monitors PipeWire XRUN counters every 20 seconds: it raises "
+                 "quantum when errors increase and lowers it only after six stable checks. A separate "
+                 "recovery watchdog restarts the user audio stack only after repeated server failures.",
             wraplength=680, style="Sub.TLabel",
         ).pack(anchor="w", pady=(8, 0))
 
@@ -1241,15 +1255,23 @@ class AudioCenter:
         ):
             return
         try:
+            stop_latency_tuner_service()
             path, changed = write_pipewire_tuning(profile)
             if changed:
                 restart_pipewire()
+            tuner_started = start_latency_tuner_service()
+            if tuner_started:
+                detail = "; adaptive XRUN tuner active"
+            elif latency_tuner_service_installed():
+                detail = "; adaptive tuner could not be started"
+            else:
+                detail = "; adaptive tuner is not installed"
             self.status_var.set(
-                "Applied " + profile + " latency profile" if changed
-                else "Latency profile already configured: " + profile
+                ("Applied " if changed else "Latency profile already configured: ")
+                + profile + detail
             )
             self.refresh()
-        except (AudioCenterError, OSError, ValueError) as exc:
+        except (AudioCenterError, OSError, ValueError, subprocess.SubprocessError) as exc:
             self.messagebox.showerror("Latency tuning failed", str(exc))
 
     def restore_latency_profile(self) -> None:
@@ -1259,14 +1281,36 @@ class AudioCenter:
         ):
             return
         try:
+            stop_latency_tuner_service()
             changed = restore_pipewire_tuning()
             if changed and pipewire_active():
                 restart_pipewire()
+            disable_latency_tuner_service()
             self.latency_var.set("balanced")
-            self.status_var.set("Previous PipeWire configuration restored." if changed else "No FLASH latency tuning was installed.")
+            self.status_var.set(
+                "Previous PipeWire configuration restored; adaptive tuner disabled."
+                if changed else "No FLASH latency tuning was installed; adaptive tuner disabled."
+            )
             self.refresh()
-        except (AudioCenterError, OSError) as exc:
+        except (AudioCenterError, OSError, subprocess.SubprocessError) as exc:
             self.messagebox.showerror("Latency restore failed", str(exc))
+
+    def show_latency_tuner_status(self) -> None:
+        if not LATENCY_TUNER_SCRIPT.is_file():
+            self.messagebox.showinfo("Adaptive latency tuner", "The FLASH adaptive latency tuner is not installed.")
+            return
+        try:
+            result = subprocess.run(
+                ["/usr/bin/python3", str(LATENCY_TUNER_SCRIPT), "status"],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=12, check=False,
+            )
+            output = (result.stdout or result.stderr).strip()
+            if not output:
+                output = "No status output was returned."
+            self.messagebox.showinfo("Adaptive latency tuner status", output)
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.messagebox.showerror("Adaptive latency tuner", str(exc))
 
     def update_login_profile(self) -> None:
         try:
