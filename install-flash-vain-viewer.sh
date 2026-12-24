@@ -104,6 +104,7 @@ download "flash_vain_viewer_kernel.py"
 download "flash_vain_viewer_profiles.py"
 download "flash_vain_viewer_advanced.py"
 download "flash_vain_hardware_access.py"
+download "flash_vain_safe_controls.py"
 download "flash_vain_viewer_root.py"
 download "drivers/flash-vain-ro/flash_vain_ro.c"
 download "drivers/flash-vain-ro/Makefile"
@@ -115,6 +116,7 @@ install -m 0644 "$TMP_DIR/flash_vain_viewer_kernel.py" "$APP_DIR/flash_vain_view
 install -m 0644 "$TMP_DIR/flash_vain_viewer_profiles.py" "$APP_DIR/flash_vain_viewer_profiles.py"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_advanced.py" "$APP_DIR/flash_vain_viewer_advanced.py"
 install -m 0644 "$TMP_DIR/flash_vain_hardware_access.py" "$APP_DIR/flash_vain_hardware_access.py"
+install -m 0644 "$TMP_DIR/flash_vain_safe_controls.py" "$APP_DIR/flash_vain_safe_controls.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer.py" "$APP_DIR/flash_vain_viewer.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer_root.py" "$HELPER_DIR/root-helper.py"
 
@@ -236,6 +238,7 @@ log "Checking Python syntax."
   "$APP_DIR/flash_vain_viewer_profiles.py" \
   "$APP_DIR/flash_vain_viewer_advanced.py" \
   "$APP_DIR/flash_vain_hardware_access.py" \
+  "$APP_DIR/flash_vain_safe_controls.py" \
   "$HELPER_DIR/root-helper.py"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
