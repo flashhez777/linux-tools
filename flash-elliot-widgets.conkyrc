@@ -1,52 +1,26 @@
 conky.config = {
-    alignment = 'top_right',
-    background = false,
-    border_width = 0,
-    cpu_avg_samples = 2,
-    default_color = 'D8E0E8',
-    default_outline_color = '000000',
-    default_shade_color = '000000',
-    double_buffer = true,
-    draw_borders = false,
-    draw_graph_borders = false,
-    draw_outline = false,
-    draw_shades = false,
-    gap_x = 28,
-    gap_y = 54,
-    minimum_width = 410,
-    maximum_width = 470,
-    own_window = true,
-    own_window_argb_visual = true,
-    own_window_argb_value = 218,
-    own_window_class = 'FlashElliotWidgets',
-    own_window_hints = 'undecorated,below,sticky,skip_taskbar,skip_pager',
-    own_window_type = 'desktop',
-    own_window_transparent = false,
-    override_utf8_locale = true,
-    update_interval = 2.0,
-    use_xft = true,
-    xftalpha = 0.96,
-    font = 'DejaVu Sans Mono:size=9',
-    uppercase = false,
-    use_spacer = 'none',
-    no_buffers = true,
-    total_run_times = 0,
+ alignment='top_left', background=false, border_width=0, cpu_avg_samples=2,
+ default_color='D8E0E8', default_outline_color='000000', default_shade_color='000000',
+ double_buffer=true, draw_borders=false, draw_graph_borders=true, draw_outline=false, draw_shades=false,
+ gap_x=24, gap_y=40, minimum_width=455, maximum_width=455,
+ own_window=true, own_window_argb_visual=true, own_window_argb_value=218,
+ own_window_class='FlashElliotSystem',
+ own_window_hints='undecorated,below,sticky,skip_taskbar,skip_pager', own_window_type='desktop',
+ own_window_transparent=false, override_utf8_locale=true, update_interval=1.0,
+ use_xft=true, xftalpha=0.96, font='DejaVu Sans Mono:size=9', uppercase=false,
+ use_spacer='none', no_buffers=true, total_run_times=0,
 };
-
 conky.text = [[
-${color 00E5C0}${font DejaVu Sans Mono:bold:size=11}F L A S H  //  E L L I O T${font}${color}
-${color 607D8B}LOCAL SYSTEM OBSERVABILITY  /  LIVE SESSION${color}
-${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${color 00E5C0}${font DejaVu Sans Mono:bold:size=9}01  /  SYSTEM & PERFORMANCE${font}${color}
-${execi 3 "$HOME/.local/bin/flash-elliot-widget-data.py" telemetry}
-${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${color 00E5C0}${font DejaVu Sans Mono:bold:size=9}02  /  NETWORK STATUS${font}${color}
-${execi 2 "$HOME/.local/bin/flash-elliot-widget-data.py" network}
-${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${color 00E5C0}${font DejaVu Sans Mono:bold:size=9}03  /  CRYPTO MARKET${font}${color}
-${execi 60 "$HOME/.local/bin/flash-elliot-widget-data.py" crypto}
-${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${color 607D8B}READ-ONLY TELEMETRY  //  NO PACKET CAPTURE${color}
-${color 607D8B}MARKET QUOTES: COINGECKO PUBLIC API${color}
-${color 607D8B}CONFIG: ~/.config/flash-elliot-widgets/${color}
+${color 00E5C0}${font DejaVu Sans Mono:bold:size=11}F L A S H  //  S Y S T E M  C O R E${font}${color}
+${color 607D8B}CPU / MEMORY / LOAD / RUNTIME  •  1 SECOND SAMPLE${color}
+${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
+${execi 2 "$HOME/.local/bin/flash-elliot-widget-data.py" telemetry}
+${color 00E5C0}CPU UTILIZATION${color}  ${cpu cpu0}%
+${cpugraph cpu0 30,410 00E5C0 14232D}
+${color 00E5C0}MEMORY${color}  ${memperc}%   ${membar 7,410}
+${color 00E5C0}SWAP${color}     ${swapperc}%   ${swapbar 7,410}
+${color 607D8B}PER-CORE ACTIVITY${color}
+${execi 2 "$HOME/.local/bin/flash-elliot-widget-data.py" cores}
+${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
+${color 607D8B}SCHEDULER / LOAD / MEMORY PRESSURE  •  LIVE KERNEL COUNTERS${color}
 ]];
