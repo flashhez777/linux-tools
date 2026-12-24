@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # FLASH // Unified Adaptive CPU, Swap, Intel Performance and ThinkPad Power Setup
+# FLASH_PERFORMANCE_SUITE_INSTALLER_V2
 # Run as the normal desktop user. The script requests sudo only when required.
 set -Eeuo pipefail
 
@@ -142,7 +143,10 @@ if [[ "$DMI_PRODUCT" == *ThinkPad* ]] && [[ "$DMI_VENDOR" == *Lenovo* || "$DMI_V
   THINKPAD_STATUS="skipped (no supported battery charge controls)"
 fi
 
-if (( IS_THINKPAD )) && (( ! SKIP_THINKPAD_BATTERY )); then
+if (( IS_THINKPAD )) && (( SKIP_THINKPAD_BATTERY )); then
+  THINKPAD_STATUS="skipped by request"
+  info "ThinkPad battery policy skipped by request; existing charge thresholds and TLP state are untouched."
+elif (( IS_THINKPAD )); then
   info "ThinkPad hardware detected. Checking native battery charge-threshold support..."
   sudo modprobe thinkpad_acpi || true
   shopt -s nullglob
