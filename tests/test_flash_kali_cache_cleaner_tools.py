@@ -12,7 +12,7 @@ class CacheCleanerToolsCliTests(unittest.TestCase):
     def test_parser_exposes_all_linux_native_maintenance_areas(self):
         parser = tools.build_parser()
         for command in (
-            "health", "disk-analyze", "large-files", "duplicates",
+            "health", "clean", "disk-analyze", "large-files", "duplicates",
             "startup", "updates", "apps", "drivers", "browser-extensions",
             "cloud-scan", "performance", "clean-ai",
         ):
@@ -58,6 +58,33 @@ class CacheCleanerToolsCliTests(unittest.TestCase):
             result = tools.main(["clean-ai", "--json"], stdout=output)
         self.assertEqual(result, 0)
         self.assertIn('"dry_run": true', output.getvalue())
+
+
+    def test_clean_command_previews_selected_cache_profile_without_deleting(self):
+        output = io.StringIO()
+        with patch.object(tools.core, "target_ids_for_profile", return_value=["thumbnails", "mesa"]), \\
+             patch.object(tools.core, "scan_targets", return_value=[
+                 {"id": "thumbnails", "status": "found", "size": 20},
+                 {"id": "mesa", "status": "found", "size": 30},
+             ]) as scan, \\
+             patch.object(tools.core, "clean_target") as clean:
+            result = tools.main(["clean", "--profile", "Recommended", "--json"], stdout=output)
+        self.assertEqual(result, 0)
+        scan.assert_called_once()
+        clean.assert_not_called()
+        self.assertIn('"dry_run": true', output.getvalue())
+
+    def test_clean_command_requires_yes_before_applying_a_cache_profile(self):
+        output = io.StringIO()
+        with patch.object(tools.core, "target_ids_for_profile", return_value=["thumbnails", "mesa"]), \\
+             patch.object(tools.core, "scan_targets", return_value=[]), \\
+             patch.object(tools.core, "clean_target", side_effect=lambda target_id, **_kwargs: {
+                 "id": target_id, "status": "cleaned", "removed": 2, "errors": [],
+             }) as clean:
+            result = tools.main(["clean", "--profile", "Recommended", "--yes", "--json"], stdout=output)
+        self.assertEqual(result, 0)
+        self.assertEqual(clean.call_count, 2)
+        self.assertIn('"dry_run": false', output.getvalue())
 
 
 if __name__ == "__main__":
