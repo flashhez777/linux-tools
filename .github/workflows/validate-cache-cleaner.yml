@@ -9,10 +9,13 @@ on:
       - "flash_kali_cache_cleaner_cli.py"
       - "flash_kali_cache_cleaner_core.py"
       - "flash_kali_cache_cleaner_system.py"
+      - "flash_kali_maintenance.py"
+      - "flash_kali_cache_cleaner_tools.py"
       - "systemd/flash-kali-cache-cleaner-system.service"
       - "systemd/user/flash-kali-cache-cleaner.*"
       - "tests/test_kali_cache_cleaner*.py"
       - "tests/test_flash_kali_cache_cleaner_*.py"
+      - "tests/test_flash_kali_maintenance.py"
       - ".github/workflows/validate-cache-cleaner.yml"
   pull_request:
     branches: [main]
@@ -22,10 +25,13 @@ on:
       - "flash_kali_cache_cleaner_cli.py"
       - "flash_kali_cache_cleaner_core.py"
       - "flash_kali_cache_cleaner_system.py"
+      - "flash_kali_maintenance.py"
+      - "flash_kali_cache_cleaner_tools.py"
       - "systemd/flash-kali-cache-cleaner-system.service"
       - "systemd/user/flash-kali-cache-cleaner.*"
       - "tests/test_kali_cache_cleaner*.py"
       - "tests/test_flash_kali_cache_cleaner_*.py"
+      - "tests/test_flash_kali_maintenance.py"
       - ".github/workflows/validate-cache-cleaner.yml"
 
 permissions:
@@ -41,9 +47,11 @@ jobs:
         run: |
           bash -n flash-kali-cache-cleaner.sh
           bash -n flash-kali-cache-cleaner-service.sh
-          python3 -m py_compile flash_kali_cache_cleaner_cli.py flash_kali_cache_cleaner_core.py flash_kali_cache_cleaner_system.py
+          python3 -m py_compile flash_kali_cache_cleaner_cli.py flash_kali_cache_cleaner_core.py flash_kali_cache_cleaner_system.py flash_kali_maintenance.py flash_kali_cache_cleaner_tools.py
           systemd-analyze verify systemd/flash-kali-cache-cleaner-system.service
       - name: Run cache-cleaner service and compatibility tests
         run: python3 -m unittest discover -s tests -p 'test_kali_cache_cleaner*.py' -v
       - name: Run cache-cleaner core and CLI tests
         run: python3 -m unittest discover -s tests -p 'test_flash_kali_cache_cleaner_*.py' -v
+      - name: Run integrated Linux maintenance feature tests
+        run: python3 -m unittest discover -s tests -p 'test_flash_kali_maintenance.py' -v
