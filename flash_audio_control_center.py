@@ -586,7 +586,7 @@ RECOVERY_SERVICE_MARKER = "# FLASH-AUDIO-RECOVERY-SERVICE-V1"
 RECOVERY_SERVICE_NAME = "flash-audio-recovery.service"
 LATENCY_TUNER_SERVICE_MARKER = "# FLASH-AUDIO-LATENCY-TUNER-SERVICE-V1"
 LATENCY_TUNER_SERVICE_NAME = "flash-audio-latency-tuner.service"
-LATENCY_TUNER_SCRIPT = Path("/usr/local/lib/flash-audio-control-center/flash-audio-latency-tuner.py")
+LATENCY_TUNER_SCRIPT = Path("/usr/local/lib/flash-audio-latency-tuner/flash-audio-latency-tuner.py")
 LATENCY_PROFILES = {
     "balanced": {"quantum": 512, "minimum": 256, "maximum": 1024},
     "low-latency": {"quantum": 128, "minimum": 64, "maximum": 512},
@@ -733,18 +733,26 @@ def build_latency_tuner_service() -> str:
     return (
         LATENCY_TUNER_SERVICE_MARKER + "\n"
         "[Unit]\n"
-        "Description=FLASH adaptive PipeWire latency and XRUN tuner\n"
-        "Wants=pipewire.service\n"
-        "After=pipewire.service\n"
-        "StartLimitIntervalSec=0\n\n"
+        "Description=FLASH adaptive PipeWire audio latency tuner\n"
+        "Documentation=https://github.com/flashhez777/linux-tools\n"
+        "After=pipewire.service wireplumber.service\n"
+        "ConditionPathExists=" + str(LATENCY_TUNER_SCRIPT) + "\n\n"
         "[Service]\n"
         "Type=simple\n"
         "ExecStart=/usr/bin/python3 " + str(LATENCY_TUNER_SCRIPT) + " daemon\n"
         "Restart=on-failure\n"
-        "RestartSec=10\n"
-        "NoNewPrivileges=yes\n"
-        "PrivateTmp=yes\n"
-        "ProtectSystem=full\n\n"
+        "RestartSec=5\n"
+        "KillSignal=SIGTERM\n"
+        "TimeoutStopSec=15\n"
+        "UMask=0077\n"
+        "NoNewPrivileges=true\n"
+        "PrivateTmp=true\n"
+        "ProtectSystem=full\n"
+        "ProtectKernelTunables=true\n"
+        "ProtectKernelModules=true\n"
+        "ProtectControlGroups=true\n"
+        "RestrictSUIDSGID=true\n"
+        "LockPersonality=true\n\n"
         "[Install]\n"
         "WantedBy=default.target\n"
     )
