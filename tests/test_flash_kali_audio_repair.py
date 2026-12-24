@@ -171,6 +171,10 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
         self.assertIn("LATENCY_TUNER_LAUNCHER_TMP", self.source)
         self.assertIn('sudo install -m 0755 "$LATENCY_TUNER_LAUNCHER_TMP" /usr/local/bin/flash-audio-latency-tuner', self.source)
         self.assertIn('cat > "$LATENCY_TUNER_LAUNCHER_TMP" <<\'FLASH_LATENCY_LAUNCHER\'', self.source)
+        self.assertIn("sudo /bin/sh -n /usr/local/bin/flash-audio-control-center", self.source)
+        self.assertIn("sudo /bin/sh -n /usr/local/bin/flash-audio-latency-tuner", self.source)
+        self.assertIn("sudo test -x /usr/local/bin/flash-audio-control-center", self.source)
+        self.assertIn("sudo test -x /usr/local/bin/flash-audio-latency-tuner", self.source)
 
 
 
