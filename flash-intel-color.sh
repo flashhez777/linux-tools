@@ -2197,82 +2197,45 @@ parse_common_backend() {
   [[ "$BACKEND" == auto || "$BACKEND" == x11 || "$BACKEND" == kms ]] || die "Backend must be auto, x11, or kms."
 }
 
-run_gui() {
-  [[ -x "$INSTALLED_SCRIPT" ]] ||
-    launch_failure "FLASH is not installed for this desktop user at $INSTALLED_SCRIPT. Run '$INSTALLED_SCRIPT repair' from a normal desktop terminal."
-  [[ -f "$UI_FILE" && -r "$UI_FILE" ]] ||
-    launch_failure "The GUI file is missing at $UI_FILE. Run '$INSTALLED_SCRIPT repair'."
-
-  local python_bin log_file state_dir
-  python_bin="$(resolve_tk_python)" ||
-    launch_failure "No Python interpreter with Tk 8.6 is available. Install python3-tk for /usr/bin/python3 and run repair."
-  state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
-  log_file="$state_dir/startup.log"
-  mkdir -p "$state_dir" 2>/dev/null ||
-    launch_failure "Cannot create the GUI diagnostics directory: $state_dir"
-  chmod 0700 "$state_dir" 2>/dev/null || true
-  [[ ! -L "$log_file" ]] ||
-    launch_failure "Refusing to write startup diagnostics through a symbolic link: $log_file"
-
-  {
-    printf '\n[%s] GUI launcher invoked\n' "$(date -Is 2>/dev/null || date)"
-    printf 'user=%s uid=%s python=%s\n' "$(id -un 2>/dev/null || printf unknown)" "$(id -u)" "$python_bin"
-    printf 'DISPLAY_present=%s WAYLAND_DISPLAY_present=%s XDG_SESSION_TYPE=%s\n' \
-      "$([[ -n "${DISPLAY:-}" ]] && printf yes || printf no)" \
-      "$([[ -n "${WAYLAND_DISPLAY:-}" ]] && printf yes || printf no)" \
-      "${XDG_SESSION_TYPE:-unknown}"
-    printf 'ui_file=%s cli_file=%s\n' "$UI_FILE" "$INSTALLED_SCRIPT"
-  } >>"$log_file" 2>/dev/null || true
-  chmod 0600 "$log_file" 2>/dev/null || true
-
-  if [[ -z "${DISPLAY:-}" ]]; then
-    if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
-      launch_failure "This Tkinter build requires an X11/XWayland DISPLAY. Your Wayland session has no DISPLAY; install/enable XWayland, sign out and back in, then launch FLASH again. Diagnostics: $log_file"
-    fi
-    launch_failure "No graphical DISPLAY was inherited. Launch FLASH from a terminal inside your logged-in desktop session, not a TTY or root shell. Diagnostics: $log_file"
-  fi
-
-  if ! "$python_bin" -c 'import tkinter; print("Python Tk:", tkinter.TkVersion)' >>"$log_file" 2>&1; then
-    launch_failure "Tkinter cannot be imported by $python_bin. Install python3-tk for that interpreter, then run repair. Diagnostics: $log_file"
-  fi
-
-  if env "PYTHONPATH=$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "PYTHONUNBUFFERED=1" \
-      "$python_bin" "$UI_FILE" --cli "$INSTALLED_SCRIPT" >>"$log_file" 2>&1; then
-    return 0
-  else
-    local gui_status=$?
-    launch_failure "FLASH Graphics Control Center exited during startup (exit code $gui_status). The full traceback and display diagnostics are in $log_file."
-  fi
-}
-
-run_gui_doctor() {
-  local python_bin
-  info "FLASH Graphics Control Center diagnostics"
-  info "Desktop user: $(id -un 2>/dev/null || printf unknown) (uid $(id -u))"
-  info "Launcher: $INSTALLED_SCRIPT"
-  info "GUI: $UI_FILE"
-  info "Data directory: $DATA_DIR"
-  info "DISPLAY present: $([[ -n "${DISPLAY:-}" ]] && printf yes || printf no)"
-  info "WAYLAND_DISPLAY present: $([[ -n "${WAYLAND_DISPLAY:-}" ]] && printf yes || printf no)"
-  [[ -n "${DISPLAY:-}" ]] || die "No X11/XWayland DISPLAY is available to this process. Tkinter needs DISPLAY; enable XWayland in your Wayland session or run from an X11 desktop terminal."
-  [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed FLASH launcher is missing or not executable: $INSTALLED_SCRIPT"
-  [[ -r "$UI_FILE" ]] || die "GUI Python file is missing or unreadable: $UI_FILE"
-  python_bin="$(resolve_tk_python)" || die "No Python interpreter with Tk 8.6 was found. Install python3-tk."
-  info "Tk-capable Python: $python_bin"
-  "$python_bin" -c 'import tkinter; print("Tk version:", tkinter.TkVersion); print("Tcl version:", tkinter.TclVersion)' ||
-    die "Tkinter runtime check failed."
-  PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_bin" -c \
-    'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend' ||
-    die "One or more installed GUI backend modules failed to import."
-  if run_ui_smoke_test; then
-    info "PASS: Tk window mapped and all ten GUI pages rendered."
-  else
-    local result=$?
-    if (( result == 2 )); then
-      die "No desktop DISPLAY or xvfb-run is available. Run doctor from a logged-in X11/XWayland desktop session."
-    fi
-    die "FAIL: GUI smoke test exited with code $result. Inspect ${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log."
-  fi
+autotune_command() {
+  local action="${1:-show}"
+  [[ $# -eq 0 ]] || shift
+  local username instance profile interval=30
+  username="$(id -un)"
+  instance="${SYSTEMD_AUTOTUNE_UNIT_NAME}${username}.service"
+  case "$action" in
+    show|status)
+      PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-policy --user "$username"
+      if /usr/bin/systemctl is-active --quiet "$instance" 2>/dev/null; then
+        info "Persistent graphics Auto-Tune service: active ($instance)"
+      else
+        warn "Persistent graphics Auto-Tune service is not active ($instance)"
+      fi
+      ;;
+    set-profile)
+      profile="${1:-}"
+      [[ "$profile" =~ ^(auto|balanced|performance|battery|gaming)$ ]] || die "Usage: $INSTALLED_SCRIPT autotune set-profile auto|balanced|performance|battery|gaming"
+      shift
+      while (($#)); do
+        case "$1" in
+          --interval)
+            (($# >= 2)) || die "--interval requires seconds."
+            interval="$2"
+            [[ "$interval" =~ ^[0-9]+$ ]] || die "Interval must be an integer."
+            (( interval >= 15 && interval <= 300 )) || die "Interval must be between 15 and 300 seconds."
+            shift 2 ;;
+          *) die "Unknown Auto-Tune option: $1" ;;
+        esac
+      done
+      PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile "$profile" --interval "$interval"
+      run_privileged_command /usr/bin/systemctl restart "$instance"
+      info "Saved $profile as the persistent graphics policy. The root service has been restarted."
+      ;;
+    enable) install_autotune_service ;;
+    disable) remove_autotune_service ;;
+    *)
+      die "Usage: $INSTALLED_SCRIPT autotune show|set-profile PROFILE [--interval 15..300]|enable|disable" ;;
+  esac
 }
 
 main() {
@@ -2290,29 +2253,19 @@ main() {
     install|repair)
       build_helper
       install_launcher_copy
-      install_ui
+      install_headless_components
       install_kernel_privileged_helper
       install_kms_ctm_helper
-      install_kernel_restore_service
+      install_autotune_service
       if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
-      verify_installed_ui
-      write_desktop_shortcuts
-      if [[ -f "$INSTALLED_SCRIPT" ]]; then write_autostart; fi
-      info "Installation/repair complete. Launch with: $INSTALLED_SCRIPT ui"
-      info "To inspect any future launch failure: $INSTALLED_SCRIPT doctor"
-      ;;
-
-    doctor)
-      run_gui_doctor
+      write_autostart
+      info "FLASH headless installation complete. Saved color settings restore at desktop login."
+      info "Root Auto-Tune service: systemctl status ${SYSTEMD_AUTOTUNE_UNIT_NAME}$(id -un).service"
+      info "CLI: $INSTALLED_SCRIPT autotune show | set-profile PROFILE"
       ;;
 
     install-evdi)
       install_optional_evdi
-      ;;
-
-    ui)
-      # This remains a per-user GUI process. It never requests root privileges.
-      run_gui
       ;;
 
     save-connector-property)
@@ -2379,6 +2332,9 @@ main() {
       parse_common_backend "$@"
       ensure_helper
       "$HELPER" status "$BACKEND" ;;
+
+    autotune)
+      autotune_command "$@" ;;
 
     apply)
       parse_common_backend "$@"
@@ -2453,32 +2409,26 @@ main() {
       local action="${1:-}"
       case "$action" in
         enable)
-          [[ -x "$INSTALLED_SCRIPT" ]] || die "Run '$0 install' first so the script is installed in $BIN_DIR."
+          [[ -x "$INSTALLED_SCRIPT" ]] || die "Run '$0 install' first so the CLI is installed in $BIN_DIR."
           install_kernel_privileged_helper
-          install_kernel_restore_service
+          install_autotune_service
           write_autostart ;;
         disable)
           rm -f "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
-          remove_kernel_restore_service
-          info "FLASH login and boot-time hardware restoration disabled; saved profiles were kept." ;;
+          remove_autotune_service
+          info "FLASH boot Auto-Tune and login color restore disabled; saved profiles were kept." ;;
         *) die "Usage: $0 autostart enable|disable" ;;
       esac
       ;;
 
     uninstall)
-      local desktop_dir=""
-      if command -v xdg-user-dir >/dev/null 2>&1; then
-        desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
-      fi
-      [[ -n "$desktop_dir" ]] || desktop_dir="$HOME/Desktop"
-      [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
-      rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT" \
-        "$desktop_dir/NVIDIA Control Panel.desktop" "$APP_MENU_DIR/nvidia-control-panel-flash.desktop"
+      remove_legacy_gui_artifacts
+      remove_autotune_service
       remove_kernel_restore_service
       remove_kms_ctm_helper
       remove_kernel_privileged_helper
-      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$AUTOTUNE_BACKEND_FILE" "$GPU_CONTROL_BACKEND_FILE" "$GPU_COLOR_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$KMS_CTM_HELPER" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$FAN_BACKEND_FILE" "$CTM_RESTORE_FILE"
-      info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings and per-monitor display profiles remain under $CONFIG_DIR."
+      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$KERNEL_BACKEND_FILE" "$AUTOTUNE_BACKEND_FILE" "$AUTOTUNE_SERVICE_FILE" "$GPU_CONTROL_BACKEND_FILE" "$GPU_COLOR_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$KMS_CTM_HELPER" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$FAN_BACKEND_FILE" "$CTM_RESTORE_FILE"
+      info "Removed FLASH headless services, CLI helpers and user-session color restore. Saved profiles remain under $CONFIG_DIR."
       ;;
 
     *)
