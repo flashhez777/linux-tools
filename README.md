@@ -119,7 +119,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_intel_color_pipeline.py</code> | Tested hue/saturation CTM matrix construction, composition and RandR S31.32 conversion | Available |
 | <code>flash-intel-ctm.c</code> | Unprivileged XRandR CTM probe/set helper with read-back verification and cloned-output protection | Available |
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
-| <code>flash-oled-dark-mode-kali.sh</code> | Reversible Windows 11 Canary-inspired pitch-black Fluent desktop, compositor and Explorer-equivalent file-manager profile | Available |
+| <code>flash-oled-dark-mode-kali.sh</code> | Reversible Windows 10-inspired graphite desktop, classic blue accent, compositor and Explorer-equivalent file-manager profile | Available |
 | <code>flash-performance-tuner.py</code> + <code>flash-hardware-scheduler.py</code> + <code>flash-linux-runtime.py</code> | Integrated maximum-frequency CPU policy, hardware-aware workload placement, idle/IRQ telemetry, DWM watcher, session runtime and RAM-based service-host cgroups | Available |
 | <code>flash-hardware-scheduler.py windows11</code> / <code>docs/FLASH-WINDOWS11-SCHEDULER.md</code> | Windows 11-inspired High/Medium/Low/Utility QoS translation using Linux HFI/ITMT/AMD CPPC, P/E placement and per-workload UCLAMP; no Windows scheduler emulation | Available |
 | <code>flash-startup-manager.py</code> + <code>docs/FLASH-STARTUP-MANAGER.md</code> | Reversible XDG autostart profiles, protected desktop/session components, allowlisted optional system-service controls, and read-only per-user process memory inventory | Available |
@@ -657,47 +657,53 @@ The upstream support matrix distinguishes live physical-silicon testing from off
 
 The former Tkinter graphics control center is no longer installed or launched by FLASH Intel Color Tuner. The headless CLI exposes the supported persistent workflows: Intel i915/Xe Auto-Tune, display gamma/color settings, saved X11 display/connector profiles and MPV video presets. The former Tkinter control-center source and GUI-only test suite have been removed from the repository. No desktop shortcut or GUI dependency is installed. Cross-vendor capability research remains available in [the NVIDIA-to-Intel Linux feature-parity notes](docs/intel-graphics-nvidia-feature-parity.md).
 
-## // Windows 11 Canary OLED Workstation — Kali/Linux only
+## // Windows 10 Dark Workstation — Kali/Linux only
 
-**FLASH Windows 11 Canary OLED** is a reversible, Linux-native desktop redesign based on Microsoft's Windows 11 Canary / Experimental (Future Platforms) design target, build **29728.1002** (preview dated December 14, 2026). It uses a true #000000 OLED canvas, near-black layered Fluent surfaces, a Windows blue accent, rounded controls, compact navigation, and an original 3840×2160 abstract wallpaper.
+**FLASH Windows 10 Dark** is a reversible, Linux-native desktop appearance profile inspired by Windows 10 22H2. It replaces the prior Windows 11 Canary OLED styling with graphite surfaces (#1E1E1E, #252526 and #2D2D30), the classic Windows blue accent (#0078D7), dark-blue selection (#094771), square-corner controls, compact Explorer-like navigation, and a locally generated 3840×2160 Windows 10-inspired wallpaper.
 
-This recreates the desktop's appearance and practical interaction patterns through Linux components. It does **not** load or bundle Microsoft's `dwm.exe` or `explorer.exe`, and does not pretend those Windows processes can run as native Linux components. Xfwm4/KWin remain the actual Linux window managers and Thunar/Dolphin/Nautilus remain the actual file managers.
+This recreates supported appearance patterns through Linux components. It does **not** install or run Microsoft's Windows shell binaries. Xfwm4/KWin remain the actual Linux window managers and Thunar/Dolphin/Nautilus remain the actual file managers.
 
 ### Desktop coverage
 
 | Desktop / application | Native implementation |
 |---|---|
-| Kali / Xfce | GTK 2/3/4 Fluent OLED styling, Xfwm4 compositor/shadow/title-bar settings, Windows-like tasklist treatment, Thunar details view, breadcrumb path bar, shortcuts navigation pane, terminal palette and wallpaper |
-| KDE Plasma 5/6 | Native Qt color scheme, Windows blue accent, KWin blur preference for transient surfaces, Dolphin full paths/tooltips, and wallpaper |
-| Cinnamon | Dedicated local theme identity with pitch-black panel, rounded applet controls, dark popups/calendar/notifications, and GTK styling |
+| Kali / Xfce | GTK 2/3/4 graphite styling, Xfwm4 compositor/shadow/title-bar settings, Windows 10-style panel/tasklist treatment, Thunar details view, breadcrumb path bar, shortcuts navigation pane, terminal palette and wallpaper |
+| KDE Plasma 5/6 | Native Qt color scheme, classic blue accent, KWin blur preference for transient surfaces, Dolphin full paths/tooltips, and wallpaper |
+| Cinnamon | Dedicated local theme identity with graphite panel, square applet controls, dark menus/calendar/notifications, and GTK styling |
 | GNOME | GTK styling and an optional GNOME User Themes stylesheet; it is only activated through the already-installed User Themes extension/schema |
-| MATE / other GTK desktops | Pitch-black GTK styling, dark preference and supported typography; no unsupported shell replacement |
+| MATE / other GTK desktops | Graphite GTK styling, dark preference and supported typography; no unsupported shell replacement |
 
 GTK 3/4 styling is inserted as unique FLASH-managed blocks into the user's existing CSS. The profile keeps installed icon/cursor themes, unrelated user CSS, panel position/size, and panel plugins. Xfwm4 and KWin remain the active compositor/window-manager processes: the tool configures their supported settings rather than installing a substitute compositor. The original theme files, Xfconf values, GSettings keys, and relevant KDE config files are snapshotted for rollback.
 
 ### Design and interaction
 
-- **OLED surfaces:** #000000 content canvas, near-black #080B10 top-level surfaces, #11151C controls, soft #252B36 separators, white/grey text, and blue #60CDFF focus/selection.
+- **Windows 10 dark palette:** #1E1E1E primary canvas, #252526 side/content surfaces, #2D2D30 chrome, #333337 controls, #3F3F46 borders, white/grey text, #0078D7 focus and taskbar accent, and #094771 selection.
+- **Square desktop controls:** GTK buttons, inputs, menus, tooltips, cards and panel task buttons use square corners instead of Windows 11-style rounded geometry.
 - **Explorer-equivalent file managers:** Thunar receives a details-first view, breadcrumb location buttons, shortcuts sidebar, status bar and maximized-window preference. Dolphin retains the user's current view/tabs while enabling full paths and tooltips. Nautilus receives the GTK surface treatment.
-- **DWM-equivalent window handling:** Xfwm4 compositing, frame/dock/popup shadows, centered title text, title-bar buttons and opacity preferences are applied only in Xfce and are reversible. Plasma keeps KWin and enables its blur plugin preference when available.
-- **Fluent taskbar and flyouts:** Xfce/Cinnamon/GNOME shell styling uses a black panel, rounded task buttons, restrained hover surfaces, blue active indicators and dark popup surfaces. Panel geometry and applet/plugin order are not rearranged.
+- **Windows 10 window handling:** Xfwm4 compositing, frame/dock/popup shadows, left-aligned title text, title-bar buttons and opacity preferences are applied only in Xfce and are reversible. Plasma keeps KWin and enables its blur plugin preference when available.
+- **Taskbar and menus:** Xfce/Cinnamon/GNOME shell styling uses graphite panels, classic blue active indicators, square task buttons, restrained hover surfaces and dark menus. Panel geometry and applet/plugin order are not rearranged.
 - **Typography:** Segoe UI is preferred when installed; Inter, Noto Sans and common distro fonts are fallback choices. No font packages are installed automatically.
-- **Terminal and editor:** black terminal/editor canvases, Windows blue cursor/selection accents, and readable neutral syntax contrast.
+- **Terminal and editor:** graphite terminal/editor canvases, Windows blue cursor/selection accents, and readable neutral syntax contrast.
+- **Wallpaper:** generated locally by the installer; applying the theme does not need to fetch a remote wallpaper asset.
 - **Motion:** full, balanced and reduced modes retain the existing reversible native animation controls.
 
-The Windows UI references are mapped to Linux capabilities; Acrylic/Mica are not Windows rendering APIs available on Linux. KWin blur is requested only through KWin's own effect configuration, and GTK flyouts receive dark translucent styling where their compositor supports it.
+This is an appearance layer, not a Windows compatibility environment. It does not create a real Windows Start menu, taskbar process, Action Center, Windows Settings app, Acrylic/Mica APIs, or Windows services. It styles the installed Linux shell and applications using their native interfaces; panel plugin layout remains under the user's control.
 
 ### Install on Kali / compatible Linux
 
-Run as the normal desktop user, **not with sudo**. This command installs the feature-branch version, applies the detected desktop profile, installs the CLI, and enables login re-apply. The visual profile does not request root privileges.
+Run as the normal desktop user, **not with sudo**. This command installs the current main-branch version, migrates the prior FLASH appearance using its saved snapshot, applies the detected desktop profile, installs the CLI, and enables login re-apply.
 
 ```bash
-tmp="$(mktemp)" || exit 1
+set -euo pipefail
+tmp="$(mktemp)"
 trap 'rm -f -- "$tmp"' EXIT
-curl -fsSL --retry 3 --connect-timeout 10 --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/feat/windows11-canary-oled-shell/flash-oled-dark-mode-kali.sh \
-  -o "$tmp" &&
-bash -n "$tmp" &&
+
+curl -fsSL --retry 3 --connect-timeout 10 \
+  --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh \
+  -o "$tmp"
+
+bash -n "$tmp"
 bash "$tmp" install --desktop auto --motion balanced
 ```
 
@@ -722,11 +728,11 @@ Check the state:
 
 The optional adaptive performance service is independent from appearance and remains opt-in via `--performance`. It must not be confused with DWM/Explorer appearance emulation.
 
-### Compatibility and OLED limits
+### Compatibility limits
 
 - GTK styling covers GTK apps; Qt styling is supplied through Plasma's native color-scheme interface. Electron apps, browsers' internal pages, games, login screens, boot splash and TTYs are not forcibly re-themed.
 - The profile does not replace Xfwm4, KWin, GNOME Shell, Cinnamon, Thunar, Dolphin or Nautilus with Windows executables or proprietary Windows code.
-- A pitch-black theme reduces pixel power only on emissive displays such as OLED. On IPS/LCD panels, black remains backlit.
+- A dark graphite palette does not provide OLED-specific power savings guarantees; actual display power behavior depends on the panel technology.
 - Restart affected applications or log out and back in where a desktop does not reload its theme immediately.
 
 ---
@@ -739,7 +745,7 @@ Performance tuning is a separate, explicit opt-in. The `--performance` option re
 tmp="$(mktemp)" || exit 1
 trap 'rm -f -- "$tmp"' EXIT
 curl -fsSL --retry 3 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/feat/windows11-canary-oled-shell/flash-oled-dark-mode-kali.sh \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh \
   -o "$tmp" &&
 bash -n "$tmp" &&
 bash "$tmp" install --desktop auto --performance
@@ -1483,11 +1489,11 @@ flash-oled-dark-mode-kali.sh status
 flash-oled-dark-mode-kali.sh repair
 flash-oled-dark-mode-kali.sh restore</code></pre>
 
-The desktop tuner keeps its own preference snapshot under the user's XDG state directory. The appearance engine keeps the first-run file and Xfconf snapshot under ~/.local/state/flash-oled-dark-mode. The repair command restores the saved pre-FLASH UI settings and re-applies Windows 11 Canary OLED; restore returns to the saved original appearance.
+The desktop tuner keeps its own preference snapshot under the user's XDG state directory. The appearance engine keeps the first-run file and Xfconf snapshot under ~/.local/state/flash-oled-dark-mode. The repair command restores the saved pre-FLASH UI settings and re-applies Windows 10 Dark; restore returns to the saved original appearance.
 
 ### Wallpaper and compositor boundaries
 
-The Fallen Angelcore wallpaper is a local 4K SVG. Supported non-Xfce X11/Wayland sessions can render a grayscale 8-second H.264 loop locally; playback pauses under fullscreen/maximized applications when the compositor/backend exposes the required state. Xfce intentionally uses its native static wallpaper because the previous transparent desktop-video overlay could disrupt xfdesktop and desktop icons. Recovery stops the old FLASH layer and restarts xfdesktop only when its environment contains the old LD_PRELOAD shim or the desktop process is missing.
+The Windows 10 Dark wallpaper is a local 4K SVG. Supported non-Xfce X11/Wayland sessions can render a grayscale 8-second H.264 loop locally; playback pauses under fullscreen/maximized applications when the compositor/backend exposes the required state. Xfce intentionally uses its native static wallpaper because the previous transparent desktop-video overlay could disrupt xfdesktop and desktop icons. Recovery stops the old FLASH layer and restarts xfdesktop only when its environment contains the old LD_PRELOAD shim or the desktop process is missing.
 
 The profile does not edit DWM source or config.h, change panel geometry/plugin layout, replace a user's icon/cursor theme, install a GNOME Shell extension, start Picom outside DWM, alter kernel/boot settings, change GPU clocks, or modify firmware. VBlank is a visual-stability tradeoff, not a guarantee of minimum input latency. The DWM color fragment remains a manual compile-time integration.
 
