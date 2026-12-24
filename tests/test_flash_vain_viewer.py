@@ -5,10 +5,12 @@ import importlib.util
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import flash_vain_viewer as viewer
+import flash_vain_viewer_root as root_helper
 
 MODULE = ROOT / "flash_vain_viewer_core.py"
 SPEC = importlib.util.spec_from_file_location("flash_vain_viewer_core", MODULE)
@@ -238,3 +240,17 @@ class FlashVainViewerAutomaticHardwareProbeTests(unittest.TestCase):
         self.assertIn("def deep_probe(self, automatic: bool = False)", source)
         self.assertIn('memory["spd_text"]', source)
         self.assertIn('"spd_devices"', source)
+
+
+class FlashVainViewerPerCpuMsrTests(unittest.TestCase):
+    def test_all_cpu_msr_reader_maps_rdmsr_values_to_online_cpu_ids(self):
+        with patch.object(root_helper, "online_cpu_ids", return_value=[0, 2, 4]):
+            with patch.object(root_helper, "run", return_value=(0, "aa\\nbb\\ncc\\n", "")):
+                result = root_helper.read_allowlisted_msr_all_cpus("/usr/bin/rdmsr", "0xE8")
+        self.assertEqual(result, {"0": "aa", "2": "bb", "4": "cc"})
+
+    def test_all_cpu_msr_reader_marks_mismatched_cpu_output_unavailable(self):
+        with patch.object(root_helper, "online_cpu_ids", return_value=[0, 1, 2]):
+            with patch.object(root_helper, "run", return_value=(0, "aa\\nbb\\n", "")):
+                result = root_helper.read_allowlisted_msr_all_cpus("/usr/bin/rdmsr", "0xE8")
+        self.assertTrue(all(value.startswith("Unavailable:") for value in result.values()))
