@@ -359,7 +359,7 @@ class SystemCacheCleanerTests(unittest.TestCase):
         expected = {
             (target, uid, str(home))
             for uid, home in ((0, root_home), (1000, alice_home))
-            for target in ("app-caches", "app-logs", "browser")
+            for target in ("ai-apps", "app-caches", "app-logs", "browser")
         }
         self.assertEqual(set(engine.calls), expected)
 
