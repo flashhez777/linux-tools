@@ -1801,7 +1801,15 @@ def print_json(value: Any) -> None:
     print(json.dumps(value, indent=2, sort_keys=True))
 
 
-def run_profile(profile: str, command: Sequence[str], uclamp_min: int | None, uclamp_max: int | None) -> int:
+def run_profile(
+    profile: str,
+    command: Sequence[str],
+    uclamp_min: int | None,
+    uclamp_max: int | None,
+    cluster: str = "auto",
+    smt_mode: str = "auto",
+    threads: int | None = None,
+) -> int:
     if not command:
         print("A command is required after --.", file=sys.stderr)
         return 2
@@ -1810,14 +1818,22 @@ def run_profile(profile: str, command: Sequence[str], uclamp_min: int | None, uc
         return 2
     hardware = discover_hardware()
     try:
-        plan = apply_process_plan(profile, hardware, uclamp_min, uclamp_max)
+        plan = apply_process_plan(
+            profile, hardware, uclamp_min, uclamp_max,
+            cluster=cluster, smt_mode=smt_mode, threads=threads,
+        )
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"[FLASH][SCHEDULER][ERROR] {exc}", file=sys.stderr)
         return 2
-    environment = build_workload_environment(hardware, profile, plan["cpu_count"])
+    environment = build_workload_environment(
+        hardware, profile, plan["threads_effective"], cluster=plan["cluster"],
+        smt_mode=plan["smt_mode"],
+    )
     print(
-        f"[FLASH][SCHEDULER] profile={profile} cpus={plan['cpu_set']} "
-        f"count={plan['cpu_count']} accelerators={len(plan['accelerators'])}",
+        f"[FLASH][SCHEDULER] profile={profile} cluster={plan['cluster']} "
+        f"smt={plan['smt_mode']} cpus={plan['cpu_set']} "
+        f"physical_cores={plan['physical_cores_selected']} "
+        f"threads={plan['threads_effective']} accelerators={len(plan['accelerators'])}",
         file=sys.stderr, flush=True,
     )
     try:
@@ -1831,18 +1847,67 @@ def run_profile(profile: str, command: Sequence[str], uclamp_min: int | None, uc
     return 0
 
 
+def _positive_int(value: str) -> int:
+    parsed = int(value)
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return parsed
+
+
+def _nonnegative_int(value: str) -> int:
+    parsed = int(value)
+    if parsed < 0:
+        raise argparse.ArgumentTypeError("must be zero or a positive integer")
+    return parsed
+
+
+def _add_topology_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--cluster", choices=("auto", "all", "performance", "efficiency"),
+        default="auto", help="select P cores, E cores, or the complete allowed CPU pool",
+    )
+    parser.add_argument(
+        "--smt-mode", choices=("auto", "on", "off"), default="auto",
+        help="auto selects one thread per core for interactive/background and all siblings for parallel work",
+    )
+    parser.add_argument(
+        "--threads", type=_positive_int, default=None,
+        help="cap the process-local logical CPU set and OpenMP/BLAS worker hint",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="FLASH hardware-aware process scheduler")
+    parser = argparse.ArgumentParser(description="FLASH hardware-aware process and thread scheduler")
     parser.add_argument("--version", action="version", version=f"FLASH Hardware Scheduler {VERSION}")
     subparsers = parser.add_subparsers(dest="action", required=True)
     subparsers.add_parser("hardware", help="show detected CPU, kernel scheduler and NPU/TPU metadata")
+    subparsers.add_parser("topology", help="show physical cores, SMT siblings and P/E topology")
+    simulate = subparsers.add_parser("simulate", help="simulate a synthetic P/E/SMT topology for testing only")
+    simulate.add_argument("--p-cores", type=_positive_int, default=6)
+    simulate.add_argument("--e-cores", type=_nonnegative_int, default=8)
+    simulate.add_argument("--p-smt-threads", type=_positive_int, default=2)
+
     plan = subparsers.add_parser("plan", help="show a process-local scheduling plan without applying it")
     plan.add_argument("--profile", choices=sorted(PROFILES), default="balanced")
-    run = subparsers.add_parser("run", help="launch a command with process-local scheduling hints")
+    _add_topology_options(plan)
+
+    run = subparsers.add_parser("run", help="launch a command with process-local CPU, SMT and thread hints")
     run.add_argument("--profile", choices=sorted(PROFILES), default="balanced")
     run.add_argument("--uclamp-min", type=int, default=None, metavar="0..1024")
     run.add_argument("--uclamp-max", type=int, default=None, metavar="0..1024")
+    _add_topology_options(run)
     run.add_argument("command", nargs=argparse.REMAINDER, help="command to exec after --")
+
+    threads = subparsers.add_parser("threads", help="inspect and tune one process's threads")
+    thread_actions = threads.add_subparsers(dest="thread_action", required=True)
+    thread_list = thread_actions.add_parser("list", help="read per-thread names and current CPU masks")
+    thread_list.add_argument("--pid", type=_positive_int, required=True)
+    thread_tune = thread_actions.add_parser("tune", help="apply process-local CPU masks to the target process's threads")
+    thread_tune.add_argument("--pid", type=_positive_int, required=True)
+    thread_tune.add_argument("--profile", choices=sorted(PROFILES), default="balanced")
+    thread_tune.add_argument("--strategy", choices=("shared", "spread"), default="shared")
+    _add_topology_options(thread_tune)
+
     idle = subparsers.add_parser("idle", help="report Linux System Idle Process analogue and per-CPU idle/C-state data")
     idle.add_argument("--interval", type=float, default=1.0, help="/proc/stat sampling interval in seconds")
     system = subparsers.add_parser("system", help="report kernel/system CPU time, kernel threads, idle and IRQ activity")
@@ -1858,6 +1923,84 @@ def build_parser() -> argparse.ArgumentParser:
     dwm = subparsers.add_parser("dwm-watch", help="watch and tune this user's Linux dwm threads")
     dwm.add_argument("--interval", type=float, default=5.0, help="poll interval in seconds")
     return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.action == "hardware":
+        print_json(discover_hardware())
+        return 0
+    if args.action == "topology":
+        print_json(discover_hardware()["topology"])
+        return 0
+    if args.action == "simulate":
+        try:
+            print_json(simulate_hybrid_topology(args.p_cores, args.e_cores, args.p_smt_threads))
+            return 0
+        except ValueError as exc:
+            print(f"[FLASH][SCHEDULER][ERROR] {exc}", file=sys.stderr)
+            return 2
+    if args.action == "plan":
+        hardware = discover_hardware()
+        try:
+            allowed = set(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+            print_json(build_plan(
+                hardware, args.profile, allowed, cluster=args.cluster,
+                smt_mode=args.smt_mode, threads=args.threads,
+            ))
+            return 0
+        except (RuntimeError, ValueError) as exc:
+            print(f"[FLASH][SCHEDULER][ERROR] {exc}", file=sys.stderr)
+            return 2
+    if args.action == "run":
+        command = list(args.command)
+        if command and command[0] == "--":
+            command = command[1:]
+        return run_profile(
+            args.profile, command, args.uclamp_min, args.uclamp_max,
+            cluster=args.cluster, smt_mode=args.smt_mode, threads=args.threads,
+        )
+    if args.action == "threads":
+        try:
+            if args.thread_action == "list":
+                print_json(inspect_process_threads(args.pid))
+                return 0
+            result = tune_process_threads(
+                args.pid, profile=args.profile, cluster=args.cluster,
+                smt_mode=args.smt_mode, strategy=args.strategy, threads=args.threads,
+            )
+            print_json(result)
+            return 0 if result.get("ok") else 2
+        except (OSError, RuntimeError, ValueError, PermissionError) as exc:
+            print(f"[FLASH][THREADS][ERROR] {exc}", file=sys.stderr)
+            return 2
+    if args.action == "idle":
+        print_json({"idle": discover_idle_report(), "utilization": sample_cpu_time_percentages(interval=args.interval)})
+        return 0
+    if args.action == "system":
+        print_json(discover_system_report(interval=args.interval))
+        return 0
+    if args.action == "interrupts":
+        if args.interrupt_action == "status":
+            print_json(discover_interrupt_report())
+            return 0
+        if args.interrupt_action in {"plan", "apply"}:
+            topology = discover_cpu_topology()
+            table = parse_interrupt_counter_table(read_text(PROC_INTERRUPTS))
+            plan = build_irq_affinity_plan(table, PROC_IRQ_ROOT, topology, irqbalance_active=read_irqbalance_active())
+            if args.interrupt_action == "plan":
+                print_json(plan)
+                return 0
+            result = apply_irq_affinity_plan(plan)
+            print_json(result)
+            return 0 if result.get("ok") else 2
+        if args.interrupt_action == "restore":
+            result = restore_irq_affinity()
+            print_json(result)
+            return 0 if result.get("ok") else 2
+    if args.action == "dwm-watch":
+        return dwm_watch(args.interval)
+    return 2
 
 
 if __name__ == "__main__":
