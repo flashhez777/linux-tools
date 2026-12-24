@@ -102,6 +102,20 @@ class FlashQosSchedulerTests(unittest.TestCase):
         self.assertFalse(config.enable_download)
         self.assertIsNone(config.download_kbit)
 
+    def test_environment_file_parser_reads_only_allowlisted_non_executable_values(self):
+        parsed = MODULE.parse_environment_file(
+            "# ignored comment\n"
+            "FLASH_QOS_UPLOAD_KBIT=12000\n"
+            "FLASH_QOS_ENABLE_DOWNLOAD='1'\n"
+            "UNRELATED_COMMAND=touch /tmp/should-not-exist\n"
+        )
+        self.assertEqual(parsed, {
+            "FLASH_QOS_UPLOAD_KBIT": "12000",
+            "FLASH_QOS_ENABLE_DOWNLOAD": "1",
+        })
+        with self.assertRaises(ValueError):
+            MODULE.parse_environment_file('FLASH_QOS_PROBE_HOST="unterminated\n')
+
     def test_environment_configuration_is_bounded_and_download_requires_a_rate(self):
         config = MODULE.QoSConfig.from_env({
             "FLASH_QOS_UPLOAD_KBIT": "25000",
