@@ -1102,25 +1102,49 @@ install_self() {
 }
 
 main() {
-  local command="${1:-install}"
+  local command="\${1:-install}" performance_requested=0 action
   case "$command" in
     help|-h|--help)
       usage ;;
     status)
+      (($# <= 1)) || die "status does not accept additional arguments."
       status ;;
     install|apply)
+      if (($# > 0)); then shift; fi
+      while (($#)); do
+        case "$1" in
+          --performance) performance_requested=1 ;;
+          *) die "Unexpected argument: $1. Run '$0 help'." ;;
+        esac
+        shift
+      done
       check_user
       check_os
-      (($# <= 1)) || die "Unexpected arguments. Run '$0 help'."
       apply_theme
       if [[ "$command" == "install" ]]; then
         install_self
       fi
-      # An autostart invocation uses the installed copy and must not rewrite
-      # its own desktop entry on every login.
-      if [[ -x "$INSTALL_PATH" && "${FLASH_OLED_AUTOSTART:-0}" != "1" ]]; then
+      if [[ -x "$INSTALL_PATH" && "\${FLASH_OLED_AUTOSTART:-0}" != "1" ]]; then
         install_autostart
       fi
+      if (( performance_requested )); then
+        enable_performance_tuner
+      fi
+      ;;
+    performance)
+      action="\${2:-status}"
+      (($# <= 2)) || die "performance accepts one action: enable, status, or restore."
+      case "$action" in
+        enable|restore|status) ;;
+        *) die "Unknown performance action: $action. Use enable, status, or restore." ;;
+      esac
+      check_user
+      check_os
+      case "$action" in
+        enable) enable_performance_tuner ;;
+        status) performance_status ;;
+        restore) restore_performance_tuner ;;
+      esac
       ;;
     restore)
       check_user
@@ -1136,7 +1160,7 @@ main() {
       fi
       remove_autostart
       rm -f -- "$INSTALL_PATH"
-      info "FLASH OLED Dark Mode uninstalled."
+      info "FLASH OLED Dark Mode uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
       ;;
     *)
       usage
