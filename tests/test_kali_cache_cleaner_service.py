@@ -238,5 +238,27 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
 
 
 
+    def test_installer_deploys_unified_maintenance_tools_and_cli_launcher(self):
+        for value in (
+            'readonly MAINTENANCE_MODULE="flash_kali_maintenance.py"',
+            'readonly TOOLS_MODULE="flash_kali_cache_cleaner_tools.py"',
+            'readonly TOOLS_LAUNCHER_NAME="flash-kali-cache-cleaner-tools"',
+            'fetch "$MAINTENANCE_MODULE" "$temp_dir/$MAINTENANCE_MODULE"',
+            'fetch "$TOOLS_MODULE" "$temp_dir/$TOOLS_MODULE"',
+            "FLASH_KALI_MAINTENANCE_V1",
+            "FLASH_KALI_CACHE_CLEANER_TOOLS_V1",
+            'install -m 0644 "$temp_dir/$MAINTENANCE_MODULE" "$LIB_DIR/$MAINTENANCE_MODULE"',
+            'install -m 0644 "$temp_dir/$TOOLS_MODULE" "$LIB_DIR/$TOOLS_MODULE"',
+            "write_tools_launcher",
+            'rm -f -- "$BIN_DIR/$TOOLS_LAUNCHER_NAME"',
+            '"$LIB_DIR/$MAINTENANCE_MODULE"',
+            '"$LIB_DIR/$TOOLS_MODULE"',
+        ):
+            with self.subTest(value=value):
+                self.assertIn(value, self.installer)
+        self.assertIn("flash-kali-cache-cleaner-tools", self.installer)
+        self.assertIn("python3 -m py_compile", self.installer)
+
+
 if __name__ == "__main__":
     unittest.main()
