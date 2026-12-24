@@ -229,7 +229,7 @@ class SystemInspectionTests(unittest.TestCase):
         result = maintenance.check_apt_updates()
         self.assertTrue(result["available"])
         run.assert_called_once()
-        self.assertEqual(run.call_args.args[0], ["apt", "list", "--upgradable"])
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/apt", "list", "--upgradable"])
 
     def test_apt_update_check_is_simulation_only(self):
         result = maintenance.parse_apt_upgradable_output(
@@ -255,7 +255,7 @@ class SystemInspectionTests(unittest.TestCase):
             firefox_profile = firefox_root / "profile.default"
             firefox_profile.mkdir(parents=True)
             (firefox_root / "profiles.ini").write_text(
-                "[Profile0]\\nName=default-release\\nIsRelative=1\\nPath=profile.default\\n",
+                "[Profile0]\nName=default-release\nIsRelative=1\nPath=profile.default\n",
                 encoding="utf-8",
             )
             (firefox_profile / "extensions.json").write_text(
@@ -292,9 +292,9 @@ class SystemInspectionTests(unittest.TestCase):
     def test_software_update_inventory_is_read_only_across_available_managers(self):
         calls = []
         output = {
-            "apt": "Listing... Done\\neditor/kali-rolling 2.0 amd64 [upgradable from: 1.0]\\n",
-            "flatpak": "org.example.Editor\\t2.0\\n",
-            "snap": "Name Version Rev Tracking Publisher Notes\\neditor 2.0 12 latest/stable store -\\n",
+            "apt": "Listing... Done\neditor/kali-rolling 2.0 amd64 [upgradable from: 1.0]\n",
+            "flatpak": "org.example.Editor\t2.0\n",
+            "snap": "Name Version Rev Tracking Publisher Notes\neditor 2.0 12 latest/stable store -\n",
         }
 
         def which(name):
@@ -326,9 +326,9 @@ class SystemInspectionTests(unittest.TestCase):
     def test_installed_application_inventory_uses_native_package_managers(self):
         calls = []
         output = {
-            "dpkg-query": "editor\\t1.0\\tii \\n",
-            "flatpak": "org.example.Editor\\tEditor\\t2.0\\n",
-            "snap": "Name Version Rev Tracking Publisher Notes\\neditor 2.0 12 latest/stable store -\\n",
+            "dpkg-query": "editor\t1.0\tii \n",
+            "flatpak": "org.example.Editor\tEditor\t2.0\n",
+            "snap": "Name Version Rev Tracking Publisher Notes\neditor 2.0 12 latest/stable store -\n",
         }
 
         def which(name):
@@ -363,7 +363,7 @@ class SystemInspectionTests(unittest.TestCase):
             calls.append(command)
             if command[0].endswith("dpkg-query"):
                 result = Result()
-                result.stdout = "editor\\t1.0\\tii \\n"
+                result.stdout = "editor\t1.0\tii \n"
                 return result
             return Result()
 
@@ -386,7 +386,7 @@ class SystemInspectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             class Result:
                 returncode = 0
-                stdout = "bash\\t5.0\\tii \\n"
+                stdout = "bash\t5.0\tii \n"
                 stderr = ""
             def run(command, **_kwargs):
                 return Result()
@@ -400,7 +400,7 @@ class SystemInspectionTests(unittest.TestCase):
 
             class ArchitectureQualifiedResult:
                 returncode = 0
-                stdout = "bash:amd64\\t5.0\\tii \\n"
+                stdout = "bash:amd64\t5.0\tii \n"
                 stderr = ""
             with self.assertRaises(ValueError):
                 maintenance.uninstall_application(
@@ -443,7 +443,7 @@ class SystemInspectionTests(unittest.TestCase):
             import os
             os.utime(root / "older.bin", (now - 100, now - 100))
             os.utime(root / "newer.bin", (now, now))
-            scan = maintenance.find_duplicate_files(root)
+            scan = maintenance.find_duplicate_files(root, min_size=1)
             calls = []
             def run(command, **_kwargs):
                 calls.append(command)
