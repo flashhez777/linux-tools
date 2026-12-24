@@ -163,6 +163,20 @@ class FlashQosSchedulerTests(unittest.TestCase):
         self.assertIn("FLASH_QOS_MODULES_LOAD_V1", uninstaller)
         self.assertIn("rm -f -- \"$MODULES_FILE\"", uninstaller)
 
+    def test_root_lifecycle_scripts_verify_flash_executable_identity(self):
+        installer = (ROOT / "install-flash-qos-scheduler.sh").read_text(encoding="utf-8")
+        uninstaller = (ROOT / "flash-qos-scheduler-uninstall.sh").read_text(encoding="utf-8")
+        self.assertIn('if [[ -L "$APP_PATH" ]]', installer)
+        self.assertIn("FLASH_QOS_SCHEDULER_V1", installer)
+        self.assertIn('if [[ -L "$APP_PATH" ]]', uninstaller)
+        self.assertIn("FLASH_QOS_SCHEDULER_V1", uninstaller)
+        self.assertLess(uninstaller.index('grep -Fq \'FLASH_QOS_SCHEDULER_V1\''), uninstaller.index('"$APP_PATH" restore'))
+
+    def test_only_default_handle_noqueue_or_fq_codel_are_takeover_candidates(self):
+        self.assertIn(("noqueue", "0:"), MODULE.SAFE_DEFAULT_QDISCS)
+        self.assertIn(("fq_codel", "0:"), MODULE.SAFE_DEFAULT_QDISCS)
+        self.assertNotIn(("fq_codel", "7e57:"), MODULE.SAFE_DEFAULT_QDISCS)
+
     def test_service_has_root_identity_but_only_network_capabilities(self):
         unit = (ROOT / "systemd" / "flash-qos-scheduler.service").read_text(encoding="utf-8")
         self.assertIn("User=root", unit)
