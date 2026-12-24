@@ -229,7 +229,8 @@ class IntelControlCenterTests(unittest.TestCase):
 
     def test_performance_power_profiles_are_optional_and_capability_checked(self):
         for token in ("powerprofilesctl", "performance", "balanced", "power-saver",
-                      "tlp", "set_power_profile"):
+                      "tlp.service", "auto-cpufreq.service", "tuned.service",
+                      "laptop-mode.service", "set_power_profile"):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_video_page_exposes_mpV_processing_options_and_profiles(self):
