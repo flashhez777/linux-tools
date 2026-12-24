@@ -33,6 +33,16 @@ This document maps the major NVIDIA Control Panel and NVIDIA App feature groups 
 | Driver download/update and game optimization | Distribution packages for kernel, Mesa and firmware; optional diagnostics | **Not an in-app replacement.** Driver lifecycle belongs to the distribution package manager and kernel/firmware packaging. FLASH does not download and install arbitrary vendor driver bundles. |
 | CUDA / PhysX / RTX AI filters / RTX Video | No Intel driver-level substitute | **Unavailable as NVIDIA-specific technologies.** Game-native or open alternatives may exist, but they are not an equivalent Intel driver feature. |
 | Automatic GPU overclock scan, voltage curve and fan curve | Intel documented frequency bounds / hardware telemetry | **Unavailable as a generic Intel iGPU interface.** FLASH does not write undocumented MMIO/MSR registers, override firmware fan control or promise an automatic overclock. |
+| NVIDIA App driver downloads, release notes and rollback | Distribution packages for kernel, Mesa and firmware; package-manager history | **External lifecycle.** FLASH should report installed kernel/Mesa/firmware versions and link to distribution updates rather than install arbitrary driver bundles or offer a Windows-style vendor rollback. |
+| NVIDIA cloud Optimal Playable Settings / automatic game optimization | Existing per-game profile editor and measured local diagnostics | **No equivalent cloud optimizer.** FLASH stores user-selected settings but does not upload hardware inventories or claim cloud-computed game recommendations. |
+| NVIDIA DLSS Override / model updates / Frame Generation / Multi Frame Generation / Ray Reconstruction | Game-integrated FSR/XeSS and Gamescope FSR 1/NIS spatial scaling | **No generic Intel driver-level equivalent.** These depend on NVIDIA hardware, game integrations, supported models and proprietary driver paths; FLASH does not pretend to force them. |
+| NVIDIA Smooth Motion | No generic Intel driver-level frame-generation override | **Unavailable as a general Intel control.** Gamescope scaling is spatial and is not frame generation. |
+| NVIDIA Freestyle / RTX Dynamic Vibrance / RTX HDR / RTX Video Super Resolution | vkBasalt Vulkan filters, FLASH display CTM/color controls and MPV video filters | **Partial, different pipeline.** vkBasalt is a Vulkan layer; CTM changes display output color; MPV filters affect MPV only. These are not NVIDIA's AI driver-level per-game filters or system-wide RTX video processing. |
+| ShadowPlay Instant Replay, Highlights, screenshots and Gallery | OBS Studio launch integration | **External integration, not feature parity.** OBS supports capture, recording, replay buffer and streaming when configured; it does not automatically reproduce ShadowPlay Highlights or NVIDIA's in-game capture hooks. |
+| NVIDIA in-game overlay, 1% lows, latency and Reflex Analyzer | MangoHud telemetry and optional OBS capture | **Partial.** MangoHud exposes supported FPS/frametime and hardware metrics. It does not reproduce Reflex Analyzer's end-to-end system-latency measurement or the proprietary NVIDIA overlay. |
+| NVIDIA one-click automatic GPU tuning / scanner | Intel documented GT frequency bounds and existing monitoring | **Unavailable as an equivalent.** FLASH can request bounded driver-exposed min/max frequency settings where supported; it has no generic Intel voltage/frequency curve scanner or safe universal auto-overclock interface. |
+| CUDA GPU selection and NVIDIA PhysX configuration | Mesa DRI_PRIME for compatible rendering; CPU PhysX SDK path where available | **No Intel CUDA equivalent.** CUDA is NVIDIA-specific. A separate PhysX CPU SDK installation is not an Intel GPU compute path. |
+| Driver-side anisotropic filtering, antialiasing, ambient occlusion, texture filtering, triple buffering, and per-API overrides | Game settings, selected Mesa profile variables and optional vkBasalt | **Partial.** These are generally renderer/API/game-owned on Linux; FLASH does not inject arbitrary undocumented driver options or force a Windows Direct3D profile onto Vulkan/OpenGL applications. |
 
 ## Newly exposed application controls
 
@@ -40,7 +50,7 @@ This document maps the major NVIDIA Control Panel and NVIDIA App feature groups 
 - **Vulkan WSI present mode:** `driver`, `fifo`, `relaxed`, `mailbox` and `immediate` map to Mesa's documented `MESA_VK_WSI_PRESENT_MODE` values. It is Vulkan-only.
 - **vkBasalt:** CAS, DLS, FXAA and SMAA effects are serialized into a per-application mode-0600 configuration file and enabled with `ENABLE_VKBASALT=1` and `VKBASALT_CONFIG_FILE`. The user must install the vkBasalt Vulkan layer. Profiles remain backward-compatible; applications without these keys use driver defaults.
 - **MangoHud:** expanded allowlisted telemetry selection includes clocks, temperature/power metrics, memory, process I/O, present mode and throttling indicators. The actual metric availability is driver/device-dependent.
-- **OBS Studio:** optional launch hand-off. OBS owns capture, encoding and streaming settings.
+- **OBS Studio:** optional launch hand-off. OBS owns capture, encoding and streaming settings. OBS documents recording-path, quality, encoder and replay-buffer settings; hardware encoders appear only when the system's OBS/driver stack exposes one.
 
 ## Custom modeline profile lifecycle
 
@@ -66,6 +76,8 @@ The integration test drives the actual CLI with a fake XRandR executable: it sav
 - [NVIDIA Control Panel — Manage 3D Settings reference](https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/nv3d/Manage_3D_Settings_%28reference%29.htm)
 - [NVIDIA Control Panel — Surround display configuration](https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/nvdisplay/Set_Up_Multiple_Displays.htm)
 - [NVIDIA App — GPU Control Center, DLSS, tuning, overlay and capture features](https://www.nvidia.com/en-us/software/nvidia-app/)
+- [NVIDIA App — release highlights and feature additions](https://www.nvidia.com/en-us/software/nvidia-app/release-highlights/)
+- [NVIDIA App — official feature overview, including drivers, overlay, recording, filters and display/system tools](https://www.nvidia.com/en-us/geforce/news/nvidia-app-download-and-features/)
 
 ### Intel and Linux graphics documentation
 - [Intel Graphics Command Center FAQ](https://www.intel.com/content/www/us/en/support/articles/000058987/graphics.html)
@@ -79,3 +91,4 @@ The integration test drives the actual CLI with a fake XRandR executable: it sav
 - [vkBasalt configuration reference](https://github.com/DadSchoorse/vkBasalt/blob/master/config/vkBasalt.conf)
 - [MangoHud configuration and telemetry options](https://github.com/flightlessmango/MangoHud/blob/master/README.md)
 - [OBS Studio](https://obsproject.com/)
+- [OBS Studio overview — recording, hardware encoders and replay buffer](https://obsproject.com/kb/obs-studio-overview)
