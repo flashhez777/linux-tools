@@ -24,10 +24,10 @@ usage() {
 FLASH // Kali Cache Cleaner Desktop
 
 Install the desktop application, application-menu entry, and Desktop shortcut:
-  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-5' | bash
+  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261224-quick1' | bash
 
 Uninstall the desktop application and both launchers:
-  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-5' | bash -s -- --uninstall
+  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261224-quick1' | bash -s -- --uninstall
 
 The weekly systemd cache-cleaner timer is a separate component and is not
 removed by this UI uninstaller.
