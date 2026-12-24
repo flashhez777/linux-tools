@@ -55,10 +55,11 @@ Safety:
   - The control panel includes Soft, Dynamic, Night, Voice, Bass and Cinema
     profiles, adjustable intensity, optional per-user login application,
     HRTF virtual surround, PipeWire latency profiles and Dolby endpoint reporting.
-  - On PipeWire systems, the installer automatically installs EasyEffects when
-    available, creates and applies FLASH Dynamic at 65%, and saves it for login.
-  - It installs a throttled systemd user recovery service for the detected audio
-    server. The monitor restarts managed user units only after repeated failures.
+  - On PipeWire systems, the installer adds pipewire-bin tools and EasyEffects
+    when available, creates/applies FLASH Dynamic at 65%, and saves it for login.
+  - It installs a reversible XRUN-aware latency tuner (raises quantum on new
+    errors, lowers only after six stable samples) and a throttled audio recovery
+    service. Both run in the current user's systemd session.
   - Firmware installation refreshes module indexes for installed kernels and
     rebuilds existing initramfs images when Intel audio firmware changes.
   - Root actions are limited to package/firmware management, module probing,
