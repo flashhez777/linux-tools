@@ -283,10 +283,8 @@ def write_profile_preset(profile: str, intensity: float = 65.0) -> str:
     target_dir = easyeffects_preset_directory(major)
     target_dir.mkdir(parents=True, exist_ok=True)
     rendered = json.dumps(build_preset(profile, major, intensity), indent=2, sort_keys=True) + "\n"
-    if profile == "dynamic":
-        base_name = "FLASH Dynamic " + str(int(round(float(intensity)))) + "%"
-    else:
-        base_name = PROFILE_PRESET_NAMES[profile]
+    intensity_value = max(0.0, min(100.0, float(intensity)))
+    base_name = PROFILE_PRESET_NAMES[profile] + " " + str(int(round(intensity_value))) + "%"
 
     # Reuse an identical FLASH preset; otherwise choose a free filename. This
     # deliberately preserves an existing user preset even if it shares a name.
@@ -675,7 +673,7 @@ class AudioCenter:
             ).pack(side="left", padx=(0, 5))
         intensity_row = ttk.Frame(effects)
         intensity_row.pack(fill="x", pady=(10, 0))
-        ttk.Label(intensity_row, text="Dynamic intensity").pack(side="left")
+        ttk.Label(intensity_row, text="Profile intensity").pack(side="left")
         self.intensity_scale = ttk.Scale(
             intensity_row, from_=0, to=100, orient="horizontal",
             command=self._intensity_preview,
