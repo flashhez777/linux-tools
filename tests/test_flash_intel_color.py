@@ -94,13 +94,15 @@ class IntelColorTunerTests(unittest.TestCase):
             "mpv", "intel-gpu-tools", "vainfo", "mesa-va-drivers",
             "intel-media-va-driver", "i965-va-driver", "mesa-vulkan-drivers",
             "vulkan-tools", "mesa-utils", "mangohud", "pciutils", "lshw",
-            "acpi", "lm-sensors", "polkitd", "pkexec", "xfconf", "xfce4-settings", "libglib2.0-bin", "firmware-intel-graphics", "xdg-utils", "xdg-user-dirs",
+            "acpi", "lm-sensors", "dmidecode", "usbutils", "util-linux", "procps", "kmod", "polkitd", "pkexec", "xfconf", "xfce4-settings", "libglib2.0-bin", "firmware-intel-graphics", "xdg-utils", "xdg-user-dirs",
         )
         for package in required:
             self.assertIn(package, self.source)
         self.assertNotIn("policykit-1", self.source)
         self.assertIn('pkexec is still unavailable after installing the pkexec package.', self.source)
         self.assertIn("required_packages", self.source)
+        self.assertIn("apt-cache policy gamescope", self.source)
+        self.assertIn("install_optional_gamescope", self.source)
         self.assertIn("dpkg-query -W", self.source)
         self.assertIn("All FLASH required and feature dependencies are already installed.", self.source)
 
