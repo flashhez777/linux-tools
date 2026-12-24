@@ -7,7 +7,9 @@ import csv
 import json
 import os
 import platform
+import re
 import shutil
+import tempfile
 import subprocess
 import sys
 import threading
@@ -46,12 +48,13 @@ except ImportError:
 
 try:
     import tkinter as tk
-    from tkinter import filedialog, messagebox
+    from tkinter import filedialog, messagebox, simpledialog
     from tkinter.scrolledtext import ScrolledText
 except ImportError:
     tk = None
     filedialog = None
     messagebox = None
+    simpledialog = None
     ScrolledText = None
 
 
@@ -426,6 +429,210 @@ def collect_acpi_tables() -> list[str]:
         return []
 
 
+PROCESS_PROFILES = {
+    "responsive", "performance", "throughput", "balanced", "background", "efficiency",
+}
+
+
+def process_rules_path() -> Path:
+    config_home = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(config_home).expanduser() if config_home else Path.home() / ".config"
+    return base / "flash-performance-tuner" / "process-rules.json"
+
+
+def validate_process_rules(value: Any) -> list[dict[str, str]]:
+    if not isinstance(value, dict) or value.get("version") != 1:
+        raise ValueError("Process rules must be a version 1 JSON object.")
+    raw_rules = value.get("rules")
+    if not isinstance(raw_rules, list):
+        raise ValueError("The rules field must be an array.")
+    result: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for index, item in enumerate(raw_rules, 1):
+        if not isinstance(item, dict):
+            raise ValueError(f"Rule {index} must be an object.")
+        match = item.get("match")
+        profile = item.get("profile")
+        if not isinstance(match, str) or not match or len(match) > 128:
+            raise ValueError(f"Rule {index} has an invalid executable name.")
+        if match.strip() != match or match in {".", ".."} or "/" in match or "\\" in match:
+            raise ValueError(f"Rule {index} must match an executable name, not a path.")
+        if not isinstance(profile, str) or profile not in PROCESS_PROFILES:
+            raise ValueError(f"Rule {index} has an unsupported CPU profile.")
+        if match in seen:
+            raise ValueError(f"Duplicate rule for {match}.")
+        seen.add(match)
+        result.append({"match": match, "profile": profile})
+    return result
+
+
+def load_process_rules() -> tuple[list[dict[str, str]], str]:
+    path = process_rules_path()
+    if path.parent.is_symlink() or path.is_symlink():
+        return [], "Process rules path is a symbolic link; refusing to follow it."
+    if not path.exists():
+        return [], "No saved rules file. Add a rule to create it."
+    try:
+        info = path.stat()
+        if info.st_uid != os.getuid():
+            return [], "Rules file is not owned by the current user."
+        if info.st_mode & 0o022:
+            return [], "Rules file is group/world writable; refusing to load it."
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return validate_process_rules(value), ""
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        return [], f"Could not load process rules: {exc}"
+
+
+def save_process_rules(rules: list[dict[str, str]]) -> tuple[bool, str]:
+    path = process_rules_path()
+    if path.parent.is_symlink() or path.is_symlink():
+        return False, "Process rules path is a symbolic link; refusing to write it."
+    try:
+        validated = validate_process_rules({"version": 1, "rules": rules})
+        if path.exists():
+            info = path.stat()
+            if info.st_uid != os.getuid() or info.st_mode & 0o022:
+                return False, "Existing rules file ownership or permissions are unsafe."
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd, temporary_name = tempfile.mkstemp(
+            prefix=".process-rules.", suffix=".tmp", dir=str(path.parent)
+        )
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump({"version": 1, "rules": validated}, handle, indent=2, sort_keys=True)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return True, f"Saved {len(validated)} process rule(s) to {path}."
+    except (OSError, ValueError, TypeError) as exc:
+        return False, f"Could not save process rules: {exc}"
+
+
+def parse_proc_stat(raw: str) -> dict[str, Any] | None:
+    match = re.match(r"^\d+\s+\((.*)\)\s+(.*)$", raw)
+    if not match:
+        return None
+    fields = match.group(2).split()
+    if len(fields) <= 36:
+        return None
+    try:
+        return {
+            "state": fields[0],
+            "priority": int(fields[15]),
+            "nice": int(fields[16]),
+            "threads": int(fields[17]),
+            "start_time": fields[19],
+            "processor": int(fields[36]),
+        }
+    except (ValueError, IndexError):
+        return None
+
+
+def proc_status_fields(path: Path) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for line in read_text(path, 32_000).splitlines():
+        if ":" in line:
+            key, value = line.split(":", 1)
+            fields[key.strip()] = value.strip()
+    return fields
+
+
+def collect_process_governor_snapshot(
+    proc_root: Path | None = None,
+    process_limit: int = 150,
+    thread_limit: int = 16,
+) -> dict[str, Any]:
+    """Read current-user process/thread placement without changing scheduler state."""
+    root = proc_root or Path("/proc")
+    uid = os.getuid()
+    rules, rules_error = load_process_rules()
+    rule_map = {rule["match"]: rule["profile"] for rule in rules}
+    processes: list[dict[str, Any]] = []
+    try:
+        directories = list(root.iterdir())
+    except OSError as exc:
+        return {
+            "uid": uid, "rules_file": str(process_rules_path()), "rules": rules,
+            "rules_error": rules_error, "processes": [], "error": str(exc),
+        }
+
+    for proc_dir in directories:
+        if not proc_dir.name.isdigit():
+            continue
+        status = proc_status_fields(proc_dir / "status")
+        uid_field = status.get("Uid", "").split()
+        if not uid_field or not uid_field[0].isdigit() or int(uid_field[0]) != uid:
+            continue
+        stat = parse_proc_stat(read_text(proc_dir / "stat", 8192))
+        if not stat:
+            continue
+        comm = read_text(proc_dir / "comm", 512).strip()
+        if not comm:
+            continue
+        allowed = status.get("Cpus_allowed_list", "Not exposed")
+        try:
+            executable = Path(os.readlink(proc_dir / "exe")).name
+        except OSError:
+            executable = comm
+        rule_profile = rule_map.get(executable) or rule_map.get(comm)
+        io_fields = proc_status_fields(proc_dir / "io")
+        oom_score = read_text(proc_dir / "oom_score", 128) or "Not exposed"
+        oom_adjust = read_text(proc_dir / "oom_score_adj", 128) or "Not exposed"
+        thread_rows: list[dict[str, Any]] = []
+        task_root = proc_dir / "task"
+        try:
+            task_dirs = list(task_root.iterdir())
+        except OSError:
+            task_dirs = []
+        for task_dir in task_dirs[:max(1, thread_limit)]:
+            if not task_dir.name.isdigit():
+                continue
+            thread_stat = parse_proc_stat(read_text(task_dir / "stat", 8192))
+            if not thread_stat:
+                continue
+            thread_status = proc_status_fields(task_dir / "status")
+            thread_rows.append({
+                "tid": int(task_dir.name),
+                "state": thread_stat["state"],
+                "priority": thread_stat["priority"],
+                "nice": thread_stat["nice"],
+                "processor": thread_stat["processor"],
+                "affinity": thread_status.get("Cpus_allowed_list", "Not exposed"),
+            })
+        processes.append({
+            "pid": int(proc_dir.name),
+            "name": comm,
+            "executable": executable,
+            "state": stat["state"],
+            "priority": stat["priority"],
+            "nice": stat["nice"],
+            "threads": stat["threads"],
+            "processor": stat["processor"],
+            "affinity": allowed,
+            "rule_profile": rule_profile or "not assigned",
+            "oom_score": oom_score,
+            "oom_score_adj": oom_adjust,
+            "read_bytes": io_fields.get("read_bytes", "Not exposed"),
+            "write_bytes": io_fields.get("write_bytes", "Not exposed"),
+            "thread_details": thread_rows,
+        })
+    processes.sort(key=lambda item: (item["name"].lower(), item["pid"]))
+    return {
+        "uid": uid,
+        "rules_file": str(process_rules_path()),
+        "rules": rules,
+        "rules_error": rules_error,
+        "processes": processes[:max(1, process_limit)],
+        "read_only": True,
+    }
+
+
 def collect_basic_snapshot() -> dict[str, Any]:
     cpuinfo_text = read_text("/proc/cpuinfo", 500_000)
     lscpu_text, lscpu_error = run_command(["lscpu"])
@@ -496,6 +703,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
         },
         "gpu": collect_gpu_info(),
         "network": collect_network_info(),
+        "processes": collect_process_governor_snapshot(),
         "sensors": {
             "json": sensors_parsed,
             "text": sensors_text,
@@ -766,6 +974,35 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
         section("CACHE TOPOLOGY", cache_lines or "No cache topology exposed in sysfs.")
     elif page == "Memory":
         section("MEMORY / DIMM / SPD", format_memory(snapshot))
+    elif page == "Governor":
+        governor = snapshot.get("processes", {})
+        process_lines: list[str] = []
+        for item in governor.get("processes", []):
+            process_lines.extend([
+                f"{item['name']}  PID {item['pid']}  state={item['state']}  threads={item['threads']}",
+                f"  CPU={item['processor']}  affinity={item['affinity']}  priority={item['priority']}  nice={item['nice']}",
+                f"  I/O bytes: read={item['read_bytes']}  write={item['write_bytes']}",
+                f"  OOM: score={item['oom_score']}  adjustment={item['oom_score_adj']}  saved rule={item['rule_profile']}",
+            ])
+            for thread in item.get("thread_details", []):
+                process_lines.append(
+                    f"    TID {thread['tid']} state={thread['state']} CPU={thread['processor']} "
+                    f"priority={thread['priority']} nice={thread['nice']} affinity={thread['affinity']}"
+                )
+        section("CURRENT USER PROCESSES AND THREADS",
+                process_lines or "No process/thread telemetry was returned for the current user.")
+        rule_lines = [
+            f"{rule['match']} → {rule['profile']}" for rule in governor.get("rules", [])
+        ]
+        section("SAVED PER-APPLICATION RULES",
+                rule_lines or "No saved rules. Add a rule to create a per-user profile.")
+        section("PROCESS DIRECTOR", [
+            f"Rules file: {governor.get('rules_file', 'Not available')}",
+            governor.get("rules_error", "") or "Rules file loaded and validated.",
+            "The live process list is read-only. Adding/removing rules writes only this user's JSON file.",
+            "The separate Process Director service applies saved rules to this user's new and existing threads.",
+            "CPU priority and affinity are reversible; I/O and OOM metrics below are observations, not settings.",
+        ])
     elif page == "GPU":
         gpu = snapshot.get("gpu", {})
         nvidia_lines: list[str] = []
@@ -917,7 +1154,7 @@ if tk is not None:
 
             tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=16, pady=(16, 14))
             self.nav_buttons: dict[str, tk.Button] = {}
-            for page in ("Overview", "CPU", "GPU", "Memory", "Network", "Platform", "Sensors", "PCI / Kernel", "MSR", "Raw Report"):
+            for page in ("Overview", "CPU", "GPU", "Memory", "Network", "Governor", "Platform", "Sensors", "PCI / Kernel", "MSR", "Raw Report"):
                 button = tk.Button(
                     sidebar, text="   " + page.upper(), anchor="w",
                     command=lambda selected=page: self.show_page(selected),
