@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # FLASH Intel Color Tuner
 # FLASH_INTEL_COLOR_LAUNCHER_V1
+# FLASH_INTEL_COLOR_LAUNCHER_V2
 # X11: set the CRTC gamma LUT through RandR (the X server owns DRM master).
 # KMS: set the legacy DRM CRTC gamma LUT directly through libdrm ioctls.
 # This does not write GPU firmware, overclock, voltage, or kernel parameters.
@@ -89,6 +90,8 @@ launch_failure() {
     kdialog --error "$message" --title "FLASH Graphics Control Center" 2>/dev/null || true
   elif command -v notify-send >/dev/null 2>&1; then
     notify-send --urgency=critical "FLASH Graphics Control Center" "$message" 2>/dev/null || true
+  elif command -v xmessage >/dev/null 2>&1 && [[ -n "${DISPLAY:-}" ]]; then
+    xmessage -center -title "FLASH Graphics Control Center" -buttons "OK:0" "$message" 2>/dev/null || true
   fi
   exit 1
 }
@@ -98,7 +101,9 @@ usage() {
 FLASH Intel Color Tuner — Linux Intel UHD / i915 / xe
 
 Commands:
-  install                         Install all FLASH dependencies, display UI, and protected kernel controls
+  install                         Install/repair the complete FLASH control center and protected helpers
+  repair                          Refresh all GUI/backend files, rebuild helpers, and verify startup
+  doctor                          Diagnose Python, Tk, display session, installed modules and GUI startup
   ui                              Open the IGCC-inspired desktop control center
   status [--backend auto|x11|kms]
   apply  [--backend auto|x11|kms]  Apply saved settings
@@ -401,7 +406,7 @@ install_dependencies() {
      command -v lsmod >/dev/null 2>&1 &&
      command -v modinfo >/dev/null 2>&1 &&
      command -v systemctl >/dev/null 2>&1 &&
-     python3 -c 'import tkinter' >/dev/null 2>&1; then
+     resolve_tk_python >/dev/null 2>&1; then
     info "Required package and command checks passed."
     info "Checking optional vendor firmware, Gamescope and EVDI support..."
     install_optional_intel_graphics
@@ -456,22 +461,183 @@ install_dependencies() {
   install_optional_amd_firmware
   install_optional_gamescope
   install_optional_evdi
-  python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is unavailable after installing python3-tk."
+  resolve_tk_python >/dev/null 2>&1 || die "No Python interpreter with Tk 8.6 is available after installing python3-tk."
 }
 
 fetch_file() {
   local url="$1" destination="$2" separator="?"
   [[ "$url" == *\?* ]] && separator="&"
-  local cache_url="${url}${separator}flash_cache=graphics-control-center-v2"
+  local cache_url="${url}${separator}flash_cache=graphics-control-center-v3"
   curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
     --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' --tlsv1.2 \
     -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
     "$cache_url" --output "$destination"
 }
 
+# Prefer the distro Python whose python3-tk package is managed by APT. A
+# pyenv/Conda interpreter can be first on PATH but lack the Tk runtime.
+resolve_tk_python() {
+  local candidate path_candidate
+  local -a candidates=()
+  [[ -n "${FLASH_PYTHON:-}" ]] && candidates+=("$FLASH_PYTHON")
+  [[ -x /usr/bin/python3 ]] && candidates+=(/usr/bin/python3)
+  path_candidate="$(command -v python3 2>/dev/null || true)"
+  [[ -n "$path_candidate" ]] && candidates+=("$path_candidate")
+  for candidate in "${candidates[@]}"; do
+    [[ -x "$candidate" ]] || continue
+    if "$candidate" -c 'import tkinter; assert tkinter.TkVersion >= 8.6' >/dev/null 2>&1; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+run_as_desktop_user() {
+  local requested_command="$1"
+  shift
+  (( EUID == 0 )) || return 0
+  local desktop_user="${SUDO_USER:-}"
+  [[ -n "$desktop_user" && "$desktop_user" != root ]] ||
+    die "Run FLASH from your logged-in desktop account, without sudo. The installer will request sudo only for privileged system changes."
+
+  local passwd_entry uid gid desktop_home
+  passwd_entry="$(getent passwd "$desktop_user" 2>/dev/null || true)"
+  [[ -n "$passwd_entry" ]] || die "Could not resolve the invoking desktop user '$desktop_user'."
+  IFS=: read -r _ _ uid gid _ desktop_home _ <<< "$passwd_entry"
+  [[ "$uid" =~ ^[0-9]+$ && "$gid" =~ ^[0-9]+$ && "$desktop_home" == /* && "$desktop_home" != "/" ]] ||
+    die "The invoking desktop account has an invalid home-directory record."
+
+  # Previous sudo-based builds may have left only FLASH-owned user directories
+  # root-owned. Repair only exact FLASH namespaces, and never traverse a
+  # symlinked HOME/.config/.local/Desktop parent.
+  local app_owned_path
+  if [[ -d "$desktop_home" && ! -L "$desktop_home" &&
+        -d "$desktop_home/.config" && ! -L "$desktop_home/.config" &&
+        -d "$desktop_home/.config/flash-intel-color" &&
+        ! -L "$desktop_home/.config/flash-intel-color" ]]; then
+    chown -hR -- "$uid:$gid" "$desktop_home/.config/flash-intel-color" ||
+      die "Could not repair ownership of the FLASH-owned configuration directory."
+  fi
+  if [[ -d "$desktop_home" && ! -L "$desktop_home" &&
+        -d "$desktop_home/.local" && ! -L "$desktop_home/.local" ]]; then
+    if [[ -d "$desktop_home/.local/share" && ! -L "$desktop_home/.local/share" ]]; then
+      if [[ -d "$desktop_home/.local/share/flash-intel-color" &&
+            ! -L "$desktop_home/.local/share/flash-intel-color" ]]; then
+        chown -hR -- "$uid:$gid" "$desktop_home/.local/share/flash-intel-color" ||
+          die "Could not repair ownership of the FLASH-owned application-data directory."
+      fi
+      if [[ -d "$desktop_home/.local/share/applications" &&
+            ! -L "$desktop_home/.local/share/applications" ]]; then
+        for app_owned_path in \
+          "$desktop_home/.local/share/applications/flash-intel-control-center.desktop" \
+          "$desktop_home/.local/share/applications/nvidia-control-panel-flash.desktop"; do
+          if [[ -f "$app_owned_path" && ! -L "$app_owned_path" ]]; then
+            chown -- "$uid:$gid" "$app_owned_path" ||
+              die "Could not repair ownership of the FLASH-owned desktop entry."
+          fi
+        done
+      fi
+    fi
+    if [[ -d "$desktop_home/.local/state" && ! -L "$desktop_home/.local/state" &&
+          -d "$desktop_home/.local/state/flash-intel-color" &&
+          ! -L "$desktop_home/.local/state/flash-intel-color" ]]; then
+      chown -hR -- "$uid:$gid" "$desktop_home/.local/state/flash-intel-color" ||
+        die "Could not repair ownership of the FLASH-owned diagnostic state."
+    fi
+    if [[ -d "$desktop_home/.local/bin" && ! -L "$desktop_home/.local/bin" ]]; then
+      for app_owned_path in \
+        "$desktop_home/.local/bin/flash-intel-color.sh" \
+        "$desktop_home/.local/bin/flash-intel-color-helper" \
+        "$desktop_home/.local/bin/flash-intel-color-autostart"; do
+        if [[ -f "$app_owned_path" && ! -L "$app_owned_path" ]]; then
+          chown -- "$uid:$gid" "$app_owned_path" ||
+            die "Could not repair ownership of the FLASH-owned launcher/helper."
+        fi
+      done
+    fi
+  fi
+  if [[ -d "$desktop_home/Desktop" && ! -L "$desktop_home/Desktop" ]]; then
+    for app_owned_path in \
+      "$desktop_home/Desktop/FLASH Graphics Control Center.desktop" \
+      "$desktop_home/Desktop/NVIDIA Control Panel.desktop"; do
+      if [[ -f "$app_owned_path" && ! -L "$app_owned_path" ]]; then
+        chown -- "$uid:$gid" "$app_owned_path" ||
+          die "Could not repair ownership of the FLASH-owned desktop shortcut."
+      fi
+    done
+  fi
+  local download_tmp
+  download_tmp="$(mktemp "/tmp/flash-intel-color-user-launcher.XXXXXX.sh")"
+  if ! fetch_file "$LAUNCHER_REPO_URL" "$download_tmp" ||
+     ! grep -Fq "FLASH_INTEL_COLOR_LAUNCHER_V2" "$download_tmp" ||
+     ! bash -n "$download_tmp"; then
+    rm -f -- "$download_tmp"
+    die "Could not obtain and validate the current FLASH launcher for desktop-user re-entry."
+  fi
+  chown "$uid:$gid" "$download_tmp"
+  chmod 0700 "$download_tmp"
+
+  local key xdg_value xdg_owner
+  local -a session_env=()
+  for key in DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP; do
+    if [[ -n "${!key:-}" ]]; then
+      session_env+=("$key=${!key}")
+    fi
+  done
+  if [[ -n "${XAUTHORITY:-}" ]]; then
+    case "$XAUTHORITY" in
+      "$desktop_home/"*|"/run/user/$uid/"*)
+        session_env+=("XAUTHORITY=$XAUTHORITY") ;;
+      *)
+        warn "Ignoring XAUTHORITY inherited from the privileged shell because it is outside the desktop user's home/runtime directory." ;;
+    esac
+  fi
+  # Never copy root's XDG_CONFIG_HOME/DATA_HOME/STATE_HOME into the desktop
+  # process. Preserve an override only when it is below the user's HOME or
+  # points to an existing non-symlink directory owned by that user.
+  for key in XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME; do
+    xdg_value="${!key:-}"
+    [[ -n "$xdg_value" ]] || continue
+    xdg_owner=""
+    if [[ "$xdg_value" == "$desktop_home/"* ]]; then
+      xdg_owner="$uid"
+    elif [[ -d "$xdg_value" && ! -L "$xdg_value" ]]; then
+      xdg_owner="$(stat -c %u -- "$xdg_value" 2>/dev/null || true)"
+    fi
+    if [[ "$xdg_owner" == "$uid" ]]; then
+      session_env+=("$key=$xdg_value")
+    else
+      warn "Ignoring $key inherited from the privileged shell because it is not owned by $desktop_user: $xdg_value"
+    fi
+  done
+  if [[ -d "/run/user/$uid" ]]; then
+    session_env+=("XDG_RUNTIME_DIR=/run/user/$uid")
+  fi
+  if [[ "${DBUS_SESSION_BUS_ADDRESS:-}" == *"/run/user/$uid/"* ]]; then
+    session_env+=("DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS")
+  elif [[ -S "/run/user/$uid/bus" ]]; then
+    session_env+=("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus")
+  fi
+
+  info "Re-running '$requested_command' as the logged-in desktop user '$desktop_user'; GUI files will not be installed under /root."
+  local result=0
+  if command -v sudo >/dev/null 2>&1; then
+    sudo -u "$desktop_user" env \
+      "HOME=$desktop_home" "USER=$desktop_user" "LOGNAME=$desktop_user" \
+      "${session_env[@]}" bash "$download_tmp" "$requested_command" "$@" || result=$?
+  else
+    rm -f -- "$download_tmp"
+    die "sudo is unavailable; cannot safely switch the GUI installation back to '$desktop_user'."
+  fi
+  rm -f -- "$download_tmp"
+  exit "$result"
+}
+
 install_ui() {
-  command -v python3 >/dev/null 2>&1 || die "Python 3 is required for the desktop UI."
-  python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is missing. Run '$0 install' to install python3-tk."
+  local python_bin
+  python_bin="$(resolve_tk_python)" ||
+    die "No Python interpreter with Tk 8.6 is available. Install python3 and python3-tk, then retry."
   mkdir -p "$DATA_DIR"
   local tmp backend_tmp autotune_tmp gpu_control_tmp gpu_color_tmp pipeline_tmp ddc_tmp display_tmp memory_tmp gaming_tmp fan_tmp ctm_restore_tmp ctm_source_tmp ctm_binary_tmp kms_ctm_source_tmp kms_ctm_binary_tmp
   tmp="$(mktemp "$DATA_DIR/.control-center.XXXXXX.py")"
@@ -507,7 +673,7 @@ install_ui() {
     rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
     die "Could not download the FLASH UI, Intel kernel backend, GPU inventory backend, color pipeline, DDC/CI and display modules, or CTM helper source."
   fi
-  if ! python3 -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"; then
+  if ! "$python_bin" -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"; then
     rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "A downloaded FLASH Python component failed syntax validation."
@@ -541,7 +707,7 @@ install_ui() {
   install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"
   # Verify the complete installed module graph, not just three of its imports.
   # This is deliberately after all Python files have been placed in DATA_DIR.
-  if ! PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend'; then
+  if ! PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_bin" -c 'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend, tkinter'; then
     die "The installed GUI backend set failed its import check. Re-run install after reviewing the Python import error."
   fi
   rm -rf -- "$DATA_DIR/__pycache__"
@@ -561,6 +727,41 @@ install_ui() {
   info "GPU memory inventory backend installed: $MEMORY_BACKEND_FILE"
   info "Mesa gaming profile backend installed: $GAMING_BACKEND_FILE"
   info "System fan telemetry backend installed: $FAN_BACKEND_FILE (read-only)"
+}
+
+run_ui_smoke_test() {
+  local python_bin log_file
+  python_bin="$(resolve_tk_python)" || { error "No Tk-capable Python interpreter was found."; return 1; }
+  log_file="${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log"
+  mkdir -p "$(dirname "$log_file")"
+  chmod 0700 "$(dirname "$log_file")"
+  [[ ! -L "$log_file" ]] || { error "Refusing to write GUI diagnostics through a symbolic link: $log_file"; return 1; }
+  local -a timeout_args=() command_prefix=()
+  command -v timeout >/dev/null 2>&1 && timeout_args=(timeout 75s)
+  command_prefix=(env "PYTHONPATH=$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "PYTHONUNBUFFERED=1")
+  if [[ -n "${DISPLAY:-}" ]]; then
+    info "Testing the installed GUI against the active desktop display..."
+    if "${timeout_args[@]}" "${command_prefix[@]}" "$python_bin" "$UI_FILE" --cli "$INSTALLED_SCRIPT" --smoke-test >>"$log_file" 2>&1; then return 0; else local result=$?; error "GUI smoke test failed with exit code $result. See $log_file."; return "$result"; fi
+  fi
+  if command -v xvfb-run >/dev/null 2>&1; then
+    info "No active X11 DISPLAY was inherited; using Xvfb for the GUI smoke test..."
+    if "${timeout_args[@]}" xvfb-run -a "${command_prefix[@]}" "$python_bin" "$UI_FILE" --cli "$INSTALLED_SCRIPT" --smoke-test >>"$log_file" 2>&1; then return 0; else local result=$?; error "Xvfb GUI smoke test failed with exit code $result. See $log_file."; return "$result"; fi
+  fi
+  return 2
+}
+
+verify_installed_ui() {
+  if run_ui_smoke_test; then
+    info "Installed GUI passed its Tk window-mapping and ten-page smoke test."
+    return 0
+  else
+    local result=$?
+    if (( result == 2 )); then
+      warn "No desktop DISPLAY or xvfb-run is available. GUI imports passed, but the window-mapping smoke test was skipped; run '$INSTALLED_SCRIPT doctor' from the desktop."
+      return 0
+    fi
+    die "FLASH Graphics Control Center failed its startup smoke test. Inspect ${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log before launching."
+  fi
 }
 
 install_kernel_privileged_helper() {
@@ -2043,24 +2244,113 @@ parse_common_backend() {
   [[ "$BACKEND" == auto || "$BACKEND" == x11 || "$BACKEND" == kms ]] || die "Backend must be auto, x11, or kms."
 }
 
+run_gui() {
+  [[ -x "$INSTALLED_SCRIPT" ]] ||
+    launch_failure "FLASH is not installed for this desktop user at $INSTALLED_SCRIPT. Run '$INSTALLED_SCRIPT repair' from a normal desktop terminal."
+  [[ -f "$UI_FILE" && -r "$UI_FILE" ]] ||
+    launch_failure "The GUI file is missing at $UI_FILE. Run '$INSTALLED_SCRIPT repair'."
+
+  local python_bin log_file state_dir
+  python_bin="$(resolve_tk_python)" ||
+    launch_failure "No Python interpreter with Tk 8.6 is available. Install python3-tk for /usr/bin/python3 and run repair."
+  state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
+  log_file="$state_dir/startup.log"
+  mkdir -p "$state_dir" 2>/dev/null ||
+    launch_failure "Cannot create the GUI diagnostics directory: $state_dir"
+  chmod 0700 "$state_dir" 2>/dev/null || true
+  [[ ! -L "$log_file" ]] ||
+    launch_failure "Refusing to write startup diagnostics through a symbolic link: $log_file"
+
+  {
+    printf '\n[%s] GUI launcher invoked\n' "$(date -Is 2>/dev/null || date)"
+    printf 'user=%s uid=%s python=%s\n' "$(id -un 2>/dev/null || printf unknown)" "$(id -u)" "$python_bin"
+    printf 'DISPLAY_present=%s WAYLAND_DISPLAY_present=%s XDG_SESSION_TYPE=%s\n' \
+      "$([[ -n "${DISPLAY:-}" ]] && printf yes || printf no)" \
+      "$([[ -n "${WAYLAND_DISPLAY:-}" ]] && printf yes || printf no)" \
+      "${XDG_SESSION_TYPE:-unknown}"
+    printf 'ui_file=%s cli_file=%s\n' "$UI_FILE" "$INSTALLED_SCRIPT"
+  } >>"$log_file" 2>/dev/null || true
+  chmod 0600 "$log_file" 2>/dev/null || true
+
+  if [[ -z "${DISPLAY:-}" ]]; then
+    if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+      launch_failure "This Tkinter build requires an X11/XWayland DISPLAY. Your Wayland session has no DISPLAY; install/enable XWayland, sign out and back in, then launch FLASH again. Diagnostics: $log_file"
+    fi
+    launch_failure "No graphical DISPLAY was inherited. Launch FLASH from a terminal inside your logged-in desktop session, not a TTY or root shell. Diagnostics: $log_file"
+  fi
+
+  if ! "$python_bin" -c 'import tkinter; print("Python Tk:", tkinter.TkVersion)' >>"$log_file" 2>&1; then
+    launch_failure "Tkinter cannot be imported by $python_bin. Install python3-tk for that interpreter, then run repair. Diagnostics: $log_file"
+  fi
+
+  if env "PYTHONPATH=$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "PYTHONUNBUFFERED=1" \
+      "$python_bin" "$UI_FILE" --cli "$INSTALLED_SCRIPT" >>"$log_file" 2>&1; then
+    return 0
+  else
+    local gui_status=$?
+    launch_failure "FLASH Graphics Control Center exited during startup (exit code $gui_status). The full traceback and display diagnostics are in $log_file."
+  fi
+}
+
+run_gui_doctor() {
+  local python_bin
+  info "FLASH Graphics Control Center diagnostics"
+  info "Desktop user: $(id -un 2>/dev/null || printf unknown) (uid $(id -u))"
+  info "Launcher: $INSTALLED_SCRIPT"
+  info "GUI: $UI_FILE"
+  info "Data directory: $DATA_DIR"
+  info "DISPLAY present: $([[ -n "${DISPLAY:-}" ]] && printf yes || printf no)"
+  info "WAYLAND_DISPLAY present: $([[ -n "${WAYLAND_DISPLAY:-}" ]] && printf yes || printf no)"
+  [[ -n "${DISPLAY:-}" ]] || die "No X11/XWayland DISPLAY is available to this process. Tkinter needs DISPLAY; enable XWayland in your Wayland session or run from an X11 desktop terminal."
+  [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed FLASH launcher is missing or not executable: $INSTALLED_SCRIPT"
+  [[ -r "$UI_FILE" ]] || die "GUI Python file is missing or unreadable: $UI_FILE"
+  python_bin="$(resolve_tk_python)" || die "No Python interpreter with Tk 8.6 was found. Install python3-tk."
+  info "Tk-capable Python: $python_bin"
+  "$python_bin" -c 'import tkinter; print("Tk version:", tkinter.TkVersion); print("Tcl version:", tkinter.TclVersion)' ||
+    die "Tkinter runtime check failed."
+  PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_bin" -c \
+    'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend' ||
+    die "One or more installed GUI backend modules failed to import."
+  if run_ui_smoke_test; then
+    info "PASS: Tk window mapped and all ten GUI pages rendered."
+  else
+    local result=$?
+    if (( result == 2 )); then
+      die "No desktop DISPLAY or xvfb-run is available. Run doctor from a logged-in X11/XWayland desktop session."
+    fi
+    die "FAIL: GUI smoke test exited with code $result. Inspect ${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log."
+  fi
+}
+
 main() {
   local command="${1:-help}"
   [[ $# -eq 0 ]] || shift
   case "$command" in
+    install|repair|ui|doctor)
+      (( EUID != 0 )) || run_as_desktop_user "$command" "$@"
+      ;;
+  esac
+  case "$command" in
     help|-h|--help)
       usage ;;
 
-    install)
+    install|repair)
       build_helper
+      install_launcher_copy
       install_ui
       install_kernel_privileged_helper
       install_kms_ctm_helper
       install_kernel_restore_service
       if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
-      install_launcher_copy
+      verify_installed_ui
       write_desktop_shortcuts
       if [[ -f "$INSTALLED_SCRIPT" ]]; then write_autostart; fi
-      info "Installation complete. Launch FLASH Graphics Control Center or the NVIDIA Control Panel (FLASH iGPU) shortcut."
+      info "Installation/repair complete. Launch with: $INSTALLED_SCRIPT ui"
+      info "To inspect any future launch failure: $INSTALLED_SCRIPT doctor"
+      ;;
+
+    doctor)
+      run_gui_doctor
       ;;
 
     install-evdi)
@@ -2068,23 +2358,8 @@ main() {
       ;;
 
     ui)
-      # Opening the desktop application must never install packages, download
-      # code, compile helpers, or request root privileges. Installation and
-      # repair are explicit operations performed by the separate install verb.
-      [[ -x "$INSTALLED_SCRIPT" ]] ||
-        launch_failure "FLASH is not installed at $INSTALLED_SCRIPT. Run the install command from a terminal."
-      [[ -f "$UI_FILE" && -r "$UI_FILE" ]] ||
-        launch_failure "The GUI files are missing. Run the install command from a terminal to repair the installation."
-      command -v python3 >/dev/null 2>&1 ||
-        launch_failure "Python 3 is missing. Run the install command from a terminal to repair dependencies."
-      python3 -c 'import tkinter' >/dev/null 2>&1 ||
-        launch_failure "Tkinter is missing. Run the install command from a terminal to install python3-tk."
-      if python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"; then
-        exit 0
-      else
-        local gui_status=$?
-        launch_failure "FLASH Graphics Control Center could not start (exit code ${gui_status}). Check ${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log for the traceback."
-      fi
+      # This remains a per-user GUI process. It never requests root privileges.
+      run_gui
       ;;
 
     save-connector-property)

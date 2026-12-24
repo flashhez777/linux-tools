@@ -26,13 +26,13 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("ui)", self.launcher)
         self.assertIn("install_ui", self.launcher)
         self.assertIn("flash-intel-control-center.py", self.launcher)
-        self.assertIn("python3 -m", self.launcher)
+        self.assertIn("resolve_tk_python", self.launcher)
         self.assertIn("flash_intel_kernel_backend.py", self.launcher)
         self.assertIn("flash_intel_autotune.py", self.launcher)
         self.assertIn("flash_gpu_color_backend.py", self.launcher)
         self.assertIn("flash-intel-kms-ctm.c", self.launcher)
         self.assertIn("install_kms_ctm_helper", self.launcher)
-        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"', self.launcher)
+        self.assertIn('"$python_bin" -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"', self.launcher)
         self.assertIn("COLOR_PIPELINE_REPO_URL", self.launcher)
         self.assertIn("CTM_SOURCE_REPO_URL", self.launcher)
         self.assertIn('cc -O2 -Wall -Wextra -Wpedantic', self.launcher)
@@ -617,6 +617,37 @@ class IntelControlCenterTests(unittest.TestCase):
                       "obs studio", "custom modeline profile lifecycle",
                       "nvidia-specific technologies"):
             self.assertIn(token.lower(), parity)
+
+
+    def test_startup_smoke_test_pumps_the_real_tk_event_loop(self):
+        smoke = self.ui.split("def run_startup_smoke_test(", 1)[1].split(
+            "\ndef main(", 1
+        )[0]
+        self.assertIn("app.update()", smoke)
+        self.assertIn("app.winfo_viewable()", smoke)
+
+    def test_failed_page_builder_does_not_destroy_the_main_window(self):
+        page = self.ui.split("    def show_page(", 1)[1].split(
+            "    def detect_gpu(", 1
+        )[0]
+        self.assertIn("except Exception as exc:", page)
+        self.assertIn("STARTUP RECOVERY", page)
+        self.assertIn("_log_startup_failure", page)
+
+    def test_startup_log_contains_readable_lines_and_stage_markers(self):
+        self.assertIn('stream.write(f"', self.ui)
+        self.assertIn("strftime", self.ui)
+        self.assertIn("_log_startup_event", self.ui)
+        self.assertIn("Tk window mapped", self.ui)
+        self.assertIn("0o600", self.ui)
+
+    def test_home_window_is_explicitly_deiconified(self):
+        init = self.ui.split("    def __init__(", 1)[1].split(
+            "    def _close_control_center(", 1
+        )[0]
+        self.assertIn("self.deiconify()", init)
+        self.assertIn("self.update_idletasks()", init)
+
 
 
 if __name__ == "__main__":

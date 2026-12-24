@@ -57,7 +57,7 @@ class IntelKmsCtmTests(unittest.TestCase):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_install_and_uninstall_manage_root_ctm_after_disabling_restore_instances(self):
-        install_block = self.installer.split("    install)", 1)[1].split("    install-evdi)", 1)[0]
+        install_block = self.installer.split("    install|repair)", 1)[1].split("    doctor)", 1)[0]
         ui_block = self.installer.split("    ui)", 1)[1].split("    save-connector-property)", 1)[0]
         uninstall = self.installer.split("    uninstall)", 1)[1].split("    *)", 1)[0]
         self.assertIn("install_kms_ctm_helper", install_block)

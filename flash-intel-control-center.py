@@ -153,8 +153,13 @@ def read_kv(path: Path) -> dict[str, str]:
 
 
 class ControlCenter(tk.Tk):
-    def __init__(self, cli_path: str):
+    def __init__(self, cli_path: str, *, smoke_test: bool = False):
+        _log_startup_event(
+            f"Creating Tk root with Python {sys.version.split()[0]} and Tcl/Tk {tk.TclVersion}/{tk.TkVersion}"
+        )
         super().__init__()
+        _log_startup_event("Tk root created")
+        self.smoke_test = bool(smoke_test)
         self.cli = str(Path(cli_path).expanduser())
         self.config_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "flash-intel-color"
         self.config_file = self.config_dir / "settings.conf"
@@ -247,7 +252,9 @@ class ControlCenter(tk.Tk):
             for metric in GAMING_OVERLAY_METRICS
         }
         self.gaming_profiles: list[dict[str, object]] = []
+        self.page_errors: dict[str, str] = {}
         self.outputs = self.detect_outputs()
+        _log_startup_event(f"Initial display query completed ({len(self.outputs)} connected output(s))")
         self.title(APP_NAME)
         screen_width = max(480, int(self.winfo_screenwidth()))
         screen_height = max(400, int(self.winfo_screenheight()))
@@ -262,8 +269,22 @@ class ControlCenter(tk.Tk):
         self._build_shell()
         self.protocol("WM_DELETE_WINDOW", self._close_control_center)
         self.show_page("Home")
-        if not self.is_wayland_session():
+        self.deiconify()
+        self.update_idletasks()
+        _log_startup_event("Home page construction finished; initial window deiconified")
+        self.after_idle(self._raise_initial_window)
+        if not self.smoke_test and not self.is_wayland_session():
             self.after(900, self.restore_saved_ctm_profiles)
+
+    def _raise_initial_window(self) -> None:
+        """Map the main window after Tk has entered its event loop."""
+        try:
+            self.deiconify()
+            self.lift()
+            self.update_idletasks()
+            _log_startup_event(f"Tk window mapped (viewable={bool(self.winfo_viewable())})")
+        except tk.TclError as exc:
+            _log_startup_event(f"Window map callback failed: {exc}")
 
     def _close_control_center(self) -> None:
         """Attempt to restore an uncommitted preview, but always close the window."""
@@ -441,7 +462,46 @@ class ControlCenter(tk.Tk):
         builder = getattr(type(self), builder_name, None)
         if not callable(builder):
             raise ValueError(f"Unknown control-center page: {name!r}")
-        builder(self)
+        try:
+            builder(self)
+            self.page_errors.pop(name, None)
+            _log_startup_event(f"Page rendered successfully: {name}")
+        except Exception as exc:
+            self.page_errors[name] = f"{type(exc).__name__}: {exc}"
+            log_path = _log_startup_failure(exc)
+            _log_startup_event(f"Page rendering failed: {name}: {type(exc).__name__}: {exc}")
+            for child in self.content.winfo_children():
+                child.destroy()
+            self.page_title.configure(text="Startup recovery")
+            panel = tk.Frame(
+                self.content, bg=PANEL, highlightbackground=BORDER, highlightthickness=1,
+            )
+            panel.pack(fill="x", padx=4, pady=18)
+            tk.Label(
+                panel, text=f"STARTUP RECOVERY — {name} could not be loaded",
+                bg=PANEL, fg=BAD, font=("Arial", 15, "bold"),
+            ).pack(anchor="w", padx=18, pady=(18, 8))
+            tk.Label(
+                panel, text=f"{type(exc).__name__}: {exc}",
+                bg=PANEL, fg=TEXT, justify="left", anchor="w", wraplength=850,
+            ).pack(fill="x", padx=18, pady=6)
+            tk.Label(
+                panel,
+                text=f"Detailed diagnostics: {log_path or 'startup log could not be written'}",
+                bg=PANEL, fg=MUTED, justify="left", anchor="w", wraplength=850,
+            ).pack(fill="x", padx=18, pady=6)
+            actions = tk.Frame(panel, bg=PANEL)
+            actions.pack(anchor="w", padx=18, pady=(10, 18))
+            tk.Button(
+                actions, text="RETURN TO HOME",
+                command=lambda: self.show_page("Home"),
+                bg=ACCENT, fg="#061a2b", relief="flat", padx=16, pady=8,
+            ).pack(side="left", padx=(0, 8))
+            tk.Button(
+                actions, text="RETRY THIS PAGE",
+                command=lambda page=name: self.show_page(page),
+                bg=PANEL_ALT, fg=TEXT, relief="flat", padx=16, pady=8,
+            ).pack(side="left")
 
     def detect_gpu(self) -> list[str]:
         """Discover all supported PCI display adapters without assuming a dGPU."""
@@ -488,7 +548,7 @@ class ControlCenter(tk.Tk):
         return found or ["No supported PCI display controller detected"]
 
     def detect_outputs(self) -> list[dict[str, object]]:
-        result = run(["xrandr", "--query"])
+        result = run(["xrandr", "--query"], timeout=4)
         outputs: list[dict[str, object]] = []
         if result.returncode != 0:
             return outputs
@@ -7344,6 +7404,29 @@ def shutil_which(program: str) -> str | None:
     return which(program)
 
 
+def _startup_log_path() -> Path:
+    state_home = Path(
+        os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local" / "state"))
+    ).expanduser()
+    return state_home / "flash-intel-color" / "startup.log"
+
+
+def _log_startup_event(message: str) -> Path | None:
+    """Append a small startup event to a private, symlink-safe diagnostic log."""
+    try:
+        log_path = _startup_log_path()
+        log_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(log_path.parent, 0o700)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(log_path, flags, 0o600)
+        with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(f"\n[{time.strftime('%Y-%m-%dT%H:%M:%S%z')}] {message}\n")
+        return log_path
+    except OSError:
+        return None
+
+
 def _log_startup_failure(
     exc: BaseException, traceback_obj: object | None = None
 ) -> Path | None:
@@ -7359,7 +7442,7 @@ def _log_startup_failure(
         descriptor = os.open(log_path, flags, 0o600)
         with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
             os.fchmod(stream.fileno(), 0o600)
-            stream.write(f"\\n[{time.strftime('%Y-%m-%dT%H:%M:%S%z')}] GUI startup failure\\n")
+            stream.write(f"\n[{time.strftime('%Y-%m-%dT%H:%M:%S%z')}] GUI startup failure\n")
             traceback.print_exception(
                 type(exc), exc,
                 traceback_obj if traceback_obj is not None else exc.__traceback__,
@@ -7371,15 +7454,24 @@ def _log_startup_failure(
 
 
 def run_startup_smoke_test(app: ControlCenter) -> None:
-    """Build every primary page under a real Tk interpreter, then close cleanly."""
+    """Map the Tk window, dispatch real events, and build every primary page."""
     pages = (
         "Home", "Auto-Tune", "Graphics", "GPU Control", "Display",
         "Video", "Performance", "System", "Support", "Preferences",
     )
     try:
+        app.deiconify()
+        app.update_idletasks()
+        app.update()
+        if not app.winfo_viewable():
+            raise RuntimeError("Tk created the window but the window manager did not map it.")
         for page in pages:
             app.show_page(page)
             app.update_idletasks()
+            app.update()
+            if page in app.page_errors:
+                raise RuntimeError(f"{page} page failed to render: {app.page_errors[page]}")
+        _log_startup_event("Startup smoke test passed: window mapped and all ten pages rendered")
     finally:
         app.destroy()
 
@@ -7396,19 +7488,36 @@ def main() -> int:
         print(f"FLASH CLI not found: {cli_path}", file=sys.stderr)
         return 2
     try:
-        app = ControlCenter(str(cli_path))
+        if not args.smoke_test and not os.environ.get("DISPLAY"):
+            if os.environ.get("WAYLAND_DISPLAY"):
+                raise tk.TclError(
+                    "Tkinter needs an X11/XWayland DISPLAY. This Wayland session does not expose DISPLAY; "
+                    "enable XWayland or use an X11 desktop session."
+                )
+            raise tk.TclError(
+                "No DISPLAY was inherited by FLASH. Launch the control center from your logged-in graphical desktop, "
+                "not from a text console or an unrelated root session."
+            )
+        _log_startup_event(
+            f"Launch requested (cli_exists={cli_path.is_file()}, DISPLAY_present={bool(os.environ.get('DISPLAY'))}, "
+            f"WAYLAND_present={bool(os.environ.get('WAYLAND_DISPLAY'))})"
+        )
+        app = ControlCenter(str(cli_path), smoke_test=args.smoke_test)
         if args.smoke_test:
             run_startup_smoke_test(app)
         else:
             app.mainloop()
+            _log_startup_event("Tk mainloop exited normally")
     except tk.TclError as exc:
         log_path = _log_startup_failure(exc)
+        _log_startup_event(f"Tk startup failed: {exc}")
         print(f"Cannot start the graphical interface: {exc}", file=sys.stderr)
         if log_path:
             print(f"Startup details: {log_path}", file=sys.stderr)
         return 1
     except Exception as exc:
         log_path = _log_startup_failure(exc)
+        _log_startup_event(f"Application startup failed: {type(exc).__name__}: {exc}")
         print(f"FLASH Intel Graphics Control Center failed during startup: {exc}", file=sys.stderr)
         if log_path:
             print(f"Startup details: {log_path}", file=sys.stderr)
