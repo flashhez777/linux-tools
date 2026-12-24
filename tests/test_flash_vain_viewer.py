@@ -128,6 +128,15 @@ class FlashVainViewerInstallPolicyTests(unittest.TestCase):
         self.assertIn("printf '%s\\n' 'msr' > \"$MODULES_LOAD_FILE\"", source)
         self.assertIn('if [[ "$ARCH" == "x86_64" || "$ARCH" =~ ^i[3-6]86$ ]]; then', source)
 
+    def test_installer_includes_read_only_network_inspection_dependency(self):
+        source = self.INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("ethtool", source)
+        viewer = self.VIEWER.read_text(encoding="utf-8")
+        self.assertIn('collect_network_info', viewer)
+        self.assertIn('collect_gpu_info', viewer)
+        self.assertNotIn('"-K"', viewer)
+        self.assertNotIn('"-G"', viewer)
+
     def test_installer_does_not_enable_legacy_or_arbitrary_io_driver_names(self):
         source = self.INSTALLER.read_text(encoding="utf-8")
         self.assertNotIn("policykit-1", source)
