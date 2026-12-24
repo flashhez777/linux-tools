@@ -318,6 +318,242 @@ def _meminfo_number(contents: str, key: str) -> int:
     return 0
 
 
+
+
+def _kernel_arg_key(argument: str) -> str:
+    return argument.split("=", 1)[0]
+
+
+def _parse_grub_cmdline_value(value: str) -> list[str]:
+    """Parse a simple shell-quoted GRUB cmdline without evaluating shell expressions."""
+    if "$" in value or chr(96) in value:
+        raise ValueError(
+            "GRUB_CMDLINE_LINUX_DEFAULT contains shell expansion; refusing to rewrite it automatically."
+        )
+    try:
+        words = shlex.split(value, comments=True, posix=True)
+    except ValueError as exc:
+        raise ValueError(f"Cannot safely parse GRUB_CMDLINE_LINUX_DEFAULT: {exc}") from exc
+    if len(words) > 1:
+        raise ValueError(
+            "GRUB_CMDLINE_LINUX_DEFAULT must be one quoted command-line string; refusing to alter shell syntax."
+        )
+    return words[0].split() if words else []
+
+
+def _cmdline_args_from_grub(source: str) -> list[str]:
+    value = parse_grub_value(source, "GRUB_CMDLINE_LINUX_DEFAULT")
+    return _parse_grub_cmdline_value(value) if value is not None else []
+
+
+def append_kernel_arguments(source: str, arguments: list[str]) -> str:
+    """Append validated args to GRUB_CMDLINE_LINUX_DEFAULT, preserving all other settings."""
+    if not arguments:
+        return source
+    for argument in arguments:
+        if not isinstance(argument, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.=:+,-]*", argument):
+            raise ValueError(f"Unsafe or invalid kernel command-line argument: {argument!r}")
+
+    lines = source.splitlines(keepends=True)
+    matches = [
+        (index, _CMDLINE_PATTERN.match(line.rstrip("\r\n")), line)
+        for index, line in enumerate(lines)
+        if _CMDLINE_PATTERN.match(line.rstrip("\r\n"))
+    ]
+    if matches:
+        index, match, original_line = matches[-1]
+        assert match is not None
+        existing = _parse_grub_cmdline_value(match.group("value"))
+        combined = list(existing)
+        for argument in arguments:
+            key = _kernel_arg_key(argument)
+            same_key = [item for item in combined if _kernel_arg_key(item) == key]
+            if argument in combined:
+                continue
+            if same_key:
+                raise ValueError(
+                    f"GRUB already sets {same_key[-1]}; refusing to override it with {argument}. "
+                    "Review the existing kernel argument or roll back the FLASH profile first."
+                )
+            combined.append(argument)
+        if combined == existing:
+            return source
+        ending = original_line[len(original_line.rstrip("\r\n")):]
+        lines[index] = (
+            f"{match.group('prefix')}GRUB_CMDLINE_LINUX_DEFAULT="
+            f"{shlex.quote(' '.join(combined))}{ending}"
+        )
+        return "".join(lines)
+
+    result = source
+    if result and not result.endswith(("\n", "\r")):
+        result += "\n"
+    result += f"GRUB_CMDLINE_LINUX_DEFAULT={shlex.quote(' '.join(arguments))}\n"
+    return result
+
+
+def _read_kernel_config(config_path: Path | None = None) -> tuple[str, str]:
+    candidates: list[Path] = []
+    if config_path is not None:
+        candidates.append(config_path)
+    else:
+        release = _optional_text(Path("/proc/sys/kernel/osrelease"))
+        if release:
+            candidates.append(Path("/boot") / f"config-{release}")
+        candidates.append(Path("/proc/config.gz"))
+
+    for candidate in candidates:
+        try:
+            if candidate.name.endswith(".gz"):
+                with gzip.open(candidate, "rt", encoding="utf-8", errors="replace") as handle:
+                    return handle.read(), str(candidate)
+            return candidate.read_text(encoding="utf-8", errors="replace"), str(candidate)
+        except OSError:
+            continue
+    return "", "not exposed"
+
+
+def _kernel_config_value(contents: str, name: str) -> str | None:
+    assignment = f"CONFIG_{name}="
+    unset = f"# CONFIG_{name} is not set"
+    for line in contents.splitlines():
+        if line.startswith(assignment):
+            return line[len(assignment):].strip()
+        if line.strip() == unset:
+            return "n"
+    return None
+
+
+def _kernel_config_enabled(contents: str, name: str) -> bool:
+    return _kernel_config_value(contents, name) in {"y", "1"}
+
+
+def _preemption_model(contents: str) -> str:
+    if _kernel_config_enabled(contents, "PREEMPT_RT"):
+        return "PREEMPT_RT"
+    if _kernel_config_enabled(contents, "PREEMPT"):
+        return "full"
+    if _kernel_config_enabled(contents, "PREEMPT_LAZY"):
+        return "lazy"
+    if _kernel_config_enabled(contents, "PREEMPT_VOLUNTARY"):
+        return "voluntary"
+    if _kernel_config_enabled(contents, "PREEMPT_NONE"):
+        return "none"
+    return "unavailable"
+
+
+def plan_kernel_profile(
+    profile: str,
+    hardware: dict[str, object],
+    kernel_config: str,
+    existing_args: list[str],
+) -> dict[str, list[str]]:
+    """Build a conservative boot profile using only controls exposed by this machine."""
+    if profile not in PROFILES:
+        raise ValueError(f"Unsupported performance profile: {profile}")
+
+    arguments: list[str] = []
+    notes: list[str] = []
+    if profile == "balanced":
+        notes.append("Balanced profile leaves kernel boot parameters unchanged.")
+        return {"arguments": arguments, "notes": notes}
+
+    cpu = hardware.get("cpu", {})
+    if not isinstance(cpu, dict):
+        cpu = {}
+    vendor = str(cpu.get("vendor_id", ""))
+    policies = cpu.get("policies", [])
+    drivers = {
+        str(policy.get("driver", "")).lower().replace("_", "-")
+        for policy in policies if isinstance(policy, dict)
+    } if isinstance(policies, list) else set()
+    existing = list(existing_args)
+
+    def already_has(key: str) -> str | None:
+        matches = [item for item in existing if _kernel_arg_key(item) == key]
+        return matches[-1] if matches else None
+
+    if vendor == "GenuineIntel" and "intel-cpufreq" in drivers:
+        current = already_has("intel_pstate")
+        if current:
+            notes.append(f"Preserving existing Intel P-State choice: {current}.")
+        else:
+            arguments.append("intel_pstate=active")
+            notes.append(
+                "Intel's intel_cpufreq passive driver is exposed; requesting the documented "
+                "intel_pstate active mode so its performance/EPP policy can manage P-states."
+            )
+    elif vendor == "AuthenticAMD":
+        status = str(cpu.get("amd_pstate_status", "not exposed")).strip().lower()
+        amd_driver_present = any(driver.startswith("amd-pstate") for driver in drivers)
+        if status in {"passive", "guided"} and amd_driver_present:
+            current = already_has("amd_pstate")
+            if current:
+                notes.append(f"Preserving existing AMD P-State choice: {current}.")
+            else:
+                arguments.append("amd_pstate=active")
+                notes.append(
+                    "AMD P-State is already initialized in passive/guided mode; requesting "
+                    "the documented active EPP mode."
+                )
+        elif status == "active":
+            notes.append("AMD P-State active mode is already running; no duplicate boot parameter needed.")
+        else:
+            notes.append("AMD P-State active mode is not proven available; leaving the CPU driver unchanged.")
+    elif vendor == "GenuineIntel" and "intel-pstate" in drivers:
+        notes.append("Intel P-State active mode is already running; no duplicate boot parameter needed.")
+    elif vendor in {"GenuineIntel", "AuthenticAMD"}:
+        notes.append("No supported vendor P-State driver mode change was detected; leaving it unchanged.")
+
+    if profile in {"gaming", "latency"}:
+        desired_preempt = "preempt=full"
+    elif profile == "throughput":
+        desired_preempt = "preempt=none"
+    else:
+        desired_preempt = ""
+
+    if desired_preempt:
+        if _kernel_config_enabled(kernel_config, "PREEMPT_DYNAMIC"):
+            current = already_has("preempt")
+            if current:
+                if current != desired_preempt:
+                    notes.append(f"Preserving existing kernel preemption choice: {current}.")
+                else:
+                    notes.append(f"Kernel preemption is already set to {desired_preempt}.")
+            else:
+                arguments.append(desired_preempt)
+                notes.append(
+                    f"Kernel config exposes PREEMPT_DYNAMIC; selecting {desired_preempt.split('=', 1)[1]} "
+                    "preemption for this profile."
+                )
+        else:
+            notes.append(
+                "PREEMPT_DYNAMIC is not enabled or its kernel config is unavailable; "
+                f"skipping {desired_preempt}."
+            )
+
+    if profile == "latency":
+        if _kernel_config_enabled(kernel_config, "PREEMPT_RT"):
+            notes.append("PREEMPT_RT already provides threaded interrupt handling; omitting threadirqs.")
+        elif "threadirqs" in existing or "threadirqs" in arguments:
+            notes.append("Threaded IRQ handling is already selected.")
+        else:
+            arguments.append("threadirqs")
+            notes.append("Latency profile enables threaded IRQ handlers; device-specific tuning may still be needed.")
+
+    return {"arguments": arguments, "notes": notes}
+
+
+def _host_profile_plan(profile: str) -> tuple[dict[str, object], dict[str, list[str]]]:
+    hardware = collect_hardware_report()
+    kernel_config, _ = _read_kernel_config()
+    existing_args = str(hardware.get("kernel", {}).get("cmdline", "")).split()
+    if GRUB_FILE.is_file():
+        existing_args.extend(_cmdline_args_from_grub(GRUB_FILE.read_text(encoding="utf-8")))
+    plan = plan_kernel_profile(profile, hardware, kernel_config, existing_args)
+    return hardware, plan
+
+
 def _read_policy_inventory(cpu_root: Path) -> list[dict[str, str]]:
     result: list[dict[str, str]] = []
     for policy in sorted((cpu_root / "cpufreq").glob("policy*")):
