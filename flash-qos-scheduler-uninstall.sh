@@ -11,6 +11,12 @@ log(){ printf '[FLASH][QOS][INFO] %s\n' "$*"; }
 fail(){ printf '[FLASH][QOS][ERROR] %s\n' "$*" >&2; exit 1; }
 
 [[ \${EUID:-$(id -u)} -eq 0 ]] || fail "Run with sudo."
+if [[ -L "$APP_PATH" ]]; then
+  fail "The installed executable is a symbolic link; refusing to run or remove it."
+fi
+if [[ -e "$APP_PATH" ]] && ! grep -Fq 'FLASH_QOS_SCHEDULER_V1' "$APP_PATH"; then
+  fail "The installed executable is not FLASH-owned; refusing to run or remove it."
+fi
 if [[ -e "$UNIT_PATH" ]] && ! grep -Fqx '# FLASH_QOS_SCHEDULER_SERVICE_V1' "$UNIT_PATH"; then
   fail "The installed systemd unit is not FLASH-owned; refusing to remove it."
 fi
