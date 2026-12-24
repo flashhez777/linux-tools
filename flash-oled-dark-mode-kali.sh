@@ -1564,7 +1564,7 @@ EOF
   cat > "$AUTOSTART_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=FLASH Elliot Workstation
+Name=FLASH Elliot Workstation V3
 Comment=Re-apply the FLASH Elliot OLED workstation design at login
 Exec="$AUTOSTART_WRAPPER"
 Terminal=false
