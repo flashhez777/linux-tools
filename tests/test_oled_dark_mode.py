@@ -16,6 +16,9 @@ class OledDarkModeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
 
+    def test_script_exposes_a_stable_installer_identity(self):
+        self.assertIn("# FLASH_OLED_DARK_MODE_KALI_V1", self.source)
+
     def test_script_exists_and_parses(self):
         self.assertTrue(SCRIPT.is_file())
         result = subprocess.run(["bash", "-n", str(SCRIPT)], capture_output=True, text=True)
