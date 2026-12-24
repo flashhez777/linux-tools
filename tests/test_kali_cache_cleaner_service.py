@@ -250,7 +250,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
             'install -m 0644 "$temp_dir/$MAINTENANCE_MODULE" "$LIB_DIR/$MAINTENANCE_MODULE"',
             'install -m 0644 "$temp_dir/$TOOLS_MODULE" "$LIB_DIR/$TOOLS_MODULE"',
             "write_tools_launcher",
-            'rm -f -- "$BIN_DIR/$TOOLS_LAUNCHER_NAME"',
+            'rm -f -- "$BIN_DIR/flash-kali-cache-cleaner" "$BIN_DIR/$TOOLS_LAUNCHER_NAME"',
             '"$LIB_DIR/$MAINTENANCE_MODULE"',
             '"$LIB_DIR/$TOOLS_MODULE"',
         ):
