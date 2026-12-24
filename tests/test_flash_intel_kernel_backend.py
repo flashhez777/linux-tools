@@ -728,8 +728,8 @@ class IntelKernelBackendTests(unittest.TestCase):
     def _make_i915_restore_device(self, drm_root: Path, pci_root: Path, pci_address: str):
         pci = pci_root / pci_address
         pci.mkdir(parents=True)
-        (pci / "vendor").write_text("0x8086\\n", encoding="ascii")
-        (pci / "device").write_text("0x9a49\\n", encoding="ascii")
+        (pci / "vendor").write_text("0x8086\n", encoding="ascii")
+        (pci / "device").write_text("0x9a49\n", encoding="ascii")
         driver_path = pci_root.parent / "drivers" / "i915"
         driver_path.mkdir(parents=True, exist_ok=True)
         (pci / "driver").symlink_to(driver_path)
@@ -745,7 +745,7 @@ class IntelKernelBackendTests(unittest.TestCase):
             "gt_boost_freq_mhz": 900,
         }.items():
             attribute = card / key
-            attribute.write_text(f"{value}\\n", encoding="ascii")
+            attribute.write_text(f"{value}\n", encoding="ascii")
             attribute.chmod(0o644)
         return card
 
@@ -776,8 +776,8 @@ class IntelKernelBackendTests(unittest.TestCase):
             )
             backlights = root / "sys" / "class" / "backlight" / "intel_backlight"
             backlights.mkdir(parents=True)
-            (backlights / "brightness").write_text("350\\n", encoding="ascii")
-            (backlights / "max_brightness").write_text("1000\\n", encoding="ascii")
+            (backlights / "brightness").write_text("350\n", encoding="ascii")
+            (backlights / "max_brightness").write_text("1000\n", encoding="ascii")
             account = SimpleNamespace(pw_uid=__import__("os").getuid(), pw_dir=str(home))
             with mock.patch.object(backend.pwd, "getpwnam", return_value=account):
                 result = backend.restore_user_hardware_profiles(
@@ -815,8 +815,8 @@ class IntelKernelBackendTests(unittest.TestCase):
             drm_root.mkdir(parents=True)
             pci = root / "sys" / "bus" / "pci" / "devices" / "0000:00:02.0"
             pci.mkdir(parents=True)
-            (pci / "vendor").write_text("0x8086\\n", encoding="ascii")
-            (pci / "device").write_text("0x56a0\\n", encoding="ascii")
+            (pci / "vendor").write_text("0x8086\n", encoding="ascii")
+            (pci / "device").write_text("0x56a0\n", encoding="ascii")
             driver_path = pci.parent.parent / "drivers" / "xe"
             driver_path.mkdir(parents=True, exist_ok=True)
             (pci / "driver").symlink_to(driver_path)
