@@ -79,7 +79,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_audio_control_center.py</code> | User-session audio panel, device/volume controls, Dynamic/Cinema profiles, HRTF virtual surround and advertised Dolby bitstream status | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-physx-kali.sh</code> | Pinned NVIDIA PhysX 5.13.0 source build, NVIDIA/AMD/Intel and iGPU inventory, CPU SDK installation, and NVIDIA CUDA-gated optional GPU PhysX | Available |
-| <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS; pipe-safe GUI installer with verified launcher installation and visible startup diagnostics | Available |
+| <code>flash-intel-color.sh</code> | Persistent color tuning and complete FLASH Graphics Control Center installer/repair, normal-desktop-user re-entry, Tk interpreter selection, GUI smoke testing and startup doctor | Available |
 | <code>flash_vain_viewer.py</code> | VAIN-inspired hardware telemetry GUI for CPU, GPU, DIMM/SPD, BIOS/board, sensors, PCI/USB, NIC offload/queue state, plus a per-user process/thread Governor and CPU-profile rule editor | Available |
 | <code>flash_vain_viewer_core.py</code> | Portable CPU/SMBIOS/SPD parsers with serial-number redaction and explicit unknown-value handling | Available |
 | <code>flash_vain_viewer_advanced.py</code> | Expanded CPU-Z/CPUID, GPU-Z NVIDIA/DRM, PCIe/VBIOS/VRAM, HWiNFO-style sensor hierarchy, SMART health and live kernel-access capability inventory | Available |
@@ -503,20 +503,29 @@ The FLASH Intel Color Tuner changes the display pipeline's per-CRTC RGB gamma lo
 
 ### GUI launch, repair, and diagnostics
 
-The desktop shortcut launches the already-installed GUI locally; it does not run APT, download source files, compile helpers, or request administrator privileges on every click. Install or repair the application explicitly from a terminal as your normal desktop user:
+The desktop shortcut launches the already-installed GUI locally; it does not run APT, download source files, compile helpers, or request administrator privileges on every click. Start installation and repair as the logged-in desktop user, without prefixing the command with \`sudo\`. FLASH requests elevation only for fixed system operations that need it. If an install was started through \`sudo\`, the current launcher re-enters as the original desktop user so application files and shortcuts are not written under \`/root\`.
 
-```bash
+Install or fully repair from a terminal inside the desktop session:
+
+~~~bash
 ~/.local/bin/flash-intel-color.sh install
+# Or refresh all GUI modules, rebuild helpers and run the startup check:
+~/.local/bin/flash-intel-color.sh repair
+# Diagnose Python, Tk, DISPLAY, installed modules and page creation:
+~/.local/bin/flash-intel-color.sh doctor
+# Launch the graphical interface:
 ~/.local/bin/flash-intel-color.sh ui
-```
+~~~
 
-If the GUI fails during initialization, the launcher prints the immediate error and the application records a private Python traceback at `~/.local/state/flash-intel-color/startup.log` (or `$XDG_STATE_HOME/flash-intel-color/startup.log`). Review it with:
+FLASH selects an interpreter that can actually import Tkinter, preferring \`/usr/bin/python3\` so it uses the distro-managed \`python3-tk\` runtime instead of an unrelated pyenv/Conda interpreter. Tkinter needs an X11/XWayland \`DISPLAY\`; a Wayland session without XWayland cannot host this Tk interface.
 
-```bash
-tail -n 120 "${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log"
-```
+The launcher records Python selection, display-session presence, Tk initialization and the complete startup traceback in the private \`~/.local/state/flash-intel-color/startup.log\` (or \`$XDG_STATE_HOME/flash-intel-color/startup.log\`). Read it with:
 
-The CI pipeline also builds every primary page using Tkinter under Xvfb, in addition to Python compilation and the unit/contract tests. This catches failures in widget construction and optional-page initialization without requiring physical GPU hardware.
+~~~bash
+tail -n 120 "$HOME/.local/state/flash-intel-color/startup.log"
+~~~
+
+During installation, FLASH performs a real Tk window-mapping smoke test against the active display, or under Xvfb when no display is inherited. It dispatches the Tk event loop and builds all ten top-level pages. Test mode suppresses delayed display-profile restoration so testing never changes hardware settings. GitHub Actions performs the same GUI smoke test in addition to Python compilation and the unit/contract tests.
 
 **Automatic reboot restoration:** accepted per-output resolution/refresh/custom timing, rotation, X/Y transform and allowlisted connector settings are stored under `~/.config/flash-intel-color/`. At X11 desktop login, FLASH waits for XRandR to become available, restores display modes and connector signalling first, then the global and per-output gamma/color profiles, then saved hue/saturation/white-point CTM adjustments. A restore log is written to `~/.local/state/flash-intel-color/restore-last.log` (or `$XDG_STATE_HOME/flash-intel-color/restore-last.log`).
 
@@ -641,9 +650,7 @@ For Xe devices whose GT exposes <code>freq0/min_freq</code>, <code>max_freq</cod
 
 **Low-level access policy:** FLASH uses documented DRM, RandR, sysfs, hwmon, runtime-PM, procfs and colord interfaces. The desktop UI is never run as root. Privilege elevation is limited to fixed commands in a root-owned helper: documented Xe frequency requests, named panel-backlight updates, EVDI virtual-device creation and FLASH-owned EVDI boot configuration, plus a read-only system inventory. It does not provide a generic root shell or arbitrary command/path execution. FLASH does not patch kernel modules, write arbitrary MMIO or MSRs, use debugfs as a control API, modify undocumented driver parameters, change <code>/dev/dri</code> permissions, change GPU voltage or firmware, or reload the graphics driver. Missing hardware interfaces remain visibly unavailable instead of being simulated.
 
-Open the graphical interface after installation:
-
-<code>~/.local/bin/flash-intel-color.sh ui</code>
+Open the graphical interface after installation with <code>~/.local/bin/flash-intel-color.sh ui</code>. When it does not appear, run <code>~/.local/bin/flash-intel-color.sh doctor</code> from the same desktop terminal; the doctor requires the actual X11/XWayland display rather than accepting an Xvfb-only pass.
 
 ## // Fallen Angelcore Mono Workstation — Kali/Linux only
 
