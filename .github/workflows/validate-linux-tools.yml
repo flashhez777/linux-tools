@@ -62,5 +62,7 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode_termux.py -v
       - name: Run PhysX installer regression tests
         run: python3 -m unittest discover -s tests -p test_physx_installer.py -v
+      - name: Run FLASH VAIN Viewer regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_vain_viewer.py -v
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
