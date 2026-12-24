@@ -12,7 +12,7 @@ curl -fsSL --retry 3 \
   | sudo bash
 ```
 
-The installer installs the Debian/Kali QEMU x86 system emulator, QEMU utilities and GUI backends, VirGL renderer library, Mesa DRI and Vulkan packages. It installs the manager as `/usr/local/bin/flash-hybrid-gpu`. It does not enable a system service or change the host kernel.
+The installer installs the Debian/Kali QEMU x86 system emulator, QEMU utilities and GUI backends, 7-Zip, VirGL renderer library, Mesa DRI and Vulkan packages. It installs the manager as `/usr/local/bin/flash-hybrid-gpu`. Before each APT operation it waits for active APT/dpkg lock holders (default maximum 900 seconds, configurable with `FLASH_APT_LOCK_TIMEOUT`). A timeout reports the process IDs and exits without deleting lock files, killing package-manager processes, or changing dpkg state. It does not enable a system service or change the host kernel.
 
 ## Inspect host and virtual GPU support
 
@@ -24,29 +24,35 @@ Status reports real PCI display-class devices from `/sys/bus/pci/devices`, their
 
 `virtual_gpu_mode` is `virgl-3d` only when QEMU exposes a 3D VirtIO device and a GTK/SDL display backend. If the build exposes only 2D VirtIO, status reports `virtio-2d`. NVIDIA fields remain false unless the separate native NVIDIA integration independently detects real hardware; this manager never synthesizes NVIDIA identities.
 
-## Create a guest disk and install an operating system
+## Create and run a Kali guest without an installer ISO
 
-Create a sparse QCOW2 disk (the existing disk is preserved, never overwritten):
+The default first-run path downloads the official prebuilt Kali QEMU VM archive, validates the archive against the SHA-256 published by Kali, extracts the single QCOW2 disk, validates the disk metadata with `qemu-img`, and installs it without overwriting an existing guest disk. The pinned image is Kali 2026.3 amd64 QEMU; the archive is stored in `~/.local/share/flash-hybrid-gpu/.downloads/` and reused after checksum verification. The download is approximately 3.6 GiB; allow additional free space for the extracted virtual disk.
+
+Prepare the guest without starting it:
 
 ```bash
-flash-hybrid-gpu create --name kali-guest --disk-gb 64
+flash-hybrid-gpu bootstrap --name kali-guest
 ```
 
-Boot an installer ISO:
+Or bootstrap and start it in one command—no `.iso` path is needed:
 
 ```bash
 flash-hybrid-gpu run \
   --name kali-guest \
-  --iso "$HOME/Downloads/kali-linux-installer-amd64.iso" \
   --memory-mib 4096 \
   --cpus 4
 ```
 
-After installing the guest OS, start the installed disk without an ISO:
+The official prebuilt Kali QEMU image's documented initial login is **username `kali`, password `kali`**. Change that password after the first login. The VM uses QEMU user-mode NAT networking by default; no inbound host port is opened by this configuration.
+
+To create a blank disk for an installer you already have, use `create` and explicitly pass an ISO to `run`:
 
 ```bash
-flash-hybrid-gpu run --name kali-guest --memory-mib 4096 --cpus 4
+flash-hybrid-gpu create --name custom-guest --disk-gb 64
+flash-hybrid-gpu run --name custom-guest --iso "$HOME/Downloads/your-installer.iso"
 ```
+
+A missing ISO is no longer an error on the default first-run path: FLASH uses the verified prebuilt Kali QEMU image instead.
 
 VM files are stored under `~/.local/share/flash-hybrid-gpu/<name>/`. The default network is QEMU user-mode NAT. QEMU runs as the logged-in desktop user, not root. Close the VM window to stop the guest.
 
