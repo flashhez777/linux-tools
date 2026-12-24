@@ -79,7 +79,8 @@ class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
         self.assertIn("--respect-power-managers", self.source)
         self.assertIn('if (( RESPECT_POWER_MANAGERS )); then', self.source)
         self.assertIn('--respect-power-managers', self.source)
-        self.assertIn("Skipping takeover; existing CPU power managers remain enabled", self.source)
+        self.assertIn("--respect-power-managers", self.source)
+        self.assertIn('sudo bash "$TMP/flash-performance-tuner-install.sh" --respect-power-managers', self.source)
 
     def test_can_skip_optional_thinkpad_charge_threshold_changes(self):
         self.assertIn("--skip-thinkpad-battery", self.source)
