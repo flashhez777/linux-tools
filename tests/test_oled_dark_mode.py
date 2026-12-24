@@ -288,7 +288,7 @@ else:
             wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
             self.assertTrue(autostart.is_file())
             self.assertTrue(wrapper.is_file())
-            self.assertIn("FLASH OLED Dark Mode", autostart.read_text(encoding="utf-8"))
+            self.assertIn("FLASH OLED Pitch Black V2", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
 
             restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,
