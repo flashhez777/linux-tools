@@ -366,6 +366,22 @@ class FlashAudioControlCenterTests(unittest.TestCase):
                     MODULE.install_latency_tuner_service(config_home=config_home, enable=False)
                 Path("/tmp/fake-latency-tuner.py").unlink()
 
+
+    def test_latency_service_installer_writes_flash_unit_and_enables_it(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tuner = root / "flash-audio-latency-tuner.py"
+            tuner.write_text("#!/usr/bin/env python3\\n", encoding="utf-8")
+            with patch.object(MODULE, "LATENCY_TUNER_SCRIPT", tuner), \\
+                 patch.object(MODULE, "start_latency_tuner_service", return_value=True) as start:
+                service = MODULE.install_latency_tuner_service(config_home=root / "config", enable=True)
+            unit = service.read_text(encoding="utf-8")
+            self.assertIn(MODULE.LATENCY_TUNER_SERVICE_MARKER, unit)
+            self.assertIn("ExecStart=/usr/bin/python3 " + str(tuner) + " daemon", unit)
+            self.assertIn("ProtectKernelModules=true", unit)
+            start.assert_called_once_with()
+
     def test_gui_exposes_latency_controls_and_recovery(self):
         source = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("PipeWire latency and automatic recovery", source)
