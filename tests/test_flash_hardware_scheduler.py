@@ -73,7 +73,7 @@ class HardwareSchedulerTests(unittest.TestCase):
         env = MODULE.build_workload_environment(
             {"cpu": {"vendor": "AuthenticAMD", "family": "amd-x86", "instruction_features": ["avx2"],
                      "kernel_reported_flags": ["avx2", "future_flag"]},
-             "accelerators": [{"kind": "amd-npu"]]},
+             "accelerators": [{"kind": "amd-npu"}]},
             "ai", 16, {"OMP_NUM_THREADS": "4"},
         )
         self.assertEqual(env["OMP_NUM_THREADS"], "4")
