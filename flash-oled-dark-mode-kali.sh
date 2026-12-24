@@ -690,6 +690,230 @@ choose_existing_theme() {
   return 1
 }
 
+write_windows10_svg_icon() {
+  local target="$1" kind="$2" artwork
+  case "$kind" in
+    start)
+      artwork='<g fill="#0078D7"><path d="M5 10 29 6v23H5z"/><path d="M35 5 59 1v28H35z"/><path d="M5 35h24v23L5 54z"/><path d="M35 35h24v27l-24-4z"/></g>'
+      ;;
+    folder|folder-open|file-manager)
+      artwork='<path d="M4 13a5 5 0 0 1 5-5h15l6 6h25a5 5 0 0 1 5 5v27a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#F4B400"/><path d="M4 21h56v25a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#FFD65A"/><path d="M4 21h56" stroke="#E09A00" stroke-width="2"/>'
+      [[ "$kind" == folder-open ]] && artwork='<path d="M4 14a5 5 0 0 1 5-5h15l6 6h25a5 5 0 0 1 5 5v4H4z" fill="#F4B400"/><path d="m3 32 8-7h48l-8 26H8z" fill="#FFD65A" stroke="#E09A00" stroke-width="2"/><path d="m11 25-8 7 6 19" fill="none" stroke="#E09A00" stroke-width="2"/>'
+      ;;
+    home)
+      artwork='<path d="M4 29 32 6l28 23-5 6-5-4v24H14V31l-5 4z" fill="#0078D7"/><path d="M25 55V37h14v18" fill="#FFFFFF"/><path d="M18 29h28" stroke="#8BD3FF" stroke-width="3"/>'
+      ;;
+    desktop|computer)
+      artwork='<rect x="4" y="7" width="56" height="38" rx="3" fill="#0078D7"/><rect x="8" y="11" width="48" height="30" fill="#D9F0FF"/><path d="M32 45v9M20 55h24" stroke="#6B7280" stroke-width="4"/><path d="M8 36 56 13" stroke="#FFFFFF" stroke-width="2" opacity=".8"/>'
+      ;;
+    trash)
+      artwork='<path d="M15 19h34l-3 38H18z" fill="#AEBBC7" stroke="#64748B" stroke-width="2"/><path d="M11 13h42v6H11zM24 8h16l3 5H21z" fill="#64748B"/><path d="M26 26v24M38 26v24" stroke="#FFFFFF" stroke-width="3"/>'
+      ;;
+    network)
+      artwork='<g stroke="#0078D7" stroke-width="5" fill="#D9F0FF"><path d="M32 18 13 44M32 18l19 26M13 44h38" fill="none"/><circle cx="32" cy="14" r="9"/><circle cx="11" cy="49" r="9"/><circle cx="53" cy="49" r="9"/></g>'
+      ;;
+    drive|usb)
+      artwork='<rect x="5" y="12" width="54" height="42" rx="5" fill="#9AA7B4" stroke="#526273" stroke-width="2"/><rect x="11" y="18" width="42" height="27" fill="#E8F4FB"/><circle cx="47" cy="49" r="2" fill="#16A34A"/><path d="M18 27h28M18 33h28" stroke="#94A3B8" stroke-width="3"/>'
+      [[ "$kind" == usb ]] && artwork='<path d="M30 7h5v23h10l-6-6 4-4 14 14-14 14-4-4 6-6H32a7 7 0 0 1-7-7V17h-7v9h-6V17a6 6 0 0 1 6-6h13z" fill="#0078D7"/><circle cx="16" cy="42" r="6" fill="#60A5FA"/><path d="M32 48v8" stroke="#0078D7" stroke-width="4"/>'
+      ;;
+    taskmgr)
+      artwork='<rect x="5" y="7" width="54" height="50" rx="3" fill="#E8F4FB" stroke="#0078D7" stroke-width="3"/><path d="M14 46V34h8v12M28 46V21h8v25M42 46V28h8v18" fill="#0078D7"/><path d="M12 14h40" stroke="#9CCBE8" stroke-width="3"/>'
+      ;;
+    terminal)
+      artwork='<rect x="5" y="7" width="54" height="50" rx="3" fill="#1E293B" stroke="#0078D7" stroke-width="3"/><path d="m15 22 10 8-10 8M29 40h18" stroke="#FFFFFF" stroke-width="4" fill="none"/>'
+      ;;
+    settings)
+      artwork='<path d="m28 4 8 0 2 7 6 3 6-3 6 7-5 6 1 7 6 4-3 9-8-1-5 5-1 7h-9l-2-7-6-3-7 3-5-8 5-6-1-7-6-4 3-9 8 1 5-5z" fill="#AAB6C2"/><circle cx="32" cy="32" r="10" fill="#0078D7"/><circle cx="32" cy="32" r="4" fill="#D9F0FF"/>'
+      ;;
+    pdf)
+      artwork='<path d="M15 4h25l12 12v44H15z" fill="#FFFFFF" stroke="#C50F1F" stroke-width="3"/><path d="M40 4v13h12" fill="#FDE2E2"/><path d="M19 38h30v12H19z" fill="#C50F1F"/><path d="M24 47v-7h5q6 0 0 5h-2v2M35 47v-7h4q6 0 0 7z" fill="#FFFFFF"/>'
+      ;;
+    image)
+      artwork='<rect x="5" y="8" width="54" height="48" rx="3" fill="#D9F0FF" stroke="#0078D7" stroke-width="3"/><circle cx="43" cy="21" r="6" fill="#F4B400"/><path d="m9 49 15-17 10 10 8-9 13 16z" fill="#16A34A"/>'
+      ;;
+    video)
+      artwork='<rect x="5" y="10" width="54" height="44" rx="4" fill="#0078D7"/><path d="m25 20 18 12-18 12z" fill="#FFFFFF"/>'
+      ;;
+    audio)
+      artwork='<path d="M37 9v35a11 11 0 1 1-6-10V18l22-6v27a11 11 0 1 1-6-10V9z" fill="#0078D7"/><path d="M37 17 53 13" stroke="#60A5FA" stroke-width="4"/>'
+      ;;
+    package)
+      artwork='<path d="m32 5 25 13v28L32 60 7 46V18z" fill="#F4B400" stroke="#A16207" stroke-width="2"/><path d="m7 18 25 14 25-14M32 32v28" fill="none" stroke="#FFFFFF" stroke-width="3"/><path d="m19 11 25 14" stroke="#FFF1B8" stroke-width="4"/>'
+      ;;
+    document)
+      artwork='<path d="M15 4h25l12 12v44H15z" fill="#FFFFFF" stroke="#64748B" stroke-width="2"/><path d="M40 4v13h12" fill="#D9F0FF"/><path d="M22 30h23M22 38h23M22 46h19" stroke="#0078D7" stroke-width="3"/>'
+      ;;
+    *)
+      artwork='<circle cx="32" cy="32" r="25" fill="#0078D7"/><path d="M32 17v30M17 32h30" stroke="#FFFFFF" stroke-width="5"/>'
+      ;;
+  esac
+  cat > "$target" <<EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  $artwork
+</svg>
+EOF
+}
+
+write_windows10_icon_theme() {
+  local root="$HOME/.local/share/icons/$WINDOWS10_ICON_THEME"
+  local name kind group target
+  install -d -m 0700 "$root"
+  for group in actions apps categories devices mimetypes places status; do
+    install -d -m 0755 "$root/scalable/$group"
+  done
+  cat > "$root/index.theme" <<'WINDOWS10ICONINDEX'
+[Icon Theme]
+Name=FLASH Windows 10 Light
+Comment=Original Windows 10 inspired Metro icon set
+Inherits=Adwaita,hicolor
+Directories=scalable/actions,scalable/apps,scalable/categories,scalable/devices,scalable/mimetypes,scalable/places,scalable/status
+
+[scalable/actions]
+Context=Actions
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/apps]
+Context=Applications
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/categories]
+Context=Categories
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/devices]
+Context=Devices
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/mimetypes]
+Context=MimeTypes
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/places]
+Context=Places
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[scalable/status]
+Context=Status
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+WINDOWS10ICONINDEX
+
+  while IFS='|' read -r name kind group; do
+    [[ -n "$name" && -n "$kind" && -n "$group" ]] || continue
+    target="$root/scalable/$group/$name.svg"
+    write_windows10_svg_icon "$target" "$kind"
+    chmod 0644 "$target"
+  done <<'WINDOWS10ICONLIST'
+start-here|start|apps
+system-file-manager|file-manager|apps
+utilities-system-monitor|taskmgr|apps
+utilities-terminal|terminal|apps
+preferences-system|settings|apps
+applications-system|settings|apps
+internet-web-browser|document|apps
+system-search|document|apps
+accessories-calculator|document|apps
+folder|folder|places
+folder-open|folder-open|places
+folder-home|folder|places
+folder-download|folder|places
+folder-documents|folder|places
+folder-pictures|folder|places
+folder-music|folder|places
+folder-videos|folder|places
+user-home|home|places
+user-desktop|desktop|places
+user-trash|trash|places
+user-trash-full|trash|places
+computer|computer|places
+network-workgroup|network|places
+drive-harddisk|drive|devices
+drive-removable-media|usb|devices
+drive-optical|drive|devices
+application-pdf|pdf|mimetypes
+text-x-generic|document|mimetypes
+image-x-generic|image|mimetypes
+video-x-generic|video|mimetypes
+audio-x-generic|audio|mimetypes
+package-x-generic|package|mimetypes
+application-zip|package|mimetypes
+view-refresh|document|actions
+system-shutdown|settings|actions
+system-reboot|settings|actions
+user-available|document|status
+WINDOWS10ICONLIST
+  if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t "$root" >/dev/null 2>&1 ||
+      warn "The Windows 10 icon theme was written, but GTK's icon cache could not be refreshed."
+  fi
+  info "Original FLASH Windows 10 icon theme installed at $root."
+}
+
+write_windows10_cursor_theme() {
+  local root="$HOME/.local/share/icons/$WINDOWS10_CURSOR_THEME"
+  local env_file="$HOME/.config/environment.d/90-flash-windows10-cursor.conf"
+  local xrdb_tmp
+  install -d -m 0700 "$root" "$HOME/.config/environment.d"
+  cat > "$root/index.theme" <<'WINDOWS10CURSORS'
+[Icon Theme]
+Name=FLASH Windows 10 Cursors
+Comment=Windows-style white pointer with dark outline, using installed DMZ/Adwaita cursor assets
+Inherits=DMZ-White,Adwaita
+WINDOWS10CURSORS
+  chmod 0644 "$root/index.theme"
+  cat > "$env_file" <<EOF
+XCURSOR_THEME=$WINDOWS10_CURSOR_THEME
+XCURSOR_SIZE=$WINDOWS10_CURSOR_SIZE
+EOF
+  chmod 0644 "$env_file"
+  xrdb_tmp="$(mktemp "$HOME/.Xresources.flash-XXXXXX")" || die "Could not create Xresources cursor settings."
+  cat > "$xrdb_tmp" <<EOF
+Xcursor.theme: $WINDOWS10_CURSOR_THEME
+Xcursor.size: $WINDOWS10_CURSOR_SIZE
+EOF
+  merge_managed_block "$HOME/.Xresources" "$xrdb_tmp" "! FLASH_WINDOWS10_CURSOR_BEGIN" "! FLASH_WINDOWS10_CURSOR_END"
+  if command -v xrdb >/dev/null 2>&1; then
+    printf 'Xcursor.theme: %s\nXcursor.size: %s\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE" |
+      xrdb -merge - >/dev/null 2>&1 ||
+        warn "Xresources cursor preferences were saved but could not be loaded into this X11 session."
+  fi
+  export XCURSOR_THEME="$WINDOWS10_CURSOR_THEME"
+  export XCURSOR_SIZE="$WINDOWS10_CURSOR_SIZE"
+  info "Windows-style cursor preference installed (theme=$WINDOWS10_CURSOR_THEME, size=$WINDOWS10_CURSOR_SIZE)."
+}
+
+apply_xfce_desktop_icons() {
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  xfconf_set xfce4-desktop /desktop-icons/style 2 int || warn "Could not enable Xfce desktop icons."
+  xfconf_set xfce4-desktop /desktop-icons/icon-size 48 uint || warn "Could not set Windows 10 desktop icon size."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-home true bool || warn "Could not show Home on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-filesystem true bool || warn "Could not show This PC on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-trash true bool || warn "Could not show Recycle Bin on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-device-fixed true bool || warn "Could not show fixed drives on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-device-removable true bool || warn "Could not show removable drives on the desktop."
+  xfconf_set xfce4-desktop /desktop-icons/file-icons/show-network-removable true bool || warn "Could not show network locations on the desktop."
+}
+
 choose_existing_icon_theme() {
   local candidate directory
   for candidate in "FLASH-Windows10-Light" "Papirus" "Tela" "Adwaita" "Yaru" "Mint-Y" "Breeze" "hicolor"; do
@@ -1856,7 +2080,7 @@ gsettings_set_if_available() {
   fi
 }
 
-create_windows10_light_oled_wallpaper() {
+create_windows10_light_oled_svg_fallback() {
   local tmp
   install -d -m 0700 "$(dirname "$WALLPAPER_FILE")"
   if [[ -s "$WALLPAPER_FILE" ]] &&
@@ -1919,6 +2143,107 @@ WINDOWS10LIGHTSVG
   fi
   rm -f -- "$tmp"
   warn "The generated Windows 10 Light OLED wallpaper failed SVG validation; the existing desktop background was left unchanged."
+  return 1
+}
+
+jpeg_is_3840x2160() {
+  local image="$1"
+  [[ -s "$image" && -f "$image" ]] || return 1
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 - "$image" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+try:
+    if path.stat().st_size < 4096 or path.stat().st_size > 64 * 1024 * 1024:
+        raise ValueError("unexpected JPEG file size")
+    data = path.read_bytes()
+    if not data.startswith(b"\xff\xd8"):
+        raise ValueError("not a JPEG stream")
+    i = 2
+    sof = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+    while i < len(data):
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        while i < len(data) and data[i] == 0xFF:
+            i += 1
+        if i >= len(data):
+            break
+        marker = data[i]
+        i += 1
+        if marker in {0xD8, 0xD9, 0x01, *range(0xD0, 0xD8)}:
+            continue
+        if i + 2 > len(data):
+            break
+        length = int.from_bytes(data[i:i + 2], "big")
+        if length < 2 or i + length > len(data):
+            break
+        if marker in sof and length >= 7:
+            height = int.from_bytes(data[i + 3:i + 5], "big")
+            width = int.from_bytes(data[i + 5:i + 7], "big")
+            sys.exit(0 if (width, height) == (3840, 2160) else 1)
+        i += length
+except (OSError, ValueError):
+    pass
+sys.exit(1)
+PY
+}
+
+create_windows10_light_oled_wallpaper() {
+  local source tmp local_image
+  install -d -m 0700 "$(dirname "$WINDOWS10_DEFAULT_WALLPAPER_FILE")"
+  WINDOWS10_ACTIVE_WALLPAPER="$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+
+  if jpeg_is_3840x2160 "$WINDOWS10_DEFAULT_WALLPAPER_FILE"; then
+    info "Validated the cached Windows 10 Hero wallpaper at exactly 3840x2160."
+    return 0
+  fi
+
+  # Prefer the Windows 10 1903+ light-theme Hero original. It is not stored in
+  # this repository; the user's machine downloads a validated 4K JPEG.
+  for source in "$WINDOWS10_DEFAULT_WALLPAPER_URL" "$WINDOWS10_DEFAULT_WALLPAPER_MIRROR"; do
+    tmp="$(mktemp "$WINDOWS10_DEFAULT_WALLPAPER_FILE.XXXXXX")" || return 1
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsSL --retry 2 --connect-timeout 10 --max-time 150 \
+        --proto '=https' --tlsv1.2 "$source" -o "$tmp" >/dev/null 2>&1 || true
+    elif command -v wget >/dev/null 2>&1; then
+      wget --https-only --tries=2 --timeout=45 -O "$tmp" "$source" >/dev/null 2>&1 || true
+    fi
+    if jpeg_is_3840x2160 "$tmp"; then
+      mv -f -- "$tmp" "$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      chmod 0644 "$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      WINDOWS10_ACTIVE_WALLPAPER="$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      info "Downloaded and validated the Windows 10 4K Hero wallpaper (3840x2160)."
+      return 0
+    fi
+    rm -f -- "$tmp"
+  done
+
+  # If offline, reuse the authentic 4K image shipped by Kali Undercover when it
+  # exists. Do not copy any external artwork into this repository.
+  for local_image in \
+    /usr/share/kali-undercover/backgrounds/Windows-10_org.jpg \
+    /usr/share/kali-undercover/backgrounds/Windows-10.jpg \
+    /mnt/c/Windows/Web/4K/Wallpaper/Windows/img0_3840x2160.jpg; do
+    if jpeg_is_3840x2160 "$local_image"; then
+      cp -f -- "$local_image" "$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      chmod 0644 "$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      WINDOWS10_ACTIVE_WALLPAPER="$WINDOWS10_DEFAULT_WALLPAPER_FILE"
+      info "Reused an existing Windows 10 4K Hero wallpaper from this machine."
+      return 0
+    fi
+  done
+
+  # The local SVG is used only as a network-failure fallback when no validated
+  # Windows 10 3840x2160 JPEG is already present on the machine.
+  if create_windows10_light_oled_svg_fallback; then
+    WINDOWS10_ACTIVE_WALLPAPER="$WALLPAPER_FILE"
+    warn "The Windows 10 4K JPEG could not be retrieved; using the locally generated 4K SVG fallback."
+    return 0
+  fi
+  warn "No valid Windows 10 wallpaper could be prepared; the existing desktop background was left untouched."
   return 1
 }
 
