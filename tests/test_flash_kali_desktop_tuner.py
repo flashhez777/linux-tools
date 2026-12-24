@@ -79,6 +79,28 @@ class MotionAndCompositorProfileTests(unittest.TestCase):
         )
         self.assertEqual(MODULE.kde_animation_factor("reduced"), "0")
 
+    def test_full_motion_enables_animations_on_each_supported_desktop(self):
+        for desktop, key in (
+            ("gnome", "enable-animations"),
+            ("cinnamon", "enable-animations"),
+            ("mate", "gtk-enable-animations"),
+        ):
+            schema = {
+                "gnome": "org.gnome.desktop.interface",
+                "cinnamon": "org.cinnamon.desktop.interface",
+                "mate": "org.mate.interface",
+            }[desktop]
+            self.assertEqual(MODULE.gsettings_motion_profile(desktop, "full")[(schema, key)], "true")
+        xfce = MODULE.xfconf_motion_profile("full")
+        self.assertEqual(xfce["/Gtk/EnableAnimations"], ("true", "bool"))
+        self.assertEqual(xfce["/Gtk/CursorBlink"], ("true", "bool"))
+        self.assertEqual(MODULE.kde_animation_factor("full"), "1.0")
+
+    def test_reduced_motion_still_disables_native_animation_controls(self):
+        self.assertEqual(MODULE.xfconf_motion_profile("reduced")["/Gtk/EnableAnimations"], ("false", "bool"))
+        self.assertEqual(MODULE.xfconf_motion_profile("reduced")["/Gtk/CursorBlink"], ("false", "bool"))
+        self.assertEqual(MODULE.kde_animation_factor("reduced"), "0")
+
     def test_xfwm_profile_uses_native_vblank_auto_and_compositing(self):
         profile = MODULE.xfwm_profile("auto")
         self.assertEqual(profile["/general/vblank_mode"], ("auto", "string"))
