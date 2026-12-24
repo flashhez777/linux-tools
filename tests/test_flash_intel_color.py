@@ -130,7 +130,8 @@ class IntelColorTunerTests(unittest.TestCase):
             "flash_gpu_control_backend",
         ):
             self.assertIn(value, self.source)
-        self.assertNotIn("flash-intel-control-center.py", self.source)
+        self.assertNotIn("UI_FILE", self.source)
+        self.assertNotIn("install_ui", self.source)
         uninstall = self.source.split("    uninstall)", 1)[1]
         self.assertIn("$GPU_CONTROL_BACKEND_FILE", uninstall)
 
