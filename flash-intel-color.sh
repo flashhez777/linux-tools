@@ -9,6 +9,7 @@ APP="flash-intel-color"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$APP"
 CONFIG_FILE="$CONFIG_DIR/settings.conf"
 DISPLAY_CONFIG="$CONFIG_DIR/display.conf"
+DISPLAY_MODE_CONFIG_DIR="$CONFIG_DIR/display-modes"
 BIN_DIR="${HOME}/.local/bin"
 HELPER="$BIN_DIR/${APP}-helper"
 INSTALLED_SCRIPT="$BIN_DIR/${APP}.sh"
@@ -988,8 +989,9 @@ prepare_saved_custom_mode() {
   return 0
 }
 
-apply_saved_display() {
-  [[ -f "$DISPLAY_CONFIG" ]] || return 0
+apply_saved_display_profile() {
+  local profile_file="$1"
+  [[ -f "$profile_file" ]] || return 0
   if [[ "${XDG_SESSION_TYPE:-}" == "wayland" || -z "${DISPLAY:-}" ]]; then
     warn "Skipping saved XRandR display mode: no usable X11 desktop session is active."
     return 0
@@ -1012,7 +1014,7 @@ apply_saved_display() {
       CUSTOM_TIMINGS) custom_timings="$value" ;;
       CUSTOM_FLAGS) custom_flags="$value" ;;
     esac
-  done < "$DISPLAY_CONFIG"
+  done < "$profile_file"
 
   [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || { warn "Saved display output name is invalid."; return 0; }
   [[ "$mode" =~ ^[0-9]{2,5}x[0-9]{2,5}$ ]] || { warn "Saved display mode is invalid."; return 0; }
@@ -1058,6 +1060,31 @@ apply_saved_display() {
   fi
 }
 
+
+apply_saved_display() {
+  if [[ "${XDG_SESSION_TYPE:-}" == "wayland" || -z "${DISPLAY:-}" ]]; then
+    warn "Skipping saved XRandR display modes: no usable X11 desktop session is active."
+    return 0
+  fi
+  command -v xrandr >/dev/null 2>&1 || { warn "xrandr is unavailable; saved display modes were not restored."; return 0; }
+
+  local profile found=0 legacy_output=""
+  for profile in "$DISPLAY_MODE_CONFIG_DIR"/*.conf; do
+    [[ -f "$profile" ]] || continue
+    found=1
+    apply_saved_display_profile "$profile"
+  done
+
+  # Compatibility with the former single-monitor display.conf format.
+  if [[ -f "$DISPLAY_CONFIG" ]]; then
+    legacy_output="$(sed -n 's/^OUTPUT=//p' "$DISPLAY_CONFIG" | head -n 1)"
+    if [[ "$legacy_output" =~ ^[A-Za-z0-9._:-]{1,64}$ && ! -f "$DISPLAY_MODE_CONFIG_DIR/$legacy_output.conf" ]]; then
+      apply_saved_display_profile "$DISPLAY_CONFIG"
+    elif (( ! found )); then
+      apply_saved_display_profile "$DISPLAY_CONFIG"
+    fi
+  fi
+}
 save_display_config() {
   local output="$1" mode="$2" rate="$3" rotation="$4" scale="$5" colorspace="$6"
   local custom_name="${7:-}" custom_clock="${8:-}" custom_timings="${9:-}" custom_flags="${10:-}"
@@ -1091,9 +1118,9 @@ save_display_config() {
     custom_clock=""; custom_timings=""; custom_flags=""
   fi
 
-  mkdir -p "$CONFIG_DIR"
+  mkdir -p "$DISPLAY_MODE_CONFIG_DIR"
   local tmp
-  tmp="$(mktemp "$CONFIG_DIR/.display.XXXXXX")"
+  tmp="$(mktemp "$DISPLAY_MODE_CONFIG_DIR/.${output}.XXXXXX")"
   umask 077
   cat > "$tmp" <<EOF
 OUTPUT=$output
@@ -1108,8 +1135,8 @@ CUSTOM_TIMINGS=$custom_timings
 CUSTOM_FLAGS=$custom_flags
 EOF
   chmod 0600 "$tmp"
-  mv -f -- "$tmp" "$DISPLAY_CONFIG"
-  info "Saved display mode profile to $DISPLAY_CONFIG"
+  mv -f -- "$tmp" "$DISPLAY_MODE_CONFIG_DIR/$output.conf"
+  info "Saved display mode profile for $output to $DISPLAY_MODE_CONFIG_DIR/$output.conf"
 }
 
 apply_current() {
@@ -1243,8 +1270,22 @@ main() {
       ;;
 
     reset-display)
-      rm -f -- "$DISPLAY_CONFIG"
-      info "Saved display-mode restoration removed."
+      local reset_output=""
+      if (($#)); then
+        [[ "$1" == "--output" && $# -ge 2 ]] || die "Usage: $0 reset-display [--output NAME]"
+        reset_output="$2"
+        shift 2
+        (($# == 0)) || die "Unexpected reset-display arguments."
+        [[ "$reset_output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "Invalid display output name."
+        rm -f -- "$DISPLAY_MODE_CONFIG_DIR/$reset_output.conf"
+        local legacy_output
+        legacy_output="$(sed -n 's/^OUTPUT=//p' "$DISPLAY_CONFIG" 2>/dev/null | head -n 1)"
+        [[ "$legacy_output" != "$reset_output" ]] || rm -f -- "$DISPLAY_CONFIG"
+        info "Saved display-mode restoration removed for $reset_output."
+      else
+        rm -f -- "$DISPLAY_MODE_CONFIG_DIR"/*.conf "$DISPLAY_CONFIG"
+        info "All saved display-mode restoration profiles removed."
+      fi
       ;;
 
     status)
@@ -1321,7 +1362,7 @@ main() {
       rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT"
       remove_kernel_privileged_helper
       rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$CTM_RESTORE_FILE"
-      info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings remain at $CONFIG_FILE; display config was retained at $DISPLAY_CONFIG."
+      info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings and per-monitor display profiles remain under $CONFIG_DIR."
       ;;
 
     *)
