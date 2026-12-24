@@ -195,9 +195,41 @@ target_files() {
     '.themes/FLASH-Windows11-Canary-OLED/gnome-shell/gnome-shell.css'
 }
 
+# Older installers and interrupted upgrades could leave literal "\n"
+# delimiters in the manifest. Convert those delimiters back to real records
+# before appending or restoring; these managed paths cannot contain newlines.
+normalize_file_backup_manifest() {
+  [[ -f "$MANIFEST" ]] || return 0
+  grep -Fq '\n' "$MANIFEST" || return 0
+
+  local tmp line
+  tmp="$(mktemp "${MANIFEST}.XXXXXX")" || die "Could not create a temporary manifest repair file."
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line//\\n/$'\n'}"
+    while [[ "$line" == *$'\n' ]]; do
+      line="${line%$'\n'}"
+    done
+    [[ -n "$line" ]] && printf '%s\n' "$line"
+  done < "$MANIFEST" > "$tmp"
+  chmod 0600 "$tmp"
+  mv -f -- "$tmp" "$MANIFEST"
+  warn "Repaired legacy escaped-newline delimiters in the FLASH backup manifest."
+}
+
+# Check whether a path is still managed by this installer. Old desktop profile
+# integration entries, for example, must not be deleted by the Linux theme.
+is_current_backup_target() {
+  local requested="$1" candidate
+  while IFS= read -r candidate; do
+    [[ "$candidate" == "$requested" ]] && return 0
+  done < <(target_files)
+  return 1
+}
+
 # When an older FLASH release already created a manifest, extend it for new
 # files without replacing any first-run snapshots.
 extend_file_backup_manifest() {
+  normalize_file_backup_manifest
   install -d -m 0700 "$BACKUP_DIR"
   while IFS= read -r relative; do
     [[ -n "$relative" ]] || continue
@@ -2152,24 +2184,54 @@ apply_theme() {
 
 restore_theme() {
   [[ -f "$MANIFEST" ]] || die "No FLASH backup was found. Nothing was restored."
+  normalize_file_backup_manifest
+
+  local restore_errors=0
   if [[ -x "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" ]] && grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$HOME/.local/bin/flash-kali-animated-wallpaper.sh"; then
     "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" stop || warn "Could not stop the FLASH animated wallpaper cleanly."
   fi
   while IFS='|' read -r state relative; do
+    relative="${relative%$'\r'}"
     [[ -n "$relative" ]] || continue
+
+    # Refuse absolute paths and traversal records in a damaged manifest.
+    if [[ "$relative" == /* || "$relative" == ".." ||
+          "$relative" == ../* || "$relative" == */../* || "$relative" == */.. ]]; then
+      warn "Skipping unsafe backup manifest path: $relative"
+      restore_errors=$((restore_errors + 1))
+      continue
+    fi
+
     local target="$HOME/$relative"
+    local backup="$BACKUP_DIR/$relative"
     case "$state" in
       PRESENT)
-        local backup="$BACKUP_DIR/$relative"
-        [[ -e "$backup" || -L "$backup" ]] || die "Backup file is missing: $backup"
-        install -d -m 0700 "$(dirname "$target")"
-        rm -f -- "$target"
-        cp -a -- "$backup" "$target"
+        if [[ -e "$backup" || -L "$backup" ]]; then
+          install -d -m 0700 "$(dirname "$target")"
+          rm -f -- "$target"
+          cp -a -- "$backup" "$target"
+        elif is_current_backup_target "$relative"; then
+          # Never remove the live file when its original snapshot is missing.
+          warn "Original backup is missing for managed file; current file left untouched: $relative"
+          restore_errors=$((restore_errors + 1))
+        else
+          # Historical entries may refer to components this Linux installer
+          # no longer manages (for example an old desktop profile profile hook).
+          # Preserve the current file and allow the remaining restore to finish.
+          warn "Ignoring stale legacy manifest entry with no backup; current file left untouched: $relative"
+        fi
         ;;
       ABSENT)
-        rm -f -- "$target"
+        if is_current_backup_target "$relative"; then
+          rm -f -- "$target"
+        else
+          warn "Ignoring stale ABSENT manifest entry for a path no longer managed: $relative"
+        fi
         ;;
-      *) die "Invalid backup manifest entry: $state|$relative" ;;
+      *)
+        warn "Skipping invalid backup manifest entry: $state|$relative"
+        restore_errors=$((restore_errors + 1))
+        ;;
     esac
   done < "$MANIFEST"
 
@@ -2190,6 +2252,11 @@ restore_theme() {
   restore_gsettings_key org.xfce.mousepad.preferences.view highlight-current-line "$MOUSEPAD_CURRENT_LINE_BACKUP"
   restore_gsettings_appearance_backup
   remove_autostart
+  if (( restore_errors > 0 )); then
+    warn "Restore completed with unrecoverable managed backup entries. Existing files were preserved and backup state was retained at $STATE_DIR."
+    info "Recover the missing snapshots, then run restore again. All other restorable settings were processed."
+    return 0
+  fi
   rm -rf -- "$STATE_DIR"
   info "Original user settings restored and automatic login apply disabled. Restart affected applications or log out and back in."
 }

@@ -154,6 +154,66 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("pgrep -x xfdesktop", self.source)
 
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
+    def test_restore_repairs_escaped_manifest_and_skips_missing_or_stale_backups(self):
+        with tempfile.TemporaryDirectory(prefix="flash-oled-restore-manifest-") as temp:
+            home = Path(temp) / "home"
+            xdg_state = Path(temp) / "state"
+            state_dir = xdg_state / "flash-oled-dark-mode"
+            profile = home / ".config/powershell/Microsoft.PowerShell_profile.ps1"
+            active_css = home / ".config/gtk-3.0/gtk.css"
+            wallpaper = home / ".local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg"
+            profile.parent.mkdir(parents=True)
+            active_css.parent.mkdir(parents=True)
+            wallpaper.parent.mkdir(parents=True)
+            state_dir.mkdir(parents=True)
+
+            profile.write_text("# preserve this existing PowerShell profile\n", encoding="utf-8")
+            active_css.write_text("/* keep active CSS until its backup is recovered */\n", encoding="utf-8")
+            wallpaper.write_text("<svg>FLASH wallpaper</svg>\n", encoding="utf-8")
+            manifest = state_dir / "manifest"
+            # Simulate the legacy/corrupt form: records separated by literal
+            # backslash-n text instead of real newline characters.
+            manifest.write_text(
+                "PRESENT|.config/powershell/Microsoft.PowerShell_profile.ps1\\n"
+                "PRESENT|.config/gtk-3.0/gtk.css\\n"
+                "ABSENT|.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg\\n",
+                encoding="utf-8",
+            )
+
+            env = os.environ.copy()
+            env.update({
+                "HOME": str(home),
+                "XDG_CONFIG_HOME": str(home / ".config"),
+                "XDG_STATE_HOME": str(xdg_state),
+            })
+            first = subprocess.run(
+                ["bash", str(SCRIPT), "restore"],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            self.assertIn("Repaired legacy escaped-newline delimiters", first.stderr)
+            self.assertIn("Ignoring stale legacy manifest entry", first.stderr)
+            self.assertIn("Original backup is missing for managed file", first.stderr)
+            self.assertEqual(profile.read_text(encoding="utf-8"), "# preserve this existing PowerShell profile\n")
+            self.assertEqual(active_css.read_text(encoding="utf-8"), "/* keep active CSS until its backup is recovered */\n")
+            self.assertFalse(wallpaper.exists())
+            self.assertTrue(state_dir.is_dir())
+            self.assertEqual(len(manifest.read_text(encoding="utf-8").splitlines()), 3)
+
+            # A later retry can complete once the missing original snapshot is recovered.
+            gtk_backup = state_dir / "original/.config/gtk-3.0/gtk.css"
+            gtk_backup.parent.mkdir(parents=True)
+            gtk_backup.write_text("/* original GTK CSS */\n", encoding="utf-8")
+            second = subprocess.run(
+                ["bash", str(SCRIPT), "restore"],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+            self.assertEqual(active_css.read_text(encoding="utf-8"), "/* original GTK CSS */\n")
+            self.assertEqual(profile.read_text(encoding="utf-8"), "# preserve this existing PowerShell profile\n")
+            self.assertFalse(state_dir.exists())
+
+    @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_install_preserves_and_restore_recovers_original_user_files(self):
         with tempfile.TemporaryDirectory(prefix="flash-oled-test-") as temp:
             home = Path(temp) / "home"
