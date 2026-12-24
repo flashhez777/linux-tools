@@ -112,11 +112,22 @@ class FlashAudioControlCenterTests(unittest.TestCase):
     def test_audio_control_center_exposes_profiles_dolby_and_hrtf_actions(self):
         source = SCRIPT.read_text(encoding="utf-8")
         for marker in (
-            "FLASH Dynamic", "FLASH Cinema", "Dolby endpoint capabilities",
+            "FLASH Soft", "FLASH Dynamic", "FLASH Cinema", "Dolby endpoint capabilities",
             "Enable HRTF sink", "Remove HRTF sink", "Open EasyEffects",
             "pactl", "easyeffects", "Dolby passthrough setup", "show_dolby_help",
         ):
             self.assertIn(marker, source)
+
+    def test_soft_profile_is_available_for_easy_effects_v7_and_v8(self):
+        for version in (7, 8):
+            output = MODULE.build_preset("soft", version)["output"]
+            suffix = "#0" if version >= 8 else ""
+            self.assertIn("equalizer" + suffix, output)
+            self.assertIn("compressor" + suffix, output)
+            self.assertIn("limiter" + suffix, output)
+            self.assertEqual(output["plugins_order"][-1], "limiter" + suffix)
+            self.assertEqual(output["compressor" + suffix]["mode"], "Upward")
+        self.assertIn("FLASH Soft", SCRIPT.read_text(encoding="utf-8"))
 
     def test_hrtf_backup_keeps_user_config_and_restores_first_backup(self):
         source = SCRIPT.read_text(encoding="utf-8")
