@@ -6,7 +6,7 @@ conky.config = {
  own_window=true, own_window_argb_visual=true, own_window_argb_value=218,
  own_window_class='FlashElliotSystem',
  own_window_hints='undecorated,below,sticky,skip_taskbar,skip_pager', own_window_type='desktop',
- own_window_transparent=false, override_utf8_locale=true, update_interval=1.0,
+ own_window_transparent=false, override_utf8_locale=true, update_interval=2.0,
  use_xft=true, xftalpha=0.96, font='DejaVu Sans Mono:size=9', uppercase=false,
  use_spacer='none', no_buffers=true, total_run_times=0,
 };
@@ -14,13 +14,13 @@ conky.text = [[
 ${color 00E5C0}${font DejaVu Sans Mono:bold:size=11}F L A S H  //  S Y S T E M  C O R E${font}${color}
 ${color 607D8B}CPU / MEMORY / LOAD / RUNTIME  •  1 SECOND SAMPLE${color}
 ${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${execi 2 "$HOME/.local/bin/flash-elliot-widget-data.py" telemetry}
+${execi 3 "$HOME/.local/bin/flash-elliot-widget-data.py" cache telemetry}
 ${color 00E5C0}CPU UTILIZATION${color}  ${cpu cpu0}%
 ${cpugraph cpu0 30,410 00E5C0 14232D}
 ${color 00E5C0}MEMORY${color}  ${memperc}%   ${membar 7,410}
 ${color 00E5C0}SWAP${color}     ${swapperc}%   ${swapbar 7,410}
 ${color 607D8B}PER-CORE ACTIVITY${color}
-${execi 2 "$HOME/.local/bin/flash-elliot-widget-data.py" cores}
+${execi 3 "$HOME/.local/bin/flash-elliot-widget-data.py" cache cores}
 ${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
 ${color 607D8B}SCHEDULER / LOAD / MEMORY PRESSURE  •  LIVE KERNEL COUNTERS${color}
 ]];

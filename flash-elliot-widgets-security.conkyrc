@@ -1,0 +1,20 @@
+conky.config = {
+ alignment='top_middle', background=false, border_width=0, default_color='D8E0E8',
+ default_outline_color='000000', default_shade_color='000000', double_buffer=true,
+ draw_borders=false, draw_graph_borders=false, draw_outline=false, draw_shades=false,
+ gap_x=0, gap_y=40, minimum_width=390, maximum_width=390,
+ own_window=true, own_window_argb_visual=true, own_window_argb_value=218,
+ own_window_class='FlashElliotSecurity',
+ own_window_hints='undecorated,below,sticky,skip_taskbar,skip_pager', own_window_type='desktop',
+ own_window_transparent=false, override_utf8_locale=true, update_interval=2.0,
+ use_xft=true, xftalpha=0.96, font='DejaVu Sans Mono:size=8', uppercase=false,
+ use_spacer='none', no_buffers=true, total_run_times=0,
+};
+conky.text = [[
+\${color 00E5C0}\${font DejaVu Sans Mono:bold:size=11}F L A S H  //  S E C U R I T Y  E V E N T S\${font}\${color}
+\${color 607D8B}FAILED SERVICES / FIREWALL / KERNEL EVENTS\${color}
+\${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\${color}
+\${execi 20 "$HOME/.local/bin/flash-elliot-widget-data.py" cache events}
+\${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\${color}
+\${color 607D8B}READ-ONLY STATUS  •  NO AUTOMATIC REMEDIATION\${color}
+]];
