@@ -1087,14 +1087,25 @@ curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
   https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash
 ```
 
-The installer automatically applies the detected desktop profile with balanced animation settings and Xfwm's automatic VBlank selection. Check the detected state and reapply manually when needed:
+The installer downloads and validates the dedicated **FLASH Elliot OLED Dark Mode V3** engine, installs it alongside the desktop tuner, applies it immediately, and enables a per-user desktop-login re-apply. The application appearance layer is therefore part of the combined installation, not an optional or disconnected script. The desktop tuner also invokes that engine whenever you run `flash-kali-desktop-tuner apply`, and restores its saved appearance state through `flash-kali-desktop-tuner restore`.
+
+Check the detected state and reapply the full profile manually:
 
 ```bash
 flash-kali-desktop-tuner status
-flash-kali-desktop-tuner apply --motion balanced --vblank auto
+flash-kali-desktop-tuner apply --motion reduced --vblank auto
+flash-oled-dark-mode-kali.sh status
 ```
 
-**Linux-native controls:**
+**Full application appearance:**
+- **GTK 2, GTK 3 and GTK 4:** pitch-black (#000000) application canvases, graphite controls, high-contrast text, teal focus/selection, blue links and syntax accents, dark menus, dialogs, popovers, tooltips and scrollbars.
+- **KDE Plasma/Qt:** a generated FLASH KDE color scheme with black surfaces, graphite borders and teal/blue active states; KWin retains compositor control.
+- **GNOME, Cinnamon, MATE and Xfce:** native dark preferences and supported theme, panel, menu and background settings. Unsupported desktop-specific keys are skipped rather than forced.
+- **Terminal and editor:** Xfce Terminal black/teal palette and Mousepad/gtksourceview styles for versions 3, 4 and 5, with readable code colors, line numbers and current-line highlighting.
+- **Wallpaper and typography:** a 4K OLED/cyber-noir wallpaper; existing installed fonts are detected and selected without installing font packages. The profile does not replace icon or cursor themes unless a compatible theme is already installed.
+- **Motion:** reduced GTK transitions/animations and cursor blinking for the low-distraction profile. Some application-private UI themes and custom-rendered surfaces cannot be overridden by GTK/KDE settings.
+
+**Linux-native desktop controls:**
 - **Thunar (Xfce):** details view, folders-first, hidden items kept off by default, full path/status information, and local-only thumbnails via Thunar's Xfconf preferences.
 - **Nautilus (GNOME) and Nemo (Cinnamon):** list view, local-only thumbnails where supported, clear path navigation, and hidden files off by default.
 - **Dolphin (KDE):** global details view, folders-first sorting, hidden items off, full paths/title bar, persistent tabs and compact non-preview file rows through KDE's documented KConfig groups. Per-folder overrides remain user-owned.
@@ -1103,13 +1114,13 @@ flash-kali-desktop-tuner apply --motion balanced --vblank auto
 - **DWM/Picom:** one existing FLASH-owned user-session compositor, VSync enabled, restrained shadows, no fading and no automatic fullscreen unredirect. DWM's C <code>config.h</code> remains compile-time; the tool writes a reviewable OLED color fragment for manual integration and never rebuilds an arbitrary user fork.
 - **Other desktops:** KWin/Mutter keep ownership of their compositor and presentation scheduling. The tool does not launch Picom over an existing compositor.
 
-The first apply records a per-user snapshot. <code>restore</code> restores only values that still match the value FLASH applied, preserving settings changed by the user afterward:
+The first appearance apply records a per-user snapshot under `~/.local/state/flash-oled-dark-mode`. The desktop tuner keeps its own preference snapshot separately. Use the combined restore command to restore the saved appearance and desktop preferences:
 
 ```bash
 flash-kali-desktop-tuner restore
 ```
 
-The DWM Picom process/configuration remains managed by <code>flash-kali-system-tuner</code>; its existing <code>restore</code> and service own that separate component. VSync is a visual-stability tradeoff, not a guarantee of minimum input latency. Application-private animation systems and file-manager preferences not exposed by documented APIs remain untouched.
+The standalone `flash-oled-dark-mode-kali.sh restore` command restores the appearance layer only. The DWM Picom process/configuration remains managed by `flash-kali-system-tuner`; its existing `restore` and service own that separate component. VSync is a visual-stability tradeoff, not a guarantee of minimum input latency. Application-private themes and custom-rendered surfaces not exposed by GTK/KDE settings remain outside this profile.
 
 ## // Android Elliot OLED pitch-black profile — CUBOT NOTE 9
 
