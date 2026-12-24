@@ -52,7 +52,7 @@ Then restart:
 
     sudo systemctl restart flash-qos-scheduler
 
-Upload queue management is automatic when the default route uses an interface with a supported default root qdisc (noqueue or fq_codel). If the interface has an existing custom qdisc, mq hierarchy, ingress qdisc, or clsact filter, FLASH preserves it and declines to take ownership.
+Upload queue management is automatic only when the default route uses an unconfigured kernel-default root identity (noqueue 0: or fq_codel 0:). Custom root qdiscs and other handles—including custom fq_codel instances and mq hierarchies—are preserved. Download shaping separately skips interfaces that already have an ingress or clsact qdisc.
 
 Download shaping is explicitly opt-in through FLASH_QOS_ENABLE_DOWNLOAD=1. With FLASH_QOS_DOWNLOAD_KBIT=0 (the default), CAKE uses its native autorate-ingress estimator; a positive rate selects fixed-rate shaping instead. CAKE describes autorate-ingress as estimating capacity from traffic arriving at the qdisc and notes it is most useful on variable-rate links, cannot estimate a bottleneck farther downstream, and is not supported by cake_mq. It requires sch_cake, ifb, and an interface without an existing ingress/clsact qdisc. FLASH creates the uniquely named flashqos0 IFB and an ingress redirect only after checking those conditions. If setup is unavailable, download shaping is skipped without disabling upload management.
 
