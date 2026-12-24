@@ -50,7 +50,7 @@ The repository is actively evolving. This README describes functionality that is
 
 | Tool | Purpose | Status |
 |---|---|---|
-| <code>flash-geforcenow-kali.py</code> / <code>install-flash-geforce-now-kali.sh</code> | Kali Linux launcher for NVIDIA's official GeForce NOW Flatpak, official browser fallback, Gamepad API tester, network diagnostics, bounded throughput test, and reversible Wi-Fi power-save toggle | Available |
+| <code>flash-geforcenow-kali.py</code> / <code>install-flash-geforce-now-kali.sh</code> | Kali Linux launcher for NVIDIA's official GeForce NOW Flatpak, official browser fallback, Gamepad API tester, network diagnostics, bounded throughput test, reversible Wi-Fi power-save toggle, and CAKE/fq_codel QoS guide | Available |
 | <code>docs/FLASH-GEFORCE-NOW-KALI.md</code> | Installation, controller support, NVIDIA network testing, server-location guidance, Ultimate membership links, Kali support limitations and uninstall procedure | Available |
 | <code>tests/test_flash_geforcenow_kali.py</code> / <code>tests/test_flash_geforcenow_kali_install.py</code> | Unit and installer-contract regression tests for the FLASH GeForce NOW Kali integration | Available |
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
