@@ -290,11 +290,16 @@ disable_dwm_user_service() {
 }
 install_app() {
     TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-kali-system-tuner.XXXXXX")"
-    log "Downloading FLASH Kali System Tuner, OLED appearance engine and CPU tuning dependency..."
+    log "Downloading FLASH Kali System Tuner, OLED theme and CPU tuning dependency..."
     fetch_file "flash-kali-system-tuner.py" "$TMP_DIR/flash-kali-system-tuner.py"
     fetch_file "flash-kali-desktop-tuner.py" "$TMP_DIR/flash-kali-desktop-tuner.py"
     fetch_file "flash-oled-dark-mode-kali.sh" "$TMP_DIR/flash-oled-dark-mode-kali.sh"
     fetch_file "flash-performance-tuner.py" "$TMP_DIR/flash-performance-tuner.py"
+    if (( ! NO_ANIMATED_WALLPAPER )); then
+        fetch_file "flash-kali-animated-wallpaper.sh" "$TMP_DIR/flash-kali-animated-wallpaper.sh"
+        fetch_file "third_party/lowpaper/lowpaper" "$TMP_DIR/lowpaper"
+        fetch_file "third_party/lowpaper/LICENSE" "$TMP_DIR/lowpaper-LICENSE"
+    fi
 
     grep -Fq 'INSTALL_ID = "FLASH_KALI_SYSTEM_TUNER_V1"' "$TMP_DIR/flash-kali-system-tuner.py" ||
         fail "System tuner identity check failed."
@@ -306,6 +311,18 @@ install_app() {
         fail "OLED appearance engine identity check failed."
     bash -n "$TMP_DIR/flash-oled-dark-mode-kali.sh" ||
         fail "OLED appearance engine Bash syntax check failed."
+    if (( ! NO_ANIMATED_WALLPAPER )); then
+        grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$TMP_DIR/flash-kali-animated-wallpaper.sh" ||
+            fail "Animated wallpaper controller identity check failed."
+        grep -Fq '# FLASH_LOWPPAPER_VENDOR_V1' "$TMP_DIR/lowpaper" ||
+            fail "Vendored lowpaper renderer identity check failed."
+        grep -Fq 'Pinned commit: b1f780329fa9b9b658df646f6b69a3391d6764fa' "$TMP_DIR/lowpaper" ||
+            fail "Vendored lowpaper renderer pin check failed."
+        grep -Fq 'MIT License' "$TMP_DIR/lowpaper-LICENSE" ||
+            fail "Vendored lowpaper license check failed."
+        bash -n "$TMP_DIR/flash-kali-animated-wallpaper.sh" "$TMP_DIR/lowpaper" ||
+            fail "Animated wallpaper Bash syntax validation failed."
+    fi
 
     python3 -m py_compile \
         "$TMP_DIR/flash-kali-system-tuner.py" \
@@ -342,6 +359,19 @@ install_app() {
     done
     install -m 0755 "$TMP_DIR/flash-oled-dark-mode-kali.sh" "$APP_DIR/flash-oled-dark-mode-kali.sh.new"
     mv -f -- "$APP_DIR/flash-oled-dark-mode-kali.sh.new" "$APP_DIR/flash-oled-dark-mode-kali.sh"
+
+    if (( ! NO_ANIMATED_WALLPAPER )); then
+        install -d -m 0755 "$APP_DIR/third_party/lowpaper"
+        install -m 0755 "$TMP_DIR/lowpaper" "$APP_DIR/lowpaper.new"
+        mv -f -- "$APP_DIR/lowpaper.new" "$APP_DIR/lowpaper"
+        install -m 0644 "$TMP_DIR/lowpaper-LICENSE" "$APP_DIR/third_party/lowpaper/LICENSE.new"
+        mv -f -- "$APP_DIR/third_party/lowpaper/LICENSE.new" "$APP_DIR/third_party/lowpaper/LICENSE"
+        install -m 0755 "$TMP_DIR/flash-kali-animated-wallpaper.sh" "$APP_DIR/flash-kali-animated-wallpaper.sh.new"
+        mv -f -- "$APP_DIR/flash-kali-animated-wallpaper.sh.new" "$APP_DIR/flash-kali-animated-wallpaper.sh"
+        install -m 0755 "$APP_DIR/flash-kali-animated-wallpaper.sh" "$WALLPAPER_COMMAND_PATH.new"
+        mv -f -- "$WALLPAPER_COMMAND_PATH.new" "$WALLPAPER_COMMAND_PATH"
+        log "Installed the pinned lowpaper renderer and FLASH animated wallpaper controller."
+    fi
 
     if [[ -f "$TMP_DIR/flash-performance-tuner-install.sh" ]]; then
         install -m 0644 "$TMP_DIR/flash-performance-tuner-install.sh" "$APP_DIR/flash-performance-tuner-install.sh.new"
@@ -404,24 +434,29 @@ install_app() {
 
     log "The DWM user service monitors future/current DWM sessions and applies the FLASH Picom profile automatically."
 
-    log "Applying the full OLED application appearance profile..."
-    if bash "$APP_DIR/flash-oled-dark-mode-kali.sh" install --desktop auto; then
+    log "Applying the full animated OLED application appearance profile..."
+    if bash "$APP_DIR/flash-oled-dark-mode-kali.sh" install --desktop auto --motion full; then
         log "OLED appearance profile is installed and applied; user-login auto-apply is enabled."
     else
         warn "The OLED appearance engine could not fully apply. Its CLI remains available when installed."
     fi
 
     log "Applying the detected Kali desktop profile automatically..."
-    if "$DESKTOP_COMMAND_PATH" apply --desktop auto --motion balanced --vblank auto; then
+    if "$DESKTOP_COMMAND_PATH" apply --desktop auto --motion full --vblank auto; then
         log "Automatic desktop tuning completed for the detected session."
     else
         warn "Installation completed, but automatic desktop tuning could not be fully applied. Run: flash-kali-desktop-tuner apply"
+    fi
+    if (( ! NO_ANIMATED_WALLPAPER )) && [[ -x "$WALLPAPER_COMMAND_PATH" ]]; then
+        "$WALLPAPER_COMMAND_PATH" start || warn "Animated wallpaper did not start; the static OLED wallpaper remains active."
     fi
 
     log "Installation completed."
     printf '\nCommands:\n'
     printf '  flash-kali-system-tuner status\n'
     printf '  flash-kali-desktop-tuner status\n'
+    printf '  flash-kali-animated-wallpaper.sh status\n'
+    printf '  flash-kali-animated-wallpaper.sh pause|resume|stop\n'
     printf '  flash-oled-dark-mode-kali.sh status\n'
     printf '  flash-kali-desktop-tuner apply\n'
     printf '  flash-kali-desktop-tuner restore\n'
@@ -465,6 +500,11 @@ uninstall_app() {
         "$APP_DIR/flash-kali-system-tuner.py" \
         "$APP_DIR/flash-kali-desktop-tuner.py" \
         "$APP_DIR/flash-oled-dark-mode-kali.sh" \
+        "$APP_DIR/flash-kali-animated-wallpaper.sh" \
+        "$APP_DIR/lowpaper" \
+        "$APP_DIR/third_party/lowpaper/LICENSE" \
+        "$WALLPAPER_COMMAND_PATH" \
+        "$WALLPAPER_COMMAND_PATH.new" \
         "$APP_DIR/flash-performance-tuner.py" \
         "$DESKTOP_COMMAND_PATH" \
         "$DESKTOP_COMMAND_PATH.new" \
@@ -473,6 +513,7 @@ uninstall_app() {
         "$APP_DIR/flash-performance-tuner-install.sh" \
         "$COMMAND_PATH" \
         "$COMMAND_PATH.new"
+    rmdir "$APP_DIR/third_party/lowpaper" "$APP_DIR/third_party" 2>/dev/null || true
     rmdir "$APP_DIR" 2>/dev/null || warn "Kept $APP_DIR because it contains files not owned by this installer."
     rm -f -- "$CPU_SERVICE_MARKER"
     rmdir "$STATE_DIR" 2>/dev/null || true
