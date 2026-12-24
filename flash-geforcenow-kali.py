@@ -102,7 +102,7 @@ ULTIMATE_STREAMING_PROFILES: dict[str, dict[str, Any]] = {
 ULTIMATE_LINUX_FEATURE_MATRIX: dict[str, Any] = {
     "supported_linux_os": "Ubuntu 24.04 LTS",
     "kali_status": "Kali Linux is not listed in NVIDIA's supported Linux OS requirements. The Flatpak may run, but Kali remains an unsupported distribution.",
-    "recommended_client": "Use NVIDIA's native Linux Flatpak client for Ultimate high-resolution and high-frame-rate sessions.",
+    "recommended_client": "Use NVIDIA's official native Linux app (distributed as a Flatpak) for Ultimate high-resolution and high-frame-rate sessions.",
     "browser_status": "NVIDIA's desktop browser matrix lists Chrome for Windows/macOS/Chromebook, Edge and Firefox for Windows, Opera GX for Windows/macOS, and Safari for macOS. Linux desktop browsers are not listed; the FLASH Chromium browser is experimental.",
     "high_refresh_modes": (
         "NVIDIA's Linux table lists QHD/UW-QHD 120 FPS, FHD 240 FPS, 4K 120 FPS, QHD 240 FPS and FHD 360 FPS for Ultimate. "
