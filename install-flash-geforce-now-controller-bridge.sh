@@ -71,10 +71,11 @@ add_missing() {
         *) MISSING="${MISSING:+$MISSING }$1" ;;
     esac
 }
-if ! command -v python3 >/dev/null 2>&1; then
+SYSTEM_PYTHON3="/usr/bin/python3"
+if [ ! -x "$SYSTEM_PYTHON3" ]; then
     add_missing python3
     add_missing python3-evdev
-elif ! python3 -c 'import evdev' >/dev/null 2>&1; then
+elif ! "$SYSTEM_PYTHON3" -c 'import evdev' >/dev/null 2>&1; then
     add_missing python3-evdev
 fi
 command -v modprobe >/dev/null 2>&1 || add_missing kmod
@@ -85,9 +86,9 @@ if [ -n "$MISSING" ]; then
     # shellcheck disable=SC2086
     sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $MISSING || fail "Controller bridge dependency installation failed."
 fi
-command -v python3 >/dev/null 2>&1 || fail "python3 is still unavailable after dependency installation."
-python3 -c 'import evdev' >/dev/null 2>&1 || fail "python3-evdev could not be imported after installation."
-python3 -m py_compile "$BRIDGE_TMP" || fail "Bridge source failed Python syntax validation."
+[ -x "$SYSTEM_PYTHON3" ] || fail "/usr/bin/python3 is still unavailable after dependency installation."
+"$SYSTEM_PYTHON3" -c 'import evdev' >/dev/null 2>&1 || fail "python3-evdev could not be imported by /usr/bin/python3 after installation."
+"$SYSTEM_PYTHON3" -m py_compile "$BRIDGE_TMP" || fail "Bridge source failed Python syntax validation."
 command -v modprobe >/dev/null 2>&1 || fail "modprobe is missing; install the Kali kmod package."
 
 sudo install -d -o root -g root -m 0755 "$INSTALL_DIR"
