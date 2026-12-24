@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 INSTALL_ID = "FLASH_KALI_SYSTEM_TUNER_V1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 CPU_TUNER = SCRIPT_DIR / "flash-performance-tuner.py"
@@ -34,6 +34,8 @@ FLASH_CONFIG_DIR = CONFIG_ROOT / "flash-kali-system-tuner"
 PICOM_CONFIG = FLASH_CONFIG_DIR / "picom-dwm.conf"
 PID_STATE = STATE_ROOT / "flash-kali-system-tuner" / "picom.pid.json"
 TRIM_STATE = STATE_ROOT / "flash-kali-system-tuner" / "trim-state.json"
+SYSTEM_HARDWARE_STATE = Path("/var/lib/flash-kali-system-tuner/hardware-state.json")
+SYSFS_ROOT = Path("/sys")
 COMPOSITORS = ("picom", "compton", "xcompmgr", "compiz")
 DAEMON_STOP = False
 
@@ -513,6 +515,770 @@ def restore_trim() -> str:
     return "Restored prior fstrim.timer state: " + (", ".join(actions) if actions else "no change required") + "."
 
 
+
+
+# Native Linux device-power and low-latency controls adapted from Hyyote's
+# Windows-only device-power ideas. Only standard sysfs/ethtool interfaces are
+# used. CPU policy remains owned by flash-performance-tuner.py.
+LOW_LATENCY_PCI_CLASSES = ("03", "02", "04", "0c03")
+SUPPORTED_HARDWARE_PROFILES = {"gaming", "low-latency"}
+POWER_MANAGER_SERVICES = (
+    "tlp.service", "power-profiles-daemon.service",
+    "auto-cpufreq.service", "tuned.service", "intel-lpmd.service",
+)
+
+
+def _sysfs_read(path: Path) -> str:
+    return read_text(path, "")
+
+
+def _sysfs_write(path: Path, value: str) -> bool:
+    try:
+        with path.open("w", encoding="ascii") as handle:
+            handle.write(value)
+        return _sysfs_read(path) == value
+    except (OSError, UnicodeError):
+        return False
+
+
+def parse_bracketed_choice(contents: str) -> tuple[str | None, list[str]]:
+    """Parse sysfs choice files such as '[default] performance powersave'."""
+    if not contents.strip():
+        return None, []
+    active_match = re.search(r"\[([A-Za-z0-9_-]+)\]", contents)
+    values = re.findall(r"\[?([A-Za-z][A-Za-z0-9_-]*)\]?", contents)
+    choices = list(dict.fromkeys(values))
+    return (active_match.group(1) if active_match else (choices[0] if choices else None)), choices
+
+
+def _usb_interface_classes(device: Path) -> set[str]:
+    classes: set[str] = set()
+    device_class = _sysfs_read(device / "bDeviceClass").lower().removeprefix("0x")
+    if device_class and device_class != "00":
+        classes.add(device_class.zfill(2))
+    try:
+        interfaces = list(device.parent.glob(f"{device.name}:*/bInterfaceClass"))
+    except OSError:
+        interfaces = []
+    for path in interfaces:
+        value = _sysfs_read(path).lower().removeprefix("0x")
+        if value:
+            classes.add(value.zfill(2))
+    return classes
+
+
+def discover_usb_low_latency_devices(sys_root: Path = SYSFS_ROOT) -> list[dict[str, str]]:
+    """Find USB HID/audio/network peripherals; deliberately exclude hubs/storage."""
+    root = sys_root / "bus/usb/devices"
+    found: list[dict[str, str]] = []
+    if not root.is_dir():
+        return found
+    for device in sorted(root.iterdir(), key=lambda item: item.name):
+        if ":" in device.name or not re.fullmatch(r"\d+-\d+(?:\.\d+)*", device.name):
+            continue
+        control = device / "power/control"
+        if not control.is_file():
+            continue
+        classes = _usb_interface_classes(device)
+        has_network = (device / "net").is_dir() or any(
+            (interface / "net").is_dir()
+            for interface in device.parent.glob(f"{device.name}:*")
+        )
+        eligible_classes = bool(classes.intersection({"01", "02", "03", "0a"}))
+        if not eligible_classes and not has_network:
+            continue
+        if classes == {"09"} or "09" in classes and not classes.intersection({"01", "02", "03", "0a"}):
+            continue
+        manufacturer = _sysfs_read(device / "manufacturer")
+        product = _sysfs_read(device / "product")
+        label = " ".join(part for part in (manufacturer, product) if part) or device.name
+        role_parts = []
+        if "03" in classes:
+            role_parts.append("HID")
+        if "01" in classes:
+            role_parts.append("audio")
+        if has_network or "02" in classes or "0a" in classes:
+            role_parts.append("network")
+        found.append({
+            "name": device.name,
+            "path": str(control),
+            "label": label,
+            "classes": ",".join(sorted(classes)),
+            "roles": ",".join(role_parts) or "peripheral",
+            "current": _sysfs_read(control),
+        })
+    return found
+
+
+def discover_pci_runtime_pm_devices(sys_root: Path = SYSFS_ROOT) -> list[dict[str, str]]:
+    """Find active GPU, NIC, audio and USB-controller runtime-PM controls."""
+    root = sys_root / "bus/pci/devices"
+    found: list[dict[str, str]] = []
+    if not root.is_dir():
+        return found
+    for device in sorted(root.iterdir(), key=lambda item: item.name):
+        control = device / "power/control"
+        if not control.is_file():
+            continue
+        raw_class = _sysfs_read(device / "class").lower().removeprefix("0x")
+        if not any(raw_class.startswith(prefix) for prefix in LOW_LATENCY_PCI_CLASSES):
+            continue
+        driver_link = device / "driver"
+        try:
+            driver = driver_link.resolve().name if driver_link.exists() else "unbound"
+        except OSError:
+            driver = "unknown"
+        if driver in {"unbound", "unknown"}:
+            continue
+        vendor = _sysfs_read(device / "vendor")
+        model = _sysfs_read(device / "device")
+        roles = {
+            "03": "GPU",
+            "02": "network",
+            "04": "audio",
+            "0c03": "USB-controller",
+        }
+        role = next((name for prefix, name in roles.items() if raw_class.startswith(prefix)), "device")
+        found.append({
+            "name": device.name,
+            "path": str(control),
+            "class": raw_class,
+            "vendor": vendor,
+            "device": model,
+            "driver": driver,
+            "role": role,
+            "current": _sysfs_read(control),
+        })
+    return found
+
+
+def discover_sata_link_power(sys_root: Path = SYSFS_ROOT) -> list[dict[str, str]]:
+    root = sys_root / "class/scsi_host"
+    found: list[dict[str, str]] = []
+    if not root.is_dir():
+        return found
+    for host in sorted(root.glob("host*"), key=lambda item: item.name):
+        control = host / "link_power_management_policy"
+        available = _sysfs_read(host / "available_link_power_management_policy").split()
+        if not control.is_file():
+            continue
+        found.append({
+            "name": host.name,
+            "path": str(control),
+            "current": _sysfs_read(control),
+            "available": ",".join(available),
+            "supports_max_performance": "max_performance" in available,
+        })
+    return found
+
+
+def discover_aspm_status(sys_root: Path = SYSFS_ROOT) -> dict[str, Any]:
+    path = sys_root / "module/pcie_aspm/parameters/policy"
+    contents = _sysfs_read(path)
+    current, choices = parse_bracketed_choice(contents)
+    return {
+        "supported": path.is_file() and bool(contents),
+        "path": str(path),
+        "current": current or "unavailable",
+        "available": choices,
+        "performance_available": "performance" in choices,
+    }
+
+
+def discover_network_eee(sys_root: Path = SYSFS_ROOT) -> list[dict[str, Any]]:
+    """Read Energy Efficient Ethernet state; do not assume every NIC supports EEE."""
+    ethtool = shutil.which("ethtool")
+    root = sys_root / "class/net"
+    found: list[dict[str, Any]] = []
+    if not root.is_dir():
+        return found
+    for interface in sorted(root.iterdir(), key=lambda item: item.name):
+        if interface.name == "lo" or _sysfs_read(interface / "type") != "1":
+            continue
+        if _sysfs_read(interface / "operstate") not in {"up", "unknown"}:
+            continue
+        if not ethtool:
+            found.append({"interface": interface.name, "supported": False, "enabled": None, "reason": "ethtool unavailable"})
+            continue
+        result = run([ethtool, "--show-eee", interface.name], timeout=4)
+        output = (result.stdout + result.stderr) if result else ""
+        match = re.search(r"(?im)^\s*EEE status:\s*(enabled|disabled)\b.*$", output)
+        if not match:
+            continue
+        found.append({
+            "interface": interface.name,
+            "supported": True,
+            "enabled": match.group(1).lower() == "enabled",
+            "reason": "kernel ethtool EEE interface",
+        })
+    return found
+
+
+def discover_clock_and_thermal(sys_root: Path = SYSFS_ROOT) -> dict[str, Any]:
+    clock_root = sys_root / "devices/system/clocksource/clocksource0"
+    current_clock = _sysfs_read(clock_root / "current_clocksource")
+    available_clocks = _sysfs_read(clock_root / "available_clocksource").split()
+    clockevents: list[dict[str, str]] = []
+    event_root = sys_root / "devices/system/clockevents"
+    if event_root.is_dir():
+        for path in sorted(event_root.glob("clockevent*/current_device"), key=lambda item: str(item)):
+            clockevents.append({"device": path.parent.name, "current": _sysfs_read(path)})
+    idle_states: list[dict[str, str]] = []
+    cpu_root = sys_root / "devices/system/cpu"
+    if cpu_root.is_dir():
+        for disable in sorted(cpu_root.glob("cpu[0-9]*/cpuidle/state*/disable"), key=lambda item: str(item)):
+            idle_states.append({
+                "cpu_state": str(disable.parent.parent.relative_to(sys_root)),
+                "disable": _sysfs_read(disable),
+                "name": _sysfs_read(disable.parent / "name"),
+                "latency_us": _sysfs_read(disable.parent / "latency"),
+            })
+    thermal: list[dict[str, str]] = []
+    thermal_root = sys_root / "class/thermal"
+    if thermal_root.is_dir():
+        for zone in sorted(thermal_root.glob("thermal_zone*"), key=lambda item: item.name):
+            raw_temp = _sysfs_read(zone / "temp")
+            temperature = "unknown"
+            if raw_temp.lstrip("-").isdigit():
+                temperature = f"{int(raw_temp) / 1000:.1f} C"
+            thermal.append({
+                "zone": zone.name,
+                "type": _sysfs_read(zone / "type"),
+                "temperature": temperature,
+            })
+    cmdline = read_text(Path("/proc/cmdline"))
+    return {
+        "clocksource": current_clock or "unavailable",
+        "available_clocksources": available_clocks,
+        "clockevents": clockevents,
+        "cpuidle_states": idle_states,
+        "thermal_zones": thermal,
+        "nohz_full_configured": bool(re.search(r"(?:^|\s)nohz_full=[^\s]+", cmdline)),
+        "kernel_cmdline": cmdline,
+        "note": "Clocksource, HPET, NO_HZ and CPU idle controls are diagnostic-only; FLASH does not patch timer/clock hardware or disable thermal/C-state safety.",
+    }
+
+
+def discover_kali_hardware_status(sys_root: Path = SYSFS_ROOT) -> dict[str, Any]:
+    pci_devices = discover_pci_runtime_pm_devices(sys_root)
+    usb_devices = discover_usb_low_latency_devices(sys_root)
+    sata = discover_sata_link_power(sys_root)
+    return {
+        "pcie_aspm": discover_aspm_status(sys_root),
+        "pci_runtime_power": pci_devices,
+        "usb_low_latency_devices": usb_devices,
+        "sata_link_power": sata,
+        "network_eee": discover_network_eee(sys_root),
+        "gpu_devices": [device for device in pci_devices if device["role"] == "GPU"],
+        "clock_thermal": discover_clock_and_thermal(sys_root),
+        "nvme_apst": {
+            "path": str(sys_root / "module/nvme_core/parameters/default_ps_max_latency_us"),
+            "current": _sysfs_read(sys_root / "module/nvme_core/parameters/default_ps_max_latency_us") or "unavailable",
+            "write_policy": "read-only; no universal safe APST value is assumed",
+        },
+    }
+
+
+def active_external_power_managers() -> list[str]:
+    return [name for name in POWER_MANAGER_SERVICES if is_service_active(name)]
+
+
+def build_kali_hardware_plan(
+    profile: str = "gaming",
+    sys_root: Path = SYSFS_ROOT,
+) -> dict[str, Any]:
+    if profile not in SUPPORTED_HARDWARE_PROFILES:
+        raise ValueError(f"Unknown hardware profile: {profile}")
+    targets: list[dict[str, str]] = []
+    skipped: list[str] = []
+
+    aspm = discover_aspm_status(sys_root)
+    if aspm["supported"] and aspm["performance_available"]:
+        if aspm["current"] != "performance":
+            targets.append({
+                "key": "pcie-aspm",
+                "kind": "sysfs",
+                "path": aspm["path"],
+                "current": str(aspm["current"]),
+                "target": "performance",
+                "device": "system PCIe ASPM policy",
+                "reason": "Use the kernel's exposed performance policy for lower PCIe link power-state latency.",
+            })
+    else:
+        skipped.append("PCIe ASPM performance policy is not exposed by this kernel/platform.")
+
+    for device in discover_usb_low_latency_devices(sys_root):
+        if device["current"] == "auto":
+            targets.append({
+                "key": f"usb:{device['name']}",
+                "kind": "sysfs",
+                "path": device["path"],
+                "current": device["current"],
+                "target": "on",
+                "device": device["label"],
+                "reason": f"Keep latency-sensitive USB {device['roles']} device out of runtime autosuspend.",
+            })
+
+    for device in discover_pci_runtime_pm_devices(sys_root):
+        if device["current"] == "auto":
+            targets.append({
+                "key": f"pci:{device['name']}",
+                "kind": "sysfs",
+                "path": device["path"],
+                "current": device["current"],
+                "target": "on",
+                "device": f"{device['role']} ({device['name']}, {device['driver']})",
+                "reason": "Keep an active latency-sensitive PCI device out of runtime autosuspend during the gaming profile.",
+            })
+
+    for host in discover_sata_link_power(sys_root):
+        if host["supports_max_performance"] and host["current"] != "max_performance":
+            targets.append({
+                "key": f"sata:{host['name']}",
+                "kind": "sysfs",
+                "path": host["path"],
+                "current": host["current"],
+                "target": "max_performance",
+                "device": host["name"],
+                "reason": "Use the kernel-advertised maximum-performance SATA link policy.",
+            })
+
+    for item in discover_network_eee(sys_root):
+        if item.get("supported") and item.get("enabled") is True:
+            targets.append({
+                "key": f"eee:{item['interface']}",
+                "kind": "ethtool-eee",
+                "interface": item["interface"],
+                "current": "enabled",
+                "target": "disabled",
+                "device": item["interface"],
+                "reason": "Disable Energy Efficient Ethernet on an active wired link for a latency-focused profile.",
+            })
+
+    managers = active_external_power_managers()
+    return {
+        "profile": profile,
+        "targets": targets,
+        "skipped": skipped,
+        "external_power_managers": managers,
+        "can_apply": not managers and bool(targets),
+        "read_only": True,
+        "notes": [
+            "This is an explicit, reversible gaming/low-latency profile; installation does not apply it automatically.",
+            "Higher idle power and heat are expected when device runtime power-saving is disabled.",
+            "CPU frequency, EPP, turbo, swap, RAM and process concurrency remain owned by FLASH Adaptive Performance Tuner.",
+            "GPU overclocking, voltage, power-limit, raw MSR/PCI writes and firmware settings are not changed.",
+        ],
+    }
+
+
+def _load_hardware_state(path: Path) -> dict[str, Any]:
+    if path.is_symlink():
+        return {"_invalid": True, "_reason": "recovery journal is a symbolic link"}
+    if not path.exists():
+        return {}
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {"_invalid": True, "_reason": "recovery journal is not a JSON object"}
+    except (OSError, ValueError, TypeError):
+        return {"_invalid": True, "_reason": "recovery journal is unreadable or corrupt"}
+
+
+def _save_hardware_state(path: Path, state: dict[str, Any]) -> bool:
+    if path.is_symlink() or path.parent.is_symlink():
+        return False
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(path.parent, 0o700)
+        fd, name = tempfile.mkstemp(prefix=".hardware-state-", dir=str(path.parent))
+        temporary = Path(name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(state, handle, indent=2, sort_keys=True)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _read_hardware_record(record: dict[str, Any], sys_root: Path) -> str:
+    if record.get("kind") == "ethtool-eee":
+        interface = str(record.get("interface", ""))
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,32}", interface):
+            return ""
+        statuses = discover_network_eee(sys_root)
+        item = next((entry for entry in statuses if entry["interface"] == interface), None)
+        if not item or not item.get("supported"):
+            return ""
+        return "enabled" if item.get("enabled") else "disabled"
+    raw_path = str(record.get("path", ""))
+    path = Path(raw_path)
+    root = sys_root.absolute()
+    absolute = path.absolute()
+    try:
+        absolute.relative_to(root)
+    except ValueError:
+        return ""
+    if absolute.name == "policy" and absolute.parent.name == "parameters":
+        current, _choices = parse_bracketed_choice(_sysfs_read(absolute))
+        return current or ""
+    return _sysfs_read(absolute)
+
+
+def _write_hardware_record(record: dict[str, Any], value: str, sys_root: Path) -> bool:
+    if record.get("kind") == "ethtool-eee":
+        interface = str(record.get("interface", ""))
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,32}", interface) or value not in {"enabled", "disabled"}:
+            return False
+        ethtool = shutil.which("ethtool")
+        if not ethtool:
+            return False
+        target = "on" if value == "enabled" else "off"
+        result = run([ethtool, "--set-eee", interface, "eee", target], timeout=6)
+        return bool(result and result.returncode == 0 and _read_hardware_record(record, sys_root) == value)
+    raw_path = str(record.get("path", ""))
+    path = Path(raw_path)
+    try:
+        path.absolute().relative_to(sys_root.absolute())
+    except ValueError:
+        return False
+    if not path.is_file():
+        return False
+    if path.name == "policy" and path.parent.name == "parameters":
+        return _sysfs_write(path, value) and _read_hardware_record(record, sys_root) == value
+    if value == "max_performance":
+        host = path.parent
+        available = _sysfs_read(host / "available_link_power_management_policy").split()
+        if "max_performance" not in available:
+            return False
+    return _sysfs_write(path, value)
+
+
+def apply_kali_hardware_profile(
+    profile: str = "gaming",
+    sys_root: Path = SYSFS_ROOT,
+    state_file: Path = SYSTEM_HARDWARE_STATE,
+) -> dict[str, Any]:
+    if os.geteuid() != 0:
+        raise PermissionError("System hardware tuning requires root; run through flash-kali-system-tuner hardware apply.")
+    plan = build_kali_hardware_plan(profile, sys_root)
+    if plan["external_power_managers"]:
+        return {
+            "applied": [], "unchanged": [], "skipped": plan["skipped"],
+            "conflicts": [], "error": "External power manager detected; FLASH will not compete for device power policy.",
+            "external_power_managers": plan["external_power_managers"],
+        }
+    state = _load_hardware_state(state_file)
+    if state.get("_invalid"):
+        return {
+            "applied": [], "unchanged": [], "skipped": [],
+            "conflicts": [str(state.get("_reason", "Invalid hardware recovery journal."))],
+            "error": "FLASH refused to overwrite an invalid recovery journal.",
+        }
+    records = state.setdefault("controls", {})
+    if not isinstance(records, dict):
+        records = {}
+        state["controls"] = records
+
+    pending: list[tuple[str, dict[str, Any], str]] = []
+    conflicts: list[str] = []
+    unchanged: list[str] = []
+    skipped = list(plan["skipped"])
+
+    for target in plan["targets"]:
+        key = str(target["key"])
+        current = _read_hardware_record(target, sys_root)
+        if not current:
+            skipped.append(f"{key}: current state is unavailable.")
+            continue
+        existing = records.get(key)
+        if isinstance(existing, dict):
+            original = str(existing.get("original", ""))
+            applied = str(existing.get("applied", ""))
+            if current not in {original, applied}:
+                conflicts.append(f"{key}: current value changed outside FLASH; left untouched.")
+                continue
+            if current == str(target["target"]):
+                unchanged.append(key)
+                continue
+            record = dict(existing)
+        else:
+            if current == str(target["target"]):
+                unchanged.append(key)
+                continue
+            record = {
+                "kind": target["kind"],
+                "path": target.get("path", ""),
+                "interface": target.get("interface", ""),
+                "device": target["device"],
+                "original": current,
+                "applied": str(target["target"]),
+            }
+        record["device"] = target["device"]
+        records[key] = record
+        pending.append((key, target, current))
+
+    if not pending:
+        if records:
+            state["version"] = 1
+            _save_hardware_state(state_file, state)
+        return {
+            "applied": [], "unchanged": unchanged, "skipped": skipped,
+            "conflicts": conflicts, "state_file": str(state_file),
+        }
+
+    state["version"] = 1
+    state["updated_at"] = int(time.time())
+    if not _save_hardware_state(state_file, state):
+        return {
+            "applied": [], "unchanged": unchanged,
+            "skipped": skipped + ["Could not save rollback state; no hardware values were changed."],
+            "conflicts": conflicts, "state_file": str(state_file),
+        }
+
+    applied_keys: list[str] = []
+    for key, target, current in pending:
+        record = records[key]
+        if current == str(target["target"]):
+            unchanged.append(key)
+            continue
+        if _write_hardware_record(target, str(target["target"]), sys_root):
+            applied_keys.append(key)
+        else:
+            skipped.append(f"{key}: kernel/driver rejected the requested value.")
+            if record.get("original") == current:
+                records.pop(key, None)
+            else:
+                record["applied"] = current
+    state["updated_at"] = int(time.time())
+    if not _save_hardware_state(state_file, state):
+        skipped.append("Rollback record could not be refreshed after applying controls; inspect saved state.")
+    return {
+        "applied": applied_keys, "unchanged": unchanged, "skipped": skipped,
+        "conflicts": conflicts, "state_file": str(state_file),
+        "power_cost": "Device runtime power saving is disabled for selected devices while this profile is applied.",
+    }
+
+
+def restore_kali_hardware_profile(
+    sys_root: Path = SYSFS_ROOT,
+    state_file: Path = SYSTEM_HARDWARE_STATE,
+) -> dict[str, Any]:
+    if os.geteuid() != 0:
+        raise PermissionError("Restoring system hardware tuning requires root; run flash-kali-system-tuner hardware restore.")
+    state = _load_hardware_state(state_file)
+    if state.get("_invalid"):
+        return {
+            "restored": [], "already_original": [], "missing": [],
+            "conflicts": [str(state.get("_reason", "Invalid hardware recovery journal."))],
+        }
+    records = state.get("controls", {})
+    if not isinstance(records, dict):
+        return {"restored": [], "already_original": [], "missing": [], "conflicts": ["Invalid hardware state format."]}
+    restored: list[str] = []
+    already_original: list[str] = []
+    missing: list[str] = []
+    conflicts: list[str] = []
+    for key, record in list(records.items()):
+        if not isinstance(record, dict):
+            conflicts.append(f"{key}: invalid recovery record.")
+            continue
+        original = str(record.get("original", ""))
+        applied = str(record.get("applied", ""))
+        current = _read_hardware_record(record, sys_root)
+        if not current:
+            missing.append(key)
+            continue
+        if current == original:
+            already_original.append(key)
+            records.pop(key, None)
+            continue
+        if current != applied:
+            conflicts.append(f"{key}: external value detected; not overwritten.")
+            continue
+        if _write_hardware_record(record, original, sys_root):
+            restored.append(key)
+            records.pop(key, None)
+        else:
+            conflicts.append(f"{key}: restore was rejected by the kernel/driver.")
+    if records:
+        state["controls"] = records
+        state["updated_at"] = int(time.time())
+        if not _save_hardware_state(state_file, state):
+            conflicts.append("Could not update recovery journal; existing file was preserved.")
+    else:
+        try:
+            state_file.unlink(missing_ok=True)
+        except OSError:
+            conflicts.append("Could not remove the empty recovery journal.")
+    return {
+        "restored": restored, "already_original": already_original,
+        "missing": missing, "conflicts": conflicts,
+    }
+
+
+def _print_result(value: dict[str, Any]) -> None:
+    print(json.dumps(value, indent=2, sort_keys=True))
+
+
+def _run_hardware_root_helper(action: str, profile: str = "gaming") -> int:
+    if os.geteuid() == 0:
+        print("Run the public Kali System Tuner command as your desktop user; the internal root helper is not a public interface.", file=sys.stderr)
+        return 2
+    sudo = shutil.which("sudo")
+    if not sudo:
+        print("sudo is required for system hardware controls.", file=sys.stderr)
+        return 2
+    script = str(Path(__file__).resolve())
+    command = [sudo, sys.executable, script, f"_hardware-{action}"]
+    if action == "apply":
+        command.extend(["--profile", profile])
+    result = run(command, timeout=60)
+    if result is None:
+        print("Privileged hardware helper timed out or could not start.", file=sys.stderr)
+        return 2
+    output = (result.stdout or result.stderr).strip()
+    if output:
+        print(output)
+    return result.returncode
+
+
+
+def request_hardware_apply(profile: str = "gaming") -> str:
+    result = _run_hardware_root_helper("apply", profile)
+    return "Hardware profile applied." if result == 0 else f"Hardware profile exited with status {result}; inspect the helper report above."
+
+
+def request_hardware_restore() -> str:
+    result = _run_hardware_root_helper("restore")
+    return "Hardware values restored." if result == 0 else f"Hardware restore exited with status {result}; inspect the helper report above."
+
+
+def _parse_proc_stat(path: Path) -> dict[str, Any]:
+    raw = read_text(path)
+    close = raw.rfind(")")
+    if close < 0:
+        return {}
+    fields = raw[close + 1:].split()
+    if len(fields) < 37:
+        return {}
+    try:
+        return {
+            "state": fields[0],
+            "user_ticks": int(fields[11]),
+            "system_ticks": int(fields[12]),
+            "current_cpu": int(fields[36]),
+        }
+    except (ValueError, IndexError):
+        return {}
+
+
+def classify_game_thread(
+    tid: int,
+    process_id: int,
+    name: str,
+    wait_channel: str = "",
+) -> dict[str, Any]:
+    """Conservative name/wchan heuristic inspired by DARKSTAR's thread taxonomy."""
+    # Split common CamelCase and separator-based names before matching whole
+    # tokens. A substring like "main" inside "DomainManager" is not a role.
+    text_value = f"{name} {wait_channel}"
+    text_value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text_value)
+    text_value = re.sub(r"[_./:-]+", " ", text_value).casefold()
+    rules = (
+        ("render", r"\b(render|renderer|rhi|gfx|graphics|gpu|draw|present|swapchain|frame)\b", 0.88, "performance"),
+        ("audio", r"\b(audio|alsa|pipewire|pulse|sound|mixer|mix|voice)\b", 0.86, "performance"),
+        ("network", r"\b(network|socket|recv|receive|send|poll|epoll|http|tcp|udp)\b", 0.78, "efficiency-candidate"),
+        ("main", r"\b(main|logic|simulation|game loop|gameloop|update|tick)\b", 0.80, "performance"),
+        ("worker", r"\b(worker|pool|job|task|async|executor|background)\b", 0.72, "efficiency-candidate"),
+    )
+    for role, pattern, confidence, recommendation in rules:
+        if re.search(pattern, text_value):
+            return {
+                "role": role, "confidence": confidence,
+                "recommendation": recommendation, "reason": "thread-name/wait-channel heuristic",
+            }
+    if tid == process_id:
+        return {
+            "role": "main-candidate", "confidence": 0.68,
+            "recommendation": "performance-candidate",
+            "reason": "process leader TID; not proof of the game's critical path",
+        }
+    return {
+        "role": "unknown", "confidence": 0.0,
+        "recommendation": "no automatic affinity change",
+        "reason": "no reliable role signature",
+    }
+
+
+def analyze_game_threads(pid: int, proc_root: Path = Path("/proc")) -> dict[str, Any]:
+    """Read-only Linux thread analysis; never changes affinity, priority or process state."""
+    if isinstance(pid, bool) or int(pid) <= 1:
+        raise ValueError("pid must be a user process greater than 1")
+    pid = int(pid)
+    process = proc_root / str(pid)
+    if not process.is_dir():
+        raise FileNotFoundError(f"Process {pid} does not exist")
+    status = read_text(process / "status")
+    uid_match = re.search(r"(?m)^Uid:\s+(\d+)", status)
+    if not uid_match:
+        raise PermissionError("Cannot verify process UID; thread analysis refused.")
+    owner_uid = int(uid_match.group(1))
+    if os.geteuid() != 0 and owner_uid != os.getuid():
+        raise PermissionError("Only the owning user or root may inspect this process.")
+    command = ""
+    try:
+        command = (process / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+    except OSError:
+        pass
+    threads: list[dict[str, Any]] = []
+    task_root = process / "task"
+    for task in sorted(
+        (entry for entry in task_root.iterdir() if entry.is_dir() and entry.name.isdigit()),
+        key=lambda entry: int(entry.name),
+    ):
+        tid = int(task.name)
+        name = read_text(task / "comm", "unknown")
+        stat = _parse_proc_stat(task / "stat")
+        wait_channel = read_text(task / "wchan", "")
+        schedstat: dict[str, int] = {}
+        values = read_text(task / "schedstat").split()
+        if len(values) >= 3 and all(item.isdigit() for item in values[:3]):
+            schedstat = {
+                "runtime_ns": int(values[0]),
+                "runqueue_wait_ns": int(values[1]),
+                "timeslices": int(values[2]),
+            }
+        classification = classify_game_thread(tid, pid, name, wait_channel)
+        threads.append({
+            "tid": tid,
+            "name": name,
+            "state": stat.get("state", "unknown"),
+            "current_cpu": stat.get("current_cpu"),
+            "user_ticks": stat.get("user_ticks"),
+            "system_ticks": stat.get("system_ticks"),
+            "schedstat": schedstat,
+            "wait_channel": wait_channel,
+            **classification,
+        })
+    return {
+        "pid": pid,
+        "uid": owner_uid,
+        "command": command,
+        "thread_count": len(threads),
+        "threads": threads,
+        "read_only": True,
+        "heuristic_only": True,
+        "warning": "Thread names and wait channels are hints, not proof of render/main/audio roles. FLASH does not pin threads based on this classification automatically.",
+    }
+
+
 def system_status() -> dict[str, Any]:
     meminfo: dict[str, int] = {}
     for line in read_text(Path("/proc/meminfo")).splitlines():
@@ -553,6 +1319,7 @@ def system_status() -> dict[str, Any]:
         "ssd_discard_devices": detect_ssd_devices(),
         "fstrim_timer": {"active": active, "enabled": enabled},
         "dwm_service": {"active": dwm_active, "enabled": dwm_enabled},
+        "hardware": discover_kali_hardware_status(),
         "power_managers": {
             name: is_service_active(name) for name in (
                 "tlp.service", "power-profiles-daemon.service",
@@ -583,6 +1350,14 @@ def print_status() -> None:
     print(f"DWM user service: active={dwm_service['active']} enabled={dwm_service['enabled']}")
     managers = [name for name, active in status["power_managers"].items() if active]
     print(f"External power managers: {', '.join(managers) if managers else 'none detected'}")
+    hardware = status["hardware"]
+    print(f"PCIe ASPM: {hardware['pcie_aspm']['current']} (available: {', '.join(hardware['pcie_aspm']['available']) or 'none'})")
+    print(f"Low-latency USB devices: {len(hardware['usb_low_latency_devices'])}")
+    print(f"Active PCI runtime-PM devices: {len(hardware['pci_runtime_power'])}")
+    print(f"SATA link-power controls: {len(hardware['sata_link_power'])}")
+    print(f"GPU devices: {len(hardware['gpu_devices'])}")
+    print(f"Ethernet EEE-capable links: {len(hardware['network_eee'])}")
+    print(f"Clocksource: {hardware['clock_thermal']['clocksource']} | NO_HZ_FULL: {'configured' if hardware['clock_thermal']['nohz_full_configured'] else 'not configured'}")
     print("\nFLASH Adaptive Performance Tuner:")
     print(cpu_tuner_status())
 
@@ -609,6 +1384,9 @@ def apply(args: argparse.Namespace) -> int:
             print("Picom was not started because the FLASH profile is unavailable or user-owned.")
     else:
         print("DWM not active; no DWM/Picom configuration was changed.")
+    if args.hardware_profile:
+        print("Native device-power profile:")
+        print(request_hardware_apply(args.hardware_profile))
     if args.enable_trim:
         print(enable_trim())
     else:
@@ -625,6 +1403,11 @@ def restore(args: argparse.Namespace) -> int:
     removed = remove_dwm_profile()
     print("Removed the unmodified FLASH DWM Picom profile." if removed else "DWM Picom config was not removed (missing or user-modified).")
     print(restore_trim())
+    if args.hardware:
+        hardware_result = _run_hardware_root_helper("restore")
+        if hardware_result != 0:
+            print("Hardware restore did not complete cleanly; keep FLASH installed and resolve the recovery conflicts.", file=sys.stderr)
+            return 2
     if args.cpu:
         if is_service_active("flash-performance-tuner.service"):
             print("CPU restore skipped: flash-performance-tuner.service is active. Stop/disable it first so it cannot reapply settings.")
@@ -639,7 +1422,7 @@ def restore(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Conservative Kali Linux system and suckless DWM tuner.")
+    parser = argparse.ArgumentParser(description="FLASH Kali native system, hardware and game-performance tuner.")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("status", help="Read-only hardware, power, storage and DWM report")
     apply_parser = sub.add_parser("apply", help="Apply safe tuning through the existing FLASH tuner and optional DWM profile")
@@ -647,17 +1430,75 @@ def main(argv: Sequence[str] | None = None) -> int:
     apply_parser.add_argument("--backend", choices=("auto", "glx", "xrender"), default="auto")
     apply_parser.add_argument("--start-picom", action="store_true", help="Start Picom only if DWM is active and no other compositor is running")
     apply_parser.add_argument("--enable-trim", action="store_true", help="Opt in to systemd weekly SSD trim, saving prior timer state")
+    apply_parser.add_argument("--hardware-profile", choices=("gaming", "low-latency"), default=None, help="Opt in to reversible PCIe/USB/SATA/Ethernet latency tuning (uses sudo)")
     restore_parser = sub.add_parser("restore", help="Restore FLASH-owned DWM/Picom and optional trim changes")
     restore_parser.add_argument("--cpu", action="store_true", help="Also ask the existing CPU tuner to restore its saved policy")
+    restore_parser.add_argument("--hardware", action="store_true", help="Also restore FLASH-owned USB/PCIe/SATA/Ethernet power values (uses sudo)")
     dwm_parser = sub.add_parser("dwm", help="Generate/launch the isolated low-effects Picom profile for DWM")
     dwm_parser.add_argument("--backend", choices=("auto", "glx", "xrender"), default="auto")
     dwm_parser.add_argument("--start", action="store_true", help="Start Picom after config generation if no compositor exists")
     daemon_parser = sub.add_parser("daemon", help="Continuously manage the DWM session and FLASH Picom profile")
     daemon_parser.add_argument("--interval", type=int, default=10, help="Poll interval in seconds (5..60)")
+    hardware_parser = sub.add_parser("hardware", help="Inspect or apply native Linux device power/latency controls")
+    hardware_actions = hardware_parser.add_subparsers(dest="hardware_action", required=True)
+    hardware_actions.add_parser("status", help="Read-only GPU/device/clock/thermal/EEE inventory")
+    hardware_plan = hardware_actions.add_parser("plan", help="Preview the reversible gaming/low-latency device profile")
+    hardware_plan.add_argument("--profile", choices=("gaming", "low-latency"), default="gaming")
+    hardware_apply_parser = hardware_actions.add_parser("apply", help="Apply eligible native sysfs/ethtool controls with rollback (uses sudo)")
+    hardware_apply_parser.add_argument("--profile", choices=("gaming", "low-latency"), default="gaming")
+    hardware_actions.add_parser("restore", help="Restore only device values still matching FLASH's last write (uses sudo)")
+    game_parser = sub.add_parser("game", help="Read-only game process and thread-role analysis")
+    game_actions = game_parser.add_subparsers(dest="game_action", required=True)
+    game_inspect = game_actions.add_parser("inspect", help="Classify Linux game threads from comm/wchan/schedstat metadata")
+    game_inspect.add_argument("--pid", type=int, required=True)
+    root_apply = sub.add_parser("_hardware-apply", help=argparse.SUPPRESS)
+    root_apply.add_argument("--profile", choices=("gaming", "low-latency"), default="gaming")
+    sub.add_parser("_hardware-restore", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     command = args.command or "status"
     if command == "daemon":
         return run_dwm_daemon(args.interval)
+    if command == "_hardware-apply":
+        if os.geteuid() != 0:
+            print("Internal hardware helper requires root.", file=sys.stderr)
+            return 2
+        try:
+            result = apply_kali_hardware_profile(args.profile)
+            _print_result(result)
+            return 0 if not result.get("error") and not result.get("conflicts") else 2
+        except (OSError, RuntimeError, PermissionError, ValueError) as exc:
+            print(f"[FLASH][KALI][ERROR] {exc}", file=sys.stderr)
+            return 2
+    if command == "_hardware-restore":
+        if os.geteuid() != 0:
+            print("Internal hardware restore helper requires root.", file=sys.stderr)
+            return 2
+        try:
+            result = restore_kali_hardware_profile()
+            _print_result(result)
+            return 0 if not result.get("conflicts") and not result.get("missing") else 2
+        except (OSError, RuntimeError, PermissionError, ValueError) as exc:
+            print(f"[FLASH][KALI][ERROR] {exc}", file=sys.stderr)
+            return 2
+    if command == "hardware":
+        if args.hardware_action == "status":
+            print(json.dumps(discover_kali_hardware_status(), indent=2, sort_keys=True))
+            return 0
+        if args.hardware_action == "plan":
+            print(json.dumps(build_kali_hardware_plan(args.profile), indent=2, sort_keys=True))
+            return 0
+        if args.hardware_action == "apply":
+            return _run_hardware_root_helper("apply", args.profile)
+        if args.hardware_action == "restore":
+            return _run_hardware_root_helper("restore")
+    if command == "game":
+        if args.game_action == "inspect":
+            try:
+                print(json.dumps(analyze_game_threads(args.pid), indent=2, sort_keys=True))
+                return 0
+            except (OSError, PermissionError, ValueError) as exc:
+                print(f"[FLASH][KALI][ERROR] {exc}", file=sys.stderr)
+                return 2
     if command == "status":
         print_status()
         return 0

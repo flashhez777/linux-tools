@@ -112,7 +112,7 @@ fetch_file() {
         --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 \
         --proto '=https' --tlsv1.2 \
         -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
-        "$RAW_BASE/$relative_path?flash-installer=20261224-2" \
+        "$RAW_BASE/$relative_path?flash-installer=20261224-3" \
         --output "$destination"
     [[ -s "$destination" ]] || fail "Downloaded file is empty: $relative_path"
 }
@@ -538,8 +538,13 @@ install_app() {
     printf '  flash-kali-desktop-tuner apply\n'
     printf '  flash-kali-desktop-tuner restore\n'
     printf '  flash-kali-system-tuner apply\n'
+    printf '  flash-kali-system-tuner hardware status\n'
+    printf '  flash-kali-system-tuner hardware plan --profile gaming\n'
+    printf '  flash-kali-system-tuner hardware apply --profile gaming\n'
+    printf '  flash-kali-system-tuner game inspect --pid 1234\n'
+    printf '  flash-kali-system-tuner hardware restore\n'
     printf '  flash-kali-system-tuner dwm --backend auto --start\n'
-    printf '  flash-kali-system-tuner restore\n'
+    printf '  flash-kali-system-tuner restore --hardware\n'
     printf '  curl -fsSL %s/install-flash-kali-system-tuner.sh | bash -s -- --uninstall\n' "$RAW_BASE"
     printf '\n'
     "$COMMAND_PATH" status || warn "Installed, but the initial status report could not be completed."
@@ -557,7 +562,7 @@ uninstall_app() {
         "$OLED_THEME_COMMAND_PATH" restore || warn "Some FLASH OLED appearance settings could not be restored."
     fi
     if [[ -x "$COMMAND_PATH" ]]; then
-        "$COMMAND_PATH" restore || warn "Some user-level FLASH settings could not be restored."
+        "$COMMAND_PATH" restore --hardware || fail "Could not restore the native hardware profile; keeping the FLASH CLI installed."
     fi
 
     if [[ -f "$CPU_SERVICE_MARKER" ]]; then

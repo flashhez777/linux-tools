@@ -138,6 +138,17 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
     def test_custom_user_dwm_unit_is_preserved(self):
         self.assertIn("A custom flash-kali-dwm-tuner.service exists without the FLASH marker; it was preserved.", self.source)
 
+    def test_installer_prints_native_hardware_and_game_analysis_commands(self):
+        self.assertIn("flash-kali-system-tuner hardware status", self.source)
+        self.assertIn("flash-kali-system-tuner hardware apply --profile gaming", self.source)
+        self.assertIn("flash-kali-system-tuner game inspect --pid 1234", self.source)
+
+    def test_uninstaller_restores_native_hardware_before_removing_cli(self):
+        restore = self.source.index('"$COMMAND_PATH" restore --hardware')
+        binary_removal = self.source.index('rm -f -- \\')
+        self.assertLess(restore, binary_removal)
+        self.assertIn("Could not restore the native hardware profile", self.source)
+
     def test_no_package_removal_or_compositor_kill_commands(self):
         lower = self.source.lower()
         self.assertNotIn("apt-get remove", lower)
