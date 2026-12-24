@@ -3,16 +3,28 @@
 set -Eeuo pipefail
 
 APP_NAME='FLASH Elliot Desktop Widgets'
-APP_VERSION='2.0.0'
+APP_VERSION='3.0.0'
 REPOSITORY='https://raw.githubusercontent.com/flashhez777/linux-tools/main'
-DATA_SHA256='eb894b8644e5287c359f84df7d39600764cae3dd3583369900ea88813f92e59b'
+DATA_SHA256='TO_BE_HASHED'
+PACKET_SHA256='TO_BE_HASHED'
+CHAT_SHA256='TO_BE_HASHED'
+CHAT_BRIDGE_SHA256='TO_BE_HASHED'
+CHATGPT_SDK_COMMIT='0a36fefeb913055c8c7a1a29b63d82b96b2e841a'
 PANEL_SYSTEM_SHA256='1820d67f041a70e62878686000179f76f8fb74a900d8f072ca12117d80a467d0'
-PANEL_NETWORK_SHA256='0ca613b7973a37dc271206ef8f6da32887432f5c8742d580565aee3e770f03a2'
+PANEL_NETWORK_SHA256='TO_BE_HASHED'
 PANEL_PROCESSES_SHA256='9ce40bb2298e81777e0b4320d5f04ce4a70c451ace647869f1609b8faa94e001'
-PANEL_HARDWARE_SHA256='8154e6a66020d69a1e796268923eb3416bd1c304f155bb61e3da481ed640189f'
+PANEL_HARDWARE_SHA256='TO_BE_HASHED'
 PANEL_STORAGE_SHA256='56dc6a822f17bc4eb6251640ce654338dcc3d9c3c11aea06902eb3da276430bc'
-PANEL_MARKET_SHA256='dae6eb8d99df660f72774e4e8ff797f838b5d47a5ad12fa2835a01ab79b6a7f7'
-PANEL_IDS=(system network processes hardware storage market)
+PANEL_MARKET_SHA256='TO_BE_HASHED'
+PANEL_SECURITY_SHA256='TO_BE_HASHED'
+PANEL_DEVELOPER_SHA256='TO_BE_HASHED'
+PANEL_SYSTEM_V2_SHA256='576aef2a3d08c34bfd861851c7cbb575d0af75f4'
+PANEL_NETWORK_V2_SHA256='20c35c1e208ead31081fd0b6cee365b9c4f06ae8'
+PANEL_PROCESSES_V2_SHA256='2bd34b447b4d66d26152130a68e615bc13e86aac'
+PANEL_HARDWARE_V2_SHA256='91bd814ae20eb4e9810c779811b8e36d2e559808'
+PANEL_STORAGE_V2_SHA256='98894aaeb6251ce9a67b3fa67d4a13fa15ce15e4'
+PANEL_MARKET_V2_SHA256='bc4cc7644723dfb20865210bdcb01eadfbf66a34'
+PANEL_IDS=(system network processes hardware storage market security developer)
 
 CONFIG_HOME="$(printenv XDG_CONFIG_HOME || printf '%s/.config' "$HOME")"
 CACHE_HOME="$(printenv XDG_CACHE_HOME || printf '%s/.cache' "$HOME")"
@@ -26,6 +38,18 @@ BIN_DIR="$HOME/.local/bin"
 AUTOSTART_DIR="$CONFIG_HOME/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-elliot-desktop-widgets.desktop"
 DATA_PROGRAM="$BIN_DIR/flash-elliot-widget-data.py"
+PACKET_PROGRAM="$BIN_DIR/flash-elliot-packet-monitor.py"
+CHAT_PROGRAM="$BIN_DIR/flash-elliot-mini-chat"
+CHAT_BRIDGE="$HOME/.local/lib/flash-elliot-widgets/flash-elliot-chatgpt-bridge.mjs"
+CHAT_LIB_DIR="$HOME/.local/lib/flash-elliot-widgets"
+CHAT_SDK_DIR="$CHAT_LIB_DIR/sdk"
+CAPTURE_SERVICE_NAME="flash-elliot-packet-monitor.service"
+CACHE_SERVICE_NAME="flash-elliot-widget-cache.service"
+SYSTEMD_USER_DIR="$CONFIG_HOME/systemd/user"
+CAPTURE_UNIT="$SYSTEMD_USER_DIR/$CAPTURE_SERVICE_NAME"
+CACHE_UNIT="$SYSTEMD_USER_DIR/$CACHE_SERVICE_NAME"
+CHAT_AUTOSTART_FILE="$AUTOSTART_DIR/flash-elliot-mini-chat.desktop"
+XFCE_SHORTCUT_PROPERTY="/commands/custom/<Primary><Alt>space"
 INSTALLED_CLI="$BIN_DIR/flash-elliot-desktop-widgets"
 FLASH_WIDGETS_STAGE=''
 
@@ -37,7 +61,7 @@ fail() { printf '[FLASH Widgets] ERROR: %s\n' "$*" >&2; exit 1; }
 
 panel_config_path() {
   case "$1" in
-    system|network|processes|hardware|storage|market) printf '%s/%s.conf\n' "$PANEL_CONFIG_DIR" "$1" ;;
+    system|network|processes|hardware|storage|market|security|developer) printf '%s/%s.conf\n' "$PANEL_CONFIG_DIR" "$1" ;;
     *) return 1 ;;
   esac
 }
@@ -49,6 +73,8 @@ panel_source_name() {
     hardware) printf 'flash-elliot-widgets-hardware.conkyrc\n' ;;
     storage) printf 'flash-elliot-widgets-storage.conkyrc\n' ;;
     market) printf 'flash-elliot-widgets-market.conkyrc\n' ;;
+    security) printf 'flash-elliot-widgets-security.conkyrc\n' ;;
+    developer) printf 'flash-elliot-widgets-developer.conkyrc\n' ;;
     *) return 1 ;;
   esac
 }
@@ -60,37 +86,65 @@ panel_hash() {
     hardware) printf '%s\n' "$PANEL_HARDWARE_SHA256" ;;
     storage) printf '%s\n' "$PANEL_STORAGE_SHA256" ;;
     market) printf '%s\n' "$PANEL_MARKET_SHA256" ;;
+    security) printf '%s\n' "$PANEL_SECURITY_SHA256" ;;
+    developer) printf '%s\n' "$PANEL_DEVELOPER_SHA256" ;;
     *) return 1 ;;
+  esac
+}
+
+
+
+panel_legacy_hash() {
+  case "$1" in
+    system) printf '%s\n' "$PANEL_SYSTEM_V2_SHA256" ;;
+    network) printf '%s\n' "$PANEL_NETWORK_V2_SHA256" ;;
+    processes) printf '%s\n' "$PANEL_PROCESSES_V2_SHA256" ;;
+    hardware) printf '%s\n' "$PANEL_HARDWARE_V2_SHA256" ;;
+    storage) printf '%s\n' "$PANEL_STORAGE_V2_SHA256" ;;
+    market) printf '%s\n' "$PANEL_MARKET_V2_SHA256" ;;
+    *) printf '\n' ;;
   esac
 }
 
 usage() {
   cat <<'USAGE'
-FLASH Elliot Desktop Widgets — multi-panel, six-window Kali/Linux observability HUD
+FLASH Elliot Workstation HUD — packet-aware security and developer observability
 
 Usage:
   ./flash-elliot-desktop-widgets.sh install
   ~/.local/bin/flash-elliot-desktop-widgets start|stop|restart|status
   ~/.local/bin/flash-elliot-desktop-widgets uninstall [--purge]
+  ~/.local/bin/flash-elliot-mini-chat [--toggle|--start-minimized|--stop]
 
-Six separate Conky windows:
-  SYSTEM     CPU load, per-core activity, memory, swap and runtime
-  NETWORK    interface throughput, route, VPN hints, TCP states and listeners
-  PROCESSES  top CPU and RAM consumers from /proc
-  HARDWARE   CPU/GPU identity, drivers, frequencies, sensors and security state
-  STORAGE    block read/write rates, filesystem capacity and I/O pressure
-  MARKET     BTC/ETH/SOL market quotes with a local cache
+Eight panels:
+  SYSTEM      CPU, per-core, memory, swap, thermal and GPU counters
+  NETWORK     Interface, TCP/UDP sockets, live packet metadata and top peers
+  PROCESSES   Top CPU/RAM processes and process-to-socket visibility
+  HARDWARE    CPU/GPU, PCI drivers, sensors, power and kernel pressure
+  SECURITY    Failed services, security posture and recent kernel errors
+  DEVELOPER   Compilers, runtimes, debuggers, containers and tracing tools
+  STORAGE     Block I/O, filesystem usage and pressure indicators
+  MARKET      Cached BTC/ETH/SOL market references
 
-The installer checks the graphical session, installs Conky/Python 3 from APT
-when needed, downloads and SHA-256 verifies all assets, installs six editable
-panel configs, enables per-user XDG autostart, and starts all six windows.
+The shared telemetry service samples each subsystem once and serves cached panel
+snapshots. Packet capture uses TShark/dumpcap on the local default-route interface,
+non-promiscuously, with a 128-byte snap length and a metadata-only field allow-list.
+No PCAP files, packet payloads, credentials, DNS names, remote scans or firewall
+changes are performed. Only dumpcap receives capture privileges.
 
-Run as the logged-in desktop user, NOT with sudo. Read-only observability:
-no packet capture, scans, firewall/route changes, overclocking or root daemon.
-Unavailable hardware/kernel counters remain unavailable; they are not simulated.
-Use uninstall --purge only to remove user panel configuration and data cache.
+The mini-chat offers ChatGPT browser OAuth, Gemini through Google Cloud ADC/API key,
+and DeepSeek through its account-issued API key. Provider credentials are held in
+the Linux Secret Service keyring. ChatGPT's upstream sign-in SDK is licensed for
+noncommercial use only; review its bundled license before using or redistributing it.
+
+Run as your logged-in desktop user, NOT with sudo. Xfce/X11 is the primary HUD
+target. Unavailable hardware counters remain unavailable; no data is fabricated.
+Use uninstall --purge to remove configuration, local metadata and saved keyring
+credentials. The installer does not remove system packages or the wireshark group.
 USAGE
 }
+
+
 
 require_user_session() {
   [[ "$(id -u)" -ne 0 ]] || fail 'Run as your normal desktop user, not with sudo.'
@@ -108,18 +162,58 @@ is_supported_system() {
     fail 'This installer supports Kali Linux and Debian/Ubuntu-family systems.'
 }
 install_dependencies() {
-  local missing=0
+  local missing=0 node_major
   command -v conky >/dev/null 2>&1 || missing=1
   command -v python3 >/dev/null 2>&1 || missing=1
+  command -v tshark >/dev/null 2>&1 || missing=1
+  command -v secret-tool >/dev/null 2>&1 || missing=1
+  command -v node >/dev/null 2>&1 || missing=1
+  command -v npm >/dev/null 2>&1 || missing=1
+  command -v sg >/dev/null 2>&1 || missing=1
+  if ! python3 -c 'import tkinter' >/dev/null 2>&1; then missing=1; fi
   (( missing == 0 )) && return 0
-  command -v apt-get >/dev/null 2>&1 || fail 'APT is required to install Conky and Python 3.'
+  command -v apt-get >/dev/null 2>&1 || fail 'APT is required to install the HUD dependencies.'
   command -v sudo >/dev/null 2>&1 || fail 'sudo is required to install missing APT packages.'
-  log 'Installing required packages from configured APT repositories...'
+  if command -v debconf-set-selections >/dev/null 2>&1; then
+    printf '%s\n' 'wireshark-common wireshark-common/install-setuid boolean true' |
+      sudo debconf-set-selections
+  fi
+  log 'Installing Conky, TShark, Python GUI, keyring and Node dependencies...'
   sudo env DEBIAN_FRONTEND=noninteractive apt-get -o 'DPkg::Lock::Timeout=300' update
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get -o 'DPkg::Lock::Timeout=300' install -y --no-install-recommends conky-all python3
-  command -v conky >/dev/null 2>&1 || fail 'APT completed, but conky is still unavailable.'
-  command -v python3 >/dev/null 2>&1 || fail 'APT completed, but Python 3 is still unavailable.'
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get -o 'DPkg::Lock::Timeout=300' install -y --no-install-recommends \
+    conky-all python3 python3-tk tshark wireshark-common libsecret-tools gnome-keyring \
+    nodejs npm btop sysstat lsof strace
+  command -v conky >/dev/null 2>&1 || fail 'Conky installation failed.'
+  command -v python3 >/dev/null 2>&1 || fail 'Python 3 installation failed.'
+  command -v tshark >/dev/null 2>&1 || fail 'TShark installation failed.'
+  command -v secret-tool >/dev/null 2>&1 || warn 'Secret Service tools unavailable; API credentials cannot be stored securely.'
+  command -v node >/dev/null 2>&1 || warn 'Node.js unavailable; ChatGPT OAuth bridge will not be installed.'
+  node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || printf '0')"
+  [[ "$node_major" =~ ^[0-9]+$ ]] || node_major=0
+  (( node_major >= 22 )) || warn "Node.js $node_major detected. ChatGPT sign-in requires Node.js 22+."
 }
+enable_packet_capture_access() {
+  local capture_user
+  capture_user="$(id -un)"
+  command -v dumpcap >/dev/null 2>&1 || fail 'TShark installed without dumpcap.'
+  command -v sg >/dev/null 2>&1 || fail 'The sg utility is required for capture group isolation.'
+  command -v sudo >/dev/null 2>&1 || fail 'sudo is required to configure packet capture access.'
+  if command -v debconf-set-selections >/dev/null 2>&1; then
+    printf '%s\n' 'wireshark-common wireshark-common/install-setuid boolean true' |
+      sudo debconf-set-selections
+    sudo env DEBIAN_FRONTEND=noninteractive dpkg-reconfigure wireshark-common ||
+      warn 'Could not automatically reconfigure wireshark-common.'
+  fi
+  getent group wireshark >/dev/null 2>&1 || sudo groupadd --system wireshark
+  sudo usermod -aG wireshark "$capture_user"
+  if sg wireshark -c 'dumpcap -D' >/dev/null 2>&1; then
+    log 'dumpcap is accessible through the dedicated wireshark group.'
+  else
+    warn 'dumpcap permission check failed. Packet capture will remain inactive until Debian Wireshark capture permissions are repaired.'
+  fi
+}
+
+
 verify_download() {
   local file="$1" expected="$2" label="$3" actual
   actual="$(sha256sum "$file" | awk '{print $1}')"
@@ -127,12 +221,21 @@ verify_download() {
 }
 download_assets() {
   local stage="$1" panel source expected
-  command -v curl >/dev/null 2>&1 || fail 'curl is required to download verified widget assets.'
+  command -v curl >/dev/null 2>&1 || fail 'curl is required to fetch verified assets.'
   command -v sha256sum >/dev/null 2>&1 || fail 'sha256sum is required to verify downloaded assets.'
   curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 --proto '=https' --tlsv1.2 \
     "$REPOSITORY/flash-elliot-widget-data.py" -o "$stage/flash-elliot-widget-data.py"
   verify_download "$stage/flash-elliot-widget-data.py" "$DATA_SHA256" 'Telemetry collector'
-  for panel in system network processes hardware storage market; do
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 --proto '=https' --tlsv1.2 \
+    "$REPOSITORY/flash-elliot-packet-monitor.py" -o "$stage/flash-elliot-packet-monitor.py"
+  verify_download "$stage/flash-elliot-packet-monitor.py" "$PACKET_SHA256" 'Packet metadata monitor'
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 --proto '=https' --tlsv1.2 \
+    "$REPOSITORY/flash-elliot-mini-chat.py" -o "$stage/flash-elliot-mini-chat.py"
+  verify_download "$stage/flash-elliot-mini-chat.py" "$CHAT_SHA256" 'Mini-chat client'
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 --proto '=https' --tlsv1.2 \
+    "$REPOSITORY/flash-elliot-chatgpt-bridge.mjs" -o "$stage/flash-elliot-chatgpt-bridge.mjs"
+  verify_download "$stage/flash-elliot-chatgpt-bridge.mjs" "$CHAT_BRIDGE_SHA256" 'ChatGPT sign-in bridge'
+  for panel in system network processes hardware storage market security developer; do
     source="$(panel_source_name "$panel")"
     curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 --proto '=https' --tlsv1.2 \
       "$REPOSITORY/$source" -o "$stage/$panel.conkyrc"
@@ -140,8 +243,73 @@ download_assets() {
     [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || fail "No valid checksum is configured for panel: $panel"
     verify_download "$stage/$panel.conkyrc" "$expected" "$panel panel"
   done
-  python3 -m py_compile "$stage/flash-elliot-widget-data.py"
+  python3 -m py_compile "$stage/flash-elliot-widget-data.py" "$stage/flash-elliot-packet-monitor.py" "$stage/flash-elliot-mini-chat.py"
 }
+install_chatgpt_sdk() {
+  local stage="$1" sdk_tmp="$stage/sdk-source" node_major
+  command -v node >/dev/null 2>&1 || { warn 'ChatGPT OAuth requires Node.js 22+; API providers remain available.'; return 0; }
+  command -v npm >/dev/null 2>&1 || { warn 'npm unavailable; ChatGPT OAuth SDK not installed.'; return 0; }
+  node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || printf '0')"
+  [[ "$node_major" =~ ^[0-9]+$ ]] || node_major=0
+  if (( node_major < 22 )); then
+    warn "Node.js $node_major is below the SDK's Node.js 22 requirement; ChatGPT sign-in is disabled."
+    return 0
+  fi
+  mkdir -p "$sdk_tmp" "$stage/chatgpt-sdk"
+  log "Fetching official Sign in with ChatGPT DevKit at pinned commit $CHATGPT_SDK_COMMIT..."
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 180 --proto '=https' --tlsv1.2 \
+    "https://codeload.github.com/openai/sign-in-with-chatgpt-devkit/tar.gz/$CHATGPT_SDK_COMMIT" \
+    -o "$stage/chatgpt-devkit.tar.gz" || { warn 'Could not download the official ChatGPT sign-in SDK.'; return 0; }
+  tar -xzf "$stage/chatgpt-devkit.tar.gz" -C "$sdk_tmp" --strip-components=1 --wildcards \
+    '*/packages/local/*' '*/tsconfig.base.json' '*/LICENSE' ||
+    { warn 'Could not extract the official ChatGPT sign-in SDK.'; return 0; }
+  [[ -f "$sdk_tmp/packages/local/src/index.ts" && -f "$sdk_tmp/tsconfig.base.json" && -f "$sdk_tmp/LICENSE" ]] ||
+    { warn 'Pinned ChatGPT SDK archive was incomplete.'; return 0; }
+  cp -a "$sdk_tmp/packages/local" "$stage/chatgpt-sdk/local"
+  cp "$sdk_tmp/tsconfig.base.json" "$stage/chatgpt-sdk/tsconfig.base.json"
+  cp "$sdk_tmp/LICENSE" "$stage/chatgpt-sdk/LICENSE"
+  sed -i 's#../../tsconfig.base.json#../tsconfig.base.json#' "$stage/chatgpt-sdk/local/tsconfig.json"
+  cat > "$stage/chatgpt-sdk/package.json" <<'JSON'
+{
+  "name": "flash-elliot-chatgpt-sdk-runtime",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "jose": "^6.1.0",
+    "openai": "^7.21.0",
+    "proper-lockfile": "^4.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/proper-lockfile": "^4.1.4",
+    "typescript": "^7.0.2"
+  }
+}
+JSON
+  if ! npm install --prefix "$stage/chatgpt-sdk" --no-audit --no-fund --ignore-scripts; then
+    warn 'ChatGPT SDK dependencies could not be installed; other providers remain available.'
+    return 0
+  fi
+  if ! npm exec --prefix "$stage/chatgpt-sdk" -- tsc --project "$stage/chatgpt-sdk/local/tsconfig.json"; then
+    warn 'ChatGPT SDK compilation failed; other providers remain available.'
+    return 0
+  fi
+  install -d "$CHAT_LIB_DIR"
+  [[ ! -L "$CHAT_SDK_DIR" ]] || fail "Refusing to replace symlinked SDK directory: $CHAT_SDK_DIR"
+  local previous="$CHAT_LIB_DIR/sdk.previous"
+  [[ ! -L "$previous" ]] || fail "Refusing to replace symlinked SDK backup: $previous"
+  rm -rf -- "$previous"
+  [[ ! -e "$CHAT_SDK_DIR" ]] || mv "$CHAT_SDK_DIR" "$previous"
+  if mv "$stage/chatgpt-sdk" "$CHAT_SDK_DIR"; then
+    rm -rf -- "$previous"
+    log 'Official ChatGPT sign-in SDK installed and compiled.'
+  else
+    [[ ! -e "$previous" ]] || mv "$previous" "$CHAT_SDK_DIR"
+    warn 'Could not activate ChatGPT SDK; other providers remain available.'
+  fi
+}
+
+
 write_default_crypto_config() {
   local path="$APP_DIR/config.json"
   [[ ! -L "$path" ]] || fail "Refusing to overwrite symlinked configuration: $path"
@@ -160,6 +328,193 @@ JSON
     log 'Preserving existing crypto configuration.'
   fi
 }
+write_cache_service() {
+  mkdir -p "$SYSTEMD_USER_DIR"
+  [[ ! -L "$CACHE_UNIT" ]] || fail "Refusing to overwrite symlinked cache unit: $CACHE_UNIT"
+  python3 - "$CACHE_UNIT" "$DATA_PROGRAM" "$CACHE_DIR" "$CONFIG_HOME" <<'PY'
+import os
+import sys
+import tempfile
+unit, program, cache, config = sys.argv[1:]
+def q(value):
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("\n", "") + '"'
+content = "\n".join([
+    "[Unit]",
+    "Description=FLASH Elliot shared telemetry cache",
+    "After=default.target",
+    "",
+    "[Service]",
+    "Type=simple",
+    "ExecStart=" + q(sys.executable) + " " + q(program) + " serve",
+    "Restart=always",
+    "RestartSec=2",
+    "StartLimitIntervalSec=0",
+    "UMask=0077",
+    "NoNewPrivileges=yes",
+    "ProtectSystem=strict",
+    "ReadWritePaths=" + q(cache),
+    "ProtectKernelTunables=yes",
+    "ProtectControlGroups=yes",
+    "MemoryMax=192M",
+    "CPUQuota=20%",
+    "TasksMax=32",
+    "KillMode=control-group",
+    "TimeoutStopSec=5",
+    "StandardOutput=journal",
+    "StandardError=journal",
+    "",
+    "[Install]",
+    "WantedBy=default.target",
+    "",
+])
+os.makedirs(os.path.dirname(unit), mode=0o700, exist_ok=True)
+fd, temporary = tempfile.mkstemp(prefix=".flash-cache.", dir=os.path.dirname(unit), text=True)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(content)
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, unit)
+except Exception:
+    try: os.unlink(temporary)
+    except OSError: pass
+    raise
+PY
+}
+write_capture_service() {
+  mkdir -p "$SYSTEMD_USER_DIR"
+  [[ ! -L "$CAPTURE_UNIT" ]] || fail "Refusing to overwrite symlinked capture unit: $CAPTURE_UNIT"
+  python3 - "$CAPTURE_UNIT" "$PACKET_PROGRAM" "$CACHE_DIR" "$(command -v sg)" <<'PY'
+import os
+import shlex
+import sys
+import tempfile
+unit, program, cache, sg = sys.argv[1:]
+def q(value):
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("\n", "") + '"'
+shell = "exec " + shlex.quote(program) + " --interface auto --state " + shlex.quote(cache + "/packet-state.json") + " --log " + shlex.quote(cache + "/packet-metadata.jsonl")
+content = "\n".join([
+    "[Unit]",
+    "Description=FLASH Elliot local non-promiscuous packet metadata capture",
+    "After=default.target",
+    "",
+    "[Service]",
+    "Type=simple",
+    "ExecStart=" + q(sg) + " wireshark -c " + q(shell),
+    "Restart=on-failure",
+    "RestartSec=4",
+    "StartLimitIntervalSec=0",
+    "UMask=0077",
+    "NoNewPrivileges=no",
+    "ProtectSystem=strict",
+    "ReadWritePaths=" + q(cache),
+    "ProtectKernelTunables=yes",
+    "ProtectControlGroups=yes",
+    "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_PACKET",
+    "MemoryMax=128M",
+    "CPUQuota=10%",
+    "TasksMax=16",
+    "KillMode=control-group",
+    "TimeoutStopSec=5",
+    "StandardOutput=journal",
+    "StandardError=journal",
+    "",
+    "[Install]",
+    "WantedBy=default.target",
+    "",
+])
+os.makedirs(os.path.dirname(unit), mode=0o700, exist_ok=True)
+fd, temporary = tempfile.mkstemp(prefix=".flash-capture.", dir=os.path.dirname(unit), text=True)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(content)
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, unit)
+except Exception:
+    try: os.unlink(temporary)
+    except OSError: pass
+    raise
+PY
+}
+start_background_services() {
+  command -v systemctl >/dev/null 2>&1 || { warn 'systemd user manager unavailable; background collectors are installed but not enabled.'; return 0; }
+  systemctl --user daemon-reload >/dev/null 2>&1 || { warn 'systemd user manager is unavailable in this graphical session.'; return 0; }
+  if systemctl --user enable --now "$CACHE_SERVICE_NAME" >/dev/null 2>&1; then
+    log 'Shared telemetry cache service is active.'
+  else
+    warn 'Could not start the shared telemetry cache; Conky will show cache-warming messages.'
+  fi
+  if sg wireshark -c 'dumpcap -D' >/dev/null 2>&1 &&
+     systemctl --user enable --now "$CAPTURE_SERVICE_NAME" >/dev/null 2>&1; then
+    log 'Local packet-metadata capture service is active.'
+  else
+    systemctl --user enable "$CAPTURE_SERVICE_NAME" >/dev/null 2>&1 || true
+    warn 'Packet capture did not start. Check dumpcap permissions and: journalctl --user -u flash-elliot-packet-monitor.service'
+  fi
+}
+stop_background_services() {
+  command -v systemctl >/dev/null 2>&1 || return 0
+  systemctl --user stop "$CAPTURE_SERVICE_NAME" "$CACHE_SERVICE_NAME" >/dev/null 2>&1 || true
+}
+remove_background_services() {
+  command -v systemctl >/dev/null 2>&1 || true
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user disable --now "$CAPTURE_SERVICE_NAME" "$CACHE_SERVICE_NAME" >/dev/null 2>&1 || true
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+  fi
+  rm -f -- "$CAPTURE_UNIT" "$CACHE_UNIT"
+}
+write_chat_autostart() {
+  mkdir -p "$AUTOSTART_DIR"
+  [[ ! -L "$CHAT_AUTOSTART_FILE" ]] || fail "Refusing to overwrite symlinked mini-chat autostart entry: $CHAT_AUTOSTART_FILE"
+  python3 - "$CHAT_AUTOSTART_FILE" "$CHAT_PROGRAM" <<'PY'
+import os
+import sys
+import tempfile
+path, executable = sys.argv[1:]
+quoted = '"' + executable.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$") + '"'
+content = "\n".join([
+    "[Desktop Entry]", "Type=Application", "Version=1.0",
+    "Name=FLASH Mini Chat",
+    "Comment=Local mini-chat window for ChatGPT, Gemini and DeepSeek",
+    "Exec=" + quoted + " --start-minimized",
+    "Terminal=false", "NoDisplay=true", "X-GNOME-Autostart-enabled=true", "",
+])
+os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+fd, temporary = tempfile.mkstemp(prefix=".flash-mini-chat.", dir=os.path.dirname(path), text=True)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(content)
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+except Exception:
+    try: os.unlink(temporary)
+    except OSError: pass
+    raise
+PY
+  if command -v xfconf-query >/dev/null 2>&1; then
+    local current_shortcut
+    current_shortcut="$(xfconf-query -c xfce4-keyboard-shortcuts -p "$XFCE_SHORTCUT_PROPERTY" 2>/dev/null || true)"
+    if [[ -z "$current_shortcut" ]]; then
+      xfconf-query -c xfce4-keyboard-shortcuts -p "$XFCE_SHORTCUT_PROPERTY" --create -t string -s "$CHAT_PROGRAM --toggle" >/dev/null 2>&1 ||
+        warn 'Could not register Ctrl+Alt+Space in Xfce. Use the FLASH Mini Chat desktop entry.'
+    elif [[ "$current_shortcut" != "$CHAT_PROGRAM --toggle" ]]; then
+      warn "Xfce shortcut $XFCE_SHORTCUT_PROPERTY is already assigned; existing binding was preserved."
+    fi
+  else
+    log 'Xfce shortcut tool unavailable; use the FLASH Mini Chat desktop entry or run flash-elliot-mini-chat --toggle.'
+  fi
+}
+remove_chat_autostart() {
+  rm -f -- "$CHAT_AUTOSTART_FILE"
+  if command -v xfconf-query >/dev/null 2>&1; then
+    local current_shortcut
+    current_shortcut="$(xfconf-query -c xfce4-keyboard-shortcuts -p "$XFCE_SHORTCUT_PROPERTY" 2>/dev/null || true)"
+    if [[ "$current_shortcut" == "$CHAT_PROGRAM --toggle" ]]; then
+      xfconf-query -c xfce4-keyboard-shortcuts -p "$XFCE_SHORTCUT_PROPERTY" --reset >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
 write_autostart() {
   mkdir -p "$AUTOSTART_DIR"
   [[ ! -L "$AUTOSTART_FILE" ]] || fail "Refusing to overwrite symlinked autostart entry: $AUTOSTART_FILE"
@@ -171,7 +526,7 @@ path, executable = sys.argv[1:]
 content = "\n".join([
     "[Desktop Entry]", "Type=Application", "Version=1.0",
     "Name=FLASH Elliot Desktop Widgets",
-    "Comment=Six-window read-only system, network and hardware telemetry HUD",
+    "Comment=Eight-panel packet-aware security and developer telemetry HUD",
     'Exec="' + executable.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$') + '" start',
     "Terminal=false", "NoDisplay=true", "X-GNOME-Autostart-enabled=true", "",
 ])
@@ -240,7 +595,7 @@ start_panel() {
 }
 panel_pids() {
   local panel file
-  for panel in system network processes hardware storage market; do
+  for panel in system network processes hardware storage market security developer; do
     file="$PANEL_PID_DIR/$panel.pid"
     if [[ -f "$file" && ! -L "$file" ]]; then printf '%s %s\n' "$panel" "$(cat "$file" 2>/dev/null || true)"; fi
   done
@@ -256,73 +611,108 @@ stop_panel() {
 start_widgets() {
   command -v conky >/dev/null 2>&1 || fail 'Conky is not installed. Run install first.'
   [[ -x "$DATA_PROGRAM" ]] || fail 'Telemetry collector missing/not executable. Run install first.'
-  mkdir -p "$PANEL_PID_DIR"
+  [[ -x "$PACKET_PROGRAM" ]] || warn 'Packet metadata monitor is not installed.'
+  mkdir -p "$PANEL_PID_DIR" "$CACHE_DIR"
   chmod 700 "$CACHE_DIR" "$PANEL_PID_DIR"
   stop_legacy_widgets || fail 'Could not stop the old single-window dashboard.'
+  start_background_services
   local panel
-  for panel in system network processes hardware storage market; do
+  for panel in system network processes hardware storage market security developer; do
     if ! start_panel "$panel"; then
       warn 'Panel startup was incomplete; stopping already-started FLASH panels.'
       stop_widgets || true
       fail "Could not start the $panel panel. Check Conky and the panel config."
     fi
   done
-  log 'Six separate desktop panels are active.'
+  log 'Eight separate desktop panels are active.'
   if [[ "$(printenv XDG_SESSION_TYPE || true)" == wayland ]]; then
     log 'Wayland placement depends on compositor support for Conky desktop windows; Xfce/X11 is the primary target.'
   fi
 }
 stop_widgets() {
   local panel failed=0
+  stop_background_services
   stop_legacy_widgets || failed=1
-  for panel in system network processes hardware storage market; do stop_panel "$panel" || failed=1; done
+  for panel in system network processes hardware storage market security developer; do
+    stop_panel "$panel" || failed=1
+  done
   (( failed == 0 )) || return 1
-  log 'All managed FLASH desktop panels stopped.'
+  log 'All managed FLASH desktop panels and background services stopped.'
 }
+
 install_widgets() {
   require_user_session
   is_supported_system
   install_dependencies
-  local source_path panel config
+  enable_packet_capture_access
+  local source_path panel config current_hash old_hash expected
   source_path="$(readlink -f -- "$0")"
   [[ -f "$source_path" ]] || fail 'Cannot locate installer source. Download it to a file before running.'
   FLASH_WIDGETS_STAGE="$(mktemp -d)"
   download_assets "$FLASH_WIDGETS_STAGE"
-  mkdir -p "$APP_DIR" "$PANEL_CONFIG_DIR" "$BIN_DIR" "$CACHE_DIR" "$PANEL_PID_DIR"
-  chmod 700 "$APP_DIR" "$PANEL_CONFIG_DIR" "$CACHE_DIR" "$PANEL_PID_DIR"
+  mkdir -p "$APP_DIR" "$PANEL_CONFIG_DIR" "$BIN_DIR" "$CACHE_DIR" "$PANEL_PID_DIR" "$CHAT_LIB_DIR"
+  chmod 700 "$APP_DIR" "$PANEL_CONFIG_DIR" "$CACHE_DIR" "$PANEL_PID_DIR" "$CHAT_LIB_DIR"
   if [[ "$source_path" != "$INSTALLED_CLI" ]]; then install -m 0755 "$source_path" "$INSTALLED_CLI"; fi
   install -m 0755 "$FLASH_WIDGETS_STAGE/flash-elliot-widget-data.py" "$DATA_PROGRAM"
-  for panel in system network processes hardware storage market; do
+  install -m 0755 "$FLASH_WIDGETS_STAGE/flash-elliot-packet-monitor.py" "$PACKET_PROGRAM"
+  install -m 0755 "$FLASH_WIDGETS_STAGE/flash-elliot-mini-chat.py" "$CHAT_PROGRAM"
+  install -m 0755 "$FLASH_WIDGETS_STAGE/flash-elliot-chatgpt-bridge.mjs" "$CHAT_BRIDGE"
+  install_chatgpt_sdk "$FLASH_WIDGETS_STAGE"
+  for panel in system network processes hardware storage market security developer; do
     config="$(panel_config_path "$panel")"
     [[ ! -L "$config" ]] || fail "Refusing to overwrite symlinked panel config: $config"
     if [[ ! -e "$config" ]]; then
       install -m 0600 "$FLASH_WIDGETS_STAGE/$panel.conkyrc" "$config"
+      log "Installed default $panel panel."
     else
-      log "Preserving customized $panel panel config."
+      current_hash="$(sha256sum "$config" | awk '{print $1}')"
+      old_hash="$(panel_legacy_hash "$panel")"
+      expected="$(panel_hash "$panel")"
+      if [[ "$current_hash" == "$old_hash" || "$current_hash" == "$expected" ]]; then
+        cp -p -- "$config" "$config.pre-v3.bak"
+        install -m 0600 "$FLASH_WIDGETS_STAGE/$panel.conkyrc" "$config"
+        log "Updated managed $panel panel; previous config saved as .pre-v3.bak."
+      else
+        log "Preserving customized $panel panel config."
+      fi
     fi
   done
+  write_cache_service
+  write_capture_service
   write_default_crypto_config
   write_autostart
-  log 'Installed six user-editable panel configs and enabled XDG desktop autostart.'
+  write_chat_autostart
+  log 'Installed eight panels, shared telemetry cache, packet metadata capture and mini-chat.'
   log "Panel configs: $PANEL_CONFIG_DIR"
-  log "Crypto config: $APP_DIR/config.json"
+  log "Mini-chat command: $CHAT_PROGRAM"
   start_widgets
 }
+
 uninstall_widgets() {
   local purge=0
   if [[ $# -gt 0 && "$1" == --purge ]]; then purge=1; shift; fi
   [[ $# -eq 0 ]] || fail 'Usage: uninstall [--purge]'
-  stop_widgets || fail 'Could not stop all managed panels; uninstall was not completed.'
-  rm -f -- "$AUTOSTART_FILE" "$INSTALLED_CLI" "$DATA_PROGRAM"
+  stop_widgets || fail 'Could not stop all managed panels and services; uninstall was not completed.'
+  "$CHAT_PROGRAM" --stop >/dev/null 2>&1 || true
+  remove_background_services
+  remove_chat_autostart
+  rm -f -- "$AUTOSTART_FILE" "$INSTALLED_CLI" "$DATA_PROGRAM" "$PACKET_PROGRAM" "$CHAT_PROGRAM" "$CHAT_BRIDGE"
+  [[ ! -L "$CHAT_LIB_DIR" ]] || fail "Refusing to remove symlinked chat library directory: $CHAT_LIB_DIR"
+  rm -rf -- "$CHAT_LIB_DIR"
   if (( purge )); then
     [[ ! -L "$APP_DIR" ]] || fail "Refusing to remove symlinked app directory: $APP_DIR"
     [[ ! -L "$CACHE_DIR" ]] || fail "Refusing to remove symlinked cache directory: $CACHE_DIR"
     rm -rf -- "$APP_DIR" "$CACHE_DIR"
-    log 'Removed panel configuration and telemetry cache (--purge).'
+    if command -v secret-tool >/dev/null 2>&1; then
+      secret-tool clear service flash-elliot-mini-chat account deepseek-api-key >/dev/null 2>&1 || true
+      secret-tool clear service flash-elliot-mini-chat account gemini-api-key >/dev/null 2>&1 || true
+      secret-tool clear service flash-elliot-mini-chat item oauth-encryption-key >/dev/null 2>&1 || true
+    fi
+    log 'Removed app settings, telemetry and packet metadata, encrypted local OAuth state, and provider keyring entries (--purge).'
   else
-    log 'Preserved panel configuration and telemetry cache. Use uninstall --purge to remove them.'
+    log 'Preserved panel configuration, provider settings, packet metadata and OAuth state. Use uninstall --purge to remove local data and keyring secrets.'
   fi
-  log 'Widget autostart and installed executables removed. APT dependencies were left installed.'
+  log 'FLASH HUD and mini-chat executables removed. APT dependencies and the wireshark group were left unchanged.'
 }
 
 COMMAND=install
@@ -341,7 +731,7 @@ case "$COMMAND" in
     if [[ -f "$LEGACY_PID_FILE" && ! -L "$LEGACY_PID_FILE" ]] && process_matches_config "$(cat "$LEGACY_PID_FILE" 2>/dev/null || true)" "$LEGACY_CONFIG"; then
       printf 'Legacy panel: running\n'; local_running=1
     fi
-    for panel in system network processes hardware storage market; do
+    for panel in system network processes hardware storage market security developer; do
       file="$PANEL_PID_DIR/$panel.pid"
       config="$(panel_config_path "$panel")"
       if [[ -f "$file" && ! -L "$file" ]] && process_matches_config "$(cat "$file" 2>/dev/null || true)" "$config"; then
@@ -349,7 +739,10 @@ case "$COMMAND" in
         local_running=$((local_running + 1))
       else printf '%-10s stopped\n' "$panel"; fi
     done
-    printf 'Running panels: %s/6\n' "$local_running"
+    printf 'Running panels: %s/8\n' "$local_running"
+    printf 'Telemetry cache service: %s\n' "$(systemctl --user is-active "$CACHE_SERVICE_NAME" 2>/dev/null || printf 'inactive')"
+    printf 'Packet capture service: %s\n' "$(systemctl --user is-active "$CAPTURE_SERVICE_NAME" 2>/dev/null || printf 'inactive')"
+    printf 'Mini-chat: %s\n' "$(if [[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/flash-elliot-mini-chat.sock" ]]; then printf 'running'; else printf 'stopped'; fi)
     ;;
   uninstall) uninstall_widgets "$@" ;;
   help|-h|--help) [[ $# -eq 0 ]] || fail 'Usage: help'; usage ;;

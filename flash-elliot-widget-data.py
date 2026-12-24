@@ -837,10 +837,221 @@ def collect_storage() -> str:
         f"IO PRESSURE avg10  {pressure_label}",
     ])
 
+
+def _run_readonly_command(arguments: list[str], timeout: float = 1.5) -> str:
+    try:
+        result = subprocess.run(arguments, capture_output=True, text=True, timeout=timeout, check=False)
+        return result.stdout.strip() if result.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def collect_capture() -> str:
+    path = cache_home() / "flash-elliot-widgets" / "packet-state.json"
+    state = read_json(path)
+    if not state:
+        return "CAPTURE  NOT STARTED\nInstall tshark/dumpcap and enable the local packet metadata service."
+    if not state.get("capturing"):
+        reason = str(state.get("error", "service stopped"))[:100]
+        return f"CAPTURE  OFFLINE  {reason}\nNo payloads or PCAP files are retained."
+    lines = [
+        f"INTERFACE  {str(state.get('interface', 'unknown'))[:15]}   MODE  NON-PROMISCUOUS",
+        f"PACKETS  {int(state.get('packets_total', 0)):,} total   {float(state.get('packets_per_second', 0)):.0f}/s",
+        f"TRAFFIC  {format_bytes(int(state.get('bytes_total', 0)))} total   {format_rate(float(state.get('bytes_per_second', 0)))}",
+        f"DNS  {int(state.get('dns_queries', 0))} queries / {int(state.get('dns_responses', 0))} replies  (names not stored)",
+        "PROTOCOLS  " + (", ".join(f"{key} {value}" for key, value in list(state.get("protocols", {}).items())[:5]) or "sampling"),
+    ]
+    peers = state.get("top_peers", [])
+    if isinstance(peers, list) and peers:
+        lines.append("TOP PEERS  " + "  ".join(f"{str(item.get('address', '?'))[:39]} {format_bytes(int(item.get('bytes', 0)))}" for item in peers[:4] if isinstance(item, dict)))
+    lines.append("RECENT HEADER EVENTS")
+    for item in state.get("recent_packets", [])[-5:]:
+        if not isinstance(item, dict):
+            continue
+        source = f"{item.get('src', '?')}:{item.get('sport', 0)}"
+        target = f"{item.get('dst', '?')}:{item.get('dport', 0)}"
+        lines.append(f"{str(item.get('protocol', 'OTHER')):<7} {source[:28]} > {target[:28]}  {int(item.get('length', 0))} B")
+    lines.append("METADATA ONLY  //  NO PAYLOAD / DNS NAMES / PCAP STORAGE")
+    return "\n".join(lines)
+
+
+def _tool_version(name: str, arguments: list[str] | None = None) -> str:
+    path = shutil.which(name)
+    if not path:
+        return "—"
+    result = _run_readonly_command([path, *(arguments or ["--version"])], timeout=1.0)
+    first = result.splitlines()[0] if result else "installed"
+    return first[:52]
+
+
+def collect_developer() -> str:
+    tools = [
+        ("GIT", "git", ["--version"]), ("PYTHON", "python3", ["--version"]),
+        ("GCC", "gcc", ["--version"]), ("CLANG", "clang", ["--version"]),
+        ("RUST", "rustc", ["--version"]), ("CARGO", "cargo", ["--version"]),
+        ("GO", "go", ["version"]), ("NODE", "node", ["--version"]),
+        ("NPM", "npm", ["--version"]), ("DENO", "deno", ["--version"]),
+        ("GDB", "gdb", ["--version"]), ("STRACE", "strace", ["--version"]),
+        ("BPFTRACE", "bpftrace", ["--version"]), ("BPFTool", "bpftool", ["version"]),
+        ("PERF", "perf", ["--version"]), ("BTOP", "btop", ["--version"]),
+        ("TMUX", "tmux", ["-V"]), ("TSHARK", "tshark", ["--version"]),
+        ("ZEEK", "zeek", ["--version"]), ("BANDWHICH", "bandwhich", ["--version"]),
+        ("CONTAINERS", "docker", ["--version"]), ("PODMAN", "podman", ["--version"]),
+        ("KUBECTL", "kubectl", ["version", "--client"]),
+    ]
+    rows = []
+    installed = 0
+    for label, command, args in tools:
+        version = _tool_version(command, args)
+        if version != "—":
+            installed += 1
+        rows.append(f"{label:<11} {version}")
+    container_state = []
+    for command in ("docker", "podman"):
+        executable = shutil.which(command)
+        if not executable:
+            continue
+        output = _run_readonly_command([executable, "ps", "--format", "{{.Names}}"], timeout=1.0)
+        if output:
+            container_state.append(f"{command}:{len(output.splitlines())} running")
+        else:
+            container_state.append(f"{command}:daemon unavailable/empty")
+    rows.extend(["", f"DEVELOPER TOOLS  {installed}/{len(tools)} detected",
+                 "CONTAINERS  " + (", ".join(container_state) if container_state else "Docker/Podman not detected")])
+    return "\n".join(rows)
+
+
+def collect_events() -> str:
+    failed = _run_readonly_command([
+        "systemctl", "--failed", "--no-legend", "--plain", "--type=service"
+    ], timeout=2.0)
+    failed_rows = [line.strip() for line in failed.splitlines() if line.strip()]
+    states = []
+    for service in ("nftables", "ufw", "firewalld", "fail2ban", "apparmor"):
+        state = _run_readonly_command(["systemctl", "is-active", service], timeout=0.8)
+        states.append(f"{service}:{state or 'unknown'}")
+    try:
+        kernel_errors = _run_readonly_command([
+            "journalctl", "-k", "-p", "err", "--since", "15 minutes ago",
+            "-n", "5", "--no-pager", "-o", "cat"
+        ], timeout=2.0)
+    except Exception:
+        kernel_errors = ""
+    lines = [
+        f"FAILED SYSTEM SERVICES  {len(failed_rows)}",
+        *(row[:76] for row in failed_rows[:6]),
+        "",
+        "LOCAL SECURITY SERVICE STATE",
+        "  ".join(states),
+        "",
+        "KERNEL ERRORS  LAST 15 MINUTES",
+        *(row[:76] for row in (kernel_errors.splitlines()[-4:] if kernel_errors else ["No readable recent kernel error entries"])) ,
+    ]
+    return "\n".join(lines)
+
+
+def collect_kernel() -> str:
+    lines = [f"KERNEL  {os.uname().release}  ARCH {os.uname().machine}"]
+    for resource in ("cpu", "memory", "io"):
+        path = Path(f"/proc/pressure/{resource}")
+        try:
+            values = parse_pressure_text(path.read_text(encoding="ascii"))
+        except OSError:
+            values = {}
+        label = "  ".join(f"{key.upper()} {value:.2f}" for key, value in values.items()) or "not exported"
+        lines.append(f"PSI {resource.upper():<6} {label}")
+    try:
+        stat = Path("/proc/stat").read_text(encoding="ascii")
+    except OSError:
+        stat = ""
+    for key in ("ctxt", "processes", "procs_running", "procs_blocked"):
+        match = re.search(rf"^{key}\s+(\d+)", stat, re.MULTILINE)
+        if match:
+            lines.append(f"{key.upper():<15} {int(match.group(1)):,}")
+    for name in ("bpftrace", "bpftool", "perf", "trace-cmd"):
+        found = shutil.which(name)
+        lines.append(f"{name:<15} {'AVAILABLE' if found else 'not installed'}")
+    lines.append("Tracing is observational; no eBPF probes are attached automatically.")
+    return "\n".join(lines)
+
+
+
+def dashboard_cache_path() -> Path:
+    return cache_home() / "flash-elliot-widgets" / "dashboard.json"
+
+
+def render_cached_section(section: str) -> str:
+    snapshot = read_json(dashboard_cache_path())
+    sections = snapshot.get("sections", {})
+    value = sections.get(section) if isinstance(sections, dict) else None
+    if isinstance(value, str) and value.strip():
+        return value
+    age = time.time() - snapshot.get("updated_at", 0) if isinstance(snapshot.get("updated_at"), (int, float)) else float("inf")
+    return "Shared telemetry cache starting..." if age > 30 else "Telemetry section warming up..."
+
+
+def serve_dashboard_cache() -> int:
+    """Collect all sections once in one bounded user process; Conky reads cheap snapshots."""
+    collectors = {
+        "telemetry": (collect_telemetry, 3.0),
+        "cores": (collect_cores, 3.0),
+        "network": (collect_network, 3.0),
+        "connections": (collect_connections, 6.0),
+        "processes": (collect_processes, 6.0),
+        "hardware": (collect_hardware, 12.0),
+        "security": (collect_security, 20.0),
+        "storage": (collect_storage, 8.0),
+        "capture": (collect_capture, 2.0),
+        "developer": (collect_developer, 120.0),
+        "events": (collect_events, 20.0),
+        "kernel": (collect_kernel, 6.0),
+        "crypto": (collect_crypto, 300.0),
+    }
+    cache: dict[str, str] = {}
+    last_run: dict[str, float] = {}
+    path = dashboard_cache_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    while True:
+        now = time.monotonic()
+        changed = False
+        for name, (collector, interval) in collectors.items():
+            if now - last_run.get(name, 0.0) < interval:
+                continue
+            try:
+                value = collector()
+                cache[name] = value if isinstance(value, str) else "Telemetry unavailable"
+            except Exception as exc:
+                cache[name] = "Telemetry unavailable: " + type(exc).__name__
+            last_run[name] = time.monotonic()
+            changed = True
+        if changed:
+            try:
+                write_json_atomic(path, {
+                    "schema": 1,
+                    "updated_at": time.time(),
+                    "sections": cache,
+                })
+            except OSError:
+                pass
+        time.sleep(0.5)
+
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=APP_NAME)
-    parser.add_argument("command", choices=("telemetry", "cores", "network", "connections", "processes", "hardware", "security", "storage", "crypto"), help="data block to render")
+    parser.add_argument("command", choices=("telemetry", "cores", "network", "connections", "processes", "hardware", "security", "storage", "crypto", "capture", "developer", "events", "kernel", "serve", "cache"), help="data block to render")
+    parser.add_argument("section", nargs="?", help="section name when command is cache")
     args = parser.parse_args(argv)
+    if args.command == "serve":
+        try:
+            return serve_dashboard_cache()
+        except KeyboardInterrupt:
+            return 0
+    if args.command == "cache":
+        if args.section not in ("telemetry", "cores", "network", "connections", "processes", "hardware", "security", "storage", "crypto", "capture", "developer", "events", "kernel"):
+            parser.error("cache requires a valid section name")
+        print(render_cached_section(args.section))
+        return 0
     try:
         output = (collect_telemetry() if args.command == "telemetry" else
                   collect_cores() if args.command == "cores" else
@@ -849,7 +1060,11 @@ def main(argv: list[str] | None = None) -> int:
                   collect_processes() if args.command == "processes" else
                   collect_hardware() if args.command == "hardware" else
                   collect_security() if args.command == "security" else
-                  collect_storage() if args.command == "storage" else collect_crypto())
+                  collect_storage() if args.command == "storage" else
+                  collect_capture() if args.command == "capture" else
+                  collect_developer() if args.command == "developer" else
+                  collect_events() if args.command == "events" else
+                  collect_kernel() if args.command == "kernel" else collect_crypto())
         print(output)
         return 0
     except Exception as exc:  # Keep a widget fault local; Conky should remain alive.

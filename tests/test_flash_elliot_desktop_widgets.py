@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "flash-elliot-desktop-widgets.sh"
 DATA_PROGRAM = ROOT / "flash-elliot-widget-data.py"
 PACKET_MONITOR = ROOT / "flash-elliot-packet-monitor.py"
+CHAT_PROGRAM = ROOT / "flash-elliot-mini-chat.py"
+CHAT_BRIDGE = ROOT / "flash-elliot-chatgpt-bridge.mjs"
 PANEL_CONFIGS = {
     "system": ROOT / "flash-elliot-widgets.conkyrc",
     "network": ROOT / "flash-elliot-widgets-network.conkyrc",
@@ -22,7 +24,15 @@ PANEL_CONFIGS = {
     "hardware": ROOT / "flash-elliot-widgets-hardware.conkyrc",
     "storage": ROOT / "flash-elliot-widgets-storage.conkyrc",
     "market": ROOT / "flash-elliot-widgets-market.conkyrc",
+    "security": ROOT / "flash-elliot-widgets-security.conkyrc",
+    "developer": ROOT / "flash-elliot-widgets-developer.conkyrc",
 }
+
+chat_spec = importlib.util.spec_from_file_location("flash_elliot_mini_chat", CHAT_PROGRAM)
+assert chat_spec and chat_spec.loader
+mini_chat = importlib.util.module_from_spec(chat_spec)
+sys.modules[chat_spec.name] = mini_chat
+chat_spec.loader.exec_module(mini_chat)
 
 packet_spec = importlib.util.spec_from_file_location("flash_elliot_packet_monitor", PACKET_MONITOR)
 assert packet_spec and packet_spec.loader
@@ -44,7 +54,7 @@ class FlashElliotDesktopWidgetTests(unittest.TestCase):
         help_result = subprocess.run(["bash", str(INSTALLER), "help"], capture_output=True, text=True)
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
         for required in ("install", "status", "restart", "uninstall", "--purge", "not with sudo",
-                         "six", "multi-panel", "per-user"):
+                         "eight", "packet", "mini-chat", "noncommercial"):
             self.assertIn(required, help_result.stdout.lower())
 
     def test_python_collector_compiles_and_exposes_all_live_sections(self):
@@ -53,7 +63,7 @@ class FlashElliotDesktopWidgetTests(unittest.TestCase):
         help_result = subprocess.run([sys.executable, str(DATA_PROGRAM), "--help"], capture_output=True, text=True)
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
         for command in ("telemetry", "cores", "network", "connections", "processes",
-                        "hardware", "security", "storage", "crypto"):
+                        "hardware", "security", "storage", "crypto", "capture", "developer", "events", "kernel", "cache", "serve"):
             self.assertIn(command, help_result.stdout)
 
     def test_installer_pins_match_every_downloaded_asset_hash(self):
@@ -62,6 +72,12 @@ class FlashElliotDesktopWidgetTests(unittest.TestCase):
         pin_map = dict(pinned)
         self.assertIn("DATA_SHA256", pin_map)
         self.assertEqual(hashlib.sha256(DATA_PROGRAM.read_bytes()).hexdigest(), pin_map["DATA_SHA256"])
+        self.assertIn("PACKET_SHA256", pin_map)
+        self.assertEqual(hashlib.sha256(PACKET_MONITOR.read_bytes()).hexdigest(), pin_map["PACKET_SHA256"])
+        self.assertIn("CHAT_SHA256", pin_map)
+        self.assertEqual(hashlib.sha256(CHAT_PROGRAM.read_bytes()).hexdigest(), pin_map["CHAT_SHA256"])
+        self.assertIn("CHAT_BRIDGE_SHA256", pin_map)
+        self.assertEqual(hashlib.sha256(CHAT_BRIDGE.read_bytes()).hexdigest(), pin_map["CHAT_BRIDGE_SHA256"])
         for name, path in PANEL_CONFIGS.items():
             key = "PANEL_" + name.upper() + "_SHA256"
             self.assertIn(key, pin_map, f"Missing checksum pin: {key}")
@@ -167,6 +183,8 @@ lo 00000000 00000000 0001 0 0 1 00000000
             "hardware": ("middle_right", "hardware", "security"),
             "storage": ("bottom_left", "storage"),
             "market": ("bottom_right", "crypto"),
+            "security": ("top_middle", "events"),
+            "developer": ("bottom_middle", "developer"),
         }
         for name, markers in expected.items():
             path = PANEL_CONFIGS[name]
@@ -179,22 +197,32 @@ lo 00000000 00000000 0001 0 0 1 00000000
             for marker in markers:
                 self.assertIn(marker, source)
 
-    def test_installer_manages_six_independent_panel_processes(self):
+    def test_installer_manages_eight_panels_cache_capture_and_chat(self):
         source = INSTALLER.read_text(encoding="utf-8")
         for marker in (
-            "PANEL_IDS=(system network processes hardware storage market)",
+            "PANEL_IDS=(system network processes hardware storage market security developer)",
             "start_panel",
             "stop_panel",
             "panel_pids",
             "PANEL_CONFIG_DIR",
-            "Six separate",
-            "multi-panel",
+            "Eight separate",
+            "start_background_services",
+            "write_cache_service",
+            "write_capture_service",
+            "install_chatgpt_sdk",
+            "write_chat_autostart",
+            "CHAT_PROGRAM",
+            "CHAT_BRIDGE",
+            "CHATGPT_SDK_COMMIT",
+            "secret-tool",
         ):
             self.assertIn(marker, source)
 
     def test_packet_capture_command_is_metadata_only_and_disables_promiscuous_mode(self):
         command = packet_monitor.build_tshark_command("wlan0")
         self.assertIn("-p", command)
+        self.assertIn("-s", command)
+        self.assertEqual(command[command.index("-s") + 1], "128")
         self.assertIn("-n", command)
         self.assertIn("-T", command)
         self.assertIn("fields", command)
@@ -218,10 +246,10 @@ lo 00000000 00000000 0001 0 0 1 00000000
 
     def test_packet_aggregator_tracks_rates_protocols_peers_and_bounded_recent_events(self):
         tracker = packet_monitor.PacketAggregator(max_events=3, retention_seconds=120)
-        tracker.ingest({"timestamp": 100.0, "length": 100, "protocol": "TLS", "src": "10.0.0.2", "dst": "1.1.1.1", "sport": 50000, "dport": 443, "tcp_flags": "0x0018"})
-        tracker.ingest({"timestamp": 101.0, "length": 200, "protocol": "DNS", "src": "10.0.0.2", "dst": "1.1.1.1", "sport": 53000, "dport": 53, "tcp_flags": ""})
-        tracker.ingest({"timestamp": 102.0, "length": 300, "protocol": "TLS", "src": "10.0.0.2", "dst": "9.9.9.9", "sport": 50001, "dport": 443, "tcp_flags": "0x0018"})
-        tracker.ingest({"timestamp": 103.0, "length": 400, "protocol": "TCP", "src": "10.0.0.2", "dst": "8.8.8.8", "sport": 50002, "dport": 443, "tcp_flags": "0x0018"})
+        tracker.ingest({"timestamp": 102.1, "length": 100, "protocol": "TLS", "src": "10.0.0.2", "dst": "1.1.1.1", "sport": 50000, "dport": 443, "tcp_flags": "0x0018"})
+        tracker.ingest({"timestamp": 102.3, "length": 200, "protocol": "DNS", "src": "10.0.0.2", "dst": "1.1.1.1", "sport": 53000, "dport": 53, "tcp_flags": ""})
+        tracker.ingest({"timestamp": 102.5, "length": 300, "protocol": "TLS", "src": "10.0.0.2", "dst": "9.9.9.9", "sport": 50001, "dport": 443, "tcp_flags": "0x0018"})
+        tracker.ingest({"timestamp": 102.9, "length": 400, "protocol": "TCP", "src": "10.0.0.2", "dst": "8.8.8.8", "sport": 50002, "dport": 443, "tcp_flags": "0x0018"})
         state = tracker.snapshot(now=103.0)
         self.assertEqual(state["packets_total"], 4)
         self.assertEqual(state["bytes_total"], 1000)
@@ -237,7 +265,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
         tracker.ingest({"timestamp": 20.0, "length": 128, "protocol": "TCP", "src": "10.0.0.2", "dst": "8.8.8.8", "sport": 2, "dport": 3, "tcp_flags": ""})
         state = tracker.snapshot(now=20.0)
         self.assertEqual(len(state["recent_packets"]), 1)
-        self.assertEqual(state["packets_per_second"], 0.1)
+        self.assertEqual(state["packets_per_second"], 1.0)
 
     def test_packet_monitor_cli_documents_metadata_only_capture(self):
         result = subprocess.run([sys.executable, str(PACKET_MONITOR), "--help"], capture_output=True, text=True)
@@ -250,6 +278,83 @@ lo 00000000 00000000 0001 0 0 1 00000000
         self.assertEqual(result.returncode, 0, result.stderr)
         for command in ("capture", "developer", "events", "kernel"):
             self.assertIn(command, result.stdout)
+
+    def test_packet_metadata_log_is_bounded_and_excludes_payload_fields(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "packet-metadata.jsonl"
+            packet = {
+                "timestamp": 1735000000.5, "length": 96, "protocol": "TLS",
+                "src": "10.0.0.2", "dst": "1.1.1.1", "sport": 50000, "dport": 443,
+                "tcp_flags": "0x0018", "dns_response": False, "payload": "SECRET MUST NOT BE WRITTEN",
+            }
+            packet_monitor.append_metadata(path, packet, max_bytes=1024, backups=1)
+            saved = path.read_text(encoding="utf-8")
+            self.assertNotIn("SECRET", saved)
+            self.assertNotIn("payload", saved.lower())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertIn('"protocol":"TLS"', saved)
+
+
+    def test_shared_dashboard_cache_runs_as_a_single_user_service_and_panels_read_snapshots(self):
+        collector = DATA_PROGRAM.read_text(encoding="utf-8")
+        installer = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("serve_dashboard_cache", collector)
+        self.assertIn("render_cached_section", collector)
+        self.assertIn('"developer": (collect_developer, 120.0)', collector)
+        self.assertIn('"events": (collect_events, 20.0)', collector)
+        self.assertIn("flash-elliot-widget-cache.service", installer)
+        for path in PANEL_CONFIGS.values():
+            source = path.read_text(encoding="utf-8")
+            self.assertIn("cache ", source)
+
+    def test_packet_capture_is_local_nonpromiscuous_snaplen_limited_and_payload_free(self):
+        source = PACKET_MONITOR.read_text(encoding="utf-8")
+        command = packet_monitor.build_tshark_command("wlan0")
+        self.assertIn("wlan0", command)
+        self.assertEqual(command[command.index("-s") + 1], "128")
+        self.assertIn("-p", command)
+        self.assertNotIn("-w", command)
+        self.assertNotIn("-x", command)
+        self.assertNotIn("tcp.payload", command)
+        self.assertNotIn("dns.qry.name", command)
+        self.assertIn("append_metadata", source)
+        self.assertIn("MAX_RECENT_EVENTS", source)
+        self.assertIn("packet-metadata.jsonl", source)
+
+    def test_mini_chat_uses_keyring_credentials_not_plaintext_settings(self):
+        compile_result = subprocess.run([sys.executable, "-m", "py_compile", str(CHAT_PROGRAM)],
+                                        capture_output=True, text=True)
+        self.assertEqual(compile_result.returncode, 0, compile_result.stderr)
+        help_result = subprocess.run([sys.executable, str(CHAT_PROGRAM), "--help"],
+                                     capture_output=True, text=True)
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        for option in ("--toggle", "--stop", "--start-minimized"):
+            self.assertIn(option, help_result.stdout)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_dir = Path(temp_dir) / "config"
+            with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(config_dir)}):
+                mini_chat.save_config({
+                    "provider": "deepseek", "deepseek_model": "deepseek-flash",
+                    "gemini_model": "gemini-2.5-flash", "google_project_id": "test-project-12345",
+                    "google_location": "us-central1", "max_output_tokens": 1024,
+                })
+                saved = mini_chat.config_path().read_text(encoding="utf-8")
+                loaded = mini_chat.load_config()
+                mode = mini_chat.config_path().stat().st_mode & 0o777
+            self.assertEqual(loaded["provider"], "deepseek")
+            self.assertEqual(loaded["deepseek_model"], "deepseek-flash")
+            self.assertNotIn("api_key", saved)
+            self.assertNotIn("secret", saved.lower())
+            self.assertEqual(mode, 0o600)
+
+    def test_chatgpt_bridge_uses_official_sdk_and_linux_secret_service_encryption(self):
+        source = CHAT_BRIDGE.read_text(encoding="utf-8")
+        self.assertIn("createChatGPT", source)
+        self.assertIn("secret-tool", source)
+        self.assertIn("aes-256-gcm", source)
+        self.assertIn("auth.openai.com", source)
+        self.assertNotIn("document.cookie", source.lower())
+        self.assertNotIn("chrome_cookie", source.lower())
 
     def test_collector_is_read_only_and_does_not_change_network_policy(self):
         source = DATA_PROGRAM.read_text(encoding="utf-8").lower()
