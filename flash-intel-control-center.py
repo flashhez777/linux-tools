@@ -167,6 +167,7 @@ class ControlCenter(tk.Tk):
         self.custom_height_var = tk.StringVar(value="")
         self.custom_refresh_var = tk.StringVar(value="")
         self.custom_timing_var = tk.StringVar(value="reduced")
+        self.last_custom_modeline: dict[str, object] | None = None
         self.colorspace_var = tk.StringVar(value="Default")
         self.ddc_display_number: int | None = None
         self.ddc_detected_values: dict[int, dict[str, int]] = {}
@@ -703,9 +704,19 @@ class ControlCenter(tk.Tk):
                     self.custom_refresh_var.set(f"{current_rate:g}")
         self.label(
             card,
-            "Generate a temporary X11 mode using the VESA CVT timing generator. FLASH checks the monitor's EDID range limits when provided, adds the mode to the selected output and uses a 15-second confirmation with automatic rollback. Custom modelines are temporary for this X11 session and are not saved to login restoration.",
+            "Select a conservative native/preferred mode with the best refresh rate the monitor and X server advertise, or generate a CVT custom timing. Accepted custom modes are saved per output and recreated on later X11 logins. This is a software profile, not a physical EDID rewrite.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=14, pady=(0, 8))
+        mode_actions = tk.Frame(card, bg=PANEL)
+        mode_actions.pack(fill="x", padx=14, pady=(0, 8))
+        self.action_button(
+            mode_actions, "AUTO SELECT NATIVE + MAX REFRESH",
+            self.auto_select_monitor_mode, primary=True,
+        ).pack(side="left", padx=(0, 8))
+        self.action_button(
+            mode_actions, "AUTO TUNE COLOR • sRGB / D65",
+            self.auto_tune_monitor_color_profile,
+        ).pack(side="left")
         row = tk.Frame(card, bg=PANEL)
         row.pack(fill="x", padx=14, pady=6)
         for column, (title, variable, width) in enumerate((
@@ -731,7 +742,13 @@ class ControlCenter(tk.Tk):
         self.action_button(
             card, "GENERATE + APPLY CUSTOM MODE",
             self.create_custom_display_mode, primary=True,
-        ).pack(anchor="w", padx=14, pady=(4, 12))
+        ).pack(anchor="w", padx=14, pady=(4, 8))
+        export = self.action_button(
+            card, "EXPORT CRU-STYLE EDID OVERRIDE (.BIN)",
+            self.export_custom_edid_override,
+        )
+        export.configure(state="normal" if self.last_custom_modeline else "disabled")
+        export.pack(anchor="w", padx=14, pady=(0, 10))
         self.label(
             card,
             f"CVT generator: {shutil_which('cvt') or 'not installed (package: xcvt)'}",
@@ -826,6 +843,166 @@ class ControlCenter(tk.Tk):
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=14, pady=(5, 12))
 
+    def _connector_for_output(self, output_name: str) -> dict[str, object] | None:
+        if display_backend is None:
+            return None
+        return next(
+            (
+                item for item in display_backend.collect_connector_inventory()
+                if item.get("connector") == output_name and item.get("status") == "connected"
+            ),
+            None,
+        )
+
+    def auto_select_monitor_mode(self) -> None:
+        """Choose the monitor's preferred resolution and highest advertised rate."""
+        if self.is_wayland_session():
+            messagebox.showwarning(
+                APP_NAME,
+                "Automatic display mode selection uses XRandR. Use the Wayland compositor's display panel in a Wayland session.",
+            )
+            return
+        output = self.selected_output()
+        if not output or display_backend is None:
+            messagebox.showwarning(APP_NAME, "Select a connected display with a working XRandR backend.")
+            return
+        output_name = str(output["name"])
+        connector = self._connector_for_output(output_name)
+        edid = connector.get("edid") if connector else None
+        preferred = (
+            edid.get("preferred_timing")
+            if isinstance(edid, dict) and edid.get("checksum_valid")
+            else None
+        )
+        try:
+            choice = display_backend.select_optimal_mode(output.get("modes", []), preferred)
+        except ValueError as exc:
+            messagebox.showerror("Automatic monitor mode", str(exc))
+            return
+        self.mode_var.set(str(choice["mode"]))
+        self.rate_var.set(f"{float(choice['refresh_hz']):g}")
+        detail = (
+            f"Selected {choice['mode']} at {choice['refresh_hz']:g} Hz "
+            f"({choice['source'].replace('-', ' ')})."
+        )
+        if choice["source"] == "largest-advertised":
+            detail += " EDID preferred timing and XRandR preferred markers were unavailable."
+        self.apply_display_mode(success_message=detail)
+
+    def auto_tune_monitor_color_profile(self) -> None:
+        """Apply and persist a conservative neutral sRGB/D65 software profile."""
+        output = self.selected_output()
+        if not output:
+            messagebox.showwarning(APP_NAME, "Select a connected monitor before applying a color profile.")
+            return
+        self.color.update({
+            "BRIGHTNESS": 0.0,
+            "CONTRAST": 100.0,
+            "GAMMA": 1.0,
+            "RED": 100.0,
+            "GREEN": 100.0,
+            "BLUE": 100.0,
+            "HUE": 0.0,
+            "SATURATION": 100.0,
+            "TEMPERATURE": 6500.0,
+        })
+        if not self.apply_color(show_message=False):
+            messagebox.showwarning(
+                "Monitor color profile",
+                "The neutral sRGB/D65 software profile could not be applied to this output. Check the display Color page for the active backend and permissions.",
+            )
+            return
+        self.preferred_display_tab = "Color"
+        messagebox.showinfo(
+            "Monitor color profile",
+            f"Applied and saved the neutral sRGB/D65 baseline for {output['name']}: identity gamma, neutral RGB gains, 100% saturation and 6500 K white point. This is a safe baseline, not a factory calibration; an accurate monitor-specific ICC profile requires a colorimeter or a measured ICC/ICM file.",
+        )
+        self.show_page("Display")
+
+    def capture_output_transform(self, output_name: str) -> tuple[str, list[float] | None]:
+        """Capture the active output's rotation and exact RandR 3x3 transform."""
+        result = run(["xrandr", "--verbose", "--query"], timeout=12)
+        if result.returncode != 0:
+            raise RuntimeError((result.stderr or result.stdout).strip() or "XRandR verbose query failed.")
+        block: list[str] = []
+        active = False
+        for line in result.stdout.splitlines():
+            if re.match(r"^\S+\s+(?:connected|disconnected)", line):
+                if active:
+                    break
+                active = line.split()[0] == output_name
+            if active:
+                block.append(line)
+        if not block:
+            raise RuntimeError(f"Display {output_name} disappeared from the XRandR output list.")
+        rotation = "normal"
+        rotation_match = re.search(
+            r"\((normal|left|right|inverted)(?:\s|\))",
+            block[0],
+        )
+        if rotation_match:
+            rotation = rotation_match.group(1)
+        transform = display_backend.parse_xrandr_transform("\n".join(block)) if display_backend else None
+        return rotation, transform
+
+    @staticmethod
+    def output_mode_is_attached(query_text: str, output_name: str, mode_name: str) -> bool:
+        active = False
+        for line in query_text.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[1] in {"connected", "disconnected"}:
+                active = parts[0] == output_name and parts[1] == "connected"
+                continue
+            if active and parts and parts[0] == mode_name:
+                return True
+        return False
+
+    @staticmethod
+    def cleanup_custom_mode(output_name: str, mode_name: str,
+                            created_mode: bool, added_mode: bool) -> None:
+        if added_mode:
+            run(["xrandr", "--output", output_name, "--delmode", mode_name], timeout=10)
+        if created_mode:
+            run(["xrandr", "--rmmode", mode_name], timeout=10)
+
+    def export_custom_edid_override(self) -> None:
+        """Export a checksum-validated EDID override file; never flash monitor EEPROM."""
+        if display_backend is None or not self.last_custom_modeline:
+            messagebox.showwarning(APP_NAME, "Create a custom CVT mode before exporting an EDID override.")
+            return
+        output = self.selected_output()
+        if not output:
+            messagebox.showwarning(APP_NAME, "Select a connected display before exporting its EDID.")
+            return
+        connector = self._connector_for_output(str(output["name"]))
+        if not connector:
+            messagebox.showerror("EDID override", "The selected connector's kernel EDID could not be located.")
+            return
+        edid_path = Path("/sys/class/drm") / f"{connector['card']}-{connector['connector']}" / "edid"
+        try:
+            original = edid_path.read_bytes()
+            patched = display_backend.add_edid_detailed_timing(original, self.last_custom_modeline)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("EDID override", str(exc))
+            return
+        destination = filedialog.asksaveasfilename(
+            title="Export EDID override file",
+            defaultextension=".bin",
+            initialfile=f"FLASH-{output['name']}-custom-edid.bin",
+            filetypes=(("EDID binary", "*.bin"), ("All files", "*.*")),
+        )
+        if not destination:
+            return
+        try:
+            Path(destination).write_bytes(patched)
+        except OSError as exc:
+            messagebox.showerror("EDID override", str(exc))
+            return
+        messagebox.showinfo(
+            "EDID override exported",
+            "A checksum-valid EDID override file was exported. It does not write monitor EEPROM or activate a kernel boot override. Kernel EDID firmware overrides require separate connector-specific configuration and a recovery plan.",
+        )
+
     def create_custom_display_mode(self) -> None:
         if self.is_wayland_session():
             messagebox.showwarning(
@@ -837,7 +1014,8 @@ class ControlCenter(tk.Tk):
         if not output:
             messagebox.showwarning(APP_NAME, "Select a connected display before creating a custom resolution.")
             return
-        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", str(output["name"])):
+        output_name = str(output["name"])
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output_name):
             messagebox.showerror(APP_NAME, "The selected XRandR output name is invalid.")
             return
         if display_backend is None:
@@ -874,14 +1052,12 @@ class ControlCenter(tk.Tk):
             return
         try:
             modeline = display_backend.parse_cvt_modeline(generated.stdout)
-            range_info = None
-            connector = next(
-                (item for item in display_backend.collect_connector_inventory()
-                 if item["connector"] == str(output["name"])),
-                None,
+            connector = self._connector_for_output(output_name)
+            range_info = (
+                connector.get("edid", {}).get("range_limits")
+                if connector and isinstance(connector.get("edid"), dict)
+                else None
             )
-            if connector and connector.get("edid"):
-                range_info = connector["edid"].get("range_limits")
             edid_check = display_backend.validate_modeline_against_edid(modeline, range_info)
             if abs(float(modeline["refresh_hz"]) - float(request["refresh_hz"])) > max(
                 1.0, float(request["refresh_hz"]) * 0.015
@@ -894,6 +1070,24 @@ class ControlCenter(tk.Tk):
             messagebox.showerror("Custom resolution rejected", str(exc))
             return
 
+        # Capture the previous output configuration before changing the X server.
+        fresh_outputs = self.detect_outputs()
+        fresh_output = next((item for item in fresh_outputs if item["name"] == output_name), None)
+        if not fresh_output:
+            messagebox.showerror("Custom display mode", f"{output_name} is no longer connected.")
+            return
+        old_mode = str(fresh_output.get("current", ""))
+        old_rate = next(
+            (str(rate) for size, rate, current, _preferred in fresh_output.get("modes", [])
+             if size == old_mode and current),
+            "",
+        )
+        try:
+            old_rotation, old_transform = self.capture_output_transform(output_name)
+        except RuntimeError as exc:
+            messagebox.showerror("Display state unavailable", str(exc))
+            return
+
         mode_digest = hashlib.sha256(
             " ".join(modeline["arguments"]).encode("ascii")
         ).hexdigest()[:8]
@@ -901,81 +1095,80 @@ class ControlCenter(tk.Tk):
             f"FLASH_{request['width']}x{request['height']}_"
             f"{int(round(float(modeline['refresh_hz']) * 1000))}mHz_{mode_digest}"
         )
-        old_mode = str(output.get("current", ""))
-        old_rate = next(
-            (str(rate) for size, rate, active, _preferred in output.get("modes", [])
-             if size == old_mode and active),
-            "",
-        )
-        old_rotation = "normal"
-        query = run(["xrandr", "--query"])
-        for line in query.stdout.splitlines():
-            if line.startswith(str(output["name"]) + " connected"):
-                rotation_match = re.search(r"\((normal|left|right|inverted)(?:\s|\))", line)
-                if rotation_match:
-                    old_rotation = rotation_match.group(1)
-                break
+        query = run(["xrandr", "--query"], timeout=12)
+        if query.returncode != 0:
+            messagebox.showerror("Display query failed", (query.stderr or query.stdout).strip())
+            return
 
         created_mode = False
         added_mode = False
         new_mode = run(["xrandr", "--newmode", mode_name, *modeline["arguments"]], timeout=15)
         if new_mode.returncode == 0:
             created_mode = True
-        else:
-            verbose = run(["xrandr", "--verbose"], timeout=15)
-            if mode_name not in verbose.stdout:
-                messagebox.showerror(
-                    "Custom mode creation failed",
-                    (new_mode.stderr or new_mode.stdout).strip() or "XRandR rejected the generated mode.",
-                )
-                return
+        elif mode_name not in run(["xrandr", "--verbose"], timeout=15).stdout:
+            messagebox.showerror(
+                "Custom mode creation failed",
+                (new_mode.stderr or new_mode.stdout).strip() or "XRandR rejected the generated mode.",
+            )
+            return
 
-        mode_attached = False
-        active_output = ""
-        for line in query.stdout.splitlines():
-            match = re.match(r"^(\S+)\s+(?:connected|disconnected)", line)
-            if match:
-                active_output = match.group(1)
-            elif active_output == str(output["name"]) and line.strip().startswith(mode_name + " "):
-                mode_attached = True
-                break
-        if not mode_attached:
-            added = run(["xrandr", "--addmode", str(output["name"]), mode_name], timeout=15)
+        if not self.output_mode_is_attached(query.stdout, output_name, mode_name):
+            added = run(["xrandr", "--addmode", output_name, mode_name], timeout=15)
             if added.returncode != 0:
-                if created_mode:
-                    run(["xrandr", "--rmmode", mode_name], timeout=10)
+                self.cleanup_custom_mode(output_name, mode_name, created_mode, False)
                 messagebox.showerror(
                     "Custom mode attachment failed",
-                    (added.stderr or added.stdout).strip() or "XRandR could not attach the generated mode to this output.",
+                    (added.stderr or added.stdout).strip()
+                    or "XRandR could not attach the generated mode to this output.",
                 )
                 return
             added_mode = True
 
-        apply_args = [
-            "xrandr", "--output", str(output["name"]), "--mode", mode_name,
-            "--rate", f"{float(modeline['refresh_hz']):.3f}",
-            "--rotate", self.rotation_var.get(), "--scale", scale,
-        ]
-        applied = run(apply_args, timeout=20)
-        if applied.returncode != 0:
-            if added_mode:
-                run(["xrandr", "--output", str(output["name"]), "--delmode", mode_name], timeout=10)
-            if created_mode:
-                run(["xrandr", "--rmmode", mode_name], timeout=10)
+        preflight_args = display_backend.build_xrandr_mode_command(
+            output_name, mode_name, self.rotation_var.get(), scale, dry_run=True,
+        )
+        preflight = run(preflight_args, timeout=15)
+        if preflight.returncode != 0:
+            self.cleanup_custom_mode(output_name, mode_name, created_mode, added_mode)
             messagebox.showerror(
-                "Custom display mode failed",
-                (applied.stderr or applied.stdout).strip() or "The display driver rejected the custom timing.",
+                "Custom display mode rejected before apply",
+                (preflight.stderr or preflight.stdout).strip()
+                or "XRandR cannot allocate a compatible CRTC for this timing. No mode change was made.",
             )
             return
 
+        apply_args = display_backend.build_xrandr_mode_command(
+            output_name, mode_name, self.rotation_var.get(), scale,
+        )
+        applied = run(apply_args, timeout=20)
+        if applied.returncode != 0:
+            self.cleanup_custom_mode(output_name, mode_name, created_mode, added_mode)
+            messagebox.showerror(
+                "Custom display mode failed",
+                (applied.stderr or applied.stdout).strip()
+                or "The display driver rejected the custom timing. The previous mode was not intentionally changed.",
+            )
+            return
+
+        self.last_custom_modeline = dict(modeline)
+        self.last_custom_modeline["profile_name"] = mode_name
+        self.mode_var.set(f"{request['width']}x{request['height']}")
+        self.rate_var.set(f"{float(modeline['refresh_hz']):g}")
+        self.custom_width_var.set(str(request["width"]))
+        self.custom_height_var.set(str(request["height"]))
+        self.custom_refresh_var.set(f"{float(modeline['refresh_hz']):g}")
         if not edid_check["checked"]:
             self.label(
-                self.content, "The monitor does not publish usable EDID scan-rate limits; the custom timing still requires on-screen confirmation.",
+                self.content,
+                "The monitor does not publish usable EDID scan-rate limits. FLASH relied on XRandR's non-mutating preflight and still requires on-screen confirmation; this is not a guarantee of panel compatibility.",
                 color=WARN, bg=BG, wraplength=850,
             ).pack(anchor="w", pady=4)
         self.confirm_display_mode(
-            str(output["name"]), old_mode, old_rate, old_rotation,
-            custom_mode=(mode_name, created_mode, added_mode), persist=False,
+            output_name, old_mode, old_rate, old_rotation,
+            custom_mode=(mode_name, created_mode, added_mode),
+            old_transform=old_transform,
+            custom_modeline=self.last_custom_modeline,
+            persist=True,
         )
 
     def update_mode_choices(self) -> None:
@@ -1008,86 +1201,177 @@ class ControlCenter(tk.Tk):
     def is_wayland_session() -> bool:
         return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
 
-    def apply_display_mode(self) -> None:
+    def apply_display_mode(self, *, success_message: str | None = None) -> None:
         if self.is_wayland_session():
             messagebox.showwarning(APP_NAME, "Physical display-mode changes must be made through your Wayland compositor.")
             return
-        output = self.selected_output()
-        if not output:
+        selected = self.selected_output()
+        if not selected:
             messagebox.showwarning(APP_NAME, "No connected XRandR output is selected.")
             return
-        modes = output.get("modes", [])
-        old_mode = str(output.get("current", ""))
-        old_rate = next((str(rate) for size, rate, current, _p in modes
-                         if size == old_mode and current), "")
-        old_rotation = "normal"
-        # Query the active output's transform for a best-effort rollback target.
-        query = run(["xrandr", "--query"])
-        for line in query.stdout.splitlines():
-            if line.startswith(str(output["name"]) + " connected"):
-                rotation_match = re.search(r"\((normal|left|right|inverted)(?:\s|\))", line)
-                if rotation_match:
-                    old_rotation = rotation_match.group(1)
-                break
-        new_mode = self.mode_var.get()
-        new_rate = self.rate_var.get()
+        output_name = str(selected["name"])
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output_name):
+            messagebox.showerror(APP_NAME, "The selected XRandR output name is invalid.")
+            return
+        new_mode = self.mode_var.get().strip()
+        new_rate = self.rate_var.get().strip()
         rotation = self.rotation_var.get()
         if not new_mode:
             messagebox.showwarning(APP_NAME, "Choose a display mode first.")
             return
-        args = ["xrandr", "--output", str(output["name"]), "--mode", new_mode]
+        fresh_outputs = self.detect_outputs()
+        output = next((item for item in fresh_outputs if item["name"] == output_name), None)
+        if not output:
+            messagebox.showerror("Display mode", f"{output_name} is no longer connected.")
+            return
+        advertised = [item for item in output.get("modes", []) if item[0] == new_mode]
+        if not advertised:
+            messagebox.showerror(
+                "Display mode",
+                f"{new_mode} is not advertised by {output_name}. Refresh the list or generate a custom CVT mode.",
+            )
+            return
         if new_rate:
-            args.extend(["--rate", new_rate])
+            try:
+                requested_rate = float(new_rate)
+            except ValueError:
+                messagebox.showerror("Display refresh rate", "Refresh rate must be numeric.")
+                return
+            if not any(abs(float(item[1]) - requested_rate) < 0.1 for item in advertised):
+                messagebox.showerror(
+                    "Display refresh rate",
+                    f"{new_rate} Hz is not advertised for {new_mode} on {output_name}.",
+                )
+                return
+        old_mode = str(output.get("current", ""))
+        old_rate = next(
+            (str(rate) for size, rate, current, _preferred in output.get("modes", [])
+             if size == old_mode and current),
+            "",
+        )
         try:
+            old_rotation, old_transform = self.capture_output_transform(output_name)
             scale = display_backend.validate_xrandr_scale(self.scale_var.get()) if display_backend else self.scale_var.get()
-        except ValueError as exc:
-            messagebox.showerror("Display scaling", str(exc))
+            preflight_args = display_backend.build_xrandr_mode_command(
+                output_name, new_mode, rotation, scale,
+                rate=new_rate or None, dry_run=True,
+            ) if display_backend else [
+                "xrandr", "--dryrun", "--output", output_name, "--mode", new_mode,
+                "--rotate", rotation, "--scale", scale,
+            ]
+            apply_args = display_backend.build_xrandr_mode_command(
+                output_name, new_mode, rotation, scale, rate=new_rate or None,
+            ) if display_backend else [
+                "xrandr", "--output", output_name, "--mode", new_mode,
+                "--rotate", rotation, "--scale", scale,
+            ]
+        except (RuntimeError, ValueError) as exc:
+            messagebox.showerror("Display preflight", str(exc))
             return
-        args.extend(["--rotate", rotation, "--scale", scale])
-        result = run(args)
+        preflight = run(preflight_args, timeout=15)
+        if preflight.returncode != 0:
+            messagebox.showerror(
+                "Display mode rejected before apply",
+                (preflight.stderr or preflight.stdout).strip()
+                or "XRandR could not configure a compatible CRTC. No display change was made.",
+            )
+            return
+        result = run(apply_args, timeout=20)
         if result.returncode != 0:
-            messagebox.showerror("Display mode failed", (result.stderr or result.stdout).strip())
+            messagebox.showerror(
+                "Display mode failed",
+                (result.stderr or result.stdout).strip()
+                or "The X server rejected the CRTC configuration. The previous mode was not intentionally changed.",
+            )
             return
-        self.confirm_display_mode(str(output["name"]), old_mode, old_rate, old_rotation)
+        self.confirm_display_mode(
+            output_name, old_mode, old_rate, old_rotation,
+            old_transform=old_transform,
+            success_message=success_message,
+        )
 
     def confirm_display_mode(
         self, output: str, old_mode: str, old_rate: str, old_rotation: str,
-        *, custom_mode: tuple[str, bool, bool] | None = None, persist: bool = True,
+        *, custom_mode: tuple[str, bool, bool] | None = None,
+        old_transform: list[float] | None = None,
+        custom_modeline: dict[str, object] | None = None,
+        success_message: str | None = None,
+        persist: bool = True,
     ) -> None:
         dialog = tk.Toplevel(self)
         dialog.title("Confirm display mode")
         dialog.configure(bg=PANEL)
         dialog.transient(self)
         dialog.grab_set()
-        dialog.geometry("410x175")
-        tk.Label(dialog, text="Keep these display settings?", bg=PANEL, fg=TEXT,
-                 font=("Arial", 12, "bold")).pack(anchor="w", padx=20, pady=(18, 8))
-        countdown = tk.Label(dialog, text="Reverting in 15 seconds unless confirmed.",
-                             bg=PANEL, fg=MUTED, font=("Arial", 9))
+        dialog.geometry("460x205")
+        tk.Label(
+            dialog, text="Keep these display settings?", bg=PANEL, fg=TEXT,
+            font=("Arial", 12, "bold"),
+        ).pack(anchor="w", padx=20, pady=(18, 8))
+        countdown = tk.Label(
+            dialog, text="Reverting in 15 seconds unless confirmed.",
+            bg=PANEL, fg=MUTED, font=("Arial", 9),
+        )
         countdown.pack(anchor="w", padx=20)
-        state = {"seconds": 15, "accepted": False, "after": None}
+        if custom_modeline is not None:
+            tk.Label(
+                dialog,
+                text="KEEP also saves this custom modeline for X11 login restoration.",
+                bg=PANEL, fg=MUTED, font=("Arial", 9),
+            ).pack(anchor="w", padx=20, pady=(4, 0))
+        state = {"seconds": 15, "after": None, "finished": False}
 
-        def rollback() -> None:
-            args = ["xrandr", "--output", output]
-            if old_mode and old_mode != "unknown":
-                args.extend(["--mode", old_mode])
-                if old_rate:
-                    args.extend(["--rate", old_rate])
-            args.extend(["--rotate", old_rotation, "--scale", "1x1"])
-            run(args)
-            if custom_mode is not None:
-                mode_name, created_mode, added_mode = custom_mode
-                if added_mode:
-                    run(["xrandr", "--output", output, "--delmode", mode_name], timeout=10)
-                if created_mode:
-                    run(["xrandr", "--rmmode", mode_name], timeout=10)
+        def close_dialog() -> None:
+            if state["after"]:
+                try:
+                    dialog.after_cancel(state["after"])
+                except tk.TclError:
+                    pass
+                state["after"] = None
             try:
                 dialog.destroy()
             except tk.TclError:
                 pass
 
+        def rollback() -> None:
+            if state["finished"]:
+                return
+            state["finished"] = True
+            if not old_mode or old_mode == "unknown":
+                messagebox.showerror(
+                    "Display rollback unavailable",
+                    "FLASH did not capture a valid previous display mode. The accepted timing was left attached so it can be selected manually.",
+                )
+                close_dialog()
+                return
+            args = ["xrandr", "--output", output, "--mode", old_mode]
+            if old_rate:
+                args.extend(["--rate", old_rate])
+            args.extend(["--rotate", old_rotation])
+            if display_backend is not None:
+                args.extend(display_backend.build_xrandr_transform_args(old_transform))
+            restored = run(args, timeout=20)
+            if restored.returncode != 0:
+                messagebox.showerror(
+                    "Display rollback failed",
+                    (restored.stderr or restored.stdout).strip()
+                    or "XRandR could not restore the previous display configuration. The custom mode was left attached for manual recovery.",
+                )
+                close_dialog()
+                return
+            if custom_mode is not None:
+                mode_name, created_mode, added_mode = custom_mode
+                self.cleanup_custom_mode(output, mode_name, created_mode, added_mode)
+            close_dialog()
+            self.refresh_outputs()
+
         def tick() -> None:
-            if not dialog.winfo_exists():
+            if state["finished"]:
+                return
+            try:
+                if not dialog.winfo_exists():
+                    return
+            except tk.TclError:
                 return
             state["seconds"] -= 1
             if state["seconds"] <= 0:
@@ -1097,18 +1381,20 @@ class ControlCenter(tk.Tk):
             state["after"] = dialog.after(1000, tick)
 
         def keep() -> None:
-            state["accepted"] = True
-            if state["after"]:
-                dialog.after_cancel(state["after"])
-            dialog.destroy()
+            if state["finished"]:
+                return
+            state["finished"] = True
+            close_dialog()
             if persist:
-                self.persist_display_profile()
-            elif custom_mode is not None:
-                messagebox.showinfo(
-                    "Custom display resolution kept",
-                    "The custom mode was not saved to login restoration. Custom modelines are temporary for this X11 session because the X server removes dynamically created modes when the session ends.",
-                )
+                self.persist_display_profile(custom_modeline=custom_modeline)
             self.refresh_outputs()
+            if custom_modeline is not None:
+                messagebox.showinfo(
+                    "Custom display resolution saved",
+                    "The mode is stored in your per-output FLASH profile and will be recreated on subsequent X11 logins. This is software persistence, not a physical EDID EEPROM write.",
+                )
+            elif success_message:
+                messagebox.showinfo("Display mode", success_message)
 
         buttons = tk.Frame(dialog, bg=PANEL)
         buttons.pack(anchor="e", side="bottom", padx=18, pady=18)
@@ -1116,7 +1402,6 @@ class ControlCenter(tk.Tk):
         self.action_button(buttons, "KEEP", keep, primary=True).pack(side="left", padx=5)
         dialog.protocol("WM_DELETE_WINDOW", rollback)
         state["after"] = dialog.after(1000, tick)
-
 
     @staticmethod
     def _matrix_close(left: object, right: object, tolerance: float = 1e-7) -> bool:
@@ -2078,18 +2363,38 @@ class ControlCenter(tk.Tk):
         previous = self.current_colorspace(str(output["name"]))
         self.apply_randr_property_confirmed(str(output["name"]), "Colorspace", prop, previous)
 
-    def persist_display_profile(self) -> None:
+    def persist_display_profile(self, custom_modeline: dict[str, object] | None = None) -> None:
         output = self.selected_output()
-        if not output or not self.mode_var.get():
+        if not output:
+            return
+        mode = self.mode_var.get().strip()
+        rate = self.rate_var.get().strip()
+        if custom_modeline is not None:
+            timings = custom_modeline.get("timings")
+            if not isinstance(timings, (list, tuple)) or len(timings) != 8:
+                messagebox.showwarning("Display profile", "The custom timing is incomplete and was not saved.")
+                return
+            mode = f"{int(timings[0])}x{int(timings[4])}"
+            rate = f"{float(custom_modeline.get('refresh_hz', 0.0)):g}"
+        if not mode:
             return
         args = [
             "save-display", "--output", str(output["name"]),
-            "--mode", self.mode_var.get(),
-            "--rate", self.rate_var.get(),
+            "--mode", mode,
+            "--rate", rate,
             "--rotation", self.rotation_var.get(),
             "--scale", self.scale_var.get(),
             "--colorspace", self.colorspace_var.get() or "Default",
         ]
+        if custom_modeline is not None:
+            timings = custom_modeline["timings"]
+            flags = [str(flag).casefold() for flag in custom_modeline.get("flags", [])]
+            args.extend([
+                "--custom-name", str(custom_modeline.get("profile_name", "")),
+                "--custom-clock", f"{float(custom_modeline.get('pixel_clock_mhz', 0.0)):.2f}",
+                "--custom-timings", ",".join(str(int(value)) for value in timings),
+                "--custom-flags", ",".join(flags),
+            ])
         result = self.cli_run(args)
         if result.returncode != 0:
             messagebox.showwarning("Display profile", (result.stderr or result.stdout).strip())
