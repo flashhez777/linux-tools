@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Installer contract tests for FLASH GeForce NOW on Kali."""
+from pathlib import Path
+import unittest
+
+INSTALLER = Path(__file__).resolve().parents[1] / "install-flash-geforce-now-kali.sh"
+
+
+class InstallerContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = INSTALLER.read_text(encoding="utf-8")
+
+    def test_installer_is_marked_as_the_kali_release(self):
+        self.assertIn("# FLASH_GEFORCE_NOW_KALI_INSTALLER_V1", self.source)
+        self.assertIn("Kali or a Debian-family distribution is required", self.source)
+
+    def test_installer_fetches_the_flash_app_from_linux_tools_main(self):
+        self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main", self.source)
+        self.assertIn("flash-geforcenow-kali.py", self.source)
+        self.assertIn("python3 -m py_compile", self.source)
+
+    def test_installer_creates_desktop_and_menu_shortcuts(self):
+        self.assertIn("FLASH GeForce NOW.desktop", self.source)
+        self.assertIn("flash-geforce-now-kali.desktop", self.source)
+        self.assertIn("X-FLASH-GFN-Managed=true", self.source)
+
+    def test_installer_uses_official_user_scope_nvidia_flatpak(self):
+        self.assertIn("flatpak remote-add --user", self.source)
+        self.assertIn("flatpak install --user", self.source)
+        self.assertIn("com.nvidia.geforcenow", self.source)
+
+    def test_installer_rejects_root_and_exposes_safe_uninstall_flags(self):
+        self.assertIn('$(id -u)" -ne 0', self.source)
+        self.assertIn("--uninstall", self.source)
+        self.assertIn("--remove-native", self.source)
+
+    def test_installer_does_not_spoof_location_or_rewrite_network(self):
+        lowered = self.source.lower()
+        self.assertNotIn("ip rule add", lowered)
+        self.assertNotIn("geolocation.override", lowered)
+        self.assertNotIn("ip spoof", lowered)
+        self.assertIn("does not spoof location", lowered)
+
+
+if __name__ == "__main__":
+    unittest.main()
