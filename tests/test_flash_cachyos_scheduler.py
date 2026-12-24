@@ -19,6 +19,14 @@ class CachyOSCatalogTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(name, MODULE.SCHEDULER_CATALOG)
 
+    def test_catalog_matches_scx_loader_builtin_scheduler_names(self):
+        expected = {
+            "beerland", "bpfland", "cake", "cosmos", "eevdf", "flash",
+            "flow", "forge", "lavd", "mlfq", "p2dq", "pandemonium",
+            "rburst", "reevdf", "rlocal", "rvtime", "rusty", "tickless",
+        }
+        self.assertEqual(set(MODULE.SCHEDULER_CATALOG), expected)
+
     def test_profiles_include_documented_bpfland_lavd_and_p2dq_flags(self):
         self.assertEqual(MODULE.DOCUMENTED_ARGS["bpfland"]["lowlatency"],
                          ["-m", "performance", "-w"])
