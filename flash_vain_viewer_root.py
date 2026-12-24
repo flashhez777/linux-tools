@@ -90,7 +90,7 @@ def read_sanitized_lshw_tree() -> tuple[dict[str, Any] | list[Any], str]:
     """Collect a root-level, sanitized hardware inventory using lshw."""
     code, stdout, stderr = run(
         ["lshw", "-json", "-sanitize", "-notime", "-quiet"],
-        timeout=25,
+        timeout=20,
     )
     if code != 0:
         return {}, stderr.strip() or "lshw is unavailable or could not read the hardware tree."
