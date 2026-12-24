@@ -86,6 +86,14 @@ GAMING_OVERLAY_METRICS = (
     "gpu_power", "vram", "ram", "battery", "io_read", "io_write",
 )
 DEFAULT_GAMING_OVERLAY_METRICS = {"fps", "frame_timing", "gpu_stats", "cpu_stats"}
+GAMING_UPSCALER_OPTIONS = {
+    "Off": "off",
+    "Gamescope FSR 1 (spatial)": "gamescope-fsr",
+    "Gamescope NIS": "gamescope-nis",
+    "DLSS (game-integrated; enable in game)": "native-dlss",
+    "FSR (game-integrated; enable in game)": "native-fsr",
+    "XeSS (game-integrated; enable in game)": "native-xess",
+}
 
 
 def run(args: list[str], timeout: int = 12) -> subprocess.CompletedProcess[str]:
@@ -165,6 +173,9 @@ class ControlCenter(tk.Tk):
         self.gaming_fps_var = tk.StringVar(value="0")
         self.gaming_shader_cache_size_var = tk.StringVar(value="1G")
         self.gaming_mesa_glthread_var = tk.BooleanVar(value=False)
+        self.gaming_upscaler_var = tk.StringVar(value="off")
+        self.gaming_render_scale_var = tk.StringVar(value="67")
+        self.gaming_upscaler_sharpness_var = tk.StringVar(value="5")
         self.gaming_mangohud_vsync_var = tk.StringVar(value="driver")
         self.gaming_mangohud_gl_vsync_var = tk.StringVar(value="driver")
         self.gaming_mangohud_vsync_display_var: tk.StringVar | None = None
@@ -2511,14 +2522,14 @@ class ControlCenter(tk.Tk):
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=16, pady=(4, 12))
 
-        limitation = self.card(self.content, "Driver-specific feature availability")
+        limitation = self.card(self.content, "DLSS / FSR / XeSS integration limits")
         limitation.pack(fill="x", pady=8)
         self.label(
             limitation,
-            "Windows-only driver overrides such as forced Direct3D anti-aliasing, NVIDIA DLSS overrides, "
-            "AMD Radeon Boost/Anti-Lag, Intel XeSS frame generation, and vendor-specific tessellation controls "
-            "are not universal Linux Mesa controls. FLASH does not create switches that the installed driver cannot apply. "
-            "Use each game's native graphics settings for those features.",
+            "Gamescope FSR 1 and NIS are real compositor-side spatial scalers and can wrap supported games. "
+            "DLSS is enabled by supported games on NVIDIA RTX hardware. XeSS is enabled by supported games and "
+            "depends on the GPU/API compatibility path. FSR 2+ and newer ML-based FSR modes are game-integrated. "
+            "These game-native features cannot be switched on universally by a desktop driver setting or root access.",
             color=WARN, wraplength=860,
         ).pack(fill="x", padx=16, pady=(0, 14))
 
@@ -2608,6 +2619,60 @@ class ControlCenter(tk.Tk):
             fps_row, textvariable=self.gaming_fps_var, width=8,
             bg=PANEL_ALT, fg=TEXT, insertbackground=TEXT, relief="flat",
         ).pack(side="right")
+
+        upscaling = self.card(self.content, "Game upscaling • DLSS / FSR / XeSS")
+        upscaling.pack(fill="x", pady=8)
+        self.label(
+            upscaling,
+            "Select Gamescope FSR 1 or NIS for a real per-game spatial scaling wrapper. "
+            "Native DLSS, FSR and XeSS entries record the preferred game-integrated mode; "
+            "the game must expose and enable that option itself.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+        upscaler_display = tk.StringVar(value=next(
+            (label for label, value in GAMING_UPSCALER_OPTIONS.items()
+             if value == self.gaming_upscaler_var.get()), "Off"
+        ))
+        upscaler_row = tk.Frame(upscaling, bg=PANEL)
+        upscaler_row.pack(fill="x", padx=16, pady=5)
+        self.label(upscaler_row, "Upscaling mode", color=TEXT).pack(side="left")
+        upscaler_box = ttk.Combobox(
+            upscaler_row, textvariable=upscaler_display,
+            values=list(GAMING_UPSCALER_OPTIONS), state="readonly", width=48,
+        )
+        upscaler_box.pack(side="right")
+        upscaler_box.bind(
+            "<<ComboboxSelected>>",
+            lambda _event, display=upscaler_display:
+                self.gaming_upscaler_var.set(GAMING_UPSCALER_OPTIONS.get(display.get(), "off")),
+        )
+        scale_row = tk.Frame(upscaling, bg=PANEL)
+        scale_row.pack(fill="x", padx=16, pady=5)
+        self.label(scale_row, "Gamescope render scale", color=TEXT).pack(side="left")
+        ttk.Combobox(
+            scale_row, textvariable=self.gaming_render_scale_var,
+            values=("50", "60", "67", "70", "75", "80", "85", "90"),
+            state="readonly", width=10,
+        ).pack(side="right")
+        sharpness_row = tk.Frame(upscaling, bg=PANEL)
+        sharpness_row.pack(fill="x", padx=16, pady=(5, 10))
+        self.label(sharpness_row, "Gamescope sharpness (0–20)", color=TEXT).pack(side="left")
+        tk.Entry(
+            sharpness_row, textvariable=self.gaming_upscaler_sharpness_var, width=8,
+            bg=PANEL_ALT, fg=TEXT, insertbackground=TEXT, relief="flat",
+        ).pack(side="right")
+        gamescope_status = shutil_which("gamescope")
+        self.label(
+            upscaling,
+            f"Gamescope executable: {gamescope_status or 'not installed'}",
+            color=GOOD if gamescope_status else WARN,
+        ).pack(anchor="w", padx=16, pady=(0, 6))
+        self.label(
+            upscaling,
+            "Gamescope FSR requires gamescope. DLSS is enabled by supported games; "
+            "XeSS is enabled by supported games. For native modes, select the matching option in the game's own graphics menu.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 14))
 
         advanced = self.card(self.content, "Advanced Mesa and presentation controls")
         advanced.pack(fill="x", pady=8)
@@ -2778,6 +2843,9 @@ class ControlCenter(tk.Tk):
         self.gaming_fps_var.set(str(profile.get("fps_limit", 0)))
         self.gaming_shader_cache_size_var.set(str(profile.get("shader_cache_max_size", "1G")))
         self.gaming_mesa_glthread_var.set(bool(profile.get("mesa_glthread", False)))
+        self.gaming_upscaler_var.set(str(profile.get("upscaler", "off")))
+        self.gaming_render_scale_var.set(str(profile.get("render_scale", 67)))
+        self.gaming_upscaler_sharpness_var.set(str(profile.get("upscaler_sharpness", 5)))
         self.gaming_mangohud_vsync_var.set(str(profile.get("mangohud_vsync", "driver")))
         self.gaming_mangohud_gl_vsync_var.set(profile.get("mangohud_gl_vsync", "driver"))
         metrics = set(profile.get("overlay_metrics", DEFAULT_GAMING_OVERLAY_METRICS))
@@ -2827,6 +2895,9 @@ class ControlCenter(tk.Tk):
                 ],
                 mangohud_vsync=self.gaming_mangohud_vsync_var.get(),
                 mangohud_gl_vsync=self.gaming_mangohud_gl_vsync_var.get(),
+                upscaler=self.gaming_upscaler_var.get(),
+                render_scale=int(self.gaming_render_scale_var.get().strip()),
+                upscaler_sharpness=int(self.gaming_upscaler_sharpness_var.get().strip()),
             )
         except (ValueError, AttributeError) as exc:
             if show_message:
@@ -2852,7 +2923,10 @@ class ControlCenter(tk.Tk):
             return
         try:
             command, environment = gaming_backend.build_launch_spec(
-                profile, os.environ, mangohud_path=shutil_which("mangohud")
+                profile, os.environ,
+                mangohud_path=shutil_which("mangohud"),
+                gamescope_path=shutil_which("gamescope"),
+                output_resolution=(self.winfo_screenwidth(), self.winfo_screenheight()),
             )
             executable = Path(str(profile["executable"]))
             subprocess.Popen(
@@ -2863,10 +2937,23 @@ class ControlCenter(tk.Tk):
         except (OSError, ValueError, FileNotFoundError) as exc:
             messagebox.showerror("Launch application", str(exc))
             return
-        messagebox.showinfo(
-            "Application launched",
-            f"Started {profile['name']} with its saved per-application environment profile.",
-        )
+        upscaler = str(profile.get("upscaler", "off"))
+        if upscaler.startswith("native-"):
+            native_name = {"native-dlss": "DLSS", "native-fsr": "FSR", "native-xess": "XeSS"}.get(
+                upscaler, "native upscaling"
+            )
+            detail = (
+                f"Started {profile['name']}. FLASH did not force {native_name}; "
+                f"enable it in the game's graphics settings if the game and GPU support it."
+            )
+        elif upscaler.startswith("gamescope-"):
+            detail = (
+                f"Started {profile['name']} inside Gamescope using "
+                f"{'FSR 1' if upscaler == 'gamescope-fsr' else 'NIS'} spatial upscaling."
+            )
+        else:
+            detail = f"Started {profile['name']} with its saved per-application environment profile."
+        messagebox.showinfo("Application launched", detail)
 
     def remove_gaming_profile(self) -> None:
         selected = self.gaming_profile_var.get()
@@ -3152,6 +3239,21 @@ class ControlCenter(tk.Tk):
 
     def build_system(self) -> None:
         assert self.content is not None
+        inventory_card = self.card(self.content, "Root hardware & operating-system inventory")
+        inventory_card.pack(fill="x", pady=10)
+        self.label(
+            inventory_card,
+            "Read a detailed hardware and OS report through the fixed root-owned FLASH helper. "
+            "This is read-only: it does not change devices, drivers, firmware, kernel settings or files. "
+            "The report redacts common serial numbers, UUIDs, asset tags and MAC addresses. "
+            "Sources include lshw, lspci, lsusb, lsblk, lscpu, dmidecode and systemd.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+        self.action_button(
+            inventory_card, "READ HARDWARE INVENTORY (ROOT)",
+            self.request_system_inventory, primary=True,
+        ).pack(anchor="w", padx=16, pady=(0, 14))
+
         card = self.card(self.content, "Graphics hardware")
         card.pack(fill="x", pady=10)
         for item in self.detect_gpu():
@@ -3173,6 +3275,90 @@ class ControlCenter(tk.Tk):
                      f"Color management: {shutil_which('colormgr') or 'not installed'}",
                      *(driver_versions or ["Kernel module version: unavailable"])):
             self.label(details, text, color=MUTED, wraplength=850).pack(anchor="w", padx=16, pady=4)
+
+    def request_system_inventory(self) -> None:
+        helper = SYSTEM_KERNEL_HELPER
+        try:
+            if helper.is_symlink() or not helper.is_file():
+                raise OSError("the fixed root helper is missing or is a symbolic link")
+            helper_stat = helper.stat()
+            parent_stat = helper.parent.stat()
+            unsafe_bits = stat.S_IWGRP | stat.S_IWOTH
+            if (
+                helper_stat.st_uid != 0
+                or helper_stat.st_mode & unsafe_bits
+                or not helper_stat.st_mode & stat.S_IXUSR
+                or parent_stat.st_uid != 0
+                or parent_stat.st_mode & unsafe_bits
+            ):
+                raise OSError("the helper or its parent directory is not root-owned and protected")
+        except OSError as exc:
+            messagebox.showerror(
+                "Hardware inventory",
+                f"Safe root inventory helper unavailable: {exc}. Re-run the FLASH installer.",
+            )
+            return
+
+        if os.geteuid() == 0:
+            command = [str(helper), "inventory"]
+        else:
+            pkexec = shutil_which("pkexec")
+            if not pkexec:
+                messagebox.showerror(
+                    "Hardware inventory",
+                    "PolicyKit pkexec is unavailable. Re-run the FLASH installer.",
+                )
+                return
+            command = [pkexec, str(helper), "inventory"]
+
+        result = run(command, timeout=90)
+        if result.returncode != 0:
+            messagebox.showerror(
+                "Hardware inventory",
+                result.stderr.strip() or "The privileged inventory operation did not complete.",
+            )
+            return
+        try:
+            report = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            messagebox.showerror(
+                "Hardware inventory",
+                "The root helper returned an invalid inventory document.",
+            )
+            return
+
+        rendered = json.dumps(report, indent=2, sort_keys=True)
+        window = tk.Toplevel(self)
+        window.title("FLASH • Hardware and OS inventory")
+        window.geometry("1040x760")
+        window.configure(bg=BG)
+        body = tk.Frame(window, bg=BG)
+        body.pack(fill="both", expand=True, padx=12, pady=12)
+        text_area = tk.Text(
+            body, wrap="none", bg="#041321", fg=TEXT,
+            insertbackground=TEXT, font=("monospace", 9),
+            relief="flat", padx=10, pady=10,
+        )
+        vertical = ttk.Scrollbar(body, orient="vertical", command=text_area.yview)
+        horizontal = ttk.Scrollbar(body, orient="horizontal", command=text_area.xview)
+        text_area.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        text_area.grid(row=0, column=0, sticky="nsew")
+        vertical.grid(row=0, column=1, sticky="ns")
+        horizontal.grid(row=1, column=0, sticky="ew")
+        body.grid_rowconfigure(0, weight=1)
+        body.grid_columnconfigure(0, weight=1)
+        text_area.insert("1.0", rendered)
+        text_area.configure(state="disabled")
+        footer = tk.Frame(window, bg=BG)
+        footer.pack(fill="x", padx=12, pady=(0, 12))
+        self.action_button(
+            footer, "COPY REPORT",
+            lambda: (self.clipboard_clear(), self.clipboard_append(rendered)),
+        ).pack(side="left")
+        self.label(
+            footer, "Read-only report • identifiers redacted • not saved automatically",
+            color=MUTED,
+        ).pack(side="right")
 
     @staticmethod
     def command_version(command: list[str]) -> str:
