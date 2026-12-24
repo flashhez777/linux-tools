@@ -161,7 +161,7 @@ class SafeTuningTests(unittest.TestCase):
         with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
              patch.object(app, "run_command", side_effect=responses) as run:
             message = app.install_official_client(as_of=app.date(2026, 12, 24))
-        self.assertIn("26.08 Freedesktop runtime", message)
+        self.assertIn("Freedesktop 26.08 runtime", message)
         calls = [call.args[0] for call in run.call_args_list]
         self.assertEqual(calls[0], ["flatpak", "remote-add", "--user", "--if-not-exists", app.FLATHUB_REMOTE, app.FLATHUB_REMOTE_URL])
         self.assertEqual(calls[1], ["flatpak", "remote-add", "--user", "--if-not-exists", app.FLATPAK_REMOTE, app.FLATPAK_REMOTE_URL])
