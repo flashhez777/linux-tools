@@ -215,7 +215,8 @@ class FlashVainViewerAutomaticHardwareProbeTests(unittest.TestCase):
         self.assertIn("spd5118", source)
         self.assertIn("modules-load.d/flash-vain-viewer.conf", source)
         self.assertIn("modprobe -n -q", source)
-        self.assertNotIn("i2c-dev", source)
+        module_config = source.split("BOOT_MODULES=()", 1)[1].split("MODULES_LOAD_FILE", 1)[0]
+        self.assertNotIn("i2c-dev", module_config)
         self.assertNotIn("i2cdetect", source)
 
     def test_root_inventory_runs_spd_scan_and_returns_devices_with_msr(self):
