@@ -329,7 +329,12 @@ def build_plan(
     }[effective]
     available = {str(item).strip().lower() for item in available_power_profiles}
     current = str(current_power_profile).strip().lower() if current_power_profile else None
-    if intel_devices and power_manager_conflict:
+    if not intel_devices:
+        skipped.append({
+            "category": "System power profile",
+            "reason": "No supported Intel i915/Xe device was detected; the Intel Auto-Tune planner will not change system power policy.",
+        })
+    elif power_manager_conflict:
         skipped.append({
             "category": "System power profile",
             "reason": "TLP or another power manager is active; FLASH will not compete for system power policy.",
