@@ -231,6 +231,7 @@ log "Checking Python syntax."
   "$APP_DIR/flash_vain_viewer_kernel.py" \
   "$APP_DIR/flash_vain_viewer_profiles.py" \
   "$APP_DIR/flash_vain_viewer_advanced.py" \
+  "$APP_DIR/flash_vain_hardware_access.py" \
   "$HELPER_DIR/root-helper.py"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
