@@ -21,7 +21,7 @@ case "${1:-}" in
     --uninstall) UNINSTALL=1 ;;
     --help|-h)
         cat <<'HELP'
-Install the optional FLASH controller bridge. Run as your normal desktop user:
+Install the FLASH controller bridge. Run as your normal desktop user:
   curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-controller-bridge.sh | bash
 Uninstall:
   curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-controller-bridge.sh | bash -s -- --uninstall
@@ -33,7 +33,9 @@ HELP
 esac
 
 [ "$(id -u)" -ne 0 ] || fail "Run as your normal desktop user, not with sudo."
-command -v sudo >/dev/null 2>&1 || fail "sudo is required."
+for cmd in sudo curl apt-get systemctl; do
+    command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is required for the controller bridge."
+done
 sudo -v || fail "Administrator authorization was not granted."
 
 if [ "$UNINSTALL" -eq 1 ]; then
@@ -61,13 +63,33 @@ curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --ma
 [ -s "$SERVICE_TMP" ] || fail "Controller bridge service download is empty."
 grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_V1' "$BRIDGE_TMP" || fail "Bridge source identity marker missing."
 grep -Fq 'FLASH_GFN_CONTROLLER_BRIDGE_SERVICE_V1' "$SERVICE_TMP" || fail "Service identity marker missing."
-python3 -m py_compile "$BRIDGE_TMP" || fail "Bridge source failed Python syntax validation."
 
-if ! python3 -c 'import evdev' >/dev/null 2>&1; then
-    log "Installing python3-evdev."
-    sudo env DEBIAN_FRONTEND=noninteractive apt-get update || fail "APT update failed."
-    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-evdev || fail "Could not install python3-evdev."
+MISSING=""
+add_missing() {
+    case " $MISSING " in
+        *" $1 "*) ;;
+        *) MISSING="${MISSING:+$MISSING }$1" ;;
+    esac
+}
+SYSTEM_PYTHON3="/usr/bin/python3"
+if [ ! -x "$SYSTEM_PYTHON3" ]; then
+    add_missing python3
+    add_missing python3-evdev
+elif ! "$SYSTEM_PYTHON3" -c 'import evdev' >/dev/null 2>&1; then
+    add_missing python3-evdev
 fi
+command -v modprobe >/dev/null 2>&1 || add_missing kmod
+if [ -n "$MISSING" ]; then
+    log "Installing controller bridge dependencies: $MISSING"
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get update || fail "APT update failed."
+    # MISSING contains only the fixed Debian package names above.
+    # shellcheck disable=SC2086
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $MISSING || fail "Controller bridge dependency installation failed."
+fi
+[ -x "$SYSTEM_PYTHON3" ] || fail "/usr/bin/python3 is still unavailable after dependency installation."
+"$SYSTEM_PYTHON3" -c 'import evdev' >/dev/null 2>&1 || fail "python3-evdev could not be imported by /usr/bin/python3 after installation."
+"$SYSTEM_PYTHON3" -m py_compile "$BRIDGE_TMP" || fail "Bridge source failed Python syntax validation."
+command -v modprobe >/dev/null 2>&1 || fail "modprobe is missing; install the Kali kmod package."
 
 sudo install -d -o root -g root -m 0755 "$INSTALL_DIR"
 sudo install -o root -g root -m 0755 "$BRIDGE_TMP" "$BRIDGE_FILE"
@@ -76,6 +98,7 @@ printf 'uinput\n' | sudo tee "$MODULES_FILE" >/dev/null
 sudo modprobe uinput || fail "Could not load kernel uinput. Check that the kernel provides CONFIG_INPUT_UINPUT."
 sudo systemctl daemon-reload
 sudo systemctl enable --now flash-geforce-now-controller-bridge.service || fail "Could not enable/start the controller bridge."
+sudo systemctl restart flash-geforce-now-controller-bridge.service || fail "Could not restart the controller bridge after updating its files."
 systemctl is-active --quiet flash-geforce-now-controller-bridge.service || fail "Controller bridge service did not become active; inspect: systemctl status flash-geforce-now-controller-bridge.service"
 
 log "Controller bridge is active. It only forwards joystick-class evdev devices."

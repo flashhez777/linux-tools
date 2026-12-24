@@ -12,7 +12,7 @@ curl -fsSL --retry 3 \
   | bash
 ~~~~
 
-The installer checks Kali/Debian-family dependencies, including a Chromium-family executable, requests administrator authorization only when APT packages are missing, downloads and syntax-checks the launcher, creates a desktop shortcut and application-menu entry that start the dedicated FLASH Chromium window, then attempts the official NVIDIA user-scope Flatpak installation.
+The installer checks Kali/Debian-family dependencies, including a Chromium-family executable, requests administrator authorization for missing APT packages and for the controller bridge service, downloads and syntax-checks the launcher, creates a desktop shortcut and application-menu entry that start the dedicated FLASH Chromium window, installs/enables the controller bridge and its `python3-evdev`/`kmod` dependencies by default, then attempts the official NVIDIA user-scope Flatpak installation. Use `--no-controller-bridge` to skip controller service installation.
 
 For the NVIDIA Flatpak dependency, the installer also adds the official Flathub remote in the same **user** installation and explicitly installs `org.freedesktop.Platform//24.08` before installing GeForce NOW. This resolves the common `requires the runtime org.freedesktop.Platform/x86_64/24.08 which was not found` error. Both runtime and application are installed with `--user`; do not install one in system scope and the other in user scope. The 24.08 runtime is approximately 2 GB, so allow sufficient disk space and download time. NVIDIA's own Linux installation troubleshooting instructs users to configure Flathub, and its app troubleshooting guide recommends updating the 24.08 runtime when the Flatpak graphics runtime is missing or out of sync.
 
@@ -58,7 +58,7 @@ flash-geforce-now-kali --restore-wifi
 - Native-app management through NVIDIA's official GeForceNOW Flatpak remote and com.nvidia.geforcenow app ID.
 - Dedicated FLASH Chromium browser window for https://play.geforcenow.com/mall/, using a private per-app profile under ~/.local/share/flash-geforce-now-kali/chromium-profile. It does not open the system default browser or share the user's normal browser cookies, extensions, or profile.
 - Gamepad discovery from Linux input devices and a loopback-only browser Gamepad API tester. NVIDIA explicitly lists Xbox and DualSense/DualShock 4 controllers; additional controllers may work depending on Linux kernel and browser support.
-- Optional Linux evdev-to-uinput compatibility bridge for the case where a controller works in Linux but Chromium does not expose it through the Gamepad API. It is not enabled by the base installer.
+- Linux evdev-to-uinput compatibility bridge for the case where a controller works in Linux but Chromium does not expose it through the Gamepad API. The main installer enables it by default and installs its Python/system dependencies; use the main installer's `--no-controller-bridge` option to skip it.
 - Network checks for the active interface, Wi-Fi signal/frequency/transmit bitrate, Ethernet link speed where available, local reference ping/loss, NVIDIA web-host DNS/HTTPS reachability, active qdisc and TCP congestion-control label, plus an opt-in bounded 8 MB Cloudflare throughput test.
 - Optional integration with FLASH's separate adaptive CAKE/fq_codel scheduler. The GUI/CLI can install it, show its status, or remove it and restore only its still-owned queue disciplines.
 - Optional temporary Wi-Fi power-save disable. The original state is recorded in ~/.local/state/flash-geforce-now-kali/wifi-power-save.json; --restore-wifi replays that state. It is not enabled automatically and may increase battery use.
@@ -76,13 +76,13 @@ First connect/wake the controller before launching GeForce NOW, then run:
 flash-geforce-now-kali --gamepad-test
 ~~~~
 
-If Linux sees the controller but the browser tester remains empty, the optional bridge can re-present joystick-class evdev input as a virtual Xbox-compatible uinput gamepad:
+If Linux sees the controller but the browser tester remains empty, the FLASH controller bridge re-presents joystick-class evdev input as a virtual Xbox-compatible uinput gamepad. The main FLASH installer installs and enables it automatically. To install/retry the bridge separately:
 
 ~~~~bash
 flash-geforce-now-kali --install-controller-bridge
 ~~~~
 
-The installer asks for administrator authorization, installs the Debian `python3-evdev` package if needed, enables `uinput`, and starts `flash-geforce-now-controller-bridge.service`. It does not add the account to the broad `input` group. The service only selects devices with both joystick-style axes and gamepad-button codes; keyboard and mouse devices are excluded.
+The bridge installer requests administrator authorization and installs `python3-evdev` plus `kmod` if missing, loads the kernel's `uinput` module, persists module loading across boots, and enables `flash-geforce-now-controller-bridge.service`. The bridge requires systemd and a kernel with `CONFIG_INPUT_UINPUT`. It does not add the account to the broad `input` group. The service only selects devices with both joystick-style axes and gamepad-button codes; keyboard and mouse devices are excluded. The main FLASH installer's `--no-controller-bridge` option skips automatic service installation.
 
 **Input ownership:** while the bridge is active, it takes an exclusive grab on each selected physical controller and forwards its key/axis events to a virtual Xbox-compatible device. This avoids duplicate physical/virtual input reaching a game, but other local applications will see the virtual device rather than the physical one. Stop and remove the bridge with:
 
@@ -97,7 +97,7 @@ To verify where the fault sits:
 - If Linux sees it but the standalone browser Gamepad tester does not, test the bridge and reload the FLASH browser.
 - If the Gamepad tester sees buttons/axes but GeForce NOW does not, the remaining issue is in NVIDIA's browser client/platform compatibility or game support; a local uinput bridge cannot alter NVIDIA's service code.
 
-The bridge is opt-in because it is a root-owned input-forwarding service. It has no network access and should only be installed when the ordinary Linux controller path is not exposed by Chromium.
+The bridge is a root-owned input-forwarding service with no network access. The main installer enables it by default at the user's request. While it is active it exclusively grabs supported physical gamepads, so other local applications receive the virtual device instead. To stop and disable it without removing the files, run `sudo systemctl disable --now flash-geforce-now-controller-bridge.service`; the next FLASH setup run re-enables it. The FLASH application uninstaller also removes the bridge service and its installed helper, but leaves shared Debian packages such as `python3-evdev` and `kmod` installed.
 
 ## Network tuning limits
 

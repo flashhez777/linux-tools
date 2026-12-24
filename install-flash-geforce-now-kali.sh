@@ -14,6 +14,8 @@ if printenv XDG_DATA_HOME >/dev/null 2>&1; then DATA_HOME="$(printenv XDG_DATA_H
 APP_DIR="$DATA_HOME/flash-geforce-now-kali"
 APP_FILE="$APP_DIR/flash-geforcenow-kali.py"
 BRIDGE_INSTALLER_FILE="$APP_DIR/install-flash-geforce-now-controller-bridge.sh"
+BRIDGE_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller-bridge.service"
+BRIDGE_SYSTEM_INSTALL_DIR="/usr/local/lib/flash-geforce-now-kali"
 BIN_DIR="$HOME/.local/bin"
 BIN_FILE="$BIN_DIR/flash-geforce-now-kali"
 APPS_DIR="$DATA_HOME/applications"
@@ -21,6 +23,7 @@ MENU_FILE="$APPS_DIR/flash-geforce-now-kali.desktop"
 DESKTOP_DIR="$HOME/Desktop"
 DESKTOP_FILE="$DESKTOP_DIR/FLASH GeForce NOW.desktop"
 NO_NATIVE=0
+INSTALL_CONTROLLER_BRIDGE=1
 UNINSTALL=0
 REMOVE_NATIVE=0
 TEMP_DIR=""
@@ -42,19 +45,23 @@ Install as your normal desktop user (not with sudo):
 
 Options:
   --no-native       Install FLASH only; skip NVIDIA's native Flatpak.
-  --uninstall       Remove the FLASH app, command and desktop shortcuts.
+  --no-controller-bridge  Skip automatic controller bridge/dependency installation.
+  --uninstall       Remove the FLASH app, controller bridge service, command and shortcuts.
   --remove-native   With --uninstall, also remove NVIDIA's user Flatpak and app data.
   --help            Show help.
 
-The installer makes per-user changes, creates a desktop shortcut, and attempts
-NVIDIA's official user-scope Flatpak. It does not spoof location, rewrite DNS,
-change routes, or install a background service.
+The installer creates a desktop shortcut, installs the controller bridge and
+its dependencies by default, and attempts NVIDIA's official user-scope Flatpak.
+The bridge runs as a narrowly scoped system service and exclusively grabs
+joystick-class controllers while active. Use --no-controller-bridge to skip it.
+The installer does not spoof location, rewrite DNS, or change routes.
 HELP
 }
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --no-native) NO_NATIVE=1 ;;
+        --no-controller-bridge) INSTALL_CONTROLLER_BRIDGE=0 ;;
         --uninstall) UNINSTALL=1 ;;
         --remove-native) REMOVE_NATIVE=1 ;;
         --help|-h) usage; exit 0 ;;
@@ -81,6 +88,14 @@ if [ "$UNINSTALL" -eq 1 ]; then
     [ ! -L "$DESKTOP_FILE" ] || fail "Desktop shortcut is a symbolic link; refusing removal."
     if [ -f "$MENU_FILE" ] && grep -Fq 'X-FLASH-GFN-Managed=true' "$MENU_FILE"; then rm -f -- "$MENU_FILE"; fi
     if [ -f "$DESKTOP_FILE" ] && grep -Fq 'X-FLASH-GFN-Managed=true' "$DESKTOP_FILE"; then rm -f -- "$DESKTOP_FILE"; fi
+    if [ -e "$BRIDGE_SERVICE_FILE" ] || [ -e "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]; then
+        if [ -f "$BRIDGE_INSTALLER_FILE" ] && grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_FILE"; then
+            log "Removing the FLASH controller bridge service."
+            bash "$BRIDGE_INSTALLER_FILE" --uninstall || warn "Could not fully remove the controller bridge service."
+        else
+            warn "Controller bridge service exists but its bundled uninstaller is missing; remove it with the standalone controller bridge uninstaller."
+        fi
+    fi
     if [ -f "$APP_FILE" ] && grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$APP_FILE"; then rm -rf -- "$APP_DIR"; fi
     if [ -f "$BIN_FILE" ] && grep -Fq 'flash-geforcenow-kali.py' "$BIN_FILE"; then rm -f -- "$BIN_FILE"; fi
     if [ "$REMOVE_NATIVE" -eq 1 ] && command -v flatpak >/dev/null 2>&1 && flatpak info "$APP_ID" >/dev/null 2>&1; then
@@ -153,7 +168,20 @@ if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-datab
 log "Created application menu entry: $MENU_FILE"
 log "Created desktop shortcut: $DESKTOP_FILE"
 log "Desktop shortcut launches the dedicated FLASH Chromium app profile, not the system default browser."
-log "Optional controller compatibility bridge is bundled but not enabled; use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
+
+if [ "$INSTALL_CONTROLLER_BRIDGE" -eq 1 ]; then
+    if systemctl is-active --quiet flash-geforce-now-controller-bridge.service 2>/dev/null; then
+        log "Controller compatibility bridge is already installed and active."
+    else
+        log "Optional controller compatibility bridge is bundled but not enabled; use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
+        log "Installing the controller bridge and all required dependencies as part of FLASH setup."
+        bash "$BRIDGE_INSTALLER_FILE" || fail "Controller bridge/dependency installation failed. The FLASH launcher files are installed; fix the reported error and rerun this installer."
+        systemctl is-active --quiet flash-geforce-now-controller-bridge.service || fail "Controller bridge installation returned but its systemd service is not active."
+        log "Controller bridge and dependencies are installed and active."
+    fi
+else
+    log "Skipped automatic controller bridge installation because --no-controller-bridge was selected."
+fi
 
 if [ "$NO_NATIVE" -eq 0 ]; then
     # NVIDIA's app depends on Freedesktop Platform 24.08. Provision the

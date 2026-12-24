@@ -42,6 +42,10 @@ QOS_INSTALLER_MARKER = "FLASH_QOS_SCHEDULER_INSTALLER_V1"
 QOS_UNINSTALLER_MARKER = "FLASH_QOS_SCHEDULER_UNINSTALLER_V1"
 CONTROLLER_BRIDGE_INSTALLER_NAME = "install-flash-geforce-now-controller-bridge.sh"
 CONTROLLER_BRIDGE_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-controller-bridge.sh"
+CONTROLLER_BRIDGE_INFO = (
+    "[FLASH][INFO] Optional controller compatibility bridge is bundled but not enabled; "
+    "use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
+)
 CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
 
 # Current NVIDIA-published Ultimate bandwidth recommendations. These are preflight
@@ -303,6 +307,22 @@ def controller_bridge_install_command(uninstall: bool = False) -> str:
         + " | bash -s --"
         + suffix
     )
+
+
+def controller_bridge_startup_message() -> str:
+    """Report the actual bridge state; retain the requested install hint when inactive."""
+    systemctl = shutil.which("systemctl")
+    if systemctl:
+        try:
+            status = run_command(
+                [systemctl, "is-active", "flash-geforce-now-controller-bridge.service"],
+                timeout=5,
+            )
+            if status.returncode == 0 and status.stdout.strip() == "active":
+                return "[FLASH][INFO] Controller compatibility bridge is installed and active."
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return CONTROLLER_BRIDGE_INFO
 
 
 def run_qos_installer(uninstall: bool = False) -> str:
@@ -789,6 +809,7 @@ class FlashApp:
         self._build_ui()
         self.root.after(120, self._drain_events)
         self._write("FLASH GeForce NOW for Kali Linux loaded.")
+        self._write(controller_bridge_startup_message())
         self._write("Native client: " + ("installed" if flatpak_installed() else "not installed"))
         for line in hardware_summary():
             self._write(line)

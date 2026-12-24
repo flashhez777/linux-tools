@@ -178,8 +178,12 @@ jobs:
       - name: Run FLASH GeForce NOW QoS integration tests
         run: python3 -m unittest discover -s tests -p test_flash_gfn_qos_integration.py -v
 
-      - name: Run FLASH GeForce NOW controller and Ultimate matrix tests
-        run: python3 -m unittest discover -s tests -p test_flash_gfn_controller_bridge.py -v
+      - name: Run FLASH GeForce NOW controller, installer and Ultimate tests
+        run: |
+          python3 -m unittest discover -s tests -p test_flash_gfn_controller_bridge.py -v
+          python3 -m unittest discover -s tests -p test_flash_gfn_controller_bridge_install.py -v
+          python3 -m unittest discover -s tests -p test_flash_geforcenow_kali.py -v
+          python3 -m unittest discover -s tests -p test_flash_geforcenow_kali_install.py -v
 
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
