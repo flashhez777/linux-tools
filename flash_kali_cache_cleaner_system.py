@@ -31,7 +31,7 @@ SYSTEM_BINARIES = {
 }
 MIN_INTERACTIVE_UID = 1000
 NON_INTERACTIVE_SHELLS = frozenset({"false", "nologin"})
-USER_CACHE_TARGETS = ("app-caches", "app-logs", "browser")
+USER_CACHE_TARGETS = ("ai-apps", "app-caches", "app-logs", "browser")
 
 
 def _safe_home_directory(raw_home: str) -> Path | None:

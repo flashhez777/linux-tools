@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import configparser
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -316,13 +318,19 @@ def parse_apt_upgradable_output(output: str) -> list:
     return packages
 
 
-def check_apt_updates(timeout: int = 90) -> dict:
+def check_apt_updates(timeout: int = 90, *, runner=None, which=None) -> dict:
     """Check the local APT index only; do not refresh indexes or install updates."""
-    if not shutil.which("apt"):
+    resolve = which or shutil.which
+    run = runner or subprocess.run
+    try:
+        apt_binary = resolve("apt")
+    except (OSError, TypeError):
+        apt_binary = None
+    if not apt_binary:
         return {"available": False, "packages": [], "message": "APT is not installed."}
     try:
-        result = subprocess.run(
-            ["apt", "list", "--upgradable"],
+        result = run(
+            [str(apt_binary), "list", "--upgradable"],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -525,3 +533,575 @@ def restore_user_startup(name: str, home: Path | None = None) -> dict:
     _atomic_write(entry, original, mode=mode)
     backup.unlink()
     return {"filename": name, "restored": True}
+
+
+
+# Additional Linux-native maintenance capabilities used by the unified tools CLI.
+CLOUD_SYNC_FOLDER_NAMES = (
+    "Google Drive", "GoogleDrive", "OneDrive", "Dropbox", "Nextcloud",
+    "ownCloud", "MEGA", "pCloudDrive", "Syncthing",
+)
+CHROMIUM_BROWSER_ROOTS = (
+    ("Google Chrome", ".config/google-chrome"),
+    ("Chromium", ".config/chromium"),
+    ("Brave", ".config/BraveSoftware/Brave-Browser"),
+    ("Microsoft Edge", ".config/microsoft-edge"),
+    ("Vivaldi", ".config/vivaldi"),
+    ("Opera", ".config/opera"),
+)
+CRITICAL_APT_PACKAGES = frozenset({
+    "apt", "apt-utils", "base-files", "bash", "bsdutils", "coreutils",
+    "dash", "dbus", "dpkg", "e2fsprogs", "findutils", "grub-common",
+    "grub2-common", "init", "init-system-helpers", "kali-linux-default",
+    "libc6", "login", "mount", "network-manager", "openssh-server",
+    "passwd", "procps", "python3", "python3-minimal", "systemd",
+    "systemd-sysv", "sudo", "util-linux",
+})
+
+
+def _run_read_only(command: list[str], *, runner=None, timeout: int = 90):
+    run = runner or subprocess.run
+    try:
+        return run(command, capture_output=True, text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _manager_binary(name: str, which=None) -> str | None:
+    resolve = which or shutil.which
+    try:
+        value = resolve(name)
+    except (OSError, TypeError):
+        return None
+    return str(value) if value else None
+
+
+def check_flatpak_updates(*, runner=None, which=None, timeout: int = 90) -> dict:
+    """List Flatpak updates from configured remotes without installing anything."""
+    binary = _manager_binary("flatpak", which)
+    if not binary:
+        return {"available": False, "updates": [], "message": "Flatpak is not installed."}
+    result = _run_read_only(
+        [binary, "remote-ls", "--updates", "--columns=application,version"],
+        runner=runner, timeout=timeout,
+    )
+    if result is None:
+        return {"available": False, "updates": [], "message": "Flatpak update check could not run."}
+    if result.returncode != 0:
+        return {
+            "available": False, "updates": [],
+            "message": (result.stderr or "Flatpak update check failed.").strip()[-1000:],
+        }
+    updates = []
+    for line in (result.stdout or "").splitlines():
+        fields = [part.strip() for part in line.split("\t") if part.strip()]
+        if not fields or fields[0].casefold() in {"application", "name"}:
+            continue
+        updates.append({
+            "application": fields[0],
+            "version": fields[1] if len(fields) > 1 else "",
+        })
+    return {
+        "available": True, "updates": updates,
+        "message": f"{len(updates)} Flatpak update(s) available from configured remotes.",
+        "read_only": True,
+    }
+
+
+def check_snap_updates(*, runner=None, which=None, timeout: int = 90) -> dict:
+    """List Snap updates; snap refresh --list does not install or refresh snaps."""
+    binary = _manager_binary("snap", which)
+    if not binary:
+        return {"available": False, "updates": [], "message": "Snap is not installed."}
+    result = _run_read_only([binary, "refresh", "--list"], runner=runner, timeout=timeout)
+    if result is None:
+        return {"available": False, "updates": [], "message": "Snap update check could not run."}
+    output = (result.stdout or "").strip()
+    if result.returncode != 0:
+        return {
+            "available": False, "updates": [],
+            "message": (result.stderr or "Snap update check failed.").strip()[-1000:],
+        }
+    updates = []
+    for line in output.splitlines():
+        fields = line.split()
+        if len(fields) < 2 or fields[0].casefold() == "name":
+            continue
+        if fields[0].casefold().startswith(("all snaps", "no updates")):
+            continue
+        updates.append({"name": fields[0], "version": fields[1], "details": line.strip()})
+    return {
+        "available": True, "updates": updates,
+        "message": output or "All installed snaps are up to date.",
+        "read_only": True,
+    }
+
+
+def check_software_updates(*, runner=None, which=None, timeout: int = 90) -> dict:
+    """Inventory APT, Flatpak and Snap updates using read-only native commands."""
+    apt = check_apt_updates(timeout=timeout, runner=runner, which=which)
+    flatpak = check_flatpak_updates(runner=runner, which=which, timeout=timeout)
+    snap = check_snap_updates(runner=runner, which=which, timeout=timeout)
+    managers = {
+        "apt": {
+            "available": apt.get("available", False),
+            "updates": apt.get("packages", []),
+            "message": apt.get("message", ""),
+        },
+        "flatpak": {
+            "available": flatpak.get("available", False),
+            "updates": flatpak.get("updates", []),
+            "message": flatpak.get("message", ""),
+        },
+        "snap": {
+            "available": snap.get("available", False),
+            "updates": snap.get("updates", []),
+            "message": snap.get("message", ""),
+        },
+    }
+    return {
+        "managers": managers,
+        "total_updates": sum(len(item["updates"]) for item in managers.values()),
+        "read_only": True,
+    }
+
+
+def list_installed_applications(*, runner=None, which=None, timeout: int = 90) -> dict:
+    """Inventory installed APT, Flatpak and Snap applications without mutation."""
+    run = runner or subprocess.run
+    resolve = which or shutil.which
+    applications = []
+    errors = []
+
+    dpkg_query = _manager_binary("dpkg-query", resolve)
+    if dpkg_query:
+        result = _run_read_only(
+            [dpkg_query, "-W", "-f=" + "$" + "{binary:Package}" + "\t" + "$" + "{Version}" + "\t" + "$" + "{db:Status-Abbrev}" + "\n"],
+            runner=run, timeout=timeout,
+        )
+        if result is None or result.returncode != 0:
+            errors.append("APT package inventory could not be read.")
+        else:
+            for line in (result.stdout or "").splitlines():
+                fields = line.split("\t")
+                if len(fields) < 3 or not fields[2].startswith("ii"):
+                    continue
+                applications.append({
+                    "manager": "apt", "id": fields[0], "name": fields[0], "version": fields[1],
+                })
+
+    flatpak = _manager_binary("flatpak", resolve)
+    if flatpak:
+        result = _run_read_only(
+            [flatpak, "list", "--app", "--columns=application,name,version"],
+            runner=run, timeout=timeout,
+        )
+        if result is None or result.returncode != 0:
+            errors.append("Flatpak application inventory could not be read.")
+        else:
+            for line in (result.stdout or "").splitlines():
+                fields = [part.strip() for part in line.split("\t")]
+                if not fields or not fields[0] or fields[0].casefold() == "application":
+                    continue
+                applications.append({
+                    "manager": "flatpak", "id": fields[0],
+                    "name": fields[1] if len(fields) > 1 else fields[0],
+                    "version": fields[2] if len(fields) > 2 else "",
+                })
+
+    snap = _manager_binary("snap", resolve)
+    if snap:
+        result = _run_read_only([snap, "list"], runner=run, timeout=timeout)
+        if result is None or result.returncode != 0:
+            errors.append("Snap application inventory could not be read.")
+        else:
+            for line in (result.stdout or "").splitlines():
+                fields = line.split()
+                if len(fields) < 2 or fields[0].casefold() == "name":
+                    continue
+                applications.append({
+                    "manager": "snap", "id": fields[0], "name": fields[0], "version": fields[1],
+                })
+
+    applications.sort(key=lambda item: (item["manager"], item["name"].casefold(), item["id"]))
+    return {"applications": applications, "count": len(applications), "errors": errors, "read_only": True}
+
+
+def _valid_package_identifier(manager: str, identifier: str) -> bool:
+    if not isinstance(identifier, str) or not identifier or identifier.startswith("-"):
+        return False
+    if manager == "apt":
+        return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+:_-]{0,255}", identifier))
+    if manager == "snap":
+        return bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", identifier))
+    if manager == "flatpak":
+        return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,255}", identifier))
+    return False
+
+
+def uninstall_application(
+    manager: str, identifier: str, *, confirmed: bool = False, runner=None, which=None,
+) -> dict:
+    """Preview or explicitly remove one installed app; never purge app data or autoremove."""
+    if manager not in {"apt", "flatpak", "snap"}:
+        raise ValueError("Choose apt, flatpak or snap as the application manager.")
+    if not _valid_package_identifier(manager, identifier):
+        raise ValueError("Application identifier contains unsupported characters.")
+
+    inventory = list_installed_applications(runner=runner, which=which)
+    matches = [
+        item for item in inventory["applications"]
+        if item["manager"] == manager and item["id"] == identifier
+    ]
+    if not matches:
+        raise ValueError(f"{identifier!r} is not present in the {manager} installed-application inventory.")
+
+    if manager == "apt":
+        # dpkg-query may expose architecture-qualified names such as bash:amd64.
+        # The protection policy applies to the base package regardless of architecture.
+        base_identifier = identifier.split(":", 1)[0]
+        if base_identifier in CRITICAL_APT_PACKAGES or base_identifier.startswith((
+            "linux-image", "linux-headers", "grub-", "kali-linux-", "xserver-xorg", "network-manager-",
+        )):
+            raise ValueError(f"Refusing to uninstall critical system package {identifier!r}.")
+        apt_get = _manager_binary("apt-get", which)
+        if not apt_get:
+            raise ValueError("apt-get is unavailable.")
+        command = ["sudo", apt_get, "remove", "--no-install-recommends", "--", identifier]
+    elif manager == "flatpak":
+        flatpak = _manager_binary("flatpak", which)
+        if not flatpak:
+            raise ValueError("flatpak is unavailable.")
+        command = [flatpak, "uninstall", "--noninteractive", identifier]
+    else:
+        snap = _manager_binary("snap", which)
+        if not snap:
+            raise ValueError("snap is unavailable.")
+        command = ["sudo", snap, "remove", identifier]
+
+    if not confirmed:
+        return {
+            "manager": manager, "identifier": identifier, "command": command,
+            "executed": False, "message": "Preview only. Repeat with explicit confirmation to run the package manager.",
+        }
+
+    run = runner or subprocess.run
+    if manager == "apt":
+        command = ["sudo", _manager_binary("apt-get", which), "remove", "--yes", "--no-install-recommends", "--", identifier]
+    elif manager == "flatpak":
+        command = [_manager_binary("flatpak", which), "uninstall", "--noninteractive", "--assumeyes", identifier]
+    try:
+        result = run(command, capture_output=True, text=True, timeout=900, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {
+            "manager": manager, "identifier": identifier, "command": command,
+            "executed": True, "success": False, "message": str(exc),
+        }
+    return {
+        "manager": manager, "identifier": identifier, "command": command,
+        "executed": True, "success": result.returncode == 0,
+        "message": (result.stdout or result.stderr or "").strip()[-2000:],
+        "application_data_preserved": True,
+    }
+
+
+def apply_software_updates(
+    managers=("apt", "flatpak", "snap"), *, confirmed: bool = False, runner=None, which=None,
+) -> dict:
+    """Run selected distro-native update commands only after explicit confirmation."""
+    selected = tuple(dict.fromkeys(str(item) for item in managers))
+    if not selected or any(item not in {"apt", "flatpak", "snap"} for item in selected):
+        raise ValueError("Select one or more of apt, flatpak or snap.")
+    commands = []
+    for manager in selected:
+        binary = _manager_binary("apt-get" if manager == "apt" else manager, which)
+        if not binary:
+            continue
+        if manager == "apt":
+            commands.append((manager, ["sudo", binary, "upgrade", "--yes", "--no-install-recommends"]))
+        elif manager == "flatpak":
+            commands.append((manager, [binary, "update", "--noninteractive", "--assumeyes"]))
+        else:
+            commands.append((manager, ["sudo", binary, "refresh"]))
+    if not confirmed:
+        return {
+            "executed": False,
+            "commands": [{"manager": manager, "command": command} for manager, command in commands],
+            "message": "Preview only. Use --apply --yes after reviewing the package-manager changes.",
+        }
+
+    run = runner or subprocess.run
+    results = []
+    for manager, command in commands:
+        try:
+            result = run(command, capture_output=True, text=True, timeout=1800, check=False)
+            results.append({
+                "manager": manager, "success": result.returncode == 0,
+                "message": (result.stdout or result.stderr or "").strip()[-2000:],
+            })
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            results.append({"manager": manager, "success": False, "message": str(exc)})
+    return {
+        "executed": True, "results": results,
+        "success": all(item["success"] for item in results) if results else False,
+    }
+
+
+
+def _read_json_metadata(path: Path, *, max_bytes: int = 8 * 1024 * 1024):
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > max_bytes:
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return None
+
+
+def _safe_profile_directories(root: Path) -> list[Path]:
+    try:
+        info = root.lstat()
+        if not stat.S_ISDIR(info.st_mode):
+            return []
+        entries = list(root.iterdir())
+    except OSError:
+        return []
+    return sorted(
+        (
+            item for item in entries
+            if not item.is_symlink() and item.is_dir()
+            and (item.name == "Default" or item.name.startswith("Profile "))
+        ),
+        key=lambda item: item.name.casefold(),
+    )
+
+
+def list_browser_extensions(home: Path | None = None) -> list[dict]:
+    """Inventory Chromium and Firefox extension metadata; never enable or remove add-ons."""
+    home_path = Path(home or Path.home()).expanduser()
+    try:
+        _reject_symlink_components(home_path)
+        home_path = home_path.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        return []
+
+    found = []
+    for browser, relative_root in CHROMIUM_BROWSER_ROOTS:
+        root = home_path / relative_root
+        try:
+            _reject_symlink_components(root)
+        except ValueError:
+            continue
+        for profile in _safe_profile_directories(root):
+            data = _read_json_metadata(profile / "Preferences")
+            if not isinstance(data, dict):
+                continue
+            settings = data.get("extensions", {}).get("settings", {})
+            if not isinstance(settings, dict):
+                continue
+            for extension_id, value in settings.items():
+                if not isinstance(value, dict):
+                    continue
+                manifest = value.get("manifest", {})
+                if not isinstance(manifest, dict):
+                    continue
+                name = str(manifest.get("name") or "").strip()
+                if not name or name.startswith("__MSG_"):
+                    continue
+                found.append({
+                    "browser": browser, "profile": profile.name, "id": str(extension_id),
+                    "name": name, "version": str(manifest.get("version") or ""),
+                    "enabled": value.get("state", 1) == 1, "read_only": True,
+                })
+
+    firefox_root = home_path / ".mozilla" / "firefox"
+    profiles_ini = firefox_root / "profiles.ini"
+    try:
+        _reject_symlink_components(firefox_root)
+        _reject_symlink_components(profiles_ini)
+    except ValueError:
+        firefox_root = Path("/")
+        profiles_ini = firefox_root / "nonexistent-profiles.ini"
+    try:
+        parser = configparser.RawConfigParser(interpolation=None)
+        parser.read(profiles_ini, encoding="utf-8")
+    except (OSError, configparser.Error):
+        parser = configparser.RawConfigParser(interpolation=None)
+    for section in parser.sections():
+        if not section.startswith("Profile"):
+            continue
+        raw_path = parser.get(section, "Path", fallback="")
+        if not raw_path:
+            continue
+        relative = parser.getboolean(section, "IsRelative", fallback=True)
+        candidate = firefox_root / raw_path if relative else Path(raw_path)
+        try:
+            _reject_symlink_components(candidate)
+            resolved = candidate.resolve(strict=True)
+            firefox_base = firefox_root.resolve(strict=True)
+            if os.path.commonpath((str(firefox_base), str(resolved))) != str(firefox_base):
+                continue
+        except (OSError, RuntimeError, ValueError):
+            continue
+        data = _read_json_metadata(resolved / "extensions.json")
+        if not isinstance(data, dict):
+            continue
+        for addon in data.get("addons", []):
+            if not isinstance(addon, dict) or addon.get("type") != "extension":
+                continue
+            locale = addon.get("defaultLocale") or {}
+            name = str(locale.get("name") or addon.get("id") or "").strip()
+            if not name:
+                continue
+            found.append({
+                "browser": "Firefox", "profile": resolved.name, "id": str(addon.get("id") or ""),
+                "name": name, "version": str(addon.get("version") or ""),
+                "enabled": bool(addon.get("active")) and not bool(addon.get("userDisabled")),
+                "read_only": True,
+            })
+    found.sort(key=lambda item: (item["browser"].casefold(), item["profile"].casefold(), item["name"].casefold()))
+    return found
+
+
+def scan_cloud_sync_folders(
+    home: Path | None = None, *, max_files: int = DEFAULT_MAX_FILES,
+    min_large_bytes: int = 100 * 1024 * 1024,
+) -> dict:
+    """Inspect common local sync folders using filesystem metadata only; never hash or download content."""
+    home_path, _ = _scan_root(home or Path.home())
+    folders = []
+    for name in CLOUD_SYNC_FOLDER_NAMES:
+        candidate = home_path / name
+        try:
+            info = candidate.lstat()
+        except (FileNotFoundError, OSError):
+            continue
+        if not stat.S_ISDIR(info.st_mode):
+            continue
+        files, scan_limited = _collect_files(candidate, max_files)
+        total_bytes = sum(item.st_size for _path, item in files)
+        by_signature = {}
+        large_files = []
+        for path, file_info in files:
+            signature = (path.name.casefold(), file_info.st_size)
+            by_signature.setdefault(signature, []).append(str(path))
+            if file_info.st_size >= min_large_bytes:
+                large_files.append({
+                    "name": path.name, "path": str(path), "size_bytes": file_info.st_size,
+                    "modified": file_info.st_mtime,
+                })
+        duplicate_candidates = [
+            {"name": signature[0], "size_bytes": signature[1], "paths": paths}
+            for signature, paths in by_signature.items() if len(paths) > 1
+        ]
+        folders.append({
+            "name": name, "path": str(candidate), "file_count": len(files),
+            "total_bytes": total_bytes,
+            "large_files": sorted(large_files, key=lambda item: (-item["size_bytes"], item["path"]))[:50],
+            "duplicate_candidates": duplicate_candidates[:100],
+            "scan_limited": scan_limited, "metadata_only": True,
+        })
+    return {
+        "folders": folders, "total_bytes": sum(item["total_bytes"] for item in folders),
+        "read_only": True, "metadata_only": True,
+    }
+
+
+def trash_duplicate_files(
+    scan: dict, *, root: Path, keep: str = "newest", confirmed: bool = False,
+    runner=None, which=None,
+) -> dict:
+    """Move revalidated duplicate files to desktop Trash; never unlink them permanently."""
+    if keep not in {"newest", "oldest"}:
+        raise ValueError("Duplicate keeper policy must be newest or oldest.")
+    root_path, _ = _scan_root(root)
+    trash_binary = _manager_binary("gio", which) or _manager_binary("trash-put", which)
+    if not trash_binary:
+        raise ValueError("Install gio or trash-cli to move duplicates into desktop Trash.")
+    command_name = Path(trash_binary).name
+    planned = []
+    kept = []
+    for group in scan.get("groups", []):
+        candidates = []
+        expected_hash = str(group.get("sha256") or "")
+        for raw_path in group.get("files", []):
+            path = Path(str(raw_path))
+            try:
+                _reject_symlink_components(path)
+                info = path.lstat()
+                resolved_path = path.resolve(strict=True)
+                if not stat.S_ISREG(info.st_mode) or os.path.commonpath((str(root_path), str(resolved_path))) != str(root_path):
+                    continue
+                if _sha256_file(path) != expected_hash:
+                    continue
+            except (OSError, RuntimeError, ValueError):
+                continue
+            candidates.append((path, info))
+        if len(candidates) < 2:
+            continue
+        keeper = (max if keep == "newest" else min)(
+            candidates, key=lambda item: (item[1].st_mtime_ns, str(item[0])),
+        )
+        kept.append(str(keeper[0]))
+        planned.extend(str(path) for path, _info in candidates if path != keeper[0])
+
+    if not confirmed:
+        return {
+            "executed": False, "kept": kept, "planned_for_trash": planned, "trashed": [], "failed": [],
+            "message": "Preview only. Re-run with explicit confirmation to move duplicates to Trash.",
+        }
+
+    run = runner or subprocess.run
+    trashed = []
+    failed = []
+    for path in planned:
+        command = [trash_binary, "trash", "--", path] if command_name == "gio" else [trash_binary, path]
+        try:
+            result = run(command, capture_output=True, text=True, timeout=60, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            failed.append({"path": path, "error": str(exc)})
+            continue
+        if result.returncode == 0:
+            trashed.append(path)
+        else:
+            failed.append({
+                "path": path,
+                "error": (result.stderr or result.stdout or "Trash operation failed.").strip()[-1000:],
+            })
+    return {
+        "executed": True, "kept": kept, "planned_for_trash": planned,
+        "trashed": trashed, "failed": failed,
+        "message": f"Moved {len(trashed)} duplicate file(s) to Trash; kept originals remain recoverable.",
+    }
+
+
+def performance_report(home: Path | None = None, *, runner=None, which=None) -> dict:
+    """Summarize startup entries and top resource consumers without changing processes."""
+    ps = _manager_binary("ps", which)
+    processes = []
+    message = "Process inventory is unavailable."
+    if ps:
+        result = _run_read_only(
+            [ps, "-eo", "pid,comm,pcpu,pmem,rss", "--sort=-%mem"],
+            runner=runner, timeout=20,
+        )
+        if result is not None and result.returncode == 0:
+            for line in (result.stdout or "").splitlines()[1:21]:
+                fields = line.split(None, 4)
+                if len(fields) != 5:
+                    continue
+                try:
+                    processes.append({
+                        "pid": int(fields[0]), "name": fields[1],
+                        "cpu_percent": float(fields[2]), "memory_percent": float(fields[3]),
+                        "rss_kib": int(fields[4]),
+                    })
+                except ValueError:
+                    continue
+            message = f"Read-only process inventory contains {len(processes)} top process(es)."
+    startup = list_user_startup_entries(home)
+    return {
+        "processes": processes, "startup_entries": startup, "message": message,
+        "read_only": True,
+        "note": "Processes are reported only. FLASH does not suspend, kill, or reprioritize applications automatically.",
+    }

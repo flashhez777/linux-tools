@@ -229,7 +229,7 @@ class SystemInspectionTests(unittest.TestCase):
         result = maintenance.check_apt_updates()
         self.assertTrue(result["available"])
         run.assert_called_once()
-        self.assertEqual(run.call_args.args[0], ["apt", "list", "--upgradable"])
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/apt", "list", "--upgradable"])
 
     def test_apt_update_check_is_simulation_only(self):
         result = maintenance.parse_apt_upgradable_output(
@@ -239,6 +239,235 @@ class SystemInspectionTests(unittest.TestCase):
         self.assertEqual(result[0]["package"], "bash")
         self.assertEqual(result[0]["candidate"], "5.2")
         self.assertEqual(result[0]["installed"], "5.1")
+
+
+    def test_browser_extension_inventory_reads_chromium_and_firefox_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            chrome_profile = home / ".config/google-chrome/Default"
+            chrome_profile.mkdir(parents=True)
+            (chrome_profile / "Preferences").write_text(
+                '{"extensions":{"settings":{"abcdefghijklmnop":{"manifest":{"name":"Sample Chrome Add-on","version":"1.2"},"state":1}}}}',
+                encoding="utf-8",
+            )
+
+            firefox_root = home / ".mozilla/firefox"
+            firefox_profile = firefox_root / "profile.default"
+            firefox_profile.mkdir(parents=True)
+            (firefox_root / "profiles.ini").write_text(
+                "[Profile0]\nName=default-release\nIsRelative=1\nPath=profile.default\n",
+                encoding="utf-8",
+            )
+            (firefox_profile / "extensions.json").write_text(
+                '{"addons":[{"id":"sample@example.test","type":"extension","active":true,"defaultLocale":{"name":"Sample Firefox Add-on"},"version":"2.0"}]}',
+                encoding="utf-8",
+            )
+
+            found = maintenance.list_browser_extensions(home=home)
+
+        self.assertEqual({item["name"] for item in found}, {
+            "Sample Chrome Add-on",
+            "Sample Firefox Add-on",
+        })
+        self.assertEqual({item["browser"] for item in found}, {"Google Chrome", "Firefox"})
+        self.assertTrue(all(item["read_only"] for item in found))
+
+    def test_browser_extension_inventory_ignores_symlinked_profiles_and_oversized_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            config = home / ".config/google-chrome"
+            config.mkdir(parents=True)
+            outside = Path(temp) / "outside"
+            outside.mkdir()
+            (outside / "Preferences").write_text(
+                '{"extensions":{"settings":{"evil":{"manifest":{"name":"Outside","version":"1"},"state":1}}}}',
+                encoding="utf-8",
+            )
+            (config / "Default").symlink_to(outside, target_is_directory=True)
+
+            found = maintenance.list_browser_extensions(home=home)
+
+        self.assertEqual(found, [])
+
+    def test_software_update_inventory_is_read_only_across_available_managers(self):
+        calls = []
+        output = {
+            "apt": "Listing... Done\neditor/kali-rolling 2.0 amd64 [upgradable from: 1.0]\n",
+            "flatpak": "org.example.Editor\t2.0\n",
+            "snap": "Name Version Rev Tracking Publisher Notes\neditor 2.0 12 latest/stable store -\n",
+        }
+
+        def which(name):
+            return f"/usr/bin/{name}" if name in output else None
+
+        def run(command, **_kwargs):
+            calls.append(command)
+            class Result:
+                returncode = 0
+                stderr = ""
+            result = Result()
+            result.stdout = output[command[0].rsplit("/", 1)[-1]]
+            return result
+
+        result = maintenance.check_software_updates(runner=run, which=which)
+
+        self.assertEqual(set(result["managers"]), {"apt", "flatpak", "snap"})
+        self.assertTrue(result["read_only"])
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(
+            {tuple(command) for command in calls},
+            {
+                ("/usr/bin/apt", "list", "--upgradable"),
+                ("/usr/bin/flatpak", "remote-ls", "--updates", "--columns=application,version"),
+                ("/usr/bin/snap", "refresh", "--list"),
+            },
+        )
+
+    def test_installed_application_inventory_uses_native_package_managers(self):
+        calls = []
+        output = {
+            "dpkg-query": "editor\t1.0\tii \n",
+            "flatpak": "org.example.Editor\tEditor\t2.0\n",
+            "snap": "Name Version Rev Tracking Publisher Notes\neditor 2.0 12 latest/stable store -\n",
+        }
+
+        def which(name):
+            return f"/usr/bin/{name}" if name in output else None
+
+        def run(command, **_kwargs):
+            calls.append(command)
+            class Result:
+                returncode = 0
+                stderr = ""
+            result = Result()
+            result.stdout = output[command[0].rsplit("/", 1)[-1]]
+            return result
+
+        result = maintenance.list_installed_applications(runner=run, which=which)
+
+        self.assertEqual({item["manager"] for item in result["applications"]}, {"apt", "flatpak", "snap"})
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(result["read_only"])
+
+    def test_application_uninstall_requires_explicit_confirmation_and_installed_identity(self):
+        calls = []
+        class Result:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        def which(name):
+            return f"/usr/bin/{name}" if name in {"apt-get", "dpkg-query"} else None
+
+        def run(command, **_kwargs):
+            calls.append(command)
+            if command[0].endswith("dpkg-query"):
+                result = Result()
+                result.stdout = "editor\t1.0\tii \n"
+                return result
+            return Result()
+
+        preview = maintenance.uninstall_application(
+            "apt", "editor", confirmed=False, runner=run, which=which
+        )
+        self.assertFalse(preview["executed"])
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0][0].endswith("dpkg-query"))
+        self.assertFalse(any("remove" in command for command in calls))
+
+        removed = maintenance.uninstall_application(
+            "apt", "editor", confirmed=True, runner=run, which=which
+        )
+        self.assertTrue(removed["executed"])
+        self.assertTrue(any("remove" in command for command in calls))
+        self.assertFalse(any("purge" in command or "autoremove" in command for command in calls))
+
+    def test_application_uninstaller_refuses_critical_or_uninstalled_packages(self):
+        with tempfile.TemporaryDirectory() as temp:
+            class Result:
+                returncode = 0
+                stdout = "bash\t5.0\tii \n"
+                stderr = ""
+            def run(command, **_kwargs):
+                return Result()
+            def which(name):
+                return f"/usr/bin/{name}" if name in {"apt-get", "dpkg-query"} else None
+
+            with self.assertRaises(ValueError):
+                maintenance.uninstall_application("apt", "bash", confirmed=True, runner=run, which=which)
+            with self.assertRaises(ValueError):
+                maintenance.uninstall_application("apt", "missing-editor", confirmed=True, runner=run, which=which)
+
+            class ArchitectureQualifiedResult:
+                returncode = 0
+                stdout = "bash:amd64\t5.0\tii \n"
+                stderr = ""
+            with self.assertRaises(ValueError):
+                maintenance.uninstall_application(
+                    "apt",
+                    "bash:amd64",
+                    confirmed=True,
+                    runner=lambda *_args, **_kwargs: ArchitectureQualifiedResult(),
+                    which=which,
+                )
+
+    def test_cloud_sync_scan_is_metadata_only_and_rejects_symlinked_roots(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            drive = home / "Google Drive"
+            drive.mkdir()
+            (drive / "large.bin").write_bytes(b"x" * 64)
+            outside = Path(temp) / "outside"
+            outside.mkdir()
+            (outside / "secret.txt").write_text("outside", encoding="utf-8")
+            (home / "Dropbox").symlink_to(outside, target_is_directory=True)
+
+            result = maintenance.scan_cloud_sync_folders(
+                home=home,
+                min_large_bytes=32,
+                max_files=100,
+            )
+
+        self.assertEqual([item["name"] for item in result["folders"]], ["Google Drive"])
+        self.assertEqual(result["folders"][0]["total_bytes"], 64)
+        self.assertEqual(result["folders"][0]["large_files"][0]["name"], "large.bin")
+        self.assertTrue(result["read_only"])
+        self.assertTrue(result["metadata_only"])
+
+    def test_duplicate_trash_requires_confirmation_and_preserves_selected_keeper(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "older.bin").write_bytes(b"same data")
+            (root / "newer.bin").write_bytes(b"same data")
+            now = 1_700_000_000
+            import os
+            os.utime(root / "older.bin", (now - 100, now - 100))
+            os.utime(root / "newer.bin", (now, now))
+            scan = maintenance.find_duplicate_files(root, min_size=1)
+            calls = []
+            def run(command, **_kwargs):
+                calls.append(command)
+                class Result:
+                    returncode = 0
+                    stderr = ""
+                return Result()
+            def which(name):
+                return "/usr/bin/gio" if name == "gio" else None
+
+            preview = maintenance.trash_duplicate_files(
+                scan, root=root, keep="newest", confirmed=False, runner=run, which=which
+            )
+            self.assertFalse(preview["executed"])
+            self.assertEqual(calls, [])
+
+            result = maintenance.trash_duplicate_files(
+                scan, root=root, keep="newest", confirmed=True, runner=run, which=which
+            )
+
+        self.assertTrue(result["executed"])
+        self.assertEqual(result["kept"], [str(root / "newer.bin")])
+        self.assertEqual(result["trashed"], [str(root / "older.bin")])
+        self.assertEqual(calls, [["/usr/bin/gio", "trash", "--", str(root / "older.bin")]])
 
 
 if __name__ == "__main__":
