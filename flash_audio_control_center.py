@@ -610,6 +610,7 @@ def build_pipewire_tuning_config(
         values = {"quantum": 1024, "minimum": 512, "maximum": 2048}
     return (
         PIPEWIRE_TUNING_MARKER + "\n"
+        "# FLASH latency-profile: " + profile + "\n"
         "# FLASH latency / stability tuning. Values are audio frames.\n"
         "# The sample rate remains under PipeWire and device control.\n"
         "context.properties = {\n"
@@ -629,6 +630,9 @@ def detect_latency_profile(config_home: Optional[Path] = None) -> str:
         return "balanced"
     if PIPEWIRE_TUNING_MARKER not in text:
         return "balanced"
+    profile_match = re.search(r"(?m)^# FLASH latency-profile: (balanced|low-latency|powersave)\\s*$", text)
+    if profile_match:
+        return profile_match.group(1)
     match = re.search(r"(?m)^\s*default\.clock\.quantum\s*=\s*(\d+)\s*$", text)
     if not match:
         return "balanced"
@@ -700,7 +704,6 @@ def build_recovery_service(stack: str) -> str:
         RECOVERY_SERVICE_MARKER + "\n"
         "[Unit]\n"
         "Description=FLASH automatic user-session audio recovery\n"
-        "After=default.target\n"
         "StartLimitIntervalSec=0\n\n"
         "[Service]\n"
         "Type=simple\n"
@@ -912,8 +915,8 @@ class AudioCenter:
         self.ttk = ttk
         self.root = root
         self.root.title("FLASH Audio Control Center")
-        self.root.geometry("760x690")
-        self.root.minsize(650, 580)
+        self.root.geometry("820x880")
+        self.root.minsize(680, 720)
         self.root.configure(bg="#11151d")
         self.sink_labels: Dict[str, str] = {}
         self.sink_by_label: Dict[str, str] = {}
