@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# FLASH_PERFORMANCE_TUNER_ENGINE_V1
 """FLASH maximum-performance CPU and adaptive system tuner for Kali Linux / Debian.
 
 Requests the strongest exposed CPU governor/EPP policy without selecting

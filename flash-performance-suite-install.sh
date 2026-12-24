@@ -75,7 +75,7 @@ fetch_file "$RAW/thinkpad-battery-manager.sh" "$TMP/thinkpad-battery-manager.sh"
 [[ -s "$TMP/thinkpad-battery-manager.sh" ]] || fail "ThinkPad power manager download is empty."
 
 grep -Fq 'FLASH Adaptive CPU and Memory Performance Tuner' "$TMP/flash-performance-tuner.service" || fail "systemd unit identity validation failed."
-grep -Fq 'FLASH Adaptive Performance Tuner' "$TMP/flash-performance-tuner.py" || grep -Fq 'FLASH adaptive performance tuner' "$TMP/flash-performance-tuner.py" || fail "Adaptive engine identity validation failed."
+grep -Fq '# FLASH_PERFORMANCE_TUNER_ENGINE_V1' "$TMP/flash-performance-tuner.py" || fail "Adaptive engine identity validation failed."
 grep -Fq 'FLASH Intel Color Tuner' "$TMP/flash-intel-color.sh" || fail "Intel control-center installer identity validation failed."
 grep -Fq 'FLASH_THINKPAD_BATTERY_MANAGER_V1' "$TMP/thinkpad-battery-manager.sh" || fail "ThinkPad power-manager identity validation failed."
 
