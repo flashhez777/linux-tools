@@ -434,7 +434,7 @@ install_kernel_restore_service() {
 [Unit]
 Description=FLASH hardware profile restore for desktop account %i
 Documentation=https://github.com/flashhez777/linux-tools
-After=systemd-modules-load.service systemd-udev-settle.service
+After=systemd-modules-load.service systemd-udev-settle.service display-manager.service
 Wants=systemd-udev-settle.service
 ConditionPathExists=/usr/libexec/flash-intel-kernel-control
 
@@ -455,7 +455,7 @@ StandardOutput=journal
 StandardError=journal
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=graphical.target
 EOF
   if ! systemd-analyze verify "$tmp" >/dev/null 2>&1; then
     rm -rf -- "$tmpdir"
