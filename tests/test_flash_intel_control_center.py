@@ -357,6 +357,31 @@ class IntelControlCenterTests(unittest.TestCase):
                       "fancontrol", "pwmconfig", "RPM", "firmware"):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
 
+    def test_hdr_page_scans_all_connected_drm_outputs_and_reports_actual_edid_support(self):
+        for token in ("HDR", "HDR10+", "build_display_hdr",
+                      "collect_connector_inventory", "hdr_capabilities",
+                      "static_metadata_block", "hdr10_plus_advertised",
+                      "all connected DRM outputs", "HDR_OUTPUT_METADATA",
+                      "compositor-managed"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_mpv_hdr_hint_modes_are_wayland_and_capability_scoped_not_claimed_as_hdr10_plus_passthrough(self):
+        for token in ("video_hdr_mode_var", "target-colorspace-hint=yes",
+                      "target-colorspace-hint-mode=source",
+                      "target-colorspace-hint-mode=source-dynamic",
+                      "not full HDR10+ metadata passthrough",
+                      "is_wayland_session"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_saved_display_profiles_are_restored_after_x11_session_startup_with_bounded_retry(self):
+        wrapper = self.launcher.split('cat > "$AUTOSTART_WRAPPER" <<EOF', 1)[1].split("\nEOF", 1)[0]
+        self.assertIn("xrandr --query", wrapper)
+        self.assertIn("apply --backend auto --quiet", wrapper)
+        self.assertIn("attempt", wrapper)
+        self.assertIn("XDG_SESSION_TYPE", wrapper)
+        self.assertIn("apply_saved_display", self.launcher)
+        self.assertIn("display-modes", self.launcher)
+
 
 if __name__ == "__main__":
     unittest.main()
