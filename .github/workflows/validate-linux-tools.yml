@@ -43,7 +43,7 @@ jobs:
           python3 -m py_compile flash-windows-gaming-kali.py flash-windows-gaming-kali-ui.py
           python3 -m py_compile flash_audio_control_center.py
           python3 -m py_compile flash-geforcenow-kali.py
-          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
+          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash_vain_hardware_access.py flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
           bash -n flash-oled-dark-mode-kali.sh
           bash -n flash-elliot-desktop-widgets.sh
@@ -123,6 +123,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_profiles.py -v
       - name: Run FLASH VAIN Viewer advanced hardware regression tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_advanced.py -v
+      - name: Run FLASH VAIN kernel driver safety contract tests
+        run: python3 -m unittest discover -s tests -p test_flash_vain_kernel_driver.py -v
       - name: Run FLASH QoS scheduler regression tests
         run: python3 -m unittest discover -s tests -p test_flash_qos_scheduler.py -v
       - name: Run GRUB performance tuner regression tests
@@ -139,3 +141,20 @@ jobs:
           python3 -m unittest discover -s tests -p test_flash_memory_guardian_install.py -v
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
+
+  validate-flash-vain-ro-kernel-module:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Install kernel build headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential linux-headers-generic
+      - name: Compile the read-only x86 kernel module
+        run: |
+          KERNEL_HEADERS="$(find /usr/src -maxdepth 1 -type d -name 'linux-headers-*-generic' | sort -V | tail -n 1)"
+          test -n "$KERNEL_HEADERS"
+          make -C "$KERNEL_HEADERS" M="$GITHUB_WORKSPACE/drivers/flash-vain-ro" modules
+          modinfo "$GITHUB_WORKSPACE/drivers/flash-vain-ro/flash_vain_ro.ko"
+          ! nm "$GITHUB_WORKSPACE/drivers/flash-vain-ro/flash_vain_ro.ko" | grep -Eq ' (inb|inw|inl|outb|outw|outl|ioremap|wrmsr)$'
