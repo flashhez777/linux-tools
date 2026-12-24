@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 INSTALL_ID = "FLASH_PERFORMANCE_TUNER_V1"
 BASE = Path("/var/lib/flash-performance-tuner")
 STATE_FILE = BASE / "original-state.json"
@@ -37,6 +37,7 @@ SYSCTL_SWAPPINESS = Path("/proc/sys/vm/swappiness")
 HARDWARE_SCHEDULER_BIN = Path("/usr/local/bin/flash-hardware-scheduler")
 LINUX_RUNTIME_BIN = Path("/usr/local/bin/flash-linux-runtime.py")
 STARTUP_MANAGER_BIN = Path("/usr/local/bin/flash-startup-manager")
+CACHYOS_SCHEDULER_BIN = Path("/usr/local/bin/flash-cachyos-scheduler")
 PROC_ROOT = Path("/proc")
 PROC_IRQ_ROOT = Path("/proc/irq")
 INTERRUPTS_FILE = Path("/proc/interrupts")
@@ -2929,6 +2930,12 @@ def run_startup_manager(arguments: list[str]) -> int:
     )
 
 
+def run_cachyos_scheduler(arguments: list[str]) -> int:
+    return run_integrated_tool(
+        CACHYOS_SCHEDULER_BIN, arguments, "FLASH CachyOS Scheduler Manager"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="FLASH adaptive CPU, memory, turbo and hybrid Thread Director for Kali Linux."
@@ -2942,6 +2949,8 @@ def main() -> int:
     runtime_parser.add_argument("runtime_args", nargs=argparse.REMAINDER)
     startup_parser = subparsers.add_parser("startup", help="Review and reversibly tune startup applications and optional services")
     startup_parser.add_argument("startup_args", nargs=argparse.REMAINDER)
+    cachyos_parser = subparsers.add_parser("cachyos", help="Manage CachyOS BORE and sched-ext scheduler backends")
+    cachyos_parser.add_argument("cachyos_args", nargs=argparse.REMAINDER)
     subparsers.add_parser("apply", help="Apply supported performance policy")
     subparsers.add_parser("restore", help="Restore FLASH-owned runtime changes")
     subparsers.add_parser("takeover", help="Stop and mask competing CPU power managers; saves reversible prior states")
@@ -2976,6 +2985,8 @@ def main() -> int:
         return run_linux_runtime(args.runtime_args)
     if command == "startup":
         return run_startup_manager(args.startup_args)
+    if command == "cachyos":
+        return run_cachyos_scheduler(args.cachyos_args)
     if command == "restore":
         if os.geteuid() != 0:
             print("Run restore with sudo.", file=sys.stderr)
