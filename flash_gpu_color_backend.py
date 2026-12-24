@@ -208,9 +208,7 @@ def _row(
     return {
         "vendor": vendor,
         "feature": feature,
-        "status": "supported" if supported and not partial else (
-            "partial" if supported or partial else "unavailable"
-        ),
+        "status": "partial" if supported and partial else ("supported" if supported else "unavailable"),
         "backend": backend if supported or partial else "not exposed",
         "reason": reason,
     }
