@@ -68,6 +68,12 @@ def drm_connector_inventory(drm_root: Path = Path("/sys/class/drm")) -> list[dic
         if vendor != "0x10de":
             continue
         try:
+            driver = (pci_device / "driver").resolve(strict=True).name
+        except OSError:
+            continue
+        if driver != "nvidia_rs":
+            continue
+        try:
             state = status.read_text(encoding="ascii").strip().lower()
         except (OSError, UnicodeError):
             state = "unknown"
