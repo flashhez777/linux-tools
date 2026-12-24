@@ -265,6 +265,7 @@ class UnifiedCleanerCLITests(unittest.TestCase):
         self.assertTrue(args.watch)
         self.assertEqual(args.watch_interval, 1.0)
         self.assertEqual(args.watch_cooldown, 300.0)
+        self.assertEqual(args.scheduled_cleanup_interval, 86400.0)
 
     def test_watch_mode_does_not_scan_or_clean_when_storage_is_healthy(self):
         healthy = SimpleNamespace(
@@ -330,6 +331,51 @@ class UnifiedCleanerCLITests(unittest.TestCase):
         self.assertEqual(disk_usage.call_count, 3)
         one_shot.assert_called_once()
         self.assertEqual(stop.waits, [1.0, 1.0, 1.0])
+
+    def test_watch_mode_runs_daily_recommended_cleanup_when_storage_is_healthy(self):
+        healthy = SimpleNamespace(
+            total=100 * 1024**3, free=25 * 1024**3, used=75 * 1024**3
+        )
+
+        class StopAfterOneTick:
+            def __init__(self):
+                self.stopped = False
+
+            def is_set(self):
+                return self.stopped
+
+            def wait(self, _seconds):
+                self.stopped = True
+                return True
+
+        observed_modes = []
+        stop = StopAfterOneTick()
+
+        def run_one_shot(args, **_kwargs):
+            observed_modes.append((args.storage_sense, args.disk_cleanup_on_critical))
+            return 0
+
+        with patch.object(cli.time, "monotonic", side_effect=(0.0, 86_400.0, 86_400.0)):
+            with patch.object(cli.shutil, "disk_usage", return_value=healthy):
+                with patch.object(cli, "_run", side_effect=run_one_shot):
+                    result = cli.main(
+                        ["--watch", "--storage-sense", "--disk-cleanup-on-critical", "--user-only", "--yes"],
+                        stdout=StringIO(),
+                        stderr=StringIO(),
+                        stop_event=stop,
+                    )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(observed_modes, [(False, False)])
+
+    def test_watch_mode_rejects_scheduled_cleanup_intervals_below_one_hour(self):
+        result = cli.main(
+            ["--watch", "--storage-sense", "--user-only", "--yes", "--scheduled-cleanup-interval", "3599"],
+            stdout=StringIO(),
+            stderr=StringIO(),
+            stop_event=object(),
+        )
+        self.assertEqual(result, 2)
 
     def test_watch_mode_requires_approved_user_only_storage_sense(self):
         invalid_modes = (
