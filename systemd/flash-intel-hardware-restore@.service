@@ -8,7 +8,7 @@ ConditionPathExists=/usr/libexec/flash-intel-kernel-control
 
 [Service]
 Type=oneshot
-ExecStart=/usr/libexec/flash-intel-kernel-control restore-user-profiles --user %i
+ExecStart=/usr/bin/python3 /usr/libexec/flash-intel-kernel-control restore-user-profiles --user %i
 TimeoutStartSec=90
 UMask=0077
 NoNewPrivileges=yes
