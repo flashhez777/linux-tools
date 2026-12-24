@@ -152,7 +152,6 @@ uninstall_service() {
     systemctl --user daemon-reload
     systemctl --user reset-failed "$SERVICE_NAME" "$STARTUP_SERVICE_NAME" "$TIMER_NAME" >/dev/null 2>&1 || true
     log "Removed the FLASH continuous service, legacy timer, CLI launcher, and installed Python engine."
-    log "Systemd user lingering is left unchanged because other user services may rely on it."
     if command -v sudo >/dev/null 2>&1; then
         sudo systemctl disable --now "$SYSTEM_SERVICE_NAME" >/dev/null 2>&1 || true
         sudo rm -f -- "$SYSTEM_UNIT_DIR/$SYSTEM_SERVICE_NAME" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE"
