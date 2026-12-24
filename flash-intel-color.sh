@@ -140,7 +140,7 @@ install_dependencies() {
   # dpkg-query avoids unnecessary updates when every dependency is already present.
   local -a required_packages=(
     build-essential pkg-config libx11-dev libxrandr-dev libdrm-dev
-    python3 python3-tk x11-xserver-utils
+    python3 python3-tk x11-xserver-utils x11-utils xcvt
     xdg-utils xdg-user-dirs curl ca-certificates polkitd pkexec
     xfconf xfce4-settings libglib2.0-bin
     firmware-intel-graphics
@@ -174,6 +174,8 @@ install_dependencies() {
      command -v mangohud >/dev/null 2>&1 &&
      command -v pkexec >/dev/null 2>&1 &&
      command -v xdg-user-dir >/dev/null 2>&1 &&
+     command -v cvt >/dev/null 2>&1 &&
+     command -v xdpyinfo >/dev/null 2>&1 &&
      command -v dmidecode >/dev/null 2>&1 &&
      command -v lsusb >/dev/null 2>&1 &&
      command -v lsblk >/dev/null 2>&1 &&
@@ -197,7 +199,7 @@ install_dependencies() {
   info "Refreshing APT indexes before installing missing FLASH dependencies..."
   "${apt_cmd[@]}" update
   wait_for_package_manager
-  info "Installing compiler, X11/DRM headers, DDC/CI, ICC, MPV, Intel diagnostics, VA-API, Vulkan, MangoHud and hardware inventory tools..."
+  info "Installing compiler, X11/DRM headers, CVT modelines, desktop display diagnostics, DDC/CI, ICC, MPV, Intel diagnostics, VA-API, Vulkan, MangoHud and hardware inventory tools..."
   "${apt_cmd[@]}" install -y --no-install-recommends "${required_packages[@]}"
 
   pkg-config --exists xrandr x11 libdrm || die "Development packages were installed, but pkg-config cannot locate xrandr/x11/libdrm."
@@ -213,6 +215,8 @@ install_dependencies() {
   command -v mangohud >/dev/null 2>&1 || die "MangoHud is still unavailable after installing mangohud."
   command -v pkexec >/dev/null 2>&1 || die "pkexec is still unavailable after installing the pkexec package."
   command -v xdg-user-dir >/dev/null 2>&1 || die "xdg-user-dir is still unavailable after installing xdg-user-dirs."
+  command -v cvt >/dev/null 2>&1 || die "cvt is still unavailable after installing xcvt."
+  command -v xdpyinfo >/dev/null 2>&1 || die "xdpyinfo is still unavailable after installing x11-utils."
   command -v dmidecode >/dev/null 2>&1 || die "dmidecode is unavailable after installing hardware inventory dependencies."
   command -v lsusb >/dev/null 2>&1 || die "lsusb is unavailable after installing usbutils."
   command -v lsblk >/dev/null 2>&1 || die "lsblk is unavailable after installing util-linux."
