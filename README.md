@@ -67,11 +67,11 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_elliot_desktop_widgets.py</code> | Installer, hash pin, telemetry parsing, network selection, market-cache, and dashboard layout regression tests | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Fast allowlist-only cache detection and cleanup; optional deep size analysis and APT archives | Available |
-| <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, boot-time full user-cache purge including browser caches, and persistent one-second Storage Sense monitor | Available |
+| <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer for the persistent all-user root cache/log sweeper and one-second Storage Sense monitor | Available |
 | <code>flash_kali_cache_cleaner_cli.py</code> | Quick CLI with low-space Storage Sense automation and manual Disk Cleanup mode | Available |
 | <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe user-cache detection, free-space thresholds, profiles, and allowlisted cache deletion engine | Available |
 | <code>flash_kali_cache_cleaner_system.py</code> | Root-scoped allowlisted OS maintenance: APT download archives, age-expired system temporary/cache files, and bounded system-journal retention | Available |
-| <code>systemd/flash-kali-cache-cleaner-system.service</code> | Hardened root-owned boot service for safe OS-level cache, temporary-file, and journal maintenance | Available |
+| <code>systemd/flash-kali-cache-cleaner-system.service</code> | Root-owned all-user cache/log/browser maintenance plus bounded OS temporary-file, APT-archive and journal maintenance | Available |
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-kali-audio-repair.sh</code> | Cross-vendor PipeWire/PulseAudio/ALSA recovery, optional EasyEffects + SOFA HRTF dependencies, Dolby endpoint reporting and control-panel installation | Available |
@@ -866,81 +866,61 @@ Before using APT, the installer waits for active dpkg/APT lock holders (includin
 
 ## // FLASH Cache Cleaner — Storage Sense and Disk Cleanup
 
-FLASH Cache Cleaner is distributed as a **continuous systemd user service**. There is no desktop GUI, Tk application, application-menu entry, or Desktop shortcut.
+FLASH Cache Cleaner is distributed as a **single persistent root-owned systemd service** plus an unprivileged CLI. There is no desktop GUI, Tk application, application-menu entry, or Desktop shortcut.
 
 Install and enable the automation as your normal desktop user (do not use `sudo`):
 
 ```bash
-curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
 ```
 
-The installer also migrates older FLASH desktop installations: it removes the previous FLASH application-menu entry, Desktop shortcut, managed GUI Python modules, and GUI application folder when empty. It preserves unrelated files in that folder and does not uninstall system packages. The terminal command remains available at `~/.local/bin/flash-kali-cache-cleaner`.
+The installer migrates older FLASH desktop and user-service installations. It retires the previous per-user automatic cleanup units to prevent duplicate cleaners from racing over the same files, installs the shared cache engine for the root service under `/usr/libexec`, and leaves the normal-user CLI at `~/.local/bin/flash-kali-cache-cleaner`. Administrator authentication is required to install and start the system service. User-manager lingering is not required.
 
-**Continuous Storage Sense automation:** the service checks the filesystem containing your home directory **once every second**. While storage is healthy, each check performs only a lightweight filesystem free-space query. When free space reaches **15% or 10 GiB**, it automatically clears the recommended regenerable app-cache categories and expired application logs; if space remains critically low (**5% or 3 GiB**), it escalates to the other allowlisted non-browser cache categories. Cache trees with open file handles are preserved. Browser cache trees are excluded from this generic sweep and are handled separately only when supported browsers are closed. Low-space cleanup passes are limited to **one every five minutes**; this is a monitoring cadence, not a continuous deletion loop.
+**System-wide account scope:** the root service includes UID 0 (root) and local accounts with UID 1000 or higher that have a configured interactive login shell and an existing, non-symlinked home directory. Service/nologin accounts, missing homes, symlinked home paths and ambiguous shared home directories are excluded. The service uses the same fixed cache discovery/deletion engine as the CLI, passing the target UID to open-file checks so another user's files are not treated as idle merely because the cleaner itself runs as root.
 
-The installer enables **systemd user lingering** using `sudo loginctl enable-linger` so the user service can continue after logout and start when the machine boots. It also installs a separate root-owned system unit and helper under `/etc/systemd/system` and `/usr/libexec`. This requires administrator authentication. The user cleaner remains unprivileged; only the narrow OS-maintenance helper runs as root. Lingering is left enabled by the uninstaller because other user services may also depend on it.
+**Automatic all-user cleanup:** at service startup and every 24 hours, the root service scans managed home directories for rebuildable application caches and expired application logs. It discovers hidden XDG, Flatpak, Snap, desktop-app and common developer/package-cache locations. It deletes only closed `.log` and rotated `.log` files older than **30 days**. It checks supported browsers system-wide and clears browser temporary-cache directories only when no supported browser is running and open-file checks succeed. A failed or unavailable browser/process/file-handle check causes the affected cache to be preserved, not forcibly removed.
 
-**Boot-time user-cache purge:** at each user-manager startup, a one-shot service runs the **All user caches** allowlist once before the continuous user monitor. It includes all discovered cache-named directories under the hidden XDG cache, Flatpak, Snap, desktop-application and common developer/package-cache locations. Supported browser temporary caches are handled separately for Firefox/LibreWolf, Chromium, Google Chrome, Brave, Microsoft Edge, Vivaldi and Opera/Opera GX. Cache contents are emptied while cache roots remain in place. If a supported browser is running, its cache trees are skipped; the cleaner never terminates the browser or removes browser profiles, cookies, passwords, bookmarks, history, extensions, sessions or downloads.
+**Reactive Storage Sense:** the root service checks `/`, `/var` and each discovered managed home filesystem once per second using lightweight free-space queries. When the configured low-space threshold is reached (**15% free or 10 GiB free**), it runs the bounded all-user cache/log maintenance pass, subject to a minimum **300-second cooldown**. Scheduled daily maintenance takes priority when both conditions are due. The one-second cadence is not a one-second deletion loop.
 
-**Persistent root OS maintenance:** a separate root-owned systemd service starts at boot, performs one bounded cleanup pass, then repeats system maintenance every **24 hours** and sooner when storage is low (never more often than once per five minutes during low-space recovery). Its **45-second watchdog** automatically restarts a failed or unresponsive monitor. It checks `/` and `/var` every second using lightweight filesystem queries. Each maintenance pass runs `systemd-tmpfiles --clean` according to configured file ages, runs `apt-get clean` only when package management is idle, rotates the system journal and vacuums archived journal data to a **14-day / 200 MiB** retention target. APT indexes, installed packages, dependencies, kernels, drivers and package-manager databases are preserved. If package activity is detected or process checking is unavailable, APT cleanup is skipped. It never blindly empties `/tmp` or `/var/tmp`, and does not manually delete ordinary files from `/var/log`; those remain under logrotate policy. The one-second cadence is not a one-second deletion loop. The systemd unit uses low CPU/I/O weights and a **64 MiB `MemoryHigh` soft threshold**, not a hard cap; zero RAM use or zero performance impact cannot be guaranteed.
+**System maintenance:** each maintenance pass also runs `systemd-tmpfiles --clean` according to configured file ages, runs `apt-get clean` only when package management is idle and process checks succeed, rotates the system journal, and vacuums archived journal data to a **14-day / 200 MiB** retention target. APT indexes, installed packages, dependencies, kernels, drivers and package-manager databases are preserved. Ordinary files in `/var/log` remain under logrotate policy; `/tmp` and `/var/tmp` are never blindly emptied.
 
-**Daily hidden-cache and log cleanup:** every **24 hours**, the user service runs the complete `All user caches` allowlist, including discovered cache-named directories under `~/.cache`, `~/.config`, `~/.local/share`, `~/.local/state`, `~/.var/app` (Flatpak), `~/snap`, and common hidden developer/package-cache locations such as `~/.gradle/caches`, `~/.cargo/registry/cache`, `~/.npm/_cacache`, `~/.yarn/cache`, `~/.pnpm-store` and `~/.m2/repository`. It also removes only application `.log` and rotated `.log` files older than **30 days** under hidden `~/.cache`, XDG state/config/data, Flatpak and Snap directories, including common `~/.npm/_logs` and `~/.gradle/daemon` locations. Recent logs, open log files, symlinks, settings, app data, project folders, game installs and browser profiles are preserved. Directory discovery is bounded and does not follow symlinks; cache trees with open file descriptors are skipped. Browser cache directories are cleaned only by the browser-specific phase when no supported browser is running.
+**Safety boundaries:** the cache engine rejects symlink traversal, bounds discovery to 20,000 directories and a depth of 8, preserves cache roots, skips active/open cache trees, and never targets Downloads, Trash, documents, project folders, game installs, browser profiles, cookies, passwords, bookmarks, history, extensions, sessions, application settings or arbitrary system directories. The root service has access to the selected home trees (`ProtectHome=no`) but retains `NoNewPrivileges=yes`, `ProtectKernelModules=yes`, `ProtectKernelTunables=yes` and `ProtectControlGroups=yes`. No custom kernel module, unrestricted kernel interface, Secure Boot change or kernel security relaxation is needed for file/cache maintenance.
 
-**Manual Disk Cleanup:** use the wider `Disk Cleanup` profile when you explicitly choose to reclaim more user-space storage. It includes non-browser user-cache categories and expired application logs while leaving browser caches for the startup purge or an explicit `All user caches` run:
+**Manual CLI:** commands continue to run as the normal logged-in user and apply only to that user's home. Use the wider profile when explicitly reclaiming more user-space cache storage:
 
 ```bash
 flash-kali-cache-cleaner --disk-cleanup --analyze --user-only
 
 # Include supported browser temporary-cache directories too (close browsers first)
 flash-kali-cache-cleaner --profile "All user caches" --analyze --user-only
-```
 
-Inspect the automatic policy without deleting anything:
-
-```bash
+# Inspect the current user's automatic Storage Sense policy without deleting anything
 flash-kali-cache-cleaner --storage-sense --dry-run --user-only
 ```
 
-You can adjust the trigger thresholds for a manual Storage Sense run:
+Check or inspect the system-wide service:
 
 ```bash
-flash-kali-cache-cleaner --storage-sense --min-free-percent 12 --min-free-gb 8 --dry-run --user-only
-```
-
-Check the startup purge and continuous monitor:
-
-```bash
-systemctl --user status flash-kali-cache-cleaner-startup.service
-systemctl --user status flash-kali-cache-cleaner.service
 sudo systemctl status flash-kali-cache-cleaner-system.service
 sudo systemctl show flash-kali-cache-cleaner-system.service -p ActiveState -p SubState -p WatchdogUSec -p MemoryCurrent
 sudo journalctl -u flash-kali-cache-cleaner-system.service -f
-journalctl --user -u flash-kali-cache-cleaner-startup.service -n 50 --no-pager
 sudo journalctl -u flash-kali-cache-cleaner-system.service -b --no-pager
-journalctl --user -u flash-kali-cache-cleaner.service -f
 ```
 
-Stop or restart continuous monitoring:
+Stop or restart automatic all-user maintenance:
 
 ```bash
-# User cache monitor (runs as your desktop user)
-systemctl --user disable --now flash-kali-cache-cleaner.service
-systemctl --user enable --now flash-kali-cache-cleaner.service
-
-# OS maintenance monitor (runs as root through systemd)
 sudo systemctl disable --now flash-kali-cache-cleaner-system.service
 sudo systemctl enable --now flash-kali-cache-cleaner-system.service
 ```
 
-The user cache engine uses a fixed cache-directory and log-file discovery policy, verifies paths remain under the home directory, rejects symlink traversal, and skips cache trees with open file handles. Its unprivileged user service performs daily all-cache/expired-log maintenance and reactive low-space cleanup; it never touches APT. The separate hardened root service performs daily and low-space-triggered age-based `systemd-tmpfiles` cleanup, idle-checked `apt-get clean`, and bounded journald retention. Neither service deletes Downloads, Trash, documents, project directories, browser profiles, cookies, passwords, application settings, installed packages, dependencies, system binaries, drivers, kernels, boot files, or APT package indexes. Application logs are retained for 30 days; ordinary system files in `/var/log` remain under logrotate policy.
-
-Uninstall the continuous service, CLI launcher, and its installed Python engine:
+Uninstall the system service and user CLI:
 
 ```bash
-curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
 ```
 
-The uninstaller also removes any remaining legacy FLASH GUI shortcut and managed GUI files. It does not delete cache contents, user documents, unrelated files, or system packages.
+The uninstaller removes the FLASH service and its installed helpers but does not delete cache contents, user documents, unrelated files, packages or system data.
 
 ## // Run the tests
 
