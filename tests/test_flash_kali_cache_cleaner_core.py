@@ -239,7 +239,8 @@ class CacheCleanerCoreTests(unittest.TestCase):
                 payload.write_bytes(b"browser cache")
                 cache_dirs.append((cache, payload))
 
-            result = core.clean_target("browser", home=home, running_browsers=[])
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("browser", home=home, running_browsers=[])
 
             self.assertEqual(result["status"], "cleaned")
             for cache, payload in cache_dirs:
