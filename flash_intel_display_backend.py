@@ -128,7 +128,7 @@ def parse_xrandr_transform(output_block: str) -> list[float] | None:
         return None
     lines = output_block.splitlines()
     for index, line in enumerate(lines):
-        match = re.match(r"^(\\s*)Transform:\\s*(.*)$", line)
+        match = re.match(r"^(\s*)Transform:\s*(.*)$", line)
         if not match:
             continue
         base_indent = len(match.group(1))
@@ -141,10 +141,10 @@ def parse_xrandr_transform(output_block: str) -> list[float] | None:
                 indent = len(candidate) - len(candidate.lstrip())
                 if indent <= base_indent:
                     break
-                if re.match(r"^\\s*[A-Za-z][A-Za-z0-9 _-]*:", candidate):
+                if re.match(r"^\s*[A-Za-z][A-Za-z0-9 _-]*:", candidate):
                     break
             for token in re.findall(
-                r"(?<![A-Za-z])[-+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?",
+                r"(?<![A-Za-z])[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?",
                 candidate,
             ):
                 try:
