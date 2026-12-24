@@ -306,12 +306,13 @@ class IntelKernelBackendTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             attribute = Path(tmp) / "power_dpm_force_performance_level"
             attribute.write_text("auto\\n", encoding="ascii")
+            original_writer = backend._write_text
             backend._write_text = lambda path, value: None
             try:
                 with self.assertRaises(OSError):
                     backend.apply_amd_performance_level(attribute, "low")
             finally:
-                del backend._write_text
+                backend._write_text = original_writer
 
     def test_amd_performance_level_resolver_requires_amdgpu_and_amd_vendor(self):
         with tempfile.TemporaryDirectory() as tmp:
