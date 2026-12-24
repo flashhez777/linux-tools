@@ -326,93 +326,108 @@ Open the graphical interface after installation:
 
 <code>~/.local/bin/flash-intel-color.sh ui</code>
 
-## // OLED pitch-black dark mode — V2
+## // Elliot Workstation Playbook — OLED Pitch-Black V3 (Kali/Linux only)
 
-FLASH OLED Pitch Black V2 is a full visual refresh for the Kali desktop: **pure-black application canvases (#000000)**, graphite control surfaces, electric-teal focus/selection (#00E5C0), cool-blue secondary syntax accents (#60A5FA), high-contrast text, and a redesigned 4K cyber-noir wallpaper. It retains the Elliott Alderson / Mr. Robot-inspired visual direction without sacrificing readable text and control states.
+FLASH Elliot Workstation V3 is a **Linux-native desktop design profile** for Kali Linux and compatible Debian-family systems. It combines the Elliott Alderson / Mr. Robot cyber-noir direction with a compact Windows 11-inspired shell aesthetic and the grouped, technical information hierarchy of the public VAIN Playbook. It is an original implementation: it does not copy VAIN logos, assets, source code, or exact page artwork, and it does not install or run a Windows/PowerShell companion.
 
-The theme covers the user-level settings exposed by GTK 2/3/4, supported Xfce components, GNOME/MATE schemas, Mousepad/GtkSourceView, Xfce Terminal and an optional PowerShell profile. GTK/toolkit animations and cursor blinking are disabled where those APIs exist. Toolkit-level changes do not disable private animation systems in Qt, Electron, browsers, games or individual applications. Xfce compositing remains enabled; the installer does not replace the compositor or reconfigure panel geometry/plugins.
+**Palette:** OLED black `#000000`, graphite surfaces `#05080D` and `#081119`, subdued borders `#14232D`, electric teal `#00E5C0`, selection teal `#003A42`, cool-blue links/secondary accents `#60A5FA`, and high-contrast text `#F2F5FA`.
 
-### Install the redesigned theme
+### Desktop coverage
 
-Run as your normal desktop user (never with `sudo`):
-
-```bash
-tmp="$(mktemp)" || exit 1
-trap 'rm -f -- "$tmp"' EXIT
-curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh -o "$tmp" &&
-bash -n "$tmp" &&
-bash "$tmp" install
-```
-
-The installer saves the original per-user files and settings on the first apply, refreshes the wallpaper only after validating the V2 SVG marker, installs the CLI under `~/.local/bin`, and enables a user desktop-login autostart entry. Reapplying does not overwrite the original first-run snapshot.
-
-| Area | V2 treatment |
+| Linux desktop | Native configuration |
 |---|---|
-| GTK 2/3/4 | Pitch-black canvases; graphite headers/controls; teal focus and selection; blue secondary accents |
-| Xfce panel/taskbar | Black panel and transparent task buttons; restrained teal active marker; existing panel layout/plugins retained |
-| Mousepad | Dedicated V2 GtkSourceView style; black editor, high-contrast white text, teal cursor/selection, blue syntax/link accents |
-| Xfce Terminal | Black background, readable foreground, teal cursor/selection and coordinated 16-color ANSI palette |
-| GNOME/MATE | Dark preference, wallpaper, installed compatible theme/icon/cursor and font choices where supported |
-| Motion | GTK toolkit animations and cursor blinking disabled where exposed; no compositor or WM replacement |
-| Wallpaper | New 3840 × 2160 black/teal/blue corner-circuit design, with low-contrast detail |
+| Kali / Xfce | GTK 2/3/4 CSS, terminal palette, Xfce panel/tasklist, window font, wallpaper, Mousepad palette, reduced motion |
+| KDE Plasma 5/6 | Native KDE color-scheme file, teal accent, supported animation-duration preference and wallpaper |
+| GNOME | GTK 3/4 theme, dark preference, teal accent where exposed, wallpaper; GNOME Shell CSS is available when the User Themes extension is already installed |
+| Linux Mint / Cinnamon | A user-installed GTK/Cinnamon theme with black panel, compact menus, teal active states, dark backgrounds and wallpaper |
+| MATE | GTK theme/font preferences, dark surfaces and wallpaper where supported |
 
-### Optional adaptive performance profile
+The installer detects the running session and accepts an explicit override: `auto`, `xfce`, `plasma`, `gnome`, `cinnamon`, or `mate`. Theme files, KDE colour-scheme state, selected GSettings and supported Xfconf values are included in the first-run backup manifest. Reapplying extends an older FLASH backup without replacing its original snapshot.
 
-Performance tuning is opt-in. The `--performance` option downloads the existing FLASH Adaptive Performance Tuner installer, validates its identity and Bash syntax, then requests administrator authorization to install its systemd service. This reuses the repository's existing CPU policy controller; it does not create a second governor daemon.
+### Design language
 
-Install theme and enable the adaptive tuner in one run:
+The design uses a VAIN-inspired *information architecture*, not a copied VAIN interface:
+
+- **Toolbox-like navigation:** compact grouped navigation, clear section hierarchy, subtle separators, concise rows and consistent state colours.
+- **Governor-like process surfaces:** technical typography, compact status/priority presentation and restrained active-state indicators. This is visual styling; it does not add a new process manager or set process priorities.
+- **Tools / shell:** coordinated terminal palette, readable monospace typography, low-noise black surfaces and a shared teal focus state.
+- **Windows 11-inspired shell treatment:** compact rounded GTK controls, dark popovers/menus, clean tasklist buttons and a restrained teal active marker. It does not replace the Linux panel, launcher, file manager or shell.
+- **Elliot desktop atmosphere:** new 4K black/teal/blue circuit wallpaper, high-contrast editor, minimal chrome and reduced UI motion.
+
+Reference structure: [VAIN Playbook](https://vain.zone/playbook.html), [VAIN Tools](https://vain.zone/tools.html), and [VAIN first steps](https://vain.zone/guide-first-steps.html). Hardware-tuning features described by VAIN are not implicitly applied by this appearance profile.
+
+### Install on Kali Linux
+
+Run this as your normal desktop user, **not with `sudo`**:
 
 ```bash
 tmp="$(mktemp)" || exit 1
 trap 'rm -f -- "$tmp"' EXIT
-curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh -o "$tmp" &&
+curl -fsSL --retry 3 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh \
+  -o "$tmp" &&
 bash -n "$tmp" &&
-bash "$tmp" install --performance
+bash "$tmp" install --desktop auto
 ```
 
-Enable it separately later:
+Choose a desktop explicitly when auto-detection is ambiguous:
 
 ```bash
-~/.local/bin/flash-oled-dark-mode-kali.sh performance enable
+bash "$tmp" install --desktop plasma
+# Other valid values: xfce, gnome, cinnamon, mate
 ```
 
-The existing adaptive tuner provides:
-- The most performance-oriented CPUFreq governor and EPP exposed by the active driver, with a conservative thermal response at high temperatures.
-- Respect for TLP, Power Profiles Daemon, auto-cpufreq, tuned, Intel LPMD and other recognized power managers; FLASH does not compete with an active policy owner.
-- RAM/GPU-memory-aware build concurrency hints through `MAKEFLAGS`, OpenMP and BLAS variables.
-- Swap-aware `vm.swappiness` adjustment only when active zram/disk swap exists.
-- A reversible nice -5 scheduling boost for DWM/Picom threads, using normal scheduler policy—not real-time scheduling.
+The installer stages only user-level theme assets and preferences, installs its CLI at `~/.local/bin/flash-oled-dark-mode-kali.sh`, and creates the managed desktop-login apply entry. It does not install desktop environments, packages, shell extensions, icons or third-party themes.
 
-Check the service and telemetry:
+### Optional adaptive Linux performance profile
+
+Performance tuning is a separate, explicit opt-in. The `--performance` option reuses the repository's existing FLASH Adaptive Performance Tuner; it does not create a second CPU governor daemon.
 
 ```bash
-~/.local/bin/flash-oled-dark-mode-kali.sh performance status
-sudo flash-performance-tuner status
-sudo systemctl status flash-performance-tuner.service
-sudo journalctl -u flash-performance-tuner.service -f
+tmp="$(mktemp)" || exit 1
+trap 'rm -f -- "$tmp"' EXIT
+curl -fsSL --retry 3 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh \
+  -o "$tmp" &&
+bash -n "$tmp" &&
+bash "$tmp" install --desktop auto --performance
 ```
 
-Restore the performance policy separately:
+The existing tuner manages supported CPUFreq governor/EPP policy with thermal safeguards, respects other active power managers, derives build parallelism hints from CPU/RAM/GPU memory, adjusts live swap policy only where supported, and can raise DWM/Picom threads to nice -5 using the normal scheduler. It does not overclock, raise voltage, force CPU frequency limits, disable thermal controls, set real-time priorities, force GPU clocks, change kernel/boot parameters, disable security controls, or alter Windows Update/Defender settings.
 
-```bash
-~/.local/bin/flash-oled-dark-mode-kali.sh performance restore
-```
+**Zero latency is not physically possible.** Reducing toolkit animation and using supported adaptive CPU policy cannot remove application, storage, display, driver, hardware or network latency. No fixed FPS or latency gain is claimed.
 
-The performance service has thermal safeguards and restores the CPU governor/EPP, power-profile, thread priority and swappiness values that it still owns when stopped/uninstalled. It does **not** overclock, raise voltage, force CPU frequency limits, disable thermal controls, set real-time priorities, force GPU clocks, allocate VRAM, edit kernel/boot configuration or disable another power manager.
-
-**“Zero delay” is not physically achievable.** This profile reduces avoidable toolkit animation and uses the existing adaptive performance controls, but application workload, storage, display refresh, driver scheduling, network latency and hardware limits still affect response time. Performance improvements must be measured on the target machine; no fixed latency or FPS gain is claimed.
-
-### Check, restore or uninstall
+Check the visual and performance profile:
 
 ```bash
 ~/.local/bin/flash-oled-dark-mode-kali.sh status
-~/.local/bin/flash-oled-dark-mode-kali.sh restore
-~/.local/bin/flash-oled-dark-mode-kali.sh uninstall
+~/.local/bin/flash-oled-dark-mode-kali.sh performance status
+sudo flash-performance-tuner status
 ```
 
-`restore` returns the original desktop theme/settings and disables automatic theme apply. `uninstall` also removes the CLI. The adaptive performance service is independently managed: it is **not** removed by theme restore/uninstall; use `performance restore` for that separate system-level rollback.
+### Restore and uninstall
 
-**Compatibility limits:** the theme applies to GTK and supported desktop settings only. Qt applications, Electron apps with private UI themes, browser websites, LightDM/login screens, boot splash and TTY consoles are not forcibly reconfigured. A black software theme only reduces display power on panels that can switch black pixels off (such as OLED); it does not convert an LCD panel into OLED. Restart affected applications or log out and back in to reload every theme setting.
+```bash
+# Restore original user theme/settings and disable FLASH theme autostart
+~/.local/bin/flash-oled-dark-mode-kali.sh restore
+
+# Remove the FLASH theme CLI and autostart entry after restoration
+~/.local/bin/flash-oled-dark-mode-kali.sh uninstall
+
+# Separately restore/uninstall the optional Linux performance service
+~/.local/bin/flash-oled-dark-mode-kali.sh performance restore
+```
+
+The theme restore does not remove the independently installed performance service. Run its separate restore command when you want to undo that system-level component.
+
+### Compatibility and safety limits
+
+- GTK applications and the explicitly supported desktop settings receive the theme. Qt, Electron, browser websites, games, login screens, boot splash and TTY consoles are not forcibly re-themed.
+- Plasma receives a native KDE colour scheme; panel layout and plasmoid geometry are deliberately preserved. Cinnamon receives a local Cinnamon theme; the existing panel arrangement is preserved. GNOME Shell CSS only activates if the GNOME User Themes extension is already installed and exposes its settings schema.
+- The script does not add VAIN-style GPU controls, interrupt-affinity editors, NIC tuning pages, firmware changes, overclocking or process/thread manager tools. Those require separate hardware-aware tools and should not be inferred from a visual theme.
+- It does not disable telemetry/security services, system updates, Defender, UAC, Secure Boot, firewall protections or package-manager safeguards.
+- A pitch-black theme reduces pixel power only on emissive displays such as OLED. Kali laptops and desktops with IPS/LCD panels still display black as backlit pixels.
+- Restart affected applications or log out and back in where a desktop does not reload its theme immediately.
 
 ## // ThinkPad battery & power management
 
