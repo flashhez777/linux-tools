@@ -913,6 +913,16 @@ class IntelKernelBackendTests(unittest.TestCase):
                     backend.restore_user_hardware_profiles("desktop", attempts=1, retry_interval=0)
 
 
+    def test_partial_boot_restore_is_reported_but_does_not_fail_service_start(self):
+        with mock.patch.object(backend.os, "geteuid", return_value=0), \
+             mock.patch.object(backend, "restore_user_hardware_profiles", return_value={
+                 "user": "desktop",
+                 "status": "partial",
+                 "results": [{"status": "interface-read-only", "detail": "kernel exposes read-only controls"}],
+             }):
+            result = backend.main(["restore-user-profiles", "--user", "desktop"])
+        self.assertEqual(result, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
