@@ -174,7 +174,7 @@ def init_config() -> bool:
     return save_json(CONFIG_FILE, template)
 
 
-def seed_default_rules() -> dict[str, Any]:
+def seed_default_rules(force: bool = False) -> dict[str, Any]:
     """Enable conservative per-user MMCSS-inspired rules exactly once.
 
     Existing custom rules are never replaced. Once defaults_seeded is true,
@@ -194,7 +194,10 @@ def seed_default_rules() -> dict[str, Any]:
     if config is None or config.get("version") != 1 or not isinstance(config.get("rules"), list):
         raise ValueError("process-rules.json is unreadable or has an invalid structure")
     if config.get("defaults_seeded") is True:
-        return {"seeded": False, "rules": len(validate_rules(config)), "message": "MMCSS defaults already initialized; custom or intentionally empty rules were preserved."}
+        current = validate_rules(config)
+        if not (force and not current):
+            return {"seeded": False, "rules": len(current), "message": "MMCSS defaults already initialized; custom or intentionally empty rules were preserved."}
+        config["defaults_seeded"] = False
     current = validate_rules(config)
     if current:
         config["defaults_seeded"] = True
@@ -206,6 +209,35 @@ def seed_default_rules() -> dict[str, Any]:
     if not save_json(CONFIG_FILE, config):
         raise OSError("Could not save default MMCSS process rules")
     return {"seeded": True, "rules": len(DEFAULT_RULES), "message": f"Enabled {len(DEFAULT_RULES)} exact-name MMCSS-inspired process rules."}
+
+
+
+def disable_rules() -> dict[str, Any]:
+    """Disable all MMCSS/process rules and immediately restore unchanged state."""
+    if CONFIG_FILE.is_symlink():
+        raise ValueError(f"Refusing to follow process-rules symlink: {CONFIG_FILE}")
+    if not CONFIG_FILE.exists():
+        init_config()
+    info = CONFIG_FILE.stat()
+    if info.st_uid != os.getuid():
+        raise PermissionError("process-rules.json is not owned by the current user")
+    if info.st_mode & 0o022:
+        raise PermissionError("process-rules.json must not be group/world writable")
+    config = load_json(CONFIG_FILE)
+    if config is None or config.get("version") != 1 or not isinstance(config.get("rules"), list):
+        raise ValueError("process-rules.json is unreadable or has an invalid structure")
+    validate_rules(config)
+    config["rules"] = []
+    config["defaults_seeded"] = True
+    if not save_json(CONFIG_FILE, config):
+        raise OSError("Could not save disabled process rules")
+    result = apply_rules_cycle()
+    return {
+        "disabled": True,
+        "rules": 0,
+        "restore": result,
+        "message": "MMCSS-inspired process rules disabled; unchanged FLASH thread settings were restored.",
+    }
 
 
 def validate_rules(config: dict[str, Any]) -> list[dict[str, str]]:
@@ -582,7 +614,7 @@ def main() -> int:
         description="FLASH per-user process/thread CPU profile rules."
     )
     parser.add_argument(
-        "command", nargs="?", choices=("init", "enable", "status", "apply", "restore", "daemon"),
+        "command", nargs="?", choices=("init", "enable", "enable-reset", "disable", "status", "apply", "restore", "daemon"),
         default="status",
     )
     args = parser.parse_args()
@@ -593,8 +625,12 @@ def main() -> int:
         created = init_config()
         print(f"Process rules file {'created' if created else 'already exists'}: {CONFIG_FILE}")
         return 0
-    if args.command == "enable":
-        result = seed_default_rules()
+    if args.command in {"enable", "enable-reset"}:
+        result = seed_default_rules(force=args.command == "enable-reset")
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
+    if args.command in {"disable", "restore"}:
+        result = disable_rules()
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     if args.command == "status":
