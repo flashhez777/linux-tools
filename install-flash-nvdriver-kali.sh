@@ -11,6 +11,25 @@ fi
 command -v apt-get >/dev/null 2>&1 || die "Kali/Debian APT is required."
 command -v dpkg-query >/dev/null 2>&1 || die "dpkg-query is required."
 
+# Do not install compilers, Rust, headers or a kernel driver on an iGPU-only host.
+NVIDIA_FOUND=0
+PRIMARY_IGPU_FOUND=0
+for device in /sys/bus/pci/devices/*; do
+  [[ -r "$device/vendor" && -r "$device/class" ]] || continue
+  vendor="$(<"$device/vendor")"
+  class_id="$(<"$device/class")"
+  if [[ "$vendor" == "0x10de" && "$class_id" == 0x03* ]]; then
+    NVIDIA_FOUND=1
+  fi
+  if [[ ( "$vendor" == "0x8086" || "$vendor" == "0x1002" ) &&
+        "$class_id" == 0x03* && -r "$device/boot_vga" &&
+        "$(<"$device/boot_vga")" == "1" ]]; then
+    PRIMARY_IGPU_FOUND=1
+  fi
+done
+[[ "$NVIDIA_FOUND" -eq 1 ]] || die "No NVIDIA PCI display/3D device is visible. An Intel-only GPU cannot become an NVIDIA dGPU; no packages or driver policies were changed."
+[[ "$PRIMARY_IGPU_FOUND" -eq 1 ]] || die "No Intel/AMD boot_vga=1 primary adapter was detected. Refusing to configure NVIDIA as a secondary dGPU."
+
 KERNEL="$(uname -r)"
 HEADER_DIR="/lib/modules/$KERNEL/build"
 PACKAGES=(
@@ -26,8 +45,13 @@ apt-get install -y --no-install-recommends "\${PACKAGES[@]}"
 if [[ ! -e "$HEADER_DIR" ]]; then
   log "Installing headers matching the running kernel: $KERNEL"
   if ! apt-get install -y "linux-headers-$KERNEL"; then
-    log "Exact running-kernel headers are unavailable; installing the Kali AMD64 headers meta-package."
-    apt-get install -y linux-headers-amd64 || true
+    case "$(dpkg --print-architecture)" in
+      amd64) HEADER_META="linux-headers-amd64" ;;
+      arm64) HEADER_META="linux-headers-arm64" ;;
+      *) die "No matching kernel-header meta-package is known for this architecture." ;;
+    esac
+    log "Exact running-kernel headers are unavailable; installing $HEADER_META."
+    apt-get install -y "$HEADER_META" || true
   fi
 fi
 [[ -e "$HEADER_DIR" ]] || die "Matching headers for running kernel $KERNEL are still missing. Reboot into a kernel with installed headers, then rerun."
