@@ -317,7 +317,7 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         self.assertIn("xdg-user-dir DESKTOP", installer)
         self.assertIn('desktop_shortcut="$desktop_dir/flash-kali-cache-cleaner.desktop"', installer)
         self.assertIn('write_launcher "$desktop_shortcut" 0755', installer)
-        self.assertIn('rm -f -- "$DESKTOP_FILE" "$desktop_shortcut"', installer)
+        self.assertIn('rm -f -- "$DESKTOP_FILE" "$desktop_shortcut" "$BIN_DIR/flash-kali-cache-cleaner"', installer)
         self.assertIn('gio set --type=string "$desktop_shortcut" metadata::trusted true', installer)
         self.assertIn("python3-tk", installer)
         self.assertIn('fetch "$MAINTENANCE_MODULE" "$temp_dir/$MAINTENANCE_MODULE"', installer)
