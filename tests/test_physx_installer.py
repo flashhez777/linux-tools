@@ -44,6 +44,8 @@ class PhysXInstallerTests(unittest.TestCase):
         self.assertIn("linux-clang-cpu-only", self.source)
         self.assertIn("linux-gcc-cpu-only", self.source)
         self.assertIn("PX_GENERATE_GPU_PROJECTS", self.source)
+        self.assertIn("PX_SCALAR_MATH", self.source)
+        self.assertIn("Keep PhysX SIMD math enabled", self.source)
         self.assertIn("GPU_READY", self.source)
 
     def test_cpu_backend_supports_all_display_vendors_and_igpus(self):
