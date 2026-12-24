@@ -43,8 +43,10 @@ jobs:
           python3 -m py_compile flash-windows-gaming-kali.py flash-windows-gaming-kali-ui.py
           python3 -m py_compile flash_audio_control_center.py
           python3 -m py_compile flash-geforcenow-kali.py
-          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash_vain_hardware_access.py flash_vain_safe_controls.py flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
+          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash_vain_hardware_access.py flash_vain_safe_controls.py flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_autotune.py flash_gpu_color_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
+          cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags libdrm) flash-intel-kms-ctm.c -o /tmp/flash-intel-kms-ctm $(pkg-config --libs libdrm) -lm
+          bash -n flash-intel-color.sh
           bash -n flash-oled-dark-mode-kali.sh
           bash -n flash-elliot-desktop-widgets.sh
           bash -n flash-kali-animated-wallpaper.sh third_party/lowpaper/lowpaper
@@ -97,6 +99,14 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_windows_gaming_ui.py -v
       - name: Run FLASH Windows gaming compatibility and HID tests
         run: python3 -m unittest discover -s tests -p test_flash_windows_gaming_kali.py -v
+      - name: Run FLASH Intel graphics and vendor color regression tests
+        run: |
+          python3 -m unittest discover -s tests -p test_flash_intel_autotune.py -v
+          python3 -m unittest discover -s tests -p test_flash_gpu_control_backend.py -v
+          python3 -m unittest discover -s tests -p test_flash_gpu_color_backend.py -v
+          python3 -m unittest discover -s tests -p test_flash_intel_kms_ctm.py -v
+          python3 -m unittest discover -s tests -p test_flash_intel_control_center.py -v
+          python3 -m unittest discover -s tests -p test_flash_igpu_control_panel.py -v
       - name: Run NVIDIA secondary dGPU installer contract tests
         run: python3 -m unittest discover -s tests -p test_flash_nvdriver_manager.py -v
       - name: Run OLED desktop regression tests
@@ -131,6 +141,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_qos_scheduler.py -v
       - name: Run GRUB performance tuner regression tests
         run: python3 -m unittest discover -s tests -p test_flash_grub_performance_tuner.py -v
+      - name: Run GRUB kernel performance profile regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_grub_kernel_profiles.py -v
       - name: Run FLASH Hardware Scheduler CPU/SMT/thread regression tests
         run: python3 -m unittest discover -s tests -p test_flash_hardware_scheduler.py -v
       - name: Run FLASH Performance Tuner regression tests
