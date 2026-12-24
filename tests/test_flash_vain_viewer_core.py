@@ -33,6 +33,30 @@ microcode : 0x123
         self.assertEqual(arm["model_name"], "ARM Board")
 
 
+
+    def test_identifies_nova_lake_s_and_l_from_linux_cpu_model_ids(self):
+        desktop = MODULE.identify_cpu_platform({
+            "vendor": "Intel", "vendor_id": "GenuineIntel",
+            "family": "18", "model": "1",
+        })
+        mobile = MODULE.identify_cpu_platform({
+            "vendor": "Intel", "vendor_id": "GenuineIntel",
+            "family": "18", "model": "3",
+        })
+        self.assertEqual(desktop["platform"], "Nova Lake-S")
+        self.assertEqual(mobile["platform"], "Nova Lake-L")
+        self.assertEqual(desktop["p_core_design"], "Coyote Cove")
+        self.assertEqual(desktop["e_core_design"], "Arctic Wolf")
+        self.assertIn("kernel", desktop["topology_source"])
+
+    def test_does_not_guess_platform_when_cpu_model_is_unknown(self):
+        result = MODULE.identify_cpu_platform({
+            "vendor": "Intel", "vendor_id": "GenuineIntel",
+            "family": "18", "model": "99",
+        })
+        self.assertEqual(result["platform"], "Not identified")
+        self.assertEqual(result["p_core_design"], "Not exposed")
+
 class DmiPrivacyAndDimmTests(unittest.TestCase):
     def test_redacts_serial_uuid_and_asset_identifiers(self):
         result = MODULE.redact_sensitive_dmi("""Serial Number: ABC123
