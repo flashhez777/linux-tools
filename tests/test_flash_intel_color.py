@@ -167,6 +167,17 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn('save_display_config "$display_output"', self.source)
         self.assertIn('rm -f -- "$DISPLAY_MODE_CONFIG_DIR"/*.conf', self.source)
 
+    def test_xrandr_boot_restore_stages_mode_and_transform_as_separate_operations(self):
+        profile = self.source.split("apply_saved_display_profile() {", 1)[1].split(
+            "apply_saved_display() {", 1
+        )[0]
+        self.assertIn("mode_args=(xrandr --output", profile)
+        self.assertIn("mode_dryrun=(xrandr --dryrun", profile)
+        self.assertIn("scale_args=(xrandr --output", profile)
+        self.assertIn("scale_dryrun=(xrandr --dryrun", profile)
+        self.assertLess(profile.index('"${mode_args[@]}"'), profile.index('"${scale_args[@]}"'))
+        self.assertNotIn('args+=(--rotate "$rotation" --scale "$scale")', profile)
+        self.assertIn('if [[ "$scale" != "1x1" && "$scale" != "1.0x1.0" ]] '.rstrip(), profile)
     def test_custom_mode_profile_cli_accepts_and_restores_modeline_fields(self):
         for value in ("--custom-name", "--custom-clock", "--custom-timings",
                       "--custom-flags", "CUSTOM_NAME=", "CUSTOM_CLOCK=",
