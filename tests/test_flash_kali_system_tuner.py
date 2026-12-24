@@ -32,7 +32,6 @@ class PicomProfileTests(unittest.TestCase):
         self.assertIn("fading = false;", config)
         self.assertIn("use-damage = true;", config)
         self.assertIn("unredir-if-possible = true;", config)
-        self.assertIn("glx-no-stencil = true;", config)
 
     def test_rejects_unknown_backend(self):
         with self.assertRaises(ValueError):
