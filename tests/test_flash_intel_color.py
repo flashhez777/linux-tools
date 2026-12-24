@@ -202,7 +202,7 @@ class IntelColorTunerTests(unittest.TestCase):
     def test_x11_login_restore_waits_for_each_saved_output_before_applying_profiles(self):
         wrapper = self.source.split('cat > "$AUTOSTART_WRAPPER" <<EOF', 1)[1].split("\nEOF", 1)[0]
         for token in ("xrandr --query", "display-modes/*.conf", "OUTPUT=",
-                      "attempt -lt 20", "sleep 1", "apply --backend auto --quiet"):
+                      '"$attempt" -lt 20', "sleep 1", "apply --backend auto --quiet"):
             self.assertIn(token.lower(), wrapper.lower())
 
 
