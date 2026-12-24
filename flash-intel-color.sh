@@ -1209,7 +1209,7 @@ apply_saved_display_profile() {
 
   local output="" mode="" rate="" rotation="normal" scale="1.0x1.0" colorspace="Default"
   local custom_name="" custom_clock="" custom_timings="" custom_flags=""
-  local key value
+  local key value current_rotation="" verbose=""
   while IFS='=' read -r key value; do
     case "$key" in
       OUTPUT) output="$value" ;;
@@ -1232,13 +1232,14 @@ apply_saved_display_profile() {
   [[ "$scale" =~ ^[0-9]+([.][0-9]+)?x[0-9]+([.][0-9]+)?$ ]] || { warn "Saved display scale is invalid."; return 0; }
   [[ "$colorspace" =~ ^[A-Za-z0-9_-]+$ ]] || { warn "Saved display colorspace is invalid."; return 0; }
 
-  if ! xrandr --query 2>/dev/null | grep -Eq "^$output connected([[:space:]]|$)"; then
+  local query
+  query="$(xrandr --query 2>/dev/null)" || { warn "XRandR query failed while restoring $output."; return 0; }
+  if ! grep -Eq "^$output connected([[:space:]]|$)" <<<"$query"; then
     warn "Saved display '$output' is not currently connected; skipping display restoration."
     return 0
   fi
 
-  local -a args=(xrandr)
-  local created=0 attached=0
+  local created=0 attached=0 target_mode="$mode"
   if [[ -n "$custom_name" ]]; then
     if ! prepare_saved_custom_mode "$output" "$custom_name" "$custom_clock" "$custom_timings" "$custom_flags" "$rate"; then
       warn "Saved custom timing could not be recreated; leaving the current display mode unchanged."
@@ -1246,27 +1247,59 @@ apply_saved_display_profile() {
     fi
     created="$SAVED_CUSTOM_CREATED"
     attached="$SAVED_CUSTOM_ATTACHED"
-    args+=(--output "$output" --mode "$custom_name")
-  else
-    args+=(--output "$output" --mode "$mode")
+    target_mode="$custom_name"
   fi
-  [[ -z "$rate" ]] || args+=(--rate "$rate")
-  args+=(--rotate "$rotation" --scale "$scale")
 
-  local -a dryrun=(xrandr --dryrun "${args[@]:1}")
-  if ! "${dryrun[@]}" >/dev/null 2>&1; then
-    warn "XRandR dry-run rejected the saved display configuration; no CRTC change was made."
+  # Determine whether the requested rotation differs from the active one.
+  # xrandr --verbose reports the current rotation for each output.
+  verbose="$(xrandr --verbose --query 2>/dev/null || true)"
+  current_rotation="$(
+    awk -v target="$output" '
+      $1 == target && $2 == "connected" { in_target=1; next }
+      in_target && /^[^[:space:]]/ { exit }
+      in_target && /^[[:space:]]*Rotation:/ {
+        sub(/^[[:space:]]*Rotation:[[:space:]]*/, "")
+        print $1
+        exit
+      }
+    ' <<<"$verbose"
+  )"
+
+  local -a mode_args=(xrandr --output "$output" --mode "$target_mode")
+  [[ -z "$rate" ]] || mode_args+=(--rate "$rate")
+  [[ -z "$current_rotation" || "$current_rotation" == "$rotation" ]] || mode_args+=(--rotate "$rotation")
+
+  local -a mode_dryrun=(xrandr --dryrun "${mode_args[@]:1}")
+  if ! "${mode_dryrun[@]}" >/dev/null 2>&1; then
+    warn "XRandR mode/refresh preflight rejected the saved profile for $output. No mode change was made."
+    [[ -z "$custom_name" ]] || cleanup_saved_custom_mode "$output" "$custom_name" "$created" "$attached"
+    return 0
+  fi
+  if ! "${mode_args[@]}"; then
+    warn "XRandR rejected the saved mode/refresh for $output. The output's current mode was left for manual recovery."
     [[ -z "$custom_name" ]] || cleanup_saved_custom_mode "$output" "$custom_name" "$created" "$attached"
     return 0
   fi
 
-  [[ "$colorspace" == "Default" ]] || args+=(--set Colorspace "$colorspace")
-  if "${args[@]}"; then
-    (( QUIET )) || info "Restored saved display mode for $output."
-  else
-    warn "Could not restore saved display mode for $output. The display driver rejected its CRTC configuration."
-    [[ -z "$custom_name" ]] || cleanup_saved_custom_mode "$output" "$custom_name" "$created" "$attached"
+  # Apply a non-identity transform as a separate RandR operation. Sending
+  # --scale 1x1 with every mode switch needlessly reprograms the CRTC and can
+  # trigger Configure crtc failures even when the requested timing is valid.
+  if [[ "$scale" != "1x1" && "$scale" != "1.0x1.0" ]]; then
+    local -a scale_args=(xrandr --output "$output" --scale "$scale")
+    local -a scale_dryrun=(xrandr --dryrun "${scale_args[@]:1}")
+    if ! "${scale_dryrun[@]}" >/dev/null 2>&1; then
+      warn "XRandR rejected the saved desktop transform for $output; the saved resolution remains applied."
+    elif ! "${scale_args[@]}"; then
+      warn "XRandR could not apply the saved desktop transform for $output; the saved resolution remains applied."
+    fi
   fi
+
+  if [[ "$colorspace" != "Default" ]]; then
+    if ! xrandr --output "$output" --set Colorspace "$colorspace"; then
+      warn "XRandR could not restore the saved Colorspace property for $output."
+    fi
+  fi
+  (( QUIET )) || info "Restored saved display mode for $output."
 }
 
 
