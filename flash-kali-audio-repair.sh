@@ -50,8 +50,15 @@ Safety:
   - Does not unload drivers or delete package lock files.
   - If Intel hardware has no ALSA card and the kernel log shows the AVS probe
     call trace, the installer applies the bundled reversible legacy-HDA fallback.
-  - The control panel includes Soft, Dynamic/loudness and Cinema profiles,
+  - The control panel includes Soft, Dynamic, Night, Voice, Bass and Cinema
+    profiles, adjustable intensity, optional per-user login application,
     HRTF virtual surround and Dolby endpoint/passthrough reporting.
+  - Firmware installation refreshes module indexes for installed kernels and
+    rebuilds existing initramfs images when Intel audio firmware changes.
+  - Root actions are limited to package/firmware management, module probing,
+    initramfs maintenance and the evidence-gated reversible Intel AVS fallback.
+  - Audio processing stays in the logged-in user session; PipeWire is never
+    run as root and no arbitrary kernel writes are performed.
   - A software repair cannot create hardware missing from the kernel or VM.
 USAGE
 }
@@ -256,6 +263,11 @@ print_diagnostics() {
         fi
     done
 
+    printf '\nKernel boot and module configuration:\n'
+    printf 'Kernel command line: %s\n' "$(cat /proc/cmdline 2>/dev/null || printf 'unavailable')"
+    if command -v modprobe >/dev/null 2>&1; then
+        modprobe -c 2>/dev/null | grep -Ei '(^options snd|^blacklist snd|^install snd)' | head -n 40 || true
+    fi
     printf '\nAudio firmware repository configuration:\n'
     if grep -RhsE '^[[:space:]]*(Components:.*non-free-firmware|deb .*non-free-firmware)' \
         /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | head -n 10; then
@@ -426,9 +438,33 @@ fi
 [[ -z "$CONTROL_CENTER_TMP" ]] || rm -f -- "$CONTROL_CENTER_TMP"
 [[ -z "$CONTROL_CENTER_CACHE" ]] || rm -rf -- "$CONTROL_CENTER_CACHE"
 printf '\n'
-log "Rebuilding the kernel module dependency map and asking the kernel module alias database to probe detected audio hardware..."
+log "Rebuilding audio module indexes for every installed kernel and refreshing initramfs after new Intel firmware..."
 if command -v depmod >/dev/null 2>&1; then
-    sudo depmod -a "$(uname -r)" || warn "depmod could not rebuild the module dependency map for the running kernel."
+    shopt -s nullglob
+    MODULE_KERNEL_DIRS=(/lib/modules/*)
+    shopt -u nullglob
+    if (("\${#MODULE_KERNEL_DIRS[@]}" == 0)); then
+        warn "No installed kernel module directories were found under /lib/modules."
+    fi
+    for module_dir in "\${MODULE_KERNEL_DIRS[@]}"; do
+        kernel_version="\${module_dir##*/}"
+        if sudo depmod -a "$kernel_version"; then
+            log "Rebuilt module dependency indexes for kernel $kernel_version."
+        else
+            warn "depmod failed for installed kernel $kernel_version."
+        fi
+    done
+fi
+if [[ "$NEW_INTEL_FIRMWARE" -eq 1 ]]; then
+    if command -v update-initramfs >/dev/null 2>&1; then
+        if sudo update-initramfs -u -k all; then
+            log "Updated existing initramfs images so installed Intel audio firmware is available on future boots."
+        else
+            warn "update-initramfs failed. Firmware is installed, but early-boot images may need manual repair."
+        fi
+    else
+        warn "update-initramfs is unavailable; the installed firmware will still be loaded from the root filesystem when requested."
+    fi
 fi
 if command -v modprobe >/dev/null 2>&1; then
     PROBED_AUDIO_DEVICES=0
