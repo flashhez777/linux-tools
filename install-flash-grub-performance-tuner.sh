@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# FLASH_GRUB_PERFORMANCE_INSTALLER_V3
+# FLASH_GRUB_PERFORMANCE_INSTALLER_V4
 
 set -Eeuo pipefail
 
 readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
-readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py"
+readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py?flash_cache=grub-tuner-v2"
 readonly SUITE_URL="$RAW_BASE/flash-performance-suite-install.sh?flash_cache=grub-suite-v4"
-readonly SCRIPT_MARKER="FLASH_GRUB_PERFORMANCE_TUNER_V1"
+readonly SCRIPT_MARKER="FLASH_GRUB_PERFORMANCE_TUNER_V2"
 readonly SUITE_MARKER="FLASH_PERFORMANCE_SUITE_INSTALLER_V4"
 readonly INSTALL_PATH="/usr/local/sbin/flash-grub-performance-tuner"
 
@@ -14,6 +14,7 @@ TMP_DIR=""
 APPLY_GRUB=1
 INSTALL_HARDWARE_SUITE=1
 TIMEOUT=2
+PROFILE=gaming
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -28,13 +29,15 @@ Fully automated boot and hardware setup (default):
 
 Options:
   --timeout SECONDS  GRUB menu wait, 1–10 seconds (default: 2).
+  --profile NAME     balanced, gaming, latency or throughput (default: gaming).
   --install-only     Install the CLI and hardware services without changing GRUB.
   --grub-only        Configure GRUB only; skip the runtime CPU/RAM/GPU suite.
   --help             Show this help.
 
 The default mode:
   1. Validates and installs the FLASH GRUB tuner.
-  2. Backs up /etc/default/grub and applies the visible two-second menu.
+  2. Backs up /etc/default/grub and applies the selected CPU/preemption profile
+     when the running kernel and detected CPU expose a supported control.
   3. Installs the adaptive CPU/RAM/swap service for automatic boot startup.
   4. Detects Intel, AMD and NVIDIA display controllers and installs the
      cross-vendor FLASH Graphics Control Center when supported.
@@ -71,6 +74,11 @@ while (($#)); do
             TIMEOUT="$2"
             shift
             ;;
+        --profile)
+            (($# >= 2)) || fail "--profile requires balanced, gaming, latency or throughput."
+            PROFILE="$2"
+            shift
+            ;;
         *)
             fail "Unknown option: $1 (use --help)."
             ;;
@@ -80,6 +88,10 @@ done
 
 [[ "$TIMEOUT" =~ ^([1-9]|10)$ ]] ||
     fail "--timeout must be a whole number between 1 and 10 seconds."
+case "$PROFILE" in
+    balanced|gaming|latency|throughput) ;;
+    *) fail "--profile must be balanced, gaming, latency or throughput." ;;
+esac
 
 [[ "$EUID" -ne 0 ]] || fail "Run the installer as your normal user, not with sudo."
 [[ -r /etc/os-release ]] || fail "Cannot identify the operating system."
@@ -130,7 +142,7 @@ sudo -v || fail "Administrator authorization was not granted."
 if sudo test -e "$INSTALL_PATH" || sudo test -L "$INSTALL_PATH"; then
     sudo test -f "$INSTALL_PATH" && ! sudo test -L "$INSTALL_PATH" ||
         fail "The installation path exists but is not a regular file; preserving it."
-    sudo grep -Fq "$SCRIPT_MARKER" "$INSTALL_PATH" ||
+    sudo grep -Eq 'FLASH_GRUB_PERFORMANCE_TUNER_V(1|2)' "$INSTALL_PATH" ||
         fail "An unrecognized file already exists at $INSTALL_PATH; preserving it."
 fi
 sudo test ! -e "$INSTALL_PATH.new" && ! sudo test -L "$INSTALL_PATH.new" ||
@@ -145,11 +157,11 @@ sudo mv -f -- "$INSTALL_PATH.new" "$INSTALL_PATH" ||
 log "Installed: $INSTALL_PATH"
 
 if (( APPLY_GRUB )); then
-    log "Applying the safe GRUB menu profile (timeout: $TIMEOUT seconds)..."
-    if ! sudo "$INSTALL_PATH" --apply --timeout "$TIMEOUT"; then
+    log "Applying GRUB profile '$PROFILE' (menu timeout: $TIMEOUT seconds)..."
+    if ! sudo "$INSTALL_PATH" --apply --timeout "$TIMEOUT" --profile "$PROFILE"; then
         fail "The CLI was installed, but automatic GRUB configuration did not complete. Inspect the error, then retry with: sudo $INSTALL_PATH --apply --timeout $TIMEOUT"
     fi
-    log "GRUB menu configuration completed."
+    log "GRUB menu configuration completed with the selected supported kernel profile."
 else
     log "Install-only mode selected. GRUB was not modified."
 fi

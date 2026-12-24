@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -16,7 +18,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
-SCRIPT_MARKER = "FLASH_GRUB_PERFORMANCE_TUNER_V1"
+SCRIPT_MARKER = "FLASH_GRUB_PERFORMANCE_TUNER_V2"
 GRUB_FILE = Path("/etc/default/grub")
 BACKUP_DIR = Path("/var/backups/flash-grub-performance-tuner")
 DEFAULT_TIMEOUT = 2
@@ -29,6 +31,8 @@ _ASSIGNMENT_PATTERNS = {
     "GRUB_TIMEOUT_STYLE": re.compile(r"^(?P<prefix>[ \t]*(?:export[ \t]+)?)GRUB_TIMEOUT_STYLE[ \t]*=(?P<value>.*)$"),
     "GRUB_TIMEOUT": re.compile(r"^(?P<prefix>[ \t]*(?:export[ \t]+)?)GRUB_TIMEOUT[ \t]*=(?P<value>.*)$"),
 }
+_CMDLINE_PATTERN = re.compile(r"^(?P<prefix>[ \t]*(?:export[ \t]+)?)GRUB_CMDLINE_LINUX_DEFAULT[ \t]*=(?P<value>.*)$")
+PROFILES = ("balanced", "gaming", "latency", "throughput")
 
 UpdateGrub = Callable[[], tuple[bool, str]]
 
@@ -40,8 +44,8 @@ def validate_timeout(timeout: int) -> None:
         raise ValueError(f"GRUB timeout must be between {MIN_TIMEOUT} and {MAX_TIMEOUT} seconds.")
 
 
-def update_grub_defaults_text(source: str, timeout: int = DEFAULT_TIMEOUT) -> str:
-    """Set only the GRUB menu visibility and timeout, preserving other settings."""
+def update_grub_defaults_text(source: str, timeout: int = DEFAULT_TIMEOUT, kernel_args: list[str] | None = None) -> str:
+    """Set the menu profile and append validated, capability-approved kernel arguments."""
     validate_timeout(timeout)
     replacements = {
         "GRUB_TIMEOUT_STYLE": '"menu"',
@@ -70,6 +74,8 @@ def update_grub_defaults_text(source: str, timeout: int = DEFAULT_TIMEOUT) -> st
     for name in replacements:
         if not found[name]:
             result += f"{name}={replacements[name]}\n"
+    if kernel_args:
+        result = append_kernel_arguments(result, kernel_args)
     return result
 
 
@@ -94,7 +100,7 @@ def _read_backup_state(backup_dir: Path, config_path: Path) -> dict:
         state = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Cannot read FLASH backup state: {exc}") from exc
-    if state.get("marker") != SCRIPT_MARKER or state.get("version") != 1:
+    if state.get("marker") not in {"FLASH_GRUB_PERFORMANCE_TUNER_V1", SCRIPT_MARKER} or state.get("version") != 1:
         raise RuntimeError("FLASH backup identity/version check failed; no files were changed.")
     if state.get("config_path") != str(config_path):
         raise RuntimeError("FLASH backup belongs to a different GRUB config path; refusing to restore it.")
@@ -194,6 +200,7 @@ def apply_config(
     backup_dir: Path,
     timeout: int = DEFAULT_TIMEOUT,
     update_grub: UpdateGrub = _default_update_grub,
+    kernel_args: list[str] | None = None,
 ) -> None:
     """Apply the reversible settings. The caller is responsible for root/OS checks."""
     validate_timeout(timeout)
@@ -203,7 +210,7 @@ def apply_config(
 
     try:
         original_text = config_path.read_text(encoding="utf-8")
-        updated_text = update_grub_defaults_text(original_text, timeout)
+        updated_text = update_grub_defaults_text(original_text, timeout, kernel_args)
         current_stat = config_path.stat(follow_symlinks=False)
         _atomic_write(
             config_path,
@@ -247,6 +254,8 @@ def rollback_config(
 
 def parse_grub_value(source: str, name: str) -> str | None:
     pattern = _ASSIGNMENT_PATTERNS.get(name)
+    if name == "GRUB_CMDLINE_LINUX_DEFAULT":
+        pattern = _CMDLINE_PATTERN
     if pattern is None:
         raise ValueError(f"Unsupported GRUB setting: {name}")
     value = None
@@ -307,6 +316,242 @@ def _meminfo_number(contents: str, key: str) -> int:
                 except ValueError:
                     return 0
     return 0
+
+
+
+
+def _kernel_arg_key(argument: str) -> str:
+    return argument.split("=", 1)[0]
+
+
+def _parse_grub_cmdline_value(value: str) -> list[str]:
+    """Parse a simple shell-quoted GRUB cmdline without evaluating shell expressions."""
+    if "$" in value or chr(96) in value:
+        raise ValueError(
+            "GRUB_CMDLINE_LINUX_DEFAULT contains shell expansion; refusing to rewrite it automatically."
+        )
+    try:
+        words = shlex.split(value, comments=True, posix=True)
+    except ValueError as exc:
+        raise ValueError(f"Cannot safely parse GRUB_CMDLINE_LINUX_DEFAULT: {exc}") from exc
+    if len(words) > 1:
+        raise ValueError(
+            "GRUB_CMDLINE_LINUX_DEFAULT must be one quoted command-line string; refusing to alter shell syntax."
+        )
+    return words[0].split() if words else []
+
+
+def _cmdline_args_from_grub(source: str) -> list[str]:
+    value = parse_grub_value(source, "GRUB_CMDLINE_LINUX_DEFAULT")
+    return _parse_grub_cmdline_value(value) if value is not None else []
+
+
+def append_kernel_arguments(source: str, arguments: list[str]) -> str:
+    """Append validated args to GRUB_CMDLINE_LINUX_DEFAULT, preserving all other settings."""
+    if not arguments:
+        return source
+    for argument in arguments:
+        if not isinstance(argument, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.=:+,-]*", argument):
+            raise ValueError(f"Unsafe or invalid kernel command-line argument: {argument!r}")
+
+    lines = source.splitlines(keepends=True)
+    matches = [
+        (index, _CMDLINE_PATTERN.match(line.rstrip("\r\n")), line)
+        for index, line in enumerate(lines)
+        if _CMDLINE_PATTERN.match(line.rstrip("\r\n"))
+    ]
+    if matches:
+        index, match, original_line = matches[-1]
+        assert match is not None
+        existing = _parse_grub_cmdline_value(match.group("value"))
+        combined = list(existing)
+        for argument in arguments:
+            key = _kernel_arg_key(argument)
+            same_key = [item for item in combined if _kernel_arg_key(item) == key]
+            if argument in combined:
+                continue
+            if same_key:
+                raise ValueError(
+                    f"GRUB already sets {same_key[-1]}; refusing to override it with {argument}. "
+                    "Review the existing kernel argument or roll back the FLASH profile first."
+                )
+            combined.append(argument)
+        if combined == existing:
+            return source
+        ending = original_line[len(original_line.rstrip("\r\n")):]
+        lines[index] = (
+            f"{match.group('prefix')}GRUB_CMDLINE_LINUX_DEFAULT="
+            f"{shlex.quote(' '.join(combined))}{ending}"
+        )
+        return "".join(lines)
+
+    result = source
+    if result and not result.endswith(("\n", "\r")):
+        result += "\n"
+    result += f"GRUB_CMDLINE_LINUX_DEFAULT={shlex.quote(' '.join(arguments))}\n"
+    return result
+
+
+def _read_kernel_config(config_path: Path | None = None) -> tuple[str, str]:
+    candidates: list[Path] = []
+    if config_path is not None:
+        candidates.append(config_path)
+    else:
+        release = _optional_text(Path("/proc/sys/kernel/osrelease"))
+        if release:
+            candidates.append(Path("/boot") / f"config-{release}")
+        candidates.append(Path("/proc/config.gz"))
+
+    for candidate in candidates:
+        try:
+            if candidate.name.endswith(".gz"):
+                with gzip.open(candidate, "rt", encoding="utf-8", errors="replace") as handle:
+                    return handle.read(), str(candidate)
+            return candidate.read_text(encoding="utf-8", errors="replace"), str(candidate)
+        except OSError:
+            continue
+    return "", "not exposed"
+
+
+def _kernel_config_value(contents: str, name: str) -> str | None:
+    assignment = f"CONFIG_{name}="
+    unset = f"# CONFIG_{name} is not set"
+    for line in contents.splitlines():
+        if line.startswith(assignment):
+            return line[len(assignment):].strip()
+        if line.strip() == unset:
+            return "n"
+    return None
+
+
+def _kernel_config_enabled(contents: str, name: str) -> bool:
+    return _kernel_config_value(contents, name) in {"y", "1"}
+
+
+def _preemption_model(contents: str) -> str:
+    if _kernel_config_enabled(contents, "PREEMPT_RT"):
+        return "PREEMPT_RT"
+    if _kernel_config_enabled(contents, "PREEMPT"):
+        return "full"
+    if _kernel_config_enabled(contents, "PREEMPT_LAZY"):
+        return "lazy"
+    if _kernel_config_enabled(contents, "PREEMPT_VOLUNTARY"):
+        return "voluntary"
+    if _kernel_config_enabled(contents, "PREEMPT_NONE"):
+        return "none"
+    return "unavailable"
+
+
+def plan_kernel_profile(
+    profile: str,
+    hardware: dict[str, object],
+    kernel_config: str,
+    existing_args: list[str],
+) -> dict[str, list[str]]:
+    """Build a conservative boot profile using only controls exposed by this machine."""
+    if profile not in PROFILES:
+        raise ValueError(f"Unsupported performance profile: {profile}")
+
+    arguments: list[str] = []
+    notes: list[str] = []
+    if profile == "balanced":
+        notes.append("Balanced profile leaves kernel boot parameters unchanged.")
+        return {"arguments": arguments, "notes": notes}
+
+    cpu = hardware.get("cpu", {})
+    if not isinstance(cpu, dict):
+        cpu = {}
+    vendor = str(cpu.get("vendor_id", ""))
+    policies = cpu.get("policies", [])
+    drivers = {
+        str(policy.get("driver", "")).lower().replace("_", "-")
+        for policy in policies if isinstance(policy, dict)
+    } if isinstance(policies, list) else set()
+    existing = list(existing_args)
+
+    def already_has(key: str) -> str | None:
+        matches = [item for item in existing if _kernel_arg_key(item) == key]
+        return matches[-1] if matches else None
+
+    if vendor == "GenuineIntel" and "intel-cpufreq" in drivers:
+        current = already_has("intel_pstate")
+        if current:
+            notes.append(f"Preserving existing Intel P-State choice: {current}.")
+        else:
+            arguments.append("intel_pstate=active")
+            notes.append(
+                "Intel P-State is currently exposed through its passive intel_cpufreq driver; "
+                "requesting the documented active mode so its performance/EPP policy can manage P-states."
+            )
+    elif vendor == "AuthenticAMD":
+        status = str(cpu.get("amd_pstate_status", "not exposed")).strip().lower()
+        amd_driver_present = any(driver.startswith("amd-pstate") for driver in drivers)
+        if status in {"passive", "guided"} and amd_driver_present:
+            current = already_has("amd_pstate")
+            if current:
+                notes.append(f"Preserving existing AMD P-State choice: {current}.")
+            else:
+                arguments.append("amd_pstate=active")
+                notes.append(
+                    "AMD P-State is already initialized in passive/guided mode; requesting "
+                    "the documented active EPP mode."
+                )
+        elif status == "active":
+            notes.append("AMD P-State active mode is already running; no duplicate boot parameter needed.")
+        else:
+            notes.append("AMD P-State active mode is not proven available; leaving the CPU driver unchanged.")
+    elif vendor == "GenuineIntel" and "intel-pstate" in drivers:
+        notes.append("Intel P-State active mode is already running; no duplicate boot parameter needed.")
+    elif vendor in {"GenuineIntel", "AuthenticAMD"}:
+        notes.append("No supported vendor P-State driver mode change was detected; the CPU driver is left unchanged.")
+
+    if profile in {"gaming", "latency"}:
+        desired_preempt = "preempt=full"
+    elif profile == "throughput":
+        desired_preempt = "preempt=none"
+    else:
+        desired_preempt = ""
+
+    if desired_preempt:
+        if _kernel_config_enabled(kernel_config, "PREEMPT_DYNAMIC"):
+            current = already_has("preempt")
+            if current:
+                if current != desired_preempt:
+                    notes.append(f"Preserving existing kernel preemption choice: {current}.")
+                else:
+                    notes.append(f"Kernel preemption is already set to {desired_preempt}.")
+            else:
+                arguments.append(desired_preempt)
+                notes.append(
+                    f"Kernel config exposes PREEMPT_DYNAMIC; selecting {desired_preempt.split('=', 1)[1]} "
+                    "preemption for this profile."
+                )
+        else:
+            notes.append(
+                "PREEMPT_DYNAMIC is not enabled or its kernel config is unavailable; "
+                f"skipping {desired_preempt}."
+            )
+
+    if profile == "latency":
+        if _kernel_config_enabled(kernel_config, "PREEMPT_RT"):
+            notes.append("PREEMPT_RT already provides threaded interrupt handling; omitting threadirqs.")
+        elif "threadirqs" in existing or "threadirqs" in arguments:
+            notes.append("Threaded IRQ handling is already selected.")
+        else:
+            arguments.append("threadirqs")
+            notes.append("Latency profile enables threaded IRQ handlers; device-specific tuning may still be needed.")
+
+    return {"arguments": arguments, "notes": notes}
+
+
+def _host_profile_plan(profile: str) -> tuple[dict[str, object], dict[str, list[str]]]:
+    hardware = collect_hardware_report()
+    kernel_config, _ = _read_kernel_config()
+    existing_args = str(hardware.get("kernel", {}).get("cmdline", "")).split()
+    if GRUB_FILE.is_file():
+        existing_args.extend(_cmdline_args_from_grub(GRUB_FILE.read_text(encoding="utf-8")))
+    plan = plan_kernel_profile(profile, hardware, kernel_config, existing_args)
+    return hardware, plan
 
 
 def _read_policy_inventory(cpu_root: Path) -> list[dict[str, str]]:
@@ -398,8 +643,10 @@ def collect_hardware_report(
     dmi_root: Path = Path("/sys/class/dmi/id"),
     thp_root: Path = Path("/sys/kernel/mm/transparent_hugepage"),
     zswap_root: Path = Path("/sys/module/zswap/parameters"),
+    kernel_config_path: Path | None = None,
+    cmdline_path: Path = Path("/proc/cmdline"),
 ) -> dict[str, object]:
-    """Collect a read-only, serial-free CPU, GPU, memory and firmware inventory."""
+    """Collect a read-only, serial-free CPU, GPU, memory, kernel and firmware inventory."""
     cpuinfo = _optional_text(cpuinfo_path)
     cpu_values: dict[str, str] = {}
     for line in cpuinfo.splitlines():
@@ -423,6 +670,17 @@ def collect_hardware_report(
         boost_allowed = None
         boost_source = "not exposed"
     amd_pstate_status = _optional_text(cpu_root / "amd_pstate/status", "not exposed")
+    kernel_config, kernel_config_source = _read_kernel_config(kernel_config_path)
+    kernel_release = _optional_text(Path("/proc/sys/kernel/osrelease"), "unavailable")
+    kernel_cmdline = _optional_text(cmdline_path)
+    preempt_dynamic_value = _kernel_config_value(kernel_config, "PREEMPT_DYNAMIC")
+    kernel = {
+        "release": kernel_release,
+        "config_source": kernel_config_source,
+        "preempt_dynamic": None if preempt_dynamic_value is None else preempt_dynamic_value == "y",
+        "preempt_model": _preemption_model(kernel_config),
+        "cmdline": kernel_cmdline,
+    }
 
     try:
         meminfo = meminfo_path.read_text(encoding="ascii", errors="replace")
@@ -459,6 +717,7 @@ def collect_hardware_report(
             "amd_pstate_status": amd_pstate_status,
         },
         "memory": memory,
+        "kernel": kernel,
         "firmware": firmware,
         "gpus": _read_gpu_inventory(drm_root),
     }
@@ -474,8 +733,9 @@ def show_hardware_report() -> None:
     memory = report["memory"]
     firmware = report["firmware"]
     gpus = report["gpus"]
+    kernel = report["kernel"]
     assert isinstance(cpu, dict) and isinstance(memory, dict)
-    assert isinstance(firmware, dict) and isinstance(gpus, list)
+    assert isinstance(firmware, dict) and isinstance(gpus, list) and isinstance(kernel, dict)
 
     print("FLASH // Hardware-aware boot and performance report")
     print("\\n========== CPU ==========")
@@ -483,6 +743,9 @@ def show_hardware_report() -> None:
     print(f"Vendor: {cpu['vendor_id']}")
     print(f"Hardware boost permission: {cpu['boost_allowed']} ({cpu['boost_source']})")
     print(f"AMD P-State status: {cpu['amd_pstate_status']}")
+    print(f"Kernel release: {kernel['release']}")
+    print(f"Preemption model: {kernel['preempt_model']} (PREEMPT_DYNAMIC={kernel['preempt_dynamic']})")
+    print(f"Kernel config source: {kernel['config_source']}")
     policies = cpu["policies"]
     if policies:
         for policy in policies:
@@ -530,7 +793,18 @@ def show_hardware_report() -> None:
     else:
         print("Adaptive CPU/RAM service CLI: not installed")
         print("Install the FLASH Unified Performance Suite to enable supported boot-time CPU/RAM tuning.")
-    print("GPU tuning remains limited to documented controls exposed by the active vendor driver.")
+    print("GPU boot-time tuning: GRUB cannot create or increase dedicated VRAM.")
+    print("Intel iGPU memory is shared system RAM/GTT; firmware stolen-memory reservations are configured in BIOS/UEFI.")
+    print("AMD/NVIDIA dedicated VRAM capacity is physical; do not use test-only VRAM limits or deprecated GTT sizing as an upgrade.")
+    print("GPU clocks, power limits and fan curves remain vendor-driver/runtime controls and are capability-gated.")
+    try:
+        _, plan = _host_profile_plan("gaming")
+        print("\n========== RECOMMENDED GRUB PROFILE: GAMING ==========")
+        print("Proposed parameters: " + (" ".join(plan["arguments"]) if plan["arguments"] else "(no additional safe boot parameters detected)"))
+        for note in plan["notes"]:
+            print(f"  - {note}")
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Profile preview unavailable: {exc}")
 
 def show_status() -> None:
     _check_config_path(GRUB_FILE)
@@ -540,7 +814,8 @@ def show_status() -> None:
     print(f"GRUB_TIMEOUT_STYLE: {parse_grub_value(text, 'GRUB_TIMEOUT_STYLE') or '(unset)'}")
     print(f"GRUB_TIMEOUT: {parse_grub_value(text, 'GRUB_TIMEOUT') or '(unset)'}")
     print("Recovery entries: preserved (GRUB_DISABLE_RECOVERY is not modified)")
-    print("Kernel command line: preserved (GRUB_CMDLINE_LINUX* is not modified)")
+    print(f"GRUB_CMDLINE_LINUX_DEFAULT: {parse_grub_value(text, 'GRUB_CMDLINE_LINUX_DEFAULT') or '(unset)'}")
+    print("GRUB_CMDLINE_LINUX and recovery settings: preserved")
     print(f"FLASH backup: {'present' if BACKUP_DIR.exists() else 'not present'}")
     try:
         print(f"Running kernel cmdline: {Path('/proc/cmdline').read_text(encoding='utf-8').strip()}")
@@ -548,13 +823,18 @@ def show_status() -> None:
         pass
 
 
-def show_dry_run(timeout: int) -> None:
+def show_dry_run(timeout: int, profile: str = "balanced") -> None:
     _check_config_path(GRUB_FILE)
     original = GRUB_FILE.read_text(encoding="utf-8")
-    updated = update_grub_defaults_text(original, timeout)
+    _, plan = _host_profile_plan(profile)
+    updated = update_grub_defaults_text(original, timeout, plan["arguments"])
     print("FLASH // GRUB Performance Tuner — dry run")
     print(f"Would set GRUB_TIMEOUT_STYLE=menu and GRUB_TIMEOUT={timeout}.")
-    print("GRUB_CMDLINE_LINUX_DEFAULT, GRUB_CMDLINE_LINUX and recovery settings remain unchanged.")
+    print(f"Selected hardware-aware profile: {profile}")
+    print("Proposed additional kernel arguments: " + (" ".join(plan["arguments"]) if plan["arguments"] else "(none)"))
+    for note in plan["notes"]:
+        print(f"[FLASH][INFO] {note}")
+    print("GRUB_CMDLINE_LINUX and recovery settings remain unchanged.")
     if original == updated:
         print("No file changes are needed.")
     else:
@@ -564,7 +844,7 @@ def show_dry_run(timeout: int) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Safely reduce Kali's GRUB menu wait while preserving recovery and kernel settings."
+        description="Apply reversible, hardware-aware GRUB CPU/preemption profiles while preserving recovery settings."
     )
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--apply", action="store_true", help="Back up GRUB and apply the two-second menu profile.")
@@ -572,6 +852,10 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_argument("--status", action="store_true", help="Show current GRUB settings (default action).")
     actions.add_argument("--dry-run", action="store_true", help="Preview the proposed settings without modifying files.")
     actions.add_argument("--hardware", action="store_true", help="Show read-only CPU, GPU, VRAM, RAM and firmware capability inventory.")
+    parser.add_argument(
+        "--profile", choices=PROFILES, default="balanced",
+        help="Profile for --apply/--dry-run: balanced, gaming, latency, or throughput (default: balanced).",
+    )
     parser.add_argument(
         "--timeout",
         type=int,
@@ -586,7 +870,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.dry_run:
-            show_dry_run(args.timeout)
+            show_dry_run(args.timeout, args.profile)
             return 0
         if args.hardware:
             show_hardware_report()
@@ -594,8 +878,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.apply:
             require_root()
             require_supported_os()
-            apply_config(GRUB_FILE, BACKUP_DIR, args.timeout)
-            print("[FLASH][OK] GRUB menu profile applied and update-grub completed.")
+            _, plan = _host_profile_plan(args.profile)
+            apply_config(GRUB_FILE, BACKUP_DIR, args.timeout, kernel_args=plan["arguments"])
+            print("[FLASH][OK] GRUB menu and selected hardware profile applied; update-grub completed.")
+            print(f"[FLASH][INFO] Performance profile: {args.profile}")
+            print("[FLASH][INFO] Added kernel arguments: " + (" ".join(plan["arguments"]) if plan["arguments"] else "(none)"))
+            for note in plan["notes"]:
+                print(f"[FLASH][INFO] {note}")
             print(f"[FLASH][INFO] Menu remains visible for {args.timeout} second(s); recovery entries are retained.")
             print("[FLASH][INFO] Reboot to use the updated boot menu. No reboot was initiated.")
             print("Rollback: sudo flash-grub-performance-tuner --rollback")

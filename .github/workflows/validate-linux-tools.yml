@@ -131,6 +131,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_qos_scheduler.py -v
       - name: Run GRUB performance tuner regression tests
         run: python3 -m unittest discover -s tests -p test_flash_grub_performance_tuner.py -v
+      - name: Run GRUB kernel performance profile regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_grub_kernel_profiles.py -v
       - name: Run FLASH Hardware Scheduler CPU/SMT/thread regression tests
         run: python3 -m unittest discover -s tests -p test_flash_hardware_scheduler.py -v
       - name: Run FLASH Performance Tuner regression tests
