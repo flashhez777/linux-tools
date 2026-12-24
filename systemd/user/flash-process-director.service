@@ -1,6 +1,7 @@
 # FLASH_PROCESS_DIRECTOR_SERVICE_V1
 [Unit]
-Description=FLASH per-user process and thread CPU director
+Description=FLASH MMCSS-inspired multimedia, desktop and game process director
+Wants=default.target
 Documentation=https://github.com/flashhez777/linux-tools
 After=default.target
 ConditionPathExists=/usr/local/lib/flash-performance-tuner/flash-process-director.py
@@ -8,6 +9,7 @@ ConditionPathExists=/usr/local/lib/flash-performance-tuner/flash-performance-tun
 
 [Service]
 Type=simple
+ExecStartPre=/usr/bin/python3 /usr/local/lib/flash-performance-tuner/flash-process-director.py enable
 ExecStart=/usr/bin/python3 /usr/local/lib/flash-performance-tuner/flash-process-director.py daemon
 Restart=on-failure
 RestartSec=5
@@ -27,3 +29,4 @@ ReadWritePaths=%h/.config/flash-performance-tuner %h/.local/state/flash-process-
 
 [Install]
 WantedBy=default.target
+Alias=flash-mmcssd.service
