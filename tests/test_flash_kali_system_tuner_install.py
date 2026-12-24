@@ -24,6 +24,11 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn("CPU tuner identity check failed", self.source)
         self.assertNotIn("FLASH adaptive performance tuner for Kali Linux / Debian.", self.source)
 
+    def test_installer_documents_unified_windows11_qos_scheduler(self):
+        self.assertIn("flash-kali-system-tuner windows11 status", self.source)
+        self.assertIn("flash-kali-system-tuner windows11 plan --role game", self.source)
+        self.assertIn("flash-kali-system-tuner windows11 run --role game -- steam", self.source)
+
     def test_installer_applies_desktop_profile_automatically_after_install(self):
         self.assertIn('"$DESKTOP_COMMAND_PATH" apply --desktop auto --motion full --vblank auto', self.source)
         self.assertIn("Automatic desktop tuning completed", self.source)
