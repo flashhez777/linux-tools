@@ -65,7 +65,7 @@ class OledDarkModeTests(unittest.TestCase):
     def test_generated_partial_theme_is_never_selected_as_a_native_gtk_theme(self):
         self.assertNotIn('candidates=("FLASH-Fallen-Angelcore-Mono"', self.source)
         self.assertNotIn('gtk-theme-name "FLASH-Fallen-Angelcore-Mono"', self.source)
-        self.assertIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
+        self.assertIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Windows11-Canary-OLED\'"', self.source)
         self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
         self.assertNotIn('gtk-theme-name "FLASH-Fallen-Angelcore-Mono"', self.source)
 
