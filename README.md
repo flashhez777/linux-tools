@@ -74,9 +74,9 @@ The repository is actively evolving. This README describes functionality that is
 | <code>systemd/flash-kali-cache-cleaner-system.service</code> | Root-owned all-user cache/log/browser maintenance plus bounded OS temporary-file, APT-archive and journal maintenance | Available |
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
-| <code>flash-kali-audio-repair.sh</code> | Cross-vendor PipeWire/PulseAudio/ALSA recovery, kernel module-index refresh across installed kernels, conditional Intel firmware/initramfs refresh, EasyEffects profiles, optional login persistence and SOFA HRTF | Available |
+| <code>flash-kali-audio-repair.sh</code> | Cross-vendor PipeWire/PulseAudio/ALSA recovery, firmware/initramfs refresh, automatic EasyEffects Dynamic profile, PipeWire latency tuning and per-user recovery watchdog | Available |
 | <code>flash-kali-intel-avs-audio-fix.sh</code> | Reversible Intel AVS-to-legacy-HDA fallback, Intel sound firmware, modprobe/GRUB configuration and integrated audio enhancements | Available |
-| <code>flash_audio_control_center.py</code> | User-session audio panel, six EasyEffects profiles with intensity control, opt-in per-user login profile, HRTF virtual surround and advertised Dolby bitstream status | Available |
+| <code>flash_audio_control_center.py</code> | User-session panel, six tuned EasyEffects profiles, intensity, login persistence, PipeWire latency selection, recovery watchdog, HRTF surround and Dolby capability reporting | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-physx-kali.sh</code> | Pinned NVIDIA PhysX 5.13.0 source build, NVIDIA/AMD/Intel and iGPU inventory, CPU SDK installation, and NVIDIA CUDA-gated optional GPU PhysX | Available |
 | <code>flash-intel-color.sh</code> | Persistent color tuning and complete FLASH Graphics Control Center installer/repair, normal-desktop-user re-entry, Tk interpreter selection, GUI smoke testing and startup doctor | Available |
@@ -148,8 +148,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_kali_cache_cleaner.py</code> | Cache-cleaner safety and interface contract tests | Available |
 | <code>tests/test_kali_cache_cleaner_service.py</code> | systemd timer, installer, and user-only cleanup regression tests | Available |
 | <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
-| <code>tests/test_flash_kali_audio_repair.py</code> | Dummy Output repair interface, active-stack preservation, module-index/initramfs persistence, service recovery and safety regression tests | Available |
-| <code>tests/test_flash_audio_control_center.py</code> | Dolby capability parsing, EasyEffects v7/v8 presets, six profiles, intensity bounds, HRTF configuration and safe login-persistence tests | Available |
+| <code>tests/test_flash_kali_audio_repair.py</code> | Dummy Output repair, active-stack preservation, valid launcher generation, automatic profile installation, module-index/initramfs persistence and safety tests | Available |
+| <code>tests/test_flash_audio_control_center.py</code> | Dolby parsing, EasyEffects profiles, intensity bounds, latency configs, recovery watchdog thresholds, HRTF and login-persistence tests | Available |
 | <code>tests/test_flash_kali_intel_avs_audio_fix.py</code> | Intel PCI gating, DSP driver parameter, firmware, GRUB/initramfs persistence, rollback and safety regression tests | Available |
 | <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
 | <code>tests/test_flash_intel_color.py</code> | Intel color-tuner CLI, display backend, persistence, and safety contract tests | Available |
