@@ -587,14 +587,14 @@ def remove_dwm_fragment(path: Path = DWM_FRAGMENT) -> bool:
     return True
 
 
-def apply_oled_appearance() -> list[str]:
+def apply_oled_appearance(motion: str = "full") -> list[str]:
     """Apply the full GTK/application OLED theme when its validated engine is installed."""
     if OLED_THEME_COMMAND.is_symlink():
         return ["Refused to run the OLED appearance engine through a symbolic link."]
     if not OLED_THEME_COMMAND.is_file():
         return ["Full OLED application appearance engine is not installed; run the FLASH Kali tuner installer."]
     result = run(
-        ["bash", str(OLED_THEME_COMMAND), "apply", "--desktop", "auto", "--motion", "full"],
+        ["bash", str(OLED_THEME_COMMAND), "apply", "--desktop", "auto", "--motion", motion],
         timeout=240,
     )
     if result is None:
@@ -711,7 +711,7 @@ def apply_profile(args: argparse.Namespace) -> int:
     else:
         print("Unknown desktop session; no window-manager/compositor settings were forced.")
 
-    print("\n".join(apply_oled_appearance()))
+    print("\n".join(apply_oled_appearance(args.motion)))
     print("\n".join(apply_animated_wallpaper()))
     save_state(state)
     print("The integrated FLASH Elliot OLED engine now applies the GTK/application theme, wallpaper, terminal/editor colors and supported desktop surfaces.")
@@ -771,7 +771,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     apply_parser = sub.add_parser("apply", help="Apply safe Linux-native file-manager, animation and VSync preferences")
     apply_parser.add_argument("--desktop", choices=("auto", "xfce", "plasma", "gnome", "cinnamon", "mate", "dwm"), default="auto")
     apply_parser.add_argument("--file-manager", choices=("auto", "thunar", "nautilus", "nemo", "dolphin", "none"), default="auto")
-    apply_parser.add_argument("--motion", choices=("reduced", "balanced", "normal"), default="balanced")
+    apply_parser.add_argument("--motion", choices=("full", "balanced", "reduced", "normal"), default="full")
     apply_parser.add_argument("--vblank", choices=("auto", "glx", "xpresent", "off"), default="auto")
     sub.add_parser("restore", help="Restore only unchanged FLASH-managed desktop preferences")
     args = parser.parse_args(argv)
