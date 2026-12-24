@@ -196,6 +196,38 @@ def read_sanitized_lshw_tree() -> tuple[dict[str, Any] | list[Any], str]:
     return tree, ""
 
 
+def online_cpu_ids() -> list[int]:
+    """Return bounded online CPU IDs from the kernel's online CPU-list ABI."""
+    online = Path("/sys/devices/system/cpu/online")
+    try:
+        text = online.read_text(encoding="ascii").strip()
+        result: list[int] = []
+        for part in text.split(","):
+            if "-" in part:
+                first, last = (int(value) for value in part.split("-", 1))
+                if first < 0 or last < first:
+                    continue
+                result.extend(range(first, last + 1))
+            elif part.isdigit():
+                result.append(int(part))
+        return sorted(set(result))[:256]
+    except (OSError, ValueError):
+        return [0]
+
+
+def read_allowlisted_msr_all_cpus(rdmsr: str, address: str) -> dict[str, str]:
+    """Read one vendor-approved per-logical-CPU MSR using rdmsr's all-CPU mode."""
+    cpu_ids = online_cpu_ids()
+    code, stdout, stderr = run([rdmsr, "-a", address], timeout=8)
+    values = [line.strip() for line in stdout.splitlines() if line.strip()]
+    if code != 0 and not values:
+        return {str(cpu): "Unavailable: " + (stderr.strip() or f"rdmsr exit {code}") for cpu in cpu_ids}
+    if len(values) != len(cpu_ids):
+        message = stderr.strip() or f"Expected {len(cpu_ids)} CPU values, received {len(values)}."
+        return {str(cpu): "Unavailable: " + message for cpu in cpu_ids}
+    return {str(cpu): value for cpu, value in zip(cpu_ids, values)}
+
+
 def read_allowlisted_msrs() -> dict[str, Any]:
     """Read only a small vendor-gated set of telemetry/status MSRs."""
     if not Path("/dev/cpu/0/msr").exists():
@@ -240,17 +272,37 @@ def read_allowlisted_msrs() -> dict[str, Any]:
 
     readings: dict[str, str] = {}
     for label, address in registers.items():
-        code, stdout, stderr = run([rdmsr, "-p", "0", address], timeout=2)
+        code, stdout, stderr = run([rdmsr, "-p", "0", address], timeout=3)
         readings[label] = stdout.strip() if code == 0 and stdout.strip() else (
             "Unavailable: " + (stderr.strip() or f"rdmsr exit {code}")
         )
+
+    if vendor == "GenuineIntel":
+        per_cpu_allowlist = {
+            "IA32_THERM_STATUS (0x19C)": "0x19C",
+            "IA32_MPERF (0xE7)": "0xE7",
+            "IA32_APERF (0xE8)": "0xE8",
+        }
+    else:
+        per_cpu_allowlist = {
+            "PSTATE_STATUS (0xC0010063)": "0xC0010063",
+            "CPPC_STATUS (0xC00102B4)": "0xC00102B4",
+            "APERF (0xC00000E8)": "0xC00000E8",
+            "MPERF (0xC00000E7)": "0xC00000E7",
+        }
+    per_cpu = {
+        label: read_allowlisted_msr_all_cpus(rdmsr, address)
+        for label, address in per_cpu_allowlist.items()
+    }
 
     return {
         "available": True,
         "cpu_vendor": vendor,
         "cpu_family": family,
-        "scope": "Logical CPU 0; values are raw hexadecimal readings.",
+        "scope": "Package/status readings on logical CPU 0; per_cpu contains allow-listed per-logical-CPU counters.",
+        "online_cpus": online_cpu_ids(),
         "registers": readings,
+        "per_cpu": per_cpu,
     }
 
 
