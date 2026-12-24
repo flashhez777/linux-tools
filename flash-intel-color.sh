@@ -440,7 +440,7 @@ fetch_file() {
   [[ "$url" == *\?* ]] && separator="&"
   local cache_url="${url}${separator}flash_cache=graphics-control-center-v2"
   curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
-    --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
+    --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' --tlsv1.2 \
     -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
     "$cache_url" --output "$destination"
 }
