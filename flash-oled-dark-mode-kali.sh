@@ -203,9 +203,9 @@ normalize_file_backup_manifest() {
   grep -Fq '\n' "$MANIFEST" || return 0
 
   local tmp line
-  tmp="$(mktemp "\${MANIFEST}.XXXXXX")" || die "Could not create a temporary manifest repair file."
+  tmp="$(mktemp "${MANIFEST}.XXXXXX")" || die "Could not create a temporary manifest repair file."
   while IFS= read -r line || [[ -n "$line" ]]; do
-    line="\${line//\\n/$'\n'}"
+    line="${line//\\n/$'\n'}"
     printf '%s\n' "$line"
   done < "$MANIFEST" > "$tmp"
   chmod 0600 "$tmp"
@@ -2188,7 +2188,7 @@ restore_theme() {
     "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" stop || warn "Could not stop the FLASH animated wallpaper cleanly."
   fi
   while IFS='|' read -r state relative; do
-    relative="\${relative%$'\r'}"
+    relative="${relative%$'\r'}"
     [[ -n "$relative" ]] || continue
 
     # Refuse absolute paths and traversal records in a damaged manifest.
