@@ -58,6 +58,11 @@ try:
 except ImportError:
     gaming_backend = None
 
+try:
+    import flash_gpu_control_backend as gpu_control_backend
+except ImportError:
+    gpu_control_backend = None
+
 SYSTEM_KERNEL_HELPER = Path("/usr/libexec/flash-intel-kernel-control")
 CTM_HELPER_PATH = Path(__file__).with_name("flash-intel-color-ctm-helper")
 
@@ -252,7 +257,7 @@ class ControlCenter(tk.Tk):
         tk.Label(brand, text="INTEL UHD / i915 / xe", bg=SIDEBAR, fg=MUTED,
                  font=("Arial", 8)).pack(anchor="w", pady=(6, 0))
 
-        for label in ("Home", "Graphics", "Display", "Video", "Performance", "System", "Support", "Preferences"):
+        for label in ("Home", "Graphics", "GPU Control", "Display", "Video", "Performance", "System", "Support", "Preferences"):
             button = tk.Button(
                 sidebar, text="   " + label, anchor="w", relief="flat",
                 borderwidth=0, bg=SIDEBAR, fg=MUTED, activebackground=PANEL_ALT,
@@ -3378,6 +3383,352 @@ class ControlCenter(tk.Tk):
         if len(mesa_devices) > 1:
             choices["Secondary Mesa GPU (DRI_PRIME=1)"] = "secondary"
         return choices
+
+    def apply_nvidia_powermizer_from_ui(self, gpu_index: int, selected_mode: str) -> None:
+        if gpu_control_backend is None:
+            messagebox.showerror("NVIDIA PowerMizer", "The FLASH GPU control backend is unavailable.")
+            return
+        try:
+            mode = int(selected_mode)
+            result = gpu_control_backend.apply_nvidia_powermizer(gpu_index, mode)
+        except (OSError, ValueError, TypeError) as exc:
+            messagebox.showerror("NVIDIA PowerMizer", str(exc))
+            return
+        messagebox.showinfo(
+            "NVIDIA PowerMizer",
+            f"GPU {gpu_index}: {gpu_control_backend.NVIDIA_POWER_MIZER_MODES.get(result['previous'], result['previous'])} → {gpu_control_backend.NVIDIA_POWER_MIZER_MODES.get(result['current'], result['current'])}. This is a driver/X-session policy request; firmware and workload policy still decide actual clocks.",
+        )
+        self.show_page("GPU Control")
+
+    def apply_nvidia_power_limit_from_ui(self, gpu_index: int, value: str) -> None:
+        if gpu_control_backend is None:
+            messagebox.showerror("NVIDIA power limit", "The FLASH GPU control backend is unavailable.")
+            return
+        try:
+            watts = float(value.strip())
+            result = gpu_control_backend.apply_nvidia_power_limit(gpu_index, watts)
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            messagebox.showerror("NVIDIA power limit", str(exc))
+            return
+        messagebox.showinfo(
+            "NVIDIA power limit",
+            f"GPU {gpu_index}: {result['previous']:g} W → {result['current']:g} W. The driver accepted and reported the new limit.",
+        )
+        self.show_page("GPU Control")
+
+    def apply_amd_performance_level_from_ui(self, pci_address: str, level: str) -> None:
+        if gpu_control_backend is None:
+            messagebox.showerror("AMD GPU policy", "The FLASH GPU control backend is unavailable.")
+            return
+        try:
+            requested = gpu_control_backend.validate_amd_performance_level(level)
+        except ValueError as exc:
+            messagebox.showerror("AMD GPU policy", str(exc))
+            return
+        attribute = Path("/sys/bus/pci/devices") / pci_address / "power_dpm_force_performance_level"
+        result = self._run_kernel_write(
+            ["write-amd-performance-level", "--pci-address", pci_address, "--level", requested],
+            attribute,
+        )
+        if result.returncode != 0:
+            messagebox.showerror("AMD GPU policy", (result.stderr or result.stdout).strip())
+            return
+        try:
+            data = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            data = {}
+        messagebox.showinfo(
+            "AMD GPU policy",
+            f"{pci_address}: {data.get('previous', 'previous')} → {data.get('current', requested)}. The amdgpu driver accepted the DPM policy request.",
+        )
+        self.show_page("GPU Control")
+
+    def apply_amd_power_cap_from_ui(self, pci_address: str, hwmon_path: str, value: str) -> None:
+        if gpu_control_backend is None:
+            messagebox.showerror("AMD GPU power cap", "The FLASH GPU control backend is unavailable.")
+            return
+        try:
+            watts = float(value.strip())
+            telemetry = gpu_control_backend._metric_snapshot([{
+                "name": "amdgpu",
+                "path": hwmon_path,
+                "values": {
+                    "power1_cap": "0",
+                    "power1_cap_min": "0",
+                    "power1_cap_max": "0",
+                },
+            }])
+        except (ValueError, TypeError) as exc:
+            messagebox.showerror("AMD GPU power cap", f"Enter a valid power limit in watts: {exc}")
+            return
+        current_path = Path(hwmon_path) / "power1_cap"
+        result = self._run_kernel_write(
+            ["write-amd-power-cap", "--pci-address", pci_address, "--watts", f"{watts:g}"],
+            current_path,
+        )
+        if result.returncode != 0:
+            messagebox.showerror("AMD GPU power cap", (result.stderr or result.stdout).strip())
+            return
+        try:
+            data = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            data = {}
+        messagebox.showinfo(
+            "AMD GPU power cap",
+            f"{pci_address}: {data.get('previous_w', 'previous')} W → {data.get('current_w', watts)} W. The kernel accepted the bounded hwmon power-cap request.",
+        )
+        self.show_page("GPU Control")
+
+    def build_gpu_control(self) -> None:
+        assert self.content is not None
+        header = tk.Frame(self.content, bg=BG)
+        header.pack(fill="x", pady=(0, 12))
+        tk.Label(
+            header, text="Vendor GPU control center", bg=BG, fg=TEXT,
+            font=("Arial", 15, "bold"),
+        ).pack(side="left")
+        self.action_button(
+            header, "DETECT / REFRESH",
+            lambda: self.show_page("GPU Control"),
+        ).pack(side="right")
+
+        if gpu_control_backend is None:
+            unavailable = self.card(self.content, "GPU inventory backend unavailable")
+            unavailable.pack(fill="x", pady=8)
+            self.label(
+                unavailable,
+                "Run the FLASH installer again to install flash_gpu_control_backend.py.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+            return
+
+        try:
+            snapshot = gpu_control_backend.collect_snapshot()
+        except (OSError, RuntimeError, ValueError) as exc:
+            snapshot = {"devices": [], "vendors": [], "detected": False}
+            self.label(
+                self.content, f"GPU discovery returned an error: {exc}",
+                color=WARN, bg=BG, wraplength=850,
+            ).pack(anchor="w", pady=8)
+        devices = snapshot.get("devices", [])
+        summary = self.card(self.content, "Detected graphics adapters")
+        summary.pack(fill="x", pady=8)
+        if not devices:
+            self.label(
+                summary,
+                "No supported PCI display controller was detected. FLASH will not enable controls by guessing a GPU model or driver.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 14))
+        else:
+            vendors = ", ".join(snapshot.get("vendors", [])) or "Unknown"
+            self.label(
+                summary,
+                f"Detected vendors: {vendors}  •  adapters: {len(devices)}",
+                color=TEXT, bold=True,
+            ).pack(anchor="w", padx=16, pady=(0, 10))
+            for device in devices:
+                telemetry = device.get("telemetry", {})
+                vendor = str(device.get("vendor", "Unknown"))
+                name = str(telemetry.get("name") or device.get("name") or vendor)
+                card = self.card(self.content, f"{vendor} • {name}")
+                card.pack(fill="x", pady=8)
+                self.label(
+                    card,
+                    f"Driver: {device.get('driver', 'unknown')}  •  PCI: {device.get('pci_address', 'unknown')}  •  DRM: {device.get('drm_card') or 'not mapped'}",
+                    color=MUTED, wraplength=850,
+                ).pack(anchor="w", padx=16, pady=(0, 8))
+                metrics: list[str] = []
+                for key, label, suffix, digits in (
+                    ("temperature_c", "Temperature", "°C", 1),
+                    ("gpu_utilization_percent", "GPU load", "%", 0),
+                    ("memory_utilization_percent", "Memory load", "%", 0),
+                    ("memory_used_mib", "VRAM used", " MiB", 0),
+                    ("memory_total_mib", "VRAM total", " MiB", 0),
+                    ("graphics_clock_mhz", "Core clock", " MHz", 0),
+                    ("memory_clock_mhz", "Memory clock", " MHz", 0),
+                    ("power_draw_w", "Power draw", " W", 1),
+                    ("power_limit_w", "Power limit", " W", 1),
+                    ("fan_percent", "Fan", "%", 0),
+                ):
+                    value = telemetry.get(key)
+                    if isinstance(value, (int, float)) and math.isfinite(float(value)):
+                        metrics.append(f"{label}: {float(value):.{digits}f}{suffix}")
+                for key, label, suffix in (
+                    ("temperatures_c", "Temperature", "°C"),
+                    ("fans_rpm", "Fan speed", " RPM"),
+                    ("power_w", "Power", " W"),
+                    ("frequencies_mhz", "Frequency", " MHz"),
+                ):
+                    values = telemetry.get(key)
+                    if isinstance(values, list) and values:
+                        formatted = ", ".join(f"{float(value):.1f}{suffix}" for value in values[:4])
+                        metrics.append(f"{label}: {formatted}")
+                self.label(
+                    card, "  •  ".join(metrics) if metrics else "Live telemetry is not exported by this driver.",
+                    color=TEXT if metrics else MUTED, wraplength=850,
+                ).pack(anchor="w", padx=16, pady=(0, 10))
+
+                controls = device.get("controls", {})
+                if vendor == "NVIDIA":
+                    index_value = telemetry.get("index")
+                    if isinstance(index_value, (int, float)):
+                        gpu_index = int(index_value)
+                        if controls.get("nvidia_settings"):
+                            info = gpu_control_backend.collect_nvidia_powermizer(gpu_index)
+                            if info and info.get("supported"):
+                                row = tk.Frame(card, bg=PANEL)
+                                row.pack(fill="x", padx=16, pady=5)
+                                self.label(row, "NVIDIA PowerMizer", color=TEXT).pack(side="left")
+                                labels = [
+                                    f"{value} • {info['labels'].get(str(value), value)}"
+                                    for value in info["supported"]
+                                ]
+                                display_var = tk.StringVar(
+                                    value=next(
+                                        (label for label in labels if label.startswith(f"{info['current']} •")),
+                                        labels[0],
+                                    )
+                                )
+                                ttk.Combobox(
+                                    row, textvariable=display_var, values=labels,
+                                    state="readonly", width=38,
+                                ).pack(side="right", padx=(6, 0))
+                                self.action_button(
+                                    row, "APPLY",
+                                    lambda idx=gpu_index, value=display_var:
+                                        self.apply_nvidia_powermizer_from_ui(
+                                            idx, value.get().split(" • ", 1)[0]
+                                        ),
+                                ).pack(side="right")
+                                self.label(
+                                    card,
+                                    "PowerMizer is controlled through nvidia-settings and applies within the current X driver/session. It does not expose a universal clock lock.",
+                                    color=MUTED, wraplength=850,
+                                ).pack(anchor="w", padx=16, pady=(0, 8))
+                            else:
+                                self.label(
+                                    card,
+                                    "PowerMizer: nvidia-settings did not report this attribute as usable in the current display session.",
+                                    color=MUTED, wraplength=850,
+                                ).pack(anchor="w", padx=16, pady=5)
+                        if controls.get("nvidia_power_limit"):
+                            info = gpu_control_backend.query_nvidia_power_limit(gpu_index)
+                            if info:
+                                row = tk.Frame(card, bg=PANEL)
+                                row.pack(fill="x", padx=16, pady=(4, 10))
+                                self.label(
+                                    row,
+                                    f"NVIDIA board power limit ({info['minimum_w']:g}–{info['maximum_w']:g} W)",
+                                    color=TEXT,
+                                ).pack(side="left")
+                                power_var = tk.StringVar(value=f"{info['current_w']:g}")
+                                tk.Entry(
+                                    row, textvariable=power_var, width=9,
+                                    bg=PANEL_ALT, fg=TEXT, insertbackground=TEXT, relief="flat",
+                                ).pack(side="right", padx=(6, 0))
+                                self.action_button(
+                                    row, "APPLY",
+                                    lambda idx=gpu_index, value=power_var:
+                                        self.apply_nvidia_power_limit_from_ui(idx, value.get()),
+                                ).pack(side="right")
+                        elif controls.get("nvidia_smi"):
+                            self.label(
+                                card,
+                                "NVIDIA power limit: telemetry is available, but this driver did not expose a complete writable minimum/maximum range.",
+                                color=MUTED, wraplength=850,
+                            ).pack(anchor="w", padx=16, pady=5)
+                    else:
+                        self.label(
+                            card, "NVIDIA controls are unavailable because nvidia-smi did not report a GPU index.",
+                            color=MUTED,
+                        ).pack(anchor="w", padx=16, pady=5)
+
+                elif vendor == "AMD":
+                    pci_address = str(device.get("pci_address", ""))
+                    if controls.get("amd_power_profile"):
+                        attribute = Path("/sys/bus/pci/devices") / pci_address / "power_dpm_force_performance_level"
+                        current = attribute.read_text(encoding="utf-8").strip() if attribute.is_file() else "unknown"
+                        row = tk.Frame(card, bg=PANEL)
+                        row.pack(fill="x", padx=16, pady=5)
+                        self.label(row, f"AMD DPM performance level: {current}", color=TEXT).pack(side="left")
+                        policy_var = tk.StringVar(value=current if current in {"auto", "low", "high"} else "auto")
+                        ttk.Combobox(
+                            row, textvariable=policy_var, values=("auto", "low", "high"),
+                            state="readonly", width=12,
+                        ).pack(side="right", padx=(6, 0))
+                        self.action_button(
+                            row, "APPLY",
+                            lambda bdf=pci_address, value=policy_var:
+                                self.apply_amd_performance_level_from_ui(bdf, value.get()),
+                        ).pack(side="right")
+                    else:
+                        self.label(
+                            card,
+                            "AMD DPM performance level: not exposed by the active amdgpu driver on this device.",
+                            color=MUTED, wraplength=850,
+                        ).pack(anchor="w", padx=16, pady=5)
+                    if controls.get("amd_power_cap"):
+                        hwmon = next(
+                            (
+                                item for item in device.get("hwmon", [])
+                                if {"power1_cap", "power1_cap_min", "power1_cap_max"}.issubset(item.get("values", {}))
+                            ),
+                            None,
+                        )
+                        if hwmon:
+                            values = hwmon["values"]
+                            current_w = float(values["power1_cap"]) / 1_000_000.0
+                            minimum_w = float(values["power1_cap_min"]) / 1_000_000.0
+                            maximum_w = float(values["power1_cap_max"]) / 1_000_000.0
+                            row = tk.Frame(card, bg=PANEL)
+                            row.pack(fill="x", padx=16, pady=(5, 10))
+                            self.label(
+                                row,
+                                f"AMD board power cap ({minimum_w:g}–{maximum_w:g} W)",
+                                color=TEXT,
+                            ).pack(side="left")
+                            cap_var = tk.StringVar(value=f"{current_w:g}")
+                            tk.Entry(
+                                row, textvariable=cap_var, width=9,
+                                bg=PANEL_ALT, fg=TEXT, insertbackground=TEXT, relief="flat",
+                            ).pack(side="right", padx=(6, 0))
+                            self.action_button(
+                                row, "APPLY",
+                                lambda bdf=pci_address, path=str(hwmon["path"]), value=cap_var:
+                                    self.apply_amd_power_cap_from_ui(bdf, path, value.get()),
+                            ).pack(side="right")
+
+                elif vendor == "Intel":
+                    if controls.get("intel_xe_frequency"):
+                        self.label(
+                            card,
+                            "Intel Xe GT frequency controls are available on the Performance page using the kernel's supported min_freq/max_freq interface.",
+                            color=GOOD, wraplength=850,
+                        ).pack(anchor="w", padx=16, pady=5)
+                    else:
+                        self.label(
+                            card,
+                            "Intel frequency policy is telemetry-only for this driver (including i915); FLASH will not write undocumented frequency registers or module parameters.",
+                            color=MUTED, wraplength=850,
+                        ).pack(anchor="w", padx=16, pady=5)
+                else:
+                    self.label(
+                        card, "No writable settings are advertised by the detected driver.",
+                        color=MUTED,
+                    ).pack(anchor="w", padx=16, pady=5)
+
+        compatibility = self.card(self.content, "GPU vendor feature map • NVIDIA App / AMD Adrenalin / Intel Graphics")
+        compatibility.pack(fill="x", pady=10)
+        self.label(
+            compatibility,
+            "NVIDIA: telemetry, driver-advertised PowerMizer and supported board power limits are exposed here. DLSS, DLAA, Reflex, RTX HDR, RTX Video and many RTX effects remain hardware-, driver-, API- or game-integrated; FLASH does not force them globally. Game profiles are in Graphics, display and color controls are in Display, and MangoHud / OBS provide Linux overlay and capture workflows rather than pretending to be ShadowPlay or NVIDIA Freestyle.",
+            color=MUTED, wraplength=860,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+        self.label(
+            compatibility,
+            "AMD: DPM policy and bounded hwmon power cap are available only when amdgpu exports them. Fan curves, voltage offsets and manual clocks remain unavailable unless a separate, verified driver interface is present. Intel: Xe frequency requests are available only through the supported Xe sysfs API; i915 remains telemetry-only. All vendors use per-application profiles where supported.",
+            color=MUTED, wraplength=860,
+        ).pack(anchor="w", padx=16, pady=(0, 14))
 
     def build_graphics(self) -> None:
         assert self.content is not None
