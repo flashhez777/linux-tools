@@ -396,7 +396,7 @@ flash-audio-control-center --latency-profile powersave
 flash-audio-control-center --restore-latency
 ~~~~
 
-Applying a tier restarts the current user's PipeWire service so the drop-in takes effect. The restore action restores the first pre-FLASH configuration backup, or removes only the FLASH-owned drop-in if there was no previous file.
+Applying a tier stops the adaptive tuner first, restarts the current user's PipeWire service so the drop-in takes effect, then re-enables the tuner with the new limits. The restore action restores the first pre-FLASH configuration backup, removes only the FLASH-owned drop-in if there was no previous file, and disables adaptive tuning until a tier is applied again. The repair installer also installs the `flash-audio-latency-tuner` CLI and starts the XRUN-aware `flash-audio-latency-tuner.service` automatically on PipeWire systems.
 
 **Automatic audio recovery:** installation enables <code>flash-audio-recovery.service</code> in the current user's systemd manager. It checks the detected sound server every 20 seconds and restarts only that stack's installed user units after three consecutive failed checks, with a cooldown between recovery attempts. A live audio server with no hardware sink is reported rather than repeatedly restarted; ALSA/driver/firmware failures need the kernel-level diagnostics above. Inspect it with:
 
