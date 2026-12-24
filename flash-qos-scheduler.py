@@ -568,7 +568,8 @@ class QoSService:
         if not self.download_owned or not interface:
             return
         result = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
-        if result.returncode == 0 and IFB_NAME in result.stdout and "mirred" in result.stdout and "49152" in result.stdout:
+        if (result.returncode == 0 and IFB_NAME in result.stdout and "mirred" in result.stdout
+                and "49152" in result.stdout and is_flash_qdisc(IFB_NAME, "cake")):
             run_command(["tc", "filter", "del", "dev", interface, "parent", "ffff:", "protocol", "all", "pref", "49152", "u32"])
             remaining = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
             if remaining.returncode == 0 and not remaining.stdout.strip():
@@ -646,9 +647,20 @@ class QoSService:
                 self.download_owned = False
                 self.last_counters = None
                 if interface:
+                    saved_download_owned = (
+                        self.state.get("interface") == interface
+                        and bool(self.state.get("download_owned"))
+                    )
                     self._setup_egress(interface)
-                    if self.egress_owned:
+                    if self.egress_owned and self.config.enable_download:
                         self._setup_download(interface)
+                    elif saved_download_owned:
+                        # Recover a stale FLASH IFB redirect after a crash or
+                        # when the administrator has disabled download shaping.
+                        self.interface = interface
+                        self.download_owned = True
+                        self._restore_download(interface)
+                        self._save_state()
                 else:
                     print("[FLASH][QOS][INFO] No default-route interface is available.", flush=True)
 
