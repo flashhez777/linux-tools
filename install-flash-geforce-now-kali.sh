@@ -6,6 +6,9 @@ RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
 APP_ID="com.nvidia.geforcenow"
 REMOTE_NAME="GeForceNOW"
 REMOTE_URL="https://international.download.nvidia.com/GFNLinux/flatpak/geforcenow.flatpakrepo"
+FLATHUB_REMOTE="flathub"
+FLATHUB_URL="https://dl.flathub.org/repo/flathub.flatpakrepo"
+FREEDESKTOP_RUNTIME="org.freedesktop.Platform//24.08"
 DATA_HOME="$HOME/.local/share"
 if printenv XDG_DATA_HOME >/dev/null 2>&1; then DATA_HOME="$(printenv XDG_DATA_HOME)"; fi
 APP_DIR="$DATA_HOME/flash-geforce-now-kali"
@@ -143,14 +146,25 @@ log "Created application menu entry: $MENU_FILE"
 log "Created desktop shortcut: $DESKTOP_FILE"
 
 if [ "$NO_NATIVE" -eq 0 ]; then
-    if flatpak remote-add --user --if-not-exists "$REMOTE_NAME" "$REMOTE_URL"; then
-        if flatpak install --user --noninteractive --assumeyes --or-update "$REMOTE_NAME" "$APP_ID"; then
-            log "NVIDIA's official GeForce NOW Flatpak installed."
+    # NVIDIA's app depends on Freedesktop Platform 24.08. Provision the
+    # runtime from Flathub in the same per-user Flatpak scope as the app.
+    if flatpak remote-add --user --if-not-exists "$FLATHUB_REMOTE" "$FLATHUB_URL"; then
+        if flatpak install --user --noninteractive --assumeyes "$FLATHUB_REMOTE" "$FREEDESKTOP_RUNTIME"; then
+            log "Freedesktop Platform 24.08 runtime is installed for this user."
+            if flatpak remote-add --user --if-not-exists "$REMOTE_NAME" "$REMOTE_URL"; then
+                if flatpak install --user --noninteractive --assumeyes --or-update "$REMOTE_NAME" "$APP_ID"; then
+                    log "NVIDIA's official GeForce NOW Flatpak installed."
+                else
+                    warn "GeForce NOW installation failed after provisioning its runtime; use the browser fallback in FLASH."
+                fi
+            else
+                warn "Could not add NVIDIA's Flatpak remote; browser fallback is still available."
+            fi
         else
-            warn "Native Flatpak installation failed; use the browser fallback in FLASH."
+            warn "Could not install Freedesktop Platform 24.08 from Flathub; GeForce NOW Flatpak installation was skipped."
         fi
     else
-        warn "Could not add NVIDIA's Flatpak remote; browser fallback is still available."
+        warn "Could not add the Flathub user remote; required runtime could not be provisioned."
     fi
 else
     log "Skipped NVIDIA's Flatpak because --no-native was selected."
