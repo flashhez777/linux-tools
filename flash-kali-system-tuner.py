@@ -1457,6 +1457,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     autotune_parser.add_argument("--hardware-profile", choices=("gaming", "low-latency"), default="gaming", help="Apply reversible native PCIe/USB/SATA/Ethernet settings through supported drivers")
     scheduler_parser = sub.add_parser("scheduler", help="Control the integrated CPU topology and hardware scheduler")
     scheduler_parser.add_argument("scheduler_args", nargs=argparse.REMAINDER)
+    windows11_parser = sub.add_parser("windows11", help="Use Windows 11-inspired foreground/game/background QoS roles")
+    windows11_parser.add_argument("windows11_args", nargs=argparse.REMAINDER)
     cpu_engine_parser = sub.add_parser("cpu-engine", help="Control the Intel/AMD CPU capability, boost and CPPC engine")
     cpu_engine_parser.add_argument("cpu_engine_args", nargs=argparse.REMAINDER)
     mmcss_parser = sub.add_parser("mmcss", help="Control the per-user MMCSS-inspired multimedia/game scheduler")
@@ -1492,6 +1494,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_dwm_daemon(args.interval)
     if command == "scheduler":
         return run_integrated_tool(HARDWARE_SCHEDULER, args.scheduler_args, "FLASH hardware scheduler")
+    if command == "windows11":
+        return run_integrated_tool(HARDWARE_SCHEDULER, ["windows11", *args.windows11_args], "FLASH Windows 11-inspired scheduler")
     if command == "cpu-engine":
         return run_integrated_tool(CPU_ENGINE, args.cpu_engine_args, "FLASH CPU Engine")
     if command == "mmcss":
