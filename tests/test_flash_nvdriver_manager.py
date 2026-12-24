@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Contract tests for the FLASH NVIDIA driver integration wrapper."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 import argparse
 import io
