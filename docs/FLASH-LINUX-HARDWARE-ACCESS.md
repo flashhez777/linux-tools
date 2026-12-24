@@ -117,6 +117,49 @@ No WinRing0, InpOutx or WinIO source file is copied into this repository.
 
 The new kernel module is original FLASH code marked `GPL-2.0-only`. It uses Linux kernel interfaces rather than emulating Windows driver loading, Windows device objects or Windows IOCTL layouts.
 
+## Bounded hardware controls in FLASH VAIN Viewer 0.8
+
+The GUI adds a **Safe Controls** page. It provides actual write operations through standard Linux subsystem interfaces, without implementing the four unrestricted raw mechanisms.
+
+### CPUFreq policy controls (replacement for common CPU performance MSR tuning)
+
+Interface: `/sys/devices/system/cpu/cpufreq/policyN/`
+
+The user can change:
+- Governor, but only to a value listed in `scaling_available_governors`.
+- Minimum frequency, but only inside `cpuinfo_min_freq..cpuinfo_max_freq`.
+- Maximum frequency, but only inside the same kernel-reported hardware bounds.
+- The requested minimum must not exceed the requested maximum.
+
+Values are in kHz. The change applies to the selected policy in the current boot session. The helper validates the policy ID, reads original values, orders min/max writes to keep the intermediate range valid, verifies the final state and attempts a rollback if the kernel rejects a write. CPUFreq governors and policy limits are kernel-managed interfaces, not direct writes to arbitrary MSRs.
+
+### PCI runtime power management (replacement for a narrow class of PCI power-state changes)
+
+Interface: `/sys/bus/pci/devices/<BDF>/power/control`
+
+The user can set only:
+- `auto`: allow the bound kernel driver to use runtime power management.
+- `on`: keep runtime power management disabled for that device.
+
+The BDF must match a discovered PCI function, and the attribute must exist. The helper verifies the value after writing and attempts to restore the previous value if verification fails. This does not write PCI configuration space, alter BARs, detach the driver, reset the device or map resources.
+
+### Device I/O alternatives
+
+Generic I/O-port reads/writes are not implemented. Use the actual Linux subsystem for the hardware:
+- serial/UART: `/dev/ttyS*` or the bound serial driver;
+- GPIO: the GPIO character-device API, when GPIO is the correct interface;
+- PWM, I2C/SMBus, SPI, 1-Wire and similar functions: their dedicated Linux subsystems and device drivers.
+
+The GPIO kernel documentation specifically cautions against bypassing an existing proper kernel driver with userspace bit-banging. See the [GPIO character-device API](https://docs.kernel.org/userspace-api/gpio/chardev.html).
+
+### Device memory alternatives
+
+No generic physical-memory or MMIO mapping is exposed. Device memory remains owned by the relevant Linux driver, which requests and maps only the resources associated with its device. Use a device-specific driver ABI or a documented subsystem interface rather than mapping arbitrary physical addresses. See [How To Write Linux PCI Drivers](https://docs.kernel.org/PCI/pci.html).
+
+### Authorization and persistence
+
+All writes are fixed helper actions invoked through PolicyKit. The GUI itself remains unprivileged. The controls are not applied automatically and are not written into boot configuration; the selected CPUFreq and PCI runtime-PM state is a live kernel setting for the current session. Reboot and driver policy may reset it.
+
 ## Important boundaries
 
-This module is a telemetry aid, not a generic hardware-access framework. It does not provide direct port I/O, arbitrary PCI configuration access, raw physical memory/MMIO mapping, firmware writes, SPD writes, voltage/clock writes, arbitrary register input or a generic kernel backdoor. Hardware controls should be implemented as separate, device-specific Linux drivers with a documented ABI, ownership model, bounds checks, safe-state behavior and independent tests.
+The telemetry driver is not a generic hardware-access framework. It does not provide direct port I/O, arbitrary PCI configuration access, raw physical memory/MMIO mapping, firmware writes, SPD writes, voltage/clock register writes, arbitrary register input or a generic kernel backdoor. The Viewer provides only the bounded CPUFreq and PCI runtime-PM settings described above. Other device controls require a separate device-specific Linux driver and documented ABI with ownership, bounds checks, safe-state behavior and independent tests.
