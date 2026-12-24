@@ -282,7 +282,7 @@ class LoaderConfigSearchTests(unittest.TestCase):
             vendor_preferred = root / "usr/share/scx_loader/config.toml"
             vendor_legacy = root / "usr/share/scx_loader.toml"
             vendor_preferred.parent.mkdir(parents=True)
-            vendor_legacy.parent.mkdir(parents=True)
+            vendor_legacy.parent.mkdir(parents=True, exist_ok=True)
             vendor_preferred.write_text(
                 """default_sched = "scx_cosmos"
 default_mode = "Auto"
@@ -397,9 +397,9 @@ class LoaderRollbackTests(unittest.TestCase):
                  patch.object(MODULE, "systemd_unit_active", return_value=True), \
                  patch.object(MODULE, "_run") as run:
                 result = MODULE.restore_loader_service(state_file)
-        self.assertEqual(result, {"restored": 0, "conflicts": 1})
-        run.assert_not_called()
-        self.assertTrue(state_file.exists())
+            self.assertEqual(result, {"restored": 0, "conflicts": 1})
+            run.assert_not_called()
+            self.assertTrue(state_file.exists())
 
     def test_enable_loader_validates_config_before_creating_service_recovery_record(self):
         with tempfile.TemporaryDirectory() as temporary:
