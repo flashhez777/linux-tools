@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Narrow privileged helper for FLASH VAIN Viewer.
 
-Only fixed, read-only inventory operations are exposed. The sole state-changing
-action requests loading the standard Linux msr module; the installer configures
-boot-time loading where supported.
+Only fixed inventory/probe actions are exposed. They may load a fixed allow-list
+of standard Linux telemetry modules (MSR and SPD EEPROM drivers), then read data
+exported by those drivers. No arbitrary command, register write or raw I/O is exposed.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ def load_supported_modules(module_names: list[str]) -> dict[str, str]:
     modprobe = shutil.which("modprobe")
     results: dict[str, str] = {}
     for module in module_names:
-        if Path("/sys/module") .joinpath(module.replace("-", "_")).exists():
+        if (Path("/sys/module") / module.replace("-", "_")).exists():
             results[module] = "already loaded"
             continue
         if not modprobe:
