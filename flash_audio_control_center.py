@@ -397,7 +397,7 @@ def read_login_profile(path: Optional[Path] = None) -> Optional[dict]:
         return None
     match = re.search(
         r"(?m)^Exec=/usr/local/bin/flash-audio-control-center --apply-profile "
-        r"(soft|dynamic|cinema|night|voice|bass) --intensity (\\d+)\\s*$",
+        r"(soft|dynamic|cinema|night|voice|bass) --intensity (\d+)\s*$",
         text,
     )
     if not match:
