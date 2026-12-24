@@ -16,6 +16,20 @@ SPEC.loader.exec_module(MODULE)
 
 
 class CpuArchitectureEngineTests(unittest.TestCase):
+    def test_cpu_field_parser_extracts_vendor_model_and_microcode(self):
+        capabilities = MODULE.parse_cpu_capabilities(
+            "vendor_id : GenuineIntel\\nmodel name : Example CPU\\nmicrocode : 0xabc\\nflags : avx2\\n"
+        )
+        self.assertEqual(capabilities["vendor"], "GenuineIntel")
+        self.assertEqual(capabilities["model"], "Example CPU")
+        self.assertEqual(capabilities["microcode"], "0xabc")
+
+    def test_cache_size_parser_handles_binary_units_and_rejects_bad_values(self):
+        self.assertEqual(MODULE.parse_cache_size_bytes("32K"), 32 * 1024)
+        self.assertEqual(MODULE.parse_cache_size_bytes("2M"), 2 * 1024 ** 2)
+        self.assertEqual(MODULE.parse_cache_size_bytes("1G"), 1024 ** 3)
+        self.assertEqual(MODULE.parse_cache_size_bytes("unknown"), 0)
+
     def test_detects_avx512_and_amx_without_inventing_unsupported_features(self):
         cpuinfo = """vendor_id : GenuineIntel
 model name : Example Hybrid CPU

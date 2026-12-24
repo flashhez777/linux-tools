@@ -106,7 +106,7 @@ def parse_cpu_capabilities(cpuinfo: str) -> dict[str, Any]:
     """Parse kernel-exported CPU ISA capabilities without executing CPU instructions."""
     def field(name: str) -> str:
         match = re.search(
-            rf"(?mi)^\\s*{re.escape(name)}\\s*:\\s*(.+?)\\s*$", cpuinfo
+            rf"(?mi)^\s*{re.escape(name)}\s*:\s*(.+?)\s*$", cpuinfo
         )
         return match.group(1).strip() if match else ""
 
@@ -167,7 +167,7 @@ def detect_cpu_capabilities(cpuinfo_path: Path | None = None) -> dict[str, Any]:
 
 def parse_cache_size_bytes(value: str) -> int:
     """Parse sysfs cache sizes such as 32K, 2M, or 1G."""
-    match = re.fullmatch(r"\\s*(\\d+)\\s*([KMG]?)\\s*", value.upper())
+    match = re.fullmatch(r"\s*(\d+)\s*([KMG]?)\s*", value.upper())
     if not match:
         return 0
     multiplier = {"": 1, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3}[match.group(2)]
