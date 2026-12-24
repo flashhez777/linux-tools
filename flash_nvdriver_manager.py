@@ -547,6 +547,8 @@ def install_secondary_driver(
                     and Path("/sys/module/nvidia_rs_drm").is_dir()
                     and "nvidia_rs_modeset" in _read(boot_file).splitlines()
                     and "nvidia_rs_drm" in _read(boot_file).splitlines()
+                    and "FLASH_NVIDIA_PRIME_OFFLOAD_HELPER" in _read(Path("/usr/local/bin/flash-nvidia-offload"))
+                    and "FLASH_NVIDIA_DISPLAY_ROUTING_HELPER" in _read(Path("/usr/local/bin/flash-nvidia-display"))
                 )
                 if installed_prime == prime_mode:
                     print("[FLASH][INFO] nvdriver is already installed, boot-registered, and bound in the requested mode: " + display_mode)
