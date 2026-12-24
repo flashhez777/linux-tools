@@ -46,7 +46,7 @@ FLASH FALLEN ANGELCORE MONO — GOTHIC MONOCHROME WORKSTATION
 Usage:
   flash-oled-dark-mode-kali.sh [install|apply] [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--motion full|balanced|reduced] [--performance]
   flash-oled-dark-mode-kali.sh status
-  flash-oled-dark-mode-kali.sh restore|uninstall
+  flash-oled-dark-mode-kali.sh restore|repair|uninstall
   flash-oled-dark-mode-kali.sh performance [enable|status|restore]
 
 Theme profile:
@@ -1642,7 +1642,22 @@ remove_autostart() {
   rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
 }
 
+restore_legacy_profile_if_detected() {
+  [[ -f "$MANIFEST" ]] || return 0
+  local file
+  for file in "$HOME/.config/gtk-3.0/gtk.css" "$HOME/.config/gtk-4.0/gtk.css" "$HOME/.gtkrc-2.0"; do
+    [[ -f "$file" && ! -L "$file" ]] || continue
+    if grep -Eq 'FLASH Elliot Workstation V3|flash-oled-spin|#00E5C0|#60A5FA|#003A42' "$file"; then
+      warn "Legacy neon FLASH styling detected; restoring the saved first-run settings before applying Angelcore Mono."
+      extend_file_backup_manifest
+      restore_theme
+      return 0
+    fi
+  done
+}
+
 apply_theme() {
+  restore_legacy_profile_if_detected
   create_backup
   choose_fonts
   write_gtk3_css
