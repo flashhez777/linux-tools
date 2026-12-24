@@ -39,6 +39,15 @@ class FlashKaliIntelAvsAudioFixTests(unittest.TestCase):
         self.assertIn("dsp_driver=1", self.source)
         self.assertIn("snd_intel_dspcfg.dsp_driver=1", self.source)
 
+    def test_waits_for_apt_lists_lock_without_deleting_lock_files(self):
+        self.assertIn("APT_METADATA_LOCK_TIMEOUT_SECONDS=600", self.source)
+        self.assertIn("APT_LOCK_RETRY_INTERVAL_SECONDS=5", self.source)
+        self.assertIn("run_apt_update()", self.source)
+        self.assertIn("APT lists lock is busy", self.source)
+        self.assertIn("Never delete package-manager lock files", self.source)
+        self.assertNotIn("rm -f /var/lib/apt/lists/lock", self.source)
+        self.assertNotIn("fuser -k", self.source)
+
     def test_installs_relevant_firmware_and_alsa_profiles(self):
         self.assertIn("firmware-intel-sound", self.source)
         self.assertIn("alsa-utils", self.source)
