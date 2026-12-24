@@ -174,15 +174,15 @@ install_animated_wallpaper_dependencies() {
     for package in mpv libmpv2 ffmpeg gcc python3 x11-utils x11-xserver-utils librsvg2-bin libwayland-egl1; do
         if ! is_package_installed "$package"; then missing+=("$package"); fi
     done
-    if [[ -z "\${missing[*]}" ]]; then
+    if [[ -z "${missing[*]}" ]]; then
         log "Animated wallpaper dependencies are already installed."
         return 0
     fi
     command -v sudo >/dev/null 2>&1 || {
-        warn "sudo is unavailable; skipping animated wallpaper packages: \${missing[*]}"
+        warn "sudo is unavailable; skipping animated wallpaper packages: ${missing[*]}"
         return 0
     }
-    log "Installing animated wallpaper dependencies: \${missing[*]}"
+    log "Installing animated wallpaper dependencies: ${missing[*]}"
     sudo -v || {
         warn "Administrator authorization was not granted; skipping animated wallpaper packages."
         return 0
@@ -191,7 +191,7 @@ install_animated_wallpaper_dependencies() {
         warn "APT index refresh failed; animated wallpaper dependencies were not installed."
         return 0
     fi
-    if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "\${missing[@]}"; then
+    if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"; then
         warn "Animated wallpaper dependency installation failed; the static OLED wallpaper remains available."
         return 0
     fi
