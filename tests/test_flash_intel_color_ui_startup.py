@@ -115,7 +115,6 @@ class IntelHeadlessGraphicsTests(unittest.TestCase):
     def test_cross_vendor_gpu_policy_never_invents_power_caps_or_uses_undocumented_ranges(self):
         self.assertIn("There is no default power cap.", self.service)
         self.assertIn("driver range", self.service)
-        self.assertIn("writeback", self.service.lower()) if "writeback" in self.service.lower() else None
         self.assertIn("The active amdgpu driver does not expose a supported DPM performance-level control.", self.service)
 
     def test_video_settings_are_application_scoped_not_claimed_as_kernel_toggles(self):
