@@ -32,7 +32,7 @@ class AnimatedWallpaperTests(unittest.TestCase):
 
     def test_controller_generates_an_eight_second_animated_loop_from_the_4k_svg(self):
         for value in ("drawgrid=", "drawbox=", "mod(t*120,iw)", "mod(t*67.5,ih)",
-                      "-t 8 -r 12", "libx264", "no neon colors or remote video are used",
+                      "-t 8 -r 12", "libx264", "No neon colors or remote video are used",
                       "color=0xE9EBF0@0.10", "color=0xAEB4BF@0.07"):
             self.assertIn(value, self.source)
         self.assertNotIn("0x00E5C0", self.source)
