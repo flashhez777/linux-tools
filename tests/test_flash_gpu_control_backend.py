@@ -292,5 +292,92 @@ Valid values for 'GPUPowerMizerMode' are: 0 and 1.
 
 
 
+    def test_snapshot_does_not_run_nvidia_tools_on_intel_only_or_amd_only_systems(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_device(root, "0000:00:02.0", "0x8086", "0x9a49", "i915", "card0")
+            self.make_device(root, "0000:02:00.0", "0x1002", "0x744c", "amdgpu", "card1")
+            runner = FakeRunner([])
+            result = gpu.collect_snapshot(
+                pci_root=root / "pci", drm_root=root / "drm", runner=runner,
+            )
+        self.assertEqual(result["vendors"], ["AMD", "Intel"])
+        self.assertEqual(runner.calls, [])
+
+    def test_snapshot_keeps_nvidia_device_visible_when_nvidia_smi_is_missing(self):
+        class MissingExecutable:
+            def __init__(self):
+                self.calls = []
+
+            def __call__(self, args, **kwargs):
+                self.calls.append(args)
+                raise FileNotFoundError("nvidia-smi not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_device(root, "0000:01:00.0", "0x10de", "0x2684", "nvidia", "card0")
+            runner = MissingExecutable()
+            result = gpu.collect_snapshot(
+                pci_root=root / "pci", drm_root=root / "drm", runner=runner,
+            )
+        self.assertEqual(len(result["devices"]), 1)
+        self.assertEqual(result["devices"][0]["vendor"], "NVIDIA")
+        self.assertEqual(result["nvidia_telemetry"], [])
+        self.assertFalse(result["devices"][0]["controls"]["nvidia_smi"])
+
+    def test_command_timeout_is_returned_as_a_diagnostic_result(self):
+        def timeout(args, **kwargs):
+            raise subprocess.TimeoutExpired(args, kwargs.get("timeout", 1))
+
+        result = gpu._run(timeout, ["nvidia-smi"], timeout=1)
+        self.assertEqual(result.returncode, 124)
+        self.assertIn("timed out", result.stderr.casefold())
+
+    def test_gpu_inventory_reports_pcie_runtime_power_and_platform_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = self.make_device(root, "0000:00:02.0", "0x8086", "0x9a49", "i915", "card0")
+            values = {
+                "revision": "0x03",
+                "subsystem_vendor": "0x17aa",
+                "subsystem_device": "0x1234",
+                "current_link_speed": "8.0 GT/s PCIe",
+                "current_link_width": "8",
+                "max_link_speed": "16.0 GT/s PCIe",
+                "max_link_width": "16",
+                "numa_node": "0",
+                "local_cpulist": "0-7",
+            }
+            for name, value in values.items():
+                (pci / name).write_text(value, encoding="utf-8")
+            iommu = root / "iommu_groups" / "9"
+            iommu.mkdir(parents=True)
+            (pci / "iommu_group").symlink_to(iommu)
+            power = pci / "power"
+            power.mkdir()
+            for name, value in {
+                "control": "auto",
+                "runtime_status": "suspended",
+                "runtime_active_time": "125",
+                "runtime_suspended_time": "875",
+            }.items():
+                (power / name).write_text(value, encoding="utf-8")
+
+            devices = gpu.detect_gpu_devices(pci_root=root / "pci", drm_root=root / "drm")
+
+        hardware = devices[0]["pci_hardware"]
+        self.assertEqual(hardware["revision"], "0x03")
+        self.assertEqual(hardware["subsystem_vendor"], "0x17aa")
+        self.assertEqual(hardware["subsystem_device"], "0x1234")
+        self.assertEqual(hardware["link"]["current_width"], 8)
+        self.assertEqual(hardware["link"]["maximum_width"], 16)
+        self.assertEqual(hardware["numa_node"], 0)
+        self.assertEqual(hardware["local_cpulist"], "0-7")
+        self.assertEqual(hardware["iommu_group"], "9")
+        self.assertEqual(hardware["runtime_power"]["status"], "suspended")
+        self.assertEqual(hardware["runtime_power"]["active_time_ms"], 125.0)
+        self.assertEqual(hardware["runtime_power"]["suspended_time_ms"], 875.0)
+
+
 if __name__ == "__main__":
     unittest.main()
