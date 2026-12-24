@@ -543,12 +543,18 @@ class QoSService:
             if ingress_added:
                 filters = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
                 if filters.returncode == 0 and not filters.stdout.strip():
-                    run_command(["tc", "qdisc", "del", "dev", interface, "ingress"])
+                    delete_ingress = run_command(["tc", "qdisc", "del", "dev", interface, "ingress"])
+                    if delete_ingress.returncode:
+                        keep_ifb = True
+                        print("[FLASH][QOS][WARN] Could not verify ingress-qdisc removal; preserving the IFB for recovery.", flush=True)
                 elif filters.returncode == 0 and IFB_NAME in filters.stdout:
                     keep_ifb = True
                     print("[FLASH][QOS][WARN] An ingress filter now references flashqos0; preserving the IFB.", flush=True)
+                elif filters.returncode != 0:
+                    keep_ifb = True
+                    print("[FLASH][QOS][WARN] Cannot inspect ingress filters after setup failure; preserving the IFB to avoid a dangling redirect.", flush=True)
                 else:
-                    print("[FLASH][QOS][WARN] Ingress state changed during setup; preserving the ingress qdisc.", flush=True)
+                    print("[FLASH][QOS][WARN] Other ingress filters remain; preserving the ingress qdisc.", flush=True)
             if created_ifb and not keep_ifb:
                 run_command(["ip", "link", "del", "dev", IFB_NAME])
             print(f"[FLASH][QOS][WARN] Download shaping was not activated; upload QoS remains available: {exc}", flush=True)
