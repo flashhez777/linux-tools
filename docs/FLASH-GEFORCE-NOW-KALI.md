@@ -147,8 +147,10 @@ NVIDIA's Linux-specific setup guide lists these network floors:
 
 | FLASH profile | Streaming target | NVIDIA Linux guide bandwidth |
 |---|---:|---:|
-| `competitive-360` | 1920×1080 at 360 FPS | 55 Mbps |
+| `qhd120` | 2560×1440 at 120 FPS | 35 Mbps |
+| `fhd240` | 1920×1080 at 240 FPS | 55 Mbps |
 | `competitive-240` | 2560×1440 at 240 FPS | 55 Mbps |
+| `competitive-360` | 1920×1080 at 360 FPS | 55 Mbps |
 | `4k120` | 3840×2160 at 120 FPS | 45 Mbps |
 | `5k120` | 5120×2180 at 120 FPS | 65 Mbps |
 | `cinematic` | Cinematic Quality Streaming | 100 Mbps recommended for best quality |
@@ -169,8 +171,9 @@ The 8 MB Cloudflare test is a throughput reference only. It does **not** measure
 NVIDIA's Linux support table specifies different local decoder/display requirements per stream mode. Examples:
 
 - **5K/120 FPS:** Ultimate + an RTX 5080 Ready game; NVIDIA GeForce 30 Series+, Intel Iris Xe 12th Gen+, or AMD RDNA 3+.
-- **4K/120 FPS:** Ultimate; NVIDIA GeForce 10 Series+, Intel UHD 730/750 (11th Gen+), or AMD RDNA 1+.
-- **QHD/240 FPS and FHD/360 FPS:** Ultimate + an RTX 5080 Ready game; NVIDIA GeForce 10 Series+, Intel Iris Xe 12th Gen+, or AMD RDNA 1+.
+- **4K/QHD/UW-QHD/120 FPS:** Ultimate; NVIDIA GeForce 10 Series+, Intel UHD 730/750 (11th Gen+), or AMD RDNA 1+.
+- **FHD/240 FPS:** Ultimate; supported NVIDIA GeForce 10 Series+, Intel Iris Xe 12th Gen+, or AMD RDNA 1+.
+- **QHD/240 FPS and FHD/360 FPS:** Ultimate + an RTX 5080 Ready game; supported NVIDIA GeForce 10 Series+, Intel Iris Xe 12th Gen+, or AMD RDNA 1+.
 - NVIDIA's Linux app requires a Vulkan H.264/H.265-capable GPU. NVIDIA lists driver 580.126.07+ for NVIDIA GPUs and Mesa 24.2.8 as the recommended Intel/AMD Mesa version.
 
 These are eligibility examples, not guarantees. The current game, server rig, account, display EDID/refresh rate, decoder capability and client build all affect what the app exposes.
