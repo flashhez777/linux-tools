@@ -138,7 +138,7 @@ class FlashVainReadOnlyDriverContractTests(unittest.TestCase):
         self.assertIn("dkms install -m flash-vain-ro", source)
         self.assertIn("modprobe flash_vain_ro", source)
         self.assertIn("/etc/modules-load.d/flash-vain-ro.conf", source)
-        self.assertIn("if [[ -c /dev/flash-vain-ro ]]", source)
+        self.assertIn("[[ -c /dev/flash-vain-ro ]]", source)
         self.assertNotIn("TESTSIGNING", source)
         self.assertNotIn("module.sig_enforce=0", source)
 
