@@ -58,12 +58,15 @@ class OledDarkModeTests(unittest.TestCase):
                       "FLASH_OLED_AUTOSTART", "remove_autostart"):
             self.assertIn(value, self.source)
 
-    def test_windows_like_desktop_appearance_features_are_present(self):
+    def test_windows_inspired_desktop_appearance_is_linux_native(self):
         for value in ("#00E5C0", ".xfce4-panel.background", ".tasklist button",
                       "xfconf-query", "/Gtk/FontName", "/Gtk/MonospaceFontName",
-                      "ColorBackground", "FontName", "Set-PSReadLineOption",
-                      "Microsoft.PowerShell_profile.ps1"):
+                      "Windows 11-inspired compact shell treatment",
+                      "navigation-sidebar row:selected", "popup-menu",
+                      "suggested-action"):
             self.assertIn(value, self.source)
+        self.assertNotIn("PowerShell", self.source)
+        self.assertNotIn(".ps1", self.source)
 
     def test_elliot_oled_profile_includes_wallpaper_teal_palette_and_desktop_backends(self):
         for value in ("WALLPAPER_FILE=", "download_elliot_wallpaper",
