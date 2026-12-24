@@ -147,6 +147,19 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
         self.assertIn("sudo update-initramfs -u -k all", self.source)
         self.assertIn("early-boot images may need manual repair", self.source)
 
+    def test_launcher_is_multiline_validated_and_not_written_with_literal_backslash_n(self):
+        self.assertIn('cat > "$CONTROL_CENTER_LAUNCHER_TMP" <<\'FLASH_LAUNCHER\'', self.source)
+        self.assertIn('#!/bin/sh\nexec /usr/bin/python3 /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py "$@"', self.source)
+        self.assertIn('/bin/sh -n "$CONTROL_CENTER_LAUNCHER_TMP"', self.source)
+        self.assertIn('sudo install -m 0755 "$CONTROL_CENTER_LAUNCHER_TMP" /usr/local/bin/flash-audio-control-center', self.source)
+        self.assertNotIn("printf '%s\\\\n' '#!/bin/sh'", self.source)
+
+    def test_installer_automatically_installs_and_applies_tuned_dynamics_profile(self):
+        self.assertIn("CONTROL_CENTER_INSTALLED=1", self.source)
+        self.assertIn("--setup-automatic --stack pipewire --apply-profile dynamic --intensity 65 --latency balanced", self.source)
+        self.assertIn("--setup-automatic --stack pulseaudio", self.source)
+        self.assertIn("Installed and applied FLASH Dynamic EasyEffects profile", self.source)
+
     def test_kernel_privilege_boundary_keeps_audio_server_in_user_session(self):
         self.assertIn("Audio processing stays in the logged-in user session", self.source)
         self.assertIn("systemctl --user restart", self.source)
