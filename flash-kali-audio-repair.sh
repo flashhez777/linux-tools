@@ -407,36 +407,61 @@ if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get \
 fi
 
 printf '\n'
-# Install the shared user-session audio control panel; GUI failure is non-fatal.
+# Install the shared user-session audio control panel; keep the Python CLI usable
+# even when Tkinter is unavailable. The launcher is staged as real multiline text.
+CONTROL_CENTER_INSTALLED=0
 CONTROL_CENTER_TMP=""
 CONTROL_CENTER_CACHE=""
-if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && python3 -c 'import tkinter' >/dev/null 2>&1; then
-    CONTROL_CENTER_TMP="$(mktemp "${TMPDIR:-/tmp}/flash-audio-control-center.XXXXXX.py")"
-    CONTROL_CENTER_CACHE="${CONTROL_CENTER_TMP}.pycache"
-    if curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 "$CONTROL_CENTER_URL" --output "$CONTROL_CENTER_TMP" && grep -Fq "$CONTROL_CENTER_MARKER" "$CONTROL_CENTER_TMP" && PYTHONPYCACHEPREFIX="$CONTROL_CENTER_CACHE" python3 -m py_compile "$CONTROL_CENTER_TMP"; then
-        if sudo install -d -m 0755 /usr/local/lib/flash-audio-control-center /usr/share/applications /usr/share/flash-audio-control-center/presets && sudo install -m 0644 "$CONTROL_CENTER_TMP" /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py; then
-            if printf '%s\\n' '#!/bin/sh' 'exec /usr/bin/python3 /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py "$@"' | sudo tee /usr/local/bin/flash-audio-control-center >/dev/null; then
-                sudo chmod 0755 /usr/local/bin/flash-audio-control-center
-                if printf '%s\\n' '[Desktop Entry]' 'Type=Application' 'Name=FLASH Audio Control Center' 'Comment=Audio devices, dynamic enhancement, HRTF surround and Dolby format status' 'Exec=/usr/local/bin/flash-audio-control-center' 'Icon=audio-card' 'Terminal=false' 'Categories=Settings;AudioVideo;' | sudo tee /usr/share/applications/flash-audio-control-center.desktop >/dev/null; then
-                    sudo chmod 0644 /usr/share/applications/flash-audio-control-center.desktop
-                else
-                    warn "Desktop launcher could not be written; the CLI launcher is still installed."
-                fi
-                log "Installed FLASH Audio Control Center: flash-audio-control-center"
-            else
-                warn "Control-panel launcher could not be written; continuing with the audio repair."
+CONTROL_CENTER_LAUNCHER_TMP=""
+CONTROL_CENTER_DESKTOP_TMP=""
+if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    CONTROL_CENTER_TMP="$(mktemp "\${TMPDIR:-/tmp}/flash-audio-control-center.XXXXXX.py")"
+    CONTROL_CENTER_CACHE="\${CONTROL_CENTER_TMP}.pycache"
+    CONTROL_CENTER_LAUNCHER_TMP="$(mktemp "\${TMPDIR:-/tmp}/flash-audio-launcher.XXXXXX")"
+    CONTROL_CENTER_DESKTOP_TMP="$(mktemp "\${TMPDIR:-/tmp}/flash-audio-desktop.XXXXXX")"
+    if curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 "$CONTROL_CENTER_URL" --output "$CONTROL_CENTER_TMP" &&
+       grep -Fq "$CONTROL_CENTER_MARKER" "$CONTROL_CENTER_TMP" &&
+       PYTHONPYCACHEPREFIX="$CONTROL_CENTER_CACHE" python3 -m py_compile "$CONTROL_CENTER_TMP"; then
+        cat > "$CONTROL_CENTER_LAUNCHER_TMP" <<'FLASH_LAUNCHER'
+#!/bin/sh
+exec /usr/bin/python3 /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py "$@"
+FLASH_LAUNCHER
+        cat > "$CONTROL_CENTER_DESKTOP_TMP" <<'FLASH_DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=FLASH Audio Control Center
+Comment=Audio devices, tuned EasyEffects profiles, latency and recovery controls
+Exec=/usr/local/bin/flash-audio-control-center
+Icon=audio-card
+Terminal=false
+Categories=Settings;AudioVideo;
+FLASH_DESKTOP
+        chmod 0755 "$CONTROL_CENTER_LAUNCHER_TMP"
+        chmod 0644 "$CONTROL_CENTER_DESKTOP_TMP"
+        if /bin/sh -n "$CONTROL_CENTER_LAUNCHER_TMP" &&
+           grep -Fq 'exec /usr/bin/python3 /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py "$@"' "$CONTROL_CENTER_LAUNCHER_TMP" &&
+           sudo install -d -m 0755 /usr/local/lib/flash-audio-control-center /usr/share/applications &&
+           sudo install -m 0644 "$CONTROL_CENTER_TMP" /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py &&
+           sudo install -m 0755 "$CONTROL_CENTER_LAUNCHER_TMP" /usr/local/bin/flash-audio-control-center &&
+           sudo install -m 0644 "$CONTROL_CENTER_DESKTOP_TMP" /usr/share/applications/flash-audio-control-center.desktop; then
+            CONTROL_CENTER_INSTALLED=1
+            log "Installed and validated FLASH Audio Control Center launcher."
+            if ! python3 -c 'import tkinter' >/dev/null 2>&1; then
+                warn "Tkinter is unavailable; the CLI, automatic profiles and recovery service are installed, but the graphical panel requires python3-tk."
             fi
         else
-            warn "Control-panel files could not be installed; continuing with the audio repair."
+            warn "Control-center installation or launcher validation failed; continuing with core audio repair."
         fi
     else
-        warn "Control-panel download or validation failed; continuing with the audio repair."
+        warn "Control-center download, marker validation or Python compilation failed; continuing with core audio repair."
     fi
 else
-    warn "Tkinter is unavailable or curl/Python 3 is missing; continuing with the audio repair without the GUI."
+    warn "curl or Python 3 is missing; continuing with core audio repair without the control center."
 fi
 [[ -z "$CONTROL_CENTER_TMP" ]] || rm -f -- "$CONTROL_CENTER_TMP"
 [[ -z "$CONTROL_CENTER_CACHE" ]] || rm -rf -- "$CONTROL_CENTER_CACHE"
+[[ -z "$CONTROL_CENTER_LAUNCHER_TMP" ]] || rm -f -- "$CONTROL_CENTER_LAUNCHER_TMP"
+[[ -z "$CONTROL_CENTER_DESKTOP_TMP" ]] || rm -f -- "$CONTROL_CENTER_DESKTOP_TMP"
 printf '\n'
 log "Rebuilding audio module indexes for every installed kernel and refreshing initramfs after new Intel firmware..."
 if command -v depmod >/dev/null 2>&1; then
@@ -547,6 +572,26 @@ else
             if command -v pulseaudio >/dev/null 2>&1; then
                 pulseaudio --start >/dev/null 2>&1 || warn "PulseAudio did not start; inspect its user journal."
             fi
+        fi
+    fi
+fi
+
+if [[ "$CONTROL_CENTER_INSTALLED" -eq 1 ]]; then
+    printf '\n'
+    log "Installing and applying the automatic EasyEffects profile and PipeWire tuning..."
+    if [[ "$AUDIO_STACK" == "pipewire" ]]; then
+        if /usr/bin/python3 /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py \
+            --setup-automatic --stack pipewire --apply-profile dynamic --intensity 65 --latency balanced; then
+            log "Installed and applied FLASH Dynamic EasyEffects profile; balanced latency and user-session recovery are enabled."
+        else
+            warn "Automatic profile or recovery setup did not complete. The control panel remains installed; rerun: flash-audio-control-center --setup-automatic --stack pipewire"
+        fi
+    else
+        if /usr/bin/python3 /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py \
+            --setup-automatic --stack pulseaudio; then
+            log "Enabled the PulseAudio user-session recovery service. EasyEffects/latency profiles require PipeWire and were not forced."
+        else
+            warn "PulseAudio recovery service setup did not complete; the control panel remains installed."
         fi
     fi
 fi
