@@ -27,10 +27,22 @@ The application does not gate inventory by CPU generation. It uses Linux-provide
 | Memory-controller error telemetry | EDAC sysfs | Channel/DIMM labels and corrected/uncorrected error counters when a matching EDAC driver exists |
 | Sensors | lm-sensors and /sys/class/hwmon | Temperature, voltage, fan, current and power readings exposed by the loaded hardware-monitoring drivers |
 | PCI and USB | lspci, lsusb | Device IDs, bound kernel drivers and bus inventory |
+| GPU telemetry | nvidia-smi, DRM sysfs and hwmon | NVIDIA temperature/utilization/VRAM/clocks/power/fan where supported; Intel/AMD kernel-exported busy, VRAM and sensor data. Read-only; no clocks, voltage, fan curves or power limits are changed. |
+| Network adapters | sysfs and ethtool | Link state, driver/version, speed/duplex, RSS queue counts, ring sizes, coalescing, pause parameters, EEE and offload states. Read-only; MAC/IP addresses are omitted. |
 | Firmware and platform | SMBIOS and ACPI table names | BIOS, board, processor inventory and available ACPI table names |
 | CPU/kernel security state | Linux CPU vulnerability sysfs | Kernel-provided mitigation status |
 | Optional MSR telemetry | msr-tools and the Linux msr module | A small vendor-gated allow-list of read-only status/counter registers on Intel and AMD Family 17h–1Ah where implemented |
 | Full hardware tree | `lshw -json -sanitize -notime -quiet`, run by the root helper | Sanitized CPU, board, bus, storage, display, network, USB and other device inventory where lshw and the kernel expose it; the sanitizer removes IP addresses and serial numbers |
+
+## GPU and network inspection
+
+The GUI has dedicated **GPU** and **Network** pages.
+
+The GPU page combines a serial-free nvidia-smi query with Linux DRM/hwmon attributes. It reports only properties exposed by the vendor driver and kernel. The Viewer does not change GPU clocks, voltage, fan curves, power limits, driver profiles, display modes or PCI configuration.
+
+The Network page reads the adapter's sysfs link state and queue counts and, when ethtool is installed, queries driver information, offload features, channel counts, RX/TX ring sizes, interrupt coalescing, pause parameters and Energy Efficient Ethernet state. These are inspection values, not universal recommended values: the same toggle can trade CPU load, throughput, packet batching and latency differently across drivers and workloads. The Viewer therefore does not automatically disable offloads, alter RSS, resize rings or reset a network link.
+
+The report intentionally omits MAC and IP addresses. Unsupported values are reported as unavailable rather than guessed.
 
 ## Memory timing accuracy
 
