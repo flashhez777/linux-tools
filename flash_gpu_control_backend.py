@@ -245,10 +245,11 @@ def _pci_hardware_info(device: Path) -> dict[str, Any]:
     ):
         raw = _read(power_root / source)
         try:
-            counter_us = int(raw, 10) if raw is not None else -1
+            counter_ms = int(raw, 10) if raw is not None else -1
         except ValueError:
-            counter_us = -1
-        runtime_power[target] = round(counter_us / 1000.0, 3) if counter_us >= 0 else None
+            counter_ms = -1
+        # The kernel ABI already reports these cumulative counters in ms.
+        runtime_power[target] = float(counter_ms) if counter_ms >= 0 else None
 
     iommu_group: str | None = None
     group_path = device / "iommu_group"
