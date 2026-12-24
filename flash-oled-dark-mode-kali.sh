@@ -855,8 +855,8 @@ write_gtk4_css() {
 @define-color accent_bg_color #60CDFF;
 @define-color accent_fg_color #00131F;
 @define-color borders #252B36;
-@define-color theme_base_color #090B10;
-@define-color theme_text_color #E9EBF0;
+@define-color theme_base_color #000000;
+@define-color theme_text_color #F3F4F6;
 @define-color theme_selected_bg_color #003E68;
 @define-color theme_selected_fg_color #FFFFFF;
 @define-color flash_surface_1 #0D1016;
@@ -1968,6 +1968,7 @@ apply_desktop_specific() {
       apply_cinnamon_appearance
       ;;
     gnome)
+      gsettings_set_if_available org.gnome.shell.extensions.user-theme name "'FLASH-Windows11-Canary-OLED'"
       ;;
     xfce)
       apply_xfce_appearance
