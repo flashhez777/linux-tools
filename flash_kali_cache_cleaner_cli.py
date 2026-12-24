@@ -133,6 +133,7 @@ def _package_manager_activity(
 
 def clean_apt_archives(
     *,
+    # The only permitted package operations are apt-get clean and apt-get autoclean.
     runner: Callable = subprocess.run,
     which: Callable = shutil.which,
 ) -> tuple[bool, str]:
@@ -195,10 +196,11 @@ def _confirm_cleanup(message: str, stdin_path: str = "/dev/tty") -> bool | None:
     return answer in {"y", "yes"}
 
 
-def _disk_summary(paths: tuple[Path, ...]) -> list[dict]:
+def _disk_summary(paths: tuple[tuple[str, Path], ...]) -> list[dict]:
+    """Record disk capacity without exporting the user's absolute home path."""
     results = []
     seen_devices = set()
-    for path in paths:
+    for label, path in paths:
         try:
             device = path.stat().st_dev
             if device in seen_devices:
@@ -208,7 +210,7 @@ def _disk_summary(paths: tuple[Path, ...]) -> list[dict]:
         except OSError:
             continue
         results.append({
-            "mount": str(path),
+            "filesystem": label,
             "total_bytes": usage.total,
             "used_bytes": usage.used,
             "free_bytes": usage.free,
@@ -270,9 +272,16 @@ def _run(
     if not args.quiet and not args.json:
         print(f"[FLASH][INFO] Analysing {len(selected_ids)} selected cache categories...", file=stderr)
 
+    progress_callback = None
+    if not args.quiet and not args.json:
+        progress_callback = lambda current, total, label: print(
+            f"[FLASH][SCAN] {label} ({current}/{total})",
+            file=stderr,
+        )
     scan_results = scanner(
         home=home,
         target_ids=selected_ids,
+        progress_callback=progress_callback,
     )
     report = core.build_scan_report(
         scan_results,
@@ -281,7 +290,7 @@ def _run(
         apt_size=apt_size,
         generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )
-    report["disk_before"] = _disk_summary((Path("/"), Path(home or Path.home())))
+    report["disk_before"] = _disk_summary((("root", Path("/")), ("home", Path(home or Path.home()))))
     report["cleanup_results"] = []
 
     if args.json:
@@ -423,6 +432,14 @@ def main(
             for relative in target["paths"]:
                 print(f"  {relative}", file=stdout)
         return 0
+
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        print(
+            "[FLASH][ERROR] Run the cleaner as your normal desktop user, not as root. "
+            "APT elevation is requested separately when needed.",
+            file=stderr,
+        )
+        return 2
 
     try:
         return _run(
