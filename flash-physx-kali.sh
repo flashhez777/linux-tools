@@ -232,14 +232,15 @@ package_available() {
 install_dependencies() {
     local required=(build-essential cmake clang git curl python3 ca-certificates)
     local missing=() package
-    for package in "${required[@]}"; do
-        package_available "$package" || fail "Required APT package '$package' is unavailable. Check Kali repositories."
-        missing+=("$package")
-    done
 
     log "Refreshing APT metadata; no system upgrade will be run..."
     sudo apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_TIMEOUT" update ||
         fail "apt-get update failed. Check Kali repositories/network."
+
+    for package in "${required[@]}"; do
+        package_available "$package" || fail "Required APT package '$package' is unavailable. Check Kali repositories."
+        missing+=("$package")
+    done
 
     log "Installing PhysX build dependencies..."
     log "APT will wait up to $APT_LOCK_TIMEOUT seconds for dpkg. Never delete dpkg lock files."
@@ -367,7 +368,6 @@ install_sdk() {
     command -v sudo >/dev/null 2>&1 || fail "sudo is required to install missing APT build dependencies."
     command -v apt-get >/dev/null 2>&1 || fail "apt-get was not found."
     command -v apt-cache >/dev/null 2>&1 || fail "apt-cache was not found."
-    command -v git >/dev/null 2>&1 || true
     check_os
 
     local architecture glibc
