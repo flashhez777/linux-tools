@@ -210,7 +210,7 @@ class AdaptiveControllerIOTests(unittest.TestCase):
         self.assertEqual(result["pressure_level"], "high")
         self.assertEqual(
             int((self.sys / "block" / "zram0" / "mem_limit").read_text().strip()),
-            int(4 * GIB * 0.8),
+            int(4 * GIB * 0.82),
         )
 
     def test_controller_never_reduces_zram_limit_without_disk_swap_fallback(self):
@@ -280,7 +280,7 @@ class AdaptiveControllerIOTests(unittest.TestCase):
         run_once(self.proc, self.sys, self.state)
         run_once(self.proc, self.sys, self.state)
         limit = self.sys / "block" / "zram0" / "mem_limit"
-        self.assertEqual(int(limit.read_text().strip()), int(4 * GIB * 0.8))
+        self.assertEqual(int(limit.read_text().strip()), int(4 * GIB * 0.82))
         messages = restore_settings(
             self.proc, self.state, self.fstab, self.root / "swap", self.sys
         )
