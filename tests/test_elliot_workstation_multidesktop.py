@@ -99,7 +99,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
             "VAIN-inspired",
             "Toolbox",
             "Governor",
-            "Kali/Linux only",
+            "Kali/Linux-only",
         ):
             self.assertIn(value, readme)
 
