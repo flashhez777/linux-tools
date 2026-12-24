@@ -499,7 +499,7 @@ def require_tickless_prerequisites(cmdline_path: Path | str = Path("/proc/cmdlin
         command_line = Path(cmdline_path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         command_line = ""
-    if not re.search(r"(?:^|\\s)nohz_full=[^\\s]+", command_line):
+    if not re.search(r"(?:^|\s)nohz_full=[^\s]+", command_line):
         raise RuntimeError(
             "scx_tickless is experimental and requires an explicitly planned nohz_full= CPU set. "
             "FLASH will not edit the boot command line or isolate CPUs automatically."
