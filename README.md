@@ -651,7 +651,8 @@ exit "$result"
 
 The installer stages and validates the component installers before changing the system, asks for administrator authorization once, and then performs these steps:
 
-- Always installs the FLASH Adaptive Performance Tuner systemd service for CPU governor/EPP policy, CPU/RAM-aware thread hints, GPU-memory telemetry and adaptive swap.
+- Installs the FLASH Adaptive Performance Tuner system service for CPU governor/EPP policy, hardware turbo permission where safely exposed, hybrid CPU topology, process/thread inspection, memory-aware worker hints, GPU telemetry, adaptive swap and automatic recovery.
+- Installs a separate unprivileged user service for adaptive PipeWire audio latency. It does not replace PulseAudio or rewrite the user's PipeWire/WirePlumber configuration.
 - Detects Intel display controllers by PCI vendor and device class. On Intel graphics systems, it runs the existing FLASH Intel Control Center installer as the desktop user. That installer resolves and installs its full feature dependencies (X11/DRM build tools, Python Tk, Intel graphics/VA-API/Vulkan diagnostics, MangoHud, MPV, DDC/CI, ICC and related tools), compiles its helper, and installs the protected kernel backend and desktop shortcuts.
 - Detects Lenovo/IBM ThinkPad models and checks for both native battery charge-threshold controls. Only when both controls exist and no competing power manager is active does it install the repository's TLP-based ThinkPad manager. This component configures the repository's 85% charge-resume / 88% stop policy and enables TLP boot and suspend/resume handling. It is not installed on other laptops.
 
@@ -681,8 +682,14 @@ The FLASH Adaptive Performance Tuner is a systemd-managed service for Kali Linux
 - Active swap detection from `/proc/swaps`, including zram, disk/SSD, mixed-priority and zswap-backed configurations.
 - Adaptive `vm.swappiness` tuning based on available RAM, active swap type and thermal state. zram can use a higher target; disk-backed swap stays more conservative. With no active swap, FLASH leaves swappiness unchanged.
 - Swap telemetry (total/used/free, active devices and zram compression metadata) in the status report.
+- Hybrid CPU topology from kernel-provided capacity, Intel CPU-type lists and sibling maps: P/performance, E/efficiency and explicitly identified LP-E groups where the kernel exposes them. It reports physical cores, logical CPUs and SMT state; Linux HFI/Thread Director remains responsible for its dynamic per-thread capability feedback and scheduler placement.
+- A per-process profile launcher and process/thread inspector. Profiles include <code>responsive</code>, <code>performance</code>, <code>throughput</code>, <code>balanced</code>, <code>background</code> and <code>efficiency</code>. They set process-local CPU affinity; the background profile also uses a lower normal-scheduler priority. This is an explicit launcher, not a daemon that silently rewrites every running process.
+- A device IRQ inventory for audio, GPU, USB and network interrupts. <code>irq-plan</code> is read-only. The explicit <code>irq-apply --profile latency</code> command refuses to compete with <code>irqbalance</code>, skips managed IRQs, and records rollback values; it reserves at most two primary performance cores and preserves at least one P-core for foreground work. Use <code>irq-restore</code> or the normal <code>restore</code> operation to revert unchanged FLASH assignments.
+- cgroup-v2-aware memory budgeting: worker counts are constrained by the tightest finite memory limit across the process's cgroup and its parent slices, not just host-wide <code>MemAvailable</code>.
+- CPU turbo permission is enabled only through a supported kernel control, with readable temperature telemetry and no competing CPU power manager. FLASH never changes PL1/PL2, voltage, BCLK, current limits or firmware power limits. An enabled boost permission does not guarantee a particular GHz.
+- Memory transfer rate is read-only SMBIOS telemetry. FLASH does not change RAM frequency, XMP/EXPO, timings, voltage or memory-controller training.
 
-**Safety boundaries:** The service does not overclock, raise voltage, force CPU frequency limits, disable thermal controls, allocate VRAM, or set GPU clocks. It does not run `swapon`, `swapoff`, create/resize/delete swap devices, edit `/etc/fstab`, or write permanent `sysctl.d` configuration. It changes only the live `/proc/sys/vm/swappiness` control when an active swap device exists; the original value is saved and restored on a normal service stop. A reboot starts with the system's normal boot configuration and FLASH reapplies its runtime policy. It does not compete with active external power managers (TLP, Power Profiles Daemon, auto-cpufreq, tuned, Intel LPMD, Laptop Mode or System76 Power). When `power-profiles-daemon` is active, it uses `powerprofilesctl`; with other managers it defers CPUFreq writes. Unsupported governor/EPP controls are left untouched. Original CPU policy or power profile is restored on a normal service stop.
+**Safety boundaries:** The service does not overclock, raise voltage, force CPU frequency limits, disable thermal controls, allocate VRAM, or set GPU clocks. It does not run `swapon`, `swapoff`, create/resize/delete swap devices, edit `/etc/fstab`, or write permanent `sysctl.d` configuration. It changes only the live `/proc/sys/vm/swappiness` control when an active swap device exists; the original value is saved and restored on a normal service stop. A reboot starts with the system's normal boot configuration and FLASH reapplies its runtime policy. The daemon attempts automatic rollback and re-baselining after three consecutive failed tuning cycles; systemd also supervises the process with a watchdog and restarts it if it stops responding. It does not compete with active external power managers (TLP, Power Profiles Daemon, auto-cpufreq, tuned, Intel LPMD, Laptop Mode or System76 Power). When `power-profiles-daemon` is active, it uses `powerprofilesctl`; with other managers it defers CPUFreq writes. Unsupported governor/EPP controls are left untouched. Original CPU policy or power profile is restored on a normal service stop.
 
 Install and enable the service:
 
@@ -711,6 +718,47 @@ tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashh
 ```
 
 For systems with temperature or VRAM telemetry unavailable, those fields are reported as unavailable; the service will not invent readings or attempt unsupported hardware controls.
+
+**VAIN-style Linux process and device controls:**
+
+```bash
+# Machine topology, P/E/LP-E lists, SMT, turbo, memory and device telemetry
+sudo flash-performance-tuner status
+
+# Read-only process / thread placement and priority view
+sudo flash-performance-tuner processes
+
+# Read-only device IRQ inventory and proposed affinity plan
+sudo flash-performance-tuner irq-plan
+
+# Apply only after reviewing the plan; refused when irqbalance is active
+sudo flash-performance-tuner irq-apply --profile latency
+
+# Restore only unchanged FLASH-owned IRQ assignments
+sudo flash-performance-tuner irq-restore
+
+# Launch a single application with a process-local hybrid CPU profile
+flash-performance-tuner run --profile responsive -- firefox
+flash-performance-tuner run --profile throughput -- blender
+flash-performance-tuner run --profile background -- file-indexer
+```
+
+The profile launcher does not use real-time FIFO/RR priorities and does not change global CPU scheduler policy. It does not inject itself into existing applications. Linux's own scheduler and Intel HFI/Thread Director continue to manage dynamic per-thread placement.
+
+**Adaptive PipeWire audio latency:**
+
+The separate <code>flash-audio-latency-tuner.service</code> runs as the logged-in user. It begins at a moderate graph quantum, increases it when the aggregate PipeWire <code>pw-top</code> ERR counter rises, and reduces it only after six stable samples. The supported range is 128–1024 frames, constrained by PipeWire's own min/max settings. It yields if an application forces the quantum or another component changes it. It does not change ALSA mixer levels, write WirePlumber/PipeWire files, or switch an active PulseAudio session.
+
+```bash
+flash-audio-latency-tuner status
+systemctl --user status flash-audio-latency-tuner.service
+journalctl --user -u flash-audio-latency-tuner.service -f
+flash-audio-latency-tuner restore
+```
+
+The graph-quantum estimate is not the same as end-to-end device round-trip latency; driver buffers, USB/Bluetooth transport, DAC/ADC and application buffering also contribute.
+
+**VAIN playbook mapping and limits:** This is a Linux-native implementation of the playbook's OS-level ideas (workload profiles, process/thread inspection, device IRQ planning, hardware telemetry and recovery), not a copy of VAIN's Windows internals or a claim of feature parity. Windows-only registry controls such as HAGS/MPO and Windows shell replacement have no direct Linux equivalent. The Linux tools intentionally do not disable security updates, firewall protections or kernel mitigations. Firmware setup pages, BIOS unlocks, voltage changes, RAM timings and undocumented MSRs are not altered.
 
 ---
 
