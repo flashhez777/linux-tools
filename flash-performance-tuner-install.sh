@@ -330,6 +330,17 @@ if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
       systemctl --user daemon-reload || true
 
+    if [[ -f "$NOISE_SERVICE" ]] && grep -Fqx "# FLASH_HARDWARE_SCHEDULER_NOISE_V1" "$NOISE_SERVICE"; then
+      if runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
+        XDG_RUNTIME_DIR="/run/user/$PROCESS_UID" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
+        systemctl --user enable --now flash-hardware-scheduler-noise.service; then
+        info "Adaptive timer-slack manager enabled for the active desktop session; unsupported Wayland/no-EWMH sessions remain observe-only."
+      else
+        warn "Scheduler-noise user service is globally enabled but did not start in this session."
+      fi
+    fi
+
     if [[ -f "$SCHEDULER_SERVICE" ]] && grep -Fqx "# FLASH_HARDWARE_SCHEDULER_DWM_V1" "$SCHEDULER_SERVICE"; then
       runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
         XDG_RUNTIME_DIR="/run/user/$PROCESS_UID" \
