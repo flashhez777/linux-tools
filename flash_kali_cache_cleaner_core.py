@@ -1135,10 +1135,21 @@ def clean_target(
             candidate = _safe_cache_directory(root, relative)
             if candidate is not None and candidate.is_dir():
                 browser_paths.add(candidate)
+        fixed_browser_paths = set(browser_paths)
         for candidate in _discover_named_cache_directories(root):
             relative_parts = {part.casefold() for part in candidate.relative_to(root).parts}
-            if relative_parts.intersection(BROWSER_CACHE_MARKERS):
-                browser_paths.add(candidate)
+            if not relative_parts.intersection(BROWSER_CACHE_MARKERS):
+                continue
+            # Explicit browser cache roots are authoritative. Do not add a
+            # discovered parent or child as a second target: an ancestor
+            # would delete the cache-root directory, while a child would
+            # leave other entries in the intended cache root untouched.
+            if any(
+                _is_within(candidate, fixed) or _is_within(fixed, candidate)
+                for fixed in fixed_browser_paths
+            ):
+                continue
+            browser_paths.add(candidate)
         removed = 0
         skipped = []
         errors = []
