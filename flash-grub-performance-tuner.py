@@ -100,7 +100,7 @@ def _read_backup_state(backup_dir: Path, config_path: Path) -> dict:
         state = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Cannot read FLASH backup state: {exc}") from exc
-    if state.get("marker") != SCRIPT_MARKER or state.get("version") != 1:
+    if state.get("marker") not in {"FLASH_GRUB_PERFORMANCE_TUNER_V1", SCRIPT_MARKER} or state.get("version") != 1:
         raise RuntimeError("FLASH backup identity/version check failed; no files were changed.")
     if state.get("config_path") != str(config_path):
         raise RuntimeError("FLASH backup belongs to a different GRUB config path; refusing to restore it.")
