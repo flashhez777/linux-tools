@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Regression tests for the FLASH Intel Graphics Control Center launch path."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = ROOT / "flash-intel-color.sh"
+UI = ROOT / "flash-intel-control-center.py"
+
+
+class IntelControlCenterStartupTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.launcher = LAUNCHER.read_text(encoding="utf-8")
+        cls.ui = UI.read_text(encoding="utf-8")
+
+    def test_ui_command_is_a_local_launch_not_an_installer(self):
+        branch = self.launcher.split("    ui)\n", 1)[1].split(
+            "\n    save-connector-property)", 1
+        )[0]
+        self.assertIn('exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"', branch)
+        for forbidden in (
+            "install_dependencies",
+            "install_ui",
+            "install_kernel_privileged_helper",
+            "install_kms_ctm_helper",
+            "install_kernel_restore_service",
+            "authorize_sudo",
+            "fetch_file ",
+            "apt-get ",
+        ):
+            self.assertNotIn(forbidden, branch)
+
+    def test_gui_supports_a_real_tk_startup_smoke_test(self):
+        self.assertIn("--smoke-test", self.ui)
+        self.assertIn("run_startup_smoke_test", self.ui)
+        self.assertIn("xvfb-run", (ROOT / ".github/workflows/validate-linux-tools.yml").read_text(
+            encoding="utf-8"
+        ))
+
+    def test_gui_startup_errors_are_written_to_a_private_state_log(self):
+        self.assertIn("startup.log", self.ui)
+        self.assertIn("0o600", self.ui)
+        self.assertIn("traceback", self.ui)
+
+    def test_startup_smoke_test_exercises_each_top_level_page(self):
+        for page in (
+            '"Home"', '"Auto-Tune"', '"Graphics"', '"GPU Control"', '"Display"',
+            '"Video"', '"Performance"', '"System"', '"Support"', '"Preferences"',
+        ):
+            self.assertIn(page, self.ui)
+        self.assertIn("update_idletasks", self.ui)
+
+
+if __name__ == "__main__":
+    unittest.main()
