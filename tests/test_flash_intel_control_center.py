@@ -509,5 +509,52 @@ class IntelControlCenterTests(unittest.TestCase):
             self.assertIn(token.lower(), self.ui.lower())
 
 
+
+    def test_graphics_page_exposes_documented_intel_linux_controls_and_obs_integration(self):
+        backend = (ROOT / "flash_intel_gaming_backend.py").read_text(encoding="utf-8")
+        for token in (
+            "gamemoderun", "MESA_VK_WSI_PRESENT_MODE", "VKBASALT_CONFIG_FILE",
+            "ENABLE_VKBASALT", "vkbasalt", "casSharpness",
+            "vulkan_present_mode", "gamemode", "write_vkbasalt_config",
+        ):
+            self.assertIn(token.lower(), backend.lower())
+        for token in (
+            "Request GameMode", "Mesa Vulkan WSI present mode",
+            "Vulkan post-processing", "CAS sharpen", "DLS sharpen",
+            "FXAA", "SMAA", "OPEN OBS STUDIO", "launch_obs_studio",
+            "OBS Studio is the Linux capture/recording integration",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+        for token in ("gpu_power", "gpu_core_clock", "gpu_fan",
+                      "throttling_status", "present_mode", "refresh_rate"):
+            self.assertIn(token.lower(), self.ui.lower() + backend.lower())
+
+    def test_extended_game_profile_settings_are_loaded_saved_and_used_at_launch(self):
+        for token in (
+            "gaming_gamemode_var", "gaming_vulkan_present_mode_var",
+            "gaming_vkbasalt_var", "gaming_vkbasalt_effects_vars",
+            "gaming_vkbasalt_cas_sharpness_var", "gamemoderun_path=",
+            "vkbasalt_config_path=", "write_vkbasalt_config",
+            "gamemode=self.gaming_gamemode_var.get()",
+            "vulkan_present_mode=self.gaming_vulkan_present_mode_var.get()",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_custom_resolution_explains_same_profile_modeline_recreation_at_login(self):
+        for token in (
+            "full FLASH modeline", "pixel clock", "sync flags",
+            "same per-output display-mode profile", "xrandr --newmode",
+            "xrandr --addmode",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+        docs = ROOT / "docs" / "intel-graphics-nvidia-feature-parity.md"
+        self.assertTrue(docs.is_file())
+        parity = docs.read_text(encoding="utf-8").lower()
+        for token in ("MESA_VK_WSI_PRESENT_MODE", "gamemode", "vkbasalt",
+                      "obs studio", "custom modeline profile lifecycle",
+                      "nvidia-specific technologies"):
+            self.assertIn(token.lower(), parity)
+
+
 if __name__ == "__main__":
     unittest.main()
