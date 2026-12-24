@@ -124,7 +124,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertNotIn("apt-get", self.service)
 
     def test_installer_documents_daily_low_space_cleanup(self):
-        self.assertIn("OnCalendar=daily", self.timer)
+        self.assertIn("OnCalendar=*-*-* 04:15:00", self.timer)
         self.assertIn("Storage Sense", self.installer)
         self.assertIn("low-space", self.installer)
 
