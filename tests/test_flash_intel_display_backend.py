@@ -199,5 +199,15 @@ Filename: /home/user/.local/share/icc/srgb.icc
         self.assertFalse(display.validate_modeline_against_edid(parsed, None)["checked"])
 
 
+
+    def test_xrandr_transform_scale_validation_bounds_both_axes(self):
+        self.assertEqual(display.validate_xrandr_scale("1.25x0.75"), "1.25x0.75")
+        self.assertEqual(display.validate_xrandr_scale("1x1"), "1x1")
+        for value in ("0x1", "5x1", "1x4.5", "nanx1", "1x", "../1"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    display.validate_xrandr_scale(value)
+
+
 if __name__ == "__main__":
     unittest.main()
