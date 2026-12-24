@@ -757,7 +757,10 @@ def uninstall_application(
         raise ValueError(f"{identifier!r} is not present in the {manager} installed-application inventory.")
 
     if manager == "apt":
-        if identifier in CRITICAL_APT_PACKAGES or identifier.startswith((
+        # dpkg-query may expose architecture-qualified names such as bash:amd64.
+        # The protection policy applies to the base package regardless of architecture.
+        base_identifier = identifier.split(":", 1)[0]
+        if base_identifier in CRITICAL_APT_PACKAGES or base_identifier.startswith((
             "linux-image", "linux-headers", "grub-", "kali-linux-", "xserver-xorg", "network-manager-",
         )):
             raise ValueError(f"Refusing to uninstall critical system package {identifier!r}.")
