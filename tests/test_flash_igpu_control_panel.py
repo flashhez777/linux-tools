@@ -71,9 +71,9 @@ class FlashIGPUControlPanelTests(unittest.TestCase):
         self.assertIn('info "APT index refresh can take a while; package installation starts immediately after it."', dependency_setup)
         self.assertIn('info "Required package and command checks passed."', dependency_setup)
 
-    def test_piped_install_uses_controlling_terminal_for_sudo_and_never_silently_switches_to_pkexec(self):
+    def test_piped_install_uses_controlling_terminal_for_sudo_authorization(self):
         self.assertIn("has_interactive_terminal()", self.launcher)
-        self.assertIn('[[ -t 0 || ( -r /dev/tty && -w /dev/tty ) ]]', self.launcher)
+        self.assertIn('[[ -r /dev/tty && -w /dev/tty ]]', self.launcher)
         self.assertIn("sudo -v", self.launcher)
         self.assertIn("sudo -n apt-get", self.launcher)
         for function_name in (
