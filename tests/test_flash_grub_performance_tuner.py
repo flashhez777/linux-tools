@@ -126,7 +126,7 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
         syntax = subprocess.run(["bash", "-n", str(INSTALLER)], capture_output=True, text=True, check=False)
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
         installer = INSTALLER.read_text(encoding="utf-8")
-        self.assertIn("FLASH_GRUB_PERFORMANCE_INSTALLER_V3", installer)
+        self.assertIn("FLASH_GRUB_PERFORMANCE_INSTALLER_V4", installer)
         self.assertIn('readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"', installer)
         self.assertIn('readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py"', installer)
         self.assertIn("python3 -m py_compile", installer)
@@ -238,7 +238,7 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
 
     def test_script_has_help_status_apply_rollback_and_safety_contract(self):
         source = SCRIPT.read_text(encoding="utf-8")
-        self.assertIn("FLASH_GRUB_PERFORMANCE_TUNER_V1", source)
+        self.assertIn("FLASH_GRUB_PERFORMANCE_TUNER_V2", source)
         self.assertIn("--apply", source)
         self.assertIn("--status", source)
         self.assertIn("--rollback", source)
