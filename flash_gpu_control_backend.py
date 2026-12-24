@@ -496,6 +496,338 @@ def collect_snapshot(
     }
 
 
+
+def _parse_intel_modinfo_parameters(output: str) -> dict[str, str]:
+    """Parse modinfo -p descriptions without executing or interpreting them."""
+    descriptions: dict[str, str] = {}
+    if not isinstance(output, str):
+        return descriptions
+    for line in output.splitlines():
+        name, separator, description = line.partition(":")
+        name = name.strip()
+        if separator and re.fullmatch(r"[A-Za-z0-9_]+", name):
+            descriptions[name] = description.strip()
+    return descriptions
+
+
+def _intel_module_parameter_record(
+    parameter: Path, descriptions: dict[str, str]
+) -> dict[str, Any]:
+    """Return one observed module parameter; never write it."""
+    import stat
+
+    value = _read(parameter)
+    try:
+        mode = stat.S_IMODE(parameter.stat().st_mode)
+    except OSError:
+        mode = 0
+    kind = "string"
+    numeric: int | None = None
+    if value is not None and value.casefold() in {"y", "n", "yes", "no", "true", "false"}:
+        kind = "boolean"
+    elif value is not None:
+        try:
+            numeric = int(value, 0)
+        except ValueError:
+            try:
+                numeric = int(value, 10)
+            except ValueError:
+                numeric = None
+        if numeric is not None:
+            kind = "integer"
+    record: dict[str, Any] = {
+        "name": parameter.name,
+        "value": value,
+        "kind": kind,
+        "mode": f"{mode:04o}",
+        "runtime_writable": bool(mode & 0o222),
+        "description": descriptions.get(parameter.name, ""),
+    }
+    # This is a diagnostic DWORD representation, not an MMIO address or a write.
+    if numeric is not None and -(1 << 31) <= numeric <= 0xFFFFFFFF:
+        record["dword_hex"] = f"0x{numeric & 0xFFFFFFFF:08X}"
+        record["integer_value"] = numeric
+    return record
+
+
+def _collect_intel_modprobe_overrides(
+    directories: tuple[str | Path, ...] | list[str | Path],
+) -> list[dict[str, str]]:
+    """Read only options lines for i915/xe; do not edit or source config files."""
+    records: list[dict[str, str]] = []
+    for directory in directories:
+        root = Path(directory)
+        try:
+            files = sorted(root.glob("*.conf"))
+        except OSError:
+            continue
+        for path in files:
+            try:
+                if path.is_symlink() or not path.is_file() or path.stat().st_size > 256 * 1024:
+                    continue
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            for number, line in enumerate(lines, start=1):
+                match = re.match(r"^\s*options\s+(i915|xe)\s+(.+?)\s*$", line)
+                if match:
+                    records.append({
+                        "driver": match.group(1),
+                        "path": str(path),
+                        "line": str(number),
+                        "options": match.group(2)[:2048],
+                    })
+    return records
+
+
+def _collect_intel_kernel_cmdline(path: str | Path) -> list[str]:
+    """Return only explicit i915./xe. arguments, excluding unrelated boot data."""
+    try:
+        content = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return [
+        token[:512] for token in content.split()
+        if token.startswith(("i915.", "xe.")) and len(token) <= 512
+    ]
+
+
+def _collect_intel_kernel_symbols(
+    path: str | Path, drivers: list[str], limit: int = 256,
+) -> dict[str, dict[str, Any]]:
+    """Collect Intel GPU kernel function symbol names only; never expose addresses."""
+    result = {
+        driver: {"count": 0, "names": [], "truncated": False}
+        for driver in drivers if driver in {"i915", "xe"}
+    }
+    if not result:
+        return result
+    try:
+        stream = Path(path).open("r", encoding="utf-8", errors="replace")
+    except OSError:
+        return result
+    try:
+        with stream:
+            for line in stream:
+                parts = line.split()
+                if len(parts) < 3 or parts[1] not in {"t", "T"}:
+                    continue
+                name = parts[2]
+                module = parts[3].strip("[]") if len(parts) > 3 else ""
+                owner = module if module in result else next(
+                    (driver for driver in result if name.startswith(driver + "_")),
+                    "",
+                )
+                if not owner or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.$]*", name):
+                    continue
+                entry = result[owner]
+                entry["count"] += 1
+                if len(entry["names"]) < max(1, min(int(limit), 1024)):
+                    entry["names"].append(name)
+                else:
+                    entry["truncated"] = True
+    except OSError:
+        return result
+    return result
+
+
+def _collect_xe_configfs(configfs_root: str | Path) -> list[dict[str, Any]]:
+    """Inspect Xe configfs state without writing pre-probe driver configuration.
+
+    Raw context-restore command buffers are summarised rather than returned as
+    executable GPU instructions.
+    """
+    root = Path(configfs_root)
+    devices: list[dict[str, Any]] = []
+    try:
+        entries = sorted(root.iterdir(), key=lambda item: item.name)
+    except OSError:
+        return devices
+    for device in entries:
+        if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]", device.name):
+            continue
+        if not device.is_dir():
+            continue
+        attributes: list[dict[str, Any]] = []
+        try:
+            paths = sorted(device.iterdir(), key=lambda item: item.name)
+        except OSError:
+            paths = []
+        for attribute in paths:
+            if not re.fullmatch(r"[A-Za-z0-9_]+", attribute.name):
+                continue
+            if attribute.is_dir():
+                try:
+                    children = sorted(
+                        child.name for child in attribute.iterdir()
+                        if re.fullmatch(r"[A-Za-z0-9_]+", child.name)
+                    )[:64]
+                except OSError:
+                    children = []
+                attributes.append({
+                    "name": attribute.name,
+                    "kind": "group",
+                    "children": children,
+                    "write_enabled": False,
+                })
+                continue
+            if not attribute.is_file():
+                continue
+            if attribute.name in {"ctx_restore_mid_bb", "ctx_restore_post_bb"}:
+                try:
+                    payload = attribute.read_text(encoding="ascii", errors="replace")[:65536]
+                except OSError:
+                    payload = ""
+                dwords = re.findall(
+                    r"(?<![A-Za-z0-9])[0-9A-Fa-f]{1,8}(?![A-Za-z0-9])", payload
+                )
+                attributes.append({
+                    "name": attribute.name,
+                    "kind": "gpu_command_buffer",
+                    "configured": bool(payload.strip()),
+                    "dword_count": len(dwords),
+                    "write_enabled": False,
+                    "note": "Testing-only raw GPU commands; payload intentionally withheld by the inspector.",
+                })
+                continue
+            try:
+                value = attribute.read_text(encoding="utf-8", errors="replace").strip()[:1024]
+            except OSError:
+                value = None
+            try:
+                mode_bits = attribute.stat().st_mode
+                mode_text = f"{mode_bits & 0o777:04o}"
+                writable = bool(mode_bits & 0o222)
+            except OSError:
+                mode_text = "unknown"
+                writable = False
+            attributes.append({
+                "name": attribute.name,
+                "kind": "configfs_attribute",
+                "value": value,
+                "mode": mode_text,
+                "write_enabled": False,
+                "kernel_reports_writable": writable,
+            })
+        devices.append({
+            "pci_address": device.name,
+            "attributes": attributes,
+            "write_enabled": False,
+        })
+    return devices
+
+
+def collect_intel_driver_inventory(
+    *,
+    pci_root: str | Path = "/sys/bus/pci/devices",
+    drm_root: str | Path = "/sys/class/drm",
+    module_root: str | Path = "/sys/module",
+    proc_cmdline: str | Path = "/proc/cmdline",
+    kallsyms: str | Path = "/proc/kallsyms",
+    modprobe_dirs: tuple[str | Path, ...] | list[str | Path] = (
+        "/etc/modprobe.d", "/run/modprobe.d", "/usr/lib/modprobe.d",
+    ),
+    debugfs_root: str | Path = "/sys/kernel/debug/dri",
+    configfs_root: str | Path = "/sys/kernel/config/xe",
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    modinfo: str = "modinfo",
+) -> dict[str, Any]:
+    """Inventory Intel i915/xe driver interfaces, parameters, symbols and overrides.
+
+    This is intentionally a read-only inspector. Linux module parameters,
+    debugfs and Xe configfs have different stability and safety guarantees.
+    """
+    devices = [
+        item for item in detect_gpu_devices(pci_root=pci_root, drm_root=drm_root)
+        if item.get("vendor") == "Intel"
+    ]
+    module_names = sorted({
+        str(item.get("driver")) for item in devices
+        if item.get("driver") in {"i915", "xe"}
+    })
+    modules: list[dict[str, Any]] = []
+    for driver in module_names:
+        root = Path(module_root) / driver
+        parameter_root = root / "parameters"
+        descriptions: dict[str, str] = {}
+        try:
+            result = _run(runner, [modinfo, "-p", driver], timeout=10)
+            if result.returncode == 0:
+                descriptions = _parse_intel_modinfo_parameters(result.stdout)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        parameters: list[dict[str, Any]] = []
+        try:
+            parameter_paths = sorted(parameter_root.iterdir(), key=lambda item: item.name)
+        except OSError:
+            parameter_paths = []
+        for parameter in parameter_paths:
+            if not re.fullmatch(r"[A-Za-z0-9_]+", parameter.name) or not parameter.is_file():
+                continue
+            parameters.append(_intel_module_parameter_record(parameter, descriptions))
+        modules.append({
+            "name": driver,
+            "loaded": root.is_dir(),
+            "version": _read(root / "version"),
+            "srcversion": _read(root / "srcversion"),
+            "parameter_count": len(parameters),
+            "parameters": parameters,
+            "runtime_writable_parameter_count": sum(
+                bool(item["runtime_writable"]) for item in parameters
+            ),
+        })
+
+    debugfs_cards: list[dict[str, Any]] = []
+    debug_root = Path(debugfs_root)
+    try:
+        card_dirs = sorted(
+            (item for item in debug_root.iterdir() if re.fullmatch(r"(?:card)?[0-9]+", item.name)),
+            key=lambda item: item.name,
+        )
+    except OSError:
+        card_dirs = []
+    for card in card_dirs:
+        try:
+            names = sorted(
+                item.name for item in card.iterdir()
+                if re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", item.name)
+            )[:128]
+        except OSError:
+            names = []
+        debugfs_cards.append({
+            "card": card.name,
+            "mounted": True,
+            "entries": names,
+            "write_enabled": False,
+        })
+
+    return {
+        "devices": devices,
+        "modules": modules,
+        "kernel_cmdline_overrides": _collect_intel_kernel_cmdline(proc_cmdline),
+        "modprobe_overrides": _collect_intel_modprobe_overrides(modprobe_dirs),
+        "kernel_function_symbols": _collect_intel_kernel_symbols(kallsyms, module_names),
+        "xe_configfs": _collect_xe_configfs(configfs_root),
+        "debugfs": {
+            "mounted": bool(debugfs_cards),
+            "cards": debugfs_cards,
+            "write_enabled": False,
+        },
+        "policy": {
+            "read_only": True,
+            "module_parameter_writes": False,
+            "debugfs_writes": False,
+            "configfs_writes": False,
+            "raw_mmio_or_register_writes": False,
+            "reason": (
+                "Kernel driver parameters are platform/kernel specific; debugfs is not a stable ABI. "
+                "Xe context-restore DWords can execute raw GPU commands and register writes during "
+                "context switches, so FLASH only inspects and reports their presence."
+            ),
+        },
+    }
+
+
 def validate_amd_performance_level(value: str) -> str:
     level = str(value).strip().lower()
     if level not in AMD_PERFORMANCE_LEVELS:
