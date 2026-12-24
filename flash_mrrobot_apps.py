@@ -190,9 +190,8 @@ def _terminal_command(command: list[str], title: str) -> list[str]:
         f"{shell_line}; rc=$?; printf '\\n\\n[{title} exited: %s]\\n' \"$rc\"; "
         "read -r -p 'Press Enter to close this window...' _"
     )
-    terminal = shutil.which("x-terminal-emulator")
-    if terminal:
-        return [terminal, "-e", "bash", "-lc", wrapped]
+    # Prefer native terminal syntax before the generic Debian alternative;
+    # x-terminal-emulator may itself point to xfce4-terminal.
     xfce = shutil.which("xfce4-terminal")
     if xfce:
         return [xfce, "--disable-server", "--command", f"bash -lc {shlex.quote(wrapped)}"]
@@ -205,6 +204,9 @@ def _terminal_command(command: list[str], title: str) -> list[str]:
     konsole = shutil.which("konsole")
     if konsole:
         return [konsole, "-e", "bash", "-lc", wrapped]
+    terminal = shutil.which("x-terminal-emulator")
+    if terminal:
+        return [terminal, "-e", "bash", "-lc", wrapped]
     raise SystemExit("No supported terminal emulator found. Install xfce4-terminal or xterm.")
 
 
