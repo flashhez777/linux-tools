@@ -1,0 +1,74 @@
+# FLASH Hybrid GPU Virtualization (Intel host + VirtIO guest GPU)
+
+FLASH Hybrid GPU creates a QEMU/KVM virtual machine with a VirtIO GPU. On an Intel-only laptop, the Intel iGPU remains the host's real display adapter and Mesa/OpenGL renders the guest's VirGL 3D workload. The guest sees a **VirtIO** graphics adapter, not an NVIDIA PCI device.
+
+This path is separate from \`flash_nvdriver_manager.py\` and the native NVIDIA PRIME installer. It does not create host PCI functions, write to \`/sys\`, load NVIDIA modules, install proprietary NVIDIA packages, alter initramfs/GRUB, or claim CUDA/NVENC/VRAM/host PRIME support.
+
+## Install
+
+\`\`\`bash
+curl -fsSL --retry 3 \\
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-hybrid-gpu.sh \\
+  | sudo bash
+\`\`\`
+
+The installer installs the Debian/Kali QEMU x86 system emulator, QEMU utilities and GUI backends, VirGL renderer library, Mesa DRI and Vulkan packages. It installs the manager as \`/usr/local/bin/flash-hybrid-gpu\`. It does not enable a system service or change the host kernel.
+
+## Inspect host and virtual GPU support
+
+\`\`\`bash
+flash-hybrid-gpu status
+\`\`\`
+
+Status reports real PCI display-class devices from \`/sys/bus/pci/devices\`, their bound drivers and boot-primary flag, the host OpenGL renderer (when \`glxinfo\` can query it), QEMU's advertised device models and display backends, and whether \`/dev/kvm\` is accessible.
+
+\`virtual_gpu_mode\` is \`virgl-3d\` only when QEMU exposes a 3D VirtIO device and a GTK/SDL display backend. If the build exposes only 2D VirtIO, status reports \`virtio-2d\`. NVIDIA fields remain false unless the separate native NVIDIA integration independently detects real hardware; this manager never synthesizes NVIDIA identities.
+
+## Create a guest disk and install an operating system
+
+Create a sparse QCOW2 disk (the existing disk is preserved, never overwritten):
+
+\`\`\`bash
+flash-hybrid-gpu create --name kali-guest --disk-gb 64
+\`\`\`
+
+Boot an installer ISO:
+
+\`\`\`bash
+flash-hybrid-gpu run \\
+  --name kali-guest \\
+  --iso "$HOME/Downloads/kali-linux-installer-amd64.iso" \\
+  --memory-mib 4096 \\
+  --cpus 4
+\`\`\`
+
+After installing the guest OS, start the installed disk without an ISO:
+
+\`\`\`bash
+flash-hybrid-gpu run --name kali-guest --memory-mib 4096 --cpus 4
+\`\`\`
+
+VM files are stored under \`~/.local/share/flash-hybrid-gpu/<name>/\`. The default network is QEMU user-mode NAT. QEMU runs as the logged-in desktop user, not root. Close the VM window to stop the guest.
+
+By default, the manager selects \`virtio-vga-gl\` (VirGL 3D) and a GTK/SDL OpenGL display only when QEMU advertises those capabilities. Use \`--no-3d\` to select the advertised 2D VirtIO device if the host/GUI cannot initialize OpenGL:
+
+\`\`\`bash
+flash-hybrid-gpu run --name kali-guest --no-3d
+\`\`\`
+
+If \`/dev/kvm\` is available to the user, QEMU uses KVM acceleration. Otherwise it falls back to multi-threaded TCG CPU emulation, which is substantially slower. Guest memory is limited to 75% of detected host RAM to reduce the risk of exhausting the desktop session.
+
+## Guest driver requirements and limitations
+
+A Linux guest needs \`CONFIG_DRM_VIRTIO_GPU\` in its kernel for the VirtIO GPU. VirGL 3D requires compatible QEMU GUI/OpenGL support and host OpenGL drivers. The OpenGL path is host rendering; it is not PCI passthrough. Host GPU/driver performance determines the result. QEMU's current documentation lists separate host and guest kernel/Mesa requirements for advanced Vulkan/blob and DRM-native-context features; FLASH does not enable those advanced modes by default.
+
+3D acceleration gives the guest substantial access to the host GPU execution path. Use trusted guest images only. For native full-performance access to a physical secondary GPU, use PCI passthrough; for NVIDIA-specific CUDA/NVENC or vGPU features, supported NVIDIA hardware and NVIDIA's supported virtualization stack are required.
+
+## Uninstall
+
+\`\`\`bash
+sudo rm -f /usr/local/bin/flash-hybrid-gpu
+sudo rm -rf /usr/local/lib/flash-hybrid-gpu
+\`\`\`
+
+This removes only the FLASH manager. It deliberately leaves QEMU/Mesa packages and VM disks untouched. Remove those separately only if they are no longer needed.
