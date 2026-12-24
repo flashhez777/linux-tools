@@ -813,7 +813,7 @@ install_autotune_service() {
   instance="${SYSTEMD_AUTOTUNE_UNIT_NAME}${desktop_user}.service"
 
   if [[ ! -f "$desktop_home/.config/flash-intel-color/autotune-policy.json" ]]; then
-    PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile auto --interval 30 || die "Could not create the default persistent Auto-Tune policy."
+    PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile gaming --interval 30 || die "Could not create the default persistent Auto-Tune policy."
   else
     PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-policy --user "$desktop_user" >/dev/null || die "The existing Auto-Tune policy is invalid or has unsafe ownership/permissions; refusing to overwrite it."
   fi
