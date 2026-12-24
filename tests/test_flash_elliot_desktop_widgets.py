@@ -347,6 +347,22 @@ lo 00000000 00000000 0001 0 0 1 00000000
             self.assertIn('"protocol":"TLS"', saved)
 
 
+    def test_compact_cache_renderer_formats_three_sections_as_lines(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            cache_root = Path(temp_dir) / "cache"
+            target = cache_root / "flash-elliot-widgets" / "dashboard.json"
+            target.parent.mkdir(parents=True)
+            target.write_text(
+                '{"sections":{"telemetry":"CPU 10%\\nRAM 50%","network":"RX 1 MiB/s","processes":"123 firefox"},"updated_at":1000}',
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_root)}):
+                rendered = widget_data.render_cached_section("compact")
+        self.assertEqual(
+            rendered,
+            "SYSTEM\\nCPU 10%\\nRAM 50%\\n\\nNETWORK\\nRX 1 MiB/s\\n\\nTOP RESOURCE USERS\\n123 firefox",
+        )
+
     def test_shared_dashboard_cache_samples_only_three_low_cost_sections(self):
         collector = DATA_PROGRAM.read_text(encoding="utf-8")
         installer = INSTALLER.read_text(encoding="utf-8")

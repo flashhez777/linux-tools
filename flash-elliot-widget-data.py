@@ -1002,7 +1002,7 @@ def render_cached_section(section: str) -> str:
         processes = sections.get("processes")
         if not all(isinstance(value, str) and value.strip() for value in (telemetry, network, processes)):
             return "Shared telemetry cache starting..."
-        return "\\n".join([
+        return "\n".join([
             "SYSTEM",
             telemetry,
             "",
