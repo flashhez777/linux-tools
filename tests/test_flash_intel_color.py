@@ -205,6 +205,19 @@ class IntelColorTunerTests(unittest.TestCase):
                       '"$attempt" -lt 20', "sleep 1", "apply --backend auto --quiet"):
             self.assertIn(token.lower(), wrapper.lower())
 
+    def test_connector_property_profiles_are_saved_per_output_and_reapplied_after_mode_restore(self):
+        for token in ("CONNECTOR_PROPERTY_CONFIG_DIR", "save_connector_property_config",
+                      "apply_saved_connector_property_profile", "apply_saved_connector_properties",
+                      "save-connector-property)", "reset-display", "xrandr --output",
+                      "Broadcast RGB", "max bpc", "scaling mode", "Colorspace"):
+            self.assertIn(token.lower(), self.source.lower())
+
+    def test_connector_property_persistence_uses_a_fixed_allowlist_and_validates_saved_values(self):
+        for token in ("connector_property_slug", "limited 16:235",
+                      "full aspect", "connector-properties/*.conf",
+                      "unknown saved connector property", "invalid saved connector value"):
+            self.assertIn(token.lower(), self.source.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
