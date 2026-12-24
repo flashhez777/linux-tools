@@ -571,7 +571,7 @@ def clean_apt_archives(
         if authorization.returncode != 0:
             return False, "Administrator authorization failed; APT archive cleanup was skipped."
 
-    # The only permitted package operations here are apt-get clean/autoclean.
+    # The only permitted package operations here are apt-get clean and apt-get autoclean.
     for operation in ("clean", "autoclean"):
         try:
             result = runner(
