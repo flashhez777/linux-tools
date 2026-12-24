@@ -435,7 +435,8 @@ choose_existing_cursor_theme() {
 apply_xfce_appearance() {
   local desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}"
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
-     ! pgrep -x xfce4-panel >/dev/null 2>&1; then
+     ! pgrep -x xfce4-panel >/dev/null 2>&1 &&
+     [[ "$DESKTOP_OVERRIDE" != "xfce" ]]; then
     return 0
   fi
   command -v xfconf-query >/dev/null 2>&1 || {
@@ -932,7 +933,8 @@ download_elliot_wallpaper() {
 apply_xfce_wallpaper() {
   local desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}" property applied=0
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
-     ! pgrep -x xfce4-panel >/dev/null 2>&1; then
+     ! pgrep -x xfce4-panel >/dev/null 2>&1 &&
+     [[ "$DESKTOP_OVERRIDE" != "xfce" ]]; then
     return 0
   fi
   [[ -s "$WALLPAPER_FILE" ]] || return 0
@@ -1313,6 +1315,7 @@ apply_desktop_specific() {
       apply_gsettings_appearance
       ;;
     gnome)
+      write_cinnamon_theme
       apply_gsettings_appearance
       apply_gnome_dark_preference
       ;;
@@ -1429,14 +1432,14 @@ install_autostart() {
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env bash
 # FLASH OLED Pitch Black V2 — apply after the graphical desktop session starts.
-FLASH_OLED_AUTOSTART=1 exec "$INSTALL_PATH" apply >/dev/null 2>&1
+FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_OLED_AUTOSTART=1 exec "$INSTALL_PATH" apply >/dev/null 2>&1
 EOF
   chmod 0755 "$AUTOSTART_WRAPPER"
   cat > "$AUTOSTART_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=FLASH OLED Pitch Black V2
-Comment=Re-apply FLASH OLED-black V2 styling at login
+Name=FLASH Elliot Workstation
+Comment=Re-apply the FLASH Elliot OLED workstation design at login
 Exec="$AUTOSTART_WRAPPER"
 Terminal=false
 X-GNOME-Autostart-enabled=true
@@ -1463,7 +1466,7 @@ apply_theme() {
   apply_desktop_specific
   apply_reduced_motion
 
-  info "FLASH OLED Pitch Black V2 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
+  info "FLASH Elliot Workstation V3 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
   info "GTK 2/3/4 apps, supported Xfce wallpaper/panel/window/icon/cursor settings, GTK Task Manager, Mousepad, terminal and optional PowerShell profile are configured."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
@@ -1530,7 +1533,7 @@ performance_status() {
 }
 
 status() {
-  printf 'FLASH OLED Pitch Black V2\n'
+  printf 'FLASH Elliot Workstation V3\n'
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
@@ -1571,10 +1574,19 @@ main() {
       while (($#)); do
         case "$1" in
           --performance) performance_requested=1 ;;
+          --desktop)
+            (($# >= 2)) || die "--desktop needs a value."
+            DESKTOP_OVERRIDE="$2"
+            shift
+            ;;
           *) die "Unexpected argument: $1. Run '$0 help'." ;;
         esac
         shift
       done
+      case "$DESKTOP_OVERRIDE" in
+        auto|xfce|plasma|gnome|cinnamon|mate) ;;
+        *) die "Invalid desktop profile '$DESKTOP_OVERRIDE'. Choose auto, xfce, plasma, gnome, cinnamon, or mate." ;;
+      esac
       check_user
       check_os
       apply_theme
@@ -1617,7 +1629,7 @@ main() {
       fi
       remove_autostart
       rm -f -- "$INSTALL_PATH"
-      info "FLASH OLED Dark Mode uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
+      info "FLASH Elliot Workstation theme uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
       ;;
     *)
       usage
