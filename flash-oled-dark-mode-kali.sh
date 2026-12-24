@@ -482,6 +482,7 @@ xfconf_targets() {
     'xfce4-panel|/panels/panel-1/background-style' \
     'xfce4-panel|/panels/panel-1/autohide-behavior' \
     'xfce4-panel|/panels/panel-1/length-adjust' \
+    'xfce4-panel|/panels/panel-1/span-monitors' \
     'xfce4-panel|/panels/panel-1/mode' \
     'xfce4-panel|/panels/panel-1/enter-opacity' \
     'xfce4-panel|/panels/panel-1/leave-opacity' \
@@ -495,6 +496,7 @@ xfconf_targets() {
     'xfce4-panel|/plugins/plugin-4' \
     'xfce4-panel|/plugins/plugin-5' \
     'xfce4-panel|/plugins/plugin-5/grouping' \
+    'xfce4-panel|/plugins/plugin-5/expand' \
     'xfce4-panel|/plugins/plugin-5/include-all-monitors' \
     'xfce4-panel|/plugins/plugin-5/include-all-workspaces' \
     'xfce4-panel|/plugins/plugin-5/flat-buttons' \
@@ -646,7 +648,7 @@ choose_existing_theme() {
   if [[ "$kind" == "xfwm" ]]; then
     candidates=("Greybird" "Adwaita" "Default" "Mint-Y" "Yaru")
   else
-    candidates=("B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
+    candidates=("Adwaita" "Greybird" "Mint-Y" "Yaru" "Breeze" "Default")
   fi
   for candidate in "${candidates[@]}"; do
     for directory in "$HOME/.themes" "$HOME/.local/share/themes" /usr/share/themes; do
@@ -662,7 +664,7 @@ choose_existing_theme() {
 
 choose_existing_icon_theme() {
   local candidate directory
-  for candidate in "Papirus-Dark" "Tela-dark" "classic-dark" "kora-dark" "Adwaita" "RaveH2O" "raveh2o"; do
+  for candidate in "Papirus" "Tela" "Adwaita" "Yaru" "Mint-Y" "Breeze" "hicolor"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
         printf '%s\n' "$candidate"; return 0
@@ -696,12 +698,18 @@ apply_xfce_appearance() {
     warn "xfconf-query is unavailable; Xfce-specific font/window settings were skipped."
     return 0
   }
-  local xfwm_theme
+  local xfwm_theme gtk_theme icon_theme cursor_theme
   xfwm_theme="$(choose_existing_theme xfwm || true)"
+  gtk_theme="$(choose_existing_theme gtk || true)"
+  icon_theme="$(choose_existing_icon_theme || true)"
+  cursor_theme="$(choose_existing_cursor_theme || true)"
   xfconf_set xsettings /Gtk/FontName "$UI_FONT 10" || warn "Could not set the Xfce UI font."
   xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" || warn "Could not set the Xfce monospace font."
   xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK animations through Xfconf."
   xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
+  [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set light GTK theme $gtk_theme."
+  [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set light icon theme $icon_theme."
+  [[ -z "$cursor_theme" ]] || xfconf_set xsettings /Gtk/CursorThemeName "$cursor_theme" || warn "Could not set cursor theme $cursor_theme."
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
   xfconf_set xfwm4 /general/double_click_action maximize string || warn "Could not set title-bar double-click maximize."
@@ -1284,6 +1292,8 @@ apply_xfce_windows10_taskbar() {
     warn "Could not set the taskbar to full width."
   xfconf_set xfce4-panel /panels/panel-1/length-adjust false bool ||
     warn "Could not lock taskbar length."
+  xfconf_set xfce4-panel /panels/panel-1/span-monitors false bool ||
+    warn "Could not configure taskbar monitor span."
   xfconf_set xfce4-panel /panels/panel-1/position-locked true bool ||
     warn "Could not lock taskbar position."
   xfconf_set xfce4-panel /panels/panel-1/size 44 uint ||
@@ -1326,6 +1336,7 @@ apply_xfce_windows10_taskbar() {
 
   xfconf_set xfce4-panel /plugins/plugin-5 tasklist string || true
   xfconf_set xfce4-panel /plugins/plugin-5/grouping 1 uint || true
+  xfconf_set xfce4-panel /plugins/plugin-5/expand true bool || true
   xfconf_set xfce4-panel /plugins/plugin-5/include-all-monitors true bool || true
   xfconf_set xfce4-panel /plugins/plugin-5/include-all-workspaces false bool || true
   xfconf_set xfce4-panel /plugins/plugin-5/flat-buttons false bool || true
@@ -2455,7 +2466,7 @@ apply_theme() {
   apply_motion_profile
 
   info "FLASH Windows 10 Light OLED applied: white canvas, light-neutral surfaces, dark text, square-corner controls, classic blue accents and $MOTION_PROFILE motion."
-  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK/Qt Windows 10 Light OLED styling, Linux-native compositor and Explorer-equivalent file-manager preferences, terminal/editor colors and $MOTION_PROFILE motion where supported."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK/Qt light styling, native window manager, Explorer-equivalent file manager and supported taskbar settings, terminal/editor colors and $MOTION_PROFILE motion."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -2514,6 +2525,10 @@ restore_theme() {
   done < "$MANIFEST"
 
   restore_xfconf
+  restore_xfconf_arrays
+  if [[ "$(detect_desktop)" == "xfce" || "$DESKTOP_OVERRIDE" == "xfce" ]]; then
+    restart_xfce_panel
+  fi
 
   if [[ -f "$GNOME_BACKUP" ]] && command -v gsettings >/dev/null 2>&1; then
     local old_value
@@ -2590,6 +2605,9 @@ status() {
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
     printf '  GTK4 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-4.0/gtk.css" ]] && echo present || echo missing )"
     printf '  Windows 10 wallpaper: %s\n' "$( [[ -s "$WALLPAPER_FILE" ]] && echo present || echo missing )"
+    if [[ "$(detect_desktop)" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
+      printf '  Windows 10 taskbar: %s\n' "$( xfconf-query -c xfce4-panel -p /panels/panel-1/size >/dev/null 2>&1 && echo configured || echo unavailable )"
+    fi
   else
     printf '  Theme backup: not created\n'
   fi
