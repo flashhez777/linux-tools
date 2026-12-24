@@ -249,8 +249,14 @@ class ControlCenter(tk.Tk):
         self.gaming_profiles: list[dict[str, object]] = []
         self.outputs = self.detect_outputs()
         self.title(APP_NAME)
-        self.geometry("1220x820")
-        self.minsize(1000, 680)
+        screen_width = max(480, int(self.winfo_screenwidth()))
+        screen_height = max(400, int(self.winfo_screenheight()))
+        window_width = min(1220, max(480, screen_width - 40))
+        window_height = min(820, max(400, screen_height - 80))
+        x = max(0, (screen_width - window_width) // 2)
+        y = max(0, (screen_height - window_height) // 2)
+        self.geometry(f"{window_width}x{window_height}+{x}+{y}")
+        self.minsize(min(1000, window_width), min(680, window_height))
         self.configure(bg=BG)
         self._configure_style()
         self._build_shell()
@@ -260,10 +266,26 @@ class ControlCenter(tk.Tk):
             self.after(900, self.restore_saved_ctm_profiles)
 
     def _close_control_center(self) -> None:
-        """Restore an uncommitted gamma/RGB preview before closing the control center."""
-        if self._live_color_preview_active:
-            self.restore_color_preview()
-        self.destroy()
+        """Attempt to restore an uncommitted preview, but always close the window."""
+        try:
+            if self._live_color_preview_active:
+                self.restore_color_preview()
+        except (OSError, RuntimeError, subprocess.SubprocessError, tk.TclError) as exc:
+            print(f"FLASH: could not fully restore the temporary color preview: {exc}", file=sys.stderr)
+        finally:
+            try:
+                self.destroy()
+            except tk.TclError:
+                pass
+
+    def report_callback_exception(
+        self, exc: type[BaseException], value: BaseException, tb: object
+    ) -> None:
+        """Persist Tk callback failures instead of losing them in a hidden stderr."""
+        log_path = _log_startup_failure(value, tb)
+        print(f"FLASH GUI action failed: {value}", file=sys.stderr)
+        if log_path:
+            print(f"GUI diagnostics: {log_path}", file=sys.stderr)
 
     @staticmethod
     def _number(value: object, default: float) -> float:
@@ -7322,7 +7344,9 @@ def shutil_which(program: str) -> str | None:
     return which(program)
 
 
-def _log_startup_failure(exc: BaseException) -> Path | None:
+def _log_startup_failure(
+    exc: BaseException, traceback_obj: object | None = None
+) -> Path | None:
     """Write a private traceback without exposing environment variables or secrets."""
     state_home = Path(
         os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local" / "state"))
@@ -7336,7 +7360,11 @@ def _log_startup_failure(exc: BaseException) -> Path | None:
         with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
             os.fchmod(stream.fileno(), 0o600)
             stream.write(f"\\n[{time.strftime('%Y-%m-%dT%H:%M:%S%z')}] GUI startup failure\\n")
-            traceback.print_exception(type(exc), exc, exc.__traceback__, file=stream)
+            traceback.print_exception(
+                type(exc), exc,
+                traceback_obj if traceback_obj is not None else exc.__traceback__,
+                file=stream,
+            )
         return log_path
     except OSError:
         return None
