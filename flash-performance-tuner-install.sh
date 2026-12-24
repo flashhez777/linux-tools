@@ -208,12 +208,16 @@ FLASH_CPU_MAX_FREQUENCY_LOCK=1
 EOF
 chmod 0644 /etc/default/flash-performance-tuner
 
-info "Applying automatic RAM-aware systemd service-host grouping..."
-python3 "$RUNTIME_BIN" wininit apply ||
-  fail "FLASH Linux runtime could not apply the RAM-aware service-host layout."
+info "Starting the FLASH Linux boot coordinator; systemd provisions its state/runtime directories..."
 systemctl daemon-reload
-systemctl enable --now flash-linux-wininit.service
-systemctl enable --now flash-linux-csrss.service
+if ! systemctl enable --now flash-linux-wininit.service; then
+  journalctl -u flash-linux-wininit.service -n 80 --no-pager >&2 || true
+  fail "FLASH Linux boot coordinator failed. The last service logs are shown above; inspect with: journalctl -xeu flash-linux-wininit.service"
+fi
+if ! systemctl enable --now flash-linux-csrss.service; then
+  journalctl -u flash-linux-csrss.service -n 80 --no-pager >&2 || true
+  fail "FLASH Linux session runtime failed. Inspect with: journalctl -xeu flash-linux-csrss.service"
+fi
 
 cat > "$PROFILE" <<'EOF'
 # FLASH Adaptive Performance Tuner: thread hints for newly started login shells.
