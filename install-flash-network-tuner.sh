@@ -40,4 +40,35 @@ ACTUAL_MEMBERS="$(tar -tJf "$TMP_DIR/flash-network-adapter-tuner.tar.xz" | LC_AL
 tar -xJf "$TMP_DIR/flash-network-adapter-tuner.tar.xz" -C "$TMP_DIR" --no-same-owner --no-same-permissions || fail "Could not extract the verified bundle."
 [[ -f "$TMP_DIR/setup-flash-network-tuner.sh" && ! -L "$TMP_DIR/setup-flash-network-tuner.sh" ]] || fail "Setup script is missing or unsafe."
 log "Bundle verified. Installing dependencies, applying the profile and configuring the service..."
+# Run the bundled setup first. It installs dependencies, configuration and systemd units.
 bash "$TMP_DIR/setup-flash-network-tuner.sh" "$@"
+
+# Enforce both common executable locations. Some Kali shells omit /usr/local/sbin
+# from the interactive PATH, while sudo may use a separate secure_path.
+readonly INSTALL_LIB="/usr/local/lib/flash-network-tuner"
+readonly CLI_SOURCE="$INSTALL_LIB/flash-network-tuner.py"
+readonly SBIN_CLI="/usr/local/sbin/flash-network-tuner"
+readonly BIN_CLI="/usr/local/bin/flash-network-tuner"
+
+if [[ ! -s "$CLI_SOURCE" ]]; then
+  install -d -m 0755 "$INSTALL_LIB"
+  install -m 0755 "$TMP_DIR/flash-network-tuner.py" "$CLI_SOURCE"
+fi
+
+if [[ ! -x "$SBIN_CLI" ]]; then
+  install -d -m 0755 /usr/local/sbin
+  cat > "$SBIN_CLI" <<'WRAPPER'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+exec /usr/bin/python3 /usr/local/lib/flash-network-tuner/flash-network-tuner.py "$@"
+WRAPPER
+  chmod 0755 "$SBIN_CLI"
+fi
+
+install -d -m 0755 /usr/local/bin
+ln -sfn "$SBIN_CLI" "$BIN_CLI"
+
+[[ -x "$SBIN_CLI" && -x "$BIN_CLI" ]] || fail "CLI wrapper installation failed."
+/usr/bin/python3 -m py_compile "$CLI_SOURCE" || fail "Installed Python CLI failed compilation."
+"$SBIN_CLI" status >/dev/null || fail "Installed CLI status check failed; inspect /var/log/flash-network-tuner* and systemd logs."
+log "CLI verified at $SBIN_CLI and $BIN_CLI."
