@@ -1485,7 +1485,7 @@ apply_desktop_specific() {
     selected="$(detect_desktop)"
   fi
   case "$selected" in
-    plasma|cinnamon|gnome|xfce|mate) write_cinnamon_theme ;;
+    cinnamon|gnome) write_cinnamon_theme ;;
   esac
   case "$selected" in
     plasma)
