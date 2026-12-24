@@ -63,7 +63,7 @@ class NvdriverSourceContractTests(unittest.TestCase):
             source = Path(tmp)
             for name in ("Makefile", "Cargo.toml", "LICENSE"):
                 (source / name).write_text(
-                    "MIT License\nCopyright (c) 2026 QuixiAI / Eric Hartford\n",
+                    "MIT License\nCopyright (c) 2026 QuixiAI / Eric Hartford\nPermission is hereby granted, free of charge, to any person obtaining a copy\n",
                     encoding="utf-8",
                 )
             status = manager.source_status(source)
