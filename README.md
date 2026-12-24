@@ -64,6 +64,12 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-physx-kali.sh</code> | Pinned NVIDIA PhysX 5.13.0 source build, NVIDIA/AMD/Intel and iGPU inventory, CPU SDK installation, and NVIDIA CUDA-gated optional GPU PhysX | Available |
 | <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS | Available |
+| <code>flash_vain_viewer.py</code> | VAIN-inspired, read-only Kali Linux GUI for cross-vendor CPU, DDR3/DDR4/DDR5 DIMM, SPD, BIOS/board, sensor, PCI, EDAC and kernel telemetry | Available |
+| <code>flash_vain_viewer_core.py</code> | Portable CPU/SMBIOS/SPD parsers with serial-number redaction and explicit unknown-value handling | Available |
+| <code>flash_vain_viewer_root.py</code> | Fixed-action privileged helper for SMBIOS, SPD and vendor-gated read-only MSR probes; no arbitrary register or memory writes | Available |
+| <code>install-flash-vain-viewer.sh</code> | Automated Kali/Debian installer with Tkinter, dmidecode, i2c-tools, lm-sensors, PCI and MSR readout dependencies | Available |
+| <code>docs/FLASH-VAIN-VIEWER.md</code> | Hardware coverage, memory timing accuracy, privileged-access boundaries and installation guide | Available |
+| <code>tests/test_flash_vain_viewer.py</code> | CPU, SMBIOS DIMM, DDR generation, serial redaction and formatting regression tests | Available |
 | <code>flash-intel-control-center.py</code> | Cross-vendor GPU Control, driver-advertised GPU scaling, live color preview, timed custom-resolution tests, per-monitor profiles, HDR sink diagnostics, EVDI virtual displays, MPV HDR hints, GPU Memory and Performance pages | Available |
 | <code>flash_gpu_control_backend.py</code> | NVIDIA/AMD/Intel PCI detection, vendor telemetry, and capability-gated PowerMizer, NVIDIA power-limit, AMD DPM and hwmon power-cap interfaces | Available |
 | <code>flash_intel_kernel_backend.py</code> | Intel DRM telemetry, guarded Xe frequency/backlight writes, bounded AMD DPM/power-cap writes, restricted EVDI virtual-output creation/boot configuration, and sanitized read-only OS inventory | Available |
