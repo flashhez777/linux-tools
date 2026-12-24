@@ -956,6 +956,273 @@ apply_xfce_wallpaper() {
   fi
 }
 
+
+detect_desktop() {
+  local session
+  session="$(printf '%s %s' "${XDG_CURRENT_DESKTOP:-}" "${DESKTOP_SESSION:-}" | tr '[:upper:]' '[:lower:]')"
+  case "$session" in
+    *cinnamon*|*x-cinnamon*) printf 'cinnamon\n' ;;
+    *plasma*|*kde*) printf 'plasma\n' ;;
+    *gnome*) printf 'gnome\n' ;;
+    *xfce*) printf 'xfce\n' ;;
+    *mate*) printf 'mate\n' ;;
+    *)
+      if pgrep -x cinnamon >/dev/null 2>&1 || pgrep -x cinnamon-session >/dev/null 2>&1; then
+        printf 'cinnamon\n'
+      elif pgrep -x plasmashell >/dev/null 2>&1; then
+        printf 'plasma\n'
+      elif pgrep -x gnome-shell >/dev/null 2>&1; then
+        printf 'gnome\n'
+      elif pgrep -x xfce4-panel >/dev/null 2>&1; then
+        printf 'xfce\n'
+      elif pgrep -x mate-session >/dev/null 2>&1; then
+        printf 'mate\n'
+      else
+        printf 'generic\n'
+      fi
+      ;;
+  esac
+}
+
+write_kde_colorscheme() {
+  local file="$HOME/.local/share/color-schemes/FLASH-Elliot-OLED.colors"
+  install -d -m 0700 "$(dirname "$file")"
+  cat > "$file" <<'KDECOLORS'
+[General]
+Name=FLASH Elliot OLED
+ColorScheme=FLASH-Elliot-OLED
+
+[ColorEffects:Disabled]
+Color=56,64,76
+ColorAmount=0
+ColorEffect=0
+ContrastAmount=0
+ContrastEffect=0
+IntensityAmount=0
+IntensityEffect=0
+
+[Colors:Window]
+BackgroundAlternate=8,17,25
+BackgroundNormal=0,0,0
+DecorationFocus=0,229,192
+DecorationHover=0,166,153
+ForegroundActive=0,229,192
+ForegroundInactive=113,128,150
+ForegroundLink=96,165,250
+ForegroundNegative=248,113,113
+ForegroundNeutral=253,230,138
+ForegroundNormal=242,245,250
+ForegroundPositive=134,239,172
+ForegroundVisited=196,181,253
+
+[Colors:View]
+BackgroundAlternate=5,8,13
+BackgroundNormal=0,0,0
+DecorationFocus=0,229,192
+DecorationHover=0,166,153
+ForegroundActive=0,229,192
+ForegroundInactive=113,128,150
+ForegroundLink=96,165,250
+ForegroundNegative=248,113,113
+ForegroundNeutral=253,230,138
+ForegroundNormal=242,245,250
+ForegroundPositive=134,239,172
+ForegroundVisited=196,181,253
+
+[Colors:Button]
+BackgroundAlternate=8,17,25
+BackgroundNormal=5,8,13
+DecorationFocus=0,229,192
+DecorationHover=0,166,153
+ForegroundActive=0,229,192
+ForegroundInactive=113,128,150
+ForegroundLink=96,165,250
+ForegroundNegative=248,113,113
+ForegroundNeutral=253,230,138
+ForegroundNormal=242,245,250
+ForegroundPositive=134,239,172
+ForegroundVisited=196,181,253
+
+[Colors:Selection]
+BackgroundAlternate=0,58,66
+BackgroundNormal=0,58,66
+DecorationFocus=0,229,192
+DecorationHover=0,229,192
+ForegroundActive=255,255,255
+ForegroundInactive=220,231,239
+ForegroundLink=147,197,253
+ForegroundNegative=254,202,202
+ForegroundNeutral=254,243,199
+ForegroundNormal=255,255,255
+ForegroundPositive=187,247,208
+ForegroundVisited=221,214,254
+
+[Colors:Tooltip]
+BackgroundAlternate=8,17,25
+BackgroundNormal=5,8,13
+DecorationFocus=0,229,192
+DecorationHover=0,166,153
+ForegroundActive=0,229,192
+ForegroundInactive=113,128,150
+ForegroundLink=96,165,250
+ForegroundNegative=248,113,113
+ForegroundNeutral=253,230,138
+ForegroundNormal=242,245,250
+ForegroundPositive=134,239,172
+ForegroundVisited=196,181,253
+
+[WM]
+activeBackground=0,0,0
+activeBlend=242,245,250
+activeForeground=242,245,250
+inactiveBackground=5,8,13
+inactiveBlend=113,128,150
+inactiveForeground=170,181,194
+KDECOLORS
+  chmod 0600 "$file"
+}
+
+apply_plasma_appearance() {
+  local kwrite=""
+  write_kde_colorscheme
+  if command -v kwriteconfig6 >/dev/null 2>&1; then
+    kwrite="$(command -v kwriteconfig6)"
+  elif command -v kwriteconfig5 >/dev/null 2>&1; then
+    kwrite="$(command -v kwriteconfig5)"
+  fi
+  if [[ -n "$kwrite" ]]; then
+    "$kwrite" --file kdeglobals --group General --key ColorScheme "FLASH-Elliot-OLED" ||
+      warn "Could not set the Plasma color-scheme selector."
+    "$kwrite" --file kdeglobals --group General --key AccentColor "0,229,192" ||
+      warn "Could not set the Plasma accent color."
+    "$kwrite" --file kdeglobals --group KDE --key AnimationDurationFactor "0" ||
+      warn "Could not reduce Plasma animation duration."
+  else
+    ini_set "$HOME/.config/kdeglobals" General ColorScheme "FLASH-Elliot-OLED"
+    ini_set "$HOME/.config/kdeglobals" General AccentColor "0,229,192"
+    ini_set "$HOME/.config/kdeglobals" KDE AnimationDurationFactor "0"
+  fi
+  if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
+    plasma-apply-colorscheme "FLASH-Elliot-OLED" ||
+      warn "Plasma could not activate the new color scheme immediately; it remains installed."
+  else
+    warn "plasma-apply-colorscheme is unavailable; the color scheme is installed and selected in kdeglobals."
+  fi
+  if [[ -s "$WALLPAPER_FILE" ]] && command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
+    plasma-apply-wallpaperimage "$WALLPAPER_FILE" ||
+      warn "Plasma wallpaper could not be changed; the existing wallpaper was left in place."
+  fi
+  info "KDE Plasma profile configured: pitch-black surfaces, teal accent, blue links and compact technical contrast."
+}
+
+write_cinnamon_theme() {
+  local theme="$HOME/.themes/FLASH-Elliot-OLED"
+  install -d -m 0700 "$theme/gtk-3.0" "$theme/cinnamon" "$theme/gnome-shell"
+  cat > "$theme/index.theme" <<'CINNAMONINDEX'
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=FLASH-Elliot-OLED
+Comment=FLASH Elliot workstation OLED pitch-black theme
+CINNAMONINDEX
+  chmod 0644 "$theme/index.theme"
+  cp -f -- "$HOME/.config/gtk-3.0/gtk.css" "$theme/gtk-3.0/gtk.css"
+  chmod 0644 "$theme/gtk-3.0/gtk.css"
+  cat > "$theme/cinnamon/cinnamon.css" <<'CINNAMONCSS'
+/* FLASH Elliot Workstation — Cinnamon panel, menus and applets */
+#panel, .panel, .panel-top, .panel-bottom, .panel-left, .panel-right {
+  background-color: #000000;
+  color: #F2F5FA;
+  border-color: #14232D;
+}
+#panel .panel-button, .panel .panel-button {
+  color: #F2F5FA;
+  border: 0;
+  background-color: transparent;
+}
+#panel .panel-button:hover, .panel .panel-button:hover {
+  color: #00E5C0;
+  background-color: #081119;
+}
+#panel .panel-button:checked, .panel .panel-button:checked {
+  color: #00E5C0;
+  background-color: #000000;
+  border-bottom: 2px solid #00E5C0;
+}
+.popup-menu, .menu, .menu-background, .popup-menu-content {
+  color: #F2F5FA;
+  background-color: #05080D;
+  border: 1px solid #14232D;
+}
+.popup-menu-item, .menu-item {
+  color: #F2F5FA;
+  background-color: transparent;
+}
+.popup-menu-item:hover, .menu-item:hover,
+.popup-menu-item:focus, .menu-item:focus {
+  color: #FFFFFF;
+  background-color: #003A42;
+}
+.popup-menu-item:active, .menu-item:active {
+  color: #00E5C0;
+}
+.modal-dialog, .notification-applet, .calendar {
+  color: #F2F5FA;
+  background-color: #05080D;
+  border-color: #14232D;
+}
+CINNAMONCSS
+  chmod 0644 "$theme/cinnamon/cinnamon.css"
+  cat > "$theme/gnome-shell/gnome-shell.css" <<'GNOMESHELL'
+/* Optional GNOME User Themes extension stylesheet. */
+#panel {
+  background-color: #000000;
+  color: #F2F5FA;
+  border-bottom: 1px solid #14232D;
+}
+#panel .panel-button:hover {
+  color: #00E5C0;
+  background-color: #081119;
+}
+#panel .panel-button:active,
+#panel .panel-button:checked {
+  color: #00E5C0;
+}
+.popup-menu {
+  color: #F2F5FA;
+  background-color: #05080D;
+  border: 1px solid #14232D;
+}
+.popup-menu-item:hover {
+  color: #FFFFFF;
+  background-color: #003A42;
+}
+GNOMESHELL
+  chmod 0644 "$theme/gnome-shell/gnome-shell.css"
+}
+
+apply_cinnamon_appearance() {
+  write_cinnamon_theme
+  gsettings_set_if_available org.cinnamon.theme name "'FLASH-Elliot-OLED'"
+  gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'FLASH-Elliot-OLED'"
+  gsettings_set_if_available org.cinnamon.desktop.interface enable-animations false
+  gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations false
+  gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
+  gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+  if [[ -s "$WALLPAPER_FILE" ]]; then
+    local escaped uri
+    escaped="${WALLPAPER_FILE//%/%25}"
+    escaped="${escaped// /%20}"
+    escaped="${escaped//#/%23}"
+    uri="file://$escaped"
+    gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
+    gsettings_set_if_available org.cinnamon.desktop.background picture-options "'zoom'"
+    gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#000000'"
+    gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#000000'"
+    gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
+  fi
+  info "Cinnamon profile configured: black panel and menus, teal selected states and compact technical styling."
+}
+
 apply_gsettings_appearance() {
   local gtk_theme icon_theme cursor_theme uri escaped schema
   gtk_theme="$(choose_existing_theme gtk || true)"
