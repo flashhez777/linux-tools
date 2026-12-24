@@ -64,7 +64,9 @@ jobs:
           systemd-analyze verify systemd/flash-qos-scheduler.service
           systemd-analyze verify systemd/flash-intel-hardware-restore@.service
           systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service
+          sudo install -m 0755 /dev/null /usr/local/bin/flash-hardware-scheduler
           systemd-analyze verify systemd/user/flash-hardware-scheduler-dwm.service
+          sudo rm -f /usr/local/bin/flash-hardware-scheduler
           bash -n flash-kali-cache-cleaner.sh
           bash -n flash-kali-cache-cleaner-service.sh
           bash -n flash-nethunter-pc-bridge.sh
