@@ -1461,46 +1461,37 @@ apply_saved_output_colors() {
 }
 
 write_autostart() {
-  mkdir -p "$AUTOSTART_DIR" "$BIN_DIR" "$(${XDG_STATE_HOME:-$HOME/.local/state})/flash-intel-color"
+  mkdir -p "$AUTOSTART_DIR" "$BIN_DIR"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env sh
 umask 077
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
+STATE_DIR="\${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
 mkdir -p "\$STATE_DIR"
 RESTORE_LOG="\$STATE_DIR/restore-last.log"
 exec >>"\$RESTORE_LOG" 2>&1
 printf '[FLASH][RESTORE] ===== login restore started: %s =====\\n' "\$(date -Is 2>/dev/null || date)"
 if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ]; then
-  # Wait for the X server and any saved physical outputs. Missing external monitors
-  # do not block restoration indefinitely; only connected profiles are applied.
+  # Wait for the user X server/desktop to publish a usable RandR screen.
   attempt=0
+  ready=0
   while [ "\$attempt" -lt 30 ]; do
-    query="\$(xrandr --query 2>/dev/null || true)"
-    if [ -n "\$query" ]; then
+    if xrandr --query >/dev/null 2>&1; then
       ready=1
-      for profile in "$CONFIG_DIR"/display-modes/*.conf "$CONFIG_DIR"/connector-properties/*.conf; do
-        [ -f "\$profile" ] || continue
-        output="\$(sed -n 's/^OUTPUT=//p' "\$profile" | head -n 1)"
-        case "\$output" in
-          ''|*[!A-Za-z0-9._:-]*) continue ;;
-        esac
-        # Wait only for outputs which the DRM kernel scan reports connected;
-        # disconnected saved monitors are skipped by the restore command.
-        if [ -d "/sys/class/drm/card0-\$output" ] || ls "/sys/class/drm/card"*- "\$output" >/dev/null 2>&1; then
-          printf '%s\\n' "\$query" | grep -Fq "\$output connected" || ready=0
-        fi
-      done
-      [ "\$ready" -eq 1 ] && break
+      break
     fi
     attempt=\$((attempt + 1))
     sleep 1
   done
+  if [ "\$ready" -eq 0 ]; then
+    printf '[FLASH][WARN] XRandR was not ready after 30 seconds; continuing with capability checks.\\n'
+  fi
 fi
 printf '[FLASH][RESTORE] applying display modes, connector properties and gamma profiles\\n'
 if "$INSTALLED_SCRIPT" apply --backend auto --quiet; then
-  printf '[FLASH][RESTORE] display and gamma restore completed\\n'
+  printf '[FLASH][RESTORE] display modes, connector properties and gamma restore completed\\n'
 else
-  printf '[FLASH][ERROR] display and gamma restore returned exit code %s\\n' "\$?"
+  result=\$?
+  printf '[FLASH][ERROR] display and gamma restore failed with exit code %s\\n' "\$result"
 fi
 if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ] && [ -f "$CTM_RESTORE_FILE" ] && [ -x "$CTM_HELPER" ]; then
   printf '[FLASH][RESTORE] applying saved X11 CTM adjustments\\n'
@@ -1523,9 +1514,8 @@ X-GNOME-Autostart-enabled=true
 NoDisplay=true
 EOF
   chmod 0644 "$AUTOSTART_FILE"
-  info "Login restore enabled. X11 display/color/CTM settings restore after connector readiness; Intel frequency and panel brightness restore through the root systemd service. Wayland display modes remain compositor-managed."
+  info "Login restore enabled. X11 display/color/CTM settings restore after the XRandR session is ready; Intel frequency and panel brightness restore through the root systemd service. Wayland display modes remain compositor-managed."
 }
-
 parse_common_backend() {
   while (($#)); do
     case "$1" in
