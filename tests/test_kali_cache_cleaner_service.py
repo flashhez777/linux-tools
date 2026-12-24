@@ -70,6 +70,12 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertNotIn('rm -rf -- "$APP_DIR"', self.installer)
         self.assertIn("remove_legacy_gui", self.installer)
 
+    def test_service_installer_does_not_install_or_launch_a_desktop_gui(self):
+        self.assertNotIn("python3-tk", self.installer)
+        self.assertNotIn("write_launcher()", self.installer)
+        self.assertNotIn("gio set --type=string", self.installer)
+        self.assertNotIn("flash-kali-cache-cleaner.desktop", self.installer.split("remove_legacy_gui()", 1)[-1].split("write_cli_launcher()", 1)[-1])
+
     def test_service_installer_keeps_cli_launcher_but_points_it_at_service_engine(self):
         self.assertIn('readonly BIN_DIR="$HOME/.local/bin"', self.installer)
         self.assertIn("write_cli_launcher()", self.installer)
