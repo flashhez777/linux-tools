@@ -949,6 +949,12 @@ curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.co
 
 The installer enables the persistent root-owned systemd service for root and eligible interactive user homes, installs the unprivileged CLI, and installs the integrated `flash-kali-cache-cleaner-tools` command. It disables the older per-user automatic cleaner units to prevent duplicate sweeps. Administrator authentication is required for the system service.
 
+**Continuous Storage Sense:** the root monitor checks `/`, `/var` and managed home filesystems once every second. This is a lightweight capacity check, not a one-second deletion loop. The original user CLI remains available for read-only inspection and manual runs:
+
+```bash
+flash-kali-cache-cleaner --storage-sense --dry-run --user-only
+flash-kali-cache-cleaner --storage-sense --min-free-percent 12 --min-free-gb 8 --dry-run --user-only
+```
 ### Automatic maintenance
 
 The root service checks `/`, `/var` and managed home filesystems every second. It runs its bounded cleanup pass at boot, every 24 hours, or after low-space thresholds when the five-minute cooldown allows. It cleans rebuildable XDG, Flatpak, Snap, desktop-app, browser, developer and explicitly allowlisted AI-client caches; removes closed application log files older than 30 days; and runs guarded system temporary-file, APT archive and journal maintenance.
