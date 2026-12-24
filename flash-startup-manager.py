@@ -167,8 +167,19 @@ def classify_desktop_entry(filename: str, contents: str) -> dict[str, Any]:
 
 
 def _user_config_home(home: Path) -> Path:
-    # sudo may expose root's XDG_CONFIG_HOME; never use it for the target user.
-    xdg_value = "" if (os.geteuid() == 0 and os.environ.get("SUDO_USER")) else os.environ.get("XDG_CONFIG_HOME", "")
+    # Respect XDG_CONFIG_HOME only for the current user's own home. A custom
+    # --home target (or sudo target user) must not inherit the administrator's
+    # session XDG_CONFIG_HOME and accidentally write into another account.
+    try:
+        is_current_home = home.expanduser().resolve() == Path.home().resolve()
+    except OSError:
+        is_current_home = False
+    using_sudo_target = os.geteuid() == 0 and bool(os.environ.get("SUDO_USER"))
+    xdg_value = (
+        os.environ.get("XDG_CONFIG_HOME", "")
+        if is_current_home and not using_sudo_target
+        else ""
+    )
     if xdg_value:
         candidate = Path(xdg_value).expanduser()
         return candidate if candidate.is_absolute() else home / candidate
