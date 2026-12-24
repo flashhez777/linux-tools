@@ -312,6 +312,61 @@ def read_allowlisted_msrs() -> dict[str, Any]:
     }
 
 
+def read_flash_vain_ro_driver(device_path: str | Path = "/dev/flash-vain-ro") -> dict[str, Any]:
+    """Read the fixed, read-only FLASH kernel-driver snapshot.
+
+    The character device accepts no register, CPU, port, PCI or memory address
+    from userspace. This parser only consumes the driver's bounded text report.
+    """
+    path = Path(device_path)
+    if not path.exists():
+        return {
+            "available": False,
+            "reason": "The optional flash_vain_ro DKMS module is not installed or loaded.",
+            "per_cpu": [],
+        }
+    try:
+        with path.open("r", encoding="ascii", errors="replace") as handle:
+            raw = handle.read(65536)
+    except OSError as exc:
+        return {
+            "available": False,
+            "reason": f"Cannot read the read-only kernel telemetry device: {exc}",
+            "per_cpu": [],
+        }
+
+    if not raw.startswith("format=flash-vain-ro/"):
+        return {
+            "available": False,
+            "reason": "The kernel device returned an unknown report format.",
+            "per_cpu": [],
+        }
+
+    result: dict[str, Any] = {
+        "available": True,
+        "raw": raw,
+        "per_cpu": [],
+    }
+    for line in raw.splitlines():
+        if line.startswith("format="):
+            result["format"] = line.partition("=")[2].strip()
+        elif line.startswith("vendor="):
+            for token in line.split():
+                key, separator, value = token.partition("=")
+                if separator:
+                    result[key] = value
+        elif line.startswith("cpu="):
+            row: dict[str, str] = {}
+            for token in line.split():
+                key, separator, value = token.partition("=")
+                if separator:
+                    row[key] = value
+            result["per_cpu"].append(row)
+        elif line.startswith("status="):
+            result["status"] = line.partition("=")[2].strip()
+    return result
+
+
 def inventory() -> dict[str, Any]:
     dmidecode = shutil.which("dmidecode")
     if dmidecode:
@@ -329,6 +384,8 @@ def inventory() -> dict[str, Any]:
     if architecture in {"x86_64", "i386", "i486", "i586", "i686"}:
         msr_module_status = load_supported_modules(["msr"])
     spd_data = spd()
+    flash_driver_status = load_supported_modules(["flash_vain_ro"])
+    flash_driver_data = read_flash_vain_ro_driver()
     lshw_tree, lshw_error = read_sanitized_lshw_tree()
     return {
         "dmidecode": dmi_text,
@@ -338,6 +395,8 @@ def inventory() -> dict[str, Any]:
         "spd": spd_data,
         "msr_module_status": msr_module_status,
         "msr": read_allowlisted_msrs(),
+        "flash_vain_ro_module_status": flash_driver_status,
+        "flash_vain_ro_driver": flash_driver_data,
         "advanced": collect_advanced_inventory(privileged=True),
     }
 
