@@ -284,14 +284,23 @@ class CacheCleanerCoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
             cache = home / ".config" / "google-chrome" / "Default" / "Cache"
+            firefox_cache = home / ".mozilla" / "firefox" / "test.default-release" / "cache2"
             cache.mkdir(parents=True)
+            firefox_cache.mkdir(parents=True)
+            profile_database = firefox_cache.parent / "places.sqlite"
+            profile_database.write_bytes(b"preserve profile database")
             payload = cache / "entry.bin"
+            firefox_payload = firefox_cache / "entries"
             payload.write_bytes(b"browser cache")
+            firefox_payload.write_bytes(b"firefox cache")
             with patch.object(core, "_open_user_fd_paths", return_value=set()):
                 result = core.clean_target("browser", home=home, running_browsers=[])
             self.assertEqual(result["status"], "cleaned")
             self.assertFalse(payload.exists())
+            self.assertFalse(firefox_payload.exists())
             self.assertTrue(cache.is_dir())
+            self.assertTrue(firefox_cache.is_dir())
+            self.assertEqual(profile_database.read_bytes(), b"preserve profile database")
 
     def test_browser_cache_is_skipped_when_browser_is_running(self):
         with tempfile.TemporaryDirectory() as temp:
