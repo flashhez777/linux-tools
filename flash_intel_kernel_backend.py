@@ -808,15 +808,22 @@ def restore_user_hardware_profiles(
                 frequency = device.get("legacy_frequency") or {}
                 if not frequency.get("write_supported"):
                     raise ValueError("The active i915 driver does not currently expose writable min/max controls.")
+                saved_boost = saved.get("boost_mhz")
+                apply_boost = saved_boost if frequency.get("boost_write_supported") else None
                 result = apply_i915_frequency_limits(
                     Path(drm_root) / str(device["card"]),
                     saved["minimum_mhz"], saved["maximum_mhz"],
-                    boost=saved.get("boost_mhz"),
+                    boost=apply_boost,
                 )
-                results.append({
+                restored_entry: dict[str, Any] = {
                     "pci_address": pci_address, "driver": "i915",
                     "status": "restored", "frequency": result,
-                })
+                }
+                if saved_boost is not None and apply_boost is None:
+                    restored_entry["warnings"] = [
+                        "The saved optional boost value was not applied because the current i915 kernel does not expose a writable boost attribute."
+                    ]
+                results.append(restored_entry)
             else:
                 available_groups = {
                     str(group.get("id")): group
