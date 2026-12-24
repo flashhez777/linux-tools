@@ -546,6 +546,28 @@ HDMI-1 disconnected (normal left inverted right x axis y axis)
             ["--transform", "none"],
         )
 
+    def test_xrandr_active_rotation_parser_does_not_confuse_supported_rotations(self):
+        self.assertEqual(
+            display.parse_xrandr_output_rotation(
+                "eDP-1 connected primary 1366x768+0+0 (0x4a) left "
+                "(normal left inverted right x axis y axis)"
+            ),
+            "left",
+        )
+        self.assertEqual(
+            display.parse_xrandr_output_rotation(
+                "DP-1 connected 1920x1080+0+0 (0x4b) inverted "
+                "(normal left inverted right x axis y axis)"
+            ),
+            "inverted",
+        )
+        self.assertIsNone(
+            display.parse_xrandr_output_rotation(
+                "eDP-1 connected primary 1920x1080+0+0 "
+                "(normal left inverted right x axis y axis)"
+            )
+        )
+
     def test_xrandr_transform_parser_reads_full_matrix_and_builds_restore_arguments(self):
         verbose = """eDP-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis)
     Transform: 1.250000 0.000000 0.000000
