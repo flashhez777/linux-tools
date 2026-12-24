@@ -209,5 +209,79 @@ Filename: /home/user/.local/share/icc/srgb.icc
                     display.validate_xrandr_scale(value)
 
 
+    def test_xrandr_mode_command_is_preflighted_and_never_forces_a_crtc(self):
+        command = display.build_xrandr_mode_command(
+            "eDP-1", "FLASH_1920x1080_60000", "normal", "1x1",
+            dry_run=True,
+        )
+        self.assertEqual(command[:3], ["xrandr", "--dryrun", "--output"])
+        self.assertIn("--mode", command)
+        self.assertNotIn("--crtc", command)
+        self.assertEqual(command[-2:], ["--scale", "1x1"])
+
+    def test_xrandr_mode_command_rejects_invalid_names_rates_and_scaling(self):
+        for args in (
+            ("eDP-1;touch /tmp/pwned", "1920x1080", "normal", "1x1", None),
+            ("eDP-1", "../bad", "normal", "1x1", None),
+            ("eDP-1", "1920x1080", "sideways", "1x1", None),
+            ("eDP-1", "1920x1080", "normal", "9x1", None),
+            ("eDP-1", "1920x1080", "normal", "1x1", "nan"),
+        ):
+            with self.subTest(args=args):
+                with self.assertRaises(ValueError):
+                    display.build_xrandr_mode_command(*args[:4], rate=args[4])
+
+    def test_xrandr_transform_parser_reads_full_matrix_and_builds_restore_arguments(self):
+        verbose = """eDP-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis)
+    Transform: 1.250000 0.000000 0.000000
+               0.000000 1.250000 0.000000
+               0.000000 0.000000 1.000000
+    Filter: bilinear
+"""
+        matrix = display.parse_xrandr_transform(verbose)
+        self.assertEqual(matrix, [1.25, 0.0, 0.0, 0.0, 1.25, 0.0, 0.0, 0.0, 1.0])
+        self.assertEqual(
+            display.build_xrandr_transform_args(matrix),
+            ["--transform", "1.25,0,0,0,1.25,0,0,0,1"],
+        )
+        self.assertIsNone(display.parse_xrandr_transform("eDP-1 connected\\n    Filter: bilinear\\n"))
+
+    def test_edid_custom_detailed_timing_is_inserted_without_overwriting_other_descriptors(self):
+        original = make_edid()
+        modeline = display.parse_cvt_modeline(
+            'Modeline "1920x1080R" 138.50 1920 1968 2000 2080 '
+            '1080 1083 1088 1111 -HSync +Vsync'
+        )
+        patched = display.add_edid_detailed_timing(original, modeline)
+        self.assertEqual(len(patched), len(original))
+        self.assertEqual(patched[:72], original[:72])
+        self.assertNotEqual(patched[72:90], bytes(18))
+        self.assertEqual(sum(patched[:128]) % 256, 0)
+        info = display.parse_edid(patched)
+        self.assertTrue(info["checksum_valid"])
+        self.assertEqual(info["detailed_timings"][-1]["width"], 1920)
+        self.assertEqual(info["detailed_timings"][-1]["height"], 1080)
+        self.assertEqual(info["name"], "FLASH PANEL")
+
+    def test_edid_export_rejects_bad_checksum_full_base_descriptors_and_unencodable_clock(self):
+        modeline = display.parse_cvt_modeline(
+            'Modeline "1920x1080R" 138.50 1920 1968 2000 2080 '
+            '1080 1083 1088 1111 -HSync +Vsync'
+        )
+        corrupted = bytearray(make_edid())
+        corrupted[127] ^= 1
+        with self.assertRaises(ValueError):
+            display.add_edid_detailed_timing(bytes(corrupted), modeline)
+        full = bytearray(make_edid())
+        for offset in (72, 90, 108):
+            full[offset:offset + 18] = bytes([1]) + bytes(17)
+        full[127] = (-sum(full[:127])) & 0xFF
+        with self.assertRaises(ValueError):
+            display.add_edid_detailed_timing(bytes(full), modeline)
+        too_fast = dict(modeline, pixel_clock_mhz=700.0)
+        with self.assertRaises(ValueError):
+            display.add_edid_detailed_timing(make_edid(), too_fast)
+
+
 if __name__ == "__main__":
     unittest.main()
