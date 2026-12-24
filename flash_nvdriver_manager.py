@@ -378,6 +378,18 @@ def _module_alias_matches_device(
     return any(fnmatch.fnmatchcase(candidate.lower(), line.strip().lower()) for line in alias_lines)
 
 
+
+def validate_owned_helper_destination(path: Path | str, ownership_marker: str) -> Path:
+    """Refuse to replace an unrelated file or symlink under /usr/local/bin."""
+    destination = Path(path)
+    if destination.is_symlink():
+        raise ValueError(f"Refusing to replace a symlink at {destination}.")
+    if destination.exists() and ownership_marker not in _read(destination):
+        raise ValueError(f"Refusing to overwrite an existing non-FLASH helper at {destination}.")
+    return destination
+
+
+
 def _rollback_upstream_install(source: Path, kernel: str, *, restore_nouveau: bool) -> None:
     print("[FLASH][NVDRIVER][ROLLBACK] Reverting nvdriver module files and managed boot configuration.", file=sys.stderr)
     for helper in (
@@ -489,6 +501,22 @@ def install_secondary_driver(
         if "is already enrolled" not in (enrolled.stdout + enrolled.stderr).lower():
             print("[FLASH][ERROR] The configured MOK certificate is not enrolled. Enroll it and reboot before installing.", file=sys.stderr)
             return 2
+
+    if prime_mode:
+        try:
+            validate_owned_helper_destination(
+                "/usr/local/bin/flash-nvidia-offload", "FLASH_NVIDIA_PRIME_OFFLOAD_HELPER"
+            )
+            validate_owned_helper_destination(
+                "/usr/local/bin/flash-nvidia-display", "FLASH_NVIDIA_DISPLAY_ROUTING_HELPER"
+            )
+        except ValueError as exc:
+            print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
+            return 2
+        for helper in (ROOT / "flash-nvidia-offload", ROOT / "flash_nvidia_display.py"):
+            if not helper.is_file():
+                print(f"[FLASH][ERROR] Required PRIME helper source is missing: {helper}", file=sys.stderr)
+                return 2
 
     managed_paths = (
         Path("/etc/modprobe.d/nvdriver.conf"),
@@ -746,7 +774,7 @@ def install_secondary_driver(
         print("[FLASH][NVDRIVER] On Wayland, connectors are exposed through /sys/class/drm; select them in the desktop display settings.")
     else:
         print("[FLASH][NVDRIVER] Registered and verified. Intel/AMD remains primary; NVIDIA is compute-only.")
-    print("[FLASH][NVDRIVER] Reboot recommended after verifying recovery access. Run the manager's status command from the checkout for inventory.")
+    print(f"[FLASH][NVDRIVER] Reboot recommended after verifying recovery access. Run: python3 {ROOT / 'flash_nvdriver_manager.py'} status")
     return 0
 
 def source_status(source_dir: Path | str = DEFAULT_SOURCE) -> dict[str, Any]:
