@@ -159,6 +159,7 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
         self.assertIn('bash "$TMP_DIR/flash-performance-suite-install.sh"', installer)
         self.assertIn("--respect-power-managers --skip-thinkpad-battery", installer)
         self.assertIn("sudo -v", installer)
+        self.assertIn("FLASH_GRUB_PERFORMANCE_TUNER_V(1|2)", installer)
         self.assertIn('sudo "$INSTALL_PATH" --apply --timeout "$TIMEOUT"', installer)
         self.assertNotIn("curl | sudo bash", installer)
 
