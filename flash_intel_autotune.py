@@ -475,19 +475,23 @@ def execute_plan(
     apply_action: Callable[[Mapping[str, Any]], None],
     rollback_action: Callable[[Mapping[str, Any]], None],
 ) -> dict[str, Any]:
-    """Apply actions in order and roll back completed actions if a later one fails."""
+    """Apply actions in order and roll back every attempted action on failure.
+
+    The currently failing action is included in rollback because an external
+    helper may have changed hardware before a later verification step failed.
+    """
     actions = plan.get("actions", [])
     if not isinstance(actions, (list, tuple)):
         raise ValueError("Auto-Tune plan actions must be a list.")
     validated = [_validate_action(item) for item in actions]
-    applied: list[dict[str, Any]] = []
+    attempted: list[dict[str, Any]] = []
     try:
         for action in validated:
+            attempted.append(action)
             apply_action(action)
-            applied.append(action)
     except Exception as exc:
         rollback_errors: list[str] = []
-        for action in reversed(applied):
+        for action in reversed(attempted):
             try:
                 rollback_action(action)
             except Exception as rollback_exc:
@@ -496,7 +500,7 @@ def execute_plan(
         if rollback_errors:
             message += " Rollback also reported: " + "; ".join(rollback_errors)
         raise AutoTuneExecutionError(message, rollback_errors=rollback_errors) from exc
-    return {"applied": applied, "count": len(applied)}
+    return {"applied": attempted, "count": len(attempted)}
 
 
 def _validate_undo_payload(payload: object) -> dict[str, Any]:
