@@ -178,7 +178,6 @@ install_dependencies() {
      command -v vulkaninfo >/dev/null 2>&1 &&
      command -v glxinfo >/dev/null 2>&1 &&
      command -v mangohud >/dev/null 2>&1 &&
-     command -v pwmconfig >/dev/null 2>&1 &&
      command -v pkexec >/dev/null 2>&1 &&
      command -v xdg-user-dir >/dev/null 2>&1 &&
      command -v cvt >/dev/null 2>&1 &&
@@ -271,14 +270,14 @@ install_ui() {
     die "Could not download the FLASH UI, kernel backend, color pipeline, DDC/CI and display modules, or CTM helper source."
   fi
   if ! python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"; then
-    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "A downloaded FLASH Python component failed syntax validation."
   fi
   if ! cc -O2 -Wall -Wextra -Wpedantic \
       $(pkg-config --cflags xrandr x11) "$ctm_source_tmp" -o "$ctm_binary_tmp" \
       $(pkg-config --libs xrandr x11) -lm; then
-    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "The XRandR CTM helper did not compile. Hue and saturation controls cannot be installed."
   fi
@@ -293,7 +292,7 @@ install_ui() {
   install -m 0644 "$fan_tmp" "$FAN_BACKEND_FILE"
   install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"
   install -m 0755 "$ctm_binary_tmp" "$CTM_HELPER"
-  rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+  rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
   info "Desktop UI installed: $UI_FILE"
   info "Kernel telemetry backend installed: $KERNEL_BACKEND_FILE"
   info "Hardware hue/saturation CTM helper installed: $CTM_HELPER"
