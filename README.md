@@ -326,15 +326,23 @@ The FLASH Kali Cache Cleaner removes only selected regenerable caches. Run it as
 curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner.sh | bash
 ```
 
-Preview the targets and their sizes without deleting anything:
+**Quick detection is the default.** It checks only the existence and safety of the allowlisted cache directories, then cleans selected cache contents after confirmation. It does not recursively measure every file first.
+
+Preview the quick cleanup plan without deleting anything:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner.sh | bash -s -- --dry-run
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner.sh | bash -s -- --dry-run --user-only
 ```
 
-The normal run asks for confirmation through your terminal. Use `--yes` to skip that prompt after reviewing the script. It clears APT's downloaded package archive using `apt-get clean` and `apt-get autoclean`, and empties only these existing folders under `~/.cache`: thumbnails, Fontconfig, Mesa shader cache, pip, uv, npm, Yarn, and Go build cache. It requests sudo only for APT cleanup.
+Run a full recursive size analysis only when you need exact cache-size estimates:
 
-It does **not** uninstall packages, run `autoremove`, upgrade the system, delete browser profiles, touch documents or downloads, clear logs, or remove temporary files. It reports disk usage before and after plus the largest directories in your home folder. Actual space reclaimed depends on the caches present; large non-cache files require separate investigation.
+```bash
+flash-kali-cache-cleaner --analyze --dry-run --user-only
+```
+
+The normal run asks for confirmation through your terminal. Use `--yes` only when you intend to approve cleanup without a prompt. The recommended profile clears regenerable thumbnail, Fontconfig, Mesa shader, pip, uv, npm, Yarn, and Go build caches. APT downloaded archives are a separate optional operation using only `apt-get clean` and `apt-get autoclean`; it never uninstalls packages.
+
+It does **not** remove installed packages, run `autoremove`, upgrade the system, delete browser profiles, touch documents or downloads, clear logs, or delete arbitrary files from `/etc`, `/usr`, `/var/lib`, `/boot`, `/tmp`, or `/var/tmp`. The CLI records filesystem capacity without crawling the disk. Actual space reclaimed depends on which allowlisted caches exist.
 
 
 
@@ -343,27 +351,28 @@ It does **not** uninstall packages, run `autoremove`, upgrade the system, delete
 For a graphical interface inspired by CCleaner, install the FLASH desktop application:
 
 ```bash
-curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-5' | bash
+curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261224-quick1' | bash
 ```
 
 Open **FLASH Cache Cleaner** from the Kali application menu or double-click `flash-kali-cache-cleaner.desktop` on your Desktop. The installer uses the configured XDG Desktop folder (`xdg-user-dir DESKTOP`) and falls back to `~/Desktop`; it marks the shortcut executable and sets desktop trust metadata when `gio` is available. The installer uses the system Python Tk interface; when `python3-tk` is missing, it asks for administrator authentication and installs that GUI dependency only.
 
 #### Cleaner
 
-The cleaner provides category profiles, category search, a read-only cleanup preview, and JSON scan reports. It requires a separate confirmation before cleaning.
+The cleaner provides category profiles, category search, a read-only cleanup preview, and JSON reports. On startup and after cleanup it uses quick path detection instead of a recursive size scan; the Analyze button remains available when you need size estimates. Cleanup requires a separate confirmation.
 The terminal CLI and desktop GUI now share the same Python cache engine and fixed target allowlist. The legacy \`flash-kali-cache-cleaner.sh\` command is only an HTTPS-validated Python bootstrap; all analysis and deletion logic runs in \`flash_kali_cache_cleaner_cli.py\` and \`flash_kali_cache_cleaner_core.py\`. The desktop installer also creates \`~/.local/bin/flash-kali-cache-cleaner\`.
 
-Use the terminal command to preview or clean selected profiles:
+Quick detection is the default; use `--analyze` (or `--measure`) for recursive size measurement. Use the terminal command to preview or clean selected profiles:
 
 \`\`\`bash
 flash-kali-cache-cleaner --dry-run --user-only
+flash-kali-cache-cleaner --analyze --dry-run --user-only
 flash-kali-cache-cleaner --profile "Developer caches" --dry-run --user-only
 flash-kali-cache-cleaner --profile "All user caches" --dry-run --user-only
 flash-kali-cache-cleaner --yes --user-only
 \`\`\`
 
 \`--target ID\` can be repeated to choose individual allowlisted categories. \`--json\` writes a machine-readable report to stdout, and \`--report PATH\` saves a local JSON report. \`--user-only\` excludes APT; without it, APT archives are a separate operation protected by a package-manager activity check and sudo authentication.
-Analyze now scans only the categories you selected, uses GNU `du` for native directory-size measurement, and shows category-by-category progress while scanning in the background. If GNU `du` is unavailable or cannot report a path, the scanner falls back to the Python walker.
+Analyze now scans only the categories you selected, uses GNU `du` for native directory-size measurement, and shows category-by-category progress while scanning in the background. Quick detection is the default on GUI startup, post-clean refresh, CLI runs, and the scheduled user service; it checks allowlisted directory paths only. If GNU `du` is unavailable or cannot report a path during explicit analysis, the scanner falls back to the Python walker.
 
 | Category | Cache targets |
 |---|---|
@@ -403,7 +412,7 @@ The scheduled-cleaning screen manages only `flash-kali-cache-cleaner.timer` in y
 Remove the desktop interface, its Desktop shortcut, and its application-menu entry without changing the weekly timer or deleting cache contents:
 
 ```bash
-curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-5' | bash -s -- --uninstall
+curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261224-quick1' | bash -s -- --uninstall
 ```
 
 ### Automatic weekly cleanup service
