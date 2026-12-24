@@ -5,9 +5,8 @@
 set -Eeuo pipefail
 
 readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
-readonly BIN_DIR="$HOME/.local/bin"
+readonly LIB_DIR="$HOME/.local/lib/flash-kali-cache-cleaner"
 readonly UNIT_DIR="$HOME/.config/systemd/user"
-readonly CLEANER_NAME="flash-kali-cache-cleaner"
 readonly CLI_MODULE="flash_kali_cache_cleaner_cli.py"
 readonly CORE_MODULE="flash_kali_cache_cleaner_core.py"
 readonly SERVICE_NAME="flash-kali-cache-cleaner.service"
@@ -48,9 +47,8 @@ uninstall_service() {
     rm -f -- \
         "$UNIT_DIR/$TIMER_NAME" \
         "$UNIT_DIR/$SERVICE_NAME" \
-        "$BIN_DIR/$CLEANER_NAME" \
-        "$BIN_DIR/$CORE_MODULE" \
-        "$BIN_DIR/flash-kali-cache-cleaner.sh"
+        "$LIB_DIR/$CLI_MODULE" \
+        "$LIB_DIR/$CORE_MODULE"
     systemctl --user daemon-reload
     systemctl --user reset-failed "$SERVICE_NAME" "$TIMER_NAME" >/dev/null 2>&1 || true
     log "Removed the FLASH cache-cleaner user timer, service, and installed Python engine."
@@ -111,9 +109,9 @@ main() {
     grep -Fq "Run FLASH Kali Cache Cleaner weekly" "$temp_dir/$TIMER_NAME" || fail "Timer unit identity check failed."
     python3 -m py_compile "$temp_dir/$CLI_MODULE" "$temp_dir/$CORE_MODULE" || fail "Python cleaner modules failed compilation."
 
-    install -d -m 0755 "$BIN_DIR" "$UNIT_DIR"
-    install -m 0755 "$temp_dir/$CLI_MODULE" "$BIN_DIR/$CLEANER_NAME"
-    install -m 0644 "$temp_dir/$CORE_MODULE" "$BIN_DIR/$CORE_MODULE"
+    install -d -m 0755 "$LIB_DIR" "$UNIT_DIR"
+    install -m 0644 "$temp_dir/$CLI_MODULE" "$LIB_DIR/$CLI_MODULE"
+    install -m 0644 "$temp_dir/$CORE_MODULE" "$LIB_DIR/$CORE_MODULE"
     install -m 0644 "$temp_dir/$SERVICE_NAME" "$UNIT_DIR/$SERVICE_NAME"
     install -m 0644 "$temp_dir/$TIMER_NAME" "$UNIT_DIR/$TIMER_NAME"
 
@@ -136,7 +134,7 @@ main() {
     printf '  systemctl --user start flash-kali-cache-cleaner.service  # run now\n'
     printf '  journalctl --user -u flash-kali-cache-cleaner.service -n 50 --no-pager\n'
     printf '  systemctl --user disable --now flash-kali-cache-cleaner.timer\n'
-    printf '  flash-kali-cache-cleaner --dry-run --user-only\n'
+    printf '  /usr/bin/python3 "%s/%s" --dry-run --user-only\n' "$LIB_DIR" "$CLI_MODULE"
     printf '  curl -fsSL %s/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall\n' "$RAW_BASE"
     log "The weekly timer is enabled. It will run at the next scheduled time."
 }
