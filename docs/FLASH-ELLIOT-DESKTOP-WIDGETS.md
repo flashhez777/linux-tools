@@ -6,7 +6,7 @@ FLASH Elliot is a **single-window, low-overhead Conky HUD** designed to blend in
 2. **Network:** default-route interface, local IPv4 address, receive rate and transmit rate.
 3. **Processes:** five processes with the strongest combined CPU or resident-memory usage, refreshed every 30 seconds.
 
-These are sections in one compact Conky window, not separate desktop widgets. The visible panel intentionally avoids Kali, FLASH and Undercover branding so it does not advertise the underlying distribution.
+These are sections in one compact Conky window, not separate desktop widgets. The visible panel intentionally avoids Kali, FLASH and Undercover branding, and omits the Linux hostname, so it does not advertise the underlying distribution.
 
 ## Performance profile
 
