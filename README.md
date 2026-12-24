@@ -300,7 +300,7 @@ bash "$HOME/flash-android11-termux-tuner.sh" --auto
 ```
 
 The tuner performs Termux package maintenance and read-only device diagnostics without root. When root or an authorized Shizuku `rish` shell is already available, it can also apply reversible Android animation-scale settings after saving the original values. It does not exploit the device, self-grant root, bypass ADB pairing, silently unlock the bootloader, change CPU voltage/governors/thermal limits, disable Android packages, or delete user data. Use `--restore` to restore the saved animation values and `--adb-guide` for the supported ADB/Shizuku setup guidance.
- 
+
 ### Magisk root bootstrap — Termux
 
 Run this from **Termux**:
