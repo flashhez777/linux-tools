@@ -74,8 +74,9 @@ The repository is actively evolving. This README describes functionality that is
 | <code>systemd/flash-kali-cache-cleaner-system.service</code> | Hardened root-owned boot service for safe OS-level cache, temporary-file, and journal maintenance | Available |
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
-| <code>flash-kali-audio-repair.sh</code> | PipeWire/PulseAudio/ALSA recovery for Kali's Dummy Output problem, Intel SOF firmware checks, user-service restart and output-sink verification | Available |
-| <code>flash-kali-intel-avs-audio-fix.sh</code> | Reversible Intel AVS-to-legacy-HDA fallback, Intel sound firmware, modprobe/GRUB configuration and initramfs regeneration | Available |
+| <code>flash-kali-audio-repair.sh</code> | Cross-vendor PipeWire/PulseAudio/ALSA recovery, optional EasyEffects + SOFA HRTF dependencies, Dolby endpoint reporting and control-panel installation | Available |
+| <code>flash-kali-intel-avs-audio-fix.sh</code> | Reversible Intel AVS-to-legacy-HDA fallback, Intel sound firmware, modprobe/GRUB configuration and integrated audio enhancements | Available |
+| <code>flash_audio_control_center.py</code> | User-session audio panel, device/volume controls, Dynamic/Cinema profiles, HRTF virtual surround and advertised Dolby bitstream status | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-physx-kali.sh</code> | Pinned NVIDIA PhysX 5.13.0 source build, NVIDIA/AMD/Intel and iGPU inventory, CPU SDK installation, and NVIDIA CUDA-gated optional GPU PhysX | Available |
 | <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS | Available |
@@ -354,6 +355,30 @@ After reboot, check <code>aplay -l</code> and <code>cat /proc/asound/cards</code
 ~~~~bash
 tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-intel-avs-audio-fix.sh -o "$tmp" && bash "$tmp" --rollback; flash_exit_code=$?; rm -f -- "$tmp"; exit "$flash_exit_code"
 ~~~~
+
+### FLASH Audio Control Center and enhancement profiles
+
+Both audio repair entry points now install the shared <code>flash-audio-control-center</code> desktop application when Python Tkinter is available. The Intel AVS installer remains specific to Intel systems whose kernel log shows the AVS probe failure; the general <code>flash-kali-audio-repair.sh</code> installer is the cross-vendor route for supported Intel, AMD, Realtek, USB and HDMI audio paths. Neither installer switches or removes the currently selected sound server.
+
+Launch the panel from the application menu or run:
+
+~~~~bash
+flash-audio-control-center
+~~~~
+
+**Audio routing:** inspect available output sinks, select the default output, set volume, and mute/unmute. The Dolby section reports only formats exposed by the active endpoint/ALSA ELD metadata; it does not guess capabilities from a device brand or model.
+
+**FLASH Dynamic — loudness leveling:** an EasyEffects upward-compression profile with a fast 8 ms attack, 140 ms release, 2:1 ratio, a restrained EQ curve and a true-peak limiter. It raises quieter details while controlling peaks, which is the Linux-native dynamic-range/loudness-enhancement equivalent in this bundle. It is not Microsoft's Windows Audio Processing Object.
+
+**FLASH Cinema:** a more restrained tonal curve with mild downward compression and peak limiting. Both EasyEffects profiles are user-session output presets. EasyEffects and the LSP plugin package are installed only when PipeWire is the detected audio stack and the packages are available.
+
+**Virtual surround (HRTF):** the panel can optionally create a PipeWire 5.1-PCM-to-binaural-stereo virtual sink using the system SOFA HRTF data. It spatializes front/centre/rear channels and low-passes the LFE channel into the stereo mix. Enable it from the panel; this requires PipeWire's SOFA filter support and a suitable 5.1 PCM source, and restarts the current user's PipeWire service. Ordinary stereo content is not automatically converted into discrete 5.1.
+
+**Dolby passthrough:** the panel displays advertised Dolby Digital (AC-3), Dolby Digital Plus (E-AC-3) or TrueHD formats when the active sink/EDID metadata exposes them. For passthrough, connect a compatible HDMI/S/PDIF receiver or soundbar, choose its advertised digital profile in the mixer, and enable the matching bitstream option in a compatible player. Encoded passthrough bypasses EasyEffects, EQ, loudness leveling and HRTF processing. Turn passthrough off and output decoded PCM when you want software enhancements.
+
+**Dolby Access limitation:** Dolby Access is a Windows 10/11 and Xbox application. This Linux implementation does not bundle Dolby binaries, provide licensed Dolby Atmos decoding, or claim Dolby certification. AC-3/E-AC-3 support does not by itself prove Atmos support; Atmos requires the content, app, transport and receiving device to support the corresponding Atmos path. See [Dolby Access platform information](https://www.dolby.com/experience/headphones/xbox-wireless-headset/) and the [PipeWire SOFA filter documentation](https://docs.pipewire.org/devel/page_module_filter_chain.html).
+
+**Rollback and scope:** the Intel AVS script's <code>--rollback</code> restores the original GRUB and modprobe configuration. It does not uninstall EasyEffects, the control panel or optional packages. The general audio repair preserves the detected audio server and never applies the Intel-specific AVS boot workaround.
 
 Repair the audio stack:
 
