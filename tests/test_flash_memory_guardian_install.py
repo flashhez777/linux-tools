@@ -135,7 +135,7 @@ class MemoryGuardianBundleResolverTests(unittest.TestCase):
     def test_installer_registers_only_new_zram_devices_for_root_autotuning(self):
         self.assertIn("list_active_zram()", self.source)
         self.assertIn("comm -13", self.source)
-        self.assertIn('--register-zram "${new_zram[0]}"', self.source)
+        self.assertIn('--register-zram "${newly_created_zram[0]}"', self.source)
         self.assertIn("No newly created FLASH zram device", self.source)
 
     def test_installer_can_be_sourced_without_running_main(self):
