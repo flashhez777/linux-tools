@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Regression tests for the FLASH VAIN Viewer parsing core."""
+
+import importlib.util
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE = ROOT / "flash_vain_viewer_core.py"
+SPEC = importlib.util.spec_from_file_location("flash_vain_viewer_core", MODULE)
+core = importlib.util.module_from_spec(SPEC) if SPEC else None
+if SPEC and SPEC.loader:
+    SPEC.loader.exec_module(core)
+
+
+class FlashVainViewerCoreTests(unittest.TestCase):
+    def test_module_exists_and_compiles(self):
+        self.assertTrue(MODULE.is_file())
+        self.assertIsNotNone(core)
+
+    def test_cpuinfo_parser_detects_intel_without_assuming_model_generation(self):
+        parsed = core.parse_cpuinfo(
+            "processor : 0\nvendor_id : GenuineIntel\ncpu family : 6\n"
+            "model : 183\nmodel name : Intel(R) Example CPU\nstepping : 1\nmicrocode : 0x123\n"
+        )
+        self.assertEqual(parsed["vendor"], "Intel")
+        self.assertEqual(parsed["family"], "6")
+        self.assertEqual(parsed["model"], "183")
+        self.assertEqual(parsed["microcode"], "0x123")
+
+    def test_cpuinfo_parser_detects_amd_and_keeps_unknown_fields_explicit(self):
+        parsed = core.parse_cpuinfo(
+            "processor : 0\nvendor_id : AuthenticAMD\ncpu family : 26\n"
+            "model : 68\nmodel name : AMD Example CPU\n"
+        )
+        self.assertEqual(parsed["vendor"], "AMD")
+        self.assertEqual(parsed["stepping"], "Not exposed")
+
+    def test_dmi_parser_extracts_multiple_ddr_generations_and_redacts_identifiers(self):
+        source = """
+Handle 0x0010, DMI type 17, 92 bytes.
+Memory Device
+Array Handle: 0x0001
+Error Information Handle: Not Provided
+Total Width: 64 bits
+Data Width: 64 bits
+Size: 16 GB
+Form Factor: DIMM
+Locator: DIMM_A1
+Bank Locator: P0 CHANNEL A
+Type: DDR5
+Speed: 5600 MT/s
+Configured Memory Speed: 5200 MT/s
+Manufacturer: Example Memory
+Serial Number: A1B2C3D4
+Part Number: EXAMPLE-5600
+Rank: 2
+
+Handle 0x0011, DMI type 17, 92 bytes.
+Memory Device
+Size: 8 GB
+Form Factor: DIMM
+Locator: DIMM_B1
+Type: DDR5
+Speed: 4800 MT/s
+Configured Memory Speed: 4800 MT/s
+Manufacturer: Example Memory
+Serial Number: Z9Y8X7W6
+Part Number: EXAMPLE-4800
+Rank: 1
+
+Handle 0x0012, DMI type 17, 92 bytes.
+Memory Device
+Size: No Module Installed
+Locator: DIMM_C1
+Type: Unknown
+"""
+        records = core.parse_dmi_sections(source)
+        dimms = core.extract_dimm_records(source)
+        self.assertEqual(len(records), 3)
+        self.assertEqual(len(dimms), 2)
+        self.assertEqual(dimms[0]["type"], "DDR5")
+        self.assertEqual(dimms[0]["configured_speed"], "5200 MT/s")
+        self.assertEqual(dimms[1]["locator"], "DIMM_B1")
+        self.assertNotIn("A1B2C3D4", core.redact_sensitive_dmi(source))
+        self.assertEqual(core.infer_memory_generation(dimms), "DDR5")
+
+    def test_memory_generation_can_be_inferred_from_spd_when_smbios_is_blank(self):
+        self.assertEqual(core.infer_memory_generation([], "Fundamental Memory type: DDR4 SDRAM"), "DDR4")
+        self.assertEqual(core.infer_memory_generation([], ""), "Not exposed")
+
+    def test_meminfo_parser_preserves_units(self):
+        parsed = core.parse_meminfo("MemTotal:       16384000 kB\nMemAvailable:    8000000 kB\n")
+        self.assertEqual(parsed["MemTotal"], "16384000 kB")
+        self.assertEqual(parsed["MemAvailable"], "8000000 kB")
+
+    def test_byte_formatter_handles_missing_large_and_invalid_values(self):
+        self.assertEqual(core.format_bytes(None), "Not exposed")
+        self.assertEqual(core.format_bytes(1024 ** 3), "1.00 GiB")
+        with self.assertRaises(ValueError):
+            core.format_bytes(-1)
+
+
+if __name__ == "__main__":
+    unittest.main()
