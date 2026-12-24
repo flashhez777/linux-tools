@@ -89,7 +89,7 @@ class IntelColorTunerTests(unittest.TestCase):
 
     def test_installer_verifies_and_installs_full_graphics_feature_dependencies(self):
         required = (
-            "build-essential", "pkg-config", "libx11-dev", "libxrandr-dev", "libdrm-dev",
+            "build-essential", "pkg-config", "libx11-dev", "libxrandr-dev", "libdrm-dev", "fancontrol",
             "python3-tk", "x11-xserver-utils", "x11-utils", "xcvt", "ddcutil", "i2c-tools", "colord", "xiccd",
             "mpv", "intel-gpu-tools", "vainfo", "mesa-va-drivers",
             "intel-media-va-driver", "i965-va-driver", "mesa-vulkan-drivers",
@@ -114,10 +114,13 @@ class IntelColorTunerTests(unittest.TestCase):
 
     def test_installs_and_removes_kernel_backend_with_ui(self):
         for value in (
+            "FAN_BACKEND_FILE",
+            "FAN_BACKEND_REPO_URL",
+            "flash_fan_control_backend.py",
             "KERNEL_BACKEND_FILE",
             "KERNEL_BACKEND_REPO_URL",
             "flash_intel_kernel_backend.py",
-            'python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp"',
+            'python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"',
             "COLOR_PIPELINE_FILE",
             "COLOR_PIPELINE_REPO_URL",
             "CTM_HELPER",
@@ -136,6 +139,7 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn("$DDC_MODULE_FILE", uninstall)
         self.assertIn("$MEMORY_BACKEND_FILE", uninstall)
         self.assertIn("$GAMING_BACKEND_FILE", uninstall)
+        self.assertIn("$FAN_BACKEND_FILE", uninstall)
 
 
     def test_display_mode_profiles_are_saved_and_restored_per_xrandr_output(self):
