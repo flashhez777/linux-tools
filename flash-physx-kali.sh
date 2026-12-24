@@ -466,7 +466,9 @@ install_sdk() {
     version_ge "$cmake_version" "3.21" || fail "PhysX 5.13.0 requires CMake 3.21 or newer; detected $cmake_version."
 
     local base_preset preset_name compiler
-    # The .flash suffix preserves the upstream platform name: generate_projects.sh\n    # strips the suffix before asking Packman to resolve Linux dependencies.\n    if (( GPU_READY == 1 )); then
+    # The .flash suffix preserves the upstream platform name: generate_projects.sh
+    # strips the suffix before asking Packman to resolve Linux dependencies.
+    if (( GPU_READY == 1 )); then
         base_preset="linux-clang"
         preset_name="linux-clang.flash"
         compiler="clang"
