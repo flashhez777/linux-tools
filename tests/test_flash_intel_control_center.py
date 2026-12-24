@@ -398,6 +398,11 @@ class IntelControlCenterTests(unittest.TestCase):
                       "sink HDR capability", "compositor-managed display pipeline"):
             self.assertIn(token.lower(), self.ui.lower())
 
+    def test_confirmed_connector_property_values_are_persisted_for_x11_reboot_restore(self):
+        for token in ("save-connector-property", "save this connector value for X11 login",
+                      "connector setting saved for X11 restoration"):
+            self.assertIn(token.lower(), self.ui.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
