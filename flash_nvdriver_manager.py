@@ -544,15 +544,22 @@ def install_secondary_driver(
                 and "blacklist nvidia" in _read(modprobe_file)
             )
             if already_persistent:
+                modeset_loaded = Path("/sys/module/nvidia_rs_modeset").is_dir()
+                drm_loaded = Path("/sys/module/nvidia_rs_drm").is_dir()
+                boot_lines = _read(boot_file).splitlines()
                 installed_prime = (
-                    Path("/sys/module/nvidia_rs_modeset").is_dir()
-                    and Path("/sys/module/nvidia_rs_drm").is_dir()
-                    and "nvidia_rs_modeset" in _read(boot_file).splitlines()
-                    and "nvidia_rs_drm" in _read(boot_file).splitlines()
+                    modeset_loaded and drm_loaded
+                    and "nvidia_rs_modeset" in boot_lines
+                    and "nvidia_rs_drm" in boot_lines
                     and "FLASH_NVIDIA_PRIME_OFFLOAD_HELPER" in _read(Path("/usr/local/bin/flash-nvidia-offload"))
                     and "FLASH_NVIDIA_DISPLAY_ROUTING_HELPER" in _read(Path("/usr/local/bin/flash-nvidia-display"))
                 )
-                if installed_prime == prime_mode:
+                installed_compute = (
+                    not modeset_loaded and not drm_loaded
+                    and "nvidia_rs_modeset" not in boot_lines
+                    and "nvidia_rs_drm" not in boot_lines
+                )
+                if (installed_prime and prime_mode) or (installed_compute and not prime_mode):
                     print("[FLASH][INFO] nvdriver is already installed, boot-registered, and bound in the requested mode: " + display_mode)
                     return 0
                 print(
@@ -690,10 +697,10 @@ def install_secondary_driver(
         and "blacklist nouveau" in modprobe_text
         and "blacklist nvidia" in modprobe_text
     )
-    kms_modules_loaded = (
-        Path("/sys/module/nvidia_rs_modeset").is_dir()
-        and Path("/sys/module/nvidia_rs_drm").is_dir()
-    )
+    modeset_module_loaded = Path("/sys/module/nvidia_rs_modeset").is_dir()
+    drm_module_loaded = Path("/sys/module/nvidia_rs_drm").is_dir()
+    kms_modules_loaded = modeset_module_loaded and drm_module_loaded
+    any_kms_module_loaded = modeset_module_loaded or drm_module_loaded
     drm_inventory = nvidia_drm_inventory(pci_root, drm_root)
     nvidia_drm_cards = [item for item in drm_inventory if item["node"].startswith("card")]
     kms_module_paths: dict[str, str | None] = {}
@@ -732,7 +739,7 @@ def install_secondary_driver(
         helper_ok = True
     display_modules_ok = (
         kms_modules_loaded and bool(nvidia_drm_cards) and kms_paths_ok
-        if prime_mode else not kms_modules_loaded
+        if prime_mode else not any_kms_module_loaded
     )
     verified = (
         initramfs.returncode == 0 and modules_loaded and bool(bound)
@@ -749,6 +756,8 @@ def install_secondary_driver(
             "boot_policy_valid": policy_ok,
             "display_mode": display_mode,
             "nvidia_kms_modules_loaded": kms_modules_loaded,
+            "nvidia_modeset_module_loaded": modeset_module_loaded,
+            "nvidia_drm_module_loaded": drm_module_loaded,
             "nvidia_drm_cards": nvidia_drm_cards,
             "nvidia_kms_module_paths": kms_module_paths,
             "nvidia_offload_helper_installed": helper_ok,
