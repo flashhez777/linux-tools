@@ -98,6 +98,13 @@ uninstall() {
 
 install_service() {
     check_owned
+    local prior_guardian_installed=false
+    if [[ -f "$APP" && -f "$UNIT" ]] &&
+       grep -Fqx '# FLASH_MEMORY_GUARDIAN_V1' "$APP" &&
+       grep -Fqx '# FLASH_MEMORY_GUARDIAN_SERVICE_V1' "$UNIT" &&
+       systemctl is-enabled --quiet "$UNIT_NAME"; then
+        prior_guardian_installed=true
+    fi
     TMP_DIR="$(mktemp -d)"
     local bundle="$TMP_DIR/flash-memory-guardian.tar.xz"
     local adaptive="$TMP_DIR/flash_memory_adaptive.py"
@@ -105,6 +112,7 @@ install_service() {
     local adaptive_timer="$TMP_DIR/flash-memory-adaptive.timer"
     local before_zram="$TMP_DIR/preexisting-zram.txt"
     local after_zram="$TMP_DIR/active-zram.txt"
+    local -a preexisting_zram=()
     local -a newly_created_zram=()
     local nonce="$(date +%s)-$-$RANDOM"
     curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
@@ -147,6 +155,7 @@ install_service() {
     # Snapshot active zram before the FLASH guardian starts so only a device
     # newly activated by this install can enter the adaptive ownership allowlist.
     list_active_zram > "$before_zram"
+    mapfile -t preexisting_zram < "$before_zram"
     systemctl restart "$UNIT_NAME" || { journalctl -u "$UNIT_NAME" -n 40 --no-pager >&2 || true; fail "Service activation failed; files preserved for diagnosis."; }
     systemctl is-active --quiet "$UNIT_NAME" || fail "One-shot service did not reach active state."
     list_active_zram > "$after_zram"
@@ -156,6 +165,14 @@ install_service() {
         python3 "$ADAPTIVE_APP" --register-zram "${newly_created_zram[0]}" || fail "Could not register the newly created FLASH zram device for adaptive root tuning."
     elif (("${#newly_created_zram[@]}" > 1)); then
         log "Multiple new zram devices detected; leaving all unregistered rather than guessing ownership."
+    elif [[ "$prior_guardian_installed" == true ]] && (("${#preexisting_zram[@]}" == 1)); then
+        # On an upgrade, the previous FLASH Guardian may already have its
+        # single zram swap active. Adopt only when the old FLASH engine/unit
+        # markers and enabled systemd unit prove this is an existing install.
+        python3 "$ADAPTIVE_APP" --register-zram "${preexisting_zram[0]}" || fail "Could not register the single existing zram device from the prior FLASH Guardian installation."
+        log "Adopted the single active zram device from the prior enabled FLASH Guardian installation."
+    elif [[ "$prior_guardian_installed" == true ]] && (("${#preexisting_zram[@]}" > 1)); then
+        log "Multiple existing zram devices detected during upgrade; leaving all unregistered rather than guessing ownership."
     else
         log "No newly created FLASH zram device detected; existing zram devices remain outside adaptive write control."
     fi
