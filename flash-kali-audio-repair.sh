@@ -443,11 +443,11 @@ if command -v depmod >/dev/null 2>&1; then
     shopt -s nullglob
     MODULE_KERNEL_DIRS=(/lib/modules/*)
     shopt -u nullglob
-    if (("\${#MODULE_KERNEL_DIRS[@]}" == 0)); then
+    if (("${#MODULE_KERNEL_DIRS[@]}" == 0)); then
         warn "No installed kernel module directories were found under /lib/modules."
     fi
-    for module_dir in "\${MODULE_KERNEL_DIRS[@]}"; do
-        kernel_version="\${module_dir##*/}"
+    for module_dir in "${MODULE_KERNEL_DIRS[@]}"; do
+        kernel_version="${module_dir##*/}"
         if sudo depmod -a "$kernel_version"; then
             log "Rebuilt module dependency indexes for kernel $kernel_version."
         else
