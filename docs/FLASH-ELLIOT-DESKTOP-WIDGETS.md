@@ -32,7 +32,7 @@ The v3.1 installer stops the old capture service and retires the seven extra pan
 
 There is no automatic packet capture, TShark/dumpcap setup, socket-owner scan, external crypto-price request, periodic journal scan, hardware inventory scan, developer-tool version scan, or mini-chat autostart. The old packet-monitor executable and its local metadata files are removed. APT packages and the system-wide `wireshark` group are not removed because other applications may use them.
 
-Customized legacy panel configurations are moved to a `.disabled` backup (with a numeric suffix if needed); they are not discarded. Managed default legacy panels are removed. The active system panel is updated only when it matches a known managed version; customized active configuration is preserved.
+Customized legacy panel configurations are moved to a `.disabled` backup (with a numeric suffix if needed); they are not discarded. Managed default legacy panels are removed. The active system panel is always switched to the tuned 5-second layout. Any existing active system configuration is moved to `.pre-v3.1.bak`; if that backup already exists, a numbered backup is created. Customized retired panel configurations are moved to `.disabled` backups.
 
 ## Mini-chat
 

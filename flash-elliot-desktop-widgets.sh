@@ -524,6 +524,19 @@ stop_obsolete_panels() {
   done
   (( failed == 0 )) || return 1
 }
+backup_active_system_panel() {
+  local config="$1" backup suffix=1
+  [[ -e "$config" || -L "$config" ]] || return 0
+  [[ ! -L "$config" ]] || fail "Refusing to move symlinked system panel config: $config"
+  [[ -f "$config" ]] || fail "Existing system panel config is not a regular file: $config"
+  backup="$config.pre-v3.1.bak"
+  while [[ -e "$backup" || -L "$backup" ]]; do
+    backup="$config.pre-v3.1.bak.$suffix"
+    suffix=$((suffix + 1))
+  done
+  mv -- "$config" "$backup"
+  log "Saved previous system panel config: $backup"
+}
 cleanup_obsolete_panel_configs() {
   local panel config current_hash old_hash expected destination suffix
   for panel in "${LEGACY_PANEL_IDS[@]}"; do
@@ -593,7 +606,7 @@ install_widgets() {
   "$CHAT_PROGRAM" --stop-bridge >/dev/null 2>&1 || true
   rm -f -- "$CHAT_AUTOSTART_FILE"
   install_dependencies
-  local source_path config current_hash old_hash expected
+  local source_path config
   source_path="$(readlink -f -- "$0")"
   [[ -f "$source_path" ]] || fail 'Cannot locate installer source. Download it to a file before running.'
   FLASH_WIDGETS_STAGE="$(mktemp -d)"
@@ -608,21 +621,9 @@ install_widgets() {
   install_chatgpt_sdk "$FLASH_WIDGETS_STAGE"
   config="$(panel_config_path system)"
   [[ ! -L "$config" ]] || fail "Refusing to overwrite symlinked panel config: $config"
-  if [[ ! -e "$config" ]]; then
-    install -m 0600 "$FLASH_WIDGETS_STAGE/system.conkyrc" "$config"
-    log 'Installed compact system panel.'
-  else
-    current_hash="$(sha256sum "$config" | awk '{print $1}')"
-    expected="$(panel_hash system)"
-    old_hash="$(panel_legacy_hash system)"
-    if [[ "$current_hash" == "$old_hash" || "$current_hash" == "$expected" ]]; then
-      cp -p -- "$config" "$config.pre-v3.1.bak"
-      install -m 0600 "$FLASH_WIDGETS_STAGE/system.conkyrc" "$config"
-      log 'Updated managed system panel; previous config saved as .pre-v3.1.bak.'
-    else
-      log 'Preserving customized system panel config.'
-    fi
-  fi
+  backup_active_system_panel "$config"
+  install -m 0600 "$FLASH_WIDGETS_STAGE/system.conkyrc" "$config"
+  log 'Activated the compact 5-second system panel.'
   cleanup_obsolete_panel_configs
   write_cache_service
   write_autostart

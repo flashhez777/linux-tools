@@ -200,6 +200,15 @@ lo 00000000 00000000 0001 0 0 1 00000000
         self.assertNotIn("cpugraph", source)
         self.assertNotIn("cache cores", source)
 
+    def test_installer_backs_up_custom_active_panel_before_activating_tuned_panel(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("backup_active_system_panel \"$config\"", source)
+        self.assertIn('backup="$config.pre-v3.1.bak"', source)
+        self.assertIn('while [[ -e "$backup" || -L "$backup" ]]', source)
+        self.assertIn('mv -- "$config" "$backup"', source)
+        self.assertIn('install -m 0600 "$FLASH_WIDGETS_STAGE/system.conkyrc" "$config"', source)
+        self.assertNotIn("Preserving customized system panel config", source)
+
     def test_old_panel_assets_are_not_active_in_the_compact_hud(self):
         source = INSTALLER.read_text(encoding="utf-8")
         self.assertIn("PANEL_IDS=(system)", source)
@@ -379,7 +388,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
         self.assertIn('"MemoryMax=96M"', installer)
         self.assertIn('"Nice=10"', installer)
         self.assertIn("flash-elliot-widget-cache.service", installer)
-        self.assertIn("cache telemetry", PANEL_CONFIGS["system"].read_text(encoding="utf-8"))
+        self.assertIn("cache compact", PANEL_CONFIGS["system"].read_text(encoding="utf-8"))
 
     def test_packet_capture_is_local_nonpromiscuous_snaplen_limited_and_payload_free(self):
         source = PACKET_MONITOR.read_text(encoding="utf-8")
