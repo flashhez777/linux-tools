@@ -91,6 +91,31 @@ class PolicyValidationTests(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     service.read_user_policy("tester")
 
+
+    @unittest.skipIf(os.getuid() == 0, "policy write test expects a non-root desktop account")
+    def test_profile_update_preserves_saved_per_gpu_power_caps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            policy_path = Path(tmp) / "autotune-policy.json"
+            policy_path.write_text(json.dumps({
+                "version": 1,
+                "profile": "balanced",
+                "interval_seconds": 30,
+                "updated_at": "old",
+                "gpu_power_limits_w": {"0000:01:00.0": 220.0},
+            }), encoding="utf-8")
+            os.chmod(policy_path, 0o600)
+            account = SimpleNamespace(
+                pw_uid=os.getuid(), pw_name="tester", pw_dir=tmp,
+            )
+            with mock.patch.object(service, "_account", return_value=account), \
+                 mock.patch.object(service, "policy_path_for_user", return_value=policy_path), \
+                 mock.patch.object(service.getpass, "getuser", return_value="tester"):
+                service.write_user_policy("performance", interval_seconds=60)
+            saved = json.loads(policy_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["profile"], "performance")
+            self.assertEqual(saved["interval_seconds"], 60)
+            self.assertEqual(saved["gpu_power_limits_w"], {"0000:01:00.0": 220.0})
+
     def test_policy_reader_rejects_an_owner_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "policy.json"
