@@ -412,6 +412,160 @@ def secondary_gpu_layout_status(
     }
 
 
+def vkms_drm_inventory(
+    drm_root: Path | str = Path("/sys/class/drm"),
+) -> list[dict[str, Any]]:
+    """Return DRM cards whose backing kernel device is bound to the vkms driver."""
+    root = Path(drm_root)
+    try:
+        entries = sorted(root.iterdir(), key=lambda item: item.name)
+    except OSError:
+        return []
+
+    devices: list[dict[str, Any]] = []
+    for entry in entries:
+        if not re.fullmatch(r"card\\d+", entry.name):
+            continue
+        try:
+            backing_device = (entry / "device").resolve(strict=True)
+            driver = (backing_device / "driver").resolve(strict=True).name
+        except OSError:
+            continue
+        if driver != "vkms":
+            continue
+
+        connectors: list[dict[str, str]] = []
+        for status_file in sorted(root.glob(f"{entry.name}-*/status")):
+            connectors.append({
+                "name": status_file.parent.name,
+                "status": _read(status_file) or "unknown",
+            })
+        devices.append({
+            "node": entry.name,
+            "driver": driver,
+            "device_path": str(backing_device),
+            "connectors": connectors,
+        })
+    return devices
+
+
+def virtual_kms_status(
+    module_root: Path | str = Path("/sys/module"),
+    drm_root: Path | str = Path("/sys/class/drm"),
+) -> dict[str, Any]:
+    """Report VKMS only; never represent it as an NVIDIA GPU or PRIME device."""
+    module_loaded = (Path(module_root) / "vkms").is_dir()
+    devices = vkms_drm_inventory(drm_root)
+    return {
+        "module_loaded": module_loaded,
+        "gpu_backend": "vkms (software-only virtual KMS)",
+        "devices": devices,
+        "creates_nvidia_pci_device": False,
+        "nvidia_prime_offload": False,
+        "warning": (
+            "VKMS supplies a virtual DRM/KMS display device only. It has no NVIDIA PCI identity, "
+            "CUDA, NVENC, VRAM, hardware 3D engine, or NVIDIA PRIME render-offload capability."
+        ),
+    }
+
+
+def virtual_kms_command(args: argparse.Namespace) -> int:
+    """Control the kernel's existing VKMS driver without touching NVIDIA devices."""
+    action = args.action
+    if action == "status":
+        report = virtual_kms_status()
+        _print_json(report)
+        return 0
+
+    if action in {"start", "stop"} and os.geteuid() != 0:
+        print("[FLASH][ERROR] VKMS start/stop requires root; run this command with sudo.", file=sys.stderr)
+        return 2
+
+    if action == "start":
+        if Path("/sys/module/vkms").is_dir():
+            report = virtual_kms_status()
+            _print_json(report)
+            if report["devices"]:
+                print("[FLASH][INFO] VKMS is already loaded; no changes were needed.")
+                return 0
+            print("[FLASH][ERROR] vkms is loaded but no VKMS DRM card is visible.", file=sys.stderr)
+            return 2
+        if not shutil.which("modinfo") or not shutil.which("modprobe"):
+            print("[FLASH][ERROR] modinfo and modprobe are required to load the in-kernel VKMS module.", file=sys.stderr)
+            return 2
+        metadata = subprocess.run(
+            ["modinfo", "vkms"], capture_output=True, text=True, check=False, timeout=20
+        )
+        if metadata.returncode != 0:
+            print(
+                "[FLASH][ERROR] This kernel does not expose a loadable vkms module. "
+                "Use a kernel built with CONFIG_DRM_VKMS=m; FLASH will not download or compile an unreviewed kernel module.",
+                file=sys.stderr,
+            )
+            return 2
+        result = subprocess.run(["modprobe", "vkms"], check=False, timeout=30)
+        if result.returncode != 0:
+            print("[FLASH][ERROR] modprobe could not load vkms.", file=sys.stderr)
+            return result.returncode or 1
+        report = virtual_kms_status()
+        _print_json(report)
+        if not report["module_loaded"] or not report["devices"]:
+            print("[FLASH][ERROR] VKMS loaded but its DRM card did not appear in sysfs.", file=sys.stderr)
+            return 2
+        print("[FLASH][INFO] Kernel virtual KMS is active. No NVIDIA driver or PCI device was created.")
+        return 0
+
+    if action == "stop":
+        report = virtual_kms_status()
+        if not report["module_loaded"]:
+            _print_json(report)
+            print("[FLASH][INFO] VKMS is not loaded.")
+            return 0
+        if not report["devices"]:
+            print("[FLASH][ERROR] VKMS has no identifiable DRM card; refusing to unload an ambiguous module.", file=sys.stderr)
+            return 2
+        fuser = shutil.which("fuser")
+        if not fuser:
+            print("[FLASH][ERROR] fuser is required to prove VKMS DRM nodes are unused; refusing to unload.", file=sys.stderr)
+            return 2
+        nodes = [str(Path("/dev/dri") / item["node"]) for item in report["devices"]]
+        usage = subprocess.run(
+            [fuser, "-s", *nodes], capture_output=True, text=True, check=False, timeout=20
+        )
+        if usage.returncode == 0:
+            print("[FLASH][ERROR] A process is using a VKMS DRM node. Close its client and retry.", file=sys.stderr)
+            return 2
+        if usage.returncode != 1:
+            print("[FLASH][ERROR] Could not verify VKMS DRM node usage; refusing to unload.", file=sys.stderr)
+            return 2
+        result = subprocess.run(["modprobe", "-r", "vkms"], check=False, timeout=30)
+        if result.returncode != 0:
+            print("[FLASH][ERROR] Could not unload VKMS.", file=sys.stderr)
+            return result.returncode or 1
+        _print_json(virtual_kms_status())
+        return 0
+
+    if action == "test":
+        report = virtual_kms_status()
+        if not report["module_loaded"] or not report["devices"]:
+            print("[FLASH][ERROR] Start VKMS first: sudo ./flash-nvidia-driver.sh virtual-kms start", file=sys.stderr)
+            _print_json(report)
+            return 2
+        modetest = shutil.which("modetest")
+        if not modetest:
+            print(
+                "[FLASH][ERROR] modetest is not installed. Install the distribution package providing libdrm's modetest utility (commonly libdrm-tests).",
+                file=sys.stderr,
+            )
+            return 2
+        print("[FLASH][INFO] Running read-only DRM connector enumeration against VKMS; this does not test NVIDIA.")
+        result = subprocess.run([modetest, "-M", "vkms", "-c"], check=False, timeout=60)
+        return result.returncode
+
+    print(f"[FLASH][ERROR] Unknown VKMS action: {action}", file=sys.stderr)
+    return 2
+
+
 def simulated_secondary_gpu_layout_status(
     *,
     device_id: str = "0x2684",
@@ -1110,6 +1264,16 @@ def build_argument_parser() -> argparse.ArgumentParser:
     stage.add_argument("--stage-dir", type=Path, required=True)
     stage.add_argument("--timeout", type=int, default=7200)
 
+    virtual_kms = subparsers.add_parser(
+        "virtual-kms",
+        help="Start, inspect, test, or safely stop the kernel's software-only VKMS display device",
+        description=(
+            "Controls Linux VKMS. It exposes a kernel DRM/KMS virtual display for testing; "
+            "it is not NVIDIA hardware and cannot provide NVIDIA PRIME render offload."
+        ),
+    )
+    virtual_kms.add_argument("action", choices=("status", "start", "test", "stop"))
+
     simulate = subparsers.add_parser(
         "simulate",
         help="Exercise NVIDIA secondary-GPU PCI checks using temporary synthetic data only",
@@ -1149,6 +1313,9 @@ def build_argument_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_argument_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "virtual-kms":
+        return virtual_kms_command(args)
 
     if args.command == "simulate":
         try:
