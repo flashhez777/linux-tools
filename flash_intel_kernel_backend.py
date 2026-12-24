@@ -680,6 +680,77 @@ def resolve_xe_frequency_dir(
     return freq_dir
 
 
+AMD_VENDOR = "0x1002"
+AMD_PERFORMANCE_LEVELS = {"auto", "low", "high"}
+
+
+def _write_text(path: Path, value: str) -> None:
+    with Path(path).open("w", encoding="ascii") as stream:
+        stream.write(value + "\\n")
+
+
+def resolve_amd_performance_path(
+    pci_address: str,
+    pci_root: Path = Path("/sys/bus/pci/devices"),
+) -> Path:
+    """Resolve the bounded amdgpu performance-level sysfs attribute by PCI BDF."""
+    if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-7]", pci_address):
+        raise ValueError("Invalid PCI address for AMD GPU.")
+    device = Path(pci_root) / pci_address
+    try:
+        resolved = device.resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("The selected AMD PCI device is not present.") from exc
+    if read_text(resolved / "vendor").lower() != AMD_VENDOR:
+        raise ValueError("The selected PCI device is not an AMD GPU.")
+    if _device_driver(resolved) != "amdgpu":
+        raise ValueError("AMD performance controls require the active amdgpu kernel driver.")
+    attribute = resolved / "power_dpm_force_performance_level"
+    if not attribute.is_file():
+        raise ValueError("The active amdgpu driver does not expose power_dpm_force_performance_level.")
+    return attribute
+
+
+def apply_amd_performance_level(attribute: Path, level: str) -> dict[str, str]:
+    """Apply one documented, conservative amdgpu DPM policy and verify read-back."""
+    attribute = Path(attribute)
+    if attribute.name != "power_dpm_force_performance_level" or not attribute.is_file():
+        raise ValueError("AMD performance writes are restricted to the documented DPM performance-level attribute.")
+    requested = str(level).strip().lower()
+    if requested not in AMD_PERFORMANCE_LEVELS:
+        raise ValueError("AMD performance level must be auto, low, or high.")
+    previous = read_text(attribute).lower()
+    if previous not in AMD_PERFORMANCE_LEVELS:
+        raise ValueError("The current AMD performance-level policy is not a supported value.")
+    if requested == previous:
+        return {"previous": previous, "current": previous}
+
+    try:
+        _write_text(attribute, requested)
+    except OSError as write_error:
+        try:
+            _write_text(attribute, previous)
+        except OSError as rollback_error:
+            raise OSError(
+                f"AMD performance-level write failed and restoring the previous policy failed: {rollback_error}"
+            ) from write_error
+        raise
+
+    actual = read_text(attribute).lower()
+    if actual != requested:
+        try:
+            _write_text(attribute, previous)
+            restored = read_text(attribute).lower()
+        except OSError as rollback_error:
+            raise OSError(
+                f"The AMD driver rejected the requested policy and rollback failed: {rollback_error}"
+            )
+        if restored != previous:
+            raise OSError("The AMD driver rejected the requested policy and the previous policy could not be verified.")
+        raise OSError("The AMD driver did not accept the requested performance policy; the previous policy was restored.")
+    return {"previous": previous, "current": actual}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH Intel kernel graphics backend")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -691,6 +762,9 @@ def main(argv: list[str] | None = None) -> int:
     write.add_argument("--gt", required=True)
     write.add_argument("--min", required=True, type=int, dest="minimum")
     write.add_argument("--max", required=True, type=int, dest="maximum")
+    amd_policy = sub.add_parser("write-amd-performance-level", help="Set a documented amdgpu DPM performance level")
+    amd_policy.add_argument("--pci-address", required=True)
+    amd_policy.add_argument("--level", required=True, choices=sorted(AMD_PERFORMANCE_LEVELS))
     backlight = sub.add_parser("write-backlight", help="Set physical panel backlight brightness")
     backlight.add_argument("--device", required=True)
     backlight.add_argument("--value", required=True, type=int)
@@ -708,6 +782,11 @@ def main(argv: list[str] | None = None) -> int:
             if os.geteuid() != 0 and not os.access(freq_dir / "min_freq", os.W_OK):
                 raise PermissionError("Writing GPU frequency limits requires authorization.")
             result = apply_frequency_limits(freq_dir, args.minimum, args.maximum)
+        elif args.command == "write-amd-performance-level":
+            attribute = resolve_amd_performance_path(args.pci_address)
+            if os.geteuid() != 0 and not os.access(attribute, os.W_OK):
+                raise PermissionError("Changing AMD GPU performance policy requires authorization.")
+            result = apply_amd_performance_level(attribute, args.level)
         else:
             entry = Path("/sys/class/backlight") / args.device
             if os.geteuid() != 0 and not os.access(entry / "brightness", os.W_OK):
