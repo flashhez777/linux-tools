@@ -1113,8 +1113,18 @@ class ControlCenter(tk.Tk):
         timing_box.pack(side="right")
         self.action_button(
             card, "TEST CUSTOM RESOLUTION",
-            self.create_custom_display_mode, primary=True,
+            lambda: self.create_custom_display_mode(persist=False),
+            primary=True,
         ).pack(anchor="w", padx=14, pady=(4, 8))
+        self.action_button(
+            card, "ADD RESOLUTION",
+            lambda: self.create_custom_display_mode(persist=True),
+        ).pack(anchor="w", padx=14, pady=(0, 8))
+        self.label(
+            card,
+            "TEST CUSTOM RESOLUTION previews the generated timing without saving it to your login profile. ADD RESOLUTION uses the same 15-second Keep/Revert safety check and saves the timing for later X11 logins only after KEEP.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=14, pady=(0, 8))
         export = self.action_button(
             card, "EXPORT CRU-STYLE EDID OVERRIDE (.BIN)",
             self.export_custom_edid_override,
@@ -1380,7 +1390,7 @@ class ControlCenter(tk.Tk):
             "A checksum-valid EDID override file was exported. It does not write monitor EEPROM or activate a kernel boot override. Kernel EDID firmware overrides require separate connector-specific configuration and a recovery plan.",
         )
 
-    def create_custom_display_mode(self) -> None:
+    def create_custom_display_mode(self, *, persist: bool = True) -> None:
         if self.is_wayland_session():
             messagebox.showwarning(
                 APP_NAME,
@@ -1551,7 +1561,7 @@ class ControlCenter(tk.Tk):
             custom_mode=(mode_name, created_mode, added_mode),
             old_transform=old_transform,
             custom_modeline=self.last_custom_modeline,
-            persist=True,
+            persist=persist,
         )
 
     def update_mode_choices(self) -> None:
@@ -1705,7 +1715,7 @@ class ControlCenter(tk.Tk):
             bg=PANEL, fg=MUTED, font=("Arial", 9),
         )
         countdown.pack(anchor="w", padx=20)
-        if custom_modeline is not None:
+        if custom_modeline is not None and persist:
             tk.Label(
                 dialog,
                 text="KEEP also saves this custom modeline for X11 login restoration.",
@@ -1780,10 +1790,15 @@ class ControlCenter(tk.Tk):
             if persist:
                 self.persist_display_profile(custom_modeline=custom_modeline)
             self.refresh_outputs()
-            if custom_modeline is not None:
+            if custom_modeline is not None and persist:
                 messagebox.showinfo(
                     "Custom display resolution saved",
                     "The mode is stored in your per-output FLASH profile and will be recreated on subsequent X11 logins. This is software persistence, not a physical EDID EEPROM write.",
+                )
+            elif custom_modeline is not None:
+                messagebox.showinfo(
+                    "Custom display resolution tested",
+                    "The mode remains attached for this X11 session. It was not saved to your login profile. Use ADD RESOLUTION and KEEP to enable restoration at later X11 logins.",
                 )
             elif success_message:
                 messagebox.showinfo("Display mode", success_message)
@@ -4204,6 +4219,8 @@ class ControlCenter(tk.Tk):
                         color=MUTED,
                     ).pack(anchor="w", padx=16, pady=5)
 
+        self.build_intel_kernel_driver_controls(self.content)
+
         compatibility = self.card(self.content, "GPU vendor feature map • NVIDIA App / AMD Adrenalin / Intel Graphics")
         compatibility.pack(fill="x", pady=10)
         self.label(
@@ -4216,6 +4233,151 @@ class ControlCenter(tk.Tk):
             "AMD: DPM policy and bounded hwmon power cap are available only when amdgpu exports them. Fan curves, voltage offsets and manual clocks remain unavailable unless a separate, verified driver interface is present. Intel: Xe frequency requests are available only through the supported Xe sysfs API; i915 remains telemetry-only. All vendors use per-application profiles where supported.",
             color=MUTED, wraplength=860,
         ).pack(anchor="w", padx=16, pady=(0, 14))
+
+
+    def build_intel_kernel_driver_controls(self, parent: tk.Widget) -> None:
+        """Show Intel i915/xe module parameters and low-level interfaces read-only."""
+        if gpu_control_backend is None or not hasattr(gpu_control_backend, "collect_intel_driver_inventory"):
+            return
+        try:
+            inventory = gpu_control_backend.collect_intel_driver_inventory()
+        except (OSError, RuntimeError, ValueError) as exc:
+            card = self.card(parent, "Intel kernel driver inspection")
+            card.pack(fill="x", pady=8)
+            self.label(card, f"Driver inventory failed: {exc}", color=WARN).pack(
+                anchor="w", padx=16, pady=(0, 12)
+            )
+            return
+        if not inventory.get("devices"):
+            return
+
+        card = self.card(parent, "Intel kernel driver • i915 / xe advanced inspection")
+        card.pack(fill="x", pady=10)
+        self.label(
+            card,
+            "Kernel-level view of the active Intel driver: module parameters, numeric DWORD representations, kernel function symbols, boot-command-line overrides, modprobe options, debugfs entries and Xe configfs attributes. The values below are read from the running system; this panel does not modify the kernel driver.",
+            color=MUTED, wraplength=860,
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+
+        lines: list[str] = []
+        for module in inventory.get("modules", []):
+            lines.append(
+                f"[{module.get('name')}] loaded={module.get('loaded')} "
+                f"version={module.get('version') or 'not exported'} "
+                f"srcversion={module.get('srcversion') or 'not exported'}"
+            )
+            lines.append(
+                f"  Parameters: {module.get('parameter_count', 0)}; "
+                f"kernel marks {module.get('runtime_writable_parameter_count', 0)} as writable"
+            )
+            for parameter in module.get("parameters", []):
+                value = parameter.get("value")
+                shown = str(value) if value is not None else "<unavailable>"
+                if parameter.get("dword_hex"):
+                    shown += f"  [{parameter['dword_hex']}]"
+                permission = "runtime-writable bit set" if parameter.get("runtime_writable") else "read-only"
+                description = str(parameter.get("description", "")).strip()
+                lines.append(
+                    f"  {parameter.get('name')} = {shown}  "
+                    f"(mode {parameter.get('mode', '????')}; {permission})"
+                )
+                if description:
+                    lines.append(f"      {description}")
+            lines.append("")
+
+        lines.append("[Kernel command line: i915./xe. arguments]")
+        lines.extend("  " + item for item in inventory.get("kernel_cmdline_overrides", []))
+        if not inventory.get("kernel_cmdline_overrides"):
+            lines.append("  No i915./xe. arguments found in /proc/cmdline.")
+        lines.append("")
+        lines.append("[Persistent modprobe options]")
+        for item in inventory.get("modprobe_overrides", []):
+            lines.append(
+                f"  {item.get('path')}:{item.get('line')}  "
+                f"options {item.get('driver')} {item.get('options')}"
+            )
+        if not inventory.get("modprobe_overrides"):
+            lines.append("  No matching options lines found in scanned modprobe.d directories.")
+        lines.append("")
+        lines.append("[Kernel function symbols: names only; not callable driver APIs]")
+        for driver, symbols in inventory.get("kernel_function_symbols", {}).items():
+            lines.append(
+                f"  {driver}: {symbols.get('count', 0)} function symbols "
+                f"(showing {len(symbols.get('names', []))})"
+            )
+            lines.extend("    " + name for name in symbols.get("names", []))
+        if not inventory.get("kernel_function_symbols"):
+            lines.append("  Intel i915/xe function symbols are unavailable in /proc/kallsyms.")
+        lines.append("")
+        lines.append("[Xe configfs: pre-probe configuration]")
+        for device in inventory.get("xe_configfs", []):
+            lines.append(f"  {device.get('pci_address')}")
+            for attribute in device.get("attributes", []):
+                if attribute.get("kind") == "gpu_command_buffer":
+                    lines.append(
+                        f"    {attribute.get('name')}: "
+                        f"{'configured' if attribute.get('configured') else 'empty'}; "
+                        f"{attribute.get('dword_count', 0)} DWord token(s); write disabled"
+                    )
+                elif attribute.get("kind") == "group":
+                    lines.append(
+                        f"    {attribute.get('name')}/: " + ", ".join(attribute.get("children", []))
+                    )
+                else:
+                    lines.append(
+                        f"    {attribute.get('name')} = {attribute.get('value')} "
+                        f"(kernel mode {attribute.get('mode', 'unknown')}; inspector read-only)"
+                    )
+        if not inventory.get("xe_configfs"):
+            lines.append("  Xe configfs is not mounted or exposes no device configuration directory.")
+        lines.append("")
+        lines.append("[DRM debugfs: names only]")
+        for card_info in inventory.get("debugfs", {}).get("cards", []):
+            lines.append(f"  {card_info.get('card')}: " + ", ".join(card_info.get("entries", [])))
+        if not inventory.get("debugfs", {}).get("mounted"):
+            lines.append("  DRM debugfs entries are unavailable or debugfs is not mounted.")
+        lines.append("")
+        lines.append("[Safety]")
+        lines.append("  Read-only inspection; no parameter, configfs, debugfs, MMIO or register writes.")
+        lines.append("  Module parameter permissions come from the running kernel; modinfo descriptions come from the installed module.")
+        lines.append("  Xe context-restore DWords can execute raw GPU commands/register writes and are intentionally not editable here.")
+
+        text_box = tk.Text(
+            card, height=18, bg="#061827", fg="#bcd4e5",
+            insertbackground=TEXT, relief="flat", wrap="word",
+            font=("DejaVu Sans Mono", 8),
+        )
+        text_box.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+        text_box.insert("1.0", "\n".join(lines))
+        text_box.configure(state="disabled")
+        self.action_button(
+            card, "EXPORT INTEL DRIVER REPORT",
+            lambda data=inventory: self.export_intel_driver_report(data),
+        ).pack(anchor="w", padx=14, pady=(0, 10))
+        self.label(
+            card,
+            "Parameter permissions come from the running kernel; modinfo descriptions come from the installed module. debugfs is diagnostic and not a stable userspace ABI. Xe configfs entries such as engines_allowed, survivability_mode and context-restore buffers are normally configured before device binding; some choices can prevent the GPU from probing.",
+            color=WARN, wraplength=860,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
+
+    def export_intel_driver_report(self, inventory: dict[str, object]) -> None:
+        destination = filedialog.asksaveasfilename(
+            title="Export Intel kernel driver report",
+            defaultextension=".json",
+            initialfile="flash-intel-driver-report.json",
+            filetypes=(("JSON report", "*.json"), ("All files", "*.*")),
+        )
+        if not destination:
+            return
+        try:
+            Path(destination).write_text(
+                json.dumps(inventory, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            messagebox.showerror("Intel driver report", str(exc))
+            return
+        messagebox.showinfo("Intel driver report", f"Read-only report exported to:\n{destination}")
 
     def build_graphics(self) -> None:
         assert self.content is not None
