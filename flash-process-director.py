@@ -203,7 +203,8 @@ def restore_state(
         proc_dir = root / pid
         task_dir = proc_dir / "task" / tid
         if (
-            proc_start_time(proc_dir / "stat") != str(record.get("process_start", ""))
+            process_uid(proc_dir) != os.getuid()
+            or proc_start_time(proc_dir / "stat") != str(record.get("process_start", ""))
             or proc_start_time(task_dir / "stat") != str(record.get("thread_start", ""))
             or read_text(proc_dir / "comm") != str(record.get("comm", ""))
         ):
@@ -419,12 +420,29 @@ def run_daemon() -> int:
     signal.signal(signal.SIGTERM, signal_handler)
     signal.signal(signal.SIGINT, signal_handler)
     log(f"Process Director {VERSION} started; checking every {POLL_INTERVAL}s.")
+    consecutive_failures = 0
     while not STOP:
         try:
             result = apply_rules_cycle()
+            consecutive_failures = 0
             log(result["message"])
         except Exception as exc:
-            log(f"Process Director cycle failed safely: {type(exc).__name__}: {exc}")
+            consecutive_failures += 1
+            log(
+                f"Process Director cycle failed safely ({consecutive_failures}/3): "
+                f"{type(exc).__name__}: {exc}"
+            )
+            if consecutive_failures >= 3:
+                state = load_json(STATE_FILE)
+                if state:
+                    restored = restore_state(state)
+                    STATE_FILE.unlink(missing_ok=True)
+                    log(
+                        "Automatic recovery restored "
+                        f"{restored['restored_affinity']} thread CPU masks and "
+                        f"{restored['restored_nice']} nice values where unchanged."
+                    )
+                consecutive_failures = 0
         for _ in range(POLL_INTERVAL):
             if STOP:
                 break
