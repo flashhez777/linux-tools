@@ -787,7 +787,7 @@ if tk is not None:
             if not messagebox.askyesno(
                 APP_NAME,
                 "Load the standard Linux msr kernel module for this boot session?\n\n"
-                "This is optional and is not configured to load automatically at startup. "
+                "The installer configures the standard Linux module to load automatically at boot where available. This action retries loading it in the current session. "
                 "The viewer itself still performs only vendor-gated MSR reads. Continue?",
             ):
                 return
