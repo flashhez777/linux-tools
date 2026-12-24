@@ -7,6 +7,7 @@ controls as active. Video adjustments are exported as an optional MPV profile.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -157,6 +158,10 @@ class ControlCenter(tk.Tk):
         self.rate_var = tk.StringVar()
         self.rotation_var = tk.StringVar(value="normal")
         self.scale_var = tk.StringVar(value="1.0x1.0")
+        self.custom_width_var = tk.StringVar(value="")
+        self.custom_height_var = tk.StringVar(value="")
+        self.custom_refresh_var = tk.StringVar(value="")
+        self.custom_timing_var = tk.StringVar(value="reduced")
         self.colorspace_var = tk.StringVar(value="Default")
         self.ddc_display_number: int | None = None
         self.ddc_detected_values: dict[int, dict[str, int]] = {}
@@ -176,6 +181,7 @@ class ControlCenter(tk.Tk):
         self.gaming_upscaler_var = tk.StringVar(value="off")
         self.gaming_render_scale_var = tk.StringVar(value="67")
         self.gaming_upscaler_sharpness_var = tk.StringVar(value="5")
+        self.gaming_gamescope_scaler_var = tk.StringVar(value="auto")
         self.gaming_mangohud_vsync_var = tk.StringVar(value="driver")
         self.gaming_mangohud_gl_vsync_var = tk.StringVar(value="driver")
         self.gaming_mangohud_vsync_display_var: tk.StringVar | None = None
@@ -531,14 +537,27 @@ class ControlCenter(tk.Tk):
         self.mode_box.grid(row=1, column=0, sticky="w", pady=(4, 12))
         self.rate_box.grid(row=1, column=1, sticky="w", pady=(4, 12))
         self.rotation_box.grid(row=1, column=2, sticky="w", pady=(4, 12))
-        self.label(card, "Scaling (XRandR transform)", color=MUTED).pack(anchor="w", padx=16)
-        scale_box = ttk.Combobox(card, textvariable=self.scale_var,
-                                 values=("1.0x1.0", "0.9x0.9", "0.8x0.8", "1.1x1.1", "1.2x1.2"),
-                                 state="readonly", width=18)
-        scale_box.pack(anchor="w", padx=16, pady=(4, 14))
+        self.label(card, "Desktop transform scale (X×Y)", color=MUTED).pack(anchor="w", padx=16)
+        scale_box = ttk.Combobox(
+            card, textvariable=self.scale_var,
+            values=("1.0x1.0", "0.5x0.5", "0.67x0.67", "0.75x0.75",
+                    "0.8x0.8", "0.9x0.9", "1.1x1.1", "1.2x1.2",
+                    "1.25x1.25", "1.5x1.5", "1.75x1.75", "2.0x2.0"),
+            state="normal", width=18,
+        )
+        scale_box.pack(anchor="w", padx=16, pady=(4, 8))
+        self.label(
+            card,
+            "Presets and custom XxY values are XRandR output transforms. They do not change the panel's native timing. "
+            "Use 1.0x1.0 for no transform; extreme scaling can make the desktop clipped or blurry.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+        self.build_driver_scaling_controls(card, str(output["name"]) if (output := self.selected_output()) else "")
         apply_mode_button = self.action_button(card, "APPLY DISPLAY MODE",
                                                 self.apply_display_mode, primary=True)
-        apply_mode_button.pack(anchor="w", padx=16, pady=(4, 16))
+        apply_mode_button.pack(anchor="w", padx=16, pady=(4, 8))
+        self.build_custom_resolution_controls(parent)
+        self.build_nvidia_style_signal_controls(parent, str(output["name"]) if output else "")
         if self.is_wayland_session():
             apply_mode_button.configure(state="disabled", disabledforeground=MUTED)
             self.label(card, "Wayland is compositor-managed. XRandR may expose only an XWayland virtual output, so FLASH disables physical display-mode changes in this session.",
@@ -602,6 +621,351 @@ class ControlCenter(tk.Tk):
         self.label(note, "Mode changes can blank the screen briefly. FLASH remembers the previous mode and offers a timed rollback before accepting the new mode.",
                    color=MUTED, wraplength=830).pack(fill="x", padx=16, pady=(0, 14))
 
+
+    def build_driver_scaling_controls(self, parent: tk.Widget, output_name: str) -> None:
+        card = self.card(parent, "Hardware scaling mode")
+        card.pack(fill="x", padx=16, pady=(0, 12))
+        property_info = self.randr_property_info(output_name, "scaling mode") if output_name else None
+        values = property_info.get("supported", []) if property_info else []
+        current = str(property_info.get("current", "")) if property_info else ""
+        if values:
+            row = tk.Frame(card, bg=PANEL)
+            row.pack(fill="x", padx=12, pady=10)
+            label_map = {
+                "Full": "Full-screen / fill",
+                "Full aspect": "Preserve aspect ratio",
+                "Center": "Center / no display scaling",
+                "None": "No display scaling",
+            }
+            self.label(row, "Driver-advertised scaling mode", color=TEXT).pack(side="left")
+            choice = tk.StringVar(value=current if current in values else values[0])
+            display = ttk.Combobox(
+                row, textvariable=choice, values=values, state="readonly", width=24,
+            )
+            display.pack(side="right", padx=5)
+            self.action_button(
+                row, "APPLY SCALING MODE",
+                lambda o=output_name, p=current, v=choice:
+                    self.apply_randr_property_confirmed(o, "scaling mode", v.get(), p),
+            ).pack(side="right", padx=5)
+            descriptions = [
+                f"{value}: {label_map.get(value, 'driver-defined scaling')}"
+                for value in values
+            ]
+            self.label(
+                card, "Available modes: " + " • ".join(descriptions),
+                color=MUTED, wraplength=840,
+            ).pack(anchor="w", padx=12, pady=(0, 10))
+        else:
+            self.label(
+                card,
+                "No connector scaling mode is advertised as writable by this display driver. "
+                "FLASH will not invent Full-screen, aspect-ratio or Center hardware controls.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=12, pady=(0, 10))
+        self.label(
+            card,
+            "GPU versus display scaling is not a universal Linux connector control. This selector appears only when the driver exposes a writable scaling mode. "
+            "Integer scaling is available per-game through Gamescope on supported sessions; it is not claimed as a global desktop feature.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=12, pady=(0, 10))
+
+    def build_custom_resolution_controls(self, parent: tk.Widget) -> None:
+        card = self.card(parent, "Custom resolution • CVT modeline")
+        card.pack(fill="x", pady=10)
+        output = self.selected_output()
+        if output:
+            current = str(output.get("current", ""))
+            size = re.fullmatch(r"(\d{2,5})x(\d{2,5})", current)
+            if size:
+                if not self.custom_width_var.get():
+                    self.custom_width_var.set(size.group(1))
+                if not self.custom_height_var.get():
+                    self.custom_height_var.set(size.group(2))
+                current_rate = next(
+                    (rate for mode, rate, is_current, _preferred in output.get("modes", [])
+                     if mode == current and is_current),
+                    None,
+                )
+                if current_rate is not None and not self.custom_refresh_var.get():
+                    self.custom_refresh_var.set(f"{current_rate:g}")
+        self.label(
+            card,
+            "Generate a temporary X11 mode using the VESA CVT timing generator. FLASH checks the monitor's EDID range limits when provided, adds the mode to the selected output and uses a 15-second confirmation with automatic rollback.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=14, pady=(0, 8))
+        row = tk.Frame(card, bg=PANEL)
+        row.pack(fill="x", padx=14, pady=6)
+        for column, (title, variable, width) in enumerate((
+            ("Width (px)", self.custom_width_var, 9),
+            ("Height (px)", self.custom_height_var, 9),
+            ("Refresh (Hz)", self.custom_refresh_var, 9),
+        )):
+            section = tk.Frame(row, bg=PANEL)
+            section.grid(row=0, column=column, sticky="w", padx=(0, 16))
+            self.label(section, title, color=TEXT).pack(anchor="w")
+            tk.Entry(
+                section, textvariable=variable, width=width,
+                bg=PANEL_ALT, fg=TEXT, insertbackground=TEXT, relief="flat",
+            ).pack(anchor="w", pady=(4, 0))
+        timing_row = tk.Frame(card, bg=PANEL)
+        timing_row.pack(fill="x", padx=14, pady=(6, 8))
+        self.label(timing_row, "Timing standard", color=TEXT).pack(side="left")
+        timing_box = ttk.Combobox(
+            timing_row, textvariable=self.custom_timing_var,
+            values=("reduced", "standard"), state="readonly", width=18,
+        )
+        timing_box.pack(side="right")
+        self.action_button(
+            card, "GENERATE + APPLY CUSTOM MODE",
+            self.create_custom_display_mode, primary=True,
+        ).pack(anchor="w", padx=14, pady=(4, 12))
+        self.label(
+            card,
+            f"CVT generator: {shutil_which('cvt') or 'not installed (package: xcvt)'}",
+            color=GOOD if shutil_which("cvt") else WARN,
+        ).pack(anchor="w", padx=14, pady=(0, 10))
+
+    def build_nvidia_style_signal_controls(self, parent: tk.Widget, output_name: str) -> None:
+        card = self.card(parent, "Change resolution • output signal settings")
+        card.pack(fill="x", pady=10)
+        depth_result = run(["xdpyinfo"], timeout=8) if shutil_which("xdpyinfo") else None
+        depth_match = (
+            re.search(r"(?im)^\s*depth of root window:\s*(\d+)\s*planes", depth_result.stdout)
+            if depth_result and depth_result.returncode == 0 else None
+        )
+        desktop_depth = f"{depth_match.group(1)}-bit X desktop visual" if depth_match else "not reported by xdpyinfo"
+        self.label(
+            card, f"Desktop color depth: {desktop_depth}",
+            color=TEXT if depth_match else MUTED,
+        ).pack(anchor="w", padx=14, pady=(0, 7))
+        if not output_name:
+            self.label(card, "Select a connected display to inspect output signal capabilities.", color=WARN).pack(
+                anchor="w", padx=14, pady=(0, 10)
+            )
+            return
+
+        bpc = self.randr_property_info(output_name, "max bpc")
+        if bpc and isinstance(bpc.get("minimum"), int) and isinstance(bpc.get("maximum"), int):
+            minimum, maximum = int(bpc["minimum"]), int(bpc["maximum"])
+            current = str(bpc.get("current", ""))
+            choices = [str(value) for value in range(minimum, maximum + 1)]
+            row = tk.Frame(card, bg=PANEL)
+            row.pack(fill="x", padx=14, pady=5)
+            self.label(
+                row, f"Output color depth cap (max bpc): {current} • range {minimum}–{maximum}",
+                color=TEXT,
+            ).pack(side="left")
+            choice = tk.StringVar(value=current if current in choices else str(maximum))
+            ttk.Combobox(row, textvariable=choice, values=choices, state="readonly", width=8).pack(side="right")
+            self.action_button(
+                row, "APPLY MAX BPC",
+                lambda o=output_name, p=current, v=choice:
+                    self.apply_randr_property_confirmed(o, "max bpc", v.get(), p),
+            ).pack(side="right", padx=6)
+        else:
+            self.label(
+                card, "Output color depth: max bpc is not exposed as a writable connector property.",
+                color=MUTED,
+            ).pack(anchor="w", padx=14, pady=5)
+
+        broadcast = self.randr_property_info(output_name, "Broadcast RGB")
+        if broadcast and broadcast.get("supported"):
+            values = list(broadcast["supported"])
+            current = str(broadcast.get("current", ""))
+            row = tk.Frame(card, bg=PANEL)
+            row.pack(fill="x", padx=14, pady=5)
+            self.label(row, f"Output dynamic range: {current}", color=TEXT).pack(side="left")
+            choice = tk.StringVar(value=current if current in values else values[0])
+            ttk.Combobox(row, textvariable=choice, values=values, state="readonly", width=24).pack(side="right")
+            self.action_button(
+                row, "APPLY RGB RANGE",
+                lambda o=output_name, p=current, v=choice:
+                    self.apply_randr_property_confirmed(o, "Broadcast RGB", v.get(), p),
+            ).pack(side="right", padx=6)
+        else:
+            self.label(
+                card, "Output dynamic range: Broadcast RGB Full/Limited selection is not exposed.",
+                color=MUTED,
+            ).pack(anchor="w", padx=14, pady=5)
+
+        colorspace = self.randr_property_info(output_name, "Colorspace")
+        if colorspace and colorspace.get("supported"):
+            values = list(colorspace["supported"])
+            current = str(colorspace.get("current", ""))
+            row = tk.Frame(card, bg=PANEL)
+            row.pack(fill="x", padx=14, pady=5)
+            self.label(row, f"Output color format / connector colorspace: {current}", color=TEXT).pack(side="left")
+            choice = tk.StringVar(value=current if current in values else values[0])
+            ttk.Combobox(row, textvariable=choice, values=values, state="readonly", width=24).pack(side="right")
+            self.action_button(
+                row, "APPLY COLORSPACE",
+                lambda o=output_name, p=current, v=choice:
+                    self.apply_randr_property_confirmed(o, "Colorspace", v.get(), p),
+            ).pack(side="right", padx=6)
+        else:
+            self.label(
+                card, "Output color format: connector Colorspace choices are not exposed by this driver.",
+                color=MUTED,
+            ).pack(anchor="w", padx=14, pady=5)
+        self.label(
+            card,
+            "These are connector/driver-advertised controls. Colorspace changes set colorimetry, not a universal RGB versus YCbCr 4:4:4/4:2:2/4:2:0 selector. Max BPC is a driver request ceiling; it does not prove the negotiated cable signal bit depth.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=14, pady=(5, 12))
+
+    def create_custom_display_mode(self) -> None:
+        if self.is_wayland_session():
+            messagebox.showwarning(
+                APP_NAME,
+                "Custom display modes require a direct X11/XRandR session. Use your Wayland compositor's display controls instead.",
+            )
+            return
+        output = self.selected_output()
+        if not output:
+            messagebox.showwarning(APP_NAME, "Select a connected display before creating a custom resolution.")
+            return
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", str(output["name"])):
+            messagebox.showerror(APP_NAME, "The selected XRandR output name is invalid.")
+            return
+        if display_backend is None:
+            messagebox.showerror(APP_NAME, "The FLASH display backend is missing. Re-run the installer.")
+            return
+        try:
+            request = display_backend.validate_custom_mode_request(
+                int(self.custom_width_var.get().strip()),
+                int(self.custom_height_var.get().strip()),
+                float(self.custom_refresh_var.get().strip()),
+            )
+        except (ValueError, TypeError) as exc:
+            messagebox.showerror("Custom resolution", str(exc))
+            return
+        cvt = shutil_which("cvt")
+        if not cvt:
+            messagebox.showerror(
+                "Custom resolution",
+                "The CVT timing generator is missing. Install the xcvt package, then re-open FLASH.",
+            )
+            return
+        cvt_args = [cvt]
+        if self.custom_timing_var.get() == "reduced":
+            cvt_args.append("-r")
+        cvt_args.extend([
+            str(request["width"]), str(request["height"]), f"{request['refresh_hz']:g}",
+        ])
+        generated = run(cvt_args, timeout=12)
+        if generated.returncode != 0:
+            messagebox.showerror(
+                "CVT modeline generation",
+                (generated.stderr or generated.stdout).strip() or "CVT could not generate the requested timing.",
+            )
+            return
+        try:
+            modeline = display_backend.parse_cvt_modeline(generated.stdout)
+            range_info = None
+            connector = next(
+                (item for item in display_backend.collect_connector_inventory()
+                 if item["connector"] == str(output["name"])),
+                None,
+            )
+            if connector and connector.get("edid"):
+                range_info = connector["edid"].get("range_limits")
+            edid_check = display_backend.validate_modeline_against_edid(modeline, range_info)
+            if abs(float(modeline["refresh_hz"]) - float(request["refresh_hz"])) > max(
+                1.0, float(request["refresh_hz"]) * 0.015
+            ):
+                raise ValueError(
+                    f"CVT generated {modeline['refresh_hz']:.2f} Hz instead of the requested {request['refresh_hz']:g} Hz."
+                )
+            scale = display_backend.validate_xrandr_scale(self.scale_var.get())
+        except (ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror("Custom resolution rejected", str(exc))
+            return
+
+        mode_digest = hashlib.sha256(
+            " ".join(modeline["arguments"]).encode("ascii")
+        ).hexdigest()[:8]
+        mode_name = (
+            f"FLASH_{request['width']}x{request['height']}_"
+            f"{int(round(float(modeline['refresh_hz']) * 1000))}mHz_{mode_digest}"
+        )
+        old_mode = str(output.get("current", ""))
+        old_rate = next(
+            (str(rate) for size, rate, active, _preferred in output.get("modes", [])
+             if size == old_mode and active),
+            "",
+        )
+        old_rotation = "normal"
+        query = run(["xrandr", "--query"])
+        for line in query.stdout.splitlines():
+            if line.startswith(str(output["name"]) + " connected"):
+                rotation_match = re.search(r"\((normal|left|right|inverted)(?:\s|\))", line)
+                if rotation_match:
+                    old_rotation = rotation_match.group(1)
+                break
+
+        created_mode = False
+        added_mode = False
+        new_mode = run(["xrandr", "--newmode", mode_name, *modeline["arguments"]], timeout=15)
+        if new_mode.returncode == 0:
+            created_mode = True
+        else:
+            verbose = run(["xrandr", "--verbose"], timeout=15)
+            if mode_name not in verbose.stdout:
+                messagebox.showerror(
+                    "Custom mode creation failed",
+                    (new_mode.stderr or new_mode.stdout).strip() or "XRandR rejected the generated mode.",
+                )
+                return
+
+        mode_attached = False
+        active_output = ""
+        for line in query.stdout.splitlines():
+            match = re.match(r"^(\S+)\s+(?:connected|disconnected)", line)
+            if match:
+                active_output = match.group(1)
+            elif active_output == str(output["name"]) and line.strip().startswith(mode_name + " "):
+                mode_attached = True
+                break
+        if not mode_attached:
+            added = run(["xrandr", "--addmode", str(output["name"]), mode_name], timeout=15)
+            if added.returncode != 0:
+                if created_mode:
+                    run(["xrandr", "--rmmode", mode_name], timeout=10)
+                messagebox.showerror(
+                    "Custom mode attachment failed",
+                    (added.stderr or added.stdout).strip() or "XRandR could not attach the generated mode to this output.",
+                )
+                return
+            added_mode = True
+
+        apply_args = [
+            "xrandr", "--output", str(output["name"]), "--mode", mode_name,
+            "--rate", f"{float(modeline['refresh_hz']):.3f}",
+            "--rotate", self.rotation_var.get(), "--scale", scale,
+        ]
+        applied = run(apply_args, timeout=20)
+        if applied.returncode != 0:
+            if added_mode:
+                run(["xrandr", "--output", str(output["name"]), "--delmode", mode_name], timeout=10)
+            if created_mode:
+                run(["xrandr", "--rmmode", mode_name], timeout=10)
+            messagebox.showerror(
+                "Custom display mode failed",
+                (applied.stderr or applied.stdout).strip() or "The display driver rejected the custom timing.",
+            )
+            return
+
+        if not edid_check["checked"]:
+            self.label(
+                self.content, "The monitor does not publish usable EDID scan-rate limits; the custom timing still requires on-screen confirmation.",
+                color=WARN, bg=BG, wraplength=850,
+            ).pack(anchor="w", pady=4)
+        self.confirm_display_mode(
+            str(output["name"]), old_mode, old_rate, old_rotation,
+            custom_mode=(mode_name, created_mode, added_mode), persist=False,
+        )
+
     def update_mode_choices(self) -> None:
         output = self.selected_output()
         if not output:
@@ -662,15 +1026,22 @@ class ControlCenter(tk.Tk):
         args = ["xrandr", "--output", str(output["name"]), "--mode", new_mode]
         if new_rate:
             args.extend(["--rate", new_rate])
-        args.extend(["--rotate", rotation, "--scale", self.scale_var.get()])
+        try:
+            scale = display_backend.validate_xrandr_scale(self.scale_var.get()) if display_backend else self.scale_var.get()
+        except ValueError as exc:
+            messagebox.showerror("Display scaling", str(exc))
+            return
+        args.extend(["--rotate", rotation, "--scale", scale])
         result = run(args)
         if result.returncode != 0:
             messagebox.showerror("Display mode failed", (result.stderr or result.stdout).strip())
             return
         self.confirm_display_mode(str(output["name"]), old_mode, old_rate, old_rotation)
 
-    def confirm_display_mode(self, output: str, old_mode: str,
-                             old_rate: str, old_rotation: str) -> None:
+    def confirm_display_mode(
+        self, output: str, old_mode: str, old_rate: str, old_rotation: str,
+        *, custom_mode: tuple[str, bool, bool] | None = None, persist: bool = True,
+    ) -> None:
         dialog = tk.Toplevel(self)
         dialog.title("Confirm display mode")
         dialog.configure(bg=PANEL)
@@ -692,6 +1063,12 @@ class ControlCenter(tk.Tk):
                     args.extend(["--rate", old_rate])
             args.extend(["--rotate", old_rotation, "--scale", "1x1"])
             run(args)
+            if custom_mode is not None:
+                mode_name, created_mode, added_mode = custom_mode
+                if added_mode:
+                    run(["xrandr", "--output", output, "--delmode", mode_name], timeout=10)
+                if created_mode:
+                    run(["xrandr", "--rmmode", mode_name], timeout=10)
             try:
                 dialog.destroy()
             except tk.TclError:
@@ -712,13 +1089,20 @@ class ControlCenter(tk.Tk):
             if state["after"]:
                 dialog.after_cancel(state["after"])
             dialog.destroy()
-            self.persist_display_profile()
+            if persist:
+                self.persist_display_profile()
+            elif custom_mode is not None:
+                messagebox.showinfo(
+                    "Custom display resolution kept",
+                    "The custom modeline is active for this X11 session. It is not saved to login restoration because the X server removes dynamically created modes when the session ends.",
+                )
             self.refresh_outputs()
 
         buttons = tk.Frame(dialog, bg=PANEL)
         buttons.pack(anchor="e", side="bottom", padx=18, pady=18)
         self.action_button(buttons, "REVERT", rollback).pack(side="left", padx=5)
         self.action_button(buttons, "KEEP", keep, primary=True).pack(side="left", padx=5)
+        dialog.protocol("WM_DELETE_WINDOW", rollback)
         state["after"] = dialog.after(1000, tick)
 
 
