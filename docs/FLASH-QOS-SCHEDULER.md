@@ -37,7 +37,7 @@ The default configuration is /etc/default/flash-qos-scheduler:
 
     FLASH_QOS_UPLOAD_KBIT=0
     FLASH_QOS_DOWNLOAD_KBIT=0
-    FLASH_QOS_ENABLE_DOWNLOAD=0
+    FLASH_QOS_ENABLE_DOWNLOAD=1
     FLASH_QOS_POLL_INTERVAL=5
     FLASH_QOS_PROBE_INTERVAL=15
     FLASH_QOS_PROBE_HOST=1.1.1.1
@@ -54,7 +54,7 @@ Then restart:
 
 Upload queue management is automatic only when the default route uses an unconfigured kernel-default root identity (noqueue 0: or fq_codel 0:). Custom root qdiscs and other handles—including custom fq_codel instances and mq hierarchies—are preserved. Download shaping separately skips interfaces that already have an ingress or clsact qdisc.
 
-Download shaping is explicitly opt-in through FLASH_QOS_ENABLE_DOWNLOAD=1. With FLASH_QOS_DOWNLOAD_KBIT=0 (the default), CAKE uses its native autorate-ingress estimator; a positive rate selects fixed-rate shaping instead. CAKE describes autorate-ingress as estimating capacity from traffic arriving at the qdisc and notes it is most useful on variable-rate links, cannot estimate a bottleneck farther downstream, and is not supported by cake_mq. It requires sch_cake, ifb, and an interface without an existing ingress/clsact qdisc. FLASH creates the uniquely named flashqos0 IFB and an ingress redirect only after checking those conditions. If setup is unavailable, download shaping is skipped without disabling upload management.
+Fresh installs enable download shaping automatically when the interface passes the ownership checks. Set FLASH_QOS_ENABLE_DOWNLOAD=0 to disable it. With FLASH_QOS_DOWNLOAD_KBIT=0 (the default), CAKE uses its native autorate-ingress estimator; a positive rate selects fixed-rate shaping instead. CAKE describes autorate-ingress as estimating capacity from traffic arriving at the qdisc and notes it is most useful on variable-rate links, cannot estimate a bottleneck farther downstream, and is not supported by cake_mq. It requires sch_cake, ifb, and an interface without an existing ingress/clsact qdisc. FLASH creates the uniquely named flashqos0 IFB and an ingress redirect only after checking those conditions. If setup is unavailable, download shaping is skipped without disabling upload management.
 
 ## Service behavior and boundaries
 
