@@ -1,6 +1,6 @@
 # FLASH Windows Gaming Compatibility for Kali Linux
 
-**Version:** 1.0.0  
+**Version:** 1.2.0  
 **Installer:** `install-flash-windows-gaming-kali.sh`  
 **CLI and diagnostics:** `flash-windows-gaming-kali.py`
 
@@ -243,3 +243,27 @@ Useful recovery commands:
 If Tkinter is missing on Kali, install the distribution package:
 
     sudo apt update && sudo apt install -y python3-tk
+
+
+## Proton-first Windows executable support
+
+The installer provisions the common 64-bit and 32-bit Wine/Proton host dependencies available in the configured Kali repositories: Vulkan loader and Mesa ICDs, OpenGL, X11/Wayland, SDL, audio backends, HID, GameMode, MangoHud, Gamescope, Protontricks and UMU Launcher (when packaged by the configured repositories). If NVIDIA's proprietary driver utility is present, it also requests the matching i386 NVIDIA driver/Vulkan user-space packages when APT exposes them. Missing optional package candidates are reported and skipped rather than guessed or downloaded from unknown sources.
+
+**Proton is installed and updated by the Steam client**, not copied into a FLASH Wine prefix. After the APT installation, FLASH asks Steam to install Proton Experimental (Steam tool App 1493710). Steam may need to finish its first-run update and the user may need to sign in and approve/finish the download. Steam also obtains the Steam Linux Runtime components required by the Proton build. Valve's Proton project recommends using the Proton versions supplied by Steam: https://github.com/ValveSoftware/Proton and Steam Runtime documentation: https://github.com/ValveSoftware/steam-runtime.
+
+FLASH searches both the main Steam library and secondary libraries listed in `steamapps/libraryfolders.vdf`. When Proton is installed, the control center defaults to **Steam Proton** and the CLI `run` command also prefers Proton. Use `--wine` to explicitly select Wine for a title that behaves better with it.
+
+When `umu-run` is installed, FLASH uses it for standalone Proton launches. UMU provides the Steam Linux Runtime container and Proton environment outside Steam, and can manage/download its runtime components; FLASH supplies the selected Steam Proton build through `PROTONPATH`. If UMU is unavailable, FLASH uses the selected Proton executable directly.
+
+The installer registers a per-user default handler for Windows `.exe` files. Double-clicking an `.exe` uses the FLASH handler and the Proton runtime, with a managed shared prefix named `exe-default`. If Proton is not installed yet, the handler opens Steam's Proton Experimental install page; finish the Steam setup/download and open the `.exe` again. The handler is user-scoped and does not change other users' defaults. Uninstall restores the previous MIME defaults when they were recorded.
+
+Useful commands:
+
+    flash-windows-gaming-kali open-exe "/path/to/setup.exe"
+    flash-windows-gaming-kali run "/path/to/game.exe"          # Proton when installed
+    flash-windows-gaming-kali run --wine "/path/to/game.exe"   # force Wine
+    flash-windows-gaming-kali status
+
+In Steam, open **Settings → Compatibility** and enable Steam Play for other titles to make Proton available by default for non-whitelisted Windows titles in your Steam library. FLASH's direct `.exe` association does not depend on that Steam-library setting.
+
+This is still a user-mode compatibility stack, not native Windows. It cannot load Windows kernel drivers, reproduce every Windows API, or guarantee every game, DRM, anti-cheat, peripheral driver, codec, or installer will work. Steam login and runtime downloads remain governed by Steam. Do not treat Proton as a replacement for a Windows installation where a title specifically requires Windows kernel-mode components.
