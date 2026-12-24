@@ -371,5 +371,180 @@ class DesktopThreadSchedulingTests(unittest.TestCase):
                 MODULE.restore_desktop_thread_scheduling()
                 self.assertEqual(levels[100], -8)
 
+
+
+class CpuTopologyAndThreadDirectorTests(unittest.TestCase):
+    @staticmethod
+    def add_cpu(root, cpu_id, capacity, siblings):
+        cpu = root / f"cpu{cpu_id}"
+        topology = cpu / "topology"
+        topology.mkdir(parents=True)
+        (cpu / "cpu_capacity").write_text(str(capacity), encoding="utf-8")
+        (topology / "thread_siblings_list").write_text(siblings, encoding="utf-8")
+
+    def make_three_tier_topology(self, root):
+        (root / "online").write_text("0-7", encoding="utf-8")
+        for cpu_id, capacity, siblings in (
+            (0, 1024, "0,4"), (4, 1024, "0,4"),
+            (1, 1024, "1,5"), (5, 1024, "1,5"),
+            (2, 512, "2,6"), (6, 512, "2,6"),
+            (3, 256, "3,7"), (7, 256, "3,7"),
+        ):
+            self.add_cpu(root, cpu_id, capacity, siblings)
+
+    def test_discovers_three_capacity_tiers_physical_cores_and_smt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_three_tier_topology(root)
+            topology = MODULE.discover_cpu_topology(root)
+        self.assertEqual(topology["architecture"], "three-tier-hybrid")
+        self.assertEqual(topology["performance_cpus"], [0, 1, 4, 5])
+        self.assertEqual(topology["efficiency_cpus"], [2, 6])
+        self.assertEqual(topology["low_power_efficiency_cpus"], [3, 7])
+        self.assertEqual(topology["physical_core_count"], 4)
+        self.assertEqual(topology["logical_cpu_count"], 8)
+        self.assertTrue(topology["smt_enabled"])
+
+    def test_responsive_profile_uses_one_primary_thread_per_performance_core(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_three_tier_topology(root)
+            topology = MODULE.discover_cpu_topology(root)
+        self.assertEqual(
+            MODULE.select_cpu_profile_cpu_set(topology, "responsive"),
+            {0, 1},
+        )
+
+    def test_throughput_profile_uses_all_logical_cpus_including_smt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_three_tier_topology(root)
+            topology = MODULE.discover_cpu_topology(root)
+        self.assertEqual(
+            MODULE.select_cpu_profile_cpu_set(topology, "throughput"),
+            set(range(8)),
+        )
+
+    def test_background_profile_uses_efficiency_and_low_power_tiers(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_three_tier_topology(root)
+            topology = MODULE.discover_cpu_topology(root)
+        self.assertEqual(
+            MODULE.select_cpu_profile_cpu_set(topology, "background"),
+            {2, 3, 6, 7},
+        )
+
+    def test_homogeneous_topology_does_not_invent_hybrid_core_types(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "online").write_text("0-1", encoding="utf-8")
+            self.add_cpu(root, 0, 1024, "0")
+            self.add_cpu(root, 1, 1024, "1")
+            topology = MODULE.discover_cpu_topology(root)
+        self.assertEqual(topology["architecture"], "homogeneous")
+        self.assertEqual(topology["performance_cpus"], [0, 1])
+        self.assertEqual(topology["efficiency_cpus"], [])
+
+    def test_director_exports_openmp_core_aware_and_smt_hints(self):
+        topology = {
+            "architecture": "three-tier-hybrid",
+            "logical_cpu_count": 8,
+            "physical_core_count": 4,
+            "smt_enabled": True,
+            "performance_cpus": [0, 1, 4, 5],
+            "efficiency_cpus": [2, 6],
+            "low_power_efficiency_cpus": [3, 7],
+        }
+        env = MODULE.build_thread_director_environment(topology, jobs=6)
+        self.assertEqual(env["FLASH_CPU_PERFORMANCE_CPUS"], "0-1,4-5")
+        self.assertEqual(env["FLASH_CPU_EFFICIENCY_CPUS"], "2,6")
+        self.assertEqual(env["FLASH_CPU_LPE_CPUS"], "3,7")
+        self.assertEqual(env["FLASH_CPU_PHYSICAL_CORES"], "4")
+        self.assertEqual(env["FLASH_CPU_LOGICAL_THREADS"], "8")
+        self.assertEqual(env["FLASH_CPU_SMT_ENABLED"], "1")
+        self.assertEqual(env["OMP_NUM_THREADS"], "6")
+        self.assertEqual(env["OMP_PLACES"], "cores")
+        self.assertEqual(env["OMP_PROC_BIND"], "spread")
+
+
+class TurboBoostTests(unittest.TestCase):
+    def test_intel_pstate_no_turbo_interface_requests_hardware_turbo_permission(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            intel = root / "intel_pstate"
+            intel.mkdir()
+            (intel / "no_turbo").write_text("1", encoding="utf-8")
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", intel):
+                info = MODULE.turbo_control_info()
+        self.assertEqual(info["path"], str(intel / "no_turbo"))
+        self.assertEqual(info["enabled_value"], "0")
+
+    def test_generic_cpufreq_boost_interface_is_used_when_intel_pstate_is_absent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "boost").write_text("0", encoding="utf-8")
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", root / "missing"), \\
+                 patch.object(MODULE, "SYS_CPUFREQ_ROOT", root):
+                info = MODULE.turbo_control_info()
+        self.assertEqual(info["path"], str(root / "boost"))
+        self.assertEqual(info["enabled_value"], "1")
+
+    def test_turbo_is_not_forced_during_thermal_guard_or_external_power_management(self):
+        for manager, temperature in (("none", 90.0), ("tlp", 55.0)):
+            with tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                turbo = root / "no_turbo"
+                turbo.write_text("1", encoding="utf-8")
+                with patch.object(MODULE, "INTEL_PSTATE_ROOT", root), \\
+                     patch.object(MODULE, "SYS_CPUFREQ_ROOT", root / "cpufreq"), \\
+                     patch.object(MODULE, "STATE_FILE", root / "state.json"):
+                    state = {"turbo": {"path": str(turbo), "original": "1", "applied": None}}
+                    result = MODULE.apply_turbo_boost(state, temperature, manager)
+                self.assertEqual(turbo.read_text().strip(), "1")
+                self.assertFalse(result["enabled"])
+
+    def test_turbo_restore_only_reverts_the_value_flash_applied(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            turbo = root / "no_turbo"
+            turbo.write_text("0", encoding="utf-8")
+            state = {"turbo": {"path": str(turbo), "original": "1", "applied": "0"}}
+            restored = MODULE.restore_turbo_boost(state)
+            self.assertTrue(restored)
+            self.assertEqual(turbo.read_text().strip(), "1")
+            turbo.write_text("1", encoding="utf-8")
+            state["turbo"]["applied"] = "0"
+            self.assertFalse(MODULE.restore_turbo_boost(state))
+            self.assertEqual(turbo.read_text().strip(), "1")
+
+
+class MemoryTelemetryTests(unittest.TestCase):
+    def test_parses_configured_memory_speed_as_read_only_telemetry(self):
+        output = """Memory Device
+    Size: 16384 MB
+    Speed: 6400 MT/s
+    Configured Memory Speed: 6000 MT/s
+"""
+        self.assertEqual(MODULE.parse_memory_speed(output), 6000)
+
+    def test_memory_speed_is_unknown_when_dmi_has_no_configured_rate(self):
+        self.assertIsNone(MODULE.parse_memory_speed("Memory Device\\nSize: 16384 MB\\n"))
+
+
+class RecoveryAndWatchdogTests(unittest.TestCase):
+    def test_systemd_notify_is_a_noop_outside_a_systemd_notify_service(self):
+        with patch.dict(MODULE.os.environ, {}, clear=True):
+            self.assertFalse(MODULE.systemd_notify("READY=1"))
+
+    def test_recovery_restores_owned_runtime_changes_and_takes_a_fresh_snapshot(self):
+        with patch.object(MODULE, "restore_settings", return_value=["restored"]) as restore, \\
+             patch.object(MODULE, "snapshot_settings", return_value={"policies": {}}) as snapshot:
+            messages = MODULE.recover_runtime_state()
+        restore.assert_called_once()
+        snapshot.assert_called_once_with(force=True)
+        self.assertEqual(messages, ["restored"])
+
+
 if __name__ == "__main__":
     unittest.main()
