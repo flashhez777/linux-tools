@@ -45,7 +45,7 @@ Theme profile:
   Pure-black (#000000) application surfaces, graphite micro-surfaces,
   high-contrast text, electric-teal focus/selection, cool-blue secondary
   syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
-  GTK 2/3/4, Xfce, KDE Plasma, GNOME, Linux Mint/Cinnamon and MATE receive
+  GTK 2, GTK 3 and GTK 4, Xfce, KDE Plasma, GNOME, Linux Mint/Cinnamon and MATE receive
   desktop-aware styling, with a Windows-11-inspired compact shell layout.
   Windows-11-inspired compact shell and VAIN-inspired grouped playbook
   hierarchy are rendered natively by Linux GTK/KDE/Cinnamon settings.
@@ -1391,7 +1391,10 @@ apply_gsettings_appearance() {
 }
 
 apply_gnome_dark_preference() {
-  gsettings_set_if_available org.gnome.desktop.interface color-scheme "'prefer-dark'"
+  if gsettings_has_key org.gnome.desktop.interface color-scheme; then
+    gsettings set org.gnome.desktop.interface color-scheme prefer-dark ||
+      warn "Could not set the GNOME dark color preference."
+  fi
   # Newer GNOME releases expose a named accent-color preference. Older releases
   # simply skip this key and retain the GTK teal stylesheet.
   gsettings_set_if_available org.gnome.desktop.interface accent-color "'teal'"
