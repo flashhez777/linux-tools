@@ -134,9 +134,14 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn("flash-hosts-shared.slice", self.source)
         self.assertIn("3670016", self.source)
 
-    def test_installer_enables_wininit_and_csrss_at_boot(self):
-        self.assertIn("systemctl enable --now flash-linux-wininit.service", self.source)
-        self.assertIn("systemctl enable --now flash-linux-csrss.service", self.source)
+    def test_installer_enables_and_restarts_wininit_and_csrss_at_boot(self):
+        self.assertIn("systemctl enable flash-linux-wininit.service", self.source)
+        self.assertIn("systemctl restart flash-linux-wininit.service", self.source)
+        self.assertIn("systemctl enable flash-linux-csrss.service", self.source)
+        self.assertIn("systemctl restart flash-linux-csrss.service", self.source)
+        self.assertIn("systemctl reset-failed flash-linux-wininit.service flash-linux-csrss.service", self.source)
+        self.assertIn("journalctl -u flash-linux-wininit.service -n 80 --no-pager", self.source)
+        self.assertIn("journalctl -u flash-linux-csrss.service -n 80 --no-pager", self.source)
 
     def test_installer_preserves_custom_runtime_aliases_and_units(self):
         self.assertIn("Custom FLASH runtime alias preserved", self.source)
