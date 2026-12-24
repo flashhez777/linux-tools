@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for the FLASH Kali OLED Pitch-Black performance profile."""
+"""Regression tests for the FLASH Kali Windows 10 Dark performance profile."""
 
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "flash-oled-dark-mode-kali.sh"
 
 
-class OledPitchBlackPerformanceTests(unittest.TestCase):
+class Windows10DarkPerformanceTests(unittest.TestCase):
     def test_script_parses_and_documents_performance_mode(self):
         syntax = subprocess.run(
             ["bash", "-n", str(SCRIPT)], capture_output=True, text=True, check=False
@@ -25,27 +25,34 @@ class OledPitchBlackPerformanceTests(unittest.TestCase):
                        "performance restore", "thermal", "DWM/Picom"):
             self.assertIn(option.lower(), help_result.stdout.lower())
 
-    def test_fallen_angelcore_theme_uses_consistent_monochrome_tokens(self):
+    def test_windows10_dark_theme_uses_consistent_graphite_and_blue_tokens(self):
         source = SCRIPT.read_text(encoding="utf-8")
         for token in (
-            "ANGELCORE_VERSION=1",
-            "#07080B",
-            "#0D1016",
-            "#DDE1E8",
-            "#343A45",
-            "FLASH Fallen Angelcore Mono",
+            "WINDOWS10_THEME_VERSION=1",
+            'WINDOWS10_RELEASE="22H2"',
+            "#1E1E1E",
+            "#252526",
+            "#2D2D30",
+            "#333337",
+            "#0078D7",
+            "#094771",
+            "FLASH Windows 10 Dark",
         ):
             self.assertIn(token, source)
         self.assertIn("theme_base_color", source)
         self.assertIn("write_mousepad_colorscheme", source)
-        self.assertIn("download_angelcore_wallpaper", source)
+        self.assertIn("create_windows10_wallpaper", source)
+        self.assertNotIn("download_angelcore_wallpaper", source)
+        self.assertNotIn("#000000", source)
+        self.assertNotIn("#60CDFF", source)
+        self.assertNotIn("#003E68", source)
         gtk3_start = source.index("write_gtk3_css() {")
         gtk4_start = source.index("write_gtk4_css() {", gtk3_start)
         gtk3_css = source[gtk3_start:gtk4_start]
-        self.assertNotIn("#00E5C0", gtk3_css)
-        self.assertNotIn("#60A5FA", gtk3_css)
-        # Legacy neon tokens remain only in the migration detector so old
-        # FLASH installations can be safely restored before Angelcore applies.
+        self.assertIn("border-radius: 0;", gtk3_css)
+        self.assertIn("accent_color #0078D7", source)
+        # Legacy profile filenames remain only in the backup/restore target
+        # list so upgrades can remove or restore old user-owned assets safely.
 
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_performance_enable_and_restore_use_validated_existing_installer(self):
