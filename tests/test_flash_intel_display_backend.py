@@ -538,6 +538,14 @@ HDMI-1 disconnected (normal left inverted right x axis y axis)
                 with self.assertRaises(ValueError):
                     display.build_xrandr_mode_command(*args[:4], rate=args[4])
 
+    def test_xrandr_identity_transform_uses_none_to_clear_the_current_transform(self):
+        self.assertEqual(
+            display.build_xrandr_transform_args(
+                [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+            ),
+            ["--transform", "none"],
+        )
+
     def test_xrandr_transform_parser_reads_full_matrix_and_builds_restore_arguments(self):
         verbose = """eDP-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis)
     Transform: 1.250000 0.000000 0.000000
