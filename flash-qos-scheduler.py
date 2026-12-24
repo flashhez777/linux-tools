@@ -24,6 +24,12 @@ SCRIPT_MARKER = "FLASH_QOS_SCHEDULER_V1"
 SERVICE_MARKER = "FLASH_QOS_SCHEDULER_SERVICE_V1"
 STATE_DIR = Path("/var/lib/flash-qos-scheduler")
 STATE_FILE = STATE_DIR / "state.json"
+CONFIG_FILE = Path("/etc/default/flash-qos-scheduler")
+CONFIG_KEYS = {
+    "FLASH_QOS_UPLOAD_KBIT", "FLASH_QOS_DOWNLOAD_KBIT",
+    "FLASH_QOS_ENABLE_DOWNLOAD", "FLASH_QOS_POLL_INTERVAL",
+    "FLASH_QOS_PROBE_INTERVAL", "FLASH_QOS_PROBE_HOST",
+}
 IFB_NAME = "flashqos0"
 QDISC_HANDLE = "7e57:"  # Stable FLASH marker for ownership verification.
 SAFE_DEFAULT_QDISCS = {"noqueue", "fq_codel"}
@@ -116,6 +122,45 @@ class ModeHysteresis:
             self.pending_mode = None
             self.pending_count = 0
         return self.current_mode
+
+
+
+def parse_environment_file(contents: str) -> dict[str, str]:
+    """Parse only FLASH's simple KEY=value config entries; never execute a shell."""
+    values: dict[str, str] = {}
+    for number, line in enumerate(contents.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        key, separator, raw_value = stripped.partition("=")
+        key = key.strip()
+        if not separator or key not in CONFIG_KEYS:
+            continue
+        value = raw_value.strip()
+        if value.startswith(("'", "\"")):
+            quote = value[0]
+            if len(value) < 2 or not value.endswith(quote):
+                raise ValueError(f"Unmatched quote in QoS config line {number}.")
+            value = value[1:-1]
+        elif value.endswith(("'", "\"")):
+            raise ValueError(f"Unmatched quote in QoS config line {number}.")
+        values[key] = value
+    return values
+
+
+def load_runtime_environment() -> dict[str, str]:
+    values: dict[str, str] = {}
+    if CONFIG_FILE.is_symlink():
+        raise RuntimeError("Refusing to read a symbolic-link QoS configuration.")
+    if CONFIG_FILE.exists():
+        if not CONFIG_FILE.is_file():
+            raise RuntimeError("QoS configuration is not a regular file.")
+        mode = CONFIG_FILE.stat().st_mode
+        if mode & 0o022:
+            raise RuntimeError("QoS configuration must not be group/world writable.")
+        values.update(parse_environment_file(CONFIG_FILE.read_text(encoding="utf-8")))
+    values.update(os.environ)
+    return values
 
 
 @dataclass(frozen=True)
@@ -655,10 +700,13 @@ class QoSService:
 
 
 def show_status() -> int:
-    config = QoSConfig.from_env()
+    config = QoSConfig.from_env(load_runtime_environment())
     print("FLASH Autonomous Network QoS Scheduler")
     print(f"Upload cap: {config.upload_kbit or 'unlimited'} kbit/s")
     print(f"Download shaping: {'enabled' if config.enable_download else 'disabled (safe default)'}")
+    if config.enable_download:
+        download_mode = f"{config.download_kbit} kbit/s fixed" if config.download_kbit else "CAKE autorate-ingress"
+        print(f"Download mode: {download_mode}")
     try:
         routes = json.loads(run_command(["ip", "-j", "route", "show", "default"]).stdout)
     except (json.JSONDecodeError, OSError):
@@ -688,7 +736,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "status":
             return show_status()
-        service = QoSService(QoSConfig.from_env())
+        service = QoSService(QoSConfig.from_env(load_runtime_environment()))
         if args.command == "restore":
             if os.geteuid() != 0:
                 raise RuntimeError("Run restore with sudo.")
