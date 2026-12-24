@@ -41,6 +41,10 @@ flash-geforce-now-kali --browser
 flash-geforce-now-kali --network-test
 flash-geforce-now-kali --speed-test
 flash-geforce-now-kali --gamepad-test
+flash-geforce-now-kali --install-controller-bridge
+flash-geforce-now-kali --remove-controller-bridge
+flash-geforce-now-kali --ultimate-profile 5k120 --speed-test
+flash-geforce-now-kali --ultimate-profile cinematic
 flash-geforce-now-kali --wifi-low-latency
 flash-geforce-now-kali --restore-wifi
 ~~~~
@@ -50,15 +54,53 @@ flash-geforce-now-kali --restore-wifi
 - Native-app management through NVIDIA's official GeForceNOW Flatpak remote and com.nvidia.geforcenow app ID.
 - Dedicated FLASH Chromium browser window for https://play.geforcenow.com/mall/, using a private per-app profile under ~/.local/share/flash-geforce-now-kali/chromium-profile. It does not open the system default browser or share the user's normal browser cookies, extensions, or profile.
 - Gamepad discovery from Linux input devices and a loopback-only browser Gamepad API tester. NVIDIA explicitly lists Xbox and DualSense/DualShock 4 controllers; additional controllers may work depending on Linux kernel and browser support.
-- Network checks for the active interface, Wi-Fi power-save state, local reference ping/loss, NVIDIA web-host DNS and HTTPS reachability, plus an opt-in bounded 8 MB Cloudflare throughput test.
+- Optional Linux evdev-to-uinput compatibility bridge for the case where a controller works in Linux but Chromium does not expose it through the Gamepad API. It is not enabled by the base installer.
+- Network checks for the active interface, Wi-Fi signal/frequency/transmit bitrate, Ethernet link speed where available, local reference ping/loss, NVIDIA web-host DNS/HTTPS reachability, active qdisc and TCP congestion-control label, plus an opt-in bounded 8 MB Cloudflare throughput test.
 - Optional temporary Wi-Fi power-save disable. The original state is recorded in ~/.local/state/flash-geforce-now-kali/wifi-power-save.json; --restore-wifi replays that state. It is not enabled automatically and may increase battery use.
 - Shortcuts to NVIDIA's regional membership pages, system requirements, official network-test guide, and server-location guide.
+
+
+
+## Controller recognition and browser compatibility
+
+The normal Gamepad API tester reports only devices Chromium exposes to the page. A controller appearing in `/proc/bus/input/devices`, `/dev/input/event*`, `/dev/input/js*`, Steam or `evtest` does **not** prove that Chromium's `navigator.getGamepads()` layer can enumerate it. A Chromium Gamepad API issue reported in 2026 documents this exact Linux failure pattern: the gamepad works at OS level but is absent from Chromium and cloud-gaming pages.
+
+First connect/wake the controller before launching GeForce NOW, then run:
+
+~~~~bash
+flash-geforce-now-kali --gamepad-test
+~~~~
+
+If Linux sees the controller but the browser tester remains empty, the optional bridge can re-present joystick-class evdev input as a virtual Xbox-compatible uinput gamepad:
+
+~~~~bash
+flash-geforce-now-kali --install-controller-bridge
+~~~~
+
+The installer asks for administrator authorization, installs the Debian `python3-evdev` package if needed, enables `uinput`, and starts `flash-geforce-now-controller-bridge.service`. It does not add the account to the broad `input` group. The service only selects devices with both joystick-style axes and gamepad-button codes; keyboard and mouse devices are excluded.
+
+**Input ownership:** while the bridge is active, it takes an exclusive grab on each selected physical controller and forwards its key/axis events to a virtual Xbox-compatible device. This avoids duplicate physical/virtual input reaching a game, but other local applications will see the virtual device rather than the physical one. Stop and remove the bridge with:
+
+~~~~bash
+flash-geforce-now-kali --remove-controller-bridge
+~~~~
+
+This is a compatibility workaround, not a universal controller mapper. It preserves Linux EV_KEY and EV_ABS codes and exposes a Microsoft Xbox 360-compatible VID/PID to Chromium. Controllers whose kernel driver uses unusual/non-standard axis or button layouts may still need a device-specific mapping. Disconnecting/reconnecting is handled by the service's hot-plug scan. Inspect service activity with `systemctl status flash-geforce-now-controller-bridge.service` and logs with `journalctl -u flash-geforce-now-controller-bridge.service -b`.
+
+To verify where the fault sits:
+- If no controller appears in the Linux inventory, troubleshoot USB/Bluetooth pairing, kernel driver and firmware first.
+- If Linux sees it but the standalone browser Gamepad tester does not, test the bridge and reload the FLASH browser.
+- If the Gamepad tester sees buttons/axes but GeForce NOW does not, the remaining issue is in NVIDIA's browser client/platform compatibility or game support; a local uinput bridge cannot alter NVIDIA's service code.
+
+The bridge is opt-in because it is a root-owned input-forwarding service. It has no network access and should only be installed when the ordinary Linux controller path is not exposed by Chromium.
 
 ## Network tuning limits
 
 The FLASH Chromium instance uses a clean, isolated profile with browser sync and extensions disabled to avoid unrelated profile activity. Chromium retains its normal platform GPU, video-decoder, WebRTC and QUIC selection; the launcher does not force unverified codec or GPU flags. The tool does not blindly rewrite DNS, routes, MTU, TCP sysctls, congestion-control settings, firewall policy, or queue disciplines. Such changes can reduce performance or disrupt other applications, and TCP tuning does not guarantee improvement to a real-time stream that may use UDP/QUIC. The optional Wi-Fi power-save toggle is narrow, temporary and reversible.
 
 For diagnosed bufferbloat, the GUI links to the existing FLASH QoS scheduler guide. That separate root-owned service uses CAKE or fq_codel where available, and should only be installed/configured after measuring sustainable WAN upload and download rates. Do not copy example rates blindly; an incorrect shaper can reduce throughput. It is not installed automatically by this launcher.
+
+The network report now also records Wi-Fi signal level, frequency and transmit bitrate when available, negotiated Ethernet link speed when exposed by sysfs, the active root queue discipline (for example CAKE or fq_codel), and the TCP congestion-control name. These are inspection-only values. FLASH does not automatically change route, MTU, DNS, qdisc, TCP congestion control, CPU governor or GPU decoder flags.
 
 Local ping to 1.1.1.1, a Cloudflare throughput test, and HTTPS setup time for play.geforcenow.com are not measurements of the selected NVIDIA streaming data center. Use the actual network test inside GeForce NOW to measure the service path. In the native client, open the top-left menu → Settings → TEST NETWORK. NVIDIA publishes a target of less than 80 ms to its data center and recommends wired Ethernet or 5 GHz Wi-Fi. NVIDIA also documents a Server Location selector in the client (Settings → Server Location), defaulting to Auto; a user can select another available service region there and then run the in-client test. This is a genuine service preference, not country spoofing, and it does not change account country, billing country, or partner eligibility.
 
@@ -83,6 +125,33 @@ This is a dedicated FLASH browser application using the installed Chromium engin
 The FLASH browser leaves Chromium's GPU and media backend on automatic platform selection. It does not force `--ignore-gpu-blocklist`, experimental VA-API, Vulkan, NVIDIA VA-API, decoder or encoder flags. Chromium's Linux VA-API documentation warns that Linux VA-API acceleration may not be supported by all builds and drivers; NVIDIA drivers in particular have known limitations with Chromium VA-API. Verify actual behavior in `chrome://gpu` and `chrome://media-internals`; the active decoder should be checked during video playback rather than assumed from a command-line flag.
 
 No browser flag can reduce physical network distance to an NVIDIA data center or repair packet loss on the WAN. FLASH keeps Chromium's WebRTC/QUIC behavior at normal defaults. Use Ethernet or stable 5 GHz Wi-Fi, and configure the separate CAKE/fq_codel scheduler only from measured sustainable WAN rates.
+
+
+
+## Ultimate streaming profiles and local preflight
+
+The app includes local preflight targets based on NVIDIA's current published recommendations:
+
+| FLASH profile | Streaming target | NVIDIA recommended bandwidth |
+|---|---:|---:|
+| `competitive-360` | 1920×1080 at 360 FPS | 48 Mbps |
+| `competitive-240` | 2560×1440 at 240 FPS | 55 Mbps |
+| `4k120` | 3840×2160 at 120 FPS | 45 Mbps |
+| `5k120` | 5120×2180 at 120 FPS | 65 Mbps |
+| `cinematic` | Cinematic Quality Streaming | 100 Mbps |
+
+Run a measured preflight and compare it with a profile:
+
+~~~~bash
+flash-geforce-now-kali --ultimate-profile 5k120 --speed-test
+flash-geforce-now-kali --ultimate-profile cinematic --speed-test
+~~~~
+
+FLASH reports whether the Cloudflare throughput result is below the published minimum, meets the minimum, or has approximately 25% headroom. It does not claim that a Cloudflare test is an NVIDIA data-center measurement. Use NVIDIA's in-client network test for the actual selected stream route.
+
+The profile menu also prints NVIDIA's feature/client caveats. For Reflex Competitive mode, NVIDIA's current guide directs users to **Settings → Streaming Quality → Competitive**, then a Reflex-enabled game and its in-game Reflex setting. Higher Competitive frame-rate modes are restricted to eligible Ultimate sessions, RTX 5080-ready games, high-refresh displays and supported Windows/macOS native clients. Cinematic Quality Streaming's full Cinematic mode is limited to NVIDIA's listed native app platforms; some individual CQS image features have a broader but still device-specific platform matrix. Kali's browser route is experimental and cannot be promised to expose these controls.
+
+FLASH does not write NVIDIA account settings, modify subscription status, unlock 4K/5K/HDR/240/360 FPS, force a codec, or change NVIDIA server settings. It supplies measured network targets and diagnostics for the local side only.
 
 ## Kali support status
 
