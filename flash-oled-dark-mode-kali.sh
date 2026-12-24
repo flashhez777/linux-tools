@@ -625,13 +625,7 @@ write_gtk3_css() {
   style_tmp="$(mktemp "$HOME/.config/gtk-3.0/.flash-gtk3.XXXXXX")"
   cat > "$style_tmp" <<'GTK3'
 /* FLASH Fallen Angelcore Mono — scoped GTK3 monochrome surfaces */
-@define-color theme_bg_color #07080B;
-@define-color theme_base_color #090B10;
-@define-color theme_fg_color #E9EBF0;
-@define-color theme_text_color #E9EBF0;
-@define-color theme_selected_bg_color #343A45;
-@define-color theme_selected_fg_color #FFFFFF;
-@define-color accent_color #DDE1E8;
+/* Theme color definitions are overridden in the base GTK3 stylesheet. */
 @define-color flash_ink #07080B;
 @define-color flash_surface #0D1016;
 @define-color flash_surface_raised #141821;
@@ -843,26 +837,26 @@ write_gtk4_css() {
   style_tmp="$(mktemp "$HOME/.config/gtk-4.0/.flash-gtk4.XXXXXX")"
   cat > "$style_tmp" <<'GTK4'
 /* FLASH Fallen Angelcore Mono — scoped GTK4 monochrome surfaces */
-@define-color window_bg_color #07080B;
-@define-color window_fg_color #E9EBF0;
-@define-color view_bg_color #090B10;
-@define-color view_fg_color #E9EBF0;
-@define-color headerbar_bg_color #0D1016;
-@define-color headerbar_fg_color #F4F5F7;
-@define-color card_bg_color #0D1016;
-@define-color card_fg_color #E9EBF0;
-@define-color popover_bg_color #0D1016;
-@define-color popover_fg_color #E9EBF0;
-@define-color dialog_bg_color #07080B;
-@define-color dialog_fg_color #E9EBF0;
-@define-color sidebar_bg_color #07080B;
-@define-color secondary_sidebar_bg_color #0D1016;
-@define-color accent_bg_color #DDE1E8;
-@define-color accent_fg_color #08090C;
-@define-color borders #2A303A;
+@define-color window_bg_color #000000;
+@define-color window_fg_color #F3F4F6;
+@define-color view_bg_color #000000;
+@define-color view_fg_color #F3F4F6;
+@define-color headerbar_bg_color #080B10;
+@define-color headerbar_fg_color #F3F4F6;
+@define-color card_bg_color #080B10;
+@define-color card_fg_color #F3F4F6;
+@define-color popover_bg_color #0A0D13;
+@define-color popover_fg_color #F3F4F6;
+@define-color dialog_bg_color #000000;
+@define-color dialog_fg_color #F3F4F6;
+@define-color sidebar_bg_color #05070A;
+@define-color secondary_sidebar_bg_color #080B10;
+@define-color accent_bg_color #60CDFF;
+@define-color accent_fg_color #00131F;
+@define-color borders #252B36;
 @define-color theme_base_color #090B10;
 @define-color theme_text_color #E9EBF0;
-@define-color theme_selected_bg_color #343A45;
+@define-color theme_selected_bg_color #003E68;
 @define-color theme_selected_fg_color #FFFFFF;
 @define-color flash_surface_1 #0D1016;
 @define-color flash_surface_2 #141821;
@@ -1164,27 +1158,7 @@ WIN11GTK3
   style_tmp="$(mktemp "$HOME/.config/gtk-4.0/.flash-win11-gtk4.XXXXXX")"
   cat > "$style_tmp" <<'WIN11GTK4'
 /* Windows 11 Canary OLED — GTK4 Fluent surfaces and Explorer layout. */
-@define-color window_bg_color #000000;
-@define-color window_fg_color #F3F4F6;
-@define-color view_bg_color #000000;
-@define-color view_fg_color #F3F4F6;
-@define-color headerbar_bg_color #080B10;
-@define-color headerbar_fg_color #F3F4F6;
-@define-color card_bg_color #080B10;
-@define-color card_fg_color #F3F4F6;
-@define-color popover_bg_color #0A0D13;
-@define-color popover_fg_color #F3F4F6;
-@define-color dialog_bg_color #000000;
-@define-color dialog_fg_color #F3F4F6;
-@define-color sidebar_bg_color #05070A;
-@define-color secondary_sidebar_bg_color #080B10;
-@define-color accent_bg_color #60CDFF;
-@define-color accent_fg_color #00131F;
-@define-color borders #252B36;
-@define-color theme_base_color #000000;
-@define-color theme_text_color #F3F4F6;
-@define-color theme_selected_bg_color #003E68;
-@define-color theme_selected_fg_color #FFFFFF;
+/* Theme color definitions are overridden in the base GTK4 stylesheet. */
 window, dialog, window.background, .background, .view, textview,
 listview, gridview, columnview, .sidebar, .navigation-sidebar {
   background-color: #000000;
