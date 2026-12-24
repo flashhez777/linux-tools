@@ -53,7 +53,7 @@ class ControllerBridgeInfoTests(unittest.TestCase):
         self.assertEqual(app.CONTROLLER_BRIDGE_INFO, expected)
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
              patch.object(app, "run_command", return_value=type("R", (), {
-                 "returncode": 3, "stdout": "inactive\\n", "stderr": ""
+                 "returncode": 3, "stdout": "inactive\n", "stderr": ""
              })()):
             self.assertEqual(app.controller_bridge_startup_message(), expected)
         import inspect
@@ -62,7 +62,7 @@ class ControllerBridgeInfoTests(unittest.TestCase):
     def test_controller_bridge_active_message_reflects_live_service_state(self):
         with patch.object(app.shutil, "which", return_value="/usr/bin/systemctl"), \
              patch.object(app, "run_command", return_value=type("R", (), {
-                 "returncode": 0, "stdout": "active\\n", "stderr": ""
+                 "returncode": 0, "stdout": "active\n", "stderr": ""
              })()):
             self.assertEqual(
                 app.controller_bridge_startup_message(),
