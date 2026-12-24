@@ -712,7 +712,10 @@ def apply_profile(args: argparse.Namespace) -> int:
         print("Unknown desktop session; no window-manager/compositor settings were forced.")
 
     print("\n".join(apply_oled_appearance(args.motion)))
-    print("\n".join(apply_animated_wallpaper()))
+    if args.motion == "reduced":
+        print("\n".join(restore_animated_wallpaper()))
+    else:
+        print("\n".join(apply_animated_wallpaper()))
     save_state(state)
     print("The integrated FLASH Elliot OLED engine now applies the GTK/application theme, wallpaper, terminal/editor colors and supported desktop surfaces.")
     print("No packages, kernel parameters, GPU clocks, boot settings, power-manager services, or unrelated compositor processes were changed.")
