@@ -432,6 +432,7 @@ class HybridGpuTests(unittest.TestCase):
 
     def test_bootstrap_uses_pinned_official_kali_qemu_url_and_digest(self):
         self.assertIn("kali-linux-2026.3-qemu-amd64.7z", hybrid.KALI_QEMU_ARCHIVE_URL)
+        self.assertIn("archive.kali.org", hybrid.KALI_QEMU_ARCHIVE_URL)
         self.assertEqual(len(hybrid.KALI_QEMU_ARCHIVE_SHA256), 64)
         self.assertTrue(all(char in "0123456789abcdef" for char in hybrid.KALI_QEMU_ARCHIVE_SHA256))
 
