@@ -60,20 +60,6 @@ require_user_session() {
     systemctl --user show-environment >/dev/null 2>&1 || fail "The systemd user manager is unavailable. Log into your Kali desktop session and retry."
 }
 
-ensure_user_linger() {
-    command -v loginctl >/dev/null 2>&1 || fail "loginctl is required for continuous operation across logout and reboot."
-    local account linger_state
-    account="$(id -un)"
-    linger_state="$(loginctl show-user "$account" --property=Linger --value 2>/dev/null || true)"
-    if [[ "$linger_state" == "yes" ]]; then
-        log "User lingering is already enabled."
-        return
-    fi
-    command -v sudo >/dev/null 2>&1 || fail "sudo is required once to enable systemd user lingering for 24/7 operation."
-    log "Enabling systemd user lingering so the cleaner stays active after logout and starts after reboot..."
-    sudo loginctl enable-linger "$account" || fail "Could not enable user lingering. Run: sudo loginctl enable-linger $account"
-}
-
 resolve_desktop_dir() {
     local candidate=""
     if command -v xdg-user-dir >/dev/null 2>&1; then
