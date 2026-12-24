@@ -21,7 +21,8 @@ CACHE_TARGETS = (
         "group": "Application caches",
         "label": "All discovered application caches (including hidden caches)",
         "description": "Rebuildable cache directories under the XDG cache home and common hidden Flatpak, Snap, desktop-application and per-app data locations. Active browser caches and cache trees with open file handles are skipped.",
-        "paths": (".cache", ".var/app", "snap", ".local/share", ".config"),
+        "paths": (".cache", ".var/app", "snap", ".local/share", ".local/state", ".config",
+                  ".gradle", ".cargo", ".npm", ".yarn", ".pnpm-store", ".m2"),
         "default": True,
     },
     {
@@ -353,7 +354,11 @@ def _safe_cache_directory(root: Path, relative_path: str) -> Optional[Path]:
     return candidate
 
 
-APP_CACHE_SCAN_ROOTS = (".var/app", "snap", ".local/share", ".config")
+APP_CACHE_SCAN_ROOTS = (".var/app", "snap", ".local/share", ".local/state", ".config")
+APP_CACHE_FIXED_PATHS = (
+    ".gradle/caches", ".cargo/registry/cache", ".npm/_cacache",
+    ".yarn/cache", ".pnpm-store", ".m2/repository",
+)
 APP_LOG_SCAN_ROOTS = (".local/state", ".local/share", ".config", ".var/app", "snap")
 CACHE_DIRECTORY_NAMES = frozenset({
     "cache", ".cache", "caches", "shadercache", "shader_cache",
@@ -396,6 +401,11 @@ def _discover_named_cache_directories(root: Path) -> list[Path]:
                                 found.add(candidate)
         except OSError:
             pass
+
+    for relative in APP_CACHE_FIXED_PATHS:
+        candidate = _safe_cache_directory(root, relative)
+        if candidate is not None and candidate.is_dir():
+            found.add(candidate)
 
     visited = 0
     for relative_root in APP_CACHE_SCAN_ROOTS:
