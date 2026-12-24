@@ -14,6 +14,26 @@ SPEC.loader.exec_module(MODULE)
 
 
 class CgroupMemoryBudgetTests(unittest.TestCase):
+
+    def test_child_cgroup_budget_is_clamped_by_parent_slice_limit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "cgroup"
+            parent = root / "user.slice"
+            child = parent / "app.scope"
+            child.mkdir(parents=True)
+            (parent / "memory.max").write_text(str(4 * 1024 * 1024 * 1024), encoding="utf-8")
+            (parent / "memory.current").write_text(str(3 * 1024 * 1024 * 1024), encoding="utf-8")
+            (child / "memory.max").write_text(str(8 * 1024 * 1024 * 1024), encoding="utf-8")
+            (child / "memory.current").write_text(str(2 * 1024 * 1024 * 1024), encoding="utf-8")
+            proc_cgroup = Path(temporary) / "cgroup"
+            proc_cgroup.write_text("0::/user.slice/app.scope\n", encoding="utf-8")
+            with patch.object(MODULE, "CGROUP_ROOT", root), \
+                 patch.object(MODULE, "PROC_CGROUP_FILE", proc_cgroup):
+                limit, current = MODULE.current_cgroup_memory_budget()
+            self.assertEqual(limit, 4 * 1024 * 1024)
+            self.assertEqual(limit - current, 1 * 1024 * 1024)
+
+
     def test_worker_budget_uses_available_cgroup_memory_not_host_free_memory(self):
         host = {
             "total_kib": 16 * 1024 * 1024,
