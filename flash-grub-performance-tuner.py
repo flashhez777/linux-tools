@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
-SCRIPT_MARKER = "FLASH_GRUB_PERFORMANCE_TUNER_V2"
+SCRIPT_MARKER = "FLASH_GRUB_PERFORMANCE_TUNER_V3"
 GRUB_FILE = Path("/etc/default/grub")
 BACKUP_DIR = Path("/var/backups/flash-grub-performance-tuner")
 DEFAULT_TIMEOUT = 2
@@ -100,7 +100,7 @@ def _read_backup_state(backup_dir: Path, config_path: Path) -> dict:
         state = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Cannot read FLASH backup state: {exc}") from exc
-    if state.get("marker") not in {"FLASH_GRUB_PERFORMANCE_TUNER_V1", SCRIPT_MARKER} or state.get("version") != 1:
+    if state.get("marker") not in {"FLASH_GRUB_PERFORMANCE_TUNER_V1", "FLASH_GRUB_PERFORMANCE_TUNER_V2", SCRIPT_MARKER} or state.get("version") != 1:
         raise RuntimeError("FLASH backup identity/version check failed; no files were changed.")
     if state.get("config_path") != str(config_path):
         raise RuntimeError("FLASH backup belongs to a different GRUB config path; refusing to restore it.")
@@ -353,6 +353,127 @@ def _skip_balanced_shell_construct(text: str, start: int, opening: str, closing:
 
 def _skip_backtick_expansion(text: str, start: int) -> int:
     index = start + 1
+    tick = chr(96)
+    index = start + 1
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == tick:
+            return index + 1
+        index += 1
+    raise ValueError("Unterminated backtick expansion in GRUB_CMDLINE_LINUX_DEFAULT.")
+
+
+def _strip_shell_expansions(text: str) -> str:
+    """Remove dynamic shell expressions from a quoted value for static conflict checks."""
+    output: list[str] = []
+    index = 0
+    tick = chr(96)
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            output.append(text[index:index + 2])
+            index += 2
+            continue
+        if char == tick:
+            index = _skip_backtick_expansion(text, index)
+            output.append(" ")
+            continue
+        if char == "$" and index + 1 < len(text):
+            next_char = text[index + 1]
+            if next_char == "{":
+                index = _skip_balanced_shell_construct(text, index + 1, "{", "}")
+                output.append(" ")
+                continue
+            if next_char == "(":
+                index = _skip_balanced_shell_construct(text, index + 1, "(", ")")
+                output.append(" ")
+                continue
+            if re.match(r"[A-Za-z_]", next_char):
+                index += 2
+                while index < len(text) and re.match(r"[A-Za-z0-9_]", text[index]):
+                    index += 1
+                output.append(" ")
+                continue
+        output.append(char)
+        index += 1
+    return "".join(output)
+
+
+def _outer_quoted_value(value: str) -> tuple[str, str, str, str] | None:
+    """Return leading whitespace, quote, body and trailing comment for one quoted value."""
+    leading_length = len(value) - len(value.lstrip())
+    leading = value[:leading_length]
+    trimmed = value[leading_length:]
+    if not trimmed or trimmed[0] not in {"'", '"'}:
+        return None
+    quote = trimmed[0]
+    index = 1
+    tick = chr(96)
+    if quote == "'":
+        closing = trimmed.find("'", index)
+        if closing < 0:
+            raise ValueError("Unterminated single-quoted GRUB command-line value.")
+    else:
+        closing = -1
+        while index < len(trimmed):
+            char = trimmed[index]
+            if char == "\\":
+                index += 2
+                continue
+            if char == "$" and index + 1 < len(trimmed):
+                if trimmed[index + 1] == "{":
+                    index = _skip_balanced_shell_construct(trimmed, index + 1, "{", "}")
+                    continue
+                if trimmed[index + 1] == "(":
+                    index = _skip_balanced_shell_construct(trimmed, index + 1, "(", ")")
+                    continue
+            if char == tick:
+                index = _skip_backtick_expansion(trimmed, index)
+                continue
+            if char == '"':
+                closing = index
+                break
+            index += 1
+        if closing < 0:
+            raise ValueError("Unterminated double-quoted GRUB command-line value.")
+    suffix = trimmed[closing + 1:]
+    if suffix.strip() and not suffix.lstrip().startswith("#"):
+        raise ValueError(
+            "GRUB_CMDLINE_LINUX_DEFAULT has shell syntax after its quoted value; refusing to rewrite it."
+        )
+    return leading, quote, trimmed[1:closing], suffix
+
+
+def _skip_balanced_shell_construct(text: str, start: int, opening: str, closing: str) -> int:
+    """Return the index after a balanced shell expansion; never evaluate its contents."""
+    depth = 1
+    quote = ""
+    escaped = False
+    index = start + 1
+    while index < len(text):
+        char = text[index]
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in {"'", '"'}:
+            quote = char
+        elif char == opening:
+            depth += 1
+        elif char == closing:
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    raise ValueError("Unterminated shell expansion in GRUB_CMDLINE_LINUX_DEFAULT.")
+
+
+def _skip_backtick_expansion(text: str, start: int) -> int:
     tick = chr(96)
     index = start + 1
     while index < len(text):
