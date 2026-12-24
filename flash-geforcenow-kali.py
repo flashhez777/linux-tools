@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -35,6 +36,10 @@ SYSTEM_REQUIREMENTS_URL = "https://www.nvidia.com/en-eu/geforce-now/system-reqs/
 NETWORK_TEST_URL = "https://nvidia.custhelp.com/app/answers/detail/a_id/5224"
 SERVER_LOCATION_URL = "https://nvidia.custhelp.com/app/answers/detail/a_id/5283"
 QOS_SCHEDULER_DOCS_URL = "https://github.com/flashhez777/linux-tools/blob/main/docs/FLASH-QOS-SCHEDULER.md"
+QOS_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-qos-scheduler.sh"
+QOS_UNINSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-qos-scheduler-uninstall.sh"
+QOS_INSTALLER_MARKER = "FLASH_QOS_SCHEDULER_INSTALLER_V1"
+QOS_UNINSTALLER_MARKER = "FLASH_QOS_SCHEDULER_UNINSTALLER_V1"
 CONTROLLER_BRIDGE_INSTALLER_NAME = "install-flash-geforce-now-controller-bridge.sh"
 CONTROLLER_BRIDGE_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-controller-bridge.sh"
 CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
@@ -193,6 +198,80 @@ def controller_bridge_install_command(uninstall: bool = False) -> str:
         + " | bash -s --"
         + suffix
     )
+
+
+def run_qos_installer(uninstall: bool = False) -> str:
+    """Download a marker-checked FLASH QoS script, then request privileged execution."""
+    pkexec = shutil.which("pkexec")
+    if pkexec:
+        privilege_command = [pkexec]
+    elif sys.stdin.isatty() and shutil.which("sudo"):
+        privilege_command = [shutil.which("sudo") or "sudo"]
+    else:
+        raise RuntimeError(
+            "No graphical PolicyKit authorization agent or interactive sudo terminal is available. "
+            "Run the matching FLASH QoS installer/uninstaller command from a terminal."
+        )
+
+    url = QOS_UNINSTALLER_URL if uninstall else QOS_INSTALLER_URL
+    marker = QOS_UNINSTALLER_MARKER if uninstall else QOS_INSTALLER_MARKER
+    label = "uninstaller" if uninstall else "installer"
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            payload = response.read(512 * 1024 + 1)
+    except (OSError, urllib.error.URLError, TimeoutError) as exc:
+        raise RuntimeError(f"Could not download the FLASH QoS {label}: {exc}") from exc
+    if len(payload) > 512 * 1024:
+        raise RuntimeError(f"Downloaded FLASH QoS {label} exceeds the 512 KiB safety limit.")
+    try:
+        source = payload.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RuntimeError(f"Downloaded FLASH QoS {label} is not valid UTF-8.") from exc
+    if marker not in source:
+        raise RuntimeError(f"Downloaded FLASH QoS {label} identity marker is missing.")
+
+    with tempfile.TemporaryDirectory(prefix="flash-gfn-qos-") as directory:
+        script = Path(directory) / f"flash-qos-{label}.sh"
+        script.write_text(source, encoding="utf-8")
+        os.chmod(script, 0o700)
+        try:
+            result = subprocess.run(
+                [*privilege_command, "/bin/bash", str(script)],
+                capture_output=True,
+                text=True,
+                timeout=900,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"FLASH QoS {label} exceeded its 15-minute safety timeout.") from exc
+    output = "\n".join(part.strip() for part in (result.stdout, result.stderr) if part.strip())
+    if result.returncode != 0:
+        raise RuntimeError(output or f"FLASH QoS {label} exited with status {result.returncode}.")
+    return output or ("FLASH QoS scheduler removed and owned queues restored." if uninstall else "FLASH QoS scheduler installed and enabled.")
+
+
+def qos_scheduler_status() -> str:
+    """Read-only scheduler/service and active-interface qdisc status."""
+    lines = ["FLASH // ADAPTIVE QOS STATUS"]
+    if not shutil.which("systemctl"):
+        lines.append("systemd: unavailable")
+    else:
+        state = run_command(["systemctl", "is-active", "flash-qos-scheduler.service"], timeout=8)
+        lines.append("Service: " + (state.stdout.strip() or "inactive"))
+    interface = detect_default_interface().get("interface")
+    if not interface:
+        lines.append("Default interface: unavailable")
+    else:
+        lines.append(f"Default interface: {interface}")
+        if shutil.which("tc"):
+            qdisc = run_command(["tc", "qdisc", "show", "dev", str(interface)])
+            if qdisc.returncode == 0:
+                root_lines = [line.strip() for line in qdisc.stdout.splitlines() if re.search(r"\broot\b", line)]
+                lines.append("Root qdisc: " + (root_lines[0] if root_lines else "not reported"))
+            else:
+                lines.append("Root qdisc: unavailable")
+    lines.append("This status check does not alter network configuration.")
+    return "\n".join(lines)
 
 
 def parse_linux_gamepads(contents: str) -> list[dict[str, str]]:
@@ -637,6 +716,9 @@ class FlashApp:
             ("Gamepad tester", self._launch_gamepad_test),
             ("Ultimate streaming profiles", self._show_ultimate_profiles),
             ("Controller bridge setup", self._show_controller_bridge_instructions),
+            ("Install adaptive CAKE QoS", lambda: self._background(run_qos_installer, "QoS install")),
+            ("QoS scheduler status", lambda: self._background(qos_scheduler_status, "QoS status")),
+            ("Remove / restore QoS", self._remove_qos_with_confirmation),
             ("Wi-Fi low-latency mode", lambda: self._background(apply_wifi_low_latency, "Wi-Fi tuning")),
             ("Restore Wi-Fi setting", lambda: self._background(restore_wifi_power_save, "Wi-Fi restore")),
             ("Ultimate / memberships", lambda: open_flash_page(EU_MEMBERSHIPS_URL)),
@@ -702,6 +784,16 @@ class FlashApp:
         for profile_name in ULTIMATE_STREAMING_PROFILES:
             self._write(format_ultimate_profile(profile_name))
 
+    def _remove_qos_with_confirmation(self) -> None:
+        from tkinter import messagebox
+
+        if messagebox.askyesno(
+            "Remove FLASH QoS scheduler",
+            "Stop the adaptive QoS service and restore only queue disciplines still owned by FLASH?",
+            parent=self.root,
+        ):
+            self._background(lambda: run_qos_installer(uninstall=True), "QoS restore/removal")
+
     def _show_controller_bridge_instructions(self) -> None:
         self._write("Controller bridge is optional. Run this command from a terminal to install the root-scoped evdev/uinput service:")
         self._write(controller_bridge_install_command())
@@ -737,6 +829,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--install-controller-bridge", action="store_true", help="install the optional evdev/uinput bridge (run from a terminal)")
     parser.add_argument("--remove-controller-bridge", action="store_true", help="disable and remove the optional evdev/uinput bridge")
     parser.add_argument("--ultimate-profile", choices=tuple(ULTIMATE_STREAMING_PROFILES), help="print a bandwidth/eligibility preflight for an Ultimate streaming target")
+    parser.add_argument("--install-qos-scheduler", action="store_true", help="install the optional FLASH adaptive CAKE/fq_codel system service")
+    parser.add_argument("--remove-qos-scheduler", action="store_true", help="stop and remove FLASH adaptive QoS, restoring owned queues")
+    parser.add_argument("--qos-status", action="store_true", help="show adaptive QoS service and active qdisc status")
     parser.add_argument("--wifi-low-latency", action="store_true", help="temporarily disable active Wi-Fi power save (reversible)")
     parser.add_argument("--restore-wifi", action="store_true", help="restore the saved Wi-Fi power-save state")
     parser.add_argument("--gui", action="store_true", help="open the graphical launcher (default when no action is selected)")
@@ -756,6 +851,10 @@ def main(argv: list[str] | None = None) -> int:
             print(launch_native())
         if args.web or args.browser:
             print(launch_flash_browser(WEB_CLIENT_URL))
+        if args.install_qos_scheduler or args.remove_qos_scheduler:
+            print(run_qos_installer(uninstall=args.remove_qos_scheduler))
+        if args.qos_status:
+            print(qos_scheduler_status())
         if args.install_controller_bridge or args.remove_controller_bridge:
             installer = Path(__file__).resolve().with_name(CONTROLLER_BRIDGE_INSTALLER_NAME)
             if not installer.is_file():

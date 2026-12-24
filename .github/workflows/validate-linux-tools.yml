@@ -175,6 +175,9 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p test_flash_memory_adaptive.py -v
           python3 -m unittest discover -s tests -p test_flash_memory_guardian_install.py -v
+      - name: Run FLASH GeForce NOW QoS integration tests
+        run: python3 -m unittest discover -s tests -p test_flash_gfn_qos_integration.py -v
+
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
 
