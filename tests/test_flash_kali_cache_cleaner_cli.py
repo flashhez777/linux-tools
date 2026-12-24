@@ -2,6 +2,7 @@
 """Behavior tests for the unified Python cache-cleaner CLI."""
 
 from io import StringIO
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -142,6 +143,59 @@ class UnifiedCleanerCLITests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("package management is active", message)
         run.assert_called_once()
+
+    def test_report_writer_does_not_follow_predictable_temp_symlinks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            destination = root / "report.json"
+            outside = root / "outside.txt"
+            outside.write_text("must remain unchanged", encoding="utf-8")
+            legacy_temp = root / "report.json.flash-tmp"
+            legacy_temp.symlink_to(outside)
+
+            cli._write_report(str(destination), {"safe": True})
+
+            self.assertEqual(outside.read_text(encoding="utf-8"), "must remain unchanged")
+            self.assertEqual(json.loads(destination.read_text(encoding="utf-8")), {"safe": True})
+            self.assertTrue(legacy_temp.is_symlink())
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+
+    @patch("flash_kali_cache_cleaner_core.shutil.which")
+    @patch("flash_kali_cache_cleaner_core.subprocess.run")
+    def test_pkexec_and_sudo_modes_share_the_same_two_allowed_apt_operations(self, run, which):
+        which.side_effect = lambda name: "/usr/bin/" + name if name in {"pgrep", "apt-get", "sudo", "pkexec"} else None
+
+        def successful_call(command, **_kwargs):
+            class Completed:
+                returncode = 1 if command[0] == "/usr/bin/pgrep" else 0
+                stdout = ""
+                stderr = ""
+            return Completed()
+
+        run.side_effect = successful_call
+        ok, message = core.clean_apt_archives("pkexec")
+        self.assertTrue(ok, message)
+        commands = [call.args[0] for call in run.call_args_list]
+        operations = [command for command in commands if command[0] == "/usr/bin/pkexec"]
+        self.assertEqual(
+            operations,
+            [
+                ["/usr/bin/pkexec", "/usr/bin/apt-get", "clean"],
+                ["/usr/bin/pkexec", "/usr/bin/apt-get", "autoclean"],
+            ],
+        )
+        self.assertFalse(any(command[0] == "/usr/bin/sudo" for command in commands))
+
+    @patch("flash_kali_cache_cleaner_cli.os.geteuid", return_value=0)
+    def test_cli_refuses_to_run_cleanup_as_root(self, _geteuid):
+        error = StringIO()
+        result = cli.main(
+            ["--dry-run", "--user-only"],
+            stdout=StringIO(),
+            stderr=error,
+        )
+        self.assertEqual(result, 2)
+        self.assertIn("not as root", error.getvalue())
 
     def test_empty_selection_refuses_to_trigger_any_cleanup(self):
         output = StringIO()
