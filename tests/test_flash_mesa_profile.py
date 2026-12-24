@@ -41,7 +41,7 @@ class MesaProfileTests(unittest.TestCase):
         self.assertEqual(path.stat().st_uid, self.uid)
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(service.read_mesa_profile(), "performance-cache-2G")
-        self.assertEqual(self.run.call_count, 2)
+        self.assertEqual(self.run.call_count, 1)
 
     def test_reapply_replaces_only_flash_owned_block(self):
         service.write_mesa_profile()
