@@ -237,6 +237,48 @@ class NvidiaDisplayRoutingTests(unittest.TestCase):
         self.assertTrue(providers[1]["sink_output"])
         self.assertEqual(providers[1]["name"], "NVIDIA-G0")
 
+
+    def test_drm_inventory_reports_nvidia_rs_card_connectors_not_stock_cards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            drm = root / "drm"
+            drivers = root / "drivers"
+            pci.mkdir()
+            drm.mkdir()
+            rs_driver = drivers / "nvidia_rs"
+            nouveau_driver = drivers / "nouveau"
+            rs_driver.mkdir(parents=True)
+            nouveau_driver.mkdir(parents=True)
+
+            for bdf, driver in (
+                ("0000:01:00.0", rs_driver),
+                ("0000:02:00.0", nouveau_driver),
+            ):
+                device = pci / bdf
+                device.mkdir()
+                (device / "vendor").write_text("0x10de", encoding="ascii")
+                (device / "device").write_text("0x2684", encoding="ascii")
+                (device / "class").write_text("0x030000", encoding="ascii")
+                (device / "driver").symlink_to(driver)
+
+            card1 = drm / "card1"
+            card1.mkdir()
+            (card1 / "device").symlink_to(pci / "0000:01:00.0")
+            card2 = drm / "card2"
+            card2.mkdir()
+            (card2 / "device").symlink_to(pci / "0000:02:00.0")
+            connector = drm / "card1-HDMI-A-1"
+            connector.mkdir()
+            (connector / "status").write_text("connected\n", encoding="ascii")
+
+            inventory = manager.nvidia_drm_inventory(pci, drm)
+            self.assertEqual([item["node"] for item in inventory], ["card1"])
+            self.assertEqual(inventory[0]["driver"], "nvidia_rs")
+            self.assertEqual(inventory[0]["connectors"], [
+                {"name": "card1-HDMI-A-1", "status": "connected"}
+            ])
+
     def test_selects_nvidia_output_sink_and_modesetting_output_source(self):
         nvidia, source, error = nvidia_display.choose_reverse_prime_providers([
             {"name": "modesetting", "source_output": True, "sink_output": True},
