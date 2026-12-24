@@ -116,7 +116,7 @@ Usage:
   ~/.local/bin/flash-elliot-desktop-widgets uninstall [--purge]
   ~/.local/bin/flash-elliot-mini-chat
 
-One compact Windows 10-style Performance panel:
+One compact panel — Windows 10-style Performance view:
   CPU usage, load, memory, swap, temperature when exported, and uptime
   Network throughput for the default-route interface
   Top five local processes by CPU or resident-memory pressure
