@@ -108,9 +108,9 @@ class IntelKernelBackendTests(unittest.TestCase):
                 "gt_RPn_freq_mhz": 200,
                 "gt_RP0_freq_mhz": 1200,
             }.items():
-                (card / key).write_text(f"{value}\\n", encoding="utf-8")
-            (defaults / "rps_min_freq_mhz").write_text("350\\n", encoding="ascii")
-            (defaults / "rps_max_freq_mhz").write_text("1100\\n", encoding="ascii")
+                (card / key).write_text(f"{value}\n", encoding="utf-8")
+            (defaults / "rps_min_freq_mhz").write_text("350\n", encoding="ascii")
+            (defaults / "rps_max_freq_mhz").write_text("1100\n", encoding="ascii")
             result = backend.read_i915_legacy_frequency(card)
         self.assertEqual(result["default_minimum_mhz"], 350)
         self.assertEqual(result["default_maximum_mhz"], 1100)
@@ -126,7 +126,7 @@ class IntelKernelBackendTests(unittest.TestCase):
                 "gt_RP0_freq_mhz": 1200,
             }.items():
                 path = card / key
-                path.write_text(f"{value}\\n", encoding="utf-8")
+                path.write_text(f"{value}\n", encoding="utf-8")
                 path.chmod(0o444)
             result = backend.read_i915_legacy_frequency(card)
         self.assertFalse(result["write_supported"])
