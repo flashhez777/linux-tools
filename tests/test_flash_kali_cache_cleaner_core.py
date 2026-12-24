@@ -36,7 +36,7 @@ class CacheCleanerCoreTests(unittest.TestCase):
                 normalized = "/" + relative.strip("/") + "/"
                 for denied in forbidden:
                     self.assertNotIn(denied, normalized, target["id"])
-                if target["id"] not in {"app-caches", "app-logs"}:
+                if target["id"] not in {"app-caches", "app-logs", "ai-apps"}:
                     self.assertNotIn(".config/", normalized, target["id"])
 
     def test_all_app_cache_discovery_finds_hidden_xdg_flatpak_snap_and_desktop_roots(self):
@@ -404,6 +404,31 @@ class CacheCleanerCoreTests(unittest.TestCase):
 
         self.assertIsNotNone(opened)
         self.assertIn(str(opened_file), opened)
+
+
+    def test_ai_app_cache_target_is_explicit_and_never_targets_chat_history_or_models(self):
+        target = next(item for item in core.CACHE_TARGETS if item["id"] == "ai-apps")
+        self.assertIn("AI application caches", target["group"])
+        for relative in target["paths"]:
+            normalized = relative.casefold()
+            self.assertTrue(any(name in normalized for name in ("cache", "gpu", "dawn", "service worker")))
+            self.assertNotIn("history", normalized)
+            self.assertNotIn("conversation", normalized)
+            self.assertNotIn("model", normalized)
+            self.assertFalse(Path(relative).is_absolute())
+            self.assertNotIn("..", Path(relative).parts)
+
+    def test_ai_cache_cleanup_preserves_open_cache_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            target = home / ".config" / "Cursor" / "Cache"
+            target.mkdir(parents=True)
+            active = target / "active.cache"
+            active.write_bytes(b"active")
+            with patch.object(core, "_open_user_fd_paths", return_value={str(active)}):
+                result = core.clean_target("ai-apps", home=home, process_uid=os.getuid())
+            self.assertTrue(active.exists())
+            self.assertEqual(result["status"], "skipped")
 
 
 if __name__ == "__main__":
