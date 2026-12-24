@@ -503,23 +503,35 @@ The FLASH Intel Color Tuner changes the display pipeline's per-CRTC RGB gamma lo
 
 ### GUI launch, repair, and diagnostics
 
-The desktop shortcut launches the already-installed GUI locally; it does not run APT, download source files, compile helpers, or request administrator privileges on every click. Start installation and repair as the logged-in desktop user, without prefixing the command with \`sudo\`. FLASH requests elevation only for fixed system operations that need it. If an install was started through \`sudo\`, the current launcher re-enters as the original desktop user so application files and shortcuts are not written under \`/root\`.
+Start the installer from a terminal inside the logged-in desktop session, as the normal desktop user. Do not prefix it with `sudo`; FLASH requests elevation only for the fixed system operations that need it. The launcher can recover the invoking desktop user when an install is started through `sudo`, but normal-user installation avoids losing the display-session environment.
 
-Install or fully repair from a terminal inside the desktop session:
+**First installation or repair from the current repository version:**
 
 ~~~bash
-~/.local/bin/flash-intel-color.sh install
-# Or refresh all GUI modules, rebuild helpers and run the startup check:
+tmp="$(mktemp)" || exit 1
+curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-color.sh \
+  -o "$tmp" &&
+bash -n "$tmp" &&
+bash "$tmp" install
+result=$?
+rm -f -- "$tmp"
+exit "$result"
+~~~
+
+**After the launcher is installed:**
+
+~~~bash
 ~/.local/bin/flash-intel-color.sh repair
-# Diagnose Python, Tk, DISPLAY, installed modules and page creation:
 ~/.local/bin/flash-intel-color.sh doctor
-# Launch the graphical interface:
 ~/.local/bin/flash-intel-color.sh ui
 ~~~
 
-FLASH selects an interpreter that can actually import Tkinter, preferring \`/usr/bin/python3\` so it uses the distro-managed \`python3-tk\` runtime instead of an unrelated pyenv/Conda interpreter. Tkinter needs an X11/XWayland \`DISPLAY\`; a Wayland session without XWayland cannot host this Tk interface.
+`repair` refreshes the UI and backend modules, rebuilds the display helpers and verifies GUI startup. `doctor` checks the Python/Tk interpreter, desktop display, backend imports, window mapping and all ten main pages.
 
-The launcher records Python selection, display-session presence, Tk initialization and the complete startup traceback in the private \`~/.local/state/flash-intel-color/startup.log\` (or \`$XDG_STATE_HOME/flash-intel-color/startup.log\`). Read it with:
+FLASH selects an interpreter that can actually import Tkinter, preferring `/usr/bin/python3` so it uses the distro-managed `python3-tk` runtime instead of an unrelated pyenv/Conda interpreter. Tkinter needs an X11/XWayland `DISPLAY`; a Wayland session without XWayland cannot host this Tk interface.
+
+The launcher records Python selection, display-session presence, Tk initialization and the complete startup traceback in the private `~/.local/state/flash-intel-color/startup.log` (or `$XDG_STATE_HOME/flash-intel-color/startup.log`). Read it with:
 
 ~~~bash
 tail -n 120 "$HOME/.local/state/flash-intel-color/startup.log"
