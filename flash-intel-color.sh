@@ -425,10 +425,11 @@ run_privileged_command() {
 
 install_kernel_restore_service() {
   [[ -f "$SYSTEM_KERNEL_HELPER" ]] || die "The root-owned kernel helper must be installed before the boot restore service."
-  local desktop_user instance tmp owner_mode
+  local desktop_user instance tmpdir tmp owner_mode
   desktop_user="$(restore_service_user)"
   instance="${SYSTEMD_RESTORE_UNIT_NAME}${desktop_user}.service"
-  tmp="$(mktemp "${TMPDIR:-/tmp}/flash-intel-hardware-restore.XXXXXX.service")"
+  tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/flash-intel-hardware-restore.XXXXXX")"
+  tmp="$tmpdir/flash-intel-hardware-restore@.service"
   cat > "$tmp" <<'EOF'
 [Unit]
 Description=FLASH hardware profile restore for desktop account %i
@@ -457,8 +458,20 @@ StandardError=journal
 WantedBy=multi-user.target
 EOF
   if ! systemd-analyze verify "$tmp" >/dev/null 2>&1; then
-    rm -f -- "$tmp"
+    rm -rf -- "$tmpdir"
     die "The FLASH boot-restore systemd unit failed verification."
+  fi
+  owner_mode="$(stat -c '%u:%g:%a' "$SYSTEMD_RESTORE_UNIT" 2>/dev/null || true)"
+  if [[ "$owner_mode" == "0:0:644" ]] && cmp -s -- "$tmp" "$SYSTEMD_RESTORE_UNIT"; then
+    rm -rf -- "$tmpdir"
+    if /usr/bin/systemctl is-enabled "$instance" >/dev/null 2>&1; then
+      info "FLASH boot-time hardware restore is already enabled for $desktop_user."
+      return 0
+    fi
+    run_privileged_command /usr/bin/systemctl daemon-reload
+    run_privileged_command /usr/bin/systemctl enable --now "$instance"
+    info "Enabled boot-time iGPU frequency and panel-brightness restore for $desktop_user."
+    return 0
   fi
   if (( EUID == 0 )); then
     install -D -o root -g root -m 0644 "$tmp" "$SYSTEMD_RESTORE_UNIT"
@@ -467,10 +480,10 @@ EOF
   elif command -v pkexec >/dev/null 2>&1; then
     pkexec /usr/bin/install -D -o root -g root -m 0644 "$tmp" "$SYSTEMD_RESTORE_UNIT"
   else
-    rm -f -- "$tmp"
+    rm -rf -- "$tmpdir"
     die "Cannot install the FLASH root hardware restore unit without administrator authorization."
   fi
-  rm -f -- "$tmp"
+  rm -rf -- "$tmpdir"
   owner_mode="$(stat -c '%u:%g:%a' "$SYSTEMD_RESTORE_UNIT" 2>/dev/null || true)"
   [[ "$owner_mode" == "0:0:644" ]] || die "The FLASH hardware restore unit has unsafe ownership or mode: $owner_mode."
   run_privileged_command /usr/bin/systemctl daemon-reload
