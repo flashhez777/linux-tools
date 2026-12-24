@@ -29,7 +29,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('FLATHUB_URL="https://dl.flathub.org/repo/flathub.flatpakrepo"', self.source)
         self.assertIn('FREEDESKTOP_RUNTIME="org.freedesktop.Platform//24.08"', self.source)
         self.assertIn('flatpak remote-add --user --if-not-exists "$FLATHUB_REMOTE" "$FLATHUB_URL"', self.source)
-        self.assertIn('flatpak install --user --noninteractive --assumeyes "$FLATHUB_REMOTE" "$FREEDESKTOP_RUNTIME"', self.source)
+        self.assertIn('flatpak install --user --noninteractive --assumeyes --or-update "$FLATHUB_REMOTE" "$FREEDESKTOP_RUNTIME"', self.source)
         self.assertIn("flatpak remote-add --user", self.source)
         self.assertIn("flatpak install --user", self.source)
         self.assertIn("com.nvidia.geforcenow", self.source)
