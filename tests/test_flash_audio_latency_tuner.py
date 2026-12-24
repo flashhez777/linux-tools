@@ -27,6 +27,15 @@ update: id:0 key:'clock.force-quantum' value:'0' type:'Spa:Pod:Int'
             "clock.force-quantum": 0,
         })
 
+    def test_ignores_missing_and_non_numeric_metadata_values(self):
+        output = """update: id:0 key:'clock.quantum' value:'auto' type:'Spa:Pod:Int'
+update: id:0 key:'clock.min-quantum' value:''
+update: id:0 key:'clock.rate' value:'48000' type:'Spa:Pod:Int'
+"""
+        self.assertEqual(MODULE.read_pipewire_settings(output), {
+            "clock.rate": 48000,
+        })
+
     def test_reads_key_value_table_format(self):
         output = """clock.quantum: 512
 clock.rate: 48000
