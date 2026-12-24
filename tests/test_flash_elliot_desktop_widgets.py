@@ -73,16 +73,13 @@ class FlashElliotDesktopWidgetTests(unittest.TestCase):
         pin_map = dict(pinned)
         self.assertIn("DATA_SHA256", pin_map)
         self.assertEqual(hashlib.sha256(DATA_PROGRAM.read_bytes()).hexdigest(), pin_map["DATA_SHA256"])
-        self.assertIn("PACKET_SHA256", pin_map)
-        self.assertEqual(hashlib.sha256(PACKET_MONITOR.read_bytes()).hexdigest(), pin_map["PACKET_SHA256"])
         self.assertIn("CHAT_SHA256", pin_map)
         self.assertEqual(hashlib.sha256(CHAT_PROGRAM.read_bytes()).hexdigest(), pin_map["CHAT_SHA256"])
         self.assertIn("CHAT_BRIDGE_SHA256", pin_map)
         self.assertEqual(hashlib.sha256(CHAT_BRIDGE.read_bytes()).hexdigest(), pin_map["CHAT_BRIDGE_SHA256"])
-        for name, path in PANEL_CONFIGS.items():
-            key = "PANEL_" + name.upper() + "_SHA256"
-            self.assertIn(key, pin_map, f"Missing checksum pin: {key}")
-            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), pin_map[key], f"Stale pin for {name}")
+        key = "PANEL_SYSTEM_SHA256"
+        self.assertIn(key, pin_map, f"Missing checksum pin: {key}")
+        self.assertEqual(hashlib.sha256(PANEL_CONFIGS["system"].read_bytes()).hexdigest(), pin_map[key], "Stale system panel pin")
 
     def test_default_route_chooses_lowest_metric_non_loopback_route(self):
         routes = """Iface Destination Gateway Flags RefCnt Use Metric Mask
@@ -190,27 +187,24 @@ lo 00000000 00000000 0001 0 0 1 00000000
             self.assertIn("BTC", second)
             fetch.assert_called_once_with(["bitcoin"], "usd")
 
-    def test_each_panel_is_a_separate_compact_conky_window(self):
-        expected = {
-            "system": ("top_left", "telemetry", "cores"),
-            "network": ("top_right", "network", "connections"),
-            "processes": ("middle_left", "processes"),
-            "hardware": ("middle_right", "hardware", "security"),
-            "storage": ("bottom_left", "storage"),
-            "market": ("bottom_right", "crypto"),
-            "security": ("top_middle", "events"),
-            "developer": ("bottom_middle", "developer"),
-        }
-        for name, markers in expected.items():
-            path = PANEL_CONFIGS[name]
-            self.assertTrue(path.is_file(), f"Missing {name} panel config")
-            source = path.read_text(encoding="utf-8")
-            self.assertIn("own_window=true", source)
-            self.assertIn("own_window_type='desktop'", source)
-            self.assertIn("FlashElliot" + name.title(), source)
-            self.assertIn("execi", source)
-            for marker in markers:
-                self.assertIn(marker, source)
+    def test_hud_is_one_compact_window_with_low_refresh_rates(self):
+        source = PANEL_CONFIGS["system"].read_text(encoding="utf-8")
+        self.assertIn("own_window=true", source)
+        self.assertIn("own_window_type='desktop'", source)
+        self.assertIn("update_interval=5.0", source)
+        self.assertIn("cache telemetry", source)
+        self.assertIn("cache network", source)
+        self.assertIn("cache processes", source)
+        self.assertIn("execi 30", source)
+        self.assertNotIn("cpugraph", source)
+        self.assertNotIn("cache cores", source)
+
+    def test_old_panel_assets_are_not_active_in_the_compact_hud(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("PANEL_IDS=(system)", source)
+        self.assertIn("LEGACY_PANEL_IDS=(network processes hardware storage market security developer)", source)
+        self.assertIn("cleanup_obsolete_panel_configs", source)
+        self.assertIn(".disabled", source)
 
     def test_chatgpt_sdk_stage_path_is_initialized_safely_under_nounset(self):
         source = INSTALLER.read_text(encoding="utf-8")
@@ -236,34 +230,33 @@ lo 00000000 00000000 0001 0 0 1 00000000
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "/tmp/flash-stage/sdk-source")
 
-    def test_installer_avoids_mixed_nodejs_npm_and_tolerates_optional_apt_conflicts(self):
+    def test_installer_does_not_install_or_configure_packet_capture(self):
         source = INSTALLER.read_text(encoding="utf-8")
         self.assertIn("apt_try_optional_install", source)
         self.assertIn("required_packages", source)
-        self.assertIn("capture_packages", source)
+        self.assertNotIn("capture_packages", source)
+        self.assertNotIn("enable_packet_capture_access", source)
+        self.assertNotIn("write_capture_service", source)
+        self.assertNotIn("tshark", source.lower())
         self.assertNotIn("nodejs npm", source)
-        self.assertNotIn("command -v npm >/dev/null 2>&1 || missing=1", source)
         self.assertIn("NodeSource Node.js", source)
         self.assertIn("ChatGPT SDK build will be skipped", source)
-        self.assertIn("packet metadata capture will be skipped", source)
-        self.assertIn("dashboard installation will continue", source)
-        self.assertNotIn("fail 'TShark installed without dumpcap.'", source)
-        self.assertNotIn("lsof strace", source)
 
-    def test_installer_manages_eight_panels_cache_capture_and_chat(self):
+
+    def test_installer_manages_one_panel_cache_and_on_demand_chat(self):
         source = INSTALLER.read_text(encoding="utf-8")
         for marker in (
-            "PANEL_IDS=(system network processes hardware storage market security developer)",
+            "PANEL_IDS=(system)",
+            "LEGACY_PANEL_IDS=",
             "start_panel",
             "stop_panel",
             "panel_pids",
             "PANEL_CONFIG_DIR",
-            "Eight separate",
+            "One compact",
             "start_background_services",
             "write_cache_service",
-            "write_capture_service",
+            "cleanup_obsolete_panel_configs",
             "install_chatgpt_sdk",
-            "write_chat_autostart",
             "--stop-bridge",
             "CHAT_PROGRAM",
             "CHAT_BRIDGE",
@@ -271,6 +264,9 @@ lo 00000000 00000000 0001 0 0 1 00000000
             "secret-tool",
         ):
             self.assertIn(marker, source)
+        self.assertNotIn("write_capture_service", source)
+        self.assertNotIn("write_chat_autostart", source)
+
 
     def test_packet_capture_command_is_metadata_only_and_disables_promiscuous_mode(self):
         command = packet_monitor.build_tshark_command("wlan0")
@@ -350,19 +346,22 @@ lo 00000000 00000000 0001 0 0 1 00000000
             self.assertIn('"protocol":"TLS"', saved)
 
 
-    def test_shared_dashboard_cache_runs_as_a_single_user_service_and_panels_read_snapshots(self):
+    def test_shared_dashboard_cache_samples_only_three_low_cost_sections(self):
         collector = DATA_PROGRAM.read_text(encoding="utf-8")
         installer = INSTALLER.read_text(encoding="utf-8")
         self.assertIn("serve_dashboard_cache", collector)
-        self.assertIn("concurrent.futures.ThreadPoolExecutor(max_workers=4,", collector)
+        self.assertIn("concurrent.futures.ThreadPoolExecutor(max_workers=2,", collector)
         self.assertIn("import concurrent.futures", collector)
         self.assertIn("render_cached_section", collector)
-        self.assertIn('"developer": (collect_developer, 120.0)', collector)
-        self.assertIn('"events": (collect_events, 20.0)', collector)
+        self.assertIn('"telemetry": (collect_telemetry, 5.0)', collector)
+        self.assertIn('"network": (collect_network, 5.0)', collector)
+        self.assertIn('"processes": (collect_processes, 30.0)', collector)
+        self.assertIn("time.sleep(1.0)", collector)
+        self.assertIn('"CPUQuota=2%"', installer)
+        self.assertIn('"MemoryMax=96M"', installer)
+        self.assertIn('"Nice=10"', installer)
         self.assertIn("flash-elliot-widget-cache.service", installer)
-        for path in PANEL_CONFIGS.values():
-            source = path.read_text(encoding="utf-8")
-            self.assertIn("cache ", source)
+        self.assertIn("cache telemetry", PANEL_CONFIGS["system"].read_text(encoding="utf-8"))
 
     def test_packet_capture_is_local_nonpromiscuous_snaplen_limited_and_payload_free(self):
         source = PACKET_MONITOR.read_text(encoding="utf-8")
