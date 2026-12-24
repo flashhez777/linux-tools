@@ -538,8 +538,13 @@ install_app() {
     printf '  flash-kali-desktop-tuner apply\n'
     printf '  flash-kali-desktop-tuner restore\n'
     printf '  flash-kali-system-tuner apply\n'
+    printf '  flash-kali-system-tuner hardware status\n'
+    printf '  flash-kali-system-tuner hardware plan --profile gaming\n'
+    printf '  flash-kali-system-tuner hardware apply --profile gaming\n'
+    printf '  flash-kali-system-tuner game inspect --pid 1234\n'
+    printf '  flash-kali-system-tuner hardware restore\n'
     printf '  flash-kali-system-tuner dwm --backend auto --start\n'
-    printf '  flash-kali-system-tuner restore\n'
+    printf '  flash-kali-system-tuner restore --hardware\n'
     printf '  curl -fsSL %s/install-flash-kali-system-tuner.sh | bash -s -- --uninstall\n' "$RAW_BASE"
     printf '\n'
     "$COMMAND_PATH" status || warn "Installed, but the initial status report could not be completed."
