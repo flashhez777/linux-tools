@@ -814,7 +814,8 @@ def show_status() -> None:
     print(f"GRUB_TIMEOUT_STYLE: {parse_grub_value(text, 'GRUB_TIMEOUT_STYLE') or '(unset)'}")
     print(f"GRUB_TIMEOUT: {parse_grub_value(text, 'GRUB_TIMEOUT') or '(unset)'}")
     print("Recovery entries: preserved (GRUB_DISABLE_RECOVERY is not modified)")
-    print("Kernel command line: preserved (GRUB_CMDLINE_LINUX* is not modified)")
+    print(f"GRUB_CMDLINE_LINUX_DEFAULT: {parse_grub_value(text, 'GRUB_CMDLINE_LINUX_DEFAULT') or '(unset)'}")
+    print("GRUB_CMDLINE_LINUX and recovery settings: preserved")
     print(f"FLASH backup: {'present' if BACKUP_DIR.exists() else 'not present'}")
     try:
         print(f"Running kernel cmdline: {Path('/proc/cmdline').read_text(encoding='utf-8').strip()}")
@@ -822,13 +823,18 @@ def show_status() -> None:
         pass
 
 
-def show_dry_run(timeout: int) -> None:
+def show_dry_run(timeout: int, profile: str = "balanced") -> None:
     _check_config_path(GRUB_FILE)
     original = GRUB_FILE.read_text(encoding="utf-8")
-    updated = update_grub_defaults_text(original, timeout)
+    _, plan = _host_profile_plan(profile)
+    updated = update_grub_defaults_text(original, timeout, plan["arguments"])
     print("FLASH // GRUB Performance Tuner — dry run")
     print(f"Would set GRUB_TIMEOUT_STYLE=menu and GRUB_TIMEOUT={timeout}.")
-    print("GRUB_CMDLINE_LINUX_DEFAULT, GRUB_CMDLINE_LINUX and recovery settings remain unchanged.")
+    print(f"Selected hardware-aware profile: {profile}")
+    print("Proposed additional kernel arguments: " + (" ".join(plan["arguments"]) if plan["arguments"] else "(none)"))
+    for note in plan["notes"]:
+        print(f"[FLASH][INFO] {note}")
+    print("GRUB_CMDLINE_LINUX and recovery settings remain unchanged.")
     if original == updated:
         print("No file changes are needed.")
     else:
@@ -838,7 +844,7 @@ def show_dry_run(timeout: int) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Safely reduce Kali's GRUB menu wait while preserving recovery and kernel settings."
+        description="Apply reversible, hardware-aware GRUB CPU/preemption profiles while preserving recovery settings."
     )
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--apply", action="store_true", help="Back up GRUB and apply the two-second menu profile.")
@@ -846,6 +852,10 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_argument("--status", action="store_true", help="Show current GRUB settings (default action).")
     actions.add_argument("--dry-run", action="store_true", help="Preview the proposed settings without modifying files.")
     actions.add_argument("--hardware", action="store_true", help="Show read-only CPU, GPU, VRAM, RAM and firmware capability inventory.")
+    parser.add_argument(
+        "--profile", choices=PROFILES, default="balanced",
+        help="Profile for --apply/--dry-run: balanced, gaming, latency, or throughput (default: balanced).",
+    )
     parser.add_argument(
         "--timeout",
         type=int,
@@ -860,7 +870,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.dry_run:
-            show_dry_run(args.timeout)
+            show_dry_run(args.timeout, args.profile)
             return 0
         if args.hardware:
             show_hardware_report()
@@ -868,8 +878,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.apply:
             require_root()
             require_supported_os()
-            apply_config(GRUB_FILE, BACKUP_DIR, args.timeout)
-            print("[FLASH][OK] GRUB menu profile applied and update-grub completed.")
+            _, plan = _host_profile_plan(args.profile)
+            apply_config(GRUB_FILE, BACKUP_DIR, args.timeout, kernel_args=plan["arguments"])
+            print("[FLASH][OK] GRUB menu and selected hardware profile applied; update-grub completed.")
+            print(f"[FLASH][INFO] Performance profile: {args.profile}")
+            print("[FLASH][INFO] Added kernel arguments: " + (" ".join(plan["arguments"]) if plan["arguments"] else "(none)"))
+            for note in plan["notes"]:
+                print(f"[FLASH][INFO] {note}")
             print(f"[FLASH][INFO] Menu remains visible for {args.timeout} second(s); recovery entries are retained.")
             print("[FLASH][INFO] Reboot to use the updated boot menu. No reboot was initiated.")
             print("Rollback: sudo flash-grub-performance-tuner --rollback")
