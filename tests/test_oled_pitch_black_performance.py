@@ -25,21 +25,22 @@ class OledPitchBlackPerformanceTests(unittest.TestCase):
                        "performance restore", "thermal", "DWM/Picom"):
             self.assertIn(option.lower(), help_result.stdout.lower())
 
-    def test_v2_theme_uses_consistent_pitch_black_teal_and_cool_blue_tokens(self):
+    def test_fallen_angelcore_theme_uses_consistent_monochrome_tokens(self):
         source = SCRIPT.read_text(encoding="utf-8")
         for token in (
-            "OLED_PITCH_BLACK_VERSION=3",
-            "#000000",
-            "#05080D",
-            "#00E5C0",
-            "#60A5FA",
-            "#003A42",
-            "FLASH Elliot Workstation V3",
+            "ANGELCORE_VERSION=1",
+            "#07080B",
+            "#0D1016",
+            "#DDE1E8",
+            "#343A45",
+            "FLASH Fallen Angelcore Mono",
         ):
             self.assertIn(token, source)
         self.assertIn("theme_base_color", source)
         self.assertIn("write_mousepad_colorscheme", source)
-        self.assertIn("download_elliot_wallpaper", source)
+        self.assertIn("download_angelcore_wallpaper", source)
+        self.assertNotIn("#00E5C0", source)
+        self.assertNotIn("#60A5FA", source)
 
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_performance_enable_and_restore_use_validated_existing_installer(self):
