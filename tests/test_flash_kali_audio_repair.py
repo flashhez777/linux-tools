@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Regression tests for the FLASH Kali Dummy Output audio repair script."""
+
+from pathlib import Path
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "flash-kali-audio-repair.sh"
+
+
+class FlashKaliAudioRepairTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
+
+    def test_script_exists_and_has_valid_bash_syntax(self):
+        self.assertTrue(SCRIPT.is_file(), "FLASH audio repair script is missing")
+        result = subprocess.run(
+            ["bash", "-n", str(SCRIPT)], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_has_safe_download_usage_and_diagnostic_mode(self):
+        self.assertIn("flash-kali-audio-repair.sh", self.source)
+        self.assertIn("--diagnose", self.source)
+        self.assertIn("--repair", self.source)
+        self.assertIn('tmp="$(mktemp)"', self.source)
+        self.assertNotIn("curl | sudo bash", self.source)
+
+    def test_preserves_active_audio_stack_instead_of_removing_packages(self):
+        self.assertIn("detect_audio_stack", self.source)
+        self.assertIn("pipewire-audio", self.source)
+        self.assertIn("pulseaudio", self.source)
+        self.assertNotIn("apt-get remove", self.source)
+        self.assertNotIn("apt-get purge", self.source)
+        self.assertIn("pipewire-pulse will be retained", self.source)
+        self.assertIn("Does not remove PulseAudio or PipeWire packages", self.source)
+
+    def test_repairs_the_user_audio_session_without_root_systemctl(self):
+        self.assertIn("systemctl --user", self.source)
+        self.assertIn("wireplumber.service", self.source)
+        self.assertIn("pipewire.service", self.source)
+        self.assertIn("pipewire-pulse.service", self.source)
+        self.assertIn("pulseaudio.service", self.source)
+        self.assertNotIn("sudo systemctl --user", self.source)
+        self.assertIn("Run this script as your normal desktop user", self.source)
+
+    def test_installs_alsa_profiles_and_detected_intel_sof_firmware(self):
+        self.assertIn("alsa-utils", self.source)
+        self.assertIn("alsa-ucm-conf", self.source)
+        self.assertIn("firmware-sof-signed", self.source)
+        self.assertIn("8086", self.source)
+
+    def test_never_performs_full_system_upgrade_or_destructive_audio_reset(self):
+        for forbidden in (
+            "apt-get upgrade",
+            "apt-get full-upgrade",
+            "apt-get dist-upgrade",
+            "alsactl init",
+            "alsactl restore",
+            "modprobe -r",
+            "rmmod ",
+            "fuser -k",
+            "rm -f /var/lib/dpkg/lock",
+            "rm -rf /etc/pipewire",
+            "rm -rf /etc/pulse",
+        ):
+            self.assertNotIn(forbidden, self.source)
+        self.assertIn("No reboot is forced", self.source)
+
+    def test_has_lock_timeout_and_no_apt_lock_file_deletion(self):
+        self.assertIn("APT_DPKG_LOCK_TIMEOUT_SECONDS=600", self.source)
+        self.assertIn("DPkg::Lock::Timeout=$APT_DPKG_LOCK_TIMEOUT_SECONDS", self.source)
+        self.assertIn("Never delete dpkg or APT lock files", self.source)
+
+    def test_reports_hardware_and_post_repair_sink_state(self):
+        self.assertIn("lspci -nnk", self.source)
+        self.assertIn("aplay -l", self.source)
+        self.assertIn("pactl list short sinks", self.source)
+        self.assertIn("wpctl status", self.source)
+        self.assertIn("Dummy Output", self.source)
+
+    def test_help_mode_runs_without_privileges_or_system_changes(self):
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "--help"], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--diagnose", result.stdout)
+        self.assertIn("--repair", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
