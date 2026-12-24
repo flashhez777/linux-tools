@@ -654,23 +654,38 @@ def tune_desktop_thread_scheduling(
             "process_start": thread["process_start"],
             "thread_start": thread["thread_start"],
             "original_nice": current,
-            "applied_nice": None,
+            "applied_nice": target_nice if current > target_nice else None,
         }
         added += 1
-        if current > target_nice:
-            try:
-                os.setpriority(os.PRIO_PROCESS, thread["tid"], target_nice)
-                record["applied_nice"] = target_nice
-                adjusted += 1
-            except (OSError, ProcessLookupError):
-                pass
         retained.append(record)
     state["thread_nice"] = retained
     if added and not save_tuner_state(state):
         return {
             "adjusted_threads": 0, "tracked_threads": len(retained),
-            "message": "Could not safely save priority rollback state; no priority changes were retained.",
+            "message": "Could not save priority rollback state; no thread priorities were changed.",
         }
+    for record in retained:
+        if record.get("applied_nice") != target_nice:
+            continue
+        key = (
+            record.get("pid"), record.get("tid"),
+            record.get("process_start"), record.get("thread_start"),
+        )
+        if key not in live_keys:
+            continue
+        # Apply only entries first discovered in this cycle. Existing threads
+        # are not repeatedly reniced, so later user priority choices are respected.
+        if key not in {
+            (item.get("pid"), item.get("tid"), item.get("process_start"), item.get("thread_start"))
+            for item in existing if isinstance(item, dict)
+        }:
+            try:
+                os.setpriority(os.PRIO_PROCESS, int(record["tid"]), target_nice)
+                adjusted += 1
+            except (OSError, ProcessLookupError):
+                record["applied_nice"] = None
+    if added:
+        save_tuner_state(state)
     if adjusted:
         message = f"Raised {adjusted} DWM/Picom thread(s) to nice {target_nice}; normal scheduler policy retained."
     elif live:
