@@ -69,6 +69,28 @@ warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
 error() { printf '[FLASH][ERROR] %s\n' "$*" >&2; }
 die() { error "$*"; exit 1; }
 
+launch_failure() {
+  local message="$1"
+  local state_dir="\${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
+  local log_file="$state_dir/startup.log"
+  error "$message"
+  if mkdir -p -- "$state_dir" 2>/dev/null && [[ ! -L "$log_file" ]]; then
+    (
+      umask 077
+      printf '[%s] [FLASH][LAUNCH] %s\n' "$(date -Is 2>/dev/null || date)" "$message" >> "$log_file"
+      chmod 0600 "$log_file"
+    ) 2>/dev/null || true
+  fi
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --error --title="FLASH Graphics Control Center" --text="$message" 2>/dev/null || true
+  elif command -v kdialog >/dev/null 2>&1; then
+    kdialog --error "$message" --title "FLASH Graphics Control Center" 2>/dev/null || true
+  elif command -v notify-send >/dev/null 2>&1; then
+    notify-send --urgency=critical "FLASH Graphics Control Center" "$message" 2>/dev/null || true
+  fi
+  exit 1
+}
+
 usage() {
   cat <<'EOF'
 FLASH Intel Color Tuner — Linux Intel UHD / i915 / xe
@@ -2019,13 +2041,13 @@ main() {
       # code, compile helpers, or request root privileges. Installation and
       # repair are explicit operations performed by the separate install verb.
       [[ -x "$INSTALLED_SCRIPT" ]] ||
-        die "FLASH is not installed at $INSTALLED_SCRIPT. Run '$0 install' once from a terminal."
+        launch_failure "FLASH is not installed at $INSTALLED_SCRIPT. Run the install command from a terminal."
       [[ -f "$UI_FILE" && -r "$UI_FILE" ]] ||
-        die "The GUI files are missing. Run '$INSTALLED_SCRIPT install' from a terminal to repair the installation."
+        launch_failure "The GUI files are missing. Run the install command from a terminal to repair the installation."
       command -v python3 >/dev/null 2>&1 ||
-        die "Python 3 is missing. Run '$INSTALLED_SCRIPT install' from a terminal to repair dependencies."
+        launch_failure "Python 3 is missing. Run the install command from a terminal to repair dependencies."
       python3 -c 'import tkinter' >/dev/null 2>&1 ||
-        die "Tkinter is missing. Run '$INSTALLED_SCRIPT install' from a terminal to install python3-tk."
+        launch_failure "Tkinter is missing. Run the install command from a terminal to install python3-tk."
       exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"
       ;;
 
