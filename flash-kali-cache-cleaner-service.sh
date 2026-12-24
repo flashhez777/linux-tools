@@ -37,7 +37,7 @@ Remove the service unit and installed Python cleaner:
 This is a service-only installation: it removes the legacy FLASH GUI menu entry,
 Desktop shortcut and managed GUI files, and installs no desktop application or
 Tk dependency. The CLI remains available in ~/.local/bin.
-At user-manager startup, a one-shot service clears all allowlisted user caches, including temporary browser cache directories. The continuous user service checks home-filesystem free space every second and cleans recommended user caches only when free space is at or below 15% or 10 GiB. If still critically low after that pass, it clears the remaining non-browser cache categories at 5% or 3 GiB. User cleanup passes are limited to one every five minutes while storage remains low. A separate persistent root-owned systemd service performs one OS cleanup pass at startup, checks / and /var free space every second, and repeats OS cleanup only when space is low and its five-minute cooldown has expired. It runs age-based system temporary-file cleanup, APT archive cleanup only when package management is idle, and bounded system-journal retention. It never removes installed packages or package indexes.
+At user-manager startup, a one-shot service clears all discovered application caches, including supported browser caches when browsers are closed. The persistent user service checks home-filesystem free space every second, performs low-space cleanup when thresholds are reached, and runs a full all-cache plus expired-log sweep every 24 hours. It discovers hidden XDG, Flatpak, Snap, desktop-app and common developer/package-cache locations; removes only .log and rotated .log files older than 30 days; and preserves open cache/log files, active browser caches, symlinks, settings, profiles and personal data. Low-space passes are limited to one every five minutes. A separate persistent root-owned systemd service performs startup and daily OS maintenance, checks / and /var free space every second, and may repeat sooner when space is low subject to the five-minute cooldown. It uses age-based system temporary-file cleanup, APT archive cleanup only when package management is idle, and bounded system-journal retention. Installed packages and APT indexes are never removed.
 USAGE
 }
 
@@ -258,18 +258,20 @@ main() {
     printf ' FLASH // AUTOMATIC CACHE CLEANUP ENABLED\n'
     printf '============================================================\n'
     printf 'Engine   : Shared Python CLI and cache core (service-only)\n'
-    printf 'Startup  : Clears all allowlisted user caches, including browser caches once per boot\n'
+    printf 'Startup  : All discovered app caches; browser caches only when browsers are closed\n'
+    printf 'Daily    : Full app-cache sweep + hidden application logs older than 30 days (every 24 hours)\n'
     printf 'Monitor  : Continuous; checks free space every 1 second\n'
-    printf 'Cooldown : At least 300 seconds between cleanup passes while space remains low\n'
-    printf 'Mode     : Storage Sense — clean recommended caches only when space is low\n'
+    printf 'Cooldown : At least 300 seconds between low-space cleanup passes\n'
+    printf 'Mode     : Automatic daily maintenance plus reactive Storage Sense cleanup\n'
     printf 'GUI      : Removed; no desktop shortcut or menu entry\n'
     printf 'CLI      : %s/flash-kali-cache-cleaner\n' "$BIN_DIR"
     printf 'Threshold: 15% free space or 10 GiB free space (whichever is reached first)\n'
     printf 'Escalate : Additional non-browser caches only at 5% or 3 GiB free space\n'
-    printf 'OS       : Root background monitor; 1-second checks; cleanup cooldown 300 seconds when space is low\n'
+    printf 'OS       : Root background monitor; daily cleanup plus low-space response; 300-second cooldown\n'
     printf 'Recovery : systemd watchdog 45-second heartbeat; automatic restart on failure\n'
     printf 'Resources: low CPU/I/O scheduling weights; 64 MiB soft memory.high threshold\n'
     printf 'OS data  : Age-expired tmpfiles, idle-only APT archives, journal capped at 14 days / 200 MiB\n'
+    printf 'Logs     : App .log files retained 30 days; system journals retained 14 days / 200 MiB\n'
     printf 'Packages : Installed packages and APT indexes are preserved\n'
     printf '\nSystem maintenance status:\n'
     sudo systemctl status "$SYSTEM_SERVICE_NAME" --no-pager --full || true
