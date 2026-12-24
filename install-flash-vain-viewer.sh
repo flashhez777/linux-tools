@@ -76,7 +76,7 @@ else
   warn "No supported MSR or SPD telemetry modules were found for this kernel."
 fi
 
-for package in numactl edac-utils hwloc cpuid hwinfo inxi mesa-utils vulkan-tools clinfo smartmontools nvme-cli; do
+for package in dkms build-essential numactl edac-utils hwloc cpuid hwinfo inxi mesa-utils vulkan-tools clinfo smartmontools nvme-cli; do
   if ! dpkg-query -W "$package" >/dev/null 2>&1; then
     if ! apt-get install -y --no-install-recommends "$package"; then
       warn "Optional package $package could not be installed; its data will be unavailable."
@@ -91,6 +91,7 @@ trap cleanup EXIT
 download() {
   local name="$1"
   log "Downloading $name."
+  mkdir -p "$(dirname "$TMP_DIR/$name")"
   curl -fL --retry 3 --retry-delay 1 --proto '=https' --tlsv1.2 \
     "$REPO_RAW/$name" -o "$TMP_DIR/$name"
 }
@@ -101,6 +102,9 @@ download "flash_vain_viewer_kernel.py"
 download "flash_vain_viewer_profiles.py"
 download "flash_vain_viewer_advanced.py"
 download "flash_vain_viewer_root.py"
+download "drivers/flash-vain-ro/flash_vain_ro.c"
+download "drivers/flash-vain-ro/Makefile"
+download "drivers/flash-vain-ro/dkms.conf"
 
 install -d -m 0755 "$APP_DIR" "$HELPER_DIR" "$(dirname "$BIN")" "$(dirname "$DESKTOP_FILE")"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer_core.py"
@@ -109,6 +113,55 @@ install -m 0644 "$TMP_DIR/flash_vain_viewer_profiles.py" "$APP_DIR/flash_vain_vi
 install -m 0644 "$TMP_DIR/flash_vain_viewer_advanced.py" "$APP_DIR/flash_vain_viewer_advanced.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer.py" "$APP_DIR/flash_vain_viewer.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer_root.py" "$HELPER_DIR/root-helper.py"
+
+# Build the independent, fixed-allowlist read-only MSR telemetry module with
+# DKMS when matching headers are installed. Never change Secure Boot policy.
+DRIVER_VERSION="1.0.0"
+DRIVER_SOURCE="/usr/src/flash-vain-ro-$DRIVER_VERSION"
+if [[ "$(uname -m)" == "x86_64" ]]; then
+  if command -v dkms >/dev/null 2>&1 && command -v make >/dev/null 2>&1; then
+    KERNEL_RELEASE="$(uname -r)"
+    if [[ ! -e "/lib/modules/$KERNEL_RELEASE/build" ]] && command -v apt-cache >/dev/null 2>&1; then
+      HEADER_PACKAGE="linux-headers-$KERNEL_RELEASE"
+      if apt-cache show "$HEADER_PACKAGE" >/dev/null 2>&1; then
+        apt-get install -y --no-install-recommends "$HEADER_PACKAGE" || \
+          warn "Could not install matching kernel headers; the optional driver will not be built."
+      fi
+    fi
+
+    if [[ -e "/lib/modules/$KERNEL_RELEASE/build" ]]; then
+      install -d -m 0755 "$DRIVER_SOURCE"
+      install -m 0644 "$TMP_DIR/drivers/flash-vain-ro/flash_vain_ro.c" "$DRIVER_SOURCE/flash_vain_ro.c"
+      install -m 0644 "$TMP_DIR/drivers/flash-vain-ro/Makefile" "$DRIVER_SOURCE/Makefile"
+      install -m 0644 "$TMP_DIR/drivers/flash-vain-ro/dkms.conf" "$DRIVER_SOURCE/dkms.conf"
+
+      dkms remove -m flash-vain-ro -v "$DRIVER_VERSION" --all >/dev/null 2>&1 || true
+      if dkms add -m flash-vain-ro -v "$DRIVER_VERSION" &&
+         dkms build -m flash-vain-ro -v "$DRIVER_VERSION" -k "$KERNEL_RELEASE" &&
+         dkms install -m flash-vain-ro -v "$DRIVER_VERSION" -k "$KERNEL_RELEASE"; then
+        depmod -a "$KERNEL_RELEASE" || true
+        if modprobe flash_vain_ro && [[ -c /dev/flash-vain-ro ]]; then
+          install -d -m 0755 /etc/modules-load.d
+          printf '%s\\n' flash_vain_ro > /etc/modules-load.d/flash-vain-ro.conf
+          chmod 0644 /etc/modules-load.d/flash-vain-ro.conf
+          log "FLASH read-only kernel telemetry driver built, loaded and configured for boot auto-load."
+        else
+          rm -f /etc/modules-load.d/flash-vain-ro.conf
+          warn "The module built but was rejected or could not create /dev/flash-vain-ro. Secure Boot/signature policy has not been changed; the standard in-tree telemetry interfaces remain active."
+        fi
+      else
+        rm -f /etc/modules-load.d/flash-vain-ro.conf
+        warn "DKMS could not build/install flash_vain_ro for $KERNEL_RELEASE. The main Viewer and standard kernel telemetry remain available."
+      fi
+    else
+      warn "Matching headers for $KERNEL_RELEASE were not found. The read-only DKMS driver source was not compiled; install matching headers and rerun this installer to enable it."
+    fi
+  else
+    warn "DKMS or make is unavailable; the optional read-only kernel driver will not be built."
+  fi
+else
+  log "The optional FLASH MSR telemetry module is x86_64-only; using the native hardware interfaces for this architecture."
+fi
 
 cat > "$BIN" <<'LAUNCHER'
 #!/usr/bin/env bash
@@ -192,4 +245,5 @@ printf 'Desktop shortcut: FLASH VAIN Viewer.desktop (for the invoking user)\n\n'
 printf 'The main GUI runs unprivileged; fixed hardware probes request administrator authentication only when needed.\n'
 printf 'Expanded HWiNFO-style sensors, GPU-Z identity/VRAM/PCIe, CPU-Z/CPUID and read-only SMART inventory are enabled where drivers expose them.\n'
 printf 'Available standard MSR and SPD EEPROM telemetry modules are configured for automatic boot loading.\n'
+printf 'The optional flash_vain_ro DKMS module is auto-loaded only when it builds, passes kernel module policy and loads successfully.\n'
 printf 'The application does not configure startup services or persistent kernel parameters.\n'
