@@ -89,7 +89,7 @@ class IntelControlCenterTests(unittest.TestCase):
 
 
     def test_custom_display_resolution_has_cvt_mode_generation_and_timed_rollback(self):
-        for token in ("CUSTOM RESOLUTION", "GENERATE + APPLY CUSTOM MODE",
+        for token in ("CUSTOM RESOLUTION", "TEST CUSTOM RESOLUTION",
                       "create_custom_display_mode", "cvt", "--newmode", "--addmode",
                       "validate_custom_mode_request", "parse_cvt_modeline",
                       "confirm_display_mode", "custom_mode"):
@@ -99,7 +99,7 @@ class IntelControlCenterTests(unittest.TestCase):
         for token in ("0.5x0.5", "0.67x0.67", "0.75x0.75", "1.25x1.25",
                       "1.5x1.5", "2.0x2.0", "Scaling mode",
                       "randr_property_info(output_name",
-                      "GPU versus display scaling"):
+                      "GPU scaling unavailable", "driver-advertised scaler property"):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_nvidia_change_resolution_signal_controls_are_hardware_capability_checked(self):
@@ -113,7 +113,7 @@ class IntelControlCenterTests(unittest.TestCase):
         backend = (ROOT / "flash_intel_display_backend.py").read_text(encoding="utf-8")
         for token in ("--dryrun", "old_transform", "persist_display_profile",
                       "--custom-name", "--custom-clock", "--custom-timings",
-                      "--custom-flags", "recreated at later X11 logins",
+                      "--custom-flags", "recreated on subsequent X11 logins",
                       "prepare_saved_custom_mode", "CUSTOM_NAME",
                       "CUSTOM_TIMINGS", "display-modes", "load_saved_custom_modeline",
                       "XDG_SESSION_TYPE"):
