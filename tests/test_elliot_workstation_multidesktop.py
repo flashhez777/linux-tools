@@ -50,7 +50,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         ):
             self.assertIn(value, source)
 
-    def test_windows10_dark_hierarchy_is_linux_native_light-neutral_and_blue_css(self):
+    def test_windows10_light_oled_hierarchy_is_linux_native_white_and_blue_css(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
         for value in (
             'WINDOWS10_RELEASE="22H2"',
