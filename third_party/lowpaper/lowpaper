@@ -53,7 +53,7 @@ conf_set() {
   esac
   touch "$CONF"
   sed -i "/^$name=/d" "$CONF"
-  printf '%s=%s\\n' "$name" "$value" >> "$CONF"
+  printf '%s=%s\n' "$name" "$value" >> "$CONF"
 }
 is_media() { [[ ${1,,} =~ \.($VIDEO|$IMAGE)$ ]]; }
 is_image() { [[ ${1,,} =~ \.($IMAGE)$ ]]; }
@@ -608,7 +608,7 @@ set_wallpaper() {  # [options] FILE|DIR...
   # remember for `lowpaper restore` (autostart)
   last=(-f "$FIT" -i "$INTERVAL"); [ "$SHUFFLE" = 1 ] && last+=(-s); [ "$AUDIO" = 1 ] && last+=(-a)
   [ -n "$out" ] && last+=(-o "$out"); [ $mpvonly = 1 ] && last+=(--mpv)
-  printf '%s\\0' "${last[@]}" -- "${abs[@]}" > "$CFG/last"
+  printf '%s\0' "${last[@]}" -- "${abs[@]}" > "$CFG/last"
 
   if [ "$n" = 1 ] && is_image "$f" && [ $mpvonly = 0 ] && [ -z "${WAYLAND_DISPLAY:-}" ] && xfce; then
     stop; native_image "$f" "$out"
