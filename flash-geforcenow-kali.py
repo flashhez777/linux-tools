@@ -641,7 +641,7 @@ def flatpak_installed() -> bool:
 def parse_freedesktop_runtime_ref(metadata: str) -> str:
     """Return the Freedesktop runtime ref declared by an app metadata file."""
     match = re.search(
-        r"(?m)^\s*runtime\s*=\s*org\.freedesktop\.Platform/[^/\s]+/(\\d{2}\.\\d{2})\s*$",
+        r"(?m)^\s*runtime\s*=\s*org\.freedesktop\.Platform/[^/\s]+/(\d{2}\.\d{2})\s*$",
         metadata,
     )
     if not match:
@@ -654,7 +654,7 @@ def parse_freedesktop_runtime_ref(metadata: str) -> str:
 
 def freedesktop_runtime_eol_date(branch: str) -> date:
     """Return the first day after the Freedesktop branch's documented support window."""
-    match = re.fullmatch(r"(\\d{2})\.(\\d{2})", branch)
+    match = re.fullmatch(r"(\d{2})\.(\d{2})", branch)
     if not match:
         raise ValueError(f"Unrecognized Freedesktop runtime branch: {branch!r}")
     year = 2000 + int(match.group(1))
