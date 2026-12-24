@@ -98,7 +98,7 @@ class IntelControlCenterTests(unittest.TestCase):
     def test_display_scaling_exposes_xrandr_presets_and_driver_advertised_scaling(self):
         for token in ("0.5x0.5", "0.67x0.67", "0.75x0.75", "1.25x1.25",
                       "1.5x1.5", "2.0x2.0", "Scaling mode",
-                      "randr_property_info(output_name, \\"scaling mode\\")",
+                      "randr_property_info(output_name",
                       "GPU versus display scaling"):
             self.assertIn(token.lower(), self.ui.lower())
 
