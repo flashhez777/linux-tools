@@ -25,6 +25,7 @@ SERVICE_MARKER = "FLASH_QOS_SCHEDULER_SERVICE_V1"
 STATE_DIR = Path("/var/lib/flash-qos-scheduler")
 STATE_FILE = STATE_DIR / "state.json"
 IFB_NAME = "flashqos0"
+QDISC_HANDLE = "7e57:"  # Stable FLASH marker for ownership verification.
 SAFE_DEFAULT_QDISCS = {"noqueue", "fq_codel"}
 MODES = {"interactive", "balanced", "bulk", "idle"}
 INTERACTIVE_RATE_BPS = 256_000
@@ -220,7 +221,7 @@ def build_ifb_cake_command(ifb: str, download_kbit: int, mode: str) -> list[str]
     if isinstance(download_kbit, bool) or not 1 <= download_kbit <= 10_000_000:
         raise ValueError("Download shaping rate must be 1..10000000 kbit/s.")
     return [
-        "tc", "qdisc", "replace", "dev", ifb, "root", "cake",
+        "tc", "qdisc", "replace", "dev", ifb, "root", "handle", QDISC_HANDLE, "cake",
         "bandwidth", f"{download_kbit}kbit",
         *_mode_args(mode, download=True),
     ]
@@ -258,15 +259,24 @@ def run_command(command: Sequence[str], timeout: float = 5.0) -> subprocess.Comp
     )
 
 
-def detect_root_qdisc(interface: str) -> str | None:
+def detect_root_qdisc_details(interface: str) -> tuple[str, str] | None:
     result = run_command(["tc", "qdisc", "show", "dev", validate_interface_name(interface)])
     if result.returncode:
         return None
     for line in result.stdout.splitlines():
-        match = re.match(r"^qdisc\s+([A-Za-z0-9_-]+)\s+\S+:\s+root(?:\s|$)", line.strip())
+        match = re.match(r"^qdisc\s+([A-Za-z0-9_-]+)\s+(\S+):\s+root(?:\s|$)", line.strip())
         if match:
-            return match.group(1)
+            return match.group(1), match.group(2) + ":"
     return None
+
+
+def detect_root_qdisc(interface: str) -> str | None:
+    details = detect_root_qdisc_details(interface)
+    return details[0] if details else None
+
+
+def is_flash_qdisc(interface: str, kind: str = "cake") -> bool:
+    return detect_root_qdisc_details(interface) == (kind, QDISC_HANDLE)
 
 
 def read_backlog(interface: str) -> int:
@@ -353,6 +363,7 @@ class QoSService:
         temporary.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
         os.chmod(temporary, 0o600)
         os.replace(temporary, STATE_FILE)
+        self.state = payload
 
     def _detect_interface(self) -> str | None:
         try:
@@ -379,8 +390,7 @@ class QoSService:
         if not self.egress_owned or not self.interface:
             return
         if self.egress_kind == "cake":
-            current = self._current_root(self.interface)
-            if current != "cake":
+            if not is_flash_qdisc(self.interface, "cake"):
                 self.egress_owned = False
                 self.egress_kind = None
                 print("[FLASH][QOS][WARN] Egress qdisc changed externally; relinquishing control.", flush=True)
@@ -393,7 +403,8 @@ class QoSService:
         current = self._current_root(interface)
         if self.state.get("interface") == interface and self.state.get("egress_owned"):
             expected = self.state.get("egress_kind")
-            if current == expected and expected in {"cake", "fq_codel"}:
+            if ((expected == "cake" and is_flash_qdisc(interface, "cake")) or
+                    (expected == "fq_codel" and is_flash_qdisc(interface, "fq_codel"))):
                 self.interface = interface
                 self.egress_owned = True
                 self.egress_kind = expected
@@ -422,7 +433,7 @@ class QoSService:
                 self.baseline_qdisc = None
                 return False
             try:
-                self._run(["tc", "qdisc", "replace", "dev", interface, "root", "fq_codel"])
+                self._run(["tc", "qdisc", "replace", "dev", interface, "root", "handle", QDISC_HANDLE, "fq_codel"])
                 self.egress_kind = "fq_codel"
                 print("[FLASH][QOS][WARN] sch_cake unavailable; using fq_codel without bandwidth shaping.", flush=True)
             except RuntimeError as fallback_exc:
@@ -440,7 +451,8 @@ class QoSService:
             return
         if self.state.get("interface") == interface and self.state.get("download_owned"):
             filter_result = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
-            if filter_result.returncode == 0 and IFB_NAME in filter_result.stdout and "mirred" in filter_result.stdout and "49152" in filter_result.stdout:
+            if (filter_result.returncode == 0 and IFB_NAME in filter_result.stdout and "mirred" in filter_result.stdout
+                    and "49152" in filter_result.stdout and is_flash_qdisc(IFB_NAME, "cake")):
                 self.download_owned = True
                 self._apply_download(self.mode)
                 return
@@ -488,7 +500,8 @@ class QoSService:
         if not self.interface:
             return
         result = run_command(["tc", "filter", "show", "dev", self.interface, "parent", "ffff:"])
-        if result.returncode or IFB_NAME not in result.stdout or "mirred" not in result.stdout or "49152" not in result.stdout:
+        if (result.returncode or IFB_NAME not in result.stdout or "mirred" not in result.stdout or "49152" not in result.stdout
+                or not is_flash_qdisc(IFB_NAME, "cake")):
             self.download_owned = False
             print("[FLASH][QOS][WARN] Download redirect changed externally; relinquishing control.", flush=True)
             self._save_state()
@@ -515,7 +528,7 @@ class QoSService:
         if not self.egress_owned or not interface:
             return
         current = self._current_root(interface)
-        if current != self.egress_kind:
+        if not is_flash_qdisc(interface, self.egress_kind or "cake"):
             print(f"[FLASH][QOS][WARN] Egress qdisc on {interface} changed externally; leaving it untouched.", flush=True)
             self.egress_owned = False
             return
