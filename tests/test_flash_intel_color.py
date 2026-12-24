@@ -294,5 +294,78 @@ class IntelColorTunerTests(unittest.TestCase):
             self.assertIn(token.lower(), self.source.lower())
 
 
+
+    def test_custom_modeline_profile_is_saved_and_recreated_on_x11_boot_apply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            config_home = home / ".config"
+            bin_dir = home / ".local" / "bin"
+            fake_bin = root / "bin"
+            bin_dir.mkdir(parents=True)
+            fake_bin.mkdir()
+            (bin_dir / "flash-intel-color-helper").write_text(
+                "#!/bin/sh\nexit 0\n", encoding="utf-8"
+            )
+            (bin_dir / "flash-intel-color-helper").chmod(0o755)
+            log = root / "xrandr.log"
+            xrandr = fake_bin / "xrandr"
+            xrandr.write_text(
+                "#!/usr/bin/env bash\n"
+                'printf "%s\\n" "$*" >> "$XRANDR_LOG"\n'
+                'if [[ "$*" == *"--query"* ]]; then\n'
+                '  if [[ "$*" == *"--verbose"* ]]; then\n'
+                '    printf "%s\\n" "Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 8192 x 8192" "DP-1 connected 1920x1080+0+0 (0x123) normal (normal left inverted right x axis y axis)" "   1920x1080 60.00*+"\n'
+                '  else\n'
+                '    printf "%s\\n" "Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 8192 x 8192" "DP-1 connected 1920x1080+0+0" "   1920x1080 60.00*+"\n'
+                '  fi\n'
+                'fi\n'
+                'exit 0\n',
+                encoding="utf-8",
+            )
+            xrandr.chmod(0o755)
+            env = {
+                **__import__("os").environ,
+                "HOME": str(home),
+                "XDG_CONFIG_HOME": str(config_home),
+                "XDG_DATA_HOME": str(home / ".local" / "share"),
+                "XDG_STATE_HOME": str(home / ".local" / "state"),
+                "XDG_SESSION_TYPE": "x11",
+                "DISPLAY": ":99",
+                "PATH": f"{fake_bin}:{bin_dir}:/usr/bin:/bin",
+                "XRANDR_LOG": str(log),
+            }
+            script = str(SCRIPT)
+            save = subprocess.run(
+                ["bash", script, "save-display",
+                 "--output", "DP-1", "--mode", "1920x1080", "--rate", "120.19",
+                 "--rotation", "normal", "--scale", "1.0x1.0",
+                 "--colorspace", "Default",
+                 "--custom-name", "FLASH_1920x1080_120190mHz_deadbeef",
+                 "--custom-clock", "275.00",
+                 "--custom-timings", "1920,1968,2000,2080,1080,1083,1088,1100",
+                 "--custom-flags", "+hsync,-vsync"],
+                env=env, text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(save.returncode, 0, save.stderr + save.stdout)
+            profile = config_home / "flash-intel-color" / "display-modes" / "DP-1.conf"
+            saved = profile.read_text(encoding="utf-8")
+            self.assertIn("CUSTOM_NAME=FLASH_1920x1080_120190mHz_deadbeef", saved)
+            self.assertIn("CUSTOM_CLOCK=275.00", saved)
+            self.assertIn("CUSTOM_TIMINGS=1920,1968,2000,2080,1080,1083,1088,1100", saved)
+            self.assertIn("CUSTOM_FLAGS=+hsync,-vsync", saved)
+
+            apply = subprocess.run(
+                ["bash", script, "apply", "--backend", "auto", "--quiet"],
+                env=env, text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(apply.returncode, 0, apply.stderr + apply.stdout)
+            commands = log.read_text(encoding="utf-8")
+            self.assertIn("--newmode FLASH_1920x1080_120190mHz_deadbeef", commands)
+            self.assertIn("--addmode DP-1 FLASH_1920x1080_120190mHz_deadbeef", commands)
+            self.assertIn("--mode FLASH_1920x1080_120190mHz_deadbeef", commands)
+            self.assertIn("1920 1968 2000 2080 1080 1083 1088 1100 +hsync -vsync", commands)
+
+
 if __name__ == "__main__":
     unittest.main()
