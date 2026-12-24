@@ -359,7 +359,7 @@ class SystemCacheCleanerTests(unittest.TestCase):
         expected = {
             (target, uid, str(home))
             for uid, home in ((0, root_home), (1000, alice_home))
-            for target in ("app-caches", "app-logs", "browser")
+            for target in ("ai-apps", "app-caches", "app-logs", "browser")
         }
         self.assertEqual(set(engine.calls), expected)
 
@@ -470,6 +470,10 @@ class SystemCacheCleanerTests(unittest.TestCase):
     def test_account_inventory_failure_returns_no_homes_without_crashing(self):
         with patch.object(system.pwd, "getpwall", side_effect=OSError("NSS unavailable")):
             self.assertEqual(system.managed_user_homes(), [])
+
+
+    def test_root_sweep_includes_explicit_ai_cache_allowlist(self):
+        self.assertIn("ai-apps", system.USER_CACHE_TARGETS)
 
 
 if __name__ == "__main__":
