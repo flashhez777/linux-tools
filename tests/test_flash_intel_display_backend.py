@@ -411,8 +411,7 @@ Filename: /home/user/.local/share/icc/srgb.icc
             "--rate", "60", "--rotate", "normal",
         ])
         self.assertEqual(calls[-1], [
-            "xrandr", "--output", "HDMI-1", "--transform",
-            "1,0,0,0,1,0,0,0,1",
+            "xrandr", "--output", "HDMI-1", "--transform", "none",
         ])
 
     def test_xrandr_layout_parser_reads_connected_outputs_positions_and_primary(self):
@@ -495,6 +494,37 @@ HDMI-1 disconnected (normal left inverted right x axis y axis)
         )
         with self.assertRaises(ValueError):
             display.build_xrandr_primary_command("eDP-1;bad")
+
+    def test_xrandr_identity_scale_clears_a_captured_non_identity_transform(self):
+        current = [1.25, 0.0, 0.0, 0.0, 1.25, 0.0, 0.0, 0.0, 1.0]
+        self.assertEqual(
+            display.build_xrandr_scale_command(
+                "eDP-1", "1x1", current_transform=current,
+            ),
+            ["xrandr", "--output", "eDP-1", "--transform", "none"],
+        )
+
+    def test_xrandr_mode_transaction_resets_old_transform_only_when_required(self):
+        calls = []
+
+        def runner(args, **kwargs):
+            calls.append(list(args))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        current = [1.2, 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.0, 1.0]
+        result = display.run_xrandr_mode_transaction(
+            "eDP-1", "1920x1080", None, "1x1",
+            old_mode="1280x720", old_rate="60", old_rotation="normal",
+            old_transform=current, runner=runner,
+        )
+        self.assertEqual(result["status"], "applied")
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[-2], [
+            "xrandr", "--dryrun", "--output", "eDP-1", "--transform", "none",
+        ])
+        self.assertEqual(calls[-1], [
+            "xrandr", "--output", "eDP-1", "--transform", "none",
+        ])
 
     def test_xrandr_mode_command_rejects_invalid_names_rates_and_scaling(self):
         for args in (
