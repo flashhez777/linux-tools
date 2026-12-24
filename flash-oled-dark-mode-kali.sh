@@ -558,13 +558,17 @@ ini_set() {
 merge_managed_block() {
   local target="$1" source="$2" start_marker="$3" end_marker="$4" merged
   [[ ! -L "$target" ]] || die "Refusing to overwrite a symbolic-link style file: $target"
-  merged="$(mktemp "\${target}.flash-XXXXXX")" || die "Could not create a temporary style file."
+  merged="$(mktemp "${target}.flash-XXXXXX")" || die "Could not create a temporary style file."
   if [[ -f "$target" ]]; then
-    awk -v start="$start_marker" -v end="$end_marker" '
-      $0 == start { inside=1; next }
-      $0 == end { inside=0; next }
-      !inside { print }
-    ' "$target" > "$merged"
+    if grep -Fqx -- "$start_marker" "$target" && grep -Fqx -- "$end_marker" "$target"; then
+      awk -v start="$start_marker" -v end="$end_marker" '
+        $0 == start { inside=1; next }
+        $0 == end { inside=0; next }
+        !inside { print }
+      ' "$target" > "$merged"
+    else
+      cat "$target" > "$merged"
+    fi
   fi
   {
     printf '%s\n' "$start_marker"
@@ -627,7 +631,7 @@ button:hover, entry:hover, spinbutton:hover, combobox:hover {
   background-color: #1B202A;
   border-color: #626A76;
 }
-button:active, button:checked, row:selected, treeview.view:selected, *:selected {
+button:active, button:checked, row:selected, treeview.view:selected {
   background-color: #343A45;
   color: #FFFFFF;
 }
@@ -766,24 +770,24 @@ GTK3
 button, entry, dropdown, combobox, spinbutton, switch, scale slider,
 notebook tab, .tasklist button, .xfce4-panel .panel-button {
   transition-property: background-color, border-color, color;
-  transition-duration: \${CSS_TRANSITION_DURATION};
+  transition-duration: ${CSS_TRANSITION_DURATION};
   transition-timing-function: ease-out;
 }
 .suggested-action:focus {
   animation-name: flash-angelcore-focus;
-  animation-duration: \${CSS_PULSE_DURATION};
+  animation-duration: ${CSS_PULSE_DURATION};
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 spinner {
   animation-name: flash-angelcore-spin;
-  animation-duration: \${CSS_SPIN_DURATION};
+  animation-duration: ${CSS_SPIN_DURATION};
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
 .xfce4-panel .tasklist button:checked {
   animation-name: flash-angelcore-focus;
-  animation-duration: \${CSS_PULSE_DURATION};
+  animation-duration: ${CSS_PULSE_DURATION};
   animation-timing-function: ease-in-out;
   animation-iteration-count: 1;
 }
@@ -895,18 +899,18 @@ GTK4
 button, entry, dropdown, combobox, spinbutton, switch, scale slider,
 notebook tab, listview row, gridview child {
   transition-property: background-color, border-color, color;
-  transition-duration: \${CSS_TRANSITION_DURATION};
+  transition-duration: ${CSS_TRANSITION_DURATION};
   transition-timing-function: ease-out;
 }
 .suggested-action:focus {
   animation-name: flash-angelcore-focus;
-  animation-duration: \${CSS_PULSE_DURATION};
+  animation-duration: ${CSS_PULSE_DURATION};
   animation-timing-function: ease-out;
   animation-iteration-count: 1;
 }
 spinner {
   animation-name: flash-angelcore-spin;
-  animation-duration: \${CSS_SPIN_DURATION};
+  animation-duration: ${CSS_SPIN_DURATION};
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
@@ -1079,7 +1083,7 @@ download_angelcore_wallpaper() {
     warn "curl is unavailable; the Fallen Angelcore wallpaper was not downloaded."
     return 1
   }
-  tmp="$(mktemp "\${WALLPAPER_FILE}.XXXXXX")" || return 1
+  tmp="$(mktemp "${WALLPAPER_FILE}.XXXXXX")" || return 1
   if curl -fsSL --retry 2 --connect-timeout 8 --max-time 45 "$WALLPAPER_URL" -o "$tmp" &&
      grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-angelcore-version="1"' "$tmp"; then
     mv -f -- "$tmp" "$WALLPAPER_FILE"
@@ -1385,9 +1389,9 @@ apply_cinnamon_appearance() {
   gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
   if [[ -s "$WALLPAPER_FILE" ]]; then
     local escaped uri
-    escaped="\${WALLPAPER_FILE//%/%25}"
-    escaped="\${escaped// /%20}"
-    escaped="\${escaped//#/%23}"
+    escaped="${WALLPAPER_FILE//%/%25}"
+    escaped="${escaped// /%20}"
+    escaped="${escaped//#/%23}"
     uri="file://$escaped"
     gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
     gsettings_set_if_available org.cinnamon.desktop.background picture-options "'zoom'"
@@ -1410,9 +1414,9 @@ apply_gsettings_appearance() {
   gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
 
   [[ -s "$WALLPAPER_FILE" ]] || return 0
-  escaped="\${WALLPAPER_FILE//%/%25}"
-  escaped="\${escaped// /%20}"
-  escaped="\${escaped//#/%23}"
+  escaped="${WALLPAPER_FILE//%/%25}"
+  escaped="${escaped// /%20}"
+  escaped="${escaped//#/%23}"
   uri="file://$escaped"
 
   gsettings_set_if_available org.gnome.desktop.background picture-uri "'$uri'"
