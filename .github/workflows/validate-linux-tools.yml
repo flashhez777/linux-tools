@@ -54,8 +54,8 @@ jobs:
           bash -n flash-performance-tuner-install.sh
           bash -n flash-performance-tuner-uninstall.sh
           bash -n install-flash-memory-guardian.sh
-          python3 -m py_compile flash_memory_guardian.py
-          systemd-analyze verify systemd/flash-memory-guardian.service
+          python3 -m py_compile flash_memory_guardian.py flash_memory_adaptive.py
+          systemd-analyze verify systemd/flash-memory-guardian.service systemd/flash-memory-adaptive.service systemd/flash-memory-adaptive.timer
           bash -n install-flash-hardware-scheduler.sh
           bash -n uninstall-flash-hardware-scheduler.sh
           bash -n install-flash-kali-system-tuner.sh
@@ -129,5 +129,9 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_linux_runtime.py -v
       - name: Run FLASH Memory Guardian contract tests
         run: python3 -m unittest discover -s tests -p test_flash_memory_guardian.py -v
+      - name: Run FLASH adaptive memory policy and installer tests
+        run: |
+          python3 -m unittest discover -s tests -p test_flash_memory_adaptive.py -v
+          python3 -m unittest discover -s tests -p test_flash_memory_guardian_install.py -v
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
