@@ -773,9 +773,9 @@ menuitem:hover, .menuitem:hover, menuitem:focus {
   color: #1F1F1F;
 }
 button.suggested-action, .suggested-action {
-  background-color: #FFFFFF;
-  color: #1F1F1F;
-  border-color: #1F1F1F;
+  background-color: #0078D7;
+  color: #FFFFFF;
+  border-color: #0078D7;
 }
 button.suggested-action:hover, .suggested-action:hover {
   background-color: #006CC1;
@@ -787,8 +787,8 @@ button.destructive-action, .destructive-action {
   border-color: #909090;
 }
 switch:checked, check:checked, radio:checked {
-  background-color: #FFFFFF;
-  color: #1F1F1F;
+  background-color: #0078D7;
+  color: #FFFFFF;
 }
 scale highlight, progressbar progress {
   background-color: #C8C8C8;
@@ -959,13 +959,13 @@ popover, menu, tooltip {
   border-radius: 0;
 }
 button.suggested-action {
-  background-color: #FFFFFF;
-  color: #1F1F1F;
-  border-color: #1F1F1F;
+  background-color: #0078D7;
+  color: #FFFFFF;
+  border-color: #0078D7;
 }
 button.suggested-action:hover {
-  background-color: #1F1F1F;
-  color: #1F1F1F;
+  background-color: #006CC1;
+  color: #FFFFFF;
 }
 separator { background-color: #D0D0D0; }
 scrollbar trough { background-color: #F6F6F6; }
