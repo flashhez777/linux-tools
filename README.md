@@ -328,7 +328,7 @@ The installer creates an executable **FLASH Graphics Control Center** shortcut a
 Install the iGPU control panel on Kali/Debian-family laptops:
 
 ```bash
-curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \\
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
   https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-igpu-control-panel.sh | bash
 ```
 
