@@ -484,7 +484,7 @@ install_app() {
            grep -Fqx 'Description=FLASH Adaptive CPU and Memory Performance Tuner' "$existing_unit" &&
            grep -Fq '/usr/local/lib/flash-performance-tuner/flash-performance-tuner.py daemon' "$existing_unit"; then
             log "Refreshing the existing FLASH CPU service and its installed engine..."
-            sudo bash "$APP_DIR/flash-performance-tuner-install.sh" ||
+            sudo env FLASH_RAW_BASE="$RAW_BASE" bash "$APP_DIR/flash-performance-tuner-install.sh" ||
                 fail "Could not refresh the existing FLASH CPU service."
             log "Existing FLASH CPU service refreshed and running."
         else
@@ -496,7 +496,7 @@ install_app() {
         command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the automatic CPU service."
         log "Installing and enabling the existing FLASH Adaptive Performance Tuner service..."
         sudo -v || fail "Administrator authorization is required for the CPU service."
-        sudo bash "$APP_DIR/flash-performance-tuner-install.sh" ||
+        sudo env FLASH_RAW_BASE="$RAW_BASE" bash "$APP_DIR/flash-performance-tuner-install.sh" ||
             fail "CPU service installation failed. The user-level FLASH CLI remains installed."
         install -d -m 0700 "$STATE_DIR"
         printf 'installed-by=install-flash-kali-system-tuner.sh\n' > "$CPU_SERVICE_MARKER"
@@ -541,6 +541,11 @@ install_app() {
     printf '  flash-kali-system-tuner hardware status\n'
     printf '  flash-kali-system-tuner hardware plan --profile gaming\n'
     printf '  flash-kali-system-tuner hardware apply --profile gaming\n'
+printf '  flash-kali-system-tuner autotune\n'
+printf '  flash-kali-system-tuner scheduler hardware\n'
+printf '  flash-kali-system-tuner cpu-engine detect\n'
+printf '  flash-kali-system-tuner mmcss status\n'
+printf '  flash-kali-system-tuner runtime csrss sessions\n'
     printf '  flash-kali-system-tuner game inspect --pid 1234\n'
     printf '  flash-kali-system-tuner hardware restore\n'
     printf '  flash-kali-system-tuner dwm --backend auto --start\n'
