@@ -121,6 +121,50 @@ class CacheCleanerCoreTests(unittest.TestCase):
             self.assertEqual(result["status"], "cleaned")
             self.assertEqual(protected.read_text(encoding="utf-8"), "preserved")
 
+    def test_startup_all_user_cache_profile_includes_supported_browser_cache_roots(self):
+        selected = set(core.target_ids_for_profile("All user caches"))
+        self.assertIn("browser", selected)
+        browser = next(item for item in core.CACHE_TARGETS if item["id"] == "browser")
+        expected = {
+            ".cache/mozilla/firefox",
+            ".cache/chromium",
+            ".cache/google-chrome",
+            ".cache/BraveSoftware/Brave-Browser",
+            ".cache/microsoft-edge",
+            ".cache/vivaldi",
+            ".cache/opera",
+            ".cache/opera-gx",
+            ".cache/librewolf",
+        }
+        self.assertTrue(expected.issubset(set(browser["paths"])))
+
+    def test_browser_cache_target_empties_all_allowlisted_browser_caches_when_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            browser = next(item for item in core.CACHE_TARGETS if item["id"] == "browser")
+            cache_dirs = []
+            for index, relative in enumerate(browser["paths"]):
+                cache = home / relative
+                cache.mkdir(parents=True)
+                payload = cache / f"cache-{index}.bin"
+                payload.write_bytes(b"browser cache")
+                cache_dirs.append((cache, payload))
+
+            result = core.clean_target("browser", home=home, running_browsers=[])
+
+            self.assertEqual(result["status"], "cleaned")
+            for cache, payload in cache_dirs:
+                self.assertTrue(cache.is_dir())
+                self.assertEqual(list(cache.iterdir()), [])
+                self.assertFalse(payload.exists())
+
+    def test_browser_process_guard_recognizes_supported_browser_processes(self):
+        self.assertTrue({
+            "firefox", "firefox-esr", "chromium", "chrome", "google-chrome",
+            "brave", "brave-browser", "microsoft-edge", "msedge",
+            "vivaldi", "vivaldi-bin", "opera", "opera-gx", "librewolf",
+        }.issubset(set(core.BROWSER_PROCESSES)))
+
     def test_browser_cache_is_skipped_when_browser_is_running(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)

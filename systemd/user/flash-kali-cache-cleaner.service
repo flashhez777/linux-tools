@@ -2,7 +2,8 @@
 # FLASH_KALI_CACHE_CLEANER_SERVICE_V1
 Description=FLASH Cache Cleaner (continuous Storage Sense monitor)
 Documentation=https://github.com/flashhez777/linux-tools
-After=default.target
+After=flash-kali-cache-cleaner-startup.service
+Wants=flash-kali-cache-cleaner-startup.service
 
 [Service]
 Type=simple
