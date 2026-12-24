@@ -11,10 +11,27 @@ from pathlib import Path, PurePosixPath
 import shutil
 import stat
 import subprocess
+import time
 from typing import Optional
 
 
 CACHE_TARGETS = (
+    {
+        "id": "app-caches",
+        "group": "Application caches",
+        "label": "All discovered application caches (including hidden caches)",
+        "description": "Rebuildable cache directories under the XDG cache home and common hidden Flatpak, Snap, desktop-application and per-app data locations. Active browser caches and cache trees with open file handles are skipped.",
+        "paths": (".cache", ".var/app", "snap", ".local/share", ".config"),
+        "default": True,
+    },
+    {
+        "id": "app-logs",
+        "group": "Application logs",
+        "label": "Expired application logs (30-day retention)",
+        "description": "Only old .log and rotated .log files under hidden XDG state, config, data, Flatpak and Snap directories are eligible. Recent logs and files open by a process are preserved.",
+        "paths": (".local/state", ".local/share", ".config", ".var/app", "snap"),
+        "default": True,
+    },
     {
         "id": "thumbnails",
         "group": "Desktop & graphics",
@@ -176,6 +193,8 @@ PROFILE_OPTIONS = (
     "Developer caches",
     "Browser caches",
     "Media & application caches",
+    "Application caches",
+    "Application logs",
     "All user caches",
     "Disk Cleanup",
 )
@@ -259,8 +278,9 @@ def build_scan_report(
         "application": "FLASH Cache Cleaner",
         "generated_at": generated_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "scope": (
-            "Fixed user-cache allowlist only. No system configuration, installed packages, "
-            "browser profiles, personal files, logs, or temporary system directories are included."
+            "Fixed user-cache allowlist plus discovered cache-named directories and expired application log files. "
+            "No application settings, browser profiles, personal documents, downloads, project directories, "
+            "installed packages, or arbitrary system directories are included."
         ),
         "selected_target_ids": [item["id"] for item in targets if item["selected"]],
         "targets": targets,
@@ -331,6 +351,205 @@ def _safe_cache_directory(root: Path, relative_path: str) -> Optional[Path]:
     except (OSError, ValueError):
         return None
     return candidate
+
+
+APP_CACHE_SCAN_ROOTS = (".var/app", "snap", ".local/share", ".config")
+APP_LOG_SCAN_ROOTS = (".local/state", ".local/share", ".config", ".var/app", "snap")
+CACHE_DIRECTORY_NAMES = frozenset({
+    "cache", ".cache", "caches", "shadercache", "shader_cache",
+    "code cache", "gpu cache", "gpucache",
+})
+SCAN_SKIP_DIRECTORY_NAMES = frozenset({
+    ".git", ".svn", "node_modules", "compatdata", "downloads",
+    "documents", "pictures", "videos", "music", "trash",
+})
+LOG_RETENTION_SECONDS = 30 * 24 * 60 * 60
+MAX_DISCOVERY_DIRECTORIES = 20_000
+MAX_DISCOVERY_DEPTH = 8
+BROWSER_CACHE_MARKERS = frozenset({
+    "mozilla", "firefox", "chromium", "google-chrome", "bravesoftware",
+    "microsoft-edge", "vivaldi", "opera", "librewolf",
+})
+
+
+def _is_within(path: Path, parent: Path) -> bool:
+    try:
+        return os.path.commonpath((str(path), str(parent))) == str(parent)
+    except (OSError, ValueError):
+        return False
+
+
+def _discover_named_cache_directories(root: Path) -> list[Path]:
+    """Find cache-named roots below known user-owned XDG/app data directories."""
+    found = set()
+    cache_home = _safe_cache_directory(root, ".cache")
+    if cache_home is not None:
+        try:
+            if cache_home.is_dir():
+                with os.scandir(cache_home) as entries:
+                    for entry in entries:
+                        if entry.is_dir(follow_symlinks=False):
+                            candidate = _safe_cache_directory(
+                                root, Path(entry.path).relative_to(root).as_posix()
+                            )
+                            if candidate is not None:
+                                found.add(candidate)
+        except OSError:
+            pass
+
+    visited = 0
+    for relative_root in APP_CACHE_SCAN_ROOTS:
+        base = _safe_cache_directory(root, relative_root)
+        if base is None or not base.is_dir():
+            continue
+        pending = [(base, 0)]
+        while pending and visited < MAX_DISCOVERY_DIRECTORIES:
+            current, depth = pending.pop()
+            visited += 1
+            try:
+                with os.scandir(current) as entries:
+                    for entry in entries:
+                        try:
+                            if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                                continue
+                            child = Path(entry.path)
+                            child_name = entry.name.casefold()
+                            if child_name in CACHE_DIRECTORY_NAMES:
+                                safe = _safe_cache_directory(
+                                    root, child.relative_to(root).as_posix()
+                                )
+                                if safe is not None:
+                                    found.add(safe)
+                                continue
+                            if child_name in SCAN_SKIP_DIRECTORY_NAMES or depth >= MAX_DISCOVERY_DEPTH:
+                                continue
+                            pending.append((child, depth + 1))
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+
+    # Steam's shader cache is disposable; game installs and compatibility data are not.
+    steam_shader_cache = _safe_cache_directory(
+        root, ".local/share/Steam/steamapps/shadercache"
+    )
+    if steam_shader_cache is not None and steam_shader_cache.is_dir():
+        found.add(steam_shader_cache)
+    return sorted(found, key=lambda item: item.as_posix().casefold())
+
+
+def _is_log_filename(name: str) -> bool:
+    lowered = name.casefold()
+    if lowered.endswith((".lock", ".pid", ".socket", ".sock")):
+        return False
+    if lowered.endswith((".log", ".log.gz", ".log.xz", ".log.zst", ".log.old")):
+        return True
+    if ".log." in lowered:
+        tail = lowered.rsplit(".log.", 1)[-1]
+        suffix = tail.split(".", 1)[0]
+        return suffix.isdigit() or suffix in {"old", "bak", "backup"}
+    return False
+
+
+def _discover_application_log_files(root: Path) -> list[Path]:
+    """Find log-shaped regular files only under known hidden app-state roots."""
+    found = set()
+    visited = 0
+    for relative_root in APP_LOG_SCAN_ROOTS:
+        base = _safe_cache_directory(root, relative_root)
+        if base is None or not base.is_dir():
+            continue
+        pending = [(base, 0)]
+        while pending and visited < MAX_DISCOVERY_DIRECTORIES:
+            current, depth = pending.pop()
+            visited += 1
+            try:
+                with os.scandir(current) as entries:
+                    for entry in entries:
+                        try:
+                            if entry.is_symlink():
+                                continue
+                            if entry.is_dir(follow_symlinks=False):
+                                if entry.name.casefold() in SCAN_SKIP_DIRECTORY_NAMES or depth >= MAX_DISCOVERY_DEPTH:
+                                    continue
+                                pending.append((Path(entry.path), depth + 1))
+                            elif entry.is_file(follow_symlinks=False) and _is_log_filename(entry.name):
+                                found.add(Path(entry.path))
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+    return sorted(found, key=lambda item: item.as_posix().casefold())
+
+
+def _open_user_fd_paths(proc_root: Path = Path("/proc")) -> Optional[set[str]]:
+    """Inventory this user's open file descriptors; None means the check failed."""
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return None
+    current_uid = os.getuid()
+    opened = set()
+    for process in entries:
+        if not process.name.isdigit():
+            continue
+        try:
+            status = (process / "status").read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+        uid_line = next((line for line in status.splitlines() if line.startswith("Uid:")), None)
+        if uid_line is None:
+            return None
+        try:
+            process_uid = int(uid_line.split()[1])
+        except (IndexError, ValueError):
+            return None
+        if process_uid != current_uid:
+            continue
+        fd_directory = process / "fd"
+        try:
+            descriptors = list(fd_directory.iterdir())
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+        for descriptor in descriptors:
+            try:
+                target = os.readlink(descriptor)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return None
+            if target.endswith(" (deleted)"):
+                target = target[:-10]
+            if os.path.isabs(target):
+                opened.add(os.path.normpath(target))
+    return opened
+
+
+def _has_open_descriptor(path: Path, opened_paths: set[str], *, descendants: bool) -> bool:
+    candidate = str(path)
+    for opened in opened_paths:
+        if opened == candidate:
+            return True
+        if descendants:
+            try:
+                if os.path.commonpath((opened, candidate)) == candidate:
+                    return True
+            except (OSError, ValueError):
+                continue
+    return False
+
+
+def _reported_base_paths(root: Path, paths: list[Path], allowed_bases: tuple[str, ...]) -> tuple[str, ...]:
+    found = []
+    for relative in allowed_bases:
+        base = root / relative
+        if any(_is_within(path, base) for path in paths):
+            found.append(relative)
+    return tuple(found)
 
 
 def _directory_size(path: Path) -> int:
