@@ -921,6 +921,9 @@ def _read_hardware_record(record: dict[str, Any], sys_root: Path) -> str:
         absolute.relative_to(root)
     except ValueError:
         return ""
+    if absolute.name == "policy" and absolute.parent.name == "parameters":
+        current, _choices = parse_bracketed_choice(_sysfs_read(absolute))
+        return current or ""
     return _sysfs_read(absolute)
 
 
@@ -946,6 +949,7 @@ def _write_hardware_record(record: dict[str, Any], value: str, sys_root: Path) -
     if value == "performance" and path.name == "policy":
         if discover_aspm_status(sys_root)["performance_available"] is False:
             return False
+        return _sysfs_write(path, value) and _read_hardware_record(record, sys_root) == value
     if value == "max_performance":
         host = path.parent
         available = _sysfs_read(host / "available_link_power_management_policy").split()
@@ -1008,6 +1012,7 @@ def apply_kali_hardware_profile(
                 "original": current,
                 "applied": str(target["target"]),
             }
+        record["device"] = target["device"]
         records[key] = record
         pending.append((key, target, current))
 
@@ -1039,7 +1044,10 @@ def apply_kali_hardware_profile(
             applied_keys.append(key)
         else:
             skipped.append(f"{key}: kernel/driver rejected the requested value.")
-            record["applied"] = current
+            if record.get("original") == current:
+                records.pop(key, None)
+            else:
+                record["applied"] = current
     state["updated_at"] = int(time.time())
     if not _save_hardware_state(state_file, state):
         skipped.append("Rollback record could not be refreshed after applying controls; inspect saved state.")
@@ -1168,6 +1176,7 @@ def system_status() -> dict[str, Any]:
         "ssd_discard_devices": detect_ssd_devices(),
         "fstrim_timer": {"active": active, "enabled": enabled},
         "dwm_service": {"active": dwm_active, "enabled": dwm_enabled},
+        "hardware": discover_kali_hardware_status(),
         "power_managers": {
             name: is_service_active(name) for name in (
                 "tlp.service", "power-profiles-daemon.service",
@@ -1198,6 +1207,14 @@ def print_status() -> None:
     print(f"DWM user service: active={dwm_service['active']} enabled={dwm_service['enabled']}")
     managers = [name for name, active in status["power_managers"].items() if active]
     print(f"External power managers: {', '.join(managers) if managers else 'none detected'}")
+    hardware = status["hardware"]
+    print(f"PCIe ASPM: {hardware['pcie_aspm']['current']} (available: {', '.join(hardware['pcie_aspm']['available']) or 'none'})")
+    print(f"Low-latency USB devices: {len(hardware['usb_low_latency_devices'])}")
+    print(f"Active PCI runtime-PM devices: {len(hardware['pci_runtime_power'])}")
+    print(f"SATA link-power controls: {len(hardware['sata_link_power'])}")
+    print(f"GPU devices: {len(hardware['gpu_devices'])}")
+    print(f"Ethernet EEE-capable links: {len(hardware['network_eee'])}")
+    print(f"Clocksource: {hardware['clock_thermal']['clocksource']} | NO_HZ_FULL: {'configured' if hardware['clock_thermal']['nohz_full_configured'] else 'not configured'}")
     print("\nFLASH Adaptive Performance Tuner:")
     print(cpu_tuner_status())
 
@@ -1224,6 +1241,9 @@ def apply(args: argparse.Namespace) -> int:
             print("Picom was not started because the FLASH profile is unavailable or user-owned.")
     else:
         print("DWM not active; no DWM/Picom configuration was changed.")
+    if args.hardware_profile:
+        print("Native device-power profile:")
+        print(request_hardware_apply(args.hardware_profile))
     if args.enable_trim:
         print(enable_trim())
     else:
@@ -1240,6 +1260,8 @@ def restore(args: argparse.Namespace) -> int:
     removed = remove_dwm_profile()
     print("Removed the unmodified FLASH DWM Picom profile." if removed else "DWM Picom config was not removed (missing or user-modified).")
     print(restore_trim())
+    if args.hardware:
+        print(request_hardware_restore())
     if args.cpu:
         if is_service_active("flash-performance-tuner.service"):
             print("CPU restore skipped: flash-performance-tuner.service is active. Stop/disable it first so it cannot reapply settings.")
@@ -1262,17 +1284,63 @@ def main(argv: Sequence[str] | None = None) -> int:
     apply_parser.add_argument("--backend", choices=("auto", "glx", "xrender"), default="auto")
     apply_parser.add_argument("--start-picom", action="store_true", help="Start Picom only if DWM is active and no other compositor is running")
     apply_parser.add_argument("--enable-trim", action="store_true", help="Opt in to systemd weekly SSD trim, saving prior timer state")
+    apply_parser.add_argument("--hardware-profile", choices=("gaming", "low-latency"), default=None, help="Opt in to reversible PCIe/USB/SATA/Ethernet latency tuning (uses sudo)")
     restore_parser = sub.add_parser("restore", help="Restore FLASH-owned DWM/Picom and optional trim changes")
     restore_parser.add_argument("--cpu", action="store_true", help="Also ask the existing CPU tuner to restore its saved policy")
+    restore_parser.add_argument("--hardware", action="store_true", help="Also restore FLASH-owned USB/PCIe/SATA/Ethernet power values (uses sudo)")
     dwm_parser = sub.add_parser("dwm", help="Generate/launch the isolated low-effects Picom profile for DWM")
     dwm_parser.add_argument("--backend", choices=("auto", "glx", "xrender"), default="auto")
     dwm_parser.add_argument("--start", action="store_true", help="Start Picom after config generation if no compositor exists")
     daemon_parser = sub.add_parser("daemon", help="Continuously manage the DWM session and FLASH Picom profile")
     daemon_parser.add_argument("--interval", type=int, default=10, help="Poll interval in seconds (5..60)")
+    hardware_parser = sub.add_parser("hardware", help="Inspect or apply native Linux device power/latency controls")
+    hardware_actions = hardware_parser.add_subparsers(dest="hardware_action", required=True)
+    hardware_actions.add_parser("status", help="Read-only GPU/device/clock/thermal/EEE inventory")
+    hardware_plan = hardware_actions.add_parser("plan", help="Preview the reversible gaming/low-latency device profile")
+    hardware_plan.add_argument("--profile", choices=("gaming", "low-latency"), default="gaming")
+    hardware_apply_parser = hardware_actions.add_parser("apply", help="Apply eligible native sysfs/ethtool controls with rollback (uses sudo)")
+    hardware_apply_parser.add_argument("--profile", choices=("gaming", "low-latency"), default="gaming")
+    hardware_actions.add_parser("restore", help="Restore only device values still matching FLASH's last write (uses sudo)")
+    root_apply = sub.add_parser("_hardware-apply", help=argparse.SUPPRESS)
+    root_apply.add_argument("--profile", choices=("gaming", "low-latency"), default="gaming")
+    sub.add_parser("_hardware-restore", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     command = args.command or "status"
     if command == "daemon":
         return run_dwm_daemon(args.interval)
+    if command == "_hardware-apply":
+        if os.geteuid() != 0:
+            print("Internal hardware helper requires root.", file=sys.stderr)
+            return 2
+        try:
+            result = apply_kali_hardware_profile(args.profile)
+            _print_result(result)
+            return 0 if not result.get("error") and not result.get("conflicts") else 2
+        except (OSError, RuntimeError, PermissionError, ValueError) as exc:
+            print(f"[FLASH][KALI][ERROR] {exc}", file=sys.stderr)
+            return 2
+    if command == "_hardware-restore":
+        if os.geteuid() != 0:
+            print("Internal hardware restore helper requires root.", file=sys.stderr)
+            return 2
+        try:
+            result = restore_kali_hardware_profile()
+            _print_result(result)
+            return 0 if not result.get("conflicts") else 2
+        except (OSError, RuntimeError, PermissionError, ValueError) as exc:
+            print(f"[FLASH][KALI][ERROR] {exc}", file=sys.stderr)
+            return 2
+    if command == "hardware":
+        if args.hardware_action == "status":
+            print(json.dumps(discover_kali_hardware_status(), indent=2, sort_keys=True))
+            return 0
+        if args.hardware_action == "plan":
+            print(json.dumps(build_kali_hardware_plan(args.profile), indent=2, sort_keys=True))
+            return 0
+        if args.hardware_action == "apply":
+            return _run_hardware_root_helper("apply", args.profile)
+        if args.hardware_action == "restore":
+            return _run_hardware_root_helper("restore")
     if command == "status":
         print_status()
         return 0
