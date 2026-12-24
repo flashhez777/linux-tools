@@ -1,0 +1,72 @@
+# FLASH VAIN Viewer for Kali Linux
+
+**FLASH VAIN Viewer** is an independent, Linux-native hardware inventory and telemetry GUI. Its visual direction is inspired by the dark, compact presentation of VAIN Viewer; it is not the original VAIN product and is not affiliated with the VAIN website or its authors.
+
+## Install
+
+On Kali Linux or a compatible Debian-family distribution:
+
+    curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-vain-viewer.sh | sudo bash
+
+Launch it from the desktop application menu or run:
+
+    flash-vain-viewer
+
+The installer installs the Python/Tk GUI, SMBIOS/PCI/sensor/SPD utilities, and a narrow privileged helper. It does not configure a service, autostart entry, boot parameter, or persistent kernel setting.
+
+## Hardware coverage
+
+The application does not gate inventory by CPU generation. It uses Linux-provided interfaces and best-effort decoders, so it can identify hardware on supported Intel and AMD systems and other Linux CPU architectures where the relevant kernel interfaces exist.
+
+| Area | Data source | Coverage and limitation |
+|---|---|---|
+| CPU identity and features | /proc/cpuinfo, lscpu | Vendor, model, family/model/stepping, flags, topology and microcode fields when exposed by the kernel |
+| CPU frequency and cache | CPUFreq sysfs and CPU cache sysfs | Per-policy driver/governor/frequency limits and cache geometry where the kernel exports them |
+| RAM capacity and DIMM inventory | SMBIOS Type 16/17 via dmidecode | Slot, capacity, DDR generation, manufacturer, part number, configured speed and voltage when firmware reports them |
+| SPD data | decode-dimms from i2c-tools | SPD fields and JEDEC timing tables when a supported I2C/SMBus adapter and kernel EEPROM driver expose the DIMM |
+| Memory-controller error telemetry | EDAC sysfs | Channel/DIMM labels and corrected/uncorrected error counters when a matching EDAC driver exists |
+| Sensors | lm-sensors and /sys/class/hwmon | Temperature, voltage, fan, current and power readings exposed by the loaded hardware-monitoring drivers |
+| PCI and USB | lspci, lsusb | Device IDs, bound kernel drivers and bus inventory |
+| Firmware and platform | SMBIOS and ACPI table names | BIOS, board, processor inventory and available ACPI table names |
+| CPU/kernel security state | Linux CPU vulnerability sysfs | Kernel-provided mitigation status |
+| Optional MSR telemetry | msr-tools and the Linux msr module | A small vendor-gated allow-list of read-only status/counter registers on Intel and AMD Family 17h–1Ah where implemented |
+
+## Memory timing accuracy
+
+The viewer deliberately separates three different kinds of data:
+
+1. **SMBIOS inventory** is firmware-provided information about the installed DIMMs and configured memory speed. Firmware may omit or misreport fields.
+2. **SPD data** describes what the DIMM EEPROM advertises, including supported timing tables. SPD timing values are not proof that the memory controller is currently using those timings.
+3. **Live memory-controller timings** are implementation-specific registers. There is no single portable Linux interface that exposes every primary, secondary and tertiary timing, PMIC value, termination value and per-DIMM setting across all DDR3/DDR4/DDR5 platforms.
+
+This build reports live controller fields only when an existing kernel interface exposes them. It does not guess values, infer live timings from SPD profiles, or claim universal support for every memory controller. On some boards, detailed live timings are unavailable even as root.
+
+## Administrator / kernel access
+
+The main GUI runs as the desktop user. It requests polkit authentication only for the selected privileged probes:
+
+- **Deep Probe (Root):** reads SMBIOS and a limited vendor-gated MSR list.
+- **Read SPD:** runs decode-dimms to read SPD information exposed through Linux I2C/EEPROM drivers.
+- **Load MSR:** loads the standard msr kernel module for the current boot session, only after confirmation. It is not configured to load on startup.
+
+The privileged helper accepts only three fixed actions: inventory, spd and enable-msr. It does not accept an arbitrary executable, file path, register address, PCI offset or memory address.
+
+The viewer does **not** implement wrmsr, arbitrary MSR writes, PCI configuration writes, port I/O, /dev/mem, kernel-memory patching, ACPI modification, firmware flashing, voltage changes, overclocking or automatic sensors-detect probing. It does not disable Secure Boot, driver signing, kernel lockdown, IOMMU or other platform security controls.
+
+If pkexec has no desktop authentication agent, the privileged features may be unavailable in that desktop session. The basic /proc, /sys, PCI and sensor pages can still work without administrator access.
+
+## Tests
+
+From the repository root:
+
+    python3 -m unittest discover -s tests -p 'test_flash_vain_viewer.py' -v
+
+The parser tests use synthetic CPU, SMBIOS and memory examples; they do not claim to validate every motherboard's firmware or sensor wiring.
+
+## Files
+
+- flash_vain_viewer.py — Tkinter GUI and read-only data collection
+- flash_vain_viewer_core.py — CPU/SMBIOS/SPD parsing and formatting
+- flash_vain_viewer_root.py — fixed-action privileged helper
+- install-flash-vain-viewer.sh — Kali/Debian installer
+- tests/test_flash_vain_viewer.py — parser regression tests
