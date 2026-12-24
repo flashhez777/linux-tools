@@ -512,7 +512,7 @@ class SchedulerNoiseManagementTests(unittest.TestCase):
         (process / "comm").write_text(name, encoding="utf-8")
         (process / "cmdline").write_bytes(f"/usr/bin/{name}".encode() + b"\\0")
         (process / "stat").write_text(
-            f"{pid} ({name}) S " + " ".join(["0"] * 19 + ["777"]) + "\\n",
+            f"{pid} ({name}) S " + " ".join(["0"] * 18 + ["777"]) + "\\n",
             encoding="utf-8",
         )
         for tid in tids:
@@ -520,7 +520,7 @@ class SchedulerNoiseManagementTests(unittest.TestCase):
             task.mkdir(parents=True)
             (task / "comm").write_text(name + "-thread", encoding="utf-8")
             (task / "stat").write_text(
-                f"{tid} ({name}-thread) S " + " ".join(["0"] * 19 + [str(777 + tid)]) + "\\n",
+                f"{tid} ({name}-thread) S " + " ".join(["0"] * 18 + [str(777 + tid)]) + "\\n",
                 encoding="utf-8",
             )
             (task / "timerslack_ns").write_text("50000\\n", encoding="ascii")
