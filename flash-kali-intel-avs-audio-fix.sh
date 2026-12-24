@@ -278,6 +278,13 @@ package_available() {
 }
 
 PACKAGES=(alsa-utils alsa-ucm-conf)
+OPTIONAL_PACKAGES=(pulseaudio-utils pavucontrol python3-tk)
+if [[ "$FLASH_AVS_AUDIO_PIPEWIRE" -eq 1 ]]; then
+    log "PipeWire desktop detected; adding Linux-native enhancement and HRTF components."
+    OPTIONAL_PACKAGES+=(easyeffects lsp-plugins-lv2 libmysofa1)
+else
+    warn "PipeWire was not detected. The existing sound server will be preserved; EasyEffects profiles and HRTF virtualization require PipeWire."
+fi
 for firmware_package in firmware-intel-sound firmware-sof-signed; do
     if package_available "$firmware_package"; then
         PACKAGES+=("$firmware_package")
@@ -290,8 +297,15 @@ done
 for package in alsa-utils alsa-ucm-conf; do
     package_available "$package" || fail "Required package '$package' is unavailable from configured repositories."
 done
+for package in "${OPTIONAL_PACKAGES[@]}"; do
+    if package_available "$package"; then
+        PACKAGES+=("$package")
+    else
+        warn "Optional audio component '$package' is unavailable; skipping it."
+    fi
+done
 
-log "Installing required ALSA packages and available Intel sound firmware: ${PACKAGES[*]}"
+log "Installing ALSA/firmware and available audio-control components: ${PACKAGES[*]}"
 if ! DEBIAN_FRONTEND=noninteractive apt-get \
     -o "DPkg::Lock::Timeout=$APT_DPKG_LOCK_TIMEOUT_SECONDS" \
     install -y --no-install-recommends "${PACKAGES[@]}"; then
