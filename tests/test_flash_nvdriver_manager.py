@@ -323,6 +323,42 @@ class SafeStagingTests(unittest.TestCase):
         self.assertIn("--display-mode", choices["install"].format_help())
         self.assertEqual(choices["install"].get_default("display_mode"), "prime")
 
+    def test_refuses_to_overwrite_unowned_prime_helper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "flash-nvidia-display"
+            destination.write_text("user-owned file\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                manager.validate_owned_helper_destination(
+                    destination, "FLASH_NVIDIA_DISPLAY_ROUTING_HELPER"
+                )
+
+    def test_accepts_existing_flash_owned_prime_helper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "flash-nvidia-display"
+            destination.write_text(
+                "# FLASH_NVIDIA_DISPLAY_ROUTING_HELPER\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                manager.validate_owned_helper_destination(
+                    destination, "FLASH_NVIDIA_DISPLAY_ROUTING_HELPER"
+                ),
+                destination,
+            )
+
+    def test_refuses_symlink_at_prime_helper_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "target"
+            target.write_text("# FLASH_NVIDIA_DISPLAY_ROUTING_HELPER\n", encoding="utf-8")
+            link = root / "flash-nvidia-display"
+            link.symlink_to(target)
+            with self.assertRaises(ValueError):
+                manager.validate_owned_helper_destination(
+                    link, "FLASH_NVIDIA_DISPLAY_ROUTING_HELPER"
+                )
+
+
 class KaliInstallerScriptTests(unittest.TestCase):
     def test_shell_variables_are_expanded_not_escaped_as_literals(self):
         installer = (ROOT / "install-flash-nvdriver-kali.sh").read_text(encoding="utf-8")
