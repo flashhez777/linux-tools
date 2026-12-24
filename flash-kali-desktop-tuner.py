@@ -650,6 +650,29 @@ def apply_animated_wallpaper() -> list[str]:
     return messages
 
 
+def restart_xfce_desktop_clean() -> str:
+    """Restart xfdesktop without any inherited library injection."""
+    if detect_desktop() != "xfce":
+        return "Xfce desktop-shell recovery skipped; the active desktop is not Xfce."
+    if not shutil.which("xfdesktop"):
+        return "xfdesktop is unavailable; the Xfce shell was not restarted."
+    run(["xfdesktop", "--quit"], timeout=6)
+    env = os.environ.copy()
+    env.pop("LD_PRELOAD", None)
+    try:
+        subprocess.Popen(
+            ["xfdesktop"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        return f"Could not restart xfdesktop cleanly: {exc}"
+    return "Restarted xfdesktop with LD_PRELOAD removed."
+
+
 def restore_animated_wallpaper() -> list[str]:
     """Stop the FLASH animated wallpaper and restore the previous backdrop."""
     if ANIMATED_WALLPAPER_COMMAND.is_symlink():
@@ -764,7 +787,19 @@ def restore(args: argparse.Namespace) -> int:
     print("Removed unchanged FLASH DWM OLED fragment." if removed else "DWM OLED fragment was absent or user-modified; preserved.")
     if STATE_FILE.exists() and not STATE_FILE.is_symlink():
         STATE_FILE.unlink()
+    print(restart_xfce_desktop_clean())
     print("Desktop preferences restore completed. The separate FLASH CPU/Picom service is managed by flash-kali-system-tuner.")
+    return 0
+
+
+def repair_desktop(args: argparse.Namespace) -> int:
+    if os.geteuid() == 0:
+        print("Run as your logged-in Kali desktop user, not with sudo.", file=sys.stderr)
+        return 2
+    messages = restore_animated_wallpaper()
+    messages.append(restart_xfce_desktop_clean())
+    for message in messages:
+        print(message)
     return 0
 
 
@@ -778,12 +813,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     apply_parser.add_argument("--motion", choices=("full", "balanced", "reduced", "normal"), default="full")
     apply_parser.add_argument("--vblank", choices=("auto", "glx", "xpresent", "off"), default="auto")
     sub.add_parser("restore", help="Restore only unchanged FLASH-managed desktop preferences")
+    sub.add_parser("repair", help="Stop animated wallpaper and restart the Xfce desktop shell safely")
     args = parser.parse_args(argv)
     command = args.command or "status"
     if command == "apply":
         return apply_profile(args)
     if command == "restore":
         return restore(args)
+    if command == "repair":
+        return repair_desktop(args)
     return status()
 
 
