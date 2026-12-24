@@ -54,6 +54,7 @@ class FlashCacheCleanerApp:
 
         self.results = {}
         self.scan_data = {}
+        self.detect_data = {}
         self.vars = {}
         self.category_rows = {}
         self.category_groups = {}
@@ -70,7 +71,7 @@ class FlashCacheCleanerApp:
         self._log("FLASH Cache Cleaner ready. Select categories, then Analyze.")
         self._log("Only explicitly listed cache folders are eligible; system files and personal data are excluded.")
         self.root.after(120, self._poll_queue)
-        self.analyze()
+        self.quick_detect()
 
     def _configure_theme(self) -> None:
         style = ttk.Style(self.root)
@@ -347,12 +348,19 @@ class FlashCacheCleanerApp:
 
     def _update_summary(self) -> None:
         selected = [key for key, var in self.vars.items() if var.get()]
+        sizes_known = all(
+            key in self.scan_data and self.scan_data[key].get("size_measured", True)
+            for key in selected
+        )
         total = sum(self.results.get(key, {}).get("size", 0) for key in selected)
         if self.apt_var.get():
             total += self._apt_size()
         self.metric_count.set(str(len(selected) + int(self.apt_var.get())))
-        self.metric_size.set(human_size(total))
-        self.metric_scan.set("Scanned" if self.last_scan_at else "Not scanned")
+        self.metric_size.set(human_size(total) if sizes_known or not selected else "Not measured")
+        self.metric_scan.set(
+            "Measured" if self.last_scan_at
+            else ("Quick check" if self.detect_data else "Not scanned")
+        )
 
     @staticmethod
     def _apt_size() -> int:
@@ -426,7 +434,8 @@ class FlashCacheCleanerApp:
             messagebox.showinfo("Nothing selected", "Choose a profile or select at least one cache category.", parent=self.root)
             return
 
-        scan_by_id = self.scan_data
+        scan_by_id = {**self.detect_data, **self.scan_data}
+        sizes_known = True
         lines = [
             "FLASH CACHE CLEANER — CLEANUP PREVIEW",
             "=" * 58,
@@ -439,12 +448,17 @@ class FlashCacheCleanerApp:
                 continue
             scanned = scan_by_id.get(target["id"], {})
             size = int(scanned.get("size", 0))
-            estimate += size
-            lines.append(f"[SELECTED] {target['label']} — {human_size(size)}")
+            measured = bool(scanned.get("size_measured", False))
+            if measured:
+                estimate += size
+            else:
+                sizes_known = False
+            size_label = human_size(size) if measured else "not measured (quick mode)"
+            lines.append(f"[SELECTED] {target['label']} — {size_label}")
             lines.append(f"  {target['description']}")
             found = set(scanned.get("found_paths", ()))
             for relative in target["paths"]:
-                state = "present" if relative in found else "not found / not scanned"
+                state = "present" if relative in found else "not found / not detected"
                 lines.append(f"  - {relative} ({state})")
             if target["id"] == "browser":
                 active = core.find_running_browsers()
@@ -465,7 +479,10 @@ class FlashCacheCleanerApp:
             ))
         lines.extend((
             "-" * 58,
-            f"Estimated reclaimable space: {human_size(estimate)}",
+            (
+                f"Estimated reclaimable space: {human_size(estimate)}"
+                if sizes_known else "Size estimate skipped: quick detection does not walk cache files."
+            ),
             "A second confirmation is required before any cleanup starts.",
             "Only the fixed cache allowlist and the separately selected APT archive cache are eligible.",
         ))
@@ -516,6 +533,37 @@ class FlashCacheCleanerApp:
         lines.extend(("", f"Completed: {successful}   Skipped: {skipped}   Issues: {failed}"))
         self._show_text_window("FLASH Cache Cleaner — Results", "\n".join(lines))
 
+    def quick_detect(self) -> None:
+        """Check allowlisted cache directory presence without recursive size analysis."""
+        if self.busy:
+            return
+        selected_ids = self._selected_ids()
+        if not selected_ids:
+            self.status_var.set("Nothing selected")
+            self.footer_var.set("Select cache categories to check.")
+            self.metric_scan.set("Nothing selected")
+            return
+
+        self.scan_data = {}
+        self.last_scan_at = None
+        self._set_busy(True, f"Quick-checking {len(selected_ids)} selected categories...")
+        self.metric_scan.set("Quick check...")
+        self.progress.stop()
+        self.progress.configure(mode="indeterminate", value=0)
+        self._log(f"Quick-checking {len(selected_ids)} selected cache categories without recursive size measurement.")
+        threading.Thread(
+            target=self._detect_worker,
+            args=(tuple(selected_ids),),
+            daemon=True,
+        ).start()
+
+    def _detect_worker(self, selected_ids: tuple) -> None:
+        try:
+            results = core.detect_targets(target_ids=selected_ids)
+            self.queue.put(("detect", results))
+        except Exception as exc:
+            self.queue.put(("error", f"Quick detection failed: {exc}"))
+
     def analyze(self) -> None:
         if self.busy:
             return
@@ -560,16 +608,23 @@ class FlashCacheCleanerApp:
             messagebox.showinfo("Nothing selected", "Select at least one cache category first.", parent=self.root)
             return
 
+        sizes_known = all(
+            key in self.scan_data and self.scan_data[key].get("size_measured", True)
+            for key in selected
+        )
         total = sum(self.results.get(key, {}).get("size", 0) for key in selected)
-        if apt_selected:
-            total += self._apt_size()
+        apt_size = self._apt_size() if apt_selected else 0
+        total += apt_size
+        estimate_label = human_size(total) if sizes_known or not selected else "Not measured (quick mode)"
+        if apt_selected and selected and not sizes_known:
+            estimate_label += f"; APT archives {human_size(apt_size)}"
         labels = [next(item["label"] for item in core.CACHE_TARGETS if item["id"] == key) for key in selected]
         if apt_selected:
             labels.append("APT downloaded package archive")
         description = "\n".join(f"• {label}" for label in labels)
         confirmed = messagebox.askyesno(
             "Confirm cache cleanup",
-            f"Selected: {len(labels)} categories\nEstimated reclaimable: {human_size(total)}\n\n{description}\n\nOnly the listed cache folders will be cleared. Continue?",
+            f"Selected: {len(labels)} categories\nReclaimable space: {estimate_label}\n\n{description}\n\nOnly the listed cache folders will be cleared. Continue?",
             parent=self.root,
         )
         if not confirmed:
@@ -971,7 +1026,20 @@ class FlashCacheCleanerApp:
         try:
             while True:
                 kind, payload = self.queue.get_nowait()
-                if kind == "scan_progress":
+                if kind == "detect":
+                    self.detect_data = {item["id"]: item for item in payload}
+                    for item in payload:
+                        record = self.results[item["id"]]
+                        record["size"] = 0
+                        record["size_var"].set("Ready" if item["found_paths"] else "—")
+                    found_count = sum(bool(item["found_paths"]) for item in payload)
+                    self.metric_scan.set("Quick check")
+                    self._log(
+                        f"Quick check complete: {found_count} of {len(payload)} selected cache categories have eligible directories. No size scan was run."
+                    )
+                    self._set_busy(False, "Ready")
+                    self._update_summary()
+                elif kind == "scan_progress":
                     current, total, label = payload
                     self.progress.configure(
                         mode="determinate",
@@ -1011,10 +1079,10 @@ class FlashCacheCleanerApp:
                     self._set_busy(False, "Error")
                     messagebox.showerror("FLASH Cache Cleaner", payload, parent=self.root)
                 elif kind == "clean_done":
-                    self._log("Cleanup pass completed. Refreshing cache sizes...")
+                    self._log("Cleanup pass completed. Quickly rechecking allowlisted cache paths...")
                     self._show_cleanup_summary()
-                    self._set_busy(False, "Refreshing scan...")
-                    self.analyze()
+                    self._set_busy(False, "Refreshing cache presence...")
+                    self.quick_detect()
         except queue.Empty:
             pass
         self.root.after(120, self._poll_queue)
