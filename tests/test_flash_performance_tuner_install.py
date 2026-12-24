@@ -224,7 +224,8 @@ class PerformanceInstallerTests(unittest.TestCase):
     def test_installer_integrates_cpu_engine_and_exposes_one_command_tree(self):
         self.assertIn('"$REPO/flash-kali-cpu-engine/flash_cpu_engine.py?flash_cache=cpu-engine-v1"', self.source)
         self.assertIn('FLASH_CPU_ENGINE_V1', self.source)
-        self.assertIn('/usr/local/lib/flash-cpu-engine/flash_cpu_engine.py', self.source)
+        self.assertIn('CPU_ENGINE_APP_DIR="/usr/local/lib/flash-cpu-engine"', self.source)
+        self.assertIn('install -m 0755 "$TMP/flash_cpu_engine.py" "$CPU_ENGINE_APP_DIR/flash_cpu_engine.py"', self.source)
         self.assertIn('/usr/local/bin/flash-cpu-engine', self.source)
         self.assertIn('cpu-engine detect', self.source)
         self.assertIn('py_compile', self.source)
