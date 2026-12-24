@@ -799,7 +799,10 @@ def probe_audio_stack(stack: str) -> dict:
         "unit_states": unit_states,
         "failed_units": failed_units,
         "real_sinks": real_sinks,
-        "healthy": expected_server and not failed_units,
+        # A responsive expected server is healthy even if it currently has no
+        # hardware sink or a socket-activated unit reports inactive. Those
+        # conditions need hardware/ALSA diagnosis, not a restart loop.
+        "healthy": expected_server,
     }
 
 
