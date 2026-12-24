@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import re
 import shlex
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -475,6 +476,73 @@ def validate_modeline_against_edid(
                 f"The generated pixel clock {modeline['pixel_clock_mhz']:.2f} MHz exceeds the monitor's EDID limit of {maximum_clock} MHz."
             )
     return {"checked": True, "valid": True, "reason": "Generated mode is within the EDID range limits."}
+
+
+
+def generate_automatic_cvt_modeline(
+    cvt_binary: str,
+    width: int,
+    height: int,
+    refresh_hz: float,
+    range_limits: dict[str, Any] | None,
+    *,
+    runner: Any = subprocess.run,
+) -> dict[str, Any]:
+    """Choose a safe CVT timing automatically using EDID limits when available.
+
+    Reduced blanking is preferred because it lowers transport bandwidth on
+    compatible flat panels. If that timing fails EDID range validation or CVT
+    generation, try conventional CVT. When EDID limits are absent, the first
+    reduced-blanking candidate is still only a candidate: the caller must keep
+    its XRandR dry-run and on-screen confirmation workflow.
+    """
+    request = validate_custom_mode_request(width, height, refresh_hz)
+    errors: list[str] = []
+    for timing_standard, extra_args in (
+        ("reduced-blanking", ["-r"]),
+        ("standard", []),
+    ):
+        command = [
+            str(cvt_binary), *extra_args,
+            str(request["width"]), str(request["height"]),
+            f"{request['refresh_hz']:g}",
+        ]
+        try:
+            generated = runner(
+                command, text=True, capture_output=True, timeout=12,
+                check=False, shell=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            errors.append(f"{timing_standard}: {exc}")
+            continue
+        if generated.returncode != 0:
+            errors.append(
+                f"{timing_standard}: "
+                + ((generated.stderr or generated.stdout).strip()
+                   or "CVT rejected the request.")
+            )
+            continue
+        try:
+            modeline = parse_cvt_modeline(generated.stdout)
+            difference = abs(float(modeline["refresh_hz"]) - float(request["refresh_hz"]))
+            tolerance = max(1.0, float(request["refresh_hz"]) * 0.015)
+            if difference > tolerance:
+                raise ValueError(
+                    f"CVT generated {modeline['refresh_hz']:.2f} Hz instead of "
+                    f"{request['refresh_hz']:g} Hz."
+                )
+            edid_check = validate_modeline_against_edid(modeline, range_limits)
+            return {
+                "modeline": modeline,
+                "edid_check": edid_check,
+                "timing_standard": timing_standard,
+                "attempts": len(errors) + 1,
+            }
+        except (ValueError, KeyError, TypeError) as exc:
+            errors.append(f"{timing_standard}: {exc}")
+    raise ValueError(
+        "No automatic CVT timing passed validation. " + " | ".join(errors)
+    )
 
 
 def _read_text(path: Path, default: str = "not exposed") -> str:
