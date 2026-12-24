@@ -108,7 +108,7 @@ def parse_pw_top_errors(output: str) -> int | None:
             continue
         if row[id_index].isdigit() and row[err_index].isdigit():
             totals.append(int(row[err_index]))
-    return max(totals) if totals else None
+    return sum(totals) if totals else None
 
 
 def estimated_latency_ms(settings: dict[str, int]) -> float | None:
