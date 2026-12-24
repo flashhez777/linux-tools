@@ -81,7 +81,7 @@ write_cli_launcher() {
     install -d -m 0755 "$BIN_DIR"
     cat > "$BIN_DIR/flash-kali-cache-cleaner" <<LAUNCHER
 #!/bin/sh
-exec /usr/bin/python3 "$LIB_DIR/$CLI_MODULE" "\\$@"
+exec /usr/bin/python3 "$LIB_DIR/$CLI_MODULE" "\$@"
 LAUNCHER
     chmod 0755 "$BIN_DIR/flash-kali-cache-cleaner"
 }
