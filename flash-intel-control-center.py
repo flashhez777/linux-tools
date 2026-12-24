@@ -411,7 +411,13 @@ class ControlCenter(tk.Tk):
         assert self.content is not None
         for child in self.content.winfo_children():
             child.destroy()
-        getattr(self, "build_" + name.lower().replace(" ", "_"))()
+        # Navigation labels are presentation strings (for example
+        # "Auto-Tune"), while Python method names use underscores.
+        builder_name = "build_" + re.sub(r"[\\s-]+", "_", name.casefold())
+        builder = getattr(self, builder_name, None)
+        if not callable(builder):
+            raise ValueError(f"Unknown control-center page: {name!r}")
+        builder()
 
     def detect_gpu(self) -> list[str]:
         """Discover all supported PCI display adapters without assuming a dGPU."""
