@@ -1,6 +1,6 @@
 # FLASH Windows Gaming Compatibility for Kali Linux
 
-**Version:** 1.0.0  
+**Version:** 1.2.0  
 **Installer:** `install-flash-windows-gaming-kali.sh`  
 **CLI and diagnostics:** `flash-windows-gaming-kali.py`
 
