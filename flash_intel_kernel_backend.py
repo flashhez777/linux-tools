@@ -51,7 +51,7 @@ def _redact_inventory_output(value: str, limit: int) -> str:
         r"product serial number|chassis serial number)\s*:\s*"
     )
     value = re.sub(
-        rf"(?i)({sensitive_label})(.*?)(?=\\[nr]|[\r\n,}}]|$)",
+        rf"(?i)({sensitive_label})(.*?)(?=\\n|\\r|[\r\n,}}]|$)",
         r"\1[redacted]",
         value,
     )
