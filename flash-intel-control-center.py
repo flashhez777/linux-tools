@@ -3655,9 +3655,10 @@ class ControlCenter(tk.Tk):
                 ).pack(fill="x", padx=16, pady=(0, 12))
                 self.label(
                     legacy_card,
-                    "These are read-only observations. FLASH does not write legacy i915 frequency files or "
-                    "module parameters because their availability and write semantics are not a portable "
-                    "control contract.",
+                    "This Performance-page telemetry is read-only. The separate GPU Control page exposes "
+                    "bounded i915 min/max and optional boost requests only when this running kernel marks the "
+                    "documented gt_*_freq_mhz controls writable and reports valid RPn/RP0 bounds. FLASH never "
+                    "writes undocumented legacy files, module parameters, MMIO or debugfs.",
                     color=WARN, wraplength=850,
                 ).pack(fill="x", padx=16, pady=(0, 14))
 
