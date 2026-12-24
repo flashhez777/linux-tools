@@ -99,7 +99,7 @@ class IntelControlCenterTests(unittest.TestCase):
         for token in ("0.5x0.5", "0.67x0.67", "0.75x0.75", "1.25x1.25",
                       "1.5x1.5", "2.0x2.0", "Scaling mode",
                       "randr_property_info(output_name",
-                      "GPU scaling unavailable", "driver-advertised scaler property"):
+                      "GPU scaling is unavailable", "active driver did not advertise a writable"):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_nvidia_change_resolution_signal_controls_are_hardware_capability_checked(self):
