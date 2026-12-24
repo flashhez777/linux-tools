@@ -123,7 +123,7 @@ def detect():
      "hybrid":len({c["core_class"] for c in records if c["core_class"]!="unknown"})>1,"cpus":records,"preferred_cpus":sorted(preferred),
      "cpufreq_policies":[{k:v for k,v in p.items() if k!="path"} for p in pol],
      "numa_nodes":[{"node":int(m.group(1)),"cpus":cpulist(read(n/"cpulist"))} for n in (SYSFS/"devices/system/node").glob("node[0-9]*") if (m:=re.fullmatch(r"node(\d+)",n.name))],
-     "features":{"intel_hwp":intel and ("hwp" in flags or (root/"intel_pstate/status").exists()),
+     "features":{"intel_hwp":intel and "hwp" in flags,
       "intel_hwp_epp":intel and ("hwp_epp" in flags or any((p/"energy_performance_preference").exists() for p in (root/"cpufreq").glob("policy*"))),
       "intel_hfi_flag":intel and "hfi" in flags,"intel_turbo_boost_2":intel and bool(boost_controls()),
       "intel_turbo_boost_max_3":None,"amd_cppc":amd and ("cppc" in flags or any("amd_pstate_highest_perf" in p["attrs"] for p in pol)),
