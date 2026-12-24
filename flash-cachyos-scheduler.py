@@ -721,6 +721,14 @@ def save_loader_default(
 ) -> dict[str, Any]:
     if os.geteuid() != 0:
         raise PermissionError("Saving a system-wide scx_loader default requires root.")
+    alias = normalize_scheduler_name(scheduler)
+    if alias not in SCHEDULER_CATALOG:
+        raise ValueError(f"Unsupported CachyOS catalog scheduler: {alias}")
+    binary = shutil.which(SCXCTL)
+    if not binary or alias not in discover_available_schedulers(binary):
+        raise RuntimeError(f"scx_{alias} is not installed; refusing to set a default that cannot run.")
+    if alias == "tickless":
+        require_tickless_prerequisites()
     path = Path(config_path) if config_path else _loader_config_path()
     state_path = Path(state_file)
     exists = path.exists()
@@ -848,6 +856,8 @@ def enable_loader(
         raise PermissionError("Enabling the system-wide sched-ext loader requires root.")
     require_sched_ext_support()
     ensure_loader_exclusive()
+    if normalize_scheduler_name(scheduler) == "tickless":
+        require_tickless_prerequisites()
     if not systemd_unit_exists("scx_loader.service"):
         raise RuntimeError("scx_loader.service is not installed.")
     state_path = Path(state_file)
@@ -931,6 +941,12 @@ def auto_configure() -> dict[str, Any]:
         return report
 
     scheduler, profile = selected
+    if scheduler == "tickless":
+        try:
+            require_tickless_prerequisites()
+        except RuntimeError as exc:
+            report["sched_ext"] = {"status": "skipped", "reason": str(exc)}
+            return report
     report["sched_ext"]["configured"] = enable_loader(
         scheduler, profile, config_path=config_path
     )
