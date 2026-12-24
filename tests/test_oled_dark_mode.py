@@ -254,7 +254,7 @@ else:
                                        capture_output=True, text=True)
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
             self.assertIn("#07080B", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
-            self.assertTrue((home / ".themes/FLASH-Fallen-Angelcore-Mono/cinnamon/cinnamon.css").is_file())
+            self.assertFalse((home / ".themes/FLASH-Fallen-Angelcore-Mono/cinnamon/cinnamon.css").exists())
             self.assertFalse((home / ".themes/FLASH-Fallen-Angelcore-Mono/gtk-3.0/gtk.css").exists())
             self.assertFalse((home / ".themes/FLASH-Fallen-Angelcore-Mono/gtk-4.0/gtk.css").exists())
             gtk_settings = (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8")
