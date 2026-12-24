@@ -3917,13 +3917,13 @@ class ControlCenter(tk.Tk):
     ) -> bool:
         if not group.get("write_supported"):
             messagebox.showwarning(APP_NAME, "This driver does not expose a supported writable frequency interface.")
-            return
+            return False
         try:
             min_value = int(minimum.strip())
             max_value = int(maximum.strip())
         except (ValueError, AttributeError):
             messagebox.showwarning(APP_NAME, "Frequency values must be whole numbers in MHz.")
-            return
+            return False
         freq_dir = Path(str(group["path"]))
         args = [
             "write-frequency", "--card", str(device["card"]),
@@ -4557,6 +4557,14 @@ class ControlCenter(tk.Tk):
                             kernel_device = None
                         if kernel_device:
                             groups = kernel_device.get("frequency_groups") or []
+                            driver_name = str(kernel_device.get("driver", "unknown"))
+                            module_version = str(kernel_device.get("module_version") or "version not reported")
+                            discovered_gt_count = len(groups) or (1 if kernel_device.get("legacy_frequency") else 0)
+                            self.label(
+                                card,
+                                f"Intel kernel driver {driver_name} • active device binding • {module_version} • {discovered_gt_count} GT interface(s) discovered",
+                                color=GOOD, wraplength=850,
+                            ).pack(anchor="w", padx=16, pady=(4, 5))
                             if groups:
                                 self.label(
                                     card,
@@ -4567,12 +4575,6 @@ class ControlCenter(tk.Tk):
                                     self._build_frequency_control(card, kernel_device, group)
                             elif kernel_device.get("legacy_frequency"):
                                 legacy = kernel_device.get("legacy_frequency") or {}
-                                module_version = kernel_device.get("module_version") or "version not reported"
-                                self.label(
-                                    card,
-                                    f"Intel kernel driver i915 • active device binding • {module_version} • all exported GT controls re-probed",
-                                    color=GOOD, wraplength=850,
-                                ).pack(anchor="w", padx=16, pady=(4, 5))
                                 self._build_i915_frequency_control(card, kernel_device, legacy)
                             else:
                                 self.label(
