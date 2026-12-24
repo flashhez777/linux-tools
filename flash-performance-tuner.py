@@ -1850,7 +1850,16 @@ def collect_hardware_report() -> dict[str, Any]:
         "cpu": cpu_info,
         "platform": platform,
         "topology": topology,
-        "cpu_policies": collect_status()["policies"],
+        "cpu_policies": [
+            {
+                "name": policy.name,
+                "governor": read_text(policy / "scaling_governor") or "unavailable",
+                "epp": read_text(policy / "energy_performance_preference") or "unavailable",
+                "current_frequency_khz": read_text(policy / "scaling_cur_freq") or "unavailable",
+                "max_frequency_khz": read_text(policy / "cpuinfo_max_freq") or "unavailable",
+            }
+            for policy in policy_dirs()
+        ],
         "turbo": turbo_status(),
         "memory": {
             **memory,
