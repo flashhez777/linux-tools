@@ -37,7 +37,18 @@ Remove the service unit and installed Python cleaner:
 This is a service-only installation: it removes the legacy FLASH GUI menu entry,
 Desktop shortcut and managed GUI files, and installs no desktop application or
 Tk dependency. The CLI remains available in ~/.local/bin.
-At user-manager startup, a one-shot service clears all discovered application caches, including supported browser caches when browsers are closed. The persistent user service checks home-filesystem free space every second, performs low-space cleanup when thresholds are reached, and runs a full all-cache plus expired-log sweep every 24 hours. It discovers hidden XDG, Flatpak, Snap, desktop-app and common developer/package-cache locations; removes only .log and rotated .log files older than 30 days; and preserves open cache/log files, active browser caches, symlinks, settings, profiles and personal data. Low-space passes are limited to one every five minutes. A separate persistent root-owned systemd service performs startup and daily OS maintenance, checks / and /var free space every second, and may repeat sooner when space is low subject to the five-minute cooldown. It uses age-based system temporary-file cleanup, APT archive cleanup only when package management is idle, and bounded system-journal retention. Installed packages and APT indexes are never removed.
+A single persistent root-owned systemd service performs startup, daily and low-space
+maintenance across root and local interactive-user home directories. It uses the
+shared cache allowlist to clean rebuildable XDG, Flatpak, Snap, browser, desktop-app
+and developer/package caches; removes only closed .log and rotated .log files older
+than 30 days; and skips browser cache cleanup while supported browsers are running
+or when process/file-handle checks cannot be verified. Service accounts, symlinked
+homes, application settings, browser profiles, game installs, projects, downloads
+and personal files are not cleanup targets. Low-space passes are throttled to at
+least five minutes. The previous per-user automatic cleaner units are disabled to
+avoid duplicate concurrent sweeps; the normal-user CLI remains available. System
+maintenance also applies age-based tmpfiles cleanup, idle-only APT archive cleanup
+and bounded system-journal retention. Installed packages and APT indexes are never removed.
 USAGE
 }
 
@@ -136,7 +147,7 @@ LAUNCHER
 
 uninstall_service() {
     require_user_session
-    log "Stopping the continuous FLASH cache-cleaner service and removing the legacy timer..."
+    log "Stopping the FLASH system-wide root cleaner and removing its user CLI..."
     remove_legacy_gui
     rm -f -- "$BIN_DIR/flash-kali-cache-cleaner"
     systemctl --user disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
@@ -153,7 +164,7 @@ uninstall_service() {
     log "Removed the FLASH continuous service, legacy timer, CLI launcher, and installed Python engine."
     if command -v sudo >/dev/null 2>&1; then
         sudo systemctl disable --now "$SYSTEM_SERVICE_NAME" >/dev/null 2>&1 || true
-        sudo rm -f -- "$SYSTEM_UNIT_DIR/$SYSTEM_SERVICE_NAME" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE"
+        sudo rm -f -- "$SYSTEM_UNIT_DIR/$SYSTEM_SERVICE_NAME" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE" "$SYSTEM_LIB_DIR/$CORE_MODULE"
         sudo systemctl daemon-reload
         sudo systemctl reset-failed "$SYSTEM_SERVICE_NAME" >/dev/null 2>&1 || true
         log "Removed the root-owned OS maintenance service and helper."
@@ -207,44 +218,41 @@ main() {
         [[ -s "$destination" ]] || fail "Downloaded file is empty: $remote"
     }
 
-    log "Downloading the user cleaner, root maintenance helper, and systemd units..."
+    log "Downloading the CLI, shared cache engine, root helper and system unit..."
     fetch "$CLI_MODULE" "$temp_dir/$CLI_MODULE"
     fetch "$CORE_MODULE" "$temp_dir/$CORE_MODULE"
     fetch "$SYSTEM_MODULE" "$temp_dir/$SYSTEM_MODULE"
-    fetch "systemd/user/$SERVICE_NAME" "$temp_dir/$SERVICE_NAME"
-    fetch "systemd/user/$STARTUP_SERVICE_NAME" "$temp_dir/$STARTUP_SERVICE_NAME"
     fetch "systemd/$SYSTEM_SERVICE_NAME" "$temp_dir/$SYSTEM_SERVICE_NAME"
 
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CLI_V1" "$temp_dir/$CLI_MODULE" || fail "Python CLI identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/$CORE_MODULE" || fail "Python core identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_SYSTEM_V1" "$temp_dir/$SYSTEM_MODULE" || fail "System maintenance helper identity check failed."
-    grep -Fq "FLASH_KALI_CACHE_CLEANER_STARTUP_SERVICE_V1" "$temp_dir/$STARTUP_SERVICE_NAME" || fail "Startup service identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_SYSTEM_SERVICE_V1" "$temp_dir/$SYSTEM_SERVICE_NAME" || fail "System maintenance service identity check failed."
-    grep -Fq "FLASH_KALI_CACHE_CLEANER_SERVICE_V1" "$temp_dir/$SERVICE_NAME" || {
-        warn "Downloaded service unit failed its identity marker check; received header:"
-        sed -n '1,8p' "$temp_dir/$SERVICE_NAME" >&2
-        fail "Service unit identity check failed. The downloaded unit may be stale or incomplete."
-    }
     python3 -m py_compile "$temp_dir/$CLI_MODULE" "$temp_dir/$CORE_MODULE" "$temp_dir/$SYSTEM_MODULE" || fail "Python cleaner modules failed compilation."
 
     install -d -m 0755 "$LIB_DIR" "$UNIT_DIR"
     install -m 0644 "$temp_dir/$CLI_MODULE" "$LIB_DIR/$CLI_MODULE"
     install -m 0644 "$temp_dir/$CORE_MODULE" "$LIB_DIR/$CORE_MODULE"
-    install -m 0644 "$temp_dir/$SERVICE_NAME" "$UNIT_DIR/$SERVICE_NAME"
-    install -m 0644 "$temp_dir/$STARTUP_SERVICE_NAME" "$UNIT_DIR/$STARTUP_SERVICE_NAME"
-    # Retire the older timer so it cannot launch duplicate cleanup passes.
-    systemctl --user disable --now "$TIMER_NAME" >/dev/null 2>&1 || true
-    rm -f -- "$UNIT_DIR/$TIMER_NAME"
 
     remove_legacy_gui
     write_cli_launcher
-    ensure_user_linger
+
+    # The root service now owns automatic sweeps for every managed account.
+    # Retire prior per-user daemons before starting it to avoid cleanup races.
+    log "Disabling previous per-user automatic cleaners; the root service now handles all managed homes..."
+    systemctl --user daemon-reload
+    systemctl --user disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
+    systemctl --user disable --now "$STARTUP_SERVICE_NAME" >/dev/null 2>&1 || true
+    systemctl --user disable --now "$TIMER_NAME" >/dev/null 2>&1 || true
+    rm -f -- "$UNIT_DIR/$SERVICE_NAME" "$UNIT_DIR/$STARTUP_SERVICE_NAME" "$UNIT_DIR/$TIMER_NAME"
+    systemctl --user daemon-reload
 
     command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the root-owned OS maintenance service."
     log "Installing the restricted root-owned OS maintenance helper and system unit..."
     sudo -v || fail "Administrator authentication is required to install system maintenance."
     sudo install -d -m 0755 "$SYSTEM_LIB_DIR" "$SYSTEM_UNIT_DIR"
     sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_MODULE" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE"
+    sudo install -o root -g root -m 0644 "$temp_dir/$CORE_MODULE" "$SYSTEM_LIB_DIR/$CORE_MODULE"
     sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_SERVICE_NAME" "$SYSTEM_UNIT_DIR/$SYSTEM_SERVICE_NAME"
     sudo systemctl daemon-reload
     sudo systemctl enable "$SYSTEM_SERVICE_NAME"
@@ -252,41 +260,39 @@ main() {
     # updated helper and ExecStart even when the previous unit is already active.
     sudo systemctl restart "$SYSTEM_SERVICE_NAME"
 
-    log "Reloading the systemd user manager..."
-    systemctl --user daemon-reload
-    systemctl --user enable --now "$STARTUP_SERVICE_NAME"
-    systemctl --user enable "$SERVICE_NAME"
-    systemctl --user restart "$SERVICE_NAME"
+    log "Per-user automatic cleaner units remain disabled; the root service handles all managed homes."
 
     printf '\n============================================================\n'
     printf ' FLASH // AUTOMATIC CACHE CLEANUP ENABLED\n'
     printf '============================================================\n'
-    printf 'Engine   : Shared Python CLI and cache core (service-only)\n'
-    printf 'Startup  : All discovered app caches; browser caches only when browsers are closed\n'
-    printf 'Daily    : Full app-cache sweep + hidden application logs older than 30 days (every 24 hours)\n'
-    printf 'Monitor  : Continuous; checks free space every 1 second\n'
+    printf 'Engine   : Shared Python cache engine (user CLI + root system service)\n'
+    printf 'Scope    : Root and interactive local user homes; safe cache allowlist only\n'
+    printf 'Startup  : All managed home caches/logs; browsers only when closed and verified\n'
+    printf 'Daily    : Full all-user cache/log sweep every 24 hours\n'
+    printf 'Monitor  : Checks system and managed home filesystems every 1 second\n'
     printf 'Cooldown : At least 300 seconds between low-space cleanup passes\n'
     printf 'Mode     : Automatic daily maintenance plus reactive Storage Sense cleanup\n'
     printf 'GUI      : Removed; no desktop shortcut or menu entry\n'
     printf 'CLI      : %s/flash-kali-cache-cleaner\n' "$BIN_DIR"
     printf 'Threshold: 15% free space or 10 GiB free space (whichever is reached first)\n'
-    printf 'Escalate : Additional non-browser caches only at 5% or 3 GiB free space\n'
-    printf 'OS       : Root background monitor; daily cleanup plus low-space response; 300-second cooldown\n'
+    printf 'Escalate : Full safe cache/log sweep after the configured low-space threshold\n'
+    printf 'OS       : Root background monitor; all-user maintenance; 300-second cooldown\n'
     printf 'Recovery : systemd watchdog 45-second heartbeat; automatic restart on failure\n'
     printf 'Resources: low CPU/I/O scheduling weights; 64 MiB soft memory.high threshold\n'
     printf 'OS data  : Age-expired tmpfiles, idle-only APT archives, journal capped at 14 days / 200 MiB\n'
     printf 'Logs     : App .log files retained 30 days; system journals retained 14 days / 200 MiB\n'
     printf 'Packages : Installed packages and APT indexes are preserved\n'
+    printf 'Accounts : UID 0 and interactive UID >= 1000; service/nologin accounts excluded\n'
+    printf 'Kernel   : No custom module, module loading, or kernel security relaxation\n'
     printf '\nSystem maintenance status:\n'
     sudo systemctl status "$SYSTEM_SERVICE_NAME" --no-pager --full || true
-    printf '\nUser service status:\n'
-    systemctl --user status "$SERVICE_NAME" --no-pager --full || true
     printf '\nUseful commands:\n'
-    printf '  journalctl --user -u flash-kali-cache-cleaner.service -f\n'
-    printf '  systemctl --user disable --now flash-kali-cache-cleaner.service\n'
+    printf '  sudo systemctl status flash-kali-cache-cleaner-system.service\n'
+    printf '  sudo journalctl -u flash-kali-cache-cleaner-system.service -f\n'
+    printf '  systemctl --user status flash-kali-cache-cleaner.service  # disabled; root owns automation\n'
     printf '  /usr/bin/python3 "%s/%s" --dry-run --user-only\n' "$LIB_DIR" "$CLI_MODULE"
     printf '  curl -fsSL %s/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall\n' "$RAW_BASE"
-    log "The continuous Storage Sense service is enabled and running. It will poll once per second."
+    log "The all-user root Storage Sense service is enabled and running. It will poll once per second."
 }
 
 main "$@"
