@@ -40,6 +40,18 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn('"$OLED_THEME_COMMAND_PATH"', self.source)
         self.assertIn('"$APP_DIR/flash-oled-dark-mode-kali.sh"', self.source)
 
+    def test_installs_pinned_animated_wallpaper_and_its_dependencies(self):
+        self.assertIn('fetch_file "flash-kali-animated-wallpaper.sh"', self.source)
+        self.assertIn('fetch_file "third_party/lowpaper/lowpaper"', self.source)
+        self.assertIn('fetch_file "assets/flash-kali-oled-animated-wallpaper.mp4"', self.source)
+        self.assertIn("606e45d3ce636edf0e77e7f6cda95f3d9e20560e4abfa7e07476b3cf57a1a071", self.source)
+        self.assertIn("mpv", self.source)
+        self.assertIn("--no-animated-wallpaper", self.source)
+
+    def test_installer_applies_and_autostarts_animated_wallpaper(self):
+        self.assertIn('"$WALLPAPER_COMMAND_PATH" start', self.source)
+        self.assertIn("flash-kali-animated-wallpaper.sh", self.source)
+
     def test_official_repository_branch_override_is_validated(self):
         self.assertIn('RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
         self.assertIn("validate_raw_base", self.source)
