@@ -51,6 +51,7 @@ BACKEND=auto
 QUIET=0
 TARGET_OUTPUT=""
 OUTPUT_CONFIG_DIR="$CONFIG_DIR/displays"
+CONNECTOR_PROPERTY_CONFIG_DIR="$CONFIG_DIR/connector-properties"
 
 info() { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -70,6 +71,7 @@ Commands:
   set    [options]                Change settings, apply them, and save on success
   reset  [--backend auto|x11|kms]  Set neutral values and save them
   save-display --output ...        Save accepted XRandR mode for X11 login restore
+  save-connector-property ...       Save selected connector scaling/signal setting for X11 login
   reset-display                    Remove saved display-mode restoration
   autostart enable|disable         Enable/disable automatic login restore
   uninstall                       Remove helper and autostart (keeps settings)
@@ -117,6 +119,59 @@ wait_for_package_manager() {
   done
 }
 
+
+install_optional_evdi() {
+  command -v modinfo >/dev/null 2>&1 && modinfo -n evdi >/dev/null 2>&1 && {
+    info "EVDI virtual display kernel module is already available."
+    return 0
+  }
+  command -v apt-cache >/dev/null 2>&1 || {
+    warn "APT is unavailable; optional EVDI virtual displays cannot be installed automatically."
+    return 0
+  }
+
+  local candidate headers_package headers_candidate
+  candidate="$(apt-cache policy evdi-dkms 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }')"
+  if [[ -z "$candidate" || "$candidate" == "(none)" ]]; then
+    warn "evdi-dkms is not available in the configured repositories. Physical display controls remain available; EVDI virtual displays will be unavailable."
+    return 0
+  fi
+
+  headers_package="linux-headers-$(uname -r)"
+  local headers_state
+  headers_state="$(dpkg-query -W -f='${db:Status-Status}' "$headers_package" 2>/dev/null || true)"
+  if [[ "$headers_state" != "installed" ]]; then
+    headers_candidate="$(apt-cache policy "$headers_package" 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }')"
+    if [[ -z "$headers_candidate" || "$headers_candidate" == "(none)" ]]; then
+      warn "EVDI is available, but matching headers for the running kernel ($headers_package) are not available. Install matching kernel headers before enabling EVDI."
+      return 0
+    fi
+  fi
+
+  local -a apt_cmd=(apt-get)
+  if (( EUID != 0 )); then
+    if [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
+      apt_cmd=(sudo apt-get)
+    elif command -v pkexec >/dev/null 2>&1; then
+      apt_cmd=(pkexec /usr/bin/apt-get)
+    else
+      warn "EVDI is available but neither sudo nor pkexec can authorize package installation."
+      return 0
+    fi
+  fi
+
+  wait_for_package_manager
+  info "Installing optional EVDI DKMS support and headers for the running kernel..."
+  if ! "${apt_cmd[@]}" install -y --no-install-recommends dkms "$headers_package" evdi-dkms; then
+    warn "EVDI DKMS installation failed. Check kernel-header availability and Secure Boot module-signing requirements."
+    return 0
+  fi
+  if command -v modinfo >/dev/null 2>&1 && modinfo -n evdi >/dev/null 2>&1; then
+    info "EVDI kernel module is installed. It will not be loaded or made persistent until enabled from Virtual Displays."
+  else
+    warn "EVDI package installation completed, but the module is not available for the running kernel. Check DKMS build logs and Secure Boot."
+  fi
+}
 
 install_optional_gamescope() {
   command -v gamescope >/dev/null 2>&1 && return 0
@@ -191,6 +246,7 @@ install_dependencies() {
      command -v systemctl >/dev/null 2>&1 &&
      python3 -c 'import tkinter' >/dev/null 2>&1; then
     install_optional_gamescope
+    install_optional_evdi
     info "All FLASH required and feature dependencies are already installed."
     return 0
   fi
@@ -231,6 +287,7 @@ install_dependencies() {
   command -v lsmod >/dev/null 2>&1 || die "lsmod is unavailable after installing kmod."
   command -v systemctl >/dev/null 2>&1 || die "systemctl is unavailable; FLASH root inventory requires systemd tools."
   install_optional_gamescope
+  install_optional_evdi
   python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is unavailable after installing python3-tk."
 }
 
@@ -1091,7 +1148,117 @@ apply_saved_display() {
       apply_saved_display_profile "$DISPLAY_CONFIG"
     fi
   fi
+  apply_saved_connector_properties
 }
+
+connector_property_slug() {
+  case "$1" in
+    "scaling mode") printf '%s' "scaling-mode" ;;
+    "max bpc") printf '%s' "max-bpc" ;;
+    "Broadcast RGB") printf '%s' "broadcast-rgb" ;;
+    "Colorspace") printf '%s' "colorspace" ;;
+    *) return 1 ;;
+  esac
+}
+
+save_connector_property_config() {
+  local output="$1" property="$2" value="$3" slug tmp
+  [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "Invalid connector output name."
+  slug="$(connector_property_slug "$property")" || die "Connector property is not supported for persistent restore."
+  [[ "$value" =~ ^[A-Za-z0-9._:+\ -]{1,64}$ ]] || die "Invalid connector property value."
+  case "$property" in
+    "scaling mode")
+      [[ "$value" == "Full" || "$value" == "Full aspect" || "$value" == "Center" || "$value" == "None" ]] ||
+        die "Unsupported saved GPU scaling mode."
+      ;;
+    "max bpc")
+      [[ "$value" =~ ^[0-9]{1,2}$ ]] || die "Saved max bpc must be an integer."
+      awk -v v="$value" 'BEGIN { exit !(v >= 6 && v <= 32) }' || die "Saved max bpc is outside the safe range 6–32."
+      ;;
+    "Broadcast RGB")
+      [[ "$value" == "Automatic" || "$value" == "Full" || "$value" == "Limited 16:235" ]] ||
+        die "Unsupported saved Broadcast RGB mode."
+      ;;
+    "Colorspace")
+      [[ "$value" != *" "* ]] || die "Saved Colorspace identifiers cannot contain spaces."
+      ;;
+  esac
+  mkdir -p "$CONNECTOR_PROPERTY_CONFIG_DIR"
+  umask 077
+  tmp="$(mktemp "$CONNECTOR_PROPERTY_CONFIG_DIR/.$output-$slug.XXXXXX")"
+  cat > "$tmp" <<EOF
+OUTPUT=$output
+PROPERTY=$property
+VALUE=$value
+EOF
+  chmod 0600 "$tmp"
+  mv -f -- "$tmp" "$CONNECTOR_PROPERTY_CONFIG_DIR/$output-$slug.conf"
+  info "Saved $property=$value for $output; it will be restored after the X11 display mode at login."
+}
+
+read_xrandr_connector_property() {
+  local output="$1" property="$2"
+  xrandr --prop 2>/dev/null | awk -v output="$output" -v property="$property" '
+    index($0, output " connected") == 1 { in_output=1; next }
+    in_output && $0 !~ /^[[:space:]]/ { in_output=0 }
+    in_output {
+      line=$0
+      sub(/^[[:space:]]+/, "", line)
+      prefix=property ":"
+      if (substr(line, 1, length(prefix)) == prefix) {
+        sub(/^[^:]*:[[:space:]]*/, "", line)
+        print line
+        exit
+      }
+    }
+  '
+}
+
+apply_saved_connector_property_profile() {
+  local profile_file="$1" output="" property="" value="" key current
+  [[ -f "$profile_file" && ! -L "$profile_file" ]] || return 0
+  while IFS='=' read -r key value; do
+    case "$key" in
+      OUTPUT) output="$value" ;;
+      PROPERTY) property="$value" ;;
+      VALUE) value="$value" ;;
+    esac
+  done < "$profile_file"
+  [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || { warn "Saved connector property has an invalid output name."; return 0; }
+  connector_property_slug "$property" >/dev/null 2>&1 || { warn "Unknown saved connector property; skipping."; return 0; }
+  [[ "$value" =~ ^[A-Za-z0-9._:+\ -]{1,64}$ ]] || { warn "Invalid saved connector value; skipping."; return 0; }
+
+  if ! xrandr --query 2>/dev/null | grep -Eq "^$output connected([[:space:]]|$)"; then
+    warn "Saved connector '$output' is not currently connected; property restoration skipped."
+    return 0
+  fi
+  local previous
+  current="$(read_xrandr_connector_property "$output" "$property")"
+  [[ -n "$current" ]] || { warn "Saved connector property $property is not exposed on $output; skipping."; return 0; }
+  [[ "$current" == "$value" ]] && return 0
+  previous="$current"
+  if ! xrandr --output "$output" --set "$property" "$value" >/dev/null 2>&1; then
+    xrandr --output "$output" --set "$property" "$previous" >/dev/null 2>&1 || true
+    warn "Driver rejected saved $property=$value on $output; previous value restoration was attempted."
+    return 0
+  fi
+  current="$(read_xrandr_connector_property "$output" "$property")"
+  if [[ "$current" != "$value" ]]; then
+    xrandr --output "$output" --set "$property" "$previous" >/dev/null 2>&1 || true
+    warn "Saved $property on $output failed read-back verification; previous value restoration was attempted."
+    return 0
+  fi
+  (( QUIET )) || info "Restored $property=$value for $output."
+}
+
+apply_saved_connector_properties() {
+  local profile
+  for profile in "$CONNECTOR_PROPERTY_CONFIG_DIR"/*.conf; do
+    [[ -f "$profile" ]] || continue
+    apply_saved_connector_property_profile "$profile"
+  done
+}
+
 save_display_config() {
   local output="$1" mode="$2" rate="$3" rotation="$4" scale="$5" colorspace="$6"
   local custom_name="${7:-}" custom_clock="${8:-}" custom_timings="${9:-}" custom_flags="${10:-}"
@@ -1191,7 +1358,29 @@ write_autostart() {
   mkdir -p "$AUTOSTART_DIR" "$BIN_DIR"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env sh
-sleep 4
+sleep 2
+if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ]; then
+  # Wait for the X server, compositor and persisted EVDI DRM connectors before applying saved modes.
+  attempt=0
+  while [ "$attempt" -lt 20 ]; do
+    ready=1
+    query="$(xrandr --query 2>/dev/null || true)"
+    [ -n "$query" ] || ready=0
+    if [ "$ready" -eq 1 ]; then
+      for profile in "$CONFIG_DIR"/display-modes/*.conf "$CONFIG_DIR"/connector-properties/*.conf; do
+        [ -f "$profile" ] || continue
+        output="$(sed -n 's/^OUTPUT=//p' "$profile" | head -n 1)"
+        case "$output" in
+          ''|*[!A-Za-z0-9._:-]*) continue ;;
+        esac
+        printf '%s\n' "$query" | grep -Fq "$output connected" || ready=0
+      done
+    fi
+    [ "$ready" -eq 1 ] && break
+    attempt=$((attempt + 1))
+    sleep 1
+  done
+fi
 "$INSTALLED_SCRIPT" apply --backend auto --quiet
 if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ] && [ -f "$CTM_RESTORE_FILE" ] && [ -x "$CTM_HELPER" ]; then
   python3 "$CTM_RESTORE_FILE" --state-file "$CONFIG_DIR/ctm-state.json" --helper "$CTM_HELPER" || true
@@ -1209,7 +1398,7 @@ X-GNOME-Autostart-enabled=true
 NoDisplay=true
 EOF
   chmod 0644 "$AUTOSTART_FILE"
-  info "Login auto-restore enabled (X11 sessions only)."
+  info "Login auto-restore enabled (X11 sessions only for XRandR display modes). Saved outputs are restored after detection; Wayland remains compositor-managed."
 }
 
 parse_common_backend() {
@@ -1243,6 +1432,10 @@ main() {
       info "Installation complete. Launch FLASH Graphics Control Center from your Desktop shortcut or application menu."
       ;;
 
+    install-evdi)
+      install_optional_evdi
+      ;;
+
     ui)
       install_dependencies
       ensure_helper
@@ -1252,6 +1445,21 @@ main() {
       [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed launcher is missing. Run this script from a saved .sh file, then retry."
       write_desktop_shortcuts
       exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"
+      ;;
+
+    save-connector-property)
+      local connector_output="" connector_property="" connector_value=""
+      while (($#)); do
+        case "$1" in
+          --output) (($# >= 2)) || die "--output requires a connector name."; connector_output="$2"; shift 2 ;;
+          --property) (($# >= 2)) || die "--property requires a property name."; connector_property="$2"; shift 2 ;;
+          --value) (($# >= 2)) || die "--value requires a property value."; connector_value="$2"; shift 2 ;;
+          *) die "Unknown save-connector-property option: $1" ;;
+        esac
+      done
+      [[ -n "$connector_output" && -n "$connector_property" && -n "$connector_value" ]] ||
+        die "Usage: $0 save-connector-property --output NAME --property 'scaling mode|max bpc|Broadcast RGB|Colorspace' --value VALUE"
+      save_connector_property_config "$connector_output" "$connector_property" "$connector_value"
       ;;
 
     save-display)
@@ -1285,12 +1493,14 @@ main() {
         (($# == 0)) || die "Unexpected reset-display arguments."
         [[ "$reset_output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "Invalid display output name."
         rm -f -- "$DISPLAY_MODE_CONFIG_DIR/$reset_output.conf"
+        rm -f -- "$CONNECTOR_PROPERTY_CONFIG_DIR/$reset_output-"*.conf
         local legacy_output
         legacy_output="$(sed -n 's/^OUTPUT=//p' "$DISPLAY_CONFIG" 2>/dev/null | head -n 1)"
         [[ "$legacy_output" != "$reset_output" ]] || rm -f -- "$DISPLAY_CONFIG"
         info "Saved display-mode restoration removed for $reset_output."
       else
         rm -f -- "$DISPLAY_MODE_CONFIG_DIR"/*.conf "$DISPLAY_CONFIG"
+        rm -f -- "$CONNECTOR_PROPERTY_CONFIG_DIR"/*.conf
         info "All saved display-mode restoration profiles removed."
       fi
       ;;

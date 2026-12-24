@@ -434,5 +434,135 @@ class IntelKernelBackendTests(unittest.TestCase):
         self.assertEqual(runner.calls[3][1:], ["-i", "0", "-pl", "150"])
 
 
+    def test_virtual_display_snapshot_detects_eVDI_outputs_and_vkms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            modules = root / "modules"
+            (modules / "evdi").mkdir(parents=True)
+            (modules / "vkms").mkdir()
+            evdi_root = root / "devices" / "evdi"
+            evdi_root.mkdir(parents=True)
+            (evdi_root / "count").write_text("2\n", encoding="ascii")
+            (evdi_root / "version").write_text("1.14.8\n", encoding="ascii")
+            drm = root / "drm"
+            connector = drm / "card1-DVI-I-1-1"
+            (connector / "device").mkdir(parents=True)
+            driver = root / "drivers" / "evdi"
+            driver.mkdir(parents=True)
+            (connector / "device" / "driver").symlink_to(driver)
+            (connector / "status").write_text("connected\n", encoding="ascii")
+            (connector / "modes").write_text("1920x1080\n1280x720\n", encoding="ascii")
+            snapshot = backend.collect_virtual_display_snapshot(
+                drm_root=drm,
+                sys_devices_root=root / "devices",
+                module_root=modules,
+                modules_root=root / "lib" / "modules",
+            )
+        evdi = snapshot["providers"]["evdi"]
+        self.assertTrue(evdi["module_loaded"])
+        self.assertTrue(evdi["module_available"])
+        self.assertEqual(evdi["device_count"], 2)
+        self.assertEqual(evdi["outputs"][0]["connector"], "DVI-I-1-1")
+        self.assertEqual(evdi["outputs"][0]["modes"], "1920x1080, 1280x720")
+        self.assertTrue(snapshot["providers"]["vkms"]["module_loaded"])
+        self.assertIn("headless", snapshot["providers"]["vkms"]["role"])
+
+    def test_configure_evdi_persists_boot_count_and_adds_only_missing_devices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            module_root = root / "module"
+            (module_root / "evdi").mkdir(parents=True)
+            evdi_root = root / "devices" / "evdi"
+            evdi_root.mkdir(parents=True)
+            count_file = evdi_root / "count"
+            count_file.write_text("1\n", encoding="ascii")
+            add_file = evdi_root / "add"
+            add_file.write_text("", encoding="ascii")
+            modprobe_dir = root / "etc" / "modprobe.d"
+            modules_dir = root / "etc" / "modules-load.d"
+            writes = []
+
+            def simulate_sysfs_write(path, value):
+                writes.append((Path(path).name, value))
+                if Path(path).name == "add":
+                    current = int(count_file.read_text().strip())
+                    count_file.write_text(str(current + int(value)) + "\n", encoding="ascii")
+                else:
+                    Path(path).write_text(value + "\n", encoding="ascii")
+
+            result = backend.configure_evdi_virtual_displays(
+                3,
+                persist=True,
+                modprobe_config=modprobe_dir / "flash-intel-evdi.conf",
+                modules_load_config=modules_dir / "flash-intel-evdi.conf",
+                evdi_root=evdi_root,
+                module_root=module_root,
+                writer=simulate_sysfs_write,
+                modprobe_binary="/usr/sbin/modprobe",
+            )
+            modprobe_text = (modprobe_dir / "flash-intel-evdi.conf").read_text(encoding="ascii")
+            modules_text = (modules_dir / "flash-intel-evdi.conf").read_text(encoding="ascii")
+        self.assertEqual(result["configured_count"], 3)
+        self.assertEqual(result["current_count"], 3)
+        self.assertEqual(result["added_now"], 2)
+        self.assertTrue(result["persistent"])
+        self.assertIn("initial_device_count=3", modprobe_text)
+        self.assertIn("softdep evdi pre:", modprobe_text)
+        self.assertIn("evdi\n", modules_text)
+        self.assertEqual(writes, [("add", "2")])
+
+    def test_configure_evdi_rejects_out_of_range_count_before_any_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(ValueError):
+                backend.configure_evdi_virtual_displays(
+                    99,
+                    modprobe_config=root / "modprobe" / "flash-intel-evdi.conf",
+                    modules_load_config=root / "modules" / "flash-intel-evdi.conf",
+                    evdi_root=root / "devices" / "evdi",
+                    module_root=root / "module",
+                    modprobe_binary="/usr/sbin/modprobe",
+                )
+            self.assertFalse((root / "modprobe").exists())
+
+    def test_evdi_configuration_refuses_to_overwrite_unmanaged_admin_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            modprobe = root / "modprobe.d" / "flash-intel-evdi.conf"
+            modprobe.parent.mkdir()
+            modprobe.write_text("options evdi initial_device_count=7\n", encoding="ascii")
+            with self.assertRaises(OSError):
+                backend.configure_evdi_virtual_displays(
+                    2,
+                    modprobe_config=modprobe,
+                    modules_load_config=root / "modules-load.d" / "flash-intel-evdi.conf",
+                    evdi_root=root / "devices" / "evdi",
+                    module_root=root / "module",
+                    modprobe_binary="/usr/sbin/modprobe",
+                )
+            self.assertEqual(modprobe.read_text(encoding="ascii"), "options evdi initial_device_count=7\n")
+
+    def test_disable_evdi_persistence_removes_only_flash_owned_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            modprobe = root / "modprobe.d" / "flash-intel-evdi.conf"
+            modules = root / "modules-load.d" / "flash-intel-evdi.conf"
+            modprobe.parent.mkdir()
+            modules.parent.mkdir()
+            modprobe.write_text(
+                backend.EVDI_CONFIG_MARKER + "\noptions evdi initial_device_count=2\n",
+                encoding="ascii",
+            )
+            modules.write_text(backend.EVDI_CONFIG_MARKER + "\nevdi\n", encoding="ascii")
+            result = backend.disable_evdi_persistence(
+                modprobe_config=modprobe,
+                modules_load_config=modules,
+            )
+        self.assertFalse(modprobe.exists())
+        self.assertFalse(modules.exists())
+        self.assertEqual(len(result["removed"]), 2)
+        self.assertIn("not unloaded", result["note"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -160,6 +160,7 @@ class ControlCenter(tk.Tk):
         self.video_profile_var = tk.StringVar(value="Standard")
         self.video_scaler_var = tk.StringVar(value="Lanczos")
         self.video_tone_map_var = tk.StringVar(value="Auto")
+        self.video_hdr_mode_var = tk.StringVar(value="Automatic (Wayland)")
         self.performance_auto = tk.BooleanVar(value=False)
         self._performance_refresh_id: str | None = None
         self._engine_samples: dict[str, dict[str, float]] = {}
@@ -543,7 +544,7 @@ class ControlCenter(tk.Tk):
         tabs = ttk.Notebook(self.content)
         tabs.pack(fill="both", expand=True)
         pages = {}
-        for title in ("General", "Color", "Information", "Global Settings"):
+        for title in ("General", "Color", "Information", "Global Settings", "HDR", "Virtual Displays"):
             frame = tk.Frame(tabs, bg=BG)
             tabs.add(frame, text=title)
             pages[title] = frame
@@ -551,9 +552,290 @@ class ControlCenter(tk.Tk):
         self.build_display_color(pages["Color"])
         self.build_display_info(pages["Information"])
         self.build_global_settings(pages["Global Settings"])
+        self.build_display_hdr(pages["HDR"])
+        self.build_virtual_display_controls(pages["Virtual Displays"])
         if self.preferred_display_tab in pages:
             tabs.select(pages[self.preferred_display_tab])
         self.preferred_display_tab = "General"
+
+    def build_display_hdr(self, parent: tk.Widget) -> None:
+        """Show per-connector HDR sink signalling, without inventing a global enable switch."""
+        summary = self.card(parent, "HDR capabilities • all connected DRM outputs")
+        summary.pack(fill="x", pady=10)
+        self.label(
+            summary,
+            "HDR is negotiated per output. FLASH checks the monitor's CTA EDID, kernel connector metadata and exposed output depth. An Intel iGPU can drive HDR only when its generation, active DRM driver, link, mode, compositor and monitor all support the required pipeline.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
+        if display_backend is None:
+            self.label(
+                summary, "The display capability backend is unavailable. Re-run the FLASH installer.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        try:
+            connectors = [
+                item for item in display_backend.collect_connector_inventory()
+                if item.get("status") == "connected"
+            ]
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.label(
+                summary, f"Could not read DRM connector inventory: {exc}",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        if not connectors:
+            self.label(
+                summary, "No connected DRM connectors were detected.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+
+        for connector in connectors:
+            info = connector.get("edid")
+            card = self.card(parent, f"{connector.get('connector', 'Display')} • {connector.get('card', 'DRM')}")
+            card.pack(fill="x", pady=8)
+            if not isinstance(info, dict) or not info.get("checksum_valid"):
+                self.label(
+                    card, "Sink HDR capability is unknown because a valid EDID was not available.",
+                    color=WARN, wraplength=850,
+                ).pack(anchor="w", padx=16, pady=(0, 10))
+                continue
+            hdr = info.get("hdr_capabilities", {})
+            eotf = hdr.get("eotf", {}) if isinstance(hdr, dict) else {}
+            metadata = bool(hdr.get("static_metadata_block")) if isinstance(hdr, dict) else False
+            pq = metadata and bool(eotf.get("pq"))
+            hlg = metadata and bool(eotf.get("hlg"))
+            hdr10_plus = bool(hdr.get("hdr10_plus_advertised")) if isinstance(hdr, dict) else False
+            self.label(
+                card, f"Monitor: {info.get('manufacturer', 'Unknown')} {info.get('name', 'Display')}",
+                color=TEXT, bold=True,
+            ).pack(anchor="w", padx=16, pady=(0, 6))
+            for title, supported in (
+                ("HDR10 static metadata (SMPTE ST 2084 / PQ)", pq),
+                ("HLG transfer function", hlg),
+                ("HDR10+ dynamic metadata sink signalling", hdr10_plus),
+                ("CTA static HDR metadata block", metadata),
+            ):
+                self.label(
+                    card, f"{title}: {'Advertised' if supported else 'Not advertised'}",
+                    color=GOOD if supported else MUTED,
+                ).pack(anchor="w", padx=16, pady=3)
+            output_name = str(connector.get("connector", ""))
+            properties = ""
+            try:
+                properties = self.output_properties(output_name)
+            except (OSError, RuntimeError, ValueError):
+                pass
+            hdr_property = "HDR_OUTPUT_METADATA" in properties.upper()
+            self.label(
+                card,
+                "DRM HDR_OUTPUT_METADATA property: " +
+                ("exposed through XRandR" if hdr_property else "not exposed through this XRandR connector"),
+                color=GOOD if hdr_property else MUTED,
+            ).pack(anchor="w", padx=16, pady=3)
+            bpc = self.randr_property_info(output_name, "max bpc") if output_name else None
+            if bpc and bpc.get("current"):
+                self.label(
+                    card,
+                    f"Driver max-bpc request: {bpc.get('current')}  •  advertised range {bpc.get('minimum', '?')}–{bpc.get('maximum', '?')}",
+                    color=MUTED,
+                ).pack(anchor="w", padx=16, pady=3)
+            self.label(
+                card,
+                "EDID advertises sink capability; it does not prove HDR is currently active or that the GPU/link can drive this mode. The compositor-managed display pipeline must perform color management and submit frame metadata.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(7, 12))
+
+        note = self.card(parent, "HDR10+ • capability versus activation")
+        note.pack(fill="x", pady=10)
+        self.label(
+            note,
+            "HDR10+ is reported only when the sink EDID contains its vendor-specific signalling or a recognised dynamic-metadata type. The standard Linux DRM HDR_OUTPUT_METADATA connector property carries static HDR metadata; it is not a universal HDR10+ dynamic-metadata control. FLASH will not force HDR10+ on an SDR sink or claim that a generic Intel driver toggle creates dynamic metadata support.",
+            color=WARN, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
+
+    def build_virtual_display_controls(self, parent: tk.Widget) -> None:
+        """Manage EVDI DRM virtual outputs using the restricted root-owned helper."""
+        card = self.card(parent, "Virtual display driver • EVDI")
+        card.pack(fill="x", pady=10)
+        self.label(
+            card,
+            "EVDI creates virtual DRM display connectors that desktop display tools can manage like additional outputs. The driver can reserve its virtual-device count at boot, so the outputs can return after reboot. This is a genuine Linux kernel display driver, not an XRandR-only logical monitor.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+        if kernel_backend is None or not hasattr(kernel_backend, "collect_virtual_display_snapshot"):
+            self.label(
+                card, "The virtual-display backend is unavailable. Re-run the FLASH installer.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        try:
+            snapshot = kernel_backend.collect_virtual_display_snapshot()
+            evdi = snapshot.get("providers", {}).get("evdi", {})
+            vkms = snapshot.get("providers", {}).get("vkms", {})
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.label(
+                card, f"Virtual-display inventory failed: {exc}",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+            return
+        self.label(
+            card,
+            f"EVDI module: {'loaded' if evdi.get('module_loaded') else 'not loaded'}  •  "
+            f"available: {'yes' if evdi.get('module_available') else 'no'}  •  "
+            f"version: {evdi.get('version') or 'not reported'}  •  "
+            f"current virtual devices: {evdi.get('device_count') if evdi.get('device_count') is not None else 'unknown'}",
+            color=GOOD if evdi.get("module_available") else WARN,
+            wraplength=850,
+        ).pack(anchor="w", padx=16, pady=4)
+        outputs = evdi.get("outputs", [])
+        if outputs:
+            for output in outputs:
+                self.label(
+                    card,
+                    f"{output.get('connector', 'output')} ({output.get('card', 'card?')}): "
+                    f"{output.get('status', 'unknown')}  •  modes: {output.get('modes') or 'not reported'}",
+                    color=TEXT, wraplength=850,
+                ).pack(anchor="w", padx=16, pady=3)
+        else:
+            self.label(
+                card, "No EVDI outputs are currently visible to the DRM connector inventory.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=3)
+        self.label(
+            card,
+            f"VKMS: {'loaded' if vkms.get('module_loaded') else 'not loaded'} — headless KMS testing only; it is not a general-purpose extra monitor for the current desktop.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(3, 10))
+
+        if not evdi.get("module_available"):
+            self.action_button(
+                card, "INSTALL EVDI DKMS DRIVER",
+                self.install_evdi_driver, primary=True,
+            ).pack(anchor="w", padx=16, pady=(0, 10))
+            self.label(
+                card,
+                "The installer checks for evdi-dkms and headers matching the running kernel. If the distribution has no matching headers or Secure Boot rejects the unsigned module, the driver cannot be enabled until that platform issue is resolved.",
+                color=WARN, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+        else:
+            action = tk.Frame(card, bg=PANEL)
+            action.pack(fill="x", padx=16, pady=(0, 10))
+            count_var = tk.StringVar(value=str(max(1, min(8, int(evdi.get("device_count") or 1)))))
+            ttk.Combobox(
+                action, textvariable=count_var,
+                values=[str(value) for value in range(1, 9)],
+                state="readonly", width=8,
+            ).pack(side="left", padx=(0, 8))
+            self.action_button(
+                action, "CREATE + PERSIST VIRTUAL OUTPUTS",
+                lambda v=count_var: self.configure_evdi_virtual_displays(v.get()),
+                primary=True,
+            ).pack(side="left", padx=4)
+            self.action_button(
+                action, "DISABLE BOOT PERSISTENCE",
+                self.disable_evdi_virtual_display_persistence,
+            ).pack(side="left", padx=4)
+            self.label(
+                card,
+                "The selected count is saved through the EVDI initial_device_count module option in /etc/modprobe.d/ and /etc/modules-load.d/. Existing live outputs are not removed if you later lower the count; the lower count applies on a future module load.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 10))
+        self.label(
+            card,
+            "After creating outputs, return to Display → General, select the new EVDI connector, choose a resolution/refresh rate, and accept the display test. Saved per-output modes are restored after the X11 session starts. Wayland compositors decide whether to expose EVDI outputs and manage their modes.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
+
+    def install_evdi_driver(self) -> None:
+        result = self.cli_run(["install-evdi"])
+        if result.returncode == 0:
+            messagebox.showinfo(
+                "EVDI driver",
+                (result.stdout or "The optional EVDI installation check completed.") +
+                "\nRefresh the Virtual Displays page to inspect module availability.",
+            )
+            self.show_page("Display")
+        else:
+            messagebox.showerror(
+                "EVDI driver installation",
+                (result.stderr or result.stdout).strip() or "EVDI installation failed.",
+            )
+
+    def _invoke_kernel_helper(self, arguments: list[str], timeout: int = 60) -> subprocess.CompletedProcess[str]:
+        helper = SYSTEM_KERNEL_HELPER
+        try:
+            if helper.is_symlink() or not helper.is_file():
+                raise OSError("the fixed root helper is missing or is a symbolic link")
+            helper_stat = helper.stat()
+            parent_stat = helper.parent.stat()
+            unsafe_bits = stat.S_IWGRP | stat.S_IWOTH
+            if (
+                helper_stat.st_uid != 0
+                or helper_stat.st_mode & unsafe_bits
+                or not helper_stat.st_mode & stat.S_IXUSR
+                or parent_stat.st_uid != 0
+                or parent_stat.st_mode & unsafe_bits
+            ):
+                raise OSError("the helper or its parent directory is not root-owned and protected")
+        except OSError as exc:
+            return subprocess.CompletedProcess(arguments, 126, "", str(exc))
+        if os.geteuid() == 0:
+            command = [str(helper), *arguments]
+        else:
+            pkexec = shutil_which("pkexec")
+            if not pkexec:
+                return subprocess.CompletedProcess(arguments, 127, "", "PolicyKit pkexec is unavailable.")
+            command = [pkexec, str(helper), *arguments]
+        return run(command, timeout=timeout)
+
+    def configure_evdi_virtual_displays(self, count_value: str) -> None:
+        try:
+            count = int(count_value)
+        except (TypeError, ValueError):
+            messagebox.showwarning(APP_NAME, "Choose a virtual display count from 1 to 8.")
+            return
+        if not 1 <= count <= 8:
+            messagebox.showwarning(APP_NAME, "Choose a virtual display count from 1 to 8.")
+            return
+        result = self._invoke_kernel_helper(["configure-evdi", "--count", str(count)], timeout=60)
+        if result.returncode != 0:
+            messagebox.showerror(
+                "EVDI virtual displays",
+                (result.stderr or result.stdout).strip() or "The EVDI driver rejected the request.",
+            )
+            return
+        try:
+            report = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            report = {}
+        messagebox.showinfo(
+            "EVDI virtual displays",
+            f"Configured {count} virtual display(s). Current EVDI count: {report.get('current_count', 'check status')}.\n"
+            "The boot configuration is saved. The desktop compositor may need to refresh its display list.",
+        )
+        self.refresh_outputs()
+        self.show_page("Display")
+
+    def disable_evdi_virtual_display_persistence(self) -> None:
+        if not messagebox.askyesno(
+            "Disable EVDI boot persistence",
+            "Remove FLASH's EVDI module-load configuration? Current EVDI outputs remain active until the driver is unloaded or the system reboots.",
+        ):
+            return
+        result = self._invoke_kernel_helper(["disable-evdi-persistence"])
+        if result.returncode != 0:
+            messagebox.showerror(
+                "EVDI virtual displays",
+                (result.stderr or result.stdout).strip() or "Could not remove the FLASH-owned EVDI boot configuration.",
+            )
+            return
+        messagebox.showinfo(
+            "EVDI virtual displays",
+            "FLASH's EVDI boot configuration was removed. The current module and outputs were left untouched.",
+        )
+        self.show_page("Display")
 
     def refresh_outputs(self) -> None:
         self.outputs = self.detect_outputs()
@@ -927,6 +1209,11 @@ class ControlCenter(tk.Tk):
                 card, "Output color format: connector Colorspace choices are not exposed by this driver.",
                 color=MUTED,
             ).pack(anchor="w", padx=14, pady=5)
+        self.label(
+            card,
+            "After KEEP, FLASH can save this connector value for X11 login: GPU scaling mode, max BPC, Broadcast RGB and Colorspace are stored per output and reapplied only if the same writable connector property is present.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=14, pady=(4, 6))
         self.label(
             card,
             "These are connector/driver-advertised controls. Colorspace changes set colorimetry, not a universal RGB versus YCbCr 4:4:4/4:2:2/4:2:0 selector. Max BPC is a driver request ceiling; it does not prove the negotiated cable signal bit depth.",
@@ -2763,7 +3050,30 @@ class ControlCenter(tk.Tk):
                 except tk.TclError:
                     pass
             dialog.destroy()
-            messagebox.showinfo("Connector property", f"Kept {property_name} = {value}. This session setting is not automatically reapplied at login.")
+            persistable = property_name.casefold() in {"scaling mode", "max bpc", "broadcast rgb", "colorspace"}
+            if persistable:
+                saved = self.cli_run([
+                    "save-connector-property",
+                    "--output", output,
+                    "--property", property_name,
+                    "--value", value,
+                ])
+                if saved.returncode == 0:
+                    messagebox.showinfo(
+                        "Connector property",
+                        f"Kept {property_name} = {value}. Connector setting saved for X11 restoration.",
+                    )
+                else:
+                    messagebox.showwarning(
+                        "Connector property kept for this session",
+                        f"Kept {property_name} = {value}, but FLASH could not save it for X11 login. "
+                        f"{(saved.stderr or saved.stdout).strip()}",
+                    )
+            else:
+                messagebox.showinfo(
+                    "Connector property",
+                    f"Kept {property_name} = {value} for this session. This property is not included in FLASH's persistent connector profile.",
+                )
 
         buttons = tk.Frame(dialog, bg=BG)
         buttons.pack(anchor="e", side="bottom", padx=18, pady=18)
@@ -4578,9 +4888,15 @@ class ControlCenter(tk.Tk):
             values=["Auto", "Clip", "Mobius", "Reinhard", "BT.2390", "BT.2446A"],
             state="readonly", width=20,
         ).grid(row=1, column=1, sticky="w", pady=(5, 8))
+        self.label(line, "HDR output hint", color=MUTED).grid(row=0, column=2, sticky="w", padx=(18, 0))
+        ttk.Combobox(
+            line, textvariable=self.video_hdr_mode_var,
+            values=["Off", "Automatic (Wayland)", "Source (static)", "Source (dynamic)"],
+            state="readonly", width=24,
+        ).grid(row=1, column=2, sticky="w", pady=(5, 8), padx=(18, 0))
         self.label(
             quality,
-            "These settings are passed to MPV and depend on its build, FFmpeg filters and video output. Hardware acceleration is still controlled by the active VA-API/Vulkan driver path.",
+            "These settings are passed to MPV and depend on its build, FFmpeg filters and video output. Hardware acceleration is still controlled by the active VA-API/Vulkan driver path. HDR hints are playback-only; they do not enable HDR system-wide and are not full HDR10+ metadata passthrough.",
             color=MUTED, wraplength=850,
         ).pack(fill="x", padx=16, pady=(0, 14))
 
@@ -4652,6 +4968,18 @@ class ControlCenter(tk.Tk):
             f"video-sync={'display-resample' if self.interpolation_enabled.get() else 'audio'}",
             f"interpolation={'yes' if self.interpolation_enabled.get() else 'no'}",
         ]
+        hdr_hint_modes = {
+            "Off": "",
+            "Automatic (Wayland)": "auto",
+            "Source (static)": "source",
+            "Source (dynamic)": "source-dynamic",
+        }
+        hdr_hint_mode = hdr_hint_modes.get(self.video_hdr_mode_var.get(), "")
+        if hdr_hint_mode and self.is_wayland_session():
+            lines.extend([
+                "target-colorspace-hint=yes",
+                f"target-colorspace-hint-mode={hdr_hint_mode}",
+            ])
         filters: list[str] = []
         if self.denoise_enabled.get() and self.video["denoise"] > 0:
             denoise = self.video["denoise"]

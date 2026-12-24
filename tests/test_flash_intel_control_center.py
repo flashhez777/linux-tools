@@ -357,6 +357,52 @@ class IntelControlCenterTests(unittest.TestCase):
                       "fancontrol", "pwmconfig", "RPM", "firmware"):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
 
+    def test_hdr_page_scans_all_connected_drm_outputs_and_reports_actual_edid_support(self):
+        for token in ("HDR", "HDR10+", "build_display_hdr",
+                      "collect_connector_inventory", "hdr_capabilities",
+                      "static_metadata_block", "hdr10_plus_advertised",
+                      "all connected DRM outputs", "HDR_OUTPUT_METADATA",
+                      "compositor-managed"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_mpv_hdr_hint_modes_are_wayland_and_capability_scoped_not_claimed_as_hdr10_plus_passthrough(self):
+        for token in ("video_hdr_mode_var", "target-colorspace-hint=yes",
+                      "target-colorspace-hint-mode=", "source", "source-dynamic",
+                      "not full HDR10+ metadata passthrough", "is_wayland_session"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_saved_display_profiles_are_restored_after_x11_session_startup_with_bounded_retry(self):
+        wrapper = self.launcher.split('cat > "$AUTOSTART_WRAPPER" <<EOF', 1)[1].split("\nEOF", 1)[0]
+        self.assertIn("xrandr --query", wrapper)
+        self.assertIn("apply --backend auto --quiet", wrapper)
+        self.assertIn("attempt", wrapper)
+        self.assertIn("XDG_SESSION_TYPE", wrapper)
+        self.assertIn("apply_saved_display", self.launcher)
+        self.assertIn("display-modes", self.launcher)
+
+    def test_virtual_display_page_uses_eVDI_and_persists_device_count_at_boot(self):
+        for token in ("Virtual Displays", "build_virtual_display_controls",
+                      "collect_virtual_display_snapshot", "configure-evdi",
+                      "initial_device_count", "modules-load.d",
+                      "DISABLE BOOT PERSISTENCE", "VKMS", "headless KMS testing"):
+            self.assertIn(token.lower(), self.ui.lower())
+        backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
+        for token in ("configure_evdi_virtual_displays", "disable_evdi_persistence",
+                      "EVDI_CONFIG_MARKER", "EVDI_MAX_VIRTUAL_DISPLAYS",
+                      "refusing to overwrite an unmanaged configuration"):
+            self.assertIn(token.lower(), backend.lower())
+
+    def test_HDR_controls_are_per_monitor_and_do_not_fake_HDR10_plus_enablement(self):
+        for token in ("hdr10_plus_advertised", "HDR_OUTPUT_METADATA",
+                      "not full HDR10+ metadata passthrough",
+                      "sink HDR capability", "compositor-managed display pipeline"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_confirmed_connector_property_values_are_persisted_for_x11_reboot_restore(self):
+        for token in ("save-connector-property", "save this connector value for X11 login",
+                      "connector setting saved for X11 restoration"):
+            self.assertIn(token.lower(), self.ui.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -524,6 +524,90 @@ def _detailed_timing(raw: bytes) -> dict[str, int] | None:
             "refresh_hz": round(clock / ((width + hblank) * (height + vblank)), 2)}
 
 
+def _parse_cta_hdr_capabilities(blocks: list[bytes]) -> dict[str, Any]:
+    """Parse CTA-861 HDR sink capabilities without assuming every EDID has CTA data."""
+    result: dict[str, Any] = {
+        "cta_extension_count": 0,
+        "static_metadata_block": False,
+        "eotf": {
+            "traditional_sdr": False,
+            "traditional_hdr": False,
+            "pq": False,
+            "hlg": False,
+        },
+        "static_metadata_types": [],
+        "smpte_st2086": False,
+        "dynamic_metadata_types": [],
+        "hdr10_plus_vendor_block": False,
+        "hdr10_plus_advertised": False,
+    }
+    for extension in blocks[1:]:
+        if len(extension) != 128 or extension[0] != 0x02:
+            continue
+        result["cta_extension_count"] += 1
+        data_end = extension[2] or 127
+        if data_end < 4 or data_end > 127:
+            continue
+        cursor = 4
+        while cursor < data_end:
+            header = extension[cursor]
+            if header == 0:
+                break
+            block_tag = (header >> 5) & 0x07
+            payload_length = header & 0x1F
+            start = cursor + 1
+            end = start + payload_length
+            if end > data_end:
+                break
+            payload = extension[start:end]
+            cursor = end
+            if block_tag == 3 and len(payload) >= 4:
+                # CTA Vendor-Specific Data Block uses a little-endian IEEE OUI.
+                oui = int.from_bytes(payload[:3], "little")
+                if oui == 0x90848B:
+                    result["hdr10_plus_vendor_block"] = True
+                continue
+            if block_tag != 7 or not payload:
+                continue
+            extended_tag = payload[0]
+            extended = payload[1:]
+            if extended_tag == 0x06 and len(extended) >= 2:
+                # HDR Static Metadata Data Block (CTA-861.3): EOTF and metadata type.
+                eotf_bits, metadata_bits = extended[0], extended[1]
+                result["static_metadata_block"] = True
+                result["eotf"] = {
+                    "traditional_sdr": bool(eotf_bits & 0x01),
+                    "traditional_hdr": bool(eotf_bits & 0x02),
+                    "pq": bool(eotf_bits & 0x04),
+                    "hlg": bool(eotf_bits & 0x08),
+                }
+                if metadata_bits & 0x01:
+                    result["static_metadata_types"].append(1)
+                    result["smpte_st2086"] = True
+            elif extended_tag == 0x07 and extended:
+                # HDR Dynamic Metadata Data Block. The first byte may be the
+                # following-data length; retain only explicit non-zero type IDs.
+                dynamic_data = extended
+                if dynamic_data[0] != len(dynamic_data) - 1:
+                    continue
+                dynamic_data = dynamic_data[1:]
+                if dynamic_data:
+                    metadata_type = dynamic_data[0]
+                    if metadata_type not in result["dynamic_metadata_types"]:
+                        result["dynamic_metadata_types"].append(metadata_type)
+            elif extended_tag == 0x01 and len(extended) >= 3:
+                # HDR10+ vendor-specific video signalling seen in CTA extended
+                # data blocks: OUI 90-84-8B (stored least-significant byte first).
+                if extended[:3] in (bytes((0x8B, 0x84, 0x90)), bytes((0x90, 0x84, 0x8B))):
+                    result["hdr10_plus_vendor_block"] = True
+
+    result["hdr10_plus_advertised"] = bool(
+        result["hdr10_plus_vendor_block"]
+        or 4 in result["dynamic_metadata_types"]
+    )
+    return result
+
+
 def parse_edid(raw: bytes) -> dict[str, Any]:
     """Decode monitor identity, physical size, chromaticity and preferred timing."""
     if len(raw) < 128 or len(raw) % 128:
@@ -578,6 +662,7 @@ def parse_edid(raw: bytes) -> dict[str, Any]:
         "preferred_timing": first_timing,
         "detailed_timings": detailed_timings,
         "range_limits": range_limits,
+        "hdr_capabilities": _parse_cta_hdr_capabilities(blocks),
         "extension_count": raw[126],
         "block_count": len(blocks),
         "checksum_valid": checksum_valid,

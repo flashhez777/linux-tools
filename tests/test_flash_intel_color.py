@@ -183,6 +183,41 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertNotIn("save_config", preview)
         self.assertNotIn("save_output_config", preview)
 
+    def test_graphical_login_restore_waits_for_xrandr_session_and_retries_with_a_bound(self):
+        wrapper = self.source.split('cat > "$AUTOSTART_WRAPPER" <<EOF', 1)[1].split("\nEOF", 1)[0]
+        self.assertIn("xrandr --query", wrapper)
+        self.assertIn("apply --backend auto --quiet", wrapper)
+        self.assertIn("attempt", wrapper)
+        self.assertIn("20", wrapper)
+        self.assertIn("XDG_SESSION_TYPE", wrapper)
+        self.assertIn("write_autostart", self.source)
+
+    def test_optional_evdi_dkms_install_is_kernel_header_aware_and_does_not_autoload(self):
+        for token in ("install_optional_evdi", "evdi-dkms", "dkms",
+                      'linux-headers-$(uname -r)', "modinfo -n evdi",
+                      "install-evdi)", "pkexec /usr/bin/apt-get",
+                      "will not be loaded or made persistent until enabled"):
+            self.assertIn(token.lower(), self.source.lower())
+
+    def test_x11_login_restore_waits_for_each_saved_output_before_applying_profiles(self):
+        wrapper = self.source.split('cat > "$AUTOSTART_WRAPPER" <<EOF', 1)[1].split("\nEOF", 1)[0]
+        for token in ("xrandr --query", "display-modes/*.conf", "connector-properties/*.conf", "OUTPUT=",
+                      '"$attempt" -lt 20', "sleep 1", "apply --backend auto --quiet"):
+            self.assertIn(token.lower(), wrapper.lower())
+
+    def test_connector_property_profiles_are_saved_per_output_and_reapplied_after_mode_restore(self):
+        for token in ("CONNECTOR_PROPERTY_CONFIG_DIR", "save_connector_property_config",
+                      "apply_saved_connector_property_profile", "apply_saved_connector_properties",
+                      "save-connector-property)", "reset-display", "xrandr --output",
+                      "Broadcast RGB", "max bpc", "scaling mode", "Colorspace"):
+            self.assertIn(token.lower(), self.source.lower())
+
+    def test_connector_property_persistence_uses_a_fixed_allowlist_and_validates_saved_values(self):
+        for token in ("connector_property_slug", "limited 16:235",
+                      "full aspect", "connector-properties", "*.conf",
+                      "unknown saved connector property", "invalid saved connector value"):
+            self.assertIn(token.lower(), self.source.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
