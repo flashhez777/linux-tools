@@ -319,6 +319,7 @@ class QoSService:
         self.baseline_qdisc: str | None = None
         self.download_owned = False
         self.last_probe = 0.0
+        self.last_latency: float | None = None
         self.last_counters: tuple[int, int] | None = None
         self.running = True
         self.state = _safe_state_read(STATE_FILE)
@@ -438,7 +439,7 @@ class QoSService:
             return
         if self.state.get("interface") == interface and self.state.get("download_owned"):
             filter_result = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
-            if filter_result.returncode == 0 and IFB_NAME in filter_result.stdout and "mirred" in filter_result.stdout:
+            if filter_result.returncode == 0 and IFB_NAME in filter_result.stdout and "mirred" in filter_result.stdout and "49152" in filter_result.stdout:
                 self.download_owned = True
                 self._apply_download(self.mode)
                 return
@@ -466,7 +467,7 @@ class QoSService:
             ingress_added = True
             self._run([
                 "tc", "filter", "add", "dev", interface, "parent", "ffff:",
-                "protocol", "all", "u32", "match", "u32", "0", "0",
+                "protocol", "all", "pref", "49152", "u32", "match", "u32", "0", "0",
                 "action", "mirred", "egress", "redirect", "dev", IFB_NAME,
             ])
         except RuntimeError as exc:
@@ -486,7 +487,7 @@ class QoSService:
         if not self.interface:
             return
         result = run_command(["tc", "filter", "show", "dev", self.interface, "parent", "ffff:"])
-        if result.returncode or IFB_NAME not in result.stdout or "mirred" not in result.stdout:
+        if result.returncode or IFB_NAME not in result.stdout or "mirred" not in result.stdout or "49152" not in result.stdout:
             self.download_owned = False
             print("[FLASH][QOS][WARN] Download redirect changed externally; relinquishing control.", flush=True)
             self._save_state()
@@ -497,8 +498,15 @@ class QoSService:
         if not self.download_owned or not interface:
             return
         result = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
-        if result.returncode == 0 and IFB_NAME in result.stdout and "mirred" in result.stdout:
-            run_command(["tc", "qdisc", "del", "dev", interface, "ingress"])
+        if result.returncode == 0 and IFB_NAME in result.stdout and "mirred" in result.stdout and "49152" in result.stdout:
+            run_command(["tc", "filter", "del", "dev", interface, "parent", "ffff:", "protocol", "all", "pref", "49152"])
+            remaining = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
+            if remaining.returncode == 0 and not remaining.stdout.strip():
+                run_command(["tc", "qdisc", "del", "dev", interface, "ingress"])
+            elif remaining.returncode == 0 and IFB_NAME in remaining.stdout:
+                print("[FLASH][QOS][WARN] Another ingress filter references flashqos0; preserving the IFB.", flush=True)
+                self.download_owned = False
+                return
             run_command(["ip", "link", "del", "dev", IFB_NAME])
         self.download_owned = False
 
@@ -549,10 +557,10 @@ class QoSService:
 
     def _latency(self) -> float | None:
         now = time.monotonic()
-        if now - self.last_probe < self.config.probe_interval:
-            return None
-        self.last_probe = now
-        return probe_latency(self.config.probe_host)
+        if now - self.last_probe >= self.config.probe_interval:
+            self.last_probe = now
+            self.last_latency = probe_latency(self.config.probe_host)
+        return self.last_latency
 
     def run_forever(self) -> None:
         print("[FLASH][QOS] Offline autonomous scheduler starting.", flush=True)
@@ -593,7 +601,12 @@ class QoSService:
                         )
                     except RuntimeError as exc:
                         print(f"[FLASH][QOS][WARN] Policy update failed without changing other network settings: {exc}", flush=True)
-            time.sleep(self.config.poll_interval)
+            # Check the stop flag once per second so SIGTERM can restore qdiscs
+            # promptly even when the sampling interval is configured to 60s.
+            for _ in range(self.config.poll_interval):
+                if not self.running:
+                    break
+                time.sleep(1)
 
         if self.interface:
             self._restore_download(self.interface)
