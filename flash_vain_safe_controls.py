@@ -155,6 +155,16 @@ def set_cpufreq_policy(
                 _write(directory / "scaling_governor", governor)
             if new_min != old_min or new_max != old_max:
                 _set_frequency_pair(directory, new_min, new_max)
+
+            actual_governor = _read(directory / "scaling_governor")
+            actual_min = _integer_attribute(directory, "scaling_min_freq")
+            actual_max = _integer_attribute(directory, "scaling_max_freq")
+            if (
+                actual_governor != (governor if governor is not None else old_governor)
+                or actual_min != new_min
+                or actual_max != new_max
+            ):
+                raise OSError("CPUFreq read-back did not match the requested policy.")
         except OSError as write_error:
             rollback_errors: list[str] = []
             try:
