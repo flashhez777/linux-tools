@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Regression tests for the Windows 11-inspired FLASH gaming desktop UI and engine matrix."""
+from pathlib import Path
+import importlib.util
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+APP_PATH = ROOT / "flash-windows-gaming-kali.py"
+UI_PATH = ROOT / "flash-windows-gaming-kali-ui.py"
+INSTALLER_PATH = ROOT / "install-flash-windows-gaming-kali.sh"
+
+SPEC = importlib.util.spec_from_file_location("flash_windows_gaming_kali", APP_PATH)
+app = importlib.util.module_from_spec(SPEC)
+assert SPEC and SPEC.loader
+SPEC.loader.exec_module(app)
+
+
+class EngineCompatibilityTests(unittest.TestCase):
+    def test_engine_catalog_covers_major_engine_families(self):
+        catalog = app.engine_compatibility_catalog()
+        keys = {item["key"] for item in catalog}
+        self.assertGreaterEqual(len(catalog), 12)
+        for key in ("unreal", "unity", "godot", "cryengine", "source", "source2",
+                    "idtech", "gamemaker", "rpgmaker", "renpy", "frostbite", "custom"):
+            self.assertIn(key, keys)
+
+    def test_each_engine_profile_explains_translation_and_limitations(self):
+        for profile in app.engine_compatibility_catalog():
+            with self.subTest(engine=profile["key"]):
+                self.assertTrue(profile["graphics_apis"])
+                self.assertTrue(profile["translation_path"])
+                self.assertTrue(profile["caveats"])
+                self.assertIn(profile["support_level"], {"varies", "limited", "native-linux"})
+
+    def test_engine_lookup_rejects_unknown_engine(self):
+        with self.assertRaises(ValueError):
+            app.get_engine_profile("not-a-real-engine")
+
+
+class DesktopUiContractTests(unittest.TestCase):
+    def test_ui_is_a_separate_lazy_tkinter_application(self):
+        source = UI_PATH.read_text(encoding="utf-8")
+        self.assertIn("# FLASH_WINDOWS_GAMING_KALI_UI_V1", source)
+        self.assertIn("import tkinter", source)
+        self.assertIn("def main(", source)
+        self.assertIn("mainloop()", source)
+        self.assertIn("Windows 11", source)
+        self.assertIn("engine_compatibility_catalog", source)
+
+    def test_installer_installs_ui_and_creates_managed_desktop_entry(self):
+        source = INSTALLER_PATH.read_text(encoding="utf-8")
+        self.assertIn("flash-windows-gaming-kali-ui.py", source)
+        self.assertIn("FLASH Windows Gaming", source)
+        self.assertIn("X-FLASH-WindowsGaming-Managed=true", source)
+        self.assertIn("python3-tk", source)
+
+    def test_ui_does_not_claim_windows_kernel_or_universal_game_support(self):
+        source = UI_PATH.read_text(encoding="utf-8").lower()
+        self.assertIn("not a windows nt kernel emulator", source)
+        self.assertIn("compatibility varies", source)
+        self.assertIn("kernel-mode anti-cheat", source)
+
+
+if __name__ == "__main__":
+    unittest.main()
