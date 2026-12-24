@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -955,11 +956,228 @@ def apply_nvidia_power_limit(
     raise OSError("The NVIDIA driver did not retain the requested power limit; the previous limit was restored.")
 
 
+EVDI_MODPROBE_CONFIG = Path("/etc/modprobe.d/flash-intel-evdi.conf")
+EVDI_MODULES_LOAD_CONFIG = Path("/etc/modules-load.d/flash-intel-evdi.conf")
+EVDI_CONFIG_MARKER = "# Managed by FLASH Intel Display Control Center"
+EVDI_MAX_VIRTUAL_DISPLAYS = 8
+
+
+def _resolve_evdi_sysfs_root(sys_devices_root: Path) -> Path:
+    candidates = (
+        Path(sys_devices_root) / "evdi",
+        Path(sys_devices_root) / "platform" / "evdi",
+    )
+    return next((candidate for candidate in candidates if candidate.exists()), candidates[0])
+
+
+def _write_managed_config(path: Path, content: str) -> None:
+    """Atomically write a FLASH-owned config without replacing unrelated admin files."""
+    path = Path(path)
+    if path.is_symlink():
+        raise OSError(f"Refusing to replace symbolic-link configuration: {path}")
+    if path.exists():
+        existing = read_text(path)
+        if EVDI_CONFIG_MARKER not in existing:
+            raise OSError(f"Refusing to overwrite an unmanaged configuration file: {path}")
+    if path.parent.is_symlink():
+        raise OSError(f"Refusing to write through a symbolic-link configuration directory: {path.parent}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.flash-", dir=str(path.parent))
+    try:
+        with os.fdopen(descriptor, "w", encoding="ascii") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def _root_owned_modprobe_binary() -> Path:
+    for candidate in (Path("/usr/sbin/modprobe"), Path("/sbin/modprobe"), Path("/usr/bin/modprobe")):
+        try:
+            resolved = candidate.resolve(strict=True)
+            metadata = resolved.stat()
+        except OSError:
+            continue
+        if resolved.is_file() and metadata.st_uid == 0 and not metadata.st_mode & 0o022 and metadata.st_mode & 0o111:
+            return resolved
+    raise FileNotFoundError("A root-owned modprobe executable was not found in standard system paths.")
+
+
+def configure_evdi_virtual_displays(
+    count: object,
+    *,
+    persist: bool = True,
+    modprobe_config: Path = EVDI_MODPROBE_CONFIG,
+    modules_load_config: Path = EVDI_MODULES_LOAD_CONFIG,
+    evdi_root: Path | None = None,
+    module_root: Path = Path("/sys/module"),
+    runner: Any = subprocess.run,
+    modprobe_binary: Path | str | None = None,
+) -> dict[str, Any]:
+    """Create EVDI DRM virtual displays and optionally make their count boot-persistent.
+
+    Only the documented EVDI sysfs add interface is written. Existing displays
+    are never removed or reconfigured; lowering the saved count affects the
+    next module load only.
+    """
+    if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= EVDI_MAX_VIRTUAL_DISPLAYS:
+        raise ValueError(f"Virtual display count must be an integer from 1 to {EVDI_MAX_VIRTUAL_DISPLAYS}.")
+    if os.geteuid() != 0:
+        raise PermissionError("Creating EVDI virtual displays requires administrator authorization.")
+
+    if persist:
+        modprobe_text = (
+            f"{EVDI_CONFIG_MARKER}\n"
+            f"options evdi initial_device_count={count}\n"
+            "softdep evdi pre: drm_kms_helper i915\n"
+        )
+        modules_text = f"{EVDI_CONFIG_MARKER}\nevdi\n"
+        _write_managed_config(modprobe_config, modprobe_text)
+        _write_managed_config(modules_load_config, modules_text)
+
+    loaded = (Path(module_root) / "evdi").exists()
+    if not loaded:
+        executable = str(modprobe_binary or _root_owned_modprobe_binary())
+        command = [executable, "evdi"]
+        if not persist:
+            command.append(f"initial_device_count={count}")
+        result = runner(
+            command, text=True, capture_output=True, timeout=30, check=False,
+            shell=False, env={**os.environ, "LC_ALL": "C"},
+        )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise OSError(detail or "modprobe could not load EVDI. Check kernel headers, DKMS build status and Secure Boot.")
+        loaded = True
+
+    if evdi_root is None:
+        evdi_root = _resolve_evdi_sysfs_root(Path("/sys/devices"))
+    evdi_root = Path(evdi_root)
+    current = read_int(evdi_root / "count")
+    if current is None:
+        raise OSError(
+            "EVDI was loaded but its documented sysfs count attribute is unavailable. "
+            "The module may be incompatible with this kernel."
+        )
+    added = 0
+    if current < count:
+        add_attribute = evdi_root / "add"
+        if not add_attribute.is_file():
+            raise OSError("EVDI is loaded but its documented sysfs add attribute is unavailable.")
+        _write_text(add_attribute, str(count - current))
+        verified = read_int(evdi_root / "count")
+        if verified is None or verified < count:
+            raise OSError("EVDI did not create the requested virtual display count.")
+        added = verified - current
+        current = verified
+
+    return {
+        "provider": "evdi",
+        "configured_count": count,
+        "current_count": current,
+        "added_now": added,
+        "persistent": bool(persist),
+        "status": "ready" if current >= count else "partial",
+        "note": (
+            "EVDI outputs are DRM connectors. Desktop/compositor support determines whether they join the current session; "
+            "a userspace consumer is required to stream or export their rendered frames."
+        ),
+    }
+
+
+def disable_evdi_persistence(
+    *,
+    modprobe_config: Path = EVDI_MODPROBE_CONFIG,
+    modules_load_config: Path = EVDI_MODULES_LOAD_CONFIG,
+) -> dict[str, Any]:
+    """Remove only FLASH-owned EVDI boot config; leave the loaded module and outputs untouched."""
+    removed: list[str] = []
+    for path in (Path(modprobe_config), Path(modules_load_config)):
+        if path.is_symlink():
+            raise OSError(f"Refusing to remove symbolic-link configuration: {path}")
+        if not path.exists():
+            continue
+        if EVDI_CONFIG_MARKER not in read_text(path):
+            raise OSError(f"Refusing to remove an unmanaged configuration file: {path}")
+        path.unlink()
+        removed.append(str(path))
+    return {
+        "provider": "evdi",
+        "persistent": False,
+        "removed": removed,
+        "note": "The currently loaded EVDI module and active virtual outputs were not unloaded. Changes take effect after a future reboot.",
+    }
+
+
+def collect_virtual_display_snapshot(
+    *,
+    drm_root: Path = DRM_ROOT,
+    sys_devices_root: Path = Path("/sys/devices"),
+    module_root: Path = Path("/sys/module"),
+    modules_root: Path = Path("/lib/modules"),
+) -> dict[str, Any]:
+    """Read EVDI/VKMS state and identify DRM connector outputs backed by EVDI."""
+    evdi_root = _resolve_evdi_sysfs_root(Path(sys_devices_root))
+    evdi_loaded = (Path(module_root) / "evdi").exists()
+    vkms_loaded = (Path(module_root) / "vkms").exists()
+    evdi_count = read_int(evdi_root / "count") if evdi_loaded else None
+    evdi_version = read_text(evdi_root / "version") if evdi_loaded else ""
+    evdi_module_available = any(Path(modules_root).glob("**/evdi.ko*"))
+    outputs: list[dict[str, str]] = []
+    try:
+        entries = sorted(Path(drm_root).glob("card*-*"))
+    except OSError:
+        entries = []
+    for entry in entries:
+        try:
+            driver = (entry / "device" / "driver").resolve(strict=True).name
+        except OSError:
+            driver = ""
+        if driver != "evdi":
+            continue
+        outputs.append({
+            "connector": entry.name.split("-", 1)[1],
+            "card": entry.name.split("-", 1)[0],
+            "status": read_text(entry / "status", "unknown"),
+            "modes": ", ".join(
+                line.strip() for line in read_text(entry / "modes").splitlines()
+                if re.fullmatch(r"\d{2,5}x\d{2,5}", line.strip())
+            ),
+        })
+    return {
+        "providers": {
+            "evdi": {
+                "module_available": bool(evdi_module_available or evdi_loaded),
+                "module_loaded": evdi_loaded,
+                "version": evdi_version,
+                "device_count": evdi_count,
+                "outputs": outputs,
+            },
+            "vkms": {
+                "module_loaded": vkms_loaded,
+                "role": "headless KMS testing; not a general-purpose extra desktop monitor",
+            },
+        },
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH Intel kernel graphics backend")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("probe", help="Read Intel GPU kernel and DRM telemetry")
     sub.add_parser("inventory", help="Read a sanitized OS and hardware inventory (no writes)")
+    sub.add_parser("virtual-display-status", help="Read EVDI and VKMS virtual display status")
+    evdi = sub.add_parser("configure-evdi", help="Create EVDI virtual displays and persist them at boot")
+    evdi.add_argument("--count", required=True, type=int)
+    evdi.add_argument("--no-persist", action="store_true")
+    sub.add_parser("disable-evdi-persistence", help="Remove only FLASH-owned EVDI boot configuration")
     write = sub.add_parser("write-frequency", help="Apply documented Xe frequency limits")
     write.add_argument("--card", required=True)
     write.add_argument("--tile", required=True)
@@ -987,6 +1205,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "inventory":
             print(json.dumps(collect_system_inventory(), indent=2))
             return 0
+        if args.command == "virtual-display-status":
+            print(json.dumps(collect_virtual_display_snapshot(), indent=2))
+            return 0
+        if args.command == "configure-evdi":
+            result = configure_evdi_virtual_displays(args.count, persist=not args.no_persist)
+        elif args.command == "disable-evdi-persistence":
+            if os.geteuid() != 0:
+                raise PermissionError("Disabling EVDI boot configuration requires administrator authorization.")
+            result = disable_evdi_persistence()
         if args.command == "write-frequency":
             freq_dir = resolve_xe_frequency_dir(args.card, args.tile, args.gt)
             if os.geteuid() != 0 and not os.access(freq_dir / "min_freq", os.W_OK):
