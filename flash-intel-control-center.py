@@ -4860,9 +4860,15 @@ class ControlCenter(tk.Tk):
             values=["Auto", "Clip", "Mobius", "Reinhard", "BT.2390", "BT.2446A"],
             state="readonly", width=20,
         ).grid(row=1, column=1, sticky="w", pady=(5, 8))
+        self.label(line, "HDR output hint", color=MUTED).grid(row=0, column=2, sticky="w", padx=(18, 0))
+        ttk.Combobox(
+            line, textvariable=self.video_hdr_mode_var,
+            values=["Off", "Automatic (Wayland)", "Source (static)", "Source (dynamic)"],
+            state="readonly", width=24,
+        ).grid(row=1, column=2, sticky="w", pady=(5, 8), padx=(18, 0))
         self.label(
             quality,
-            "These settings are passed to MPV and depend on its build, FFmpeg filters and video output. Hardware acceleration is still controlled by the active VA-API/Vulkan driver path.",
+            "These settings are passed to MPV and depend on its build, FFmpeg filters and video output. Hardware acceleration is still controlled by the active VA-API/Vulkan driver path. HDR hints are playback-only; they do not enable HDR system-wide or guarantee HDR10+ dynamic-metadata passthrough.",
             color=MUTED, wraplength=850,
         ).pack(fill="x", padx=16, pady=(0, 14))
 
@@ -4934,6 +4940,18 @@ class ControlCenter(tk.Tk):
             f"video-sync={'display-resample' if self.interpolation_enabled.get() else 'audio'}",
             f"interpolation={'yes' if self.interpolation_enabled.get() else 'no'}",
         ]
+        hdr_hint_modes = {
+            "Off": "",
+            "Automatic (Wayland)": "auto",
+            "Source (static)": "source",
+            "Source (dynamic)": "source-dynamic",
+        }
+        hdr_hint_mode = hdr_hint_modes.get(self.video_hdr_mode_var.get(), "")
+        if hdr_hint_mode:
+            lines.extend([
+                "target-colorspace-hint=yes",
+                f"target-colorspace-hint-mode={hdr_hint_mode}",
+            ])
         filters: list[str] = []
         if self.denoise_enabled.get() and self.video["denoise"] > 0:
             denoise = self.video["denoise"]
