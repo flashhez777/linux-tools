@@ -218,5 +218,15 @@ class RuntimeSystemdUnitTests(unittest.TestCase):
 
 
 
+    def test_installer_runs_runtime_bootstrap_under_systemd_and_reports_unit_logs(self):
+        installer = (ROOT / "flash-performance-tuner-install.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn('python3 "$RUNTIME_BIN" wininit apply', installer)
+        self.assertIn("systemctl enable --now flash-linux-wininit.service", installer)
+        self.assertIn("journalctl -u flash-linux-wininit.service -n 80 --no-pager", installer)
+        self.assertIn("journalctl -u flash-linux-csrss.service -n 80 --no-pager", installer)
+
+
 if __name__ == "__main__":
     unittest.main()
