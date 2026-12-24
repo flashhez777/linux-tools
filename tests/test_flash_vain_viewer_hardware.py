@@ -72,21 +72,17 @@ class HardwarePageTests(unittest.TestCase):
             (eth / "speed").write_text("2500\n", encoding="utf-8")
             (eth / "duplex").write_text("Full\n", encoding="utf-8")
             (eth / "address").write_text("02:00:00:00:00:01\n", encoding="utf-8")
-            lo = root / "lo"
-            lo.mkdir()
-            with patch.object(MODULE, "Path", wraps=Path), \
-                 patch.object(MODULE, "shutil") as shutil_mock:
-                shutil_mock.which.return_value = None
-                with patch("pathlib.Path", Path):
-                    original = MODULE.Path
-                    class FakePath(type(Path())):
-                        pass
-                # Patch only the network root used by the collector.
-                with patch.object(MODULE, "collect_network_info") as _:
-                    pass
-            # The pure parsing/formatting path is covered below; avoid globally
-            # monkeypatching pathlib's Path class in the test process.
-            self.assertTrue((eth / "address").is_file())
+            (root / "lo").mkdir()
+            with patch.object(MODULE.shutil, "which", return_value=None):
+                report = MODULE.collect_network_info(root)
+        self.assertEqual(len(report["interfaces"]), 1)
+        interface = report["interfaces"][0]
+        self.assertEqual(interface["name"], "enp1s0")
+        self.assertEqual(interface["speed_mbps"], "2500")
+        self.assertEqual(interface["rx_queues"], 2)
+        self.assertEqual(interface["tx_queues"], 1)
+        self.assertNotIn("address", interface)
+        self.assertNotIn("02:00:00:00:00:01", str(report))
 
     def test_network_page_displays_features_and_explicit_read_only_boundary(self):
         snapshot = {
