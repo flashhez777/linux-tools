@@ -7,6 +7,8 @@ set -Eeuo pipefail
 readonly SCRIPT_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-intel-avs-audio-fix.sh"
 readonly SCRIPT_MARKER="FLASH_KALI_INTEL_AVS_AUDIO_FIX_V1"
 readonly APT_DPKG_LOCK_TIMEOUT_SECONDS=600
+readonly APT_METADATA_LOCK_TIMEOUT_SECONDS=600
+readonly APT_LOCK_RETRY_INTERVAL_SECONDS=5
 readonly BACKUP_DIR="/var/backups/flash-kali-intel-avs-audio-fix"
 readonly MODPROBE_CONF="/etc/modprobe.d/flash-intel-avs-audio-fix.conf"
 readonly GRUB_FILE="/etc/default/grub"
@@ -206,9 +208,35 @@ if [[ -d "$BACKUP_DIR" ]]; then
     fail "A previous FLASH backup exists at $BACKUP_DIR. Use --rollback first, or inspect it manually; refusing to overwrite the original backup."
 fi
 
+run_apt_update() {
+    local update_log started elapsed
+    update_log="$(mktemp "${TMPDIR:-/tmp}/flash-avs-audio-apt-update.XXXXXX")"
+    started=$SECONDS
+    while true; do
+        if apt-get \
+            -o "DPkg::Lock::Timeout=$APT_DPKG_LOCK_TIMEOUT_SECONDS" \
+            -o 'Acquire::Retries=3' update 2>&1 | tee "$update_log"; then
+            rm -f -- "$update_log"
+            return 0
+        fi
+        if grep -Eqi 'Could not get lock|Unable to acquire .*lock|lists/lock' "$update_log"; then
+            elapsed=$((SECONDS - started))
+            if (( elapsed >= APT_METADATA_LOCK_TIMEOUT_SECONDS )); then
+                rm -f -- "$update_log"
+                return 1
+            fi
+            warn "APT lists lock is busy; retrying in ${APT_LOCK_RETRY_INTERVAL_SECONDS}s (${elapsed}/${APT_METADATA_LOCK_TIMEOUT_SECONDS}s elapsed)."
+            sleep "$APT_LOCK_RETRY_INTERVAL_SECONDS"
+            continue
+        fi
+        rm -f -- "$update_log"
+        return 1
+    done
+}
+
 log "Refreshing APT metadata. No full system upgrade will be run."
-if ! apt-get -o "DPkg::Lock::Timeout=$APT_DPKG_LOCK_TIMEOUT_SECONDS" -o 'Acquire::Retries=3' update; then
-    fail "APT metadata refresh failed. Check Kali repositories; never delete package-manager lock files."
+if ! run_apt_update; then
+    fail "APT metadata refresh failed or the APT lists lock wait expired. Check Kali repositories; never delete package-manager lock files."
 fi
 
 package_available() {
