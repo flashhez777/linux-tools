@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for the FLASH Kali OLED Dark Mode installer."""
+"""Regression tests for the FLASH Kali Windows 10 Dark desktop."""
 import os
 from pathlib import Path
 import subprocess
@@ -30,7 +30,7 @@ class OledDarkModeTests(unittest.TestCase):
         for value in ("install", "apply", "status", "restore", "uninstall", "GTK 2", "GTK 3", "GTK 4"):
             self.assertIn(value, result.stdout)
 
-    def test_contains_black_styles_for_supported_gtk_versions(self):
+    def test_contains_graphite_styles_for_supported_gtk_versions(self):
         for value in ("#1E1E1E", "write_gtk2_theme", "write_gtk3_css", "write_gtk4_css",
                       "gtk-application-prefer-dark-theme", "ColorBackground"):
             self.assertIn(value, self.source)
@@ -49,8 +49,8 @@ class OledDarkModeTests(unittest.TestCase):
             '--motion full|balanced|reduced',
             'GTK_ANIMATIONS=1',
             'CSS_TRANSITION_DURATION=220ms',
-            '@keyframes flash-angelcore-spin',
-            'animation-name: flash-angelcore-spin',
+            '@keyframes flash-windows10-spin',
+            'animation-name: flash-windows10-spin',
             'transition-property: background-color, border-color, color',
             'transition-duration: ${CSS_TRANSITION_DURATION}',
             '/Gtk/EnableAnimations',
@@ -86,8 +86,8 @@ class OledDarkModeTests(unittest.TestCase):
                       "FLASH_OLED_AUTOSTART", "remove_autostart"):
             self.assertIn(value, self.source)
 
-    def test_fallen_angelcore_desktop_appearance_is_linux_native(self):
-        for value in ("#DDE1E8", ".xfce4-panel.background", ".tasklist button",
+    def test_windows10_desktop_appearance_is_linux_native(self):
+        for value in ("#FFFFFF", ".xfce4-panel.background", ".tasklist button",
                       "xfconf-query", "/Gtk/FontName", "/Gtk/MonospaceFontName",
                       "FLASH Windows 10 Dark — Cinnamon desktop shell",
                       "navigation-sidebar row:selected", "popup-menu",
@@ -96,14 +96,28 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertNotIn("PowerShell", self.source)
         self.assertNotIn(".ps1", self.source)
 
-    def test_angelcore_profile_includes_wallpaper_monochrome_palette_and_desktop_backends(self):
+    def test_windows10_profile_includes_wallpaper_palette_and_desktop_backends(self):
         for value in ("WALLPAPER_FILE=", "create_windows10_wallpaper",
                       "apply_xfce_wallpaper", "apply_gsettings_appearance",
                       "xfce4-desktop", "/last-image", "picture-uri-dark",
-                      "#DDE1E8", "#343A45", "#DDE1E8"):
+                      "#FFFFFF", "#094771", "#FFFFFF"):
             self.assertIn(value, self.source)
 
-    def test_windows11_canary_oled_shell_and_explorer_overhaul_is_native(self):
+    def test_windows10_design_tokens_are_square_and_use_classic_blue(self):
+        for value in (
+            'WINDOWS10_RELEASE="22H2"',
+            '#1E1E1E',
+            '#2D2D30',
+            '#0078D7',
+            '#094771',
+            'border-radius: 0;',
+            'Segoe UI',
+            'write_windows10_kde_colorscheme',
+            'create_windows10_wallpaper',
+        ):
+            self.assertIn(value, self.source)
+
+    def test_windows10_dark_shell_and_explorer_overhaul_is_native(self):
         for value in (
             "WINDOWS11_CANARY_BUILD=\"22H2\"",
             "FLASH Windows 10 Dark",
@@ -123,7 +137,7 @@ class OledDarkModeTests(unittest.TestCase):
         ):
             self.assertIn(value, self.source)
 
-    def test_windows11_oled_file_manager_preferences_are_reversible(self):
+    def test_windows10_file_manager_preferences_are_reversible(self):
         for value in (
             "thunar|/last-view",
             "thunar|/last-location-bar",
@@ -139,10 +153,10 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn(r"printf 'PRESENT|%s\n'", self.source)
         self.assertIn(r"printf 'ABSENT|%s\n'", self.source)
 
-    def test_angelcore_wallpaper_is_a_reversible_user_file(self):
+    def test_windows10_wallpaper_is_a_reversible_user_file(self):
         self.assertIn(".local/share/backgrounds/flash-windows10-dark-wallpaper.svg", self.source)
         self.assertIn("WALLPAPER_FILE", self.source)
-        self.assertIn("data-flash-windows10-dark", self.source)
+        self.assertIn("data-flash-windows10-release", self.source)
         self.assertIn("restore_xfconf", self.source)
 
     def test_does_not_change_panel_geometry_or_plugin_layout(self):
@@ -294,7 +308,7 @@ args = sys.argv[1:]
 if "-o" not in args:
     sys.exit(2)
 target = Path(args[args.index("-o") + 1])
-target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-angelcore-version="1" data-flash-windows10-dark="22H2"><title>FLASH Windows 10 Dark</title></svg>', encoding="utf-8")
+target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-windows10-version="1" data-flash-windows10-release="22H2"><title>FLASH Windows 10 Dark</title></svg>', encoding="utf-8")
 """, encoding="utf-8")
             fake_curl.chmod(0o755)
             fake_gsettings = fake_bin / "gsettings"
@@ -373,7 +387,7 @@ else:
             self.assertIn("FontName=", terminal_config)
             wallpaper = home / ".local/share/backgrounds/flash-windows10-dark-wallpaper.svg"
             self.assertTrue(wallpaper.is_file(), installed.stdout + installed.stderr)
-            self.assertIn('data-flash-windows10-dark="22H2"', wallpaper.read_text(encoding="utf-8"))
+            self.assertIn('data-flash-windows10-release="22H2"', wallpaper.read_text(encoding="utf-8"))
             xfconf_entries = xfconf_store.read_text(encoding="utf-8").splitlines()
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/color-background" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/font-name" in line for line in xfconf_entries))
@@ -388,7 +402,7 @@ else:
             self.assertTrue(any(row[0] == "xfce4-desktop" and row[1].endswith("/image-style") and row[3] == "5" for row in xfconf_rows))
             gtk_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
             self.assertIn("transition-property: background-color, border-color, color", gtk_css)
-            self.assertIn("@keyframes flash-angelcore-spin", gtk_css)
+            self.assertIn("@keyframes flash-windows10-spin", gtk_css)
             gsettings_log = (home / "gsettings-set.log").read_text(encoding="utf-8")
             gsettings_rows = [line.split("\t") for line in gsettings_log.splitlines()]
             self.assertIn(["org.gnome.desktop.interface", "color-scheme", "prefer-dark"], gsettings_rows)
