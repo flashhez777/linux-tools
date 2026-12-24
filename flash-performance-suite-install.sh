@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH // Unified Adaptive CPU, Swap, Intel Performance and ThinkPad Power Setup
-# FLASH_PERFORMANCE_SUITE_INSTALLER_V3
+# FLASH_PERFORMANCE_SUITE_INSTALLER_V4
 # Run as the normal desktop user. The script requests sudo only when required.
 set -Eeuo pipefail
 
