@@ -1387,7 +1387,10 @@ def restore(args: argparse.Namespace) -> int:
     print("Removed the unmodified FLASH DWM Picom profile." if removed else "DWM Picom config was not removed (missing or user-modified).")
     print(restore_trim())
     if args.hardware:
-        print(request_hardware_restore())
+        hardware_result = _run_hardware_root_helper("restore")
+        if hardware_result != 0:
+            print("Hardware restore did not complete cleanly; keep FLASH installed and resolve the recovery conflicts.", file=sys.stderr)
+            return 2
     if args.cpu:
         if is_service_active("flash-performance-tuner.service"):
             print("CPU restore skipped: flash-performance-tuner.service is active. Stop/disable it first so it cannot reapply settings.")
