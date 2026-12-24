@@ -950,9 +950,7 @@ def _write_hardware_record(record: dict[str, Any], value: str, sys_root: Path) -
         return False
     if not path.is_file():
         return False
-    if value == "performance" and path.name == "policy":
-        if discover_aspm_status(sys_root)["performance_available"] is False:
-            return False
+    if path.name == "policy" and path.parent.name == "parameters":
         return _sysfs_write(path, value) and _read_hardware_record(record, sys_root) == value
     if value == "max_performance":
         host = path.parent
