@@ -1819,7 +1819,20 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"Unsupported kernel helper command: {args.command}")
         print(json.dumps(result))
         if args.command == "restore-user-profiles" and result.get("status") == "partial":
-            return 1
+            failures = [
+                item for item in result.get("results", [])
+                if isinstance(item, dict) and item.get("status") != "restored"
+            ]
+            print(
+                "[FLASH][WARN] Hardware profile restore was partial "
+                f"({len(failures)} item(s) skipped or not restored). "
+                "The detailed result above records each unsupported or unavailable control.",
+                file=sys.stderr,
+            )
+            # Missing or changed kernel interfaces are expected capability
+            # outcomes, not a failed installation or a broken systemd unit.
+            # Keep the JSON status as "partial" for diagnostics.
+            return 0
         return 0
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"FLASH kernel backend: {exc}", file=sys.stderr)
