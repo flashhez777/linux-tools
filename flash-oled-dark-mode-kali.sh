@@ -157,6 +157,7 @@ target_files() {
     '.config/xfce4/terminal/terminalrc' \
     '.local/share/gtksourceview-3.0/styles/flash-angelcore-mono.xml' \
     '.local/share/gtksourceview-4/styles/flash-angelcore-mono.xml' \
+    '.local/share/gtksourceview-5/styles/flash-angelcore-mono.xml' \
     '.local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
     '.local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
     '.local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
@@ -1807,6 +1808,12 @@ main() {
       esac
       check_user
       check_os
+      if [[ "$command" == "install" && -f "$MANIFEST" ]]; then
+        # Upgrade from a previous FLASH build by restoring the user's first-run
+        # snapshot before applying the new managed style blocks.
+        extend_file_backup_manifest
+        restore_theme
+      fi
       set_motion_profile
       apply_theme
       if [[ "$command" == "install" ]]; then
