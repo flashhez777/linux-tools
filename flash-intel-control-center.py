@@ -3051,10 +3051,35 @@ class ControlCenter(tk.Tk):
             f"Gamescope executable: {gamescope_status or 'not installed'}",
             color=GOOD if gamescope_status else WARN,
         ).pack(anchor="w", padx=16, pady=(0, 6))
+        scaler_options = {
+            "Automatic": "auto",
+            "Integer (nearest integer multiples)": "integer",
+            "Fit (preserve aspect ratio)": "fit",
+            "Fill (crop to fill)": "fill",
+            "Stretch (fill window)": "stretch",
+        }
+        scaler_row = tk.Frame(upscaling, bg=PANEL)
+        scaler_row.pack(fill="x", padx=16, pady=(5, 10))
+        self.label(scaler_row, "Gamescope scaling mode", color=TEXT).pack(side="left")
+        scaler_display = tk.StringVar(value=next(
+            (label for label, value in scaler_options.items()
+             if value == self.gaming_gamescope_scaler_var.get()), "Automatic"
+        ))
+        scaler_box = ttk.Combobox(
+            scaler_row, textvariable=scaler_display,
+            values=list(scaler_options), state="readonly", width=42,
+        )
+        scaler_box.pack(side="right")
+        scaler_box.bind(
+            "<<ComboboxSelected>>",
+            lambda _event, display=scaler_display, mapping=scaler_options:
+                self.gaming_gamescope_scaler_var.set(mapping.get(display.get(), "auto")),
+        )
         self.label(
             upscaling,
-            "Gamescope FSR requires gamescope. DLSS is enabled by supported games; "
-            "XeSS is enabled by supported games. For native modes, select the matching option in the game's own graphics menu.",
+            "Gamescope FSR/NIS wrapper profiles apply these scaling modes to the game window. "
+            "Integer uses nearest whole-number multiples; Fit preserves aspect ratio; Fill crops to the target; Stretch fills the target even when aspect ratios differ. "
+            "DLSS, native FSR and XeSS remain enabled by compatible games themselves.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=16, pady=(0, 14))
 
@@ -3230,6 +3255,7 @@ class ControlCenter(tk.Tk):
         self.gaming_upscaler_var.set(str(profile.get("upscaler", "off")))
         self.gaming_render_scale_var.set(str(profile.get("render_scale", 67)))
         self.gaming_upscaler_sharpness_var.set(str(profile.get("upscaler_sharpness", 5)))
+        self.gaming_gamescope_scaler_var.set(str(profile.get("gamescope_scaler", "auto")))
         self.gaming_mangohud_vsync_var.set(str(profile.get("mangohud_vsync", "driver")))
         self.gaming_mangohud_gl_vsync_var.set(profile.get("mangohud_gl_vsync", "driver"))
         metrics = set(profile.get("overlay_metrics", DEFAULT_GAMING_OVERLAY_METRICS))
@@ -3282,6 +3308,7 @@ class ControlCenter(tk.Tk):
                 upscaler=self.gaming_upscaler_var.get(),
                 render_scale=int(self.gaming_render_scale_var.get().strip()),
                 upscaler_sharpness=int(self.gaming_upscaler_sharpness_var.get().strip()),
+                gamescope_scaler=self.gaming_gamescope_scaler_var.get(),
             )
         except (ValueError, AttributeError) as exc:
             if show_message:
