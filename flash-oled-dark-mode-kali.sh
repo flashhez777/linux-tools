@@ -1436,28 +1436,26 @@ apply_desktop_specific() {
       ;;
     cinnamon)
       apply_cinnamon_appearance
-      apply_gsettings_appearance
       ;;
     gnome)
       write_cinnamon_theme
-      apply_gsettings_appearance
       ;;
     xfce)
       apply_xfce_appearance
       apply_xfce_wallpaper
       ;;
     mate)
-      apply_gsettings_appearance
       ;;
     generic)
-      apply_gsettings_appearance
       ;;
     *)
       die "Unsupported desktop '$selected'. Choose auto, xfce, plasma, gnome, cinnamon, or mate."
       ;;
   esac
-  # Keep the dark preference aligned for GTK apps on every session where the
-  # GNOME interface schema exists; unsupported schemas are skipped safely.
+  # Shared GTK preferences and wallpaper should also be consistent on Plasma,
+  # Xfce and MATE sessions that expose the GNOME background/interface schemas.
+  apply_gsettings_appearance
+  # Keep the dark preference aligned for GTK apps on every supported session.
   apply_gnome_dark_preference
   SELECTED_DESKTOP="$selected"
   info "Desktop profile selected: $SELECTED_DESKTOP"
