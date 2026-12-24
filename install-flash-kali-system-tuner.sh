@@ -505,7 +505,7 @@ install_app() {
 
     log "The DWM user service monitors future/current DWM sessions and applies the FLASH Picom profile automatically."
 
-    log "Applying the full animated OLED application appearance profile..."
+    log "Applying the Fallen Angelcore Mono application appearance profile..."
     if bash "$APP_DIR/flash-oled-dark-mode-kali.sh" install --desktop auto --motion full; then
         log "OLED appearance profile is installed and applied; user-login auto-apply is enabled."
     else
