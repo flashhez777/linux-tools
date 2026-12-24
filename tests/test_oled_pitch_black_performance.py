@@ -55,8 +55,8 @@ class OledPitchBlackPerformanceTests(unittest.TestCase):
             installer.write_text(
                 """#!/usr/bin/env bash
 # FLASH_PERFORMANCE_TUNER_INSTALLER_V1
-printf '%s\\n' "\${1:-install}" >> "$FLASH_FAKE_INSTALL_LOG"
-if [[ "\${1:-}" == "--uninstall" ]]; then
+printf '%s\\n' "${1:-install}" >> "$FLASH_FAKE_INSTALL_LOG"
+if [[ "${1:-}" == "--uninstall" ]]; then
   rm -f -- "$FLASH_FAKE_PERFORMANCE_MARKER"
 else
   touch "$FLASH_FAKE_PERFORMANCE_MARKER"
@@ -78,8 +78,8 @@ shutil.copyfile(os.environ["FLASH_FAKE_INSTALLER"], args[args.index("-o") + 1])
             (fake_bin / "sudo").write_text(
                 """#!/usr/bin/env bash
 set -e
-if [[ "\${1:-}" == "-v" ]]; then exit 0; fi
-if [[ "\${1:-}" == "bash" ]]; then shift; exec bash "$@"; fi
+if [[ "${1:-}" == "-v" ]]; then exit 0; fi
+if [[ "${1:-}" == "bash" ]]; then shift; exec bash "$@"; fi
 exit 2
 """,
                 encoding="utf-8",
@@ -87,9 +87,9 @@ exit 2
             (fake_bin / "systemctl").write_text(
                 """#!/usr/bin/env bash
 set -e
-action="\${1:-}"
+action="${1:-}"
 quiet=0
-[[ "\${2:-}" == "--quiet" ]] && quiet=1
+[[ "${2:-}" == "--quiet" ]] && quiet=1
 if [[ "$action" == "is-active" || "$action" == "is-enabled" ]]; then
   if [[ -f "$FLASH_FAKE_PERFORMANCE_MARKER" ]]; then
     [[ "$quiet" == 1 ]] || printf 'active\\n'
