@@ -18,7 +18,9 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         branch = self.launcher.split("    ui)\n", 1)[1].split(
             "\n    save-connector-property)", 1
         )[0]
-        self.assertIn('exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"', branch)
+        self.assertIn('if python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"; then', branch)
+        self.assertIn("could not start (exit code", branch)
+        self.assertIn("startup.log", branch)
         for forbidden in (
             "install_dependencies",
             "install_ui",
@@ -97,6 +99,14 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         self.assertIn('bash -n "$download_tmp"', function)
         self.assertNotIn('readlink -f -- "$0"', function)
 
+
+    def test_desktop_launcher_reports_tk_startup_failures_to_the_user(self):
+        branch = self.launcher.split("    ui)\n", 1)[1].split(
+            "\n    save-connector-property)", 1
+        )[0]
+        self.assertIn('if python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"; then', branch)
+        self.assertIn("launch_failure", branch)
+        self.assertIn("startup.log", branch)
 
 
 if __name__ == "__main__":
