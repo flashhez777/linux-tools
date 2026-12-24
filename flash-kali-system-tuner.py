@@ -175,6 +175,9 @@ def manage_dwm_session(config_path: Path = PICOM_CONFIG) -> str:
     import_dwm_session_environment()
     if not os.environ.get("DISPLAY"):
         return "DWM detected; waiting for its X11 DISPLAY environment."
+    foreign_compositors = [name for name in detect_compositors() if name != "picom"]
+    if foreign_compositors and PID_STATE.is_file():
+        return f"External compositor detected ({', '.join(foreign_compositors)}); {stop_our_picom()}"
     backend = choose_picom_backend("auto")
     try:
         write_result = write_dwm_profile(config_path, backend)
