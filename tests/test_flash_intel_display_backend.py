@@ -32,6 +32,18 @@ def make_edid():
     return bytes(raw)
 
 
+
+def make_edid_with_cta(data_blocks):
+    base = bytearray(make_edid())
+    base[126] = 1
+    base[127] = (-sum(base[:127])) & 0xFF
+    extension = bytearray(128)
+    extension[0:4] = bytes((0x02, 0x03, 4 + len(data_blocks), 0x00))
+    extension[4:4 + len(data_blocks)] = data_blocks
+    extension[127] = (-sum(extension[:127])) & 0xFF
+    return bytes(base + extension)
+
+
 class DisplayBackendTests(unittest.TestCase):
     def test_module_exists_and_compiles(self):
         self.assertTrue(MODULE.is_file())
@@ -337,6 +349,40 @@ Filename: /home/user/.local/share/icc/srgb.icc
         self.assertEqual(display.scaling_mode_choices(["Unsupported"]), [
             {"label": "Unsupported", "value": "Unsupported"}
         ])
+
+    def test_cta_edid_parses_hdr10_static_pq_hlg_and_st2086_support(self):
+        static_hdr = bytes((0xE3, 0x06, 0x0D, 0x01))
+        info = display.parse_edid(make_edid_with_cta(static_hdr))
+        hdr = info["hdr_capabilities"]
+        self.assertTrue(info["checksum_valid"])
+        self.assertTrue(hdr["static_metadata_block"])
+        self.assertTrue(hdr["eotf"]["traditional_sdr"])
+        self.assertTrue(hdr["eotf"]["pq"])
+        self.assertTrue(hdr["eotf"]["hlg"])
+        self.assertFalse(hdr["eotf"]["traditional_hdr"])
+        self.assertTrue(hdr["smpte_st2086"])
+        self.assertFalse(hdr["hdr10_plus_advertised"])
+
+    def test_cta_edid_identifies_dynamic_metadata_and_hdr10_plus_vendor_signalling(self):
+        dynamic_hdr = bytes((0xE5, 0x07, 0x03, 0x04, 0x00, 0x01))
+        hdr10_plus_vsdb = bytes((0xE4, 0x01, 0x8B, 0x84, 0x90))
+        info = display.parse_edid(make_edid_with_cta(dynamic_hdr + hdr10_plus_vsdb))
+        hdr = info["hdr_capabilities"]
+        self.assertEqual(hdr["dynamic_metadata_types"], [4])
+        self.assertTrue(hdr["hdr10_plus_vendor_block"])
+        self.assertTrue(hdr["hdr10_plus_advertised"])
+
+    def test_edid_without_cta_hdr_metadata_reports_no_hdr_claim(self):
+        hdr = display.parse_edid(make_edid())["hdr_capabilities"]
+        self.assertFalse(hdr["static_metadata_block"])
+        self.assertFalse(hdr["eotf"]["pq"])
+        self.assertFalse(hdr["hdr10_plus_advertised"])
+        self.assertEqual(hdr["dynamic_metadata_types"], [])
+
+    def test_malformed_cta_dynamic_metadata_block_is_ignored_without_out_of_bounds_reads(self):
+        malformed = bytes((0xE3, 0x07, 0x05, 0x04, 0x00))
+        info = display.parse_edid(make_edid_with_cta(malformed))
+        self.assertEqual(info["hdr_capabilities"]["dynamic_metadata_types"], [])
 
 
 if __name__ == "__main__":
