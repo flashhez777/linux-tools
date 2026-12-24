@@ -248,7 +248,7 @@ def build_hrtf_config(sofa_path: Path) -> str:
     """Create a 5.1-to-binaural PipeWire filter-chain using a system SOFA HRTF."""
     sofa = str(sofa_path).replace("\\", "\\\\").replace('"', '\\"')
     speakers = (
-        ("fl", 330.0), ("fr", 30.0), ("fc", 0.0),
+        ("fl", 30.0), ("fr", 330.0), ("fc", 0.0),
         ("lfe", 180.0), ("sl", 110.0), ("sr", 250.0),
     )
     nodes = []
