@@ -388,7 +388,7 @@ if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && pyth
         warn "Control-panel download or validation failed; continuing with the audio repair."
     fi
 else
-    warn "Tkinter, curl or Python 3 is unavailable; continuing with the audio repair without the GUI."
+    warn "Tkinter is unavailable or curl/Python 3 is missing; continuing with the audio repair without the GUI."
 fi
 [[ -z "$CONTROL_CENTER_TMP" ]] || rm -f -- "$CONTROL_CENTER_TMP"
 [[ -z "$CONTROL_CENTER_CACHE" ]] || rm -rf -- "$CONTROL_CENTER_CACHE"
