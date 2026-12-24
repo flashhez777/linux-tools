@@ -609,7 +609,7 @@ MESA_PROFILE_VALUES = {"MESA_SHADER_CACHE_MAX_SIZE": "2G"}
 def _mesa_environment_path() -> Path:
     config_home = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
     base = Path(config_home).expanduser()
-    if not base.is_absolute() or "\\x00" in str(base):
+    if not base.is_absolute() or "\x00" in str(base):
         raise ValueError("XDG_CONFIG_HOME must be an absolute path for persistent Mesa configuration.")
     return base / "environment.d" / "90-flash-mesa.conf"
 
@@ -629,7 +629,7 @@ def write_mesa_profile() -> Path:
         existing = config.read_text(encoding="utf-8")
     else:
         existing = ""
-    block = "\\n".join([
+    block = "\n".join([
         MESA_START_MARK,
         "# Bound Mesa's on-disk shader cache; no experimental driver flags are forced.",
         *(f"{key}={value}" for key, value in MESA_PROFILE_VALUES.items()),
