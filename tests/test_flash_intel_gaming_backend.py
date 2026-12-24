@@ -150,5 +150,119 @@ class GamingBackendTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gaming.parse_profile_document('{"applications":"not-a-list"}')
 
+
+    def test_gamescope_fsr_launch_uses_validated_render_scale_and_output_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\\n", encoding="utf-8")
+            executable.chmod(0o755)
+            gamescope = Path(tmp) / "gamescope"
+            gamescope.write_text("#!/bin/sh\\n", encoding="utf-8")
+            gamescope.chmod(0o755)
+            profile = gaming.validate_profile(
+                "Game", str(executable), upscaler="gamescope-fsr",
+                render_scale=67, upscaler_sharpness=5,
+            )
+            argv, env = gaming.build_launch_spec(
+                profile, {"PATH": "/usr/bin"}, gamescope_path=str(gamescope),
+                output_resolution=(1920, 1080),
+            )
+        self.assertEqual(
+            argv,
+            [str(gamescope), "-f", "-b", "-W", "1920", "-H", "1080",
+             "-w", "1286", "-h", "724", "-F", "fsr", "--sharpness", "5",
+             "--", str(executable)],
+        )
+        self.assertEqual(env["PATH"], "/usr/bin")
+
+    def test_gamescope_nis_profile_builds_nis_wrapper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\\n", encoding="utf-8")
+            executable.chmod(0o755)
+            gamescope = Path(tmp) / "gamescope"
+            gamescope.write_text("#!/bin/sh\\n", encoding="utf-8")
+            gamescope.chmod(0o755)
+            profile = gaming.validate_profile(
+                "Game", str(executable), upscaler="gamescope-nis",
+                render_scale=75, upscaler_sharpness=3,
+            )
+            argv, _ = gaming.build_launch_spec(
+                profile, {}, gamescope_path=str(gamescope),
+                output_resolution=(1600, 900),
+            )
+        self.assertEqual(argv[argv.index("-F") + 1], "nis")
+        self.assertEqual(argv[argv.index("-w") + 1], "1200")
+        self.assertEqual(argv[argv.index("-h") + 1], "674")
+        self.assertIn("--", argv)
+
+    def test_native_dlss_fsr_and_xess_are_game_integrated_not_fake_environment_overrides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\\n", encoding="utf-8")
+            executable.chmod(0o755)
+            for upscaler in ("native-dlss", "native-fsr", "native-xess"):
+                with self.subTest(upscaler=upscaler):
+                    profile = gaming.validate_profile(
+                        "Game", str(executable), upscaler=upscaler,
+                    )
+                    argv, env = gaming.build_launch_spec(profile, {"PATH": "/usr/bin"})
+                    self.assertEqual(argv, [str(executable)])
+                    self.assertNotIn("DLSS", env)
+                    self.assertNotIn("XeSS", env)
+                    self.assertNotIn("FSR", env)
+
+    def test_gamescope_upscaling_fails_closed_without_gamescope_or_display_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\\n", encoding="utf-8")
+            executable.chmod(0o755)
+            profile = gaming.validate_profile(
+                "Game", str(executable), upscaler="gamescope-fsr",
+            )
+            with self.assertRaises(FileNotFoundError):
+                gaming.build_launch_spec(profile, {}, gamescope_path=None,
+                                         output_resolution=(1920, 1080))
+            gamescope = Path(tmp) / "gamescope"
+            gamescope.write_text("#!/bin/sh\\n", encoding="utf-8")
+            gamescope.chmod(0o755)
+            with self.assertRaises(ValueError):
+                gaming.build_launch_spec(profile, {}, gamescope_path=str(gamescope),
+                                         output_resolution=None)
+
+    def test_upscaler_profile_validation_rejects_unsupported_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\\n", encoding="utf-8")
+            executable.chmod(0o755)
+            for kwargs in (
+                {"upscaler": "root-shell"},
+                {"upscaler": "gamescope-fsr", "render_scale": 49},
+                {"upscaler": "gamescope-nis", "upscaler_sharpness": 21},
+            ):
+                with self.subTest(kwargs=kwargs):
+                    with self.assertRaises(ValueError):
+                        gaming.validate_profile("Game", str(executable), **kwargs)
+
+    def test_legacy_profiles_default_to_upscaler_off_and_round_trip_new_fields(self):
+        legacy = gaming.parse_profile_document(
+            '{"version":1,"applications":[{"name":"Old","executable":"/tmp/old"}]}'
+        )
+        self.assertEqual(legacy[0]["upscaler"], "off")
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\\n", encoding="utf-8")
+            executable.chmod(0o755)
+            profile = gaming.validate_profile(
+                "Game", str(executable), upscaler="gamescope-fsr",
+                render_scale=80, upscaler_sharpness=8,
+            )
+            restored = gaming.parse_profile_document(
+                gaming.serialize_profile_document([profile])
+            )
+        self.assertEqual(restored[0]["upscaler"], "gamescope-fsr")
+        self.assertEqual(restored[0]["render_scale"], 80)
+        self.assertEqual(restored[0]["upscaler_sharpness"], 8)
+
 if __name__ == "__main__":
     unittest.main()
