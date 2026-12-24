@@ -405,8 +405,6 @@ class IntelColorTunerTests(unittest.TestCase):
             self.assertIn("1920 1968 2000 2080 1080 1083 1088 1100 +hsync -vsync", commands)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
     def test_autotune_optimize_applies_all_safe_persistent_graphics_policies(self):
         optimize = self.source.split("autotune_optimize() {", 1)[1].split(
@@ -418,8 +416,12 @@ if __name__ == "__main__":
             'apply_saved_display',
             'apply_current',
             'apply_saved_output_colors',
-            'flash-intel-autotune@',
+            "SYSTEMD_AUTOTUNE_UNIT_NAME",
         ):
             self.assertIn(token, optimize)
         self.assertIn("    optimize)", self.source)
         self.assertIn('autotune optimize', self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()
