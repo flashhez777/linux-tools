@@ -359,7 +359,10 @@ APP_CACHE_FIXED_PATHS = (
     ".gradle/caches", ".cargo/registry/cache", ".npm/_cacache",
     ".yarn/cache", ".pnpm-store", ".m2/repository",
 )
-APP_LOG_SCAN_ROOTS = (".local/state", ".local/share", ".config", ".var/app", "snap")
+APP_LOG_SCAN_ROOTS = (
+    ".cache", ".local/state", ".local/share", ".config", ".var/app", "snap",
+    ".npm/_logs", ".gradle/daemon",
+)
 CACHE_DIRECTORY_NAMES = frozenset({
     "cache", ".cache", "caches", "shadercache", "shader_cache",
     "code cache", "gpu cache", "gpucache",
