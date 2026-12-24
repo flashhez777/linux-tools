@@ -206,14 +206,17 @@ normalize_file_backup_manifest() {
   tmp="$(mktemp "${MANIFEST}.XXXXXX")" || die "Could not create a temporary manifest repair file."
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line//\\n/$'\n'}"
-    printf '%s\n' "$line"
+    while [[ "$line" == *$'\n' ]]; do
+      line="${line%$'\n'}"
+    done
+    [[ -n "$line" ]] && printf '%s\n' "$line"
   done < "$MANIFEST" > "$tmp"
   chmod 0600 "$tmp"
   mv -f -- "$tmp" "$MANIFEST"
   warn "Repaired legacy escaped-newline delimiters in the FLASH backup manifest."
 }
 
-# Check whether a path is still managed by this installer. Old PowerShell
+# Check whether a path is still managed by this installer. Old desktop profile
 # integration entries, for example, must not be deleted by the Linux theme.
 is_current_backup_target() {
   local requested="$1" candidate
@@ -2213,7 +2216,7 @@ restore_theme() {
           restore_errors=$((restore_errors + 1))
         else
           # Historical entries may refer to components this Linux installer
-          # no longer manages (for example an old PowerShell profile hook).
+          # no longer manages (for example an old desktop profile profile hook).
           # Preserve the current file and allow the remaining restore to finish.
           warn "Ignoring stale legacy manifest entry with no backup; current file left untouched: $relative"
         fi
