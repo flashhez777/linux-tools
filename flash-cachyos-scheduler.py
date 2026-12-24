@@ -31,10 +31,15 @@ BORE_STATE_FILE = STATE_DIR / "bore-state.json"
 LOADER_STATE_FILE = STATE_DIR / "loader-config-state.json"
 SCHED_EXT_SYSFS = Path("/sys/kernel/sched_ext")
 BORE_SYSCTL_ROOT = Path("/proc/sys/kernel")
-LOADER_CONFIG_CANDIDATES = (
+LOADER_USER_CONFIG_CANDIDATES = (
     Path("/etc/scx_loader/config.toml"),
     Path("/etc/scx_loader.toml"),
 )
+LOADER_VENDOR_CONFIG_CANDIDATES = (
+    Path("/usr/share/scx_loader/config.toml"),
+    Path("/usr/share/scx_loader.toml"),
+)
+LOADER_CONFIG_CANDIDATES = LOADER_USER_CONFIG_CANDIDATES + LOADER_VENDOR_CONFIG_CANDIDATES
 SCXCTL = "scxctl"
 SYSTEMCTL = "systemctl"
 
@@ -699,10 +704,19 @@ def update_loader_config(contents: str, scheduler: str, mode: str) -> str:
 
 
 def _loader_config_path() -> Path:
+    """Return the first existing file in scx_loader's documented search order."""
     for candidate in LOADER_CONFIG_CANDIDATES:
         if candidate.is_file():
             return candidate
     return LOADER_CONFIG_CANDIDATES[0]
+
+
+def _loader_write_config_path() -> Path:
+    """Prefer an existing /etc override; otherwise create the preferred override."""
+    for candidate in LOADER_USER_CONFIG_CANDIDATES:
+        if candidate.is_file():
+            return candidate
+    return LOADER_USER_CONFIG_CANDIDATES[0]
 
 
 def save_loader_default(
@@ -721,10 +735,20 @@ def save_loader_default(
         raise RuntimeError(f"scx_{alias} is not installed; refusing to set a default that cannot run.")
     if alias == "tickless":
         require_tickless_prerequisites()
-    path = Path(config_path) if config_path else _loader_config_path()
+    if config_path is not None:
+        path = Path(config_path)
+        source_path = path
+    else:
+        path = _loader_write_config_path()
+        source_path = _loader_config_path()
     state_path = Path(state_file)
     exists = path.exists()
     original = path.read_bytes() if exists else b""
+    # If only a vendor template exists, seed the new /etc override from it.
+    # Rollback removes the override so the vendor defaults become visible again.
+    source = original if exists else (
+        source_path.read_bytes() if source_path.is_file() else b""
+    )
     state = _load_state(state_path)
     record = state.get("config")
     if record:
@@ -742,7 +766,7 @@ def save_loader_default(
         baseline_b64 = base64.b64encode(original).decode("ascii") if exists else None
         baseline_mode = stat.S_IMODE(path.stat().st_mode) if exists else 0o644
 
-    old_text = original.decode("utf-8", errors="strict") if exists else ""
+    old_text = source.decode("utf-8", errors="strict") if source else ""
     updated = update_loader_config(old_text, scheduler, profile).encode("utf-8")
     _atomic_write(path, updated, baseline_mode)
     state["config"] = {
@@ -994,7 +1018,7 @@ def auto_configure() -> dict[str, Any]:
             report["sched_ext"] = {"status": "skipped", "reason": str(exc)}
             return report
     report["sched_ext"]["configured"] = enable_loader(
-        scheduler, profile, config_path=config_path
+        scheduler, profile
     )
     report["sched_ext"]["switch"] = switch_scheduler(scheduler, profile)
     report["sched_ext"]["status"] = "active"
