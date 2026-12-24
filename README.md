@@ -42,7 +42,7 @@ A Kali Linux–focused toolkit with a terminal-first aesthetic inspired by *Mr. 
 
 <code>linux-tools</code> is the Linux home for FLASH utilities: small, focused tools that automate setup and maintenance tasks without hiding what they do.
 
-The project currently includes an automated **Discord Phoenix + Sunbird installer**, an **Elliot Alderson / Mr. Robot desktop setup script**, a **ThinkPad battery manager**, a **Linux-native audio enhancement installer**, and a separate **Kali Dummy Output audio repair tool**. The audio tools detect hardware, install appropriate Linux audio packages/firmware, and recover the active PipeWire or PulseAudio user session without forcing a sound-server migration.
+The project currently includes an automated **Discord Phoenix + Sunbird installer**, an **Elliot Alderson / Mr. Robot desktop setup script and live desktop widgets**, a **ThinkPad battery manager**, a **Linux-native audio enhancement installer**, and a separate **Kali Dummy Output audio repair tool**. The audio tools detect hardware, install appropriate Linux audio packages/firmware, and recover the active PipeWire or PulseAudio user session without forcing a sound-server migration.
 
 The repository is actively evolving. This README describes functionality that is present in the repository today.
 
@@ -58,6 +58,9 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_geforcenow_kali.py</code> / <code>tests/test_flash_geforcenow_kali_install.py</code> | Unit and installer-contract regression tests for the FLASH GeForce NOW Kali integration | Available |
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
+| <code>flash-elliot-desktop-widgets.sh</code> / <code>flash-elliot-widget-data.py</code> | SHA-256-verified Conky desktop overlay for read-only CPU/RAM/GPU/temperature/disk telemetry, network throughput/VPN-interface status, and cached BTC/ETH/SOL quotes | Available |
+| <code>flash-elliot-widgets.conkyrc</code> / <code>docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md</code> | OLED-black / electric-teal widget layout, automatic APT dependency setup, XDG user autostart, configuration, and uninstall guide | Available |
+| <code>tests/test_flash_elliot_desktop_widgets.py</code> | Installer, hash pin, telemetry parsing, network selection, market-cache, and dashboard layout regression tests | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Fast allowlist-only cache detection and cleanup; optional deep size analysis and APT archives | Available |
 | <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, boot-time full user-cache purge including browser caches, and persistent one-second Storage Sense monitor | Available |
@@ -658,6 +661,40 @@ The theme restore does not remove the independently installed performance servic
 - It does not disable telemetry/security services, system updates, Defender, UAC, Secure Boot, firewall protections or package-manager safeguards.
 - A pitch-black theme reduces pixel power only on emissive displays such as OLED. Kali laptops and desktops with IPS/LCD panels still display black as backlit pixels.
 - Restart affected applications or log out and back in where a desktop does not reload its theme immediately.
+
+## // FLASH Elliot Desktop Widgets — live system, network and crypto overlay
+
+The separate **FLASH Elliot Desktop Widgets** package adds a compact Conky overlay to the existing Elliot Workstation / OLED design. It is not a second theme installer and does not change the desktop panel layout.
+
+The dashboard is divided into three information groups:
+
+- **System / performance:** CPU utilization and load, memory, swap, temperature where exported, GPU utilization/VRAM where the active driver exposes counters, root-disk capacity and uptime.
+- **Network:** default route/interface, local IPv4, receive/transmit throughput and best-effort detection of common VPN interface names.
+- **Crypto market:** BTC, ETH and SOL quote prices plus 24-hour percentage changes through CoinGecko's public simple-price endpoint. Quotes are cached locally; the default update interval is five minutes.
+
+Install from the logged-in graphical desktop as the normal user (not with `sudo`):
+
+```bash
+tmp="$(mktemp)" || exit 1
+trap 'rm -f -- "$tmp"' EXIT
+curl -fsSL --retry 3 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-elliot-desktop-widgets.sh \
+  -o "$tmp" &&
+bash -n "$tmp" &&
+bash "$tmp" install
+```
+
+The installer installs `conky-all` and Python 3 from configured APT repositories only when needed, downloads and SHA-256-verifies the collector and Conky layout, creates a per-user XDG autostart entry, and starts the dashboard. It does not create a root service. The collector reads local `/proc`, `/sys` and interface byte counters; it does not capture packets, scan ports, change routes/firewall policy, or request public-IP data.
+
+Manage the dashboard with:
+
+```bash
+~/.local/bin/flash-elliot-desktop-widgets status
+~/.local/bin/flash-elliot-desktop-widgets restart
+~/.local/bin/flash-elliot-desktop-widgets uninstall
+```
+
+Configuration is under `~/.config/flash-elliot-widgets/`. See [the widget guide](docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md) for currency/coin selection, optional CoinGecko Demo API-key configuration, Wayland compositor limitations, and full uninstall instructions. The widgets are informational; GPU/temperature values remain unavailable when the kernel or driver does not export the relevant telemetry.
 
 ## // GRUB + hardware performance boot profile
 
