@@ -113,6 +113,18 @@ def capability_manifest() -> dict[str, dict[str, Any]]:
             "supported": False,
             "reason": "Physical-memory mapping and arbitrary memory reads are not exposed.",
         },
+        "cpu_frequency_policy": {
+            "supported": True,
+            "interface": "/sys/devices/system/cpu/cpufreq/policy*",
+            "access": "bounded writes",
+            "details": "Only kernel-advertised governors and hardware min/max frequency bounds are accepted.",
+        },
+        "pci_runtime_power": {
+            "supported": True,
+            "interface": "/sys/bus/pci/devices/<BDF>/power/control",
+            "access": "bounded writes",
+            "details": "Only the standard 'auto' and 'on' runtime-PM values are accepted.",
+        },
         "sensors": {
             "supported": True,
             "interface": "/sys/class/hwmon, /sys/class/thermal, /sys/bus/iio/devices",
@@ -153,3 +165,18 @@ class FlashHardwareAccess:
             sys.path.insert(0, str(_Path(__file__).resolve().parent))
             from flash_vain_viewer_profiles import collect_pci_devices
         return collect_pci_devices(root)
+
+    def safe_controls(self) -> dict[str, Any]:
+        from flash_vain_safe_controls import collect_safe_controls
+        return collect_safe_controls()
+
+    def set_cpu_frequency_policy(
+        self, policy_id: str, governor: str | None = None,
+        min_khz: int | None = None, max_khz: int | None = None,
+    ) -> dict[str, Any]:
+        from flash_vain_safe_controls import set_cpufreq_policy
+        return set_cpufreq_policy(policy_id, governor, min_khz, max_khz)
+
+    def set_pci_runtime_power(self, bdf: str, control: str) -> dict[str, Any]:
+        from flash_vain_safe_controls import set_pci_runtime_power
+        return set_pci_runtime_power(bdf, control)
