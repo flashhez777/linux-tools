@@ -358,7 +358,7 @@ tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashh
 
 ### FLASH Audio Control Center and enhancement profiles
 
-Both audio repair entry points now install the shared <code>flash-audio-control-center</code> desktop application when Python Tkinter is available. The Intel AVS installer remains specific to Intel systems whose kernel log shows the AVS probe failure; the general <code>flash-kali-audio-repair.sh</code> installer is the cross-vendor route for supported Intel, AMD, Realtek, USB and HDMI audio paths. Neither installer switches or removes the currently selected sound server.
+Both audio repair entry points install the shared <code>flash-audio-control-center</code> desktop application when Python Tkinter is available. The general <code>flash-kali-audio-repair.sh</code> installer is the normal cross-vendor route for Intel, AMD, Realtek, USB and HDMI audio. When ALSA still has no hardware card, Intel PCI audio is present, and the kernel log contains the Intel AVS probe symbols together with a kernel call trace, the general installer downloads and validates the dedicated AVS repair and applies its reversible legacy-HDA boot fallback. It does not apply that Intel-specific workaround to other vendors, systems with a working ALSA card, or systems without the AVS failure evidence. The standalone <code>flash-kali-intel-avs-audio-fix.sh</code> remains available for targeted diagnosis, manual application and rollback. Neither route removes or migrates the active sound server.
 
 Launch the panel from the application menu or run:
 
@@ -367,6 +367,8 @@ flash-audio-control-center
 ~~~~
 
 **Audio routing:** inspect available output sinks, select the default output, set volume, and mute/unmute. The Dolby section reports only formats exposed by the active endpoint/ALSA ELD metadata; it does not guess capabilities from a device brand or model.
+
+**FLASH Soft:** a restrained equalizer curve with gentle upward compression and peak limiting. It is intended as the lighter everyday/speech starting point and avoids the stronger loudness lift of Dynamic.
 
 **FLASH Dynamic — loudness leveling:** an EasyEffects upward-compression profile with a fast 8 ms attack, 140 ms release, 2:1 ratio, a restrained EQ curve and a true-peak limiter. It raises quieter details while controlling peaks, which is the Linux-native dynamic-range/loudness-enhancement equivalent in this bundle. It is not Microsoft's Windows Audio Processing Object.
 
@@ -378,7 +380,7 @@ flash-audio-control-center
 
 **Dolby Access limitation:** Dolby Access is a Windows 10/11 and Xbox application. This Linux implementation does not bundle Dolby binaries, provide licensed Dolby Atmos decoding, or claim Dolby certification. AC-3/E-AC-3 support does not by itself prove Atmos support; Atmos requires the content, app, transport and receiving device to support the corresponding Atmos path. See [Dolby Access platform information](https://www.dolby.com/experience/headphones/xbox-wireless-headset/) and the [PipeWire SOFA filter documentation](https://docs.pipewire.org/devel/page_module_filter_chain.html).
 
-**Rollback and scope:** the Intel AVS script's <code>--rollback</code> restores the original GRUB and modprobe configuration. It does not uninstall EasyEffects, the control panel or optional packages. The general audio repair preserves the detected audio server and never applies the Intel-specific AVS boot workaround.
+**Rollback and scope:** the Intel AVS script's <code>--rollback</code> restores the original GRUB and modprobe configuration. It does not uninstall EasyEffects, the control panel or optional packages. The general audio repair preserves the detected audio server; its AVS fallback is conditional on Intel hardware, no ALSA card, and the AVS probe call trace.
 
 Repair the audio stack:
 
