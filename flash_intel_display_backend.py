@@ -225,6 +225,7 @@ def run_xrandr_mode_transaction(
     rollback_succeeded: bool | None = None
     rollback_error = ""
     mode_applied = False
+    mode_attempted = False
 
     def execute(args: list[str], timeout: int) -> Any:
         calls.append(list(args))
@@ -266,7 +267,7 @@ def run_xrandr_mode_transaction(
     def failure(stage: str, result: Any, *, should_rollback: bool) -> dict[str, Any]:
         nonlocal rollback_succeeded
         error = _xrandr_result_error(result)
-        if should_rollback and mode_applied:
+        if should_rollback and mode_attempted:
             rollback_succeeded = rollback()
         return {
             "status": "failed",
@@ -285,6 +286,7 @@ def run_xrandr_mode_transaction(
         if getattr(preflight, "returncode", 1) != 0:
             return failure("preflight-mode", preflight, should_rollback=False)
 
+        mode_attempted = True
         applied = execute(mode_args, 20)
         if getattr(applied, "returncode", 1) != 0:
             return failure("apply-mode", applied, should_rollback=True)
