@@ -41,6 +41,9 @@ jobs:
           bash -n uninstall-flash-nvdriver-kali.sh
           bash -n install-flash-igpu-control-panel.sh
           bash -n install-flash-geforce-now-kali.sh
+          bash -n install-flash-geforce-now-controller-bridge.sh
+          python3 -m py_compile flash_gfn_controller_bridge.py
+          systemd-analyze verify systemd/flash-geforce-now-controller-bridge.service
           bash -n install-flash-windows-gaming-kali.sh
           python3 -m py_compile flash-windows-gaming-kali.py flash-windows-gaming-kali-ui.py
           python3 -m py_compile flash_audio_control_center.py
