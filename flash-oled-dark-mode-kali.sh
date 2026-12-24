@@ -1202,7 +1202,7 @@ tooltip {
   border-bottom: 2px solid #0078D7;
   border-radius: 0;
 }
-WIN11GTK3
+WIN10GTK3
   merge_managed_block "$target" "$style_tmp" "/* FLASH_WINDOWS10_DARK_GTK3_BEGIN */" "/* FLASH_WINDOWS10_DARK_GTK3_END */"
 
   target="$HOME/.config/gtk-4.0/gtk.css"
@@ -1267,7 +1267,7 @@ progressbar progress { background-color: #0078D7; }
   background-color: #252526;
   color: #F1F1F1;
 }
-WIN11GTK4
+WIN10GTK4
   merge_managed_block "$target" "$style_tmp" "/* FLASH_WINDOWS10_DARK_GTK4_BEGIN */" "/* FLASH_WINDOWS10_DARK_GTK4_END */"
 
   theme="$HOME/.themes/FLASH-Windows10-Dark"
@@ -1311,7 +1311,7 @@ WIN11GTK4
   color: #FFFFFF;
   background-color: #094771;
 }
-WIN11CINNAMON
+WIN10CINNAMON
   fi
   if [[ -f "$theme/gnome-shell/gnome-shell.css" ]]; then
     cat >> "$theme/gnome-shell/gnome-shell.css" <<'WIN10GNOME'
@@ -1344,7 +1344,7 @@ WIN11CINNAMON
   color: #FFFFFF;
   background-color: #094771;
 }
-WIN11GNOME
+WIN10GNOME
   fi
 
   apply_thunar_explorer_preferences
