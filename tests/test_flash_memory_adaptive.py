@@ -60,6 +60,7 @@ class AdaptivePolicyTests(unittest.TestCase):
             "process_growth_bytes": process_growth,
             "zram_active": zram,
             "disk_swap_active": disk_swap,
+            "zram_util_ratio": zram_util,
         }
 
     def test_55_percent_used_is_normal_not_a_memory_failure(self):
