@@ -257,7 +257,7 @@ install_app() {
     python3 "$TMP_DIR/flash-kali-system-tuner.py" --help >/dev/null ||
         fail "System tuner command-line validation failed."
 
-    if (( ! NO_CPU_SERVICE )) && ! service_unit_exists; then
+    if (( ! NO_CPU_SERVICE )); then
         fetch_file "flash-performance-tuner-install.sh" "$TMP_DIR/flash-performance-tuner-install.sh"
         grep -Fq '# FLASH_PERFORMANCE_TUNER_INSTALLER_V1' "$TMP_DIR/flash-performance-tuner-install.sh" ||
             fail "CPU service installer identity check failed."
@@ -303,8 +303,21 @@ install_app() {
         command -v systemctl >/dev/null 2>&1 || fail "systemctl is required to activate the existing CPU service."
         command -v sudo >/dev/null 2>&1 || fail "sudo is required to activate the existing CPU service."
         sudo -v || fail "Administrator authorization is required to activate the CPU service."
-        sudo systemctl enable --now "$SYSTEM_SERVICE" || fail "Could not enable/start the existing FLASH CPU service."
-        log "Existing $SYSTEM_SERVICE was enabled and started."
+        local existing_unit=""
+        for candidate in "/etc/systemd/system/$SYSTEM_SERVICE" "/lib/systemd/system/$SYSTEM_SERVICE" "/usr/lib/systemd/system/$SYSTEM_SERVICE"; do
+            if [[ -f "$candidate" ]]; then existing_unit="$candidate"; break; fi
+        done
+        if [[ -n "$existing_unit" ]] &&
+           grep -Fqx 'Description=FLASH Adaptive CPU and Memory Performance Tuner' "$existing_unit" &&
+           grep -Fq '/usr/local/lib/flash-performance-tuner/flash-performance-tuner.py daemon' "$existing_unit"; then
+            log "Refreshing the existing FLASH CPU service and its installed engine..."
+            sudo bash "$APP_DIR/flash-performance-tuner-install.sh" ||
+                fail "Could not refresh the existing FLASH CPU service."
+            log "Existing FLASH CPU service refreshed and running."
+        else
+            sudo systemctl enable --now "$SYSTEM_SERVICE" || fail "Could not enable/start the existing CPU service."
+            warn "Existing CPU unit is not a recognized FLASH unit; it was preserved and its engine was not overwritten."
+        fi
     else
         command -v systemctl >/dev/null 2>&1 || fail "systemctl is required to install the automatic CPU service."
         command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the automatic CPU service."
