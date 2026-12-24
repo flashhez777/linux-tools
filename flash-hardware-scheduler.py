@@ -1428,6 +1428,248 @@ def read_process_uid(proc_status: Path) -> int | None:
     return None
 
 
+
+def inspect_process_threads(
+    pid: int,
+    proc_root: Path = Path("/proc"),
+    get_affinity: Callable[[int], set[int]] = os.sched_getaffinity,
+) -> dict[str, Any]:
+    """Read one process's task list and per-thread CPU masks without changing them."""
+    if isinstance(pid, bool) or int(pid) <= 1:
+        raise ValueError("pid must identify a user process greater than 1")
+    pid = int(pid)
+    process = proc_root / str(pid)
+    if not process.is_dir():
+        raise FileNotFoundError(f"Process {pid} does not exist in {proc_root}")
+    process_uid = read_process_uid(process / "status")
+    task_root = process / "task"
+    try:
+        task_paths = sorted(
+            (path for path in task_root.iterdir() if path.is_dir() and path.name.isdigit()),
+            key=lambda path: int(path.name),
+        )
+    except OSError as exc:
+        raise RuntimeError(f"Cannot inspect thread list for PID {pid}: {exc}") from exc
+    threads: list[dict[str, Any]] = []
+    for task in task_paths:
+        tid = int(task.name)
+        try:
+            allowed = sorted(set(int(cpu) for cpu in get_affinity(tid)))
+        except (OSError, ProcessLookupError, PermissionError) as exc:
+            allowed = []
+            affinity_error = str(exc)
+        else:
+            affinity_error = None
+        threads.append({
+            "tid": tid,
+            "name": read_text(task / "comm", "unknown"),
+            "allowed_cpus": allowed,
+            "allowed_cpu_count": len(allowed),
+            "affinity_error": affinity_error,
+        })
+    return {
+        "pid": pid,
+        "uid": process_uid,
+        "thread_count": len(threads),
+        "threads": threads,
+        "source": str(task_root),
+        "read_only": True,
+    }
+
+
+def build_thread_affinity_assignments(
+    thread_ids: Sequence[int],
+    cpus: Sequence[int] | set[int],
+    strategy: str = "shared",
+) -> dict[int, list[int]]:
+    """Build deterministic shared-mask or one-CPU-per-thread affinity assignments."""
+    if strategy not in {"shared", "spread"}:
+        raise ValueError("strategy must be shared or spread")
+    ordered_cpus = sorted(set(int(cpu) for cpu in cpus))
+    if thread_ids and not ordered_cpus:
+        raise ValueError("At least one CPU is required for thread affinity assignments")
+    assignments: dict[int, list[int]] = {}
+    for index, raw_tid in enumerate(thread_ids):
+        tid = int(raw_tid)
+        if strategy == "shared":
+            assignments[tid] = list(ordered_cpus)
+        else:
+            assignments[tid] = [ordered_cpus[index % len(ordered_cpus)]]
+    return assignments
+
+
+def tune_process_threads(
+    pid: int,
+    profile: str = "balanced",
+    cluster: str = "auto",
+    smt_mode: str = "auto",
+    strategy: str = "shared",
+    threads: int | None = None,
+    hardware: Mapping[str, Any] | None = None,
+    proc_root: Path = Path("/proc"),
+    get_affinity: Callable[[int], set[int]] = os.sched_getaffinity,
+    set_affinity: Callable[[int, set[int]], None] = os.sched_setaffinity,
+    caller_uid: int | None = None,
+    effective_uid: int | None = None,
+) -> dict[str, Any]:
+    """Tune only one process's threads and never expand any thread's current cpuset."""
+    if strategy not in {"shared", "spread"}:
+        raise ValueError("strategy must be shared or spread")
+    pid = int(pid)
+    process = proc_root / str(pid)
+    if pid <= 1 or not process.is_dir():
+        raise ValueError("pid must identify an existing user process greater than 1")
+    process_uid = read_process_uid(process / "status")
+    owner_uid = os.getuid() if caller_uid is None else int(caller_uid)
+    euid = os.geteuid() if effective_uid is None else int(effective_uid)
+    if euid != 0 and process_uid != owner_uid:
+        raise PermissionError("Only root or the owning user may tune this process's threads")
+    if process_uid is None:
+        raise PermissionError("Cannot verify target process ownership; refusing thread tuning")
+    if not read_text(process / "cmdline") and not (process / "exe").exists():
+        raise PermissionError("Kernel threads and processes without a userspace executable cannot be tuned by FLASH")
+
+    inventory = dict(hardware or discover_hardware())
+    topology = inventory.get("topology", {})
+    rankings_raw = inventory.get("amd_preferred_core_rankings", {})
+    rankings = {
+        int(cpu): int(rank) for cpu, rank in rankings_raw.items()
+        if str(cpu).isdigit() and str(rank).lstrip("-").isdigit()
+    } if isinstance(rankings_raw, Mapping) else {}
+    selected = select_cpus(
+        topology, profile, rankings, cluster=cluster, smt_mode=smt_mode,
+        threads=threads,
+    )
+    effective_smt = _effective_smt_mode(profile, smt_mode)
+    ordered_selected = _ordered_cpu_selection(topology, selected, effective_smt)
+    snapshot = inspect_process_threads(pid, proc_root, get_affinity)
+    if not snapshot["threads"]:
+        return {"ok": False, "pid": pid, "changed_tids": [], "skipped": ["No live threads were found."]}
+
+    changed: list[int] = []
+    skipped: list[str] = []
+    spread_index = 0
+    for item in snapshot["threads"]:
+        tid = int(item["tid"])
+        current = set(item["allowed_cpus"])
+        candidates = [cpu for cpu in ordered_selected if cpu in current]
+        if not candidates:
+            skipped.append(f"TID {tid}: selected CPUs do not intersect its current allowed mask")
+            continue
+        target = set(candidates) if strategy == "shared" else {candidates[spread_index % len(candidates)]}
+        if strategy == "spread":
+            spread_index += 1
+        if target == current:
+            continue
+        try:
+            set_affinity(tid, target)
+            changed.append(tid)
+        except (OSError, ProcessLookupError, PermissionError) as exc:
+            skipped.append(f"TID {tid}: {exc}")
+    return {
+        "ok": not skipped,
+        "pid": pid,
+        "uid": process_uid,
+        "profile": profile,
+        "cluster": cluster,
+        "smt_mode": effective_smt,
+        "strategy": strategy,
+        "cpu_set": format_cpu_set(selected),
+        "changed_tids": changed,
+        "thread_count": len(snapshot["threads"]),
+        "skipped": skipped,
+        "note": "Thread masks are intersected with each thread's existing cpuset. Spread mode pins each selected thread to one allowed logical CPU; it does not alter hardware SMT state.",
+    }
+
+
+def simulate_hybrid_topology(
+    p_cores: int = 6,
+    e_cores: int = 8,
+    p_smt_threads: int = 2,
+) -> dict[str, Any]:
+    """Create a synthetic P/E/SMT topology for tests and demonstrations only."""
+    for name, value, minimum, maximum in (
+        ("p_cores", p_cores, 1, 256),
+        ("e_cores", e_cores, 0, 512),
+        ("p_smt_threads", p_smt_threads, 1, 4),
+    ):
+        if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+            raise ValueError(f"{name} must be an integer from {minimum} to {maximum}")
+    online: list[int] = []
+    performance: list[int] = []
+    efficiency: list[int] = []
+    capacity: dict[str, int] = {}
+    sibling_groups: dict[str, list[int]] = {}
+    core_groups: list[dict[str, Any]] = []
+    cpu = 0
+    core_index = 0
+    for _ in range(p_cores):
+        group = list(range(cpu, cpu + p_smt_threads))
+        online.extend(group)
+        performance.extend(group)
+        for logical in group:
+            capacity[str(logical)] = 1024
+            sibling_groups[str(logical)] = list(group)
+        core_groups.append({
+            "core_index": core_index,
+            "logical_cpus": list(group),
+            "primary_cpu": group[0],
+            "smt_siblings": list(group[1:]),
+            "logical_thread_count": len(group),
+            "smt_active_for_core": len(group) > 1,
+            "core_class": "performance",
+            "capacity": 1024,
+        })
+        cpu += p_smt_threads
+        core_index += 1
+    for _ in range(e_cores):
+        group = [cpu]
+        online.extend(group)
+        efficiency.extend(group)
+        capacity[str(cpu)] = 512
+        sibling_groups[str(cpu)] = list(group)
+        core_groups.append({
+            "core_index": core_index,
+            "logical_cpus": list(group),
+            "primary_cpu": cpu,
+            "smt_siblings": [],
+            "logical_thread_count": 1,
+            "smt_active_for_core": False,
+            "core_class": "efficiency",
+            "capacity": 512,
+        })
+        cpu += 1
+        core_index += 1
+    topology = {
+        "architecture": "hybrid" if e_cores else "homogeneous-or-unclassified",
+        "source": "FLASH-synthetic-topology-simulator",
+        "online_cpus": online,
+        "logical_cpu_count": len(online),
+        "physical_core_count": len(core_groups),
+        "primary_cpus": [item["primary_cpu"] for item in core_groups],
+        "performance_cpus": performance if performance else list(online),
+        "efficiency_cpus": efficiency,
+        "low_power_efficiency_cpus": [],
+        "capacity": capacity,
+        "type_groups": {"intel_core": performance, "intel_atom": efficiency},
+        "sibling_groups": sibling_groups,
+        "core_groups": core_groups,
+        "smt": {
+            "supported": p_smt_threads > 1,
+            "active": p_smt_threads > 1,
+            "control": "simulated",
+            "source": "synthetic",
+            "maximum_threads_per_core": p_smt_threads,
+        },
+        "simulation_only": True,
+    }
+    return {
+        "simulation_only": True,
+        "hardware_identity_modified": False,
+        "warning": "Synthetic topology only: this simulation does not alter kernel CPU topology, CPUID, /proc, sysfs, firmware identity or what other applications detect.",
+        "topology": topology,
+    }
+
 def tune_dwm_processes(
     hardware: Mapping[str, Any] | None = None,
     proc_root: Path = Path("/proc"),
