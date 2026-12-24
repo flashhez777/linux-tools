@@ -104,6 +104,118 @@ flags : fpu sse4_2 avx avx2 avx512f avx512_vnni amx_tile amx_int8
         self.assertEqual(env["FLASH_CPU_L3_CACHE_KIB"], "4096")
 
 
+class NumaTopologyTests(unittest.TestCase):
+    def test_discovers_node_cpu_memory_and_distance_topology(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            numa = root / "node"
+            cpu = root / "cpu"
+            cpu.mkdir()
+            (cpu / "online").write_text("0-3", encoding="utf-8")
+            for node_id, cpulist, memory, distances in (
+                (0, "0-1", "Node 0 MemTotal: 1048576 kB", "10 21"),
+                (1, "2-4", "Node 1 MemTotal: 2097152 kB", "21 10"),
+            ):
+                node = numa / f"node{node_id}"
+                node.mkdir(parents=True)
+                (node / "cpulist").write_text(cpulist, encoding="utf-8")
+                (node / "meminfo").write_text(memory, encoding="utf-8")
+                (node / "distance").write_text(distances, encoding="utf-8")
+            result = MODULE.discover_numa_topology(numa, cpu)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["node_count"], 2)
+        self.assertEqual(result["nodes"][0]["cpu_list"], "0-1")
+        self.assertEqual(result["nodes"][1]["cpu_list"], "2-3")
+        self.assertEqual(result["nodes"][0]["memory_total_kib"], 1048576)
+        self.assertEqual(result["nodes"][0]["distances"], [10, 21])
+
+    def test_missing_numa_sysfs_is_reported_without_inventing_nodes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result = MODULE.discover_numa_topology(Path(temporary) / "missing", Path(temporary))
+        self.assertFalse(result["available"])
+        self.assertEqual(result["node_count"], 0)
+        self.assertEqual(result["nodes"], [])
+
+    def test_thread_environment_exports_detected_numa_placement_hints(self):
+        topology = {
+            "architecture": "hybrid", "source": "test",
+            "performance_cpus": [0, 1], "efficiency_cpus": [2, 3],
+            "low_power_efficiency_cpus": [], "type_groups": {},
+            "physical_core_count": 4, "logical_cpu_count": 4, "smt_enabled": False,
+        }
+        numa = {"available": True, "node_count": 2, "nodes": [
+            {"id": 0, "cpu_list": "0-1", "memory_total_kib": 1024},
+            {"id": 1, "cpu_list": "2-3", "memory_total_kib": 2048},
+        ]}
+        env = MODULE.build_thread_director_environment(
+            topology, 4,
+            {"vendor": "Test", "model": "Test", "vector_tier": "avx2",
+             "matrix_engine": "none", "instruction_features": []},
+            {"last_level_cache_kib": 4096}, numa,
+        )
+        self.assertEqual(env["FLASH_NUMA_AWARE"], "1")
+        self.assertEqual(env["FLASH_NUMA_NODE_COUNT"], "2")
+        self.assertEqual(env["FLASH_NUMA_NODE_CPUS"], "node0:0-1;node1:2-3")
+        self.assertEqual(env["FLASH_NUMA_NODE_MEMORY_KIB"], "node0:1024;node1:2048")
+
+
+class IntelHwpDynamicBoostTests(unittest.TestCase):
+    def test_enables_dynamic_boost_and_saves_rollback_state_before_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            control = root / "hwp_dynamic_boost"
+            control.write_text("0", encoding="utf-8")
+            state_file = root / "state.json"
+            state = {"manager": "none"}
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", root), \
+                 patch.object(MODULE, "STATE_FILE", state_file):
+                result = MODULE.apply_hwp_dynamic_boost(state, "none")
+                saved = json.loads(state_file.read_text(encoding="utf-8"))
+            self.assertTrue(result["enabled"])
+            self.assertEqual(control.read_text().strip(), "1")
+            self.assertEqual(saved["hwp_dynamic_boost"]["original"], "0")
+            self.assertEqual(saved["hwp_dynamic_boost"]["applied"], "1")
+
+    def test_restore_only_reverts_value_still_owned_by_flash(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            control = root / "hwp_dynamic_boost"
+            control.write_text("1", encoding="utf-8")
+            state = {"hwp_dynamic_boost": {"path": str(control), "original": "0", "applied": "1"}}
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", root):
+                self.assertTrue(MODULE.restore_hwp_dynamic_boost(state))
+                self.assertEqual(control.read_text().strip(), "0")
+                self.assertFalse(MODULE.restore_hwp_dynamic_boost(state))
+            self.assertEqual(control.read_text().strip(), "0")
+
+    def test_dynamic_boost_is_not_changed_when_another_manager_owns_policy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            control = root / "hwp_dynamic_boost"
+            control.write_text("0", encoding="utf-8")
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", root):
+                result = MODULE.apply_hwp_dynamic_boost({"manager": "tlp"}, "tlp")
+            self.assertFalse(result["enabled"])
+            self.assertEqual(control.read_text().strip(), "0")
+
+    def test_driver_status_reads_amd_preferred_core_and_intel_hwp_attributes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            intel = root / "intel"
+            intel.mkdir()
+            (intel / "status").write_text("active", encoding="utf-8")
+            (intel / "hwp_dynamic_boost").write_text("1", encoding="utf-8")
+            cpufreq = root / "cpufreq"
+            policy = cpufreq / "policy0"
+            policy.mkdir(parents=True)
+            (policy / "scaling_driver").write_text("amd-pstate", encoding="utf-8")
+            (policy / "amd_pstate_prefcore_ranking").write_text("0:255 1:190", encoding="utf-8")
+            result = MODULE.collect_cpu_driver_status(intel, cpufreq)
+        self.assertEqual(result["intel_pstate"]["status"], "active")
+        self.assertEqual(result["intel_pstate"]["hwp_dynamic_boost"], "1")
+        self.assertEqual(result["policy_controls"][0]["amd_pstate"]["amd_pstate_prefcore_ranking"], "0:255 1:190")
+
+
 class CgroupMemoryBudgetTests(unittest.TestCase):
 
     def test_child_cgroup_budget_is_clamped_by_parent_slice_limit(self):
