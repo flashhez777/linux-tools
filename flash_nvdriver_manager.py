@@ -424,7 +424,7 @@ def vkms_drm_inventory(
 
     devices: list[dict[str, Any]] = []
     for entry in entries:
-        if not re.fullmatch(r"card\\d+", entry.name):
+        if not re.fullmatch(r"card\d+", entry.name):
             continue
         try:
             backing_device = (entry / "device").resolve(strict=True)
