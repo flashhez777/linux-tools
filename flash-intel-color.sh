@@ -404,7 +404,7 @@ install_dependencies() {
      command -v lsmod >/dev/null 2>&1 &&
      command -v modinfo >/dev/null 2>&1 &&
      command -v systemctl >/dev/null 2>&1 &&
-     python3 -c 'import tkinter' >/dev/null 2>&1; then
+     resolve_tk_python >/dev/null 2>&1; then
     info "Required package and command checks passed."
     info "Checking optional vendor firmware, Gamescope and EVDI support..."
     install_optional_intel_graphics
@@ -459,7 +459,7 @@ install_dependencies() {
   install_optional_amd_firmware
   install_optional_gamescope
   install_optional_evdi
-  python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is unavailable after installing python3-tk."
+  resolve_tk_python >/dev/null 2>&1 || die "No Python interpreter with Tk 8.6 is available after installing python3-tk."
 }
 
 fetch_file() {
@@ -506,6 +506,32 @@ run_as_desktop_user() {
   [[ "$uid" =~ ^[0-9]+$ && "$gid" =~ ^[0-9]+$ && "$desktop_home" == /* && "$desktop_home" != "/" ]] ||
     die "The invoking desktop account has an invalid home-directory record."
 
+  # Previous sudo-based builds may have left only FLASH-owned user directories
+  # root-owned. Repair those exact namespaces; never chown the user's whole HOME.
+  local app_owned_path
+  for app_owned_path in \
+    "$desktop_home/.config/flash-intel-color" \
+    "$desktop_home/.local/share/flash-intel-color" \
+    "$desktop_home/.local/state/flash-intel-color"; do
+    if [[ -d "$app_owned_path" && ! -L "$app_owned_path" ]]; then
+      chown -hR -- "$uid:$gid" "$app_owned_path" ||
+        die "Could not repair ownership of the FLASH-owned directory $app_owned_path."
+    fi
+  done
+  for app_owned_path in \
+    "$desktop_home/.local/bin/flash-intel-color.sh" \
+    "$desktop_home/.local/bin/flash-intel-color-helper" \
+    "$desktop_home/.local/bin/flash-intel-color-autostart" \
+    "$desktop_home/.local/share/applications/flash-intel-control-center.desktop" \
+    "$desktop_home/.local/share/applications/nvidia-control-panel-flash.desktop" \
+    "$desktop_home/Desktop/FLASH Graphics Control Center.desktop" \
+    "$desktop_home/Desktop/NVIDIA Control Panel.desktop"; do
+    if [[ -f "$app_owned_path" && ! -L "$app_owned_path" ]]; then
+      chown -- "$uid:$gid" "$app_owned_path" ||
+        die "Could not repair ownership of the FLASH-owned file $app_owned_path."
+    fi
+  done
+
   local download_tmp
   download_tmp="$(mktemp "${TMPDIR:-/tmp}/flash-intel-color-user-launcher.XXXXXX.sh")"
   if ! fetch_file "$LAUNCHER_REPO_URL" "$download_tmp" ||
@@ -517,16 +543,33 @@ run_as_desktop_user() {
   chown "$uid:$gid" "$download_tmp"
   chmod 0700 "$download_tmp"
 
-  local key
+  local key xdg_value xdg_owner
   local -a session_env=()
   for key in DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS \
-             XDG_RUNTIME_DIR XDG_SESSION_TYPE XDG_CURRENT_DESKTOP \
-             XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME; do
+             XDG_SESSION_TYPE XDG_CURRENT_DESKTOP; do
     if [[ -n "${!key:-}" ]]; then
       session_env+=("$key=${!key}")
     fi
   done
-  if [[ -z "${XDG_RUNTIME_DIR:-}" && -d "/run/user/$uid" ]]; then
+  # Never copy root's XDG_CONFIG_HOME/DATA_HOME/STATE_HOME into the desktop
+  # process. Preserve an override only when it is below the user's HOME or
+  # points to an existing non-symlink directory owned by that user.
+  for key in XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME; do
+    xdg_value="${!key:-}"
+    [[ -n "$xdg_value" ]] || continue
+    xdg_owner=""
+    if [[ "$xdg_value" == "$desktop_home/"* ]]; then
+      xdg_owner="$uid"
+    elif [[ -d "$xdg_value" && ! -L "$xdg_value" ]]; then
+      xdg_owner="$(stat -c %u -- "$xdg_value" 2>/dev/null || true)"
+    fi
+    if [[ "$xdg_owner" == "$uid" ]]; then
+      session_env+=("$key=$xdg_value")
+    else
+      warn "Ignoring $key inherited from the privileged shell because it is not owned by $desktop_user: $xdg_value"
+    fi
+  done
+  if [[ -d "/run/user/$uid" ]]; then
     session_env+=("XDG_RUNTIME_DIR=/run/user/$uid")
   fi
   if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" && -S "/run/user/$uid/bus" ]]; then
