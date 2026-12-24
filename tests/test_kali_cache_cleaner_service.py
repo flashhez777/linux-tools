@@ -232,7 +232,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("daily", self.installer.lower())
         self.assertIn("24 hours", self.installer.lower())
         self.assertIn("interactive-user home directories", self.installer)
-        self.assertIn("service accounts", self.installer)
+        self.assertIn("nologin/false-shell accounts", self.installer)
         self.assertIn("disabled", self.installer.lower())
 
 
