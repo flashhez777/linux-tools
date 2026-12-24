@@ -536,12 +536,8 @@ def virtual_kms_status(
     devices = vkms_drm_inventory(drm_root)
     module_files = find_vkms_module_files(release, modules_root=modules_root)
     module_builtin = config["value"] == "y"
-    module_available = (
-        module_builtin
-        or config["value"] == "m"
-        or module_in_sysfs
-        or bool(module_files)
-    )
+    module_configured = config["value"] in {"y", "m"}
+    module_available = module_builtin or module_in_sysfs or bool(module_files)
     # A built-in driver is not guaranteed to have a /sys/module entry.
     # A VKMS-bound DRM card is definitive evidence that the driver registered.
     module_loaded = module_in_sysfs or bool(devices)
@@ -549,6 +545,7 @@ def virtual_kms_status(
         "kernel_release": release,
         "kernel_config": config,
         "module_builtin": module_builtin,
+        "module_configured": module_configured,
         "module_available": module_available,
         "module_files": module_files,
         "module_loaded": module_loaded,
