@@ -7,7 +7,9 @@ FLASH now uses a **maximum-performance policy** for every CPUFreq policy it owns
 - Request EPP `performance` only. Do not select `balance_power`, `power`, or a balanced EPP.
 - The installer takes exclusive policy ownership by masking and stopping detected competing services (`tlp`, `power-profiles-daemon`, `auto-cpufreq`, `tuned`, `tuned-ppd`, `intel-lpmd`, `laptop-mode`, and `system76-power`). It records their prior enabled/active states and restores them on uninstall.
 - If a supported `intel_pstate/max_perf_pct` control exists, set it to `100`; if per-policy `scaling_max_freq` exists, raise it to the firmware-reported `cpuinfo_max_freq`. These are reversible software ceilings, not firmware power-limit overrides.
-- The kernel-managed hardware turbo/boost permission is enabled whenever exposed. Physical thermal/current/firmware limits still throttle the CPU when necessary.
+- The kernel-managed hardware turbo/boost permission is enabled whenever exposed. On Intel systems where active HWP exposes `hwp_dynamic_boost`, FLASH also enables the kernel's short I/O-wakeup P-state floor boost and restores its previous value on stop. Physical thermal/current/firmware limits still throttle the CPU when necessary.
+- NUMA nodes, per-node online CPU lists, memory capacity and distance tables are discovered from sysfs. These are exported as `FLASH_NUMA_*` environment hints alongside CPU/core/cache/ISA data; FLASH does not force a global memory policy or bind every application to one NUMA node.
+- The service runs as the root systemd unit `flash-performance-tuner.service`, is enabled for boot, is independent of terminal/login sessions, reports to the journal, and is supervised by systemd's watchdog/restart policy.
 - Reapply the policy on each daemon cycle. The system service currently polls every 15 seconds.
 - `throughput` is now the default process profile, selecting all online logical CPUs rather than pinning general work to P-cores only.
 
@@ -39,7 +41,7 @@ The request is best-effort, not a physical guarantee that every core will run at
 
 ## Install / update
 
-Run the existing installer to update the tuner and its systemd service:
+The service is a root-owned systemd background daemon. It starts at boot, runs without an open terminal or logged-in desktop, and systemd monitors it with a watchdog. Run the installer to install or update it:
 
 ```bash
 curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh -o /tmp/flash-performance-tuner-install.sh && sudo bash /tmp/flash-performance-tuner-install.sh
@@ -50,6 +52,7 @@ Check the effective policy and detected CPU capabilities:
 ```bash
 sudo flash-performance-tuner status
 sudo flash-performance-tuner hardware
+sudo systemctl status flash-performance-tuner
 sudo journalctl -u flash-performance-tuner -f
 ```
 
@@ -69,7 +72,7 @@ To restore the previous power-manager service states without uninstalling FLASH:
 sudo flash-performance-tuner release-takeover
 ```
 
-The uninstaller also releases the saved takeover after FLASH restores its own CPU settings. The recovery record is stored in `/var/lib/flash-performance-tuner/manager-takeover.json`. If an administrator changes a service after FLASH masks it, release leaves that service alone rather than overwriting the newer decision.
+The dedicated `flash-performance-tuner-uninstall.sh` remover also releases the saved takeover after FLASH restores its own CPU settings. The installer itself is install/update-only and has no `--uninstall` mode. The recovery record is stored in `/var/lib/flash-performance-tuner/manager-takeover.json`. If an administrator changes a service after FLASH masks it, release leaves that service alone rather than overwriting the newer decision.
 
 ## Hardware identity and acceleration
 
@@ -78,3 +81,12 @@ FLASH reports the CPU's actual online CPU count, kernel-exported hybrid topology
 Intel's documented high-frequency favored-core feature is **Intel Turbo Boost Max Technology 3.0**, not a generic "Turbo Boost 4.0". It identifies favored cores and directs critical workloads to them when power and thermal headroom allow. The Linux kernel and CPU firmware own that hardware path; FLASH can expose telemetry and choose process affinity, but cannot create extra turbo bins or a proprietary new boost technology.
 
 Likewise, AVX/AVX-512, AMX, NEON, SVE and SME are real CPU instruction paths, not fabricated Tensor Cores. FLASH may expose supported ISA paths to compatible CPU compute software. CPU ray tracing or image upscaling can be implemented as software workloads, but they are not NVIDIA RT/DLSS hardware or DLSS itself.
+
+
+## Dedicated removal
+
+The installer is install/update-only. Remove the tuner with the separate script; it stops the root system service, restores only still-FLASH-owned CPU settings, releases any saved power-manager takeover, and preserves recovery data if restoration fails:
+
+```bash
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-uninstall.sh -o /tmp/flash-performance-tuner-uninstall.sh && sudo bash /tmp/flash-performance-tuner-uninstall.sh
+```
