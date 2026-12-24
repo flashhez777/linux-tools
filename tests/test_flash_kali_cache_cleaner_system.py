@@ -35,6 +35,7 @@ class SystemCacheCleanerTests(unittest.TestCase):
                 runner=self._runner(calls),
                 which=available.get,
                 proc_root=proc,
+                user_cache_cleaner=lambda **_kwargs: 0,
             )
 
         self.assertEqual(result, 0)
@@ -69,6 +70,7 @@ class SystemCacheCleanerTests(unittest.TestCase):
                 runner=self._runner(calls),
                 which=available.get,
                 proc_root=proc,
+                user_cache_cleaner=lambda **_kwargs: 0,
             )
 
         self.assertEqual(result, 0)
@@ -88,6 +90,7 @@ class SystemCacheCleanerTests(unittest.TestCase):
                 runner=self._runner(calls),
                 which=available.get,
                 proc_root=proc,
+                user_cache_cleaner=lambda **_kwargs: 0,
             )
 
         self.assertEqual(result, 1)
@@ -420,6 +423,48 @@ class SystemCacheCleanerTests(unittest.TestCase):
         self.assertIn("ProtectKernelModules=yes", content)
         self.assertIn("ProtectKernelTunables=yes", content)
         self.assertIn("NoNewPrivileges=yes", content)
+
+
+    def test_root_maintenance_invokes_the_all_user_cache_sweep(self):
+        with tempfile.TemporaryDirectory() as temp:
+            proc = Path(temp) / "proc"
+            proc.mkdir()
+            calls = []
+            available = {
+                "systemd-tmpfiles": "/usr/bin/systemd-tmpfiles",
+                "apt-get": "/usr/bin/apt-get",
+                "journalctl": "/usr/bin/journalctl",
+            }
+
+            def sweep(**kwargs):
+                calls.append(kwargs["proc_root"])
+                return 0
+
+            with patch.object(system.os, "geteuid", return_value=0):
+                result = system.run_system_cleanup(
+                    runner=self._runner([]),
+                    which=available.get,
+                    proc_root=proc,
+                    user_cache_cleaner=sweep,
+                )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(calls, [proc])
+
+    def test_low_space_monitor_includes_managed_home_mounts(self):
+        checked = []
+        low = SimpleNamespace(total=100 * 1024**3, free=5 * 1024**3, used=95 * 1024**3)
+        healthy = SimpleNamespace(total=100 * 1024**3, free=25 * 1024**3, used=75 * 1024**3)
+
+        def disk_usage(path):
+            checked.append(path)
+            return low if path == "/home/alice" else healthy
+
+        self.assertTrue(system.system_storage_is_low(
+            disk_usage=disk_usage,
+            monitor_paths=("/", "/var", "/home/alice"),
+        ))
+        self.assertEqual(checked, ["/", "/var", "/home/alice"])
 
 
 if __name__ == "__main__":
