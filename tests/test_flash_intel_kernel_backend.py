@@ -89,7 +89,7 @@ class IntelKernelBackendTests(unittest.TestCase):
                 "gt_boost_freq_mhz": 900,
             }.items():
                 path = card / key
-                path.write_text(f"{value}\\n", encoding="utf-8")
+                path.write_text(f"{value}\n", encoding="utf-8")
                 path.chmod(0o644)
             result = backend.read_i915_legacy_frequency(card)
         self.assertTrue(result["write_supported"])
@@ -102,7 +102,7 @@ class IntelKernelBackendTests(unittest.TestCase):
             root = Path(tmp)
             pci = root / "pci" / "0000:00:02.0"
             pci.mkdir(parents=True)
-            (pci / "vendor").write_text("0x8086\\n", encoding="ascii")
+            (pci / "vendor").write_text("0x8086\n", encoding="ascii")
             (pci / "driver").symlink_to("/sys/bus/pci/drivers/i915")
             card = root / "drm" / "card0"
             card.mkdir(parents=True)
@@ -115,7 +115,7 @@ class IntelKernelBackendTests(unittest.TestCase):
                 "gt_boost_freq_mhz": 800,
             }.items():
                 path = card / key
-                path.write_text(f"{value}\\n", encoding="ascii")
+                path.write_text(f"{value}\n", encoding="ascii")
                 path.chmod(0o644)
             result = backend.apply_i915_frequency_limits(
                 card, 600, 1100, boost=1100,
@@ -134,7 +134,7 @@ class IntelKernelBackendTests(unittest.TestCase):
             root = Path(tmp)
             pci = root / "pci" / "0000:00:02.0"
             pci.mkdir(parents=True)
-            (pci / "vendor").write_text("0x10de\\n", encoding="ascii")
+            (pci / "vendor").write_text("0x10de\n", encoding="ascii")
             (pci / "driver").symlink_to("/sys/bus/pci/drivers/nvidia")
             card = root / "drm" / "card0"
             card.mkdir(parents=True)
@@ -146,7 +146,7 @@ class IntelKernelBackendTests(unittest.TestCase):
                 "gt_RP0_freq_mhz": 1200,
             }.items():
                 path = card / key
-                path.write_text(f"{value}\\n", encoding="ascii")
+                path.write_text(f"{value}\n", encoding="ascii")
                 path.chmod(0o644)
             with self.assertRaises(ValueError):
                 backend.resolve_i915_card_path("card0", root / "drm")
