@@ -24,6 +24,7 @@ MOUSEPAD_CURRENT_LINE_BACKUP="$STATE_DIR/mousepad-highlight-current-line"
 XFCONF_BACKUP="$STATE_DIR/xfconf-manifest"
 UI_FONT="Sans"
 MONO_FONT="Monospace"
+DESKTOP_OVERRIDE="${FLASH_DESKTOP:-auto}"
 
 info() { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -32,10 +33,10 @@ die() { error "$*"; exit 1; }
 
 usage() {
   cat <<'HELP'
-FLASH OLED PITCH-BLACK V2 — Kali Linux
+FLASH ELLIOT WORKSTATION — OLED PITCH-BLACK V3
 
 Usage:
-  flash-oled-dark-mode-kali.sh [install|apply] [--performance]
+  flash-oled-dark-mode-kali.sh [install|apply] [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--performance]
   flash-oled-dark-mode-kali.sh status
   flash-oled-dark-mode-kali.sh restore|uninstall
   flash-oled-dark-mode-kali.sh performance [enable|status|restore]
@@ -44,7 +45,9 @@ Theme profile:
   Pure-black (#000000) application surfaces, graphite micro-surfaces,
   high-contrast text, electric-teal focus/selection, cool-blue secondary
   syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
-  GTK 2, GTK 3 and GTK 4, supported Xfce, GNOME/MATE, Mousepad and PowerShell settings
+  GTK 2/3/4, Xfce, KDE Plasma, GNOME, Linux Mint/Cinnamon and MATE receive
+  desktop-aware styling. A separate Windows 11 companion script uses the
+  same tokens. This profile is reversible and does not replace system shells.
   are managed per user. Toolkit animations and cursor blinking are disabled.
 
 Responsive performance profile (opt-in):
@@ -54,6 +57,14 @@ Responsive performance profile (opt-in):
   managers, sizes parallel build jobs from available RAM/GPU memory, adapts
   swap only when active, and can raise DWM/Picom thread priority to nice -5.
   This is adaptive low-latency tuning, not literal zero latency.
+
+Desktop selection:
+  --desktop auto       Detect the running desktop from the session environment.
+  --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
+  --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
+  --desktop gnome      GNOME dark preference and teal accent when supported.
+  --desktop xfce       Existing Kali/Xfce profile.
+  --desktop mate       MATE appearance profile.
 
 Commands:
   install                 Apply theme, install CLI, and enable login apply.
@@ -110,7 +121,14 @@ target_files() {
     '.local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
-    '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-oled-pitch-black.xml'
+    '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
+    '.config/kdeglobals' \
+    '.config/plasma-org.kde.plasma.desktop-appletsrc' \
+    '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
+    '.themes/FLASH-Elliot-OLED/index.theme' \
+    '.themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css' \
+    '.themes/FLASH-Elliot-OLED/cinnamon/cinnamon.css' \
+    '.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css'
 }
 
 # When an older FLASH release already created a manifest, extend it for new
@@ -221,6 +239,17 @@ gsettings_appearance_targets() {
     'org.gnome.desktop.interface|cursor-theme' \
     'org.gnome.desktop.interface|font-name' \
     'org.gnome.desktop.interface|monospace-font-name' \
+    'org.gnome.desktop.interface|accent-color' \
+    'org.gnome.shell.extensions.user-theme|name' \
+    'org.cinnamon.desktop.interface|gtk-theme' \
+    'org.cinnamon.desktop.interface|icon-theme' \
+    'org.cinnamon.desktop.interface|cursor-theme' \
+    'org.cinnamon.desktop.interface|font-name' \
+    'org.cinnamon.desktop.interface|monospace-font-name' \
+    'org.cinnamon.desktop.interface|enable-animations' \
+    'org.cinnamon.theme|name' \
+    'org.cinnamon.desktop.background|picture-uri' \
+    'org.cinnamon.desktop.background|picture-options' \
     'org.gnome.desktop.background|picture-uri' \
     'org.gnome.desktop.background|picture-uri-dark' \
     'org.gnome.desktop.background|picture-options' \
