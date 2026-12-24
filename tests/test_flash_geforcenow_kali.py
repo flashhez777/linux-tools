@@ -115,7 +115,7 @@ class SafeTuningTests(unittest.TestCase):
         self.assertIn("opened NVIDIA's official web client", message)
 
     def test_web_client_uses_the_canonical_nvidia_url(self):
-        self.assertEqual(app.WEB_CLIENT_URL, "https://play.geforcenow.com/")
+        self.assertEqual(app.WEB_CLIENT_URL, "https://play.geforcenow.com/mall/")
 
     def test_nvidia_network_and_server_location_guides_use_real_support_articles(self):
         self.assertEqual(app.NETWORK_TEST_URL, "https://nvidia.custhelp.com/app/answers/detail/a_id/5224")
