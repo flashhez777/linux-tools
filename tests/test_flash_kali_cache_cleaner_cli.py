@@ -368,6 +368,42 @@ class UnifiedCleanerCLITests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(observed_modes, [(False, False, "All user caches")])
 
+    def test_daily_full_sweep_takes_priority_when_storage_is_low(self):
+        low = SimpleNamespace(
+            total=100 * 1024**3, free=2 * 1024**3, used=98 * 1024**3
+        )
+
+        class StopAfterOneTick:
+            def __init__(self):
+                self.stopped = False
+
+            def is_set(self):
+                return self.stopped
+
+            def wait(self, _seconds):
+                self.stopped = True
+                return True
+
+        observed_modes = []
+        stop = StopAfterOneTick()
+
+        def run_one_shot(args, **_kwargs):
+            observed_modes.append((args.storage_sense, args.disk_cleanup_on_critical, args.profile))
+            return 0
+
+        with patch.object(cli.time, "monotonic", side_effect=(0.0, 86_400.0, 86_400.0)):
+            with patch.object(cli.shutil, "disk_usage", return_value=low):
+                with patch.object(cli, "_run", side_effect=run_one_shot):
+                    result = cli.main(
+                        ["--watch", "--storage-sense", "--disk-cleanup-on-critical", "--user-only", "--yes"],
+                        stdout=StringIO(),
+                        stderr=StringIO(),
+                        stop_event=stop,
+                    )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(observed_modes, [(False, False, "All user caches")])
+
     def test_watch_mode_rejects_scheduled_cleanup_intervals_below_one_hour(self):
         result = cli.main(
             ["--watch", "--storage-sense", "--user-only", "--yes", "--scheduled-cleanup-interval", "3599"],
