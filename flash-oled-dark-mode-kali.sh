@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH_OLED_DARK_MODE_KALI_V1
-# FLASH Windows 10 Dark: Linux-native Fluent shell, compositor and Explorer-equivalent profile.
+# FLASH Windows 10 Dark: Linux-native classic shell, compositor and Explorer-equivalent profile.
 # Reversible, per-user styling for Kali, Linux Mint, KDE Plasma, GNOME and Xfce.
 # No sudo for theme-only mode; adaptive performance is explicitly opt-in.
 set -Eeuo pipefail
@@ -79,9 +79,8 @@ Desktop selection:
   --motion reduced     Disable non-essential motion and cursor blinking.
 
 Design language:
-  Windows 10 Dark / Experimental (Future Platforms) design target: build
-  22H2 (Microsoft preview dated 2026-12-14). Pitch-black OLED base,
-  Fluent dark surfaces, cyan-blue accent, rounded controls and subtle motion.
+  Windows 10 22H2 visual target: graphite surfaces (#1E1E1E), dark layered
+  chrome (#2D2D30), classic Windows blue (#0078D7), square controls and subtle motion.
 
 Commands:
   install                 Apply theme, install CLI, and enable login apply.
@@ -157,7 +156,7 @@ target_files() {
     '.local/share/gtksourceview-3.0/styles/flash-angelcore-mono.xml' \
     '.local/share/gtksourceview-4/styles/flash-angelcore-mono.xml' \
     '.local/share/gtksourceview-5/styles/flash-angelcore-mono.xml' \
-    '.local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
+    '.local/share/gtksourceview-3.0/styles/flash-oled-graphite.xml' \
     '.local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
     '.local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-angelcore-mono.xml' \
@@ -544,7 +543,7 @@ choose_existing_theme() {
 
 choose_existing_icon_theme() {
   local candidate directory
-  for candidate in "Papirus-Dark" "Tela-dark" "Fluent-dark" "kora-dark" "Adwaita" "RaveH2O" "raveh2o"; do
+  for candidate in "Papirus-Dark" "Tela-dark" "classic-dark" "kora-dark" "Adwaita" "RaveH2O" "raveh2o"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
         printf '%s\n' "$candidate"; return 0
@@ -603,7 +602,7 @@ apply_xfce_appearance() {
   xfconf_set xfce4-terminal /color-foreground '#F1F1F1' || warn "Could not set Xfce Terminal foreground."
   xfconf_set xfce4-terminal /color-cursor '#FFFFFF' || warn "Could not set Xfce Terminal cursor color."
   xfconf_set xfce4-terminal /color-selection '#094771' || warn "Could not set Xfce Terminal selection color."
-  xfconf_set xfce4-terminal /color-palette '#1E1E1E;#C4CAD3;#FFFFFF;#C4CAD3;#FFFFFF;#B4BAC4;#C4CAD3;#F1F1F1;#707884;#C4CAD3;#FFFFFF;#FFFFFF;#E4E7ED;#D8B4FE;#22D3EE;#FFFFFF' || warn "Could not set Xfce Terminal palette."
+  xfconf_set xfce4-terminal /color-palette '#1E1E1E;#C8C8C8;#FFFFFF;#C8C8C8;#FFFFFF;#B4BAC4;#C8C8C8;#F1F1F1;#707884;#C8C8C8;#FFFFFF;#FFFFFF;#E4E7ED;#D8B4FE;#22D3EE;#FFFFFF' || warn "Could not set Xfce Terminal palette."
   xfconf_set xfce4-terminal /color-selection-use-default false bool || warn "Could not set Xfce Terminal selection mode."
   xfconf_set xfce4-terminal /color-cursor-use-default false bool || warn "Could not set Xfce Terminal cursor mode."
   xfconf_set xfce4-terminal /font-name "$MONO_FONT 10" || warn "Could not set Xfce Terminal font."
@@ -703,7 +702,7 @@ headerbar, .titlebar, toolbar {
   border-color: #3F3F46;
 }
 headerbar:backdrop, .titlebar:backdrop {
-  background-color: #0A0C11;
+  background-color: #252526;
   color: #AEB4BF;
 }
 button, entry, spinbutton, combobox, dropdown, .linked > button {
@@ -714,7 +713,7 @@ button, entry, spinbutton, combobox, dropdown, .linked > button {
 }
 button:hover, entry:hover, spinbutton:hover, combobox:hover {
   background-color: #1B202A;
-  border-color: #626A76;
+  border-color: #66666A;
 }
 button:active, button:checked, row:selected, treeview.view:selected {
   background-color: #094771;
@@ -779,18 +778,18 @@ button.suggested-action:hover, .suggested-action:hover {
 button.destructive-action, .destructive-action {
   background-color: #282D35;
   color: #F2F3F5;
-  border-color: #555D68;
+  border-color: #66666A;
 }
 switch:checked, check:checked, radio:checked {
   background-color: #FFFFFF;
   color: #08090C;
 }
 scale highlight, progressbar progress {
-  background-color: #C4CAD3;
+  background-color: #C8C8C8;
 }
 progressbar trough {
   background-color: #3E3E42;
-  border: 1px solid #303641;
+  border: 1px solid #3F3F46;
 }
 separator {
   background-color: #3F3F46;
@@ -799,7 +798,7 @@ scrollbar trough {
   background-color: #252526;
 }
 scrollbar slider {
-  background-color: #555D68;
+  background-color: #66666A;
   border: 1px solid #6A727F;
   border-radius: 0;
 }
@@ -827,7 +826,7 @@ tooltip {
 .xfce4-panel .tasklist button:checked {
   background-color: #3E3E42;
   color: #FFFFFF;
-  border-bottom: 2px solid #FFFFFF;
+  border-bottom: 2px solid #0078D7;
   border-radius: 0;
 }
 XfdesktopIconView.view, .xfdesktop-icon-view {
@@ -897,14 +896,14 @@ write_gtk4_css() {
 @define-color headerbar_fg_color #F3F4F6;
 @define-color card_bg_color #2D2D30;
 @define-color card_fg_color #F3F4F6;
-@define-color popover_bg_color #0A0D13;
+@define-color popover_bg_color #2D2D30;
 @define-color popover_fg_color #F3F4F6;
 @define-color dialog_bg_color #1E1E1E;
 @define-color dialog_fg_color #F3F4F6;
-@define-color sidebar_bg_color #05070A;
+@define-color sidebar_bg_color #252526;
 @define-color secondary_sidebar_bg_color #2D2D30;
 @define-color accent_bg_color #0078D7;
-@define-color accent_fg_color #00131F;
+@define-color accent_fg_color #FFFFFF;
 @define-color borders #3F3F46;
 @define-color theme_base_color #1E1E1E;
 @define-color theme_text_color #F3F4F6;
@@ -936,7 +935,7 @@ entry, button, dropdown, combobox, spinbutton, switch {
 }
 button:hover, row:hover {
   background-color: #1B202A;
-  border-color: #626A76;
+  border-color: #66666A;
 }
 button:checked, button:active, row:selected, listview row:selected {
   background-color: #094771;
@@ -964,9 +963,9 @@ button.suggested-action:hover {
 }
 separator { background-color: #3F3F46; }
 scrollbar trough { background-color: #252526; }
-scrollbar slider { background-color: #555D68; border-radius: 0; }
-progressbar trough { background-color: #3E3E42; border: 1px solid #303641; }
-progressbar progress { background-color: #C4CAD3; }
+scrollbar slider { background-color: #66666A; border-radius: 0; }
+progressbar trough { background-color: #3E3E42; border: 1px solid #3F3F46; }
+progressbar progress { background-color: #C8C8C8; }
 GTK4
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
   cat >> "$style_tmp" <<EOF
@@ -1038,8 +1037,8 @@ write_windows10_dark_shell() {
   local target style_tmp theme
   # FLASH_WINDOWS10_DARK: GTK and Qt Fluent desktop skin.
   target="$HOME/.config/gtk-3.0/gtk.css"
-  style_tmp="$(mktemp "$HOME/.config/gtk-3.0/.flash-win11-gtk3.XXXXXX")"
-  cat > "$style_tmp" <<'WIN11GTK3'
+  style_tmp="$(mktemp "$HOME/.config/gtk-3.0/.flash-win10-gtk3.XXXXXX")"
+  cat > "$style_tmp" <<'WIN10GTK3'
 /* Windows 10 Dark — Fluent dark shell and Explorer surfaces. */
 @define-color theme_bg_color #1E1E1E;
 @define-color theme_base_color #1E1E1E;
@@ -1060,7 +1059,7 @@ headerbar, .titlebar, toolbar {
   min-height: 38px;
 }
 headerbar:backdrop, .titlebar:backdrop {
-  background-color: #05070A;
+  background-color: #252526;
   color: #A1A7B2;
 }
 button, entry, spinbutton, combobox, dropdown, .linked > button {
@@ -1089,13 +1088,13 @@ button:disabled, entry:disabled {
   border-color: #0078D7;
 }
 entry selection, textview text selection {
-  background-color: #005A9E;
+  background-color: #094771;
   color: #FFFFFF;
 }
 .sidebar, .navigation-sidebar, .source-list, .places-treeview,
 .sidebar-pane, .content-view {
-  background-color: #05070A;
-  color: #DDE2EA;
+  background-color: #252526;
+  color: #F1F1F1;
 }
 .sidebar row, .navigation-sidebar row, .source-list row {
   padding: 7px 10px;
@@ -1114,8 +1113,8 @@ entry selection, textview text selection {
 }
 .ThunarWindow .sidebar-pane, .ThunarWindow .shortcuts-pane,
 .NautilusWindow .sidebar, .DolphinSidebar, .places-panel {
-  background-color: #05070A;
-  color: #DDE2EA;
+  background-color: #252526;
+  color: #F1F1F1;
 }
 .ThunarWindow .path-bar button, .location-toolbar button,
 .pathbar button, .breadcrumb button {
@@ -1125,8 +1124,8 @@ entry selection, textview text selection {
 }
 .ThunarWindow .path-bar button:hover, .location-toolbar button:hover,
 .pathbar button:hover, .breadcrumb button:hover {
-  background-color: #151B24;
-  border-color: #293242;
+  background-color: #3E3E42;
+  border-color: #4A4A4F;
 }
 .card, .view.card, .content-view.card {
   background-color: #2D2D30;
@@ -1135,7 +1134,7 @@ entry selection, textview text selection {
   border-radius: 0;
 }
 menu, .menu, popover contents, .popover, tooltip {
-  background-color: rgba(10, 13, 19, 0.97);
+  background-color: rgba(37, 37, 38, 0.98);
   color: #F3F4F6;
   border: 1px solid #2B3442;
   border-radius: 0;
@@ -1150,12 +1149,12 @@ menuitem:hover, .menuitem:hover, menuitem:focus {
 }
 button.suggested-action, .suggested-action {
   background-color: #0078D7;
-  color: #00131F;
+  color: #FFFFFF;
   border-color: #0078D7;
 }
 button.suggested-action:hover, .suggested-action:hover {
-  background-color: #8AD9FF;
-  color: #00131F;
+  background-color: #3199E6;
+  color: #FFFFFF;
 }
 button.destructive-action, .destructive-action {
   background-color: #2A1116;
@@ -1164,7 +1163,7 @@ button.destructive-action, .destructive-action {
 }
 switch:checked, check:checked, radio:checked {
   background-color: #0078D7;
-  color: #00131F;
+  color: #FFFFFF;
 }
 scale highlight, progressbar progress { background-color: #0078D7; }
 progressbar trough { background-color: #333337; border: 1px solid #3F3F46; }
@@ -1180,9 +1179,9 @@ tooltip {
   color: #F3F4F6;
   border: 1px solid #4A4A4F;
 }
-/* Windows 10-style OLED taskbar; panel position remains user-controlled. */
+/* Windows 10-style graphite taskbar; panel position remains user-controlled. */
 .xfce4-panel.background, #panel, .panel {
-  background-color: rgba(0, 0, 0, 0.96);
+  background-color: rgba(30, 30, 30, 0.96);
   color: #F3F4F6;
   border-top: 1px solid #3F3F46;
 }
@@ -1195,7 +1194,7 @@ tooltip {
 }
 .xfce4-panel .tasklist button:hover, #panel .panel-button:hover {
   background-color: #3E3E42;
-  border-color: #293242;
+  border-color: #4A4A4F;
 }
 .xfce4-panel .tasklist button:checked, #panel .panel-button:checked {
   background-color: #111925;
@@ -1207,8 +1206,8 @@ WIN11GTK3
   merge_managed_block "$target" "$style_tmp" "/* FLASH_WINDOWS10_DARK_GTK3_BEGIN */" "/* FLASH_WINDOWS10_DARK_GTK3_END */"
 
   target="$HOME/.config/gtk-4.0/gtk.css"
-  style_tmp="$(mktemp "$HOME/.config/gtk-4.0/.flash-win11-gtk4.XXXXXX")"
-  cat > "$style_tmp" <<'WIN11GTK4'
+  style_tmp="$(mktemp "$HOME/.config/gtk-4.0/.flash-win10-gtk4.XXXXXX")"
+  cat > "$style_tmp" <<'WIN10GTK4'
 /* Windows 10 Dark — GTK4 Fluent surfaces and Explorer layout. */
 /* Theme color definitions are overridden in the base GTK4 stylesheet. */
 window, dialog, window.background, .background, .view, textview,
@@ -1238,7 +1237,7 @@ button:checked, button:active, row:selected, listview row:selected {
 }
 *:focus { outline-color: #0078D7; }
 entry selection, textview text selection {
-  background-color: #005A9E;
+  background-color: #094771;
   color: #FFFFFF;
 }
 popover, menu, tooltip {
@@ -1249,10 +1248,10 @@ popover, menu, tooltip {
 }
 button.suggested-action {
   background-color: #0078D7;
-  color: #00131F;
+  color: #FFFFFF;
   border-color: #0078D7;
 }
-button.suggested-action:hover { background-color: #8AD9FF; }
+button.suggested-action:hover { background-color: #3199E6; }
 separator { background-color: #3F3F46; }
 scrollbar trough { background-color: #2D2D30; }
 scrollbar slider { background-color: #4A4A4F; border-radius: 0; }
@@ -1265,15 +1264,15 @@ progressbar progress { background-color: #0078D7; }
 }
 .ThunarWindow .sidebar-pane, .NautilusWindow .sidebar,
 .DolphinSidebar, .places-panel {
-  background-color: #05070A;
-  color: #DDE2EA;
+  background-color: #252526;
+  color: #F1F1F1;
 }
 WIN11GTK4
   merge_managed_block "$target" "$style_tmp" "/* FLASH_WINDOWS10_DARK_GTK4_BEGIN */" "/* FLASH_WINDOWS10_DARK_GTK4_END */"
 
   theme="$HOME/.themes/FLASH-Windows10-Dark"
   if [[ -f "$theme/cinnamon/cinnamon.css" ]]; then
-    cat >> "$theme/cinnamon/cinnamon.css" <<'WIN11CINNAMON'
+    cat >> "$theme/cinnamon/cinnamon.css" <<'WIN10CINNAMON'
 
 /* FLASH Windows 10 Dark shell override. */
 #panel, .panel, .panel-top, .panel-bottom, .panel-left, .panel-right {
@@ -1315,7 +1314,7 @@ WIN11GTK4
 WIN11CINNAMON
   fi
   if [[ -f "$theme/gnome-shell/gnome-shell.css" ]]; then
-    cat >> "$theme/gnome-shell/gnome-shell.css" <<'WIN11GNOME'
+    cat >> "$theme/gnome-shell/gnome-shell.css" <<'WIN10GNOME'
 
 /* FLASH Windows 10 Dark shell override. */
 #panel {
@@ -1388,7 +1387,7 @@ write_xfce_terminal() {
   ini_set "$file" Configuration ColorCursor '#0078D7'
   ini_set "$file" Configuration ColorSelection '#094771'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
-  ini_set "$file" Configuration ColorPalette '#1E1E1E;#B5BAC4;#C4CAD3;#D1D5DD;#FFFFFF;#AEB5C0;#D5D9E1;#EFF1F5;#555D68;#D0D4DC;#FFFFFF;#E5E7EC;#C4CAD3;#B8BEC8;#E7E9ED;#FFFFFF'
+  ini_set "$file" Configuration ColorPalette '#1E1E1E;#B5BAC4;#C8C8C8;#D1D5DD;#FFFFFF;#AEB5C0;#D5D9E1;#EFF1F5;#66666A;#D0D4DC;#FFFFFF;#E5E7EC;#C8C8C8;#B8BEC8;#E7E9ED;#FFFFFF'
   ini_set "$file" Configuration FontName "$MONO_FONT 10"
   ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
 }
@@ -1426,7 +1425,7 @@ write_mousepad_colorscheme() {
   <style name="right-margin" foreground="#252B35" background="black"/>
   <style name="bracket-match" foreground="#FFFFFF" background="#094771" bold="true"/>
   <style name="bracket-mismatch" foreground="#F1F2F5" background="#5B626E" bold="true"/>
-  <style name="search-match" foreground="#FFFFFF" background="#555D68" bold="true"/>
+  <style name="search-match" foreground="#FFFFFF" background="#66666A" bold="true"/>
   <style name="def:comment" foreground="muted" italic="true"/>
   <style name="def:doc-comment" foreground="#AEB4BF" italic="true"/>
   <style name="def:doc-comment-element" foreground="#CDD1D9"/>
@@ -1442,7 +1441,7 @@ write_mousepad_colorscheme() {
   <style name="def:identifier" foreground="#F1F1F1"/>
   <style name="def:function" foreground="#F1F2F5"/>
   <style name="def:operator" foreground="#AEB5C0"/>
-  <style name="def:preprocessor" foreground="#C4CAD3"/>
+  <style name="def:preprocessor" foreground="#C8C8C8"/>
   <style name="def:warning" foreground="#D6DAE1" bold="true"/>
   <style name="def:error" foreground="#FFFFFF" bold="true"/>
   <style name="xml:element-name" foreground="#E4E7ED"/>
@@ -1728,60 +1727,60 @@ KDECOLORS
 write_windows10_kde_colorscheme() {
   local file="$HOME/.local/share/color-schemes/FLASH-Windows10-Dark.colors"
   install -d -m 0700 "$(dirname "$file")"
-  cat > "$file" <<'WIN11KDE'
+  cat > "$file" <<'WIN10KDE'
 [General]
 Name=FLASH Windows 10 Dark
 ColorScheme=FLASH-Windows10-Dark
 
 [Colors:Window]
-BackgroundAlternate=8,11,16
-BackgroundNormal=0,0,0
+BackgroundAlternate=45,45,48
+BackgroundNormal=30,30,30
 DecorationFocus=0,120,215
 DecorationHover=0,84,153
-ForegroundActive=243,244,246
-ForegroundInactive=161,167,178
+ForegroundActive=241,241,241
+ForegroundInactive=160,160,160
 ForegroundLink=0,120,215
-ForegroundNegative=255,190,195
-ForegroundNeutral=255,214,150
-ForegroundNormal=243,244,246
-ForegroundPositive=142,232,180
-ForegroundVisited=174,190,205
+ForegroundNegative=232,17,35
+ForegroundNeutral=255,185,0
+ForegroundNormal=241,241,241
+ForegroundPositive=16,124,16
+ForegroundVisited=160,160,160
 
 [Colors:View]
-BackgroundAlternate=8,11,16
-BackgroundNormal=0,0,0
-DecorationFocus=96,205,255
-DecorationHover=138,217,255
-ForegroundActive=243,244,246
-ForegroundInactive=161,167,178
-ForegroundLink=96,205,255
-ForegroundNegative=255,190,195
-ForegroundNeutral=255,214,150
-ForegroundNormal=243,244,246
-ForegroundPositive=142,232,180
-ForegroundVisited=174,190,205
+BackgroundAlternate=45,45,48
+BackgroundNormal=37,37,38
+DecorationFocus=0,120,215
+DecorationHover=0,84,153
+ForegroundActive=241,241,241
+ForegroundInactive=160,160,160
+ForegroundLink=0,120,215
+ForegroundNegative=232,17,35
+ForegroundNeutral=255,185,0
+ForegroundNormal=241,241,241
+ForegroundPositive=16,124,16
+ForegroundVisited=160,160,160
 
 [Colors:Button]
-BackgroundAlternate=24,30,40
-BackgroundNormal=45,45,48
-DecorationFocus=96,205,255
-DecorationHover=138,217,255
-ForegroundActive=243,244,246
-ForegroundInactive=161,167,178
-ForegroundLink=96,205,255
-ForegroundNegative=255,190,195
-ForegroundNeutral=255,214,150
-ForegroundNormal=243,244,246
-ForegroundPositive=142,232,180
-ForegroundVisited=174,190,205
+BackgroundAlternate=62,62,66
+BackgroundNormal=51,51,55
+DecorationFocus=0,120,215
+DecorationHover=0,84,153
+ForegroundActive=241,241,241
+ForegroundInactive=160,160,160
+ForegroundLink=0,120,215
+ForegroundNegative=232,17,35
+ForegroundNeutral=255,185,0
+ForegroundNormal=241,241,241
+ForegroundPositive=16,124,16
+ForegroundVisited=160,160,160
 
 [Colors:Selection]
-BackgroundAlternate=0,62,104
-BackgroundNormal=0,62,104
-DecorationFocus=96,205,255
-DecorationHover=96,205,255
+BackgroundAlternate=9,71,113
+BackgroundNormal=9,71,113
+DecorationFocus=0,120,215
+DecorationHover=0,120,215
 ForegroundActive=255,255,255
-ForegroundInactive=243,244,246
+ForegroundInactive=241,241,241
 ForegroundLink=255,255,255
 ForegroundNegative=255,255,255
 ForegroundNeutral=255,255,255
@@ -1790,27 +1789,27 @@ ForegroundPositive=255,255,255
 ForegroundVisited=255,255,255
 
 [Colors:Tooltip]
-BackgroundAlternate=8,11,16
-BackgroundNormal=17,21,28
-DecorationFocus=96,205,255
-DecorationHover=138,217,255
-ForegroundActive=243,244,246
-ForegroundInactive=161,167,178
-ForegroundLink=96,205,255
-ForegroundNegative=255,190,195
-ForegroundNeutral=255,214,150
-ForegroundNormal=243,244,246
-ForegroundPositive=142,232,180
-ForegroundVisited=174,190,205
+BackgroundAlternate=45,45,48
+BackgroundNormal=45,45,48
+DecorationFocus=0,120,215
+DecorationHover=0,84,153
+ForegroundActive=241,241,241
+ForegroundInactive=160,160,160
+ForegroundLink=0,120,215
+ForegroundNegative=232,17,35
+ForegroundNeutral=255,185,0
+ForegroundNormal=241,241,241
+ForegroundPositive=16,124,16
+ForegroundVisited=160,160,160
 
 [WM]
-activeBackground=0,0,0
-activeBlend=243,244,246
-activeForeground=243,244,246
-inactiveBackground=8,11,16
-inactiveBlend=161,167,178
-inactiveForeground=180,187,198
-WIN11KDE
+activeBackground=30,30,30
+activeBlend=241,241,241
+activeForeground=241,241,241
+inactiveBackground=45,45,48
+inactiveBlend=160,160,160
+inactiveForeground=180,180,180
+WIN10KDE
   chmod 0600 "$file"
 }
 
@@ -1836,7 +1835,7 @@ apply_plasma_appearance() {
       warn "Could not set the Plasma animation duration."
   else
     ini_set "$HOME/.config/kdeglobals" General ColorScheme "FLASH-Windows10-Dark"
-    ini_set "$HOME/.config/kdeglobals" General AccentColor "96,205,255"
+    ini_set "$HOME/.config/kdeglobals" General AccentColor "0,120,215"
     ini_set "$HOME/.config/kdeglobals" KDE AnimationDurationFactor "$animation_factor"
   fi
   if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
@@ -1864,7 +1863,7 @@ write_cinnamon_theme() {
 [Desktop Entry]
 Type=X-GNOME-Metatheme
 Name=FLASH Windows 10 Dark
-Comment=Pitch-black Fluent shell styling and Windows blue accent
+Comment=Graphite Fluent shell styling and Windows blue accent
 CINNAMONINDEX
   chmod 0644 "$theme/index.theme"
   cat > "$theme/cinnamon/metadata.json" <<'CINNAMONMETA'
@@ -1897,7 +1896,7 @@ CINNAMONMETA
 #panel .panel-button:checked, .panel .panel-button:checked {
   color: #FFFFFF;
   background-color: #333337;
-  border-bottom: 2px solid #FFFFFF;
+  border-bottom: 2px solid #0078D7;
 }
 .popup-menu, .menu, .menu-background, .popup-menu-content {
   color: #F1F1F1;
@@ -2014,7 +2013,7 @@ apply_gnome_dark_preference() {
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark ||
       warn "Could not set the GNOME dark color preference."
   fi
-  # GNOME's supported slate accent is the closest native monochrome option.
+  # GNOME's supported blue accent is the closest native monochrome option.
   gsettings_set_if_available org.gnome.desktop.interface accent-color "'blue'"
   # Shell themes are not activated unless the user enables them separately.
 }
@@ -2217,7 +2216,7 @@ restore_legacy_profile_if_detected() {
   for file in "$HOME/.config/gtk-3.0/gtk.css" "$HOME/.config/gtk-4.0/gtk.css" "$HOME/.gtkrc-2.0"; do
     [[ -f "$file" && ! -L "$file" ]] || continue
     if grep -Eq 'FLASH Elliot Workstation V3|flash-oled-spin|#00E5C0|#60A5FA|#003A42' "$file"; then
-      warn "Legacy neon FLASH styling detected; restoring the saved first-run settings before applying Windows 10 Mono."
+      warn "Legacy neon FLASH styling detected; restoring the saved first-run settings before applying Windows 10 Dark."
       extend_file_backup_manifest
       restore_theme
       return 0
