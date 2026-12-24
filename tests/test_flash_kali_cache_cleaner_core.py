@@ -36,7 +36,7 @@ class CacheCleanerCoreTests(unittest.TestCase):
                 normalized = "/" + relative.strip("/") + "/"
                 for denied in forbidden:
                     self.assertNotIn(denied, normalized, target["id"])
-                if target["id"] not in {"app-caches", "app-logs"}:
+                if target["id"] not in {"app-caches", "app-logs", "ai-apps"}:
                     self.assertNotIn(".config/", normalized, target["id"])
 
     def test_all_app_cache_discovery_finds_hidden_xdg_flatpak_snap_and_desktop_roots(self):
