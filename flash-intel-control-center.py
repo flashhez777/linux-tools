@@ -71,7 +71,7 @@ except ImportError:
 SYSTEM_KERNEL_HELPER = Path("/usr/libexec/flash-intel-kernel-control")
 CTM_HELPER_PATH = Path(__file__).with_name("flash-intel-color-ctm-helper")
 
-APP_NAME = "FLASH Graphics Control Center"
+APP_NAME = "FLASH NVIDIA Control Panel (iGPU Edition)"
 BG = "#071b2d"
 SIDEBAR = "#082641"
 PANEL = "#0b3152"
@@ -276,9 +276,9 @@ class ControlCenter(tk.Tk):
         brand.pack(fill="x", padx=20, pady=(24, 28))
         tk.Label(brand, text="FLASH", bg=SIDEBAR, fg=ACCENT_HI,
                  font=("Arial", 19, "bold")).pack(anchor="w")
-        tk.Label(brand, text="GRAPHICS CONTROL", bg=SIDEBAR, fg=TEXT,
+        tk.Label(brand, text="NVIDIA CONTROL PANEL", bg=SIDEBAR, fg=TEXT,
                  font=("Arial", 9, "bold")).pack(anchor="w", pady=(1, 0))
-        tk.Label(brand, text="INTEL UHD / i915 / xe", bg=SIDEBAR, fg=MUTED,
+        tk.Label(brand, text="FLASH iGPU EDITION • INTEL / AMD / MESA", bg=SIDEBAR, fg=MUTED,
                  font=("Arial", 8)).pack(anchor="w", pady=(6, 0))
 
         for label in ("Home", "Graphics", "GPU Control", "Display", "Video", "Performance", "System", "Support", "Preferences"):
@@ -387,22 +387,48 @@ class ControlCenter(tk.Tk):
         getattr(self, "build_" + name.lower().replace(" ", "_"))()
 
     def detect_gpu(self) -> list[str]:
+        """Discover all supported PCI display adapters without assuming a dGPU."""
         found: list[str] = []
+        if gpu_control_backend is not None:
+            try:
+                devices = gpu_control_backend.detect_gpu_devices()
+            except (OSError, RuntimeError, ValueError):
+                devices = []
+            for device in devices:
+                vendor = str(device.get("vendor") or "Unknown")
+                pci_address = str(device.get("pci_address") or "unknown")
+                device_id = str(device.get("device_id") or "unknown")
+                driver = str(device.get("driver") or "unbound")
+                found.append(
+                    f"{vendor} graphics controller  •  {pci_address}  •  "
+                    f"{device_id}  •  {driver}"
+                )
+            if found:
+                return found
+
+        # Fallback discovery is still vendor-neutral and read-only.
         pci = Path("/sys/bus/pci/devices")
         if pci.exists():
-            for dev in pci.glob("*"):
+            for dev in sorted(pci.glob("*")):
                 try:
-                    if (dev / "vendor").read_text().strip() != "0x8086":
+                    class_id = (dev / "class").read_text(encoding="ascii").strip().lower()
+                    if not class_id.startswith("0x03"):
                         continue
-                    cls = (dev / "class").read_text().strip()
-                    if not cls.startswith("0x03"):
-                        continue
+                    vendor_id = (dev / "vendor").read_text(encoding="ascii").strip().lower()
+                    vendor = {
+                        "0x8086": "Intel",
+                        "0x1002": "AMD",
+                        "0x10de": "NVIDIA",
+                    }.get(vendor_id, f"PCI vendor {vendor_id}")
                     driver = (dev / "driver").resolve().name if (dev / "driver").exists() else "unbound"
-                    device_id = (dev / "device").read_text().strip()
-                    found.append(f"Intel display controller  •  {dev.name}  •  {device_id}  •  {driver}")
+                    device_id = (dev / "device").read_text(encoding="ascii").strip()
+                    found.append(
+                        f"{vendor} graphics controller  •  {dev.name}  •  "
+                        f"{device_id}  •  {driver}"
+                    )
                 except OSError:
                     continue
-        return found or ["No Intel PCI display controller detected"]
+        return found or ["No supported PCI display controller detected"]
 
     def detect_outputs(self) -> list[dict[str, object]]:
         result = run(["xrandr", "--query"])
@@ -506,6 +532,20 @@ class ControlCenter(tk.Tk):
         gpu.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
         for item in self.detect_gpu():
             self.label(gpu, item, color=TEXT).pack(fill="x", padx=16, pady=3)
+        try:
+            visible_adapters = (
+                gpu_control_backend.detect_gpu_devices()
+                if gpu_control_backend is not None else []
+            )
+        except (OSError, RuntimeError, ValueError):
+            visible_adapters = []
+        if len(visible_adapters) == 1:
+            self.label(
+                gpu,
+                "Only one PCI display adapter is visible to Linux. This is a topology observation, "
+                "not a hardware classification; firmware-hidden devices cannot be inferred.",
+                color=MUTED, wraplength=500,
+            ).pack(anchor="w", padx=16, pady=(6, 8))
         driver = self.card(row, "Graphics session")
         driver.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
         session = os.environ.get("XDG_SESSION_TYPE", "unknown")
@@ -530,8 +570,14 @@ class ControlCenter(tk.Tk):
 
         note = self.card(self.content, "Capability model")
         note.pack(fill="x", pady=16)
-        self.label(note, "Global desktop color uses the active display backend. Video controls are saved as an MPV playback profile. Hardware-specific controls are enabled only when the connector or driver exposes them.",
-                   color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(0, 16))
+        self.label(
+            note,
+            "FLASH is an independent Linux userspace control panel, not NVIDIA software or an NVIDIA kernel driver. "
+            "It uses the active Intel i915/Xe or AMDGPU kernel driver and Mesa userspace stack; it does not install "
+            "or impersonate a vendor kernel driver. Display, video, gaming and performance controls are enabled "
+            "only when the active driver, kernel, compositor and monitor expose the required interfaces.",
+            color=MUTED, wraplength=850,
+        ).pack(fill="x", padx=16, pady=(0, 16))
 
     def build_display(self) -> None:
         assert self.content is not None
@@ -4697,7 +4743,7 @@ class ControlCenter(tk.Tk):
         header = tk.Frame(self.content, bg=BG)
         header.pack(fill="x", pady=(0, 12))
         tk.Label(
-            header, text="Vendor GPU control center", bg=BG, fg=TEXT,
+            header, text="GPU control panel • Intel / AMD iGPU", bg=BG, fg=TEXT,
             font=("Arial", 15, "bold"),
         ).pack(side="left")
         self.action_button(
