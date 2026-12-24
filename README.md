@@ -1566,3 +1566,14 @@ The installer places the executable at `/usr/local/sbin/flash-network-tuner`, in
 ### FLASH Windows Gaming control center
 
 Launch the installed graphical control center with `flash-windows-gaming-kali-ui`. Its Home page starts before hardware probes finish; **Compatibility** audits the local runtime and graphics stack, while **Performance** reports read-only CPU, memory, GPU and load telemetry. Startup errors are logged to `~/.local/state/flash-windows-gaming-kali/ui-startup.log` (or the configured `XDG_STATE_HOME`). See [the full gaming guide](docs/FLASH-WINDOWS-GAMING-KALI.md).
+
+
+### FLASH CPU Engine
+
+Install the capability-aware Intel/AMD CPU engine on Kali or another supported Linux distribution:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/feat/flash-cpu-engine-v1/flash-kali-cpu-engine/install-flash-cpu-engine.sh | sudo bash
+```
+
+This source-branch URL is for review/testing; use the main-branch URL after the change is merged. Commands include `flash-cpu-engine detect`, `turbo status|enable|disable`, reversible CPU performance profiles, explicit SMT control, CPU placement previews, per-process thread affinity, and restore. See [the CPU Engine guide](flash-kali-cpu-engine/README.md) and [CPU technology mapping](flash-kali-cpu-engine/docs/CPU-FEATURE-MAPPING.md). The engine uses documented Linux interfaces; PBO, Curve Optimizer, voltage and other firmware-only controls are not faked or blindly written.
