@@ -17,6 +17,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
+# The installer places the read-only collector in /opt/flash-vain-viewer.
+# Tests and source-tree runs resolve it beside this helper.
+_APP_DIR = Path("/opt/flash-vain-viewer")
+sys.path.insert(0, str(_APP_DIR if _APP_DIR.is_dir() else Path(__file__).resolve().parent))
+from flash_vain_viewer_advanced import collect_advanced_inventory
+
 
 TIMEOUT = 15
 CPUINFO = Path("/proc/cpuinfo")
@@ -332,6 +338,7 @@ def inventory() -> dict[str, Any]:
         "spd": spd_data,
         "msr_module_status": msr_module_status,
         "msr": read_allowlisted_msrs(),
+        "advanced": collect_advanced_inventory(privileged=True),
     }
 
 

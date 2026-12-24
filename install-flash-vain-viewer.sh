@@ -99,12 +99,14 @@ download "flash_vain_viewer.py"
 download "flash_vain_viewer_core.py"
 download "flash_vain_viewer_kernel.py"
 download "flash_vain_viewer_profiles.py"
+download "flash_vain_viewer_advanced.py"
 download "flash_vain_viewer_root.py"
 
 install -d -m 0755 "$APP_DIR" "$HELPER_DIR" "$(dirname "$BIN")" "$(dirname "$DESKTOP_FILE")"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer_core.py"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_kernel.py" "$APP_DIR/flash_vain_viewer_kernel.py"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_profiles.py" "$APP_DIR/flash_vain_viewer_profiles.py"
+install -m 0644 "$TMP_DIR/flash_vain_viewer_advanced.py" "$APP_DIR/flash_vain_viewer_advanced.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer.py" "$APP_DIR/flash_vain_viewer.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer_root.py" "$HELPER_DIR/root-helper.py"
 
@@ -175,6 +177,7 @@ log "Checking Python syntax."
   "$APP_DIR/flash_vain_viewer_core.py" \
   "$APP_DIR/flash_vain_viewer_kernel.py" \
   "$APP_DIR/flash_vain_viewer_profiles.py" \
+  "$APP_DIR/flash_vain_viewer_advanced.py" \
   "$HELPER_DIR/root-helper.py"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -187,5 +190,6 @@ printf 'Launch from the application menu or run:\n'
 printf '  flash-vain-viewer\n\n'
 printf 'Desktop shortcut: FLASH VAIN Viewer.desktop (for the invoking user)\n\n'
 printf 'The main GUI runs unprivileged; fixed hardware probes request administrator authentication only when needed.\n'
+printf 'Expanded HWiNFO-style sensors, GPU-Z identity/VRAM/PCIe, CPU-Z/CPUID and read-only SMART inventory are enabled where drivers expose them.\n'
 printf 'Available standard MSR and SPD EEPROM telemetry modules are configured for automatic boot loading.\n'
 printf 'The application does not configure startup services or persistent kernel parameters.\n'

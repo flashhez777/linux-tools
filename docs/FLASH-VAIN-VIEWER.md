@@ -25,9 +25,9 @@ The application does not gate inventory by CPU generation. It uses Linux-provide
 | RAM capacity and DIMM inventory | SMBIOS Type 16/17 via dmidecode | Slot, capacity, DDR generation, manufacturer, part number, configured speed and voltage when firmware reports them |
 | SPD data | decode-dimms, kernel EEPROM/NVMEM sysfs attributes, ee1004 and spd5118 | Automatically reads supported DDR3/DDR4/DDR5 SPD sources exposed by the kernel; raw device metadata and decoded timings are reported where the installed decoder supports them |
 | Memory-controller error telemetry | EDAC sysfs | Channel/DIMM labels and corrected/uncorrected error counters when a matching EDAC driver exists |
-| Sensors | lm-sensors and /sys/class/hwmon | Temperature, voltage, fan, current and power readings exposed by the loaded hardware-monitoring drivers |
+| Sensors | lm-sensors and /sys/class/hwmon | Hierarchical chip/channel inventory with temperature, voltage, fan, current, power, energy, humidity, frequency and limit/alarm attributes where the driver exports them; standard units are normalized for display |
 | PCI and USB | lspci, lsusb | Device IDs, bound kernel drivers and bus inventory |
-| GPU telemetry | nvidia-smi, DRM sysfs and hwmon | NVIDIA temperature/utilization/VRAM/clocks/power/fan where supported; Intel/AMD kernel-exported busy, VRAM and sensor data. Read-only; no clocks, voltage, fan curves or power limits are changed. |
+| GPU telemetry | nvidia-smi, DRM sysfs and hwmon | NVIDIA VBIOS, PCI bus/link, VRAM, clocks, temperature/utilization/power/fan where supported; Intel/AMD kernel-exported identity, busy, VRAM, GT-frequency and sensor data. Read-only; no clocks, voltage, fan curves or power limits are changed. |
 | Network adapters | sysfs and ethtool | Link state, driver/version, speed/duplex, RSS queue counts, ring sizes, coalescing, pause parameters, EEE and offload states. Read-only; MAC/IP addresses are omitted. |
 | Firmware and platform | SMBIOS and ACPI table names | BIOS, board, processor inventory and available ACPI table names |
 | CPU/kernel security state | Linux CPU vulnerability sysfs | Kernel-provided mitigation status |
@@ -36,17 +36,20 @@ The application does not gate inventory by CPU generation. It uses Linux-provide
 
 ## CPU-Z / GPU-Z / HWiNFO-style hardware profiles
 
-Version 0.5.0 adds a **Hardware Profiles** page and extends the CPU and GPU pages with Linux-native equivalents of several common system-information fields:
+Version 0.6.0 adds a dedicated **HWiNFO** page and expands the **Hardware Profiles**, **CPU**, **GPU**, **Memory** and **Sensors** pages with Linux-native equivalents of several common system-information fields:
 
 | Reference capability | Linux implementation | Limitation |
 |---|---|---|
 | CPU-Z CPU tab | Per-logical-CPU `/proc/cpuinfo` identity, microcode, frequency sample and instruction-feature matrix; kernel topology, cache and CPUFreq data | Linux does not expose every CPUID leaf or a universal manufacturing-process/TDP decoder |
+| CPU-Z extended identification | `lscpu -J` and optional `cpuid -1` fixed probes | Availability depends on installed cpuid utility and CPU/kernel support |
 | CPU-Z mainboard tab | SMBIOS BIOS, board, chipset and processor records through `dmidecode` | Firmware can omit or misreport fields |
 | CPU-Z memory/SPD tab | SMBIOS DIMM inventory, kernel SPD/NVMEM interfaces and `decode-dimms` | Advertised SPD profiles are not necessarily live memory-controller timings |
-| GPU-Z graphics-card tab | DRM GPU identity, PCI subsystem IDs, driver binding, PCIe current/max link speed and width, NVIDIA driver fields | Shader counts, TMUs/ROPs, board power, memory bus width and VBIOS revision are vendor-dependent and may not be exposed by Linux drivers |
+| GPU-Z graphics-card tab | DRM identity, PCI subsystem IDs, driver binding and PCIe links; NVIDIA query includes VBIOS, bus ID, PCIe generation/width, VRAM total/used/free, clocks, fan, temperature, utilization and power where supported | Shader counts, TMUs/ROPs, board power limits, memory bus width and other board-specific fields remain vendor/driver-dependent |
 | GPU-Z sensors | Existing NVIDIA/DRM/hwmon sensor paths | Telemetry depends on driver support and permissions |
 | GPU-Z / HWiNFO graphics diagnostics | Bounded `glxinfo -B`, `vulkaninfo --summary` and `clinfo --list` output when installed | Only the active userspace graphics runtime is described; this does not prove every API capability or performance level |
 | HWiNFO device tree | Sanitized `lshw`, PCI sysfs and kernel bus inventory | Device details are limited to what firmware and bound drivers publish |
+| HWiNFO sensor hierarchy | `/sys/class/hwmon` chip/channel attributes and driver labels | Sensor names, wiring, scaling and availability depend on board design and the bound kernel driver; no universal mapping guarantees that a channel is CPU/GPU/VRM temperature |
+| Storage health | Privileged `smartctl --scan-open` plus `smartctl -x` on validated /dev paths | Read-only health reports only; does not launch self-tests or change drive settings |
 | HWiNFO audio inventory | ALSA `/proc/asound/cards` and `/proc/asound/pcm` | Does not open audio streams or measure latency |
 | HWiNFO reporting | JSON, CSV, HTML and multi-section text export | Sensor history/alerts/OSD are separate monitoring features and are not claimed here |
 
@@ -88,9 +91,9 @@ Supported profiles are responsive, performance, throughput, balanced, background
 
 ## Automatic privileged hardware scan
 
-The GUI first collects unprivileged /proc, /sys, PCI, GPU, network, sensor and process telemetry. After that initial scan, it automatically starts one fixed privileged inventory action through PolicyKit. The authentication prompt is provided by pkexec; the application does not store or request the administrator password itself.
+The GUI first collects unprivileged /proc, /sys, PCI, GPU, network, sensor, CPU-probe and process telemetry. After that initial scan, it automatically starts one fixed privileged inventory action through PolicyKit. That action also requests expanded PCI capability and storage-health reads using fixed tools and validated block-device paths. The authentication prompt is provided by pkexec; the application does not store or request the administrator password itself.
 
-That single helper action reads SMBIOS, the sanitized lshw device tree, SPD data and the approved MSR list. It loads only the named in-tree telemetry modules which are available for the running kernel. If authentication is cancelled or the desktop has no PolicyKit agent, the unprivileged inventory remains usable and the automatic privileged status is shown in the status bar. Read SPD and Deep Probe remain available as manual refresh actions.
+That single helper action reads SMBIOS, the sanitized lshw device tree, SPD data and the approved MSR list, and collects the expanded read-only HWiNFO/GPU-Z/CPU-Z-class inventory. It uses `lspci -nnvv` for PCI capabilities and `smartctl -x` only for paths returned by `smartctl --scan-open` that match a bounded device-name allow-list. It loads only the named in-tree telemetry modules which are available for the running kernel. If authentication is cancelled or the desktop has no PolicyKit agent, the unprivileged inventory remains usable and the automatic privileged status is shown in the status bar. Read SPD and Deep Probe remain available as manual refresh actions.
 
 The SPD helper loads ee1004 for supported DDR4 EEPROMs and spd5118 for supported DDR5 SPD hubs, plus at24/eeprom where those modules exist. It reads only EEPROM/NVMEM attributes exposed by bound kernel drivers and invokes decode-dimms. It does not run i2cdetect, use raw i2c-dev, force an I2C device onto a bus, or write SPD data. The Linux spd5118 driver documents both DDR5 temperature telemetry and an EEPROM binary attribute; the ee1004 driver is the kernel's DDR4 SPD EEPROM driver.
 
@@ -123,7 +126,7 @@ The main GUI runs as the desktop user. Standard MSR and SPD EEPROM modules are c
 - **Read SPD:** manually refreshes decoded SPD and kernel-exposed EEPROM metadata.
 - **Load MSR:** retries loading the standard in-tree msr kernel module in the current session. The installer configures automatic boot loading on supported x86 systems.
 
-The privileged helper accepts only three fixed actions: inventory, spd and enable-msr. The inventory action runs `lshw` with its JSON and sanitization options; it does not accept a user-supplied command or hardware address. It does not accept an arbitrary executable, file path, register address, PCI offset or memory address.
+The privileged helper accepts only three fixed actions: inventory, spd and enable-msr. The inventory action runs `lshw` with its JSON and sanitization options, plus fixed `lspci` and `smartctl` probes. Storage paths are matched against a strict device-node pattern before use. It does not accept a user-supplied command, arbitrary executable, file path, register address, PCI offset or memory address.
 
 The viewer does **not** implement arbitrary MSR writes, PCI configuration writes, raw port I/O, /dev/mem, kernel-memory patching, ACPI modification, firmware flashing, voltage changes, overclocking or automatic sensors-detect probing. It does not disable Secure Boot, driver signing, kernel lockdown, IOMMU or other platform security controls.
 
@@ -141,9 +144,11 @@ The parser tests use synthetic CPU, SMBIOS and memory examples; they do not clai
 
 - flash_vain_viewer.py — Tkinter GUI and read-only data collection
 - flash_vain_viewer_core.py — CPU/SMBIOS/SPD parsing and formatting
+- flash_vain_viewer_advanced.py — HWiNFO/GPU-Z/CPU-Z-style extended read-only inventory
 - flash_vain_viewer_root.py — fixed-action privileged helper
 - install-flash-vain-viewer.sh — Kali/Debian installer
 - tests/test_flash_vain_viewer.py — parser regression tests
+- tests/test_flash_vain_viewer_advanced.py — extended sensor/GPU/storage/access regression tests
 
 
 ## Extended kernel hardware inventory (v0.4)

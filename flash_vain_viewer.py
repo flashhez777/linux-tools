@@ -65,6 +65,13 @@ except ImportError:
     )
 
 try:
+    from flash_vain_viewer_advanced import collect_advanced_inventory
+except ImportError:
+    from pathlib import Path as _AdvancedPath
+    sys.path.insert(0, str(_AdvancedPath(__file__).resolve().parent))
+    from flash_vain_viewer_advanced import collect_advanced_inventory
+
+try:
     import tkinter as tk
     from tkinter import filedialog, messagebox, simpledialog
     from tkinter.scrolledtext import ScrolledText
@@ -77,7 +84,7 @@ except ImportError:
 
 
 APP_NAME = "FLASH VAIN VIEWER"
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.6.0"
 BG = "#07090c"
 SIDEBAR = "#0b0f13"
 PANEL = "#10161c"
@@ -724,6 +731,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
         "gpu": collect_gpu_info(),
         "hardware": kernel_hardware,
         "profiles": collect_hardware_profiles(),
+        "advanced": collect_advanced_inventory(privileged=False),
         "network": collect_network_info(),
         "processes": collect_process_governor_snapshot(),
         "sensors": {
@@ -1002,6 +1010,10 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
             f"Microcode: {identity.get('microcode')}",
         ])
         section("LSCPU", cpu.get("lscpu") or cpu.get("lscpu_error", "lscpu not installed"))
+        advanced_cpu = snapshot.get("advanced", {}).get("cpu", {})
+        cpuid_probe = advanced_cpu.get("cpuid", {})
+        section("CPU-Z / CPUID EXTENDED IDENTIFICATION",
+                cpuid_probe.get("output") or cpuid_probe.get("error", "CPUID utility or access not available."))
         feature_profile = snapshot.get("profiles", {}).get("cpu_features", {})
         feature_lines = [
             f"Logical CPU records: {feature_profile.get('logical_cpu_count', 0)}",
@@ -1043,6 +1055,13 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
                 topology_lines or "No CPU topology / cpuidle details exposed.")
     elif page == "Memory":
         section("MEMORY / DIMM / SPD", format_memory(snapshot))
+        timing = snapshot.get("advanced", {}).get("memory_timing", {})
+        section("VAIN VIEWER / LIVE MEMORY-CONTROLLER TIMINGS", [
+            f"Status: {timing.get('status', 'Not exposed')}",
+            timing.get("note", "Active primary/secondary/tertiary timings are not available through a generic Linux ABI."),
+            "SPD data describes module capabilities and programmed profiles; it is not proof of the timings currently applied by the memory controller.",
+            "DDR5 PMIC temperature/voltage channels appear only where firmware and a bound kernel driver expose them through hwmon.",
+        ])
     elif page == "Governor":
         governor = snapshot.get("processes", {})
         process_lines: list[str] = []
@@ -1094,6 +1113,23 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
                 drm_lines.append(f"  {sensor['sensor']}: {sensor['raw_value']} (raw sysfs units)")
         section("KERNEL DRM GPU TELEMETRY", drm_lines or
                 "No supported DRM GPU telemetry was exposed by the kernel.")
+        advanced_gpu = snapshot.get("advanced", {})
+        nvidia_advanced = advanced_gpu.get("nvidia_smi", {})
+        nvidia_gpu_lines = []
+        for index, row in enumerate(nvidia_advanced.get("gpus", []), 1):
+            nvidia_gpu_lines.append(f"NVIDIA GPU {index}: " + row.get("name", "Not exposed"))
+            nvidia_gpu_lines.extend(f"  {key}: {value}" for key, value in row.items() if key != "name")
+        section("GPU-Z EXTENDED NVIDIA / VBIOS / VRAM / PCIE",
+                nvidia_gpu_lines or nvidia_advanced.get("error", "Extended NVIDIA telemetry unavailable."))
+        drm_gpu_lines = []
+        for item in advanced_gpu.get("gpus", []):
+            drm_gpu_lines.append(
+                f"{item.get('card')} | {item.get('vendor')} {item.get('vendor_id')}:{item.get('device_id', 'N/A')} "
+                f"| driver={item.get('driver', 'N/A')}"
+            )
+            drm_gpu_lines.extend(f"  {key}: {value}" for key, value in item.get("attributes", {}).items())
+        section("DRM GPU IDENTITY / VBIOS / VRAM / FREQUENCY",
+                drm_gpu_lines or "No additional DRM GPU data exposed.")
         profiles_data = snapshot.get("profiles", {})
         gpu_pci = [
             item for item in profiles_data.get("pci_devices", [])
@@ -1262,6 +1298,19 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
         section("KERNEL HWMON SYSFS", hwmon_lines or
                 "No standard hwmon readings are currently exposed by loaded kernel drivers.")
         section("RAW SENSORS JSON", json.dumps(sensor.get("json", {}), indent=2, ensure_ascii=False))
+        tree_lines = []
+        for chip in snapshot.get("advanced", {}).get("hwmon", []):
+            tree_lines.append(f"[{chip.get('chip')} / {chip.get('sysfs')}]")
+            for channel in chip.get("channels", []):
+                label = channel.get("label") or f"{channel.get('type')}{channel.get('index')}"
+                tree_lines.append(f"  {label} ({channel.get('type')})")
+                for key, value in channel.get("formatted", {}).items():
+                    tree_lines.append(f"    {key}: {value}")
+                for key, value in channel.get("attributes", {}).items():
+                    if key not in {"input", "average"}:
+                        tree_lines.append(f"    {key}: {value}")
+        section("HWiNFO-STYLE HIERARCHICAL SENSOR TREE", tree_lines or
+                "No additional hwmon channels are exposed by the loaded kernel drivers.")
     elif page == "PCI / Kernel":
         kernel = snapshot.get("kernel", {})
         section("PCI DEVICES / DRIVER BINDINGS", kernel.get("pci") or kernel.get("pci_error", "pciutils not installed"))
@@ -1274,6 +1323,81 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
                 [f"{name}: {status}" for name, status in sorted(kernel.get("telemetry_modules", {}).items())] or
                 "No additional telemetry module status was returned.")
         section("EDAC / MEMORY CONTROLLER", format_memory(snapshot)[-30:])
+    elif page == "HWiNFO":
+        advanced = snapshot.get("advanced", {})
+        access = advanced.get("kernel_access", {})
+        section("KERNEL / PRIVILEGE / HARDWARE ACCESS", [
+            f"Effective UID: {access.get('effective_uid', 'Not exposed')}",
+            f"Root process: {access.get('is_root', False)}",
+            f"Effective capabilities: {access.get('cap_eff', 'Not exposed')}",
+            *[f"{name}: {'available' if enabled else 'not granted'}"
+              for name, enabled in access.get("capabilities", {}).items()],
+            f"Kernel lockdown: {access.get('lockdown', 'Not exposed')}",
+            *[f"{name}: {'present' if present else 'not present'}"
+              for name, present in access.get("interfaces", {}).items()],
+            *[f"Kernel module {name}: {'loaded' if loaded else 'not loaded'}"
+              for name, loaded in access.get("loaded_modules", {}).items()],
+            access.get("access_note", ""),
+        ])
+        cpu_probe = advanced.get("cpu", {})
+        section("CPU-Z / PROCESSOR IDENTIFICATION", [
+            "lscpu JSON:",
+            json.dumps(cpu_probe.get("lscpu", {}).get("json", {}), indent=2, ensure_ascii=False),
+            "CPUID:",
+            cpu_probe.get("cpuid", {}).get("output") or cpu_probe.get("cpuid", {}).get("error", "Not exposed"),
+        ])
+        sensor_lines = []
+        for chip in advanced.get("hwmon", []):
+            sensor_lines.append(f"[{chip.get('chip')} / {chip.get('sysfs')}]")
+            for channel in chip.get("channels", []):
+                sensor_lines.append(
+                    f"  {channel.get('label') or channel.get('type') + str(channel.get('index'))}"
+                )
+                sensor_lines.extend(
+                    f"    {key}: {value}" for key, value in channel.get("formatted", {}).items()
+                )
+                sensor_lines.extend(
+                    f"    {key}: {value}" for key, value in channel.get("attributes", {}).items()
+                    if key not in {"input", "average"}
+                )
+        section("HWiNFO / HIERARCHICAL HARDWARE SENSOR TREE",
+                sensor_lines or "No additional hwmon channels exposed.")
+        nvidia = advanced.get("nvidia_smi", {})
+        gpu_lines = []
+        for index, device in enumerate(nvidia.get("gpus", []), 1):
+            gpu_lines.append(f"NVIDIA GPU {index}: {device.get('name', 'Not exposed')}")
+            gpu_lines.extend(f"  {key}: {value}" for key, value in device.items() if key != "name")
+        for device in advanced.get("gpus", []):
+            gpu_lines.append(
+                f"{device.get('card')} | {device.get('vendor')} {device.get('vendor_id')}:{device.get('device_id', 'N/A')} "
+                f"| driver={device.get('driver', 'N/A')}"
+            )
+            gpu_lines.extend(f"  {key}: {value}" for key, value in device.get("attributes", {}).items())
+        section("GPU-Z / GPU IDENTITY / VBIOS / PCIe / VRAM",
+                gpu_lines or nvidia.get("error", "No GPU telemetry exposed."))
+        pci_usb = advanced.get("pci_usb", {})
+        section("PCI EXPRESS / DEVICE CAPABILITIES",
+                pci_usb.get("pci", {}).get("output") or pci_usb.get("pci", {}).get("error", "lspci data unavailable."))
+        section("USB TOPOLOGY",
+                pci_usb.get("usb_topology", {}).get("output") or
+                pci_usb.get("usb_topology", {}).get("error", "USB topology unavailable."))
+        storage = advanced.get("storage_health", {})
+        storage_lines = []
+        for device in storage.get("devices", []):
+            storage_lines.append(f"[{device.get('device')}]")
+            storage_lines.append(device.get("report") or device.get("error", "SMART report unavailable."))
+        section("STORAGE / SMART / NVME HEALTH",
+                storage_lines or storage.get("reason", "No privileged storage health report returned."))
+        timing = advanced.get("memory_timing", {})
+        section("VAIN VIEWER / LIVE MEMORY CONTROLLER",
+                [f"Status: {timing.get('status', 'Not exposed')}",
+                 timing.get("note", "Platform-specific memory-controller interfaces are required.")])
+        section("ACCESS MODEL", [
+            "This page combines read-only kernel sysfs/procfs telemetry with fixed diagnostic probes.",
+            "Administrator access expands the available read-only inventory; it does not bypass kernel lockdown or missing drivers.",
+            "The application does not perform arbitrary PCI/MSR writes, raw port I/O, /dev/mem access, SPD writes, DMA remapping or driver detachment.",
+            "Missing metrics remain Not exposed; they are never simulated.",
+        ])
     elif page == "MSR":
         msr = snapshot.get("msr", {})
         section("ALLOW-LISTED MSR READINGS", [
@@ -1488,7 +1612,7 @@ if tk is not None:
 
             tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=16, pady=(16, 14))
             self.nav_buttons: dict[str, tk.Button] = {}
-            for page in ("Overview", "CPU", "GPU", "Memory", "Hardware Profiles", "Network", "Governor", "Platform", "Sensors", "PCI / Kernel", "Kernel Access", "MSR", "Raw Report"):
+            for page in ("Overview", "CPU", "GPU", "Memory", "Hardware Profiles", "HWiNFO", "Network", "Governor", "Platform", "Sensors", "PCI / Kernel", "Kernel Access", "MSR", "Raw Report"):
                 button = tk.Button(
                     sidebar, text="   " + page.upper(), anchor="w",
                     command=lambda selected=page: self.show_page(selected),
@@ -1679,7 +1803,8 @@ if tk is not None:
                 APP_NAME,
                 "Request administrator approval for a read-only SMBIOS, sanitized full hardware inventory, automatic SPD scan and allow-listed MSR probe?\n\n"
                 "The helper loads only available standard SPD/MSR kernel drivers and reads kernel-exposed data. "
-                "It does not write SPD, MSRs, PCI configuration, ports, ACPI tables or memory. Continue?",
+                "It does not write SPD, MSRs, PCI configuration, ports, ACPI tables or memory. " 
+                "It also collects expanded CPU, GPU, sensor and storage telemetry using fixed read-only probes. Continue?",
             ):
                 return
             if not automatic:
@@ -1720,6 +1845,7 @@ if tk is not None:
                     "memory": memory,
                     "kernel": kernel,
                     "msr": data.get("msr", {}),
+                    "advanced": data.get("advanced", {}),
                 }
 
             self._automatic_privileged_probe_active = automatic
@@ -1926,7 +2052,7 @@ if tk is not None:
                     output = serialize_snapshot_html(self.snapshot)
                 elif extension == ".txt":
                     pages = (
-                        "Overview", "CPU", "GPU", "Memory", "Hardware Profiles",
+                        "Overview", "CPU", "GPU", "Memory", "Hardware Profiles", "HWiNFO",
                         "Network", "Platform", "Sensors", "PCI / Kernel",
                         "Kernel Access", "MSR",
                     )

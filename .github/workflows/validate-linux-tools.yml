@@ -38,7 +38,7 @@ jobs:
           bash -n install-flash-igpu-control-panel.sh
           bash -n install-flash-geforce-now-kali.sh
           python3 -m py_compile flash-geforcenow-kali.py
-          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
+          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
           bash -n flash-oled-dark-mode-kali.sh
           bash -n flash-oled-dark-mode-android.sh
@@ -86,6 +86,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer.py -v
       - name: Run FLASH VAIN Viewer hardware profile regression tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_profiles.py -v
+      - name: Run FLASH VAIN Viewer advanced hardware regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_advanced.py -v
       - name: Run FLASH QoS scheduler regression tests
         run: python3 -m unittest discover -s tests -p test_flash_qos_scheduler.py -v
       - name: Run GRUB performance tuner regression tests
