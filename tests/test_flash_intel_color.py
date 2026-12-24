@@ -33,7 +33,7 @@ class IntelColorTunerTests(unittest.TestCase):
 
     def test_persists_settings_and_x11_login_restore(self):
         for value in ("save_config", "settings.conf", "write_autostart",
-                      "XDG_CONFIG_HOME", "X11 sessions only"):
+                      "XDG_CONFIG_HOME", "XDG_SESSION_TYPE", "wayland"):
             self.assertIn(value, self.source)
 
     def test_does_not_change_kernel_or_device_permissions(self):
