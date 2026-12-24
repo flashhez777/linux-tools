@@ -1472,7 +1472,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             result = restore_kali_hardware_profile()
             _print_result(result)
-            return 0 if not result.get("conflicts") else 2
+            return 0 if not result.get("conflicts") and not result.get("missing") else 2
         except (OSError, RuntimeError, PermissionError, ValueError) as exc:
             print(f"[FLASH][KALI][ERROR] {exc}", file=sys.stderr)
             return 2
