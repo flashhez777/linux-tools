@@ -645,6 +645,63 @@ def format_memory(snapshot: dict[str, Any]) -> list[str]:
     return lines
 
 
+def format_lshw_summary(tree: Any, max_nodes: int = 500) -> list[str]:
+    """Render a compact, privacy-conscious summary of a sanitized lshw tree."""
+    lines: list[str] = []
+    visited = 0
+    truncated = False
+    shown_configuration = {"driver", "speed", "width", "cores", "threads", "latency", "clock", "firmware"}
+    shown_fields = ("product", "vendor", "version", "businfo", "slot", "size", "capacity", "width", "clock")
+
+    def walk(node: Any, depth: int) -> None:
+        nonlocal visited, truncated
+        if visited >= max_nodes:
+            truncated = True
+            return
+        if isinstance(node, list):
+            for child in node:
+                walk(child, depth)
+                if visited >= max_nodes:
+                    truncated = True
+                    break
+            return
+        if not isinstance(node, dict):
+            return
+
+        visited += 1
+        indent = "  " * min(depth, 12)
+        node_class = str(node.get("class") or "device")
+        descriptor = node.get("description") or node.get("product") or node.get("vendor") or node_class
+        lines.append(f"{indent}[{node_class}] {descriptor}")
+
+        for key in shown_fields:
+            value = node.get(key)
+            if value not in (None, "", "unknown", "Unknown", "Not Specified"):
+                lines.append(f"{indent}  {key}: {value}")
+
+        configuration = node.get("configuration")
+        if isinstance(configuration, dict):
+            for key in sorted(shown_configuration):
+                value = configuration.get(key)
+                if value not in (None, ""):
+                    lines.append(f"{indent}  {key}: {value}")
+
+        children = node.get("children")
+        if isinstance(children, list):
+            for child in children:
+                walk(child, depth + 1)
+                if visited >= max_nodes:
+                    truncated = True
+                    break
+
+    walk(tree, 0)
+    if not lines:
+        return ["No sanitized lshw hardware tree was returned."]
+    if truncated:
+        lines.append(f"... hardware tree limited to {max_nodes} nodes.")
+    return lines
+
+
 def render_report(snapshot: dict[str, Any], page: str) -> str:
     cpu = snapshot.get("cpu", {})
     identity = cpu.get("identity", {})
@@ -774,11 +831,16 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
             "MAC and IP addresses are intentionally omitted from the report.",
         ])
     elif page == "Platform":
+        platform_info = snapshot.get("platform", {})
         section("BIOS / BOARD / PROCESSOR / MEMORY FIRMWARE DATA",
-                format_dmi_summary(snapshot.get("platform", {}).get("dmi_records", [])))
-        section("SMBIOS DIAGNOSTIC", snapshot.get("platform", {}).get("dmi_error", "") or
+                format_dmi_summary(platform_info.get("dmi_records", [])))
+        section("SMBIOS DIAGNOSTIC", platform_info.get("dmi_error", "") or
                 "SMBIOS table decoded.")
-        section("ACPI TABLES", snapshot.get("platform", {}).get("acpi_tables", []) or
+        lshw_tree = platform_info.get("lshw_tree", {})
+        section("ROOT HARDWARE INVENTORY (SANITIZED LSHW)",
+                format_lshw_summary(lshw_tree) if lshw_tree else
+                platform_info.get("lshw_error", "Run Deep Probe to request the full sanitized hardware tree."))
+        section("ACPI TABLES", platform_info.get("acpi_tables", []) or
                 "ACPI table directory unavailable.")
     elif page == "Sensors":
         sensor = snapshot.get("sensors", {})
@@ -1025,6 +1087,8 @@ if tk is not None:
                         "dmi_text": dmi,
                         "dmi_error": data.get("dmi_error", ""),
                         "dmi_records": records,
+                        "lshw_tree": data.get("lshw_tree", {}),
+                        "lshw_error": data.get("lshw_error", ""),
                     },
                     "memory": {
                         **self.snapshot.get("memory", {}),
