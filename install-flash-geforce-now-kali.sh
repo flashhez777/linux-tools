@@ -149,7 +149,7 @@ if [ "$NO_NATIVE" -eq 0 ]; then
     # NVIDIA's app depends on Freedesktop Platform 24.08. Provision the
     # runtime from Flathub in the same per-user Flatpak scope as the app.
     if flatpak remote-add --user --if-not-exists "$FLATHUB_REMOTE" "$FLATHUB_URL"; then
-        if flatpak install --user --noninteractive --assumeyes "$FLATHUB_REMOTE" "$FREEDESKTOP_RUNTIME"; then
+        if flatpak install --user --noninteractive --assumeyes --or-update "$FLATHUB_REMOTE" "$FREEDESKTOP_RUNTIME"; then
             log "Freedesktop Platform 24.08 runtime is installed for this user."
             if flatpak remote-add --user --if-not-exists "$REMOTE_NAME" "$REMOTE_URL"; then
                 if flatpak install --user --noninteractive --assumeyes --or-update "$REMOTE_NAME" "$APP_ID"; then
