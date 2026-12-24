@@ -137,6 +137,22 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
         self.assertIn("Tkinter is unavailable", self.source)
         self.assertIn("python3 -m py_compile", self.source)
 
+    def test_refreshes_module_indexes_for_all_installed_kernels(self):
+        self.assertIn("MODULE_KERNEL_DIRS=(/lib/modules/*)", self.source)
+        self.assertIn('sudo depmod -a "$kernel_version"', self.source)
+        self.assertIn("Rebuilt module dependency indexes for kernel", self.source)
+
+    def test_rebuilds_initramfs_after_new_intel_audio_firmware(self):
+        self.assertIn('if [[ "$NEW_INTEL_FIRMWARE" -eq 1 ]]; then', self.source)
+        self.assertIn("sudo update-initramfs -u -k all", self.source)
+        self.assertIn("early-boot images may need manual repair", self.source)
+
+    def test_kernel_privilege_boundary_keeps_audio_server_in_user_session(self):
+        self.assertIn("Audio processing stays in the logged-in user session", self.source)
+        self.assertIn("systemctl --user restart", self.source)
+        self.assertNotIn("sudo pipewire", self.source)
+        self.assertNotIn("sudo pulseaudio", self.source)
+
     def test_integrates_intel_avs_fallback_only_for_detected_probe_failure(self):
         self.assertIn("AVS_FIX_URL", self.source)
         self.assertIn("FLASH_KALI_INTEL_AVS_AUDIO_FIX_V1", self.source)
