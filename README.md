@@ -667,27 +667,28 @@ This recreates supported Windows 10 appearance patterns through native Linux com
 
 | Desktop / application | Native implementation |
 |---|---|
-| Kali / Xfce | GTK 2/3/4 white/light-neutral styling, Xfwm4 compositor/shadow/title-bar settings, Windows 10-style panel/tasklist treatment, Thunar details view, breadcrumb path bar, shortcuts navigation pane, light terminal palette and wallpaper |
+| Kali / Xfce | GTK 2/3/4 light styling, a bottom Start/taskbar with pinned File Explorer, Task Manager and Terminal launchers, grouped window buttons, system tray, clock and show-desktop control; Xfwm4 window controls/compositor; Thunar details view, breadcrumb path bar and navigation pane |
 | KDE Plasma 5/6 | Native Qt light color scheme, classic blue accent, KWin blur preference for transient surfaces, Dolphin full paths/tooltips, and wallpaper |
 | Cinnamon | Dedicated local theme identity with light panel, square applet controls, light menus/calendar/notifications, and GTK styling |
 | GNOME | GTK styling, GNOME light preference, supported blue accent, and optional GNOME User Themes stylesheet; it is only activated through the already-installed User Themes extension/schema |
 | MATE / other GTK desktops | Light GTK styling, light preference and supported typography; no unsupported shell replacement |
 
-GTK 3/4 styling is inserted as unique FLASH-managed blocks into the user's existing CSS. The profile keeps installed icon/cursor themes, unrelated user CSS, panel position/size, and panel plugins. Xfwm4 and KWin remain the active Linux window managers and compositors: the tool configures their supported settings rather than installing a substitute compositor. The original theme files, Xfconf values, GSettings keys, and relevant KDE config files are snapshotted for rollback.
+GTK 3/4 styling is inserted as unique FLASH-managed blocks into the user's existing CSS. The profile keeps unrelated user CSS and prefers installed light GTK, icon and cursor themes where available. On Xfce it creates a full-width bottom taskbar with a Start-style application menu, pinned File Explorer/Task Manager/Terminal launchers, grouped window buttons, a system tray, digital clock and show-desktop control. It binds Ctrl+Shift+Esc to the native task manager when a process viewer is installed. The original Xfce panel geometry, plugin arrays, scalar settings, keyboard shortcut, launcher files, theme files, Xfconf values, GSettings keys and relevant KDE config files are snapshotted for rollback. Xfwm4 and KWin remain the actual Linux window managers and compositors.
 
 ### Design and interaction
 
 - **Windows 10 Light OLED palette:** #FFFFFF primary canvas, #F6F6F6 side/content surfaces, #EEEEEE chrome, #E3E3E3 controls, #D0D0D0 borders, dark text, #0078D7 focus/taskbar accent, and #CDE8FF selection.
 - **Square desktop controls:** GTK buttons, inputs, menus, tooltips, cards and panel task buttons use square corners rather than Windows 11-style rounded geometry.
 - **Explorer-equivalent file managers:** Thunar receives a details-first view, breadcrumb location buttons, shortcuts sidebar, status bar and maximized-window preference. Dolphin retains the user's current view/tabs while enabling full paths and tooltips. Nautilus receives the light GTK surface treatment.
-- **Windows 10 window handling:** Xfwm4 compositing, frame/dock/popup shadows, left-aligned title text, title-bar buttons and opacity preferences are applied only in Xfce and are reversible. Plasma keeps KWin and enables its blur plugin preference when available.
-- **Taskbar and menus:** Xfce/Cinnamon/GNOME shell styling uses light-neutral panels, classic blue active indicators, square task buttons, restrained hover surfaces and light menus. Panel geometry and applet/plugin order are not rearranged.
+- **Windows 10 window handling:** Xfwm4 selects an installed light window-frame theme where available and receives compositing, frame/dock/popup shadows, left-aligned title text, double-click maximize, window snapping and opacity preferences. These settings are reversible. Plasma keeps KWin and enables its blur plugin preference when available.
+- **Taskbar and Start menu:** Xfce gets a managed, full-width bottom panel with a Start-style application menu (Whisker when already installed, otherwise the built-in Applications menu), pinned File Explorer/Task Manager/Terminal launchers, grouped running-window buttons, notification tray, digital clock and show-desktop control. The original Xfce panel geometry and plugin arrays are restored by rollback. Cinnamon/GNOME/Plasma keep their native shell structure and receive the supported light styling.
+- **File Explorer and Task Manager:** Thunar opens in name-sorted details view with breadcrumb navigation, shortcuts pane and status bar. Task Manager uses the installed native process viewer and is available from the Start menu/taskbar and Ctrl+Shift+Esc. When no graphical process viewer exists, the launcher falls back to htop or top in a terminal.
 - **Typography:** Segoe UI is preferred when installed; Inter, Noto Sans and common distro fonts are fallback choices. No font packages are installed automatically.
 - **Terminal and editor:** white terminal/editor canvases, dark text, Windows blue cursor/focus, pale-blue selection, and a high-contrast syntax hierarchy.
 - **Wallpaper:** generated locally by the installer; applying the theme does not need to fetch a remote wallpaper asset.
 - **Motion:** full, balanced and reduced modes retain the existing reversible native animation controls.
 
-This is an appearance layer, not a Windows compatibility environment. It does not create a real Windows Start menu, taskbar process, Action Center, Windows Settings app, Acrylic/Mica APIs, or Windows services. It styles the installed Linux shell and applications using their native interfaces; panel plugin layout remains under the user's control.
+This is an appearance layer, not a Windows compatibility environment. It does not install Explorer.exe, Taskmgr.exe, DWM.exe, Windows services or Windows APIs. The Xfce Start menu, taskbar, Task Manager and File Explorer entries are Linux-native panel plugins and launchers; non-Xfce desktops keep their native shell architecture. If a graphical process viewer is missing, the Task Manager launcher uses an installed terminal process viewer when available.
 
 **OLED power note:** a light/white theme is not an OLED power-saving mode. On emissive OLED panels, displaying white generally uses more panel power than displaying black. This profile is for the Windows 10 Light visual style and uses a true-white canvas; it does not claim reduced display power consumption.
 
@@ -783,7 +784,7 @@ The theme restore does not remove the independently installed performance servic
 ### Compatibility and safety limits
 
 - GTK applications and the explicitly supported desktop settings receive the theme. Qt, Electron, browser websites, games, login screens, boot splash and TTY consoles are not forcibly re-themed.
-- Plasma receives a native KDE colour scheme; panel layout and plasmoid geometry are deliberately preserved. Cinnamon receives a local Cinnamon theme; the existing panel arrangement is preserved. GNOME Shell CSS only activates if the GNOME User Themes extension is already installed and exposes its settings schema.
+- Plasma receives a native KDE colour scheme; panel layout and plasmoid geometry are deliberately preserved. Cinnamon receives a local Cinnamon theme; the existing panel arrangement is preserved. GNOME Shell CSS only activates if the GNOME User Themes extension is already installed and exposes its settings schema. Full Start/taskbar replacement is implemented for Xfce; other desktops keep their native panel architecture.
 - The script does not add VAIN-style GPU controls, interrupt-affinity editors, NIC tuning pages, firmware changes, overclocking or process/thread manager tools. Those require separate hardware-aware tools and should not be inferred from a visual theme.
 - It does not disable telemetry/security services, system updates, Defender, UAC, Secure Boot, firewall protections or package-manager safeguards.
 - A pitch-black theme reduces pixel power only on emissive displays such as OLED. Kali laptops and desktops with IPS/LCD panels still display black as backlit pixels.
