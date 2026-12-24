@@ -10,6 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "flash-oled-dark-mode-android.sh"
+WALLPAPER_GENERATOR = ROOT / "assets" / "generate_elliot_android_wallpaper.py"
 
 
 FAKE_ADB = r'''#!/usr/bin/env python3
@@ -40,10 +41,16 @@ if args[0] != "-s" or len(args) < 3 or args[1] != serial:
     sys.exit(2)
 
 cmd = args[2:]
+if cmd[:1] == ["push"] and len(cmd) >= 3:
+    storage = Path(os.environ["FLASH_FAKE_ADB_STORAGE"])
+    storage.mkdir(parents=True, exist_ok=True)
+    target = storage / Path(cmd[2]).name
+    target.write_bytes(Path(cmd[1]).read_bytes())
+    print(f"{cmd[1]}: 1 file pushed")
+    sys.exit(0)
 if cmd[:1] == ["shell"]:
     cmd = cmd[1:]
 else:
-    # push is deliberately unsupported by the no-wallpaper regression path.
     sys.exit(2)
 
 if cmd[:1] == ["getprop"]:
@@ -101,12 +108,28 @@ class AndroidOledTests(unittest.TestCase):
         adb = self.bin / "adb"
         adb.write_text(FAKE_ADB, encoding="utf-8")
         adb.chmod(0o755)
+        curl = self.bin / "curl"
+        curl.write_text("""#!/usr/bin/env python3
+import os
+import shutil
+import sys
+from pathlib import Path
+args = sys.argv[1:]
+if "-o" not in args:
+    sys.exit(2)
+target = Path(args[args.index("-o") + 1])
+shutil.copyfile(os.environ["FLASH_FAKE_WALLPAPER_GENERATOR"], target)
+""", encoding="utf-8")
+        curl.chmod(0o755)
+        self.storage = self.root / "android-storage"
         self.env = os.environ.copy()
         self.env.update({
             "HOME": str(self.root / "home"),
             "XDG_STATE_HOME": str(self.root / "state"),
             "PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""),
             "FLASH_FAKE_ADB_STATE": str(self.state),
+            "FLASH_FAKE_ADB_STORAGE": str(self.storage),
+            "FLASH_FAKE_WALLPAPER_GENERATOR": str(WALLPAPER_GENERATOR),
         })
         Path(self.env["HOME"]).mkdir(parents=True)
         Path(self.env["XDG_STATE_HOME"]).mkdir(parents=True)
@@ -132,6 +155,36 @@ class AndroidOledTests(unittest.TestCase):
             ["bash", "-n", str(SCRIPT)], text=True, capture_output=True, check=False
         )
         self.assertEqual(parsed.returncode, 0, parsed.stderr)
+        source = SCRIPT.read_text(encoding="utf-8")
+        self.assertNotIn("sudo ", source)
+        self.assertIn("cmd uimode night yes", source)
+        self.assertIn("window_animation_scale", source)
+        self.assertIn("transition_animation_scale", source)
+        self.assertIn("animator_duration_scale", source)
+
+    def test_wallpaper_generator_creates_valid_standard_library_png(self):
+        self.assertTrue(WALLPAPER_GENERATOR.is_file())
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "wallpaper.png"
+            result = subprocess.run(
+                ["python3", str(WALLPAPER_GENERATOR), str(output)],
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            data = output.read_bytes()
+            self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertGreater(len(data), 2_000)
+            self.assertLess(len(data), 2_000_000)
+            self.assertEqual(int.from_bytes(data[16:20], "big"), 620)
+            self.assertEqual(int.from_bytes(data[20:24], "big"), 1386)
+
+    def test_apply_stages_wallpaper_and_opens_android_set_wallpaper_flow(self):
+        result = self.run_script("--serial", "CPH2493-TEST", "apply")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        images = list(self.storage.glob("FLASH_Elliot_OLED_Android*.png"))
+        self.assertEqual(len(images), 1)
+        self.assertTrue(images[0].read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertIn("choose", (result.stdout + result.stderr).lower())
 
     def test_apply_sets_dark_mode_and_disables_only_three_animation_scales(self):
         result = self.run_script("--serial", "CPH2493-TEST", "apply", "--no-wallpaper")
