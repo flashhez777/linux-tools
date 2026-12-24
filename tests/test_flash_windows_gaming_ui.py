@@ -126,5 +126,12 @@ class DesktopUiContractTests(unittest.TestCase):
         self.assertIn("traceback.format_exc", source)
 
 
+
+
+    def test_ui_defaults_to_proton_when_installed_and_wine_otherwise(self):
+        source = UI_PATH.read_text(encoding="utf-8")
+        self.assertIn('value="Steam Proton" if self.core.discover_proton_runtimes() else "Wine"', source)
+
+
 if __name__ == "__main__":
     unittest.main()
