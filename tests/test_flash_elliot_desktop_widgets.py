@@ -360,7 +360,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
                 rendered = widget_data.render_cached_section("compact")
         self.assertEqual(
             rendered,
-            "SYSTEM\\nCPU 10%\\nRAM 50%\\n\\nNETWORK\\nRX 1 MiB/s\\n\\nTOP RESOURCE USERS\\n123 firefox",
+            "SYSTEM\nCPU 10%\nRAM 50%\n\nNETWORK\nRX 1 MiB/s\n\nTOP RESOURCE USERS\n123 firefox",
         )
 
     def test_shared_dashboard_cache_samples_only_three_low_cost_sections(self):
