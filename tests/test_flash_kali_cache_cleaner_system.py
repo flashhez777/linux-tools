@@ -106,13 +106,80 @@ class SystemCacheCleanerTests(unittest.TestCase):
             (process / "cmdline").write_bytes(b"/usr/bin/apt-get\0update\0")
             self.assertEqual(system.active_package_manager_processes(proc), ["apt-get"])
 
-    def test_system_cleanup_unit_is_root_only_and_hardened(self):
+    def test_watcher_starts_with_boot_cleanup_and_checks_storage_once_per_second(self):
+        class StopAfterOneWait:
+            def __init__(self):
+                self.stopped = False
+                self.waits = []
+
+            def is_set(self):
+                return self.stopped
+
+            def wait(self, interval):
+                self.waits.append(interval)
+                self.stopped = True
+
+        event = StopAfterOneWait()
+        calls = []
+        usage = SimpleNamespace(total=100 * 1024**3, free=25 * 1024**3, used=75 * 1024**3)
+
+        with patch.object(system, "run_system_cleanup", side_effect=lambda **kwargs: calls.append("cleanup") or 0):
+            result = system.watch_system_cleanup(
+                stop_event=event,
+                disk_usage=lambda _path: usage,
+                clock=lambda: 100.0,
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(calls, ["cleanup"])
+        self.assertEqual(event.waits, [1.0])
+
+    def test_watcher_rejects_millisecond_or_nanosecond_polling(self):
+        for interval in (0.001, 0.000000001, 0.0, -1.0):
+            with self.subTest(interval=interval):
+                with self.assertRaises(ValueError):
+                    system.watch_system_cleanup(interval=interval)
+
+    def test_watcher_rejects_cleanup_cooldowns_shorter_than_five_minutes(self):
+        with self.assertRaises(ValueError):
+            system.watch_system_cleanup(cooldown=299.0)
+
+    def test_watcher_runs_an_extra_cleanup_only_after_low_space_cooldown(self):
+        class StopAfterOneWait:
+            def __init__(self):
+                self.stopped = False
+
+            def is_set(self):
+                return self.stopped
+
+            def wait(self, _interval):
+                self.stopped = True
+
+        event = StopAfterOneWait()
+        calls = []
+        usage = SimpleNamespace(total=100 * 1024**3, free=5 * 1024**3, used=95 * 1024**3)
+        clock_values = iter((100.0, 401.0, 401.0))
+
+        with patch.object(system, "run_system_cleanup", side_effect=lambda **kwargs: calls.append("cleanup") or 0):
+            result = system.watch_system_cleanup(
+                stop_event=event,
+                disk_usage=lambda _path: usage,
+                clock=lambda: next(clock_values),
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(calls, ["cleanup", "cleanup"])
+
+    def test_system_cleanup_unit_is_a_persistent_root_service(self):
         unit = Path(__file__).resolve().parents[1] / "systemd/flash-kali-cache-cleaner-system.service"
         content = unit.read_text(encoding="utf-8")
+        self.assertIn("Type=simple", content)
         self.assertIn("User=root", content)
         self.assertIn("NoNewPrivileges=yes", content)
         self.assertIn("ProtectSystem=full", content)
         self.assertIn("ProtectHome=yes", content)
+        self.assertIn("--watch --watch-interval 1 --watch-cooldown 300", content)
+        self.assertIn("Restart=always", content)
         self.assertIn("multi-user.target", content)
 
 
