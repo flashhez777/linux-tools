@@ -45,6 +45,9 @@ flash-geforce-now-kali --install-controller-bridge
 flash-geforce-now-kali --remove-controller-bridge
 flash-geforce-now-kali --ultimate-profile 5k120 --speed-test
 flash-geforce-now-kali --ultimate-profile cinematic
+flash-geforce-now-kali --install-qos-scheduler
+flash-geforce-now-kali --qos-status
+flash-geforce-now-kali --remove-qos-scheduler
 flash-geforce-now-kali --wifi-low-latency
 flash-geforce-now-kali --restore-wifi
 ~~~~
@@ -56,6 +59,7 @@ flash-geforce-now-kali --restore-wifi
 - Gamepad discovery from Linux input devices and a loopback-only browser Gamepad API tester. NVIDIA explicitly lists Xbox and DualSense/DualShock 4 controllers; additional controllers may work depending on Linux kernel and browser support.
 - Optional Linux evdev-to-uinput compatibility bridge for the case where a controller works in Linux but Chromium does not expose it through the Gamepad API. It is not enabled by the base installer.
 - Network checks for the active interface, Wi-Fi signal/frequency/transmit bitrate, Ethernet link speed where available, local reference ping/loss, NVIDIA web-host DNS/HTTPS reachability, active qdisc and TCP congestion-control label, plus an opt-in bounded 8 MB Cloudflare throughput test.
+- Optional integration with FLASH's separate adaptive CAKE/fq_codel scheduler. The GUI/CLI can install it, show its status, or remove it and restore only its still-owned queue disciplines.
 - Optional temporary Wi-Fi power-save disable. The original state is recorded in ~/.local/state/flash-geforce-now-kali/wifi-power-save.json; --restore-wifi replays that state. It is not enabled automatically and may increase battery use.
 - Shortcuts to NVIDIA's regional membership pages, system requirements, official network-test guide, and server-location guide.
 
@@ -152,6 +156,30 @@ FLASH reports whether the Cloudflare throughput result is below the published mi
 The profile menu also prints NVIDIA's feature/client caveats. For Reflex Competitive mode, NVIDIA's current guide directs users to **Settings → Streaming Quality → Competitive**, then a Reflex-enabled game and its in-game Reflex setting. Higher Competitive frame-rate modes are restricted to eligible Ultimate sessions, RTX 5080-ready games, high-refresh displays and supported Windows/macOS native clients. Cinematic Quality Streaming's full Cinematic mode is limited to NVIDIA's listed native app platforms; some individual CQS image features have a broader but still device-specific platform matrix. Kali's browser route is experimental and cannot be promised to expose these controls.
 
 FLASH does not write NVIDIA account settings, modify subscription status, unlock 4K/5K/HDR/240/360 FPS, force a codec, or change NVIDIA server settings. It supplies measured network targets and diagnostics for the local side only.
+
+
+
+## Adaptive low-latency QoS integration
+
+The GeForce NOW utility can install and manage the repository's existing **FLASH Autonomous Network QoS Scheduler**:
+
+~~~~bash
+flash-geforce-now-kali --install-qos-scheduler
+flash-geforce-now-kali --qos-status
+~~~~
+
+The installer requests administrator authorization through PolicyKit when available (or interactive `sudo` from a terminal). The scheduler inspects the active route and existing qdiscs, uses CAKE where available and fq_codel as a fallback, and performs ownership checks before taking over a default root qdisc. Its optional download path uses CAKE autorate-ingress only when the interface has no conflicting ingress/clsact manager. It does not modify TCP congestion control, DNS, MTU, routes, firewall rules or other network managers.
+
+**Rate limits are not guessed.** The default scheduler configuration avoids a fixed upload/download rate and uses CAKE's autorate-ingress where supported. This avoids applying an invented WAN speed but does not guarantee bufferbloat reduction on every ISP/router topology. For fixed-rate shaping, measure sustainable upload and download throughput first and configure conservative rates below the measured bottleneck capacity; see [FLASH QoS Scheduler documentation](FLASH-QOS-SCHEDULER.md).
+
+To inspect and remove the scheduler:
+
+~~~~bash
+flash-geforce-now-kali --qos-status
+flash-geforce-now-kali --remove-qos-scheduler
+~~~~
+
+Removal stops the service and restores only qdiscs/redirects still verified as FLASH-owned. It preserves unrelated/custom qdiscs and retains the scheduler configuration for a later reinstall. The GUI's **Remove / restore QoS** button asks for confirmation before requesting administrator authorization. This system service is separate from the per-user GeForce NOW launcher and is never enabled by the base installer.
 
 ## Kali support status
 
