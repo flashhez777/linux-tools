@@ -420,7 +420,7 @@ install_dependencies() {
   command -v glxinfo >/dev/null 2>&1 || die "glxinfo is still unavailable after installing mesa-utils."
   command -v mangohud >/dev/null 2>&1 || die "MangoHud is still unavailable after installing mangohud."
   command -v pkexec >/dev/null 2>&1 || die "pkexec is still unavailable after installing the pkexec package."
-    command -v cvt >/dev/null 2>&1 || die "cvt is still unavailable after installing xcvt."
+  command -v cvt >/dev/null 2>&1 || die "cvt is still unavailable after installing xcvt."
   command -v xdpyinfo >/dev/null 2>&1 || die "xdpyinfo is still unavailable after installing x11-utils."
   command -v dmidecode >/dev/null 2>&1 || die "dmidecode is unavailable after installing hardware inventory dependencies."
   command -v lsusb >/dev/null 2>&1 || die "lsusb is unavailable after installing usbutils."
@@ -446,8 +446,6 @@ fetch_file() {
     "$cache_url" --output "$destination"
 }
 
-# Prefer the distro Python whose python3-tk package is managed by APT. A
-# pyenv/Conda interpreter can be first on PATH but lack the Tk runtime.
 run_as_desktop_user() {
   local requested_command="$1"
   shift
@@ -968,12 +966,13 @@ remove_kernel_privileged_helper() {
 
 remove_legacy_gui_artifacts() {
   local desktop_dir="$HOME/Desktop"
+  local app_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
   if command -v xdg-user-dir >/dev/null 2>&1; then
     desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || printf '%s' "$HOME/Desktop")"
   fi
   [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
   rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$desktop_dir/NVIDIA Control Panel.desktop"
-  rm -f -- "$HOME/.local/share/applications/flash-intel-control-center.desktop" "$HOME/.local/share/applications/nvidia-control-panel-flash.desktop"
+  rm -f -- "$app_dir/flash-intel-control-center.desktop" "$app_dir/nvidia-control-panel-flash.desktop"
   rm -f -- "$DATA_DIR/flash-intel-control-center.py"
   info "Removed legacy FLASH GUI launchers and desktop shortcuts; no GUI is installed or started."
 }
