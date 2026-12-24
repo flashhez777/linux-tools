@@ -14,51 +14,6 @@ SPEC.loader.exec_module(MODULE)
 
 
 
-    def test_reads_intel_kernel_cpu_type_lists_for_p_and_e_cores(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            cpu_root = Path(temporary) / "cpu"
-            types_root = Path(temporary) / "types"
-            (cpu_root / "online").parent.mkdir(parents=True, exist_ok=True)
-            (cpu_root / "online").write_text("0-3", encoding="utf-8")
-            for cpu in range(4):
-                topology = cpu_root / f"cpu{cpu}" / "topology"
-                topology.mkdir(parents=True)
-                (topology / "thread_siblings_list").write_text(str(cpu), encoding="utf-8")
-            for name, cpus in (("intel_core_0", "0-1"), ("intel_atom_0", "2-3")):
-                type_dir = types_root / name
-                type_dir.mkdir(parents=True)
-                (type_dir / "cpulist").write_text(cpus, encoding="utf-8")
-            topology = MODULE.discover_cpu_topology(cpu_root, types_root)
-        self.assertEqual(topology["architecture"], "hybrid")
-        self.assertEqual(topology["source"], "kernel-intel-cpu-types")
-        self.assertEqual(topology["performance_cpus"], [0, 1])
-        self.assertEqual(topology["efficiency_cpus"], [2, 3])
-        self.assertEqual(topology["type_groups"]["intel_core_0"], [0, 1])
-
-    def test_recognizes_explicit_low_power_efficient_kernel_cpu_type(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            cpu_root = Path(temporary) / "cpu"
-            types_root = Path(temporary) / "types"
-            (cpu_root / "online").parent.mkdir(parents=True, exist_ok=True)
-            (cpu_root / "online").write_text("0-5", encoding="utf-8")
-            for cpu in range(6):
-                topology = cpu_root / f"cpu{cpu}" / "topology"
-                topology.mkdir(parents=True)
-                (topology / "thread_siblings_list").write_text(str(cpu), encoding="utf-8")
-            for name, cpus in (
-                ("intel_core_0", "0-1"),
-                ("intel_atom_3", "2-4"),
-                ("intel_atom_lpe", "5"),
-            ):
-                type_dir = types_root / name
-                type_dir.mkdir(parents=True)
-                (type_dir / "cpulist").write_text(cpus, encoding="utf-8")
-            topology = MODULE.discover_cpu_topology(cpu_root, types_root)
-        self.assertEqual(topology["architecture"], "three-tier-hybrid")
-        self.assertEqual(topology["performance_cpus"], [0, 1])
-        self.assertEqual(topology["efficiency_cpus"], [2, 3, 4])
-        self.assertEqual(topology["low_power_efficiency_cpus"], [5])
-
 
 class CgroupMemoryBudgetTests(unittest.TestCase):
 
@@ -488,6 +443,51 @@ class CpuTopologyAndThreadDirectorTests(unittest.TestCase):
             (3, 256, "3,7"), (7, 256, "3,7"),
         ):
             self.add_cpu(root, cpu_id, capacity, siblings)
+
+    def test_reads_intel_kernel_cpu_type_lists_for_p_and_e_cores(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            cpu_root = Path(temporary) / "cpu"
+            types_root = Path(temporary) / "types"
+            (cpu_root / "online").parent.mkdir(parents=True, exist_ok=True)
+            (cpu_root / "online").write_text("0-3", encoding="utf-8")
+            for cpu in range(4):
+                topology = cpu_root / f"cpu{cpu}" / "topology"
+                topology.mkdir(parents=True)
+                (topology / "thread_siblings_list").write_text(str(cpu), encoding="utf-8")
+            for name, cpus in (("intel_core_0", "0-1"), ("intel_atom_0", "2-3")):
+                type_dir = types_root / name
+                type_dir.mkdir(parents=True)
+                (type_dir / "cpulist").write_text(cpus, encoding="utf-8")
+            topology = MODULE.discover_cpu_topology(cpu_root, types_root)
+        self.assertEqual(topology["architecture"], "hybrid")
+        self.assertEqual(topology["source"], "kernel-intel-cpu-types")
+        self.assertEqual(topology["performance_cpus"], [0, 1])
+        self.assertEqual(topology["efficiency_cpus"], [2, 3])
+        self.assertEqual(topology["type_groups"]["intel_core_0"], [0, 1])
+
+    def test_recognizes_explicit_low_power_efficient_kernel_cpu_type(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            cpu_root = Path(temporary) / "cpu"
+            types_root = Path(temporary) / "types"
+            (cpu_root / "online").parent.mkdir(parents=True, exist_ok=True)
+            (cpu_root / "online").write_text("0-5", encoding="utf-8")
+            for cpu in range(6):
+                topology = cpu_root / f"cpu{cpu}" / "topology"
+                topology.mkdir(parents=True)
+                (topology / "thread_siblings_list").write_text(str(cpu), encoding="utf-8")
+            for name, cpus in (
+                ("intel_core_0", "0-1"),
+                ("intel_atom_3", "2-4"),
+                ("intel_atom_lpe", "5"),
+            ):
+                type_dir = types_root / name
+                type_dir.mkdir(parents=True)
+                (type_dir / "cpulist").write_text(cpus, encoding="utf-8")
+            topology = MODULE.discover_cpu_topology(cpu_root, types_root)
+        self.assertEqual(topology["architecture"], "three-tier-hybrid")
+        self.assertEqual(topology["performance_cpus"], [0, 1])
+        self.assertEqual(topology["efficiency_cpus"], [2, 3, 4])
+        self.assertEqual(topology["low_power_efficiency_cpus"], [5])
 
     def test_discovers_three_capacity_tiers_physical_cores_and_smt(self):
         with tempfile.TemporaryDirectory() as temporary:
