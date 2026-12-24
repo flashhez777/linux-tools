@@ -491,9 +491,10 @@ choose_existing_cursor_theme() {
 }
 
 apply_xfce_appearance() {
-  local desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}"
+  local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
      ! pgrep -x xfce4-panel >/dev/null 2>&1 &&
+     ! pgrep -x xfdesktop >/dev/null 2>&1 &&
      [[ "$DESKTOP_OVERRIDE" != "xfce" ]]; then
     return 0
   fi
@@ -1099,9 +1100,10 @@ download_angelcore_wallpaper() {
 }
 
 apply_xfce_wallpaper() {
-  local desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}" property applied=0
+  local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}" property applied=0
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
      ! pgrep -x xfce4-panel >/dev/null 2>&1 &&
+     ! pgrep -x xfdesktop >/dev/null 2>&1 &&
      [[ "$DESKTOP_OVERRIDE" != "xfce" ]]; then
     return 0
   fi
@@ -1129,7 +1131,7 @@ apply_xfce_wallpaper() {
 
 detect_desktop() {
   local session
-  session="$(printf '%s %s' "${XDG_CURRENT_DESKTOP:-}" "${DESKTOP_SESSION:-}" | tr '[:upper:]' '[:lower:]')"
+  session="$(printf '%s %s %s' "${XDG_CURRENT_DESKTOP:-}" "${XDG_SESSION_DESKTOP:-}" "${DESKTOP_SESSION:-}" | tr '[:upper:]' '[:lower:]')"
   case "$session" in
     *cinnamon*|*x-cinnamon*) printf 'cinnamon\n' ;;
     *plasma*|*kde*) printf 'plasma\n' ;;
@@ -1143,7 +1145,7 @@ detect_desktop() {
         printf 'plasma\n'
       elif pgrep -x gnome-shell >/dev/null 2>&1; then
         printf 'gnome\n'
-      elif pgrep -x xfce4-panel >/dev/null 2>&1; then
+      elif pgrep -x xfce4-panel >/dev/null 2>&1 || pgrep -x xfdesktop >/dev/null 2>&1; then
         printf 'xfce\n'
       elif pgrep -x mate-session >/dev/null 2>&1; then
         printf 'mate\n'
@@ -1466,8 +1468,8 @@ apply_motion_profile() {
       done
     done
   fi
-  if [[ "${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}" == *[Xx][Ff][Cc][Ee]* ]] ||
-     [[ "$DESKTOP_OVERRIDE" == "xfce" ]] || pgrep -x xfce4-panel >/dev/null 2>&1; then
+  if [[ "${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}" == *[Xx][Ff][Cc][Ee]* ]] ||
+     [[ "$DESKTOP_OVERRIDE" == "xfce" ]] || pgrep -x xfce4-panel >/dev/null 2>&1 || pgrep -x xfdesktop >/dev/null 2>&1; then
     xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool ||
       warn "Could not set Xfce GTK animation preference."
     xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool ||
