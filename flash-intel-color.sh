@@ -1232,16 +1232,20 @@ apply_saved_connector_property_profile() {
     warn "Saved connector '$output' is not currently connected; property restoration skipped."
     return 0
   fi
+  local previous
   current="$(read_xrandr_connector_property "$output" "$property")"
   [[ -n "$current" ]] || { warn "Saved connector property $property is not exposed on $output; skipping."; return 0; }
   [[ "$current" == "$value" ]] && return 0
+  previous="$current"
   if ! xrandr --output "$output" --set "$property" "$value" >/dev/null 2>&1; then
-    warn "Driver rejected saved $property=$value on $output."
+    xrandr --output "$output" --set "$property" "$previous" >/dev/null 2>&1 || true
+    warn "Driver rejected saved $property=$value on $output; previous value restoration was attempted."
     return 0
   fi
   current="$(read_xrandr_connector_property "$output" "$property")"
   if [[ "$current" != "$value" ]]; then
-    warn "Saved $property on $output failed read-back verification."
+    xrandr --output "$output" --set "$property" "$previous" >/dev/null 2>&1 || true
+    warn "Saved $property on $output failed read-back verification; previous value restoration was attempted."
     return 0
   fi
   (( QUIET )) || info "Restored $property=$value for $output."
@@ -1363,7 +1367,7 @@ if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ]; then
     query="$(xrandr --query 2>/dev/null || true)"
     [ -n "$query" ] || ready=0
     if [ "$ready" -eq 1 ]; then
-      for profile in "$CONFIG_DIR"/display-modes/*.conf; do
+      for profile in "$CONFIG_DIR"/display-modes/*.conf "$CONFIG_DIR"/connector-properties/*.conf; do
         [ -f "$profile" ] || continue
         output="$(sed -n 's/^OUTPUT=//p' "$profile" | head -n 1)"
         case "$output" in
