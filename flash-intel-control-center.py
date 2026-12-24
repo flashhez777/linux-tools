@@ -29,6 +29,11 @@ except ImportError:
     kernel_backend = None
 
 try:
+    import flash_intel_autotune as autotune_backend
+except ImportError:
+    autotune_backend = None
+
+try:
     import flash_intel_color_pipeline as color_pipeline
 except ImportError:
     color_pipeline = None
@@ -152,6 +157,9 @@ class ControlCenter(tk.Tk):
         self.display_layout_file = self.config_dir / "display-layout.json"
         # The root-owned boot service uses this canonical per-user location independent of XDG_CONFIG_HOME.
         self.hardware_settings_file = Path.home() / ".config" / "flash-intel-color" / "hardware-settings.json"
+        self.autotune_state_file = self.config_dir / "auto-tune-last.json"
+        self._auto_tune_current_plan: dict[str, object] | None = None
+        self.autotune_profile_var = tk.StringVar(value="auto")
         self.state_dir = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-intel-color"
         self.video_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "mpv"
         self.color = dict(NEUTRAL_COLOR)
@@ -293,7 +301,7 @@ class ControlCenter(tk.Tk):
         tk.Label(brand, text="FLASH iGPU EDITION • INTEL / AMD / MESA", bg=SIDEBAR, fg=MUTED,
                  font=("Arial", 8)).pack(anchor="w", pady=(6, 0))
 
-        for label in ("Home", "Graphics", "GPU Control", "Display", "Video", "Performance", "System", "Support", "Preferences"):
+        for label in ("Home", "Auto-Tune", "Graphics", "GPU Control", "Display", "Video", "Performance", "System", "Support", "Preferences"):
             button = tk.Button(
                 sidebar, text="   " + label, anchor="w", relief="flat",
                 borderwidth=0, bg=SIDEBAR, fg=MUTED, activebackground=PANEL_ALT,
@@ -577,8 +585,16 @@ class ControlCenter(tk.Tk):
         else:
             self.label(display_card, "XRandR display information is unavailable in this session.",
                        color=WARN).pack(anchor="w", padx=16, pady=6)
-        self.action_button(self.content, "OPEN DISPLAY CONTROLS",
-                           lambda: self.show_page("Display"), primary=True).pack(anchor="w")
+        action_row = tk.Frame(self.content, bg=BG)
+        action_row.pack(fill="x", pady=(8, 0))
+        self.action_button(
+            action_row, "OPEN AUTO-TUNE ENGINE",
+            lambda: self.show_page("Auto-Tune"), primary=True,
+        ).pack(side="left", padx=(0, 8))
+        self.action_button(
+            action_row, "OPEN DISPLAY CONTROLS",
+            lambda: self.show_page("Display"),
+        ).pack(side="left")
 
         note = self.card(self.content, "Capability model")
         note.pack(fill="x", pady=16)
@@ -3812,14 +3828,13 @@ class ControlCenter(tk.Tk):
         result = run(["powerprofilesctl", "list"], timeout=8)
         if result.returncode != 0:
             return []
-        supported = {"performance", "balanced", "power-saver"}
+        if autotune_backend is not None:
+            return autotune_backend.parse_power_profile_list(result.stdout)
         found: list[str] = []
         for line in result.stdout.splitlines():
             match = re.match(r"^\\s*[*]?\\s*(performance|balanced|power-saver)\\s*:\\s*$", line, re.IGNORECASE)
-            if match:
-                value = match.group(1).lower()
-                if value in supported and value not in found:
-                    found.append(value)
+            if match and match.group(1).lower() not in found:
+                found.append(match.group(1).lower())
         return found
 
     def power_profile_conflict(self) -> bool:
@@ -3894,6 +3909,333 @@ class ControlCenter(tk.Tk):
                 lambda selected=profile: self.set_power_profile(selected),
                 primary=(current == profile),
             ).pack(side="left", padx=3)
+
+    def _collect_auto_tune_plan(self) -> dict[str, object]:
+        if autotune_backend is None or kernel_backend is None:
+            raise RuntimeError("The Auto-Tune or Intel kernel backend is missing. Re-run the FLASH installer.")
+        snapshot = kernel_backend.collect_snapshot()
+        power_source = autotune_backend.detect_power_source()
+        available = self.available_power_profiles()
+        current_result = run(["powerprofilesctl", "get"], timeout=8) if shutil_which("powerprofilesctl") else None
+        current = (
+            autotune_backend.parse_current_power_profile(current_result.stdout)
+            if current_result is not None and current_result.returncode == 0 else None
+        )
+        return autotune_backend.build_plan(
+            snapshot,
+            profile=self.autotune_profile_var.get(),
+            power_source=power_source,
+            available_power_profiles=available,
+            current_power_profile=current,
+            power_manager_conflict=self.power_profile_conflict(),
+            session_type=os.environ.get("XDG_SESSION_TYPE", "unknown"),
+        )
+
+    @staticmethod
+    def _auto_tune_action_label(action: dict[str, object]) -> str:
+        action_type = str(action.get("type", ""))
+        if action_type == "power-profile":
+            return f"System power profile: {action.get('previous')} → {action.get('target')}"
+        previous = action.get("previous", {})
+        target = action.get("target", {})
+        identity = str(action.get("group_id") or action.get("card") or "Intel GT")
+        driver = "Xe" if action_type == "xe-frequency" else "i915"
+        if not isinstance(previous, dict) or not isinstance(target, dict):
+            return f"{driver} {identity}: validated frequency change"
+        return (
+            f"Intel {driver} {identity}: "
+            f"{previous.get('minimum_mhz')}–{previous.get('maximum_mhz')} → "
+            f"{target.get('minimum_mhz')}–{target.get('maximum_mhz')} MHz"
+        )
+
+    def _apply_auto_tune_action(self, action: dict[str, object]) -> None:
+        action_type = str(action.get("type", ""))
+        if action_type == "power-profile":
+            target = str(action.get("target", ""))
+            result = run(["powerprofilesctl", "set", target], timeout=15)
+            if result.returncode != 0:
+                raise RuntimeError((result.stderr or result.stdout).strip() or "powerprofilesctl rejected the request.")
+            return
+
+        target = action.get("target")
+        if not isinstance(target, dict):
+            raise ValueError("The Auto-Tune action has no target frequency values.")
+        minimum = str(target.get("minimum_mhz", ""))
+        maximum = str(target.get("maximum_mhz", ""))
+        card = str(action.get("card", ""))
+        if action_type == "xe-frequency":
+            tile = str(action.get("tile", ""))
+            gt = str(action.get("gt", ""))
+            path = Path(str(action.get("path", ""))) / "min_freq"
+            args = [
+                "write-frequency", "--card", card, "--tile", tile, "--gt", gt,
+                "--min", minimum, "--max", maximum,
+            ]
+        elif action_type == "i915-frequency":
+            path = Path(str(action.get("path", ""))) / "gt_min_freq_mhz"
+            args = [
+                "write-i915-frequency", "--card", card,
+                "--min", minimum, "--max", maximum,
+            ]
+        else:
+            raise ValueError(f"Unsupported Auto-Tune action: {action_type}")
+        result = self._run_kernel_write(args, path)
+        if result.returncode != 0:
+            raise RuntimeError((result.stderr or result.stdout).strip() or "The Intel kernel helper rejected the frequency request.")
+
+    def _rollback_auto_tune_action(self, action: dict[str, object]) -> None:
+        if autotune_backend is None:
+            raise RuntimeError("The Auto-Tune backend is unavailable for rollback.")
+        inverse = autotune_backend.inverse_plan({"actions": [action]})["actions"][0]
+        self._apply_auto_tune_action(inverse)
+
+    def _persist_auto_tune_frequencies(self, actions: list[dict[str, object]]) -> list[str]:
+        warnings: list[str] = []
+        for action in actions:
+            action_type = str(action.get("type", ""))
+            if action_type not in {"xe-frequency", "i915-frequency"}:
+                continue
+            target = action.get("target", {})
+            if not isinstance(target, dict):
+                continue
+            driver = "xe" if action_type == "xe-frequency" else "i915"
+            saved = self.persist_intel_frequency_profile(
+                {
+                    "card": action.get("card"),
+                    "pci_address": action.get("pci_address"),
+                },
+                driver,
+                int(target["minimum_mhz"]),
+                int(target["maximum_mhz"]),
+                group_id=str(action.get("group_id")) if driver == "xe" else None,
+            )
+            if not saved:
+                warnings.append(f"{driver} frequency profile for {action.get('pci_address')} was not saved for reboot.")
+        return warnings
+
+    def _restore_auto_tune_state(self, *, show_message: bool = True) -> bool:
+        if autotune_backend is None:
+            messagebox.showerror(APP_NAME, "The Auto-Tune backend is unavailable.")
+            return False
+        try:
+            state = autotune_backend.read_undo_state(self.autotune_state_file)
+            restore_plan = autotune_backend.inverse_plan(state)
+            result = autotune_backend.execute_plan(
+                restore_plan,
+                apply_action=self._apply_auto_tune_action,
+                rollback_action=self._rollback_auto_tune_action,
+            )
+            warnings = self._persist_auto_tune_frequencies(restore_plan["actions"])
+            autotune_backend.remove_undo_state(self.autotune_state_file)
+        except (OSError, RuntimeError, ValueError, TypeError, autotune_backend.AutoTuneExecutionError) as exc:
+            detail = str(exc)
+            if getattr(exc, "rollback_errors", ()):
+                detail += "\\nRollback errors: " + "; ".join(exc.rollback_errors)
+            messagebox.showerror("Restore Auto-Tune baseline", detail)
+            return False
+        if show_message:
+            message = f"Restored {result['count']} previous Auto-Tune setting(s)."
+            if warnings:
+                message += "\\n" + "\\n".join(warnings)
+            messagebox.showinfo("Auto-Tune restored", message)
+        return True
+
+    def restore_auto_tune(self) -> None:
+        if not self.autotune_state_file.exists():
+            messagebox.showinfo("Auto-Tune", "There is no saved Auto-Tune baseline to restore.")
+            return
+        if self._restore_auto_tune_state(show_message=True):
+            self.show_page("Auto-Tune")
+
+    def run_auto_tune(self) -> None:
+        if autotune_backend is None or kernel_backend is None:
+            messagebox.showerror(APP_NAME, "The Auto-Tune backend is missing. Re-run the FLASH installer.")
+            return
+
+        if self.autotune_state_file.exists() or self.autotune_state_file.is_symlink():
+            if not messagebox.askyesno(
+                "Replace current Auto-Tune profile?",
+                "A previous Auto-Tune baseline is saved. FLASH will restore that original baseline first, then analyze and apply the newly selected profile.",
+            ):
+                return
+            if not self._restore_auto_tune_state(show_message=False):
+                return
+
+        try:
+            plan = self._collect_auto_tune_plan()
+        except (OSError, RuntimeError, ValueError, TypeError) as exc:
+            messagebox.showerror("Auto-Tune analysis failed", str(exc))
+            return
+        actions = plan.get("actions", [])
+        if not isinstance(actions, list) or not actions:
+            details = [str(item.get("reason", "")) for item in plan.get("skipped", []) if isinstance(item, dict)]
+            message = "No supported setting needs to change.\\n" + "\\n".join(details[:8])
+            messagebox.showinfo("Auto-Tune analysis", message)
+            self.show_page("Auto-Tune")
+            return
+
+        lines = [
+            f"Requested profile: {plan.get('profile')}",
+            f"Detected power source: {plan.get('power_source')}",
+            f"Effective profile: {plan.get('effective_profile')}",
+            "",
+            "Changes to apply:",
+        ]
+        lines.extend("• " + self._auto_tune_action_label(item) for item in actions)
+        lines.extend([
+            "",
+            "FLASH will use only documented Intel i915/Xe frequency ranges and advertised system power profiles.",
+            "Firmware, workload and thermal protections remain authoritative. Existing color/ICC and display profiles are preserved.",
+            "",
+            "Apply these changes?",
+        ])
+        if not messagebox.askyesno("FLASH Intel Auto-Tune", "\\n".join(lines)):
+            return
+
+        try:
+            autotune_backend.write_undo_state(self.autotune_state_file, plan)
+            result = autotune_backend.execute_plan(
+                plan,
+                apply_action=self._apply_auto_tune_action,
+                rollback_action=self._rollback_auto_tune_action,
+            )
+        except (OSError, RuntimeError, ValueError, TypeError, autotune_backend.AutoTuneExecutionError) as exc:
+            rollback_errors = getattr(exc, "rollback_errors", ())
+            if not rollback_errors:
+                try:
+                    autotune_backend.remove_undo_state(self.autotune_state_file)
+                except (OSError, ValueError):
+                    pass
+            detail = str(exc)
+            if rollback_errors:
+                detail += "\\nA rollback did not complete. The protected undo file was retained for recovery."
+            messagebox.showerror("Auto-Tune failed", detail)
+            self.show_page("Auto-Tune")
+            return
+
+        warnings = self._persist_auto_tune_frequencies(actions)
+        message = f"Applied {result['count']} supported Auto-Tune change(s)."
+        message += "\\nThe previous values are saved; use RESTORE LAST AUTO-TUNE to undo."
+        if warnings:
+            message += "\\n\\n" + "\\n".join(warnings)
+        messagebox.showinfo("FLASH Auto-Tune complete", message)
+        self.show_page("Auto-Tune")
+
+    def build_auto_tune(self) -> None:
+        assert self.content is not None
+        header = tk.Frame(self.content, bg=BG)
+        header.pack(fill="x", pady=(0, 12))
+        tk.Label(
+            header, text="Intel graphics • automatic hardware tuning", bg=BG, fg=TEXT,
+            font=("Arial", 15, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            self.content,
+            text="Analyze the active Intel driver, AC/battery state and exposed frequency limits. Auto-Tune applies only verified settings and saves a reversible baseline.",
+            bg=BG, fg=MUTED, wraplength=880, justify="left",
+        ).pack(anchor="w", pady=(0, 12))
+
+        selector = self.card(self.content, "Optimization profile")
+        selector.pack(fill="x", pady=6)
+        row = tk.Frame(selector, bg=PANEL)
+        row.pack(fill="x", padx=16, pady=(0, 12))
+        self.label(row, "Profile", color=TEXT).pack(side="left", padx=(0, 14))
+        choices = (
+            "Auto (AC / battery)", "Balanced", "Performance", "Battery saver", "Gaming",
+        )
+        display_to_profile = {
+            "Auto (AC / battery)": "auto",
+            "Balanced": "balanced",
+            "Performance": "performance",
+            "Battery saver": "battery",
+            "Gaming": "gaming",
+        }
+        profile_display = next(
+            (label for label, value in display_to_profile.items() if value == self.autotune_profile_var.get()),
+            choices[0],
+        )
+        display_var = tk.StringVar(value=profile_display)
+        combo = ttk.Combobox(row, textvariable=display_var, values=choices, state="readonly", width=28)
+        combo.pack(side="left")
+        combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _event: (
+                self.autotune_profile_var.set(display_to_profile.get(display_var.get(), "auto")),
+                self.show_page("Auto-Tune"),
+            ),
+        )
+        self.action_button(
+            row, "ANALYZE",
+            lambda: self.show_page("Auto-Tune"),
+        ).pack(side="right", padx=(8, 0))
+        self.action_button(
+            row, "AUTO-TUNE EVERYTHING",
+            self.run_auto_tune, primary=True,
+        ).pack(side="right")
+
+        restore = self.action_button(
+            self.content, "RESTORE LAST AUTO-TUNE",
+            self.restore_auto_tune,
+        )
+        restore.pack(anchor="w", pady=(8, 12))
+        restore.configure(state="normal" if self.autotune_state_file.exists() else "disabled")
+
+        try:
+            plan = self._collect_auto_tune_plan()
+            self._auto_tune_current_plan = plan
+        except (OSError, RuntimeError, ValueError, TypeError) as exc:
+            card = self.card(self.content, "Hardware analysis unavailable")
+            card.pack(fill="x", pady=8)
+            self.label(card, str(exc), color=WARN, wraplength=850).pack(anchor="w", padx=16, pady=12)
+            return
+
+        overview = self.card(self.content, "Detected tuning environment")
+        overview.pack(fill="x", pady=8)
+        self.label(
+            overview,
+            f"Power source: {plan.get('power_source')}  •  requested: {plan.get('profile')}  •  selected: {plan.get('effective_profile')}  •  session: {plan.get('session_type')}",
+            color=TEXT, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+        actions = plan.get("actions", [])
+        changes = self.card(self.content, f"Supported changes • {len(actions) if isinstance(actions, list) else 0}")
+        changes.pack(fill="x", pady=8)
+        if actions:
+            for action in actions:
+                self.label(
+                    changes, self._auto_tune_action_label(action),
+                    color=GOOD, wraplength=850,
+                ).pack(anchor="w", padx=16, pady=3)
+        else:
+            self.label(
+                changes, "No supported change is currently required for this profile.",
+                color=MUTED,
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+
+        skipped = plan.get("skipped", [])
+        if skipped:
+            card = self.card(self.content, "Unavailable or unchanged controls")
+            card.pack(fill="x", pady=8)
+            for item in skipped:
+                self.label(
+                    card, f"{item.get('category')}: {item.get('reason')}",
+                    color=WARN, wraplength=850,
+                ).pack(anchor="w", padx=16, pady=3)
+
+        preserved = self.card(self.content, "Settings deliberately preserved")
+        preserved.pack(fill="x", pady=8)
+        for item in plan.get("preserved", []):
+            self.label(
+                preserved, f"{item.get('category')}: {item.get('reason')}",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=3)
+
+        safety = self.card(self.content, "Hardware safety and recovery")
+        safety.pack(fill="x", pady=8)
+        self.label(
+            safety,
+            "No voltage offsets, undocumented registers, firmware writes, fan-curve overrides, VRAM resizing, driver reloads or thermal-limit changes are performed. Intel frequency requests remain inside the live kernel-reported RPn/RPe/RP0 range. The previous request and system power profile are saved before changes; a failed action triggers reverse-order rollback.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 12))
 
     def build_performance(self) -> None:
         assert self.content is not None
