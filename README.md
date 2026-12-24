@@ -471,7 +471,7 @@ linux-tools/
 ## // Security notes
 
 - The installers must be run as the normal desktop user, not as root.
-- The cache cleaner uses a fixed allowlist and requests sudo only for APT archive cleanup; it does not remove installed packages or personal files.
+- The cache cleaner runs as an unprivileged systemd user service with a fixed cache allowlist; scheduled runs never use sudo, remove installed packages, or touch personal files. APT archive cleanup is a separate manual CLI option.
 - APT elevation is requested only when system dependencies are missing.
 - The upstream installer is downloaded from the official Sunbird asset endpoint: [install-discord.sh](https://assets.sunbird.tools/plugins/install-discord.sh).
 - FLASH validates the downloaded loader against the CRC32 published in Sunbird's metadata. CRC32 detects transfer or file mismatches; it is **not** a cryptographic authenticity signature.
