@@ -54,6 +54,13 @@ except ImportError:
     from flash_vain_viewer_kernel import collect_kernel_hardware
 
 try:
+    from flash_vain_viewer_profiles import collect_hardware_profiles
+except ImportError:
+    from pathlib import Path as _ProfilesPath
+    sys.path.insert(0, str(_ProfilesPath(__file__).resolve().parent))
+    from flash_vain_viewer_profiles import collect_hardware_profiles
+
+try:
     import tkinter as tk
     from tkinter import filedialog, messagebox, simpledialog
     from tkinter.scrolledtext import ScrolledText
@@ -66,7 +73,7 @@ except ImportError:
 
 
 APP_NAME = "FLASH VAIN VIEWER"
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.5.0"
 BG = "#07090c"
 SIDEBAR = "#0b0f13"
 PANEL = "#10161c"
@@ -712,6 +719,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
         },
         "gpu": collect_gpu_info(),
         "hardware": kernel_hardware,
+        "profiles": collect_hardware_profiles(),
         "network": collect_network_info(),
         "processes": collect_process_governor_snapshot(),
         "sensors": {
@@ -990,6 +998,20 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
             f"Microcode: {identity.get('microcode')}",
         ])
         section("LSCPU", cpu.get("lscpu") or cpu.get("lscpu_error", "lscpu not installed"))
+        feature_profile = snapshot.get("profiles", {}).get("cpu_features", {})
+        feature_lines = [
+            f"Logical CPU records: {feature_profile.get('logical_cpu_count', 0)}",
+            f"Common feature flags: {len(feature_profile.get('common_features', []))}",
+            f"Union of exposed flags: {len(feature_profile.get('union_features', []))}",
+            "Common: " + " ".join(feature_profile.get("common_features", [])),
+            "Union: " + " ".join(feature_profile.get("union_features", [])),
+        ]
+        for cpu_row in feature_profile.get("per_cpu", [])[:128]:
+            feature_lines.append(
+                f"CPU {cpu_row.get('cpu')}: {cpu_row.get('model_name')} | "
+                f"{cpu_row.get('current_mhz')} MHz | {cpu_row.get('feature_count')} flags"
+            )
+        section("CPUID FEATURE FLAGS / PER-CPU IDENTITY", feature_lines)
         freq_lines: list[str] = []
         for row in cpu.get("cpufreq", []):
             freq_lines.append("  " + " | ".join(f"{key}: {value}" for key, value in row.items()))
@@ -1068,10 +1090,114 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
                 drm_lines.append(f"  {sensor['sensor']}: {sensor['raw_value']} (raw sysfs units)")
         section("KERNEL DRM GPU TELEMETRY", drm_lines or
                 "No supported DRM GPU telemetry was exposed by the kernel.")
+        profiles_data = snapshot.get("profiles", {})
+        gpu_pci = [
+            item for item in profiles_data.get("pci_devices", [])
+            if str(item.get("class", "")).lower().startswith("0x03")
+        ]
+        gpu_pci_lines = []
+        for item in gpu_pci:
+            gpu_pci_lines.append(
+                f"{item.get('bdf')} | {item.get('vendor', 'N/A')}:{item.get('device', 'N/A')} | "
+                f"driver={item.get('driver', 'N/A')}"
+            )
+            gpu_pci_lines.append(
+                f"  PCIe current: {item.get('current_link_speed', 'N/A')} {item.get('current_link_width', '')} | "
+                f"maximum: {item.get('max_link_speed', 'N/A')} {item.get('max_link_width', '')}"
+            )
+            for key in ("subsystem_vendor", "subsystem_device", "revision", "numa_node"):
+                if item.get(key):
+                    gpu_pci_lines.append(f"  {key}: {item[key]}")
+        section("GPU PCI ID / PCI EXPRESS LINK", gpu_pci_lines or
+                "No class-03 PCI display devices with readable sysfs identity were exposed.")
+        api_lines = []
+        for api, detail in profiles_data.get("graphics_apis", {}).items():
+            api_lines.append(f"{api}: {'available' if detail.get('available') else 'not installed'}")
+            if detail.get("summary"):
+                api_lines.extend("  " + line for line in detail["summary"].splitlines()[:60])
+            if detail.get("error"):
+                api_lines.append("  diagnostic: " + detail["error"])
+        section("GRAPHICS API / COMPUTE RUNTIMES", api_lines or
+                "No OpenGL, Vulkan or OpenCL utility results are available.")
         section("CONTROL BOUNDARY", [
             "This page reads GPU inventory, clocks, temperature, utilization, VRAM and power telemetry where supported.",
             "It does not set clocks, voltage, fan curves, power limits, driver registry options or display modes.",
             "GPU control interfaces are vendor- and driver-specific; unsupported values remain unavailable.",
+        ])
+    elif page == "Hardware Profiles":
+        profile = snapshot.get("profiles", {})
+        cpu_features = profile.get("cpu_features", {})
+        cpu_lines = [
+            f"Logical CPUs parsed: {cpu_features.get('logical_cpu_count', 0)}",
+            f"Common CPU flags: {len(cpu_features.get('common_features', []))}",
+            f"Union CPU flags: {len(cpu_features.get('union_features', []))}",
+            "Common flags: " + " ".join(cpu_features.get("common_features", [])),
+            "Union flags: " + " ".join(cpu_features.get("union_features", [])),
+        ]
+        for feature, cpu_ids in cpu_features.get("heterogeneous_features", {}).items():
+            cpu_lines.append(f"{feature}: present on CPU(s) {', '.join(map(str, cpu_ids))}")
+        section("CPU CAPABILITIES / CPUID FEATURE MATRIX", cpu_lines)
+
+        pci_lines = []
+        for item in profile.get("pci_devices", [])[:256]:
+            pci_lines.append(
+                f"{item.get('bdf')} | class={item.get('class', 'N/A')} | "
+                f"{item.get('vendor', 'N/A')}:{item.get('device', 'N/A')} | "
+                f"subsystem={item.get('subsystem_vendor', 'N/A')}:{item.get('subsystem_device', 'N/A')} | "
+                f"driver={item.get('driver', 'N/A')}"
+            )
+            link_fields = (
+                ("current", item.get("current_link_speed"), item.get("current_link_width")),
+                ("maximum", item.get("max_link_speed"), item.get("max_link_width")),
+            )
+            for label, speed, width in link_fields:
+                if speed or width:
+                    pci_lines.append(f"  PCIe {label}: {speed or 'N/A'} {width or ''}")
+            for key in ("revision", "numa_node", "local_cpulist", "power_state", "runtime_status"):
+                if item.get(key):
+                    pci_lines.append(f"  {key}: {item[key]}")
+        section("PCI DEVICE / SUBVENDOR / NEGOTIATED LINK INVENTORY",
+                pci_lines or "No PCI sysfs device entries were exposed.")
+
+        audio = profile.get("audio", {})
+        audio_lines = [
+            f"ALSA cards: {audio.get('card_count', 0)}",
+            f"PCM endpoints: {audio.get('pcm_count', 0)}",
+        ]
+        for item in audio.get("cards", []):
+            audio_lines.append(
+                f"Card {item.get('index')} [{item.get('id')}] | {item.get('driver')} | {item.get('name')}"
+            )
+        for item in audio.get("pcm_devices", []):
+            audio_lines.append(
+                f"  PCM {item.get('device')} | {item.get('name')} | {item.get('capabilities')}"
+            )
+        section("AUDIO / ALSA CONTROLLER INVENTORY",
+                audio_lines if audio.get("available") else "No ALSA card or PCM inventory exposed.")
+
+        api_lines = []
+        for api, detail in profile.get("graphics_apis", {}).items():
+            api_lines.append(f"{api}: {'available' if detail.get('available') else 'not installed'}")
+            if detail.get("summary"):
+                api_lines.extend("  " + line for line in detail["summary"].splitlines()[:80])
+            if detail.get("error"):
+                api_lines.append("  diagnostic: " + detail["error"])
+        section("OPENGL / VULKAN / OPENCL RUNTIME INVENTORY",
+                api_lines or "No graphics runtime diagnostics available.")
+
+        tools = [
+            f"{item.get('name')}: {'installed' if item.get('available') else 'not installed'}"
+            + (f" ({item.get('path')})" if item.get("path") else "")
+            for item in profile.get("optional_tools", [])
+        ]
+        section("OPTIONAL HARDWARE / DIAGNOSTIC TOOLS", tools)
+        section("DATA SOURCE / SAFETY", [
+            "CPU flags are parsed per logical CPU; common and union sets expose hybrid or feature differences.",
+            "PCIe link speed and width come from kernel sysfs attributes, not raw PCI configuration-space reads.",
+            "Audio inventory comes from /proc/asound. It does not open capture/playback streams.",
+            "OpenGL, Vulkan and OpenCL summaries use fixed read-only diagnostic commands when installed.",
+            "Unique serial numbers, UUIDs, MAC addresses and IP addresses are excluded from these summaries.",
+            "No benchmark or stress workload is started automatically. Optional tools are shown as available only.",
         ])
     elif page == "Network":
         network = snapshot.get("network", {})
@@ -1358,7 +1484,7 @@ if tk is not None:
 
             tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=16, pady=(16, 14))
             self.nav_buttons: dict[str, tk.Button] = {}
-            for page in ("Overview", "CPU", "GPU", "Memory", "Network", "Governor", "Platform", "Sensors", "PCI / Kernel", "Kernel Access", "MSR", "Raw Report"):
+            for page in ("Overview", "CPU", "GPU", "Memory", "Hardware Profiles", "Network", "Governor", "Platform", "Sensors", "PCI / Kernel", "Kernel Access", "MSR", "Raw Report"):
                 button = tk.Button(
                     sidebar, text="   " + page.upper(), anchor="w",
                     command=lambda selected=page: self.show_page(selected),
