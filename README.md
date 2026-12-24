@@ -939,7 +939,7 @@ Before using APT, the installer waits for active dpkg/APT lock holders (includin
 
 ## // FLASH Cache Cleaner — Linux Maintenance Suite
 
-FLASH Cache Cleaner combines automatic system-wide cleanup with an integrated Linux maintenance toolkit. It uses original FLASH code and distro-native interfaces; it does not embed or copy proprietary CCleaner source.
+FLASH Cache Cleaner is a single persistent root-owned systemd service plus an integrated Linux maintenance toolkit for all interactive user homes. It uses original FLASH code and distro-native interfaces; it does not embed or copy proprietary CCleaner source.
 
 Install as your normal desktop user (do not use `sudo`):
 
