@@ -28,7 +28,8 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("flash-intel-control-center.py", self.launcher)
         self.assertIn("python3 -m", self.launcher)
         self.assertIn("flash_intel_kernel_backend.py", self.launcher)
-        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"', self.launcher)
+        self.assertIn("flash_intel_autotune.py", self.launcher)
+        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"', self.launcher)
         self.assertIn("COLOR_PIPELINE_REPO_URL", self.launcher)
         self.assertIn("CTM_SOURCE_REPO_URL", self.launcher)
         self.assertIn('cc -O2 -Wall -Wextra -Wpedantic', self.launcher)
@@ -261,6 +262,28 @@ class IntelControlCenterTests(unittest.TestCase):
 
     def test_display_detect_refresh_uses_the_actual_navigation_page_name(self):
         self.assertIn('if self.page == "Display":', self.ui)
+
+    def test_intel_auto_tune_page_has_hardware_aware_profiles_and_reversible_apply(self):
+        for token in (
+            "Auto-Tune", "build_auto_tune", "run_auto_tune", "restore_auto_tune",
+            "AUTO-TUNE EVERYTHING", "RESTORE LAST AUTO-TUNE",
+            "_collect_auto_tune_plan", "autotune_backend.build_plan",
+            "autotune_backend.execute_plan", "autotune_backend.inverse_plan",
+            "autotune_backend.write_undo_state", "autotune_backend.read_undo_state",
+            "powerprofilesctl", "persist_intel_frequency_profile",
+            "The previous values are saved",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+        backend = ROOT / "flash_intel_autotune.py"
+        self.assertTrue(backend.is_file())
+        source = backend.read_text(encoding="utf-8").lower()
+        for token in (
+            "detect_power_source", "power_manager_conflict",
+            "write_undo_state", "execute_plan", "rollback",
+            "rpn", "rpe", "rp0", "preserved",
+        ):
+            self.assertIn(token.lower(), source)
+        self.assertIn("Auto-Tune", self.ui)
 
     def test_video_hardware_decode_and_motion_options_are_mpv_scoped(self):
         for token in ("hwdec_enabled", "auto-safe", "interpolation_enabled",
