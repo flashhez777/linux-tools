@@ -636,8 +636,8 @@ def apply_animated_wallpaper() -> list[str]:
     """Start the bundled animated wallpaper without creating a system service."""
     if ANIMATED_WALLPAPER_COMMAND.is_symlink():
         return ["Refused to run the animated wallpaper controller through a symbolic link."]
-    if not ANIMATED_WALLPAPER_COMMAND.is_file():
-        return ["Animated wallpaper engine is not installed; desktop appearance remains static."]
+    if not ANIMATED_WALLPAPER_COMMAND.is_file() or "FLASH_KALI_ANIMATED_WALLPAPER_V1" not in read_text(ANIMATED_WALLPAPER_COMMAND):
+        return ["FLASH animated wallpaper engine is not installed; desktop appearance remains static."]
     result = run(["bash", str(ANIMATED_WALLPAPER_COMMAND), "start"], timeout=90)
     if result is None:
         return ["Could not start the animated wallpaper controller."]
@@ -654,8 +654,8 @@ def restore_animated_wallpaper() -> list[str]:
     """Stop the FLASH animated wallpaper and restore the previous backdrop."""
     if ANIMATED_WALLPAPER_COMMAND.is_symlink():
         return ["Refused to run the animated wallpaper controller through a symbolic link."]
-    if not ANIMATED_WALLPAPER_COMMAND.is_file():
-        return ["Animated wallpaper controller is not installed; skipped."]
+    if not ANIMATED_WALLPAPER_COMMAND.is_file() or "FLASH_KALI_ANIMATED_WALLPAPER_V1" not in read_text(ANIMATED_WALLPAPER_COMMAND):
+        return ["FLASH animated wallpaper controller is not installed; skipped."]
     result = run(["bash", str(ANIMATED_WALLPAPER_COMMAND), "stop"], timeout=45)
     if result is None:
         return ["Could not stop the animated wallpaper controller."]
@@ -740,7 +740,7 @@ def status() -> int:
         print(f"Picom VSync: {'true' if 'vsync = true;' in read_text(picom_file) else 'false/unknown'}")
         print(f"DWM OLED fragment: {'present' if DWM_FRAGMENT.is_file() else 'not generated'} (manual config.h integration required)")
     print(f"Full OLED appearance engine: {'installed' if OLED_THEME_COMMAND.is_file() and not OLED_THEME_COMMAND.is_symlink() else 'not installed'}")
-    print(f"Animated wallpaper controller: {'installed' if ANIMATED_WALLPAPER_COMMAND.is_file() and not ANIMATED_WALLPAPER_COMMAND.is_symlink() else 'not installed'}")
+    print(f"Animated wallpaper controller: {'installed' if ANIMATED_WALLPAPER_COMMAND.is_file() and not ANIMATED_WALLPAPER_COMMAND.is_symlink() and 'FLASH_KALI_ANIMATED_WALLPAPER_V1' in read_text(ANIMATED_WALLPAPER_COMMAND) else 'not installed'}")
     print(f"Full OLED appearance backup: {'present' if OLED_STATE_MANIFEST.is_file() and not OLED_STATE_MANIFEST.is_symlink() else 'not created'}")
     state_exists = STATE_FILE.is_file() and not STATE_FILE.is_symlink()
     print(f"Restore snapshot: {'present' if state_exists else 'not created'}")
