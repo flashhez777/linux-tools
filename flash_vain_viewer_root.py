@@ -22,6 +22,11 @@ from typing import Any
 _APP_DIR = Path("/opt/flash-vain-viewer")
 sys.path.insert(0, str(_APP_DIR if _APP_DIR.is_dir() else Path(__file__).resolve().parent))
 from flash_vain_viewer_advanced import collect_advanced_inventory
+from flash_vain_safe_controls import (
+    collect_safe_controls,
+    set_cpufreq_policy,
+    set_pci_runtime_power,
+)
 
 
 TIMEOUT = 15
@@ -348,6 +353,7 @@ def inventory() -> dict[str, Any]:
         "msr": read_allowlisted_msrs(),
         "flash_vain_ro_module_status": flash_driver_status,
         "flash_vain_ro_driver": flash_driver_data,
+        "safe_controls": collect_safe_controls(),
         "advanced": collect_advanced_inventory(privileged=True),
     }
 
@@ -402,14 +408,45 @@ def main() -> int:
     if os.geteuid() != 0:
         print(json.dumps({"error": "This helper must be run through pkexec or as root."}))
         return 1
-    if len(sys.argv) != 2 or sys.argv[1] not in {"inventory", "spd", "enable-msr"}:
-        print(json.dumps({"error": "Allowed actions: inventory, spd, enable-msr."}))
+
+    args = sys.argv[1:]
+    if args == ["inventory"]:
+        result = inventory()
+    elif args == ["spd"]:
+        result = spd()
+    elif args == ["enable-msr"]:
+        result = enable_msr()
+    elif args == ["safe-controls"]:
+        result = {"success": True, "safe_controls": collect_safe_controls()}
+    elif len(args) == 5 and args[0] == "set-cpufreq-policy":
+        _, policy_id, governor_arg, min_arg, max_arg = args
+        try:
+            min_value = None if min_arg == "-" else int(min_arg, 10)
+            max_value = None if max_arg == "-" else int(max_arg, 10)
+        except ValueError:
+            print(json.dumps({"success": False, "error": "CPU frequency values must be integer kHz or '-'."}))
+            return 2
+        result = set_cpufreq_policy(
+            policy_id,
+            governor=None if governor_arg == "-" else governor_arg,
+            min_khz=min_value,
+            max_khz=max_value,
+        )
+    elif len(args) == 3 and args[0] == "set-pci-runtime-power":
+        _, bdf, control = args
+        result = set_pci_runtime_power(bdf, control)
+    else:
+        print(json.dumps({
+            "error": (
+                "Allowed actions: inventory, spd, enable-msr, safe-controls, "
+                "set-cpufreq-policy POLICY GOVERNOR|- MIN_KHZ|- MAX_KHZ|-, "
+                "set-pci-runtime-power BDF auto|on."
+            )
+        }))
         return 2
 
-    action = sys.argv[1]
-    result = inventory() if action == "inventory" else spd() if action == "spd" else enable_msr()
     print(json.dumps(result, ensure_ascii=False))
-    return 0
+    return 0 if not isinstance(result, dict) or result.get("success", True) else 1
 
 
 if __name__ == "__main__":
