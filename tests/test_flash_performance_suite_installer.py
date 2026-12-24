@@ -8,12 +8,14 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "flash-performance-suite-install.sh"
+ENGINE_SCRIPT = ROOT / "flash-performance-tuner.py"
 
 
 class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
+        cls.engine_source = ENGINE_SCRIPT.read_text(encoding="utf-8") if ENGINE_SCRIPT.exists() else ""
 
     def test_installer_exists_and_has_valid_bash_syntax(self):
         self.assertTrue(SCRIPT.is_file(), "Unified performance suite installer is missing")
@@ -42,6 +44,13 @@ class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
         self.assertIn("bash -n", self.source)
         self.assertIn("python3 -m py_compile", self.source)
         self.assertIn("FLASH_THINKPAD_BATTERY_MANAGER_V1", self.source)
+
+
+    def test_adaptive_engine_identity_uses_a_stable_versioned_marker(self):
+        marker = "# FLASH_PERFORMANCE_TUNER_ENGINE_V1"
+        self.assertIn(marker, self.engine_source)
+        self.assertIn(f"grep -Fq '{marker}' \"$TMP/flash-performance-tuner.py\"", self.source)
+        self.assertNotIn("grep -Fq 'FLASH Adaptive Performance Tuner'", self.source)
 
     def test_graphics_control_center_is_gated_to_supported_vendor_display_devices(self):
         for vendor in ("0x8086", "0x1002", "0x10de"):
