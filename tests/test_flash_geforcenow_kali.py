@@ -121,12 +121,61 @@ class SafeTuningTests(unittest.TestCase):
                 app.install_official_client()
         self.assertEqual(run.call_count, 2)
 
-    def test_launch_falls_back_to_official_web_client_when_flatpak_is_missing(self):
+    def test_launch_falls_back_to_flash_chromium_browser_when_flatpak_is_missing(self):
         with patch.object(app, "flatpak_installed", return_value=False), \
-             patch.object(app.webbrowser, "open") as open_browser:
+             patch.object(app, "launch_flash_browser", return_value="FLASH browser launched") as launch_browser:
             message = app.launch_native()
-        open_browser.assert_called_once_with(app.WEB_CLIENT_URL)
-        self.assertIn("opened NVIDIA's official web client", message)
+        launch_browser.assert_called_once_with(app.WEB_CLIENT_URL)
+        self.assertIn("FLASH browser", message)
+
+    def test_flash_browser_uses_an_isolated_chromium_app_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp) / "flash-profile"
+            with patch.object(app, "BROWSER_PROFILE_DIR", profile), \
+                 patch.object(app.shutil, "which", side_effect=lambda name: "/usr/bin/chromium" if name == "chromium" else None), \
+                 patch.object(app.subprocess, "Popen") as popen:
+                message = app.launch_flash_browser()
+            self.assertTrue(profile.is_dir())
+            self.assertEqual(profile.stat().st_mode & 0o777, 0o700)
+            args = popen.call_args.args[0]
+            self.assertEqual(args[0], "/usr/bin/chromium")
+            self.assertIn("--app=" + app.WEB_CLIENT_URL, args)
+            self.assertIn("--user-data-dir=" + str(profile), args)
+            self.assertIn("--disable-extensions", args)
+            self.assertIn("--disable-sync", args)
+            self.assertIn("--no-first-run", args)
+            self.assertIn("FLASH Chromium", message)
+
+    def test_flash_browser_does_not_invoke_default_browser_handler(self):
+        with tempfile.TemporaryDirectory() as temp, \
+             patch.object(app, "BROWSER_PROFILE_DIR", Path(temp) / "profile"), \
+             patch.object(app.shutil, "which", side_effect=lambda name: "/usr/bin/chromium" if name == "chromium" else None), \
+             patch.object(app.subprocess, "Popen") as popen:
+            app.launch_flash_browser()
+        self.assertEqual(popen.call_count, 1)
+
+    def test_flash_browser_rejects_non_https_urls_except_local_gamepad_tester(self):
+        with patch.object(app.shutil, "which", return_value="/usr/bin/chromium"), \
+             patch.object(app.subprocess, "Popen") as popen:
+            with self.assertRaisesRegex(ValueError, "HTTPS"):
+                app.launch_flash_browser("file:///etc/passwd")
+            with self.assertRaisesRegex(ValueError, "HTTPS"):
+                app.launch_flash_browser("http://example.com/")
+        popen.assert_not_called()
+
+    def test_flash_browser_refuses_symlinked_profile_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "target"
+            target.mkdir()
+            link = root / "profile"
+            link.symlink_to(target, target_is_directory=True)
+            with patch.object(app, "BROWSER_PROFILE_DIR", link), \
+                 patch.object(app.shutil, "which", return_value="/usr/bin/chromium"), \
+                 patch.object(app.subprocess, "Popen") as popen:
+                with self.assertRaisesRegex(RuntimeError, "symbolic link"):
+                    app.launch_flash_browser()
+                popen.assert_not_called()
 
     def test_web_client_uses_the_canonical_nvidia_url(self):
         self.assertEqual(app.WEB_CLIENT_URL, "https://play.geforcenow.com/mall/")
