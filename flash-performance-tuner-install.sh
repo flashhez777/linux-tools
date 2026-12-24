@@ -126,6 +126,7 @@ grep -Fq 'def identify_cpu_platform' "$TMP/flash_vain_viewer_core.py" || fail "V
 info "Installing FLASH performance engine..."
 install -d -m 0755 "$APP_DIR"
 install -m 0755 "$TMP/flash-performance-tuner.py" "$APP_DIR/flash-performance-tuner.py"
+install -m 0644 "$TMP/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer_core.py"
 install -m 0644 "$TMP/flash-performance-tuner.service" "$SERVICE"
 ln -sfn "$APP_DIR/flash-performance-tuner.py" "$BIN"
 
@@ -141,7 +142,6 @@ fi
 if [[ ! -e "$PROCESS_SERVICE_FILE" ]] || grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$PROCESS_SERVICE_FILE"; then
   install -d -m 0755 "$PROCESS_SERVICE_DIR"
   install -m 0755 "$TMP/flash-process-director.py" "$APP_DIR/flash-process-director.py"
-install -m 0644 "$TMP/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer_core.py"
   install -m 0644 "$TMP/flash-process-director.service" "$PROCESS_SERVICE_FILE"
   ln -sfn "$APP_DIR/flash-process-director.py" "$PROCESS_BIN"
   systemctl --global enable "$PROCESS_SERVICE"
