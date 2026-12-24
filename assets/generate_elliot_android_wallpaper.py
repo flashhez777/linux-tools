@@ -9,8 +9,12 @@ import struct
 import sys
 import zlib
 
-WIDTH = 620
-HEIGHT = 1386
+# The Note 9's portrait panel is 720x1600 (18:9). Drawing coordinates
+# remain in the original 620x1386 design space and are scaled on rasterization.
+BASE_WIDTH = 620
+BASE_HEIGHT = 1386
+WIDTH = 720
+HEIGHT = 1600
 BLACK = (0, 0, 0)
 
 
@@ -23,15 +27,17 @@ def make_canvas() -> bytearray:
     pixels = bytearray(WIDTH * HEIGHT * 3)
     for y in range(HEIGHT):
         row = y * WIDTH * 3
+        source_y = y * BASE_HEIGHT / max(1, HEIGHT - 1)
         for x in range(WIDTH):
-            top_right = math.exp(-(((x - 610) / 210) ** 2 + ((y - 65) / 300) ** 2) * 1.65)
-            bottom_left = math.exp(-(((x + 25) / 230) ** 2 + ((y - 1360) / 285) ** 2) * 1.55)
+            source_x = x * BASE_WIDTH / max(1, WIDTH - 1)
+            top_right = math.exp(-(((source_x - 610) / 210) ** 2 + ((source_y - 65) / 300) ** 2) * 1.65)
+            bottom_left = math.exp(-(((source_x + 25) / 230) ** 2 + ((source_y - 1360) / 285) ** 2) * 1.55)
             glow = min(1.0, top_right * 0.72 + bottom_left * 0.58)
-            grid = (x % 62 == 0 or y % 62 == 0)
+            grid = (int(source_x) % 62 == 0 or int(source_y) % 62 == 0)
             r = 0
             g = min(15, int(11 * glow + (2 if grid and glow > 0.06 else 0)))
             b = min(22, int(18 * glow + (3 if grid and glow > 0.06 else 0)))
-            if y % 4 == 0 and glow > 0.1:
+            if int(source_y) % 4 == 0 and glow > 0.1:
                 g = max(0, g - 1)
                 b = max(0, b - 1)
             offset = row + x * 3
@@ -40,8 +46,10 @@ def make_canvas() -> bytearray:
 
 
 def put_pixel(canvas: bytearray, x: int, y: int, color: tuple[int, int, int]) -> None:
-    if 0 <= x < WIDTH and 0 <= y < HEIGHT:
-        offset = (y * WIDTH + x) * 3
+    if 0 <= x <= BASE_WIDTH and 0 <= y <= BASE_HEIGHT:
+        target_x = min(WIDTH - 1, round(x * (WIDTH - 1) / BASE_WIDTH))
+        target_y = min(HEIGHT - 1, round(y * (HEIGHT - 1) / BASE_HEIGHT))
+        offset = (target_y * WIDTH + target_x) * 3
         canvas[offset:offset + 3] = bytes(color)
 
 
