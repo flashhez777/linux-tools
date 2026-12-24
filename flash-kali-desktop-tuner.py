@@ -151,15 +151,18 @@ def gsettings_motion_profile(desktop: str, motion: str) -> dict[tuple[str, str],
 
 
 def xfconf_motion_profile(motion: str) -> dict[str, tuple[str, str]]:
+    """Map all three motion profiles to native Xfce/GTK animation preferences."""
     enabled = "false" if motion == "reduced" else "true"
+    cursor_blink = "false" if motion == "reduced" else "true"
     return {
         "/Gtk/EnableAnimations": (enabled, "bool"),
-        "/Gtk/CursorBlink": ("false", "bool"),
+        "/Gtk/CursorBlink": (cursor_blink, "bool"),
     }
 
 
 def kde_animation_factor(motion: str) -> str:
-    return {"reduced": "0", "balanced": "0.5", "normal": "1.0"}[motion]
+    """Return Plasma's animation factor for FLASH's full/balanced/reduced modes."""
+    return {"reduced": "0", "balanced": "0.5", "normal": "1.0", "full": "1.0"}[motion]
 
 
 def validate_vblank(value: str) -> str:
