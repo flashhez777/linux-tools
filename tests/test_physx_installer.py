@@ -124,6 +124,60 @@ class PhysXInstallerTests(unittest.TestCase):
         self.assertNotIn("rm -f /var/lib/dpkg/lock", self.source)
         self.assertNotIn("fuser -k", self.source)
 
+    def test_apt_lists_lock_contention_is_retried_until_update_succeeds(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            count_file = root / "apt-attempts"
+
+            sudo = fake_bin / "sudo"
+            sudo.write_text(
+                "#!/bin/sh\n"
+                'if [ "${1:-}" = "-v" ]; then exit 0; fi\n'
+                'exec "$@"\n',
+                encoding="utf-8",
+            )
+            sudo.chmod(0o755)
+
+            apt_get = fake_bin / "apt-get"
+            apt_get.write_text(
+                "#!/usr/bin/env bash\n"
+                'count=0\n'
+                '[[ -f "$FLASH_APT_TEST_COUNT_FILE" ]] && read -r count < "$FLASH_APT_TEST_COUNT_FILE"\n'
+                'count=$((count + 1))\n'
+                'printf "%s\\n" "$count" > "$FLASH_APT_TEST_COUNT_FILE"\n'
+                'if (( count == 1 )); then\n'
+                '  printf "%s\\n" "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 123 (apt-get)" "E: Unable to lock directory /var/lib/apt/lists/" >&2\n'
+                '  exit 100\n'
+                'fi\n'
+                'printf "%s\\n" "APT_UPDATE_SUCCEEDED"\n',
+                encoding="utf-8",
+            )
+            apt_get.chmod(0o755)
+
+            environment = os.environ.copy()
+            environment["PATH"] = f"{fake_bin}{os.pathsep}{environment['PATH']}"
+            environment["FLASH_APT_TEST_COUNT_FILE"] = str(count_file)
+
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'source "$1" --help >/dev/null; apt_update_with_lock_retry 10 1',
+                    "physx-test",
+                    str(SCRIPT),
+                ],
+                capture_output=True,
+                text=True,
+                env=environment,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("APT lists lock is busy", result.stderr)
+            self.assertIn("APT_UPDATE_SUCCEEDED", result.stdout)
+            self.assertEqual(count_file.read_text(encoding="utf-8").strip(), "2")
+
     def test_does_not_replace_nvidia_drivers_or_modify_hardware_policy(self):
         for forbidden in (
             "apt-get install -y nvidia-driver",
