@@ -41,9 +41,17 @@ The viewer deliberately separates three different kinds of data:
 
 This build reports live controller fields only when an existing kernel interface exposes them. It does not guess values, infer live timings from SPD profiles, or claim universal support for every memory controller. On some boards, detailed live timings are unavailable even as root.
 
+## Kernel module loading
+
+On supported x86 systems, the installer configures the standard in-tree Linux `msr` module in `/etc/modules-load.d/flash-vain-viewer.conf` and attempts to load it immediately. This enables the existing Linux MSR character-device interface for the current and subsequent boots when the running kernel provides the module. The Viewer still reads only its small, vendor-gated telemetry allow-list through the privileged helper.
+
+Hardware-specific PCI, I2C/SMBus, EDAC and hwmon drivers remain under normal Linux device matching and driver binding. The installer does not force-load every driver or run broad hardware probing. Unsupported devices remain unavailable rather than being accessed through guessed register offsets.
+
+This project does not embed an unrestricted generic Ring-0 interface or copy the complete source of Windows-only PawnIO, WinRing0, InpOutx64 or WinIO drivers. Their interfaces target Windows, their licensing terms differ, and a blind port would bypass Linux's device-driver ownership and safety checks. Linux-native drivers and documented kernel interfaces are used instead.
+
 ## Administrator / kernel access
 
-The main GUI runs as the desktop user. It requests polkit authentication only for the selected privileged probes:
+The main GUI runs as the desktop user. The standard MSR module is configured for boot-time loading on supported x86 systems; the GUI requests polkit authentication only for the selected privileged probes:
 
 - **Deep Probe (Root):** reads SMBIOS and a limited vendor-gated MSR list.
 - **Read SPD:** runs decode-dimms to read SPD information exposed through Linux I2C/EEPROM drivers.
@@ -51,7 +59,7 @@ The main GUI runs as the desktop user. It requests polkit authentication only fo
 
 The privileged helper accepts only three fixed actions: inventory, spd and enable-msr. It does not accept an arbitrary executable, file path, register address, PCI offset or memory address.
 
-The viewer does **not** implement wrmsr, arbitrary MSR writes, PCI configuration writes, port I/O, /dev/mem, kernel-memory patching, ACPI modification, firmware flashing, voltage changes, overclocking or automatic sensors-detect probing. It does not disable Secure Boot, driver signing, kernel lockdown, IOMMU or other platform security controls.
+The viewer does **not** implement arbitrary MSR writes, PCI configuration writes, raw port I/O, /dev/mem, kernel-memory patching, ACPI modification, firmware flashing, voltage changes, overclocking or automatic sensors-detect probing. It does not disable Secure Boot, driver signing, kernel lockdown, IOMMU or other platform security controls.
 
 If pkexec has no desktop authentication agent, the privileged features may be unavailable in that desktop session. The basic /proc, /sys, PCI and sensor pages can still work without administrator access.
 
