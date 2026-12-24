@@ -3721,7 +3721,7 @@ class ControlCenter(tk.Tk):
         compatibility.pack(fill="x", pady=10)
         self.label(
             compatibility,
-            "NVIDIA: telemetry, driver-advertised PowerMizer and supported board power limits are exposed here. DLSS, DLAA, Reflex, RTX HDR, RTX Video and many RTX effects remain hardware-, driver-, API- or game-integrated; FLASH does not force them globally. Game profiles are in Graphics, display and color controls are in Display, and MangoHud / OBS provide Linux overlay and capture workflows rather than pretending to be ShadowPlay or NVIDIA Freestyle.",
+            "Capability-gated Linux interfaces only: NVIDIA telemetry, driver-advertised PowerMizer and supported board power limits are exposed here. DLSS, DLAA, Reflex, RTX HDR, RTX Video and many RTX effects remain hardware-, driver-, API- or game-integrated; FLASH does not force them globally. Game profiles are in Graphics, display and color controls are in Display, and MangoHud / OBS provide Linux overlay and capture workflows rather than pretending to be ShadowPlay or NVIDIA Freestyle.",
             color=MUTED, wraplength=860,
         ).pack(anchor="w", padx=16, pady=(0, 8))
         self.label(
