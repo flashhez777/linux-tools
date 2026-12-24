@@ -107,7 +107,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_intel_color_pipeline.py</code> | Tested hue/saturation CTM matrix construction, composition and RandR S31.32 conversion | Available |
 | <code>flash-intel-ctm.c</code> | Unprivileged XRandR CTM probe/set helper with read-back verification and cloned-output protection | Available |
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
-| <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
+| <code>flash-oled-dark-mode-kali.sh</code> | Reversible Windows 11 Canary-inspired pitch-black Fluent desktop, compositor and Explorer-equivalent file-manager profile | Available |
 | <code>flash-performance-tuner.py</code> + <code>flash-hardware-scheduler.py</code> + <code>flash-linux-runtime.py</code> | Integrated maximum-frequency CPU policy, hardware-aware workload placement, idle/IRQ telemetry, DWM watcher, session runtime and RAM-based service-host cgroups | Available |
 | <code>flash-startup-manager.py</code> + <code>docs/FLASH-STARTUP-MANAGER.md</code> | Reversible XDG autostart profiles, protected desktop/session components, allowlisted optional system-service controls, and read-only per-user process memory inventory | Available |
 | <code>tests/test_flash_startup_manager.py</code> | Startup classification, protected-component contracts, reversible user overrides, conflict-safe restore and optional-service allowlist tests | Available |
@@ -682,7 +682,7 @@ Run as the normal desktop user, **not with sudo**. This command installs the fea
 tmp="$(mktemp)" || exit 1
 trap 'rm -f -- "$tmp"' EXIT
 curl -fsSL --retry 3 --connect-timeout 10 --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/37e25594f52c5d7f6cc2370146b9a9d3b3b6e9aa/flash-oled-dark-mode-kali.sh \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/feat/windows11-canary-oled-shell/flash-oled-dark-mode-kali.sh \
   -o "$tmp" &&
 bash -n "$tmp" &&
 bash "$tmp" install --desktop auto --motion balanced
@@ -726,7 +726,7 @@ Performance tuning is a separate, explicit opt-in. The `--performance` option re
 tmp="$(mktemp)" || exit 1
 trap 'rm -f -- "$tmp"' EXIT
 curl -fsSL --retry 3 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/feat/windows11-canary-oled-shell/flash-oled-dark-mode-kali.sh \
   -o "$tmp" &&
 bash -n "$tmp" &&
 bash "$tmp" install --desktop auto --performance
@@ -1466,7 +1466,7 @@ flash-oled-dark-mode-kali.sh status
 flash-oled-dark-mode-kali.sh repair
 flash-oled-dark-mode-kali.sh restore</code></pre>
 
-The desktop tuner keeps its own preference snapshot under the user's XDG state directory. The appearance engine keeps the first-run file and Xfconf snapshot under ~/.local/state/flash-oled-dark-mode. The repair command restores the saved pre-FLASH UI settings and re-applies Fallen Angelcore Mono; restore returns to the saved original appearance.
+The desktop tuner keeps its own preference snapshot under the user's XDG state directory. The appearance engine keeps the first-run file and Xfconf snapshot under ~/.local/state/flash-oled-dark-mode. The repair command restores the saved pre-FLASH UI settings and re-applies Windows 11 Canary OLED; restore returns to the saved original appearance.
 
 ### Wallpaper and compositor boundaries
 
