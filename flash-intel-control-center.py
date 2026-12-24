@@ -3808,7 +3808,7 @@ class ControlCenter(tk.Tk):
                 "The Xe driver accepted the requested min/max limits. Firmware, power and thermal "
                 "policy still determine the actual running frequency.",
             )
-            self.show_page("Performance")
+            self.show_page("GPU Control" if self.page == "GPU Control" else "Performance")
         else:
             messagebox.showerror("GPU frequency update failed", (result.stderr or result.stdout).strip())
 
@@ -4201,17 +4201,47 @@ class ControlCenter(tk.Tk):
                             ).pack(side="right")
 
                 elif vendor == "Intel":
-                    if controls.get("intel_xe_frequency"):
-                        self.label(
-                            card,
-                            "Intel Xe GT frequency controls are available on the Performance page using the kernel's supported min_freq/max_freq interface.",
-                            color=GOOD, wraplength=850,
-                        ).pack(anchor="w", padx=16, pady=5)
+                    if kernel_backend is not None:
+                        try:
+                            kernel_snapshot = kernel_backend.collect_snapshot()
+                            kernel_device = next(
+                                (
+                                    item for item in kernel_snapshot.get("devices", [])
+                                    if str(item.get("pci_address", "")).casefold()
+                                    == str(device.get("pci_address", "")).casefold()
+                                ),
+                                None,
+                            )
+                        except (OSError, RuntimeError, ValueError):
+                            kernel_device = None
+                        if kernel_device:
+                            groups = kernel_device.get("frequency_groups") or []
+                            if groups:
+                                for group in groups:
+                                    self._build_frequency_control(card, kernel_device, group)
+                            elif kernel_device.get("legacy_frequency"):
+                                self.label(
+                                    card,
+                                    "i915 GT frequency policy is read-only on this driver interface. Current/requested frequency, RPn/RPe/RP0 bounds and RC6 residency remain visible on the Performance page.",
+                                    color=MUTED, wraplength=850,
+                                ).pack(anchor="w", padx=16, pady=5)
+                            else:
+                                self.label(
+                                    card,
+                                    "No documented Intel GT frequency-control interface was exported by the active kernel.",
+                                    color=MUTED, wraplength=850,
+                                ).pack(anchor="w", padx=16, pady=5)
+                        else:
+                            self.label(
+                                card,
+                                "Intel GT frequency telemetry is unavailable from the kernel backend.",
+                                color=MUTED, wraplength=850,
+                            ).pack(anchor="w", padx=16, pady=5)
                     else:
                         self.label(
                             card,
-                            "Intel frequency policy is telemetry-only for this driver (including i915); FLASH will not write undocumented frequency registers or module parameters.",
-                            color=MUTED, wraplength=850,
+                            "Intel kernel backend is unavailable; Xe frequency controls cannot be checked.",
+                            color=WARN, wraplength=850,
                         ).pack(anchor="w", padx=16, pady=5)
                 else:
                     self.label(
