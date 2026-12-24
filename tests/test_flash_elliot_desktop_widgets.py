@@ -14,6 +14,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "flash-elliot-desktop-widgets.sh"
 DATA_PROGRAM = ROOT / "flash-elliot-widget-data.py"
+PACKET_MONITOR = ROOT / "flash-elliot-packet-monitor.py"
 PANEL_CONFIGS = {
     "system": ROOT / "flash-elliot-widgets.conkyrc",
     "network": ROOT / "flash-elliot-widgets-network.conkyrc",
@@ -22,6 +23,12 @@ PANEL_CONFIGS = {
     "storage": ROOT / "flash-elliot-widgets-storage.conkyrc",
     "market": ROOT / "flash-elliot-widgets-market.conkyrc",
 }
+
+packet_spec = importlib.util.spec_from_file_location("flash_elliot_packet_monitor", PACKET_MONITOR)
+assert packet_spec and packet_spec.loader
+packet_monitor = importlib.util.module_from_spec(packet_spec)
+sys.modules[packet_spec.name] = packet_monitor
+packet_spec.loader.exec_module(packet_monitor)
 
 spec = importlib.util.spec_from_file_location("flash_elliot_widget_data", DATA_PROGRAM)
 assert spec and spec.loader
@@ -184,6 +191,65 @@ lo 00000000 00000000 0001 0 0 1 00000000
             "multi-panel",
         ):
             self.assertIn(marker, source)
+
+    def test_packet_capture_command_is_metadata_only_and_disables_promiscuous_mode(self):
+        command = packet_monitor.build_tshark_command("wlan0")
+        self.assertIn("-p", command)
+        self.assertIn("-n", command)
+        self.assertIn("-T", command)
+        self.assertIn("fields", command)
+        self.assertIn("-i", command)
+        self.assertIn("wlan0", command)
+        self.assertNotIn("-w", command)
+        self.assertNotIn("-x", command)
+        self.assertNotIn("data.data", command)
+        self.assertNotIn("tcp.payload", command)
+
+    def test_tshark_row_parser_extracts_only_header_metadata(self):
+        row = "1735000000.125000\t128\teth:ethertype:ip:tcp:tls\t192.0.2.10\t198.51.100.20\t\t\t51514\t443\t\t\t0x0018\t"
+        packet = packet_monitor.parse_tshark_line(row)
+        self.assertEqual(packet["length"], 128)
+        self.assertEqual(packet["src"], "192.0.2.10")
+        self.assertEqual(packet["dst"], "198.51.100.20")
+        self.assertEqual(packet["sport"], 51514)
+        self.assertEqual(packet["dport"], 443)
+        self.assertEqual(packet["protocol"], "TLS")
+        self.assertNotIn("payload", packet)
+
+    def test_packet_aggregator_tracks_rates_protocols_peers_and_bounded_recent_events(self):
+        tracker = packet_monitor.PacketAggregator(max_events=3, retention_seconds=120)
+        tracker.ingest({"timestamp": 100.0, "length": 100, "protocol": "TLS", "src": "10.0.0.2", "dst": "1.1.1.1", "sport": 50000, "dport": 443, "tcp_flags": "0x0018"})
+        tracker.ingest({"timestamp": 101.0, "length": 200, "protocol": "DNS", "src": "10.0.0.2", "dst": "1.1.1.1", "sport": 53000, "dport": 53, "tcp_flags": ""})
+        tracker.ingest({"timestamp": 102.0, "length": 300, "protocol": "TLS", "src": "10.0.0.2", "dst": "9.9.9.9", "sport": 50001, "dport": 443, "tcp_flags": "0x0018"})
+        tracker.ingest({"timestamp": 103.0, "length": 400, "protocol": "TCP", "src": "10.0.0.2", "dst": "8.8.8.8", "sport": 50002, "dport": 443, "tcp_flags": "0x0018"})
+        state = tracker.snapshot(now=103.0)
+        self.assertEqual(state["packets_total"], 4)
+        self.assertEqual(state["bytes_total"], 1000)
+        self.assertEqual(state["protocols"]["TLS"], 2)
+        self.assertEqual(len(state["recent_packets"]), 3)
+        self.assertEqual(state["packets_per_second"], 4.0)
+        self.assertTrue(state["top_peers"])
+        self.assertNotIn("payload", str(state).lower())
+
+    def test_packet_tracker_expires_old_events_from_rate_window(self):
+        tracker = packet_monitor.PacketAggregator(max_events=100, retention_seconds=5)
+        tracker.ingest({"timestamp": 10.0, "length": 64, "protocol": "UDP", "src": "10.0.0.2", "dst": "1.1.1.1", "sport": 1, "dport": 2, "tcp_flags": ""})
+        tracker.ingest({"timestamp": 20.0, "length": 128, "protocol": "TCP", "src": "10.0.0.2", "dst": "8.8.8.8", "sport": 2, "dport": 3, "tcp_flags": ""})
+        state = tracker.snapshot(now=20.0)
+        self.assertEqual(len(state["recent_packets"]), 1)
+        self.assertEqual(state["packets_per_second"], 0.1)
+
+    def test_packet_monitor_cli_documents_metadata_only_capture(self):
+        result = subprocess.run([sys.executable, str(PACKET_MONITOR), "--help"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--interface", result.stdout)
+        self.assertIn("metadata", result.stdout.lower())
+
+    def test_data_collector_exposes_capture_security_events_and_developer_widgets(self):
+        result = subprocess.run([sys.executable, str(DATA_PROGRAM), "--help"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for command in ("capture", "developer", "events", "kernel"):
+            self.assertIn(command, result.stdout)
 
     def test_collector_is_read_only_and_does_not_change_network_policy(self):
         source = DATA_PROGRAM.read_text(encoding="utf-8").lower()
