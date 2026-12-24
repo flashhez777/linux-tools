@@ -115,6 +115,9 @@ class OledDarkModeTests(unittest.TestCase):
         for value in ("/panels/panel-1/position", "/panels/panel-1/size",
                       "/panels/panel-1/plugin-ids"):
             self.assertNotIn(value, self.source)
+        self.assertNotIn("xfce4-panel --restart", self.source)
+        self.assertIn("XDG_SESSION_DESKTOP", self.source)
+        self.assertIn("pgrep -x xfdesktop", self.source)
 
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_install_preserves_and_restore_recovers_original_user_files(self):
