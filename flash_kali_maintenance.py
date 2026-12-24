@@ -322,11 +322,15 @@ def check_apt_updates(timeout: int = 90, *, runner=None, which=None) -> dict:
     """Check the local APT index only; do not refresh indexes or install updates."""
     resolve = which or shutil.which
     run = runner or subprocess.run
-    apt_binary = resolve("apt")
+    try:
+        apt_binary = resolve("apt")
+    except (OSError, TypeError):
+        apt_binary = None
+    if not apt_binary:
         return {"available": False, "packages": [], "message": "APT is not installed."}
     try:
-        result = subprocess.run(
-            ["apt", "list", "--upgradable"],
+        result = run(
+            [str(apt_binary), "list", "--upgradable"],
             capture_output=True,
             text=True,
             timeout=timeout,
