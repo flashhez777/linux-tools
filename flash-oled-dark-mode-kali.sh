@@ -1229,7 +1229,7 @@ apply_gsettings_appearance() {
   icon_theme="$(choose_existing_icon_theme || true)"
   cursor_theme="$(choose_existing_cursor_theme || true)"
 
-  for schema in org.gnome.desktop.interface org.mate.interface; do
+  for schema in org.gnome.desktop.interface org.mate.interface org.cinnamon.desktop.interface; do
     gsettings_has_key "$schema" gtk-theme || continue
     [[ -z "$gtk_theme" ]] || gsettings_set_if_available "$schema" gtk-theme "'$gtk_theme'"
     [[ -z "$icon_theme" ]] || gsettings_set_if_available "$schema" icon-theme "'$icon_theme'"
@@ -1237,6 +1237,11 @@ apply_gsettings_appearance() {
     gsettings_set_if_available "$schema" font-name "'$UI_FONT 10'"
     gsettings_set_if_available "$schema" monospace-font-name "'$MONO_FONT 10'"
   done
+
+  if [[ -d "$HOME/.themes/FLASH-Elliot-OLED" ]]; then
+    gsettings_set_if_available org.cinnamon.theme name "'FLASH-Elliot-OLED'"
+    gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'FLASH-Elliot-OLED'"
+  fi
 
   [[ -s "$WALLPAPER_FILE" ]] || return 0
   escaped="${WALLPAPER_FILE//%/%25}"
@@ -1251,26 +1256,31 @@ apply_gsettings_appearance() {
   gsettings_set_if_available org.gnome.desktop.background secondary-color "'#000000'"
   gsettings_set_if_available org.gnome.desktop.background color-shading-type "'solid'"
 
+  gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
+  gsettings_set_if_available org.cinnamon.desktop.background picture-options "'zoom'"
+  gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#000000'"
+  gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#000000'"
+  gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
+
   gsettings_set_if_available org.mate.background picture-filename "'$WALLPAPER_FILE'"
   gsettings_set_if_available org.mate.background picture-options "'zoom'"
   gsettings_set_if_available org.mate.background primary-color "'#000000'"
   gsettings_set_if_available org.mate.background secondary-color "'#000000'"
   gsettings_set_if_available org.mate.background color-shading-type "'solid'"
-}
-
-apply_gnome_dark_preference() {
-  if command -v gsettings >/dev/null 2>&1 && \
-     gsettings list-schemas 2>/dev/null | grep -Fxq 'org.gnome.desktop.interface' && \
-     gsettings list-keys org.gnome.desktop.interface 2>/dev/null | grep -Fxq 'color-scheme'; then
-    gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' || \
-      warn "Could not set the GNOME color preference; GTK overrides were still applied."
+}apply_gnome_dark_preference() {
+  gsettings_set_if_available org.gnome.desktop.interface color-scheme "'prefer-dark'"
+  # Newer GNOME releases expose a named accent-color preference. Older releases
+  # simply skip this key and retain the GTK teal stylesheet.
+  gsettings_set_if_available org.gnome.desktop.interface accent-color "'teal'"
+  # Shell theme activation is only attempted when the User Themes extension
+  # schema is already installed; no extension is downloaded or enabled here.
+  if [[ -f "$HOME/.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css" ]]; then
+    gsettings_set_if_available org.gnome.shell.extensions.user-theme name "'FLASH-Elliot-OLED'"
   fi
-}
-
-apply_reduced_motion() {
+}apply_reduced_motion() {
   local schema key
   if command -v gsettings >/dev/null 2>&1; then
-    for schema in org.gnome.desktop.interface org.mate.interface; do
+    for schema in org.gnome.desktop.interface org.mate.interface org.cinnamon.desktop.interface; do
       if ! gsettings list-schemas 2>/dev/null | grep -Fxq "$schema"; then
         continue
       fi
@@ -1282,10 +1292,7 @@ apply_reduced_motion() {
       done
     done
   fi
-}
-
-
-download_performance_installer() {
+}download_performance_installer() {
   local destination="$1"
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL --retry 3 --connect-timeout 10 --max-time 180 --proto '=https' --tlsv1.2 "$PERFORMANCE_INSTALLER_URL" -o "$destination" || return 1
