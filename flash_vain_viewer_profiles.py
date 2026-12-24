@@ -6,6 +6,9 @@ diagnostic commands. It never writes hardware controls or opens raw device nodes
 """
 from __future__ import annotations
 
+import csv
+import html
+import io
 import re
 import shutil
 import subprocess
@@ -273,6 +276,82 @@ def collect_optional_tools(
             "path": str(path) if path else "",
         })
     return rows
+
+
+def flatten_snapshot(value: Any, prefix: str = "") -> list[tuple[str, str]]:
+    """Flatten a nested snapshot for spreadsheet export without changing it."""
+    rows: list[tuple[str, str]] = []
+    sensitive = re.compile(
+        r"^(?:serial(?:_number)?|uuid|mac(?:_address)?|ip(?:_address)?|asset_tag)$",
+        re.IGNORECASE,
+    )
+
+    def walk(item: Any, path: str) -> None:
+        if sensitive.fullmatch(path.rsplit(".", 1)[-1].split("[", 1)[0]):
+            rows.append((path, "[redacted]"))
+            return
+        if isinstance(item, Mapping):
+            if not item:
+                rows.append((path or "root", "{}"))
+                return
+            for key in sorted(item, key=lambda member: str(member)):
+                child = f"{path}.{key}" if path else str(key)
+                walk(item[key], child)
+            return
+        if isinstance(item, (list, tuple)):
+            if not item:
+                rows.append((path or "root", "[]"))
+                return
+            for index, child_value in enumerate(item):
+                walk(child_value, f"{path}[{index}]")
+            return
+        if item is None:
+            output = "Not exposed"
+        elif isinstance(item, (str, int, float, bool)):
+            output = str(item)
+        else:
+            output = str(item)
+        rows.append((path or "root", output[:20_000]))
+        if len(rows) >= 100_000:
+            return
+
+    walk(value, prefix)
+    return rows[:100_000]
+
+
+def serialize_snapshot_csv(snapshot: Mapping[str, Any]) -> str:
+    """Serialize a nested hardware snapshot as a stable two-column CSV."""
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream)
+    writer.writerow(("field", "value"))
+    for field, value in flatten_snapshot(snapshot):
+        writer.writerow((field, value))
+    return stream.getvalue()
+
+
+def serialize_snapshot_html(
+    snapshot: Mapping[str, Any],
+    title: str = "FLASH VAIN Viewer hardware report",
+) -> str:
+    """Build a standalone HTML table; all snapshot content is HTML escaped."""
+    rows = []
+    for field, value in flatten_snapshot(snapshot):
+        rows.append(
+            "<tr><th>" + html.escape(field) + "</th><td>" + html.escape(value) + "</td></tr>"
+        )
+    return (
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<title>" + html.escape(title) + "</title>"
+        "<style>body{font:14px system-ui,sans-serif;background:#0b0f13;color:#e7edf2;"
+        "margin:2rem}h1{font-size:1.4rem}table{border-collapse:collapse;width:100%;}"
+        "th,td{border:1px solid #26333d;padding:.45rem .65rem;text-align:left;vertical-align:top;}"
+        "th{width:30%;color:#56d8cc}tr:nth-child(even){background:#10161c}"
+        "td{white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body>"
+        "<h1>" + html.escape(title) + "</h1><p>Read-only hardware inventory snapshot.</p>"
+        "<table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>"
+        + "".join(rows) + "</tbody></table></body></html>"
+    )
 
 
 def collect_hardware_profiles(
