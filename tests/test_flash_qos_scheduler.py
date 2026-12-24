@@ -269,9 +269,9 @@ class FlashQosSchedulerTests(unittest.TestCase):
 
 
 
-    def test_installer_expands_root_and_os_release_variables(self):
+    def test_installer_checks_root_using_id_without_parameter_expansion(self):
         installer = (ROOT / "install-flash-qos-scheduler.sh").read_text(encoding="utf-8")
-        self.assertIn("[[ ${EUID:-$(id -u)} -eq 0 ]]", installer)
+        self.assertIn('if [[ "$(id -u)" != "0" ]]; then', installer)
         self.assertIn('case " ${ID:-} ${ID_LIKE:-} " in', installer)
         self.assertIn('Detected: ${PRETTY_NAME:-unknown}.', installer)
         self.assertNotIn(r"\${", installer)
