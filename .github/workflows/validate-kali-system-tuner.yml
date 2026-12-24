@@ -7,15 +7,20 @@ on:
       - 'flash-kali-system-tuner.py'
       - 'flash-performance-tuner.py'
       - 'flash-audio-latency-tuner.py'
+      - 'flash-process-director.py'
+      - 'flash_vain_viewer_core.py'
       - 'install-flash-kali-system-tuner.sh'
       - 'flash-performance-tuner-install.sh'
       - 'systemd/flash-performance-tuner.service'
       - 'systemd/user/flash-audio-latency-tuner.service'
+      - 'systemd/user/flash-process-director.service'
       - 'systemd/user/flash-kali-dwm-tuner.service'
       - 'tests/test_flash_kali_system_tuner*.py'
       - 'tests/test_flash_performance_tuner.py'
       - 'tests/test_flash_performance_tuner_install.py'
       - 'tests/test_flash_audio_latency_tuner.py'
+      - 'tests/test_flash_process_director.py'
+      - 'tests/test_flash_vain_viewer_core.py'
       - '.github/workflows/validate-kali-system-tuner.yml'
   pull_request:
     branches: [main]
@@ -33,12 +38,16 @@ jobs:
       - name: Validate installer and Python syntax
         run: |
           bash -n install-flash-kali-system-tuner.sh flash-performance-tuner-install.sh
-          python3 -m py_compile flash-kali-system-tuner.py flash-performance-tuner.py flash-audio-latency-tuner.py
-          systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service systemd/flash-performance-tuner.service systemd/user/flash-audio-latency-tuner.service
+          python3 -m py_compile flash-kali-system-tuner.py flash-performance-tuner.py flash-audio-latency-tuner.py flash-process-director.py flash_vain_viewer_core.py
+          systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service systemd/flash-performance-tuner.service systemd/user/flash-audio-latency-tuner.service systemd/user/flash-process-director.service
       - name: Run CPU, memory, process and IRQ director tests
         run: python3 -m unittest discover -s tests -p test_flash_performance_tuner.py -v
       - name: Run adaptive PipeWire audio latency tests
         run: python3 -m unittest discover -s tests -p test_flash_audio_latency_tuner.py -v
+      - name: Run per-user process and thread director tests
+        run: python3 -m unittest discover -s tests -p test_flash_process_director.py -v
+      - name: Run portable VAIN hardware telemetry parser tests
+        run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_core.py -v
       - name: Run CPU and audio installer tests
         run: python3 -m unittest discover -s tests -p test_flash_performance_tuner_install.py -v
       - name: Run system and DWM tuning tests
