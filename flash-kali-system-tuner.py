@@ -116,10 +116,17 @@ def choose_picom_backend(requested: str) -> str:
     glxinfo = shutil.which("glxinfo")
     if glxinfo and os.environ.get("DISPLAY"):
         result = run([glxinfo, "-B"], timeout=4)
-        if result and result.returncode == 0 and re.search(
-            r"(?im)^\s*direct rendering:\s*yes\s*$", result.stdout
-        ):
-            return "glx"
+        if result and result.returncode == 0:
+            direct = re.search(
+                r"(?im)^\s*direct rendering:\s*yes\s*$", result.stdout
+            )
+            versions = re.findall(
+                r"(?im)^\s*OpenGL (?:core profile )?version string:\s*(\d+)\.(\d+)",
+                result.stdout,
+            )
+            opengl_33 = any((int(major), int(minor)) >= (3, 3) for major, minor in versions)
+            if direct and opengl_33:
+                return "glx"
     return "xrender"
 
 
