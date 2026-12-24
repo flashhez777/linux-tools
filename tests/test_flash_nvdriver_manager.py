@@ -140,10 +140,13 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             self.assertFalse(report["eligible"])
             self.assertTrue(any("no nvidia" in item.lower() for item in report["blockers"]))
 
-    def test_module_alias_validation_matches_exact_nvidia_pci_device_id(self):
-        aliases = ["pci:v000010DEd00002684sv*sd*bc03sc00i00*"]
-        self.assertTrue(manager._module_alias_matches_device(aliases, "0x2684"))
-        self.assertFalse(manager._module_alias_matches_device(aliases, "0x1234"))
+    def test_module_alias_validation_matches_device_id_and_actual_pci_class(self):
+        vga_alias = "pci:v000010DEd00002684sv*sd*bc03sc00i00*"
+        three_d_alias = "pci:v000010DEd00002684sv*sd*bc03sc02i00*"
+        self.assertTrue(manager._module_alias_matches_device([vga_alias], "0x2684", "0x030000"))
+        self.assertTrue(manager._module_alias_matches_device([three_d_alias], "0x2684", "0x030200"))
+        self.assertFalse(manager._module_alias_matches_device([vga_alias], "0x1234", "0x030000"))
+        self.assertFalse(manager._module_alias_matches_device([vga_alias], "0x2684", "0x030200"))
 
 
 class NvdriverSourceContractTests(unittest.TestCase):
