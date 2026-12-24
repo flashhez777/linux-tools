@@ -5,6 +5,9 @@ set -Eeuo pipefail
 REPO="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
 APP_DIR="/usr/local/lib/flash-performance-tuner"
 BIN="/usr/local/bin/flash-performance-tuner"
+STARTUP_MANAGER_BIN="/usr/local/bin/flash-startup-manager"
+CACHYOS_SCHEDULER_BIN="/usr/local/bin/flash-cachyos-scheduler"
+CACHYOS_SERVICE="/etc/systemd/system/flash-cachyos-scheduler.service"
 SERVICE="/etc/systemd/system/flash-performance-tuner.service"
 PROFILE="/etc/profile.d/flash-performance-tuner.sh"
 AUDIO_APP_DIR="/usr/local/lib/flash-audio-latency-tuner"
@@ -18,6 +21,7 @@ PROCESS_SERVICE_FILE="$PROCESS_SERVICE_DIR/$PROCESS_SERVICE"
 SCHEDULER_BIN="/usr/local/bin/flash-hardware-scheduler"
 SCHEDULER_SERVICE_DIR="/etc/systemd/user"
 SCHEDULER_SERVICE="$SCHEDULER_SERVICE_DIR/flash-hardware-scheduler-dwm.service"
+NOISE_SERVICE="$SCHEDULER_SERVICE_DIR/flash-hardware-scheduler-noise.service"
 RUNTIME_APP_DIR="/usr/local/lib/flash-linux-runtime"
 RUNTIME_BIN="/usr/local/bin/flash-linux-runtime.py"
 WININIT_BIN="/usr/local/bin/flash-wininit"
@@ -57,6 +61,18 @@ if [[ -e "$CSRSS_SERVICE" ]] && ! grep -Fqx "# FLASH_LINUX_CSRSS_SERVICE_V1" "$C
 fi
 if [[ -e "$SCHEDULER_BIN" ]] && ! grep -Fqx "# FLASH_HARDWARE_SCHEDULER_V1" "$SCHEDULER_BIN"; then
   fail "Existing hardware scheduler binary is not FLASH-owned; refusing to replace it."
+fi
+if [[ -e "$STARTUP_MANAGER_BIN" ]] && ! grep -Fqx "# FLASH_STARTUP_MANAGER_V1" "$STARTUP_MANAGER_BIN"; then
+  fail "Existing startup manager is not FLASH-owned; refusing to replace it."
+fi
+if [[ -e "$CACHYOS_SCHEDULER_BIN" ]] && ! grep -Fqx "# FLASH_CACHYOS_SCHEDULER_MANAGER_V1" "$CACHYOS_SCHEDULER_BIN"; then
+  fail "Existing CachyOS scheduler manager is not FLASH-owned; refusing to replace it."
+fi
+if [[ -e "$CACHYOS_SERVICE" ]] && ! grep -Fqx "# FLASH_CACHYOS_SCHEDULER_SERVICE_V1" "$CACHYOS_SERVICE"; then
+  fail "Existing CachyOS scheduler service is not FLASH-owned; refusing to replace it."
+fi
+if [[ -e "$NOISE_SERVICE" ]] && ! grep -Fqx "# FLASH_HARDWARE_SCHEDULER_NOISE_V1" "$NOISE_SERVICE"; then
+  warn "Custom scheduler noise user unit exists; it will be preserved and not enabled by FLASH."
 fi
 if [[ -e "$RUNTIME_BIN" ]] && ! grep -Fqx "# FLASH_LINUX_RUNTIME_V1" "$RUNTIME_BIN"; then
   fail "Existing Linux runtime binary is not FLASH-owned; refusing to replace it."
@@ -115,6 +131,9 @@ fi
 
 info "Downloading and validating the performance engine..."
 "${FETCH[@]}" "$REPO/flash-performance-tuner.py?flash_cache=engine-v1" > "$TMP/flash-performance-tuner.py"
+"${FETCH[@]}" "$REPO/flash-startup-manager.py" > "$TMP/flash-startup-manager.py"
+"${FETCH[@]}" "$REPO/flash-cachyos-scheduler.py" > "$TMP/flash-cachyos-scheduler.py"
+"${FETCH[@]}" "$REPO/systemd/flash-cachyos-scheduler.service" > "$TMP/flash-cachyos-scheduler.service"
 "${FETCH[@]}" "$REPO/systemd/flash-performance-tuner.service" > "$TMP/flash-performance-tuner.service"
 "${FETCH[@]}" "$REPO/flash-audio-latency-tuner.py" > "$TMP/flash-audio-latency-tuner.py"
 "${FETCH[@]}" "$REPO/systemd/user/flash-audio-latency-tuner.service" > "$TMP/flash-audio-latency-tuner.service"
@@ -123,10 +142,15 @@ info "Downloading and validating the performance engine..."
 "${FETCH[@]}" "$REPO/flash_vain_viewer_core.py" > "$TMP/flash_vain_viewer_core.py"
 "${FETCH[@]}" "$REPO/flash-hardware-scheduler.py" > "$TMP/flash-hardware-scheduler.py"
 "${FETCH[@]}" "$REPO/systemd/user/flash-hardware-scheduler-dwm.service" > "$TMP/flash-hardware-scheduler-dwm.service"
+"${FETCH[@]}" "$REPO/systemd/user/flash-hardware-scheduler-noise.service" > "$TMP/flash-hardware-scheduler-noise.service"
 "${FETCH[@]}" "$REPO/flash-linux-runtime.py" > "$TMP/flash-linux-runtime.py"
 "${FETCH[@]}" "$REPO/systemd/flash-linux-wininit.service" > "$TMP/flash-linux-wininit.service"
 "${FETCH[@]}" "$REPO/systemd/flash-linux-csrss.service" > "$TMP/flash-linux-csrss.service"
 [[ -s "$TMP/flash-performance-tuner.py" ]] || fail "Performance engine download is empty."
+[[ -s "$TMP/flash-startup-manager.py" ]] || fail "Startup manager download is empty."
+[[ -s "$TMP/flash-cachyos-scheduler.py" ]] || fail "CachyOS scheduler manager download is empty."
+[[ -s "$TMP/flash-cachyos-scheduler.service" ]] || fail "CachyOS scheduler service download is empty."
+[[ -s "$TMP/flash-hardware-scheduler-noise.service" ]] || fail "Hardware scheduler noise service download is empty."
 [[ -s "$TMP/flash-performance-tuner.service" ]] || fail "systemd unit download is empty."
 [[ -s "$TMP/flash-audio-latency-tuner.py" ]] || fail "Audio latency engine download is empty."
 [[ -s "$TMP/flash-audio-latency-tuner.service" ]] || fail "Audio latency user service download is empty."
@@ -138,8 +162,12 @@ info "Downloading and validating the performance engine..."
 [[ -s "$TMP/flash-linux-runtime.py" ]] || fail "FLASH Linux runtime download is empty."
 [[ -s "$TMP/flash-linux-wininit.service" ]] || fail "FLASH wininit compatibility unit download is empty."
 [[ -s "$TMP/flash-linux-csrss.service" ]] || fail "FLASH csrss compatibility unit download is empty."
-python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-audio-latency-tuner.py" "$TMP/flash-process-director.py" "$TMP/flash_vain_viewer_core.py" "$TMP/flash-hardware-scheduler.py" "$TMP/flash-linux-runtime.py" || fail "Python syntax validation failed."
+python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-startup-manager.py" "$TMP/flash-cachyos-scheduler.py" "$TMP/flash-audio-latency-tuner.py" "$TMP/flash-process-director.py" "$TMP/flash_vain_viewer_core.py" "$TMP/flash-hardware-scheduler.py" "$TMP/flash-linux-runtime.py" || fail "Python syntax validation failed."
 grep -Fq '# FLASH_PERFORMANCE_TUNER_ENGINE_V1' "$TMP/flash-performance-tuner.py" || fail "Adaptive CPU engine identity check failed; the cache-busted download did not contain the expected FLASH engine marker."
+grep -Fqx '# FLASH_STARTUP_MANAGER_V1' "$TMP/flash-startup-manager.py" || fail "Startup manager identity check failed."
+grep -Fqx '# FLASH_CACHYOS_SCHEDULER_MANAGER_V1' "$TMP/flash-cachyos-scheduler.py" || fail "CachyOS scheduler manager identity check failed."
+grep -Fqx '# FLASH_CACHYOS_SCHEDULER_SERVICE_V1' "$TMP/flash-cachyos-scheduler.service" || fail "CachyOS scheduler service identity check failed."
+grep -Fqx '# FLASH_HARDWARE_SCHEDULER_NOISE_V1' "$TMP/flash-hardware-scheduler-noise.service" || fail "Hardware scheduler noise service identity check failed."
 grep -q "FLASH Adaptive CPU and Memory Performance Tuner" "$TMP/flash-performance-tuner.service" || fail "systemd unit identity check failed."
 grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_V1' "$TMP/flash-audio-latency-tuner.py" || fail "Audio engine identity check failed."
 grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$TMP/flash-audio-latency-tuner.service" || fail "Audio user service identity check failed."
@@ -155,6 +183,10 @@ grep -Fqx "# FLASH_LINUX_CSRSS_SERVICE_V1" "$TMP/flash-linux-csrss.service" || f
 info "Installing FLASH performance engine..."
 install -d -m 0755 "$APP_DIR"
 install -m 0755 "$TMP/flash-performance-tuner.py" "$APP_DIR/flash-performance-tuner.py"
+install -m 0755 "$TMP/flash-startup-manager.py" "$APP_DIR/flash-startup-manager.py"
+ln -sfn "$APP_DIR/flash-startup-manager.py" "$STARTUP_MANAGER_BIN"
+install -m 0755 "$TMP/flash-cachyos-scheduler.py" "$APP_DIR/flash-cachyos-scheduler.py"
+ln -sfn "$APP_DIR/flash-cachyos-scheduler.py" "$CACHYOS_SCHEDULER_BIN"
 install -m 0644 "$TMP/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer_core.py"
 install -m 0644 "$TMP/flash-performance-tuner.service" "$SERVICE"
 ln -sfn "$APP_DIR/flash-performance-tuner.py" "$BIN"
@@ -174,8 +206,17 @@ if [[ ! -e "$SCHEDULER_SERVICE" ]] || grep -Fqx "# FLASH_HARDWARE_SCHEDULER_DWM_
   install -m 0644 "$TMP/flash-hardware-scheduler-dwm.service" "$SCHEDULER_SERVICE"
   systemctl --global enable flash-hardware-scheduler-dwm.service
 else
-  warn "Custom hardware scheduler DWM unit preserved; it was not enabled or replaced."
+  warn "Custom hardware scheduler DWM unit exists; it will be preserved and not enabled by FLASH."
 fi
+if [[ ! -e "$NOISE_SERVICE" ]] || grep -Fqx "# FLASH_HARDWARE_SCHEDULER_NOISE_V1" "$NOISE_SERVICE"; then
+  install -d -m 0755 "$SCHEDULER_SERVICE_DIR"
+  install -m 0644 "$TMP/flash-hardware-scheduler-noise.service" "$NOISE_SERVICE"
+  systemctl --global enable flash-hardware-scheduler-noise.service
+fi
+install -d -m 0755 /etc/systemd/system
+install -m 0644 "$TMP/flash-cachyos-scheduler.service" "$CACHYOS_SERVICE"
+systemctl enable flash-cachyos-scheduler.service
+
 
 if [[ ! -e "$AUDIO_SERVICE" ]] || grep -Fqx '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$AUDIO_SERVICE"; then
   install -d -m 0755 "$AUDIO_APP_DIR" "$AUDIO_SERVICE_DIR"
@@ -222,6 +263,9 @@ if ! systemctl restart flash-linux-csrss.service; then
   systemctl status flash-linux-csrss.service --no-pager -l >&2 || true
   journalctl -u flash-linux-csrss.service -n 80 --no-pager >&2 || true
   fail "FLASH Linux session runtime failed. Inspect with: journalctl -xeu flash-linux-csrss.service"
+fi
+if ! systemctl start flash-cachyos-scheduler.service; then
+  warn "Automatic CachyOS scheduler setup did not complete; the existing kernel scheduler remains in control. Inspect: journalctl -u flash-cachyos-scheduler.service"
 fi
 
 cat > "$PROFILE" <<'EOF'
@@ -286,6 +330,17 @@ if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
       DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
       systemctl --user daemon-reload || true
 
+    if [[ -f "$NOISE_SERVICE" ]] && grep -Fqx "# FLASH_HARDWARE_SCHEDULER_NOISE_V1" "$NOISE_SERVICE"; then
+      if runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
+        XDG_RUNTIME_DIR="/run/user/$PROCESS_UID" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
+        systemctl --user enable --now flash-hardware-scheduler-noise.service; then
+        info "Adaptive timer-slack manager enabled for the active desktop session; unsupported Wayland/no-EWMH sessions remain observe-only."
+      else
+        warn "Scheduler-noise user service is globally enabled but did not start in this session."
+      fi
+    fi
+
     if [[ -f "$SCHEDULER_SERVICE" ]] && grep -Fqx "# FLASH_HARDWARE_SCHEDULER_DWM_V1" "$SCHEDULER_SERVICE"; then
       runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
         XDG_RUNTIME_DIR="/run/user/$PROCESS_UID" \
@@ -318,7 +373,7 @@ if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
       fi
     fi
   else
-    info "Per-user audio latency and Process Director services are globally enabled and will start at the user's next login."
+    info "Per-user audio, Process Director and scheduler-noise services are globally enabled and will start at the user's next login."
   fi
 fi
 
@@ -338,6 +393,13 @@ info "Installation complete."
 printf '\n'
 printf 'Hardware: sudo flash-performance-tuner hardware\n'
 printf 'Integrated hardware scheduler: flash-performance-tuner scheduler hardware\n'
+printf 'CachyOS scheduler status/auto: sudo flash-performance-tuner cachyos status / auto\n'
+printf 'CachyOS scheduler switch: sudo flash-performance-tuner cachyos switch --sched lavd --profile gaming\n'
+printf 'CachyOS BORE status: sudo flash-performance-tuner cachyos bore status\n'
+printf 'Scheduler-noise status/scan: flash-performance-tuner scheduler noise status / scan\n'
+printf 'Scheduler-noise restore: flash-performance-tuner scheduler noise restore\n'
+printf 'Startup plan/apply: flash-performance-tuner startup plan --profile gaming / apply --profile gaming\n'
+printf 'Startup restore: flash-performance-tuner startup restore\n'
 printf 'System/idle/IRQ view: flash-performance-tuner scheduler system status\n'
 printf 'Wininit compatibility role: flash-wininit status\n'
 printf 'CSRSS-compatible sessions: flash-csrss sessions\n'

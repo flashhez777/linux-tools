@@ -1,0 +1,16 @@
+# FLASH_CACHYOS_SCHEDULER_SERVICE_V1
+[Unit]
+Description=FLASH automatic BORE and sched-ext scheduler configuration
+Documentation=https://github.com/flashhez777/linux-tools
+After=systemd-modules-load.service systemd-sysctl.service
+Before=graphical.target
+ConditionPathExists=/usr/local/lib/flash-performance-tuner/flash-cachyos-scheduler.py
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/flash-performance-tuner/flash-cachyos-scheduler.py auto
+RemainAfterExit=yes
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

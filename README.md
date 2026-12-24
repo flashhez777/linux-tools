@@ -108,6 +108,11 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
 | <code>flash-performance-tuner.py</code> + <code>flash-hardware-scheduler.py</code> + <code>flash-linux-runtime.py</code> | Integrated maximum-frequency CPU policy, hardware-aware workload placement, idle/IRQ telemetry, DWM watcher, session runtime and RAM-based service-host cgroups | Available |
+| <code>flash-startup-manager.py</code> + <code>docs/FLASH-STARTUP-MANAGER.md</code> | Reversible XDG autostart profiles, protected desktop/session components, allowlisted optional system-service controls, and read-only per-user process memory inventory | Available |
+| <code>tests/test_flash_startup_manager.py</code> | Startup classification, protected-component contracts, reversible user overrides, conflict-safe restore and optional-service allowlist tests | Available |
+| <code>flash-cachyos-scheduler.py</code> + <code>systemd/flash-cachyos-scheduler.service</code> | Root-owned detection and configuration of exposed BORE sysctls and installed CachyOS sched-ext schedulers through scx_loader/scxctl, with boot-aware rollback | Available |
+| <code>systemd/user/flash-hardware-scheduler-noise.service</code> | User-scoped X11 foreground/background timer-slack coalescing with per-thread identity tracking and conflict-safe restore; Wayland/no-EWMH stays observe-only | Available |
+| <code>docs/FLASH-CACHYOS-SCHEDULER.md</code> + <code>tests/test_flash_cachyos_scheduler.py</code> | CachyOS BORE/sched-ext modes, kernel capability gates, tickless prerequisites, reboot idempotency and recovery tests | Available |
 | <code>install-flash-memory-guardian.sh</code> | SHA-256-verifying installer for boot-enabled root-owned zram setup | Available |
 | <code>assets/flash-memory-guardian.tar.xz</code> | Bundled Memory Guardian engine, systemd oneshot unit, tests and operations documentation | Available |
 | <code>flash_memory_adaptive.py</code> + <code>systemd/flash-memory-adaptive.service</code> / <code>systemd/flash-memory-adaptive.timer</code> | Root-owned 30-second memory PSI, process RSS growth, swap-out and zram-pool controller; reversible swappiness/page-cluster policy, ownership-gated zram <code>mem_limit</code> tuning and guarded disk-swap fallback | Available |
@@ -1162,6 +1167,49 @@ The FLASH Adaptive Performance Tuner is a systemd-managed service for Kali Linux
 - cgroup-v2-aware memory budgeting: worker counts are constrained by the tightest finite memory limit across the process's cgroup and its parent slices, not just host-wide <code>MemAvailable</code>.
 - CPU turbo permission is enabled only through a supported kernel control, with readable temperature telemetry and no competing CPU power manager. FLASH never changes PL1/PL2, voltage, BCLK, current limits or firmware power limits. An enabled boost permission does not guarantee a particular GHz.
 - Memory transfer rate is read-only SMBIOS telemetry. FLASH does not change RAM frequency, XMP/EXPO, timings, voltage or memory-controller training.
+
+### CachyOS scheduler integration
+
+The integrated CachyOS manager detects BORE and sched-ext support on the running kernel. It applies the referenced BORE defaults only when the matching sysctls exist, and uses installed sched-ext schedulers through scx_loader/scxctl. It does not patch the running kernel, download unverified BPF schedulers, or overwrite unsupported/custom scheduler configurations.
+
+~~~bash
+sudo flash-performance-tuner cachyos status
+sudo flash-performance-tuner cachyos list
+sudo flash-performance-tuner cachyos auto
+sudo flash-performance-tuner cachyos switch --sched lavd --profile gaming
+sudo flash-performance-tuner cachyos stop
+sudo flash-performance-tuner cachyos bore status
+sudo flash-performance-tuner cachyos bore restore
+~~~
+
+The installer enables a root oneshot service to perform capability-gated setup at boot. sched-ext requires CONFIG_SCHED_CLASS_EXT, a compatible loader and an installed scheduler binary. BORE requires BORE kernel code. The legacy scx.service and scx_loader.service are not allowed to manage schedulers concurrently. Experimental scx_tickless is never auto-selected and requires an existing nohz_full= boot configuration.
+
+### Adaptive scheduler noise
+
+The per-user hardware-scheduler-noise service identifies the foreground X11/EWMH window and coalesces timer wakeups for eligible background processes. It uses per-thread timerslack_ns values (5,000 ns foreground / 1,000,000 ns background), protects audio/network/session/input/browser/communication/media processes, and records original values for conflict-safe rollback. It does not change the global kernel tick rate or set nohz_full. Wayland, an unknown foreground window, or an active-window PID that is not a live process owned by the desktop user causes the manager to restore its prior values and skip that cycle.
+
+~~~bash
+flash-performance-tuner scheduler noise status
+flash-performance-tuner scheduler noise scan
+flash-performance-tuner scheduler noise restore
+journalctl --user -u flash-hardware-scheduler-noise -f
+~~~
+
+### Startup applications and processes
+
+The Startup Manager inventories XDG desktop autostart entries, protects core desktop/session components, and only bulk-defers recognized optional applications. Cloud sync and unknown entries remain review-only. System services are handled one at a time from a small allowlist. Process-memory inventory is read-only.
+
+~~~bash
+flash-performance-tuner startup scan
+flash-performance-tuner startup plan --profile gaming
+flash-performance-tuner startup apply --profile gaming
+flash-performance-tuner startup restore
+flash-performance-tuner startup services
+flash-performance-tuner startup processes --top 30
+~~~
+
+See [docs/FLASH-STARTUP-MANAGER.md](docs/FLASH-STARTUP-MANAGER.md) and [docs/FLASH-CACHYOS-SCHEDULER.md](docs/FLASH-CACHYOS-SCHEDULER.md) for the full control and recovery model.
+
 
 **Safety boundaries:** The service does not overclock, raise voltage, force CPU frequency limits, disable thermal controls, allocate VRAM, or set GPU clocks. It does not run `swapon`, `swapoff`, create/resize/delete swap devices, edit `/etc/fstab`, or write permanent `sysctl.d` configuration. It changes only the live `/proc/sys/vm/swappiness` control when an active swap device exists; the original value is saved and restored on a normal service stop. A reboot starts with the system's normal boot configuration and FLASH reapplies its runtime policy. The daemon attempts automatic rollback and re-baselining after three consecutive failed tuning cycles; systemd also supervises the process with a watchdog and restarts it if it stops responding. It does not compete with active external power managers (TLP, Power Profiles Daemon, auto-cpufreq, tuned, Intel LPMD, Laptop Mode or System76 Power). When `power-profiles-daemon` is active, it uses `powerprofilesctl`; with other managers it defers CPUFreq writes. Unsupported governor/EPP controls are left untouched. Original CPU policy or power profile is restored on a normal service stop.
 
