@@ -289,7 +289,7 @@ print_diagnostics() {
         printf 'pactl is unavailable.\\n'
     fi
     printf '\nFLASH Audio Control Center and enhancement packages:\n'
-    dpkg-query -W easyeffects lsp-plugins-lv2 libmysofa1 python3-tk pavucontrol 2>/dev/null || true
+    dpkg-query -W easyeffects lsp-plugins-lv2 libmysofa1 pipewire-bin python3-tk pavucontrol 2>/dev/null || true
     [[ -x /usr/local/bin/flash-audio-control-center ]] && printf 'Control panel: /usr/local/bin/flash-audio-control-center\\n' || true
 
     printf '\nLoaded sound modules:\n'
@@ -323,7 +323,7 @@ fi
 # This addition does not switch, migrate or remove the detected sound-server stack.
 OPTIONAL_AUDIO_PACKAGES=(python3-tk)
 if [[ "$AUDIO_STACK" == "pipewire" ]]; then
-    OPTIONAL_AUDIO_PACKAGES+=(pulseaudio-utils easyeffects lsp-plugins-lv2 libmysofa1)
+    OPTIONAL_AUDIO_PACKAGES+=(pulseaudio-utils easyeffects lsp-plugins-lv2 libmysofa1 pipewire-bin)
 else
     warn "Native PulseAudio detected: EasyEffects and PipeWire HRTF are unavailable; Dolby endpoint reporting and device controls remain available."
 fi
