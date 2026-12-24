@@ -34,6 +34,30 @@ The application does not gate inventory by CPU generation. It uses Linux-provide
 | MSR telemetry | rdmsr and the Linux msr module | A vendor/family-gated allow-list of read-only status/counter registers; package values are read on CPU 0 and selected per-core counters are sampled across online logical CPUs |
 | Full hardware tree | `lshw -json -sanitize -notime -quiet`, run by the root helper | Sanitized CPU, board, bus, storage, display, network, USB and other device inventory where lshw and the kernel expose it; the sanitizer removes IP addresses and serial numbers |
 
+## CPU-Z / GPU-Z / HWiNFO-style hardware profiles
+
+Version 0.5.0 adds a **Hardware Profiles** page and extends the CPU and GPU pages with Linux-native equivalents of several common system-information fields:
+
+| Reference capability | Linux implementation | Limitation |
+|---|---|---|
+| CPU-Z CPU tab | Per-logical-CPU `/proc/cpuinfo` identity, microcode, frequency sample and instruction-feature matrix; kernel topology, cache and CPUFreq data | Linux does not expose every CPUID leaf or a universal manufacturing-process/TDP decoder |
+| CPU-Z mainboard tab | SMBIOS BIOS, board, chipset and processor records through `dmidecode` | Firmware can omit or misreport fields |
+| CPU-Z memory/SPD tab | SMBIOS DIMM inventory, kernel SPD/NVMEM interfaces and `decode-dimms` | Advertised SPD profiles are not necessarily live memory-controller timings |
+| GPU-Z graphics-card tab | DRM GPU identity, PCI subsystem IDs, driver binding, PCIe current/max link speed and width, NVIDIA driver fields | Shader counts, TMUs/ROPs, board power, memory bus width and VBIOS revision are vendor-dependent and may not be exposed by Linux drivers |
+| GPU-Z sensors | Existing NVIDIA/DRM/hwmon sensor paths | Telemetry depends on driver support and permissions |
+| GPU-Z / HWiNFO graphics diagnostics | Bounded `glxinfo -B`, `vulkaninfo --summary` and `clinfo --list` output when installed | Only the active userspace graphics runtime is described; this does not prove every API capability or performance level |
+| HWiNFO device tree | Sanitized `lshw`, PCI sysfs and kernel bus inventory | Device details are limited to what firmware and bound drivers publish |
+| HWiNFO audio inventory | ALSA `/proc/asound/cards` and `/proc/asound/pcm` | Does not open audio streams or measure latency |
+| HWiNFO reporting | JSON snapshot export and text detail pages | No binary sensor history/alert engine is implied by these inventory additions |
+
+The CPU feature matrix reports the intersection and union of flags across logical CPUs. This is useful on hybrid systems: a flag that is present on only a subset of CPUs is shown as heterogeneous rather than silently treated as universally available. The per-CPU frequency values are instantaneous kernel-reported samples, not guaranteed sustained clocks.
+
+PCIe link information comes from the kernel's PCI sysfs attributes. The collector does not read or write PCI configuration space. The graphics runtime commands are fixed, non-mutating queries and their outputs are bounded and filtered for UUID/serial/address identifiers. The Linux kernel documents PCI sysfs resources separately from ordinary read-only identity attributes; the Viewer deliberately reads only the latter. See the [PCI sysfs documentation](https://docs.kernel.org/PCI/sysfs-pci.html) and [sysfs ABI guidance](https://docs.kernel.org/admin-guide/sysfs-rules.html).
+
+The installer adds optional diagnostic packages where available: `hwinfo`, `inxi`, `cpuid`, `mesa-utils`, `vulkan-tools`, `clinfo`, `smartmontools` and `nvme-cli`. Missing packages are reported without preventing the core GUI from being installed. The Viewer reports optional tool availability; it does not run SMART self-tests, stress tests, GPU render tests or benchmarks automatically.
+
+This is feature-inspired independent Linux software. It does not contain HWiNFO, GPU-Z, CPU-Z or VAIN Viewer code, and it does not claim exact feature or sensor parity with proprietary Windows applications. Some Windows-only capabilities have no equivalent portable Linux driver interface.
+
 ## GPU and network inspection
 
 The GUI has dedicated **GPU** and **Network** pages.
