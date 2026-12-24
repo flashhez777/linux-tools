@@ -37,8 +37,7 @@ Remove the service unit and installed Python cleaner:
 This is a service-only installation: it removes the legacy FLASH GUI menu entry,
 Desktop shortcut and managed GUI files, and installs no desktop application or
 Tk dependency. The CLI remains available in ~/.local/bin.
-At user-manager startup, a one-shot service clears all allowlisted user caches, including temporary browser cache directories. The continuous service then checks home-filesystem free space every second and cleans recommended user caches only when free
-space is at or below 15% or 10 GiB. If still critically low after that pass, it clears the remaining non-browser cache categories at 5% or 3 GiB. Cleanup passes are limited to one every five minutes while storage remains low. A separate root-owned systemd service runs age-based system temporary-file cleanup, APT archive cleanup (only when package management is idle), and system-journal retention on boot. It never removes installed packages or package indexes.
+At user-manager startup, a one-shot service clears all allowlisted user caches, including temporary browser cache directories. The continuous user service checks home-filesystem free space every second and cleans recommended user caches only when free space is at or below 15% or 10 GiB. If still critically low after that pass, it clears the remaining non-browser cache categories at 5% or 3 GiB. User cleanup passes are limited to one every five minutes while storage remains low. A separate persistent root-owned systemd service performs one OS cleanup pass at startup, checks / and /var free space every second, and repeats OS cleanup only when space is low and its five-minute cooldown has expired. It runs age-based system temporary-file cleanup, APT archive cleanup only when package management is idle, and bounded system-journal retention. It never removes installed packages or package indexes.
 USAGE
 }
 
@@ -267,7 +266,8 @@ main() {
     printf 'CLI      : %s/flash-kali-cache-cleaner\n' "$BIN_DIR"
     printf 'Threshold: 15% free space or 10 GiB free space (whichever is reached first)\n'
     printf 'Escalate : Additional non-browser caches only at 5% or 3 GiB free space\n'
-    printf 'OS       : Age-expired tmpfiles, APT archives when idle, journal capped at 14 days / 200 MiB\n'
+    printf 'OS       : Root background monitor; 1-second checks; cleanup cooldown 300 seconds when space is low\n'
+    printf 'OS data  : Age-expired tmpfiles, idle-only APT archives, journal capped at 14 days / 200 MiB\n'
     printf 'Packages : Installed packages and APT indexes are preserved\n'
     printf '\nSystem maintenance status:\n'
     sudo systemctl status "$SYSTEM_SERVICE_NAME" --no-pager --full || true
