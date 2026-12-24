@@ -368,5 +368,22 @@ class KaliInstallerScriptTests(unittest.TestCase):
         self.assertIn('"${FLASH_NVD_REPO_DIR:-/opt/flash/linux-tools-nvdriver}"', installer)
 
 
+class KaliNvdriverUninstallerTests(unittest.TestCase):
+    def test_uninstaller_has_correct_shell_expansions_and_owned_helper_cleanup(self):
+        script = (ROOT / "uninstall-flash-nvdriver-kali.sh").read_text(encoding="utf-8")
+        self.assertNotIn("\\\\${", script)
+        self.assertIn('if [[ ${EUID:-$(id -u)} -ne 0 ]]; then', script)
+        self.assertIn("UNLOAD=1 bash uninstall.sh", script)
+        self.assertIn("FLASH_NVIDIA_PRIME_OFFLOAD_HELPER", script)
+        self.assertIn("FLASH_NVIDIA_DISPLAY_ROUTING_HELPER", script)
+        self.assertIn('update-initramfs -u -k "$KERNEL"', script)
+
+    def test_prime_helper_sources_have_expected_ownership_markers(self):
+        offload = (ROOT / "flash-nvidia-offload").read_text(encoding="utf-8")
+        display = (ROOT / "flash_nvidia_display.py").read_text(encoding="utf-8")
+        self.assertIn("FLASH_NVIDIA_PRIME_OFFLOAD_HELPER", offload)
+        self.assertIn("FLASH_NVIDIA_DISPLAY_ROUTING_HELPER", display)
+
+
 if __name__ == "__main__":
     unittest.main()
