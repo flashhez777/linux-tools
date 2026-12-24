@@ -184,7 +184,7 @@ The repository is actively evolving. This README describes functionality that is
 
 
 | <code>flash-android11-termux-tuner.sh</code> | Android 11 Termux maintenance, device diagnostics, root/Shizuku detection, reversible UI animation tuning and restore | Available |
-| <code>flash-win10-android-termux.sh</code> | Windows 10/Metro-style Android home-screen setup, zero-animation tuning with root, backup/restore, and non-interactive setup | Available |
+| <code>flash-win10-android-termux.sh</code> | Windows 10-inspired wallpaper for Home/Lock screens, Termux:API integration, reversible root/Shizuku tuning, safe Developer Options profile, diagnostics and restore | Available |
 | <code>install-nodejs-termux.sh</code> | Automatic Termux Node.js LTS installer with npm verification and a Node.js fallback | Available |
  
 ### FLASH NVIDIA secondary dGPU — PRIME + native DRM/KMS
@@ -301,24 +301,38 @@ The tuner performs Termux package maintenance and read-only device diagnostics w
 
 ### Windows 10-style Android appearance
 
-Run this directly from **Termux**. It downloads the setup script, applies the three Android framework animation scales at zero when root permission is available, then opens the Square Home Play Store listing and Android Home-app settings:
+Run this directly from **Termux**. The script generates a Windows 10-inspired PNG at the detected display resolution, then applies it to both the Home screen and Lock screen through Android's `WallpaperManager` using the official `termux-wallpaper` command:
 
 ```bash
 pkg install -y curl
-curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-win10-android-termux.sh -o "$HOME/flash-win10-android-termux.sh" &&
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-win10-android-termux.sh \
+  -o "$HOME/flash-win10-android-termux.sh" &&
 chmod 700 "$HOME/flash-win10-android-termux.sh" &&
 bash "$HOME/flash-win10-android-termux.sh" --auto
 ```
 
-Install Square Home from the page that opens, then select it as the default Home app. It provides the Windows 10/Metro-style tile launcher; Android does not permit a Termux script to silently install and select a launcher or replace protected system UI components. The script does not install background services, delete data, overclock hardware, or change CPU/thermal settings.
+Wallpaper support requires both the `termux-api` command-line package (the script installs it if missing) and the separate **Termux:API Android companion app**, installed from the same source/signing channel as Termux. The script serves its generated PNG over a short-lived localhost HTTP endpoint, checks the WallpaperManager success response for each screen, and shuts the temporary server down. If the companion app is missing or signature-mismatched, it reports the issue and opens its installation page. Some OEMs may deny lock-screen wallpaper updates.
 
-Root is used only when already available and approved. Without root or an authorized ADB shell, Android blocks ordinary Termux apps from writing the protected animation settings; the script reports the three Developer options to set manually: **Window animation scale**, **Transition animation scale**, and **Animator duration scale**. Zero scales remove framework-managed transitions, but cannot disable animations implemented internally by individual apps.
+The Android performance profile runs only with already-authorized **Magisk/SU root** (UID 0) or **Shizuku `rish` shell** (normally UID 2000). Root is explicitly detected and requested through the normal SU authorization flow; Shizuku is not represented as full root. A Termux script cannot grant itself root or bypass a Magisk denial. Without either privilege, the wallpaper can still be applied, but protected settings are left unchanged.
 
-Restore the saved animation settings with:
+The reversible allowlist sets the three framework animation scales to `0`, enables the Developer Options switch, restores standard background-process behavior (`-1`), keeps **Don't keep activities** disabled, keeps forced GPU rendering/4x MSAA disabled, keeps hardware overlays enabled, and turns off touch/pointer/key-press debug overlays. Each write is read back. Unsupported OEM settings are reported rather than silently claimed as successful. It does not change ADB authentication, security controls, thermal limits, CPU voltages, package states, or every OEM-specific setting.
+
+Square Home remains an optional manual launcher step for the Windows 10/Metro tile home screen. Android requires the user to install and select a third-party launcher; a Termux script cannot silently replace the system Home app or re-skin every protected Settings/status-bar component.
+
+Inspect the device and permission state:
+
+```bash
+bash "$HOME/flash-win10-android-termux.sh" --report
+```
+
+Restore the Android settings saved on first apply:
 
 ```bash
 bash "$HOME/flash-win10-android-termux.sh" --restore
 ```
+
+The previous wallpaper is not backed up by Android's Termux:API interface; choose the prior image again in Wallpaper settings to undo the wallpaper change. The setting backups are retained if any restoration write fails.
 
 ### Termux Node.js LTS installer
 
