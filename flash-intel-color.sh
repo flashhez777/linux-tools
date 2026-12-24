@@ -23,6 +23,8 @@ KERNEL_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-too
 COLOR_PIPELINE_FILE="$DATA_DIR/flash_intel_color_pipeline.py"
 COLOR_PIPELINE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_color_pipeline.py"
 CTM_HELPER="$DATA_DIR/flash-intel-color-ctm-helper"
+CTM_RESTORE_FILE="$DATA_DIR/flash_intel_ctm_restore.py"
+CTM_RESTORE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_ctm_restore.py"
 CTM_SOURCE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-ctm.c"
 DDC_MODULE_FILE="$DATA_DIR/flash_intel_ddc.py"
 DDC_MODULE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_ddc.py"
@@ -238,7 +240,7 @@ install_ui() {
   command -v python3 >/dev/null 2>&1 || die "Python 3 is required for the desktop UI."
   python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is missing. Run '$0 install' to install python3-tk."
   mkdir -p "$DATA_DIR"
-  local tmp backend_tmp pipeline_tmp ddc_tmp display_tmp memory_tmp gaming_tmp ctm_source_tmp ctm_binary_tmp
+  local tmp backend_tmp pipeline_tmp ddc_tmp display_tmp memory_tmp gaming_tmp ctm_restore_tmp ctm_source_tmp ctm_binary_tmp
   tmp="$(mktemp "$DATA_DIR/.control-center.XXXXXX.py")"
   backend_tmp="$(mktemp "$DATA_DIR/.kernel-backend.XXXXXX.py")"
   pipeline_tmp="$(mktemp "$DATA_DIR/.color-pipeline.XXXXXX.py")"
@@ -246,6 +248,7 @@ install_ui() {
   display_tmp="$(mktemp "$DATA_DIR/.display-backend.XXXXXX.py")"
   memory_tmp="$(mktemp "$DATA_DIR/.memory-backend.XXXXXX.py")"
   gaming_tmp="$(mktemp "$DATA_DIR/.gaming-backend.XXXXXX.py")"
+  ctm_restore_tmp="$(mktemp "$DATA_DIR/.ctm-restore.XXXXXX.py")"
   ctm_source_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX.c")"
   ctm_binary_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX")"
   if ! fetch_file "$UI_REPO_URL" "$tmp" ||
@@ -255,11 +258,12 @@ install_ui() {
      ! fetch_file "$DISPLAY_BACKEND_REPO_URL" "$display_tmp" ||
      ! fetch_file "$MEMORY_BACKEND_REPO_URL" "$memory_tmp" ||
      ! fetch_file "$GAMING_BACKEND_REPO_URL" "$gaming_tmp" ||
-     ! fetch_file "$CTM_SOURCE_REPO_URL" "$ctm_source_tmp"; then
-    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+     ! fetch_file "$CTM_RESTORE_REPO_URL" "$ctm_restore_tmp" ||
+      ! fetch_file "$CTM_SOURCE_REPO_URL" "$ctm_source_tmp"; then
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     die "Could not download the FLASH UI, kernel backend, color pipeline, DDC/CI and display modules, or CTM helper source."
   fi
-  if ! python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp"; then
+  if ! python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_restore_tmp"; then
     rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "A downloaded FLASH Python component failed syntax validation."
@@ -279,11 +283,13 @@ install_ui() {
   install -m 0644 "$display_tmp" "$DISPLAY_BACKEND_FILE"
   install -m 0644 "$memory_tmp" "$MEMORY_BACKEND_FILE"
   install -m 0644 "$gaming_tmp" "$GAMING_BACKEND_FILE"
+  install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"
   install -m 0755 "$ctm_binary_tmp" "$CTM_HELPER"
   rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
   info "Desktop UI installed: $UI_FILE"
   info "Kernel telemetry backend installed: $KERNEL_BACKEND_FILE"
   info "Hardware hue/saturation CTM helper installed: $CTM_HELPER"
+  info "Automatic per-output hue/saturation restore module installed: $CTM_RESTORE_FILE"
   info "Optional external monitor DDC/CI support installed: $DDC_MODULE_FILE"
   info "Display connector and ICC profile backend installed: $DISPLAY_BACKEND_FILE"
   info "GPU memory inventory backend installed: $MEMORY_BACKEND_FILE"
@@ -989,7 +995,10 @@ write_autostart() {
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env sh
 sleep 4
-exec "$INSTALLED_SCRIPT" apply --backend auto --quiet
+"$INSTALLED_SCRIPT" apply --backend auto --quiet
+if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ] && [ -f "$CTM_RESTORE_FILE" ] && [ -x "$CTM_HELPER" ]; then
+  python3 "$CTM_RESTORE_FILE" --state-file "$CONFIG_DIR/ctm-state.json" --helper "$CTM_HELPER" || true
+fi
 EOF
   chmod 0755 "$AUTOSTART_WRAPPER"
   # Desktop Exec quoting: the wrapper path is quoted to support spaces in HOME.
@@ -1143,7 +1152,7 @@ main() {
       [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
       rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT"
       remove_kernel_privileged_helper
-      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE"
+      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$CTM_RESTORE_FILE"
       info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings remain at $CONFIG_FILE; display config was retained at $DISPLAY_CONFIG."
       ;;
 
