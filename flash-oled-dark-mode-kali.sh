@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH_OLED_DARK_MODE_KALI_V1
-# FLASH Fallen Angelcore Mono Workstation: multi-desktop OLED Pitch-Black profile for Linux.
+# FLASH Windows 11 Canary OLED: Linux-native Fluent shell, compositor and Explorer-equivalent profile.
 # Reversible, per-user styling for Kali, Linux Mint, KDE Plasma, GNOME and Xfce.
 # No sudo for theme-only mode; adaptive performance is explicitly opt-in.
 set -Eeuo pipefail
@@ -11,9 +11,10 @@ AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
 ANGELCORE_VERSION=1
+WINDOWS11_CANARY_BUILD="29728.1002"
 PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
-WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg"
-WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/flash-fallen-angelcore-wallpaper.svg"
+WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg"
+WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/ccc3ed0bd15e5972e2a22075fcc0618d655b85b4/assets/flash-windows11-canary-oled-wallpaper.svg"
 BACKUP_DIR="$STATE_DIR/original"
 MANIFEST="$STATE_DIR/manifest"
 GNOME_BACKUP="$STATE_DIR/gnome-color-scheme"
@@ -41,7 +42,7 @@ die() { error "$*"; exit 1; }
 
 usage() {
   cat <<'HELP'
-FLASH FALLEN ANGELCORE MONO — GOTHIC MONOCHROME WORKSTATION
+FLASH WINDOWS 11 CANARY OLED — PITCH-BLACK FLUENT DESKTOP
 
 Usage:
   flash-oled-dark-mode-kali.sh [install|apply] [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--motion full|balanced|reduced] [--performance]
@@ -50,17 +51,14 @@ Usage:
   flash-oled-dark-mode-kali.sh performance [enable|status|restore]
 
 Theme profile:
-  Obsidian-black application surfaces, layered charcoal panels, pearl text,
-  ash-grey borders and silver focus/selection. The 4K Fallen Angelcore wallpaper
-  pairs gothic nave arches, a broken halo, layered wings and a bowed angelic
-  silhouette. Terminal and Mousepad use a matching grayscale syntax hierarchy.
-  GTK 2, GTK 3 and GTK 4 receive scoped application styling that preserves the user's
-  installed GTK, icon and cursor themes and retains pre-existing custom CSS.
-  Xfce keeps its native desktop shell and static wallpaper; the unstable video
-  overlay is disabled. KDE Plasma and Cinnamon receive native monochrome shell
-  palettes where supported. No panel geometry or plugin layout is rewritten.
-  Restrained hover/focus transitions, animated spinners and one-shot focus
-  feedback complement full, balanced and reduced motion modes.
+  A true #000000 OLED canvas, near-black layered surfaces, Windows blue focus,
+  rounded controls, compact Explorer-like navigation and a 4K Fluent wallpaper.
+  GTK 2, GTK 3, GTK 4 and Qt applications receive dark surfaces while existing
+  icon/cursor themes and user CSS remain intact. Xfwm4/KWin stay the Linux-native window
+  managers (DWM-equivalent); Thunar/Dolphin/Nautilus remain the file managers
+  (Explorer-equivalent). This does not install Windows EXEs. Translucent flyout
+  styling uses KWin blur where supported. Existing panel positions and plugins
+  are preserved. Motion profiles remain full, balanced or reduced.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -82,9 +80,9 @@ Desktop selection:
   --motion reduced     Disable non-essential motion and cursor blinking.
 
 Design language:
-  Fallen Angelcore Mono: gothic cathedral geometry, broken silver halos,
-  feathered wings, obsidian surfaces, ash panels, pearl typography and
-  grayscale technical syntax. No neon or chromatic accent colors.
+  Windows 11 Canary / Experimental (Future Platforms) design target: build
+  29728.1002 (Microsoft preview dated 2026-12-14). Pitch-black OLED base,
+  Fluent dark surfaces, cyan-blue accent, rounded controls and subtle motion.
 
 Commands:
   install                 Apply theme, install CLI, and enable login apply.
@@ -95,7 +93,7 @@ Commands:
   performance status      Show service and hardware-tuner status.
   performance restore     Stop the service and restore its managed system settings.
   restore                 Restore the original user theme/settings backup.
-  repair                  Restore the saved pre-FLASH UI, then safely re-apply Angelcore Mono.
+  repair                  Restore the saved pre-FLASH UI, then re-apply Windows 11 OLED.
   uninstall               Restore the theme and remove its CLI/autostart entry.
   status                  Show theme and performance service status.
 
@@ -153,6 +151,10 @@ target_files() {
     '.gtkrc-2.0' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
+    '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
+    '.config/dolphinrc' \
+    '.config/kwinrc' \
+    '.local/share/color-schemes/FLASH-Windows11-Canary-OLED.colors' \
     '.config/gtk-3.0/gtk.css' \
     '.config/gtk-3.0/settings.ini' \
     '.config/gtk-4.0/gtk.css' \
@@ -174,6 +176,7 @@ target_files() {
     '.config/plasma-org.kde.plasma.desktop-appletsrc' \
     '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
     '.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors' \
+    '.local/share/color-schemes/FLASH-Windows11-Canary-OLED.colors' \
     '.themes/FLASH-Elliot-OLED/index.theme' \
     '.themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css' \
     '.themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css' \
@@ -185,7 +188,11 @@ target_files() {
     '.themes/FLASH-Fallen-Angelcore-Mono/gtk-4.0/gtk.css' \
     '.themes/FLASH-Fallen-Angelcore-Mono/cinnamon/metadata.json' \
     '.themes/FLASH-Fallen-Angelcore-Mono/cinnamon/cinnamon.css' \
-    '.themes/FLASH-Fallen-Angelcore-Mono/gnome-shell/gnome-shell.css'
+    '.themes/FLASH-Fallen-Angelcore-Mono/gnome-shell/gnome-shell.css' \
+    '.themes/FLASH-Windows11-Canary-OLED/index.theme' \
+    '.themes/FLASH-Windows11-Canary-OLED/cinnamon/metadata.json' \
+    '.themes/FLASH-Windows11-Canary-OLED/cinnamon/cinnamon.css' \
+    '.themes/FLASH-Windows11-Canary-OLED/gnome-shell/gnome-shell.css'
 }
 
 # When an older FLASH release already created a manifest, extend it for new
@@ -359,7 +366,7 @@ choose_fonts() {
   local candidate
   UI_FONT="Sans"
   MONO_FONT="Monospace"
-  for candidate in "Inter" "Noto Sans" "DejaVu Sans" "Liberation Sans"; do
+  for candidate in "Segoe UI" "Inter" "Noto Sans" "DejaVu Sans" "Liberation Sans"; do
     if font_available "$candidate"; then UI_FONT="$candidate"; break; fi
   done
   for candidate in "JetBrains Mono" "Hack" "Fira Code" "Source Code Pro" "Cascadia Code" "DejaVu Sans Mono" "Liberation Mono"; do
@@ -378,6 +385,22 @@ xfconf_targets() {
     'xsettings|/Net/IconThemeName' \
     'xfwm4|/general/theme' \
     'xfwm4|/general/title_font' \
+    'xfwm4|/general/use_compositing' \
+    'xfwm4|/general/show_frame_shadow' \
+    'xfwm4|/general/show_dock_shadow' \
+    'xfwm4|/general/show_popup_shadow' \
+    'xfwm4|/general/title_alignment' \
+    'xfwm4|/general/button_layout' \
+    'xfwm4|/general/inactive_opacity' \
+    'xfwm4|/general/frame_opacity' \
+    'xfwm4|/general/shadow_opacity' \
+    'thunar|/last-view' \
+    'thunar|/last-location-bar' \
+    'thunar|/last-side-pane' \
+    'thunar|/last-menubar-visible' \
+    'thunar|/last-show-hidden' \
+    'thunar|/last-statusbar-visible' \
+    'thunar|/last-window-maximized' \
     'xfce4-terminal|/color-background' \
     'xfce4-terminal|/color-foreground' \
     'xfce4-terminal|/color-cursor' \
@@ -510,6 +533,16 @@ apply_xfce_appearance() {
   xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
+  # Xfwm4 provides Linux-native DWM-equivalent window composition.
+  xfconf_set xfwm4 /general/use_compositing true bool || warn "Could not enable Xfwm compositing."
+  xfconf_set xfwm4 /general/show_frame_shadow true bool || warn "Could not enable window-frame shadows."
+  xfconf_set xfwm4 /general/show_dock_shadow true bool || warn "Could not enable dock shadows."
+  xfconf_set xfwm4 /general/show_popup_shadow true bool || warn "Could not enable popup shadows."
+  xfconf_set xfwm4 /general/title_alignment center || warn "Could not center Xfwm window titles."
+  xfconf_set xfwm4 /general/button_layout "O|HMC" || warn "Could not set titlebar button layout."
+  xfconf_set xfwm4 /general/inactive_opacity 96 int || warn "Could not set inactive-window opacity."
+  xfconf_set xfwm4 /general/frame_opacity 100 int || warn "Could not set frame opacity."
+  xfconf_set xfwm4 /general/shadow_opacity 55 int || warn "Could not set frame-shadow opacity."
 
   # Xfce Terminal 1.1+ stores settings in this Xfconf channel. Older versions
   # continue to read terminalrc, which is also managed below.
@@ -591,13 +624,7 @@ write_gtk3_css() {
   style_tmp="$(mktemp "$HOME/.config/gtk-3.0/.flash-gtk3.XXXXXX")"
   cat > "$style_tmp" <<'GTK3'
 /* FLASH Fallen Angelcore Mono — scoped GTK3 monochrome surfaces */
-@define-color theme_bg_color #07080B;
-@define-color theme_base_color #090B10;
-@define-color theme_fg_color #E9EBF0;
-@define-color theme_text_color #E9EBF0;
-@define-color theme_selected_bg_color #343A45;
-@define-color theme_selected_fg_color #FFFFFF;
-@define-color accent_color #DDE1E8;
+/* Theme color definitions are overridden in the base GTK3 stylesheet. */
 @define-color flash_ink #07080B;
 @define-color flash_surface #0D1016;
 @define-color flash_surface_raised #141821;
@@ -809,26 +836,26 @@ write_gtk4_css() {
   style_tmp="$(mktemp "$HOME/.config/gtk-4.0/.flash-gtk4.XXXXXX")"
   cat > "$style_tmp" <<'GTK4'
 /* FLASH Fallen Angelcore Mono — scoped GTK4 monochrome surfaces */
-@define-color window_bg_color #07080B;
-@define-color window_fg_color #E9EBF0;
-@define-color view_bg_color #090B10;
-@define-color view_fg_color #E9EBF0;
-@define-color headerbar_bg_color #0D1016;
-@define-color headerbar_fg_color #F4F5F7;
-@define-color card_bg_color #0D1016;
-@define-color card_fg_color #E9EBF0;
-@define-color popover_bg_color #0D1016;
-@define-color popover_fg_color #E9EBF0;
-@define-color dialog_bg_color #07080B;
-@define-color dialog_fg_color #E9EBF0;
-@define-color sidebar_bg_color #07080B;
-@define-color secondary_sidebar_bg_color #0D1016;
-@define-color accent_bg_color #DDE1E8;
-@define-color accent_fg_color #08090C;
-@define-color borders #2A303A;
-@define-color theme_base_color #090B10;
-@define-color theme_text_color #E9EBF0;
-@define-color theme_selected_bg_color #343A45;
+@define-color window_bg_color #000000;
+@define-color window_fg_color #F3F4F6;
+@define-color view_bg_color #000000;
+@define-color view_fg_color #F3F4F6;
+@define-color headerbar_bg_color #080B10;
+@define-color headerbar_fg_color #F3F4F6;
+@define-color card_bg_color #080B10;
+@define-color card_fg_color #F3F4F6;
+@define-color popover_bg_color #0A0D13;
+@define-color popover_fg_color #F3F4F6;
+@define-color dialog_bg_color #000000;
+@define-color dialog_fg_color #F3F4F6;
+@define-color sidebar_bg_color #05070A;
+@define-color secondary_sidebar_bg_color #080B10;
+@define-color accent_bg_color #60CDFF;
+@define-color accent_fg_color #00131F;
+@define-color borders #252B36;
+@define-color theme_base_color #000000;
+@define-color theme_text_color #F3F4F6;
+@define-color theme_selected_bg_color #003E68;
 @define-color theme_selected_fg_color #FFFFFF;
 @define-color flash_surface_1 #0D1016;
 @define-color flash_surface_2 #141821;
@@ -925,26 +952,373 @@ EOF
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
 }
 
+apply_thunar_explorer_preferences() {
+  # Thunar is the Explorer-equivalent on Kali/Xfce. Xfconf values are
+  # snapshotted before apply and restored by the existing restore command.
+  local desktop="${SELECTED_DESKTOP:-$DESKTOP_OVERRIDE}"
+  if [[ "$desktop" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
+    xfconf_set thunar /last-view ThunarDetailsView string || warn "Could not set Thunar details view."
+    xfconf_set thunar /last-location-bar ThunarLocationButtons string || warn "Could not set Thunar breadcrumb navigation."
+    xfconf_set thunar /last-side-pane ThunarShortcutsPane string || warn "Could not keep the navigation pane."
+    xfconf_set thunar /last-menubar-visible false bool || warn "Could not hide the legacy Thunar menu bar."
+    xfconf_set thunar /last-show-hidden false bool || warn "Could not set the default hidden-file view."
+    xfconf_set thunar /last-statusbar-visible true bool || warn "Could not retain the Thunar status bar."
+    xfconf_set thunar /last-window-maximized true bool || warn "Could not maximize new Thunar windows."
+  fi
+
+  # Dolphin inherits the Plasma color scheme. Preserve the user's view mode,
+  # tabs and split-pane layout while enabling path context and tooltips.
+  [[ "$desktop" == "plasma" ]] || return 0
+  if command -v kwriteconfig6 >/dev/null 2>&1; then
+    kwriteconfig6 --file dolphinrc --group General --key ShowFullPath true || warn "Could not enable Dolphin full paths."
+    kwriteconfig6 --file dolphinrc --group General --key ShowToolTips true || warn "Could not enable Dolphin tooltips."
+  elif command -v kwriteconfig5 >/dev/null 2>&1; then
+    kwriteconfig5 --file dolphinrc --group General --key ShowFullPath true || warn "Could not enable Dolphin full paths."
+    kwriteconfig5 --file dolphinrc --group General --key ShowToolTips true || warn "Could not enable Dolphin tooltips."
+  else
+    ini_set "$HOME/.config/dolphinrc" General ShowFullPath true
+    ini_set "$HOME/.config/dolphinrc" General ShowToolTips true
+  fi
+}
+
+write_windows11_oled_shell() {
+  local target style_tmp theme
+  # FLASH_WINDOWS11_CANARY_OLED: GTK and Qt Fluent desktop skin.
+  target="$HOME/.config/gtk-3.0/gtk.css"
+  style_tmp="$(mktemp "$HOME/.config/gtk-3.0/.flash-win11-gtk3.XXXXXX")"
+  cat > "$style_tmp" <<'WIN11GTK3'
+/* Windows 11 Canary OLED — Fluent dark shell and Explorer surfaces. */
+@define-color theme_bg_color #000000;
+@define-color theme_base_color #000000;
+@define-color theme_fg_color #F3F4F6;
+@define-color theme_text_color #F3F4F6;
+@define-color theme_selected_bg_color #003E68;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color accent_color #60CDFF;
+window, dialog, window.background, .background, .view, textview,
+treeview, iconview, list, listview, gridview, columnview {
+  background-color: #000000;
+  color: #F3F4F6;
+}
+headerbar, .titlebar, toolbar {
+  background-color: #080B10;
+  color: #F3F4F6;
+  border-color: #252B36;
+  min-height: 38px;
+}
+headerbar:backdrop, .titlebar:backdrop {
+  background-color: #05070A;
+  color: #A1A7B2;
+}
+button, entry, spinbutton, combobox, dropdown, .linked > button {
+  background-color: #11151C;
+  color: #F3F4F6;
+  border: 1px solid #252B36;
+  border-radius: 8px;
+  padding: 6px 11px;
+}
+button:hover, entry:hover, spinbutton:hover, combobox:hover, dropdown:hover {
+  background-color: #1A202A;
+  border-color: #465365;
+}
+button:active, button:checked, row:selected, treeview.view:selected,
+listview row:selected, .view:selected {
+  background-color: #003E68;
+  color: #FFFFFF;
+}
+button:disabled, entry:disabled {
+  color: #7E8794;
+  background-color: #080B10;
+  border-color: #1A1F28;
+}
+*:focus, entry:focus, button:focus {
+  outline-color: #60CDFF;
+  border-color: #60CDFF;
+}
+entry selection, textview text selection {
+  background-color: #005A9E;
+  color: #FFFFFF;
+}
+.sidebar, .navigation-sidebar, .source-list, .places-treeview,
+.sidebar-pane, .content-view {
+  background-color: #05070A;
+  color: #DDE2EA;
+}
+.sidebar row, .navigation-sidebar row, .source-list row {
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+.sidebar row:selected, .navigation-sidebar row:selected,
+.source-list row:selected {
+  background-color: #003E68;
+  color: #FFFFFF;
+  border-left: 3px solid #60CDFF;
+}
+.ThunarWindow .view, .ThunarWindow .standard-view,
+.NautilusWindow .view, .DolphinView, .dolphin-view, .file-list {
+  background-color: #000000;
+  color: #F3F4F6;
+}
+.ThunarWindow .sidebar-pane, .ThunarWindow .shortcuts-pane,
+.NautilusWindow .sidebar, .DolphinSidebar, .places-panel {
+  background-color: #05070A;
+  color: #DDE2EA;
+}
+.ThunarWindow .path-bar button, .location-toolbar button,
+.pathbar button, .breadcrumb button {
+  border-radius: 7px;
+  background-color: transparent;
+  border-color: transparent;
+}
+.ThunarWindow .path-bar button:hover, .location-toolbar button:hover,
+.pathbar button:hover, .breadcrumb button:hover {
+  background-color: #151B24;
+  border-color: #293242;
+}
+.card, .view.card, .content-view.card {
+  background-color: #080B10;
+  color: #F3F4F6;
+  border: 1px solid #252B36;
+  border-radius: 11px;
+}
+menu, .menu, popover contents, .popover, tooltip {
+  background-color: rgba(10, 13, 19, 0.97);
+  color: #F3F4F6;
+  border: 1px solid #2B3442;
+  border-radius: 10px;
+}
+menuitem, .menuitem {
+  color: #F3F4F6;
+  padding: 7px 12px;
+}
+menuitem:hover, .menuitem:hover, menuitem:focus {
+  background-color: #003E68;
+  color: #FFFFFF;
+}
+button.suggested-action, .suggested-action {
+  background-color: #60CDFF;
+  color: #00131F;
+  border-color: #60CDFF;
+}
+button.suggested-action:hover, .suggested-action:hover {
+  background-color: #8AD9FF;
+  color: #00131F;
+}
+button.destructive-action, .destructive-action {
+  background-color: #2A1116;
+  color: #FFDDE1;
+  border-color: #6C2C38;
+}
+switch:checked, check:checked, radio:checked {
+  background-color: #60CDFF;
+  color: #00131F;
+}
+scale highlight, progressbar progress { background-color: #60CDFF; }
+progressbar trough { background-color: #11151C; border: 1px solid #252B36; }
+separator { background-color: #252B36; }
+scrollbar trough { background-color: #080B10; }
+scrollbar slider {
+  background-color: #465365;
+  border: 1px solid #59677B;
+  border-radius: 7px;
+}
+tooltip {
+  background-color: #11151C;
+  color: #F3F4F6;
+  border: 1px solid #465365;
+}
+/* Windows 11-style OLED taskbar; panel position remains user-controlled. */
+.xfce4-panel.background, #panel, .panel {
+  background-color: rgba(0, 0, 0, 0.96);
+  color: #F3F4F6;
+  border-top: 1px solid #252B36;
+}
+.xfce4-panel .tasklist button, #panel .panel-button {
+  background-color: transparent;
+  border-color: transparent;
+  border-radius: 9px;
+  padding: 5px 10px;
+  margin: 3px 3px;
+}
+.xfce4-panel .tasklist button:hover, #panel .panel-button:hover {
+  background-color: #171D27;
+  border-color: #293242;
+}
+.xfce4-panel .tasklist button:checked, #panel .panel-button:checked {
+  background-color: #111925;
+  color: #FFFFFF;
+  border-bottom: 2px solid #60CDFF;
+  border-radius: 9px 9px 2px 2px;
+}
+WIN11GTK3
+  merge_managed_block "$target" "$style_tmp" "/* FLASH_WINDOWS11_CANARY_GTK3_BEGIN */" "/* FLASH_WINDOWS11_CANARY_GTK3_END */"
+
+  target="$HOME/.config/gtk-4.0/gtk.css"
+  style_tmp="$(mktemp "$HOME/.config/gtk-4.0/.flash-win11-gtk4.XXXXXX")"
+  cat > "$style_tmp" <<'WIN11GTK4'
+/* Windows 11 Canary OLED — GTK4 Fluent surfaces and Explorer layout. */
+/* Theme color definitions are overridden in the base GTK4 stylesheet. */
+window, dialog, window.background, .background, .view, textview,
+listview, gridview, columnview, .sidebar, .navigation-sidebar {
+  background-color: #000000;
+  color: #F3F4F6;
+}
+headerbar, .titlebar, .card {
+  background-color: #080B10;
+  color: #F3F4F6;
+  border-color: #252B36;
+}
+entry, button, dropdown, combobox, spinbutton, switch {
+  background-color: #11151C;
+  color: #F3F4F6;
+  border: 1px solid #252B36;
+  border-radius: 8px;
+  padding: 6px 11px;
+}
+button:hover, row:hover {
+  background-color: #1A202A;
+  border-color: #465365;
+}
+button:checked, button:active, row:selected, listview row:selected {
+  background-color: #003E68;
+  color: #FFFFFF;
+}
+*:focus { outline-color: #60CDFF; }
+entry selection, textview text selection {
+  background-color: #005A9E;
+  color: #FFFFFF;
+}
+popover, menu, tooltip {
+  background-color: rgba(10, 13, 19, 0.97);
+  color: #F3F4F6;
+  border: 1px solid #2B3442;
+  border-radius: 10px;
+}
+button.suggested-action {
+  background-color: #60CDFF;
+  color: #00131F;
+  border-color: #60CDFF;
+}
+button.suggested-action:hover { background-color: #8AD9FF; }
+separator { background-color: #252B36; }
+scrollbar trough { background-color: #080B10; }
+scrollbar slider { background-color: #465365; border-radius: 7px; }
+progressbar trough { background-color: #11151C; border: 1px solid #252B36; }
+progressbar progress { background-color: #60CDFF; }
+.ThunarWindow .view, .ThunarWindow .standard-view,
+.NautilusWindow .view, .DolphinView, .dolphin-view {
+  background-color: #000000;
+  color: #F3F4F6;
+}
+.ThunarWindow .sidebar-pane, .NautilusWindow .sidebar,
+.DolphinSidebar, .places-panel {
+  background-color: #05070A;
+  color: #DDE2EA;
+}
+WIN11GTK4
+  merge_managed_block "$target" "$style_tmp" "/* FLASH_WINDOWS11_CANARY_GTK4_BEGIN */" "/* FLASH_WINDOWS11_CANARY_GTK4_END */"
+
+  theme="$HOME/.themes/FLASH-Windows11-Canary-OLED"
+  if [[ -f "$theme/cinnamon/cinnamon.css" ]]; then
+    cat >> "$theme/cinnamon/cinnamon.css" <<'WIN11CINNAMON'
+
+/* FLASH Windows 11 Canary OLED shell override. */
+#panel, .panel, .panel-top, .panel-bottom, .panel-left, .panel-right {
+  background-color: #000000;
+  color: #F3F4F6;
+  border-color: #252B36;
+}
+#panel .panel-button, .panel .panel-button {
+  color: #F3F4F6;
+  border-radius: 9px;
+  padding: 4px 9px;
+  transition-duration: 140ms;
+}
+#panel .panel-button:hover, .panel .panel-button:hover {
+  color: #FFFFFF;
+  background-color: #171D27;
+}
+#panel .panel-button:checked, .panel .panel-button:checked {
+  color: #FFFFFF;
+  background-color: #111925;
+  border-bottom: 2px solid #60CDFF;
+}
+.popup-menu, .menu, .menu-background, .popup-menu-content,
+.modal-dialog, .notification-applet, .calendar {
+  color: #F3F4F6;
+  background-color: rgba(10, 13, 19, 0.97);
+  border: 1px solid #2B3442;
+  border-radius: 12px;
+}
+.popup-menu-item, .menu-item {
+  color: #F3F4F6;
+  border-radius: 7px;
+}
+.popup-menu-item:hover, .menu-item:hover,
+.popup-menu-item:focus, .menu-item:focus {
+  color: #FFFFFF;
+  background-color: #003E68;
+}
+WIN11CINNAMON
+  fi
+  if [[ -f "$theme/gnome-shell/gnome-shell.css" ]]; then
+    cat >> "$theme/gnome-shell/gnome-shell.css" <<'WIN11GNOME'
+
+/* FLASH Windows 11 Canary OLED shell override. */
+#panel {
+  background-color: #000000;
+  color: #F3F4F6;
+  border-bottom: 1px solid #252B36;
+}
+#panel .panel-button {
+  color: #F3F4F6;
+  border-radius: 9px;
+}
+#panel .panel-button:hover {
+  color: #FFFFFF;
+  background-color: #171D27;
+}
+#panel .panel-button:active, #panel .panel-button:checked {
+  color: #FFFFFF;
+  box-shadow: inset 0 -2px #60CDFF;
+}
+.popup-menu, .calendar, .modal-dialog {
+  color: #F3F4F6;
+  background-color: rgba(10, 13, 19, 0.97);
+  border: 1px solid #2B3442;
+  border-radius: 12px;
+}
+.popup-menu-item:hover, .popup-menu-item:focus {
+  color: #FFFFFF;
+  background-color: #003E68;
+}
+WIN11GNOME
+  fi
+
+  apply_thunar_explorer_preferences
+  info "Windows 11 Canary OLED styling applied to GTK apps, native shells and file-manager surfaces."
+}
+
 write_gtk2_theme() {
   local target="$HOME/.gtkrc-2.0" style_tmp
   style_tmp="$(mktemp "$HOME/.gtkrc-2.0.flash-XXXXXX")"
   cat > "$style_tmp" <<'GTK2'
 # FLASH Fallen Angelcore Mono — GTK2 monochrome palette
 style "flash-angelcore-mono" {
-  bg[NORMAL] = "#090B10"
-  bg[ACTIVE] = "#0D1016"
-  bg[PRELIGHT] = "#1B202A"
-  bg[SELECTED] = "#343A45"
-  bg[INSENSITIVE] = "#0D1016"
-  fg[NORMAL] = "#E9EBF0"
-  fg[ACTIVE] = "#F4F5F7"
+  bg[NORMAL] = "#000000"
+  bg[ACTIVE] = "#080B10"
+  bg[PRELIGHT] = "#1A202A"
+  bg[SELECTED] = "#003E68"
+  bg[INSENSITIVE] = "#080B10"
+  fg[NORMAL] = "#F3F4F6"
+  fg[ACTIVE] = "#FFFFFF"
   fg[PRELIGHT] = "#FFFFFF"
   fg[SELECTED] = "#FFFFFF"
   fg[INSENSITIVE] = "#777F8B"
-  base[NORMAL] = "#090B10"
-  base[ACTIVE] = "#0D1016"
-  base[SELECTED] = "#343A45"
-  text[NORMAL] = "#E9EBF0"
+  base[NORMAL] = "#000000"
+  base[ACTIVE] = "#080B10"
+  base[SELECTED] = "#003E68"
+  text[NORMAL] = "#F3F4F6"
   text[SELECTED] = "#FFFFFF"
 }
 gtk-font-name = "$UI_FONT 10"
@@ -956,10 +1330,10 @@ GTK2
 write_xfce_terminal() {
   local file="$HOME/.config/xfce4/terminal/terminalrc"
   # Preserve unrelated Terminal settings while applying a legible grayscale palette.
-  ini_set "$file" Configuration ColorForeground '#E9EBF0'
-  ini_set "$file" Configuration ColorBackground '#07080B'
-  ini_set "$file" Configuration ColorCursor '#E4E7ED'
-  ini_set "$file" Configuration ColorSelection '#343A45'
+  ini_set "$file" Configuration ColorForeground '#F3F4F6'
+  ini_set "$file" Configuration ColorBackground '#000000'
+  ini_set "$file" Configuration ColorCursor '#60CDFF'
+  ini_set "$file" Configuration ColorSelection '#003E68'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
   ini_set "$file" Configuration ColorPalette '#07080B;#B5BAC4;#C4CAD3;#D1D5DD;#DDE1E8;#AEB5C0;#D5D9E1;#EFF1F5;#555D68;#D0D4DC;#DDE1E8;#E5E7EC;#C4CAD3;#B8BEC8;#E7E9ED;#FFFFFF'
   ini_set "$file" Configuration FontName "$MONO_FONT 10"
@@ -982,12 +1356,12 @@ write_mousepad_colorscheme() {
 <style-scheme id="flash-angelcore-mono" name="Fallen Angelcore Mono" version="2.0">
   <author>FLASH Linux Tools</author>
   <_description>Gothic monochrome editor palette: obsidian canvas, pearl text, ash comments and silver syntax hierarchy.</_description>
-  <color name="black" value="#07080B"/>
-  <color name="white" value="#F1F2F5"/>
-  <color name="silver" value="#DDE1E8"/>
+  <color name="black" value="#000000"/>
+  <color name="white" value="#F3F4F6"/>
+  <color name="silver" value="#60CDFF"/>
   <color name="muted" value="#9299A5"/>
-  <color name="panel" value="#0D1016"/>
-  <color name="selection" value="#343A45"/>
+  <color name="panel" value="#080B10"/>
+  <color name="selection" value="#003E68"/>
   <color name="line" value="#11151C"/>
   <style name="text" foreground="white" background="black"/>
   <style name="selection" foreground="#FFFFFF" background="selection"/>
@@ -1079,23 +1453,25 @@ download_angelcore_wallpaper() {
   install -d -m 0700 "$(dirname "$WALLPAPER_FILE")"
   if [[ -s "$WALLPAPER_FILE" ]] && grep -q '<svg' "$WALLPAPER_FILE" &&
      grep -q 'viewBox="0 0 3840 2160"' "$WALLPAPER_FILE" &&
-     grep -q 'data-flash-angelcore-version="1"' "$WALLPAPER_FILE"; then
+     grep -q 'data-flash-angelcore-version="1"' "$WALLPAPER_FILE" &&
+      grep -q "data-flash-windows11-canary=\\\"$WINDOWS11_CANARY_BUILD\\\"" "$WALLPAPER_FILE"; then
     return 0
   fi
   command -v curl >/dev/null 2>&1 || {
-    warn "curl is unavailable; the Fallen Angelcore wallpaper was not downloaded."
+    warn "curl is unavailable; the Windows 11 Canary OLED wallpaper was not downloaded."
     return 1
   }
   tmp="$(mktemp "${WALLPAPER_FILE}.XXXXXX")" || return 1
   if curl -fsSL --retry 2 --connect-timeout 8 --max-time 45 "$WALLPAPER_URL" -o "$tmp" &&
-     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-angelcore-version="1"' "$tmp"; then
+     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-angelcore-version="1"' "$tmp" &&
+      grep -q "data-flash-windows11-canary=\\\"$WINDOWS11_CANARY_BUILD\\\"" "$tmp"; then
     mv -f -- "$tmp" "$WALLPAPER_FILE"
     chmod 0644 "$WALLPAPER_FILE"
-    info "Installed the FLASH Fallen Angelcore Mono 4K wallpaper."
+    info "Installed the FLASH Windows 11 Canary OLED 4K wallpaper."
     return 0
   fi
   rm -f -- "$tmp"
-  warn "The Angelcore wallpaper download or SVG validation failed; the existing desktop background was left unchanged."
+  warn "The Windows 11 Canary OLED wallpaper download or SVG validation failed; the existing desktop background was left unchanged."
   return 1
 }
 
@@ -1122,7 +1498,7 @@ apply_xfce_wallpaper() {
     esac
   done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
   if (( applied )); then
-    info "Applied the Fallen Angelcore-inspired wallpaper to existing Xfce monitor/workspace slots."
+    info "Applied the Windows 11 Canary OLED wallpaper to existing Xfce monitor/workspace slots."
   else
     warn "Xfce exposes no existing wallpaper slots; its wallpaper configuration was left unchanged."
   fi
@@ -1254,6 +1630,95 @@ KDECOLORS
   chmod 0600 "$file"
 }
 
+write_windows11_kde_colorscheme() {
+  local file="$HOME/.local/share/color-schemes/FLASH-Windows11-Canary-OLED.colors"
+  install -d -m 0700 "$(dirname "$file")"
+  cat > "$file" <<'WIN11KDE'
+[General]
+Name=FLASH Windows 11 Canary OLED
+ColorScheme=FLASH-Windows11-Canary-OLED
+
+[Colors:Window]
+BackgroundAlternate=8,11,16
+BackgroundNormal=0,0,0
+DecorationFocus=96,205,255
+DecorationHover=138,217,255
+ForegroundActive=243,244,246
+ForegroundInactive=161,167,178
+ForegroundLink=96,205,255
+ForegroundNegative=255,190,195
+ForegroundNeutral=255,214,150
+ForegroundNormal=243,244,246
+ForegroundPositive=142,232,180
+ForegroundVisited=174,190,205
+
+[Colors:View]
+BackgroundAlternate=8,11,16
+BackgroundNormal=0,0,0
+DecorationFocus=96,205,255
+DecorationHover=138,217,255
+ForegroundActive=243,244,246
+ForegroundInactive=161,167,178
+ForegroundLink=96,205,255
+ForegroundNegative=255,190,195
+ForegroundNeutral=255,214,150
+ForegroundNormal=243,244,246
+ForegroundPositive=142,232,180
+ForegroundVisited=174,190,205
+
+[Colors:Button]
+BackgroundAlternate=24,30,40
+BackgroundNormal=17,21,28
+DecorationFocus=96,205,255
+DecorationHover=138,217,255
+ForegroundActive=243,244,246
+ForegroundInactive=161,167,178
+ForegroundLink=96,205,255
+ForegroundNegative=255,190,195
+ForegroundNeutral=255,214,150
+ForegroundNormal=243,244,246
+ForegroundPositive=142,232,180
+ForegroundVisited=174,190,205
+
+[Colors:Selection]
+BackgroundAlternate=0,62,104
+BackgroundNormal=0,62,104
+DecorationFocus=96,205,255
+DecorationHover=96,205,255
+ForegroundActive=255,255,255
+ForegroundInactive=243,244,246
+ForegroundLink=255,255,255
+ForegroundNegative=255,255,255
+ForegroundNeutral=255,255,255
+ForegroundNormal=255,255,255
+ForegroundPositive=255,255,255
+ForegroundVisited=255,255,255
+
+[Colors:Tooltip]
+BackgroundAlternate=8,11,16
+BackgroundNormal=17,21,28
+DecorationFocus=96,205,255
+DecorationHover=138,217,255
+ForegroundActive=243,244,246
+ForegroundInactive=161,167,178
+ForegroundLink=96,205,255
+ForegroundNegative=255,190,195
+ForegroundNeutral=255,214,150
+ForegroundNormal=243,244,246
+ForegroundPositive=142,232,180
+ForegroundVisited=174,190,205
+
+[WM]
+activeBackground=0,0,0
+activeBlend=243,244,246
+activeForeground=243,244,246
+inactiveBackground=8,11,16
+inactiveBlend=161,167,178
+inactiveForeground=180,187,198
+WIN11KDE
+  chmod 0600 "$file"
+}
+
 apply_plasma_appearance() {
   local kwrite="" animation_factor=1.0
   case "$MOTION_PROFILE" in
@@ -1261,51 +1726,57 @@ apply_plasma_appearance() {
     reduced) animation_factor=0 ;;
   esac
   write_kde_colorscheme
+  write_windows11_kde_colorscheme
   if command -v kwriteconfig6 >/dev/null 2>&1; then
     kwrite="$(command -v kwriteconfig6)"
   elif command -v kwriteconfig5 >/dev/null 2>&1; then
     kwrite="$(command -v kwriteconfig5)"
   fi
   if [[ -n "$kwrite" ]]; then
-    "$kwrite" --file kdeglobals --group General --key ColorScheme "FLASH-Fallen-Angelcore-Mono" ||
-      warn "Could not set the Plasma color-scheme selector."
-    "$kwrite" --file kdeglobals --group General --key AccentColor "221,225,232" ||
-      warn "Could not set the Plasma monochrome silver accent."
+    "$kwrite" --file kdeglobals --group General --key ColorScheme "FLASH-Windows11-Canary-OLED" ||
+      warn "Could not set the Windows 11 Canary OLED Plasma color scheme."
+    "$kwrite" --file kdeglobals --group General --key AccentColor "96,205,255" ||
+      warn "Could not set the Windows 11 blue accent."
     "$kwrite" --file kdeglobals --group KDE --key AnimationDurationFactor "$animation_factor" ||
       warn "Could not set the Plasma animation duration."
   else
-    ini_set "$HOME/.config/kdeglobals" General ColorScheme "FLASH-Fallen-Angelcore-Mono"
-    ini_set "$HOME/.config/kdeglobals" General AccentColor "221,225,232"
+    ini_set "$HOME/.config/kdeglobals" General ColorScheme "FLASH-Windows11-Canary-OLED"
+    ini_set "$HOME/.config/kdeglobals" General AccentColor "96,205,255"
     ini_set "$HOME/.config/kdeglobals" KDE AnimationDurationFactor "$animation_factor"
   fi
   if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
-    plasma-apply-colorscheme "FLASH-Fallen-Angelcore-Mono" ||
+    plasma-apply-colorscheme "FLASH-Windows11-Canary-OLED" ||
       warn "Plasma could not activate the new color scheme immediately; it remains installed."
   else
     warn "plasma-apply-colorscheme is unavailable; the color scheme is installed and selected in kdeglobals."
+  fi
+  if command -v kwriteconfig6 >/dev/null 2>&1; then
+    kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true || warn "Could not enable KWin blur for transient flyouts."
+  elif command -v kwriteconfig5 >/dev/null 2>&1; then
+    kwriteconfig5 --file kwinrc --group Plugins --key blurEnabled true || warn "Could not enable KWin blur for transient flyouts."
   fi
   if [[ -s "$WALLPAPER_FILE" ]] && command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
     plasma-apply-wallpaperimage "$WALLPAPER_FILE" ||
       warn "Plasma wallpaper could not be changed; the existing wallpaper was left in place."
   fi
-  info "KDE Plasma configured with obsidian surfaces, silver focus states and the Fallen Angelcore wallpaper."
+  info "KDE Plasma configured with Windows 11 Canary OLED Qt surfaces, blue accent, native KWin composition and dark flyouts."
 }
 
 write_cinnamon_theme() {
-  local theme="$HOME/.themes/FLASH-Fallen-Angelcore-Mono"
+  local theme="$HOME/.themes/FLASH-Windows11-Canary-OLED"
   install -d -m 0700 "$theme/cinnamon" "$theme/gnome-shell"
   cat > "$theme/index.theme" <<'CINNAMONINDEX'
 [Desktop Entry]
 Type=X-GNOME-Metatheme
-Name=FLASH Fallen Angelcore Mono
-Comment=Obsidian, ash and pearl monochrome desktop shell styling
+Name=FLASH Windows 11 Canary OLED
+Comment=Pitch-black Fluent shell styling and Windows blue accent
 CINNAMONINDEX
   chmod 0644 "$theme/index.theme"
   cat > "$theme/cinnamon/metadata.json" <<'CINNAMONMETA'
 {
-  "uuid": "FLASH-Fallen-Angelcore-Mono",
-  "name": "FLASH Fallen Angelcore Mono",
-  "description": "Gothic monochrome Cinnamon panel, menus and applets",
+  "uuid": "FLASH-Windows11-Canary-OLED",
+  "name": "FLASH Windows 11 Canary OLED",
+  "description": "Pitch-black Fluent Cinnamon panel, flyouts and applets",
   "author": "FLASH",
   "version": "1.0"
 }
@@ -1386,7 +1857,7 @@ GNOMESHELL
 }
 
 apply_cinnamon_appearance() {
-  gsettings_set_if_available org.cinnamon.theme name "'FLASH-Fallen-Angelcore-Mono'"
+  gsettings_set_if_available org.cinnamon.theme name "'FLASH-Windows11-Canary-OLED'"
   gsettings_set_if_available org.cinnamon.desktop.interface enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
@@ -1403,7 +1874,7 @@ apply_cinnamon_appearance() {
     gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#07080B'"
     gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
   fi
-  info "Cinnamon shell configured with the Fallen Angelcore Mono theme."
+  info "Cinnamon shell configured with the Windows 11 Canary OLED Fluent theme."
 }
 
 apply_gsettings_appearance() {
@@ -1497,6 +1968,7 @@ apply_desktop_specific() {
       apply_cinnamon_appearance
       ;;
     gnome)
+      gsettings_set_if_available org.gnome.shell.extensions.user-theme name "'FLASH-Windows11-Canary-OLED'"
       ;;
     xfce)
       apply_xfce_appearance
@@ -1613,7 +2085,7 @@ install_autostart() {
   install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env bash
-# FLASH Fallen Angelcore Mono — apply after the graphical desktop session starts.
+# FLASH Windows 11 Canary OLED — apply after the graphical desktop session starts.
 FLASH_MOTION="$MOTION_PROFILE"
 export FLASH_MOTION
 FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_OLED_AUTOSTART=1 "$INSTALL_PATH" apply --motion "\$FLASH_MOTION" >/dev/null 2>&1 || true
@@ -1629,8 +2101,8 @@ EOF
   cat > "$AUTOSTART_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=FLASH Fallen Angelcore Mono
-Comment=Re-apply the FLASH Fallen Angelcore Mono workstation design at login
+Name=FLASH Windows 11 Canary OLED
+Comment=Re-apply the Windows 11 Canary OLED desktop design at login
 Exec="$AUTOSTART_WRAPPER"
 Terminal=false
 X-GNOME-Autostart-enabled=true
@@ -1669,10 +2141,11 @@ apply_theme() {
   write_mousepad_colorscheme
   download_angelcore_wallpaper || true
   apply_desktop_specific
+  write_windows11_oled_shell
   apply_motion_profile
 
-  info "FLASH Fallen Angelcore Mono applied: obsidian surfaces, ash panels, pearl text, silver focus and $MOTION_PROFILE motion."
-  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: scoped GTK styling, monochrome shell surfaces, terminal/editor colors and $MOTION_PROFILE motion where supported."
+  info "FLASH Windows 11 Canary OLED applied: pitch-black surfaces, Fluent taskbar and flyouts, blue focus and $MOTION_PROFILE motion."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK/Qt Fluent styling, Linux-native compositor and Explorer-equivalent file-manager preferences, terminal/editor colors and $MOTION_PROFILE motion where supported."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -1737,7 +2210,7 @@ repair_theme() {
   if [[ -x "$INSTALL_PATH" ]]; then
     install_autostart
   fi
-  info "Desktop repair completed: backed-up settings restored, then Fallen Angelcore Mono applied."
+  info "Desktop repair completed: backed-up settings restored, then Windows 11 Canary OLED applied."
 }
 
 performance_status() {
@@ -1760,11 +2233,12 @@ performance_status() {
 }
 
 status() {
-  printf 'FLASH Fallen Angelcore Mono\n'
+  printf 'FLASH Windows 11 Canary OLED (design target build %s)\n' "$WINDOWS11_CANARY_BUILD"
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
   printf '  Desktop profile: %s\n' "${SELECTED_DESKTOP:-$(detect_desktop)}"
+  printf '  Windows design target: Canary / Experimental (Future Platforms) %s\n' "$WINDOWS11_CANARY_BUILD"
   printf '  Motion profile: %s\n' "$MOTION_PROFILE"
   if [[ -f "$MANIFEST" ]]; then
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"

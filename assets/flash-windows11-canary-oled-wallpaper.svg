@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160" data-flash-angelcore-version="1" data-flash-windows11-canary="29728.1002">
+  <defs>
+    <radialGradient id="core" cx="52%" cy="49%" r="62%">
+      <stop offset="0" stop-color="#08172a"/>
+      <stop offset=".34" stop-color="#030914"/>
+      <stop offset="1" stop-color="#000000"/>
+    </radialGradient>
+    <linearGradient id="ribbonA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#06172d" stop-opacity=".04"/>
+      <stop offset=".34" stop-color="#0879c9" stop-opacity=".46"/>
+      <stop offset=".62" stop-color="#38bdf8" stop-opacity=".74"/>
+      <stop offset=".82" stop-color="#1265bd" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#020713" stop-opacity=".02"/>
+    </linearGradient>
+    <linearGradient id="ribbonB" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#001020" stop-opacity=".02"/>
+      <stop offset=".4" stop-color="#0b4e91" stop-opacity=".55"/>
+      <stop offset=".68" stop-color="#67d5ff" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#06101f" stop-opacity=".04"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#04101f" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#60cdff" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#0b5fa9" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="softGlow" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="42"/>
+    </filter>
+    <filter id="fineGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+  </defs>
+  <rect width="3840" height="2160" fill="#000000"/>
+  <rect width="3840" height="2160" fill="url(#core)"/>
+  <ellipse cx="1980" cy="1110" rx="1360" ry="820" fill="#071b32" opacity=".18" filter="url(#softGlow)"/>
+  <path d="M470 1680 C1010 1540 1200 890 1790 735 C2315 598 2680 1005 3340 660 C2980 1275 2560 1580 1995 1510 C1420 1435 1070 1940 470 1680Z" fill="url(#ribbonA)" opacity=".84"/>
+  <path d="M600 1510 C1190 1420 1390 840 1900 705 C2410 570 2740 960 3260 760 C2850 1250 2515 1435 2055 1350 C1530 1255 1120 1750 600 1510Z" fill="none" stroke="#1469b6" stroke-width="92" stroke-opacity=".22" filter="url(#softGlow)"/>
+  <path d="M680 1540 C1230 1430 1410 900 1900 760 C2380 625 2700 980 3170 805" fill="none" stroke="url(#edge)" stroke-width="8" opacity=".76"/>
+  <path d="M850 1740 C1370 1630 1500 1190 1975 1040 C2410 900 2655 1160 3015 1015 C2705 1360 2380 1505 2035 1430 C1580 1335 1230 1810 850 1740Z" fill="url(#ribbonB)" opacity=".66"/>
+  <path d="M1030 1785 C1460 1650 1560 1280 1995 1130 C2360 1005 2580 1205 2820 1120" fill="none" stroke="#60cdff" stroke-width="22" stroke-opacity=".15" filter="url(#fineGlow)"/>
+  <path d="M1010 1760 C1445 1630 1575 1260 1995 1135 C2370 1020 2550 1210 2810 1122" fill="none" stroke="#60cdff" stroke-width="3" stroke-opacity=".52"/>
+  <path d="M1880 620 C2290 465 2600 610 2825 790 C3000 930 3175 930 3415 830" fill="none" stroke="#0a4b83" stroke-width="3" stroke-opacity=".32"/>
+  <path d="M0 1930 C720 1810 1020 2050 1570 1915 C2210 1755 2630 1880 3840 1530" fill="none" stroke="#061326" stroke-width="190" opacity=".22" filter="url(#softGlow)"/>
+  <g fill="#60cdff" opacity=".22">
+    <circle cx="1960" cy="1128" r="5"/>
+    <circle cx="2790" cy="1120" r="4"/>
+    <circle cx="3168" cy="805" r="4"/>
+  </g>
+  <rect width="3840" height="2160" fill="none" stroke="#000000" stroke-width="2"/>
+</svg>
