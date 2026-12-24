@@ -323,6 +323,20 @@ class FlashAudioControlCenterTests(unittest.TestCase):
             messages = MODULE.setup_automatic_audio("pipewire")
         self.assertTrue(any("EasyEffects is not installed" in item for item in messages))
 
+
+    def test_recovery_service_is_still_installed_when_profile_application_fails(self):
+        with patch.object(MODULE, "write_pipewire_tuning", return_value=(Path("/tmp/pipewire.conf"), False)), \
+             patch.object(MODULE, "pipewire_active", return_value=True), \
+             patch.object(MODULE.shutil, "which", return_value="/usr/bin/easyeffects"), \
+             patch.object(MODULE, "write_profile_preset", return_value="FLASH Dynamic 65%"), \
+             patch.object(MODULE, "write_login_profile"), \
+             patch.object(MODULE, "apply_profile_to_session", side_effect=MODULE.AudioCenterError("preset load failed")), \
+             patch.object(MODULE, "install_recovery_service", return_value=Path("/tmp/flash-audio-recovery.service")) as service:
+            messages = MODULE.setup_automatic_audio("pipewire")
+        service.assert_called_once_with("pipewire")
+        self.assertTrue(any("EasyEffects profile setup failed" in item for item in messages))
+        self.assertTrue(any("Enabled user recovery service" in item for item in messages))
+
     def test_gui_exposes_latency_controls_and_recovery(self):
         source = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("PipeWire latency and automatic recovery", source)
