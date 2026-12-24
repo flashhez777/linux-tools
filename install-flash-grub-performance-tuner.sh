@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FLASH_GRUB_PERFORMANCE_INSTALLER_V1
+# FLASH_GRUB_PERFORMANCE_INSTALLER_V2
 
 set -Eeuo pipefail
 
@@ -9,6 +9,8 @@ readonly SCRIPT_MARKER="FLASH_GRUB_PERFORMANCE_TUNER_V1"
 readonly INSTALL_PATH="/usr/local/sbin/flash-grub-performance-tuner"
 
 TMP_DIR=""
+APPLY_GRUB=1
+TIMEOUT=2
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -18,16 +20,21 @@ usage() {
     cat <<'USAGE'
 FLASH // GRUB Performance Tuner installer
 
-Install from Kali/Debian as your normal user:
+Fully automated install + safe GRUB configuration (default):
   curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash
+
+Options:
+  --timeout SECONDS  GRUB menu wait, 1–10 seconds (default: 2).
+  --install-only     Install the CLI but do not modify GRUB.
+  --help             Show this help.
+
+The default mode installs the CLI, requests sudo authorization, creates the
+first-install checksum-verified GRUB backup, applies the profile, validates
+the configuration, and runs update-grub. It does NOT reboot automatically.
 
 After installation:
   flash-grub-performance-tuner --status
-  flash-grub-performance-tuner --dry-run
-  sudo flash-grub-performance-tuner --apply
   sudo flash-grub-performance-tuner --rollback
-
-The installer only installs the CLI. It does not change GRUB settings or reboot.
 USAGE
 }
 
@@ -38,11 +45,30 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [[ $# -gt 0 && ( "$1" == "--help" || "$1" == "-h" ) ]]; then
-    usage
-    exit 0
-fi
-[[ "$#" -eq 0 ]] || fail "Unknown option: $1 (use --help)."
+while (($#)); do
+    case "$1" in
+        --help|-h)
+            usage
+            exit 0
+            ;;
+        --install-only)
+            APPLY_GRUB=0
+            ;;
+        --timeout)
+            (($# >= 2)) || fail "--timeout requires a value from 1 to 10."
+            TIMEOUT="$2"
+            shift
+            ;;
+        *)
+            fail "Unknown option: $1 (use --help)."
+            ;;
+    esac
+    shift
+done
+
+[[ "$TIMEOUT" =~ ^([1-9]|10)$ ]] ||
+    fail "--timeout must be a whole number between 1 and 10 seconds."
+
 [[ "$EUID" -ne 0 ]] || fail "Run the installer as your normal user, not with sudo."
 [[ -r /etc/os-release ]] || fail "Cannot identify the operating system."
 # shellcheck disable=SC1091
@@ -76,7 +102,7 @@ sudo -v || fail "Administrator authorization was not granted."
 if sudo test -e "$INSTALL_PATH" || sudo test -L "$INSTALL_PATH"; then
     sudo test -f "$INSTALL_PATH" && ! sudo test -L "$INSTALL_PATH" ||
         fail "The installation path exists but is not a regular file; preserving it."
-    sudo grep -Fq "$SCRIPT_MARKER" "$INSTALL_PATH" ||
+    sudo grep -Fq "FLASH_GRUB_PERFORMANCE_TUNER_V1" "$INSTALL_PATH" ||
         fail "An unrecognized file already exists at $INSTALL_PATH; preserving it."
 fi
 sudo test ! -e "$INSTALL_PATH.new" && ! sudo test -L "$INSTALL_PATH.new" ||
@@ -89,9 +115,20 @@ sudo mv -f -- "$INSTALL_PATH.new" "$INSTALL_PATH" ||
     fail "Could not activate the installed tuner."
 
 log "Installed: $INSTALL_PATH"
-log "The installer did not modify GRUB or reboot the system."
-printf '\nNext commands:\n'
-printf '  flash-grub-performance-tuner --status\n'
-printf '  flash-grub-performance-tuner --dry-run\n'
-printf '  sudo flash-grub-performance-tuner --apply\n'
-printf '  sudo flash-grub-performance-tuner --rollback\n'
+
+if (( APPLY_GRUB )); then
+    log "Automatically applying the safe GRUB menu profile (timeout: ${TIMEOUT}s)..."
+    if ! sudo "$INSTALL_PATH" --apply --timeout "$TIMEOUT"; then
+        fail "The CLI was installed, but automatic GRUB configuration did not complete. Inspect the error, then retry with: sudo $INSTALL_PATH --apply --timeout $TIMEOUT"
+    fi
+    log "Automatic GRUB configuration completed successfully."
+    sudo "$INSTALL_PATH" --status ||
+        warn "GRUB was configured, but the final status report could not be completed."
+    log "Reboot when convenient to use the updated boot menu. No reboot was initiated."
+else
+    log "Install-only mode selected. GRUB was not modified."
+    printf 'To apply later: sudo %s --apply --timeout %s\n' "$INSTALL_PATH" "$TIMEOUT"
+fi
+
+printf '\nRollback command:\n'
+printf '  sudo %s --rollback\n' "$INSTALL_PATH"

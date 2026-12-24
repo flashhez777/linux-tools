@@ -463,18 +463,29 @@ The theme restore does not remove the independently installed performance servic
 
 The FLASH GRUB Performance Tuner shortens the boot-menu wait without disabling the menu or removing recovery entries. Its default profile sets <code>GRUB_TIMEOUT_STYLE="menu"</code> and <code>GRUB_TIMEOUT=2</code>; an optional <code>--timeout</code> value may be set from 1 to 10 seconds.
 
-Install it from Kali as your normal user:
+Run one command from Kali as your normal user (do not prefix it with <code>sudo</code>):
 
 ```bash
 curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash
 ```
 
-Preview and apply the profile:
+By default, the installer performs the complete setup automatically: it validates the download, installs the CLI, requests administrator authorization once, creates the checksum-verified first-run backup, applies the two-second profile, validates the configuration, and runs <code>update-grub</code>. It does not reboot the computer.
+
+Optional installer arguments:
+
+```bash
+# Use a three-second menu wait instead of the default two seconds
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash -s -- --timeout 3
+
+# Install the CLI without changing GRUB
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash -s -- --install-only
+```
+
+Check the result or preview a later change:
 
 ```bash
 flash-grub-performance-tuner --status
 flash-grub-performance-tuner --dry-run
-sudo flash-grub-performance-tuner --apply
 ```
 
 Restore the exact first-install <code>/etc/default/grub</code> snapshot:
