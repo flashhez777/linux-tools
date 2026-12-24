@@ -126,6 +126,8 @@ target_files() {
     '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
     '.themes/FLASH-Elliot-OLED/index.theme' \
     '.themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css' \
+    '.themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css' \
+    '.themes/FLASH-Elliot-OLED/cinnamon/metadata.json' \
     '.themes/FLASH-Elliot-OLED/cinnamon/cinnamon.css' \
     '.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css'
 }
@@ -394,7 +396,7 @@ choose_existing_theme() {
   if [[ "$kind" == "xfwm" ]]; then
     candidates=("DustBlue" "Dust-Blue" "Kali-Dark" "Adwaita-dark" "Yaru-dark")
   else
-    candidates=("B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
+    candidates=("FLASH-Elliot-OLED" "B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
   fi
   for candidate in "${candidates[@]}"; do
     for directory in "$HOME/.themes" "$HOME/.local/share/themes" /usr/share/themes; do
@@ -1215,7 +1217,7 @@ apply_plasma_appearance() {
     plasma-apply-wallpaperimage "$WALLPAPER_FILE" ||
       warn "Plasma wallpaper could not be changed; the existing wallpaper was left in place."
   fi
-  info "KDE Plasma profile configured: pitch-black surfaces, teal accent, blue links and compact technical contrast."
+  info "KDE Plasma profile configured: pitch-black surfaces, teal accent, blue links, compact technical contrast and the shared Elliot wallpaper."
 }
 
 write_cinnamon_theme() {
@@ -1229,7 +1231,18 @@ Comment=FLASH Elliot workstation OLED pitch-black theme
 CINNAMONINDEX
   chmod 0644 "$theme/index.theme"
   cp -f -- "$HOME/.config/gtk-3.0/gtk.css" "$theme/gtk-3.0/gtk.css"
-  chmod 0644 "$theme/gtk-3.0/gtk.css"
+  cp -f -- "$HOME/.config/gtk-4.0/gtk.css" "$theme/gtk-4.0/gtk.css"
+  chmod 0644 "$theme/gtk-3.0/gtk.css" "$theme/gtk-4.0/gtk.css"
+  cat > "$theme/cinnamon/metadata.json" <<'CINNAMONMETA'
+{
+  "uuid": "FLASH-Elliot-OLED",
+  "name": "FLASH Elliot OLED",
+  "description": "OLED pitch-black, compact Windows-11-inspired and VAIN-inspired Linux desktop styling",
+  "author": "FLASH",
+  "version": "3.0"
+}
+CINNAMONMETA
+  chmod 0644 "$theme/cinnamon/metadata.json"
   cat > "$theme/cinnamon/cinnamon.css" <<'CINNAMONCSS'
 /* FLASH Elliot Workstation — Cinnamon panel, menus and applets */
 #panel, .panel, .panel-top, .panel-bottom, .panel-left, .panel-right {
