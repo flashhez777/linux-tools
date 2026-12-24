@@ -1090,11 +1090,17 @@ class ControlCenter(tk.Tk):
         if not fresh_output:
             messagebox.showerror("Custom display mode", f"{output_name} is no longer connected.")
             return
-        old_mode = str(fresh_output.get("current", ""))
+        old_mode_size = str(fresh_output.get("current", ""))
         old_rate = next(
             (str(rate) for size, rate, current, _preferred in fresh_output.get("modes", [])
-             if size == old_mode and current),
+             if size == old_mode_size and current),
             "",
+        )
+        mode_names = fresh_output.get("mode_names", {})
+        old_mode = (
+            mode_names.get((old_mode_size, round(float(old_rate), 3)), old_mode_size)
+            if old_rate and isinstance(mode_names, dict)
+            else old_mode_size
         )
         try:
             old_rotation, old_transform = self.capture_output_transform(output_name)
@@ -1257,26 +1263,35 @@ class ControlCenter(tk.Tk):
                     f"{new_rate} Hz is not advertised for {new_mode} on {output_name}.",
                 )
                 return
-        old_mode = str(output.get("current", ""))
+        old_mode_size = str(output.get("current", ""))
         old_rate = next(
             (str(rate) for size, rate, current, _preferred in output.get("modes", [])
-             if size == old_mode and current),
+             if size == old_mode_size and current),
             "",
+        )
+        mode_names = output.get("mode_names", {})
+        old_mode = (
+            mode_names.get((old_mode_size, round(float(old_rate), 3)), old_mode_size)
+            if old_rate and isinstance(mode_names, dict)
+            else old_mode_size
         )
         try:
             old_rotation, old_transform = self.capture_output_transform(output_name)
             scale = display_backend.validate_xrandr_scale(self.scale_var.get()) if display_backend else self.scale_var.get()
+            actual_mode = new_mode
+            if new_rate and isinstance(mode_names, dict):
+                actual_mode = mode_names.get((new_mode, round(float(new_rate), 3)), new_mode)
             preflight_args = display_backend.build_xrandr_mode_command(
-                output_name, new_mode, rotation, scale,
+                output_name, actual_mode, rotation, scale,
                 rate=new_rate or None, dry_run=True,
             ) if display_backend else [
-                "xrandr", "--dryrun", "--output", output_name, "--mode", new_mode,
+                "xrandr", "--dryrun", "--output", output_name, "--mode", actual_mode,
                 "--rotate", rotation, "--scale", scale,
             ]
             apply_args = display_backend.build_xrandr_mode_command(
-                output_name, new_mode, rotation, scale, rate=new_rate or None,
+                output_name, actual_mode, rotation, scale, rate=new_rate or None,
             ) if display_backend else [
-                "xrandr", "--output", output_name, "--mode", new_mode,
+                "xrandr", "--output", output_name, "--mode", actual_mode,
                 "--rotate", rotation, "--scale", scale,
             ]
         except (RuntimeError, ValueError) as exc:
