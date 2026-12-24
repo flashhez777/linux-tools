@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 STATE_DIR = Path(os.environ.get(
     "XDG_STATE_HOME", str(Path.home() / ".local" / "state")
 )) / "flash-audio-latency-tuner"
