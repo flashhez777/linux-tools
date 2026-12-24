@@ -4217,6 +4217,11 @@ class ControlCenter(tk.Tk):
                         if kernel_device:
                             groups = kernel_device.get("frequency_groups") or []
                             if groups:
+                                self.label(
+                                    card,
+                                    "Intel Xe GT frequency controls • documented min_freq/max_freq request interface",
+                                    color=GOOD, wraplength=850,
+                                ).pack(anchor="w", padx=16, pady=5)
                                 for group in groups:
                                     self._build_frequency_control(card, kernel_device, group)
                             elif kernel_device.get("legacy_frequency"):
@@ -4370,7 +4375,7 @@ class ControlCenter(tk.Tk):
         lines.append("[Safety]")
         lines.append("  Read-only inspection; no parameter, configfs, debugfs, MMIO or register writes.")
         lines.append("  Module parameter permissions come from the running kernel; modinfo descriptions come from the installed module.")
-        lines.append("  Xe context-restore DWords can execute raw GPU commands/register writes and are intentionally not editable here.")
+        lines.append("  Xe context-restore DWords in ctx_restore_mid_bb and ctx_restore_post_bb can execute raw GPU commands/register writes and are intentionally not editable here.")
 
         text_box = tk.Text(
             card, height=18, bg="#061827", fg="#bcd4e5",
