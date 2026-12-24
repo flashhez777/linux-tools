@@ -314,6 +314,11 @@ class NvidiaDisplayRoutingTests(unittest.TestCase):
             self.assertEqual(inventory[0]["connectors"], [
                 {"name": "card1-HDMI-A-1", "status": "connected"}
             ])
+            all_nvidia_cards = manager.nvidia_drm_inventory(pci, drm, driver_filter=None)
+            self.assertEqual(
+                [(item["node"], item["driver"]) for item in all_nvidia_cards],
+                [("card1", "nvidia_rs"), ("card2", "nouveau")],
+            )
 
     def test_selects_nvidia_output_sink_and_modesetting_output_source(self):
         nvidia, source, error = nvidia_display.choose_reverse_prime_providers([
