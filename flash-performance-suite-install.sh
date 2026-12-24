@@ -54,7 +54,7 @@ fi
 fetch_file() {
   local url="$1" destination="$2" separator="?"
   [[ "$url" == *\?* ]] && separator="&"
-  local cache_url="\${url}\${separator}flash_cache=flash-suite-v3-engine-v1"
+  local cache_url="${url}${separator}flash_cache=flash-suite-v3-engine-v1"
   if command -v curl >/dev/null 2>&1; then
     curl --fail --location --silent --show-error --retry 3 \
       --retry-delay 2 --connect-timeout 15 --max-time 180 \
