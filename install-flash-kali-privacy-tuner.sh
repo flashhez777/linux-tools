@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# FLASH_KALI_PRIVACY_TUNER_INSTALLER_V3
+# FLASH_KALI_PRIVACY_TUNER_INSTALLER_V5
 set -Eeuo pipefail
 
 ENGINE_ID='FLASH_KALI_PRIVACY_TUNER_V1'
 RAW_BASE='https://raw.githubusercontent.com/flashhez777/linux-tools/feature/kali-privacy-tuner'
-ARCHIVE_SHA256='cc7029efbb4e6f8a5df69b1792c29a7e72ce5b4bae59becfceacf0f520714a8a'
+ARCHIVE_SHA256='8f40d8558ea4bfd6787a3d561c85996a06c7d69021d10d2e0e4ed66a9fdec541'
 APP_DIR='/usr/local/lib/flash-kali-privacy-tuner'
 ENGINE_PATH="$APP_DIR/flash_kali_privacy_tuner.py"
 COMMAND_PATH='/usr/local/sbin/flash-kali-privacy-tuner'
@@ -12,6 +12,9 @@ STATE_PATH='/var/lib/flash-kali-privacy-tuner/state.json'
 AUTO_APPLY=1
 ACTION='install'
 PROFILE='strict'
+AUTO_REMOVE_REPORTERS=1
+ENABLE_RESIST_FINGERPRINTING=1
+INSTALL_UBLOCK=1
 APPLY_FLAGS=()
 
 log() { printf '[FLASH][PRIVACY] %s\n' "$*"; }
@@ -29,7 +32,10 @@ Options:
   --resist-fingerprinting     Enable stronger Firefox fingerprint resistance
   --install-ublock            Force-install uBlock Origin using Firefox policy
   --randomize-wifi-mac        Opt in to NetworkManager Wi-Fi MAC randomization
-  --uninstall                 Restore FLASH-managed settings, then uninstall
+  --keep-reporters            Do not remove allowlisted telemetry reporter packages
+  --no-resist-fingerprinting  Keep Firefox's stronger anti-fingerprinting mode off
+  --no-ublock                 Do not force-install uBlock Origin in Firefox
+  --uninstall                 Restore settings and package state, then uninstall
 EOF
 }
 
@@ -41,7 +47,10 @@ while (($#)); do
             (($# >= 2)) || fail '--profile requires strict or balanced.'
             PROFILE="$2"; shift 2 ;;
         --resist-fingerprinting) APPLY_FLAGS+=(--resist-fingerprinting); shift ;;
-        --install-ublock) APPLY_FLAGS+=(--install-ublock); shift ;;
+        --install-ublock) INSTALL_UBLOCK=1; shift ;;
+        --keep-reporters) AUTO_REMOVE_REPORTERS=0; shift ;;
+        --no-resist-fingerprinting) ENABLE_RESIST_FINGERPRINTING=0; shift ;;
+        --no-ublock) INSTALL_UBLOCK=0; shift ;;
         --randomize-wifi-mac) APPLY_FLAGS+=(--randomize-wifi-mac); shift ;;
         -h|--help) usage; exit 0 ;;
         *) fail "Unknown argument: $1" ;;
@@ -73,6 +82,10 @@ ensure_dependencies() {
     if [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
         missing+=(ca-certificates)
     fi
+    if [[ -f /usr/share/glib-2.0/schemas/org.gnome.desktop.privacy.gschema.xml ]] &&
+       ! command -v dconf >/dev/null 2>&1; then
+        missing+=(dconf-cli)
+    fi
     if ((${#missing[@]})); then
         command -v apt-get >/dev/null 2>&1 || fail 'Missing dependencies and apt-get is unavailable.'
         log "Installing required dependencies: ${missing[*]}"
@@ -83,6 +96,9 @@ ensure_dependencies() {
     for command_name in curl tar xz python3 sha256sum; do
         command -v "$command_name" >/dev/null 2>&1 || fail "Required dependency remains unavailable: $command_name"
     done
+    if [[ -f /usr/share/glib-2.0/schemas/org.gnome.desktop.privacy.gschema.xml ]]; then
+        command -v dconf >/dev/null 2>&1 || fail 'GNOME privacy schema is present, but dconf is unavailable after dependency setup.'
+    fi
 }
 
 if [[ "$ACTION" == uninstall ]]; then
@@ -136,7 +152,10 @@ mv -f -- "$COMMAND_PATH.new" "$COMMAND_PATH"
 log 'Installed flash-kali-privacy-tuner.'
 
 if (( AUTO_APPLY )); then
-    log "Applying and configuring the $PROFILE system privacy profile."
+    if (( AUTO_REMOVE_REPORTERS )); then APPLY_FLAGS+=(--remove-reporters); fi
+    if (( ENABLE_RESIST_FINGERPRINTING )); then APPLY_FLAGS+=(--resist-fingerprinting); fi
+    if (( INSTALL_UBLOCK )); then APPLY_FLAGS+=(--install-ublock); fi
+    log "Applying and configuring the $PROFILE system privacy profile as root."
     "$COMMAND_PATH" apply --profile "$PROFILE" "${APPLY_FLAGS[@]}"
     log 'Configuration verification: reading back effective managed settings.'
     "$COMMAND_PATH" status

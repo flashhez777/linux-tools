@@ -13,7 +13,7 @@ class PrivacyTunerInstallerTests(unittest.TestCase):
 
     def test_installer_has_stable_identity_and_bash_shebang(self):
         self.assertTrue(self.source.startswith("#!/usr/bin/env bash\n"))
-        self.assertIn("FLASH_KALI_PRIVACY_TUNER_INSTALLER_V3", self.source)
+        self.assertIn("FLASH_KALI_PRIVACY_TUNER_INSTALLER_V5", self.source)
 
     def test_installer_fetches_only_from_official_https_repository(self):
         self.assertIn("RAW_BASE='https://raw.githubusercontent.com/flashhez777/linux-tools/feature/kali-privacy-tuner'", self.source)
@@ -48,6 +48,9 @@ class PrivacyTunerInstallerTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("--profile strict|balanced", proc.stdout)
+        self.assertIn("--keep-reporters", proc.stdout)
+        self.assertIn("--no-resist-fingerprinting", proc.stdout)
+        self.assertIn("--no-ublock", proc.stdout)
 
     def test_installer_checks_archive_hash_before_extracting_payload(self):
         self.assertIn("ARCHIVE_SHA256=", self.source)
@@ -61,9 +64,18 @@ class PrivacyTunerInstallerTests(unittest.TestCase):
         self.assertIn("ca-certificates", self.source)
         self.assertIn("apt-get install -y --no-install-recommends", self.source)
 
+    def test_installer_bootstraps_dconf_cli_when_gnome_privacy_schema_is_present(self):
+        self.assertIn("org.gnome.desktop.privacy.gschema.xml", self.source)
+        self.assertIn("command -v dconf", self.source)
+        self.assertIn("missing+=(dconf-cli)", self.source)
+
     def test_installer_verifies_applied_configuration_after_automatic_setup(self):
         self.assertIn("PROFILE='strict'", self.source)
         self.assertIn('"$COMMAND_PATH" apply --profile "$PROFILE"', self.source)
+        self.assertIn("APPLY_FLAGS+=(--remove-reporters)", self.source)
+        self.assertIn("APPLY_FLAGS+=(--resist-fingerprinting)", self.source)
+        self.assertIn("APPLY_FLAGS+=(--install-ublock)", self.source)
+        self.assertIn('[[ "$EUID" -eq 0 ]] || fail', self.source)
         self.assertIn('"$COMMAND_PATH" status', self.source)
         self.assertIn("Configuration verification", self.source)
 
@@ -76,6 +88,9 @@ class PrivacyTunerInstallerTests(unittest.TestCase):
         self.assertIn("AUTO_APPLY=1", self.source)
         self.assertIn("PROFILE='strict'", self.source)
         self.assertIn('"$COMMAND_PATH" apply --profile "$PROFILE"', self.source)
+        self.assertIn("AUTO_REMOVE_REPORTERS=1", self.source)
+        self.assertIn("ENABLE_RESIST_FINGERPRINTING=1", self.source)
+        self.assertIn("INSTALL_UBLOCK=1", self.source)
         self.assertIn("--install-only|--no-apply", self.source)
 
     def test_uninstaller_restores_before_removing_owned_files(self):
