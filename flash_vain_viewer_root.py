@@ -86,6 +86,23 @@ def cpu_identity() -> tuple[str, int | None]:
     return vendor, family
 
 
+def read_sanitized_lshw_tree() -> tuple[dict[str, Any] | list[Any], str]:
+    """Collect a root-level, sanitized hardware inventory using lshw."""
+    code, stdout, stderr = run(
+        ["lshw", "-json", "-sanitize", "-notime", "-quiet"],
+        timeout=25,
+    )
+    if code != 0:
+        return {}, stderr.strip() or "lshw is unavailable or could not read the hardware tree."
+    try:
+        tree = json.loads(stdout)
+    except json.JSONDecodeError:
+        return {}, "lshw returned invalid or incomplete JSON."
+    if not isinstance(tree, (dict, list)):
+        return {}, "lshw returned an unsupported JSON structure."
+    return tree, ""
+
+
 def read_allowlisted_msrs() -> dict[str, Any]:
     """Read only a small vendor-gated set of telemetry/status MSRs."""
     if not Path("/dev/cpu/0/msr").exists():
@@ -146,19 +163,22 @@ def read_allowlisted_msrs() -> dict[str, Any]:
 
 def inventory() -> dict[str, Any]:
     dmidecode = shutil.which("dmidecode")
-    if not dmidecode:
-        return {
-            "dmidecode": "",
-            "dmi_error": "dmidecode is not installed.",
-            "msr": read_allowlisted_msrs(),
-        }
+    if dmidecode:
+        code, stdout, stderr = run([
+            dmidecode, "--quiet", "--type", "0,1,2,4,16,17,19,20"
+        ])
+        dmi_text = sanitize(stdout)
+        dmi_error = "" if code == 0 else (stderr.strip() or f"dmidecode exit {code}")
+    else:
+        dmi_text = ""
+        dmi_error = "dmidecode is not installed."
 
-    code, stdout, stderr = run([
-        dmidecode, "--quiet", "--type", "0,1,2,4,16,17,19,20"
-    ])
+    lshw_tree, lshw_error = read_sanitized_lshw_tree()
     return {
-        "dmidecode": sanitize(stdout),
-        "dmi_error": "" if code == 0 else (stderr.strip() or f"dmidecode exit {code}"),
+        "dmidecode": dmi_text,
+        "dmi_error": dmi_error,
+        "lshw_tree": lshw_tree,
+        "lshw_error": lshw_error,
         "msr": read_allowlisted_msrs(),
     }
 
