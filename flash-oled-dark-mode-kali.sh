@@ -53,7 +53,7 @@ Usage:
 Theme profile:
   A Windows 10 light palette with neutral surfaces, classic blue focus, square controls,
   Explorer navigation and a locally generated 4K wallpaper. On Xfce, the installer creates
-  a bottom Start/taskbar with pinned File Explorer, Task Manager and Terminal launchers,
+  a bottom Start menu/taskbar with pinned File Explorer, Task Manager and Terminal launchers,
   grouped window buttons, a system tray, clock and show-desktop control. Xfwm4 remains the
   Linux-native window manager and Thunar remains the file manager. Panel arrays, plugin
   settings and shortcuts are backed up for rollback. Other desktops keep their native shell
