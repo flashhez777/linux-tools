@@ -51,7 +51,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn('install -m 0644 "$temp_dir/$CLI_MODULE" "$LIB_DIR/$CLI_MODULE"', self.installer)
         self.assertIn('install -m 0644 "$temp_dir/$CORE_MODULE" "$LIB_DIR/$CORE_MODULE"', self.installer)
         self.assertIn("systemctl --user daemon-reload", self.installer)
-        self.assertIn('systemctl --user enable --now "$SERVICE_NAME"', self.installer)
+        self.assertIn('systemctl --user enable "$SERVICE_NAME"', self.installer)
+        self.assertIn('systemctl --user restart "$SERVICE_NAME"', self.installer)
         self.assertIn('systemctl --user disable --now "$TIMER_NAME"', self.installer)
 
     def test_systemd_service_runs_python_cli_without_privilege_escalation_or_apt(self):
@@ -116,7 +117,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("FLASH_KALI_CACHE_CLEANER_SYSTEM_V1", self.installer)
         self.assertIn("FLASH_KALI_CACHE_CLEANER_SYSTEM_SERVICE_V1", self.installer)
         self.assertIn('sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_MODULE" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE"', self.installer)
-        self.assertIn('sudo systemctl enable --now "$SYSTEM_SERVICE_NAME"', self.installer)
+        self.assertIn('sudo systemctl enable "$SYSTEM_SERVICE_NAME"', self.installer)
+        self.assertIn('sudo systemctl restart "$SYSTEM_SERVICE_NAME"', self.installer)
         self.assertIn('sudo systemctl disable --now "$SYSTEM_SERVICE_NAME"', self.installer)
         self.assertTrue(SYSTEM_HELPER.is_file())
         self.assertTrue(SYSTEM_SERVICE.is_file())
