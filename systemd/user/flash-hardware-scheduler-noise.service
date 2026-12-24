@@ -7,6 +7,7 @@ ConditionPathExists=/usr/local/bin/flash-hardware-scheduler
 
 [Service]
 Type=simple
+ExecStartPre=/usr/bin/install -d -m 0700 %h/.local/state/flash-hardware-scheduler
 ExecStart=/usr/local/bin/flash-hardware-scheduler noise daemon --interval 3
 ExecStopPost=/usr/local/bin/flash-hardware-scheduler noise restore
 Restart=on-failure
@@ -16,8 +17,9 @@ TimeoutStopSec=15
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=full
-ProtectHome=read-only
-ReadWritePaths=%h/.local/state/flash-hardware-scheduler
+PrivateTmp=true
+LockPersonality=true
+RestrictSUIDSGID=true
 
 [Install]
 WantedBy=default.target
