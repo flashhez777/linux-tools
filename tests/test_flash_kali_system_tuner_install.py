@@ -19,6 +19,16 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
     def test_documented_single_curl_install_command_is_available(self):
         self.assertIn("raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash", self.source)
 
+    def test_installer_validates_cpu_engine_with_stable_identity(self):
+        self.assertIn('INSTALL_ID = "FLASH_PERFORMANCE_TUNER_V1"', self.source)
+        self.assertIn("CPU tuner identity check failed", self.source)
+        self.assertNotIn("FLASH adaptive performance tuner for Kali Linux / Debian.", self.source)
+
+    def test_installer_applies_desktop_profile_automatically_after_install(self):
+        self.assertIn('"$DESKTOP_COMMAND_PATH" apply --desktop auto --motion balanced --vblank auto', self.source)
+        self.assertIn("Automatic desktop tuning completed", self.source)
+
+
     def test_official_repository_branch_override_is_validated(self):
         self.assertIn('RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
         self.assertIn("validate_raw_base", self.source)
