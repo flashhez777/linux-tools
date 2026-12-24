@@ -153,12 +153,17 @@ CACHE_TARGETS = (
         "id": "browser",
         "group": "Browser caches",
         "label": "Browser temporary caches",
-        "description": "Cache directories only; cookies, profiles, passwords and bookmarks are not selected. Close browsers first.",
+        "description": "Temporary cache directories for supported browsers only; browser profiles, cookies, passwords, bookmarks, history, extensions and downloads are not selected. Browser processes must be closed before cleanup.",
         "paths": (
             ".cache/mozilla/firefox",
             ".cache/chromium",
             ".cache/google-chrome",
             ".cache/BraveSoftware/Brave-Browser",
+            ".cache/microsoft-edge",
+            ".cache/vivaldi",
+            ".cache/opera",
+            ".cache/opera-gx",
+            ".cache/librewolf",
         ),
         "default": False,
     },
@@ -280,6 +285,12 @@ BROWSER_PROCESSES = (
     "brave",
     "brave-browser",
     "microsoft-edge",
+    "msedge",
+    "vivaldi",
+    "vivaldi-bin",
+    "opera",
+    "opera-gx",
+    "librewolf",
 )
 
 
