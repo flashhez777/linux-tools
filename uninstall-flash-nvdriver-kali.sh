@@ -5,16 +5,16 @@ set -Eeuo pipefail
 log() { printf '[FLASH][NVDRIVER-UNINSTALL] %s\n' "$*"; }
 die() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 
-if [[ \${EUID:-$(id -u)} -ne 0 ]]; then
+if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
   die "Run as root: curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/uninstall-flash-nvdriver-kali.sh | sudo bash"
 fi
 command -v git >/dev/null 2>&1 || die "git is required."
 command -v sudo >/dev/null 2>&1 || die "sudo is required by the upstream uninstaller."
 command -v update-initramfs >/dev/null 2>&1 || die "update-initramfs is required."
 
-REPO_DIR="\${FLASH_NVD_REPO_DIR:-/opt/flash/linux-tools-nvdriver}"
-if [[ -f "\${BASH_SOURCE[0]:-}" && -f "$(dirname -- "\${BASH_SOURCE[0]}")/flash_nvdriver_manager.py" ]]; then
-  REPO_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd -P)"
+REPO_DIR="${FLASH_NVD_REPO_DIR:-/opt/flash/linux-tools-nvdriver}"
+if [[ -f "${BASH_SOURCE[0]:-}" && -f "$(dirname -- "${BASH_SOURCE[0]}")/flash_nvdriver_manager.py" ]]; then
+  REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 elif [[ ! -f "$REPO_DIR/drivers/nvdriver/uninstall.sh" ]]; then
   [[ ! -e "$REPO_DIR" ]] || die "$REPO_DIR exists but does not contain the FLASH nvdriver checkout. Set FLASH_NVD_REPO_DIR to the correct path."
   log "Downloading FLASH and its pinned nvdriver submodule so the upstream uninstaller is available."
