@@ -751,6 +751,96 @@ def apply_amd_performance_level(attribute: Path, level: str) -> dict[str, str]:
     return {"previous": previous, "current": actual}
 
 
+def resolve_amd_power_cap_paths(
+    pci_address: str,
+    pci_root: Path = Path("/sys/bus/pci/devices"),
+) -> tuple[Path, Path, Path]:
+    """Resolve the amdgpu hwmon power cap trio for one validated PCI device."""
+    if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-7]", pci_address):
+        raise ValueError("Invalid PCI address for AMD GPU.")
+    device = Path(pci_root) / pci_address
+    try:
+        resolved = device.resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("The selected AMD PCI device is not present.") from exc
+    if read_text(resolved / "vendor").lower() != AMD_VENDOR:
+        raise ValueError("The selected PCI device is not an AMD GPU.")
+    if _device_driver(resolved) != "amdgpu":
+        raise ValueError("AMD power-cap writes require the active amdgpu kernel driver.")
+    for hwmon in sorted(resolved.glob("hwmon/hwmon*")):
+        current = hwmon / "power1_cap"
+        minimum = hwmon / "power1_cap_min"
+        maximum = hwmon / "power1_cap_max"
+        if current.is_file() and minimum.is_file() and maximum.is_file():
+            low, high, value = read_int(minimum), read_int(maximum), read_int(current)
+            if low is not None and high is not None and value is not None and 0 < low < high:
+                return current, minimum, maximum
+    raise ValueError("The active amdgpu driver does not expose a complete writable hwmon power-cap range.")
+
+
+def apply_amd_power_cap(
+    current_path: Path,
+    minimum_path: Path,
+    maximum_path: Path,
+    watts: object,
+) -> dict[str, float]:
+    """Apply a bounded amdgpu hwmon power cap in microwatts with read-back and rollback."""
+    current_path, minimum_path, maximum_path = map(Path, (current_path, minimum_path, maximum_path))
+    if (
+        current_path.name != "power1_cap"
+        or minimum_path.name != "power1_cap_min"
+        or maximum_path.name != "power1_cap_max"
+        or current_path.parent != minimum_path.parent
+        or current_path.parent != maximum_path.parent
+    ):
+        raise ValueError("AMD power-cap writes are restricted to one hwmon power1_cap trio.")
+    old_value, low_value, high_value = (
+        read_int(current_path), read_int(minimum_path), read_int(maximum_path)
+    )
+    if old_value is None or low_value is None or high_value is None or not 0 < low_value < high_value:
+        raise ValueError("The AMD driver did not provide a valid current/minimum/maximum power cap.")
+    try:
+        requested_watts = float(watts)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("AMD GPU power cap must be a finite number of watts.") from exc
+    import math
+    if not math.isfinite(requested_watts):
+        raise ValueError("AMD GPU power cap must be a finite number of watts.")
+    requested_microwatts = int(round(requested_watts * 1_000_000))
+    if requested_microwatts < low_value or requested_microwatts > high_value:
+        raise ValueError(
+            f"AMD GPU power cap must be within {low_value / 1_000_000:g}–{high_value / 1_000_000:g} W."
+        )
+    if requested_microwatts == old_value:
+        return {"previous_w": old_value / 1_000_000.0, "current_w": old_value / 1_000_000.0}
+    try:
+        _write_int(current_path, requested_microwatts)
+    except OSError as write_error:
+        try:
+            _write_int(current_path, old_value)
+        except OSError as rollback_error:
+            raise OSError(
+                f"AMD power-cap write failed and restoring the previous limit failed: {rollback_error}"
+            ) from write_error
+        raise
+    actual = read_int(current_path)
+    if actual != requested_microwatts:
+        try:
+            _write_int(current_path, old_value)
+            restored = read_int(current_path)
+        except OSError as rollback_error:
+            raise OSError(
+                f"The AMD driver rejected the requested power cap and rollback failed: {rollback_error}"
+            )
+        if restored != old_value:
+            raise OSError("The AMD driver rejected the requested power cap and the previous limit could not be verified.")
+        raise OSError("The AMD driver did not accept the requested power cap; the previous limit was restored.")
+    return {
+        "previous_w": old_value / 1_000_000.0,
+        "current_w": actual / 1_000_000.0,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH Intel kernel graphics backend")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -765,6 +855,9 @@ def main(argv: list[str] | None = None) -> int:
     amd_policy = sub.add_parser("write-amd-performance-level", help="Set a documented amdgpu DPM performance level")
     amd_policy.add_argument("--pci-address", required=True)
     amd_policy.add_argument("--level", required=True, choices=sorted(AMD_PERFORMANCE_LEVELS))
+    amd_power = sub.add_parser("write-amd-power-cap", help="Set the bounded amdgpu hwmon board power cap")
+    amd_power.add_argument("--pci-address", required=True)
+    amd_power.add_argument("--watts", required=True, type=float)
     backlight = sub.add_parser("write-backlight", help="Set physical panel backlight brightness")
     backlight.add_argument("--device", required=True)
     backlight.add_argument("--value", required=True, type=int)
@@ -787,6 +880,11 @@ def main(argv: list[str] | None = None) -> int:
             if os.geteuid() != 0 and not os.access(attribute, os.W_OK):
                 raise PermissionError("Changing AMD GPU performance policy requires authorization.")
             result = apply_amd_performance_level(attribute, args.level)
+        elif args.command == "write-amd-power-cap":
+            current, minimum, maximum = resolve_amd_power_cap_paths(args.pci_address)
+            if os.geteuid() != 0 and not os.access(current, os.W_OK):
+                raise PermissionError("Changing the AMD GPU power cap requires authorization.")
+            result = apply_amd_power_cap(current, minimum, maximum, args.watts)
         else:
             entry = Path("/sys/class/backlight") / args.device
             if os.geteuid() != 0 and not os.access(entry / "brightness", os.W_OK):
