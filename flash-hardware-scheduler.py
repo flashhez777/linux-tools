@@ -48,6 +48,42 @@ ITMT_PATHS = (
     Path("/proc/sys/kernel/sched_itmt_enabled"),
 )
 PROFILES = {"balanced", "interactive", "compute", "background", "idle", "ai"}
+
+# Windows 11-inspired QoS roles mapped to Linux scheduler hints. These are
+# intent profiles, not Windows APIs or hard real-time scheduling classes.
+WINDOWS11_QOS_POLICIES: dict[str, dict[str, Any]] = {
+    "high": {
+        "windows_qos": "High", "profile": "interactive",
+        "uclamp_min": 768, "uclamp_max": None,
+        "description": "Foreground/latency-sensitive work; prefer kernel-reported high-capacity or preferred CPUs.",
+    },
+    "game": {
+        "windows_qos": "High", "profile": "interactive",
+        "uclamp_min": 640, "uclamp_max": None,
+        "description": "Game main/render threads; prefer high-capacity CPUs without real-time policy.",
+    },
+    "multimedia": {
+        "windows_qos": "High", "profile": "interactive",
+        "uclamp_min": 512, "uclamp_max": None,
+        "description": "Interactive audio/video production and playback; normal scheduler class retained.",
+    },
+    "medium": {
+        "windows_qos": "Medium", "profile": "balanced",
+        "uclamp_min": None, "uclamp_max": None,
+        "description": "Normal interactive/application work; kernel balances across all allowed CPUs.",
+    },
+    "low": {
+        "windows_qos": "Low", "profile": "background",
+        "uclamp_min": None, "uclamp_max": 512,
+        "description": "Background work; prefer efficiency CPUs where available and apply a moderate utilization cap.",
+    },
+    "utility": {
+        "windows_qos": "Utility", "profile": "background",
+        "uclamp_min": None, "uclamp_max": 256,
+        "description": "Low-importance maintenance/indexing work; efficiency preference and a stronger utilization cap.",
+    },
+}
+
 # sched_attr UCLAMP flags are bits 5 and 6 in the Linux UAPI.
 SCHED_FLAG_UTIL_CLAMP_MIN = 1 << 5
 SCHED_FLAG_UTIL_CLAMP_MAX = 1 << 6
@@ -923,6 +959,153 @@ def apply_process_plan(
     plan["uclamp"] = clamp_result
     plan["applied"] = True
     return plan
+
+
+
+def windows11_scheduler_status(hardware: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Describe Windows 11-inspired scheduling inputs exposed to Linux.
+
+    Intel HFI/Thread Director, Intel ITMT and AMD CPPC preferred-core data are
+    kernel-owned. This function reports them; it never enables or rewrites them.
+    """
+    inventory = dict(hardware or discover_hardware())
+    cpu = inventory.get("cpu", {}) if isinstance(inventory.get("cpu"), Mapping) else {}
+    kernel = inventory.get("kernel_scheduler", {}) if isinstance(inventory.get("kernel_scheduler"), Mapping) else {}
+    flags = {str(flag).lower() for flag in cpu.get("kernel_reported_flags", [])}
+    topology = inventory.get("topology", {}) if isinstance(inventory.get("topology"), Mapping) else {}
+    hybrid = str(topology.get("architecture", "")).lower() in {"hybrid", "three-tier-hybrid"}
+    return {
+        "policy": "windows11-inspired-linux-qos",
+        "scheduler_owner": "Linux kernel",
+        "hardware_vendor": cpu.get("vendor", "unknown"),
+        "hardware_model": cpu.get("model", "unknown"),
+        "hybrid_topology": hybrid,
+        "intel_hfi_cpu_feature": "hfi" in flags,
+        "intel_itmt": kernel.get("intel_itmt", "not-exposed"),
+        "amd_pstate_preferred_core": kernel.get("amd_pstate_preferred_core", "disabled-or-not-exposed"),
+        "amd_preferred_core_rankings": inventory.get("amd_preferred_core_rankings", {}),
+        "cpu_capacity_available": bool(topology.get("capacity")),
+        "uclamp_interface": "sched_setattr per-task hint; kernel may reject unsupported requests",
+        "roles": {
+            name: {
+                "windows_qos": spec["windows_qos"],
+                "linux_profile": spec["profile"],
+                "uclamp_min": spec["uclamp_min"],
+                "uclamp_max": spec["uclamp_max"],
+                "description": spec["description"],
+            }
+            for name, spec in WINDOWS11_QOS_POLICIES.items()
+        },
+        "note": (
+            "This is a Linux-native QoS translation, not the Windows 11 scheduler. "
+            "HFI/Thread Director, ITMT and AMD CPPC preferred-core ranking remain "
+            "kernel-managed. Missing hardware feedback is reported, not emulated."
+        ),
+    }
+
+
+def build_windows11_plan(
+    hardware: Mapping[str, Any],
+    role: str,
+    allowed_cpus: Sequence[int] | set[int] | None = None,
+) -> dict[str, Any]:
+    """Translate a Windows QoS role into a kernel-friendly Linux workload plan."""
+    if role not in WINDOWS11_QOS_POLICIES:
+        raise ValueError(f"Unsupported Windows 11 QoS role: {role}")
+    spec = WINDOWS11_QOS_POLICIES[role]
+    base = build_plan(
+        hardware,
+        str(spec["profile"]),
+        allowed_cpus=allowed_cpus,
+        cluster="auto",
+        smt_mode="auto",
+    )
+    status = windows11_scheduler_status(hardware)
+    return {
+        **base,
+        "policy": "windows11-inspired-linux-qos",
+        "role": role,
+        "windows_qos": spec["windows_qos"],
+        "uclamp": {
+            "min": spec["uclamp_min"],
+            "max": spec["uclamp_max"],
+            "scale": "0..1024",
+        },
+        "nice": profile_policy(str(spec["profile"]))["nice"],
+        "realtime": False,
+        "hardware_feedback": {
+            "intel_hfi_cpu_feature": status["intel_hfi_cpu_feature"],
+            "intel_itmt": status["intel_itmt"],
+            "amd_pstate_preferred_core": status["amd_pstate_preferred_core"],
+            "cpu_capacity_available": status["cpu_capacity_available"],
+        },
+        "description": spec["description"],
+        "note": (
+            "Affinity is constrained to the process's existing allowed CPUs. "
+            "UCLAMP values are performance hints, not clock guarantees; power, "
+            "thermal, current, cpuset and firmware limits remain authoritative."
+        ),
+    }
+
+
+def run_windows11_profile(role: str, command: Sequence[str]) -> int:
+    """Launch a normal-user workload with a Windows QoS-inspired Linux profile."""
+    if role not in WINDOWS11_QOS_POLICIES:
+        print(f"Unsupported Windows 11 QoS role: {role}", file=sys.stderr)
+        return 2
+    if not command:
+        print("A command is required after --.", file=sys.stderr)
+        return 2
+    if os.geteuid() == 0:
+        print("Run profiled applications as your normal user; do not run the workload as root.", file=sys.stderr)
+        return 2
+    spec = WINDOWS11_QOS_POLICIES[role]
+    hardware = discover_hardware()
+    try:
+        plan = apply_process_plan(
+            str(spec["profile"]),
+            hardware,
+            spec["uclamp_min"],
+            spec["uclamp_max"],
+            cluster="auto",
+            smt_mode="auto",
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"[FLASH][WINDOWS11][ERROR] {exc}", file=sys.stderr)
+        return 2
+    environment = build_workload_environment(
+        hardware,
+        str(spec["profile"]),
+        int(plan["threads_effective"]),
+        cluster=str(plan["cluster"]),
+        smt_mode=str(plan["smt_mode"]),
+    )
+    environment["FLASH_WINDOWS11_POLICY"] = "windows11-inspired-linux-qos"
+    environment["FLASH_WINDOWS11_ROLE"] = role
+    environment["FLASH_WINDOWS11_QOS"] = str(spec["windows_qos"])
+    environment["FLASH_WINDOWS11_UCLAMP_MIN"] = (
+        "default" if spec["uclamp_min"] is None else str(spec["uclamp_min"])
+    )
+    environment["FLASH_WINDOWS11_UCLAMP_MAX"] = (
+        "default" if spec["uclamp_max"] is None else str(spec["uclamp_max"])
+    )
+    print(
+        f"[FLASH][WINDOWS11] role={role} qos={spec['windows_qos']} "
+        f"cluster={plan['cluster']} cpus={plan['cpu_set']} "
+        f"uclamp_min={spec['uclamp_min']} uclamp_max={spec['uclamp_max']} "
+        "scheduler=Linux-kernel",
+        file=sys.stderr,
+        flush=True,
+    )
+    try:
+        os.execvpe(command[0], list(command), environment)
+    except FileNotFoundError:
+        print(f"[FLASH][WINDOWS11][ERROR] executable not found: {command[0]}", file=sys.stderr)
+        return 127
+    except OSError as exc:
+        print(f"[FLASH][WINDOWS11][ERROR] could not execute {command[0]}: {exc}", file=sys.stderr)
+        return 126
+    return 0
 
 
 def parse_proc_cpu_times(contents: str) -> dict[str, dict[str, int]]:
@@ -2201,6 +2384,24 @@ def dwm_watch(interval: float) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.action == "windows11":
+        hardware = discover_hardware()
+        if args.windows11_action == "status":
+            print_json(windows11_scheduler_status(hardware))
+            return 0
+        if args.windows11_action == "plan":
+            try:
+                allowed = set(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+                print_json(build_windows11_plan(hardware, args.role, allowed))
+                return 0
+            except (RuntimeError, ValueError) as exc:
+                print(f"[FLASH][WINDOWS11][ERROR] {exc}", file=sys.stderr)
+                return 2
+        if args.windows11_action == "run":
+            command = list(args.command)
+            if command and command[0] == "--":
+                command = command[1:]
+            return run_windows11_profile(args.role, command)
     if args.action == "hardware":
         print_json(discover_hardware())
         return 0
@@ -2371,6 +2572,14 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="action", required=True)
     subparsers.add_parser("hardware", help="show detected CPU, kernel scheduler and NPU/TPU metadata")
     subparsers.add_parser("topology", help="show physical cores, SMT siblings and P/E topology")
+    windows11 = subparsers.add_parser("windows11", help="Windows 11-inspired QoS roles on the native Linux scheduler")
+    windows11_actions = windows11.add_subparsers(dest="windows11_action", required=True)
+    windows11_actions.add_parser("status", help="report Intel HFI/ITMT, AMD preferred-core and Linux uclamp inputs")
+    windows11_plan = windows11_actions.add_parser("plan", help="preview a Windows QoS role without changing the system")
+    windows11_plan.add_argument("--role", choices=sorted(WINDOWS11_QOS_POLICIES), default="medium")
+    windows11_run = windows11_actions.add_parser("run", help="launch one application with a Windows QoS-inspired Linux policy")
+    windows11_run.add_argument("--role", choices=sorted(WINDOWS11_QOS_POLICIES), default="game")
+    windows11_run.add_argument("command", nargs=argparse.REMAINDER, help="command to exec after --")
     simulate = subparsers.add_parser("simulate", help="simulate a synthetic P/E/SMT topology for testing only")
     simulate.add_argument("--p-cores", type=_positive_int, default=6)
     simulate.add_argument("--e-cores", type=_nonnegative_int, default=8)
