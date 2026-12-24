@@ -112,7 +112,7 @@ fetch_file() {
         --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 \
         --proto '=https' --tlsv1.2 \
         -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
-        "$RAW_BASE/$relative_path?flash-installer=20261224-2" \
+        "$RAW_BASE/$relative_path?flash-installer=20261224-3" \
         --output "$destination"
     [[ -s "$destination" ]] || fail "Downloaded file is empty: $relative_path"
 }
