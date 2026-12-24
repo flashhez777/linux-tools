@@ -75,7 +75,8 @@ class PhysXInstallerTests(unittest.TestCase):
         self.assertIn("write_environment", self.source)
 
     def test_apt_waits_for_lock_and_does_not_upgrade_or_delete_locks(self):
-        self.assertIn("DPkg::Lock::Timeout=600", self.source)
+        self.assertIn("APT_LOCK_TIMEOUT=600", self.source)
+        self.assertIn("DPkg::Lock::Timeout=$APT_LOCK_TIMEOUT", self.source)
         self.assertIn("sudo env DEBIAN_FRONTEND=noninteractive apt-get", self.source)
         self.assertNotIn("apt-get upgrade", self.source)
         self.assertNotIn("apt-get full-upgrade", self.source)
@@ -98,7 +99,7 @@ class PhysXInstallerTests(unittest.TestCase):
             self.assertNotIn(forbidden, self.source)
 
     def test_downloaded_source_is_validated_and_gpu_library_is_checked(self):
-        self.assertIn("git fetch --quiet --depth 1", self.source)
+        self.assertIn("fetch --quiet --depth 1 origin", self.source)
         self.assertIn('[[ "$current" == "$UPSTREAM_COMMIT" ]]', self.source)
         self.assertIn("*PhysXGpu*.so*", self.source)
         self.assertIn("GPU support is not being reported as installed", self.source)
