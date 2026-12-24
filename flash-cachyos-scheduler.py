@@ -73,15 +73,50 @@ SCHEDULER_CATALOG: dict[str, dict[str, Any]] = {
 # Fallback flags are taken from the CachyOS scheduler guide. scx_loader's own
 # configured modes always take precedence; these are only used when a mode is
 # not configured and the scheduler/mode pair has a documented argument set.
- DOCUMENTED_ARGS: dict[str, dict[str, list[str]]] = {
-     "bpfland": {"auto": ["-m", "auto"], "gaming": ["-m", "all"], "lowlatency": ["-m", "performance"], "powersave": ["-s", "20000", "-m", "powersave"], "server": ["-s", "20000"]},
-     "lavd": {"auto": ["--autopilot", "--pinned-slice-us", "500"], "gaming": ["--performance", "--pinned-slice-us", "500"], "lowlatency": ["--performance", "--pinned-slice-us", "500"], "powersave": ["--powersave", "--pinned-slice-us", "500"], "server": ["--performance", "--slice-min-us", "3000", "--slice-max-us", "10000", "--pinned-slice-us", "3000"]},
-     "p2dq": {"auto": ["--sched-mode", "default"], "gaming": ["--task-slice", "true", "-f", "--sched-mode", "performance"], "lowlatency": ["-y", "-f", "--task-slice", "true"], "powersave": ["--sched-mode", "efficiency"], "server": ["--keep-running"]},
-     "cosmos": {"auto": [], "gaming": ["-s", "700"], "lowlatency": ["-s", "700", "-m", "performance", "-w"], "powersave": ["-m", "powersave"], "server": []},
-     "flash": {"auto": [], "gaming": ["-m", "performance"], "lowlatency": ["-m", "performance"], "powersave": ["-m", "powersave", "-I", "100", "-t", "100"], "server": ["-s", "20000"]},
-     "beerland": {"auto": [], "gaming": ["-m", "performance"], "lowlatency": ["-m", "performance"], "powersave": ["-m", "powersave"], "server": []},
-     "tickless": {"auto": [], "gaming": ["-f", "5000", "-s", "5000"], "lowlatency": ["-f", "5000", "-s", "1000"], "powersave": ["-f", "50"], "server": ["-f", "100"]},
- }
+DOCUMENTED_ARGS: dict[str, dict[str, list[str]]] = {
+    "bpfland": {
+        "auto": ["-m", "auto"],
+        "gaming": ["-m", "all"],
+        "lowlatency": ["-m", "performance", "-w"],
+        "powersave": ["-s", "20000", "-m", "powersave", "-I", "100", "-t", "100"],
+        "server": ["-s", "20000", "-S"],
+    },
+    "lavd": {
+        "auto": ["--autopilot", "--pinned-slice-us", "500"],
+        "gaming": ["--performance", "--pinned-slice-us", "500"],
+        "lowlatency": ["--performance", "--pinned-slice-us", "500"],
+        "powersave": ["--powersave", "--pinned-slice-us", "500"],
+        "server": ["--performance", "--slice-min-us", "3000", "--slice-max-us", "10000", "--pinned-slice-us", "3000"],
+    },
+    "p2dq": {
+        "auto": ["--sched-mode", "default"],
+        "gaming": ["--task-slice", "true", "-f", "--sched-mode", "performance"],
+        "lowlatency": ["-y", "-f", "--task-slice", "true"],
+        "powersave": ["--sched-mode", "efficiency"],
+        "server": ["--keep-running"],
+    },
+    "cosmos": {
+        "auto": [],
+        "gaming": ["-s", "700", "-S"],
+        "lowlatency": ["-s", "700", "-S", "-m", "performance", "-w"],
+        "powersave": ["-m", "powersave"],
+        "server": ["-s", "20000", "-c", "75", "-p", "250"],
+    },
+    "flash": {
+        "auto": [],
+        "gaming": ["-m", "all"],
+        "lowlatency": ["-m", "performance", "-w", "-C", "0"],
+        "powersave": ["-m", "powersave", "-I", "10000", "-t", "10000", "-s", "10000", "-S", "1000"],
+        "server": ["-m", "all", "-s", "20000", "-S", "1000", "-I", "-1", "-D", "-L"],
+    },
+    "tickless": {
+        "auto": [],
+        "gaming": ["-f", "5000", "-s", "5000"],
+        "lowlatency": ["-f", "5000", "-s", "1000"],
+        "powersave": ["-f", "50"],
+        "server": ["-f", "100"],
+    },
+}
 
 BORE_DEFAULTS = {
     "sched_bore": 1,
