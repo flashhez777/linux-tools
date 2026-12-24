@@ -33,6 +33,7 @@ jobs:
           bash -n flash-performance-tuner-install.sh
           bash -n flash-performance-suite-install.sh
           python3 -m py_compile flash-performance-tuner.py
+          python3 -m py_compile flash-kali-system-tuner.py
           systemd-analyze verify systemd/flash-performance-tuner.service
           bash -n flash-kali-cache-cleaner.sh
           bash -n flash-kali-cache-cleaner-service.sh
