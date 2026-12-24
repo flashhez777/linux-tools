@@ -216,5 +216,77 @@ Valid values for 'GPUPowerMizerMode' are: 0 and 1.
         self.assertEqual(result["devices"][0]["telemetry"]["power_max_w"], 200)
 
 
+    def test_intel_driver_inspector_reports_parameters_dwords_symbols_and_overrides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_device(root, "0000:00:02.0", "0x8086", "0x9a49", "i915", "card0")
+            parameters = root / "modules" / "i915" / "parameters"
+            parameters.mkdir(parents=True)
+            (root / "modules" / "i915" / "version").write_text("1.6.0", encoding="utf-8")
+            guc = parameters / "enable_guc"
+            guc.write_text("3", encoding="utf-8")
+            guc.chmod(0o400)
+            fastboot = parameters / "fastboot"
+            fastboot.write_text("Y", encoding="utf-8")
+            fastboot.chmod(0o644)
+            cmdline = root / "cmdline"
+            cmdline.write_text("BOOT_IMAGE=/vmlinuz i915.enable_guc=2 xe.force_probe=1234 quiet", encoding="utf-8")
+            modprobe = root / "modprobe.d"
+            modprobe.mkdir()
+            (modprobe / "intel.conf").write_text("options i915 enable_guc=2\n", encoding="utf-8")
+            debug_card = root / "debugfs" / "card0"
+            debug_card.mkdir(parents=True)
+            (debug_card / "i915_engine_info").write_text("not read by inventory", encoding="utf-8")
+            kallsyms = root / "kallsyms"
+            kallsyms.write_text(
+                "0000000000000000 t i915_driver_probe [i915]\n"
+                "0000000000000000 T i915_driver_remove [i915]\n"
+                "0000000000000000 T unrelated_function [other]\n",
+                encoding="utf-8",
+            )
+            runner = FakeRunner([(0, "enable_guc: GuC submission/HuC selection (int)\nfastboot: Fast boot (bool)\n", "")])
+            result = gpu.collect_intel_driver_inventory(
+                pci_root=root / "pci", drm_root=root / "drm",
+                module_root=root / "modules", proc_cmdline=cmdline,
+                modprobe_dirs=[modprobe], debugfs_root=root / "debugfs",
+                configfs_root=root / "configfs" / "xe", kallsyms=kallsyms,
+                runner=runner,
+            )
+        self.assertEqual(result["modules"][0]["name"], "i915")
+        values = {item["name"]: item for item in result["modules"][0]["parameters"]}
+        self.assertEqual(values["enable_guc"]["dword_hex"], "0x00000003")
+        self.assertFalse(values["enable_guc"]["runtime_writable"])
+        self.assertTrue(values["fastboot"]["runtime_writable"])
+        self.assertIn("GuC submission", values["enable_guc"]["description"])
+        self.assertEqual(result["kernel_cmdline_overrides"], ["i915.enable_guc=2", "xe.force_probe=1234"])
+        self.assertEqual(result["modprobe_overrides"][0]["options"], "enable_guc=2")
+        self.assertEqual(result["debugfs"]["cards"][0]["entries"], ["i915_engine_info"])
+        symbols = result["kernel_function_symbols"]["i915"]
+        self.assertEqual(symbols["count"], 2)
+        self.assertEqual(symbols["names"], ["i915_driver_probe", "i915_driver_remove"])
+        self.assertTrue(result["policy"]["read_only"])
+        self.assertFalse(result["policy"]["raw_mmio_or_register_writes"])
+
+    def test_intel_xe_configfs_inspector_summarises_raw_dwords_without_exposing_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            device = root / "configfs" / "xe" / "0000:00:02.0"
+            device.mkdir(parents=True)
+            (device / "survivability_mode").write_text("0", encoding="utf-8")
+            (device / "engines_allowed").write_text("rcs0,bcs0", encoding="utf-8")
+            (device / "ctx_restore_post_bb").write_text(
+                "rcs cmd 11000001 4F100 DEADBEEF\n", encoding="ascii",
+            )
+            result = gpu._collect_xe_configfs(root / "configfs" / "xe")
+        attrs = {item["name"]: item for item in result[0]["attributes"]}
+        self.assertEqual(attrs["survivability_mode"]["value"], "0")
+        self.assertEqual(attrs["engines_allowed"]["value"], "rcs0,bcs0")
+        self.assertTrue(attrs["ctx_restore_post_bb"]["configured"])
+        self.assertEqual(attrs["ctx_restore_post_bb"]["dword_count"], 3)
+        self.assertNotIn("DEADBEEF", str(attrs["ctx_restore_post_bb"]))
+        self.assertFalse(attrs["ctx_restore_post_bb"]["write_enabled"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
