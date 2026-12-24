@@ -49,11 +49,11 @@ class FlashVainReadOnlyDriverContractTests(unittest.TestCase):
 
     def test_fixed_driver_report_parser_maps_per_cpu_values(self):
         report = (
-            "format=flash-vain-ro/1.0.0\\n"
-            "vendor=GenuineIntel family=6 model=183 stepping=1\\n"
-            "registers=allowlisted_read_only\\n"
+            "format=flash-vain-ro/1.0.0\n"
+            "vendor=GenuineIntel family=6 model=183 stepping=1\n"
+            "registers=allowlisted_read_only\n"
             "cpu=0 aperf=0x0000000000001000 mperf=0x0000000000000800 "
-            "thermal_status=0x0000000088000000\\n"
+            "thermal_status=0x0000000088000000\n"
         )
         parsed = access.parse_driver_snapshot(report)
         self.assertTrue(parsed["available"])
@@ -69,9 +69,9 @@ class FlashVainReadOnlyDriverContractTests(unittest.TestCase):
             missing = access.read_driver_snapshot(device)
             self.assertFalse(missing["available"])
             device.write_text(
-                "format=flash-vain-ro/1.0.0\\n"
-                "vendor=AuthenticAMD family=25 model=97 stepping=2\\n"
-                "cpu=1 aperf=0x10 mperf=0x08 thermal_status=not_applicable\\n",
+                "format=flash-vain-ro/1.0.0\n"
+                "vendor=AuthenticAMD family=25 model=97 stepping=2\n"
+                "cpu=1 aperf=0x10 mperf=0x08 thermal_status=not_applicable\n",
                 encoding="ascii",
             )
             result = access.read_driver_snapshot(device)
@@ -92,9 +92,9 @@ class FlashVainReadOnlyDriverContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             device = Path(temporary) / "flash-vain-ro"
             device.write_text(
-                "format=flash-vain-ro/1.0.0\\n"
-                "vendor=GenuineIntel family=6 model=183 stepping=1\\n"
-                "cpu=3 aperf=0x44 mperf=0x22 thermal_status=not_applicable\\n",
+                "format=flash-vain-ro/1.0.0\n"
+                "vendor=GenuineIntel family=6 model=183 stepping=1\n"
+                "cpu=3 aperf=0x44 mperf=0x22 thermal_status=not_applicable\n",
                 encoding="ascii",
             )
             result = root_helper.read_flash_vain_ro_driver(device)
@@ -120,8 +120,8 @@ class FlashVainReadOnlyDriverContractTests(unittest.TestCase):
         self.assertIn("FLASH VAIN READ-ONLY KERNEL DRIVER", report)
         self.assertIn("APERF=0x100", report)
         self.assertIn("MPERF=0x80", report)
-        self.assertIn("CAP_SYS_RAWIO", viewer.__dict__.get("__doc__", "") or
-                      (ROOT / "drivers/flash-vain-ro/flash_vain_ro.c").read_text())
+        driver_source = (ROOT / "drivers/flash-vain-ro/flash_vain_ro.c").read_text()
+        self.assertIn("CAP_SYS_RAWIO", driver_source)
 
     def test_driver_has_dkms_build_metadata_and_autoinstall(self):
         makefile = MAKEFILE.read_text(encoding="utf-8")
@@ -137,6 +137,9 @@ class FlashVainReadOnlyDriverContractTests(unittest.TestCase):
         self.assertIn("dkms build -m flash-vain-ro", source)
         self.assertIn("dkms install -m flash-vain-ro", source)
         self.assertIn("modprobe flash_vain_ro", source)
+        self.assertIn('download "flash_vain_hardware_access.py"', source)
+        self.assertIn('install -m 0644 "$TMP_DIR/flash_vain_hardware_access.py" "$APP_DIR/flash_vain_hardware_access.py"', source)
+        self.assertIn("printf '%s\\n' flash_vain_ro", source)
         self.assertIn("/etc/modules-load.d/flash-vain-ro.conf", source)
         self.assertIn("[[ -c /dev/flash-vain-ro ]]", source)
         self.assertNotIn("TESTSIGNING", source)
