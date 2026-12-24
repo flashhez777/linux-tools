@@ -805,41 +805,116 @@ STEAM_ROOT_CANDIDATES = (
 )
 
 
+def _steam_library_roots(steam_root: Path) -> list[Path]:
+    """Read Steam's libraryfolders.vdf and return bounded, existing library paths."""
+    paths = [steam_root]
+    vdf = steam_root / "steamapps" / "libraryfolders.vdf"
+    try:
+        if vdf.is_symlink() or vdf.stat().st_size > 1024 * 1024:
+            return paths
+        contents = vdf.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return paths
+    for raw_path in re.findall(r'"path"\\s+"((?:\\\\.|[^"])*)"', contents):
+        decoded = raw_path.replace("\\\\", "\\").replace("\\\"", '"')
+        candidate = Path(decoded).expanduser()
+        try:
+            resolved = candidate.resolve(strict=True)
+        except OSError:
+            continue
+        if resolved.is_dir() and resolved not in paths:
+            paths.append(resolved)
+    return paths
+
+
 def discover_proton_runtimes(roots=None):
-    """Find Proton runners in native Steam and Steam Flatpak library roots."""
+    """Find Proton runners in primary and secondary native/Flatpak Steam libraries."""
     selected_roots = STEAM_ROOT_CANDIDATES if roots is None else tuple(Path(item).expanduser() for item in roots)
     found = {}
+    seen_steam_roots = set()
     for root in selected_roots:
         try:
             resolved_root = root.resolve(strict=True)
         except OSError:
             continue
-        for parent in (resolved_root / "steamapps" / "common",
-                       resolved_root / "compatibilitytools.d"):
-            if not parent.is_dir():
-                continue
-            try:
-                directories = list(parent.iterdir())
-            except OSError:
-                continue
-            for directory in directories:
-                runner = directory / "proton"
-                if runner.is_file():
-                    try:
-                        resolved_runner = runner.resolve(strict=True)
-                    except OSError:
-                        continue
-                    found[str(resolved_runner)] = {
-                        "name": directory.name,
-                        "path": str(resolved_runner),
-                        "steam_root": str(resolved_root),
-                    }
+        if resolved_root in seen_steam_roots:
+            continue
+        seen_steam_roots.add(resolved_root)
+        for library_root in _steam_library_roots(resolved_root):
+            for parent in (library_root / "steamapps" / "common",
+                           library_root / "compatibilitytools.d"):
+                if not parent.is_dir():
+                    continue
+                try:
+                    directories = list(parent.iterdir())
+                except OSError:
+                    continue
+                for directory in directories:
+                    runner = directory / "proton"
+                    if runner.is_file():
+                        try:
+                            resolved_runner = runner.resolve(strict=True)
+                        except OSError:
+                            continue
+                        found[str(resolved_runner)] = {
+                            "name": directory.name,
+                            "path": str(resolved_runner),
+                            "steam_root": str(resolved_root),
+                            "library_root": str(library_root),
+                        }
     values = list(found.values())
     values.sort(key=lambda item: (
         "experimental" in item["name"].casefold(),
         item["name"].casefold(),
     ), reverse=True)
     return values
+
+
+def default_game_runner() -> str:
+    """Prefer Steam Proton when installed; retain Wine as a fallback."""
+    return "proton" if discover_proton_runtimes() else "wine"
+
+
+def _request_proton_experimental_install() -> None:
+    """Ask the installed Steam client to install Valve's free Proton Experimental tool."""
+    steam = shutil.which("steam")
+    command = [steam, "steam://install/1493710"] if steam else None
+    if command is None:
+        flatpak = shutil.which("flatpak")
+        flatpak_app = Path.home() / ".var/app/com.valvesoftware.Steam"
+        if flatpak and flatpak_app.is_dir():
+            command = [flatpak, "run", "com.valvesoftware.Steam", "steam://install/1493710"]
+    if command is None:
+        raise RuntimeError(
+            "No Steam client was found. Install Steam and sign in once; FLASH will then request Proton Experimental."
+        )
+    try:
+        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        raise RuntimeError("Could not open Steam to request Proton Experimental: " + str(exc)) from exc
+
+
+def open_windows_executable(program: str, *, name: str = "exe-default") -> int:
+    """Launch a Windows .exe with Proton, requesting Proton Experimental if needed."""
+    executable = Path(program).expanduser()
+    try:
+        executable = executable.resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("The selected Windows executable does not exist: " + str(program)) from exc
+    if not executable.is_file() or executable.suffix.casefold() != ".exe":
+        raise ValueError("FLASH's Windows executable handler only accepts an existing .exe file.")
+    if not discover_proton_runtimes():
+        _request_proton_experimental_install()
+        raise RuntimeError(
+            "Steam was opened to install Proton Experimental. Sign in, allow the Proton download to finish, "
+            "restart FLASH if needed, then open the .exe again."
+        )
+    return launch_game(
+        str(executable), [], name=name,
+        performance=bool(shutil.which("gamemoderun")),
+        runner="proton",
+    )
 
 
 def resolve_proton_runtime(selection=None):
@@ -1045,11 +1120,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     run.add_argument("--mangohud", action="store_true", help="Show MangoHud overlay")
     run.add_argument("--gamescope", action="store_true", help="Wrap the game in Gamescope")
     run.add_argument("--fps-limit", type=int, default=0)
-    run.add_argument("--proton", action="store_true", help="Use the latest installed Steam Proton runtime (includes VKD3D-Proton)")
+    runner_group = run.add_mutually_exclusive_group()
+    runner_group.add_argument("--proton", action="store_true", help="Force the installed Steam Proton runtime")
+    runner_group.add_argument("--wine", action="store_true", help="Force Wine instead of the default Proton runner")
     run.add_argument("--proton-tool", help="Select an installed Proton tool by folder name or full runner path")
     run.add_argument("--dry-run", action="store_true")
     run.add_argument("program")
     run.add_argument("arguments", nargs=argparse.REMAINDER)
+    open_exe = sub.add_parser("open-exe", help="Open a Windows .exe with Proton (used by the desktop file association)")
+    open_exe.add_argument("program", help="Existing Windows .exe path")
+    open_exe.add_argument("--prefix", default="exe-default", help="Managed Proton prefix name")
     args = parser.parse_args(argv)
     try:
         if args.action == "status":
@@ -1075,11 +1155,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.action == "init":
             print(initialize_prefix(args.prefix, install_graphics=not args.no_graphics))
             return 0
+        if args.action == "open-exe":
+            return open_windows_executable(args.program, name=args.prefix)
         if args.action == "run":
+            selected_runner = "wine" if args.wine else (
+                "proton" if args.proton or default_game_runner() == "proton" else "wine"
+            )
             return launch_game(args.program, args.arguments, name=args.prefix,
                                performance=args.performance, mangohud=args.mangohud,
                                gamescope=args.gamescope, fps_limit=args.fps_limit,
-                               runner="proton" if args.proton else "wine", proton_tool=args.proton_tool,
+                               runner=selected_runner, proton_tool=args.proton_tool,
                                dry_run=args.dry_run)
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
