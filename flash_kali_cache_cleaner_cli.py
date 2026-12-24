@@ -22,7 +22,7 @@ import flash_kali_cache_cleaner_core as core
 
 APP_NAME = "FLASH Kali Cache Cleaner"
 APP_MARKER = "FLASH_KALI_CACHE_CLEANER_CLI_V1"
-VERSION = "2026.12.24.1"
+VERSION = "2026.12.24.2"
 APT_ARCHIVE_DIR = core.APT_ARCHIVE_DIR
 
 
@@ -34,8 +34,8 @@ def build_parser() -> argparse.ArgumentParser:
             "and compatible Debian-family systems."
         ),
         epilog=(
-            "The CLI and desktop application use the same Python cache engine. "
-            "Quick detection is the default; use --analyze for recursive size measurement. APT archive cleaning is separate."
+            "The service and CLI use the same Python cache engine. "
+            "Use --storage-sense for low-space automation or --disk-cleanup for a broader manual cache cleanup."
         ),
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
@@ -66,6 +66,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--yes", action="store_true", help="approve cleanup without an interactive prompt")
     parser.add_argument("--user-only", action="store_true", help="never inspect or clean the system APT archive")
     parser.add_argument("--no-apt", action="store_true", help="skip the optional system APT archive")
+    parser.add_argument(
+        "--storage-sense", action="store_true",
+        help="check the home filesystem and clean only recommended user caches when storage is low",
+    )
+    parser.add_argument(
+        "--min-free-percent", type=float, default=15.0,
+        help="Storage Sense low-space trigger percentage (default: 15)",
+    )
+    parser.add_argument(
+        "--min-free-gb", type=float, default=10.0,
+        help="Storage Sense low-space trigger free-space floor in GiB (default: 10)",
+    )
+    parser.add_argument(
+        "--disk-cleanup", action="store_true",
+        help="manually clean all allowlisted non-browser user caches; APT remains separate",
+    )
     parser.add_argument("--json", action="store_true", help="write the final report as JSON to stdout")
     parser.add_argument("--report", metavar="PATH", help="save a privacy-conscious JSON report to PATH")
     parser.add_argument("--quiet", action="store_true", help="suppress progress and informational messages")
@@ -201,8 +217,55 @@ def _run(
     apt_cleaner: Callable,
     apt_sizer: Callable,
 ) -> int:
-    selected_ids = resolve_target_ids(args.profile, args.targets)
-    apt_selected = not args.user_only and not args.no_apt
+    if args.storage_sense and (args.disk_cleanup or args.targets or args.profile != "Recommended"):
+        raise ValueError("--storage-sense always uses the Recommended profile; remove custom profile/target options.")
+    if args.disk_cleanup and (args.targets or args.profile != "Recommended"):
+        raise ValueError("--disk-cleanup cannot be combined with --profile or --target.")
+
+    selected_ids = (
+        core.target_ids_for_profile("Disk Cleanup")
+        if args.disk_cleanup
+        else resolve_target_ids(args.profile, args.targets)
+    )
+
+    storage_sense = None
+    if args.storage_sense:
+        home_path = Path(home or Path.home()).expanduser()
+        usage = shutil.disk_usage(home_path)
+        storage_sense = core.storage_sense_decision(
+            usage,
+            min_free_percent=args.min_free_percent,
+            min_free_gb=args.min_free_gb,
+        )
+        if not storage_sense["low_space"]:
+            report = core.build_scan_report(
+                [],
+                selected_ids=set(selected_ids),
+                apt_selected=False,
+                apt_size=0,
+                generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            )
+            report["disk_before"] = _disk_summary((("root", Path("/")), ("home", home_path)))
+            report["storage_sense"] = storage_sense
+            report["cleanup_results"] = []
+            if not args.quiet and not args.json:
+                print(
+                    "\nStorage Sense: home volume is above threshold; no cleanup required.",
+                    file=stdout,
+                )
+            if args.report:
+                _write_report(args.report, report)
+            if args.json:
+                json.dump(report, stdout, indent=2, ensure_ascii=False)
+                stdout.write("\n")
+            return 0
+        if not args.quiet and not args.json:
+            print(
+                "[FLASH][INFO] Storage Sense low-space trigger reached; cleaning recommended user caches only.",
+                file=stdout,
+            )
+
+    apt_selected = not args.storage_sense and not args.user_only and not args.no_apt
     apt_size = apt_sizer() if apt_selected else 0
 
     if not args.quiet and not args.json:
@@ -230,6 +293,8 @@ def _run(
     )
     report["disk_before"] = _disk_summary((("root", Path("/")), ("home", Path(home or Path.home()))))
     report["cleanup_results"] = []
+    if storage_sense is not None:
+        report["storage_sense"] = storage_sense
 
     if args.json:
         # Machine-readable mode writes exactly one JSON document to stdout.
