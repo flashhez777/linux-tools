@@ -81,6 +81,22 @@ class CompositorSafetyTests(unittest.TestCase):
         self.assertEqual(MODULE.choose_picom_backend("glx"), "glx")
         self.assertEqual(MODULE.choose_picom_backend("xrender"), "xrender")
 
+    def test_auto_backend_requires_opengl_33_and_direct_rendering(self):
+        from types import SimpleNamespace
+        output = "direct rendering: Yes\nOpenGL version string: 3.2 Mesa 22.0\n"
+        with patch.object(MODULE.shutil, "which", return_value="/usr/bin/glxinfo"), \
+             patch.object(MODULE.os, "environ", {"DISPLAY": ":0"}), \
+             patch.object(MODULE, "run", return_value=SimpleNamespace(returncode=0, stdout=output)):
+            self.assertEqual(MODULE.choose_picom_backend("auto"), "xrender")
+
+    def test_auto_backend_selects_glx_with_direct_opengl_33_or_newer(self):
+        from types import SimpleNamespace
+        output = "direct rendering: Yes\nOpenGL version string: 4.6 Mesa 24.0\n"
+        with patch.object(MODULE.shutil, "which", return_value="/usr/bin/glxinfo"), \
+             patch.object(MODULE.os, "environ", {"DISPLAY": ":0"}), \
+             patch.object(MODULE, "run", return_value=SimpleNamespace(returncode=0, stdout=output)):
+            self.assertEqual(MODULE.choose_picom_backend("auto"), "glx")
+
 
 if __name__ == "__main__":
     unittest.main()
