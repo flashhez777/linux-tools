@@ -91,7 +91,7 @@ class PhysXInstallerTests(unittest.TestCase):
 
     def test_no_automatic_reboot_or_driver_reload(self):
         self.assertIn("No automatic reboot will be performed", self.source)
-        self.assertIn("does not unload or reload", self.source)
+        self.assertIn("No NVIDIA driver, kernel module", self.source)
 
 
 if __name__ == "__main__":
