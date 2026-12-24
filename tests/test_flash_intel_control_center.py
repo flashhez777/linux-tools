@@ -119,11 +119,14 @@ class IntelControlCenterTests(unittest.TestCase):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
 
     def test_automatic_monitor_mode_uses_edid_preference_and_advertised_refresh_rates(self):
+        backend = (ROOT / "flash_intel_display_backend.py").read_text(encoding="utf-8")
         for token in ("AUTO SELECT NATIVE + MAX REFRESH",
                       "auto_select_monitor_mode", "select_optimal_mode",
-                      "edid-preferred", "xrandr-preferred",
                       "AUTO TUNE COLOR", "sRGB/D65"):
             self.assertIn(token.lower(), self.ui.lower())
+        for token in ("edid-preferred", "xrandr-preferred", "largest-advertised",
+                      "advertised_rates_hz"):
+            self.assertIn(token.lower(), backend.lower())
 
     def test_monitor_edid_override_is_export_only_and_never_flashes_monitor_eeprom(self):
         for token in ("EXPORT CRU-STYLE EDID OVERRIDE", "add_edid_detailed_timing",
