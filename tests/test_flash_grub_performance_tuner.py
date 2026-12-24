@@ -150,6 +150,7 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
         self.assertIn('--timeout', installer)
         self.assertIn('TIMEOUT=2', installer)
         self.assertIn('TIMEOUT', installer)
+        self.assertIn('--grub-only', installer)
 
     def test_hardware_report_detects_cpu_memory_firmware_and_gpu_capabilities(self):
         with tempfile.TemporaryDirectory() as temp_dir:
