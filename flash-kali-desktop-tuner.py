@@ -533,18 +533,18 @@ def restore_dolphin_profile(state: dict[str, Any]) -> list[str]:
 
 def build_dwm_oled_fragment() -> str:
     return """/*
- * FLASH Elliot OLED palette for suckless DWM.
+ * FLASH Fallen Angelcore Mono palette for suckless DWM.
  * MANUAL INTEGRATION: DWM reads borderpx and colors from config.h at compile
  * time. REPLACE the existing borderpx and colors declarations with this block;
  * do not paste a second copy beside the existing declarations. Then rebuild
  * DWM using your distribution/fork's normal build process. FLASH never patches
  * or rebuilds an arbitrary DWM source tree.
  */
-#define FLASH_OLED_GRAPHITE_SURFACE "#0D1016"
-#define FLASH_OLED_URGENT_ACCENT "#DDE1E8"
+#define FLASH_ANGELCORE_SURFACE "#0D1016"
+#define FLASH_ANGELCORE_SILVER "#DDE1E8"
 static const unsigned int borderpx = 2;
 static const char *colors[][3] = {
-    [SchemeNorm] = { "#E9EBF0", "#000000", "#2A303A" },
+    [SchemeNorm] = { "#E9EBF0", "#07080B", "#2A303A" },
     [SchemeSel]  = { "#E9EBF0", "#343A45", "#DDE1E8" },
 };
 """
@@ -751,7 +751,7 @@ def status() -> int:
     desktop = detect_desktop()
     manager = detect_file_manager()
     wm = detect_window_manager()
-    print(f"FLASH Kali Desktop Tuner {VERSION}")
+    print(f"FLASH Fallen Angelcore Mono Desktop Tuner {VERSION}")
     print(f"Desktop: {desktop}")
     print(f"Window manager: {wm}")
     print(f"Compositors: {', '.join(detect_compositor_processes()) or 'none detected'}")
