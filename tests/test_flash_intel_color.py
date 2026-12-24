@@ -115,6 +115,10 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertNotIn("run_gui", self.source)
         self.assertIn("All FLASH required and feature dependencies are already installed.", self.source)
 
+    def test_all_component_downloads_use_one_validated_repository_revision(self):
+        self.assertIn('REPO_RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
+        self.assertIn('[[ "$url" == "$REPO_RAW_BASE/"* ]] || die', self.source)
+
     def test_waits_for_package_manager_without_deleting_locks(self):
         self.assertIn("wait_for_package_manager", self.source)
         self.assertIn("Do not delete lock files", self.source)
@@ -123,7 +127,7 @@ class IntelColorTunerTests(unittest.TestCase):
     def test_gpu_inventory_backend_is_installed_without_a_gui_and_removed(self):
         for value in (
             'GPU_CONTROL_BACKEND_FILE="$DATA_DIR/flash_gpu_control_backend.py"',
-            'GPU_CONTROL_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_gpu_control_backend.py"',
+            'GPU_CONTROL_BACKEND_REPO_URL="${REPO_RAW_BASE}/flash_gpu_control_backend.py"',
             'gpu_control_tmp="$(mktemp "$DATA_DIR/.gpu-control-backend.XXXXXX.py")"',
             'fetch_file "$GPU_CONTROL_BACKEND_REPO_URL" "$gpu_control_tmp"',
             'install -m 0644 "$gpu_control_tmp" "$GPU_CONTROL_BACKEND_FILE"',
