@@ -137,7 +137,8 @@ class DwmSessionServiceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             config = Path(temp) / "picom-dwm.conf"
             config.write_text("user-owned Picom settings\n")
-            with patch.object(MODULE, "detect_window_manager", return_value="dwm"), \
+            with patch.dict(MODULE.os.environ, {"DISPLAY": ":1"}), \\
+                 with patch.object(MODULE, "detect_window_manager", return_value="dwm"), \
                  patch.object(MODULE, "import_dwm_session_environment", return_value=True), \
                  patch.object(MODULE, "choose_picom_backend", return_value="xrender"), \
                  patch.object(MODULE, "start_picom") as start:
@@ -147,11 +148,15 @@ class DwmSessionServiceTests(unittest.TestCase):
             self.assertEqual(config.read_text(), "user-owned Picom settings\n")
 
     def test_dwm_service_stops_only_flash_picom_when_dwm_is_not_active(self):
-        with patch.object(MODULE, "detect_window_manager", return_value="xfwm4"), \
-             patch.object(MODULE, "stop_our_picom", return_value="stopped FLASH Picom") as stop:
-            result = MODULE.manage_dwm_session()
-        self.assertIn("stopped FLASH Picom", result)
-        stop.assert_called_once()
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp) / "picom.pid.json"
+            state.write_text('{"pid":123,"config":"/tmp/picom-dwm.conf"}')
+            with patch.object(MODULE, "PID_STATE", state), \\
+                 patch.object(MODULE, "detect_window_manager", return_value="xfwm4"), \\
+                 patch.object(MODULE, "stop_our_picom", return_value="stopped FLASH Picom") as stop:
+                result = MODULE.manage_dwm_session()
+            self.assertIn("stopped FLASH Picom", result)
+            stop.assert_called_once()
 
     def test_daemon_rejects_root_and_normalizes_poll_interval(self):
         self.assertEqual(MODULE.normalize_daemon_interval(1), 5)
