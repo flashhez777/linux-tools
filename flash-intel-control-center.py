@@ -1211,6 +1211,11 @@ class ControlCenter(tk.Tk):
             ).pack(anchor="w", padx=14, pady=5)
         self.label(
             card,
+            "After KEEP, FLASH saves GPU scaling mode, max BPC, Broadcast RGB and Colorspace per output for X11 login restoration. Values are reapplied only if the same connector and writable property are present.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=14, pady=(4, 6))
+        self.label(
+            card,
             "These are connector/driver-advertised controls. Colorspace changes set colorimetry, not a universal RGB versus YCbCr 4:4:4/4:2:2/4:2:0 selector. Max BPC is a driver request ceiling; it does not prove the negotiated cable signal bit depth.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=14, pady=(5, 12))
@@ -3045,7 +3050,30 @@ class ControlCenter(tk.Tk):
                 except tk.TclError:
                     pass
             dialog.destroy()
-            messagebox.showinfo("Connector property", f"Kept {property_name} = {value}. This session setting is not automatically reapplied at login.")
+            persistable = property_name.casefold() in {"scaling mode", "max bpc", "broadcast rgb", "colorspace"}
+            if persistable:
+                saved = self.cli_run([
+                    "save-connector-property",
+                    "--output", output,
+                    "--property", property_name,
+                    "--value", value,
+                ])
+                if saved.returncode == 0:
+                    messagebox.showinfo(
+                        "Connector property",
+                        f"Kept {property_name} = {value}. Connector setting saved for X11 restoration.",
+                    )
+                else:
+                    messagebox.showwarning(
+                        "Connector property kept for this session",
+                        f"Kept {property_name} = {value}, but FLASH could not save it for X11 login. "
+                        f"{(saved.stderr or saved.stdout).strip()}",
+                    )
+            else:
+                messagebox.showinfo(
+                    "Connector property",
+                    f"Kept {property_name} = {value} for this session. This property is not included in FLASH's persistent connector profile.",
+                )
 
         buttons = tk.Frame(dialog, bg=BG)
         buttons.pack(anchor="e", side="bottom", padx=18, pady=18)
