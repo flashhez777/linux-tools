@@ -1018,7 +1018,7 @@ download_elliot_wallpaper() {
   install -d -m 0700 "$(dirname "$WALLPAPER_FILE")"
   if [[ -s "$WALLPAPER_FILE" ]] && grep -q '<svg' "$WALLPAPER_FILE" &&
      grep -q 'viewBox="0 0 3840 2160"' "$WALLPAPER_FILE" &&
-     grep -q 'data-flash-oled-version="2"' "$WALLPAPER_FILE"; then
+     grep -q 'data-flash-oled-version="3"' "$WALLPAPER_FILE"; then
     return 0
   fi
   command -v curl >/dev/null 2>&1 || {
@@ -1027,10 +1027,10 @@ download_elliot_wallpaper() {
   }
   tmp="$(mktemp "${WALLPAPER_FILE}.XXXXXX")" || return 1
   if curl -fsSL --retry 2 --connect-timeout 8 --max-time 45 "$WALLPAPER_URL" -o "$tmp" &&
-     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-oled-version="2"' "$tmp"; then
+     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-oled-version="3"' "$tmp"; then
     mv -f -- "$tmp" "$WALLPAPER_FILE"
     chmod 0644 "$WALLPAPER_FILE"
-    info "Installed the FLASH OLED Pitch Black V2 4K wallpaper."
+    info "Installed the FLASH Elliot Workstation V3 4K wallpaper."
     return 0
   fi
   rm -f -- "$tmp"
@@ -1552,7 +1552,7 @@ install_autostart() {
   install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env bash
-# FLASH OLED Pitch Black V2 — apply after the graphical desktop session starts.
+# FLASH Elliot Workstation V3 — apply after the graphical desktop session starts.
 FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_OLED_AUTOSTART=1 exec "$INSTALL_PATH" apply >/dev/null 2>&1
 EOF
   chmod 0755 "$AUTOSTART_WRAPPER"
