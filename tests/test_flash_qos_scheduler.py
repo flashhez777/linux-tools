@@ -77,7 +77,15 @@ class FlashQosSchedulerTests(unittest.TestCase):
         command = MODULE.build_ifb_cake_command("flashqos0", 80_000, "balanced")
         self.assertIn("80000kbit", command)
         self.assertIn("dual-dsthost", command)
+        self.assertIn("ingress", command)
         self.assertNotIn("ack-filter", command)
+
+    def test_ifb_supports_native_autorate_ingress_without_a_fixed_download_cap(self):
+        command = MODULE.build_ifb_cake_command("flashqos0", None, "interactive")
+        self.assertIn("autorate-ingress", command)
+        self.assertIn("ingress", command)
+        self.assertNotIn("bandwidth", command)
+        self.assertIn("dual-dsthost", command)
 
     def test_commands_reject_shell_metacharacters_unknown_modes_and_invalid_rates(self):
         for iface in ("eth0;id", "../eth0", "", "a" * 17):
@@ -106,8 +114,9 @@ class FlashQosSchedulerTests(unittest.TestCase):
         self.assertTrue(config.enable_download)
         with self.assertRaises(ValueError):
             MODULE.QoSConfig.from_env({"FLASH_QOS_POLL_INTERVAL": "0"})
-        with self.assertRaises(ValueError):
-            MODULE.QoSConfig.from_env({"FLASH_QOS_ENABLE_DOWNLOAD": "1"})
+        automatic = MODULE.QoSConfig.from_env({"FLASH_QOS_ENABLE_DOWNLOAD": "1"})
+        self.assertTrue(automatic.enable_download)
+        self.assertIsNone(automatic.download_kbit)
 
     def test_counters_parse_proc_net_dev_interface_row(self):
         row = "  eth0: 1000 2 3 4 5 6 7 8 2000 9 10 11 12 13 14 15"
