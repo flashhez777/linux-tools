@@ -5542,9 +5542,16 @@ class ControlCenter(tk.Tk):
             sharpness_row, textvariable=self.gaming_vkbasalt_cas_sharpness_var,
             width=8, bg=PANEL_ALT, fg=TEXT, insertbackground=TEXT, relief="flat",
         ).pack(side="right")
+        vkbasalt_manifest = gaming_backend.find_vkbasalt_layer_manifest()
         self.label(
             vkbasalt_card,
-            "vkBasalt is a Vulkan post-processing layer, not a driver-wide Direct3D/OpenGL override. It requires the vkBasalt Vulkan layer to be installed; available effects are CAS, DLS, FXAA and SMAA. The selected effects and sharpness are written to a private per-game config file.",
+            f"Vulkan layer: {vkbasalt_manifest or 'not installed — sudo apt install vkbasalt'}",
+            color=GOOD if vkbasalt_manifest else WARN,
+            wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(2, 4))
+        self.label(
+            vkbasalt_card,
+            "vkBasalt is a Vulkan post-processing layer, not a driver-wide Direct3D/OpenGL override. Available effects are CAS, DLS, FXAA and SMAA. The selected effects and sharpness are written to a private per-game config file. FLASH verifies the layer manifest before enabling it.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=16, pady=(3, 12))
 
@@ -5755,7 +5762,13 @@ class ControlCenter(tk.Tk):
             return
         try:
             vkbasalt_config_path = None
+            vkbasalt_manifest_path = None
             if profile.get("vkbasalt"):
+                vkbasalt_manifest_path = gaming_backend.find_vkbasalt_layer_manifest()
+                if vkbasalt_manifest_path is None:
+                    raise FileNotFoundError(
+                        "The vkBasalt Vulkan layer is not installed. Install it with: sudo apt install vkbasalt"
+                    )
                 profile_id = hashlib.sha256(str(profile["name"]).encode("utf-8")).hexdigest()[:16]
                 vkbasalt_config_path = self.config_dir / "vkbasalt-profiles" / f"{profile_id}.conf"
                 gaming_backend.write_vkbasalt_config(profile, vkbasalt_config_path)
@@ -5766,6 +5779,7 @@ class ControlCenter(tk.Tk):
                 output_resolution=(self.winfo_screenwidth(), self.winfo_screenheight()),
                 gamemoderun_path=shutil_which("gamemoderun"),
                 vkbasalt_config_path=str(vkbasalt_config_path) if vkbasalt_config_path else None,
+                vkbasalt_manifest_path=str(vkbasalt_manifest_path) if vkbasalt_manifest_path else None,
             )
             executable = Path(str(profile["executable"]))
             subprocess.Popen(
