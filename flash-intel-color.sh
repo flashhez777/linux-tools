@@ -1471,20 +1471,27 @@ RESTORE_LOG="\$STATE_DIR/restore-last.log"
 exec >>"\$RESTORE_LOG" 2>&1
 printf '[FLASH][RESTORE] ===== login restore started: %s =====\\n' "\$(date -Is 2>/dev/null || date)"
 if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ]; then
-  # Wait for the user X server/desktop to publish a usable RandR screen.
+  # Wait for the X server and saved display connectors; the retry is bounded so
+  # unplugged external monitors cannot block login indefinitely.
   attempt=0
-  ready=0
   while [ "\$attempt" -lt 30 ]; do
-    if xrandr --query >/dev/null 2>&1; then
-      ready=1
-      break
+    query="\$(xrandr --query 2>/dev/null || true)"
+    ready=1
+    [ -n "\$query" ] || ready=0
+    if [ "\$ready" -eq 1 ]; then
+      for profile in "\$CONFIG_DIR"/display-modes/*.conf "\$CONFIG_DIR"/connector-properties/*.conf; do
+        [ -f "\$profile" ] || continue
+        output="\$(sed -n 's/^OUTPUT=//p' "\$profile" | head -n 1)"
+        case "\$output" in
+          ''|*[!A-Za-z0-9._:-]*) continue ;;
+        esac
+        printf '%s\\n' "\$query" | grep -Fq "\$output connected" || ready=0
+      done
     fi
+    [ "\$ready" -eq 1 ] && break
     attempt=\$((attempt + 1))
     sleep 1
   done
-  if [ "\$ready" -eq 0 ]; then
-    printf '[FLASH][WARN] XRandR was not ready after 30 seconds; continuing with capability checks.\\n'
-  fi
 fi
 printf '[FLASH][RESTORE] applying display modes, connector properties and gamma profiles\\n'
 if "$INSTALLED_SCRIPT" apply --backend auto --quiet; then
@@ -1514,7 +1521,7 @@ X-GNOME-Autostart-enabled=true
 NoDisplay=true
 EOF
   chmod 0644 "$AUTOSTART_FILE"
-  info "Login restore enabled. X11 display/color/CTM settings restore after the XRandR session is ready; Intel frequency and panel brightness restore through the root systemd service. Wayland display modes remain compositor-managed."
+  info "Login restore enabled. X11 display/color/CTM settings restore after saved outputs appear; Intel frequency and panel brightness restore through the root systemd service. Wayland display modes remain compositor-managed."
 }
 parse_common_backend() {
   while (($#)); do
