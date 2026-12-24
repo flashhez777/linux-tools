@@ -682,7 +682,15 @@ set_fit() {  # change fit live and remember it
   local fit fo; fit=$(fit_opts "$1") || die "fit must be fill|fit|stretch"; read -r -a fo <<< "$fit"
   conf_set FIT "$1"
   ipc_all "[\"set_property\",\"panscan\",${fo[0]}]"; ipc_all "[\"set_property\",\"keepaspect\",$([ "${fo[1]}" = yes ] && echo true || echo false)]"
-  [ -f "$CFG/last" ] && sed -i "s/^-f [a-z]*/-f $1/" "$CFG/last"
+  if [ -f "$CFG/last" ]; then
+    local -a saved=()
+    local i
+    mapfile -d '' -t saved < "$CFG/last"
+    for ((i=0; i+1<${#saved[@]}; i++)); do
+      if [ "${saved[i]}" = "-f" ]; then saved[i+1]="$1"; fi
+    done
+    printf '%s\\0' "${saved[@]}" > "$CFG/last"
+  fi
 }
 
 restore() {  # re-apply validated argument data from the private NUL-delimited state file
