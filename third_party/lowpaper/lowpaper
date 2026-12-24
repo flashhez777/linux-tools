@@ -221,7 +221,12 @@ has_desktop() {  # a file manager owns a desktop window (xfdesktop, caja, nemo..
 # ---------- XFCE ----------
 # FLASH safety: moving-video overlays are intentionally not installed on Xfce.
 # Xfce's native xfdesktop process remains responsible for icons and backdrop.
-xfce() { [[ ${XDG_CURRENT_DESKTOP:-} == *XFCE* ]] && have xfconf-query; }
+xfce() {
+  local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
+  { [[ "$desktop" == *XFCE* || "$desktop" == *xfce* ]] ||
+    { have pgrep && { pgrep -x xfdesktop >/dev/null 2>&1 || pgrep -x xfce4-panel >/dev/null 2>&1; }; }; } &&
+    have xfconf-query
+}
 xfkeys() {  # backdrop property of every monitor/workspace: xfkeys image-style
   local k; k=$(xfconf-query -c xfce4-desktop -l | grep "workspace[0-9]*/$1\$")
   [ -n "$k" ] && echo "$k" || monitors | while read -r n _; do echo "/backdrop/screen0/monitor$n/workspace0/$1"; done
