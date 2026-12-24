@@ -260,6 +260,18 @@ class FlashAudioControlCenterTests(unittest.TestCase):
             self.assertTrue(path.is_file())
             self.assertEqual(MODULE.detect_latency_profile(Path(directory)), "low-latency")
 
+
+    def test_low_cpu_balanced_override_retains_balanced_profile_identity(self):
+        import tempfile
+        config = MODULE.build_pipewire_tuning_config("balanced", cpu_count=2)
+        self.assertIn("default.clock.quantum = 1024\\n", config)
+        self.assertIn("# FLASH latency-profile: balanced\\n", config)
+        with tempfile.TemporaryDirectory() as directory:
+            path = MODULE.pipewire_tuning_path(Path(directory))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(config, encoding="utf-8")
+            self.assertEqual(MODULE.detect_latency_profile(Path(directory)), "balanced")
+
     def test_pipewire_latency_restore_preserves_original_user_configuration(self):
         import tempfile
         with tempfile.TemporaryDirectory() as directory:
@@ -281,6 +293,7 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         self.assertIn("ExecStart=/usr/bin/python3 ", unit)
         self.assertIn("--watch-recovery --stack pipewire\n", unit)
         self.assertIn("Restart=on-failure\n", unit)
+        self.assertNotIn("After=default.target", unit)
         self.assertNotIn("\\n", unit)
         self.assertNotIn("User=root", unit)
         self.assertNotIn("sudo ", unit)
