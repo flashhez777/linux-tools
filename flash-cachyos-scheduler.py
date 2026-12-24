@@ -387,7 +387,7 @@ def build_scxctl_switch_command(scxctl_bin: str, scheduler: str, profile: str, c
         raise ValueError(f"Unknown scheduler profile: {profile}")
     if action not in {"start", "switch"}:
         raise ValueError("scxctl action must be start or switch")
-    return [scxctl_bin, action, "--sched", "scx_" + alias, "--mode", profile]
+    return [scxctl_bin, action, "--sched", alias, "--mode", profile]
 
 def systemd_unit_active(unit: str, systemctl: str = SYSTEMCTL) -> bool:
     try:
@@ -940,6 +940,8 @@ def main(argv: list[str] | None = None) -> int:
     enable.add_argument("--profile", choices=sorted(SCX_MODES), default="auto")
 
     subparsers.add_parser("restore-loader-config", help="Restore the previous scx_loader TOML configuration.")
+    subparsers.add_parser("restore-loader-service", help="Restore the previous scx_loader.service enabled/running state.")
+    subparsers.add_parser("auto", help="Automatically configure only available BORE/sched-ext capabilities; preserve existing user defaults.")
 
     bore = subparsers.add_parser("bore", help="Inspect or tune BORE sysctls exposed by the running kernel.")
     bore_sub = bore.add_subparsers(dest="bore_command", required=True)
@@ -991,6 +993,13 @@ def main(argv: list[str] | None = None) -> int:
             result = restore_loader_config()
             _emit(result)
             return 3 if result["conflicts"] else 0
+        if args.command == "restore-loader-service":
+            result = restore_loader_service()
+            _emit(result)
+            return 3 if result["conflicts"] else 0
+        if args.command == "auto":
+            _emit(auto_configure())
+            return 0
         if args.command == "bore":
             if args.bore_command == "status":
                 _emit(read_bore_status())
