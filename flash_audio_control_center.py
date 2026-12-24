@@ -26,6 +26,7 @@ SOFA_CANDIDATES = (
     Path("/usr/share/libmysofa/default.sofa"),
     Path("/usr/share/libmysofa/MIT_KEMAR_normal_pinna.sofa"),
 )
+SOFT_NAME = "FLASH Soft"
 DYNAMIC_NAME = "FLASH Dynamic"
 CINEMA_NAME = "FLASH Cinema"
 
@@ -183,7 +184,11 @@ def build_preset(profile: str, major_version: int) -> dict:
     equalizer_key = "equalizer" + suffix
     compressor_key = "compressor" + suffix
     limiter_key = "limiter" + suffix
-    if profile == "dynamic":
+    if profile == "soft":
+        gains = [-0.5, -0.2, 0.2, 0.3, 0.2, 0.0, 0.3, 0.4, 0.2, -0.3]
+        compressor = compressor_settings("Upward", -26.0, 1.35, 18.0, 220.0)
+        order = [equalizer_key, compressor_key, limiter_key]
+    elif profile == "dynamic":
         gains = [-1.0, 0.0, 1.2, 0.5, 0.0, 0.0, 1.0, 1.5, 1.2, 0.8]
         compressor = compressor_settings("Upward", -18.0, 2.0, 8.0, 140.0)
         order = [compressor_key, equalizer_key, limiter_key]
@@ -223,7 +228,7 @@ def install_managed_presets() -> List[str]:
         target_dir = base / "easyeffects" / "output"
     target_dir.mkdir(parents=True, exist_ok=True)
     created = []
-    for profile, name in (("dynamic", DYNAMIC_NAME), ("cinema", CINEMA_NAME)):
+    for profile, name in (("soft", SOFT_NAME), ("dynamic", DYNAMIC_NAME), ("cinema", CINEMA_NAME)):
         target = target_dir / (name + ".json")
         if target.exists():
             continue
@@ -463,13 +468,14 @@ class AudioCenter:
         effects.pack(fill="x", pady=5)
         ttk.Label(
             effects,
-            text="Dynamic profile uses upward compression and peak limiting to lift quieter details "
-                 "while controlling loud peaks. Cinema adds a restrained tonal curve.",
+            text="Soft is a restrained speaker/speech profile. Dynamic provides stronger loudness leveling "
+                 "with upward compression and true-peak limiting. Cinema adds a restrained movie curve.",
             wraplength=680, style="Sub.TLabel",
         ).pack(anchor="w", pady=(0, 8))
         profile_row = ttk.Frame(effects)
         profile_row.pack(fill="x")
-        ttk.Button(profile_row, text="FLASH Dynamic", command=lambda: self.load_profile("dynamic")).pack(side="left")
+        ttk.Button(profile_row, text="FLASH Soft", command=lambda: self.load_profile("soft")).pack(side="left")
+        ttk.Button(profile_row, text="FLASH Dynamic", command=lambda: self.load_profile("dynamic")).pack(side="left", padx=8)
         ttk.Button(profile_row, text="FLASH Cinema", command=lambda: self.load_profile("cinema")).pack(side="left", padx=8)
         ttk.Button(profile_row, text="Bypass effects", command=self.bypass_effects).pack(side="left")
         ttk.Button(profile_row, text="Open EasyEffects", command=self.open_easyeffects).pack(side="left", padx=8)
@@ -585,7 +591,10 @@ class AudioCenter:
             if shutil.which("easyeffects") is None:
                 raise AudioCenterError("EasyEffects is not installed. Re-run the combined audio installer.")
             install_managed_presets()
-            name = DYNAMIC_NAME if profile == "dynamic" else CINEMA_NAME
+            names = {"soft": SOFT_NAME, "dynamic": DYNAMIC_NAME, "cinema": CINEMA_NAME}
+            if profile not in names:
+                raise AudioCenterError("Unknown FLASH audio profile: " + profile)
+            name = names[profile]
             run_command(["easyeffects", "--load-preset", name])
             run_command(["easyeffects", "--bypass", "2"])
             self.status_var.set("Loaded " + name)
