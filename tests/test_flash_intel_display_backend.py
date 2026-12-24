@@ -415,6 +415,87 @@ Filename: /home/user/.local/share/icc/srgb.icc
             "1,0,0,0,1,0,0,0,1",
         ])
 
+    def test_xrandr_layout_parser_reads_connected_outputs_positions_and_primary(self):
+        query = """Screen 0: minimum 320 x 200, current 3840 x 1080, maximum 16384 x 16384
+eDP-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis)
+DP-1 connected 1920x1080+1920+0 (normal left inverted right x axis y axis)
+HDMI-1 disconnected (normal left inverted right x axis y axis)
+"""
+        result = display.parse_xrandr_layout(query)
+        self.assertEqual(result["screen"]["current"], (3840, 1080))
+        self.assertEqual(result["screen"]["maximum"], (16384, 16384))
+        self.assertEqual(result["outputs"]["eDP-1"]["position"], (0, 0))
+        self.assertTrue(result["outputs"]["eDP-1"]["primary"])
+        self.assertEqual(result["outputs"]["DP-1"]["position"], (1920, 0))
+        self.assertFalse(result["outputs"]["DP-1"]["primary"])
+        self.assertNotIn("HDMI-1", result["outputs"])
+
+    def test_xrandr_relative_position_command_is_validated_and_preflightable(self):
+        command = display.build_xrandr_position_command(
+            "DP-1", "right-of", reference="eDP-1", dry_run=True,
+        )
+        self.assertEqual(
+            command,
+            ["xrandr", "--dryrun", "--output", "DP-1", "--right-of", "eDP-1"],
+        )
+        for output, relation, reference in (
+            ("DP-1;bad", "right-of", "eDP-1"),
+            ("DP-1", "overlap", "eDP-1"),
+            ("DP-1", "left-of", "DP-1"),
+            ("DP-1", "above", "bad name"),
+        ):
+            with self.subTest(output=output, relation=relation, reference=reference):
+                with self.assertRaises(ValueError):
+                    display.build_xrandr_position_command(
+                        output, relation, reference=reference,
+                    )
+
+    def test_xrandr_absolute_position_command_accepts_bounded_negative_coordinates(self):
+        command = display.build_xrandr_position_command(
+            "DP-1", "absolute", position=(-1920, 120), dry_run=True,
+        )
+        self.assertEqual(
+            command,
+            ["xrandr", "--dryrun", "--output", "DP-1", "--pos", "-1920x120"],
+        )
+        with self.assertRaises(ValueError):
+            display.build_xrandr_position_command(
+                "DP-1", "absolute", position=(999999, 0),
+            )
+
+    def test_xrandr_position_transaction_rolls_back_after_crtc_failure(self):
+        calls = []
+        outcomes = [
+            (0, "", ""),
+            (1, "", "Configure crtc 0 failed"),
+            (0, "", ""),
+        ]
+
+        def runner(args, **kwargs):
+            calls.append(list(args))
+            code, stdout, stderr = outcomes.pop(0)
+            return subprocess.CompletedProcess(args, code, stdout, stderr)
+
+        result = display.run_xrandr_position_transaction(
+            "DP-1", "right-of", reference="eDP-1",
+            old_position=(1920, 0), runner=runner,
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["stage"], "apply-position")
+        self.assertTrue(result["rollback_succeeded"])
+        self.assertEqual(
+            calls[2],
+            ["xrandr", "--output", "DP-1", "--pos", "1920x0"],
+        )
+
+    def test_xrandr_primary_command_requires_safe_output_name(self):
+        self.assertEqual(
+            display.build_xrandr_primary_command("eDP-1", dry_run=True),
+            ["xrandr", "--dryrun", "--output", "eDP-1", "--primary"],
+        )
+        with self.assertRaises(ValueError):
+            display.build_xrandr_primary_command("eDP-1;bad")
+
     def test_xrandr_mode_command_rejects_invalid_names_rates_and_scaling(self):
         for args in (
             ("eDP-1;touch /tmp/pwned", "1920x1080", "normal", "1x1", None),
