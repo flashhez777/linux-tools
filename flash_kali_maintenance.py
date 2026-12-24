@@ -877,13 +877,18 @@ def list_browser_extensions(home: Path | None = None) -> list[dict]:
     """Inventory Chromium and Firefox extension metadata; never enable or remove add-ons."""
     home_path = Path(home or Path.home()).expanduser()
     try:
+        _reject_symlink_components(home_path)
         home_path = home_path.resolve(strict=True)
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, ValueError):
         return []
 
     found = []
     for browser, relative_root in CHROMIUM_BROWSER_ROOTS:
         root = home_path / relative_root
+        try:
+            _reject_symlink_components(root)
+        except ValueError:
+            continue
         for profile in _safe_profile_directories(root):
             data = _read_json_metadata(profile / "Preferences")
             if not isinstance(data, dict):
@@ -908,7 +913,12 @@ def list_browser_extensions(home: Path | None = None) -> list[dict]:
 
     firefox_root = home_path / ".mozilla" / "firefox"
     profiles_ini = firefox_root / "profiles.ini"
-    _reject_symlink_components(profiles_ini)
+    try:
+        _reject_symlink_components(firefox_root)
+        _reject_symlink_components(profiles_ini)
+    except ValueError:
+        firefox_root = Path("/")
+        profiles_ini = firefox_root / "nonexistent-profiles.ini"
     try:
         parser = configparser.RawConfigParser(interpolation=None)
         parser.read(profiles_ini, encoding="utf-8")
