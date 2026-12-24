@@ -19,9 +19,7 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/${APP}.desktop"
 AUTOSTART_WRAPPER="$BIN_DIR/${APP}-autostart"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/$APP"
-UI_FILE="$DATA_DIR/flash-intel-control-center.py"
 LAUNCHER_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-color.sh"
-UI_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-control-center.py"
 GPU_CONTROL_BACKEND_FILE="$DATA_DIR/flash_gpu_control_backend.py"
 GPU_CONTROL_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_gpu_control_backend.py"
 GPU_COLOR_BACKEND_FILE="$DATA_DIR/flash_gpu_color_backend.py"
@@ -35,6 +33,12 @@ COLOR_PIPELINE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-too
 CTM_HELPER="$DATA_DIR/flash-intel-color-ctm-helper"
 CTM_RESTORE_FILE="$DATA_DIR/flash_intel_ctm_restore.py"
 CTM_RESTORE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_ctm_restore.py"
+AUTOTUNE_SERVICE_FILE="$DATA_DIR/flash_intel_autotune_service.py"
+AUTOTUNE_SERVICE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_autotune_service.py"
+SYSTEM_AUTOTUNE_SERVICE="/usr/libexec/flash-intel-autotune-service.py"
+SYSTEM_AUTOTUNE_MODULE_DIR="/usr/lib/flash-intel-color"
+SYSTEMD_AUTOTUNE_UNIT="/etc/systemd/system/flash-intel-autotune@.service"
+SYSTEMD_AUTOTUNE_UNIT_NAME="flash-intel-autotune@"
 CTM_SOURCE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-ctm.c"
 KMS_CTM_HELPER="$DATA_DIR/flash-intel-kms-ctm"
 KMS_CTM_SOURCE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-kms-ctm.c"
@@ -52,8 +56,6 @@ GAMING_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-too
 SYSTEM_KERNEL_HELPER="/usr/libexec/flash-intel-kernel-control"
 SYSTEMD_RESTORE_UNIT="/etc/systemd/system/flash-intel-hardware-restore@.service"
 SYSTEMD_RESTORE_UNIT_NAME="flash-intel-hardware-restore@"
-APP_MENU_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-MENU_SHORTCUT="$APP_MENU_DIR/flash-intel-control-center.desktop"
 
 BRIGHTNESS=0
 CONTRAST=100
@@ -72,78 +74,53 @@ warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
 error() { printf '[FLASH][ERROR] %s\n' "$*" >&2; }
 die() { error "$*"; exit 1; }
 
-launch_failure() {
-  local message="$1"
-  local state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
-  local log_file="$state_dir/startup.log"
-  error "$message"
-  if mkdir -p -- "$state_dir" 2>/dev/null && [[ ! -L "$log_file" ]]; then
-    (
-      umask 077
-      printf '[%s] [FLASH][LAUNCH] %s\n' "$(date -Is 2>/dev/null || date)" "$message" >> "$log_file"
-      chmod 0600 "$log_file"
-    ) 2>/dev/null || true
-  fi
-  if command -v zenity >/dev/null 2>&1; then
-    zenity --error --title="FLASH Graphics Control Center" --text="$message" 2>/dev/null || true
-  elif command -v kdialog >/dev/null 2>&1; then
-    kdialog --error "$message" --title "FLASH Graphics Control Center" 2>/dev/null || true
-  elif command -v notify-send >/dev/null 2>&1; then
-    notify-send --urgency=critical "FLASH Graphics Control Center" "$message" 2>/dev/null || true
-  elif command -v xmessage >/dev/null 2>&1 && [[ -n "${DISPLAY:-}" ]]; then
-    xmessage -center -title "FLASH Graphics Control Center" -buttons "OK:0" "$message" 2>/dev/null || true
-  fi
-  exit 1
-}
-
 usage() {
   cat <<'EOF'
-FLASH Intel Color Tuner — Linux Intel UHD / i915 / xe
+FLASH Intel Color Tuner — headless Linux graphics policy manager
 
 Commands:
-  install                         Install/repair the complete FLASH control center and protected helpers
-  repair                          Refresh all GUI/backend files, rebuild helpers, and verify startup
-  doctor                          Diagnose Python, Tk, display session, installed modules and GUI startup
-  ui                              Open the IGCC-inspired desktop control center
-  status [--backend auto|x11|kms]
-  apply  [--backend auto|x11|kms]  Apply saved settings
-  preview [options]               Temporarily apply one output profile without saving
-  set    [options]                Change settings, apply them, and save on success
-  reset  [--backend auto|x11|kms]  Set neutral values and save them
-  save-display --output ...        Save accepted XRandR mode for X11 login restore
-  save-connector-property ...       Save selected connector scaling/signal setting for X11 login
+  install | repair                 Install the headless CLI and root boot service
+  status [--backend auto|x11|kms]  Inspect display-color backend availability
+  apply [--backend auto|x11|kms]   Restore saved display, connector and color settings
+  set [options]                   Apply and persist global/per-output color values
+  preview [options]               Temporarily apply a per-output color profile
+  reset [--backend auto|x11|kms]  Restore neutral gamma values
+  autotune show                    Show the saved persistent Auto-Tune policy
+  autotune set-profile PROFILE     Persist auto|balanced|performance|battery|gaming
+  autotune enable|disable          Enable/disable the root systemd policy service
+  autotune video show|set-profile  Persist Standard/Cinema/Vivid/Low-light/Natural MPV settings
+  autotune video reset             Remove only FLASH-managed MPV settings
+  save-display --output ...        Save accepted display mode for X11 login restore
+  save-connector-property ...      Save accepted DRM connector setting
   reset-display                    Remove saved display-mode restoration
-  autostart enable|disable         Enable/disable complete X11 login and hardware boot restore
-  uninstall                       Remove helper and autostart (keeps settings)
+  autostart enable|disable         Enable/disable boot tuning and login color restore
+  uninstall                        Remove FLASH services and managed binaries
   help
 
-Set options:
-  --brightness -50..50            Offset in percent (default 0)
-  --contrast 0..200               Contrast (default 100)
-  --gamma 0.10..3.00              Gamma (default 1.00)
-  --red 0..200                    Red gain percent (default 100)
-  --green 0..200                  Green gain percent (default 100)
-  --blue 0..200                   Blue gain percent (default 100)
-  --output NAME                   Apply only to one XRandR output (X11; refuses cloned/shared CRTCs)
-  ui                              Open the graphical color and display controls
-  --backend auto|x11|kms          Backend (default auto)
+Color options:
+  --brightness -50..50            Gamma LUT brightness offset
+  --contrast 0..200               Gamma LUT contrast
+  --gamma 0.10..3.00              Gamma correction
+  --red 0..200 --green 0..200 --blue 0..200
+  --output NAME                   Apply and save one XRandR output profile
+  --backend auto|x11|kms          X11 RandR or legacy DRM/KMS gamma backend
 
-Examples:
-  flash-intel-color.sh set --brightness 4 --contrast 108 --gamma 1.05
-  flash-intel-color.sh set --output eDP-1 --brightness 4 --contrast 108
-  flash-intel-color.sh set --red 105 --green 100 --blue 94
-  flash-intel-color.sh apply
-  flash-intel-color.sh reset
+Persistent Auto-Tune:
+  auto             Balanced on AC; capped battery profile when on battery
+  balanced         Restore the active driver's default dynamic frequency range
+  performance      Request the driver-advertised efficient-to-maximum range
+  battery          Cap the GPU request at the driver's efficient frequency
+  gaming           Same capability-bounded GPU request as performance
 
-Backends:
-  auto / x11  X11 RandR CRTC gamma LUT. The X server sends the change to DRM/KMS.
-  kms         Direct libdrm DRM_IOCTL_MODE_SETGAMMA access. Usually requires
-              DRM-master access; a running Wayland/X11 compositor normally owns it.
+The root service checks i915/Xe sysfs controls every 30 seconds, detects AC
+or battery, re-detects hardware and reapplies your saved policy. Only documented
+driver-bounded settings are written. No firmware, MSR, MMIO, debugfs or raw
+kernel-memory access is used.
 
-The desktop UI adds per-app 3D/game profiles, GPU-memory reporting, XRandR display/colour controls, ICC and DDC/CI, MPV video profiles, physical panel backlight, Intel DRM telemetry, process engine/memory counters, and capability-gated Xe/i915 frequency requests. i915 min/max and optional boost writes are enabled only when the active kernel exports writable gt_*_freq_mhz attributes within valid RPn/RP0 bounds; accepted Intel frequency and panel-brightness values are restored at boot by a root-owned systemd service. The helper is installed at
-/usr/libexec/flash-intel-kernel-control. Global hue/saturation remain unavailable
-where the active driver/backend exposes no CTM or compositor color-management API.
-Wayland behavior depends on the compositor.
+Display mode and color profiles restore in the logged-in user session because
+X11 gamma/CTM and Wayland color management are display-server owned. Video and
+game enhancements remain per-application (MPV/GameScope/Mesa launch profiles),
+not global kernel switches.
 EOF
 }
 
@@ -363,9 +340,8 @@ install_dependencies() {
   info "Checking required FLASH packages and build tools..."
   local -a required_packages=(
     build-essential pkg-config libx11-dev libxrandr-dev libdrm-dev
-    python3 python3-tk x11-xserver-utils x11-utils xcvt
-    xdg-utils xdg-user-dirs curl ca-certificates polkitd pkexec
-    xfconf xfce4-settings libglib2.0-bin
+    python3 x11-xserver-utils x11-utils xcvt
+    curl ca-certificates pkexec
     ddcutil i2c-tools colord xiccd
     mpv vainfo libva2 libva-drm2 libva-x11-2
     mesa-va-drivers
@@ -395,7 +371,6 @@ install_dependencies() {
      command -v glxinfo >/dev/null 2>&1 &&
      command -v mangohud >/dev/null 2>&1 &&
      command -v pkexec >/dev/null 2>&1 &&
-     command -v xdg-user-dir >/dev/null 2>&1 &&
      command -v cvt >/dev/null 2>&1 &&
      command -v xdpyinfo >/dev/null 2>&1 &&
      command -v dmidecode >/dev/null 2>&1 &&
@@ -405,8 +380,7 @@ install_dependencies() {
      command -v free >/dev/null 2>&1 &&
      command -v lsmod >/dev/null 2>&1 &&
      command -v modinfo >/dev/null 2>&1 &&
-     command -v systemctl >/dev/null 2>&1 &&
-     resolve_tk_python >/dev/null 2>&1; then
+     command -v systemctl >/dev/null 2>&1; then
     info "Required package and command checks passed."
     info "Checking optional vendor firmware, Gamescope and EVDI support..."
     install_optional_intel_graphics
@@ -432,7 +406,7 @@ install_dependencies() {
   info "APT index refresh can take a while; package installation starts immediately after it."
   "${apt_cmd[@]}" -o Dpkg::Use-Pty=0 -o Acquire::Retries=2 -o Acquire::http::Timeout=45 -o Acquire::https::Timeout=45 update
   wait_for_package_manager
-  info "Installing compiler, X11/DRM headers, CVT modelines, desktop display diagnostics, DDC/CI, ICC, MPV, VA-API, Vulkan, MangoHud and hardware inventory tools..."
+  info "Installing compiler, DRM/XRandR CLI helpers, DDC/CI, ICC, MPV, VA-API, Vulkan, MangoHud and hardware inventory tools..."
   DEBIAN_FRONTEND=noninteractive "${apt_cmd[@]}" -o Dpkg::Use-Pty=0 install -y --no-install-recommends "${required_packages[@]}"
 
   pkg-config --exists xrandr x11 libdrm || die "Development packages were installed, but pkg-config cannot locate xrandr/x11/libdrm."
@@ -446,7 +420,6 @@ install_dependencies() {
   command -v glxinfo >/dev/null 2>&1 || die "glxinfo is still unavailable after installing mesa-utils."
   command -v mangohud >/dev/null 2>&1 || die "MangoHud is still unavailable after installing mangohud."
   command -v pkexec >/dev/null 2>&1 || die "pkexec is still unavailable after installing the pkexec package."
-  command -v xdg-user-dir >/dev/null 2>&1 || die "xdg-user-dir is still unavailable after installing xdg-user-dirs."
   command -v cvt >/dev/null 2>&1 || die "cvt is still unavailable after installing xcvt."
   command -v xdpyinfo >/dev/null 2>&1 || die "xdpyinfo is still unavailable after installing x11-utils."
   command -v dmidecode >/dev/null 2>&1 || die "dmidecode is unavailable after installing hardware inventory dependencies."
@@ -461,36 +434,16 @@ install_dependencies() {
   install_optional_amd_firmware
   install_optional_gamescope
   install_optional_evdi
-  resolve_tk_python >/dev/null 2>&1 || die "No Python interpreter with Tk 8.6 is available after installing python3-tk."
 }
 
 fetch_file() {
   local url="$1" destination="$2" separator="?"
   [[ "$url" == *\?* ]] && separator="&"
-  local cache_url="${url}${separator}flash_cache=graphics-control-center-v3"
+  local cache_url="${url}${separator}flash_cache=headless-graphics-v1"
   curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
     --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' --tlsv1.2 \
     -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
     "$cache_url" --output "$destination"
-}
-
-# Prefer the distro Python whose python3-tk package is managed by APT. A
-# pyenv/Conda interpreter can be first on PATH but lack the Tk runtime.
-resolve_tk_python() {
-  local candidate path_candidate
-  local -a candidates=()
-  [[ -n "${FLASH_PYTHON:-}" ]] && candidates+=("$FLASH_PYTHON")
-  [[ -x /usr/bin/python3 ]] && candidates+=(/usr/bin/python3)
-  path_candidate="$(command -v python3 2>/dev/null || true)"
-  [[ -n "$path_candidate" ]] && candidates+=("$path_candidate")
-  for candidate in "${candidates[@]}"; do
-    [[ -x "$candidate" ]] || continue
-    if "$candidate" -c 'import tkinter; assert tkinter.TkVersion >= 8.6' >/dev/null 2>&1; then
-      printf '%s\n' "$candidate"
-      return 0
-    fi
-  done
-  return 1
 }
 
 run_as_desktop_user() {
@@ -632,136 +585,6 @@ run_as_desktop_user() {
   fi
   rm -f -- "$download_tmp"
   exit "$result"
-}
-
-install_ui() {
-  local python_bin
-  python_bin="$(resolve_tk_python)" ||
-    die "No Python interpreter with Tk 8.6 is available. Install python3 and python3-tk, then retry."
-  mkdir -p "$DATA_DIR"
-  local tmp backend_tmp autotune_tmp gpu_control_tmp gpu_color_tmp pipeline_tmp ddc_tmp display_tmp memory_tmp gaming_tmp fan_tmp ctm_restore_tmp ctm_source_tmp ctm_binary_tmp kms_ctm_source_tmp kms_ctm_binary_tmp
-  tmp="$(mktemp "$DATA_DIR/.control-center.XXXXXX.py")"
-  backend_tmp="$(mktemp "$DATA_DIR/.kernel-backend.XXXXXX.py")"
-  autotune_tmp="$(mktemp "$DATA_DIR/.autotune-backend.XXXXXX.py")"
-  gpu_control_tmp="$(mktemp "$DATA_DIR/.gpu-control-backend.XXXXXX.py")"
-  gpu_color_tmp="$(mktemp "$DATA_DIR/.gpu-color-backend.XXXXXX.py")"
-  pipeline_tmp="$(mktemp "$DATA_DIR/.color-pipeline.XXXXXX.py")"
-  ddc_tmp="$(mktemp "$DATA_DIR/.ddc-support.XXXXXX.py")"
-  display_tmp="$(mktemp "$DATA_DIR/.display-backend.XXXXXX.py")"
-  memory_tmp="$(mktemp "$DATA_DIR/.memory-backend.XXXXXX.py")"
-  gaming_tmp="$(mktemp "$DATA_DIR/.gaming-backend.XXXXXX.py")"
-  fan_tmp="$(mktemp "$DATA_DIR/.fan-backend.XXXXXX.py")"
-  ctm_restore_tmp="$(mktemp "$DATA_DIR/.ctm-restore.XXXXXX.py")"
-  ctm_source_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX.c")"
-  ctm_binary_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX")"
-  kms_ctm_source_tmp="$(mktemp "$DATA_DIR/.kms-ctm-helper.XXXXXX.c")"
-  kms_ctm_binary_tmp="$(mktemp "$DATA_DIR/.kms-ctm-helper.XXXXXX")"
-  if ! fetch_file "$UI_REPO_URL" "$tmp" ||
-     ! fetch_file "$KERNEL_BACKEND_REPO_URL" "$backend_tmp" ||
-     ! fetch_file "$AUTOTUNE_BACKEND_REPO_URL" "$autotune_tmp" ||
-     ! fetch_file "$GPU_CONTROL_BACKEND_REPO_URL" "$gpu_control_tmp" ||
-     ! fetch_file "$GPU_COLOR_BACKEND_REPO_URL" "$gpu_color_tmp" ||
-     ! fetch_file "$COLOR_PIPELINE_REPO_URL" "$pipeline_tmp" ||
-     ! fetch_file "$DDC_MODULE_REPO_URL" "$ddc_tmp" ||
-     ! fetch_file "$DISPLAY_BACKEND_REPO_URL" "$display_tmp" ||
-     ! fetch_file "$MEMORY_BACKEND_REPO_URL" "$memory_tmp" ||
-     ! fetch_file "$GAMING_BACKEND_REPO_URL" "$gaming_tmp" ||
-     ! fetch_file "$FAN_BACKEND_REPO_URL" "$fan_tmp" ||
-     ! fetch_file "$CTM_RESTORE_REPO_URL" "$ctm_restore_tmp" ||
-      ! fetch_file "$CTM_SOURCE_REPO_URL" "$ctm_source_tmp" ||
-      ! fetch_file "$KMS_CTM_SOURCE_REPO_URL" "$kms_ctm_source_tmp"; then
-    rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
-    die "Could not download the FLASH UI, Intel kernel backend, GPU inventory backend, color pipeline, DDC/CI and display modules, or CTM helper source."
-  fi
-  if ! "$python_bin" -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"; then
-    rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
-    rm -rf -- "$DATA_DIR/__pycache__"
-    die "A downloaded FLASH Python component failed syntax validation."
-  fi
-  if ! cc -O2 -Wall -Wextra -Wpedantic \
-      $(pkg-config --cflags xrandr x11) "$ctm_source_tmp" -o "$ctm_binary_tmp" \
-      $(pkg-config --libs xrandr x11) -lm; then
-    rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
-    rm -rf -- "$DATA_DIR/__pycache__"
-    die "The XRandR CTM helper did not compile. Hue and saturation controls cannot be installed."
-  fi
-  if ! cc -O2 -Wall -Wextra -Wpedantic \
-      $(pkg-config --cflags libdrm) "$kms_ctm_source_tmp" -o "$kms_ctm_binary_tmp" \
-      $(pkg-config --libs libdrm) -lm; then
-    rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
-    rm -rf -- "$DATA_DIR/__pycache__"
-    die "The optional root DRM atomic CTM helper did not compile. Direct kernel CTM access will not be installed."
-  fi
-  rm -rf -- "$DATA_DIR/__pycache__"
-  install -m 0755 "$tmp" "$UI_FILE"
-  install -m 0644 "$backend_tmp" "$KERNEL_BACKEND_FILE"
-  install -m 0644 "$autotune_tmp" "$AUTOTUNE_BACKEND_FILE"
-  install -m 0644 "$gpu_control_tmp" "$GPU_CONTROL_BACKEND_FILE"
-  install -m 0644 "$gpu_color_tmp" "$GPU_COLOR_BACKEND_FILE"
-  install -m 0644 "$pipeline_tmp" "$COLOR_PIPELINE_FILE"
-  install -m 0644 "$ddc_tmp" "$DDC_MODULE_FILE"
-  install -m 0644 "$display_tmp" "$DISPLAY_BACKEND_FILE"
-  install -m 0644 "$memory_tmp" "$MEMORY_BACKEND_FILE"
-  install -m 0644 "$gaming_tmp" "$GAMING_BACKEND_FILE"
-  install -m 0644 "$fan_tmp" "$FAN_BACKEND_FILE"
-  install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"
-  # Verify the complete installed module graph, not just three of its imports.
-  # This is deliberately after all Python files have been placed in DATA_DIR.
-  if ! PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_bin" -c 'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend, tkinter'; then
-    die "The installed GUI backend set failed its import check. Re-run install after reviewing the Python import error."
-  fi
-  rm -rf -- "$DATA_DIR/__pycache__"
-  install -m 0755 "$ctm_binary_tmp" "$CTM_HELPER"
-  install -m 0755 "$kms_ctm_binary_tmp" "$KMS_CTM_HELPER"
-  rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
-  info "Desktop UI installed: $UI_FILE"
-  info "Kernel telemetry backend installed: $KERNEL_BACKEND_FILE"
-  info "Intel Auto-Tune planner installed and import-verified: $AUTOTUNE_BACKEND_FILE"
-  info "GPU inventory backend installed and import-verified: $GPU_CONTROL_BACKEND_FILE"
-  info "Cross-vendor color backend installed and import-verified: $GPU_COLOR_BACKEND_FILE"
-  info "Hardware hue/saturation CTM helper installed: $CTM_HELPER"
-  info "Root KMS atomic CTM helper staged and syntax-compiled: $KMS_CTM_HELPER"
-  info "Automatic per-output hue/saturation restore module installed: $CTM_RESTORE_FILE"
-  info "Optional external monitor DDC/CI support installed: $DDC_MODULE_FILE"
-  info "Display connector and ICC profile backend installed: $DISPLAY_BACKEND_FILE"
-  info "GPU memory inventory backend installed: $MEMORY_BACKEND_FILE"
-  info "Mesa gaming profile backend installed: $GAMING_BACKEND_FILE"
-  info "System fan telemetry backend installed: $FAN_BACKEND_FILE (read-only)"
-}
-
-run_ui_smoke_test() {
-  local python_bin log_file
-  python_bin="$(resolve_tk_python)" || { error "No Tk-capable Python interpreter was found."; return 1; }
-  log_file="${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log"
-  mkdir -p "$(dirname "$log_file")"
-  chmod 0700 "$(dirname "$log_file")"
-  [[ ! -L "$log_file" ]] || { error "Refusing to write GUI diagnostics through a symbolic link: $log_file"; return 1; }
-  local -a timeout_args=() command_prefix=()
-  command -v timeout >/dev/null 2>&1 && timeout_args=(timeout 75s)
-  command_prefix=(env "PYTHONPATH=$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "PYTHONUNBUFFERED=1")
-  if [[ -n "${DISPLAY:-}" ]]; then
-    info "Testing the installed GUI against the active desktop display..."
-    if "${timeout_args[@]}" "${command_prefix[@]}" "$python_bin" "$UI_FILE" --cli "$INSTALLED_SCRIPT" --smoke-test >>"$log_file" 2>&1; then return 0; else local result=$?; error "GUI smoke test failed with exit code $result. See $log_file."; return "$result"; fi
-  fi
-  if command -v xvfb-run >/dev/null 2>&1; then
-    info "No active X11 DISPLAY was inherited; using Xvfb for the GUI smoke test..."
-    if "${timeout_args[@]}" xvfb-run -a "${command_prefix[@]}" "$python_bin" "$UI_FILE" --cli "$INSTALLED_SCRIPT" --smoke-test >>"$log_file" 2>&1; then return 0; else local result=$?; error "Xvfb GUI smoke test failed with exit code $result. See $log_file."; return "$result"; fi
-  fi
-  return 2
-}
-
-verify_installed_ui() {
-  if run_ui_smoke_test; then
-    info "Installed GUI passed its Tk window-mapping and ten-page smoke test."
-    return 0
-  else
-    local result=$?
-    if (( result == 2 )); then
-      warn "No desktop DISPLAY or xvfb-run is available. GUI imports passed, but the window-mapping smoke test was skipped; run '$INSTALLED_SCRIPT doctor' from the desktop."
-      return 0
-    fi
-    die "FLASH Graphics Control Center failed its startup smoke test. Inspect ${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log before launching."
-  fi
 }
 
 install_kernel_privileged_helper() {
@@ -971,6 +794,149 @@ remove_kernel_restore_service() {
   fi
 }
 
+enabled_autotune_instances() {
+  local listing=""
+  listing="$(run_privileged_command /usr/bin/systemctl list-unit-files --type=service --no-legend 'flash-intel-autotune@*.service' 2>/dev/null)" || listing=""
+  awk '$2 == "enabled" { print $1 }' <<<"$listing"
+}
+
+install_autotune_service() {
+  [[ -f "$KERNEL_BACKEND_FILE" && -f "$AUTOTUNE_BACKEND_FILE" && -f "$AUTOTUNE_SERVICE_FILE" ]] || die "Headless Auto-Tune modules are missing; run repair before enabling the service."
+  local desktop_user instance tmpdir unit_tmp owner_mode desktop_home
+  desktop_user="$(restore_service_user)"
+  desktop_home="$(getent passwd "$desktop_user" | cut -d: -f6)"
+  instance="${SYSTEMD_AUTOTUNE_UNIT_NAME}${desktop_user}.service"
+
+  if [[ ! -f "$desktop_home/.config/flash-intel-color/autotune-policy.json" ]]; then
+    PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile auto --interval 30 || die "Could not create the default persistent Auto-Tune policy."
+  else
+    PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-policy --user "$desktop_user" >/dev/null || die "The existing Auto-Tune policy is invalid or has unsafe ownership/permissions; refusing to overwrite it."
+  fi
+
+  local system_dir_mode managed_path managed_mode
+  if [[ -e "$SYSTEM_AUTOTUNE_MODULE_DIR" || -L "$SYSTEM_AUTOTUNE_MODULE_DIR" ]]; then
+    [[ -d "$SYSTEM_AUTOTUNE_MODULE_DIR" && ! -L "$SYSTEM_AUTOTUNE_MODULE_DIR" ]] || die "Refusing to use an unexpected Auto-Tune module directory."
+    system_dir_mode="$(stat -c '%u:%g:%a' "$SYSTEM_AUTOTUNE_MODULE_DIR" 2>/dev/null || true)"
+    [[ "$system_dir_mode" == "0:0:755" ]] || die "The Auto-Tune module directory must be root:root mode 0755."
+  fi
+  for managed_path in "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py"; do
+    if [[ -e "$managed_path" || -L "$managed_path" ]]; then
+      [[ -f "$managed_path" && ! -L "$managed_path" ]] || die "Refusing to overwrite an unexpected Auto-Tune module path: $managed_path"
+      managed_mode="$(stat -c '%u:%g:%a' "$managed_path" 2>/dev/null || true)"
+      [[ "$managed_mode" == "0:0:644" ]] || die "Auto-Tune module has unexpected ownership or mode: $managed_path"
+    fi
+  done
+  if [[ -e "$SYSTEM_AUTOTUNE_SERVICE" || -L "$SYSTEM_AUTOTUNE_SERVICE" ]]; then
+    [[ -f "$SYSTEM_AUTOTUNE_SERVICE" && ! -L "$SYSTEM_AUTOTUNE_SERVICE" ]] || die "Refusing to overwrite an unexpected Auto-Tune service executable."
+    managed_mode="$(stat -c '%u:%g:%a' "$SYSTEM_AUTOTUNE_SERVICE" 2>/dev/null || true)"
+    [[ "$managed_mode" == "0:0:755" ]] || die "The existing Auto-Tune service executable has unsafe ownership or mode."
+    grep -Fq "FLASH_AUTOTUNE_SERVICE_V1" "$SYSTEM_AUTOTUNE_SERVICE" || die "Refusing to overwrite an unmanaged Auto-Tune service executable."
+  fi
+  run_privileged_command /usr/bin/install -d -o root -g root -m 0755 "$SYSTEM_AUTOTUNE_MODULE_DIR"
+  run_privileged_command /usr/bin/install -D -o root -g root -m 0644 "$KERNEL_BACKEND_FILE" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py"
+  run_privileged_command /usr/bin/install -D -o root -g root -m 0644 "$AUTOTUNE_BACKEND_FILE" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py"
+  run_privileged_command /usr/bin/install -D -o root -g root -m 0755 "$AUTOTUNE_SERVICE_FILE" "$SYSTEM_AUTOTUNE_SERVICE"
+
+  tmpdir="$(mktemp -d /tmp/flash-intel-autotune.XXXXXX)"
+  unit_tmp="$tmpdir/flash-intel-autotune@.service"
+  cat > "$unit_tmp" <<'EOF'
+# Managed by FLASH headless Intel Graphics Auto-Tune. Do not edit in place.
+[Unit]
+Description=FLASH persistent graphics Auto-Tune policy for %i
+Documentation=https://github.com/flashhez777/linux-tools
+After=local-fs.target systemd-modules-load.service systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+ConditionPathExists=/usr/libexec/flash-intel-autotune-service.py
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /usr/libexec/flash-intel-autotune-service.py run --user %i
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=180
+UMask=0077
+Nice=5
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectKernelTunables=no
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/sys/class/drm /sys/devices /sys/class/backlight
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  if ! systemd-analyze verify "$unit_tmp" >/dev/null 2>&1; then
+    rm -rf -- "$tmpdir"
+    die "The headless Auto-Tune systemd unit failed verification."
+  fi
+  if [[ -e "$SYSTEMD_AUTOTUNE_UNIT" || -L "$SYSTEMD_AUTOTUNE_UNIT" ]]; then
+    [[ -f "$SYSTEMD_AUTOTUNE_UNIT" && ! -L "$SYSTEMD_AUTOTUNE_UNIT" ]] || { rm -rf -- "$tmpdir"; die "Refusing to overwrite an unexpected Auto-Tune systemd unit path."; }
+    grep -Fq "# Managed by FLASH headless Intel Graphics Auto-Tune." "$SYSTEMD_AUTOTUNE_UNIT" || { rm -rf -- "$tmpdir"; die "Refusing to overwrite an unmanaged Auto-Tune systemd unit."; }
+  fi
+  owner_mode="$(stat -c '%u:%g:%a' "$SYSTEMD_AUTOTUNE_UNIT" 2>/dev/null || true)"
+  if [[ "$owner_mode" != "0:0:644" ]] || ! cmp -s -- "$unit_tmp" "$SYSTEMD_AUTOTUNE_UNIT"; then
+    run_privileged_command /usr/bin/install -D -o root -g root -m 0644 "$unit_tmp" "$SYSTEMD_AUTOTUNE_UNIT"
+  fi
+  rm -rf -- "$tmpdir"
+
+  # The persistent service performs the legacy saved brightness/frequency
+  # restore once on startup, then follows the selected dynamic policy.
+  remove_kernel_restore_service
+  run_privileged_command /usr/bin/systemctl daemon-reload
+  run_privileged_command /usr/bin/systemctl enable "$instance"
+  if ! run_privileged_command /usr/bin/systemctl restart "$instance"; then
+    if ! run_privileged_command /usr/bin/systemctl start "$instance"; then
+      warn "Auto-Tune service is enabled, but it did not start. Inspect: sudo journalctl -u $instance -n 80 --no-pager"
+    fi
+  fi
+  owner_mode="$(stat -c '%u:%g:%a' "$SYSTEM_AUTOTUNE_SERVICE" 2>/dev/null || true)"
+  [[ "$owner_mode" == "0:0:755" ]] || die "The root Auto-Tune service executable has unsafe ownership or mode."
+  info "Enabled persistent headless Auto-Tune service: $instance"
+}
+
+remove_autotune_service() {
+  local desktop_user instance owner_mode remaining managed
+  desktop_user="$(restore_service_user)"
+  instance="${SYSTEMD_AUTOTUNE_UNIT_NAME}${desktop_user}.service"
+  run_privileged_command /usr/bin/systemctl disable --now "$instance" >/dev/null 2>&1 || true
+  remaining="$(enabled_autotune_instances | grep -Fxv "$instance" || true)"
+  if [[ -n "$remaining" ]]; then
+    info "Other users still have FLASH Auto-Tune enabled; retaining shared system service files."
+    return 0
+  fi
+  if [[ -e "$SYSTEMD_AUTOTUNE_UNIT" || -L "$SYSTEMD_AUTOTUNE_UNIT" ]]; then
+    [[ -f "$SYSTEMD_AUTOTUNE_UNIT" && ! -L "$SYSTEMD_AUTOTUNE_UNIT" ]] || die "Refusing to remove an unexpected Auto-Tune systemd unit."
+    grep -Fq "# Managed by FLASH headless Intel Graphics Auto-Tune." "$SYSTEMD_AUTOTUNE_UNIT" || die "Refusing to remove an unmanaged Auto-Tune systemd unit."
+    owner_mode="$(stat -c '%u:%g:%a' "$SYSTEMD_AUTOTUNE_UNIT" 2>/dev/null || true)"
+    [[ "$owner_mode" == "0:0:644" ]] || die "Auto-Tune unit has unexpected ownership or mode."
+    run_privileged_command /usr/bin/rm -f -- "$SYSTEMD_AUTOTUNE_UNIT"
+  fi
+  if [[ -e "$SYSTEM_AUTOTUNE_SERVICE" || -L "$SYSTEM_AUTOTUNE_SERVICE" ]]; then
+    [[ -f "$SYSTEM_AUTOTUNE_SERVICE" && ! -L "$SYSTEM_AUTOTUNE_SERVICE" ]] || die "Refusing to remove an unexpected Auto-Tune service executable."
+    owner_mode="$(stat -c '%u:%g:%a' "$SYSTEM_AUTOTUNE_SERVICE" 2>/dev/null || true)"
+    [[ "$owner_mode" == "0:0:755" ]] || die "Auto-Tune service executable has unexpected ownership or mode."
+    run_privileged_command /usr/bin/rm -f -- "$SYSTEM_AUTOTUNE_SERVICE"
+  fi
+  for managed in "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py"; do
+    if [[ -e "$managed" || -L "$managed" ]]; then
+      [[ -f "$managed" && ! -L "$managed" ]] || die "Refusing to remove an unexpected Auto-Tune module path: $managed"
+      owner_mode="$(stat -c '%u:%g:%a' "$managed" 2>/dev/null || true)"
+      [[ "$owner_mode" == "0:0:644" ]] || die "Auto-Tune module has unexpected ownership or mode: $managed"
+      run_privileged_command /usr/bin/rm -f -- "$managed"
+    fi
+  done
+  run_privileged_command /usr/bin/rmdir --ignore-fail-on-non-empty "$SYSTEM_AUTOTUNE_MODULE_DIR" 2>/dev/null || true
+  run_privileged_command /usr/bin/systemctl daemon-reload
+  info "Removed the persistent FLASH Auto-Tune service for $desktop_user."
+}
+
 remove_kernel_privileged_helper() {
   remove_kernel_restore_service
   [[ -e "$SYSTEM_KERNEL_HELPER" || -L "$SYSTEM_KERNEL_HELPER" ]] || return 0
@@ -998,72 +964,17 @@ remove_kernel_privileged_helper() {
 }
 
 
-write_desktop_shortcuts() {
-  [[ -x "$INSTALLED_SCRIPT" ]] || die "Cannot create desktop shortcuts: installed launcher is missing at $INSTALLED_SCRIPT."
-
-  local desktop_dir="" desktop_exec="" tmp=""
+remove_legacy_gui_artifacts() {
+  local desktop_dir="$HOME/Desktop"
+  local app_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
   if command -v xdg-user-dir >/dev/null 2>&1; then
-    desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+    desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || printf '%s' "$HOME/Desktop")"
   fi
-  [[ -n "$desktop_dir" ]] || desktop_dir="$HOME/Desktop"
   [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
-
-  # Escape the executable path for the Desktop Entry Exec key.
-  desktop_exec="${INSTALLED_SCRIPT//\\/\\\\}"
-  desktop_exec="${desktop_exec//\"/\\\"}"
-
-  mkdir -p "$desktop_dir" "$APP_MENU_DIR"
-  DESKTOP_SHORTCUT="$desktop_dir/FLASH Graphics Control Center.desktop"
-
-  for target in "$DESKTOP_SHORTCUT" "$MENU_SHORTCUT"; do
-    tmp="$(mktemp "${target}.XXXXXX")"
-    cat > "$tmp" <<EOF
-[Desktop Entry]
-Type=Application
-Version=1.0
-Name=FLASH Graphics Control Center
-Comment=Intel and AMD graphics display, color and video settings
-Exec="$desktop_exec" ui
-Icon=video-display
-Terminal=false
-Categories=Settings;HardwareSettings;
-StartupNotify=true
-EOF
-    chmod 0755 "$tmp"
-    mv -f -- "$tmp" "$target"
-    if command -v gio >/dev/null 2>&1; then
-      gio set "$target" metadata::trusted true >/dev/null 2>&1 || true
-    fi
-  done
-
-  # Compatibility alias requested by users familiar with NVIDIA Control Panel.
-  # The comment and in-app notice identify this as FLASH software, not NVIDIA software.
-  NVIDIA_DESKTOP_SHORTCUT="$desktop_dir/NVIDIA Control Panel.desktop"
-  NVIDIA_MENU_SHORTCUT="$APP_MENU_DIR/nvidia-control-panel-flash.desktop"
-  for target in "$NVIDIA_DESKTOP_SHORTCUT" "$NVIDIA_MENU_SHORTCUT"; do
-    tmp="$(mktemp "${target}.XXXXXX")"
-    cat > "$tmp" <<EOF
-[Desktop Entry]
-Type=Application
-Version=1.0
-Name=NVIDIA Control Panel
-Comment=FLASH iGPU controls for Intel and AMD integrated graphics; not NVIDIA software
-Exec="$desktop_exec" ui
-Icon=preferences-desktop-display
-Terminal=false
-Categories=Settings;HardwareSettings;
-StartupNotify=true
-EOF
-    chmod 0755 "$tmp"
-    mv -f -- "$tmp" "$target"
-    if command -v gio >/dev/null 2>&1; then
-      gio set "$target" metadata::trusted true >/dev/null 2>&1 || true
-    fi
-  done
-
-  info "Desktop shortcut created: $DESKTOP_SHORTCUT"
-  info "NVIDIA Control Panel compatibility shortcut created: $NVIDIA_DESKTOP_SHORTCUT"
-  info "Application menu entries created: $MENU_SHORTCUT and $NVIDIA_MENU_SHORTCUT"
+  rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$desktop_dir/NVIDIA Control Panel.desktop"
+  rm -f -- "$app_dir/flash-intel-control-center.desktop" "$app_dir/nvidia-control-panel-flash.desktop"
+  rm -f -- "$DATA_DIR/flash-intel-control-center.py"
+  info "Removed legacy FLASH GUI launchers and desktop shortcuts; no GUI is installed or started."
 }
 
 install_launcher_copy() {
@@ -1103,6 +1014,78 @@ install_launcher_copy() {
   fi
   [[ -z "$download_tmp" ]] || rm -f -- "$download_tmp"
   [[ -x "$INSTALLED_SCRIPT" ]] || die "FLASH launcher installation could not be verified at $INSTALLED_SCRIPT."
+}
+
+install_headless_components() {
+  info "Installing FLASH headless color, display, video and GPU policy modules..."
+  mkdir -p "$DATA_DIR"
+  local backend_tmp autotune_tmp service_tmp gpu_control_tmp gpu_color_tmp pipeline_tmp
+  local ddc_tmp display_tmp memory_tmp gaming_tmp fan_tmp ctm_restore_tmp
+  local ctm_source_tmp ctm_binary_tmp kms_ctm_source_tmp kms_ctm_binary_tmp
+  backend_tmp="$(mktemp "$DATA_DIR/.kernel-backend.XXXXXX.py")"
+  autotune_tmp="$(mktemp "$DATA_DIR/.autotune-backend.XXXXXX.py")"
+  service_tmp="$(mktemp "$DATA_DIR/.autotune-service.XXXXXX.py")"
+  gpu_control_tmp="$(mktemp "$DATA_DIR/.gpu-control-backend.XXXXXX.py")"
+  gpu_color_tmp="$(mktemp "$DATA_DIR/.gpu-color-backend.XXXXXX.py")"
+  pipeline_tmp="$(mktemp "$DATA_DIR/.color-pipeline.XXXXXX.py")"
+  ddc_tmp="$(mktemp "$DATA_DIR/.ddc-support.XXXXXX.py")"
+  display_tmp="$(mktemp "$DATA_DIR/.display-backend.XXXXXX.py")"
+  memory_tmp="$(mktemp "$DATA_DIR/.memory-backend.XXXXXX.py")"
+  gaming_tmp="$(mktemp "$DATA_DIR/.gaming-backend.XXXXXX.py")"
+  fan_tmp="$(mktemp "$DATA_DIR/.fan-backend.XXXXXX.py")"
+  ctm_restore_tmp="$(mktemp "$DATA_DIR/.ctm-restore.XXXXXX.py")"
+  ctm_source_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX.c")"
+  ctm_binary_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX")"
+  kms_ctm_source_tmp="$(mktemp "$DATA_DIR/.kms-ctm-helper.XXXXXX.c")"
+  kms_ctm_binary_tmp="$(mktemp "$DATA_DIR/.kms-ctm-helper.XXXXXX")"
+
+  if ! fetch_file "$KERNEL_BACKEND_REPO_URL" "$backend_tmp" || ! fetch_file "$AUTOTUNE_BACKEND_REPO_URL" "$autotune_tmp" || ! fetch_file "$AUTOTUNE_SERVICE_REPO_URL" "$service_tmp" || ! fetch_file "$GPU_CONTROL_BACKEND_REPO_URL" "$gpu_control_tmp" || ! fetch_file "$GPU_COLOR_BACKEND_REPO_URL" "$gpu_color_tmp" || ! fetch_file "$COLOR_PIPELINE_REPO_URL" "$pipeline_tmp" || ! fetch_file "$DDC_MODULE_REPO_URL" "$ddc_tmp" || ! fetch_file "$DISPLAY_BACKEND_REPO_URL" "$display_tmp" || ! fetch_file "$MEMORY_BACKEND_REPO_URL" "$memory_tmp" || ! fetch_file "$GAMING_BACKEND_REPO_URL" "$gaming_tmp" || ! fetch_file "$FAN_BACKEND_REPO_URL" "$fan_tmp" || ! fetch_file "$CTM_RESTORE_REPO_URL" "$ctm_restore_tmp" || ! fetch_file "$CTM_SOURCE_REPO_URL" "$ctm_source_tmp" || ! fetch_file "$KMS_CTM_SOURCE_REPO_URL" "$kms_ctm_source_tmp"; then
+    rm -f -- "$backend_tmp" "$autotune_tmp" "$service_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
+    die "Could not retrieve one or more headless FLASH graphics components."
+  fi
+
+  if ! /usr/bin/python3 -m py_compile "$backend_tmp" "$autotune_tmp" "$service_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"; then
+    rm -f -- "$backend_tmp" "$autotune_tmp" "$service_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
+    rm -rf -- "$DATA_DIR/__pycache__"
+    die "A downloaded headless FLASH Python module failed syntax validation."
+  fi
+  if ! cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) "$ctm_source_tmp" -o "$ctm_binary_tmp" $(pkg-config --libs xrandr x11) -lm; then
+    die "The X11 color-transform helper failed to compile."
+  fi
+  if ! cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags libdrm) "$kms_ctm_source_tmp" -o "$kms_ctm_binary_tmp" $(pkg-config --libs libdrm) -lm; then
+    die "The optional root KMS color-transform helper failed to compile."
+  fi
+
+  install -m 0644 "$backend_tmp" "$KERNEL_BACKEND_FILE"
+  install -m 0644 "$autotune_tmp" "$AUTOTUNE_BACKEND_FILE"
+  install -m 0644 "$service_tmp" "$AUTOTUNE_SERVICE_FILE"
+  install -m 0644 "$gpu_control_tmp" "$GPU_CONTROL_BACKEND_FILE"
+  install -m 0644 "$gpu_color_tmp" "$GPU_COLOR_BACKEND_FILE"
+  install -m 0644 "$pipeline_tmp" "$COLOR_PIPELINE_FILE"
+  install -m 0644 "$ddc_tmp" "$DDC_MODULE_FILE"
+  install -m 0644 "$display_tmp" "$DISPLAY_BACKEND_FILE"
+  install -m 0644 "$memory_tmp" "$MEMORY_BACKEND_FILE"
+  install -m 0644 "$gaming_tmp" "$GAMING_BACKEND_FILE"
+  install -m 0644 "$fan_tmp" "$FAN_BACKEND_FILE"
+  install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"
+  rm -rf -- "$DATA_DIR/__pycache__"
+  PYTHONPATH="$DATA_DIR" /usr/bin/python3 -c 'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_autotune_service, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend' || die "The installed headless Python module graph failed its import check."
+  install -m 0755 "$ctm_binary_tmp" "$CTM_HELPER"
+  install -m 0755 "$kms_ctm_binary_tmp" "$KMS_CTM_HELPER"
+  rm -f -- "$backend_tmp" "$autotune_tmp" "$service_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
+  rm -f -- "$DATA_DIR/flash-intel-control-center.py" "$DATA_DIR"/__pycache__/flash-intel-control-center*.pyc
+  remove_legacy_gui_artifacts
+  local current_video_profile
+  current_video_profile="$(PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-video 2>/dev/null || true)"
+  if [[ "$current_video_profile" == "not-configured" ]]; then
+    PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure-video --profile Standard ||
+      warn "Could not install the optional MPV Standard profile; existing user video settings were left unchanged."
+  elif [[ "$current_video_profile" == "invalid-or-not-configured" ]]; then
+    warn "MPV contains malformed FLASH profile markers; leaving its configuration unchanged."
+  else
+    info "Preserving the existing MPV profile: $current_video_profile"
+  fi
+  info "Headless color, display, MPV/video, GPU telemetry, gaming and kernel policy modules installed."
 }
 
 write_helper_source() {
@@ -2244,89 +2227,69 @@ parse_common_backend() {
   [[ "$BACKEND" == auto || "$BACKEND" == x11 || "$BACKEND" == kms ]] || die "Backend must be auto, x11, or kms."
 }
 
-run_gui() {
-  [[ -x "$INSTALLED_SCRIPT" ]] ||
-    launch_failure "FLASH is not installed for this desktop user at $INSTALLED_SCRIPT. Run '$INSTALLED_SCRIPT repair' from a normal desktop terminal."
-  [[ -f "$UI_FILE" && -r "$UI_FILE" ]] ||
-    launch_failure "The GUI file is missing at $UI_FILE. Run '$INSTALLED_SCRIPT repair'."
-
-  local python_bin log_file state_dir
-  python_bin="$(resolve_tk_python)" ||
-    launch_failure "No Python interpreter with Tk 8.6 is available. Install python3-tk for /usr/bin/python3 and run repair."
-  state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
-  log_file="$state_dir/startup.log"
-  mkdir -p "$state_dir" 2>/dev/null ||
-    launch_failure "Cannot create the GUI diagnostics directory: $state_dir"
-  chmod 0700 "$state_dir" 2>/dev/null || true
-  [[ ! -L "$log_file" ]] ||
-    launch_failure "Refusing to write startup diagnostics through a symbolic link: $log_file"
-
-  {
-    printf '\n[%s] GUI launcher invoked\n' "$(date -Is 2>/dev/null || date)"
-    printf 'user=%s uid=%s python=%s\n' "$(id -un 2>/dev/null || printf unknown)" "$(id -u)" "$python_bin"
-    printf 'DISPLAY_present=%s WAYLAND_DISPLAY_present=%s XDG_SESSION_TYPE=%s\n' \
-      "$([[ -n "${DISPLAY:-}" ]] && printf yes || printf no)" \
-      "$([[ -n "${WAYLAND_DISPLAY:-}" ]] && printf yes || printf no)" \
-      "${XDG_SESSION_TYPE:-unknown}"
-    printf 'ui_file=%s cli_file=%s\n' "$UI_FILE" "$INSTALLED_SCRIPT"
-  } >>"$log_file" 2>/dev/null || true
-  chmod 0600 "$log_file" 2>/dev/null || true
-
-  if [[ -z "${DISPLAY:-}" ]]; then
-    if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
-      launch_failure "This Tkinter build requires an X11/XWayland DISPLAY. Your Wayland session has no DISPLAY; install/enable XWayland, sign out and back in, then launch FLASH again. Diagnostics: $log_file"
-    fi
-    launch_failure "No graphical DISPLAY was inherited. Launch FLASH from a terminal inside your logged-in desktop session, not a TTY or root shell. Diagnostics: $log_file"
-  fi
-
-  if ! "$python_bin" -c 'import tkinter; print("Python Tk:", tkinter.TkVersion)' >>"$log_file" 2>&1; then
-    launch_failure "Tkinter cannot be imported by $python_bin. Install python3-tk for that interpreter, then run repair. Diagnostics: $log_file"
-  fi
-
-  if env "PYTHONPATH=$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "PYTHONUNBUFFERED=1" \
-      "$python_bin" "$UI_FILE" --cli "$INSTALLED_SCRIPT" >>"$log_file" 2>&1; then
-    return 0
-  else
-    local gui_status=$?
-    launch_failure "FLASH Graphics Control Center exited during startup (exit code $gui_status). The full traceback and display diagnostics are in $log_file."
-  fi
-}
-
-run_gui_doctor() {
-  local python_bin
-  info "FLASH Graphics Control Center diagnostics"
-  info "Desktop user: $(id -un 2>/dev/null || printf unknown) (uid $(id -u))"
-  info "Launcher: $INSTALLED_SCRIPT"
-  info "GUI: $UI_FILE"
-  info "Data directory: $DATA_DIR"
-  info "DISPLAY present: $([[ -n "${DISPLAY:-}" ]] && printf yes || printf no)"
-  info "WAYLAND_DISPLAY present: $([[ -n "${WAYLAND_DISPLAY:-}" ]] && printf yes || printf no)"
-  [[ -n "${DISPLAY:-}" ]] || die "No X11/XWayland DISPLAY is available to this process. Tkinter needs DISPLAY; enable XWayland in your Wayland session or run from an X11 desktop terminal."
-  [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed FLASH launcher is missing or not executable: $INSTALLED_SCRIPT"
-  [[ -r "$UI_FILE" ]] || die "GUI Python file is missing or unreadable: $UI_FILE"
-  python_bin="$(resolve_tk_python)" || die "No Python interpreter with Tk 8.6 was found. Install python3-tk."
-  info "Tk-capable Python: $python_bin"
-  "$python_bin" -c 'import tkinter; print("Tk version:", tkinter.TkVersion); print("Tcl version:", tkinter.TclVersion)' ||
-    die "Tkinter runtime check failed."
-  PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_bin" -c \
-    'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend' ||
-    die "One or more installed GUI backend modules failed to import."
-  if run_ui_smoke_test; then
-    info "PASS: Tk window mapped and all ten GUI pages rendered."
-  else
-    local result=$?
-    if (( result == 2 )); then
-      die "No desktop DISPLAY or xvfb-run is available. Run doctor from a logged-in X11/XWayland desktop session."
-    fi
-    die "FAIL: GUI smoke test exited with code $result. Inspect ${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log."
-  fi
+autotune_command() {
+  local action="${1:-show}"
+  [[ $# -eq 0 ]] || shift
+  local username instance profile interval=30
+  username="$(id -un)"
+  instance="${SYSTEMD_AUTOTUNE_UNIT_NAME}${username}.service"
+  case "$action" in
+    show|status)
+      PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-policy --user "$username"
+      if /usr/bin/systemctl is-active --quiet "$instance" 2>/dev/null; then
+        info "Persistent graphics Auto-Tune service: active ($instance)"
+      else
+        warn "Persistent graphics Auto-Tune service is not active ($instance)"
+      fi
+      ;;
+    set-profile)
+      profile="${1:-}"
+      [[ "$profile" =~ ^(auto|balanced|performance|battery|gaming)$ ]] || die "Usage: $INSTALLED_SCRIPT autotune set-profile auto|balanced|performance|battery|gaming"
+      shift
+      while (($#)); do
+        case "$1" in
+          --interval)
+            (($# >= 2)) || die "--interval requires seconds."
+            interval="$2"
+            [[ "$interval" =~ ^[0-9]+$ ]] || die "Interval must be an integer."
+            (( interval >= 15 && interval <= 300 )) || die "Interval must be between 15 and 300 seconds."
+            shift 2 ;;
+          *) die "Unknown Auto-Tune option: $1" ;;
+        esac
+      done
+      PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile "$profile" --interval "$interval"
+      run_privileged_command /usr/bin/systemctl restart "$instance"
+      info "Saved $profile as the persistent graphics policy. The root service has been restarted."
+      ;;
+    video)
+      local video_action="${1:-show}" video_profile
+      [[ $# -eq 0 ]] || shift
+      case "$video_action" in
+        show)
+          (($# == 0)) || die "Usage: $INSTALLED_SCRIPT autotune video show|set-profile NAME|reset"
+          PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-video ;;
+        set-profile)
+          video_profile="${1:-}"
+          (($# == 1)) || die "Usage: $INSTALLED_SCRIPT autotune video set-profile Standard|Cinema|Vivid|Low-light|Natural"
+          PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure-video --profile "$video_profile" ;;
+        reset)
+          (($# == 0)) || die "Usage: $INSTALLED_SCRIPT autotune video reset"
+          PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" reset-video ;;
+        *) die "Usage: $INSTALLED_SCRIPT autotune video show|set-profile NAME|reset" ;;
+      esac
+      ;;
+    enable) install_autotune_service ;;
+    disable) remove_autotune_service ;;
+    *)
+      die "Usage: $INSTALLED_SCRIPT autotune show|set-profile PROFILE [--interval 15..300]|enable|disable" ;;
+  esac
 }
 
 main() {
   local command="${1:-help}"
   [[ $# -eq 0 ]] || shift
   case "$command" in
-    install|repair|ui|doctor)
+    install|repair)
       (( EUID != 0 )) || run_as_desktop_user "$command" "$@"
       ;;
   esac
@@ -2337,29 +2300,19 @@ main() {
     install|repair)
       build_helper
       install_launcher_copy
-      install_ui
+      install_headless_components
       install_kernel_privileged_helper
       install_kms_ctm_helper
-      install_kernel_restore_service
+      install_autotune_service
       if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
-      verify_installed_ui
-      write_desktop_shortcuts
-      if [[ -f "$INSTALLED_SCRIPT" ]]; then write_autostart; fi
-      info "Installation/repair complete. Launch with: $INSTALLED_SCRIPT ui"
-      info "To inspect any future launch failure: $INSTALLED_SCRIPT doctor"
-      ;;
-
-    doctor)
-      run_gui_doctor
+      write_autostart
+      info "FLASH headless installation complete. Saved color settings restore at desktop login."
+      info "Root Auto-Tune service: systemctl status ${SYSTEMD_AUTOTUNE_UNIT_NAME}$(id -un).service"
+      info "CLI: $INSTALLED_SCRIPT autotune show | set-profile PROFILE"
       ;;
 
     install-evdi)
       install_optional_evdi
-      ;;
-
-    ui)
-      # This remains a per-user GUI process. It never requests root privileges.
-      run_gui
       ;;
 
     save-connector-property)
@@ -2426,6 +2379,9 @@ main() {
       parse_common_backend "$@"
       ensure_helper
       "$HELPER" status "$BACKEND" ;;
+
+    autotune)
+      autotune_command "$@" ;;
 
     apply)
       parse_common_backend "$@"
@@ -2500,32 +2456,26 @@ main() {
       local action="${1:-}"
       case "$action" in
         enable)
-          [[ -x "$INSTALLED_SCRIPT" ]] || die "Run '$0 install' first so the script is installed in $BIN_DIR."
+          [[ -x "$INSTALLED_SCRIPT" ]] || die "Run '$0 install' first so the CLI is installed in $BIN_DIR."
           install_kernel_privileged_helper
-          install_kernel_restore_service
+          install_autotune_service
           write_autostart ;;
         disable)
           rm -f "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
-          remove_kernel_restore_service
-          info "FLASH login and boot-time hardware restoration disabled; saved profiles were kept." ;;
+          remove_autotune_service
+          info "FLASH boot Auto-Tune and login color restore disabled; saved profiles were kept." ;;
         *) die "Usage: $0 autostart enable|disable" ;;
       esac
       ;;
 
     uninstall)
-      local desktop_dir=""
-      if command -v xdg-user-dir >/dev/null 2>&1; then
-        desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
-      fi
-      [[ -n "$desktop_dir" ]] || desktop_dir="$HOME/Desktop"
-      [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
-      rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT" \
-        "$desktop_dir/NVIDIA Control Panel.desktop" "$APP_MENU_DIR/nvidia-control-panel-flash.desktop"
+      remove_legacy_gui_artifacts
+      remove_autotune_service
       remove_kernel_restore_service
       remove_kms_ctm_helper
       remove_kernel_privileged_helper
-      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$AUTOTUNE_BACKEND_FILE" "$GPU_CONTROL_BACKEND_FILE" "$GPU_COLOR_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$KMS_CTM_HELPER" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$FAN_BACKEND_FILE" "$CTM_RESTORE_FILE"
-      info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings and per-monitor display profiles remain under $CONFIG_DIR."
+      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$KERNEL_BACKEND_FILE" "$AUTOTUNE_BACKEND_FILE" "$AUTOTUNE_SERVICE_FILE" "$GPU_CONTROL_BACKEND_FILE" "$GPU_COLOR_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$KMS_CTM_HELPER" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$FAN_BACKEND_FILE" "$CTM_RESTORE_FILE"
+      info "Removed FLASH headless services, CLI helpers and user-session color restore. Saved profiles remain under $CONFIG_DIR."
       ;;
 
     *)

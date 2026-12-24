@@ -38,15 +38,17 @@ class IntelCtmHelperTests(unittest.TestCase):
                       "CTM update read-back differs", "XSync"):
             self.assertIn(token, self.source)
 
-    def test_ui_and_installer_have_ctm_pipeline_hooks(self):
-        ui = (ROOT / "flash-intel-control-center.py").read_text(encoding="utf-8")
+    def test_headless_installer_keeps_color_pipeline_and_ctm_restore_hooks(self):
         installer = (ROOT / "flash-intel-color.sh").read_text(encoding="utf-8")
-        for token in ("flash_intel_color_pipeline", "probe_ctm", "apply_ctm",
-                      "reset_ctm", "compose_color_matrix"):
-            self.assertIn(token, ui)
-        self.assertIn("CTM_HELPER", installer)
-        self.assertIn("flash-intel-ctm.c", installer)
-        self.assertIn("flash-intel-color-ctm-helper", installer)
+        self.assertFalse((ROOT / "flash-intel-control-center.py").exists())
+        for token in (
+            "install_headless_components", "COLOR_PIPELINE_FILE",
+            "flash_intel_color_pipeline.py", "CTM_RESTORE_FILE",
+            "flash_intel_ctm_restore.py", "CTM_HELPER",
+            "flash-intel-ctm.c", "flash-intel-color-ctm-helper",
+        ):
+            self.assertIn(token, installer)
+        self.assertIn('python3 "$CTM_RESTORE_FILE"', installer)
 
 
 if __name__ == "__main__":
