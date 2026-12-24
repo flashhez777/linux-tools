@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -577,6 +578,298 @@ def set_default_sink(name: str) -> None:
         raise AudioCenterError("Invalid output device name.")
     run_command(["pactl", "set-default-sink", name])
 
+
+
+
+PIPEWIRE_TUNING_MARKER = "# FLASH-AUDIO-PIPEWIRE-TUNING-V1"
+RECOVERY_SERVICE_MARKER = "# FLASH-AUDIO-RECOVERY-SERVICE-V1"
+RECOVERY_SERVICE_NAME = "flash-audio-recovery.service"
+LATENCY_PROFILES = {
+    "balanced": {"quantum": 256, "minimum": 128, "maximum": 1024},
+    "low-latency": {"quantum": 128, "minimum": 64, "maximum": 512},
+    "powersave": {"quantum": 512, "minimum": 256, "maximum": 2048},
+}
+
+
+def xdg_config_home() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
+
+
+def pipewire_tuning_path(config_home: Optional[Path] = None) -> Path:
+    return (config_home or xdg_config_home()) / "pipewire" / "pipewire.conf.d" / "99-flash-audio-tuning.conf"
+
+
+def build_pipewire_tuning_config(
+    profile: str = "balanced", cpu_count: Optional[int] = None,
+) -> str:
+    """Build a supported PipeWire configuration drop-in for a selected latency tier."""
+    if profile not in LATENCY_PROFILES:
+        raise ValueError("Unknown latency profile: " + profile)
+    values = dict(LATENCY_PROFILES[profile])
+    if profile == "balanced" and (cpu_count or os.cpu_count() or 1) <= 2:
+        values = {"quantum": 512, "minimum": 256, "maximum": 2048}
+    return (
+        PIPEWIRE_TUNING_MARKER + "\\n"
+        "# FLASH balanced latency / stability tuning. Values are audio frames.\\n"
+        "# The sample rate is left under PipeWire/device control.\\n"
+        "context.properties = {\\n"
+        "    clock.power-of-two-quantum = true\\n"
+        "    default.clock.quantum = " + str(values["quantum"]) + "\\n"
+        "    default.clock.min-quantum = " + str(values["minimum"]) + "\\n"
+        "    default.clock.max-quantum = " + str(values["maximum"]) + "\\n"
+        "}\\n"
+    )
+
+
+def write_pipewire_tuning(
+    profile: str = "balanced", config_home: Optional[Path] = None,
+    cpu_count: Optional[int] = None,
+) -> Tuple[Path, bool]:
+    """Atomically install the FLASH user drop-in, preserving any pre-existing file."""
+    path = pipewire_tuning_path(config_home)
+    desired = build_pipewire_tuning_config(profile, cpu_count)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        previous = path.read_text(encoding="utf-8", errors="replace")
+        if previous == desired:
+            return path, False
+        if PIPEWIRE_TUNING_MARKER not in previous:
+            stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "." + str(time.time_ns())
+            backup = path.with_name(path.name + ".pre-flash-" + stamp)
+            shutil.copy2(path, backup)
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        temporary.write_text(desired, encoding="utf-8")
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+    return path, True
+
+
+def restore_pipewire_tuning(config_home: Optional[Path] = None) -> bool:
+    """Restore the first user configuration snapshot or remove the FLASH drop-in."""
+    path = pipewire_tuning_path(config_home)
+    if not path.exists():
+        return False
+    current = path.read_text(encoding="utf-8", errors="replace")
+    if PIPEWIRE_TUNING_MARKER not in current:
+        raise AudioCenterError("The PipeWire tuning file is not FLASH-owned; refusing to remove it.")
+    backups = sorted(path.parent.glob(path.name + ".pre-flash-*"))
+    if backups:
+        temporary = path.with_name(path.name + ".restore.tmp")
+        try:
+            shutil.copy2(backups[0], temporary)
+            os.replace(temporary, path)
+        finally:
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+    else:
+        path.unlink()
+    return True
+
+
+def build_recovery_service(stack: str) -> str:
+    if stack not in ("pipewire", "pulseaudio"):
+        raise ValueError("Audio stack must be pipewire or pulseaudio.")
+    helper = "/usr/local/lib/flash-audio-control-center/flash_audio_control_center.py"
+    return (
+        RECOVERY_SERVICE_MARKER + "\\n"
+        "[Unit]\\n"
+        "Description=FLASH automatic user-session audio recovery\\n"
+        "After=default.target\\n"
+        "StartLimitIntervalSec=0\\n\\n"
+        "[Service]\\n"
+        "Type=simple\\n"
+        "ExecStart=/usr/bin/python3 " + helper + " --watch-recovery --stack " + stack + "\\n"
+        "Restart=on-failure\\n"
+        "RestartSec=5\\n"
+        "NoNewPrivileges=yes\\n"
+        "PrivateTmp=yes\\n"
+        "ProtectSystem=strict\\n\\n"
+        "[Install]\\n"
+        "WantedBy=default.target\\n"
+    )
+
+
+def recovery_service_path(config_home: Optional[Path] = None) -> Path:
+    return (config_home or xdg_config_home()) / "systemd" / "user" / RECOVERY_SERVICE_NAME
+
+
+def install_recovery_service(
+    stack: str, config_home: Optional[Path] = None, enable: bool = True,
+) -> Path:
+    path = recovery_service_path(config_home)
+    desired = build_recovery_service(stack)
+    if path.exists() and RECOVERY_SERVICE_MARKER not in path.read_text(encoding="utf-8", errors="replace"):
+        raise AudioCenterError("A non-FLASH recovery service already exists at " + str(path))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        temporary.write_text(desired, encoding="utf-8")
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+    if enable:
+        run_command(["systemctl", "--user", "daemon-reload"])
+        run_command(["systemctl", "--user", "enable", "--now", RECOVERY_SERVICE_NAME], timeout=20)
+    return path
+
+
+def probe_audio_stack(stack: str) -> dict:
+    """Probe the sound server and only the user units belonging to its active stack."""
+    server = subprocess.run(
+        ["pactl", "info"], text=True, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, timeout=6, check=False,
+    )
+    server_text = server.stdout if server.returncode == 0 else ""
+    server_name_match = re.search(r"(?m)^Server Name:\\s*(.+)$", server_text)
+    server_name = server_name_match.group(1).strip() if server_name_match else ""
+    expected_server = bool(server_name) and (
+        ("pipewire" in server_name.lower()) if stack == "pipewire"
+        else ("pipewire" not in server_name.lower())
+    )
+
+    units = (
+        ("pipewire.service", "wireplumber.service", "pipewire-pulse.service")
+        if stack == "pipewire" else ("pulseaudio.service", "pulseaudio.socket")
+    )
+    unit_states = {}
+    for unit in units:
+        loaded = subprocess.run(
+            ["systemctl", "--user", "show", "-p", "LoadState", "--value", unit],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=5, check=False,
+        )
+        if loaded.returncode != 0 or loaded.stdout.strip() == "not-found":
+            continue
+        active = subprocess.run(
+            ["systemctl", "--user", "is-active", "--quiet", unit],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=5, check=False,
+        ).returncode == 0
+        unit_states[unit] = active
+
+    sinks_result = subprocess.run(
+        ["pactl", "list", "short", "sinks"], text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=6, check=False,
+    ) if server.returncode == 0 else None
+    sink_lines = [
+        line for line in (sinks_result.stdout.splitlines() if sinks_result and sinks_result.returncode == 0 else [])
+        if line.strip()
+    ]
+    real_sinks = [
+        line for line in sink_lines
+        if not re.search(r"auto_null|dummy|null_output", line, re.IGNORECASE)
+    ]
+    failed_units = [unit for unit, active in unit_states.items() if not active]
+    return {
+        "server_ok": expected_server,
+        "server_name": server_name or "unavailable",
+        "unit_states": unit_states,
+        "failed_units": failed_units,
+        "real_sinks": real_sinks,
+        "healthy": expected_server and not failed_units,
+    }
+
+
+def recover_audio_stack(stack: str) -> List[str]:
+    """Restart only installed units for the already-selected user audio stack."""
+    units = (
+        ("pipewire.service", "wireplumber.service", "pipewire-pulse.service")
+        if stack == "pipewire" else ("pulseaudio.service", "pulseaudio.socket")
+    )
+    restarted = []
+    for unit in units:
+        loaded = subprocess.run(
+            ["systemctl", "--user", "show", "-p", "LoadState", "--value", unit],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=5, check=False,
+        )
+        if loaded.returncode != 0 or loaded.stdout.strip() == "not-found":
+            continue
+        subprocess.run(
+            ["systemctl", "--user", "reset-failed", unit],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
+        )
+        result = subprocess.run(
+            ["systemctl", "--user", "restart", unit],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=20, check=False,
+        )
+        if result.returncode == 0:
+            restarted.append(unit)
+    return restarted
+
+
+def watch_audio_recovery(stack: str, interval: int = 20) -> None:
+    """Run a throttled watchdog; an empty device list alone never triggers restarts."""
+    if stack not in ("pipewire", "pulseaudio"):
+        raise ValueError("Audio stack must be pipewire or pulseaudio.")
+    failures = 0
+    last_recovery = 0.0
+    last_no_device_notice = 0.0
+    print("[FLASH][AUDIO] Recovery watchdog active for " + stack, flush=True)
+    while True:
+        try:
+            status = probe_audio_stack(stack)
+            if status["healthy"]:
+                failures = 0
+                if not status["real_sinks"] and time.monotonic() - last_no_device_notice >= 300:
+                    print(
+                        "[FLASH][AUDIO][WARN] Audio server is responsive but no hardware output sink is exposed. "
+                        "A restart will not repair missing ALSA hardware; inspect drivers/firmware.",
+                        flush=True,
+                    )
+                    last_no_device_notice = time.monotonic()
+            else:
+                failures += 1
+                print(
+                    "[FLASH][AUDIO][WARN] Audio health check failed (" + str(failures) +
+                    "/3); server=" + status["server_name"] +
+                    "; inactive units=" + ",".join(status["failed_units"]),
+                    flush=True,
+                )
+                now = time.monotonic()
+                if failures >= 3 and now - last_recovery >= 60:
+                    restarted = recover_audio_stack(stack)
+                    if restarted:
+                        print("[FLASH][AUDIO] Restarted: " + ", ".join(restarted), flush=True)
+                    else:
+                        print("[FLASH][AUDIO][ERROR] No managed audio units could be restarted.", flush=True)
+                    last_recovery = now
+                    failures = 0
+        except Exception as exc:
+            print("[FLASH][AUDIO][ERROR] Watchdog cycle failed: " + str(exc), flush=True)
+        time.sleep(max(10, int(interval)))
+
+
+def setup_automatic_audio(
+    stack: str, profile: str = "dynamic", intensity: int = 65,
+) -> List[str]:
+    """Set up conservative latency tuning, user recovery, and login enhancement."""
+    messages = []
+    if stack == "pipewire":
+        path, changed = write_pipewire_tuning("balanced")
+        messages.append(("Wrote " if changed else "Verified ") + str(path))
+        try:
+            write_profile_preset(profile, intensity)
+            write_login_profile(profile, intensity)
+            messages.append("Enabled " + profile + " profile at next desktop login")
+        except (AudioCenterError, OSError, ValueError) as exc:
+            messages.append("Enhancement autostart skipped: " + str(exc))
+    service = install_recovery_service(stack)
+    messages.append("Enabled user recovery service: " + str(service))
+    return messages
 
 class AudioCenter:
     def __init__(self, root) -> None:
