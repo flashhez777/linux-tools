@@ -45,6 +45,7 @@ jobs:
           python3 -m py_compile flash-performance-tuner.py
           python3 -m py_compile flash-kali-system-tuner.py
           systemd-analyze verify systemd/flash-performance-tuner.service
+          systemd-analyze verify systemd/flash-intel-hardware-restore@.service
           systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service
           bash -n flash-kali-cache-cleaner.sh
           bash -n flash-kali-cache-cleaner-service.sh
