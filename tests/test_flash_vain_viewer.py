@@ -89,6 +89,16 @@ Type: Unknown
         self.assertEqual(core.infer_memory_generation([], "Fundamental Memory type: DDR4 SDRAM"), "DDR4")
         self.assertEqual(core.infer_memory_generation([], ""), "Not exposed")
 
+    def test_cpuinfo_and_kernel_cmdline_redactors_hide_unique_identifiers(self):
+        cpuinfo = "processor : 0\\nSerial : 0123456789abcdef\\nmodel name : Example CPU\\n"
+        self.assertNotIn("0123456789abcdef", core.redact_cpuinfo(cpuinfo))
+        self.assertIn("model name : Example CPU", core.redact_cpuinfo(cpuinfo))
+        cmdline = "BOOT_IMAGE=/vmlinuz root=UUID=deadbeef-1234 ro cryptdevice=UUID=abc:crypt"
+        redacted = core.redact_kernel_cmdline(cmdline)
+        self.assertNotIn("deadbeef", redacted)
+        self.assertNotIn("abc:crypt", redacted)
+        self.assertIn("root=[redacted]", redacted)
+
     def test_meminfo_parser_preserves_units(self):
         parsed = core.parse_meminfo("MemTotal:       16384000 kB\nMemAvailable:    8000000 kB\n")
         self.assertEqual(parsed["MemTotal"], "16384000 kB")
