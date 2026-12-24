@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 
 GENERATOR_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/generate_elliot_android_wallpaper.py"
-STATE_ROOT="\${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode-termux"
+STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode-termux"
 BACKUP_DIR="$STATE_ROOT/first-run"
 ANIMATION_KEYS=(window_animation_scale transition_animation_scale animator_duration_scale)
 COMMAND=apply
@@ -68,7 +68,7 @@ parse_args() {
 }
 
 check_termux() {
-  [[ -n "\${PREFIX:-}" && "$PREFIX" == *"/com.termux/files/usr" ]] ||
+  [[ -n "${PREFIX:-}" && "$PREFIX" == *"/com.termux/files/usr" ]] ||
     die "Run this Termux-native script inside the Termux app."
   command -v pkg >/dev/null 2>&1 || die "Termux package manager 'pkg' is unavailable."
 }
@@ -77,10 +77,10 @@ install_dependencies() {
   local -a packages=()
   command -v curl >/dev/null 2>&1 || packages+=(curl)
   command -v python3 >/dev/null 2>&1 || packages+=(python)
-  (("\${#packages[@]}" == 0)) && return 0
-  info "Installing missing Termux packages: \${packages[*]}"
+  (("${#packages[@]}" == 0)) && return 0
+  info "Installing missing Termux packages: ${packages[*]}"
   pkg update -y || die "Termux package index update failed. Check the network or run termux-change-repo."
-  pkg install -y "\${packages[@]}" || die "Could not install required Termux packages."
+  pkg install -y "${packages[@]}" || die "Could not install required Termux packages."
   command -v curl >/dev/null 2>&1 || die "curl remains unavailable."
   command -v python3 >/dev/null 2>&1 || die "Python 3 remains unavailable."
 }
@@ -153,7 +153,7 @@ save_backup() {
   night="$(read_night)" || die "Cannot read original night mode; refusing changes without a rollback value."
   install -d -m 0700 "$STATE_ROOT"
   temp="$(mktemp -d "$STATE_ROOT/.backup.XXXXXX")" || die "Cannot create settings backup."
-  for key in "\${ANIMATION_KEYS[@]}"; do
+  for key in "${ANIMATION_KEYS[@]}"; do
     value="$(read_setting "$key")" || { rm -rf -- "$temp"; die "Cannot read original setting $key."; }
     [[ "$value" == null || "$value" =~ ^[0-9]+([.][0-9]+)?$ ]] ||
       { rm -rf -- "$temp"; die "Unexpected original value for $key; refusing unsafe backup."; }
@@ -177,7 +177,7 @@ restore_backup() {
       root_exec "cmd uimode night $night" >/dev/null || warn "Could not restore night mode $night." ;;
     *) warn "Unknown saved night-mode value; left unchanged." ;;
   esac
-  for key in "\${ANIMATION_KEYS[@]}"; do
+  for key in "${ANIMATION_KEYS[@]}"; do
     value="$(cat "$BACKUP_DIR/$key")"
     if [[ "$value" == null ]]; then
       root_exec "settings delete global $key" >/dev/null || warn "Could not restore the absent $key setting."
@@ -193,7 +193,7 @@ apply_root() {
   local key value
   root_exec 'cmd uimode night yes' >/dev/null || { restore_backup; die "Dark mode command failed; rollback attempted."; }
   [[ "$(read_night || true)" == yes ]] || { restore_backup; die "Dark mode did not verify; rollback attempted."; }
-  for key in "\${ANIMATION_KEYS[@]}"; do
+  for key in "${ANIMATION_KEYS[@]}"; do
     root_exec "settings put global $key 0.0" >/dev/null || { restore_backup; die "Could not set $key; rollback attempted."; }
     value="$(read_setting "$key" || true)"
     [[ "$value" == 0.0 || "$value" == 0 ]] || { restore_backup; die "$key did not verify; rollback attempted."; }
@@ -221,7 +221,7 @@ apply_nonroot() {
 
 stage_wallpaper() {
   local temp generator png filename destination shared
-  temp="$(mktemp -d "\${TMPDIR:-$PREFIX/tmp}/flash-elliot.XXXXXX")" || { warn "Could not create temporary directory."; return 0; }
+  temp="$(mktemp -d "${TMPDIR:-$PREFIX/tmp}/flash-elliot.XXXXXX")" || { warn "Could not create temporary directory."; return 0; }
   generator="$temp/generator.py"
   png="$temp/elliot-note9.png"
   if ! curl -fsSL --retry 3 --connect-timeout 8 --max-time 60 "$GENERATOR_URL" -o "$generator"; then
@@ -262,7 +262,7 @@ show_status() {
     check_root
     printf '  Dark mode: %s\n' "$(read_night || printf unknown)"
     local key
-    for key in "\${ANIMATION_KEYS[@]}"; do printf '  %-27s %s\n' "$key:" "$(read_setting "$key" || printf unknown)"; done
+    for key in "${ANIMATION_KEYS[@]}"; do printf '  %-27s %s\n' "$key:" "$(read_setting "$key" || printf unknown)"; done
   else
     printf '  Root writes: disabled\n  Protected settings: not queried\n'
   fi
