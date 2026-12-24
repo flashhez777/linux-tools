@@ -300,7 +300,7 @@ def install_official_client() -> str:
     commands = [
         # Keep the application and its runtime in the same per-user Flatpak installation.
         ["flatpak", "remote-add", "--user", "--if-not-exists", FLATHUB_REMOTE, FLATHUB_REMOTE_URL],
-        ["flatpak", "install", "--user", "--noninteractive", "--assumeyes", FLATHUB_REMOTE, FREEDESKTOP_RUNTIME],
+        ["flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update", FLATHUB_REMOTE, FREEDESKTOP_RUNTIME],
         ["flatpak", "remote-add", "--user", "--if-not-exists", FLATPAK_REMOTE, FLATPAK_REMOTE_URL],
         ["flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update", FLATPAK_REMOTE, APP_ID],
     ]
