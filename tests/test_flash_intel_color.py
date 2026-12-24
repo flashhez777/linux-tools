@@ -183,6 +183,15 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertNotIn("save_config", preview)
         self.assertNotIn("save_output_config", preview)
 
+    def test_graphical_login_restore_waits_for_xrandr_session_and_retries_with_a_bound(self):
+        wrapper = self.source.split('cat > "$AUTOSTART_WRAPPER" <<EOF', 1)[1].split("\nEOF", 1)[0]
+        self.assertIn("xrandr --query", wrapper)
+        self.assertIn("apply --backend auto --quiet", wrapper)
+        self.assertIn("attempt", wrapper)
+        self.assertIn("30", wrapper)
+        self.assertIn("XDG_SESSION_TYPE", wrapper)
+        self.assertIn("write_autostart", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()
