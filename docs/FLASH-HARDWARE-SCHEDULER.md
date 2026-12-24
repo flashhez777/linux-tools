@@ -29,11 +29,13 @@ Every CPU mask is intersected with the process's existing affinity/cpuset. FLASH
 
 Optional uclamp values use the per-task Linux sched_setattr() interface (range 0–1024). They are not applied unless explicitly requested. Unsupported kernels return a warning rather than falling back to global scheduler changes.
 
-## Linux idle and the Windows comparison
+## System, idle and the Windows comparison
 
-Windows' System Idle Process is a task-manager accounting representation of unused CPU capacity. Linux does not expose a normal user process with that role. Its per-CPU idle task enters the kernel idle loop when no runnable task is available.
+The read-only `system status` view groups Linux kernel/system CPU time, per-CPU idle and C-state data, hardware IRQ/softirq counters, and recognized kernel-thread groups such as `ksoftirqd`, threaded IRQ handlers, `kworker`, RCU, migration and watchdog threads. It is a diagnostic inventory: FLASH does not change the scheduling class or affinity of these kernel-managed threads.
 
-flash-hardware-scheduler idle reports per-CPU and aggregate idle, iowait, hard-IRQ and softirq percentages from /proc/stat, plus exposed cpuidle C-state names, latency, residency and counters. It is read-only. run --profile idle is different: it launches a selected user workload with Linux SCHED_IDLE so normal runnable work takes precedence. It cannot change the kernel's idle threads or force hardware C-state selection.
+Windows' System Idle Process is a task-manager accounting representation of unused CPU capacity. Linux does not expose a normal user process with that role. Its per-CPU idle task enters the kernel idle loop when no runnable task is available. The System / System Interrupts / System Idle Process names in the report are analogies, not real Linux process identities.
+
+`flash-hardware-scheduler idle` reports per-CPU and aggregate idle, iowait, hard-IRQ and softirq percentages from `/proc/stat`, plus exposed cpuidle C-state names, latency, residency and counters. It is read-only. `run --profile idle` is different: it launches a selected user workload with Linux `SCHED_IDLE` so normal runnable work takes precedence. It cannot change the kernel's idle threads or force hardware C-state selection.
 
 ## Interrupts
 
@@ -60,6 +62,7 @@ curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/m
 flash-hardware-scheduler hardware
 flash-hardware-scheduler plan --profile interactive
 flash-hardware-scheduler plan --profile ai
+flash-hardware-scheduler system status
 flash-hardware-scheduler idle
 flash-hardware-scheduler interrupts status
 flash-hardware-scheduler interrupts plan

@@ -215,5 +215,39 @@ class AdditionalSchedulerRegressionTests(unittest.TestCase):
             self.assertEqual(affinity.read_text().strip(), "0-3")
 
 
+
+
+
+class SystemActivityTelemetryTests(unittest.TestCase):
+    def test_classifies_kernel_irq_softirq_and_worker_threads(self):
+        self.assertEqual(MODULE.classify_kernel_thread("ksoftirqd/3"), "softirq")
+        self.assertEqual(MODULE.classify_kernel_thread("irq/42-nvme0q1"), "threaded-irq")
+        self.assertEqual(MODULE.classify_kernel_thread("kworker/u16:2"), "workqueue")
+        self.assertEqual(MODULE.classify_kernel_thread("migration/1"), "cpu-migration")
+        self.assertIsNone(MODULE.classify_kernel_thread("firefox"))
+
+    def test_system_thread_inventory_requires_kernel_thread_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            kernel = root / "2"
+            (kernel / "task" / "2").mkdir(parents=True)
+            (kernel / "comm").write_text("ksoftirqd/0", encoding="utf-8")
+            (kernel / "cmdline").write_bytes(b"")
+            user = root / "100"
+            user.mkdir()
+            (user / "comm").write_text("kworker-lookalike", encoding="utf-8")
+            (user / "cmdline").write_text("/usr/bin/fake-worker", encoding="utf-8")
+            result = MODULE.discover_kernel_threads(root)
+        self.assertEqual(result["process_count"], 1)
+        self.assertEqual(result["groups"], {"softirq": 1})
+        self.assertEqual(result["threads"][0]["pid"], 2)
+
+    def test_system_report_is_documented_as_read_only_and_windows_analogue(self):
+        self.assertIn("System Interrupts", MODULE.discover_system_report.__doc__)
+        args = MODULE.build_parser().parse_args(["system", "status", "--interval", "0.1"])
+        self.assertEqual(args.action, "system")
+        self.assertEqual(args.system_action, "status")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -100,7 +100,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
 | <code>flash-performance-tuner.py</code> | Adaptive CPUFreq governor/EPP tuning, thermal safeguards, RAM-aware thread limits, and GPU VRAM telemetry | Available |
-| <code>flash-hardware-scheduler.py</code> | Intel/AMD-aware process placement, CPU hybrid/ISA/NPU/TPU discovery, Linux idle/IRQ telemetry and reversible IRQ-affinity controls | Available |
+| <code>flash-hardware-scheduler.py</code> | Intel/AMD-aware process placement, CPU hybrid/ISA/NPU/TPU discovery, Linux system/idle/IRQ telemetry, kernel-thread inventory and reversible IRQ-affinity controls | Available |
 | <code>install-flash-hardware-scheduler.sh</code> / <code>uninstall-flash-hardware-scheduler.sh</code> | TLS-validated scheduler install/update and ownership-checked IRQ rollback | Available |
 | <code>systemd/user/flash-hardware-scheduler-dwm.service</code> | Optional per-user DWM interactive CPU-affinity watcher | Available |
 | <code>docs/FLASH-HARDWARE-SCHEDULER.md</code> / <code>tests/test_flash_hardware_scheduler.py</code> | Scheduler architecture, Linux idle/interrupt semantics, and regression coverage | Available |

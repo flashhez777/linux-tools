@@ -1121,6 +1121,77 @@ def discover_interrupt_report(
     }
 
 
+def classify_kernel_thread(comm: str) -> str | None:
+    """Classify common Linux kernel worker threads for read-only system telemetry."""
+    name = comm.strip().lower()
+    if re.fullmatch(r"ksoftirqd/\d+", name):
+        return "softirq"
+    if name.startswith("irq/"):
+        return "threaded-irq"
+    if name.startswith("kworker/"):
+        return "workqueue"
+    if re.fullmatch(r"migration/\d+", name):
+        return "cpu-migration"
+    if name.startswith("rcu"):
+        return "rcu"
+    if name.startswith("watchdog"):
+        return "watchdog"
+    if name.startswith("kswapd"):
+        return "memory-reclaim"
+    if name in {"kthreadd", "ksoftirqd", "kworker", "migration"}:
+        return "kernel-core"
+    return None
+
+
+def discover_kernel_threads(proc_root: Path = Path("/proc"), limit: int = 128) -> dict[str, Any]:
+    """Inventory selected Linux kernel threads without changing their scheduler state."""
+    groups: dict[str, int] = {}
+    entries: list[dict[str, Any]] = []
+    try:
+        processes = sorted((p for p in proc_root.iterdir() if p.is_dir() and p.name.isdigit()),
+                           key=lambda p: int(p.name))
+    except OSError:
+        processes = []
+    for process in processes:
+        comm = read_text(process / "comm")
+        category = classify_kernel_thread(comm)
+        if category is None:
+            continue
+        # Kernel threads have no userspace executable and an empty cmdline.
+        # This avoids classifying a user process that merely chose a similar name.
+        if (process / "exe").exists() or read_text(process / "cmdline"):
+            continue
+        try:
+            thread_count = sum(1 for path in (process / "task").iterdir() if path.name.isdigit())
+        except OSError:
+            thread_count = 1
+        groups[category] = groups.get(category, 0) + 1
+        if len(entries) < max(0, int(limit)):
+            entries.append({"pid": int(process.name), "comm": comm, "category": category,
+                            "thread_count": max(1, thread_count)})
+    return {
+        "available": bool(entries),
+        "process_count": sum(groups.values()),
+        "groups": groups,
+        "threads": entries,
+        "source": str(proc_root),
+        "note": "Kernel threads are enumerated for telemetry only. Their affinity and scheduling policy remain kernel-managed.",
+    }
+
+
+def discover_system_report(interval: float = 1.0) -> dict[str, Any]:
+    """Combine Windows Task Manager System, System Interrupts and System Idle Process analogues."""
+    return {
+        "model": "Linux kernel/system activity view",
+        "windows_analogue": ["System", "System Interrupts", "System Idle Process"],
+        "utilization": sample_cpu_time_percentages(interval=interval),
+        "idle": discover_idle_report(),
+        "interrupts": discover_interrupt_report(),
+        "kernel_threads": discover_kernel_threads(),
+        "note": "Linux does not provide one tunable System or System Idle Process. This view combines kernel CPU time, per-CPU idle accounting, IRQ/softirq counters and kernel-thread inventory; kernel scheduling remains authoritative.",
+    }
+
+
 def read_process_uid(proc_status: Path) -> int | None:
     for line in read_text(proc_status).splitlines():
         if line.startswith("Uid:"):
@@ -1233,6 +1304,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.action == "idle":
         print_json({"idle": discover_idle_report(), "utilization": sample_cpu_time_percentages(interval=args.interval)})
         return 0
+    if args.action == "system":
+        print_json(discover_system_report(interval=args.interval))
+        return 0
     if args.action == "interrupts":
         if args.interrupt_action == "status":
             print_json(discover_interrupt_report())
@@ -1304,6 +1378,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("command", nargs=argparse.REMAINDER, help="command to exec after --")
     idle = subparsers.add_parser("idle", help="report Linux System Idle Process analogue and per-CPU idle/C-state data")
     idle.add_argument("--interval", type=float, default=1.0, help="/proc/stat sampling interval in seconds")
+    system = subparsers.add_parser("system", help="report kernel/system CPU time, kernel threads, idle and IRQ activity")
+    system_actions = system.add_subparsers(dest="system_action", required=True)
+    status = system_actions.add_parser("status", help="read-only system activity snapshot")
+    status.add_argument("--interval", type=float, default=1.0, help="/proc/stat sampling interval in seconds")
     interrupts = subparsers.add_parser("interrupts", help="inspect and manage Linux hardware IRQ affinity")
     irq_actions = interrupts.add_subparsers(dest="interrupt_action", required=True)
     irq_actions.add_parser("status", help="read hard IRQ, softirq, and affinity telemetry")
