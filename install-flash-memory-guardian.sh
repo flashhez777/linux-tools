@@ -118,7 +118,8 @@ main() {
     require_system
     install_service
 }
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+# BASH_SOURCE[0] is unset when this installer is read from stdin (for example, curl | sudo bash).
+if [[ -z "${BASH_SOURCE[0]-}" || "${BASH_SOURCE[0]-}" == "$0" ]]; then
     trap cleanup EXIT
     main "$@"
 fi
