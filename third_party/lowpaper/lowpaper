@@ -219,6 +219,8 @@ has_desktop() {  # a file manager owns a desktop window (xfdesktop, caja, nemo..
 }
 
 # ---------- XFCE ----------
+# FLASH safety: moving-video overlays are intentionally not installed on Xfce.
+# Xfce's native xfdesktop process remains responsible for icons and backdrop.
 xfce() { [[ ${XDG_CURRENT_DESKTOP:-} == *XFCE* ]] && have xfconf-query; }
 xfkeys() {  # backdrop property of every monitor/workspace: xfkeys image-style
   local k; k=$(xfconf-query -c xfce4-desktop -l | grep "workspace[0-9]*/$1\$")
@@ -604,6 +606,12 @@ set_wallpaper() {  # [options] FILE|DIR...
     else die "not found: $a"; fi
   done
   n=$(wc -l < "$LIST.new"); [ "$n" -gt 0 ] || die "no images or videos found"
+  # Xfce's desktop window must retain its stock visual and environment. The
+  # FLASH wrapper uses Xfce's native static wallpaper instead of this overlay.
+  if xfce && { [[ "$n" -gt 1 ]] || ! is_image "$(head -1 "$LIST.new")" || [ "$mpvonly" = 1 ]; }; then
+    rm -f -- "$LIST.new"
+    die "Xfce animation overlay has been disabled by FLASH; use the native static wallpaper instead."
+  fi
   mv "$LIST.new" "$LIST"; f=$(head -1 "$LIST")
   # remember for `lowpaper restore` (autostart)
   last=(-f "$FIT" -i "$INTERVAL"); [ "$SHUFFLE" = 1 ] && last+=(-s); [ "$AUDIO" = 1 ] && last+=(-a)
