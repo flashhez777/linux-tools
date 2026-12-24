@@ -852,7 +852,7 @@ def watch_audio_recovery(stack: str, interval: int = 20) -> None:
     if stack not in ("pipewire", "pulseaudio"):
         raise ValueError("Audio stack must be pipewire or pulseaudio.")
     failures = 0
-    last_recovery = 0.0
+    last_recovery = float("-inf")
     last_no_device_notice = 0.0
     print("[FLASH][AUDIO] Recovery watchdog active for " + stack, flush=True)
     while True:
