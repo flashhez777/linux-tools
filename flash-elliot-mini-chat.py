@@ -288,8 +288,26 @@ def _chatgpt_socket_path() -> Path:
 
 def ensure_chatgpt_bridge() -> Path:
     path = _chatgpt_socket_path()
+    if path.is_symlink():
+        raise RuntimeError("Refusing to use a symlinked ChatGPT bridge socket.")
+    if path.exists() and not path.is_socket():
+        path.unlink()
     if path.exists():
-        return path
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(3.0)
+                client.connect(str(path))
+                client.sendall(b'{"action":"status"}\\n')
+                response = client.makefile("r", encoding="utf-8").readline()
+                event = json.loads(response)
+                if event.get("type") in {"result", "error"}:
+                    return path
+        except (OSError, ValueError, json.JSONDecodeError):
+            try:
+                if path.is_socket() and not path.is_symlink():
+                    path.unlink()
+            except OSError:
+                pass
     node = shutil.which("node")
     if not node or not CHATGPT_BRIDGE.is_file():
         raise RuntimeError("ChatGPT sign-in is not installed. Run the FLASH Widgets installer again with Node.js 22+ and Secret Service available.")
@@ -474,6 +492,22 @@ def stream_response(messages: list[dict[str, str]], config: dict[str, Any], even
         return
     events.put(("error", "Unknown AI provider."))
 
+def stop_chatgpt_bridge() -> bool:
+    path = _chatgpt_socket_path()
+    if path.is_symlink() or not path.exists() or not path.is_socket():
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(4.0)
+            client.connect(str(path))
+            client.sendall(b'{"action":"shutdown"}\n')
+            response = client.makefile("r", encoding="utf-8").readline()
+            event = json.loads(response)
+            return event.get("type") == "result" and bool(event.get("shutdown"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return False
+
+
 def local_snapshot() -> str:
     executable = Path.home() / ".local" / "bin" / "flash-elliot-widget-data.py"
     if not executable.is_file():
@@ -515,16 +549,19 @@ def launch_app(start_minimized: bool = False) -> int:
 
     app_socket = socket_path()
     app_socket.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if app_socket.exists() or app_socket.is_symlink():
+    if app_socket.is_symlink():
+        raise RuntimeError("Refusing to use a symlinked mini-chat control socket.")
+    if app_socket.exists() and app_socket.is_socket():
         if send_command(app_socket, "ping"):
             if not start_minimized:
                 send_command(app_socket, "toggle")
             return 0
         try:
-            if app_socket.is_socket():
-                app_socket.unlink()
+            app_socket.unlink()
         except OSError:
             pass
+    elif app_socket.exists():
+        app_socket.unlink()
 
     root = tk.Tk()
     root.title(APP_TITLE)
@@ -541,6 +578,7 @@ def launch_app(start_minimized: bool = False) -> int:
     worker_active = False
     socket_stop = threading.Event()
     server_socket: socket.socket | None = None
+    account_status_labels: list[Any] = []
 
     def model_key(provider: str | None = None) -> str:
         return (provider or config.get("provider", "chatgpt")) + "_model"
@@ -601,6 +639,16 @@ def launch_app(start_minimized: bool = False) -> int:
                 models = chatgpt_bridge_action("models").get("models", [])
                 event_queue.put(("account", {"session": result.get("session", {}),
                                              "models": models, "action": "signin"}))
+            except Exception as exc:
+                event_queue.put(("account_error", str(exc)[:500]))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def run_chatgpt_disconnect() -> None:
+        def worker() -> None:
+            try:
+                result = chatgpt_bridge_action("disconnect")
+                session = result.get("session", {})
+                event_queue.put(("account", {"session": session, "action": "disconnect"}))
             except Exception as exc:
                 event_queue.put(("account_error", str(exc)[:500]))
         threading.Thread(target=worker, daemon=True).start()
@@ -676,6 +724,8 @@ def launch_app(start_minimized: bool = False) -> int:
         tk.Button(chatgpt_buttons, text="SIGN IN WITH CHATGPT", command=run_chatgpt_sign_in,
                   bg="#0f766e", fg="white", relief="flat", padx=12).pack(side="left")
         tk.Button(chatgpt_buttons, text="REFRESH MODELS", command=run_chatgpt_model_refresh,
+                  bg="#17263a", fg="#d8e6f0", relief="flat", padx=10).pack(side="left", padx=8)
+        tk.Button(chatgpt_buttons, text="DISCONNECT", command=run_chatgpt_disconnect,
                   bg="#17263a", fg="#d8e6f0", relief="flat", padx=10).pack(side="left", padx=8)
         tk.Button(chatgpt_buttons, text="USAGE / ACCESS", command=lambda: webbrowser.open("https://chatgpt.com/settings/usage"),
                   bg="#17263a", fg="#d8e6f0", relief="flat", padx=10).pack(side="left")
@@ -754,6 +804,18 @@ def launch_app(start_minimized: bool = False) -> int:
         chatgpt_status = tk.Label(window, text="ChatGPT account status loads when sign-in starts.",
                                   bg="#0d1728", fg="#9bb3c5", font=("DejaVu Sans", 8))
         chatgpt_status.pack(anchor="w", padx=16, pady=(0, 8))
+        account_status_labels.append(chatgpt_status)
+
+        def refresh_provider_accounts() -> None:
+            def worker() -> None:
+                for name in PROVIDERS:
+                    profile = dict(config)
+                    profile["provider"] = name
+                    ready, message = provider_ready(profile)
+                    event_queue.put(("provider_status", f"{name.upper()}: {'CONNECTED' if ready else 'NOT CONNECTED'} — {message}"))
+            threading.Thread(target=worker, daemon=True).start()
+
+        refresh_provider_accounts()
 
     tk.Button(toolbar, text="PROVIDERS / LOGIN", command=settings_dialog,
               bg="#17263a", fg="#d8e6f0", activebackground="#22354d",
@@ -913,6 +975,13 @@ def launch_app(start_minimized: bool = False) -> int:
                             message += " • sharing permission not enabled"
                     add_text("ACCOUNT", message or (action.upper() + " completed."), "meta")
                     refresh_status("ACCOUNT UPDATED")
+                elif kind == "provider_status":
+                    for status_label in list(account_status_labels):
+                        try:
+                            if status_label.winfo_exists():
+                                status_label.configure(text=str(value)[:500])
+                        except Exception:
+                            pass
                 elif kind == "account_error":
                     add_text("ACCOUNT ERROR", value, "error")
                 elif kind == "quit":
@@ -974,9 +1043,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH Mini Chat desktop client")
     parser.add_argument("--toggle", action="store_true", help="show/hide the running mini-chat window")
     parser.add_argument("--stop", action="store_true", help="close the running mini-chat window")
+    parser.add_argument("--stop-bridge", action="store_true", help="stop the background ChatGPT sign-in bridge")
     parser.add_argument("--start-minimized", action="store_true", help="start hidden and wait for the desktop hotkey")
     args = parser.parse_args(argv)
     path = socket_path()
+    if args.stop_bridge:
+        stop_chatgpt_bridge()
+        return 0
     if args.stop:
         send_command(path, "quit")
         return 0

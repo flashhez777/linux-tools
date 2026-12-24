@@ -7,7 +7,7 @@ FLASH Elliot Desktop Widgets 3.0 extends the earlier six-panel Conky HUD into an
 | Panel | Information |
 |---|---|
 | System core | Host, uptime, CPU load/per-core utilization, RAM, swap, temperature and GPU counters where exported |
-| Network operations | Interface, local IPv4, RX/TX, TCP/UDP states, local listeners, packet rate, protocol distribution, recent header events, top peers and flow estimates |
+| Network operations | Interface, local IPv4, RX/TX, TCP/UDP states, local listeners, process/PID-to-socket ownership where exposed, packet rate, protocol distribution, recent header events, top peers and flow estimates |
 | Process intel | Top CPU and memory consumers from readable procfs entries |
 | Hardware watch | CPU/GPU identity, PCI drivers, sensors, power data, kernel PSI and tracing tool availability |
 | Security events | Failed services, local firewall/security-service state and recent kernel errors |
@@ -21,7 +21,7 @@ Each Conky panel remains user-editable under ~/.config/flash-elliot-widgets/pane
 
 The capture worker uses TShark and the small dumpcap helper. It captures the local default-route interface (or the local any pseudo-interface when route detection fails), disables promiscuous mode (-p), and limits the snap length to 128 bytes. TShark emits only an explicit field allow-list: timestamp, frame length, protocol stack, source/destination IP addresses, TCP/UDP ports, TCP flags and a DNS query/response indicator.
 
-FLASH does not write PCAP files, request full packet dumps, extract payload fields, store DNS names, URLs, credentials or decrypted session contents, scan remote hosts, enumerate other devices, modify routes or change firewall rules. It is local machine metadata, not network-wide monitoring or an IDS.
+FLASH does not write PCAP files or render/persist packet payloads. TShark necessarily receives a transient packet buffer of at most 128 bytes for protocol dissection; the selected output fields do not include application data. DNS names, URLs, credentials and decrypted session contents are not stored. The worker does not scan remote hosts, enumerate other devices, modify routes or change firewall rules. It is local machine metadata, not network-wide monitoring or an IDS.
 
 The worker aggregates at most 5,000 recent events in memory. A bounded JSONL metadata log is stored at ~/.cache/flash-elliot-widgets/packet-metadata.jsonl with owner-only permissions and size-limited rotation. Endpoint IPs, ports, protocols, timing and peer relationships can still be sensitive. FLASH does not upload this local log. Use uninstall --purge to remove it.
 
@@ -43,7 +43,7 @@ Previously, separate Conky panels each launched overlapping procfs, sysfs, socke
 | Developer-tool inventory | 120 seconds |
 | Market quotes | 300 seconds |
 
-This avoids repeating expensive tool-version discovery, hardware probes, system journal queries and external market requests on every panel refresh. The cache service has systemd user-service CPU and memory limits. The packet collector is separately limited to 128 MiB memory and 10% CPU quota. These are polling targets, not real-time guarantees; host load, driver latency, filesystem activity and compositor scheduling affect actual refresh times.
+The sampler uses a four-worker bounded thread pool and independently schedules sections. Slow developer-tool inventory, system journal queries and external market requests therefore do not block CPU/network sampling. This avoids repeating expensive tool-version discovery, hardware probes, system journal queries and external market requests on every panel refresh. The cache service has systemd user-service CPU and memory limits. The packet collector is separately limited to 128 MiB memory and 10% CPU quota. These are polling targets, not real-time guarantees; host load, driver latency, filesystem activity and compositor scheduling affect actual refresh times.
 
 ## AI Mini Chat: ChatGPT, Gemini and DeepSeek
 

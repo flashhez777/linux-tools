@@ -125,6 +125,20 @@ lo 00000000 00000000 0001 0 0 1 00000000
         self.assertEqual(parsed["TIME_WAIT"], 1)
         self.assertEqual(parsed["listening_ports"], [80, 8080])
 
+    def test_socket_owner_parser_maps_local_processes_to_peer_endpoints(self):
+        sample = (
+            "Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\n"
+            'tcp ESTAB 0 0 192.0.2.10:51514 198.51.100.20:443 users:(("firefox",pid=1234,fd=77))\n'
+            'tcp ESTAB 0 0 192.0.2.10:53000 203.0.113.8:443 users:(("python3",pid=5678,fd=4))\n'
+            "udp UNCONN 0 0 127.0.0.1:5353 0.0.0.0:*\n"
+        )
+        rows = widget_data.parse_socket_owners(sample)
+        self.assertEqual(len(rows), 2)
+        self.assertIn("1234", rows[0])
+        self.assertIn("firefox", rows[0])
+        self.assertIn("198.51.100.20:443", rows[0])
+        self.assertIn("python3", rows[1])
+
     def test_pressure_parser_reads_avg10_without_guessing_missing_metrics(self):
         source = "some avg10=1.25 avg60=2.50 avg300=3.75 total=100\nfull avg10=0.25 avg60=0.50 avg300=0.75 total=20\n"
         self.assertEqual(widget_data.parse_pressure_text(source), {"some": 1.25, "full": 0.25})
@@ -211,6 +225,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
             "write_capture_service",
             "install_chatgpt_sdk",
             "write_chat_autostart",
+            "--stop-bridge",
             "CHAT_PROGRAM",
             "CHAT_BRIDGE",
             "CHATGPT_SDK_COMMIT",
@@ -299,6 +314,8 @@ lo 00000000 00000000 0001 0 0 1 00000000
         collector = DATA_PROGRAM.read_text(encoding="utf-8")
         installer = INSTALLER.read_text(encoding="utf-8")
         self.assertIn("serve_dashboard_cache", collector)
+        self.assertIn("ThreadPoolExecutor(max_workers=4)", collector)
+        self.assertIn("import concurrent.futures", collector)
         self.assertIn("render_cached_section", collector)
         self.assertIn('"developer": (collect_developer, 120.0)', collector)
         self.assertIn('"events": (collect_events, 20.0)', collector)
@@ -328,7 +345,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
         help_result = subprocess.run([sys.executable, str(CHAT_PROGRAM), "--help"],
                                      capture_output=True, text=True)
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
-        for option in ("--toggle", "--stop", "--start-minimized"):
+        for option in ("--toggle", "--stop", "--stop-bridge", "--start-minimized"):
             self.assertIn(option, help_result.stdout)
         with tempfile.TemporaryDirectory() as temp_dir:
             config_dir = Path(temp_dir) / "config"
@@ -343,6 +360,8 @@ lo 00000000 00000000 0001 0 0 1 00000000
                 mode = mini_chat.config_path().stat().st_mode & 0o777
             self.assertEqual(loaded["provider"], "deepseek")
             self.assertEqual(loaded["deepseek_model"], "deepseek-flash")
+            self.assertEqual(mini_chat.DEFAULT_MODELS["gemini"], "gemini-3.8-flash")
+            self.assertEqual(mini_chat.DEFAULT_MODELS["deepseek"], "deepseek-flash")
             self.assertNotIn("api_key", saved)
             self.assertNotIn("secret", saved.lower())
             self.assertEqual(mode, 0o600)
@@ -353,6 +372,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
         self.assertIn("secret-tool", source)
         self.assertIn("aes-256-gcm", source)
         self.assertIn("auth.openai.com", source)
+        self.assertIn('action === "shutdown"', source)
         self.assertNotIn("document.cookie", source.lower())
         self.assertNotIn("chrome_cookie", source.lower())
 

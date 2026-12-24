@@ -142,6 +142,13 @@ async function handle(request, socket) {
     send(socket, { type: "result", cancelled: true });
     return;
   }
+
+  if (action === "shutdown") {
+    if (activeController) activeController.abort();
+    send(socket, { type: "result", shutdown: true });
+    setImmediate(shutdown);
+    return;
+  }
   if (action === "send") {
     const session = await client.getSession();
     if (session.status !== "connected" || !session.sharing) {

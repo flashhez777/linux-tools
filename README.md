@@ -63,7 +63,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
 | <code>flash-elliot-desktop-widgets.sh</code>, <code>flash-elliot-widget-data.py</code>, <code>flash-elliot-packet-monitor.py</code> | Eight-panel security/developer HUD, shared telemetry cache, bounded local packet-metadata capture, process/network visibility and hardware/kernel telemetry | Available |
 | <code>flash-elliot-mini-chat.py</code> / <code>flash-elliot-chatgpt-bridge.mjs</code> | Compact desktop chat window with ChatGPT OAuth, Gemini Google account/API authentication, and DeepSeek account/API-key connection | Available |
-| <code>tests/test_flash_elliot_desktop_widgets.py</code> | Installer, hash pin, telemetry parsing, network selection, market-cache, and dashboard layout regression tests | Available |
+| <code>flash-elliot-widgets.conkyrc</code> / <code>docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md</code> | Eight OLED-black / electric-teal panels, packet capture privacy boundary, AI provider setup, shared-cache performance and uninstall guide | Available |
+| <code>tests/test_flash_elliot_desktop_widgets.py</code> | Installer checksums, socket/process attribution, packet metadata, chat provider config, telemetry cache and panel regression tests | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Fast allowlist-only cache detection and cleanup; optional deep size analysis and APT archives | Available |
 | <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, boot-time full user-cache purge including browser caches, and persistent one-second Storage Sense monitor | Available |
@@ -695,7 +696,7 @@ The theme restore does not remove the independently installed performance servic
 | Panel | Live telemetry |
 |---|---|
 | **System core** | CPU load/per-core activity, RAM, swap, uptime, temperature and GPU counters where exported |
-| **Network operations** | Interface rates, local sockets/listeners, local packet metadata, top peers/protocols and recent packet headers |
+| **Network operations** | Interface rates, local sockets/listeners, process/PID-to-socket ownership where exposed, local packet metadata, top peers/protocols and recent packet headers |
 | **Process intel** | Top CPU and memory consumers from readable procfs entries |
 | **Hardware watch** | CPU/GPU identity, PCI drivers, sensors, power data, kernel PSI and tracing tool inventory |
 | **Security events** | Failed services, local firewall/security-service state and recent kernel errors |
@@ -705,11 +706,11 @@ The theme restore does not remove the independently installed performance servic
 
 ### Local packet metadata
 
-The TShark capture worker runs non-promiscuously on the local default-route interface, with a 128-byte snap length and an explicit header-field allow-list. It records packet timing, size, protocol, source/destination IP/port metadata, TCP flags and a DNS query/response indicator. It does not write PCAP, capture full payloads, store DNS names, scan remote hosts or modify firewall/routes. The log is bounded and stored locally with owner-only permissions. Only dumpcap receives packet-capture privileges through the wireshark group.
+The TShark capture worker runs non-promiscuously on the local default-route interface, with a 128-byte snap length and an explicit header-field allow-list. It records packet timing, size, protocol, source/destination IP/port metadata, TCP flags and a DNS query/response indicator. TShark transiently receives at most 128 bytes per packet for protocol dissection, but FLASH does not render or persist packet payloads, write PCAP, store DNS names, scan remote hosts or modify firewall/routes. The log is bounded and stored locally with owner-only permissions. Only dumpcap receives packet-capture privileges through the wireshark group.
 
 ### Performance
 
-A single user-level cache service samples system sections at different intervals and serves snapshots to all eight panels. It prevents each Conky window from independently rescanning procfs/sysfs, probing hardware, running system journal commands or discovering developer tool versions. Developer inventory is sampled every 120 seconds; market quotes use a 300-second cache; CPU and packet metadata remain fast.
+A single user-level cache service uses four bounded workers to sample system sections independently and serves snapshots to all eight panels. Slow market or developer inventory probes do not block CPU/network refreshes. It prevents each Conky window from independently rescanning procfs/sysfs, probing hardware, running system journal commands or discovering developer tool versions. Developer inventory is sampled every 120 seconds; market quotes use a 300-second cache; CPU and packet metadata remain fast.
 
 ### Desktop AI mini-chat
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import fcntl
 import json
 import math
@@ -322,7 +323,7 @@ def collect_telemetry() -> str:
 
 
 def collect_network() -> str:
-    state_file = state_path()
+    state_file = cache_home() / "flash-elliot-widgets" / "network.json"
     previous = read_json(state_file)
     now = time.time()
     route_text = ""
@@ -620,6 +621,23 @@ def parse_socket_table(text: str) -> dict[str, Any]:
     return counts
 
 
+def parse_socket_owners(text: str) -> list[str]:
+    """Parse ss -tupn output into bounded process/PID/local/peer attribution rows."""
+    rows: list[str] = []
+    for line in text.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 6:
+            continue
+        owner = re.search(r'users:\(\("([^"]+)",pid=(\d+)', line)
+        if not owner:
+            continue
+        process_name, process_pid = owner.group(2)[:18], owner.group(3)
+        rows.append(f"{process_pid:>7} {process_name:<18} {fields[4][:26]} > {fields[5][:26]}")
+        if len(rows) >= 6:
+            break
+    return rows
+
+
 def collect_connections() -> str:
     aggregate: dict[str, int] = {}
     ports: set[int] = set()
@@ -643,11 +661,16 @@ def collect_connections() -> str:
             pass
     listening = sorted(ports)
     port_label = ", ".join(str(port) for port in listening[:12]) if listening else "none visible"
+    socket_table = _run_readonly_command(["ss", "-tupn"], timeout=1.5)
+    owner_rows = parse_socket_owners(socket_table)
     return "\n".join([
         f"TCP  {tcp_total}  UDP  {udp_total}",
         f"LISTEN {aggregate.get('LISTEN', 0)}  ESTAB {aggregate.get('ESTABLISHED', 0)}  TIME_WAIT {aggregate.get('TIME_WAIT', 0)}",
         f"CLOSE_WAIT {aggregate.get('CLOSE_WAIT', 0)}  SYN_RECV {aggregate.get('SYN_RECV', 0)}",
         f"LOCAL LISTEN PORTS  {port_label}",
+        "",
+        "PROCESS SOCKET OWNERS (ss -tupn; permissions may hide rows)",
+        *(owner_rows or ["No process-owned socket rows exposed"]),
         "Counts are local kernel socket metadata; no payload capture.",
     ])
 
@@ -991,7 +1014,7 @@ def render_cached_section(section: str) -> str:
 
 
 def serve_dashboard_cache() -> int:
-    """Collect all sections once in one bounded user process; Conky reads cheap snapshots."""
+    """Collect telemetry concurrently with a bounded worker pool; panels read snapshots."""
     collectors = {
         "telemetry": (collect_telemetry, 3.0),
         "cores": (collect_cores, 3.0),
@@ -1007,34 +1030,45 @@ def serve_dashboard_cache() -> int:
         "kernel": (collect_kernel, 6.0),
         "crypto": (collect_crypto, 300.0),
     }
-    cache: dict[str, str] = {}
-    last_run: dict[str, float] = {}
     path = dashboard_cache_path()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    while True:
-        now = time.monotonic()
-        changed = False
-        for name, (collector, interval) in collectors.items():
-            if now - last_run.get(name, 0.0) < interval:
-                continue
-            try:
-                value = collector()
-                cache[name] = value if isinstance(value, str) else "Telemetry unavailable"
-            except Exception as exc:
-                cache[name] = "Telemetry unavailable: " + type(exc).__name__
-            last_run[name] = time.monotonic()
-            changed = True
-        if changed:
-            try:
-                write_json_atomic(path, {
-                    "schema": 1,
-                    "updated_at": time.time(),
-                    "sections": cache,
-                })
-            except OSError:
-                pass
-        time.sleep(0.5)
-
+    prior = read_json(path)
+    prior_sections = prior.get("sections", {}) if isinstance(prior.get("sections"), dict) else {}
+    cache: dict[str, str] = {
+        name: value for name, value in prior_sections.items()
+        if name in collectors and isinstance(value, str)
+    }
+    last_run: dict[str, float] = {}
+    pending: dict[str, concurrent.futures.Future] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="flash-widget") as executor:
+        while True:
+            now = time.monotonic()
+            for name, (collector, interval) in collectors.items():
+                if name in pending or now - last_run.get(name, float("-inf")) < interval:
+                    continue
+                pending[name] = executor.submit(collector)
+                last_run[name] = now
+            changed = False
+            for name, future in list(pending.items()):
+                if not future.done():
+                    continue
+                try:
+                    value = future.result()
+                    cache[name] = value if isinstance(value, str) else "Telemetry unavailable"
+                except Exception as exc:
+                    cache[name] = "Telemetry unavailable: " + type(exc).__name__
+                del pending[name]
+                changed = True
+            if changed:
+                try:
+                    write_json_atomic(path, {
+                        "schema": 1,
+                        "updated_at": time.time(),
+                        "sections": cache,
+                    })
+                except OSError:
+                    pass
+            time.sleep(0.5)
 
 
 def main(argv: list[str] | None = None) -> int:

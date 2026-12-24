@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# FLASH Elliot Desktop Widgets 2.0 — six-window, user-session Conky observability HUD.
+# FLASH Elliot Desktop Widgets 3.0 — packet-aware security and developer observability HUD.
 set -Eeuo pipefail
 
 APP_NAME='FLASH Elliot Desktop Widgets'
 APP_VERSION='3.0.0'
 REPOSITORY='https://raw.githubusercontent.com/flashhez777/linux-tools/main'
-DATA_SHA256='TO_BE_HASHED'
-PACKET_SHA256='TO_BE_HASHED'
-CHAT_SHA256='TO_BE_HASHED'
-CHAT_BRIDGE_SHA256='TO_BE_HASHED'
+DATA_SHA256='92afc1e935f374176776330c5230fcc348b251d281ea2514247641ecd6fedf57'
+PACKET_SHA256='1d1d3193da092ade96f474f7d1763f2697492c5bfbf6617a37b2992a7f3ebd33'
+CHAT_SHA256='aabb2e42d318e15baebc90dbc371d6276a8cddec801945a7e63388571a848644'
+CHAT_BRIDGE_SHA256='d7e03506e59e0403137dece6ed6454ca80ea3bb87c2fd5380ee8528c61b6fd3c'
 CHATGPT_SDK_COMMIT='0a36fefeb913055c8c7a1a29b63d82b96b2e841a'
-PANEL_SYSTEM_SHA256='1820d67f041a70e62878686000179f76f8fb74a900d8f072ca12117d80a467d0'
-PANEL_NETWORK_SHA256='TO_BE_HASHED'
-PANEL_PROCESSES_SHA256='9ce40bb2298e81777e0b4320d5f04ce4a70c451ace647869f1609b8faa94e001'
-PANEL_HARDWARE_SHA256='TO_BE_HASHED'
-PANEL_STORAGE_SHA256='56dc6a822f17bc4eb6251640ce654338dcc3d9c3c11aea06902eb3da276430bc'
-PANEL_MARKET_SHA256='TO_BE_HASHED'
-PANEL_SECURITY_SHA256='TO_BE_HASHED'
-PANEL_DEVELOPER_SHA256='TO_BE_HASHED'
+PANEL_SYSTEM_SHA256='8acba2643e0c5d7715719c4b6e717b1c39f3803b8cb2502cd79a38c209b44e64'
+PANEL_NETWORK_SHA256='73e96ba8db0175086d318cb26e54e40c413b9321ca8c170510ab3360fe5463bf'
+PANEL_PROCESSES_SHA256='0450b9731dffa56679d6d820842e5feb668de32479e14ceef4801916aea108b1'
+PANEL_HARDWARE_SHA256='a491e997ff7c5b932ea8e352d5e72e1a32c399ab17599f45bf3d94fb10b1b0c6'
+PANEL_STORAGE_SHA256='7a21992c4d8bb83d1ff09b09c0e13335f6a9a39f01fcab77a7ddc393f4dac57d'
+PANEL_MARKET_SHA256='8010cdd5faab1ad13a924809225cbf1f2be1a9b12911a392ec5a7dfdf5be9f9e'
+PANEL_SECURITY_SHA256='5f4152963c2225a058656bc2b36a0685b9ec5bb29bb44d82d7ee301fbcf2c8c5'
+PANEL_DEVELOPER_SHA256='62398209041d8cb5de99bd34095624c758473a076005513fbb0f77e29938aefd'
 PANEL_SYSTEM_V2_SHA256='576aef2a3d08c34bfd861851c7cbb575d0af75f4'
 PANEL_NETWORK_V2_SHA256='20c35c1e208ead31081fd0b6cee365b9c4f06ae8'
 PANEL_PROCESSES_V2_SHA256='2bd34b447b4d66d26152130a68e615bc13e86aac'
@@ -336,6 +336,7 @@ import os
 import sys
 import tempfile
 unit, program, cache, config = sys.argv[1:]
+home = os.path.expanduser("~")
 def q(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("\n", "") + '"'
 content = "\n".join([
@@ -350,6 +351,9 @@ content = "\n".join([
     "RestartSec=2",
     "StartLimitIntervalSec=0",
     "UMask=0077",
+    "Environment=" + q("HOME=" + home),
+    "Environment=" + q("XDG_CACHE_HOME=" + os.path.dirname(cache)),
+    "Environment=" + q("XDG_CONFIG_HOME=" + config),
     "NoNewPrivileges=yes",
     "ProtectSystem=strict",
     "ReadWritePaths=" + q(cache),
@@ -694,6 +698,7 @@ uninstall_widgets() {
   [[ $# -eq 0 ]] || fail 'Usage: uninstall [--purge]'
   stop_widgets || fail 'Could not stop all managed panels and services; uninstall was not completed.'
   "$CHAT_PROGRAM" --stop >/dev/null 2>&1 || true
+  "$CHAT_PROGRAM" --stop-bridge >/dev/null 2>&1 || true
   remove_background_services
   remove_chat_autostart
   rm -f -- "$AUTOSTART_FILE" "$INSTALLED_CLI" "$DATA_PROGRAM" "$PACKET_PROGRAM" "$CHAT_PROGRAM" "$CHAT_BRIDGE"

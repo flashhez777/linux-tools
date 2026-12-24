@@ -261,9 +261,7 @@ def choose_interface(requested: str) -> str:
         if flags & 1 and (Path("/sys/class/net") / fields[0]).exists():
             candidates.append((metric, fields[0]))
     if not candidates:
-        if (Path("/sys/class/net") / "any").exists():
-            return "any"
-        raise RuntimeError("no active default-route interface found")
+        return "any"
     return min(candidates)[1]
 
 
