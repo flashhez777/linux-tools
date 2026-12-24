@@ -103,14 +103,17 @@ class IntelControlCenterTests(unittest.TestCase):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_display_mode_changes_use_staged_xrandr_transaction_and_rollback(self):
+        backend = (ROOT / "flash_intel_display_backend.py").read_text(encoding="utf-8")
         for token in (
-            "run_xrandr_mode_transaction",
-            "rollback_succeeded",
-            "mode/rotation",
-            "apply-scale",
-            "scale=scale",
+            "run_display_mode_transaction", "run_xrandr_mode_transaction",
+            "requested_rotation", "rollback_succeeded", "old_transform",
         ):
             self.assertIn(token.lower(), self.ui.lower())
+        for token in (
+            "build_xrandr_scale_command", "preflight-scale", "apply-scale",
+            "configure crtc", "mode_applied", "mode_attempted",
+        ):
+            self.assertIn(token.lower(), backend.lower())
 
     def test_display_page_exposes_multi_monitor_layout_and_primary_output_controls(self):
         for token in (
