@@ -4,10 +4,15 @@
 
 from __future__ import annotations
 
+import argparse
+import math
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import threading
+import time
 from typing import Callable
 
 PACKAGE_MANAGER_PROCESSES = frozenset({
@@ -180,10 +185,147 @@ def run_system_cleanup(
     return 1 if failures else 0
 
 
-def main() -> int:
+MIN_WATCH_INTERVAL_SECONDS = 1.0
+MIN_CLEANUP_COOLDOWN_SECONDS = 300.0
+SYSTEM_MONITOR_PATHS = ("/", "/var")
+
+
+def system_storage_is_low(
+    *,
+    disk_usage: Callable | None = None,
+    min_free_percent: float = 15.0,
+    min_free_gb: float = 10.0,
+) -> bool:
+    """Return whether / or /var has reached a configured low-space threshold."""
+    disk_usage = disk_usage or shutil.disk_usage
+    percent_limit = float(min_free_percent)
+    gigabyte_limit = float(min_free_gb)
+    if not math.isfinite(percent_limit) or not 0.0 <= percent_limit <= 100.0:
+        raise ValueError("Minimum free-space percentage must be between 0 and 100.")
+    if not math.isfinite(gigabyte_limit) or gigabyte_limit < 0.0:
+        raise ValueError("Minimum free-space GiB must be a finite non-negative number.")
+    if percent_limit == 0.0 and gigabyte_limit == 0.0:
+        raise ValueError("At least one system free-space threshold must be greater than zero.")
+
+    byte_limit = int(gigabyte_limit * (1024 ** 3))
+    for mount_point in SYSTEM_MONITOR_PATHS:
+        try:
+            usage = disk_usage(mount_point)
+            total = int(usage.total)
+            free = max(0, int(usage.free))
+        except (OSError, AttributeError, TypeError, ValueError, OverflowError):
+            continue
+        if total <= 0:
+            continue
+        free_percent = (free / total) * 100.0
+        if (
+            (percent_limit > 0.0 and free_percent <= percent_limit)
+            or (byte_limit > 0 and free <= byte_limit)
+        ):
+            return True
+    return False
+
+
+def watch_system_cleanup(
+    *,
+    interval: float = MIN_WATCH_INTERVAL_SECONDS,
+    cooldown: float = MIN_CLEANUP_COOLDOWN_SECONDS,
+    min_free_percent: float = 15.0,
+    min_free_gb: float = 10.0,
+    runner: Callable | None = None,
+    which: Callable | None = None,
+    proc_root: Path = Path("/proc"),
+    stop_event=None,
+    disk_usage: Callable | None = None,
+    clock: Callable | None = None,
+) -> int:
+    """Run one boot cleanup, then monitor storage continuously with safe throttling.
+
+    The monitor performs only lightweight statvfs queries during healthy
+    operation. A full system cleanup can run again only after low space has
+    been detected and the cooldown has expired.
+    """
+    interval = float(interval)
+    cooldown = float(cooldown)
+    if not math.isfinite(interval) or interval < MIN_WATCH_INTERVAL_SECONDS:
+        raise ValueError("System monitor interval cannot be shorter than one second.")
+    if not math.isfinite(cooldown) or cooldown < MIN_CLEANUP_COOLDOWN_SECONDS:
+        raise ValueError("System cleanup cooldown cannot be shorter than 300 seconds.")
+
+    stop_event = stop_event or threading.Event()
+    disk_usage = disk_usage or shutil.disk_usage
+    clock = clock or time.monotonic
+
+    print(
+        "[FLASH][INFO] Root Storage Sense active: 1-second checks; "
+        "system cleanup is limited to one pass per 300 seconds while storage is low.",
+        flush=True,
+    )
+    run_system_cleanup(runner=runner, which=which, proc_root=proc_root)
+    last_cleanup = clock()
+
+    while not stop_event.is_set():
+        if system_storage_is_low(
+            disk_usage=disk_usage,
+            min_free_percent=min_free_percent,
+            min_free_gb=min_free_gb,
+        ):
+            now = clock()
+            if now - last_cleanup >= cooldown:
+                print("[FLASH][INFO] System storage threshold reached; starting a throttled maintenance pass.", flush=True)
+                run_system_cleanup(runner=runner, which=which, proc_root=proc_root)
+                last_cleanup = clock()
+        stop_event.wait(interval)
+
+    print("[FLASH][INFO] Root Storage Sense monitor stopped.", flush=True)
+    return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        description="FLASH root-owned OS cache and temporary-file maintenance."
+    )
+    parser.add_argument("--watch", action="store_true", help="monitor system storage continuously")
+    parser.add_argument(
+        "--watch-interval",
+        type=float,
+        default=MIN_WATCH_INTERVAL_SECONDS,
+        help="storage-check interval in seconds (minimum 1; default 1)",
+    )
+    parser.add_argument(
+        "--watch-cooldown",
+        type=float,
+        default=MIN_CLEANUP_COOLDOWN_SECONDS,
+        help="minimum seconds between cleanup passes while storage is low (minimum 300; default 300)",
+    )
+    parser.add_argument(
+        "--min-free-percent",
+        type=float,
+        default=15.0,
+        help="system filesystem low-space threshold percentage (default 15)",
+    )
+    parser.add_argument(
+        "--min-free-gb",
+        type=float,
+        default=10.0,
+        help="system filesystem low-space threshold in GiB (default 10)",
+    )
+    args = parser.parse_args(argv)
+
     if hasattr(os, "geteuid") and os.geteuid() != 0:
         print("[FLASH][ERROR] System maintenance must run as root through its managed systemd unit.", file=sys.stderr)
         return 2
+    if args.watch:
+        try:
+            return watch_system_cleanup(
+                interval=args.watch_interval,
+                cooldown=args.watch_cooldown,
+                min_free_percent=args.min_free_percent,
+                min_free_gb=args.min_free_gb,
+            )
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
+            return 2
     return run_system_cleanup()
 
 
