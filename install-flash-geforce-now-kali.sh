@@ -7,7 +7,7 @@ APP_ID="com.nvidia.geforcenow"
 REMOTE_NAME="GeForceNOW"
 REMOTE_URL="https://international.download.nvidia.com/GFNLinux/flatpak/geforcenow.flatpakrepo"
 DATA_HOME="$HOME/.local/share"
-[ -z "$XDG_DATA_HOME" ] || DATA_HOME="$XDG_DATA_HOME"
+if printenv XDG_DATA_HOME >/dev/null 2>&1; then DATA_HOME="$(printenv XDG_DATA_HOME)"; fi
 APP_DIR="$DATA_HOME/flash-geforce-now-kali"
 APP_FILE="$APP_DIR/flash-geforcenow-kali.py"
 BIN_DIR="$HOME/.local/bin"
@@ -68,7 +68,7 @@ case "$ID $ID_LIKE" in
     *kali*|*debian*|*ubuntu*) ;;
     *) fail "Kali or a Debian-family distribution is required. Detected: $PRETTY_NAME" ;;
 esac
-for cmd in curl python3 install mktemp; do command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is required."; done
+for cmd in curl install mktemp; do command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is required."; done
 
 if [ "$UNINSTALL" -eq 1 ]; then
     [ ! -L "$APP_DIR" ] || fail "Application directory is a symbolic link; refusing removal."
