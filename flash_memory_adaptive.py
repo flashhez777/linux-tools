@@ -259,7 +259,13 @@ def collect_snapshot(
     previous_vmstat = previous_state.get("vmstat", {})
     if not isinstance(previous_vmstat, dict):
         previous_vmstat = {}
-    swap_out_pages = max(0, vmstat.get("pswpout", 0) - int(previous_vmstat.get("pswpout", 0)))
+    # vmstat counters are cumulative since boot; the first sample is only a baseline.
+    if "pswpout" in previous_vmstat:
+        swap_out_pages = max(
+            0, vmstat.get("pswpout", 0) - int(previous_vmstat["pswpout"])
+        )
+    else:
+        swap_out_pages = 0
     swap_out_bytes = swap_out_pages * page_size
 
     zram_stats: list[dict[str, int | str]] = []
