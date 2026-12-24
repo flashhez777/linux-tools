@@ -566,6 +566,39 @@ class IntelControlCenterTests(unittest.TestCase):
         ):
             self.assertIn(token.lower(), self.ui.lower())
 
+    def test_vendor_color_panel_exposes_driver_backed_nvidia_and_shared_color_controls(self):
+        for token in (
+            "build_nvidia_color_controls", "DigitalVibrance",
+            "apply_nvidia_color_attribute", "build_vendor_feature_matrix",
+            "build_vendor_feature_matrix_card", "VIVID GAMING",
+            "DitheringDepth", "AMD Adrenalin-style",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+        backend = ROOT / "flash_gpu_color_backend.py"
+        self.assertTrue(backend.is_file())
+        source = backend.read_text(encoding="utf-8")
+        self.assertIn("def build_vendor_feature_matrix", source)
+        self.assertIn("def apply_nvidia_color_attribute", source)
+
+    def test_root_kms_ctm_is_fixed_privileged_fallback_not_a_compositor_bypass(self):
+        for token in (
+            "SYSTEM_KMS_CTM_HELPER", "_run_kms_ctm_helper",
+            "probe_kms_ctm", "apply_kms_ctm", "pkexec",
+            "compositor owns DRM master",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+        helper = ROOT / "flash-intel-kms-ctm.c"
+        self.assertTrue(helper.is_file())
+        source = helper.read_text(encoding="utf-8")
+        for token in (
+            "DRM_MODE_OBJECT_CRTC", '"CTM"', "DRM_MODE_ATOMIC_TEST_ONLY",
+            "drmSetMaster", "drmIsMaster", "drmModeAtomicCommit",
+            "will not override display ownership",
+        ):
+            self.assertIn(token, source)
+        self.assertNotIn("system(", source)
+        self.assertNotIn("popen(", source)
+
     def test_custom_resolution_explains_same_profile_modeline_recreation_at_login(self):
         for token in (
             "full FLASH modeline", "pixel clock", "sync flags",
