@@ -845,7 +845,7 @@ XfdesktopIconView.view:selected {
   color: #1F1F1F;
 }
 GTK3
-  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-light-theme 0
+  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 0
   cat >> "$style_tmp" <<EOF
 /* Restrained motion: short surface transitions and one-shot focus feedback. */
 @keyframes flash-windows10-spin {
@@ -973,7 +973,7 @@ scrollbar slider { background-color: #909090; border-radius: 0; }
 progressbar trough { background-color: #EAEAEA; border: 1px solid #D0D0D0; }
 progressbar progress { background-color: #C8C8C8; }
 GTK4
-  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-light-theme 0
+  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 0
   cat >> "$style_tmp" <<EOF
 /* Restrained motion layer, disabled automatically by the reduced profile. */
 @keyframes flash-windows10-spin {
