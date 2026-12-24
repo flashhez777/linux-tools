@@ -51,7 +51,7 @@ class PhysXInstallerTests(unittest.TestCase):
             "PCI class 0x03; includes iGPU and dGPU",
             "PhysX CPU simulation is independent of this graphics-vendor inventory",
             "PhysX GPU simulation in this upstream SDK is NVIDIA CUDA-only",
-            "NVIDIA/AMD/Intel systems, including iGPU-only systems",
+            "NVIDIA, AMD and Intel systems, including iGPU-only systems",
         ):
             self.assertIn(value, self.source)
 
