@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Contract tests for the FLASH Intel AVS/legacy-HDA audio fallback."""
+
+from pathlib import Path
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "flash-kali-intel-avs-audio-fix.sh"
+
+
+class FlashKaliIntelAvsAudioFixTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
+
+    def test_script_exists_and_has_valid_bash_syntax(self):
+        self.assertTrue(SCRIPT.is_file(), "Intel AVS audio fix script is missing")
+        result = subprocess.run(
+            ["bash", "-n", str(SCRIPT)], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_has_validated_self_updating_download_entrypoint(self):
+        self.assertIn("FLASH_KALI_INTEL_AVS_AUDIO_FIX_V1", self.source)
+        self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-intel-avs-audio-fix.sh", self.source)
+        self.assertIn("bash -n", self.source)
+        self.assertIn("sudo env", self.source)
+        self.assertNotIn("curl | sudo bash", self.source)
+
+    def test_gates_fix_to_detected_intel_pci_audio_hardware(self):
+        self.assertIn("/sys/bus/pci/devices/*", self.source)
+        self.assertIn('[[ "$vendor" == "0x8086" ]]', self.source)
+        self.assertIn('[[ "$class" == 0x0401* || "$class" == 0x0403* ]]', self.source)
+        self.assertIn("No Intel PCI audio controller was detected", self.source)
+
+    def test_checks_dsp_driver_parameter_before_persisting_override(self):
+        self.assertIn("modinfo -p snd_intel_dspcfg", self.source)
+        self.assertIn("dsp_driver=1", self.source)
+        self.assertIn("snd_intel_dspcfg.dsp_driver=1", self.source)
+
+    def test_installs_relevant_firmware_and_alsa_profiles(self):
+        self.assertIn("firmware-intel-sound", self.source)
+        self.assertIn("alsa-utils", self.source)
+        self.assertIn("alsa-ucm-conf", self.source)
+        self.assertIn("non-free-firmware", self.source)
+
+    def test_persists_both_modprobe_and_kernel_command_line_settings(self):
+        self.assertIn("/etc/modprobe.d/flash-intel-avs-audio-fix.conf", self.source)
+        self.assertIn("/etc/default/grub", self.source)
+        self.assertIn("GRUB_CMDLINE_LINUX_DEFAULT", self.source)
+        self.assertIn("update-initramfs -u -k all", self.source)
+        self.assertIn("update-grub", self.source)
+
+    def test_creates_backups_and_supports_rollback(self):
+        self.assertIn("BACKUP_DIR", self.source)
+        self.assertIn("--rollback", self.source)
+        self.assertIn("--root-rollback", self.source)
+        self.assertIn("grub.original", self.source)
+        self.assertIn("modprobe.original", self.source)
+
+    def test_does_not_unload_or_blacklist_kernel_audio_drivers(self):
+        for forbidden in ("modprobe -r", "rmmod ", "blacklist snd", "apt-get remove", "apt-get purge"):
+            self.assertNotIn(forbidden, self.source)
+        self.assertIn("A reboot is required", self.source)
+
+    def test_does_not_force_a_full_system_upgrade_or_modify_audio_server_stack(self):
+        for forbidden in ("apt-get upgrade", "apt-get full-upgrade", "apt-get dist-upgrade", "systemctl disable --now"):
+            self.assertNotIn(forbidden, self.source)
+        self.assertNotIn("apt-get remove pipewire", self.source)
+        self.assertNotIn("apt-get remove pulseaudio", self.source)
+
+    def test_has_read_only_diagnostics_mode(self):
+        self.assertIn("--diagnose", self.source)
+        self.assertIn("snd_soc_avs", self.source)
+        self.assertIn("lspci -nnk", self.source)
+        self.assertIn("/proc/asound/cards", self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()
