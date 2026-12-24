@@ -41,10 +41,12 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn("--no-cpu-service", self.source)
         self.assertIn("flash-performance-tuner-install.sh", self.source)
 
-    def test_preserves_an_existing_cpu_service(self):
+    def test_refreshes_only_a_recognized_flash_cpu_service(self):
         self.assertIn("service_unit_exists", self.source)
         self.assertIn('sudo systemctl enable --now "$SYSTEM_SERVICE"', self.source)
-        self.assertIn("Existing $SYSTEM_SERVICE was enabled and started.", self.source)
+        self.assertIn("Refreshing the existing FLASH CPU service and its installed engine...", self.source)
+        self.assertIn("Existing CPU unit is not a recognized FLASH unit; it was preserved", self.source)
+        self.assertIn("Description=FLASH Adaptive CPU and Memory Performance Tuner", self.source)
 
     def test_picom_dependencies_are_installed_for_future_dwm_sessions(self):
         self.assertIn("for package in picom mesa-utils wmctrl procps; do", self.source)
