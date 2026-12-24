@@ -76,6 +76,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_vain_viewer_governor.py</code> | Process/thread inspection, per-user rules validation, atomic config writes and permission checks | Available |
 | <code>flash-intel-control-center.py</code> | FLASH NVIDIA-style iGPU control panel for Intel/AMD laptop graphics, plus cross-vendor GPU controls, display/color/video, memory, gaming and performance pages | Available |
 | <code>flash-nvidia-driver.sh</code> / <code>flash_nvdriver_manager.py</code> | NVIDIA PCI inventory, pinned MIT nvdriver source, offline checks, kernel build/staging, and guarded persistent compute-only secondary-dGPU installation | Available |
+| <code>install-flash-nvdriver-kali.sh</code> | One-command Kali/Debian installer with kernel headers and pinned Rust setup, Intel/AMD-primary safety checks, boot registration, and NVIDIA display KMS disabled | Available |
 | <code>install-flash-igpu-control-panel.sh</code> | One-command Kali/Debian installer for the Intel/AMD iGPU control panel and NVIDIA Control Panel desktop shortcut | Available |
 | <code>flash_gpu_control_backend.py</code> | Intel/AMD/NVIDIA PCI graphics detection, telemetry and capability-gated vendor controls; hardware capabilities are never guessed | Available |
 | <code>flash_intel_kernel_backend.py</code> | Intel DRM telemetry, guarded Xe/i915 frequency writes, validated boot-time iGPU/backlight restoration, bounded AMD DPM/power-cap writes, restricted EVDI virtual outputs and sanitized inventory | Available |
