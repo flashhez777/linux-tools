@@ -75,6 +75,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-kali-system-tuner.py</code> | Kali system diagnostics and safe orchestration of the adaptive CPU/swap tuner, optional SSD trim, and isolated DWM/Picom profile | Available |
 | <code>install-flash-kali-system-tuner.sh</code> | One-command curl installer for the Kali system tuner, optional CPU service, and DWM/Picom dependencies | Available |
 | <code>tests/test_flash_kali_system_tuner_install.py</code> | Installer validation, ownership, DWM gating, and safe-uninstall contract tests | Available |
+| <code>systemd/user/flash-kali-dwm-tuner.service</code> | Persistent user service that monitors DWM sessions and manages only the FLASH Picom process | Available |
 | <code>tests/test_flash_kali_system_tuner.py</code> | DWM detection, Picom profile preservation, compositor conflict protection, and backend selection tests | Available |
 | <code>flash-performance-tuner-install.sh</code> | Installs, enables, and removes the adaptive performance systemd service | Available |
 | <code>flash-performance-suite-install.sh</code> | Hardware-aware unified installer for FLASH CPU/swap tuning, Intel Control Center and supported ThinkPad/TLP power features | Available |
@@ -727,7 +728,7 @@ Install the FLASH Kali System & DWM Tuner directly from GitHub. Run this as your
 curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash
 ~~~~
 
-The installer downloads the system tuner and CPU tuning engine, validates Python compilation and component identity, installs the command at <code>~/.local/bin/flash-kali-system-tuner</code>, and enables the existing FLASH CPU performance service when one is not already installed. It preserves any pre-existing CPU tuning service. If suckless DWM is currently running, it checks for Picom, Mesa utilities and wmctrl, installs missing packages through APT, then creates the separate FLASH Picom profile. Picom is started only if no known compositor is already running.
+The installer downloads the system tuner and CPU tuning engine, validates Python compilation and component identity, installs the command at <code>~/.local/bin/flash-kali-system-tuner</code>, and enables/starts the existing FLASH CPU performance service. It preserves a CPU service it did not install when uninstalling. By default it installs missing Picom, Mesa utilities, wmctrl and procps packages, creates <code>~/.config/systemd/user/flash-kali-dwm-tuner.service</code>, and enables that service in the logged-in user manager. The DWM service runs continuously, discovers the display environment from the current user's DWM process, prepares the isolated profile, starts Picom only when no other compositor is active, and stops only the Picom process it started when DWM exits. It also waits safely when DWM is not running, so the configuration is ready for future DWM sessions.
 
 Options:
 
@@ -735,14 +736,14 @@ Options:
 # Install the CLI without creating/enabling the CPU background service
 curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash -s -- --no-cpu-service
 
-# Skip optional Picom packages and DWM compositor activation
+# Skip optional Picom packages and the automatic DWM user service
 curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash -s -- --no-picom
 
 # Uninstall the CLI and only a CPU service originally installed by this installer
 curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash -s -- --uninstall
 ~~~~
 
-APT and system service installation may request your administrator password through <code>sudo</code>. The installer itself must remain unprivileged. It does not remove packages, disable existing power managers, replace another compositor, or overwrite user DWM configuration.
+APT and system service installation may request your administrator password through <code>sudo</code>. The installer itself must remain unprivileged. It does not remove packages, disable existing power managers, replace another compositor, or overwrite user DWM configuration. The CPU policy controller is a root-authorized system service; the DWM/Picom session controller is an unprivileged systemd user service.
 
 ## FLASH Kali System & DWM Tuner
 
@@ -759,8 +760,9 @@ python3 flash-kali-system-tuner.py apply
 - CPU governor and EPP selection, thermal safeguards, RAM/VRAM-aware job limits, and live swap policy are delegated to <code>flash-performance-tuner.py</code>. If the systemd performance service is already active, the system tuner does not start a second controller.
 - Hardware, kernel, memory, CPUFreq, active power managers, storage discard capability, current window manager, compositor and <code>fstrim.timer</code> state are reported without changing them.
 - Optional <code>--enable-trim</code> enables systemd's weekly <code>fstrim.timer</code> only after a discard-capable non-rotational block device is detected. The previous timer state is saved for restoration. It does not run <code>fstrim</code> directly or erase filesystem data.
-- When suckless **DWM** is the active window manager, the tool can create a dedicated Picom profile that disables shadows/fading, retains VSync and uses damage tracking. GLX is selected only when <code>glxinfo</code> confirms direct rendering and OpenGL 3.3 or newer; otherwise the profile uses XRender, Picom's safer fallback. The user's existing Picom configuration is not overwritten.
-- <code>--start-picom</code> or <code>dwm --start</code> starts the FLASH Picom profile only when no known compositor is already running. The tool records the exact process/config pair and will only stop that process during restore.
+- When suckless **DWM** is the active window manager, the tool creates a dedicated Picom profile that disables shadows/fading, retains VSync and uses damage tracking. GLX is selected only when <code>glxinfo</code> confirms direct rendering and OpenGL 3.3 or newer; otherwise the profile uses XRender. The user's existing Picom configuration is never overwritten.
+- The persistent <code>flash-kali-dwm-tuner.service</code> user service checks the session every 10 seconds, obtains X11 display variables from the current user's DWM process when needed, prepares the DWM profile, and starts Picom only when no known compositor is active. When DWM exits, it stops only the Picom PID recorded by FLASH. If another compositor is already active, it leaves it alone.
+- The DWM service waits when DWM is not active and automatically applies the profile in a later DWM session. It does not edit DWM's C source, keybindings, layouts, status bar or login command.
 
 Examples:
 
@@ -778,14 +780,18 @@ python3 flash-kali-system-tuner.py apply --enable-trim
 python3 flash-kali-system-tuner.py dwm --backend auto
 python3 flash-kali-system-tuner.py dwm --backend auto --start
 
+# Monitor DWM automatically through the persistent user service
+systemctl --user status flash-kali-dwm-tuner.service
+journalctl --user -u flash-kali-dwm-tuner.service -f
+
 # Restore FLASH-owned desktop/trim changes; --cpu also restores saved CPU policy
 python3 flash-kali-system-tuner.py restore
 python3 flash-kali-system-tuner.py restore --cpu
 ~~~~
 
-**DWM scope:** suckless DWM's layout, border, bar and keybinding settings are compiled from its C configuration. This utility does not overwrite <code>config.h</code>, patch arbitrary DWM forks, rebuild the window manager, or change the login-session command. Its safe DWM tuning is limited to the separate Picom compositor profile. DWM's official documentation describes its compile-time configuration model: [suckless DWM](https://dwm.suckless.org/).
+**DWM scope:** suckless DWM's layout, border, bar and keybinding settings are compiled from its C configuration. This utility does not overwrite <code>config.h</code>, patch arbitrary DWM forks, rebuild the window manager, or change the login-session command. The DWM user service automatically manages the separate Picom compositor profile; it does not pretend to make DWM's compile-time C options dynamically configurable. DWM's official documentation describes its compile-time configuration model: [suckless DWM](https://dwm.suckless.org/).
 
-**Safety boundaries:** the tool does not alter kernel parameters, bootloader settings, <code>/etc/fstab</code>, permanent <code>sysctl.d</code> files, CPU voltage/frequency limits, GPU clocks or VRAM allocation. It does not disable thermal controls, stop another compositor, disable a power manager, update/remove packages, or rewrite DWM source. Existing CPU policy remains owned by TLP, Power Profiles Daemon, auto-cpufreq, tuned and other recognized managers. <code>--enable-trim</code> is explicitly opt-in. The DWM profile is written under <code>~/.config/flash-kali-system-tuner/</code> and only an unchanged FLASH-generated file is removed by <code>restore</code>.
+**Safety boundaries:** the tool does not alter kernel parameters, bootloader settings, <code>/etc/fstab</code>, permanent <code>sysctl.d</code> files, CPU voltage/frequency limits, GPU clocks or VRAM allocation. It does not disable thermal controls, stop another compositor, disable a power manager, or rewrite DWM source. Existing CPU policy remains owned by TLP, Power Profiles Daemon, auto-cpufreq, tuned and other recognized managers. <code>--enable-trim</code> is explicitly opt-in. The DWM service runs without root privileges, preserves custom Picom files, and records the exact PID/config pair for the compositor it launches. Uninstall stops/removes only the FLASH-marked DWM user unit; a custom unit is left untouched. The DWM profile is written under <code>~/.config/flash-kali-system-tuner/</code> and only an unchanged FLASH-generated file is removed by <code>restore</code>.
 
 The script uses Python 3's standard library. <code>picom</code>, <code>glxinfo</code>, <code>wmctrl</code>, <code>systemctl</code> and <code>sudo</code> are optional; missing utilities cause the related feature to be skipped rather than installed automatically.
 ---
