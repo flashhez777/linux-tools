@@ -1080,20 +1080,23 @@ The script uses Python 3's standard library. <code>picom</code>, <code>glxinfo</
 
 The separate <code>flash-kali-desktop-tuner</code> adds reversible, Linux-native equivalents for the Windows Explorer, DWM and visual-effects topics documented by [Noverse animations](https://github.com/nohuto/win-config/blob/main/visibility/docs/animations.md), [Noverse Explorer options](https://github.com/nohuto/win-config/blob/main/visibility/docs/explorer-options.md), and [Noverse DWM values](https://github.com/nohuto/win-config/blob/main/system/docs/dwm-values.md). It does not import Windows registry values or use PowerShell.
 
-Install or refresh the combined tuner from Kali Linux as your normal desktop user:
+Install or refresh the combined tuner from Kali Linux as your normal desktop user (the development branch is shown here until PR #114 is merged):
 
 ```bash
 curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash
+  https://raw.githubusercontent.com/flashhez777/linux-tools/kali-noversedesktop-oled-profile/install-flash-kali-system-tuner.sh \
+  | env FLASH_RAW_BASE=https://raw.githubusercontent.com/flashhez777/linux-tools/kali-noversedesktop-oled-profile \
+    bash -s -- --no-cpu-service
 ```
 
-The installer downloads and validates the dedicated **FLASH Elliot OLED Dark Mode V3** engine, installs it alongside the desktop tuner, applies it immediately, and enables a per-user desktop-login re-apply. The application appearance layer is therefore part of the combined installation, not an optional or disconnected script. The desktop tuner also invokes that engine whenever you run `flash-kali-desktop-tuner apply`, and restores its saved appearance state through `flash-kali-desktop-tuner restore`.
+The installer validates the dedicated **FLASH Elliot OLED Dark Mode V3** engine, the animated wallpaper controller and its pinned MIT-licensed renderer, applies the design, and enables per-user login re-application. The CPU service remains optional; the default animated wallpaper path installs the required desktop video/rendering packages. Add `--no-animated-wallpaper` to retain the static wallpaper and skip those dependencies.
 
 Check the detected state and reapply the full profile manually:
 
 ```bash
 flash-kali-desktop-tuner status
-flash-kali-desktop-tuner apply --motion reduced --vblank auto
+flash-kali-desktop-tuner apply --motion full --vblank auto
+flash-kali-animated-wallpaper.sh status
 flash-oled-dark-mode-kali.sh status
 ```
 
@@ -1103,13 +1106,15 @@ flash-oled-dark-mode-kali.sh status
 - **GNOME, Cinnamon, MATE and Xfce:** native dark preferences and supported theme, panel, menu and background settings. Unsupported desktop-specific keys are skipped rather than forced.
 - **Terminal and editor:** Xfce Terminal black/teal palette and Mousepad/gtksourceview styles for versions 3, 4 and 5, with readable code colors, line numbers and current-line highlighting.
 - **Wallpaper and typography:** a 4K OLED/cyber-noir wallpaper; existing installed fonts are detected and selected without installing font packages. The profile does not replace icon or cursor themes unless a compatible theme is already installed.
-- **Motion:** reduced GTK transitions/animations and cursor blinking for the low-distraction profile. Some application-private UI themes and custom-rendered surfaces cannot be overridden by GTK/KDE settings.
+- **Animated wallpaper:** generated locally from the 4K OLED SVG as an 8-second seamless H.264 loop (960×540, 12 FPS) with moving teal/blue scan beams, a restrained HUD grid and subtle luminance pulsing. The pinned lowpaper renderer places it behind desktop icons, supports X11 and compatible Wayland compositors, and pauses playback under fullscreen/maximized applications. GNOME Wayland keeps the static wallpaper because it does not expose the layer-shell surface this backend requires.
+- **Motion:** full mode is the default and enables GTK/GNOME/Cinnamon/MATE/Xfce/Plasma animation preferences, CSS hover/focus transitions, animated progress spinners and a pulsing active-task indicator. Balanced mode shortens transitions; reduced mode disables non-essential motion and cursor blinking. Applications with private rendering engines may use their own motion preferences.
 
 **Linux-native desktop controls:**
 - **Thunar (Xfce):** details view, folders-first, hidden items kept off by default, full path/status information, and local-only thumbnails via Thunar's Xfconf preferences.
 - **Nautilus (GNOME) and Nemo (Cinnamon):** list view, local-only thumbnails where supported, clear path navigation, and hidden files off by default.
 - **Dolphin (KDE):** global details view, folders-first sorting, hidden items off, full paths/title bar, persistent tabs and compact non-preview file rows through KDE's documented KConfig groups. Per-folder overrides remain user-owned.
-- **Animations:** GNOME, Cinnamon and MATE native GSettings; Xfce GTK animation/cursor preferences; Plasma's documented <code>AnimationDurationFactor</code> (balanced = 0.5, reduced = 0).
+- **Animations:** native GNOME, Cinnamon and MATE GSettings; Xfce GTK animation/cursor preferences; Plasma's documented <code>AnimationDurationFactor</code> (full = 1.0, balanced = 0.5, reduced = 0).
+- **Wallpaper controls:** <code>flash-kali-animated-wallpaper.sh start|pause|resume|stop|status</code>. Playback is user-session scoped; no root wallpaper service is installed.
 - **Xfwm:** native <code>/general/vblank_mode</code> selection (<code>auto</code>, <code>glx</code>, <code>xpresent</code>, <code>off</code>) and compositing preference. Xfwm may need a session restart for VBlank changes to take effect.
 - **DWM/Picom:** one existing FLASH-owned user-session compositor, VSync enabled, restrained shadows, no fading and no automatic fullscreen unredirect. DWM's C <code>config.h</code> remains compile-time; the tool writes a reviewable OLED color fragment for manual integration and never rebuilds an arbitrary user fork.
 - **Other desktops:** KWin/Mutter keep ownership of their compositor and presentation scheduling. The tool does not launch Picom over an existing compositor.
@@ -1120,7 +1125,7 @@ The first appearance apply records a per-user snapshot under `~/.local/state/fla
 flash-kali-desktop-tuner restore
 ```
 
-The standalone `flash-oled-dark-mode-kali.sh restore` command restores the appearance layer only. The DWM Picom process/configuration remains managed by `flash-kali-system-tuner`; its existing `restore` and service own that separate component. VSync is a visual-stability tradeoff, not a guarantee of minimum input latency. Application-private themes and custom-rendered surfaces not exposed by GTK/KDE settings remain outside this profile.
+The combined `flash-kali-desktop-tuner restore` command stops animated playback, restores the prior wallpaper, and restores the saved appearance and desktop preferences. The standalone `flash-oled-dark-mode-kali.sh restore` command also stops the animated layer before restoring its own snapshot. The DWM Picom process/configuration remains managed by `flash-kali-system-tuner`; its existing `restore` and service own that separate component. VSync is a visual-stability tradeoff, not a guarantee of minimum input latency. Application-private themes and custom-rendered surfaces not exposed by GTK/KDE settings remain outside this profile.
 
 ## // Android Elliot OLED pitch-black profile — CUBOT NOTE 9
 
