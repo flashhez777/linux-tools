@@ -94,20 +94,13 @@ check_user() {
 
 check_os() {
   [[ -r /etc/os-release ]] || die "Cannot identify the operating system (/etc/os-release is missing)."
-  # Kali is the target; other Debian-family distributions are allowed with a warning.
+  [[ "$(uname -s)" == "Linux" ]] || die "This desktop profile supports Linux only. Use the separate Windows 11 PowerShell companion on Windows."
   # shellcheck disable=SC1091
   . /etc/os-release
-  if [[ "$(uname -s)" != "Linux" ]]; then
-    die "This desktop profile supports Linux only. Use the separate Windows 11 PowerShell companion on Windows."
-  fi
-  if [[ "${ID:-}" != "kali" && "${ID:-}" != "linuxmint" && "${ID:-}" != "debian" && "${ID:-}" != "ubuntu" && " ${ID_LIKE:-} " != *" debian "* ]]; then
-    warn "Detected ${PRETTY_NAME:-Linux}; the theme uses user-level desktop APIs and no distro package manager."
-  elif [[ "${ID:-}" != "kali" ]]; then
-    warn "Detected ${PRETTY_NAME:-Debian-family Linux}; Kali is the primary tested target."
-  fi
-    die "Unsupported distribution: ${PRETTY_NAME:-unknown}. This installer targets Kali/Debian-family systems."
-  fi
-  [[ "${ID:-}" == "kali" ]] || warn "Detected ${PRETTY_NAME:-Debian-family Linux}; Kali is the primary target."
+  case " ${ID:-} ${ID_LIKE:-} " in
+    *kali*|*debian*|*ubuntu*|*linuxmint*) ;;
+    *) warn "Detected ${PRETTY_NAME:-Linux}; the theme uses user-level desktop APIs and no distro package manager." ;;
+  esac
 }
 
 # Save every target only once. The manifest distinguishes pre-existing files
