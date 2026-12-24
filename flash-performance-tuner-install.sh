@@ -67,6 +67,8 @@ if [[ "${1:-}" == "--uninstall" ]]; then
           DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
           systemctl --user disable --now "$PROCESS_SERVICE" >/dev/null 2>&1 || true
       fi
+      # Restore the user's saved per-thread affinity/nice values even when
+      # no graphical session bus is available.
       if [[ -x "$APP_DIR/flash-process-director.py" ]]; then
         runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
           python3 "$APP_DIR/flash-process-director.py" restore >/dev/null 2>&1 || true
@@ -188,26 +190,40 @@ if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
 fi
 
 if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
-  AUDIO_UID="$(id -u "$SUDO_USER")"
-  if [[ -S "/run/user/$AUDIO_UID/bus" ]]; then
-    if runuser -u "$SUDO_USER" -- env \
-      XDG_RUNTIME_DIR="/run/user/$AUDIO_UID" \
-      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$AUDIO_UID/bus" \
-      systemctl --user enable --now flash-audio-latency-tuner.service; then
-      info "Audio latency user service enabled in the active desktop session."
-      systemctl --user daemon-reload
-      if [[ -x "$PROCESS_BIN" ]] && [[ -f "$PROCESS_SERVICE_FILE" ]] && grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$PROCESS_SERVICE_FILE"; then
-        runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
-          XDG_RUNTIME_DIR="/run/user/$AUDIO_UID" \
-          DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$AUDIO_UID/bus" \
-          systemctl --user enable --now "$PROCESS_SERVICE" ||
-          warn "Process Director is globally enabled; inspect the user's systemd manager if it did not start."
+  PROCESS_UID="$(id -u "$SUDO_USER")"
+  PROCESS_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+  if [[ -S "/run/user/$PROCESS_UID/bus" ]]; then
+    runuser -u "$SUDO_USER" -- env \
+      HOME="$PROCESS_HOME" \
+      XDG_RUNTIME_DIR="/run/user/$PROCESS_UID" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
+      systemctl --user daemon-reload || true
+
+    if [[ -f "$AUDIO_SERVICE" ]] && grep -Fqx '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$AUDIO_SERVICE"; then
+      if runuser -u "$SUDO_USER" -- env \
+        HOME="$PROCESS_HOME" \
+        XDG_RUNTIME_DIR="/run/user/$PROCESS_UID" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
+        systemctl --user enable --now flash-audio-latency-tuner.service; then
+        info "Audio latency user service enabled in the active desktop session."
+      else
+        warn "Audio latency service is globally enabled; inspect the user's systemd manager if it did not start."
       fi
-    else
-      warn "Audio latency service is globally enabled; inspect the user's systemd manager if it did not start."
+    fi
+
+    if [[ -x "$PROCESS_BIN" ]] && [[ -f "$PROCESS_SERVICE_FILE" ]] && grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$PROCESS_SERVICE_FILE"; then
+      if runuser -u "$SUDO_USER" -- env \
+        HOME="$PROCESS_HOME" \
+        XDG_RUNTIME_DIR="/run/user/$PROCESS_UID" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
+        systemctl --user enable --now "$PROCESS_SERVICE"; then
+        info "Process Director user service enabled; rules file: $PROCESS_HOME/.config/flash-performance-tuner/process-rules.json"
+      else
+        warn "Process Director is globally enabled; inspect the user's systemd manager if it did not start."
+      fi
     fi
   else
-    info "Audio latency service is globally enabled and will start at the user's next login."
+    info "Per-user audio latency and Process Director services are globally enabled and will start at the user's next login."
   fi
 fi
 
