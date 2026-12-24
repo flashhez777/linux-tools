@@ -20,7 +20,7 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=false
-# Root retains its default capability set; writes are scoped to VM tunables and block sysfs.
+# Runs as root with default capabilities except module insertion; writable kernel paths are allow-listed.
 ProtectKernelTunables=false
 ProtectKernelModules=true
 ProtectControlGroups=true
