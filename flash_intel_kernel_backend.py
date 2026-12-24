@@ -1383,6 +1383,11 @@ def main(argv: list[str] | None = None) -> int:
     write.add_argument("--gt", required=True)
     write.add_argument("--min", required=True, type=int, dest="minimum")
     write.add_argument("--max", required=True, type=int, dest="maximum")
+    i915_write = sub.add_parser("write-i915-frequency", help="Apply bounded i915 GT frequency limits")
+    i915_write.add_argument("--card", required=True)
+    i915_write.add_argument("--min", required=True, type=int, dest="minimum")
+    i915_write.add_argument("--max", required=True, type=int, dest="maximum")
+    i915_write.add_argument("--boost", type=int, default=None)
     amd_policy = sub.add_parser("write-amd-performance-level", help="Set a documented amdgpu DPM performance level")
     amd_policy.add_argument("--pci-address", required=True)
     amd_policy.add_argument("--level", required=True, choices=sorted(AMD_PERFORMANCE_LEVELS))
@@ -1420,6 +1425,11 @@ def main(argv: list[str] | None = None) -> int:
             if os.geteuid() != 0 and not os.access(freq_dir / "min_freq", os.W_OK):
                 raise PermissionError("Writing GPU frequency limits requires authorization.")
             result = apply_frequency_limits(freq_dir, args.minimum, args.maximum)
+        elif args.command == "write-i915-frequency":
+            card_path = resolve_i915_card_path(args.card)
+            result = apply_i915_frequency_limits(
+                card_path, args.minimum, args.maximum, boost=args.boost,
+            )
         elif args.command == "write-amd-performance-level":
             attribute = resolve_amd_performance_path(args.pci_address)
             if os.geteuid() != 0 and not os.access(attribute, os.W_OK):
