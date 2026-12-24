@@ -1060,10 +1060,14 @@ def irqbalance_active() -> bool:
 def build_irq_affinity_plan(
     topology: dict[str, Any], inventory: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Recommend a round-robin spread over primary performance cores."""
+    """Reserve at most two primary performance cores for high-rate device IRQs."""
     cpus = sorted(set(topology.get("primary_cpus", [])) & set(topology.get("online_cpus", [])))
     performance = set(topology.get("performance_cpus", []))
     cpus = [cpu for cpu in cpus if cpu in performance] or sorted(performance)
+    if len(cpus) < 2:
+        # Never consume the only performance core for IRQs.
+        return []
+    cpus = cpus[:min(2, len(cpus))]
     if not cpus:
         cpus = sorted(set(topology.get("online_cpus", [])))
     plan: list[dict[str, Any]] = []
@@ -1671,7 +1675,7 @@ def systemd_notify(message: str) -> bool:
     if not address:
         return False
     if address.startswith("@"):
-        address = "\\0" + address[1:]
+        address = "\0" + address[1:]
     try:
         import socket
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as connection:
