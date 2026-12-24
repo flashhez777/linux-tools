@@ -1192,11 +1192,11 @@ def classify_game_thread(
     text_value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text_value)
     text_value = re.sub(r"[_./:-]+", " ", text_value).casefold()
     rules = (
-        ("render", r"\\b(render|renderer|rhi|gfx|graphics|gpu|draw|present|swapchain|frame)\\b", 0.88, "performance"),
-        ("audio", r"\\b(audio|alsa|pipewire|pulse|sound|mixer|mix|voice)\\b", 0.86, "performance"),
-        ("network", r"\\b(network|socket|recv|receive|send|poll|epoll|http|tcp|udp)\\b", 0.78, "efficiency-candidate"),
-        ("main", r"\\b(main|logic|simulation|game loop|gameloop|update|tick)\\b", 0.80, "performance"),
-        ("worker", r"\\b(worker|pool|job|task|async|executor|background)\\b", 0.72, "efficiency-candidate"),
+        ("render", r"\b(render|renderer|rhi|gfx|graphics|gpu|draw|present|swapchain|frame)\b", 0.88, "performance"),
+        ("audio", r"\b(audio|alsa|pipewire|pulse|sound|mixer|mix|voice)\b", 0.86, "performance"),
+        ("network", r"\b(network|socket|recv|receive|send|poll|epoll|http|tcp|udp)\b", 0.78, "efficiency-candidate"),
+        ("main", r"\b(main|logic|simulation|game loop|gameloop|update|tick)\b", 0.80, "performance"),
+        ("worker", r"\b(worker|pool|job|task|async|executor|background)\b", 0.72, "efficiency-candidate"),
     )
     for role, pattern, confidence, recommendation in rules:
         if re.search(pattern, text_value):
