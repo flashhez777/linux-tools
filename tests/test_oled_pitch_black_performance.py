@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for the FLASH Kali Windows 10 Dark performance profile."""
+"""Regression tests for the FLASH Kali Windows 10 Light OLED performance profile."""
 
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "flash-oled-dark-mode-kali.sh"
 
 
-class Windows10DarkPerformanceTests(unittest.TestCase):
+class Windows10LightOLEDPerformanceTests(unittest.TestCase):
     def test_script_parses_and_documents_performance_mode(self):
         syntax = subprocess.run(
             ["bash", "-n", str(SCRIPT)], capture_output=True, text=True, check=False
@@ -25,25 +25,29 @@ class Windows10DarkPerformanceTests(unittest.TestCase):
                        "performance restore", "thermal", "DWM/Picom"):
             self.assertIn(option.lower(), help_result.stdout.lower())
 
-    def test_windows10_dark_theme_uses_consistent_graphite_and_blue_tokens(self):
+    def test_windows10_light_oled_theme_uses_white_canvas_and_blue_tokens(self):
         source = SCRIPT.read_text(encoding="utf-8")
         for token in (
             "WINDOWS10_THEME_VERSION=1",
             'WINDOWS10_RELEASE="22H2"',
-            "#1E1E1E",
-            "#252526",
-            "#2D2D30",
-            "#333337",
+            "#FFFFFF",
+            "#F6F6F6",
+            "#EEEEEE",
+            "#E3E3E3",
             "#0078D7",
-            "#094771",
-            "FLASH Windows 10 Dark",
+            "#CDE8FF",
+            "#1F1F1F",
+            "prefer-light",
+            "gtk-application-prefer-dark-theme 0",
+            "FLASH Windows 10 Light OLED",
         ):
             self.assertIn(token, source)
         self.assertIn("theme_base_color", source)
         self.assertIn("write_mousepad_colorscheme", source)
-        self.assertIn("create_windows10_wallpaper", source)
+        self.assertIn("create_windows10_light_oled_wallpaper", source)
         self.assertNotIn("download_angelcore_wallpaper", source)
-        self.assertNotIn("#000000", source)
+        self.assertNotIn("#1E1E1E", source)
+        self.assertNotIn("prefer-dark", source)
         self.assertNotIn("#60CDFF", source)
         self.assertNotIn("#003E68", source)
         gtk3_start = source.index("write_gtk3_css() {")
