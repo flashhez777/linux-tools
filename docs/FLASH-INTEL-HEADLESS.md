@@ -56,7 +56,25 @@ systemctl status "flash-intel-autotune@$(id -un).service"
 journalctl -u "flash-intel-autotune@$(id -un).service" -b --no-pager
 ```
 
-The service uses documented writable Intel `i915` / `xe` sysfs attributes only, within the live kernel-advertised RPn/RPe/RP0 limits. If the running driver does not export a supported writable control, the service reports it as skipped. `power-profiles-daemon` integration is used only when available; the service avoids competing with active TLP or auto-cpufreq services. It does not install a replacement GPU driver, alter kernel parameters, change voltage, set undocumented clocks, or write firmware/MMIO/MSRs/debugfs.
+The service uses documented, live-driver controls:
+- Intel `i915` / `xe` frequency requests within kernel-advertised RPn/RPe/RP0 bounds.
+- AMD `amdgpu` DPM policy: `auto` for balanced, `high` for performance/gaming, and `low` for battery, only when the driver exports `power_dpm_force_performance_level`.
+- Explicit AMD/NVIDIA board power caps, configured per PCI BDF and checked against the current driver-provided minimum/maximum on each service cycle. No power cap is set by default.
+
+`power-profiles-daemon` integration is used only when available; the service avoids competing with active TLP or auto-cpufreq services. If a driver or hardware feature is missing, FLASH reports it as skipped. It does not install a replacement GPU driver, alter kernel parameters, change voltage, set undocumented clocks, or write firmware/MMIO/MSRs/debugfs.
+
+To set an explicit AMD/NVIDIA power cap, first read the device BDF from `lspci -D` or FLASH's PCI inventory, then choose a value that the hardware cooling and vendor documentation support:
+
+```bash
+# Example only: replace the PCI address and watts with values for your GPU
+~/.local/bin/flash-intel-color.sh autotune gpu-limit set 0000:01:00.0 180
+~/.local/bin/flash-intel-color.sh autotune show
+
+# Remove the explicit cap and return to driver-managed power behavior
+~/.local/bin/flash-intel-color.sh autotune gpu-limit clear 0000:01:00.0
+```
+
+The service uses the PCI BDF to avoid applying a saved NVIDIA power limit to a different GPU after device-index ordering changes. NVIDIA power caps use a protected `nvidia-smi`; AMD power caps use the kernel-exported hwmon power-cap trio. A requested cap outside the driver range is skipped, and each write is read back by the backend with rollback on mismatch.
 
 ## Persistent display color and connector settings
 
@@ -94,7 +112,7 @@ The profiles include MPV picture values, tone mapping, Lanczos scaling, safe aut
 
 ## Hardware boundaries
 
-The service is intentionally Intel-focused for automatic GPU frequency policy. GPU telemetry and cross-vendor discovery modules remain installed, but NVIDIA PowerMizer, NVIDIA board power-limit requests, AMD DPM policies, monitor DDC/CI, ICC assignment, fan curves and game-specific controls require their own driver/session/application APIs and are not universally valid boot-time kernel settings. They are never fabricated or applied to an incompatible device.
+The boot service automatically applies Intel frequency and supported AMD DPM profiles, plus only the per-device AMD/NVIDIA power caps explicitly saved by the user. Other controls remain in their proper ownership scope: NVIDIA PowerMizer and NVIDIA Digital Vibrance are display-session/driver controls; monitor DDC/CI values are monitor-specific; ICC activation belongs to colord/the desktop color manager; and per-game Vulkan/Mesa/Gamescope choices belong to each game's launch profile. Fan PWM writes are intentionally not enabled by this policy service because a wrong fan curve can cause thermal damage. Unsupported or read-only controls are not simulated as writable features.
 
 "Permanent" means **saved policy plus boot/login/application startup restoration**. It does not mean rewriting firmware or making a volatile driver request survive without the service. Kernel thermal management, firmware, the display server and application-specific capabilities remain authoritative.
 

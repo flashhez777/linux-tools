@@ -95,6 +95,28 @@ class IntelHeadlessGraphicsTests(unittest.TestCase):
         self.assertIn('python3 "$CTM_RESTORE_FILE"', wrapper)
         self.assertIn("$CTM_HELPER", wrapper)
 
+
+    def test_root_service_installs_cross_vendor_gpu_backend_and_persistent_power_caps(self):
+        for token in (
+            '"$GPU_CONTROL_BACKEND_FILE" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_gpu_control_backend.py"',
+            '"$SYSTEM_AUTOTUNE_MODULE_DIR/flash_gpu_control_backend.py"',
+            "set-gpu-power-limit", "clear-gpu-power-limit",
+            "autotune gpu-limit set BDF W",
+        ):
+            self.assertIn(token, self.launcher)
+        for token in (
+            "apply_vendor_gpu_profile", "apply_gpu_power_limits",
+            "gpu_power_limits_w", "resolve_amd_power_cap_paths",
+            "apply_amd_power_cap", "resolve_nvidia_smi_binary",
+            "apply_nvidia_power_limit", "nvidia-smi did not report this configured PCI device",
+        ):
+            self.assertIn(token, self.service)
+
+    def test_cross_vendor_gpu_policy_never_invents_power_caps_or_uses_undocumented_ranges(self):
+        self.assertIn("There is no default power cap.", self.service)
+        self.assertIn("rolls back a write", self.service)
+        self.assertIn("The active amdgpu driver does not expose a supported DPM performance-level control.", self.service)
+
     def test_video_settings_are_application_scoped_not_claimed_as_kernel_toggles(self):
         self.assertIn("configure-video", self.launcher)
         self.assertIn("MPV_PROFILES", self.service)

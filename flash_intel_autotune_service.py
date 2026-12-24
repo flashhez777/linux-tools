@@ -13,6 +13,7 @@ import argparse
 import getpass
 import json
 import logging
+import math
 import os
 import pwd
 import re
@@ -32,6 +33,7 @@ for _module_dir in (Path("/usr/lib/flash-intel-color"), Path(__file__).resolve()
 try:
     import flash_intel_autotune as autotune
     import flash_intel_kernel_backend as kernel
+    import flash_gpu_control_backend as gpu_control
 except ImportError as exc:  # Fail closed instead of starting with partial controls.
     raise SystemExit(f"FLASH autotune service: required backend unavailable: {exc}") from exc
 
@@ -86,7 +88,7 @@ def policy_path_for_user(username: str, *, create: bool = False) -> Path:
 def _validate_policy(value: object) -> dict[str, Any]:
     if not isinstance(value, dict) or value.get("version") != POLICY_VERSION:
         raise ValueError("Unsupported or malformed FLASH Auto-Tune policy.")
-    if set(value) - {"version", "profile", "interval_seconds", "updated_at"}:
+    if set(value) - {"version", "profile", "interval_seconds", "updated_at", "gpu_power_limits_w"}:
         raise ValueError("FLASH Auto-Tune policy contains unknown fields.")
     profile = value.get("profile")
     interval = value.get("interval_seconds", DEFAULT_INTERVAL)
@@ -94,11 +96,26 @@ def _validate_policy(value: object) -> dict[str, Any]:
         raise ValueError(f"Unsupported Auto-Tune profile: {profile!r}")
     if isinstance(interval, bool) or not isinstance(interval, int) or not MIN_INTERVAL <= interval <= MAX_INTERVAL:
         raise ValueError(f"Auto-Tune interval must be between {MIN_INTERVAL} and {MAX_INTERVAL} seconds.")
+    raw_limits = value.get("gpu_power_limits_w", {})
+    if not isinstance(raw_limits, dict) or len(raw_limits) > 8:
+        raise ValueError("GPU power limits must be a mapping of at most eight PCI device addresses.")
+    limits: dict[str, float] = {}
+    bdf_re = re.compile(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]")
+    for raw_bdf, raw_watts in raw_limits.items():
+        if not isinstance(raw_bdf, str) or not bdf_re.fullmatch(raw_bdf):
+            raise ValueError(f"Invalid PCI address in GPU power limits: {raw_bdf!r}.")
+        if isinstance(raw_watts, bool) or not isinstance(raw_watts, (int, float)):
+            raise ValueError(f"GPU power limit for {raw_bdf} must be a numeric watt value.")
+        watts = float(raw_watts)
+        if not math.isfinite(watts) or not 0 < watts <= 2000:
+            raise ValueError(f"GPU power limit for {raw_bdf} must be finite and between 0 and 2000 W.")
+        limits[raw_bdf.lower()] = round(watts, 3)
     return {
         "version": POLICY_VERSION,
         "profile": profile,
         "interval_seconds": interval,
         "updated_at": str(value.get("updated_at", ""))[:64],
+        "gpu_power_limits_w": limits,
     }
 
 
@@ -114,6 +131,7 @@ def read_user_policy(username: str) -> dict[str, Any]:
             "profile": "auto",
             "interval_seconds": DEFAULT_INTERVAL,
             "updated_at": "",
+            "gpu_power_limits_w": {},
         }
     if (
         not stat.S_ISREG(metadata.st_mode)
@@ -144,8 +162,13 @@ def write_user_policy(
     *,
     username: str | None = None,
     interval_seconds: int = DEFAULT_INTERVAL,
+    gpu_power_limits_w: Mapping[str, float] | None = None,
 ) -> Path:
-    """Persist a policy as the desktop user, never as root."""
+    """Persist a policy as the desktop user, never as root.
+
+    Existing explicit per-GPU power caps are retained when only the performance
+    profile or polling interval changes.
+    """
     if os.geteuid() == 0:
         raise PermissionError("Run 'autotune set-profile' as the normal desktop user, without sudo.")
     account = _account(username or getpass.getuser())
@@ -153,11 +176,22 @@ def write_user_policy(
         raise PermissionError("A desktop user may only change their own Auto-Tune policy.")
     if profile not in PROFILE_CHOICES:
         raise ValueError(f"Profile must be one of: {', '.join(PROFILE_CHOICES)}.")
+    previous_policy: dict[str, Any] = {}
+    try:
+        previous_policy = read_user_policy(account.pw_name)
+    except FileNotFoundError:
+        pass
+    limits_to_save = (
+        dict(gpu_power_limits_w)
+        if gpu_power_limits_w is not None
+        else dict(previous_policy.get("gpu_power_limits_w", {}))
+    )
     payload = _validate_policy({
         "version": POLICY_VERSION,
         "profile": profile,
         "interval_seconds": interval_seconds,
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "gpu_power_limits_w": limits_to_save,
     })
     path = policy_path_for_user(account.pw_name, create=True)
     if path.is_symlink():
@@ -298,6 +332,165 @@ def rollback_action(
         apply_frequency_action(action, rollback=True)
 
 
+def _normalize_pci_address(value: object) -> str | None:
+    """Normalize four- or eight-digit NVIDIA domain PCI addresses to Linux BDF form."""
+    text = str(value or "").strip().lower()
+    parts = text.split(":")
+    if len(parts) != 3 or not re.fullmatch(r"[0-9a-f]{2}", parts[1]) or not re.fullmatch(r"[0-9a-f]{2}\.[0-7]", parts[2]):
+        return None
+    domain = parts[0]
+    if not re.fullmatch(r"[0-9a-f]{4}|[0-9a-f]{8}", domain):
+        return None
+    return f"{domain[-4:].zfill(4)}:{parts[1]}:{parts[2]}"
+
+
+def apply_vendor_gpu_profile(
+    profile: str,
+    gpu_devices: list[dict[str, Any]],
+) -> dict[str, list[dict[str, Any]]]:
+    """Apply supported AMD DPM policy; Intel frequency policy is planned separately.
+
+    NVIDIA PowerMizer is X-session scoped and deliberately not forced from the
+    pre-login root service. Its driver power cap is handled independently below.
+    """
+    requested = str(profile).strip().lower()
+    dpm_level = {
+        "auto": "auto",
+        "balanced": "auto",
+        "performance": "high",
+        "gaming": "high",
+        "battery": "low",
+    }.get(requested)
+    if dpm_level is None:
+        raise ValueError(f"Unsupported cross-vendor GPU profile: {profile!r}")
+    applied: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    for device in gpu_devices:
+        if not isinstance(device, dict) or device.get("vendor") != "AMD":
+            continue
+        pci = _normalize_pci_address(device.get("pci_address"))
+        if not pci or device.get("driver") != "amdgpu":
+            skipped.append({
+                "category": "AMD DPM",
+                "pci_address": device.get("pci_address", ""),
+                "reason": "The AMD GPU is not bound to amdgpu or its PCI identity is invalid.",
+            })
+            continue
+        controls = device.get("controls", {})
+        if not isinstance(controls, dict) or not controls.get("amd_power_profile"):
+            skipped.append({
+                "category": "AMD DPM",
+                "pci_address": pci,
+                "reason": "The active amdgpu driver does not expose a supported DPM performance-level control.",
+            })
+            continue
+        try:
+            attribute = kernel.resolve_amd_performance_path(pci)
+            result = kernel.apply_amd_performance_level(attribute, dpm_level)
+            applied.append({
+                "type": "amd-dpm",
+                "pci_address": pci,
+                "target": dpm_level,
+                "result": result,
+            })
+        except (OSError, ValueError, PermissionError, TypeError) as exc:
+            skipped.append({
+                "category": "AMD DPM",
+                "pci_address": pci,
+                "reason": str(exc)[:500],
+            })
+    return {"applied": applied, "skipped": skipped}
+
+
+def apply_gpu_power_limits(
+    policy: Mapping[str, Any],
+    *,
+    gpu_devices: list[dict[str, Any]] | None = None,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> dict[str, list[dict[str, Any]]]:
+    """Apply only explicitly configured BDF-scoped AMD/NVIDIA limits with read-back.
+
+    There is no default power cap. The kernel backend validates each live driver
+    range and rolls back a write if its read-back does not match.
+    """
+    validated = _validate_policy({
+        **dict(policy),
+        "gpu_power_limits_w": dict(policy.get("gpu_power_limits_w", {})),
+    })
+    configured = validated["gpu_power_limits_w"]
+    applied: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    if not configured:
+        return {"applied": applied, "skipped": skipped}
+    devices = gpu_devices if gpu_devices is not None else gpu_control.detect_gpu_devices()
+    by_pci: dict[str, dict[str, Any]] = {}
+    for item in devices:
+        if isinstance(item, dict):
+            pci = _normalize_pci_address(item.get("pci_address"))
+            if pci:
+                by_pci[pci] = item
+
+    nvidia_indices: dict[str, int] | None = None
+    for pci, watts in configured.items():
+        device = by_pci.get(pci)
+        if device is None:
+            skipped.append({
+                "category": "GPU power limit",
+                "pci_address": pci,
+                "reason": "The configured PCI device is not currently present in GPU discovery.",
+            })
+            continue
+        vendor = device.get("vendor")
+        driver = device.get("driver")
+        try:
+            if vendor == "AMD":
+                if driver != "amdgpu":
+                    raise ValueError("AMD power-cap writes require the active amdgpu driver.")
+                current, minimum, maximum = kernel.resolve_amd_power_cap_paths(pci)
+                result = kernel.apply_amd_power_cap(current, minimum, maximum, watts)
+            elif vendor == "NVIDIA":
+                if driver != "nvidia":
+                    raise ValueError("NVIDIA power-cap writes require the proprietary nvidia driver.")
+                if nvidia_indices is None:
+                    binary = kernel.resolve_nvidia_smi_binary()
+                    query = _run(
+                        runner,
+                        [str(binary), "--query-gpu=index,pci.bus_id", "--format=csv,noheader,nounits"],
+                        timeout=12,
+                    )
+                    if query.returncode != 0:
+                        raise OSError((query.stderr or query.stdout).strip() or "nvidia-smi GPU identity query failed.")
+                    nvidia_indices = {}
+                    for line in query.stdout.splitlines():
+                        fields = [part.strip() for part in line.split(",")]
+                        if len(fields) != 2 or not fields[0].isdigit():
+                            continue
+                        normalized = _normalize_pci_address(fields[1])
+                        if normalized:
+                            nvidia_indices[normalized] = int(fields[0])
+                gpu_index = nvidia_indices.get(pci)
+                if gpu_index is None:
+                    raise ValueError("nvidia-smi did not report this configured PCI device; refusing an index-only power-limit write.")
+                result = kernel.apply_nvidia_power_limit(
+                    gpu_index, watts, binary=binary, runner=runner,
+                )
+            else:
+                raise ValueError("Persistent power-limit control is supported only for AMD amdgpu and NVIDIA nvidia devices.")
+            applied.append({
+                "type": f"{str(vendor).lower()}-power-limit",
+                "pci_address": pci,
+                "target": watts,
+                "result": result,
+            })
+        except (OSError, ValueError, PermissionError, TypeError, subprocess.SubprocessError) as exc:
+            skipped.append({
+                "category": "GPU power limit",
+                "pci_address": pci,
+                "reason": str(exc)[:500],
+            })
+    return {"applied": applied, "skipped": skipped}
+
+
 def apply_policy_once(
     username: str,
     policy: Mapping[str, Any],
@@ -306,8 +499,9 @@ def apply_policy_once(
     power_source_provider: Callable[[], str] = autotune.detect_power_source,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     conflict_provider: Callable[[], bool] | None = None,
+    gpu_snapshot_provider: Callable[[], list[dict[str, Any]]] = gpu_control.detect_gpu_devices,
 ) -> dict[str, Any]:
-    """Build and execute one fresh, capability-gated policy plan."""
+    """Build and execute one fresh, capability-gated multi-vendor GPU policy."""
     validated = _validate_policy(dict(policy))
     snapshot = snapshot_provider()
     power_source = power_source_provider()
@@ -330,13 +524,20 @@ def apply_policy_once(
         apply_action=lambda action: apply_action(action, runner=runner),
         rollback_action=lambda action: rollback_action(action, runner=runner),
     )
+    gpu_devices = gpu_snapshot_provider()
+    vendor_profile = apply_vendor_gpu_profile(plan["effective_profile"], gpu_devices)
+    power_limits = apply_gpu_power_limits(
+        validated, gpu_devices=gpu_devices, runner=runner,
+    )
     return {
         "user": username,
         "profile": validated["profile"],
         "effective_profile": plan["effective_profile"],
         "power_source": power_source,
         "applied": result["applied"],
-        "skipped": plan["skipped"],
+        "vendor_applied": vendor_profile["applied"],
+        "gpu_power_applied": power_limits["applied"],
+        "skipped": plan["skipped"] + vendor_profile["skipped"] + power_limits["skipped"],
         "preserved": plan["preserved"],
     }
 
@@ -372,18 +573,21 @@ def run_service(
             signature = (
                 outcome["profile"], outcome["effective_profile"], outcome["power_source"],
                 tuple((item.get("type"), str(item.get("target"))) for item in outcome["applied"]),
+                tuple((item.get("type"), item.get("pci_address"), str(item.get("target"))) for item in outcome["vendor_applied"]),
+                tuple((item.get("type"), item.get("pci_address"), str(item.get("target"))) for item in outcome["gpu_power_applied"]),
                 tuple((item.get("category"), item.get("reason")) for item in outcome["skipped"]),
             )
             if signature != last_signature:
                 LOG.info(
                     "Policy cycle: profile=%s effective=%s power=%s applied=%d skipped=%d",
                     outcome["profile"], outcome["effective_profile"], outcome["power_source"],
-                    len(outcome["applied"]), len(outcome["skipped"]),
+                    len(outcome["applied"]) + len(outcome["vendor_applied"]) + len(outcome["gpu_power_applied"]),
+                    len(outcome["skipped"]),
                 )
                 for item in outcome["skipped"]:
                     LOG.info("Skipped %s: %s", item.get("category", "control"), item.get("reason", "not available"))
                 last_signature = signature
-        except (OSError, ValueError, PermissionError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+        except (OSError, ValueError, PermissionError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
             LOG.error("Policy cycle failed safely: %s", exc)
             if once:
                 return 1
@@ -590,6 +794,19 @@ def main(argv: list[str] | None = None) -> int:
     video_status = commands.add_parser("show-video", help="Show the user's saved FLASH MPV profile")
     video_reset = commands.add_parser("reset-video", help="Remove only the FLASH-managed MPV settings block")
 
+    set_gpu_limit = commands.add_parser(
+        "set-gpu-power-limit",
+        help="Persist an explicit, driver-bounded GPU power limit for one PCI device",
+    )
+    set_gpu_limit.add_argument("--pci", required=True)
+    set_gpu_limit.add_argument("--watts", required=True, type=float)
+
+    clear_gpu_limit = commands.add_parser(
+        "clear-gpu-power-limit",
+        help="Remove a saved GPU power limit for one PCI device",
+    )
+    clear_gpu_limit.add_argument("--pci", required=True)
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
@@ -597,6 +814,31 @@ def main(argv: list[str] | None = None) -> int:
             path = write_user_policy(args.profile, interval_seconds=args.interval)
             print(f"Saved persistent Auto-Tune policy: {path}")
             print(f"Profile: {args.profile}; interval: {args.interval}s")
+            return 0
+        if args.command in {"set-gpu-power-limit", "clear-gpu-power-limit"}:
+            if os.geteuid() == 0:
+                raise PermissionError("Run GPU power-limit policy commands as the normal desktop user, without sudo.")
+            pci = _normalize_pci_address(args.pci)
+            if pci is None:
+                raise ValueError("PCI address must use the form 0000:01:00.0.")
+            current = read_user_policy(getpass.getuser())
+            limits = dict(current.get("gpu_power_limits_w", {}))
+            if args.command == "set-gpu-power-limit":
+                if not math.isfinite(args.watts) or not 0 < args.watts <= 2000:
+                    raise ValueError("GPU power limit must be finite and between 0 and 2000 W.")
+                limits[pci] = round(args.watts, 3)
+            else:
+                limits.pop(pci, None)
+            path = write_user_policy(
+                current["profile"],
+                interval_seconds=current["interval_seconds"],
+                gpu_power_limits_w=limits,
+            )
+            print(f"Saved GPU power policy: {path}")
+            if pci in limits:
+                print(f"{pci}: {limits[pci]:g} W")
+            else:
+                print(f"Removed the saved power limit for {pci}.")
             return 0
         if args.command == "show-policy":
             username = args.user or getpass.getuser()
