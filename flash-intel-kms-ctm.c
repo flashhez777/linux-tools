@@ -258,6 +258,10 @@ static int open_card(const char *card, int *card_index) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        puts("FLASH-KMS-CTM-1");
+        return 0;
+    }
     if (geteuid() != 0) {
         fprintf(stderr, "The fixed FLASH KMS CTM helper must run through administrator authorization.\n");
         return 2;
