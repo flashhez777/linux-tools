@@ -264,8 +264,8 @@ class FlashAudioControlCenterTests(unittest.TestCase):
     def test_low_cpu_balanced_override_retains_balanced_profile_identity(self):
         import tempfile
         config = MODULE.build_pipewire_tuning_config("balanced", cpu_count=2)
-        self.assertIn("default.clock.quantum = 1024\\n", config)
-        self.assertIn("# FLASH latency-profile: balanced\\n", config)
+        self.assertIn("default.clock.quantum = 1024\n", config)
+        self.assertIn("# FLASH latency-profile: balanced\n", config)
         with tempfile.TemporaryDirectory() as directory:
             path = MODULE.pipewire_tuning_path(Path(directory))
             path.parent.mkdir(parents=True, exist_ok=True)
