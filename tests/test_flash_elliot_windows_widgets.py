@@ -68,7 +68,7 @@ class FlashElliotWindowsHudTests(unittest.TestCase):
             self.assertNotIn(forbidden.lower(), self.hud.lower())
 
     def test_refresh_intervals_are_bounded_and_process_scan_is_throttled(self):
-        normalised = re.sub(r"\\s+", "", self.hud)
+        normalised = re.sub(r"\s+", "", self.hud)
         self.assertIn("$timer.Interval=[TimeSpan]::FromSeconds(5)", normalised)
         self.assertIn(").TotalSeconds -ge 30", self.hud)
         self.assertIn("Get-TopProcesses", self.hud)
