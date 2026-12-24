@@ -61,36 +61,27 @@ SCHEDULER_CATALOG: dict[str, dict[str, Any]] = {
     "simple": {"purpose": "Simple sched-ext reference scheduler.", "experimental": True},
     "tickless": {"purpose": "Server/HPC scheduler; requires carefully planned nohz_full topology.", "experimental": True},
     "userland": {"purpose": "Userspace scheduling policy; inspect installed documentation.", "experimental": True},
-    "cosmos": {"purpose": "Detected in some scx tooling builds; scheduler-specific documentation required.", "experimental": True},
+    "cosmos": {"purpose": "General-purpose scheduler with interactive/gaming/power-save/server profiles.", "experimental": False},
+    "mlfq": {"purpose": "Multi-level feedback queue scheduler; workload-specific.", "experimental": True},
+    "eevdf": {"purpose": "Sched-ext EEVDF implementation for scheduler research and comparison.", "experimental": True},
+    "rburst": {"purpose": "Burst-aware scheduler variant; experimental.", "experimental": True},
+    "reevdf": {"purpose": "Alternative EEVDF implementation; experimental.", "experimental": True},
+    "rlocal": {"purpose": "Locality-oriented Rust scheduler; experimental.", "experimental": True},
+    "rvtime": {"purpose": "Virtual-time Rust scheduler; experimental.", "experimental": True},
 }
 
 # Fallback flags are taken from the CachyOS scheduler guide. scx_loader's own
 # configured modes always take precedence; these are only used when a mode is
 # not configured and the scheduler/mode pair has a documented argument set.
-DOCUMENTED_ARGS: dict[str, dict[str, list[str]]] = {
-    "bpfland": {
-        "lowlatency": ["-m", "performance", "-w"],
-        "powersave": ["-s", "20000", "-m", "powersave", "-I", "100", "-t", "100"],
-        "server": ["-s", "20000", "-S"],
-    },
-    "lavd": {
-        "gaming": ["--performance"],
-        "lowlatency": ["--performance"],
-        "powersave": ["--powersave"],
-    },
-    "p2dq": {
-        "gaming": ["--task-slice", "true", "-f", "--sched-mode", "performance"],
-        "lowlatency": ["-y", "-f", "--task-slice", "true"],
-        "powersave": ["--sched-mode", "efficiency"],
-        "server": ["--keep-running"],
-    },
-    "tickless": {
-        "gaming": ["-f", "5000", "-s", "5000"],
-        "lowlatency": ["-f", "5000", "-s", "1000"],
-        "powersave": ["-f", "50"],
-        "server": ["-f", "100"],
-    },
-}
+ DOCUMENTED_ARGS: dict[str, dict[str, list[str]]] = {
+     "bpfland": {"auto": ["-m", "auto"], "gaming": ["-m", "all"], "lowlatency": ["-m", "performance"], "powersave": ["-s", "20000", "-m", "powersave"], "server": ["-s", "20000"]},
+     "lavd": {"auto": ["--autopilot", "--pinned-slice-us", "500"], "gaming": ["--performance", "--pinned-slice-us", "500"], "lowlatency": ["--performance", "--pinned-slice-us", "500"], "powersave": ["--powersave", "--pinned-slice-us", "500"], "server": ["--performance", "--slice-min-us", "3000", "--slice-max-us", "10000", "--pinned-slice-us", "3000"]},
+     "p2dq": {"auto": ["--sched-mode", "default"], "gaming": ["--task-slice", "true", "-f", "--sched-mode", "performance"], "lowlatency": ["-y", "-f", "--task-slice", "true"], "powersave": ["--sched-mode", "efficiency"], "server": ["--keep-running"]},
+     "cosmos": {"auto": [], "gaming": ["-s", "700"], "lowlatency": ["-s", "700", "-m", "performance", "-w"], "powersave": ["-m", "powersave"], "server": []},
+     "flash": {"auto": [], "gaming": ["-m", "performance"], "lowlatency": ["-m", "performance"], "powersave": ["-m", "powersave", "-I", "100", "-t", "100"], "server": ["-s", "20000"]},
+     "beerland": {"auto": [], "gaming": ["-m", "performance"], "lowlatency": ["-m", "performance"], "powersave": ["-m", "powersave"], "server": []},
+     "tickless": {"auto": [], "gaming": ["-f", "5000", "-s", "5000"], "lowlatency": ["-f", "5000", "-s", "1000"], "powersave": ["-f", "50"], "server": ["-f", "100"]},
+ }
 
 BORE_DEFAULTS = {
     "sched_bore": 1,
@@ -113,6 +104,7 @@ BORE_RANGES = {
     "sched_credit_cap_us": (0, 1000000),
 }
 SCX_MODES = {"auto", "gaming", "lowlatency", "powersave", "server"}
+SCX_MODE_LABELS = {"auto": "Auto", "gaming": "Gaming", "lowlatency": "LowLatency", "powersave": "PowerSave", "server": "Server"}
 
 
 def _read_kernel_config(config_path: Path | str | None = None) -> dict[str, bool]:
