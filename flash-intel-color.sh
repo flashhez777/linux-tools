@@ -1196,6 +1196,7 @@ main() {
 
     save-display)
       local display_output="" display_mode="" display_rate="" display_rotation="normal" display_scale="1.0x1.0" display_colorspace="Default"
+      local display_custom_name="" display_custom_clock="" display_custom_timings="" display_custom_flags=""
       while (($#)); do
         case "$1" in
           --output) (($# >= 2)) || die "--output requires a value."; display_output="$2"; shift 2 ;;
@@ -1204,11 +1205,15 @@ main() {
           --rotation) (($# >= 2)) || die "--rotation requires a value."; display_rotation="$2"; shift 2 ;;
           --scale) (($# >= 2)) || die "--scale requires a value."; display_scale="$2"; shift 2 ;;
           --colorspace) (($# >= 2)) || die "--colorspace requires a value."; display_colorspace="$2"; shift 2 ;;
+          --custom-name) (($# >= 2)) || die "--custom-name requires a value."; display_custom_name="$2"; shift 2 ;;
+          --custom-clock) (($# >= 2)) || die "--custom-clock requires a value."; display_custom_clock="$2"; shift 2 ;;
+          --custom-timings) (($# >= 2)) || die "--custom-timings requires a value."; display_custom_timings="$2"; shift 2 ;;
+          --custom-flags) (($# >= 2)) || die "--custom-flags requires a value."; display_custom_flags="$2"; shift 2 ;;
           *) die "Unknown save-display option: $1" ;;
         esac
       done
-      [[ -n "$display_output" && -n "$display_mode" ]] || die "Usage: $0 save-display --output NAME --mode WIDTHxHEIGHT [--rate HZ] [--rotation normal|left|right|inverted] [--scale XxY] [--colorspace VALUE]"
-      save_display_config "$display_output" "$display_mode" "$display_rate" "$display_rotation" "$display_scale" "$display_colorspace"
+      [[ -n "$display_output" && -n "$display_mode" ]] || die "Usage: $0 save-display --output NAME --mode WIDTHxHEIGHT [--rate HZ] [--rotation normal|left|right|inverted] [--scale XxY] [--colorspace VALUE] [--custom-name NAME --custom-clock MHZ --custom-timings H,H,H,H,V,V,V,V --custom-flags FLAGS]"
+      save_display_config "$display_output" "$display_mode" "$display_rate" "$display_rotation" "$display_scale" "$display_colorspace" "$display_custom_name" "$display_custom_clock" "$display_custom_timings" "$display_custom_flags"
       ;;
 
     reset-display)
