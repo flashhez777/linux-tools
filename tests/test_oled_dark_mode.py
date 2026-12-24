@@ -32,7 +32,7 @@ class OledDarkModeTests(unittest.TestCase):
 
     def test_contains_light_oled_styles_for_supported_gtk_versions(self):
         for value in ("#FFFFFF", "write_gtk2_theme", "write_gtk3_css", "write_gtk4_css",
-                      "gtk-application-prefer-dark-theme", "ColorBackground"):
+                      "gtk-application-prefer-dark-theme 0", "ColorBackground"):
             self.assertIn(value, self.source)
 
     def test_only_targets_user_configuration_and_has_no_privileged_installer(self):
@@ -86,7 +86,7 @@ class OledDarkModeTests(unittest.TestCase):
                       "FLASH_OLED_AUTOSTART", "remove_autostart"):
             self.assertIn(value, self.source)
 
-    def test_windows10_desktop_appearance_is_linux_native(self):
+    def test_windows10_light_oled_desktop_appearance_is_linux_native(self):
         for value in ("#FFFFFF", ".xfce4-panel.background", ".tasklist button",
                       "xfconf-query", "/Gtk/FontName", "/Gtk/MonospaceFontName",
                       "FLASH Windows 10 Light OLED — Cinnamon desktop shell",
@@ -96,8 +96,8 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertNotIn("PowerShell", self.source)
         self.assertNotIn(".ps1", self.source)
 
-    def test_windows10_profile_includes_wallpaper_palette_and_desktop_backends(self):
-        for value in ("WALLPAPER_FILE=", "create_windows10_wallpaper",
+    def test_windows10_light_oled_profile_includes_wallpaper_palette_and_desktop_backends(self):
+        for value in ("WALLPAPER_FILE=", "create_windows10_light_oled_wallpaper",
                       "apply_xfce_wallpaper", "apply_gsettings_appearance",
                       "xfce4-desktop", "/last-image", "picture-uri-dark",
                       "#FFFFFF", "#CDE8FF", "#FFFFFF"):
@@ -117,7 +117,7 @@ class OledDarkModeTests(unittest.TestCase):
             'gtk-application-prefer-dark-theme 0',
             'border-radius: 0;',
             'Segoe UI',
-            'write_windows10_kde_colorscheme',
+            'write_windows10_light_oled_kde_colorscheme',
             'create_windows10_wallpaper',
         ):
             self.assertIn(value, self.source)
@@ -126,7 +126,7 @@ class OledDarkModeTests(unittest.TestCase):
         for value in (
             "WINDOWS10_RELEASE=\"22H2\"",
             "FLASH Windows 10 Light OLED",
-            "write_windows10_dark_shell",
+            "write_windows10_light_oled_shell",
             "FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN",
             "FLASH_WINDOWS10_LIGHT_OLED_GTK4_BEGIN",
             "#FFFFFF",
@@ -142,7 +142,7 @@ class OledDarkModeTests(unittest.TestCase):
         ):
             self.assertIn(value, self.source)
 
-    def test_windows10_file_manager_preferences_are_reversible(self):
+    def test_windows10_light_oled_file_manager_preferences_are_reversible(self):
         for value in (
             "thunar|/last-view",
             "thunar|/last-location-bar",
