@@ -162,7 +162,7 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
         layers.mkdir()
         if with_layer:
             (layers / "nvidia_layers.json").write_text(
-                '{"file_format_version":"1.2.0","layer":{"name":"VK_LAYER_NV_optimus"}}',
+                '{"file_format_version":"1.2.0","layer":{"name":"VK_LAYER_NV_optimus","library_path":"libGLX_nvidia.so.0"}}',
                 encoding="utf-8",
             )
         return libs, vulkan, layers
