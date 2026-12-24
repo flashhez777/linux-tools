@@ -221,10 +221,10 @@ def build_preset(profile: str, major_version: int, intensity: float = 65.0) -> d
         # average level, while the final true-peak limiter constrains overs.
         base_gains = [-0.3, 0.1, 0.5, 0.3, 0.0, 0.0, 0.4, 0.7, 0.5, 0.2]
         threshold = -18.0 - (8.0 * level)
-        ratio = 1.35 + (1.25 * level)
+        ratio = 1.0 + (1.6 * level)
         attack = 18.0 - (9.0 * level)
         release = 260.0 - (110.0 * level)
-        makeup = 0.25 + (1.25 * level)
+        makeup = 1.5 * level
         compressor = compressor_settings("Downward", threshold, ratio, attack, release, makeup)
         output_gain = -3.5
     elif profile == "cinema":
