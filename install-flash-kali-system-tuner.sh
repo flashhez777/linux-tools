@@ -562,7 +562,7 @@ uninstall_app() {
         "$OLED_THEME_COMMAND_PATH" restore || warn "Some FLASH OLED appearance settings could not be restored."
     fi
     if [[ -x "$COMMAND_PATH" ]]; then
-        "$COMMAND_PATH" restore || warn "Some user-level FLASH settings could not be restored."
+        "$COMMAND_PATH" restore --hardware || fail "Could not restore the native hardware profile; keeping the FLASH CLI installed."
     fi
 
     if [[ -f "$CPU_SERVICE_MARKER" ]]; then
