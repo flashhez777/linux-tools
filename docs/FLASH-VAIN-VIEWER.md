@@ -12,7 +12,7 @@ Launch it from the desktop application menu, the **FLASH VAIN Viewer.desktop** s
 
     flash-vain-viewer
 
-The installer installs the Python/Tk GUI, SMBIOS/PCI/sensor/SPD utilities, and a narrow privileged helper. It installs the current split PolicyKit packages `polkitd` and `pkexec` and verifies that the `pkexec` executable is present. It does not request the obsolete transitional PolicyKit package. It does not configure an application service, desktop autostart entry or boot parameter. It does configure the standard MSR module to load at boot where available.
+The installer installs the Python/Tk GUI, SMBIOS/PCI/sensor/SPD utilities, and a narrow privileged helper. It installs the current split PolicyKit packages polkitd and pkexec and verifies that pkexec is present. It also detects and configures available standard kernel telemetry modules for boot loading: msr on x86, plus ee1004, spd5118, at24 and eeprom only when the running kernel provides them. Unsupported module names are omitted. No generic I2C userspace device or unrestricted hardware-access driver is installed.
 
 ## Hardware coverage
 
@@ -23,7 +23,7 @@ The application does not gate inventory by CPU generation. It uses Linux-provide
 | CPU identity and features | /proc/cpuinfo, lscpu | Vendor, model, family/model/stepping, flags, topology and microcode fields when exposed by the kernel |
 | CPU frequency and cache | CPUFreq sysfs and CPU cache sysfs | Per-policy driver/governor/frequency limits and cache geometry where the kernel exports them |
 | RAM capacity and DIMM inventory | SMBIOS Type 16/17 via dmidecode | Slot, capacity, DDR generation, manufacturer, part number, configured speed and voltage when firmware reports them |
-| SPD data | decode-dimms from i2c-tools | SPD fields and JEDEC timing tables when a supported I2C/SMBus adapter and kernel EEPROM driver expose the DIMM |
+| SPD data | decode-dimms, kernel EEPROM/NVMEM sysfs attributes, ee1004 and spd5118 | Automatically reads supported DDR3/DDR4/DDR5 SPD sources exposed by the kernel; raw device metadata and decoded timings are reported where the installed decoder supports them |
 | Memory-controller error telemetry | EDAC sysfs | Channel/DIMM labels and corrected/uncorrected error counters when a matching EDAC driver exists |
 | Sensors | lm-sensors and /sys/class/hwmon | Temperature, voltage, fan, current and power readings exposed by the loaded hardware-monitoring drivers |
 | PCI and USB | lspci, lsusb | Device IDs, bound kernel drivers and bus inventory |
@@ -31,7 +31,7 @@ The application does not gate inventory by CPU generation. It uses Linux-provide
 | Network adapters | sysfs and ethtool | Link state, driver/version, speed/duplex, RSS queue counts, ring sizes, coalescing, pause parameters, EEE and offload states. Read-only; MAC/IP addresses are omitted. |
 | Firmware and platform | SMBIOS and ACPI table names | BIOS, board, processor inventory and available ACPI table names |
 | CPU/kernel security state | Linux CPU vulnerability sysfs | Kernel-provided mitigation status |
-| Optional MSR telemetry | msr-tools and the Linux msr module | A small vendor-gated allow-list of read-only status/counter registers on Intel and AMD Family 17h–1Ah where implemented |
+| MSR telemetry | rdmsr and the Linux msr module | A vendor/family-gated allow-list of read-only status/counter registers; package values are read on CPU 0 and selected per-core counters are sampled across online logical CPUs |
 | Full hardware tree | `lshw -json -sanitize -notime -quiet`, run by the root helper | Sanitized CPU, board, bus, storage, display, network, USB and other device inventory where lshw and the kernel expose it; the sanitizer removes IP addresses and serial numbers |
 
 ## GPU and network inspection
@@ -62,6 +62,16 @@ systemctl --user status flash-process-director.service
 
 Supported profiles are responsive, performance, throughput, balanced, background and efficiency. The director only manages processes owned by the logged-in user and uses normal Linux scheduler priority/affinity controls. It records per-thread before/after state and restores only values that still match its own last write. Another program's subsequent changes take precedence. I/O counters and OOM score are shown as telemetry; the viewer does not change I/O priority, cgroup weights or OOM adjustments.
 
+## Automatic privileged hardware scan
+
+The GUI first collects unprivileged /proc, /sys, PCI, GPU, network, sensor and process telemetry. After that initial scan, it automatically starts one fixed privileged inventory action through PolicyKit. The authentication prompt is provided by pkexec; the application does not store or request the administrator password itself.
+
+That single helper action reads SMBIOS, the sanitized lshw device tree, SPD data and the approved MSR list. It loads only the named in-tree telemetry modules which are available for the running kernel. If authentication is cancelled or the desktop has no PolicyKit agent, the unprivileged inventory remains usable and the automatic privileged status is shown in the status bar. Read SPD and Deep Probe remain available as manual refresh actions.
+
+The SPD helper loads ee1004 for supported DDR4 EEPROMs and spd5118 for supported DDR5 SPD hubs, plus at24/eeprom where those modules exist. It reads only EEPROM/NVMEM attributes exposed by bound kernel drivers and invokes decode-dimms. It does not run i2cdetect, use raw i2c-dev, force an I2C device onto a bus, or write SPD data. The Linux spd5118 driver documents both DDR5 temperature telemetry and an EEPROM binary attribute; the ee1004 driver is the kernel's DDR4 SPD EEPROM driver.
+
+The MSR page reads selected per-logical-CPU counters on every online CPU using rdmsr's all-processor mode. The per-CPU set remains vendor/family gated. Package-level counters are still reported separately, and any register that the particular CPU does not implement is reported as unavailable.
+
 ## Memory timing accuracy
 
 The viewer deliberately separates three different kinds of data:
@@ -78,14 +88,15 @@ On supported x86 systems, the installer configures the standard in-tree Linux `m
 
 Hardware-specific PCI, I2C/SMBus, EDAC and hwmon drivers remain under normal Linux device matching and driver binding. The installer does not force-load every driver or run broad hardware probing. Unsupported devices remain unavailable rather than being accessed through guessed register offsets.
 
-This project does not embed an unrestricted generic Ring-0 interface or copy the complete source of Windows-only PawnIO, WinRing0, InpOutx64 or WinIO drivers. Their interfaces target Windows, their licensing terms differ, and a blind port would bypass Linux's device-driver ownership and safety checks. Linux-native drivers and documented kernel interfaces are used instead.
+This project does not embed an unrestricted generic Ring-0 interface or copy the complete source of Windows-only PawnIO, WinRing0, InpOutx64 or WinIO drivers. Their interfaces target Windows, their licensing terms differ, and a blind port would bypass Linux's device-driver ownership and safety checks. Linux-native drivers and documented kernel interfaces are used instead. The implementation is based on publicly documented VAIN Viewer functionality rather than decompilation or copied executable code. The VAIN Viewer page describes per-DIMM primary, secondary and tertiary timings, PMIC/voltage/termination readings, and currently lists AMD Zen 4/5 and Intel LGA 1700/1851 as compatible. This Linux implementation does not claim that every one of those live memory-controller fields can be read on every board.
 
 ## Administrator / kernel access
 
 The main GUI runs as the desktop user. The standard MSR module is configured for boot-time loading on supported x86 systems; the GUI requests polkit authentication only for the selected privileged probes:
 
-- **Deep Probe (Root):** reads SMBIOS, a sanitized `lshw` hardware tree and a limited vendor-gated MSR list.
-- **Read SPD:** runs decode-dimms to read SPD information exposed through Linux I2C/EEPROM drivers.
+- **Automatic startup scan:** after the unprivileged inventory, requests PolicyKit approval once and reads SMBIOS, a sanitized lshw hardware tree, supported SPD EEPROMs and the vendor-gated MSR list.
+- **Deep Probe (Root):** manually repeats the same full inventory.
+- **Read SPD:** manually refreshes decoded SPD and kernel-exposed EEPROM metadata.
 - **Load MSR:** retries loading the standard in-tree msr kernel module in the current session. The installer configures automatic boot loading on supported x86 systems.
 
 The privileged helper accepts only three fixed actions: inventory, spd and enable-msr. The inventory action runs `lshw` with its JSON and sanitization options; it does not accept a user-supplied command or hardware address. It does not accept an arbitrary executable, file path, register address, PCI offset or memory address.
