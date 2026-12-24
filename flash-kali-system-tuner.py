@@ -1136,6 +1136,132 @@ def _run_hardware_root_helper(action: str, profile: str = "gaming") -> int:
     return result.returncode
 
 
+
+def request_hardware_apply(profile: str = "gaming") -> str:
+    result = _run_hardware_root_helper("apply", profile)
+    return "Hardware profile applied." if result == 0 else f"Hardware profile exited with status {result}; inspect the helper report above."
+
+
+def request_hardware_restore() -> str:
+    result = _run_hardware_root_helper("restore")
+    return "Hardware values restored." if result == 0 else f"Hardware restore exited with status {result}; inspect the helper report above."
+
+
+def _parse_proc_stat(path: Path) -> dict[str, Any]:
+    raw = read_text(path)
+    close = raw.rfind(")")
+    if close < 0:
+        return {}
+    fields = raw[close + 1:].split()
+    if len(fields) < 37:
+        return {}
+    try:
+        return {
+            "state": fields[0],
+            "user_ticks": int(fields[11]),
+            "system_ticks": int(fields[12]),
+            "current_cpu": int(fields[36]),
+        }
+    except (ValueError, IndexError):
+        return {}
+
+
+def classify_game_thread(
+    tid: int,
+    process_id: int,
+    name: str,
+    wait_channel: str = "",
+) -> dict[str, Any]:
+    """Conservative name/wchan heuristic inspired by DARKSTAR's thread taxonomy."""
+    text_value = f"{name} {wait_channel}".casefold()
+    rules = (
+        ("render", r"\b(render|renderer|rhi|gfx|graphics|gpu|draw|present|swapchain|frame)\b", 0.88, "performance"),
+        ("audio", r"\b(audio|alsa|pipewire|pulse|sound|mixer|mix|voice)\b", 0.86, "performance"),
+        ("network", r"\b(network|net|socket|recv|receive|send|poll|epoll|http|tcp|udp)\b", 0.78, "efficiency-candidate"),
+        ("main", r"\b(main|logic|simulation|game-loop|gameloop|update|tick)\b", 0.80, "performance"),
+        ("worker", r"\b(worker|pool|job|task|async|executor|background)\b", 0.72, "efficiency-candidate"),
+    )
+    for role, pattern, confidence, recommendation in rules:
+        if re.search(pattern, text_value):
+            return {
+                "role": role, "confidence": confidence,
+                "recommendation": recommendation, "reason": "thread-name/wait-channel heuristic",
+            }
+    if tid == process_id:
+        return {
+            "role": "main-candidate", "confidence": 0.68,
+            "recommendation": "performance-candidate",
+            "reason": "process leader TID; not proof of the game's critical path",
+        }
+    return {
+        "role": "unknown", "confidence": 0.0,
+        "recommendation": "no automatic affinity change",
+        "reason": "no reliable role signature",
+    }
+
+
+def analyze_game_threads(pid: int, proc_root: Path = Path("/proc")) -> dict[str, Any]:
+    """Read-only Linux thread analysis; never changes affinity, priority or process state."""
+    if isinstance(pid, bool) or int(pid) <= 1:
+        raise ValueError("pid must be a user process greater than 1")
+    pid = int(pid)
+    process = proc_root / str(pid)
+    if not process.is_dir():
+        raise FileNotFoundError(f"Process {pid} does not exist")
+    status = read_text(process / "status")
+    uid_match = re.search(r"(?m)^Uid:\s+(\d+)", status)
+    if not uid_match:
+        raise PermissionError("Cannot verify process UID; thread analysis refused.")
+    owner_uid = int(uid_match.group(1))
+    if os.geteuid() != 0 and owner_uid != os.getuid():
+        raise PermissionError("Only the owning user or root may inspect this process.")
+    command = ""
+    try:
+        command = (process / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+    except OSError:
+        pass
+    threads: list[dict[str, Any]] = []
+    task_root = process / "task"
+    for task in sorted(
+        (entry for entry in task_root.iterdir() if entry.is_dir() and entry.name.isdigit()),
+        key=lambda entry: int(entry.name),
+    ):
+        tid = int(task.name)
+        name = read_text(task / "comm", "unknown")
+        stat = _parse_proc_stat(task / "stat")
+        wait_channel = read_text(task / "wchan", "")
+        schedstat: dict[str, int] = {}
+        values = read_text(task / "schedstat").split()
+        if len(values) >= 3 and all(item.isdigit() for item in values[:3]):
+            schedstat = {
+                "runtime_ns": int(values[0]),
+                "runqueue_wait_ns": int(values[1]),
+                "timeslices": int(values[2]),
+            }
+        classification = classify_game_thread(tid, pid, name, wait_channel)
+        threads.append({
+            "tid": tid,
+            "name": name,
+            "state": stat.get("state", "unknown"),
+            "current_cpu": stat.get("current_cpu"),
+            "user_ticks": stat.get("user_ticks"),
+            "system_ticks": stat.get("system_ticks"),
+            "schedstat": schedstat,
+            "wait_channel": wait_channel,
+            **classification,
+        })
+    return {
+        "pid": pid,
+        "uid": owner_uid,
+        "command": command,
+        "thread_count": len(threads),
+        "threads": threads,
+        "read_only": True,
+        "heuristic_only": True,
+        "warning": "Thread names and wait channels are hints, not proof of render/main/audio roles. FLASH does not pin threads based on this classification automatically.",
+    }
+
+
 def system_status() -> dict[str, Any]:
     meminfo: dict[str, int] = {}
     for line in read_text(Path("/proc/meminfo")).splitlines():
@@ -1301,6 +1427,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     hardware_apply_parser = hardware_actions.add_parser("apply", help="Apply eligible native sysfs/ethtool controls with rollback (uses sudo)")
     hardware_apply_parser.add_argument("--profile", choices=("gaming", "low-latency"), default="gaming")
     hardware_actions.add_parser("restore", help="Restore only device values still matching FLASH's last write (uses sudo)")
+    game_parser = sub.add_parser("game", help="Read-only game process and thread-role analysis")
+    game_actions = game_parser.add_subparsers(dest="game_action", required=True)
+    game_inspect = game_actions.add_parser("inspect", help="Classify Linux game threads from comm/wchan/schedstat metadata")
+    game_inspect.add_argument("--pid", type=int, required=True)
     root_apply = sub.add_parser("_hardware-apply", help=argparse.SUPPRESS)
     root_apply.add_argument("--profile", choices=("gaming", "low-latency"), default="gaming")
     sub.add_parser("_hardware-restore", help=argparse.SUPPRESS)
@@ -1341,6 +1471,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_hardware_root_helper("apply", args.profile)
         if args.hardware_action == "restore":
             return _run_hardware_root_helper("restore")
+    if command == "game":
+        if args.game_action == "inspect":
+            try:
+                print(json.dumps(analyze_game_threads(args.pid), indent=2, sort_keys=True))
+                return 0
+            except (OSError, PermissionError, ValueError) as exc:
+                print(f"[FLASH][KALI][ERROR] {exc}", file=sys.stderr)
+                return 2
     if command == "status":
         print_status()
         return 0
