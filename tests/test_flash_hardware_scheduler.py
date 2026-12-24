@@ -292,5 +292,214 @@ class SystemActivityTelemetryTests(unittest.TestCase):
         self.assertEqual(args.system_action, "status")
 
 
+class CpuThreadAndHybridTopologyTests(unittest.TestCase):
+    def make_topology_fixture(self, root):
+        (root / "online").write_text("0-5", encoding="utf-8")
+        groups = {
+            0: ("0-1", 1024), 1: ("0-1", 1024),
+            2: ("2-3", 1024), 3: ("2-3", 1024),
+            4: ("4", 512), 5: ("5", 512),
+        }
+        for cpu, (siblings, capacity) in groups.items():
+            cpu_path = root / f"cpu{cpu}"
+            (cpu_path / "topology").mkdir(parents=True)
+            (cpu_path / "cpu_capacity").write_text(str(capacity), encoding="utf-8")
+            (cpu_path / "topology" / "thread_siblings_list").write_text(
+                siblings, encoding="utf-8"
+            )
+        return root
+
+    def test_topology_reports_physical_cores_smt_and_p_e_core_groups(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_topology_fixture(root)
+            smt = root / "smt"
+            smt.mkdir()
+            (smt / "active").write_text("1", encoding="utf-8")
+            (smt / "control").write_text("on", encoding="utf-8")
+            topology = MODULE.discover_cpu_topology(root, root / "types", smt)
+        self.assertEqual(topology["logical_cpu_count"], 6)
+        self.assertEqual(topology["physical_core_count"], 4)
+        self.assertTrue(topology["smt"]["supported"])
+        self.assertTrue(topology["smt"]["active"])
+        self.assertEqual(topology["smt"]["control"], "on")
+        self.assertEqual(topology["performance_cpus"], [0, 1, 2, 3])
+        self.assertEqual(topology["efficiency_cpus"], [4, 5])
+        self.assertEqual(
+            [item["logical_cpus"] for item in topology["core_groups"]],
+            [[0, 1], [2, 3], [4], [5]],
+        )
+        self.assertEqual(
+            [item["core_class"] for item in topology["core_groups"]],
+            ["performance", "performance", "efficiency", "efficiency"],
+        )
+
+    def test_auto_smt_mode_uses_physical_p_cores_for_interactive_and_all_threads_for_compute(self):
+        topology = {
+            "architecture": "hybrid",
+            "online_cpus": [0, 1, 2, 3, 4, 5],
+            "performance_cpus": [0, 1, 2, 3],
+            "efficiency_cpus": [4, 5],
+            "sibling_groups": {
+                "0": [0, 1], "1": [0, 1], "2": [2, 3], "3": [2, 3],
+                "4": [4], "5": [5],
+            },
+        }
+        self.assertEqual(
+            MODULE.select_cpus(topology, "interactive", smt_mode="auto"),
+            {0, 2},
+        )
+        self.assertEqual(
+            MODULE.select_cpus(topology, "compute", smt_mode="auto"),
+            {0, 1, 2, 3, 4, 5},
+        )
+
+    def test_explicit_cluster_smt_and_thread_cap_are_combined(self):
+        topology = {
+            "architecture": "hybrid",
+            "online_cpus": [0, 1, 2, 3, 4, 5],
+            "performance_cpus": [0, 1, 2, 3],
+            "efficiency_cpus": [4, 5],
+            "sibling_groups": {
+                "0": [0, 1], "1": [0, 1], "2": [2, 3], "3": [2, 3],
+                "4": [4], "5": [5],
+            },
+        }
+        plan = MODULE.build_plan(
+            {"topology": topology}, "compute", {0, 1, 2, 3, 4, 5},
+            cluster="performance", smt_mode="on", threads=3,
+        )
+        self.assertEqual(plan["cpus"], [0, 1, 2])
+        self.assertEqual(plan["cluster"], "performance")
+        self.assertEqual(plan["smt_mode"], "on")
+        self.assertEqual(plan["threads_effective"], 3)
+        with self.assertRaises(ValueError):
+            MODULE.select_cpus(topology, "compute", threads=0)
+
+    def test_thread_affinity_assignment_supports_shared_and_spread_strategies(self):
+        shared = MODULE.build_thread_affinity_assignments([101, 102], [2, 4], "shared")
+        spread = MODULE.build_thread_affinity_assignments([101, 102, 103], [2, 4], "spread")
+        self.assertEqual(shared, {101: [2, 4], 102: [2, 4]})
+        self.assertEqual(spread, {101: [2], 102: [4], 103: [2]})
+        with self.assertRaises(ValueError):
+            MODULE.build_thread_affinity_assignments([1], [0], "invalid")
+
+    def test_hybrid_topology_simulator_is_explicitly_non_operational(self):
+        result = MODULE.simulate_hybrid_topology(p_cores=2, e_cores=2, p_smt_threads=2)
+        topology = result["topology"]
+        self.assertTrue(result["simulation_only"])
+        self.assertEqual(topology["physical_core_count"], 4)
+        self.assertEqual(topology["logical_cpu_count"], 6)
+        self.assertEqual(topology["performance_cpus"], [0, 1, 2, 3])
+        self.assertEqual(topology["efficiency_cpus"], [4, 5])
+        self.assertIn("does not alter", result["warning"])
+
+    def test_process_thread_inspection_reports_thread_names_and_affinity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            process = root / "2345"
+            (process / "task" / "2345").mkdir(parents=True)
+            (process / "task" / "2346").mkdir()
+            (process / "status").write_text("Name:\tworker\nUid:\t1000\t1000\t1000\t1000\n", encoding="utf-8")
+            (process / "task" / "2345" / "comm").write_text("worker-main", encoding="utf-8")
+            (process / "task" / "2346" / "comm").write_text("worker-pool", encoding="utf-8")
+            report = MODULE.inspect_process_threads(
+                2345, root, get_affinity=lambda tid: {0, 2} if tid == 2345 else {1, 3}
+            )
+        self.assertEqual(report["thread_count"], 2)
+        self.assertEqual([item["tid"] for item in report["threads"]], [2345, 2346])
+        self.assertEqual(report["threads"][0]["allowed_cpus"], [0, 2])
+        self.assertEqual(report["threads"][1]["name"], "worker-pool")
+
+
+
+
+    def test_thread_tuner_spreads_only_the_target_users_threads(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            process = root / "2345"
+            (process / "task" / "2345").mkdir(parents=True)
+            (process / "task" / "2346").mkdir()
+            (process / "status").write_text(
+                "Name:\tworker\nUid:\t1000\t1000\t1000\t1000\n",
+                encoding="utf-8",
+            )
+            (process / "cmdline").write_bytes(b"/usr/bin/worker\\x00")
+            (process / "task" / "2345" / "comm").write_text("worker-main", encoding="utf-8")
+            (process / "task" / "2346" / "comm").write_text("worker-pool", encoding="utf-8")
+            hardware = {"topology": {
+                "architecture": "hybrid",
+                "online_cpus": [0, 1, 2, 3],
+                "performance_cpus": [0, 1],
+                "efficiency_cpus": [2, 3],
+                "sibling_groups": {"0": [0], "1": [1], "2": [2], "3": [3]},
+            }}
+            changed = []
+            result = MODULE.tune_process_threads(
+                2345, profile="compute", cluster="performance", smt_mode="on",
+                strategy="spread", hardware=hardware, proc_root=root,
+                get_affinity=lambda _tid: {0, 1, 2, 3},
+                set_affinity=lambda tid, cpus: changed.append((tid, cpus)),
+                caller_uid=1000, effective_uid=1000,
+            )
+        self.assertTrue(result["ok"])
+        self.assertEqual(changed, [(2345, {0}), (2346, {1})])
+
+    def test_thread_tuner_refuses_other_users_processes_without_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            process = root / "3456"
+            (process / "task" / "3456").mkdir(parents=True)
+            (process / "status").write_text(
+                "Name:\tworker\nUid:\t2000\t2000\t2000\t2000\n",
+                encoding="utf-8",
+            )
+            (process / "cmdline").write_bytes(b"/usr/bin/worker\\x00")
+            with self.assertRaises(PermissionError):
+                MODULE.tune_process_threads(
+                    3456, proc_root=root, caller_uid=1000, effective_uid=1000,
+                    hardware={"topology": {"online_cpus": [0]}},
+                    get_affinity=lambda _tid: {0},
+                    set_affinity=lambda *_: self.fail("must not tune another user's process"),
+                )
+
+
+    def test_explicit_thread_cap_overrides_inherited_openmp_and_blas_hints(self):
+        env = MODULE.build_workload_environment(
+            {"cpu": {}, "accelerators": []},
+            "compute",
+            2,
+            {"OMP_NUM_THREADS": "8", "MKL_NUM_THREADS": "6"},
+            force_thread_hints=True,
+        )
+        self.assertEqual(env["OMP_NUM_THREADS"], "2")
+        self.assertEqual(env["MKL_NUM_THREADS"], "2")
+        preserved = MODULE.build_workload_environment(
+            {"cpu": {}, "accelerators": []},
+            "compute",
+            2,
+            {"OMP_NUM_THREADS": "8"},
+        )
+        self.assertEqual(preserved["OMP_NUM_THREADS"], "8")
+
+
+    def test_parser_exposes_smt_cluster_thread_and_thread_inspection_controls(self):
+        parser = MODULE.build_parser()
+        plan = parser.parse_args([
+            "plan", "--profile", "compute", "--cluster", "performance",
+            "--smt-mode", "off", "--threads", "4",
+        ])
+        self.assertEqual((plan.cluster, plan.smt_mode, plan.threads), ("performance", "off", 4))
+        thread_tune = parser.parse_args([
+            "threads", "tune", "--pid", "1234", "--strategy", "spread",
+            "--cluster", "efficiency", "--smt-mode", "on",
+        ])
+        self.assertEqual(thread_tune.thread_action, "tune")
+        self.assertEqual(thread_tune.strategy, "spread")
+        simulated = parser.parse_args(["simulate", "--p-cores", "4", "--e-cores", "6"])
+        self.assertEqual((simulated.p_cores, simulated.e_cores), (4, 6))
+
+
+
 if __name__ == "__main__":
     unittest.main()
