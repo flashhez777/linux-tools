@@ -1053,7 +1053,7 @@ install_headless_components() {
   install -m 0755 "$ctm_binary_tmp" "$CTM_HELPER"
   install -m 0755 "$kms_ctm_binary_tmp" "$KMS_CTM_HELPER"
   rm -f -- "$backend_tmp" "$autotune_tmp" "$service_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
-  rm -f -- "$DATA_DIR/flash-intel-control-center.py"
+  rm -f -- "$DATA_DIR/flash-intel-control-center.py" "$DATA_DIR"/__pycache__/flash-intel-control-center*.pyc
   remove_legacy_gui_artifacts
   info "Headless color, display, MPV/video, GPU telemetry, gaming and kernel policy modules installed."
 }
