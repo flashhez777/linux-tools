@@ -222,7 +222,7 @@ Filename: /home/user/.local/share/icc/srgb.icc
                 return __import__("subprocess").CompletedProcess(
                     args, 0,
                     'Modeline "1920x1080R" 138.50 1920 1968 2000 2080 '
-                    '1080 1083 1088 1111 -HSync +Vsync\\n',
+                    '1080 1083 1088 1111 -HSync +Vsync\n',
                     "",
                 )
 
@@ -250,9 +250,9 @@ Filename: /home/user/.local/share/icc/srgb.icc
             def __call__(self, args, **kwargs):
                 self.calls.append(args)
                 if "-r" in args:
-                    line = 'Modeline "1920x1080R" 170.00 1920 1968 2000 2100 1080 1083 1088 1111 -HSync +Vsync\\n'
+                    line = 'Modeline "1920x1080R" 170.00 1920 1968 2000 2100 1080 1083 1088 1111 -HSync +Vsync\n'
                 else:
-                    line = 'Modeline "1920x1080" 150.00 1920 2000 2050 2200 1080 1083 1088 1125 -HSync +Vsync\\n'
+                    line = 'Modeline "1920x1080" 150.00 1920 2000 2050 2200 1080 1083 1088 1125 -HSync +Vsync\n'
                 return __import__("subprocess").CompletedProcess(args, 0, line, "")
 
         runner = Runner()
@@ -275,7 +275,7 @@ Filename: /home/user/.local/share/icc/srgb.icc
     def test_automatic_cvt_rejects_all_candidates_outside_edid_limits(self):
         class Runner:
             def __call__(self, args, **kwargs):
-                line = 'Modeline "1920x1080" 150.00 1920 2000 2050 2200 1080 1083 1088 1125 -HSync +Vsync\\n'
+                line = 'Modeline "1920x1080" 150.00 1920 2000 2050 2200 1080 1083 1088 1125 -HSync +Vsync\n'
                 return __import__("subprocess").CompletedProcess(args, 0, line, "")
 
         with self.assertRaises(ValueError):
