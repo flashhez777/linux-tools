@@ -87,6 +87,98 @@ def cpu_identity() -> tuple[str, int | None]:
     return vendor, family
 
 
+def load_supported_modules(module_names: list[str]) -> dict[str, str]:
+    """Load only named, standard kernel modules when the running kernel provides them."""
+    modprobe = shutil.which("modprobe")
+    results: dict[str, str] = {}
+    for module in module_names:
+        if Path("/sys/module") .joinpath(module.replace("-", "_")).exists():
+            results[module] = "already loaded"
+            continue
+        if not modprobe:
+            results[module] = "unavailable: modprobe not found"
+            continue
+        check_code, _, check_error = run([modprobe, "-n", "-q", module], timeout=5)
+        if check_code != 0:
+            results[module] = "not available for this kernel"
+            continue
+        code, stdout, stderr = run([modprobe, module], timeout=8)
+        results[module] = "loaded" if code == 0 else (
+            "failed: " + (stderr.strip() or stdout.strip() or f"modprobe exit {code}")
+        )
+    return results
+
+
+def read_spd_devices() -> list[dict[str, Any]]:
+    """Read metadata from EEPROM/NVMEM files already exposed by bound kernel drivers."""
+    generation_by_type = {
+        0x0B: "DDR3",
+        0x0C: "DDR4",
+        0x0F: "LPDDR3",
+        0x10: "LPDDR4",
+        0x12: "DDR5",
+        0x13: "LPDDR5",
+    }
+    candidates: list[tuple[Path, str, str]] = []
+    i2c_root = Path("/sys/bus/i2c/devices")
+    nvmem_root = Path("/sys/bus/nvmem/devices")
+    try:
+        candidates.extend((path, path.parent.name, "I2C EEPROM")
+                          for path in sorted(i2c_root.glob("*/eeprom")))
+    except OSError:
+        pass
+    try:
+        candidates.extend((path, path.parent.name, "NVMEM")
+                          for path in sorted(nvmem_root.glob("*/nvmem")))
+    except OSError:
+        pass
+
+    result: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for path, device_name, interface in candidates:
+        try:
+            resolved = str(path.resolve(strict=True))
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            with path.open("rb") as handle:
+                raw = handle.read(4096)
+            if not raw:
+                continue
+            memory_type = raw[2] if len(raw) > 2 else None
+            driver = "not exposed"
+            for driver_path in (path.parent / "driver", path.parent / "device" / "driver"):
+                try:
+                    if driver_path.exists():
+                        driver = driver_path.resolve().name
+                        break
+                except OSError:
+                    continue
+            result.append({
+                "device": device_name,
+                "interface": interface,
+                "driver": driver,
+                "size_bytes": len(raw),
+                "memory_type_code": f"0x{memory_type:02x}" if memory_type is not None else "Not exposed",
+                "generation": generation_by_type.get(memory_type, "Unknown / not recognized"),
+                "readable": True,
+            })
+        except (OSError, PermissionError) as exc:
+            result.append({
+                "device": device_name,
+                "interface": interface,
+                "driver": "not exposed",
+                "size_bytes": 0,
+                "memory_type_code": "Not exposed",
+                "generation": "Unavailable",
+                "readable": False,
+                "error": str(exc),
+            })
+        if len(result) >= 32:
+            break
+    return result
+
+
 def read_sanitized_lshw_tree() -> tuple[dict[str, Any] | list[Any], str]:
     """Collect a root-level, sanitized hardware inventory using lshw."""
     code, stdout, stderr = run(
@@ -174,27 +266,49 @@ def inventory() -> dict[str, Any]:
         dmi_text = ""
         dmi_error = "dmidecode is not installed."
 
+    architecture = os.uname().machine if hasattr(os, "uname") else ""
+    msr_module_status: dict[str, str] = {}
+    if architecture in {"x86_64", "i386", "i486", "i586", "i686"}:
+        msr_module_status = load_supported_modules(["msr"])
+    spd_data = spd()
     lshw_tree, lshw_error = read_sanitized_lshw_tree()
     return {
         "dmidecode": dmi_text,
         "dmi_error": dmi_error,
         "lshw_tree": lshw_tree,
         "lshw_error": lshw_error,
+        "spd": spd_data,
+        "msr_module_status": msr_module_status,
         "msr": read_allowlisted_msrs(),
     }
 
 
 def spd() -> dict[str, Any]:
+    """Load supported SPD kernel drivers and read only kernel-exposed SPD EEPROMs."""
+    module_status = load_supported_modules(["ee1004", "spd5118", "at24", "eeprom"])
+    devices = read_spd_devices()
     decoder = shutil.which("decode-dimms")
     if not decoder:
         return {
             "spd": "",
-            "spd_error": "decode-dimms is not installed. Install the i2c-tools package.",
+            "spd_error": "decode-dimms is not installed. Install i2c-tools.",
+            "spd_devices": devices,
+            "spd_modules": module_status,
         }
-    code, stdout, stderr = run([decoder], timeout=20)
+
+    code, stdout, stderr = run([decoder], timeout=45)
+    decoded = sanitize(stdout)
+    if code == 0 and decoded.strip():
+        error = ""
+    elif devices:
+        error = stderr.strip() or "Raw SPD EEPROMs were readable, but decode-dimms returned no decoded output."
+    else:
+        error = stderr.strip() or "No kernel-exposed SPD EEPROMs were detected."
     return {
-        "spd": sanitize(stdout),
-        "spd_error": "" if code == 0 else (stderr.strip() or f"decode-dimms exit {code}"),
+        "spd": decoded,
+        "spd_error": error,
+        "spd_devices": devices,
+        "spd_modules": module_status,
     }
 
 
