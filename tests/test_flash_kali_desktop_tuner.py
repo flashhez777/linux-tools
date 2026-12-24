@@ -142,6 +142,31 @@ class OledAppearanceIntegrationTests(unittest.TestCase):
         self.assertTrue(any("no saved flash oled appearance" in item.lower() for item in messages))
 
 
+class AnimatedWallpaperIntegrationTests(unittest.TestCase):
+    def test_apply_starts_the_animated_wallpaper_when_installed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-kali-animated-wallpaper.sh"
+            script.write_text('#!/usr/bin/env bash\\nprintf "WALLPAPER:%s\\n" "$*"\\n', encoding="utf-8")
+            with patch.object(MODULE, "ANIMATED_WALLPAPER_COMMAND", script):
+                messages = MODULE.apply_animated_wallpaper()
+        self.assertIn("WALLPAPER:start", "\\n".join(messages))
+
+    def test_restore_stops_the_animated_wallpaper_when_installed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-kali-animated-wallpaper.sh"
+            script.write_text('#!/usr/bin/env bash\\nprintf "WALLPAPER:%s\\n" "$*"\\n', encoding="utf-8")
+            with patch.object(MODULE, "ANIMATED_WALLPAPER_COMMAND", script):
+                messages = MODULE.restore_animated_wallpaper()
+        self.assertIn("WALLPAPER:stop", "\\n".join(messages))
+
+    def test_apply_skips_cleanly_when_wallpaper_engine_is_not_installed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "missing-wallpaper.sh"
+            with patch.object(MODULE, "ANIMATED_WALLPAPER_COMMAND", script):
+                messages = MODULE.apply_animated_wallpaper()
+        self.assertTrue(any("not installed" in item.lower() for item in messages))
+
+
 class DwmAppearanceTests(unittest.TestCase):
     def test_dwm_fragment_uses_flash_oled_palette_and_standard_suckless_symbols(self):
         fragment = MODULE.build_dwm_oled_fragment()
