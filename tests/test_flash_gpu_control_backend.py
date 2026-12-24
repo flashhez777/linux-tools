@@ -237,6 +237,9 @@ Valid values for 'GPUPowerMizerMode' are: 0 and 1.
             debug_card = root / "debugfs" / "card0"
             debug_card.mkdir(parents=True)
             (debug_card / "i915_engine_info").write_text("not read by inventory", encoding="utf-8")
+            numbered_debug_card = root / "debugfs" / "0"
+            numbered_debug_card.mkdir(parents=True)
+            (numbered_debug_card / "i915_frequency_info").write_text("not read by inventory", encoding="utf-8")
             kallsyms = root / "kallsyms"
             kallsyms.write_text(
                 "0000000000000000 t i915_driver_probe [i915]\n"
@@ -260,7 +263,8 @@ Valid values for 'GPUPowerMizerMode' are: 0 and 1.
         self.assertIn("GuC submission", values["enable_guc"]["description"])
         self.assertEqual(result["kernel_cmdline_overrides"], ["i915.enable_guc=2", "xe.force_probe=1234"])
         self.assertEqual(result["modprobe_overrides"][0]["options"], "enable_guc=2")
-        self.assertEqual(result["debugfs"]["cards"][0]["entries"], ["i915_engine_info"])
+        self.assertEqual(result["debugfs"]["cards"][0]["entries"], ["i915_frequency_info"])
+        self.assertEqual(result["debugfs"]["cards"][1]["entries"], ["i915_engine_info"])
         symbols = result["kernel_function_symbols"]["i915"]
         self.assertEqual(symbols["count"], 2)
         self.assertEqual(symbols["names"], ["i915_driver_probe", "i915_driver_remove"])
