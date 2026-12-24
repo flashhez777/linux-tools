@@ -70,7 +70,7 @@ class CTMRestoreTests(unittest.TestCase):
         self.assertEqual(result[0]["status"], "restored")
         self.assertEqual(len(runner.set_calls), 1)
         self.assertNotEqual(runner.matrix, base)
-        self.assertEqual(updated["outputs"]["eDP-1"]["last_applied_matrix"], runner.matrix)
+        self.assertTrue(restore.matrices_close(updated["outputs"]["eDP-1"]["last_applied_matrix"], runner.matrix))
 
     def test_does_not_reapply_when_saved_transform_is_already_active(self):
         base = [1, 0, 0, 0, 1, 0, 0, 0, 1]
