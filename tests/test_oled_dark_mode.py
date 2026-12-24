@@ -103,6 +103,38 @@ class OledDarkModeTests(unittest.TestCase):
                       "#DDE1E8", "#343A45", "#DDE1E8"):
             self.assertIn(value, self.source)
 
+    def test_windows11_canary_oled_shell_and_explorer_overhaul_is_native(self):
+        for value in (
+            "WINDOWS11_CANARY_BUILD=\"29728.1002\"",
+            "FLASH Windows 11 Canary OLED",
+            "write_windows11_oled_shell",
+            "FLASH_WINDOWS11_CANARY_GTK3_BEGIN",
+            "FLASH_WINDOWS11_CANARY_GTK4_BEGIN",
+            "#000000",
+            "#60CDFF",
+            "ThunarWindow",
+            "NautilusWindow",
+            "DolphinView",
+            "DWM-equivalent",
+            "Explorer-equivalent",
+            "/general/use_compositing",
+            "/general/show_frame_shadow",
+            "apply_thunar_explorer_preferences",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_windows11_oled_file_manager_preferences_are_reversible(self):
+        for value in (
+            "thunar|/last-view",
+            "thunar|/last-location-bar",
+            "thunar|/last-side-pane",
+            "apply_thunar_explorer_preferences",
+            "restore_xfconf",
+            ".config/dolphinrc",
+            "FLASH_WINDOWS11_CANARY_OLED",
+        ):
+            self.assertIn(value, self.source)
+
     def test_backup_manifest_extension_writes_real_newline_delimiters(self):
         self.assertIn(r"printf 'PRESENT|%s\n'", self.source)
         self.assertIn(r"printf 'ABSENT|%s\n'", self.source)
