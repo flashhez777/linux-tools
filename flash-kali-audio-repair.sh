@@ -269,6 +269,7 @@ else
     PACKAGES=(pulseaudio pulseaudio-utils alsa-utils alsa-ucm-conf pciutils pavucontrol)
 fi
 
+# This addition does not switch, migrate or remove the detected sound-server stack.
 OPTIONAL_AUDIO_PACKAGES=(python3-tk)
 if [[ "$AUDIO_STACK" == "pipewire" ]]; then
     OPTIONAL_AUDIO_PACKAGES+=(pulseaudio-utils easyeffects lsp-plugins-lv2 libmysofa1)
