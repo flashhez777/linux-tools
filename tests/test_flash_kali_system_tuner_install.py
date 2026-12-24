@@ -43,17 +43,41 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
 
     def test_preserves_an_existing_cpu_service(self):
         self.assertIn("service_unit_exists", self.source)
-        self.assertIn("Existing $SYSTEM_SERVICE detected; it was left unchanged.", self.source)
+        self.assertIn('sudo systemctl enable --now "$SYSTEM_SERVICE"', self.source)
+        self.assertIn("Existing $SYSTEM_SERVICE was enabled and started.", self.source)
 
-    def test_picom_packages_are_gated_by_active_dwm(self):
-        self.assertIn("pgrep -x dwm", self.source)
-        self.assertIn("picom mesa-utils wmctrl", self.source)
+    def test_picom_dependencies_are_installed_for_future_dwm_sessions(self):
+        self.assertIn("for package in picom mesa-utils wmctrl procps; do", self.source)
         self.assertIn("apt-get install -y --no-install-recommends", self.source)
+        self.assertIn("if (( NO_PICOM )); then", self.source)
 
     def test_uninstaller_removes_cpu_service_only_with_ownership_marker(self):
         self.assertIn("if [[ -f \"$CPU_SERVICE_MARKER\" ]]", self.source)
         self.assertIn("--uninstall", self.source)
         self.assertIn("CPU service was not installed by this installer; leaving it untouched.", self.source)
+
+    def test_installs_and_enables_persistent_dwm_user_service(self):
+        self.assertIn("install_dwm_user_service", self.source)
+        self.assertIn("systemctl --user enable --now flash-kali-dwm-tuner.service", self.source)
+        self.assertIn("systemctl --user import-environment", self.source)
+        self.assertIn("flash-kali-dwm-tuner.service", self.source)
+
+    def test_user_service_is_scoped_to_normal_desktop_user(self):
+        unit = ROOT / "systemd/user/flash-kali-dwm-tuner.service"
+        self.assertTrue(unit.is_file())
+        unit_text = unit.read_text(encoding="utf-8")
+        self.assertIn("ExecStart=%h/.local/bin/flash-kali-system-tuner daemon --interval 10", unit_text)
+        self.assertIn("NoNewPrivileges=true", unit_text)
+        self.assertNotIn("User=root", unit_text)
+        self.assertNotIn("sudo ", unit_text)
+
+    def test_uninstaller_stops_only_flash_marked_dwm_service(self):
+        self.assertIn("disable_dwm_user_service", self.source)
+        self.assertIn("DWM_USER_SERVICE_MARKER", self.source)
+        self.assertIn("The DWM user service is not FLASH-owned; leaving it untouched.", self.source)
+
+    def test_custom_user_dwm_unit_is_preserved(self):
+        self.assertIn("A custom flash-kali-dwm-tuner.service exists without the FLASH marker; it was preserved.", self.source)
 
     def test_no_package_removal_or_compositor_kill_commands(self):
         lower = self.source.lower()
