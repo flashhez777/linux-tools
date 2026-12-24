@@ -9,6 +9,8 @@ readonly SCRIPT_MARKER="FLASH_KALI_AUDIO_REPAIR_V1"
 readonly APT_DPKG_LOCK_TIMEOUT_SECONDS=600
 readonly APT_METADATA_LOCK_TIMEOUT_SECONDS=600
 readonly APT_LOCK_RETRY_INTERVAL_SECONDS=5
+readonly CONTROL_CENTER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_audio_control_center.py"
+readonly CONTROL_CENTER_MARKER="FLASH_AUDIO_CONTROL_CENTER_V1"
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -257,6 +259,13 @@ else
     PACKAGES=(pulseaudio pulseaudio-utils alsa-utils alsa-ucm-conf pciutils pavucontrol)
 fi
 
+OPTIONAL_AUDIO_PACKAGES=(python3-tk pulseaudio-utils)
+if [[ "$AUDIO_STACK" == "pipewire" ]]; then
+    OPTIONAL_AUDIO_PACKAGES+=(easyeffects lsp-plugins-lv2 libmysofa1)
+else
+    warn "Native PulseAudio detected: EasyEffects and PipeWire HRTF are unavailable; Dolby endpoint reporting and device controls remain available."
+fi
+
 run_apt_update() {
     local update_log started elapsed
     update_log="$(mktemp "${TMPDIR:-/tmp}/flash-audio-apt-update.XXXXXX")"
@@ -315,13 +324,21 @@ for package in "${PACKAGES[@]}"; do
         AVAILABLE_PACKAGES+=("$package")
     else
         case "$package" in
-            pavucontrol|firmware-sof-signed|firmware-intel-sound)
+            pavucontrol|firmware-sof-signed|firmware-intel-sound|python3-tk|pulseaudio-utils|easyeffects|lsp-plugins-lv2|libmysofa1)
                 warn "Optional package '$package' is unavailable; skipping it."
                 ;;
             *)
                 fail "Required package '$package' has no APT candidate. Check the Kali repository configuration."
                 ;;
         esac
+    fi
+done
+
+for package in "${OPTIONAL_AUDIO_PACKAGES[@]}"; do
+    if package_available "$package"; then
+        AVAILABLE_PACKAGES+=("$package")
+    else
+        warn "Optional audio component $package has no APT candidate; skipping it."
     fi
 done
 
