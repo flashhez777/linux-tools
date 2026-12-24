@@ -90,7 +90,7 @@ class IntelColorTunerTests(unittest.TestCase):
     def test_installer_verifies_and_installs_full_graphics_feature_dependencies(self):
         required = (
             "build-essential", "pkg-config", "libx11-dev", "libxrandr-dev", "libdrm-dev",
-            "python3-tk", "x11-xserver-utils", "ddcutil", "i2c-tools", "colord", "xiccd",
+            "python3-tk", "x11-xserver-utils", "x11-utils", "xcvt", "ddcutil", "i2c-tools", "colord", "xiccd",
             "mpv", "intel-gpu-tools", "vainfo", "mesa-va-drivers",
             "intel-media-va-driver", "i965-va-driver", "mesa-vulkan-drivers",
             "vulkan-tools", "mesa-utils", "mangohud", "pciutils", "lshw",
@@ -102,6 +102,7 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn('pkexec is still unavailable after installing the pkexec package.', self.source)
         self.assertIn("required_packages", self.source)
         self.assertIn("apt-cache policy gamescope", self.source)
+        self.assertIn("command -v cvt", self.source)
         self.assertIn("install_optional_gamescope", self.source)
         self.assertIn("dpkg-query -W", self.source)
         self.assertIn("All FLASH required and feature dependencies are already installed.", self.source)
