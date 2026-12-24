@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND_PATH = ROOT / "flash_intel_kernel_backend.py"
@@ -163,6 +164,44 @@ class IntelKernelBackendTests(unittest.TestCase):
                 backend.apply_i915_frequency_limits(card, 100, 1100)
             with self.assertRaises(ValueError):
                 backend.apply_i915_frequency_limits(card, 800, 700)
+
+    def test_i915_boost_write_failure_restores_previous_min_max_and_boost(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci" / "0000:00:02.0"
+            pci.mkdir(parents=True)
+            (pci / "vendor").write_text("0x8086\\n", encoding="ascii")
+            (pci / "driver").symlink_to("/sys/bus/pci/drivers/i915")
+            card = root / "drm" / "card0"
+            card.mkdir(parents=True)
+            (card / "device").symlink_to(pci)
+            original_values = {
+                "gt_min_freq_mhz": 300,
+                "gt_max_freq_mhz": 900,
+                "gt_RPn_freq_mhz": 200,
+                "gt_RP0_freq_mhz": 1200,
+                "gt_boost_freq_mhz": 800,
+            }
+            for key, value in original_values.items():
+                path = card / key
+                path.write_text(f"{value}\\n", encoding="ascii")
+                path.chmod(0o644)
+
+            original_write = backend._write_int
+
+            def failing_boost_write(path, value):
+                if path.name == "gt_boost_freq_mhz" and value == 1100:
+                    raise OSError("synthetic boost write failure")
+                return original_write(path, value)
+
+            with mock.patch.object(backend, "_write_int", side_effect=failing_boost_write):
+                with self.assertRaises(OSError):
+                    backend.apply_i915_frequency_limits(card, 600, 1100, boost=1100)
+
+            self.assertEqual((card / "gt_min_freq_mhz").read_text().strip(), "300")
+            self.assertEqual((card / "gt_max_freq_mhz").read_text().strip(), "900")
+            self.assertEqual((card / "gt_boost_freq_mhz").read_text().strip(), "800")
+
 
     def test_i915_frequency_write_is_restricted_to_bound_intel_i915_cards(self):
         with tempfile.TemporaryDirectory() as tmp:
