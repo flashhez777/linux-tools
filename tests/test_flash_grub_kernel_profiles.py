@@ -134,7 +134,7 @@ class FlashGrubKernelProfilesTests(unittest.TestCase):
         self.assertIn('GRUB_CMDLINE_LINUX="iommu=pt"', once)
 
     def test_cmdline_reader_extracts_only_visible_arguments_around_expansion(self):
-        source = 'GRUB_CMDLINE_LINUX_DEFAULT="$EXTRA_KERNEL_ARGS quiet preempt=none"\\n'
+        source = 'GRUB_CMDLINE_LINUX_DEFAULT="$EXTRA_KERNEL_ARGS quiet preempt=none"\n'
         self.assertEqual(
             MODULE._cmdline_args_from_grub(source),
             ["quiet", "preempt=none"],
