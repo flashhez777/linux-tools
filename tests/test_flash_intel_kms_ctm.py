@@ -46,6 +46,7 @@ class IntelKmsCtmTests(unittest.TestCase):
             self.assertNotIn(token, self.source)
         self.assertIn('"/dev/dri/card%d"', self.source)
         self.assertIn("O_NOFOLLOW", self.source)
+        self.assertIn("valid_connector_token", self.source)
 
     def test_ui_uses_a_fixed_root_helper_and_explains_compositor_ownership(self):
         for token in (
