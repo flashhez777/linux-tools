@@ -53,36 +53,88 @@ ULTIMATE_STREAMING_PROFILES: dict[str, dict[str, Any]] = {
         "resolution": "1920x1080",
         "fps": 360,
         "minimum_mbps": 48,
-        "notes": "Ultimate, an RTX 5080-ready game, a compatible Windows/macOS native client and NVIDIA Competitive/Reflex support are required.",
+        "notes": "NVIDIA's Linux-specific support matrix lists FHD/360 FPS for Ultimate with an RTX 5080 Ready game and an eligible GPU. Configure high-refresh streaming in the native Linux app's Custom mode; NVIDIA's separate Reflex Competitive mode guidance specifies Windows PC, so FLASH does not claim Linux Reflex Competitive support.",
     },
     "competitive-240": {
         "label": "1440p / 240 FPS Competitive",
         "resolution": "2560x1440",
         "fps": 240,
         "minimum_mbps": 55,
-        "notes": "NVIDIA publishes this target for supported high-refresh macOS displays; availability is device/client specific.",
+        "notes": "NVIDIA's Linux-specific support matrix lists QHD/240 FPS for Ultimate with an RTX 5080 Ready game and an eligible GPU. The Linux app's Custom mode is the documented route for high frame rates on Wi-Fi; display and rig eligibility still apply.",
     },
     "4k120": {
         "label": "4K / 120 FPS",
         "resolution": "3840x2160",
         "fps": 120,
         "minimum_mbps": 45,
-        "notes": "Requires an eligible Ultimate session, game and supported client/display path.",
+        "notes": "The Linux support matrix lists 4K/120 FPS for Ultimate on supported GPU generations; verify the exact GPU, monitor mode and selected stream settings in the native app.",
     },
     "5k120": {
         "label": "5K / 120 FPS",
         "resolution": "5120x2180",
         "fps": 120,
         "minimum_mbps": 65,
-        "notes": "Requires an eligible Ultimate session, game and supported client/display path.",
+        "notes": "The Linux support matrix lists 5K/120 FPS for Ultimate with an RTX 5080 Ready game and newer GPUs (NVIDIA GeForce 30 Series+, Intel Iris Xe 12th Gen+, or AMD RDNA 3+).",
     },
     "cinematic": {
         "label": "Cinematic Quality Streaming",
         "resolution": "Client-selected",
         "fps": None,
         "minimum_mbps": 100,
-        "notes": "100 Mbps is NVIDIA's recommended connection rate for the best Cinematic Quality Streaming experience.",
+        "notes": "NVIDIA recommends 100 Mbps for the best Cinematic Quality Streaming experience. Confirm that the current Linux app exposes the mode before selecting it.",
     },
+}
+
+ULTIMATE_LINUX_FEATURE_MATRIX: dict[str, Any] = {
+    "supported_linux_os": "Ubuntu 24.04 LTS",
+    "kali_status": "Kali Linux is not listed in NVIDIA's supported Linux OS requirements. The Flatpak may run, but Kali remains an unsupported distribution.",
+    "recommended_client": "Use NVIDIA's native Linux Flatpak client for Ultimate high-resolution and high-frame-rate sessions.",
+    "browser_status": "NVIDIA's desktop browser matrix lists Chrome for Windows/macOS/Chromebook, Edge and Firefox for Windows, Opera GX for Windows/macOS, and Safari for macOS. Linux desktop browsers are not listed; the FLASH Chromium browser is experimental.",
+    "high_refresh_modes": (
+        "NVIDIA's Linux table lists 4K/120 FPS; QHD/FHD 240 FPS; and FHD 360 FPS for Ultimate. "
+        "5K/120 FPS is listed for Ultimate + an RTX 5080 Ready game and newer GPU generations. "
+        "Exact modes require an eligible game/rig, GPU decoder/display capability, refresh rate and current client."
+    ),
+    "latency_recommended_ms": 40,
+    "latency_maximum_ms": 80,
+    "network_guidance": (
+        "NVIDIA requires less than 80 ms latency to its data center and recommends less than 40 ms. "
+        "Use the GeForce NOW in-app network test for the actual service path; a ping to 1.1.1.1 or a Cloudflare download test is not a substitute."
+    ),
+    "balanced_ethernet_rule": (
+        "Balanced mode requires wired Ethernet for 5K/4K/UW-QHD/QHD at 120 FPS and for any 240/360 FPS mode. "
+        "NVIDIA documents Custom mode as the way to select 120/240/360 FPS over Wi-Fi when the hardware and network support it."
+    ),
+    "linux_os_display_requirements": (
+        "NVIDIA lists Ubuntu 24.04 LTS. It recommends Xorg (X11) for NVIDIA GPUs and Wayland for AMD/Intel GPUs. "
+        "The native client requires Vulkan H.264 or H.265 decode support; NVIDIA GPU driver 580.126.07+ is listed, "
+        "and Mesa 24.2.8 is recommended for Intel/AMD Mesa systems."
+    ),
+    "linux_feature_limitations": (
+        "HDR, AV1 decode, Cloud G-SYNC/VRR, AI Scaling, video recording/Instant Replay, and racing wheels/flight controls "
+        "are listed as unavailable in NVIDIA's Linux native-app support guide. YUV444 is limited to NVIDIA Turing GPUs and newer."
+    ),
+    "surround_sound": (
+        "NVIDIA release highlights for GeForce NOW 2.0.89 say Linux native-app surround sound was fixed: "
+        "Ultimate supports stereo, 5.1 and 7.1. This is newer than the Linux setup article that still lists surround sound as unavailable."
+    ),
+    "network_adaptation": (
+        "Where the client exposes 'Adjust for network conditions', choose Optimal Latency for responsiveness or "
+        "Optimal Quality for visual fidelity. This is an NVIDIA client control, not a local FLASH setting."
+    ),
+    "display_tuning": (
+        "NVIDIA's Linux guide recommends Adaptive VSync for a balance of latency and smoothness. Turning VSync off may lower latency further but can introduce tearing."
+    ),
+    "low_latency_preset": (
+        "Native NVIDIA Linux app; wired Ethernet; in-app NVIDIA network test; latency below 40 ms where possible; "
+        "eligible high-refresh display and game; use Custom mode when Balanced's wired-Ethernet restriction does not fit. "
+        "Use the client’s Optimal Latency network-adaptation option when present."
+    ),
+    "high_quality_preset": (
+        "Native NVIDIA Linux app; choose the monitor's native resolution and highest eligible frame rate; keep maximum bitrate on Auto initially; "
+        "sustain the profile's published bandwidth target with headroom; use 5 GHz Wi-Fi only when Ethernet is unavailable. "
+        "Use Optimal Quality network adaptation when present."
+    ),
 }
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-geforce-now-kali"
 DATA_DIR = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))) / "flash-geforce-now-kali"
@@ -188,6 +240,45 @@ def format_ultimate_profile(profile_name: str, measured_mbps: float | None = Non
         "Throughput checks use Cloudflare as a reference endpoint, not the selected NVIDIA streaming data center.",
     ]
     return "\n".join(lines)
+
+
+def format_ultimate_features() -> str:
+    """Summarize the currently documented NVIDIA native Linux Ultimate feature matrix."""
+    matrix = ULTIMATE_LINUX_FEATURE_MATRIX
+    return "\n".join([
+        "FLASH // GEFORCE NOW ULTIMATE — LINUX FEATURE MATRIX",
+        "",
+        f"Official Linux OS: {matrix['supported_linux_os']}",
+        f"Kali status: {matrix['kali_status']}",
+        f"Recommended client: {matrix['recommended_client']}",
+        f"Browser status: {matrix['browser_status']}",
+        "",
+        "ELIGIBLE ULTIMATE STREAM MODES",
+        matrix["high_refresh_modes"],
+        "",
+        "NETWORK / LOW-LATENCY REQUIREMENTS",
+        matrix["network_guidance"],
+        matrix["balanced_ethernet_rule"],
+        f"Latency target: below {matrix['latency_recommended_ms']} ms recommended; below {matrix['latency_maximum_ms']} ms required.",
+        "",
+        "LINUX CLIENT AND DISPLAY REQUIREMENTS",
+        matrix["linux_os_display_requirements"],
+        "Feature limitations: " + matrix["linux_feature_limitations"],
+        matrix["surround_sound"],
+        "",
+        "CLIENT-SIDE QUALITY CONTROLS",
+        matrix["network_adaptation"],
+        matrix["display_tuning"],
+        "",
+        "FLASH PRESET — LOW LATENCY",
+        matrix["low_latency_preset"],
+        "",
+        "FLASH PRESET — HIGH VISUAL QUALITY",
+        matrix["high_quality_preset"],
+        "",
+        "FLASH cannot unlock paid entitlements, provision RTX 5080 rigs, force server-side codecs, or guarantee a streaming mode. "
+        "The NVIDIA client and service decide what is actually available for the account, game, region, display and host."
+    ])
 
 
 def controller_bridge_install_command(uninstall: bool = False) -> str:
@@ -302,8 +393,10 @@ def bandwidth_recommendation(mbps: float | None) -> str:
         return f"{mbps:.1f} Mbps: meets the listed FHD baseline; below the 35 Mbps QHD/120 FPS baseline."
     if mbps < 45:
         return f"{mbps:.1f} Mbps: meets the QHD/120 FPS baseline; below the 45 Mbps 4K/120 FPS baseline."
+    if mbps < 55:
+        return f"{mbps:.1f} Mbps: meets the 4K/120 FPS baseline; below the 55 Mbps Linux high-refresh (QHD/FHD 240/360 FPS) target."
     if mbps < 65:
-        return f"{mbps:.1f} Mbps: meets the 4K/120 FPS baseline; below the 65 Mbps 5K/120 FPS baseline."
+        return f"{mbps:.1f} Mbps: meets the Linux high-refresh (QHD/FHD 240/360 FPS) target; below the 65 Mbps 5K/120 FPS baseline."
     if mbps < 100:
         return f"{mbps:.1f} Mbps: meets the published 5K/120 FPS bandwidth baseline; below NVIDIA's 100 Mbps Cinematic Quality target."
     return f"{mbps:.1f} Mbps: meets NVIDIA's 100 Mbps Cinematic Quality bandwidth recommendation."
@@ -715,6 +808,7 @@ class FlashApp:
             ("8 MB bandwidth test", lambda: self._background(lambda: format_network_report(network_diagnostics(include_speed=True)), "Bandwidth test")),
             ("Gamepad tester", self._launch_gamepad_test),
             ("Ultimate streaming profiles", self._show_ultimate_profiles),
+            ("Linux Ultimate feature matrix", lambda: self._write(format_ultimate_features())),
             ("Controller bridge setup", self._show_controller_bridge_instructions),
             ("Install adaptive CAKE QoS", lambda: self._background(run_qos_installer, "QoS install")),
             ("QoS scheduler status", lambda: self._background(qos_scheduler_status, "QoS status")),
@@ -829,6 +923,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--install-controller-bridge", action="store_true", help="install the optional evdev/uinput bridge (run from a terminal)")
     parser.add_argument("--remove-controller-bridge", action="store_true", help="disable and remove the optional evdev/uinput bridge")
     parser.add_argument("--ultimate-profile", choices=tuple(ULTIMATE_STREAMING_PROFILES), help="print a bandwidth/eligibility preflight for an Ultimate streaming target")
+    parser.add_argument("--ultimate-features", action="store_true", help="print the NVIDIA native Linux Ultimate feature and compatibility matrix")
     parser.add_argument("--install-qos-scheduler", action="store_true", help="install the optional FLASH adaptive CAKE/fq_codel system service")
     parser.add_argument("--remove-qos-scheduler", action="store_true", help="stop and remove FLASH adaptive QoS, restoring owned queues")
     parser.add_argument("--qos-status", action="store_true", help="show adaptive QoS service and active qdisc status")
@@ -869,6 +964,8 @@ def main(argv: list[str] | None = None) -> int:
             if completed.returncode != 0:
                 raise RuntimeError(f"Controller bridge installer exited with status {completed.returncode}.")
             print("Controller bridge operation completed.")
+        if args.ultimate_features:
+            print(format_ultimate_features())
         if args.ultimate_profile:
             measured = None
             if args.speed_test:
