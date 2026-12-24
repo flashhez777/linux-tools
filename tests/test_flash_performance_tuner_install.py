@@ -237,6 +237,14 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn('NoNewPrivileges=true', self.process_unit)
         self.assertNotIn('User=root', self.process_unit)
 
+    def test_uninstaller_restores_cpu_engine_thread_affinity_before_removal(self):
+        task_restore = self.uninstaller.index('"$CPU_ENGINE_BIN" task-restore')
+        cpu_restore = self.uninstaller.index('"$CPU_ENGINE_BIN" restore')
+        remove = self.uninstaller.index('rm -rf -- "$CPU_ENGINE_APP_DIR"')
+        self.assertLess(task_restore, cpu_restore)
+        self.assertLess(cpu_restore, remove)
+        self.assertIn('thread-affinity-state.json', self.uninstaller)
+
     def test_uninstaller_restores_cpu_engine_and_removes_only_flash_owned_alias(self):
         restore = self.uninstaller.index('"$CPU_ENGINE_BIN" restore')
         remove = self.uninstaller.index('rm -rf -- "$CPU_ENGINE_APP_DIR"')
