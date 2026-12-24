@@ -697,11 +697,61 @@ class ControlCenter(tk.Tk):
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=12, pady=(0, 10))
 
+    def load_saved_custom_modeline(self, output_name: str) -> dict[str, object] | None:
+        """Load the selected output's validated custom mode from its non-executable profile."""
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output_name):
+            return None
+        values = read_kv(self.config_dir / "display.conf")
+        if values.get("OUTPUT") != output_name:
+            return None
+        name = values.get("CUSTOM_NAME", "")
+        clock_text = values.get("CUSTOM_CLOCK", "")
+        timing_text = values.get("CUSTOM_TIMINGS", "")
+        flag_text = values.get("CUSTOM_FLAGS", "")
+        if not re.fullmatch(r"FLASH_[A-Za-z0-9._+-]{1,64}", name):
+            return None
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", clock_text):
+            return None
+        if not re.fullmatch(r"[0-9]+(?:,[0-9]+){7}", timing_text):
+            return None
+        try:
+            clock = float(clock_text)
+            timings = [int(value) for value in timing_text.split(",")]
+            refresh = float(values.get("RATE", "0"))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if not math.isfinite(clock) or not 1.0 <= clock <= 2000.0:
+            return None
+        if not math.isfinite(refresh) or not 24.0 <= refresh <= 360.0:
+            return None
+        if len(timings) != 8 or any(value <= 0 or value > 65535 for value in timings):
+            return None
+        hdisplay, hsync_start, hsync_end, htotal, vdisplay, vsync_start, vsync_end, vtotal = timings
+        if not (hdisplay < hsync_start < hsync_end < htotal
+                and vdisplay < vsync_start < vsync_end < vtotal):
+            return None
+        allowed = {"-hsync", "+hsync", "-vsync", "+vsync", "interlace", "doublescan"}
+        flags = [value for value in flag_text.split(",") if value]
+        if any(value.casefold() not in allowed for value in flags):
+            return None
+        computed_refresh = clock * 1_000_000.0 / (htotal * vtotal)
+        if abs(computed_refresh - refresh) > max(1.0, refresh * 0.02):
+            return None
+        return {
+            "profile_name": name,
+            "pixel_clock_mhz": clock,
+            "timings": timings,
+            "flags": flags,
+            "refresh_hz": refresh,
+            "arguments": [f"{clock:.2f}", *(str(value) for value in timings), *flags],
+        }
+
     def build_custom_resolution_controls(self, parent: tk.Widget) -> None:
         card = self.card(parent, "Custom resolution • CVT modeline")
         card.pack(fill="x", pady=10)
         output = self.selected_output()
         if output:
+            self.last_custom_modeline = self.load_saved_custom_modeline(str(output["name"]))
             current = str(output.get("current", ""))
             size = re.fullmatch(r"(\d{2,5})x(\d{2,5})", current)
             if size:
@@ -2398,6 +2448,23 @@ class ControlCenter(tk.Tk):
             return
         mode = self.mode_var.get().strip()
         rate = self.rate_var.get().strip()
+        mode_names = output.get("mode_names", {})
+        active_custom_name = (
+            mode_names.get((mode, round(float(rate), 3)))
+            if rate and isinstance(mode_names, dict)
+            else None
+        )
+        if custom_modeline is None and isinstance(active_custom_name, str) and active_custom_name.startswith("FLASH_"):
+            if self.last_custom_modeline and self.last_custom_modeline.get("profile_name") == active_custom_name:
+                custom_modeline = self.last_custom_modeline
+            else:
+                custom_modeline = self.load_saved_custom_modeline(str(output["name"]))
+            if not custom_modeline or custom_modeline.get("profile_name") != active_custom_name:
+                messagebox.showwarning(
+                    "Display profile",
+                    "The selected custom mode has no matching validated FLASH modeline profile. It was not overwritten or persisted.",
+                )
+                return
         if custom_modeline is not None:
             timings = custom_modeline.get("timings")
             if not isinstance(timings, (list, tuple)) or len(timings) != 8:
