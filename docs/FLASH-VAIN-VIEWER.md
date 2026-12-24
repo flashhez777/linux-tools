@@ -120,3 +120,10 @@ The parser tests use synthetic CPU, SMBIOS and memory examples; they do not clai
 - flash_vain_viewer_root.py — fixed-action privileged helper
 - install-flash-vain-viewer.sh — Kali/Debian installer
 - tests/test_flash_vain_viewer.py — parser regression tests
+
+
+## Extended kernel hardware inventory (v0.4)
+
+The **Kernel Access** page adds read-only collection from documented Linux interfaces beyond the original CPU, SMBIOS, GPU, network, sensor and PCI pages. It reports CPU package/die/cluster/core topology and cpuidle counters; thermal zones, trip points and cooling devices; powercap/RAPL energy counters; block queue geometry; NVMe model and firmware metadata (serial identifiers are excluded); battery/power-supply telemetry; IIO sensor attributes; PMU event metadata; enumerated PCI/USB/I2C/SPI/platform/NVMe/SCSI/ATA/Thunderbolt devices; IOMMU group membership; NUMA locality; IRQ/softirq counters; pressure-stall metrics; kernel configuration/security restrictions; and DRM connector mode lists.
+
+See [Linux Kernel Hardware Access](KERNEL-HARDWARE-ACCESS.md) for the documentation map and interface sources. Collectors use bounded, allow-listed reads. They do not write sysfs, map MMIO/DMA, program PMU counters, read EDID identity blocks, run arbitrary bus transactions, or scrape debugfs. Missing attributes remain unavailable instead of being inferred.

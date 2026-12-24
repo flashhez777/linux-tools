@@ -47,6 +47,13 @@ except ImportError:
     )
 
 try:
+    from flash_vain_viewer_kernel import collect_kernel_hardware
+except ImportError:
+    from pathlib import Path as _KernelPath
+    sys.path.insert(0, str(_KernelPath(__file__).resolve().parent))
+    from flash_vain_viewer_kernel import collect_kernel_hardware
+
+try:
     import tkinter as tk
     from tkinter import filedialog, messagebox, simpledialog
     from tkinter.scrolledtext import ScrolledText
@@ -59,7 +66,7 @@ except ImportError:
 
 
 APP_NAME = "FLASH VAIN VIEWER"
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 BG = "#07090c"
 SIDEBAR = "#0b0f13"
 PANEL = "#10161c"
@@ -661,6 +668,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
     meminfo = parse_meminfo(meminfo_text)
     dmi_records = parse_dmi_sections(dmi_text)
     dimms = extract_dimm_records(dmi_text)
+    kernel_hardware = collect_kernel_hardware()
 
     return {
         "app": {"name": APP_NAME, "version": APP_VERSION},
@@ -684,6 +692,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
             "cpuinfo": cpuinfo_safe,
             "cpufreq": collect_cpufreq(),
             "cache": collect_cache_info(),
+            "topology": kernel_hardware.get("cpu_topology", []),
         },
         "memory": {
             "meminfo": meminfo,
@@ -702,6 +711,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
             "acpi_tables": collect_acpi_tables(),
         },
         "gpu": collect_gpu_info(),
+        "hardware": kernel_hardware,
         "network": collect_network_info(),
         "processes": collect_process_governor_snapshot(),
         "sensors": {
@@ -988,6 +998,23 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
         for row in cpu.get("cache", []):
             cache_lines.append("  " + " | ".join(f"{key}: {value}" for key, value in row.items()))
         section("CACHE TOPOLOGY", cache_lines or "No cache topology exposed in sysfs.")
+        topology_lines: list[str] = []
+        for item in cpu.get("topology", []):
+            details = item.get("topology", {})
+            topology_lines.append(
+                f"CPU {item.get('cpu')} | online={item.get('online')} | "
+                f"package={details.get('physical_package_id', 'N/A')} | "
+                f"die={details.get('die_id', 'N/A')} | cluster={details.get('cluster_id', 'N/A')} | "
+                f"core={details.get('core_id', 'N/A')} | threads={details.get('thread_siblings_list', 'N/A')}"
+            )
+            for state in item.get("cpuidle", []):
+                topology_lines.append(
+                    f"  {state.get('name', state.get('state'))}: latency={state.get('latency', 'N/A')} µs | "
+                    f"residency={state.get('residency', 'N/A')} µs | usage={state.get('usage', 'N/A')} | "
+                    f"time={state.get('time', 'N/A')}"
+                )
+        section("LOGICAL CPU / HYBRID TOPOLOGY + IDLE STATES",
+                topology_lines or "No CPU topology / cpuidle details exposed.")
     elif page == "Memory":
         section("MEMORY / DIMM / SPD", format_memory(snapshot))
     elif page == "Governor":
@@ -1144,6 +1171,149 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
             "No arbitrary MSR address input, wrmsr, PCI writes, port I/O or /dev/mem access is provided.",
             "If a register is unsupported or blocked, it is reported as unavailable.",
         ])
+    elif page == "Kernel Access":
+        hardware = snapshot.get("hardware", {})
+        thermal = hardware.get("thermal", {})
+        thermal_lines: list[str] = []
+        for zone in thermal.get("zones", []):
+            temperature = (
+                f"{zone['temperature_c']} °C" if "temperature_c" in zone
+                else f"{zone.get('temp_millidegrees_c', 'N/A')} m°C"
+            )
+            thermal_lines.append(
+                f"{zone.get('zone')} | {zone.get('type', 'unknown')} | {temperature} | "
+                f"mode={zone.get('mode', 'N/A')} | policy={zone.get('policy', 'N/A')}"
+            )
+            for trip in zone.get("trip_points", []):
+                thermal_lines.append(
+                    f"  trip {trip.get('index')}: {trip.get('type', 'unknown')} "
+                    f"{trip.get('temp_millidegrees_c', 'N/A')} m°C | hysteresis={trip.get('hyst', 'N/A')}"
+                )
+        section("THERMAL ZONES / TRIP POINTS", thermal_lines or "No thermal-zone attributes exposed.")
+        cooling_lines = [
+            f"{item.get('device')} | {item.get('type', 'unknown')} | state={item.get('cur_state', 'N/A')}/{item.get('max_state', 'N/A')}"
+            for item in thermal.get("cooling_devices", [])
+        ]
+        section("COOLING DEVICES", cooling_lines or "No cooling devices exposed.")
+
+        powercap_lines: list[str] = []
+        for zone in hardware.get("powercap", []):
+            powercap_lines.append(
+                f"{zone.get('path')} | {zone.get('name', zone.get('zone'))} | "
+                f"energy={zone.get('energy_uj', 'N/A')} µJ | range={zone.get('max_energy_range_uj', 'N/A')} µJ | "
+                f"power={zone.get('power_uw', 'N/A')} µW"
+            )
+            for constraint in zone.get("constraints", []):
+                powercap_lines.append(
+                    f"  {constraint.get('name', 'constraint')} | limit={constraint.get('power_limit_uw', 'N/A')} µW | "
+                    f"window={constraint.get('time_window_us', 'N/A')} µs"
+                )
+        section("POWER CAPPING / RAPL ENERGY COUNTERS", powercap_lines or "No powercap/RAPL zones exposed.")
+        storage_lines: list[str] = []
+        for device in hardware.get("storage", []):
+            storage_lines.append(
+                f"{device.get('device')} | {device.get('model', 'model not exposed')} | "
+                f"{device.get('driver', 'driver not exposed')} | capacity={device.get('capacity_bytes', 'N/A')} bytes"
+            )
+            if device.get("queue"):
+                storage_lines.append("  queue: " + ", ".join(
+                    f"{key}={value}" for key, value in device["queue"].items()
+                ))
+        section("BLOCK DEVICES / QUEUE GEOMETRY", storage_lines or "No block device sysfs entries exposed.")
+        nvme_lines = [
+            f"{item.get('controller')} | model={item.get('model', 'N/A')} | firmware={item.get('firmware_rev', 'N/A')} | "
+            f"type={item.get('cntrltype', 'N/A')} | transport={item.get('transport', 'N/A')}"
+            for item in hardware.get("nvme", [])
+        ]
+        section("NVME CONTROLLERS (SERIAL OMITTED)", nvme_lines or "No NVMe controller metadata exposed.")
+        supply_lines = []
+        for supply in hardware.get("power_supplies", []):
+            values = supply.get("properties", {})
+            supply_lines.append(f"{supply.get('supply')} | " + " | ".join(
+                f"{name}={item.get('value')} {item.get('unit', '')}".strip()
+                for name, item in values.items()
+            ))
+        section("POWER SUPPLIES / BATTERY TELEMETRY", supply_lines or "No power-supply devices exposed.")
+        iio_lines = []
+        for device in hardware.get("iio", []):
+            iio_lines.append(f"{device.get('device')} | {device.get('name', 'unnamed IIO device')}")
+            iio_lines.extend(f"  {key}: {value}" for key, value in device.get("attributes", {}).items())
+        section("INDUSTRIAL I/O SENSORS", iio_lines or "No IIO devices/channels exposed.")
+        pmu_lines = []
+        for pmu in hardware.get("pmus", []):
+            pmu_lines.append(
+                f"{pmu.get('pmu')} | type={pmu.get('type', 'N/A')} | cpus={pmu.get('cpus', pmu.get('cpumask', 'N/A'))}"
+            )
+            pmu_lines.extend(f"  event {key}: {value}" for key, value in pmu.get("events", {}).items())
+            pmu_lines.extend(f"  format {key}: {value}" for key, value in pmu.get("format", {}).items())
+        section("PERFORMANCE MONITORING UNITS (DISCOVERY ONLY)", pmu_lines or "No PMU sysfs devices exposed.")
+        bus_lines = []
+        for bus in hardware.get("buses", []):
+            bus_lines.append(f"{bus.get('bus')}: {bus.get('device_count')} device(s)")
+            for device in bus.get("devices", []):
+                bus_lines.append(
+                    f"  {device.get('name')} | driver={device.get('driver', 'unbound / not exposed')} | "
+                    f"vendor={device.get('vendor', 'N/A')} | device={device.get('device_id', device.get('product_id', 'N/A'))}"
+                )
+        section("KERNEL BUS ENUMERATION / DRIVER BINDINGS", bus_lines or "No additional bus device entries exposed.")
+        iommu_lines = []
+        for group in hardware.get("iommu_groups", []):
+            iommu_lines.append(f"IOMMU group {group.get('group')}: {len(group.get('devices', []))} device(s)")
+            iommu_lines.extend(
+                f"  {device.get('device')} | {device.get('driver', 'unbound')} | "
+                f"{device.get('vendor', 'N/A')}:{device.get('device_id', 'N/A')}"
+                for device in group.get("devices", [])
+            )
+        section("IOMMU GROUP TOPOLOGY (NO DMA MAPPING)", iommu_lines or "No IOMMU groups exposed.")
+        numa_lines = []
+        for node in hardware.get("numa", []):
+            numa_lines.append(
+                f"{node.get('node')} | CPUs={node.get('cpulist', 'N/A')} | distance={node.get('distance', 'N/A')}"
+            )
+            numa_lines.extend("  " + line for line in node.get("meminfo", "").splitlines())
+            for huge in node.get("hugepages", []):
+                numa_lines.append("  hugepages " + huge.get("page_size", "") + " | " +
+                                  ", ".join(f"{key}={value}" for key, value in huge.items() if key != "page_size"))
+        section("NUMA NODES / MEMORY LOCALITY", numa_lines or "No NUMA node attributes exposed.")
+        interrupt_info = hardware.get("interrupts", {})
+        interrupt_lines = []
+        for title, field in (("HARDWARE IRQ", "interrupts"), ("SOFTIRQ", "softirqs")):
+            interrupt_lines.append(f"[{title}]")
+            for row in interrupt_info.get(field, [])[:160]:
+                interrupt_lines.append(
+                    f"{row.get('label')}: total={row.get('total')} | "
+                    + " ".join(f"{cpu}={count}" for cpu, count in row.get("counts", {}).items())
+                    + f" | {row.get('description', '')}"
+                )
+        section("INTERRUPT / SOFTIRQ COUNTERS", interrupt_lines or "No interrupt counters exposed.")
+        pressure = hardware.get("pressure", {})
+        pressure_lines = [f"{name}: {value}" for name, value in pressure.items()]
+        section("PRESSURE STALL INFORMATION", pressure_lines or "PSI not exposed by this kernel.")
+        connectors = []
+        for item in hardware.get("display_connectors", []):
+            connectors.append(
+                f"{item.get('connector')} | status={item.get('status')} | enabled={item.get('enabled', 'N/A')} | "
+                f"DPMS={item.get('dpms', 'N/A')}"
+            )
+            connectors.extend(f"  mode: {mode}" for mode in item.get("modes", []))
+        section("DISPLAY CONNECTORS / MODE LIST", connectors or "No DRM display connector sysfs attributes exposed.")
+        env = hardware.get("kernel_environment", {})
+        env_lines = [
+            f"Lockdown: {env.get('lockdown', 'Not exposed')}",
+            f"Kernel taint flags: {env.get('kernel_tainted', 'Not exposed')}",
+            f"perf_event_paranoid: {env.get('perf_event_paranoid', 'Not exposed')}",
+            f"Kernel config source: {env.get('config_file', 'Not exposed')}",
+        ]
+        env_lines.extend(f"{key}: {value}" for key, value in env.get("config_options", {}).items())
+        section("KERNEL CONFIGURATION / ACCESS RESTRICTIONS", env_lines)
+        section("ACCESS MODEL", [
+            "The kernel uses subsystem-specific ABIs, not one universal hardware-access API.",
+            "This page reads selected sysfs/procfs attributes. It does not write sysfs controls or open MMIO/device nodes.",
+            "PMU discovery lists advertised events only; it does not start counters or collect process performance data.",
+            "IOMMU groups are topology metadata; the Viewer does not map DMA memory or detach device drivers.",
+            "Values depend on firmware, kernel configuration, driver binding, hardware support and permissions.",
+            "Unstable debugfs internals, raw MMIO, PCI configuration writes, port I/O and /dev/mem are not used.",
+        ])
     else:
         return json.dumps(snapshot, indent=2, ensure_ascii=False)
     return "\n".join(sections)
@@ -1188,7 +1358,7 @@ if tk is not None:
 
             tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=16, pady=(16, 14))
             self.nav_buttons: dict[str, tk.Button] = {}
-            for page in ("Overview", "CPU", "GPU", "Memory", "Network", "Governor", "Platform", "Sensors", "PCI / Kernel", "MSR", "Raw Report"):
+            for page in ("Overview", "CPU", "GPU", "Memory", "Network", "Governor", "Platform", "Sensors", "PCI / Kernel", "Kernel Access", "MSR", "Raw Report"):
                 button = tk.Button(
                     sidebar, text="   " + page.upper(), anchor="w",
                     command=lambda selected=page: self.show_page(selected),

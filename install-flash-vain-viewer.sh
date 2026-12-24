@@ -61,7 +61,7 @@ done
 MODULES_LOAD_FILE="/etc/modules-load.d/flash-vain-viewer.conf"
 if (( ${#BOOT_MODULES[@]} > 0 )); then
   install -d -m 0755 /etc/modules-load.d
-  printf '%s\\n' "${BOOT_MODULES[@]}" > "$MODULES_LOAD_FILE"
+  printf '%s\n' "${BOOT_MODULES[@]}" > "$MODULES_LOAD_FILE"
   chmod 0644 "$MODULES_LOAD_FILE"
   if command -v modprobe >/dev/null 2>&1; then
     for module in "${BOOT_MODULES[@]}"; do
@@ -97,10 +97,12 @@ download() {
 
 download "flash_vain_viewer.py"
 download "flash_vain_viewer_core.py"
+download "flash_vain_viewer_kernel.py"
 download "flash_vain_viewer_root.py"
 
 install -d -m 0755 "$APP_DIR" "$HELPER_DIR" "$(dirname "$BIN")" "$(dirname "$DESKTOP_FILE")"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer_core.py"
+install -m 0644 "$TMP_DIR/flash_vain_viewer_kernel.py" "$APP_DIR/flash_vain_viewer_kernel.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer.py" "$APP_DIR/flash_vain_viewer.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer_root.py" "$HELPER_DIR/root-helper.py"
 
@@ -169,6 +171,7 @@ log "Checking Python syntax."
 /usr/bin/python3 -m py_compile \
   "$APP_DIR/flash_vain_viewer.py" \
   "$APP_DIR/flash_vain_viewer_core.py" \
+  "$APP_DIR/flash_vain_viewer_kernel.py" \
   "$HELPER_DIR/root-helper.py"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -181,5 +184,5 @@ printf 'Launch from the application menu or run:\n'
 printf '  flash-vain-viewer\n\n'
 printf 'Desktop shortcut: FLASH VAIN Viewer.desktop (for the invoking user)\n\n'
 printf 'The main GUI runs unprivileged; fixed hardware probes request administrator authentication only when needed.\n'
-printf 'The standard in-tree msr module is configured for automatic x86 boot loading when available.\n'
+printf 'Available standard MSR and SPD EEPROM telemetry modules are configured for automatic boot loading.\n'
 printf 'The application does not configure startup services or persistent kernel parameters.\n'

@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import flash_vain_viewer as viewer
 import flash_vain_viewer_root as root_helper
+import flash_vain_viewer_kernel as kernel
 
 MODULE = ROOT / "flash_vain_viewer_core.py"
 SPEC = importlib.util.spec_from_file_location("flash_vain_viewer_core", MODULE)
@@ -258,3 +259,163 @@ class FlashVainViewerPerCpuMsrTests(unittest.TestCase):
             with patch.object(root_helper, "run", return_value=(0, "aa\nbb\n", "")):
                 result = root_helper.read_allowlisted_msr_all_cpus("/usr/bin/rdmsr", "0xE8")
         self.assertTrue(all(value.startswith("Unavailable:") for value in result.values()))
+
+
+class FlashKernelHardwareTests(unittest.TestCase):
+    def write_fixture(self, root, relative, value):
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(str(value), encoding="utf-8")
+        return path
+
+    def test_cpu_list_parser_handles_ranges_and_bounds(self):
+        self.assertEqual(kernel.parse_cpu_list("0-2,4,6-7"), [0, 1, 2, 4, 6, 7])
+        self.assertEqual(kernel.parse_cpu_list("0-1000", limit=4), [0, 1, 2, 3])
+
+    def test_cpu_topology_and_cpuidle_use_kernel_sysfs_values(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.write_fixture(root, "online", "0-1")
+            for cpu, core in ((0, 0), (1, 1)):
+                self.write_fixture(root, f"cpu{cpu}/topology/physical_package_id", "0")
+                self.write_fixture(root, f"cpu{cpu}/topology/core_id", str(core))
+                self.write_fixture(root, f"cpu{cpu}/topology/thread_siblings_list", str(cpu))
+            self.write_fixture(root, "cpu0/cpuidle/state0/name", "POLL")
+            self.write_fixture(root, "cpu0/cpuidle/state0/latency", "0")
+            self.write_fixture(root, "cpu0/cpuidle/state0/usage", "19")
+            rows = kernel.collect_cpu_topology(root)
+            self.assertEqual([row["cpu"] for row in rows], [0, 1])
+            self.assertEqual(rows[1]["topology"]["core_id"], "1")
+            self.assertEqual(rows[0]["cpuidle"][0]["usage"], "19")
+
+    def test_thermal_zones_convert_temperature_and_report_trip_points(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.write_fixture(root, "thermal_zone0/type", "x86_pkg_temp")
+            self.write_fixture(root, "thermal_zone0/temp", "42000")
+            self.write_fixture(root, "thermal_zone0/trip_point_0_temp", "95000")
+            self.write_fixture(root, "thermal_zone0/trip_point_0_type", "critical")
+            self.write_fixture(root, "cooling_device0/type", "Processor")
+            self.write_fixture(root, "cooling_device0/cur_state", "2")
+            self.write_fixture(root, "cooling_device0/max_state", "5")
+            result = kernel.collect_thermal(root)
+            self.assertEqual(result["zones"][0]["temperature_c"], 42.0)
+            self.assertEqual(result["zones"][0]["trip_points"][0]["type"], "critical")
+            self.assertEqual(result["cooling_devices"][0]["cur_state"], "2")
+
+    def test_powercap_reads_energy_and_constraints(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.write_fixture(root, "intel-rapl/intel-rapl:0/name", "package-0")
+            self.write_fixture(root, "intel-rapl/intel-rapl:0/energy_uj", "123456")
+            self.write_fixture(root, "intel-rapl/intel-rapl:0/max_energy_range_uj", "999999")
+            self.write_fixture(root, "intel-rapl/intel-rapl:0/constraint_0_name", "long_term")
+            self.write_fixture(root, "intel-rapl/intel-rapl:0/constraint_0_power_limit_uw", "65000000")
+            result = kernel.collect_powercap(root)
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0]["energy_uj"], "123456")
+            self.assertEqual(result[0]["constraints"][0]["power_limit_uw"], "65000000")
+
+    def test_storage_inventory_reads_capacity_and_queue_geometry(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.write_fixture(root, "nvme0n1/size", "2097152")
+            self.write_fixture(root, "nvme0n1/queue/logical_block_size", "512")
+            self.write_fixture(root, "nvme0n1/queue/rotational", "0")
+            self.write_fixture(root, "nvme0n1/queue/scheduler", "[none] mq-deadline")
+            result = kernel.collect_storage(root)
+            self.assertEqual(result[0]["capacity_bytes"], 1073741824)
+            self.assertEqual(result[0]["queue"]["rotational"], "0")
+            self.assertEqual(result[0]["queue"]["logical_block_size"], "512")
+
+    def test_iio_and_pmu_inventory_uses_allowlisted_attributes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            iio = root / "iio"
+            pmu = root / "pmu"
+            self.write_fixture(iio, "iio:device0/name", "board-thermistor")
+            self.write_fixture(iio, "iio:device0/in_temp0_input", "42500")
+            self.write_fixture(iio, "iio:device0/in_temp0_scale", "0.001")
+            self.write_fixture(iio, "iio:device0/serial_number", "must-not-be-read")
+            self.write_fixture(pmu, "cpu/type", "4")
+            self.write_fixture(pmu, "cpu/cpus", "0-3")
+            self.write_fixture(pmu, "cpu/events/cache-misses", "event=0x2e,umask=0x41")
+            iio_rows = kernel.collect_iio_devices(iio)
+            pmu_rows = kernel.collect_pmu_inventory(pmu)
+            self.assertEqual(iio_rows[0]["attributes"]["in_temp0_input"], "42500")
+            self.assertNotIn("serial_number", iio_rows[0]["attributes"])
+            self.assertEqual(pmu_rows[0]["events"]["cache-misses"], "event=0x2e,umask=0x41")
+
+    def test_iommu_group_membership_is_only_enumerated(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            group = root / "7"
+            device = root / "device"
+            self.write_fixture(device, "vendor", "0x8086")
+            self.write_fixture(device, "device", "0x1234")
+            (group / "devices").mkdir(parents=True)
+            (group / "devices" / "0000:00:02.0").symlink_to(device)
+            result = kernel.collect_iommu_groups(root)
+            self.assertEqual(result[0]["group"], "7")
+            self.assertEqual(result[0]["devices"][0]["vendor"], "0x8086")
+
+    def test_numa_inventory_reads_node_cpu_lists(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.write_fixture(root, "node0/cpulist", "0-3")
+            self.write_fixture(root, "node0/distance", "10 20")
+            self.write_fixture(root, "node0/meminfo", "Node 0 MemTotal: 1024 kB")
+            result = kernel.collect_numa(root)
+            self.assertEqual(result[0]["cpulist"], "0-3")
+            self.assertEqual(result[0]["distance"], "10 20")
+
+    def test_proc_counter_parser_maps_counts_to_cpu_headers(self):
+        parsed = kernel.parse_proc_counter_table(
+            "           CPU0       CPU1\n"
+            "  16:         10          2 IO-APIC 16-fasteoi ahci\n"
+        )
+        self.assertEqual(parsed[0]["counts"], {"CPU0": 10, "CPU1": 2})
+        self.assertEqual(parsed[0]["total"], 12)
+        self.assertIn("ahci", parsed[0]["description"])
+
+    def test_pressure_and_nvme_collectors_are_read_only(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.write_fixture(root, "pressure/cpu", "some avg10=0.01 avg60=0.02 total=100")
+            self.write_fixture(root, "nvme/nvme0/model", "Example NVMe")
+            self.write_fixture(root, "nvme/nvme0/firmware_rev", "1.2")
+            self.write_fixture(root, "nvme/nvme0/serial", "sensitive")
+            pressure = kernel.collect_pressure(root / "pressure")
+            nvme = kernel.collect_nvme_controllers(root / "nvme")
+            self.assertIn("avg10", pressure["cpu"])
+            self.assertEqual(nvme[0]["model"], "Example NVMe")
+            self.assertNotIn("serial", nvme[0])
+
+    def test_aggregator_has_stable_hardware_family_keys(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = kernel.collect_kernel_hardware({
+                "cpu": root / "cpu", "thermal": root / "thermal",
+                "powercap": root / "powercap", "block": root / "block",
+                "nvme": root / "nvme", "power_supply": root / "power",
+                "iio": root / "iio", "pmu": root / "pmu",
+                "buses": {"PCI": root / "pci"}, "iommu": root / "iommu",
+                "numa": root / "numa", "interrupts": root / "interrupts",
+                "softirqs": root / "softirqs", "pressure": root / "pressure",
+                "kernel_release": "test", "drm": root / "drm",
+            })
+            for key in ("cpu_topology", "thermal", "powercap", "storage", "nvme",
+                        "power_supplies", "iio", "pmus", "buses", "iommu_groups",
+                        "numa", "interrupts", "pressure", "kernel_environment",
+                        "display_connectors"):
+                self.assertIn(key, result)
+            self.assertTrue(result["read_only"])
