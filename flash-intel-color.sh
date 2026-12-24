@@ -508,10 +508,6 @@ install_ui() {
   install -m 0644 "$autotune_tmp" "$AUTOTUNE_BACKEND_FILE"
   install -m 0644 "$gpu_control_tmp" "$GPU_CONTROL_BACKEND_FILE"
   install -m 0644 "$gpu_color_tmp" "$GPU_COLOR_BACKEND_FILE"
-  if ! PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import flash_intel_autotune, flash_gpu_control_backend, flash_gpu_color_backend'; then
-    die "GPU inventory backend failed its post-install import check: $GPU_CONTROL_BACKEND_FILE"
-  fi
-  rm -rf -- "$DATA_DIR/__pycache__"
   install -m 0644 "$pipeline_tmp" "$COLOR_PIPELINE_FILE"
   install -m 0644 "$ddc_tmp" "$DDC_MODULE_FILE"
   install -m 0644 "$display_tmp" "$DISPLAY_BACKEND_FILE"
@@ -519,6 +515,12 @@ install_ui() {
   install -m 0644 "$gaming_tmp" "$GAMING_BACKEND_FILE"
   install -m 0644 "$fan_tmp" "$FAN_BACKEND_FILE"
   install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"
+  # Verify the complete installed module graph, not just three of its imports.
+  # This is deliberately after all Python files have been placed in DATA_DIR.
+  if ! PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend'; then
+    die "The installed GUI backend set failed its import check. Re-run install after reviewing the Python import error."
+  fi
+  rm -rf -- "$DATA_DIR/__pycache__"
   install -m 0755 "$ctm_binary_tmp" "$CTM_HELPER"
   install -m 0755 "$kms_ctm_binary_tmp" "$KMS_CTM_HELPER"
   rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
@@ -2013,15 +2015,17 @@ main() {
       ;;
 
     ui)
-      install_dependencies
-      ensure_helper
-      install_ui
-      install_kernel_privileged_helper
-      install_kms_ctm_helper
-      install_kernel_restore_service
-      install_launcher_copy
-      [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed launcher is missing. Run this script from a saved .sh file, then retry."
-      write_desktop_shortcuts
+      # Opening the desktop application must never install packages, download
+      # code, compile helpers, or request root privileges. Installation and
+      # repair are explicit operations performed by the separate install verb.
+      [[ -x "$INSTALLED_SCRIPT" ]] ||
+        die "FLASH is not installed at $INSTALLED_SCRIPT. Run '$0 install' once from a terminal."
+      [[ -f "$UI_FILE" && -r "$UI_FILE" ]] ||
+        die "The GUI files are missing. Run '$INSTALLED_SCRIPT install' from a terminal to repair the installation."
+      command -v python3 >/dev/null 2>&1 ||
+        die "Python 3 is missing. Run '$INSTALLED_SCRIPT install' from a terminal to repair dependencies."
+      python3 -c 'import tkinter' >/dev/null 2>&1 ||
+        die "Tkinter is missing. Run '$INSTALLED_SCRIPT install' from a terminal to install python3-tk."
       exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"
       ;;
 
