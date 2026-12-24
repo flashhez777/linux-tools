@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Contract tests for the FLASH Kali cache-cleaner systemd automation."""
+"""Contract tests for the unified Python cache-cleaner systemd automation."""
 
 from pathlib import Path
 import subprocess
 import unittest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 CLEANER = ROOT / "flash-kali-cache-cleaner.sh"
+CLI = ROOT / "flash_kali_cache_cleaner_cli.py"
+CORE = ROOT / "flash_kali_cache_cleaner_core.py"
 INSTALLER = ROOT / "flash-kali-cache-cleaner-service.sh"
 SERVICE = ROOT / "systemd/user/flash-kali-cache-cleaner.service"
 TIMER = ROOT / "systemd/user/flash-kali-cache-cleaner.timer"
@@ -18,15 +19,10 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.cleaner = CLEANER.read_text(encoding="utf-8") if CLEANER.exists() else ""
+        cls.cli = CLI.read_text(encoding="utf-8") if CLI.exists() else ""
         cls.installer = INSTALLER.read_text(encoding="utf-8") if INSTALLER.exists() else ""
         cls.service = SERVICE.read_text(encoding="utf-8") if SERVICE.exists() else ""
         cls.timer = TIMER.read_text(encoding="utf-8") if TIMER.exists() else ""
-
-    def test_cleaner_supports_noninteractive_user_only_mode(self):
-        self.assertIn("--user-only", self.cleaner)
-        self.assertIn("USER_ONLY=1", self.cleaner)
-        self.assertIn("if (( !USER_ONLY ))", self.cleaner)
-        self.assertIn("--yes", self.cleaner)
 
     def test_installer_exists_and_has_valid_bash_syntax(self):
         self.assertTrue(INSTALLER.is_file(), "systemd service installer is missing")
@@ -35,22 +31,27 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_installer_downloads_units_and_cleaner_over_https(self):
-        self.assertIn(
-            "https://raw.githubusercontent.com/flashhez777/linux-tools/main/",
-            self.installer,
-        )
+    def test_installer_downloads_and_installs_python_cli_and_shared_core(self):
+        self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main/", self.installer)
         self.assertIn("--proto '=https'", self.installer)
-        self.assertIn("bash -n", self.installer)
+        self.assertIn('readonly CLI_MODULE="flash_kali_cache_cleaner_cli.py"', self.installer)
+        self.assertIn('readonly CORE_MODULE="flash_kali_cache_cleaner_core.py"', self.installer)
+        self.assertIn('fetch "$CLI_MODULE" "$temp_dir/$CLI_MODULE"', self.installer)
+        self.assertIn('fetch "$CORE_MODULE" "$temp_dir/$CORE_MODULE"', self.installer)
+        self.assertIn("FLASH_KALI_CACHE_CLEANER_CLI_V1", self.installer)
+        self.assertIn("FLASH_KALI_CACHE_CLEANER_CORE_V1", self.installer)
+        self.assertIn("python3 -m py_compile", self.installer)
+        self.assertIn('install -m 0755 "$temp_dir/$CLI_MODULE" "$BIN_DIR/$CLEANER_NAME"', self.installer)
+        self.assertIn('install -m 0644 "$temp_dir/$CORE_MODULE" "$BIN_DIR/$CORE_MODULE"', self.installer)
         self.assertIn("systemctl --user daemon-reload", self.installer)
         self.assertIn('systemctl --user enable --now "$TIMER_NAME"', self.installer)
 
-    def test_user_service_runs_only_allowlisted_user_cache_cleanup(self):
-        self.assertIn("FLASH_CACHE_CLEANER_INTERNAL=1", self.service)
-        self.assertIn("--user-only --yes", self.service)
+    def test_systemd_service_runs_python_cli_without_privilege_escalation_or_apt(self):
+        self.assertIn("/usr/bin/python3 %h/.local/bin/flash-kali-cache-cleaner --user-only --yes", self.service)
         self.assertIn("NoNewPrivileges=yes", self.service)
         self.assertNotIn("sudo", self.service)
         self.assertNotIn("apt-get", self.service)
+        self.assertNotIn("FLASH_CACHE_CLEANER_INTERNAL", self.service)
 
     def test_timer_is_weekly_persistent_and_jittered(self):
         self.assertIn("OnCalendar=Sun 04:15", self.timer)
@@ -58,11 +59,19 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("RandomizedDelaySec=30m", self.timer)
         self.assertIn("Unit=flash-kali-cache-cleaner.service", self.timer)
 
-    def test_uninstaller_only_removes_managed_service_files(self):
+    def test_uninstaller_removes_only_managed_timer_cli_and_python_module(self):
         self.assertIn("--uninstall", self.installer)
-        self.assertIn("flash-kali-cache-cleaner.timer", self.installer)
-        self.assertIn("flash-kali-cache-cleaner.service", self.installer)
-        self.assertIn("flash-kali-cache-cleaner.sh", self.installer)
+        self.assertIn('"$UNIT_DIR/$TIMER_NAME"', self.installer)
+        self.assertIn('"$UNIT_DIR/$SERVICE_NAME"', self.installer)
+        self.assertIn('"$BIN_DIR/$CLEANER_NAME"', self.installer)
+        self.assertIn('"$BIN_DIR/$CORE_MODULE"', self.installer)
+        self.assertNotIn('rm -rf -- "$HOME"', self.installer)
+
+    def test_legacy_shell_entrypoint_only_bootstraps_the_python_cli(self):
+        self.assertIn("flash_kali_cache_cleaner_cli.py", self.cleaner)
+        self.assertIn("python3 -m py_compile", self.cleaner)
+        self.assertNotIn("apt-get clean", self.cleaner)
+        self.assertNotIn("find \"$target\" -mindepth", self.cleaner)
 
     def test_readme_documents_service_installation_and_management(self):
         readme = README.read_text(encoding="utf-8") if README.exists() else ""
