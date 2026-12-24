@@ -449,6 +449,8 @@ class KaliInstallerScriptTests(unittest.TestCase):
         self.assertIn('"${PACKAGES[@]}"', installer)
         self.assertIn('if [[ ${EUID:-$(id -u)} -ne 0 ]]; then', installer)
         self.assertIn('"${FLASH_NVD_REPO_DIR:-/opt/flash/linux-tools-nvdriver}"', installer)
+        self.assertIn("NVIDIA_BOOT_PRIMARY=0", installer)
+        self.assertIn('[[ "$NVIDIA_BOOT_PRIMARY" -eq 0 ]] || die', installer)
 
 
 class KaliNvdriverUninstallerTests(unittest.TestCase):
