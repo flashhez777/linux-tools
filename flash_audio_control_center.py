@@ -248,24 +248,28 @@ def build_hrtf_config(sofa_path: Path) -> str:
     """Create a 5.1-to-binaural PipeWire filter-chain using a system SOFA HRTF."""
     sofa = str(sofa_path).replace("\\", "\\\\").replace('"', '\\"')
     speakers = (
-        ("fl", 30.0), ("fr", 330.0), ("fc", 0.0),
-        ("lfe", 180.0), ("sl", 110.0), ("sr", 250.0),
+        ("fl", 30.0, 1), ("fr", 330.0, 2), ("fc", 0.0, 3),
+        ("sl", 110.0, 5), ("sr", 250.0, 6),
     )
     nodes = []
     links = []
     inputs = []
     left_links = []
     right_links = []
-    for index, (name, azimuth) in enumerate(speakers, start=1):
+    for name, azimuth, channel_index in speakers:
         nodes.append(
             '{ type = sofa name = ' + name + ' label = spatializer config = { '
             'blocksize = 128 filename = "' + sofa + '" gain = 0.8 normalize = true } '
             'control = { "Azimuth" = ' + str(azimuth) + ' "Elevation" = 0 "Radius" = 1.0 } }'
         )
         inputs.append(name + ':In')
-        left_links.append('{ output = \"' + name + ':Out L\" input = \"mix_l:In ' + str(index) + '\" }')
-        right_links.append('{ output = \"' + name + ':Out R\" input = \"mix_r:In ' + str(index) + '\" }')
+        left_links.append('{ output = \"' + name + ':Out L\" input = \"mix_l:In ' + str(channel_index) + '\" }')
+        right_links.append('{ output = \"' + name + ':Out R\" input = \"mix_r:In ' + str(channel_index) + '\" }')
+    inputs.insert(3, 'lfe_low:In')
+    left_links.append('{ output = \"lfe_low:Out\" input = \"mix_l:In 4\" }')
+    right_links.append('{ output = \"lfe_low:Out\" input = \"mix_r:In 4\" }')
     nodes.extend([
+        '{ type = builtin name = lfe_low label = bq_lowpass control = { Freq = 120 Q = 0.707 } }',
         '{ type = builtin name = mix_l label = mixer control = { '
         '"Gain 1" = 0.16 "Gain 2" = 0.16 "Gain 3" = 0.16 '
         '"Gain 4" = 0.12 "Gain 5" = 0.16 "Gain 6" = 0.16 } }',
