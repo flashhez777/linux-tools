@@ -74,7 +74,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>systemd/flash-kali-cache-cleaner-system.service</code> | Root-owned all-user cache/log/browser maintenance plus bounded OS temporary-file, APT-archive and journal maintenance | Available |
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
-| <code>flash-kali-audio-repair.sh</code> | Cross-vendor PipeWire/PulseAudio/ALSA recovery, firmware/initramfs refresh, automatic EasyEffects Dynamic profile, PipeWire latency tuning and per-user recovery watchdog | Available |
+| <code>flash-kali-audio-repair.sh</code> | Cross-vendor PipeWire/PulseAudio/ALSA recovery, firmware/initramfs refresh, automatic EasyEffects Dynamic profile, adaptive XRUN-aware latency service and per-user recovery watchdog | Available |
+| <code>flash-audio-latency-tuner.py</code> / <code>systemd/user/flash-audio-latency-tuner.service</code> | Reversible PipeWire graph-quantum adaptation using <code>pw-top</code> XRUN telemetry, min/max/forced-quantum checks and original-value restoration | Available |
 | <code>flash-kali-intel-avs-audio-fix.sh</code> | Reversible Intel AVS-to-legacy-HDA fallback, Intel sound firmware, modprobe/GRUB configuration and integrated audio enhancements | Available |
 | <code>flash_audio_control_center.py</code> | User-session panel, six tuned EasyEffects profiles, intensity, login persistence, PipeWire latency selection, recovery watchdog, HRTF surround and Dolby capability reporting | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
@@ -148,7 +149,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_kali_cache_cleaner.py</code> | Cache-cleaner safety and interface contract tests | Available |
 | <code>tests/test_kali_cache_cleaner_service.py</code> | systemd timer, installer, and user-only cleanup regression tests | Available |
 | <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
-| <code>tests/test_flash_kali_audio_repair.py</code> | Dummy Output repair, active-stack preservation, valid launcher generation, automatic profile installation, module-index/initramfs persistence and safety tests | Available |
+| <code>tests/test_flash_kali_audio_repair.py</code> | Dummy Output repair, active-stack preservation, valid launcher generation, EasyEffects and adaptive tuner installation, module-index/initramfs persistence and safety tests | Available |
+| <code>tests/test_flash_audio_latency_tuner.py</code> | PipeWire metadata parsing, XRUN counters, adaptive quantum policy, forced-quantum handling and rollback ownership tests | Available |
 | <code>tests/test_flash_audio_control_center.py</code> | Dolby parsing, EasyEffects profiles, intensity bounds, latency configs, recovery watchdog thresholds, HRTF and login-persistence tests | Available |
 | <code>tests/test_flash_kali_intel_avs_audio_fix.py</code> | Intel PCI gating, DSP driver parameter, firmware, GRUB/initramfs persistence, rollback and safety regression tests | Available |
 | <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
@@ -1377,16 +1379,18 @@ Launch it from the application menu or run `flash-vain-viewer`. Version 0.6.0 ad
 
 **Adaptive PipeWire audio latency:**
 
-The separate <code>flash-audio-latency-tuner.service</code> runs as the logged-in user. It begins at a moderate graph quantum, increases it when the aggregate PipeWire <code>pw-top</code> ERR counter rises, and reduces it only after six stable samples. The supported range is 128–1024 frames, constrained by PipeWire's own min/max settings. It yields if an application forces the quantum or another component changes it. It does not change ALSA mixer levels, write WirePlumber/PipeWire files, or switch an active PulseAudio session.
+The general <code>flash-kali-audio-repair.sh</code> installer now downloads and installs the adaptive tuner and its CLI. When it detects PipeWire, it creates and enables <code>flash-audio-latency-tuner.service</code> alongside <code>flash-audio-recovery.service</code>. Both run as the logged-in user. The tuner begins at a moderate graph quantum, increases it when the aggregate PipeWire <code>pw-top</code> ERR counter rises, and reduces it only after six stable samples. The supported range is 128–1024 frames, further constrained by PipeWire's current min/max settings. It yields if an application forces the quantum or another component changes it. On clean service stop it restores the original value only when the live value still matches the last FLASH write. It does not change ALSA mixer levels, write WirePlumber/PipeWire files, request real-time scheduling, or switch an active PulseAudio session.
 
 ```bash
 flash-audio-latency-tuner status
 systemctl --user status flash-audio-latency-tuner.service
 journalctl --user -u flash-audio-latency-tuner.service -f
+systemctl --user disable --now flash-audio-latency-tuner.service
+systemctl --user enable --now flash-audio-latency-tuner.service
 flash-audio-latency-tuner restore
 ```
 
-The graph-quantum estimate is not the same as end-to-end device round-trip latency; driver buffers, USB/Bluetooth transport, DAC/ADC and application buffering also contribute.
+The graph-quantum estimate is not the same as end-to-end device round-trip latency; driver buffers, USB/Bluetooth transport, DAC/ADC and application buffering also contribute. The automatic repair uses the adaptive tuner on PipeWire; on native PulseAudio it preserves the server and only enables the separate recovery watchdog.
 
 **VAIN playbook mapping and limits:** This is a Linux-native implementation of the playbook's OS-level ideas (workload profiles, saved per-process/thread rules, device IRQ planning, hardware telemetry, a CLI hardware viewer and recovery), not a copy of VAIN's Windows internals or a claim of feature parity. Windows-only registry controls such as HAGS/MPO and Windows shell replacement have no direct Linux equivalent. The Linux tools intentionally do not disable security updates, firewall protections or kernel mitigations. Firmware setup pages, BIOS unlocks, voltage changes, RAM timings and undocumented MSRs are not altered.
 
