@@ -161,7 +161,7 @@ if (( APPLY_GRUB )); then
     if ! sudo "$INSTALL_PATH" --apply --timeout "$TIMEOUT" --profile "$PROFILE"; then
         fail "The CLI was installed, but automatic GRUB configuration did not complete. Inspect the error, then retry with: sudo $INSTALL_PATH --apply --timeout $TIMEOUT"
     fi
-    log "GRUB menu and supported kernel profile configuration completed."
+    log "GRUB menu configuration completed with the selected supported kernel profile."
 else
     log "Install-only mode selected. GRUB was not modified."
 fi
