@@ -33,6 +33,32 @@ class PicomProfileTests(unittest.TestCase):
         self.assertIn("use-damage = true;", config)
         self.assertIn("unredir-if-possible = true;", config)
 
+    def test_upgrades_only_an_exact_legacy_flash_profile_and_disables_vsync(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "picom-dwm.conf"
+            target.write_text(MODULE.build_legacy_picom_config("xrender"))
+            result = MODULE.write_dwm_profile(target, "glx")
+            self.assertEqual(result, "upgraded-legacy-flash-profile")
+            self.assertEqual(target.read_text(), MODULE.build_picom_config("glx"))
+            self.assertIn("vsync = false;", target.read_text())
+
+    def test_restore_removes_legacy_flash_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "picom-dwm.conf"
+            target.write_text(MODULE.build_legacy_picom_config("xrender"))
+            self.assertTrue(MODULE.remove_dwm_profile(target))
+            self.assertFalse(target.exists())
+
+    def test_picom_profile_symlinks_are_never_followed_or_replaced(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "picom-dwm.conf"
+            original = Path(temp) / "user-picom.conf"
+            original.write_text("custom user profile\n")
+            target.symlink_to(original)
+            with self.assertRaises(FileExistsError):
+                MODULE.write_dwm_profile(target, "glx")
+            self.assertEqual(original.read_text(), "custom user profile\n")
+
     def test_rejects_unknown_backend(self):
         with self.assertRaises(ValueError):
             MODULE.build_picom_config("invalid")
