@@ -1,3 +1,4 @@
+# Managed by FLASH Intel Graphics Control Center. Do not edit in place.
 [Unit]
 Description=FLASH hardware profile restore for desktop account %i
 Documentation=https://github.com/flashhez777/linux-tools
