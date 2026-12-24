@@ -204,6 +204,14 @@ class SafeStagingTests(unittest.TestCase):
         self.assertIn("--dry-run", choices["install"].format_help())
         self.assertIn("--source-dir", choices["install"].format_help())
 
+class KaliInstallerScriptTests(unittest.TestCase):
+    def test_shell_variables_are_expanded_not_escaped_as_literals(self):
+        installer = (ROOT / "install-flash-nvdriver-kali.sh").read_text(encoding="utf-8")
+        self.assertNotIn("\\${", installer)
+        self.assertIn('"${PACKAGES[@]}"', installer)
+        self.assertIn('"${EUID:-$(id -u)}"', installer)
+        self.assertIn('"${FLASH_NVD_REPO_DIR:-/opt/flash/linux-tools-nvdriver}"', installer)
+
 
 if __name__ == "__main__":
     unittest.main()
