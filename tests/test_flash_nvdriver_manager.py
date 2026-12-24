@@ -120,6 +120,32 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             self.assertTrue(any("vfio" in item.lower() for item in report["blockers"]))
 
 
+    def test_allows_unknown_secondary_boot_vga_when_intel_primary_is_confirmed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            pci.mkdir()
+            self.make_device(pci, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915", 1)
+            self.make_device(pci, "0000:01:00.0", "0x10de", "0x2684", "0x030200", "nouveau")
+            report = manager.secondary_gpu_layout_status(pci, root / "drm")
+            self.assertTrue(report["eligible"], report["blockers"])
+
+    def test_no_nvidia_device_is_never_an_eligible_secondary_gpu(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            pci.mkdir()
+            self.make_device(pci, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915", 1)
+            report = manager.secondary_gpu_layout_status(pci, root / "drm")
+            self.assertFalse(report["eligible"])
+            self.assertTrue(any("no nvidia" in item.lower() for item in report["blockers"]))
+
+    def test_module_alias_validation_matches_exact_nvidia_pci_device_id(self):
+        aliases = ["pci:v000010DEd00002684sv*sd*bc03sc00i00*"]
+        self.assertTrue(manager._module_alias_matches_device(aliases, "0x2684"))
+        self.assertFalse(manager._module_alias_matches_device(aliases, "0x1234"))
+
+
 class NvdriverSourceContractTests(unittest.TestCase):
     def test_source_is_only_accepted_when_key_project_files_and_mit_license_exist(self):
         with tempfile.TemporaryDirectory() as tmp:
