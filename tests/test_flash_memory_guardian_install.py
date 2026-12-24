@@ -112,77 +112,14 @@ class MemoryGuardianBundleResolverTests(unittest.TestCase):
         }
         for constant, relative_path in pinned_files.items():
             with self.subTest(component=relative_path):
-                match = re.search(
-                    rf'^readonly {constant}="([0-9a-f]{{64}})"
-    def test_installer_provisions_fallback_swap_and_enables_adaptive_timer(self):
-        self.assertIn('python3 "$ADAPTIVE_APP" --provision-swapfile', self.source)
-        self.assertIn('systemctl enable --now "$ADAPTIVE_TIMER_NAME"', self.source)
-        self.assertIn('systemctl start "$ADAPTIVE_UNIT_NAME"', self.source)
-        self.assertIn('systemctl is-active --quiet "$ADAPTIVE_TIMER_NAME"', self.source)
-
-    def test_uninstaller_stops_timer_and_restores_adaptive_policy(self):
-        self.assertIn('systemctl disable --now "$ADAPTIVE_TIMER_NAME"', self.source)
-        self.assertIn('python3 "$ADAPTIVE_APP" --restore', self.source)
-        self.assertIn('rm -f -- "$UNIT" "$ADAPTIVE_UNIT" "$ADAPTIVE_TIMER"', self.source)
-
-    def test_adaptive_service_runs_as_root_with_scoped_vm_and_zram_sysfs_write_access(self):
-        unit = (ROOT / "systemd" / "flash-memory-adaptive.service").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("User=root", unit)
-        self.assertIn("Group=root", unit)
-        self.assertIn("ProtectKernelTunables=false", unit)
-        self.assertIn("ReadWritePaths=/proc/sys/vm /sys/block /var/lib/flash-memory-guardian", unit)
-        self.assertNotIn("CapabilityBoundingSet=", unit)
-
-    def test_installer_registers_only_new_zram_devices_for_root_autotuning(self):
-        self.assertIn("list_active_zram()", self.source)
-        self.assertIn("comm -13", self.source)
-        self.assertIn('--register-zram "${newly_created_zram[0]}"', self.source)
-        self.assertIn("No newly created FLASH zram device", self.source)
-
-    def test_installer_can_adopt_one_existing_zram_only_on_upgrade_from_flash_guardian(self):
-        self.assertIn("prior_guardian_installed=false", self.source)
-        self.assertIn('systemctl is-enabled --quiet "$UNIT_NAME"', self.source)
-        self.assertIn('mapfile -t preexisting_zram < "$before_zram"', self.source)
-        self.assertIn('if [[ "$prior_guardian_installed" == true ]] && (("${#preexisting_zram[@]}" == 1)); then', self.source)
-        self.assertIn('--register-zram "${preexisting_zram[0]}"', self.source)
-        self.assertIn("Multiple existing zram devices detected during upgrade", self.source)
-
-    def test_installer_can_be_sourced_without_running_main(self):
-        result = subprocess.run(
-            [
-                "bash",
-                "-c",
-                'set -u; source "$1"; printf "SOURCED_OK\\n"',
-                "memory-guardian-source-test",
-                str(INSTALLER),
-            ],
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("SOURCED_OK", result.stdout)
-
-
-if __name__ == "__main__":
-    unittest.main()
-,
-                    self.source,
-                    flags=re.MULTILINE,
-                )
-                self.assertIsNotNone(match, f"installer must define {constant}")
+                pattern = r'^readonly ' + re.escape(constant) + r'="([0-9a-f]{64})"$'
+                match = re.search(pattern, self.source, flags=re.MULTILINE)
+                self.assertIsNotNone(match, "installer must define " + constant)
                 actual = hashlib.sha256((ROOT / relative_path).read_bytes()).hexdigest()
-                self.assertEqual(
-                    match.group(1),
-                    actual,
-                    f"{constant} must match the checked-in {relative_path}",
-                )
+                self.assertEqual(match.group(1), actual, constant + " must match " + relative_path)
         self.assertIn('fetch_verified_component "flash_memory_adaptive.py"', self.source)
         self.assertIn('fetch_verified_component "systemd/flash-memory-adaptive.service"', self.source)
         self.assertIn('fetch_verified_component "systemd/flash-memory-adaptive.timer"', self.source)
-
     def test_installer_provisions_fallback_swap_and_enables_adaptive_timer(self):
         self.assertIn('python3 "$ADAPTIVE_APP" --provision-swapfile', self.source)
         self.assertIn('systemctl enable --now "$ADAPTIVE_TIMER_NAME"', self.source)
