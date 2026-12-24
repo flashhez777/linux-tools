@@ -6,7 +6,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/flash-kali-system-tuner daemon --interval 10
+ExecStart=/usr/bin/env bash %h/.local/bin/flash-kali-system-tuner daemon --interval 10
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=20
