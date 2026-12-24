@@ -63,7 +63,7 @@ install_service() {
         "${RAW_BASE}/assets/flash-memory-guardian.tar.xz?build=${nonce}" -o "$bundle" || fail "Bundle download failed."
     printf '%s  %s\n' "$BUNDLE_SHA256" "$bundle" | sha256sum --check --status || fail "Bundle SHA-256 mismatch."
     tar -xJf "$bundle" -C "$TMP_DIR" || fail "Bundle extraction failed."
-    local engine="$TMP_DIR/flash_memory_guardian.py" service="$TMP_DIR/$UNIT_NAME"
+    local engine="$TMP_DIR/flash_memory_guardian.py" service="$TMP_DIR/systemd/$UNIT_NAME"
     [[ -s "$engine" && -s "$service" ]] || fail "Bundle is missing required files."
     printf '%s  %s\n' "$ENGINE_SHA256" "$engine" | sha256sum --check --status || fail "Engine SHA-256 mismatch."
     printf '%s  %s\n' "$SERVICE_SHA256" "$service" | sha256sum --check --status || fail "Service SHA-256 mismatch."
