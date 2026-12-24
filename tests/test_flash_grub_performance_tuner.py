@@ -148,6 +148,90 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
         self.assertIn('TIMEOUT=2', installer)
         self.assertIn('TIMEOUT', installer)
 
+    def test_hardware_report_detects_cpu_memory_firmware_and_gpu_capabilities(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            cpuinfo = root / "cpuinfo"
+            cpuinfo.write_text(
+                "vendor_id : GenuineIntel\nmodel name : Test Intel CPU\n",
+                encoding="utf-8",
+            )
+            meminfo = root / "meminfo"
+            meminfo.write_text(
+                "MemTotal:       16777216 kB\nMemAvailable:    8388608 kB\n"
+                "SwapTotal:       4194304 kB\nSwapFree:        3145728 kB\n",
+                encoding="utf-8",
+            )
+            cpu_root = root / "sys/devices/system/cpu"
+            policy = cpu_root / "cpufreq/policy0"
+            policy.mkdir(parents=True)
+            (policy / "scaling_driver").write_text("intel_pstate", encoding="utf-8")
+            (policy / "scaling_governor").write_text("performance", encoding="utf-8")
+            (policy / "energy_performance_preference").write_text("performance", encoding="utf-8")
+            (cpu_root / "intel_pstate").mkdir(parents=True)
+            (cpu_root / "intel_pstate/no_turbo").write_text("0", encoding="utf-8")
+            (cpu_root / "cpufreq/boost").write_text("1", encoding="utf-8")
+            drm = root / "sys/class/drm"
+            card = drm / "card0"
+            device = card / "device"
+            device.mkdir(parents=True)
+            (device / "vendor").write_text("0x8086", encoding="utf-8")
+            (device / "device").write_text("0x1234", encoding="utf-8")
+            (device / "class").write_text("0x030000", encoding="utf-8")
+            (device / "mem_info_gtt_total").write_text(str(2 * 1024**3), encoding="utf-8")
+            (device / "mem_info_gtt_used").write_text(str(512 * 1024**2), encoding="utf-8")
+            dmi = root / "sys/class/dmi/id"
+            dmi.mkdir(parents=True)
+            (dmi / "sys_vendor").write_text("Example OEM", encoding="utf-8")
+            (dmi / "product_name").write_text("Example Laptop", encoding="utf-8")
+            (dmi / "bios_version").write_text("1.2.3", encoding="utf-8")
+            (dmi / "product_serial").write_text("DO-NOT-REPORT", encoding="utf-8")
+            thp = root / "sys/kernel/mm/transparent_hugepage"
+            thp.mkdir(parents=True)
+            (thp / "enabled").write_text("always [madvise] never", encoding="utf-8")
+            zswap = root / "sys/module/zswap/parameters"
+            zswap.mkdir(parents=True)
+            (zswap / "enabled").write_text("Y", encoding="utf-8")
+
+            report = MODULE.collect_hardware_report(
+                cpuinfo_path=cpuinfo,
+                meminfo_path=meminfo,
+                cpu_root=cpu_root,
+                drm_root=drm,
+                dmi_root=dmi,
+                thp_root=thp,
+                zswap_root=zswap,
+            )
+
+        self.assertEqual(report["cpu"]["vendor_id"], "GenuineIntel")
+        self.assertEqual(report["cpu"]["policies"][0]["driver"], "intel_pstate")
+        self.assertTrue(report["cpu"]["boost_allowed"])
+        self.assertEqual(report["memory"]["total_kib"], 16777216)
+        self.assertEqual(report["memory"]["available_kib"], 8388608)
+        self.assertEqual(report["memory"]["transparent_hugepage"], "always [madvise] never")
+        self.assertEqual(report["memory"]["zswap_enabled"], "Y")
+        self.assertEqual(report["firmware"]["bios_version"], "1.2.3")
+        self.assertNotIn("DO-NOT-REPORT", str(report))
+        self.assertEqual(report["gpus"][0]["vendor"], "Intel")
+        self.assertEqual(report["gpus"][0]["gtt_total_mib"], 2048)
+        self.assertEqual(report["gpus"][0]["memory_model"], "shared system RAM / GTT")
+
+    def test_hardware_report_does_not_infer_extra_vram_or_bios_unlock(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            report = MODULE.collect_hardware_report(
+                cpuinfo_path=root / "missing-cpuinfo",
+                meminfo_path=root / "missing-meminfo",
+                cpu_root=root / "cpu",
+                drm_root=root / "drm",
+                dmi_root=root / "dmi",
+                thp_root=root / "thp",
+                zswap_root=root / "zswap",
+            )
+        self.assertEqual(report["gpus"], [])
+        self.assertIn("cannot unlock", report["firmware"]["unlock_note"].lower())
+        self.assertEqual(report["memory"]["total_kib"], 0)
+
     def test_script_has_help_status_apply_rollback_and_safety_contract(self):
         source = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("FLASH_GRUB_PERFORMANCE_TUNER_V1", source)
@@ -155,6 +239,7 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
         self.assertIn("--status", source)
         self.assertIn("--rollback", source)
         self.assertIn("--dry-run", source)
+        self.assertIn("--hardware", source)
         self.assertIn("update-grub", source)
         self.assertNotIn("mitigations=off", source)
         self.assertNotIn("nowatchdog", source)
