@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         epilog=(
             "The CLI and desktop application use the same Python cache engine. "
-            "Use --quick to skip recursive size measurement; APT archive cleaning is separate."
+            "Quick detection is the default; use --analyze for recursive size measurement. APT archive cleaning is separate."
         ),
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
@@ -52,10 +52,16 @@ def build_parser() -> argparse.ArgumentParser:
         choices=tuple(item["id"] for item in core.CACHE_TARGETS),
         help="select one allowlisted category; may be repeated and overrides --profile",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--quick", "--fast", dest="quick", action="store_true",
-        help="detect allowlisted cache directories without recursively measuring their contents",
+        help="quick detection without recursively measuring cache contents (default)",
     )
+    mode.add_argument(
+        "--analyze", "--measure", dest="quick", action="store_false",
+        help="perform full recursive size analysis before cleanup",
+    )
+    parser.set_defaults(quick=True)
     parser.add_argument("--dry-run", action="store_true", help="detect/measure the plan without changing files")
     parser.add_argument("--yes", action="store_true", help="approve cleanup without an interactive prompt")
     parser.add_argument("--user-only", action="store_true", help="never inspect or clean the system APT archive")
