@@ -158,6 +158,8 @@ class FlashQosSchedulerTests(unittest.TestCase):
         installer = (ROOT / "install-flash-qos-scheduler.sh").read_text(encoding="utf-8")
         uninstaller = (ROOT / "flash-qos-scheduler-uninstall.sh").read_text(encoding="utf-8")
         self.assertIn("FLASH_QOS_MODULES_LOAD_V1", installer)
+        self.assertIn("FLASH_QOS_ENABLE_DOWNLOAD=1", installer)
+        self.assertIn("FLASH_QOS_DOWNLOAD_KBIT=0", installer)
         self.assertIn("MODULES+=(\"sch_cake\")", installer)
         self.assertIn("MODULES+=(\"ifb\")", installer)
         self.assertIn("FLASH_QOS_MODULES_LOAD_V1", uninstaller)
