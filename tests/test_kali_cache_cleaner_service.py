@@ -67,6 +67,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn('"$desktop_shortcut"', self.installer)
         self.assertIn('"$HOME/Desktop/flash-kali-cache-cleaner.desktop"', self.installer)
         self.assertIn('rmdir -- "$APP_DIR"', self.installer)
+        self.assertIn('[[ -L "$APP_DIR" ]]', self.installer)
+        self.assertIn('[[ -L "$APP_DIR/__pycache__" ]]', self.installer)
         self.assertNotIn('rm -rf -- "$APP_DIR"', self.installer)
         self.assertIn("remove_legacy_gui", self.installer)
 
@@ -79,6 +81,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
     def test_service_installer_keeps_cli_launcher_but_points_it_at_service_engine(self):
         self.assertIn('readonly BIN_DIR="$HOME/.local/bin"', self.installer)
         self.assertIn("write_cli_launcher()", self.installer)
+        self.assertIn('mktemp "$BIN_DIR/.flash-kali-cache-cleaner.XXXXXX"', self.installer)
+        self.assertIn('mv -fT -- "$temporary" "$destination"', self.installer)
         self.assertIn(r'exec /usr/bin/python3 "$LIB_DIR/$CLI_MODULE" "\$@"', self.installer)
         self.assertIn("write_cli_launcher", self.installer)
         self.assertIn('"$BIN_DIR/flash-kali-cache-cleaner"', self.installer)
