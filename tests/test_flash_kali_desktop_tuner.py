@@ -37,8 +37,8 @@ class FileManagerProfileTests(unittest.TestCase):
 
     def test_nautilus_profile_uses_supported_schema_values(self):
         profile = MODULE.nautilus_profile()
-        self.assertEqual(profile["default-folder-viewer"], '"list-view"')
-        self.assertEqual(profile["show-image-thumbnails"], '"local-only"')
+        self.assertEqual(profile["default-folder-viewer"], "'list-view'")
+        self.assertEqual(profile["show-image-thumbnails"], "'local-only'")
         self.assertNotIn("show-hidden-files", profile)
 
     def test_dolphin_is_detected_but_not_modified_with_unverified_kconfig_keys(self):
