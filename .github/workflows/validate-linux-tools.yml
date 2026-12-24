@@ -66,10 +66,10 @@ jobs:
           bash -n install-flash-grub-performance-tuner.sh
           bash -n install-flash-qos-scheduler.sh
           bash -n flash-qos-scheduler-uninstall.sh
-          python3 -m py_compile flash-kali-desktop-tuner.py flash-performance-tuner.py flash-grub-performance-tuner.py flash-hardware-scheduler.py flash-linux-runtime.py
+          python3 -m py_compile flash-kali-desktop-tuner.py flash-performance-tuner.py flash-grub-performance-tuner.py flash-hardware-scheduler.py flash-cachyos-scheduler.py flash-startup-manager.py flash-linux-runtime.py
           python3 -m py_compile flash-qos-scheduler.py
           python3 -m py_compile flash-kali-system-tuner.py
-          systemd-analyze verify systemd/flash-performance-tuner.service
+          systemd-analyze verify systemd/flash-performance-tuner.service systemd/flash-cachyos-scheduler.service systemd/user/flash-hardware-scheduler-noise.service
           sudo install -m 0755 /dev/null /usr/local/bin/flash-wininit
           sudo install -m 0755 /dev/null /usr/local/bin/flash-csrss
           systemd-analyze verify systemd/flash-linux-wininit.service systemd/flash-linux-csrss.service
@@ -78,7 +78,7 @@ jobs:
           systemd-analyze verify systemd/flash-intel-hardware-restore@.service
           systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service
           sudo install -m 0755 /dev/null /usr/local/bin/flash-hardware-scheduler
-          systemd-analyze verify systemd/user/flash-hardware-scheduler-dwm.service
+          systemd-analyze verify systemd/user/flash-hardware-scheduler-dwm.service systemd/user/flash-hardware-scheduler-noise.service
           sudo rm -f /usr/local/bin/flash-hardware-scheduler
           bash -n flash-kali-cache-cleaner.sh
           bash -n flash-kali-cache-cleaner-service.sh
@@ -135,6 +135,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_hardware_scheduler.py -v
       - name: Run FLASH startup manager regression tests
         run: python3 -m unittest discover -s tests -p test_flash_startup_manager.py -v
+      - name: Run FLASH CachyOS scheduler regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_cachyos_scheduler.py -v
       - name: Run FLASH Performance Tuner regression tests
         run: python3 -m unittest discover -s tests -p test_flash_performance_tuner.py -v
       - name: Run FLASH Linux runtime regression tests
