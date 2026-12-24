@@ -595,7 +595,7 @@ if tk is not None:
             main = tk.Frame(self, bg=BG)
             main.grid(row=0, column=1, sticky="nsew")
             main.grid_columnconfigure(0, weight=1)
-            main.grid_rowconfigure(1, weight=1)
+            main.grid_rowconfigure(2, weight=1)
 
             header = tk.Frame(main, bg=BG)
             header.grid(row=0, column=0, sticky="ew", padx=26, pady=(20, 12))
@@ -618,7 +618,7 @@ if tk is not None:
 
             self.status_bar = tk.Frame(main, bg=PANEL, highlightthickness=1,
                                        highlightbackground=BORDER)
-            self.status_bar.grid(row=0, column=0, sticky="ew", padx=26, pady=(88, 0))
+            self.status_bar.grid(row=1, column=0, sticky="ew", padx=26, pady=(0, 0))
             tk.Label(self.status_bar, textvariable=self.status_var, bg=PANEL, fg=GREEN,
                      font=("DejaVu Sans", 8, "bold")).pack(side="left", padx=12, pady=8)
             tk.Label(self.status_bar, text="PRIVILEGE: ON-DEMAND   ·   HARDWARE ACCESS: READ-ONLY",
@@ -629,7 +629,7 @@ if tk is not None:
                 selectbackground="#26494b", relief="flat", borderwidth=0,
                 font=("DejaVu Sans Mono", 9), padx=18, pady=16,
             )
-            self.output.grid(row=1, column=0, sticky="nsew", padx=26, pady=(12, 24))
+            self.output.grid(row=2, column=0, sticky="nsew", padx=26, pady=(12, 24))
             self.output.tag_configure("section", foreground=ACCENT, font=("DejaVu Sans Mono", 9, "bold"))
             self.output.tag_configure("notice", foreground=AMBER)
             self.output.tag_configure("muted", foreground=MUTED)
@@ -738,6 +738,7 @@ if tk is not None:
                 records = parse_dmi_sections(dmi)
                 return {
                     "platform": {
+                        **self.snapshot.get("platform", {}),
                         "dmi_text": dmi,
                         "dmi_error": data.get("dmi_error", ""),
                         "dmi_records": records,
