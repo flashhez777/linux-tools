@@ -215,9 +215,9 @@ class IntelColorTunerTests(unittest.TestCase):
         ):
             self.assertIn(token.lower(), self.source.lower())
         unit = (ROOT / "systemd/flash-intel-hardware-restore@.service").read_text(encoding="utf-8")
-        for token in ("After=systemd-modules-load.service", "systemd-udev-settle.service",
+        for token in ("After=systemd-modules-load.service", "systemd-udev-settle.service", "display-manager.service",
                       "ProtectHome=read-only", "ProtectKernelTunables=no",
-                      "restore-user-profiles --user %i"):
+                      "restore-user-profiles --user %i", "WantedBy=graphical.target"):
             self.assertIn(token, unit)
 
     def test_login_restore_keeps_a_log_and_runs_ctm_after_mode_and_gamma_restore(self):
