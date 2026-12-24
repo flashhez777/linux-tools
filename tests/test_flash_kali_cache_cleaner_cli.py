@@ -258,6 +258,64 @@ class UnifiedCleanerCLITests(unittest.TestCase):
         self.assertEqual(args.min_free_gb, 4.0)
         self.assertTrue(cli.build_parser().parse_args(["--disk-cleanup"]).disk_cleanup)
 
+    def test_parser_exposes_continuous_watch_mode_with_one_second_default(self):
+        args = cli.build_parser().parse_args([
+            "--watch", "--storage-sense", "--user-only", "--yes",
+        ])
+        self.assertTrue(args.watch)
+        self.assertEqual(args.watch_interval, 1.0)
+        self.assertEqual(args.watch_cooldown, 300.0)
+
+    def test_watch_mode_checks_every_second_but_respects_cleanup_cooldown(self):
+        low = SimpleNamespace(
+            total=100 * 1024**3, free=10 * 1024**3, used=90 * 1024**3
+        )
+
+        class StopAfterThreeTicks:
+            def __init__(self):
+                self.ticks = 0
+                self.waits = []
+
+            def is_set(self):
+                return self.ticks >= 3
+
+            def wait(self, seconds):
+                self.waits.append(seconds)
+                self.ticks += 1
+                return self.is_set()
+
+        stop = StopAfterThreeTicks()
+        with patch.object(cli.shutil, "disk_usage", return_value=low) as disk_usage:
+            with patch.object(cli, "_run", return_value=0) as one_shot:
+                result = cli.main(
+                    ["--watch", "--storage-sense", "--user-only", "--yes"],
+                    stdout=StringIO(),
+                    stderr=StringIO(),
+                    stop_event=stop,
+                )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(disk_usage.call_count, 3)
+        one_shot.assert_called_once()
+        self.assertEqual(stop.waits, [1.0, 1.0, 1.0])
+
+    def test_watch_mode_requires_approved_user_only_storage_sense(self):
+        invalid_modes = (
+            ["--watch", "--user-only", "--yes"],
+            ["--watch", "--storage-sense", "--yes"],
+            ["--watch", "--storage-sense", "--user-only"],
+            ["--watch", "--storage-sense", "--user-only", "--yes", "--dry-run"],
+        )
+        for arguments in invalid_modes:
+            with self.subTest(arguments=arguments):
+                result = cli.main(
+                    arguments,
+                    stdout=StringIO(),
+                    stderr=StringIO(),
+                    stop_event=object(),
+                )
+                self.assertEqual(result, 2)
+
     def test_storage_sense_skips_cleanup_when_home_volume_has_enough_space(self):
         output = StringIO()
         healthy = SimpleNamespace(
