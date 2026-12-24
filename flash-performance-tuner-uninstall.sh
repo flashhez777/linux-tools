@@ -13,6 +13,10 @@ AUDIO_APP_DIR="/usr/local/lib/flash-audio-latency-tuner"
 AUDIO_BIN="/usr/local/bin/flash-audio-latency-tuner"
 AUDIO_SERVICE="/etc/systemd/user/flash-audio-latency-tuner.service"
 PROCESS_BIN="/usr/local/bin/flash-process-director"
+MMCSS_BIN="/usr/local/bin/flash-mmcssd"
+CPU_ENGINE_APP_DIR="/usr/local/lib/flash-cpu-engine"
+CPU_ENGINE_BIN="/usr/local/bin/flash-cpu-engine"
+CPU_ENGINE_STATE="/var/lib/flash-cpu-engine/original-state.json"
 PROCESS_SERVICE="flash-process-director.service"
 PROCESS_SERVICE_FILE="/etc/systemd/user/$PROCESS_SERVICE"
 SCHEDULER_BIN="/usr/local/bin/flash-hardware-scheduler"
@@ -37,6 +41,14 @@ if [[ -e "$STARTUP_MANAGER_BIN" ]] && ! grep -Fqx "# FLASH_STARTUP_MANAGER_V1" "
 fi
 if [[ -e "$CACHYOS_SCHEDULER_BIN" ]] && ! grep -Fqx "# FLASH_CACHYOS_SCHEDULER_MANAGER_V1" "$CACHYOS_SCHEDULER_BIN"; then
   fail "CachyOS scheduler manager executable is not FLASH-owned; refusing to remove it."
+fi
+if [[ -L "$CPU_ENGINE_BIN" ]] &&
+   [[ "$(readlink "$CPU_ENGINE_BIN")" != "$CPU_ENGINE_APP_DIR/flash_cpu_engine.py" ]]; then
+  fail "CPU Engine command points to a different target; refusing to remove it."
+fi
+if [[ -e "$CPU_ENGINE_BIN" && ! -L "$CPU_ENGINE_BIN" ]] &&
+   ! grep -Fqx "# FLASH_CPU_ENGINE_V1" "$CPU_ENGINE_BIN"; then
+  fail "CPU Engine command is not FLASH-owned; refusing to remove it."
 fi
 if [[ -e "$CACHYOS_SERVICE" ]] && ! grep -Fqx "# FLASH_CACHYOS_SCHEDULER_SERVICE_V1" "$CACHYOS_SERVICE"; then
   fail "CachyOS scheduler service is not FLASH-owned; refusing to remove it."
@@ -101,6 +113,17 @@ if [[ -x "$APP_DIR/flash-performance-tuner.py" ]]; then
     fail "Could not restore original power-manager states; preserving FLASH recovery data."
 elif [[ -f "$STATE_DIR/manager-takeover.json" ]]; then
   fail "CPU engine is missing but power-manager recovery data exists; refusing to delete recovery data."
+fi
+
+info "Restoring the integrated Intel/AMD CPU Engine before removing it..."
+if [[ -x "$CPU_ENGINE_BIN" ]]; then
+  "$CPU_ENGINE_BIN" restore ||
+    fail "CPU Engine restore failed; preserving its executable and recovery state."
+elif [[ -f "$CPU_ENGINE_STATE" ]]; then
+  fail "CPU Engine executable is missing while recovery data exists; preserving recovery state."
+fi
+if [[ -f "$CPU_ENGINE_STATE" ]]; then
+  fail "CPU Engine recovery records remain after restore; inspect skipped hardware paths before uninstalling."
 fi
 
 info "Stopping FLASH Linux runtime and hardware scheduler components..."
@@ -235,6 +258,26 @@ if [[ -f "$PROCESS_SERVICE_FILE" ]] && grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVI
   fi
   rm -f -- "$PROCESS_SERVICE_FILE" "$PROCESS_BIN"
 fi
+
+if [[ -L "$MMCSS_BIN" ]] &&
+   [[ "$(readlink "$MMCSS_BIN")" == "$APP_DIR/flash-process-director.py" ]]; then
+  rm -f -- "$MMCSS_BIN"
+elif [[ -e "$MMCSS_BIN" || -L "$MMCSS_BIN" ]]; then
+  info "Custom MMCSS command preserved: $MMCSS_BIN"
+fi
+
+if [[ -L "$CPU_ENGINE_BIN" ]] &&
+   [[ "$(readlink "$CPU_ENGINE_BIN")" == "$CPU_ENGINE_APP_DIR/flash_cpu_engine.py" ]]; then
+  rm -f -- "$CPU_ENGINE_BIN"
+elif [[ -e "$CPU_ENGINE_BIN" ]]; then
+  info "Custom CPU Engine command preserved: $CPU_ENGINE_BIN"
+fi
+if [[ -f "$CPU_ENGINE_APP_DIR/flash_cpu_engine.py" ]]; then
+  grep -Fqx "# FLASH_CPU_ENGINE_V1" "$CPU_ENGINE_APP_DIR/flash_cpu_engine.py" ||
+    fail "CPU Engine source is not FLASH-owned; refusing to remove its directory."
+  rm -rf -- "$CPU_ENGINE_APP_DIR"
+fi
+rmdir /var/lib/flash-cpu-engine 2>/dev/null || true
 
 rm -f -- "$BIN" "$STARTUP_MANAGER_BIN" "$CACHYOS_SCHEDULER_BIN" "$CACHYOS_SERVICE" "$SERVICE" "$PROFILE" /etc/default/flash-performance-tuner
 rm -rf -- /var/lib/flash-startup-manager /var/lib/flash-cachyos-scheduler
