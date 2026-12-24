@@ -98,6 +98,8 @@ class PhysXInstallerTests(unittest.TestCase):
         self.assertIn('version_ge "$nvcc_version" "12.8"', self.source)
         self.assertIn('((a[1] + 0) >= 7)', self.source)
         self.assertIn("--query-gpu=compute_cap", self.source)
+        self.assertIn('CUDA_COMPILER="${CUDACXX:-nvcc}"', self.source)
+        self.assertIn('export CUDACXX="$CUDA_COMPILER"', self.source)
         self.assertIn("PHYSX_GPU_DEVICE", self.source)
 
     def test_install_is_user_local_and_has_verification(self):
