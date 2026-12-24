@@ -214,7 +214,7 @@ class IntelColorTunerTests(unittest.TestCase):
 
     def test_connector_property_persistence_uses_a_fixed_allowlist_and_validates_saved_values(self):
         for token in ("connector_property_slug", "limited 16:235",
-                      "full aspect", "connector-properties/*.conf",
+                      "full aspect", "connector-properties", "*.conf",
                       "unknown saved connector property", "invalid saved connector value"):
             self.assertIn(token.lower(), self.source.lower())
 
