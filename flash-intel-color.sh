@@ -2185,6 +2185,13 @@ run_gui() {
   } >>"$log_file" 2>/dev/null || true
   chmod 0600 "$log_file" 2>/dev/null || true
 
+  if [[ -z "${DISPLAY:-}" ]]; then
+    if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+      launch_failure "This Tkinter build requires an X11/XWayland DISPLAY. Your Wayland session has no DISPLAY; install/enable XWayland, sign out and back in, then launch FLASH again. Diagnostics: $log_file"
+    fi
+    launch_failure "No graphical DISPLAY was inherited. Launch FLASH from a terminal inside your logged-in desktop session, not a TTY or root shell. Diagnostics: $log_file"
+  fi
+
   if ! "$python_bin" -c 'import tkinter; print("Python Tk:", tkinter.TkVersion)' >>"$log_file" 2>&1; then
     launch_failure "Tkinter cannot be imported by $python_bin. Install python3-tk for that interpreter, then run repair. Diagnostics: $log_file"
   fi
@@ -2207,6 +2214,7 @@ run_gui_doctor() {
   info "Data directory: $DATA_DIR"
   info "DISPLAY present: $([[ -n "${DISPLAY:-}" ]] && printf yes || printf no)"
   info "WAYLAND_DISPLAY present: $([[ -n "${WAYLAND_DISPLAY:-}" ]] && printf yes || printf no)"
+  [[ -n "${DISPLAY:-}" ]] || die "No X11/XWayland DISPLAY is available to this process. Tkinter needs DISPLAY; enable XWayland in your Wayland session or run from an X11 desktop terminal."
   [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed FLASH launcher is missing or not executable: $INSTALLED_SCRIPT"
   [[ -r "$UI_FILE" ]] || die "GUI Python file is missing or unreadable: $UI_FILE"
   python_bin="$(resolve_tk_python)" || die "No Python interpreter with Tk 8.6 was found. Install python3-tk."
@@ -2247,7 +2255,6 @@ main() {
       install_kms_ctm_helper
       install_kernel_restore_service
       if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
-      install_launcher_copy
       verify_installed_ui
       write_desktop_shortcuts
       if [[ -f "$INSTALLED_SCRIPT" ]]; then write_autostart; fi
