@@ -215,11 +215,8 @@ UNIT
     fi
     if systemctl --user is-active --quiet flash-kali-dwm-tuner.service; then
         log "Automatic DWM session service is enabled and running."
-        else
-            warn "DWM service was enabled but is not active. Inspect: journalctl --user -u flash-kali-dwm-tuner.service -n 80 --no-pager"
-        fi
     else
-        warn "Could not enable the DWM user service. Inspect systemd --user availability and retry."
+        warn "DWM service is not active. Inspect: journalctl --user -u flash-kali-dwm-tuner.service -n 80 --no-pager"
     fi
 }
 
