@@ -149,7 +149,12 @@ class FlashVainViewerInstallPolicyTests(unittest.TestCase):
 
     def test_privileged_helper_stays_allowlisted_and_read_only(self):
         source = self.HELPER.read_text(encoding="utf-8")
-        self.assertIn('{"inventory", "spd", "enable-msr"}', source)
+        for action in ('args == ["inventory"]', 'args == ["spd"]',
+                       'args == ["enable-msr"]', 'args == ["safe-controls"]',
+                       'args[0] == "set-cpufreq-policy"',
+                       'args[0] == "set-pci-runtime-power"'):
+            self.assertIn(action, source)
+        self.assertIn("Allowed actions:", source)
         self.assertIn("read_allowlisted_msrs", source)
         self.assertNotIn("wrmsr", source.lower())
         self.assertNotIn("/dev/mem", source)
@@ -158,7 +163,9 @@ class FlashVainViewerInstallPolicyTests(unittest.TestCase):
     def test_viewer_documents_boot_autoload_without_claiming_full_root_gui(self):
         source = self.VIEWER.read_text(encoding="utf-8")
         self.assertIn("configured to load at boot", source)
-        self.assertIn("PRIVILEGE: STARTUP AUTO + ON-DEMAND", source)
+        self.assertIn("INVENTORY: READ-ONLY", source)
+        self.assertIn("SAFE CONTROLS: KERNEL-VALIDATED", source)
+        self.assertIn("PRIVILEGE: POLICYKIT", source)
 
 
 if __name__ == "__main__":
