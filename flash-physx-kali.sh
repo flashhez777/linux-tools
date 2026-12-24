@@ -468,15 +468,15 @@ install_sdk() {
     local base_preset preset_name compiler
     if (( GPU_READY == 1 )); then
         base_preset="linux-clang"
-        preset_name="flash-linux-clang-gpu"
+        preset_name="linux-clang.flash"
         compiler="clang"
     elif [[ "$architecture" == "aarch64" ]]; then
         base_preset="linux-gcc-cpu-only"
-        preset_name="flash-linux-gcc-cpu-only"
+        preset_name="linux-gcc-cpu-only.flash"
         compiler="gcc"
     else
         base_preset="linux-clang-cpu-only"
-        preset_name="flash-linux-clang-cpu-only"
+        preset_name="linux-clang-cpu-only.flash"
         compiler="clang"
     fi
     command -v "$compiler" >/dev/null 2>&1 || fail "Required compiler '$compiler' was not found after dependency installation."
