@@ -122,6 +122,37 @@ class AudioLifecycleTests(unittest.TestCase):
             self.assertEqual(result["quantum"], 512)
             write.assert_called_once_with(512)
 
+    def test_initial_xruns_keep_the_current_higher_latency_quantum(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_dir, state_file = self.with_state(temporary)
+            settings = {"clock.quantum": 1024, "clock.min-quantum": 128, "clock.max-quantum": 1024}
+            with patch.object(MODULE, "STATE_DIR", state_dir), \
+                 patch.object(MODULE, "STATE_FILE", state_file), \
+                 patch.object(MODULE, "read_settings", return_value=settings), \
+                 patch.object(MODULE, "read_xrun_count", return_value=2), \
+                 patch.object(MODULE, "write_quantum") as write:
+                result = MODULE.apply_cycle()
+            self.assertEqual(result["quantum"], 1024)
+            write.assert_not_called()
+
+    def test_stable_pipewire_samples_lower_initial_baseline_after_six_cycles(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_dir, state_file = self.with_state(temporary)
+            state_dir.mkdir()
+            state_file.write_text(
+                '{"original_quantum": 1024, "applied_quantum": null, "stable_cycles": 5}',
+                encoding="utf-8",
+            )
+            settings = {"clock.quantum": 1024, "clock.min-quantum": 128, "clock.max-quantum": 1024}
+            with patch.object(MODULE, "STATE_DIR", state_dir), \
+                 patch.object(MODULE, "STATE_FILE", state_file), \
+                 patch.object(MODULE, "read_settings", return_value=settings), \
+                 patch.object(MODULE, "read_xrun_count", return_value=0), \
+                 patch.object(MODULE, "write_quantum", return_value=True) as write:
+                result = MODULE.apply_cycle()
+            self.assertEqual(result["quantum"], 512)
+            write.assert_called_once_with(512)
+
     def test_audio_restore_only_reverts_the_value_flash_applied(self):
         with tempfile.TemporaryDirectory() as temporary:
             state_dir, state_file = self.with_state(temporary)
