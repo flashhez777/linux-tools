@@ -376,7 +376,7 @@ flash-audio-control-center
 
 **FLASH Soft:** conservative EQ, gentle upward compression and peak limiting for everyday playback.
 
-**FLASH Dynamic — loudness leveling:** downward compression reduces loud peaks, restrained makeup gain raises average loudness, EQ output headroom reduces clipping risk, and a final true-peak limiter constrains peaks. Its intensity slider controls the strength of the generated preset from 0–100. This is a Linux-native dynamics chain, not Microsoft's Windows Audio Processing Object and not a calibrated loudspeaker correction.
+**FLASH Dynamic — loudness leveling:** downward compression reduces loud peaks, restrained makeup gain raises average loudness, EQ output headroom reduces clipping risk, and a final true-peak limiter constrains peaks. The profile-intensity slider scales EQ and compression strength from 0–100; at zero, compressor ratios and makeup gain are neutral while the final peak ceiling remains. This is a Linux-native dynamics chain, not Microsoft's Windows Audio Processing Object and not a calibrated loudspeaker correction.
 
 **FLASH Night:** stronger dynamic-range reduction with restrained high frequencies for lower-volume listening. **FLASH Voice:** low-frequency cleanup and midrange/presence emphasis for speech and dialogue. **FLASH Bass:** a modest low-frequency shelf with headroom and peak limiting. **FLASH Cinema:** a restrained movie-oriented tonal curve and mild downward compression.
 
