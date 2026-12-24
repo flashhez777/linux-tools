@@ -119,20 +119,22 @@ def validate_xrandr_scale(value: str) -> str:
 def build_xrandr_mode_command(
     output: str,
     mode_name: str,
-    rotation: str,
-    scale: str,
+    rotation: str | None,
+    scale: str | None,
     rate: str | float | None = None,
     *,
     dry_run: bool = False,
 ) -> list[str]:
-    """Build a validated XRandR mode command; leave CRTC allocation to RandR."""
+    """Build a validated XRandR mode command without pinning a CRTC.
+
+    Identity scaling is deliberately omitted. Passing --scale 1x1 is an
+    unnecessary transform/CRTC reconfiguration and can make drivers reject an
+    otherwise valid mode change with "Configure crtc N failed".
+    """
     if not isinstance(output, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output):
         raise ValueError("Invalid XRandR output name.")
     if not isinstance(mode_name, str) or not re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", mode_name):
         raise ValueError("Invalid XRandR mode name.")
-    if rotation not in {"normal", "left", "right", "inverted"}:
-        raise ValueError("Rotation must be normal, left, right, or inverted.")
-    normalized_scale = validate_xrandr_scale(scale)
     args = ["xrandr"]
     if dry_run:
         args.append("--dryrun")
@@ -145,8 +147,161 @@ def build_xrandr_mode_command(
         if not math.isfinite(numeric_rate) or not 1.0 <= numeric_rate <= 1000.0:
             raise ValueError("Refresh rate must be between 1 and 1000 Hz.")
         args.extend(["--rate", f"{numeric_rate:g}"])
-    args.extend(["--rotate", rotation, "--scale", normalized_scale])
+    if rotation is not None:
+        if rotation not in {"normal", "left", "right", "inverted"}:
+            raise ValueError("Rotation must be normal, left, right, or inverted.")
+        args.extend(["--rotate", rotation])
+    if scale is not None:
+        normalized_scale = validate_xrandr_scale(scale)
+        if normalized_scale != "1x1":
+            args.extend(["--scale", normalized_scale])
     return args
+
+
+def build_xrandr_scale_command(
+    output: str,
+    scale: str,
+    *,
+    dry_run: bool = False,
+) -> list[str]:
+    """Build a separate XRandR transform command; identity is a no-op."""
+    if not isinstance(output, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output):
+        raise ValueError("Invalid XRandR output name.")
+    normalized_scale = validate_xrandr_scale(scale)
+    if normalized_scale == "1x1":
+        return []
+    args = ["xrandr"]
+    if dry_run:
+        args.append("--dryrun")
+    args.extend(["--output", output, "--scale", normalized_scale])
+    return args
+
+
+def _xrandr_result_error(result: Any) -> str:
+    stderr = str(getattr(result, "stderr", "") or "").strip()
+    stdout = str(getattr(result, "stdout", "") or "").strip()
+    return stderr or stdout or "XRandR rejected the requested configuration."
+
+
+def run_xrandr_mode_transaction(
+    output: str,
+    mode_name: str,
+    rotation: str | None,
+    scale: str,
+    rate: str | float | None = None,
+    *,
+    old_mode: str | None = None,
+    old_rate: str | float | None = None,
+    old_rotation: str | None = None,
+    old_transform: list[float] | tuple[float, ...] | None = None,
+    runner: Any = subprocess.run,
+) -> dict[str, Any]:
+    """Preflight and apply mode/rotation first, then apply non-identity scaling.
+
+    RandR automatically chooses a compatible CRTC. FLASH never supplies a
+    numeric CRTC ID. Separating timing from transform changes makes a driver
+    failure attributable and avoids reprogramming the CRTC for a 1x1 no-op.
+
+    If a later stage fails, the previous mode/rotation and captured transform
+    are restored where the caller supplied a previous mode.
+    """
+    calls: list[list[str]] = []
+    rollback_succeeded: bool | None = None
+    rollback_error = ""
+
+    def execute(args: list[str], timeout: int) -> Any:
+        calls.append(list(args))
+        return runner(
+            args, text=True, capture_output=True, timeout=timeout,
+            check=False, shell=False,
+        )
+
+    def rollback() -> bool:
+        nonlocal rollback_error
+        if not old_mode or not re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", old_mode):
+            rollback_error = "No valid previous mode was captured."
+            return False
+        try:
+            restore = build_xrandr_mode_command(
+                output, old_mode, old_rotation, None, rate=old_rate,
+            )
+            restored = execute(restore, 20)
+            if getattr(restored, "returncode", 1) != 0:
+                rollback_error = _xrandr_result_error(restored)
+                return False
+            if old_transform is not None:
+                transform_args = build_xrandr_transform_args(list(old_transform))
+                if transform_args:
+                    transformed = execute(
+                        ["xrandr", "--output", output, *transform_args], 15,
+                    )
+                    if getattr(transformed, "returncode", 1) != 0:
+                        rollback_error = _xrandr_result_error(transformed)
+                        return False
+            return True
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+            rollback_error = str(exc)
+            return False
+
+    def failure(stage: str, result: Any, *, should_rollback: bool) -> dict[str, Any]:
+        nonlocal rollback_succeeded
+        error = _xrandr_result_error(result)
+        if should_rollback:
+            rollback_succeeded = rollback()
+        return {
+            "status": "failed",
+            "stage": stage,
+            "error": error,
+            "rollback_succeeded": rollback_succeeded,
+            "rollback_error": rollback_error,
+            "commands": calls,
+        }
+
+    try:
+        # Keep mode/timing and CRTC assignment as the first, minimal change.
+        mode_args = build_xrandr_mode_command(
+            output, mode_name, rotation, None, rate=rate,
+        )
+        preflight = execute(["xrandr", "--dryrun", *mode_args[1:]], 15)
+        if getattr(preflight, "returncode", 1) != 0:
+            return failure("preflight-mode", preflight, should_rollback=False)
+
+        applied = execute(mode_args, 20)
+        if getattr(applied, "returncode", 1) != 0:
+            return failure("apply-mode", applied, should_rollback=True)
+
+        # Scaling is a separate transaction and is skipped for the identity.
+        scale_args = build_xrandr_scale_command(output, scale)
+        if scale_args:
+            scale_preflight = execute(
+                ["xrandr", "--dryrun", *scale_args[1:]], 15,
+            )
+            if getattr(scale_preflight, "returncode", 1) != 0:
+                return failure("preflight-scale", scale_preflight, should_rollback=True)
+            scaled = execute(scale_args, 20)
+            if getattr(scaled, "returncode", 1) != 0:
+                return failure("apply-scale", scaled, should_rollback=True)
+
+        return {
+            "status": "applied",
+            "stage": "complete",
+            "error": "",
+            "rollback_succeeded": None,
+            "rollback_error": "",
+            "commands": calls,
+        }
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+        # An exception after the mode change may still require restoring it.
+        if len(calls) >= 2:
+            rollback_succeeded = rollback()
+        return {
+            "status": "failed",
+            "stage": "execution",
+            "error": str(exc),
+            "rollback_succeeded": rollback_succeeded,
+            "rollback_error": rollback_error,
+            "commands": calls,
+        }
 
 
 def parse_xrandr_transform(output_block: str) -> list[float] | None:
