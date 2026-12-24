@@ -633,7 +633,9 @@ def restore_oled_appearance() -> list[str]:
 
 
 def apply_animated_wallpaper() -> list[str]:
-    """Start the bundled animated wallpaper without creating a system service."""
+    """Start animated wallpaper where stable; keep Xfce on its native backdrop."""
+    if detect_desktop() == "xfce":
+        return ["Xfce uses its native static wallpaper; the video overlay is disabled for desktop stability."]
     if ANIMATED_WALLPAPER_COMMAND.is_symlink():
         return ["Refused to run the animated wallpaper controller through a symbolic link."]
     if not ANIMATED_WALLPAPER_COMMAND.is_file() or "FLASH_KALI_ANIMATED_WALLPAPER_V1" not in read_text(ANIMATED_WALLPAPER_COMMAND):
