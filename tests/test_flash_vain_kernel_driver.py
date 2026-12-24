@@ -138,6 +138,8 @@ class FlashVainReadOnlyDriverContractTests(unittest.TestCase):
         self.assertIn("dkms add -m flash-vain-ro", source)
         self.assertIn("dkms build -m flash-vain-ro", source)
         self.assertIn("dkms install -m flash-vain-ro", source)
+        self.assertIn('download "flash_vain_safe_controls.py"', source)
+        self.assertIn('install -m 0644 "$TMP_DIR/flash_vain_safe_controls.py" "$APP_DIR/flash_vain_safe_controls.py"', source)
         self.assertIn("modprobe flash_vain_ro", source)
         self.assertIn('download "flash_vain_hardware_access.py"', source)
         self.assertIn('install -m 0644 "$TMP_DIR/flash_vain_hardware_access.py" "$APP_DIR/flash_vain_hardware_access.py"', source)
