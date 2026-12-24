@@ -266,6 +266,38 @@ class UnifiedCleanerCLITests(unittest.TestCase):
         self.assertEqual(args.watch_interval, 1.0)
         self.assertEqual(args.watch_cooldown, 300.0)
 
+    def test_watch_mode_does_not_scan_or_clean_when_storage_is_healthy(self):
+        healthy = SimpleNamespace(
+            total=100 * 1024**3, free=20 * 1024**3, used=80 * 1024**3
+        )
+
+        class StopAfterOneTick:
+            def __init__(self):
+                self.stopped = False
+
+            def is_set(self):
+                return self.stopped
+
+            def wait(self, seconds):
+                self.stopped = True
+                self.waited = seconds
+                return True
+
+        stop = StopAfterOneTick()
+        with patch.object(cli.shutil, "disk_usage", return_value=healthy) as disk_usage:
+            with patch.object(cli, "_run") as one_shot:
+                result = cli.main(
+                    ["--watch", "--storage-sense", "--user-only", "--yes"],
+                    stdout=StringIO(),
+                    stderr=StringIO(),
+                    stop_event=stop,
+                )
+
+        self.assertEqual(result, 0)
+        disk_usage.assert_called_once()
+        one_shot.assert_not_called()
+        self.assertEqual(stop.waited, 1.0)
+
     def test_watch_mode_checks_every_second_but_respects_cleanup_cooldown(self):
         low = SimpleNamespace(
             total=100 * 1024**3, free=10 * 1024**3, used=90 * 1024**3
