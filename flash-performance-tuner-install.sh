@@ -107,18 +107,21 @@ info "Downloading and validating the performance engine..."
 "${FETCH[@]}" "$REPO/systemd/user/flash-audio-latency-tuner.service" > "$TMP/flash-audio-latency-tuner.service"
 "${FETCH[@]}" "$REPO/flash-process-director.py" > "$TMP/flash-process-director.py"
 "${FETCH[@]}" "$REPO/systemd/user/flash-process-director.service" > "$TMP/flash-process-director.service"
+"${FETCH[@]}" "$REPO/flash_vain_viewer_core.py" > "$TMP/flash_vain_viewer_core.py"
 [[ -s "$TMP/flash-performance-tuner.py" ]] || fail "Performance engine download is empty."
 [[ -s "$TMP/flash-performance-tuner.service" ]] || fail "systemd unit download is empty."
 [[ -s "$TMP/flash-audio-latency-tuner.py" ]] || fail "Audio latency engine download is empty."
 [[ -s "$TMP/flash-audio-latency-tuner.service" ]] || fail "Audio latency user service download is empty."
 [[ -s "$TMP/flash-process-director.py" ]] || fail "Process director engine download is empty."
 [[ -s "$TMP/flash-process-director.service" ]] || fail "Process director user service download is empty."
-python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-audio-latency-tuner.py" "$TMP/flash-process-director.py" || fail "Python syntax validation failed."
+[[ -s "$TMP/flash_vain_viewer_core.py" ]] || fail "VAIN hardware viewer core download is empty."
+python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-audio-latency-tuner.py" "$TMP/flash-process-director.py" "$TMP/flash_vain_viewer_core.py" || fail "Python syntax validation failed."
 grep -q "FLASH Adaptive CPU and Memory Performance Tuner" "$TMP/flash-performance-tuner.service" || fail "systemd unit identity check failed."
 grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_V1' "$TMP/flash-audio-latency-tuner.py" || fail "Audio engine identity check failed."
 grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$TMP/flash-audio-latency-tuner.service" || fail "Audio user service identity check failed."
 grep -Fq '# FLASH_PROCESS_DIRECTOR_V1' "$TMP/flash-process-director.py" || fail "Process director identity check failed."
 grep -Fq '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$TMP/flash-process-director.service" || fail "Process director user service identity check failed."
+grep -Fq 'def identify_cpu_platform' "$TMP/flash_vain_viewer_core.py" || fail "VAIN hardware viewer core validation failed."
 
 info "Installing FLASH performance engine..."
 install -d -m 0755 "$APP_DIR"
@@ -138,6 +141,7 @@ fi
 if [[ ! -e "$PROCESS_SERVICE_FILE" ]] || grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$PROCESS_SERVICE_FILE"; then
   install -d -m 0755 "$PROCESS_SERVICE_DIR"
   install -m 0755 "$TMP/flash-process-director.py" "$APP_DIR/flash-process-director.py"
+install -m 0644 "$TMP/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer_core.py"
   install -m 0644 "$TMP/flash-process-director.service" "$PROCESS_SERVICE_FILE"
   ln -sfn "$APP_DIR/flash-process-director.py" "$PROCESS_BIN"
   systemctl --global enable "$PROCESS_SERVICE"
@@ -237,6 +241,7 @@ fi
 
 info "Installation complete."
 printf '\n'
+printf 'Hardware: sudo flash-performance-tuner hardware\n'
 printf 'Status:   sudo flash-performance-tuner status\n'
 printf 'Process view: sudo flash-performance-tuner processes\n'
 printf 'IRQ plan: sudo flash-performance-tuner irq-plan\n'
