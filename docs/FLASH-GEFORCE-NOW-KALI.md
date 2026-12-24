@@ -148,14 +148,14 @@ NVIDIA's Linux-specific setup guide lists these network floors:
 | FLASH profile | Streaming target | NVIDIA Linux guide bandwidth |
 |---|---:|---:|
 | `qhd120` | 2560×1440 at 120 FPS | 35 Mbps |
-| `fhd240` | 1920×1080 at 240 FPS | 55 Mbps |
+| `fhd240` | 1920×1080 at 240 FPS | 35 Mbps |
 | `competitive-240` | 2560×1440 at 240 FPS | 55 Mbps |
 | `competitive-360` | 1920×1080 at 360 FPS | 55 Mbps |
 | `4k120` | 3840×2160 at 120 FPS | 45 Mbps |
 | `5k120` | 5120×2180 at 120 FPS | 65 Mbps |
 | `cinematic` | Cinematic Quality Streaming | 100 Mbps recommended for best quality |
 
-NVIDIA's general FAQ quotes 48 Mbps for 1080p/360 FPS, while the Linux-specific setup guide groups FHD/QHD 240/360 FPS at 55 Mbps. FLASH deliberately uses the more conservative Linux-specific 55 Mbps target for both Linux high-refresh profiles.
+NVIDIA's Linux guide has a small internal discrepancy: its summary line groups FHD/QHD 240/360 FPS at 55 Mbps, while its detailed Internet Requirements list specifies 35 Mbps for FHD/240 FPS. FLASH follows the specific 35 Mbps FHD/240 requirement and uses 55 Mbps for QHD/240 and FHD/360. The NVIDIA general FAQ separately quotes 48 Mbps for FHD/360; FLASH retains the Linux-specific 55 Mbps figure for additional headroom.
 
 Run a measured preflight:
 
