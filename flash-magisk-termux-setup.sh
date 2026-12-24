@@ -121,7 +121,7 @@ PY
     fi
 
     if [[ -n "$digest" ]]; then
-        actual="$(sha256sum "$tmp" | awk '{print $1}')"
+        actual="$(openssl dgst -sha256 "$tmp" | awk '{print $NF}')"
         [[ "${actual,,}" == "${digest#sha256:}" ]] || {
             rm -f -- "$tmp"
             err 'SHA-256 mismatch; refusing to install this APK.'
