@@ -138,5 +138,21 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn("$GAMING_BACKEND_FILE", uninstall)
 
 
+    def test_ctm_restore_module_is_installed_and_runs_at_x11_login(self):
+        for value in (
+            "CTM_RESTORE_FILE",
+            "CTM_RESTORE_REPO_URL",
+            "flash_intel_ctm_restore.py",
+            "ctm_restore_tmp",
+            "ctm-state.json",
+            "restore_saved_ctm_states",
+        ):
+            self.assertIn(value, self.source)
+        self.assertIn('install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"', self.source)
+        self.assertIn('python3 "$CTM_RESTORE_FILE"', self.source)
+        self.assertIn('"$CTM_HELPER"', self.source)
+        self.assertIn("XDG_SESSION_TYPE", self.source)
+
+
 if __name__ == "__main__":
     unittest.main()
