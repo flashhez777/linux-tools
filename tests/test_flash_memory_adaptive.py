@@ -132,24 +132,24 @@ class AdaptiveControllerIOTests(unittest.TestCase):
         (self.proc / "pressure").mkdir()
         (self.sys / "block" / "zram0").mkdir(parents=True)
         (self.proc / "meminfo").write_text(
-            "MemTotal: 16384000 kB\\nMemAvailable: 7372800 kB\\n"
-            "SwapTotal: 8388608 kB\\nSwapFree: 8388608 kB\\n",
+            "MemTotal: 16384000 kB\nMemAvailable: 7372800 kB\n"
+            "SwapTotal: 8388608 kB\nSwapFree: 8388608 kB\n",
             encoding="utf-8",
         )
         (self.proc / "pressure" / "memory").write_text(
-            "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\\n"
-            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\\n",
+            "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
             encoding="utf-8",
         )
-        (self.proc / "vmstat").write_text("pswpin 0\\npswpout 500000\\npgmajfault 0\\n", encoding="utf-8")
+        (self.proc / "vmstat").write_text("pswpin 0\npswpout 500000\npgmajfault 0\n", encoding="utf-8")
         (self.proc / "swaps").write_text(
-            "Filename\\tType\\tSize\\tUsed\\tPriority\\n/dev/zram0\\tpartition\\t8388608\\t0\\t100\\n",
+            "Filename\tType\tSize\tUsed\tPriority\n/dev/zram0\tpartition\t8388608\t0\t100\n",
             encoding="utf-8",
         )
-        (self.proc / "sys" / "kernel" / "random" / "boot_id").write_text("test-boot-id\\n", encoding="ascii")
-        (self.proc / "sys" / "vm" / "swappiness").write_text("60\\n", encoding="ascii")
-        (self.proc / "sys" / "vm" / "page-cluster").write_text("3\\n", encoding="ascii")
-        (self.sys / "block" / "zram0" / "mm_stat").write_text("0 0 0 0\\n", encoding="ascii")
+        (self.proc / "sys" / "kernel" / "random" / "boot_id").write_text("test-boot-id\n", encoding="ascii")
+        (self.proc / "sys" / "vm" / "swappiness").write_text("60\n", encoding="ascii")
+        (self.proc / "sys" / "vm" / "page-cluster").write_text("3\n", encoding="ascii")
+        (self.sys / "block" / "zram0" / "mm_stat").write_text("0 0 0 0\n", encoding="ascii")
 
     def tearDown(self):
         self.temp.cleanup()
@@ -161,7 +161,7 @@ class AdaptiveControllerIOTests(unittest.TestCase):
     def test_later_sample_counts_only_new_swap_out_pages(self):
         run_once(self.proc, self.sys, self.state)
         (self.proc / "vmstat").write_text(
-            "pswpin 0\\npswpout 500100\\npgmajfault 0\\n",
+            "pswpin 0\npswpout 500100\npgmajfault 0\n",
             encoding="utf-8",
         )
         result = run_once(self.proc, self.sys, self.state)
@@ -179,7 +179,7 @@ class AdaptiveControllerIOTests(unittest.TestCase):
 
     def test_controller_relinquishes_sysctl_after_external_admin_change(self):
         run_once(self.proc, self.sys, self.state)
-        (self.proc / "sys" / "vm" / "swappiness").write_text("77\\n", encoding="ascii")
+        (self.proc / "sys" / "vm" / "swappiness").write_text("77\n", encoding="ascii")
         run_once(self.proc, self.sys, self.state)
         self.assertEqual((self.proc / "sys" / "vm" / "swappiness").read_text().strip(), "77")
         saved = json.loads(self.state.read_text(encoding="utf-8"))
@@ -188,7 +188,7 @@ class AdaptiveControllerIOTests(unittest.TestCase):
     def test_swapfile_provisioning_skips_btrfs(self):
         state_dir = self.root / "state-dir"
         state_dir.mkdir()
-        self.fstab.write_text("# existing fstab\\n", encoding="utf-8")
+        self.fstab.write_text("# existing fstab\n", encoding="utf-8")
         with patch("flash_memory_adaptive._filesystem_type", return_value="btrfs"):
             result = provision_swapfile(self.proc, state_dir, self.fstab)
         self.assertIn("not in the supported safe set", result)
@@ -197,7 +197,7 @@ class AdaptiveControllerIOTests(unittest.TestCase):
 
     def test_existing_disk_swap_is_preserved_without_creating_another_file(self):
         (self.proc / "swaps").write_text(
-            "Filename\\tType\\tSize\\tUsed\\tPriority\\n/dev/sda2\\tpartition\\t2097152\\t0\\t-2\\n",
+            "Filename\tType\tSize\tUsed\tPriority\n/dev/sda2\tpartition\t2097152\t0\t-2\n",
             encoding="utf-8",
         )
         state_dir = self.root / "state-dir"
@@ -209,7 +209,7 @@ class AdaptiveControllerIOTests(unittest.TestCase):
     def test_swapfile_is_created_only_with_space_reserve_and_validated_fstab_entry(self):
         state_dir = self.root / "state-dir"
         state_dir.mkdir()
-        self.fstab.write_text("# existing fstab\\n", encoding="utf-8")
+        self.fstab.write_text("# existing fstab\n", encoding="utf-8")
         with (
             patch("flash_memory_adaptive._filesystem_type", return_value="ext4"),
             patch("flash_memory_adaptive.shutil.disk_usage", return_value=SimpleNamespace(total=100 * GIB, free=60 * GIB, used=40 * GIB)),
