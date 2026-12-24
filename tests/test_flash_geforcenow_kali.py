@@ -44,6 +44,17 @@ class NetworkParserTests(unittest.TestCase):
         self.assertIn("5K/120 FPS bandwidth baseline", app.bandwidth_recommendation(70))
 
 
+class ControllerBridgeInfoTests(unittest.TestCase):
+    def test_controller_bridge_status_message_is_exact_and_shown_at_gui_startup(self):
+        expected = (
+            "[FLASH][INFO] Optional controller compatibility bridge is bundled but not enabled; "
+            "use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
+        )
+        self.assertEqual(app.CONTROLLER_BRIDGE_INFO, expected)
+        import inspect
+        self.assertIn("self._write(CONTROLLER_BRIDGE_INFO)", inspect.getsource(app.FlashApp.__init__))
+
+
 class GamepadTests(unittest.TestCase):
     def test_detects_js_handler_and_named_gamepads(self):
         contents = '''I: Bus=0003 Vendor=045e Product=0b13 Version=0111
