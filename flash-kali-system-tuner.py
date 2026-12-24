@@ -557,7 +557,7 @@ def _usb_interface_classes(device: Path) -> set[str]:
     if device_class and device_class != "00":
         classes.add(device_class.zfill(2))
     try:
-        interfaces = list(device.glob("*:*/bInterfaceClass"))
+        interfaces = list(device.parent.glob(f"{device.name}:*/bInterfaceClass"))
     except OSError:
         interfaces = []
     for path in interfaces:
@@ -582,7 +582,7 @@ def discover_usb_low_latency_devices(sys_root: Path = SYSFS_ROOT) -> list[dict[s
         classes = _usb_interface_classes(device)
         has_network = (device / "net").is_dir() or any(
             (interface / "net").is_dir()
-            for interface in device.glob("*:*")
+            for interface in device.parent.glob(f"{device.name}:*")
         )
         eligible_classes = bool(classes.intersection({"01", "02", "03", "0a"}))
         if not eligible_classes and not has_network:
