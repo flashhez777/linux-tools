@@ -272,5 +272,99 @@ class BoreBootIdempotencyTests(unittest.TestCase):
         self.assertFalse(state_exists)
 
 
+
+class LoaderRollbackTests(unittest.TestCase):
+    def test_restore_loader_service_restores_enabled_and_active_independently(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_file = Path(temporary) / "loader-state.json"
+            state_file.write_text(
+                MODULE.json.dumps({
+                    "version": 1,
+                    "service": {
+                        "was_enabled": False,
+                        "was_active": False,
+                        "expected_enabled": True,
+                        "expected_active": True,
+                    },
+                }),
+                encoding="utf-8",
+            )
+            state = {"enabled": True, "active": True}
+
+            def run(args, timeout=20):
+                if args[1] == "disable":
+                    state["enabled"] = False
+                elif args[1] == "enable":
+                    state["enabled"] = True
+                elif args[1] == "stop":
+                    state["active"] = False
+                elif args[1] == "start":
+                    state["active"] = True
+                return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+            with patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE, "systemd_unit_enabled", side_effect=lambda unit: state["enabled"]), \
+                 patch.object(MODULE, "systemd_unit_active", side_effect=lambda unit: state["active"]), \
+                 patch.object(MODULE, "_run", side_effect=run):
+                result = MODULE.restore_loader_service(state_file)
+        self.assertEqual(result, {"restored": 1, "conflicts": 0})
+        self.assertEqual(state, {"enabled": False, "active": False})
+        self.assertFalse(state_file.exists())
+
+    def test_restore_loader_service_preserves_external_state_change(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_file = Path(temporary) / "loader-state.json"
+            state_file.write_text(
+                MODULE.json.dumps({
+                    "service": {
+                        "was_enabled": False,
+                        "was_active": False,
+                        "expected_enabled": True,
+                        "expected_active": True,
+                    },
+                }),
+                encoding="utf-8",
+            )
+            with patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE, "systemd_unit_enabled", return_value=False), \
+                 patch.object(MODULE, "systemd_unit_active", return_value=True), \
+                 patch.object(MODULE, "_run") as run:
+                result = MODULE.restore_loader_service(state_file)
+        self.assertEqual(result, {"restored": 0, "conflicts": 1})
+        run.assert_not_called()
+        self.assertTrue(state_file.exists())
+
+    def test_enable_loader_validates_config_before_creating_service_recovery_record(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_file = Path(temporary) / "loader-state.json"
+            with patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE, "require_sched_ext_support"), \
+                 patch.object(MODULE, "ensure_loader_exclusive"), \
+                 patch.object(MODULE, "systemd_unit_exists", return_value=True), \
+                 patch.object(MODULE, "save_loader_default", side_effect=ValueError("invalid scheduler")):
+                with self.assertRaises(ValueError):
+                    MODULE.enable_loader("lavd", "gaming", state_file=state_file)
+        self.assertFalse(state_file.exists())
+
+
+class AutomaticKernelPreflightTests(unittest.TestCase):
+    def test_auto_configure_skips_sched_ext_when_runtime_sysfs_is_absent(self):
+        with patch.object(MODULE.os, "geteuid", return_value=0), \
+             patch.object(MODULE, "detect_kernel_capabilities", return_value={
+                 "sched_ext": {
+                     "compiled": True,
+                     "sysfs_present": False,
+                     "active": False,
+                     "state": "unknown",
+                 },
+                 "bore": {"compiled": False, "available": False},
+             }):
+            result = MODULE.auto_configure()
+        self.assertEqual(result["sched_ext"]["status"], "skipped")
+        self.assertIn("sysfs", result["sched_ext"]["reason"].lower())
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
