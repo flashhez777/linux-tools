@@ -404,7 +404,7 @@ def bandwidth_recommendation(mbps: float | None) -> str:
     if mbps < 25:
         return f"{mbps:.1f} Mbps: meets the listed HD baseline; below the 25 Mbps FHD baseline."
     if mbps < 35:
-        return f"{mbps:.1f} Mbps: meets the FHD/60 FPS baseline; below the 35 Mbps QHD/120 or FHD/240 FPS baseline."
+        return f"{mbps:.1f} Mbps: meets the FHD/60 FPS baseline; below the 35 Mbps QHD/120 FPS baseline (also the FHD/240 FPS baseline)."
     if mbps < 45:
         return f"{mbps:.1f} Mbps: meets the QHD/120 and FHD/240 FPS baselines; below the 45 Mbps 4K/120 FPS baseline."
     if mbps < 55:
