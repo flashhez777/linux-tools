@@ -119,20 +119,22 @@ def validate_xrandr_scale(value: str) -> str:
 def build_xrandr_mode_command(
     output: str,
     mode_name: str,
-    rotation: str,
-    scale: str,
+    rotation: str | None,
+    scale: str | None,
     rate: str | float | None = None,
     *,
     dry_run: bool = False,
 ) -> list[str]:
-    """Build a validated XRandR mode command; leave CRTC allocation to RandR."""
+    """Build a validated XRandR mode command without pinning a CRTC.
+
+    Identity scaling is deliberately omitted. Passing --scale 1x1 is an
+    unnecessary transform/CRTC reconfiguration and can make drivers reject an
+    otherwise valid mode change with "Configure crtc N failed".
+    """
     if not isinstance(output, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output):
         raise ValueError("Invalid XRandR output name.")
     if not isinstance(mode_name, str) or not re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", mode_name):
         raise ValueError("Invalid XRandR mode name.")
-    if rotation not in {"normal", "left", "right", "inverted"}:
-        raise ValueError("Rotation must be normal, left, right, or inverted.")
-    normalized_scale = validate_xrandr_scale(scale)
     args = ["xrandr"]
     if dry_run:
         args.append("--dryrun")
@@ -145,8 +147,348 @@ def build_xrandr_mode_command(
         if not math.isfinite(numeric_rate) or not 1.0 <= numeric_rate <= 1000.0:
             raise ValueError("Refresh rate must be between 1 and 1000 Hz.")
         args.extend(["--rate", f"{numeric_rate:g}"])
-    args.extend(["--rotate", rotation, "--scale", normalized_scale])
+    if rotation is not None:
+        if rotation not in {"normal", "left", "right", "inverted"}:
+            raise ValueError("Rotation must be normal, left, right, or inverted.")
+        args.extend(["--rotate", rotation])
+    if scale is not None:
+        normalized_scale = validate_xrandr_scale(scale)
+        if normalized_scale != "1x1":
+            args.extend(["--scale", normalized_scale])
     return args
+
+
+def _is_identity_transform(matrix: list[float] | tuple[float, ...] | None) -> bool:
+    if matrix is None or len(matrix) != 9:
+        return True
+    identity = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    try:
+        return all(abs(float(left) - right) <= 1e-7 for left, right in zip(matrix, identity))
+    except (TypeError, ValueError):
+        return False
+
+
+def build_xrandr_scale_command(
+    output: str,
+    scale: str,
+    *,
+    current_transform: list[float] | tuple[float, ...] | None = None,
+    dry_run: bool = False,
+) -> list[str]:
+    """Build a separate XRandR transform command.
+
+    Identity is a no-op unless a non-identity current transform is supplied;
+    in that case --transform none explicitly clears the old transform.
+    """
+    if not isinstance(output, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output):
+        raise ValueError("Invalid XRandR output name.")
+    normalized_scale = validate_xrandr_scale(scale)
+    if normalized_scale == "1x1":
+        if _is_identity_transform(current_transform):
+            return []
+        transform_args = ["--transform", "none"]
+    else:
+        transform_args = ["--scale", normalized_scale]
+    args = ["xrandr"]
+    if dry_run:
+        args.append("--dryrun")
+    args.extend(["--output", output, *transform_args])
+    return args
+
+
+def _xrandr_result_error(result: Any) -> str:
+    stderr = str(getattr(result, "stderr", "") or "").strip()
+    stdout = str(getattr(result, "stdout", "") or "").strip()
+    return stderr or stdout or "XRandR rejected the requested configuration."
+
+
+def run_xrandr_mode_transaction(
+    output: str,
+    mode_name: str,
+    rotation: str | None,
+    scale: str,
+    rate: str | float | None = None,
+    *,
+    old_mode: str | None = None,
+    old_rate: str | float | None = None,
+    old_rotation: str | None = None,
+    old_transform: list[float] | tuple[float, ...] | None = None,
+    runner: Any = subprocess.run,
+) -> dict[str, Any]:
+    """Preflight and apply timing first, then the optional output transform.
+
+    RandR automatically chooses a compatible CRTC. FLASH never supplies a
+    numeric CRTC ID. Identity transforms are skipped unless the captured old
+    transform proves a previous non-identity transform must be cleared.
+    """
+    calls: list[list[str]] = []
+    rollback_succeeded: bool | None = None
+    rollback_error = ""
+    mode_applied = False
+    mode_attempted = False
+
+    def execute(args: list[str], timeout: int) -> Any:
+        calls.append(list(args))
+        return runner(
+            args, text=True, capture_output=True, timeout=timeout,
+            check=False, shell=False,
+        )
+
+    def rollback() -> bool:
+        nonlocal rollback_error
+        if not old_mode or not re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", old_mode):
+            rollback_error = "No valid previous mode was captured."
+            return False
+        try:
+            restore = build_xrandr_mode_command(
+                output, old_mode, old_rotation, None, rate=old_rate,
+            )
+            restored = execute(restore, 20)
+            if getattr(restored, "returncode", 1) != 0:
+                rollback_error = _xrandr_result_error(restored)
+                return False
+            if old_transform is not None:
+                if _is_identity_transform(old_transform):
+                    transform_args = ["--transform", "none"]
+                else:
+                    transform_args = build_xrandr_transform_args(list(old_transform))
+                if transform_args:
+                    transformed = execute(
+                        ["xrandr", "--output", output, *transform_args], 15,
+                    )
+                    if getattr(transformed, "returncode", 1) != 0:
+                        rollback_error = _xrandr_result_error(transformed)
+                        return False
+            return True
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+            rollback_error = str(exc)
+            return False
+
+    def failure(stage: str, result: Any, *, should_rollback: bool) -> dict[str, Any]:
+        nonlocal rollback_succeeded
+        error = _xrandr_result_error(result)
+        if should_rollback and mode_attempted:
+            rollback_succeeded = rollback()
+        return {
+            "status": "failed",
+            "stage": stage,
+            "error": error,
+            "rollback_succeeded": rollback_succeeded,
+            "rollback_error": rollback_error,
+            "commands": calls,
+        }
+
+    try:
+        mode_args = build_xrandr_mode_command(
+            output, mode_name, rotation, None, rate=rate,
+        )
+        preflight = execute(["xrandr", "--dryrun", *mode_args[1:]], 15)
+        if getattr(preflight, "returncode", 1) != 0:
+            return failure("preflight-mode", preflight, should_rollback=False)
+
+        mode_attempted = True
+        applied = execute(mode_args, 20)
+        if getattr(applied, "returncode", 1) != 0:
+            return failure("apply-mode", applied, should_rollback=True)
+        mode_applied = True
+
+        scale_args = build_xrandr_scale_command(
+            output, scale, current_transform=old_transform,
+        )
+        if scale_args:
+            scale_preflight = execute(
+                ["xrandr", "--dryrun", *scale_args[1:]], 15,
+            )
+            if getattr(scale_preflight, "returncode", 1) != 0:
+                return failure("preflight-scale", scale_preflight, should_rollback=True)
+            scaled = execute(scale_args, 20)
+            if getattr(scaled, "returncode", 1) != 0:
+                return failure("apply-scale", scaled, should_rollback=True)
+
+        return {
+            "status": "applied",
+            "stage": "complete",
+            "error": "",
+            "rollback_succeeded": None,
+            "rollback_error": "",
+            "commands": calls,
+        }
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+        if mode_applied:
+            rollback_succeeded = rollback()
+        return {
+            "status": "failed",
+            "stage": "execution",
+            "error": str(exc),
+            "rollback_succeeded": rollback_succeeded,
+            "rollback_error": rollback_error,
+            "commands": calls,
+        }
+
+
+def parse_xrandr_layout(query_text: str) -> dict[str, Any]:
+    """Parse active screen geometry and connected outputs from xrandr --query."""
+    if not isinstance(query_text, str):
+        raise ValueError("XRandR query output must be text.")
+    screen: dict[str, Any] = {"current": None, "maximum": None}
+    screen_match = re.search(
+        r"(?m)^Screen\s+\d+:\s+minimum\s+\d+\s+x\s+\d+,\s+"
+        r"current\s+(\d+)\s+x\s+(\d+),\s+maximum\s+(\d+)\s+x\s+(\d+)",
+        query_text,
+    )
+    if screen_match:
+        screen["current"] = (int(screen_match.group(1)), int(screen_match.group(2)))
+        screen["maximum"] = (int(screen_match.group(3)), int(screen_match.group(4)))
+
+    outputs: dict[str, dict[str, Any]] = {}
+    for line in query_text.splitlines():
+        match = re.match(
+            r"^([A-Za-z0-9._:-]{1,64})\s+connected\b(.*)$",
+            line,
+        )
+        if not match:
+            continue
+        name, rest = match.groups()
+        geometry = re.search(r"(?<!\d)(\d{2,5})x(\d{2,5})([+-]\d+)([+-]\d+)", rest)
+        outputs[name] = {
+            "name": name,
+            "primary": bool(re.search(r"\bprimary\b", rest)),
+            "connected": True,
+            "width": int(geometry.group(1)) if geometry else None,
+            "height": int(geometry.group(2)) if geometry else None,
+            "position": (
+                int(geometry.group(3)), int(geometry.group(4))
+            ) if geometry else None,
+        }
+    return {"screen": screen, "outputs": outputs}
+
+
+def build_xrandr_position_command(
+    output: str,
+    relation: str,
+    *,
+    reference: str | None = None,
+    position: tuple[int, int] | list[int] | None = None,
+    dry_run: bool = False,
+) -> list[str]:
+    """Build a safe relative or absolute output-position command."""
+    if not isinstance(output, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output):
+        raise ValueError("Invalid XRandR output name.")
+    args = ["xrandr"]
+    if dry_run:
+        args.append("--dryrun")
+    args.extend(["--output", output])
+    if relation in {"left-of", "right-of", "above", "below", "same-as"}:
+        if not isinstance(reference, str) or not re.fullmatch(
+            r"[A-Za-z0-9._:-]{1,64}", reference
+        ):
+            raise ValueError("A valid reference output is required for relative positioning.")
+        if reference == output:
+            raise ValueError("An output cannot be positioned relative to itself.")
+        args.extend([f"--{relation}", reference])
+    elif relation == "absolute":
+        if not isinstance(position, (tuple, list)) or len(position) != 2:
+            raise ValueError("Absolute output positioning requires an X/Y coordinate pair.")
+        x, y = position
+        if any(isinstance(value, bool) or not isinstance(value, int) for value in (x, y)):
+            raise ValueError("Output X/Y positions must be integers.")
+        if any(not -32768 <= value <= 32768 for value in (x, y)):
+            raise ValueError("Output X/Y coordinates must be between -32768 and 32768.")
+        args.extend(["--pos", f"{x}x{y}"])
+    else:
+        raise ValueError("Position relation must be left-of, right-of, above, below, same-as or absolute.")
+    return args
+
+
+def build_xrandr_primary_command(output: str, *, dry_run: bool = False) -> list[str]:
+    """Build a validated command to mark one connected output as primary."""
+    if not isinstance(output, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output):
+        raise ValueError("Invalid XRandR output name.")
+    args = ["xrandr"]
+    if dry_run:
+        args.append("--dryrun")
+    args.extend(["--output", output, "--primary"])
+    return args
+
+
+def run_xrandr_position_transaction(
+    output: str,
+    relation: str,
+    *,
+    reference: str | None = None,
+    position: tuple[int, int] | list[int] | None = None,
+    old_position: tuple[int, int] | list[int] | None = None,
+    runner: Any = subprocess.run,
+) -> dict[str, Any]:
+    """Preflight and apply output positioning, restoring its last position on failure."""
+    calls: list[list[str]] = []
+
+    def execute(args: list[str], timeout: int) -> Any:
+        calls.append(list(args))
+        return runner(
+            args, text=True, capture_output=True, timeout=timeout,
+            check=False, shell=False,
+        )
+
+    try:
+        command = build_xrandr_position_command(
+            output, relation, reference=reference, position=position,
+        )
+        preflight = execute(["xrandr", "--dryrun", *command[1:]], 15)
+        if getattr(preflight, "returncode", 1) != 0:
+            return {
+                "status": "failed", "stage": "preflight-position",
+                "error": _xrandr_result_error(preflight),
+                "rollback_succeeded": None, "commands": calls,
+            }
+        applied = execute(command, 20)
+        if getattr(applied, "returncode", 1) == 0:
+            return {
+                "status": "applied", "stage": "complete",
+                "error": "", "rollback_succeeded": None, "commands": calls,
+            }
+        rollback_succeeded: bool | None = None
+        rollback_error = ""
+        if old_position is not None:
+            try:
+                restore = build_xrandr_position_command(
+                    output, "absolute", position=old_position,
+                )
+                restored = execute(restore, 20)
+                rollback_succeeded = getattr(restored, "returncode", 1) == 0
+                if not rollback_succeeded:
+                    rollback_error = _xrandr_result_error(restored)
+            except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+                rollback_succeeded = False
+                rollback_error = str(exc)
+        return {
+            "status": "failed", "stage": "apply-position",
+            "error": _xrandr_result_error(applied),
+            "rollback_succeeded": rollback_succeeded,
+            "rollback_error": rollback_error,
+            "commands": calls,
+        }
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+        return {
+            "status": "failed", "stage": "execution",
+            "error": str(exc), "rollback_succeeded": None,
+            "commands": calls,
+        }
+
+
+def parse_xrandr_output_rotation(output_block: str) -> str | None:
+    """Read the active rotation token, not the list of supported rotations."""
+    if not isinstance(output_block, str) or not output_block:
+        return None
+    header = output_block.splitlines()[0]
+    outside_parentheses = re.sub(r"\([^)]*\)", " ", header)
+    parts = outside_parentheses.split()
+    if len(parts) < 3 or parts[1] != "connected":
+        return None
+    for token in parts[2:]:
+        if token in {"normal", "left", "right", "inverted"}:
+            return token
+    return None
 
 
 def parse_xrandr_transform(output_block: str) -> list[float] | None:
@@ -206,6 +548,8 @@ def build_xrandr_transform_args(matrix: list[float] | tuple[float, ...] | None) 
         if not math.isfinite(number) or abs(number) > 10000:
             raise ValueError("An XRandR transform contains an out-of-range value.")
         values.append(f"{number:.12g}")
+    if _is_identity_transform([float(item) for item in values]):
+        return ["--transform", "none"]
     return ["--transform", ",".join(values)]
 
 

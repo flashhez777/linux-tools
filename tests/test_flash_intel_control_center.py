@@ -102,6 +102,40 @@ class IntelControlCenterTests(unittest.TestCase):
                       "GPU scaling is unavailable", "active driver did not advertise a writable"):
             self.assertIn(token.lower(), self.ui.lower())
 
+    def test_display_mode_changes_use_staged_xrandr_transaction_and_rollback(self):
+        backend = (ROOT / "flash_intel_display_backend.py").read_text(encoding="utf-8")
+        for token in (
+            "run_display_mode_transaction", "run_xrandr_mode_transaction",
+            "requested_rotation", "rollback_succeeded", "old_transform",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+        for token in (
+            "build_xrandr_scale_command", "preflight-scale", "apply-scale",
+            "configure crtc", "mode_applied", "mode_attempted",
+        ):
+            self.assertIn(token.lower(), backend.lower())
+
+    def test_display_page_exposes_multi_monitor_layout_and_primary_output_controls(self):
+        for token in (
+            "MULTI-DISPLAY LAYOUT",
+            "APPLY RELATIVE POSITION",
+            "SET PRIMARY DISPLAY",
+            "apply_output_layout",
+            "set_primary_output",
+            "parse_xrandr_layout",
+            "run_xrandr_position_transaction",
+            "left-of",
+            "right-of",
+            "above",
+            "below",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_multi_display_layout_profile_is_private_and_saved_after_apply(self):
+        for token in ("display_layout_file", "save_xrandr_layout_profile",
+                      "display-layout.json", "tempfile.mkstemp",
+                      "os.chmod(tmp_name, 0o600)", "os.replace(tmp_name") :
+            self.assertIn(token.lower(), self.ui.lower())
     def test_nvidia_change_resolution_signal_controls_are_hardware_capability_checked(self):
         for token in ("Desktop color depth", "Output color depth",
                       "Output color format", "Output dynamic range",

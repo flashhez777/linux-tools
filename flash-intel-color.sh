@@ -1209,7 +1209,7 @@ apply_saved_display_profile() {
 
   local output="" mode="" rate="" rotation="normal" scale="1.0x1.0" colorspace="Default"
   local custom_name="" custom_clock="" custom_timings="" custom_flags=""
-  local key value
+  local key value current_rotation="" verbose=""
   while IFS='=' read -r key value; do
     case "$key" in
       OUTPUT) output="$value" ;;
@@ -1232,13 +1232,14 @@ apply_saved_display_profile() {
   [[ "$scale" =~ ^[0-9]+([.][0-9]+)?x[0-9]+([.][0-9]+)?$ ]] || { warn "Saved display scale is invalid."; return 0; }
   [[ "$colorspace" =~ ^[A-Za-z0-9_-]+$ ]] || { warn "Saved display colorspace is invalid."; return 0; }
 
-  if ! xrandr --query 2>/dev/null | grep -Eq "^$output connected([[:space:]]|$)"; then
+  local query
+  query="$(xrandr --query 2>/dev/null)" || { warn "XRandR query failed while restoring $output."; return 0; }
+  if ! grep -Eq "^$output connected([[:space:]]|$)" <<<"$query"; then
     warn "Saved display '$output' is not currently connected; skipping display restoration."
     return 0
   fi
 
-  local -a args=(xrandr)
-  local created=0 attached=0
+  local created=0 attached=0 target_mode="$mode"
   if [[ -n "$custom_name" ]]; then
     if ! prepare_saved_custom_mode "$output" "$custom_name" "$custom_clock" "$custom_timings" "$custom_flags" "$rate"; then
       warn "Saved custom timing could not be recreated; leaving the current display mode unchanged."
@@ -1246,27 +1247,192 @@ apply_saved_display_profile() {
     fi
     created="$SAVED_CUSTOM_CREATED"
     attached="$SAVED_CUSTOM_ATTACHED"
-    args+=(--output "$output" --mode "$custom_name")
-  else
-    args+=(--output "$output" --mode "$mode")
+    target_mode="$custom_name"
   fi
-  [[ -z "$rate" ]] || args+=(--rate "$rate")
-  args+=(--rotate "$rotation" --scale "$scale")
 
-  local -a dryrun=(xrandr --dryrun "${args[@]:1}")
-  if ! "${dryrun[@]}" >/dev/null 2>&1; then
-    warn "XRandR dry-run rejected the saved display configuration; no CRTC change was made."
+  # Determine whether the requested rotation differs from the active one.
+  # xrandr --verbose reports the current rotation for each output.
+  verbose="$(xrandr --verbose --query 2>/dev/null || true)"
+  current_rotation="$(
+    awk -v target="$output" '
+      $1 == target && $2 == "connected" {
+        for (i = 1; i < NF; i++) {
+          if ($i ~ /^\(0x[[:xdigit:]]+\)$/ && $(i + 1) ~ /^(normal|left|right|inverted)$/) {
+            print $(i + 1)
+            exit
+          }
+        }
+        exit
+      }
+    ' <<<"$verbose"
+  )"
+
+  local -a mode_args=(xrandr --output "$output" --mode "$target_mode")
+  [[ -z "$rate" ]] || mode_args+=(--rate "$rate")
+  [[ -z "$current_rotation" || "$current_rotation" == "$rotation" ]] || mode_args+=(--rotate "$rotation")
+
+  local -a mode_dryrun=(xrandr --dryrun "${mode_args[@]:1}")
+  if ! "${mode_dryrun[@]}" >/dev/null 2>&1; then
+    warn "XRandR mode/refresh preflight rejected the saved profile for $output. No mode change was made."
+    [[ -z "$custom_name" ]] || cleanup_saved_custom_mode "$output" "$custom_name" "$created" "$attached"
+    return 0
+  fi
+  if ! "${mode_args[@]}"; then
+    warn "XRandR rejected the saved mode/refresh for $output. The output's current mode was left for manual recovery."
     [[ -z "$custom_name" ]] || cleanup_saved_custom_mode "$output" "$custom_name" "$created" "$attached"
     return 0
   fi
 
-  [[ "$colorspace" == "Default" ]] || args+=(--set Colorspace "$colorspace")
-  if "${args[@]}"; then
-    (( QUIET )) || info "Restored saved display mode for $output."
-  else
-    warn "Could not restore saved display mode for $output. The display driver rejected its CRTC configuration."
-    [[ -z "$custom_name" ]] || cleanup_saved_custom_mode "$output" "$custom_name" "$created" "$attached"
+  # Apply a non-identity transform as a separate RandR operation. Sending
+  # --scale 1x1 with every mode switch needlessly reprograms the CRTC and can
+  # trigger Configure crtc failures even when the requested timing is valid.
+  if [[ "$scale" != "1x1" && "$scale" != "1.0x1.0" ]]; then
+    local -a scale_args=(xrandr --output "$output" --scale "$scale")
+    local -a scale_dryrun=(xrandr --dryrun "${scale_args[@]:1}")
+    if ! "${scale_dryrun[@]}" >/dev/null 2>&1; then
+      warn "XRandR rejected the saved desktop transform for $output; the saved resolution remains applied."
+    elif ! "${scale_args[@]}"; then
+      warn "XRandR could not apply the saved desktop transform for $output; the saved resolution remains applied."
+    fi
   fi
+
+  if [[ "$colorspace" != "Default" ]]; then
+    if ! xrandr --output "$output" --set Colorspace "$colorspace"; then
+      warn "XRandR could not restore the saved Colorspace property for $output."
+    fi
+  fi
+  (( QUIET )) || info "Restored saved display mode for $output."
+}
+
+
+remove_saved_layout_output() {
+  local output="$1"
+  local layout_file="$CONFIG_DIR/display-layout.json"
+  [[ -f "$layout_file" ]] || return 0
+  command -v python3 >/dev/null 2>&1 || { warn "Python is unavailable; saved layout entry for $output was kept."; return 1; }
+  python3 - "$layout_file" "$output" <<'PY'
+import json
+import os
+import re
+import stat
+import tempfile
+import sys
+
+path, output = sys.argv[1:3]
+try:
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
+        raise ValueError("unsafe display layout file")
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output):
+        raise ValueError("invalid output identity")
+    with open(path, "r", encoding="utf-8") as stream:
+        data = json.load(stream)
+    if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("outputs"), dict):
+        raise ValueError("invalid display layout profile")
+    data["outputs"].pop(output, None)
+    if not data["outputs"]:
+        os.unlink(path)
+    else:
+        fd, temporary = tempfile.mkstemp(prefix=".display-layout-reset.", dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(data, stream, indent=2)
+                stream.write("\n")
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, path)
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+except (OSError, ValueError, TypeError, json.JSONDecodeError):
+    raise SystemExit(1)
+PY
+}
+
+restore_saved_display_layout() {
+  local layout_file="$CONFIG_DIR/display-layout.json"
+  [[ -f "$layout_file" ]] || return 0
+  command -v python3 >/dev/null 2>&1 || { warn "Python is unavailable; saved multi-display layout was not restored."; return 0; }
+
+  # Treat this file as data only: require a private, user-owned regular file,
+  # validate all connector names/coordinates, and emit a whitespace-safe allowlist.
+  local rows=""
+  rows="$(python3 - "$layout_file" 2>/dev/null <<'PY'
+import json
+import os
+import re
+import stat
+import sys
+
+path = sys.argv[1]
+try:
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
+        raise ValueError("unsafe display layout file ownership or permissions")
+    with open(path, "r", encoding="utf-8") as stream:
+        data = json.load(stream)
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise ValueError("unsupported display layout profile")
+    outputs = data.get("outputs")
+    if not isinstance(outputs, dict) or not 1 <= len(outputs) <= 16:
+        raise ValueError("invalid display output list")
+    primary_count = 0
+    for name, value in outputs.items():
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", name):
+            raise ValueError("invalid output identity")
+        if not isinstance(value, dict):
+            raise ValueError("invalid output record")
+        x, y = value.get("x"), value.get("y")
+        primary = value.get("primary", False)
+        if any(isinstance(v, bool) or not isinstance(v, int) or not -32768 <= v <= 32768 for v in (x, y)):
+            raise ValueError("invalid output coordinates")
+        if not isinstance(primary, bool):
+            raise ValueError("invalid primary marker")
+        primary_count += int(primary)
+        print(f"{name} {x} {y} {1 if primary else 0}")
+    if primary_count > 1:
+        raise ValueError("multiple primary outputs were specified")
+except (OSError, ValueError, TypeError, json.JSONDecodeError):
+    raise SystemExit(1)
+PY
+)" || { warn "Saved multi-display layout is invalid or has unsafe permissions; no layout changes were made."; return 0; }
+  [[ -n "$rows" ]] || return 0
+
+  local output x y primary primary_output="" query
+  local connected=0
+  local -a args=(xrandr)
+  query="$(xrandr --query 2>/dev/null)" || { warn "XRandR query failed; saved multi-display layout was not restored."; return 0; }
+  while read -r output x y primary; do
+    [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || continue
+    [[ "$x" =~ ^-?[0-9]+$ && "$y" =~ ^-?[0-9]+$ ]] || continue
+    if ! grep -Fq -- "$output connected" <<<"$query"; then
+      warn "Saved layout output $output is not connected; skipping its position."
+      continue
+    fi
+    args+=(--output "$output" --pos "${x}x${y}")
+    ((connected += 1))
+    [[ "$primary" == 1 ]] && primary_output="$output"
+  done <<<"$rows"
+  (( connected > 0 )) || return 0
+
+  local -a dryrun=(xrandr --dryrun "${args[@]:1}")
+  if ! "${dryrun[@]}" >/dev/null 2>&1; then
+    warn "XRandR rejected the saved multi-display layout preflight; saved display modes remain applied."
+    return 0
+  fi
+  if ! "${args[@]}"; then
+    warn "XRandR could not apply the saved multi-display positions; saved display modes remain applied."
+    return 0
+  fi
+
+  if [[ -n "$primary_output" ]]; then
+    if ! xrandr --output "$primary_output" --primary; then
+      warn "XRandR could not restore $primary_output as the primary output."
+    fi
+  fi
+  (( QUIET )) || info "Restored saved multi-display positions and primary output."
 }
 
 
@@ -1293,6 +1459,7 @@ apply_saved_display() {
       apply_saved_display_profile "$DISPLAY_CONFIG"
     fi
   fi
+  restore_saved_display_layout
   apply_saved_connector_properties
 }
 
@@ -1660,11 +1827,13 @@ main() {
         local legacy_output
         legacy_output="$(sed -n 's/^OUTPUT=//p' "$DISPLAY_CONFIG" 2>/dev/null | head -n 1)"
         [[ "$legacy_output" != "$reset_output" ]] || rm -f -- "$DISPLAY_CONFIG"
+        remove_saved_layout_output "$reset_output" || warn "The saved multi-display layout entry could not be removed."
         info "Saved display-mode restoration removed for $reset_output."
       else
         rm -f -- "$DISPLAY_MODE_CONFIG_DIR"/*.conf "$DISPLAY_CONFIG"
         rm -f -- "$CONNECTOR_PROPERTY_CONFIG_DIR"/*.conf
-        info "All saved display-mode restoration profiles removed."
+        rm -f -- "$CONFIG_DIR/display-layout.json"
+        info "All saved display-mode and multi-display layout profiles removed."
       fi
       ;;
 

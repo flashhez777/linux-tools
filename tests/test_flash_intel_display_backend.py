@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for display connector inventory, EDID, colord and safe property handling."""
 import importlib.util
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -309,7 +310,221 @@ Filename: /home/user/.local/share/icc/srgb.icc
         self.assertEqual(command[:3], ["xrandr", "--dryrun", "--output"])
         self.assertIn("--mode", command)
         self.assertNotIn("--crtc", command)
-        self.assertEqual(command[-2:], ["--scale", "1x1"])
+        self.assertNotIn("--scale", command)
+
+    def test_xrandr_identity_scale_is_omitted_to_avoid_unnecessary_crtc_reconfiguration(self):
+        command = display.build_xrandr_mode_command(
+            "eDP-1", "1920x1080", None, "1x1",
+        )
+        self.assertEqual(command, ["xrandr", "--output", "eDP-1", "--mode", "1920x1080"])
+        self.assertNotIn("--crtc", command)
+
+    def test_xrandr_mode_command_can_leave_existing_rotation_unchanged(self):
+        command = display.build_xrandr_mode_command(
+            "eDP-1", "1920x1080", None, None,
+        )
+        self.assertEqual(command, ["xrandr", "--output", "eDP-1", "--mode", "1920x1080"])
+
+    def test_xrandr_scale_is_a_separate_validated_operation(self):
+        command = display.build_xrandr_scale_command("eDP-1", "1.25x0.9", dry_run=True)
+        self.assertEqual(
+            command,
+            ["xrandr", "--dryrun", "--output", "eDP-1", "--scale", "1.25x0.9"],
+        )
+        self.assertEqual(display.build_xrandr_scale_command("eDP-1", "1x1"), [])
+        with self.assertRaises(ValueError):
+            display.build_xrandr_scale_command("eDP-1;bad", "1.2x1")
+
+    def test_xrandr_mode_transaction_stages_scale_after_mode_and_skips_identity_transform(self):
+        calls = []
+
+        def runner(args, **kwargs):
+            calls.append(list(args))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        result = display.run_xrandr_mode_transaction(
+            "eDP-1", "1920x1080", None, "1.25x1",
+            old_mode="1280x720", old_rate="60", old_rotation="normal",
+            runner=runner,
+        )
+        self.assertEqual(result["status"], "applied")
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[0], ["xrandr", "--dryrun", "--output", "eDP-1", "--mode", "1920x1080"])
+        self.assertEqual(calls[1], ["xrandr", "--output", "eDP-1", "--mode", "1920x1080"])
+        self.assertEqual(calls[2], ["xrandr", "--dryrun", "--output", "eDP-1", "--scale", "1.25x1"])
+        self.assertEqual(calls[3], ["xrandr", "--output", "eDP-1", "--scale", "1.25x1"])
+
+    def test_xrandr_crtc_failure_rolls_back_without_forcing_a_crtc(self):
+        calls = []
+        outcomes = [
+            (0, "", ""),
+            (1, "", "xrandr: Configure crtc 0 failed"),
+            (0, "", ""),
+        ]
+
+        def runner(args, **kwargs):
+            calls.append(list(args))
+            code, stdout, stderr = outcomes.pop(0)
+            return subprocess.CompletedProcess(args, code, stdout, stderr)
+
+        result = display.run_xrandr_mode_transaction(
+            "eDP-1", "1920x1080", "normal", "1x1", rate="144",
+            old_mode="1280x720", old_rate="60", old_rotation="normal",
+            runner=runner,
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["stage"], "apply-mode")
+        self.assertIn("Configure crtc 0 failed", result["error"])
+        self.assertTrue(result["rollback_succeeded"])
+        self.assertEqual(len(calls), 3)
+        self.assertNotIn("--crtc", [arg for call in calls for arg in call])
+        self.assertEqual(calls[2], [
+            "xrandr", "--output", "eDP-1", "--mode", "1280x720",
+            "--rate", "60", "--rotate", "normal",
+        ])
+
+    def test_xrandr_scale_failure_rolls_back_mode_and_restores_old_transform(self):
+        calls = []
+        outcomes = [
+            (0, "", ""), (0, "", ""),
+            (0, "", ""), (1, "", "Configure crtc 0 failed"),
+            (0, "", ""), (0, "", ""),
+        ]
+
+        def runner(args, **kwargs):
+            calls.append(list(args))
+            code, stdout, stderr = outcomes.pop(0)
+            return subprocess.CompletedProcess(args, code, stdout, stderr)
+
+        old_transform = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        result = display.run_xrandr_mode_transaction(
+            "HDMI-1", "2560x1440", None, "1.5x1.5",
+            old_mode="1920x1080", old_rate="60", old_rotation="normal",
+            old_transform=old_transform,
+            runner=runner,
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["stage"], "apply-scale")
+        self.assertTrue(result["rollback_succeeded"])
+        self.assertEqual(calls[-2], [
+            "xrandr", "--output", "HDMI-1", "--mode", "1920x1080",
+            "--rate", "60", "--rotate", "normal",
+        ])
+        self.assertEqual(calls[-1], [
+            "xrandr", "--output", "HDMI-1", "--transform", "none",
+        ])
+
+    def test_xrandr_layout_parser_reads_connected_outputs_positions_and_primary(self):
+        query = """Screen 0: minimum 320 x 200, current 3840 x 1080, maximum 16384 x 16384
+eDP-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis)
+DP-1 connected 1920x1080+1920+0 (normal left inverted right x axis y axis)
+HDMI-1 disconnected (normal left inverted right x axis y axis)
+"""
+        result = display.parse_xrandr_layout(query)
+        self.assertEqual(result["screen"]["current"], (3840, 1080))
+        self.assertEqual(result["screen"]["maximum"], (16384, 16384))
+        self.assertEqual(result["outputs"]["eDP-1"]["position"], (0, 0))
+        self.assertTrue(result["outputs"]["eDP-1"]["primary"])
+        self.assertEqual(result["outputs"]["DP-1"]["position"], (1920, 0))
+        self.assertFalse(result["outputs"]["DP-1"]["primary"])
+        self.assertNotIn("HDMI-1", result["outputs"])
+
+    def test_xrandr_relative_position_command_is_validated_and_preflightable(self):
+        command = display.build_xrandr_position_command(
+            "DP-1", "right-of", reference="eDP-1", dry_run=True,
+        )
+        self.assertEqual(
+            command,
+            ["xrandr", "--dryrun", "--output", "DP-1", "--right-of", "eDP-1"],
+        )
+        for output, relation, reference in (
+            ("DP-1;bad", "right-of", "eDP-1"),
+            ("DP-1", "overlap", "eDP-1"),
+            ("DP-1", "left-of", "DP-1"),
+            ("DP-1", "above", "bad name"),
+        ):
+            with self.subTest(output=output, relation=relation, reference=reference):
+                with self.assertRaises(ValueError):
+                    display.build_xrandr_position_command(
+                        output, relation, reference=reference,
+                    )
+
+    def test_xrandr_absolute_position_command_accepts_bounded_negative_coordinates(self):
+        command = display.build_xrandr_position_command(
+            "DP-1", "absolute", position=(-1920, 120), dry_run=True,
+        )
+        self.assertEqual(
+            command,
+            ["xrandr", "--dryrun", "--output", "DP-1", "--pos", "-1920x120"],
+        )
+        with self.assertRaises(ValueError):
+            display.build_xrandr_position_command(
+                "DP-1", "absolute", position=(999999, 0),
+            )
+
+    def test_xrandr_position_transaction_rolls_back_after_crtc_failure(self):
+        calls = []
+        outcomes = [
+            (0, "", ""),
+            (1, "", "Configure crtc 0 failed"),
+            (0, "", ""),
+        ]
+
+        def runner(args, **kwargs):
+            calls.append(list(args))
+            code, stdout, stderr = outcomes.pop(0)
+            return subprocess.CompletedProcess(args, code, stdout, stderr)
+
+        result = display.run_xrandr_position_transaction(
+            "DP-1", "right-of", reference="eDP-1",
+            old_position=(1920, 0), runner=runner,
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["stage"], "apply-position")
+        self.assertTrue(result["rollback_succeeded"])
+        self.assertEqual(
+            calls[2],
+            ["xrandr", "--output", "DP-1", "--pos", "1920x0"],
+        )
+
+    def test_xrandr_primary_command_requires_safe_output_name(self):
+        self.assertEqual(
+            display.build_xrandr_primary_command("eDP-1", dry_run=True),
+            ["xrandr", "--dryrun", "--output", "eDP-1", "--primary"],
+        )
+        with self.assertRaises(ValueError):
+            display.build_xrandr_primary_command("eDP-1;bad")
+
+    def test_xrandr_identity_scale_clears_a_captured_non_identity_transform(self):
+        current = [1.25, 0.0, 0.0, 0.0, 1.25, 0.0, 0.0, 0.0, 1.0]
+        self.assertEqual(
+            display.build_xrandr_scale_command(
+                "eDP-1", "1x1", current_transform=current,
+            ),
+            ["xrandr", "--output", "eDP-1", "--transform", "none"],
+        )
+
+    def test_xrandr_mode_transaction_resets_old_transform_only_when_required(self):
+        calls = []
+
+        def runner(args, **kwargs):
+            calls.append(list(args))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        current = [1.2, 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.0, 1.0]
+        result = display.run_xrandr_mode_transaction(
+            "eDP-1", "1920x1080", None, "1x1",
+            old_mode="1280x720", old_rate="60", old_rotation="normal",
+            old_transform=current, runner=runner,
+        )
+        self.assertEqual(result["status"], "applied")
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[-2], [
+            "xrandr", "--dryrun", "--output", "eDP-1", "--transform", "none",
+        ])
+        self.assertEqual(calls[-1], [
+            "xrandr", "--output", "eDP-1", "--transform", "none",
+        ])
 
     def test_xrandr_mode_command_rejects_invalid_names_rates_and_scaling(self):
         for args in (
@@ -322,6 +537,36 @@ Filename: /home/user/.local/share/icc/srgb.icc
             with self.subTest(args=args):
                 with self.assertRaises(ValueError):
                     display.build_xrandr_mode_command(*args[:4], rate=args[4])
+
+    def test_xrandr_identity_transform_uses_none_to_clear_the_current_transform(self):
+        self.assertEqual(
+            display.build_xrandr_transform_args(
+                [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+            ),
+            ["--transform", "none"],
+        )
+
+    def test_xrandr_active_rotation_parser_does_not_confuse_supported_rotations(self):
+        self.assertEqual(
+            display.parse_xrandr_output_rotation(
+                "eDP-1 connected primary 1366x768+0+0 (0x4a) left "
+                "(normal left inverted right x axis y axis)"
+            ),
+            "left",
+        )
+        self.assertEqual(
+            display.parse_xrandr_output_rotation(
+                "DP-1 connected 1920x1080+0+0 (0x4b) inverted "
+                "(normal left inverted right x axis y axis)"
+            ),
+            "inverted",
+        )
+        self.assertIsNone(
+            display.parse_xrandr_output_rotation(
+                "eDP-1 connected primary 1920x1080+0+0 "
+                "(normal left inverted right x axis y axis)"
+            )
+        )
 
     def test_xrandr_transform_parser_reads_full_matrix_and_builds_restore_arguments(self):
         verbose = """eDP-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis)

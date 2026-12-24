@@ -144,6 +144,7 @@ class ControlCenter(tk.Tk):
         self.profiles_file = self.config_dir / "profiles.json"
         self.gaming_profiles_file = self.config_dir / "gaming-profiles.json"
         self.ctm_state_file = self.config_dir / "ctm-state.json"
+        self.display_layout_file = self.config_dir / "display-layout.json"
         # The root-owned boot service uses this canonical per-user location independent of XDG_CONFIG_HOME.
         self.hardware_settings_file = Path.home() / ".config" / "flash-intel-color" / "hardware-settings.json"
         self.state_dir = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-intel-color"
@@ -176,6 +177,8 @@ class ControlCenter(tk.Tk):
         self.rate_var = tk.StringVar()
         self.rotation_var = tk.StringVar(value="normal")
         self.scale_var = tk.StringVar(value="1.0x1.0")
+        self.layout_relation_var = tk.StringVar(value="right-of")
+        self.layout_reference_var = tk.StringVar(value="")
         self.custom_width_var = tk.StringVar(value="")
         self.custom_height_var = tk.StringVar(value="")
         self.custom_refresh_var = tk.StringVar(value="")
@@ -984,6 +987,14 @@ class ControlCenter(tk.Tk):
                                   state="readonly", width=28)
         output_box.pack(anchor="w", padx=16, pady=(4, 12))
         output_box.bind("<<ComboboxSelected>>", lambda _e: self.show_page("Display"))
+        selected_for_rotation = self.selected_output()
+        if selected_for_rotation:
+            try:
+                current_rotation, _current_transform = self.capture_output_transform(str(selected_for_rotation["name"]))
+                if current_rotation:
+                    self.rotation_var.set(current_rotation)
+            except RuntimeError:
+                pass
         line = tk.Frame(card, bg=PANEL)
         line.pack(fill="x", padx=16, pady=4)
         line.columnconfigure((0, 1, 2), weight=1)
@@ -1015,6 +1026,7 @@ class ControlCenter(tk.Tk):
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=16, pady=(0, 8))
         self.build_driver_scaling_controls(card, str(output["name"]) if (output := self.selected_output()) else "")
+        self.build_xrandr_multi_display_controls(parent)
         apply_mode_button = self.action_button(card, "APPLY DISPLAY MODE",
                                                 self.apply_display_mode, primary=True)
         apply_mode_button.pack(anchor="w", padx=16, pady=(4, 8))
@@ -1442,7 +1454,7 @@ class ControlCenter(tk.Tk):
         )
         self.show_page("Display")
 
-    def capture_output_transform(self, output_name: str) -> tuple[str, list[float] | None]:
+    def capture_output_transform(self, output_name: str) -> tuple[str | None, list[float] | None]:
         """Capture the active output's rotation and exact RandR 3x3 transform."""
         result = run(["xrandr", "--verbose", "--query"], timeout=12)
         if result.returncode != 0:
@@ -1458,13 +1470,10 @@ class ControlCenter(tk.Tk):
                 block.append(line)
         if not block:
             raise RuntimeError(f"Display {output_name} disappeared from the XRandR output list.")
-        rotation = "normal"
-        rotation_match = re.search(
-            r"\((normal|left|right|inverted)(?:\s|\))",
-            block[0],
+        rotation = (
+            display_backend.parse_xrandr_output_rotation("\n".join(block))
+            if display_backend else None
         )
-        if rotation_match:
-            rotation = rotation_match.group(1)
         transform = display_backend.parse_xrandr_transform("\n".join(block)) if display_backend else None
         return rotation, transform
 
@@ -1638,30 +1647,34 @@ class ControlCenter(tk.Tk):
                 return
             added_mode = True
 
-        preflight_args = display_backend.build_xrandr_mode_command(
-            output_name, mode_name, self.rotation_var.get(), scale, dry_run=True,
+        requested_rotation = (
+            self.rotation_var.get()
+            if self.rotation_var.get() != old_rotation else None
         )
-        preflight = run(preflight_args, timeout=15)
-        if preflight.returncode != 0:
-            self.cleanup_custom_mode(output_name, mode_name, created_mode, added_mode)
-            messagebox.showerror(
-                "Custom display mode rejected before apply",
-                (preflight.stderr or preflight.stdout).strip()
-                or "XRandR cannot allocate a compatible CRTC for this timing. No mode change was made.",
-            )
-            return
-
-        apply_args = display_backend.build_xrandr_mode_command(
-            output_name, mode_name, self.rotation_var.get(), scale,
+        transaction = self.run_display_mode_transaction(
+            output_name, mode_name, f"{float(modeline['refresh_hz']):g}",
+            requested_rotation, scale,
+            old_mode=old_mode, old_rate=old_rate,
+            old_rotation=old_rotation, old_transform=old_transform,
         )
-        applied = run(apply_args, timeout=20)
-        if applied.returncode != 0:
+        if transaction.get("status") != "applied":
             self.cleanup_custom_mode(output_name, mode_name, created_mode, added_mode)
-            messagebox.showerror(
-                "Custom display mode failed",
-                (applied.stderr or applied.stdout).strip()
-                or "The display driver rejected the custom timing. The previous mode was not intentionally changed.",
+            detail = (
+                f"XRandR {transaction.get('stage', 'configuration')} failed:\n"
+                f"{transaction.get('error', 'Unknown XRandR error')}"
             )
+            if transaction.get("rollback_succeeded") is True:
+                detail += "\nThe previous display mode and transform were restored."
+            elif transaction.get("rollback_succeeded") is False:
+                detail += (
+                    "\nWARNING: automatic rollback also failed: "
+                    + str(transaction.get("rollback_error", "unknown error"))
+                )
+            detail += (
+                "\n\nThe requested timing may exceed the monitor, cable, adapter, "
+                "GPU link or X server framebuffer limits. No CRTC is forced."
+            )
+            messagebox.showerror("Custom display mode failed", detail)
             return
 
         self.last_custom_modeline = dict(modeline)
@@ -1714,6 +1727,251 @@ class ControlCenter(tk.Tk):
     @staticmethod
     def is_wayland_session() -> bool:
         return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+
+    def build_xrandr_multi_display_controls(self, parent: tk.Widget) -> None:
+        """Expose safe RandR multi-monitor placement and primary-output controls."""
+        card = self.card(parent, "Multi-display layout")
+        card.pack(fill="x", pady=10)
+        if self.is_wayland_session():
+            self.label(
+                card,
+                "Wayland owns physical output topology. Use the compositor's display settings; XRandR layout controls are disabled here.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=12)
+            return
+        selected = self.selected_output()
+        output_name = str(selected.get("name", "")) if selected else ""
+        references = [
+            str(item.get("name", "")) for item in self.outputs
+            if str(item.get("name", "")) and str(item.get("name", "")) != output_name
+        ]
+        if references and self.layout_reference_var.get() not in references:
+            self.layout_reference_var.set(references[0])
+        self.label(
+            card,
+            "Position the selected monitor relative to another connected output. RandR calculates the final framebuffer layout and chooses the CRTC; FLASH does not hard-code CRTC IDs. Each change is preflighted and the previous position is restored if the apply fails.",
+            color=MUTED, wraplength=850,
+        ).pack(anchor="w", padx=16, pady=(0, 9))
+        row = tk.Frame(card, bg=PANEL)
+        row.pack(fill="x", padx=14, pady=5)
+        self.label(row, "Place selected output", color=TEXT).pack(side="left")
+        ttk.Combobox(
+            row, textvariable=self.layout_relation_var,
+            values=("left-of", "right-of", "above", "below", "same-as"),
+            state="readonly", width=13,
+        ).pack(side="left", padx=8)
+        self.label(row, "relative to", color=TEXT).pack(side="left", padx=(6, 3))
+        ttk.Combobox(
+            row, textvariable=self.layout_reference_var,
+            values=references, state="readonly" if references else "disabled",
+            width=18,
+        ).pack(side="left", padx=4)
+        self.action_button(
+            card, "APPLY RELATIVE POSITION", self.apply_output_layout,
+            primary=True,
+        ).pack(anchor="w", padx=16, pady=(8, 5))
+        self.action_button(
+            card, "SET PRIMARY DISPLAY", self.set_primary_output,
+        ).pack(anchor="w", padx=16, pady=(0, 9))
+        if not references:
+            self.label(
+                card,
+                "Connect a second display to enable relative-position controls. Primary-display selection remains available for a single output.",
+                color=MUTED, wraplength=850,
+            ).pack(anchor="w", padx=16, pady=(0, 10))
+
+    def save_xrandr_layout_profile(self) -> int:
+        """Atomically save connected output positions and the primary marker."""
+        if display_backend is None:
+            raise RuntimeError("The FLASH XRandR display backend is missing.")
+        query = run(["xrandr", "--query"], timeout=12)
+        if query.returncode != 0:
+            raise RuntimeError((query.stderr or query.stdout).strip() or "XRandR layout query failed.")
+        layout = display_backend.parse_xrandr_layout(query.stdout)
+        entries: dict[str, dict[str, object]] = {}
+        for name, info in layout.get("outputs", {}).items():
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", name):
+                continue
+            if not isinstance(info, dict):
+                continue
+            position = info.get("position")
+            if not isinstance(position, (tuple, list)) or len(position) != 2:
+                continue
+            x, y = position
+            if any(isinstance(value, bool) or not isinstance(value, int) for value in (x, y)):
+                continue
+            if any(not -32768 <= value <= 32768 for value in (x, y)):
+                continue
+            entries[name] = {
+                "x": x, "y": y, "primary": bool(info.get("primary")),
+            }
+        if not entries:
+            raise RuntimeError("XRandR did not report an active output position to save.")
+        if sum(bool(value["primary"]) for value in entries.values()) > 1:
+            raise RuntimeError("XRandR reported more than one primary output.")
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".display-layout.", dir=str(self.config_dir))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump({"version": 1, "outputs": entries}, stream, indent=2)
+                stream.write("\n")
+            os.chmod(tmp_name, 0o600)
+            os.replace(tmp_name, self.display_layout_file)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+        return len(entries)
+
+    def apply_output_layout(self) -> None:
+        """Move the selected output relative to a connected reference display."""
+        if self.is_wayland_session():
+            messagebox.showwarning(APP_NAME, "Display layout is managed by the active Wayland compositor.")
+            return
+        if display_backend is None:
+            messagebox.showerror(APP_NAME, "The FLASH display backend is missing. Re-run the installer.")
+            return
+        selected = self.selected_output()
+        if not selected:
+            messagebox.showwarning(APP_NAME, "Select a connected display before changing its position.")
+            return
+        output_name = str(selected.get("name", ""))
+        reference = self.layout_reference_var.get().strip()
+        relation = self.layout_relation_var.get().strip()
+        query = run(["xrandr", "--query"], timeout=12)
+        if query.returncode != 0:
+            messagebox.showerror("XRandR layout", (query.stderr or query.stdout).strip() or "XRandR could not read the current display layout.")
+            return
+        try:
+            layout = display_backend.parse_xrandr_layout(query.stdout)
+            outputs = layout.get("outputs", {})
+            target = outputs.get(output_name) if isinstance(outputs, dict) else None
+            if not isinstance(target, dict) or not target.get("connected"):
+                raise ValueError(f"{output_name} is no longer connected.")
+            if target.get("position") is None:
+                raise ValueError(
+                    f"{output_name} has no active CRTC position. Enable it through the desktop display settings before moving it."
+                )
+            if reference not in outputs:
+                raise ValueError("Choose another connected output as the reference.")
+            runner = lambda args, **kwargs: run(args, timeout=int(kwargs.get("timeout", 12)))
+            result = display_backend.run_xrandr_position_transaction(
+                output_name, relation, reference=reference,
+                old_position=target["position"], runner=runner,
+            )
+        except (ValueError, TypeError, OSError) as exc:
+            messagebox.showerror("XRandR layout", str(exc))
+            return
+        if result.get("status") != "applied":
+            detail = f"XRandR {result.get('stage', 'position')} failed:\n{result.get('error', 'Unknown XRandR error')}"
+            if result.get("rollback_succeeded") is True:
+                detail += "\nThe previous output position was restored."
+            elif result.get("rollback_succeeded") is False:
+                detail += "\nWARNING: automatic position rollback also failed: " + str(result.get("rollback_error", "unknown error"))
+            messagebox.showerror("Display position failed", detail)
+            return
+        try:
+            saved_count = self.save_xrandr_layout_profile()
+        except (OSError, RuntimeError, ValueError) as exc:
+            messagebox.showwarning(
+                "Display layout applied",
+                f"{output_name} was positioned {relation} {reference}, but persistence could not be saved: {exc}",
+            )
+            self.refresh_outputs()
+            return
+        self.refresh_outputs()
+        messagebox.showinfo(
+            "Display layout",
+            f"{output_name} was positioned {relation} {reference}. Saved the positions of {saved_count} active output(s) for the next X11 login.",
+        )
+
+    def set_primary_output(self) -> None:
+        """Set the selected connected output as primary and verify XRandR read-back."""
+        if self.is_wayland_session():
+            messagebox.showwarning(APP_NAME, "Primary display selection is managed by the active Wayland compositor.")
+            return
+        if display_backend is None:
+            messagebox.showerror(APP_NAME, "The FLASH display backend is missing. Re-run the installer.")
+            return
+        selected = self.selected_output()
+        if not selected:
+            messagebox.showwarning(APP_NAME, "Select a connected display first.")
+            return
+        output_name = str(selected.get("name", ""))
+        query = run(["xrandr", "--query"], timeout=12)
+        if query.returncode != 0:
+            messagebox.showerror("Primary display", (query.stderr or query.stdout).strip() or "XRandR could not read the current display layout.")
+            return
+        try:
+            layout = display_backend.parse_xrandr_layout(query.stdout)
+            outputs = layout.get("outputs", {})
+            if output_name not in outputs:
+                raise ValueError(f"{output_name} is not a connected XRandR output.")
+            previous = next(
+                (name for name, info in outputs.items()
+                 if isinstance(info, dict) and info.get("primary")),
+                None,
+            )
+            if previous == output_name:
+                messagebox.showinfo("Primary display", f"{output_name} is already the primary output.")
+                return
+            dryrun = run(
+                display_backend.build_xrandr_primary_command(output_name, dry_run=True),
+                timeout=15,
+            )
+            if dryrun.returncode != 0:
+                raise RuntimeError((dryrun.stderr or dryrun.stdout).strip() or "XRandR rejected the primary-output preflight.")
+            applied = run(display_backend.build_xrandr_primary_command(output_name), timeout=15)
+            if applied.returncode != 0:
+                raise RuntimeError((applied.stderr or applied.stdout).strip() or "XRandR rejected the primary-output change.")
+            verify = run(["xrandr", "--query"], timeout=12)
+            verified = (
+                display_backend.parse_xrandr_layout(verify.stdout)
+                if verify.returncode == 0 else {"outputs": {}}
+            )
+            if not verified.get("outputs", {}).get(output_name, {}).get("primary"):
+                if previous and previous in outputs:
+                    run(display_backend.build_xrandr_primary_command(previous), timeout=15)
+                raise RuntimeError("The X server did not report the requested output as primary; the previous primary output was restored where possible.")
+        except (ValueError, TypeError, OSError, RuntimeError) as exc:
+            messagebox.showerror("Primary display", str(exc))
+            return
+        try:
+            self.save_xrandr_layout_profile()
+        except (OSError, RuntimeError, ValueError) as exc:
+            messagebox.showwarning(
+                "Primary display applied",
+                f"{output_name} is now primary, but persistence could not be saved: {exc}",
+            )
+            self.refresh_outputs()
+            return
+        self.refresh_outputs()
+        messagebox.showinfo("Primary display", f"{output_name} is now primary and will be restored at the next X11 login.")
+
+    def run_display_mode_transaction(
+        self,
+        output: str,
+        mode: str,
+        rate: str | None,
+        rotation: str | None,
+        scale: str,
+        *,
+        old_mode: str,
+        old_rate: str,
+        old_rotation: str | None,
+        old_transform: list[float] | None,
+    ) -> dict[str, object]:
+        if display_backend is None:
+            raise RuntimeError("The FLASH XRandR display backend is missing. Re-run the installer.")
+        runner = lambda args, **kwargs: run(args, timeout=int(kwargs.get("timeout", 12)))
+        return display_backend.run_xrandr_mode_transaction(
+            output, mode, rotation, scale, rate=rate or None,
+            old_mode=old_mode or None, old_rate=old_rate or None,
+            old_rotation=old_rotation or None, old_transform=old_transform,
+            runner=runner,
+        )
 
     def apply_display_mode(self, *, success_message: str | None = None) -> None:
         if self.is_wayland_session():
@@ -1771,41 +2029,38 @@ class ControlCenter(tk.Tk):
         )
         try:
             old_rotation, old_transform = self.capture_output_transform(output_name)
-            scale = display_backend.validate_xrandr_scale(self.scale_var.get()) if display_backend else self.scale_var.get()
+            if display_backend is None:
+                raise RuntimeError("The FLASH XRandR display backend is missing. Re-run the installer.")
+            scale = display_backend.validate_xrandr_scale(self.scale_var.get())
             actual_mode = new_mode
             if new_rate and isinstance(mode_names, dict):
                 actual_mode = mode_names.get((new_mode, round(float(new_rate), 3)), new_mode)
-            preflight_args = display_backend.build_xrandr_mode_command(
-                output_name, actual_mode, rotation, scale,
-                rate=new_rate or None, dry_run=True,
-            ) if display_backend else [
-                "xrandr", "--dryrun", "--output", output_name, "--mode", actual_mode,
-                "--rotate", rotation, "--scale", scale,
-            ]
-            apply_args = display_backend.build_xrandr_mode_command(
-                output_name, actual_mode, rotation, scale, rate=new_rate or None,
-            ) if display_backend else [
-                "xrandr", "--output", output_name, "--mode", actual_mode,
-                "--rotate", rotation, "--scale", scale,
-            ]
-        except (RuntimeError, ValueError) as exc:
+            requested_rotation = rotation if rotation != old_rotation else None
+            transaction = self.run_display_mode_transaction(
+                output_name, actual_mode, new_rate, requested_rotation, scale,
+                old_mode=str(old_mode), old_rate=old_rate,
+                old_rotation=old_rotation, old_transform=old_transform,
+            )
+        except (RuntimeError, ValueError, TypeError, OSError) as exc:
             messagebox.showerror("Display preflight", str(exc))
             return
-        preflight = run(preflight_args, timeout=15)
-        if preflight.returncode != 0:
-            messagebox.showerror(
-                "Display mode rejected before apply",
-                (preflight.stderr or preflight.stdout).strip()
-                or "XRandR could not configure a compatible CRTC. No display change was made.",
+        if transaction.get("status") != "applied":
+            detail = (
+                f"XRandR {transaction.get('stage', 'configuration')} failed:\n"
+                f"{transaction.get('error', 'Unknown XRandR error')}"
             )
-            return
-        result = run(apply_args, timeout=20)
-        if result.returncode != 0:
-            messagebox.showerror(
-                "Display mode failed",
-                (result.stderr or result.stdout).strip()
-                or "The X server rejected the CRTC configuration. The previous mode was not intentionally changed.",
+            if transaction.get("rollback_succeeded") is True:
+                detail += "\nThe previous display mode and transform were restored."
+            elif transaction.get("rollback_succeeded") is False:
+                detail += (
+                    "\nWARNING: automatic rollback also failed: "
+                    + str(transaction.get("rollback_error", "unknown error"))
+                )
+            detail += (
+                "\n\nCheck the monitor's advertised modes, refresh rate, cable bandwidth, "
+                "other active outputs and X server framebuffer limits. FLASH does not force a CRTC."
             )
+            messagebox.showerror("Display mode failed", detail)
             return
         self.confirm_display_mode(
             output_name, old_mode, old_rate, old_rotation,
@@ -1814,7 +2069,7 @@ class ControlCenter(tk.Tk):
         )
 
     def confirm_display_mode(
-        self, output: str, old_mode: str, old_rate: str, old_rotation: str,
+        self, output: str, old_mode: str, old_rate: str, old_rotation: str | None,
         *, custom_mode: tuple[str, bool, bool] | None = None,
         old_transform: list[float] | None = None,
         custom_modeline: dict[str, object] | None = None,
@@ -1867,21 +2122,37 @@ class ControlCenter(tk.Tk):
                 )
                 close_dialog()
                 return
-            args = ["xrandr", "--output", output, "--mode", old_mode]
-            if old_rate:
-                args.extend(["--rate", old_rate])
-            args.extend(["--rotate", old_rotation])
             if display_backend is not None:
-                args.extend(display_backend.build_xrandr_transform_args(old_transform))
-            restored = run(args, timeout=20)
+                restore_args = display_backend.build_xrandr_mode_command(
+                    output, old_mode, old_rotation, None, rate=old_rate or None,
+                )
+            else:
+                restore_args = ["xrandr", "--output", output, "--mode", old_mode]
+                if old_rate:
+                    restore_args.extend(["--rate", old_rate])
+                if old_rotation in {"normal", "left", "right", "inverted"}:
+                    restore_args.extend(["--rotate", old_rotation])
+            restored = run(restore_args, timeout=20)
             if restored.returncode != 0:
                 messagebox.showerror(
                     "Display rollback failed",
                     (restored.stderr or restored.stdout).strip()
-                    or "XRandR could not restore the previous display configuration. The custom mode was left attached for manual recovery.",
+                    or "XRandR could not restore the previous display mode. The custom mode was left attached for manual recovery.",
                 )
                 close_dialog()
                 return
+            if display_backend is not None and old_transform is not None:
+                transform_args = display_backend.build_xrandr_transform_args(old_transform)
+                if transform_args:
+                    transformed = run(["xrandr", "--output", output, *transform_args], timeout=15)
+                    if transformed.returncode != 0:
+                        messagebox.showerror(
+                            "Display transform rollback failed",
+                            (transformed.stderr or transformed.stdout).strip()
+                            or "The previous mode was restored, but the prior output transform could not be restored.",
+                        )
+                        close_dialog()
+                        return
             if custom_mode is not None:
                 mode_name, created_mode, added_mode = custom_mode
                 self.cleanup_custom_mode(output, mode_name, created_mode, added_mode)
