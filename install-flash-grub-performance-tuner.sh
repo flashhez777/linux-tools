@@ -7,7 +7,7 @@ readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/mai
 readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py"
 readonly SUITE_URL="$RAW_BASE/flash-performance-suite-install.sh"
 readonly SCRIPT_MARKER="FLASH_GRUB_PERFORMANCE_TUNER_V1"
-readonly SUITE_MARKER="FLASH_PERFORMANCE_SUITE_INSTALLER_V2"
+readonly SUITE_MARKER="FLASH_PERFORMANCE_SUITE_INSTALLER_V3"
 readonly INSTALL_PATH="/usr/local/sbin/flash-grub-performance-tuner"
 
 TMP_DIR=""
