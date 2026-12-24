@@ -4,6 +4,7 @@
 from io import StringIO
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -246,6 +247,111 @@ class UnifiedCleanerCLITests(unittest.TestCase):
         )
         self.assertEqual(result, 0)
         self.assertIn("Nothing to clean", output.getvalue())
+
+    def test_parser_exposes_storage_sense_and_disk_cleanup_modes(self):
+        args = cli.build_parser().parse_args([
+            "--storage-sense", "--min-free-percent", "12",
+            "--min-free-gb", "4", "--user-only",
+        ])
+        self.assertTrue(args.storage_sense)
+        self.assertEqual(args.min_free_percent, 12.0)
+        self.assertEqual(args.min_free_gb, 4.0)
+        self.assertTrue(cli.build_parser().parse_args(["--disk-cleanup"]).disk_cleanup)
+
+    def test_storage_sense_skips_cleanup_when_home_volume_has_enough_space(self):
+        output = StringIO()
+        healthy = SimpleNamespace(
+            total=100 * 1024**3, free=20 * 1024**3, used=80 * 1024**3
+        )
+        with patch.object(cli.shutil, "disk_usage", return_value=healthy):
+            with patch.object(cli.core, "detect_targets", side_effect=AssertionError("must not scan")):
+                with patch.object(cli.core, "clean_target", side_effect=AssertionError("must not clean")):
+                    result = cli.main(
+                        ["--storage-sense", "--yes", "--user-only"],
+                        stdout=output,
+                        stderr=StringIO(),
+                    )
+        self.assertEqual(result, 0)
+        self.assertIn("above threshold", output.getvalue().casefold())
+
+    def test_storage_sense_runs_recommended_cleanup_when_home_volume_is_low(self):
+        output = StringIO()
+        low = SimpleNamespace(
+            total=100 * 1024**3, free=10 * 1024**3, used=90 * 1024**3
+        )
+        selected = []
+        detected = [{
+            "id": item["id"], "size": 0, "size_measured": False,
+            "found_paths": (item["paths"][0],), "skipped_paths": (),
+        } for item in core.CACHE_TARGETS if item["default"]]
+
+        with patch.object(cli.shutil, "disk_usage", return_value=low):
+            with patch.object(cli.core, "detect_targets", return_value=detected):
+                with patch.object(cli.core, "clean_target", side_effect=lambda target_id, **kwargs: (
+                    selected.append(target_id) or {
+                        "status": "cleaned", "message": "Cache contents removed.", "removed": 1
+                    }
+                )):
+                    result = cli.main(
+                        ["--storage-sense", "--yes", "--user-only"],
+                        stdout=output,
+                        stderr=StringIO(),
+                    )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(selected, core.target_ids_for_profile("Recommended"))
+        self.assertIn("low-space", output.getvalue().casefold())
+
+    def test_storage_sense_rejects_a_broader_profile_or_explicit_target(self):
+        for arguments in (
+            ["--storage-sense", "--profile", "All user caches"],
+            ["--storage-sense", "--target", "gradle"],
+        ):
+            with self.subTest(arguments=arguments):
+                result = cli.main(
+                    arguments + ["--dry-run", "--user-only"],
+                    stdout=StringIO(),
+                    stderr=StringIO(),
+                )
+                self.assertEqual(result, 2)
+
+    def test_disk_cleanup_profile_never_selects_browser_cache(self):
+        selected = cli.resolve_target_ids("Disk Cleanup")
+        self.assertEqual(selected, core.target_ids_for_profile("Disk Cleanup"))
+        self.assertNotIn("browser", selected)
+
+
+
+
+    def test_storage_sense_escalates_to_disk_cleanup_only_when_space_remains_critical(self):
+        output = StringIO()
+        critical = SimpleNamespace(
+            total=100 * 1024**3, free=2 * 1024**3, used=98 * 1024**3
+        )
+        selected = []
+        detected = [{
+            "id": item["id"], "size": 0, "size_measured": False,
+            "found_paths": (item["paths"][0],), "skipped_paths": (),
+        } for item in core.CACHE_TARGETS if item["id"] != "browser"]
+
+        with patch.object(cli.shutil, "disk_usage", return_value=critical):
+            with patch.object(cli.core, "detect_targets", return_value=detected):
+                with patch.object(cli.core, "clean_target", side_effect=lambda target_id, **kwargs: (
+                    selected.append(target_id) or {
+                        "status": "cleaned", "message": "Cache contents removed.", "removed": 1
+                    }
+                )):
+                    result = cli.main(
+                        ["--storage-sense", "--disk-cleanup-on-critical", "--yes", "--user-only"],
+                        stdout=output,
+                        stderr=StringIO(),
+                    )
+
+        self.assertEqual(result, 0)
+        expected = core.target_ids_for_profile("Disk Cleanup")
+        self.assertEqual(set(selected), set(expected))
+        self.assertNotIn("browser", selected)
+        self.assertIn("critical", output.getvalue().casefold())
 
 
 if __name__ == "__main__":
