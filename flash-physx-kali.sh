@@ -267,7 +267,7 @@ package_available() {
 }
 
 install_dependencies() {
-    local required=(build-essential cmake git curl python3 ca-certificates)
+    local required=(build-essential cmake git curl python3 ca-certificates pciutils)
     [[ "$(uname -m)" == "x86_64" ]] && required+=(clang)
     local missing=() package
 
