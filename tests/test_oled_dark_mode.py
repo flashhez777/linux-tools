@@ -42,15 +42,39 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("Run as your normal desktop user", self.source)
         self.assertIn("No sudo", self.source)
 
-    def test_animation_controls_are_disabled_and_reversible(self):
-        for value in ("gtk-enable-animations 0", "gtk-cursor-blink 0",
-                      "transition-property: none", "animation-name: none",
-                      "/Gtk/EnableAnimations", "/Gtk/CursorBlink",
-                      "apply_reduced_motion", "restore_gsettings_key"):
+    def test_animation_profiles_support_full_balanced_and_reduced_motion(self):
+        for value in (
+            'MOTION_PROFILE="${FLASH_MOTION:-full}"',
+            'set_motion_profile',
+            '--motion full|balanced|reduced',
+            'GTK_ANIMATIONS=1',
+            'CSS_TRANSITION_DURATION=220ms',
+            '@keyframes flash-angelcore-spin',
+            'animation-name: flash-angelcore-spin',
+            'transition-property: background-color, border-color, color',
+            'transition-duration: ${CSS_TRANSITION_DURATION}',
+            '/Gtk/EnableAnimations',
+            '/Gtk/CursorBlink',
+            'apply_motion_profile',
+            'restore_gsettings_key',
+        ):
             self.assertIn(value, self.source)
+        self.assertNotIn('transition-property: none', self.source)
+        self.assertNotIn('animation-name: none', self.source)
 
-    def test_mousepad_pitch_black_scheme_is_installed_and_selected(self):
-        for value in ("write_mousepad_colorscheme", "flash-oled-pitch-black",
+    def test_generated_partial_theme_is_never_selected_as_a_native_gtk_theme(self):
+        self.assertNotIn('candidates=("FLASH-Fallen-Angelcore-Mono"', self.source)
+        self.assertNotIn('gtk-theme-name "FLASH-Fallen-Angelcore-Mono"', self.source)
+        self.assertIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
+        self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
+        self.assertNotIn('gtk-theme-name "FLASH-Fallen-Angelcore-Mono"', self.source)
+
+    def test_autostart_preserves_the_selected_motion_profile(self):
+        self.assertIn('FLASH_MOTION="$MOTION_PROFILE"', self.source)
+        self.assertIn('--motion "$FLASH_MOTION"', self.source)
+
+    def test_mousepad_monochrome_scheme_is_installed_and_selected(self):
+        for value in ("write_mousepad_colorscheme", "flash-angelcore-mono",
                       "gtksourceview-3.0/styles", "gtksourceview-4/styles",
                       "gtksourceview-5/styles", "org.xfce.mousepad.preferences.view",
                       "show-line-numbers", "highlight-current-line"):
@@ -61,30 +85,29 @@ class OledDarkModeTests(unittest.TestCase):
                       "FLASH_OLED_AUTOSTART", "remove_autostart"):
             self.assertIn(value, self.source)
 
-    def test_windows_inspired_desktop_appearance_is_linux_native(self):
-        for value in ("#00E5C0", ".xfce4-panel.background", ".tasklist button",
+    def test_fallen_angelcore_desktop_appearance_is_linux_native(self):
+        for value in ("#DDE1E8", ".xfce4-panel.background", ".tasklist button",
                       "xfconf-query", "/Gtk/FontName", "/Gtk/MonospaceFontName",
-                      "Windows 11-inspired compact shell treatment",
+                      "FLASH Fallen Angelcore Mono — Cinnamon desktop shell",
                       "navigation-sidebar row:selected", "popup-menu",
                       "suggested-action"):
             self.assertIn(value, self.source)
         self.assertNotIn("PowerShell", self.source)
         self.assertNotIn(".ps1", self.source)
 
-    def test_elliot_oled_profile_includes_wallpaper_teal_palette_and_desktop_backends(self):
-        for value in ("WALLPAPER_FILE=", "download_elliot_wallpaper",
+    def test_angelcore_profile_includes_wallpaper_monochrome_palette_and_desktop_backends(self):
+        for value in ("WALLPAPER_FILE=", "download_angelcore_wallpaper",
                       "apply_xfce_wallpaper", "apply_gsettings_appearance",
                       "xfce4-desktop", "/last-image", "picture-uri-dark",
-                      "#00E5C0", "#003A42", "#00E5C0"):
+                      "#DDE1E8", "#343A45", "#DDE1E8"):
             self.assertIn(value, self.source)
 
     def test_backup_manifest_extension_writes_real_newline_delimiters(self):
         self.assertIn(r"printf 'PRESENT|%s\n'", self.source)
         self.assertIn(r"printf 'ABSENT|%s\n'", self.source)
 
-    def test_elliot_wallpaper_is_a_reversible_user_file(self):
-        self.assertIn(".local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg",
-                      self.source)
+    def test_angelcore_wallpaper_is_a_reversible_user_file(self):
+        self.assertIn(".local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg", self.source)
         self.assertIn("WALLPAPER_FILE", self.source)
         self.assertIn("restore_xfconf", self.source)
 
@@ -92,6 +115,9 @@ class OledDarkModeTests(unittest.TestCase):
         for value in ("/panels/panel-1/position", "/panels/panel-1/size",
                       "/panels/panel-1/plugin-ids"):
             self.assertNotIn(value, self.source)
+        self.assertNotIn("xfce4-panel --restart", self.source)
+        self.assertIn("XDG_SESSION_DESKTOP", self.source)
+        self.assertIn("pgrep -x xfdesktop", self.source)
 
     @unittest.skipIf(os.geteuid() == 0, "Installer intentionally refuses to run as root")
     def test_install_preserves_and_restore_recovers_original_user_files(self):
@@ -174,7 +200,7 @@ args = sys.argv[1:]
 if "-o" not in args:
     sys.exit(2)
 target = Path(args[args.index("-o") + 1])
-target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-oled-version="3"><title>FLASH Elliot OLED</title></svg>', encoding="utf-8")
+target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-angelcore-version="1"><title>FLASH Fallen Angelcore Mono</title></svg>', encoding="utf-8")
 """, encoding="utf-8")
             fake_curl.chmod(0o755)
             fake_gsettings = fake_bin / "gsettings"
@@ -227,62 +253,70 @@ else:
                         "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE",
                         "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", "")})
 
-            installed = subprocess.run([ "bash", str(SCRIPT), "install"], env=env,
+            installed = subprocess.run([ "bash", str(SCRIPT), "install", "--motion", "full"], env=env,
                                        capture_output=True, text=True)
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
-            self.assertIn("#000000", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
+            self.assertIn("#07080B", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
+            self.assertFalse((home / ".themes/FLASH-Fallen-Angelcore-Mono/cinnamon/cinnamon.css").exists())
+            self.assertFalse((home / ".themes/FLASH-Fallen-Angelcore-Mono/gtk-3.0/gtk.css").exists())
+            self.assertFalse((home / ".themes/FLASH-Fallen-Angelcore-Mono/gtk-4.0/gtk.css").exists())
             gtk_settings = (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8")
-            self.assertIn("gtk-enable-animations=0", gtk_settings)
-            self.assertIn("gtk-cursor-blink=0", gtk_settings)
+            self.assertIn("gtk-enable-animations=1", gtk_settings)
+            self.assertNotIn("gtk-theme-name=FLASH-Fallen-Angelcore-Mono", gtk_settings)
+            self.assertIn("gtk-cursor-blink=1", gtk_settings)
             gtk4_settings = (home / ".config/gtk-4.0/settings.ini").read_text(encoding="utf-8")
-            self.assertIn("gtk-enable-animations=0", gtk4_settings)
-            self.assertIn("gtk-cursor-blink=0", gtk4_settings)
+            self.assertIn("gtk-enable-animations=1", gtk4_settings)
+            self.assertNotIn("gtk-theme-name=FLASH-Fallen-Angelcore-Mono", gtk4_settings)
+            self.assertIn("gtk-cursor-blink=1", gtk4_settings)
             font_setting = next((line for line in gtk_settings.splitlines()
                                  if line.startswith("gtk-font-name=")), "")
             self.assertTrue(font_setting.endswith(" 10"), font_setting)
             self.assertIn("custom-setting=keep-me", gtk_settings)
             terminal_config = (home / ".config/xfce4/terminal/terminalrc").read_text(encoding="utf-8")
-            self.assertIn("ColorBackground=#000000", terminal_config)
+            self.assertIn("ColorBackground=#07080B", terminal_config)
             self.assertIn("FontName=", terminal_config)
-            wallpaper = home / ".local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg"
+            wallpaper = home / ".local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg"
             self.assertTrue(wallpaper.is_file())
-            self.assertIn("FLASH Elliot OLED", wallpaper.read_text(encoding="utf-8"))
+            self.assertIn("FLASH Fallen Angelcore Mono", wallpaper.read_text(encoding="utf-8"))
             xfconf_entries = xfconf_store.read_text(encoding="utf-8").splitlines()
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/color-background" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/font-name" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xsettings") and "/Gtk/FontName" in line for line in xfconf_entries))
             xfconf_rows = [line.split("|") for line in xfconf_entries]
-            self.assertIn(["xsettings", "/Gtk/EnableAnimations", "bool", "false"], xfconf_rows)
-            self.assertIn(["xsettings", "/Gtk/CursorBlink", "bool", "false"], xfconf_rows)
+            self.assertIn(["xsettings", "/Gtk/EnableAnimations", "bool", "true"], xfconf_rows)
+            self.assertIn(["xsettings", "/Gtk/CursorBlink", "bool", "true"], xfconf_rows)
             self.assertTrue(
                 any(row[0] == "xfce4-desktop" and row[1].endswith("/last-image") and wallpaper.as_posix() in row[3] for row in xfconf_rows),
                 "Xfce wallpaper was not applied. Installer output:\\n" + installed.stdout + installed.stderr + "\\nXfconf rows: " + repr(xfconf_rows),
             )
             self.assertTrue(any(row[0] == "xfce4-desktop" and row[1].endswith("/image-style") and row[3] == "5" for row in xfconf_rows))
             gtk_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
-            self.assertIn("transition-property: none", gtk_css)
-            self.assertIn("animation-name: none", gtk_css)
+            self.assertIn("transition-property: background-color, border-color, color", gtk_css)
+            self.assertIn("@keyframes flash-angelcore-spin", gtk_css)
             gsettings_log = (home / "gsettings-set.log").read_text(encoding="utf-8")
             gsettings_rows = [line.split("\t") for line in gsettings_log.splitlines()]
             self.assertIn(["org.gnome.desktop.interface", "color-scheme", "prefer-dark"], gsettings_rows)
             self.assertTrue(any(row[0] == "org.gnome.desktop.background" and row[1] == "picture-uri-dark" for row in gsettings_rows))
             self.assertTrue(any(row[0] == "org.mate.background" and row[1] == "picture-filename" for row in gsettings_rows))
-            self.assertIn(["org.gnome.desktop.interface", "enable-animations", "false"], gsettings_rows)
-            self.assertIn(["org.mate.interface", "gtk-enable-animations", "false"], gsettings_rows)
-            self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "flash-oled-pitch-black"], gsettings_rows)
+            self.assertIn(["org.gnome.desktop.interface", "enable-animations", "true"], gsettings_rows)
+            self.assertIn(["org.mate.interface", "gtk-enable-animations", "true"], gsettings_rows)
+            self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "flash-angelcore-mono"], gsettings_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "show-line-numbers", "true"], gsettings_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "highlight-current-line", "true"], gsettings_rows)
-            mousepad_scheme = home / ".local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml"
+            mousepad_scheme = home / ".local/share/gtksourceview-4/styles/flash-angelcore-mono.xml"
             self.assertTrue(mousepad_scheme.is_file())
             mousepad_xml = mousepad_scheme.read_text(encoding="utf-8")
-            self.assertIn('id="flash-oled-pitch-black"', mousepad_xml)
-            self.assertIn('<color name="black" value="#000000"/>', mousepad_xml)
+            self.assertIn('id="flash-angelcore-mono"', mousepad_xml)
+            self.assertIn('<color name="black" value="#07080B"/>', mousepad_xml)
             self.assertIn('<style name="text" foreground="white" background="black"/>', mousepad_xml)
             parsed_scheme = ET.fromstring(mousepad_xml)
-            self.assertEqual(parsed_scheme.attrib.get("id"), "flash-oled-pitch-black")
-            self.assertTrue((home / ".local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml").is_file())
-            self.assertTrue((home / ".local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml").is_file())
-            self.assertIn("#00E5C0", gtk_css)
+            self.assertEqual(parsed_scheme.attrib.get("id"), "flash-angelcore-mono")
+            self.assertTrue((home / ".local/share/gtksourceview-3.0/styles/flash-angelcore-mono.xml").is_file())
+            self.assertTrue((home / ".local/share/gtksourceview-5/styles/flash-angelcore-mono.xml").is_file())
+            self.assertIn("#DDE1E8", gtk_css)
+            self.assertNotIn("#60A5FA", gtk_css)
+            self.assertIn("FLASH_ANGELCORE_GTK3_BEGIN", gtk_css)
+            self.assertIn(original_css.strip(), gtk_css)
             self.assertIn(".xfce4-panel.background", gtk_css)
             self.assertIn(".tasklist button", gtk_css)
             self.assertTrue((home / ".local/bin/flash-oled-dark-mode-kali.sh").is_file())
@@ -292,8 +326,16 @@ else:
             wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
             self.assertTrue(autostart.is_file())
             self.assertTrue(wrapper.is_file())
-            self.assertIn("FLASH Elliot Workstation V3", autostart.read_text(encoding="utf-8"))
+            self.assertIn("FLASH Fallen Angelcore Mono", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
+
+            repaired = subprocess.run(["bash", str(SCRIPT), "repair"], env=env,
+                                      capture_output=True, text=True)
+            self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
+            repaired_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
+            self.assertIn("FLASH_ANGELCORE_GTK3_BEGIN", repaired_css)
+            self.assertIn(original_css.strip(), repaired_css)
+            self.assertTrue(autostart.is_file())
 
             restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,
                                       capture_output=True, text=True)
@@ -318,9 +360,9 @@ else:
             self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "'classic'"], restored_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "show-line-numbers", "false"], restored_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "highlight-current-line", "false"], restored_rows)
-            self.assertFalse((home / ".local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml").exists())
-            self.assertFalse((home / ".local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml").exists())
-            self.assertFalse((home / ".local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml").exists())
+            self.assertFalse((home / ".local/share/gtksourceview-4/styles/flash-angelcore-mono.xml").exists())
+            self.assertFalse((home / ".local/share/gtksourceview-3.0/styles/flash-angelcore-mono.xml").exists())
+            self.assertFalse((home / ".local/share/gtksourceview-5/styles/flash-angelcore-mono.xml").exists())
             self.assertFalse((home / ".gtkrc-2.0").exists())
             self.assertFalse((home / ".config/gtk-4.0/gtk.css").exists())
             self.assertFalse((state / "flash-oled-dark-mode").exists())
