@@ -100,7 +100,7 @@ def _validate_policy(value: object) -> dict[str, Any]:
     if not isinstance(raw_limits, dict) or len(raw_limits) > 8:
         raise ValueError("GPU power limits must be a mapping of at most eight PCI device addresses.")
     limits: dict[str, float] = {}
-    bdf_re = re.compile(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-7]")
+    bdf_re = re.compile(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]")
     for raw_bdf, raw_watts in raw_limits.items():
         if not isinstance(raw_bdf, str) or not bdf_re.fullmatch(raw_bdf):
             raise ValueError(f"Invalid PCI address in GPU power limits: {raw_bdf!r}.")
