@@ -577,7 +577,7 @@ restore_xfconf_arrays() {
           [[ -n "$value" ]] || continue
           arguments+=(--type "$type" --set "$value")
         done <<< "$decoded"
-        if (("\${#arguments[@]}")); then
+        if [[ -n "$decoded" ]]; then
           xfconf-query -c "$channel" -p "$property" "\${arguments[@]}" --array >/dev/null ||
             warn "Could not restore Xfconf array $channel:$property."
         else
@@ -644,7 +644,7 @@ choose_existing_theme() {
   local kind="$1" candidate directory
   local -a candidates
   if [[ "$kind" == "xfwm" ]]; then
-    candidates=("Kali-Dark" "Adwaita-dark" "Yaru-dark" "DustBlue" "Dust-Blue")
+    candidates=("Greybird" "Adwaita" "Default" "Mint-Y" "Yaru")
   else
     candidates=("B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
   fi
@@ -704,6 +704,11 @@ apply_xfce_appearance() {
   xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
+  xfconf_set xfwm4 /general/double_click_action maximize string || warn "Could not set title-bar double-click maximize."
+  xfconf_set xfwm4 /general/raise_on_click true bool || warn "Could not enable window click-to-focus raising."
+  xfconf_set xfwm4 /general/snap_to_border true bool || warn "Could not enable window-edge snapping."
+  xfconf_set xfwm4 /general/snap_to_windows true bool || warn "Could not enable window-to-window snapping."
+  xfconf_set xfwm4 /general/tile_on_move true bool || warn "Could not enable edge tiling while moving windows."
   # Xfwm4 provides Linux-native DWM-equivalent window composition.
   xfconf_set xfwm4 /general/use_compositing true bool || warn "Could not enable Xfwm compositing."
   xfconf_set xfwm4 /general/show_frame_shadow true bool || warn "Could not enable window-frame shadows."
@@ -726,8 +731,8 @@ apply_xfce_appearance() {
   xfconf_set xfce4-terminal /color-cursor-use-default false bool || warn "Could not set Xfce Terminal cursor mode."
   xfconf_set xfce4-terminal /font-name "$MONO_FONT 10" || warn "Could not set Xfce Terminal font."
   xfconf_set xfce4-terminal /font-use-system false bool || warn "Could not set Xfce Terminal font mode."
-  if pgrep -x xfce4-panel >/dev/null 2>&1; then
-    info "Xfce panel left running; updated GTK styling will load as panels/applications are restarted."
+  if [[ -z "$xfwm_theme" ]]; then
+    warn "No installed light Xfwm4 theme (Greybird, Adwaita, Default, Mint-Y or Yaru) was found; native window borders remain on the existing theme."
   fi
 }
 
@@ -1135,6 +1140,9 @@ apply_thunar_explorer_preferences() {
     xfconf_set thunar /last-show-hidden false bool || warn "Could not set the default hidden-file view."
     xfconf_set thunar /last-statusbar-visible true bool || warn "Could not retain the Thunar status bar."
     xfconf_set thunar /last-window-maximized true bool || warn "Could not maximize new Thunar windows."
+    xfconf_set thunar /last-sort-column THUNAR_COLUMN_NAME string || warn "Could not sort Explorer details by name."
+    xfconf_set thunar /last-sort-order GTK_SORT_ASCENDING string || warn "Could not sort Explorer details ascending."
+    xfconf_set thunar /last-details-view-zoom-level THUNAR_ZOOM_LEVEL_100_PERCENT string || warn "Could not set Explorer details zoom."
   fi
 
   # Dolphin inherits the Plasma color scheme. Preserve the user's view mode,
@@ -1150,6 +1158,195 @@ apply_thunar_explorer_preferences() {
     ini_set "$HOME/.config/dolphinrc" General ShowFullPath true
     ini_set "$HOME/.config/dolphinrc" General ShowToolTips true
   fi
+}
+
+xfconf_array_set() {
+  local channel="$1" property="$2" type="$3"
+  shift 3
+  local -a arguments=() create_args=()
+  local value
+  for value in "$@"; do
+    arguments+=(--type "$type" --set "$value")
+  done
+  (("$#" > 0)) || return 1
+  if ! xfconf-query -c "$channel" -p "$property" >/dev/null 2>&1; then
+    create_args=(--create)
+  fi
+  xfconf-query -c "$channel" -p "$property" "\${create_args[@]}" "\${arguments[@]}" --array >/dev/null
+}
+
+restart_xfce_panel() {
+  command -v xfce4-panel >/dev/null 2>&1 || return 0
+  if pgrep -x xfce4-panel >/dev/null 2>&1; then
+    xfce4-panel --restart >/dev/null 2>&1 ||
+      warn "Could not restart Xfce panel; the taskbar layout will apply on the next login."
+  else
+    xfce4-panel --disable-wm-check >/dev/null 2>&1 &
+  fi
+}
+
+write_windows10_xfce_launchers() {
+  local applications="$HOME/.local/share/applications"
+  local file_manager_cmd task_manager_cmd task_manager_exec terminal_cmd
+  install -d -m 0700 "$applications"
+
+  file_manager_cmd="$(command -v thunar || command -v xdg-open || true)"
+  if [[ -n "$file_manager_cmd" ]]; then
+    cat > "$applications/flash-windows10-file-manager.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=File Explorer
+Comment=Open files and folders
+Exec=$file_manager_cmd %U
+Icon=system-file-manager
+Terminal=false
+StartupNotify=true
+Categories=System;FileTools;
+EOF
+    chmod 0644 "$applications/flash-windows10-file-manager.desktop"
+  else
+    warn "No file-manager launcher was found; the File Explorer taskbar pin was skipped."
+  fi
+
+  task_manager_cmd="$(command -v xfce4-taskmanager || command -v gnome-system-monitor || command -v mate-system-monitor || true)"
+  if [[ -n "$task_manager_cmd" ]]; then
+    task_manager_exec="$task_manager_cmd"
+  else
+    terminal_cmd="$(command -v xfce4-terminal || command -v x-terminal-emulator || command -v xterm || true)"
+    if [[ -n "$terminal_cmd" ]] && command -v htop >/dev/null 2>&1; then
+      task_manager_exec="$terminal_cmd -e $(command -v htop)"
+    elif [[ -n "$terminal_cmd" ]] && command -v top >/dev/null 2>&1; then
+      task_manager_exec="$terminal_cmd -e $(command -v top)"
+    else
+      task_manager_exec=""
+      warn "No graphical task manager or terminal process viewer was found; the Task Manager pin was skipped."
+    fi
+  fi
+  if [[ -n "$task_manager_exec" ]]; then
+    cat > "$applications/flash-windows10-task-manager.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Task Manager
+Comment=Inspect and manage running processes
+Exec=$task_manager_exec
+Icon=utilities-system-monitor
+Terminal=false
+StartupNotify=true
+Categories=System;Monitor;
+EOF
+    chmod 0644 "$applications/flash-windows10-task-manager.desktop"
+    xfconf_set xfce4-keyboard-shortcuts '/commands/custom/<Primary><Shift>Escape' "$task_manager_exec" string ||
+      warn "Could not bind Ctrl+Shift+Esc to Task Manager."
+  fi
+
+  terminal_cmd="$(command -v xfce4-terminal || command -v x-terminal-emulator || true)"
+  if [[ -n "$terminal_cmd" ]]; then
+    cat > "$applications/flash-windows10-terminal.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Open a terminal window
+Exec=$terminal_cmd
+Icon=utilities-terminal
+Terminal=false
+StartupNotify=true
+Categories=System;TerminalEmulator;
+EOF
+    chmod 0644 "$applications/flash-windows10-terminal.desktop"
+  fi
+}
+
+apply_xfce_windows10_taskbar() {
+  command -v xfconf-query >/dev/null 2>&1 || {
+    warn "xfconf-query is unavailable; the Xfce taskbar layout was skipped."
+    return 0
+  }
+  command -v xfce4-panel >/dev/null 2>&1 || {
+    warn "xfce4-panel is unavailable; native Xfce taskbar configuration was skipped."
+    return 0
+  }
+
+  local menu_plugin="applicationsmenu"
+  if compgen -G "/usr/lib/xfce4/panel/plugins/libwhiskermenu.so" >/dev/null ||
+     compgen -G "/usr/lib/*/xfce4/panel/plugins/libwhiskermenu.so" >/dev/null; then
+    menu_plugin="whiskermenu"
+  fi
+
+  write_windows10_xfce_launchers
+
+  # One full-width bottom panel is the Windows 10 taskbar. Arrays and all
+  # scalar properties touched below have first-run snapshots for safe rollback.
+  xfconf_array_set xfce4-panel /panels int 1 ||
+    warn "Could not select the managed taskbar panel."
+  xfconf_set xfce4-panel /panels/panel-1/position 'p=6;x=0;y=0' string ||
+    warn "Could not position the taskbar at the bottom."
+  xfconf_set xfce4-panel /panels/panel-1/length 100 uint ||
+    warn "Could not set the taskbar to full width."
+  xfconf_set xfce4-panel /panels/panel-1/length-adjust false bool ||
+    warn "Could not lock taskbar length."
+  xfconf_set xfce4-panel /panels/panel-1/position-locked true bool ||
+    warn "Could not lock taskbar position."
+  xfconf_set xfce4-panel /panels/panel-1/size 44 uint ||
+    warn "Could not set taskbar height."
+  xfconf_set xfce4-panel /panels/panel-1/icon-size 22 uint ||
+    warn "Could not set taskbar icon size."
+  xfconf_set xfce4-panel /panels/panel-1/background-style 0 uint ||
+    warn "Could not apply the light taskbar surface."
+  xfconf_set xfce4-panel /panels/panel-1/autohide-behavior 0 uint ||
+    warn "Could not disable taskbar autohide."
+  xfconf_set xfce4-panel /panels/panel-1/mode 0 uint ||
+    warn "Could not set horizontal taskbar mode."
+  xfconf_set xfce4-panel /panels/panel-1/enter-opacity 100 uint ||
+    warn "Could not set taskbar hover opacity."
+  xfconf_set xfce4-panel /panels/panel-1/leave-opacity 100 uint ||
+    warn "Could not set taskbar resting opacity."
+
+  xfconf_array_set xfce4-panel /panels/panel-1/plugin-ids int 1 2 3 4 5 6 7 8 9 ||
+    warn "Could not create the Windows 10 taskbar plugin order."
+  xfconf_set xfce4-panel /plugins/plugin-1 "$menu_plugin" string ||
+    warn "Could not create the Start menu button."
+  xfconf_set xfce4-panel /plugins/plugin-1/button-title Start string || true
+  xfconf_set xfce4-panel /plugins/plugin-1/button-icon start-here string || true
+  xfconf_set xfce4-panel /plugins/plugin-1/show-button-title false bool || true
+  xfconf_set xfce4-panel /plugins/plugin-1/show-menu-icons true bool || true
+
+  xfconf_set xfce4-panel /plugins/plugin-2 launcher string || true
+  xfconf_array_set xfce4-panel /plugins/plugin-2/items string "$HOME/.local/share/applications/flash-windows10-file-manager.desktop" ||
+    warn "Could not pin File Explorer."
+  xfconf_set xfce4-panel /plugins/plugin-3 launcher string || true
+  if [[ -f "$HOME/.local/share/applications/flash-windows10-task-manager.desktop" ]]; then
+    xfconf_array_set xfce4-panel /plugins/plugin-3/items string "$HOME/.local/share/applications/flash-windows10-task-manager.desktop" ||
+      warn "Could not pin Task Manager."
+  fi
+  xfconf_set xfce4-panel /plugins/plugin-4 launcher string || true
+  if [[ -f "$HOME/.local/share/applications/flash-windows10-terminal.desktop" ]]; then
+    xfconf_array_set xfce4-panel /plugins/plugin-4/items string "$HOME/.local/share/applications/flash-windows10-terminal.desktop" ||
+      warn "Could not pin Terminal."
+  fi
+
+  xfconf_set xfce4-panel /plugins/plugin-5 tasklist string || true
+  xfconf_set xfce4-panel /plugins/plugin-5/grouping 1 uint || true
+  xfconf_set xfce4-panel /plugins/plugin-5/include-all-monitors true bool || true
+  xfconf_set xfce4-panel /plugins/plugin-5/include-all-workspaces false bool || true
+  xfconf_set xfce4-panel /plugins/plugin-5/flat-buttons false bool || true
+  xfconf_set xfce4-panel /plugins/plugin-5/show-labels true bool || true
+  xfconf_set xfce4-panel /plugins/plugin-5/show-handle false bool || true
+  xfconf_set xfce4-panel /plugins/plugin-5/window-scrolling true bool || true
+
+  xfconf_set xfce4-panel /plugins/plugin-6 separator string || true
+  xfconf_set xfce4-panel /plugins/plugin-6/expand true bool || true
+  xfconf_set xfce4-panel /plugins/plugin-6/style 0 uint || true
+  xfconf_set xfce4-panel /plugins/plugin-7 systray string || true
+  xfconf_set xfce4-panel /plugins/plugin-7/square-icons true bool || true
+  xfconf_set xfce4-panel /plugins/plugin-7/icon-size 22 uint || true
+  xfconf_set xfce4-panel /plugins/plugin-8 clock string || true
+  xfconf_set xfce4-panel /plugins/plugin-8/mode 2 uint || true
+  xfconf_set xfce4-panel /plugins/plugin-8/digital-format '%H:%M' string || true
+  xfconf_set xfce4-panel /plugins/plugin-8/tooltip-format '%A %d %B %Y' string || true
+  xfconf_set xfce4-panel /plugins/plugin-9 showdesktop string || true
+
+  restart_xfce_panel
+  info "Windows 10 taskbar configured: Start menu, pinned launchers, grouped windows, tray, clock and show-desktop."
 }
 
 write_windows10_light_oled_shell() {
@@ -1298,9 +1495,9 @@ tooltip {
   color: #1F1F1F;
   border: 1px solid #B8B8B8;
 }
-/* Windows 10-style light neutral taskbar; panel position remains user-controlled. */
+/* Windows 10 22H2 light-neutral taskbar surface. */
 .xfce4-panel.background, #panel, .panel {
-  background-color: rgba(255, 255, 255, 0.96);
+  background-color: rgba(243, 243, 243, 0.98);
   color: #1F1F1F;
   border-top: 1px solid #D0D0D0;
 }
@@ -2085,6 +2282,7 @@ apply_desktop_specific() {
     xfce)
       apply_xfce_appearance
       apply_xfce_wallpaper
+      apply_xfce_windows10_taskbar
       ;;
     mate)
       ;;
