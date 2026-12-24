@@ -44,7 +44,7 @@ jobs:
           xvfb-run -a python3 flash-intel-control-center.py --cli flash-intel-color.sh --smoke-test
           python3 -m py_compile flash_audio_control_center.py
           python3 -m py_compile flash-geforcenow-kali.py
-          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash_vain_hardware_access.py flash_vain_safe_controls.py flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_autotune.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_gpu_color_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
+          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash_vain_viewer_kernel.py flash_vain_viewer_profiles.py flash_vain_viewer_advanced.py flash_vain_hardware_access.py flash_vain_safe_controls.py flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_autotune.py flash_intel_autotune_service.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py flash_gpu_control_backend.py flash_gpu_color_backend.py flash_nvdriver_manager.py flash_hybrid_gpu.py flash_nvidia_display.py
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags libdrm) flash-intel-kms-ctm.c -o /tmp/flash-intel-kms-ctm $(pkg-config --libs libdrm) -lm
           bash -n flash-intel-color.sh
@@ -78,7 +78,7 @@ jobs:
           systemd-analyze verify systemd/flash-linux-wininit.service systemd/flash-linux-csrss.service
           sudo rm -f /usr/local/bin/flash-wininit /usr/local/bin/flash-csrss
           systemd-analyze verify systemd/flash-qos-scheduler.service
-          systemd-analyze verify systemd/flash-intel-hardware-restore@.service
+          systemd-analyze verify systemd/flash-intel-hardware-restore@.service systemd/flash-intel-autotune@.service
           systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service
           sudo install -m 0755 /dev/null /usr/local/bin/flash-hardware-scheduler
           systemd-analyze verify systemd/user/flash-hardware-scheduler-dwm.service systemd/user/flash-hardware-scheduler-noise.service
@@ -103,6 +103,7 @@ jobs:
       - name: Run FLASH Intel graphics and vendor color regression tests
         run: |
           python3 -m unittest discover -s tests -p test_flash_intel_autotune.py -v
+          python3 -m unittest discover -s tests -p test_flash_intel_autotune_service.py -v
           python3 -m unittest discover -s tests -p test_flash_gpu_control_backend.py -v
           python3 -m unittest discover -s tests -p test_flash_gpu_color_backend.py -v
           python3 -m unittest discover -s tests -p test_flash_intel_kms_ctm.py -v
