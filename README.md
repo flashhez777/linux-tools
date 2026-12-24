@@ -54,7 +54,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Fast allowlist-only cache detection and cleanup; optional deep size analysis and APT archives | Available |
-| <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, legacy GUI removal, and persistent one-second Storage Sense monitor | Available |
+| <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, boot-time full user-cache purge including browser caches, and persistent one-second Storage Sense monitor | Available |
 | <code>flash_kali_cache_cleaner_cli.py</code> | Quick CLI with low-space Storage Sense automation and manual Disk Cleanup mode | Available |
 | <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe cache detection, free-space thresholds, profiles, and allowlisted cache deletion engine | Available |
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
@@ -403,10 +403,15 @@ The installer also migrates older FLASH desktop installations: it removes the pr
 
 The installer enables **systemd user lingering** using `sudo loginctl enable-linger` so the user service can continue after logout and start when the machine boots. This requires a one-time administrator authentication. The cleaner itself runs as your normal user with no root privileges. Lingering is left enabled by the uninstaller because other user services may also depend on it.
 
-**Manual Disk Cleanup:** use the wider allowlisted cache profile when you explicitly choose to reclaim more user-space storage. It includes the non-browser cache categories and excludes browser caches by design:
+**Boot-time cache purge:** at each user-manager startup, a separate one-shot service runs the **All user caches** allowlist once before the continuous monitor. This includes the supported browser temporary-cache roots for Firefox/LibreWolf, Chromium, Google Chrome, Brave, Microsoft Edge, Vivaldi and Opera/Opera GX. It empties cache contents, not the cache root directories. If a supported browser process is still running, the browser-cache category is skipped rather than risking corruption; the purge does not terminate browsers. Browser profile folders and their cookies, passwords, bookmarks, history, extensions, sessions and downloads are not deleted. In particular, it does not delete `~/.mozilla`, `~/.config/google-chrome`, `~/.config/chromium`, or other profile/configuration directories.
+
+**Manual Disk Cleanup:** use the wider `Disk Cleanup` profile when you explicitly choose to reclaim more user-space storage. It includes non-browser user-cache categories and leaves browser caches for the startup purge or an explicit `All user caches` run:
 
 ```bash
 flash-kali-cache-cleaner --disk-cleanup --analyze --user-only
+
+# Include supported browser temporary-cache directories too (close browsers first)
+flash-kali-cache-cleaner --profile "All user caches" --analyze --user-only
 ```
 
 Inspect the automatic policy without deleting anything:
@@ -421,10 +426,12 @@ You can adjust the trigger thresholds for a manual Storage Sense run:
 flash-kali-cache-cleaner --storage-sense --min-free-percent 12 --min-free-gb 8 --dry-run --user-only
 ```
 
-Check and follow the continuously running service:
+Check the startup purge and continuous monitor:
 
 ```bash
+systemctl --user status flash-kali-cache-cleaner-startup.service
 systemctl --user status flash-kali-cache-cleaner.service
+journalctl --user -u flash-kali-cache-cleaner-startup.service -n 50 --no-pager
 journalctl --user -u flash-kali-cache-cleaner.service -f
 ```
 
