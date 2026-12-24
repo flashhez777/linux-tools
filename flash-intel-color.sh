@@ -90,6 +90,8 @@ launch_failure() {
     kdialog --error "$message" --title "FLASH Graphics Control Center" 2>/dev/null || true
   elif command -v notify-send >/dev/null 2>&1; then
     notify-send --urgency=critical "FLASH Graphics Control Center" "$message" 2>/dev/null || true
+  elif command -v xmessage >/dev/null 2>&1 && [[ -n "${DISPLAY:-}" ]]; then
+    xmessage -center -title "FLASH Graphics Control Center" -buttons "OK:0" "$message" 2>/dev/null || true
   fi
   exit 1
 }
