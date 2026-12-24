@@ -150,7 +150,6 @@ class HybridGpuTests(unittest.TestCase):
         self.assertIn("After=graphical-session.target", unit)
         self.assertIn("PartOf=graphical-session.target", unit)
         self.assertIn("WantedBy=graphical-session.target", unit)
-        self.assertIn('"virtio"', unit) is False
         self.assertIn("flash-hybrid-gpu", unit)
         self.assertIn("--memory-mib", unit)
         self.assertIn("8192", unit)
