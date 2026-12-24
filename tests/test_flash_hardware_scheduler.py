@@ -501,5 +501,128 @@ class CpuThreadAndHybridTopologyTests(unittest.TestCase):
 
 
 
+class SchedulerNoiseManagementTests(unittest.TestCase):
+    def make_proc_fixture(self, root, pid=2345, uid=1000, name="game", tids=(2345, 2346)):
+        process = root / str(pid)
+        process.mkdir(parents=True)
+        (process / "status").write_text(
+            f"Name:\\t{name}\\nUid:\\t{uid}\\t{uid}\\t{uid}\\t{uid}\\n",
+            encoding="utf-8",
+        )
+        (process / "comm").write_text(name, encoding="utf-8")
+        (process / "cmdline").write_bytes(f"/usr/bin/{name}".encode() + b"\\0")
+        (process / "stat").write_text(
+            f"{pid} ({name}) S " + " ".join(["0"] * 19 + ["777"]) + "\\n",
+            encoding="utf-8",
+        )
+        for tid in tids:
+            task = process / "task" / str(tid)
+            task.mkdir(parents=True)
+            (task / "comm").write_text(name + "-thread", encoding="utf-8")
+            (task / "stat").write_text(
+                f"{tid} ({name}-thread) S " + " ".join(["0"] * 19 + [str(777 + tid)]) + "\\n",
+                encoding="utf-8",
+            )
+            (task / "timerslack_ns").write_text("50000\\n", encoding="ascii")
+        return process
+
+    def test_foreground_and_background_profiles_choose_distinct_timer_slack(self):
+        self.assertEqual(MODULE.timer_slack_target("game", "foreground"), 5000)
+        self.assertEqual(MODULE.timer_slack_target("steam", "background"), 1000000)
+
+    def test_audio_network_and_session_processes_are_protected(self):
+        for name in ("pipewire", "wireplumber", "pulseaudio", "NetworkManager",
+                     "wpa_supplicant", "Xorg", "Xwayland", "xfce4-panel",
+                     "gnome-shell", "dwm", "discord", "firefox", "chromium"):
+            with self.subTest(name=name):
+                self.assertIsNone(MODULE.timer_slack_target(name, "background"))
+
+    def test_timer_slack_target_rejects_unknown_role_and_invalid_range(self):
+        with self.assertRaises(ValueError):
+            MODULE.timer_slack_target("game", "unknown")
+        with self.assertRaises(ValueError):
+            MODULE.validate_timer_slack_ns(-1)
+        with self.assertRaises(ValueError):
+            MODULE.validate_timer_slack_ns(10**12)
+
+    def test_xprop_active_window_pid_parser_handles_valid_and_missing_window(self):
+        pid = MODULE.parse_xprop_active_window_pid(
+            "_NET_ACTIVE_WINDOW(WINDOW): window id # 0x3e00007",
+            "_NET_WM_PID(CARDINAL) = 4567",
+        )
+        self.assertEqual(pid, 4567)
+        self.assertIsNone(MODULE.parse_xprop_active_window_pid(
+            "_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0", ""
+        ))
+
+    def test_apply_and_restore_timer_slack_for_all_threads(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "proc"
+            root.mkdir()
+            self.make_proc_fixture(root)
+            state = Path(temporary) / "noise-state.json"
+            applied = MODULE.apply_process_timer_slack(
+                2345, "background", proc_root=root, state_file=state,
+                caller_uid=1000, effective_uid=1000,
+            )
+            self.assertEqual(applied["applied"], 2)
+            self.assertEqual(
+                (root / "2345/task/2345/timerslack_ns").read_text().strip(),
+                "1000000",
+            )
+            restored = MODULE.restore_process_timer_slack(
+                state_file=state, proc_root=root, caller_uid=1000,
+            )
+            self.assertEqual(restored["restored"], 2)
+            self.assertEqual(
+                (root / "2345/task/2345/timerslack_ns").read_text().strip(),
+                "50000",
+            )
+
+    def test_timer_slack_restore_preserves_external_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "proc"
+            root.mkdir()
+            self.make_proc_fixture(root, tids=(2345,))
+            state = Path(temporary) / "noise-state.json"
+            MODULE.apply_process_timer_slack(
+                2345, "background", proc_root=root, state_file=state,
+                caller_uid=1000, effective_uid=1000,
+            )
+            timer = root / "2345/task/2345/timerslack_ns"
+            timer.write_text("25000\\n", encoding="ascii")
+            restored = MODULE.restore_process_timer_slack(
+                state_file=state, proc_root=root, caller_uid=1000,
+            )
+            self.assertEqual(restored["conflicts"], 1)
+            self.assertEqual(timer.read_text().strip(), "25000")
+
+    def test_timer_slack_tuning_refuses_audio_and_foreign_processes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "proc"
+            root.mkdir()
+            self.make_proc_fixture(root, uid=1000, name="pipewire", tids=(2345,))
+            with self.assertRaises(PermissionError):
+                MODULE.apply_process_timer_slack(
+                    2345, "background", proc_root=root,
+                    state_file=Path(temporary) / "state.json",
+                    caller_uid=2000, effective_uid=2000,
+                )
+            with self.assertRaises(ValueError):
+                MODULE.apply_process_timer_slack(
+                    2345, "background", proc_root=root,
+                    state_file=Path(temporary) / "state.json",
+                    caller_uid=1000, effective_uid=1000,
+                )
+
+    def test_noise_daemon_parser_has_interval_and_command(self):
+        args = MODULE.build_parser().parse_args(["noise", "daemon", "--interval", "3"])
+        self.assertEqual(args.action, "noise")
+        self.assertEqual(args.noise_action, "daemon")
+        self.assertEqual(args.interval, 3)
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
