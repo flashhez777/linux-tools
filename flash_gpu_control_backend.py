@@ -235,7 +235,7 @@ def detect_gpu_devices(
                 "application_profiles": driver in {"amdgpu", "i915", "xe", "nouveau", "nvidia"},
                 "amd_power_profile": vendor == "AMD" and driver == "amdgpu" and performance_file.is_file(),
                 "amd_power_cap": vendor == "AMD" and driver == "amdgpu" and any(
-                    "power_cap" in item.get("values", {})
+                    "power1_cap" in item.get("values", {})
                     and "power_cap_min" in item.get("values", {})
                     and "power_cap_max" in item.get("values", {})
                     for item in hwmon
