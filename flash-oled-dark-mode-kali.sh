@@ -985,112 +985,111 @@ apply_reduced_motion() {
   fi
 }
 
-install_autostart() {
-  [[ -x "$INSTALL_PATH" ]] || die "Cannot enable login apply: installed command is missing at $INSTALL_PATH."
-  install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
-  cat > "$AUTOSTART_WRAPPER" <<EOF
-#!/usr/bin/env bash
-# FLASH OLED Dark Mode — apply after the graphical desktop session starts.
-FLASH_OLED_AUTOSTART=1 exec "$INSTALL_PATH" apply >/dev/null 2>&1
-EOF
-  chmod 0755 "$AUTOSTART_WRAPPER"
-  cat > "$AUTOSTART_FILE" <<EOF
-[Desktop Entry]
-Type=Application
-Name=FLASH OLED Dark Mode
-Comment=Re-apply FLASH OLED-black desktop styling at login
-Exec="$AUTOSTART_WRAPPER"
-Terminal=false
-X-GNOME-Autostart-enabled=true
-NoDisplay=true
-EOF
-  chmod 0644 "$AUTOSTART_FILE"
-  info "Automatic desktop-login apply enabled: $AUTOSTART_FILE"
-}
 
-remove_autostart() {
-  rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
-}
-
-apply_theme() {
-  create_backup
-  choose_fonts
-  write_gtk3_css
-  write_gtk4_css
-  write_gtk2_theme
-  write_xfce_terminal
-  write_mousepad_colorscheme
-  write_powershell_profile
-  apply_xfce_appearance
-  download_elliot_wallpaper || true
-  apply_xfce_wallpaper
-  apply_gsettings_appearance
-  apply_gnome_dark_preference
-  apply_reduced_motion
-
-  info "FLASH OLED Pitch Black V2 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
-  info "GTK apps, supported Xfce wallpaper/panel/window/icon/cursor settings, GTK Task Manager, Mousepad, terminal and optional PowerShell profile are configured."
-  info "UI font: $UI_FONT; monospace font: $MONO_FONT."
-  info "Restart affected applications or log out and back in to reload every theme setting."
-}
-
-restore_theme() {
-  [[ -f "$MANIFEST" ]] || die "No FLASH backup was found. Nothing was restored."
-  while IFS='|' read -r state relative; do
-    [[ -n "$relative" ]] || continue
-    local target="$HOME/$relative"
-    case "$state" in
-      PRESENT)
-        local backup="$BACKUP_DIR/$relative"
-        [[ -e "$backup" || -L "$backup" ]] || die "Backup file is missing: $backup"
-        install -d -m 0700 "$(dirname "$target")"
-        rm -f -- "$target"
-        cp -a -- "$backup" "$target"
-        ;;
-      ABSENT)
-        rm -f -- "$target"
-        ;;
-      *) die "Invalid backup manifest entry: $state|$relative" ;;
-    esac
-  done < "$MANIFEST"
-
-  restore_xfconf
-
-  if [[ -f "$GNOME_BACKUP" ]] && command -v gsettings >/dev/null 2>&1; then
-    local old_value
-    old_value="$(cat "$GNOME_BACKUP")"
-    if [[ -n "$old_value" ]]; then
-      gsettings set org.gnome.desktop.interface color-scheme "$old_value" || \
-        warn "Could not restore the saved GNOME color preference."
-    fi
+download_performance_installer() {
+  local destination="$1"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 --connect-timeout 10 --max-time 180 --proto '=https' --tlsv1.2 "$PERFORMANCE_INSTALLER_URL" -o "$destination" || return 1
+  elif command -v wget >/dev/null 2>&1; then
+    wget --https-only --tries=3 --timeout=30 -O "$destination" "$PERFORMANCE_INSTALLER_URL" || return 1
+  else
+    error "Performance setup needs curl or wget; install one and rerun."
+    return 1
   fi
-  restore_gsettings_key org.gnome.desktop.interface enable-animations "$GNOME_ANIM_BACKUP"
-  restore_gsettings_key org.mate.interface gtk-enable-animations "$MATE_ANIM_BACKUP"
-  restore_gsettings_key org.xfce.mousepad.preferences.view color-scheme "$MOUSEPAD_SCHEME_BACKUP"
-  restore_gsettings_key org.xfce.mousepad.preferences.view show-line-numbers "$MOUSEPAD_LINES_BACKUP"
-  restore_gsettings_key org.xfce.mousepad.preferences.view highlight-current-line "$MOUSEPAD_CURRENT_LINE_BACKUP"
-  restore_gsettings_appearance_backup
-  remove_autostart
-  rm -rf -- "$STATE_DIR"
-  info "Original user settings restored and automatic login apply disabled. Restart affected applications or log out and back in."
+  [[ -s "$destination" ]] || return 1
+  grep -Fqx '# FLASH_PERFORMANCE_TUNER_INSTALLER_V1' "$destination" || {
+    error "Downloaded performance installer identity check failed."
+    return 1
+  }
+  bash -n "$destination" || {
+    error "Downloaded performance installer failed Bash syntax validation."
+    return 1
+  }
+  return 0
 }
 
-status() {
-  printf 'FLASH Elliot OLED Pitch-Black Dark Mode\n'
-  printf '  User: %s\n' "${USER:-$(id -un)}"
-  printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
-  printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
+run_performance_installer() {
+  local action="\${1:-install}" temporary result=0
+  command -v systemctl >/dev/null 2>&1 || {
+    error "systemd is required for the persistent adaptive performance service."
+    return 1
+  }
+  command -v sudo >/dev/null 2>&1 || {
+    error "sudo is required to install or restore system CPU policy."
+    return 1
+  }
+  temporary="$(mktemp "\${TMPDIR:-/tmp}/flash-performance-installer.XXXXXX")" || {
+    error "Could not create temporary installer file."
+    return 1
+  }
+  if ! download_performance_installer "$temporary"; then
+    rm -f -- "$temporary"
+    error "Could not download and validate the FLASH performance installer. No system settings were changed."
+    return 1
+  fi
+  info "Performance installer identity and Bash syntax validated."
+  if ! sudo -v; then
+    rm -f -- "$temporary"
+    error "Administrator authorization was not granted. No system settings were changed."
+    return 1
+  fi
+  if sudo bash "$temporary" "$action"; then
+    result=0
+  else
+    result=$?
+  fi
+  rm -f -- "$temporary"
+  return "$result"
+}
+
+enable_performance_tuner() {
+  if systemctl is-active --quiet flash-performance-tuner.service 2>/dev/null; then
+    info "FLASH Adaptive Performance Tuner is already active; existing CPU policy ownership is preserved."
+    return 0
+  fi
+  run_performance_installer install || {
+    error "Could not enable the adaptive performance service. OLED theme remains applied."
+    return 1
+  }
+  if systemctl is-active --quiet flash-performance-tuner.service 2>/dev/null; then
+    info "Adaptive CPU/RAM/swap and supported DWM/Picom thread tuning is active."
+    info "Governor and EPP selection remains thermal-aware and respects other power managers."
+    return 0
+  fi
+  error "Performance installer returned, but flash-performance-tuner.service is not active."
+  return 1
+}
+
+restore_performance_tuner() {
+  if ! systemctl is-active --quiet flash-performance-tuner.service 2>/dev/null &&
+     ! systemctl is-enabled --quiet flash-performance-tuner.service 2>/dev/null; then
+    warn "FLASH Adaptive Performance Tuner is not active or enabled; nothing to restore."
+    return 0
+  fi
+  run_performance_installer --uninstall || {
+    error "Performance tuner uninstall/restore failed. Inspect its service and logs."
+    return 1
+  }
+  info "FLASH Adaptive Performance Tuner removed; its managed CPU, power-profile, thread-priority and swappiness values were restored where still owned by FLASH."
+}
+
+performance_status() {
+  printf 'FLASH OLED Pitch Black V2\n'
+  printf '  User: %s\n' "\${USER:-$(id -un)}"
+  printf '  Desktop: %s\n' "\${XDG_CURRENT_DESKTOP:-unknown}"
+  printf '  Session: %s\n' "\${XDG_SESSION_TYPE:-unknown}"
   if [[ -f "$MANIFEST" ]]; then
-    printf '  Backup: present (%s)\n' "$STATE_DIR"
+    printf '  Theme backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
     printf '  GTK4 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-4.0/gtk.css" ]] && echo present || echo missing )"
-    printf 'Elliot OLED wallpaper: %s\n' "$( [[ -s "$WALLPAPER_FILE" ]] && echo present || echo missing )"
+    printf '  OLED wallpaper: %s\n' "$( [[ -s "$WALLPAPER_FILE" ]] && echo present || echo missing )"
   else
-    printf '  Backup: not created\n'
+    printf '  Theme backup: not created\n'
   fi
   printf '  Installed command: %s\n' "$( [[ -x "$INSTALL_PATH" ]] && echo yes || echo no )"
+  printf '\n'
+  performance_status
 }
-
 install_self() {
   local source="${BASH_SOURCE[0]}"
   if [[ -f "$source" ]]; then
