@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import platform
@@ -193,6 +194,217 @@ def collect_edac() -> list[dict[str, str]]:
     return result
 
 
+def parse_ethtool_key_values(output: str) -> dict[str, str]:
+    """Parse ethtool's human-readable key/value output without leaking addresses."""
+    result: dict[str, str] = {}
+    for line in output.splitlines():
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        key = key.strip()
+        value = value.strip()
+        if key and value:
+            result[key] = value
+    return result
+
+
+def parse_ethtool_sections(output: str) -> dict[str, dict[str, str]]:
+    """Parse ethtool channel/ring output grouped by its section headings."""
+    sections: dict[str, dict[str, str]] = {}
+    current = ""
+    for line in output.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.endswith(":") and ":" not in stripped[:-1]:
+            current = stripped[:-1]
+            sections.setdefault(current, {})
+            continue
+        if ":" in stripped:
+            key, value = stripped.split(":", 1)
+            if current and key.strip() and value.strip():
+                sections[current][key.strip()] = value.strip()
+    return sections
+
+
+def parse_nvidia_smi_csv(output: str) -> list[dict[str, str]]:
+    """Parse a deliberately serial-free nvidia-smi query result."""
+    columns = (
+        "name", "driver_version", "temperature_c", "gpu_utilization_percent",
+        "memory_utilization_percent", "memory_total_mib", "memory_used_mib",
+        "graphics_clock_mhz", "memory_clock_mhz", "power_draw_w",
+        "power_limit_w", "fan_percent",
+    )
+    rows: list[dict[str, str]] = []
+    try:
+        for values in csv.reader(output.splitlines(), skipinitialspace=True):
+            if not values:
+                continue
+            values = [value.strip() for value in values]
+            row = {
+                columns[index]: value
+                for index, value in enumerate(values[:len(columns)])
+            }
+            if row:
+                rows.append(row)
+    except csv.Error:
+        return []
+    return rows
+
+
+def collect_nvidia_gpus() -> tuple[list[dict[str, str]], str]:
+    command = shutil.which("nvidia-smi")
+    if not command:
+        return [], "nvidia-smi not installed"
+    query = (
+        "name,driver_version,temperature.gpu,utilization.gpu,utilization.memory,"
+        "memory.total,memory.used,clocks.current.graphics,clocks.current.memory,"
+        "power.draw,power.limit,fan.speed"
+    )
+    output, error = run_command([
+        command, f"--query-gpu={query}", "--format=csv,noheader,nounits"
+    ], timeout=8)
+    if error and not output:
+        return [], error
+    return parse_nvidia_smi_csv(output), error
+
+
+def collect_drm_gpus() -> list[dict[str, Any]]:
+    """Read GPU identity and AMD/Intel DRM telemetry exported through sysfs."""
+    root = Path("/sys/class/drm")
+    devices: list[dict[str, Any]] = []
+    try:
+        cards = sorted(path for path in root.glob("card[0-9]*")
+                       if path.name[4:].isdigit())
+    except OSError:
+        return devices
+    for card in cards:
+        device = card / "device"
+        vendor = read_text(device / "vendor", 128).strip()
+        device_id = read_text(device / "device", 128).strip()
+        try:
+            driver = (device / "driver").resolve().name
+        except OSError:
+            driver = "unbound"
+        if vendor not in {"0x1002", "0x8086", "0x10de"}:
+            continue
+        telemetry: dict[str, str] = {}
+        for name in (
+            "gpu_busy_percent", "mem_info_vram_used", "mem_info_vram_total",
+            "mem_info_gtt_used", "mem_info_gtt_total", "pp_dpm_sclk",
+            "pp_dpm_mclk", "power_dpm_force_performance_level",
+            "pp_power_profile_mode",
+        ):
+            value = read_text(device / name, 4000)
+            if value:
+                telemetry[name] = value
+        hwmon_items: list[dict[str, str]] = []
+        hwmon_root = card / "device" / "hwmon"
+        try:
+            hwmon_dirs = list(hwmon_root.glob("hwmon*"))
+        except OSError:
+            hwmon_dirs = []
+        for hwmon in hwmon_dirs:
+            for pattern in ("temp*_input", "fan*_input", "power*_average"):
+                for value_path in hwmon.glob(pattern):
+                    value = read_text(value_path, 256)
+                    if value:
+                        label = value_path.name.removesuffix("_input").removesuffix("_average")
+                        hwmon_items.append({"sensor": label, "raw_value": value})
+        devices.append({
+            "card": card.name,
+            "vendor_id": vendor,
+            "device_id": device_id or "Not exposed",
+            "driver": driver,
+            "telemetry": telemetry,
+            "hwmon": hwmon_items,
+        })
+    return devices
+
+
+def collect_gpu_info() -> dict[str, Any]:
+    nvidia, nvidia_error = collect_nvidia_gpus()
+    drm = collect_drm_gpus()
+    return {
+        "nvidia_smi": nvidia,
+        "nvidia_error": nvidia_error,
+        "drm_devices": drm,
+        "read_only": True,
+    }
+
+
+def collect_network_info() -> dict[str, Any]:
+    """Inventory link, driver, channels, rings, coalescing and offloads read-only."""
+    ethtool = shutil.which("ethtool")
+    root = Path("/sys/class/net")
+    interfaces: list[dict[str, Any]] = []
+    try:
+        names = sorted(path.name for path in root.iterdir())
+    except OSError:
+        names = []
+    for name in names:
+        if name == "lo":
+            continue
+        interface = root / name
+        device = interface / "device"
+        try:
+            driver = (device / "driver").resolve().name if (device / "driver").exists() else "virtual / not exposed"
+        except OSError:
+            driver = "not exposed"
+        try:
+            rx_queues = len(list((interface / "queues").glob("rx-*")))
+            tx_queues = len(list((interface / "queues").glob("tx-*")))
+        except OSError:
+            rx_queues = tx_queues = 0
+
+        row: dict[str, Any] = {
+            "name": name,
+            "operstate": read_text(interface / "operstate", 128) or "Not exposed",
+            "carrier": read_text(interface / "carrier", 128) or "Not exposed",
+            "mtu": read_text(interface / "mtu", 128) or "Not exposed",
+            "speed_mbps": read_text(interface / "speed", 128) or "Not exposed",
+            "duplex": read_text(interface / "duplex", 128) or "Not exposed",
+            "driver": driver,
+            "rx_queues": rx_queues,
+            "tx_queues": tx_queues,
+            "bus_device": str(device.resolve()) if device.exists() else "virtual / not exposed",
+            "ethtool_available": bool(ethtool),
+            "driver_info": {},
+            "features": {},
+            "channels": {},
+            "rings": {},
+            "coalescing": {},
+            "pause": {},
+            "eee": {},
+        }
+        if ethtool:
+            probes = (
+                ("driver_info", ["-i"]),
+                ("features", ["-k"]),
+                ("channels", ["-l"]),
+                ("rings", ["-g"]),
+                ("coalescing", ["-c"]),
+                ("pause", ["-a"]),
+                ("eee", ["--show-eee"]),
+            )
+            for field, flags in probes:
+                output, error = run_command([ethtool, *flags, name], timeout=5)
+                if error and not output:
+                    row[field + "_error"] = error
+                    continue
+                if field in {"channels", "rings"}:
+                    row[field] = parse_ethtool_sections(output)
+                else:
+                    row[field] = parse_ethtool_key_values(output)
+        interfaces.append(row)
+    return {
+        "ethtool_available": bool(ethtool),
+        "ethtool_error": "" if ethtool else "Install ethtool to inspect driver, rings, coalescing and offloads.",
+        "interfaces": interfaces,
+        "read_only": True,
+    }
+
+
 def collect_vulnerabilities() -> dict[str, str]:
     result: dict[str, str] = {}
     root = Path("/sys/devices/system/cpu/vulnerabilities")
@@ -282,6 +494,8 @@ def collect_basic_snapshot() -> dict[str, Any]:
             "dmi_records": dmi_records,
             "acpi_tables": collect_acpi_tables(),
         },
+        "gpu": collect_gpu_info(),
+        "network": collect_network_info(),
         "sensors": {
             "json": sensors_parsed,
             "text": sensors_text,
@@ -495,6 +709,70 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
         section("CACHE TOPOLOGY", cache_lines or "No cache topology exposed in sysfs.")
     elif page == "Memory":
         section("MEMORY / DIMM / SPD", format_memory(snapshot))
+    elif page == "GPU":
+        gpu = snapshot.get("gpu", {})
+        nvidia_lines: list[str] = []
+        for index, row in enumerate(gpu.get("nvidia_smi", []), 1):
+            nvidia_lines.append(f"GPU {index}: {row.get('name', 'Not exposed')}")
+            for key, value in row.items():
+                if key != "name":
+                    nvidia_lines.append(f"  {key}: {value}")
+        section("NVIDIA DRIVER TELEMETRY", nvidia_lines or
+                gpu.get("nvidia_error", "No NVIDIA GPU or nvidia-smi telemetry exposed."))
+        drm_lines: list[str] = []
+        for item in gpu.get("drm_devices", []):
+            drm_lines.extend([
+                f"{item.get('card')} — {item.get('vendor_id')}:{item.get('device_id')}",
+                f"  Driver: {item.get('driver')}",
+            ])
+            for key, value in item.get("telemetry", {}).items():
+                drm_lines.append(f"  {key}: {value}")
+            for sensor in item.get("hwmon", []):
+                drm_lines.append(f"  {sensor['sensor']}: {sensor['raw_value']} (raw sysfs units)")
+        section("KERNEL DRM GPU TELEMETRY", drm_lines or
+                "No supported DRM GPU telemetry was exposed by the kernel.")
+        section("CONTROL BOUNDARY", [
+            "This page reads GPU inventory, clocks, temperature, utilization, VRAM and power telemetry where supported.",
+            "It does not set clocks, voltage, fan curves, power limits, driver registry options or display modes.",
+            "GPU control interfaces are vendor- and driver-specific; unsupported values remain unavailable.",
+        ])
+    elif page == "Network":
+        network = snapshot.get("network", {})
+        interfaces = network.get("interfaces", [])
+        overview: list[str] = []
+        details: list[str] = []
+        for item in interfaces:
+            overview.extend([
+                f"{item['name']} — {item['driver']}",
+                f"  Link: {item['operstate']} | carrier={item['carrier']} | speed={item['speed_mbps']} Mb/s | duplex={item['duplex']}",
+                f"  MTU: {item['mtu']} | RX queues: {item['rx_queues']} | TX queues: {item['tx_queues']}",
+            ])
+            details.append(f"[{item['name']}]")
+            for title, field in (
+                ("DRIVER", "driver_info"),
+                ("CHANNELS", "channels"),
+                ("RINGS", "rings"),
+                ("INTERRUPT COALESCING", "coalescing"),
+                ("PAUSE", "pause"),
+                ("ENERGY EFFICIENT ETHERNET", "eee"),
+                ("OFFLOAD FEATURES", "features"),
+            ):
+                value = item.get(field, {})
+                details.append(f"  {title}")
+                if isinstance(value, dict) and value:
+                    for key, setting in value.items():
+                        details.append(f"    {key}: {setting}")
+                else:
+                    details.append(f"    {item.get(field + '_error', 'Not exposed')}")
+        section("NETWORK ADAPTERS", overview or "No network interfaces were found.")
+        section("DRIVER FEATURES AND DEVICE QUEUES",
+                details or network.get("ethtool_error", "No ethtool data is available."))
+        section("CONTROL BOUNDARY", [
+            "This page inventories current driver settings only.",
+            "It does not disable offloads, change interrupt moderation, resize rings, alter RSS or reset a network link.",
+            "Blank/unsupported properties are driver limitations, not missing universal settings.",
+            "MAC and IP addresses are intentionally omitted from the report.",
+        ])
     elif page == "Platform":
         section("BIOS / BOARD / PROCESSOR / MEMORY FIRMWARE DATA",
                 format_dmi_summary(snapshot.get("platform", {}).get("dmi_records", [])))
@@ -577,7 +855,7 @@ if tk is not None:
 
             tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=16, pady=(16, 14))
             self.nav_buttons: dict[str, tk.Button] = {}
-            for page in ("Overview", "CPU", "Memory", "Platform", "Sensors", "PCI / Kernel", "MSR", "Raw Report"):
+            for page in ("Overview", "CPU", "GPU", "Memory", "Network", "Platform", "Sensors", "PCI / Kernel", "MSR", "Raw Report"):
                 button = tk.Button(
                     sidebar, text="   " + page.upper(), anchor="w",
                     command=lambda selected=page: self.show_page(selected),
