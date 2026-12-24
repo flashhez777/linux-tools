@@ -611,7 +611,17 @@ MPV video settings are stored in the user's `mpv.conf` and applied by MPV during
 ~/.local/bin/flash-intel-color.sh autotune video set-profile Natural
 ```
 
-These are persistent MPV settings, not system-wide filters for every video application. AMD/NVIDIA power caps and AMD DPM use kernel/driver interfaces; Intel frequency policy and compatible system power profiles are handled by the same root service. Display gamma, CTM and mode restore stay in the display-session hook. NVIDIA PowerMizer/Digital Vibrance, monitor DDC/CI, ICC activation and per-game Vulkan/Mesa/Gamescope choices remain session, monitor or application scoped. Fan PWM writes are intentionally excluded from automatic root tuning.
+These are persistent MPV settings, not system-wide filters for every video application.
+
+Mesa's OpenGL/Vulkan shader cache is configured separately as a persistent per-user environment preference. Inspect, apply, or remove only the FLASH-owned setting with:
+
+```bash
+~/.local/bin/flash-intel-color.sh autotune mesa show
+~/.local/bin/flash-intel-color.sh autotune mesa apply
+~/.local/bin/flash-intel-color.sh autotune mesa reset
+```
+
+The profile sets `MESA_SHADER_CACHE_MAX_SIZE=2G`; it does not change Mesa source code or kernel modules. The Mesa stack runs in userspace (OpenGL/Vulkan), while `i915`, `xe`, and `amdgpu` are kernel DRM drivers. Kernel-side tuning remains limited to documented, driver-exposed controls. AMD/NVIDIA power caps and AMD DPM use kernel/driver interfaces; Intel frequency policy and compatible system power profiles are handled by the same root service. Display gamma, CTM and mode restore stay in the display-session hook. NVIDIA PowerMizer/Digital Vibrance, monitor DDC/CI, ICC activation and per-game Vulkan/Mesa/Gamescope choices remain session, monitor or application scoped. Fan PWM writes are intentionally excluded from automatic root tuning.
 
 Full CLI and persistence documentation: [docs/FLASH-INTEL-HEADLESS.md](docs/FLASH-INTEL-HEADLESS.md).
 
