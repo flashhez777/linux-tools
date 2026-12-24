@@ -5,6 +5,7 @@ set -Eeuo pipefail
 APP_DIR="/usr/local/lib/flash-performance-tuner"
 BIN="/usr/local/bin/flash-performance-tuner"
 STARTUP_MANAGER_BIN="/usr/local/bin/flash-startup-manager"
+CACHYOS_SCHEDULER_BIN="/usr/local/bin/flash-cachyos-scheduler"
 SERVICE="/etc/systemd/system/flash-performance-tuner.service"
 PROFILE="/etc/profile.d/flash-performance-tuner.sh"
 AUDIO_APP_DIR="/usr/local/lib/flash-audio-latency-tuner"
@@ -28,6 +29,9 @@ STATE_DIR="/var/lib/flash-performance-tuner"
 if [[ -e "$STARTUP_MANAGER_BIN" ]] && ! grep -Fqx "# FLASH_STARTUP_MANAGER_V1" "$STARTUP_MANAGER_BIN"; then
   fail "Startup manager executable is not FLASH-owned; refusing to remove it."
 fi
+if [[ -e "$CACHYOS_SCHEDULER_BIN" ]] && ! grep -Fqx "# FLASH_CACHYOS_SCHEDULER_MANAGER_V1" "$CACHYOS_SCHEDULER_BIN"; then
+  fail "CachyOS scheduler manager executable is not FLASH-owned; refusing to remove it."
+fi
 
 info(){ printf '[FLASH][INFO] %s\n' "$*"; }
 fail(){ printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
@@ -41,7 +45,18 @@ if [[ -f "$SERVICE" ]] &&
   fail "Existing CPU service unit is not recognized as FLASH-owned; refusing to remove it."
 fi
 
-info "Restoring desktop startup entries and optional services before removing FLASH..."
+info "Restoring desktop startup entries, optional services, BORE and scx_loader configuration..."
+if [[ -x "$APP_DIR/flash-cachyos-scheduler.py" ]]; then
+  python3 "$APP_DIR/flash-cachyos-scheduler.py" bore restore ||
+    fail "Could not safely restore FLASH BORE settings; preserving recovery data."
+  python3 "$APP_DIR/flash-cachyos-scheduler.py" restore-loader-config ||
+    fail "Could not safely restore the scx_loader configuration; preserving recovery data."
+fi
+if [[ -d /var/lib/flash-cachyos-scheduler ]]; then
+  if [[ -f /var/lib/flash-cachyos-scheduler/bore-state.json || -f /var/lib/flash-cachyos-scheduler/loader-config-state.json ]]; then
+    fail "CachyOS scheduler recovery records remain; inspect conflicts before uninstalling."
+  fi
+fi
 if [[ -x "$APP_DIR/flash-startup-manager.py" ]]; then
   python3 "$APP_DIR/flash-startup-manager.py" service-restore ||
     fail "Could not restore optional system services; preserving FLASH recovery data."
@@ -175,8 +190,8 @@ if [[ -f "$PROCESS_SERVICE_FILE" ]] && grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVI
   rm -f -- "$PROCESS_SERVICE_FILE" "$PROCESS_BIN"
 fi
 
-rm -f -- "$BIN" "$STARTUP_MANAGER_BIN" "$SERVICE" "$PROFILE" /etc/default/flash-performance-tuner
-rm -rf -- /var/lib/flash-startup-manager
+rm -f -- "$BIN" "$STARTUP_MANAGER_BIN" "$CACHYOS_SCHEDULER_BIN" "$SERVICE" "$PROFILE" /etc/default/flash-performance-tuner
+rm -rf -- /var/lib/flash-startup-manager /var/lib/flash-cachyos-scheduler
 rm -rf -- "$APP_DIR" "$STATE_DIR" /run/flash-performance-tuner
 systemctl daemon-reload
 info "FLASH Adaptive Performance Tuner removed; custom services and system packages were preserved."
