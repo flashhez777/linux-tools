@@ -72,7 +72,12 @@ remove_legacy_gui() {
         "$APP_DIR/flash_kali_cache_cleaner_core.py" \\
         "$APP_DIR/flash_kali_cache_cleaner_cli.py" \\
         "$APP_DIR/flash_kali_maintenance.py"
-    rm -rf -- "$APP_DIR/__pycache__"
+    rm -f -- \\
+        "$APP_DIR/__pycache__/flash-kali-cache-cleaner-ui."*.pyc \\
+        "$APP_DIR/__pycache__/flash_kali_cache_cleaner_core."*.pyc \\
+        "$APP_DIR/__pycache__/flash_kali_cache_cleaner_cli."*.pyc \\
+        "$APP_DIR/__pycache__/flash_kali_maintenance."*.pyc
+    rmdir -- "$APP_DIR/__pycache__" 2>/dev/null || true
     rmdir -- "$APP_DIR" 2>/dev/null || true
     log "Removed legacy FLASH GUI launchers and managed GUI modules (where present)."
 }
