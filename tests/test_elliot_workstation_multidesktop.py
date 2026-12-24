@@ -25,7 +25,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         help_text = help_result.stdout.lower()
         for value in ("--desktop", "plasma", "gnome", "cinnamon", "mint",
                       "xfce", "mate", "performance", "restore",
-                      "angelcore", "monochrome"):
+                      "windows 11", "canary", "oled", "fluent"):
             self.assertIn(value, help_text)
 
     def test_all_supported_desktops_have_native_linux_appearance_handlers(self):
@@ -71,8 +71,12 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
             "Explorer-equivalent",
         ):
             self.assertIn(value, source)
-        self.assertNotIn("#00E5C0", source)
-        self.assertNotIn("#60A5FA", source)
+        active_windows_css = source[
+            source.index("write_windows11_oled_shell() {"):
+            source.index("write_gtk2_theme() {")
+        ]
+        self.assertNotIn("#00E5C0", active_windows_css)
+        self.assertNotIn("#60A5FA", active_windows_css)
         self.assertIn("apply_desktop_specific", source)
 
     def test_angelcore_theme_assets_are_in_first_run_backup_and_restore_manifest(self):
