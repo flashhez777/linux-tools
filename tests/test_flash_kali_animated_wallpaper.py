@@ -40,6 +40,13 @@ class AnimatedWallpaperTests(unittest.TestCase):
         self.assertIn("FULLSCREEN", self.backend)
         self.assertIn("MAXIMIZED_VERT", self.backend)
 
+    def test_xfce_uses_native_static_wallpaper_instead_of_the_transparency_overlay(self):
+        self.assertIn("is_xfce_session()", self.source)
+        self.assertIn("restore_xfce_desktop", self.source)
+        self.assertIn("if is_xfce_session; then", self.source)
+        self.assertIn("native Xfce static wallpaper", self.source)
+        self.assertIn("Xfce animation overlay has been disabled by FLASH", self.backend)
+
     def test_vendored_lowpaper_is_pinned_and_mit_licensed(self):
         self.assertTrue(BACKEND.is_file())
         self.assertTrue(LICENSE.is_file())
