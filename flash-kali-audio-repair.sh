@@ -464,7 +464,11 @@ FLASH_LATENCY_LAUNCHER
            sudo install -m 0644 "$LATENCY_TUNER_TMP" /usr/local/lib/flash-audio-latency-tuner/flash-audio-latency-tuner.py &&
            sudo install -m 0755 "$CONTROL_CENTER_LAUNCHER_TMP" /usr/local/bin/flash-audio-control-center &&
            sudo install -m 0755 "$LATENCY_TUNER_LAUNCHER_TMP" /usr/local/bin/flash-audio-latency-tuner &&
-           sudo install -m 0644 "$CONTROL_CENTER_DESKTOP_TMP" /usr/share/applications/flash-audio-control-center.desktop; then
+           sudo install -m 0644 "$CONTROL_CENTER_DESKTOP_TMP" /usr/share/applications/flash-audio-control-center.desktop &&
+           sudo /bin/sh -n /usr/local/bin/flash-audio-control-center &&
+           sudo /bin/sh -n /usr/local/bin/flash-audio-latency-tuner &&
+           sudo test -x /usr/local/bin/flash-audio-control-center &&
+           sudo test -x /usr/local/bin/flash-audio-latency-tuner; then
             CONTROL_CENTER_INSTALLED=1
             log "Installed and validated FLASH Audio Control Center launcher."
             if ! python3 -c 'import tkinter' >/dev/null 2>&1; then
