@@ -587,6 +587,52 @@ run_privileged_command() {
   fi
 }
 
+install_kms_ctm_helper() {
+  [[ -x "$KMS_CTM_HELPER" ]] || die "The KMS CTM helper was not compiled; refusing to install a missing binary."
+  local owner_mode version
+  if [[ -e "$SYSTEM_KMS_CTM_HELPER" || -L "$SYSTEM_KMS_CTM_HELPER" ]]; then
+    [[ -f "$SYSTEM_KMS_CTM_HELPER" && ! -L "$SYSTEM_KMS_CTM_HELPER" ]] ||
+      die "Refusing to overwrite an unexpected KMS CTM helper path."
+    owner_mode="$(stat -c '%u:%g:%a' "$SYSTEM_KMS_CTM_HELPER" 2>/dev/null || true)"
+    [[ "$owner_mode" == "0:0:755" ]] ||
+      die "Refusing to overwrite an unmanaged KMS CTM helper with ownership/mode $owner_mode."
+    version="$("$SYSTEM_KMS_CTM_HELPER" --version 2>/dev/null || true)"
+    [[ "$version" == "FLASH-KMS-CTM-1" ]] ||
+      die "Refusing to overwrite a file that is not a recognised FLASH KMS CTM helper."
+  fi
+  if [[ -f "$SYSTEM_KMS_CTM_HELPER" ]] && cmp -s -- "$KMS_CTM_HELPER" "$SYSTEM_KMS_CTM_HELPER"; then
+    info "Root-owned DRM KMS CTM helper is current: $SYSTEM_KMS_CTM_HELPER"
+    return 0
+  fi
+  info "Installing the fixed root-owned DRM KMS CTM helper. Administrator authorization is required."
+  run_privileged_command /usr/bin/install -D -o root -g root -m 0755 "$KMS_CTM_HELPER" "$SYSTEM_KMS_CTM_HELPER"
+  owner_mode="$(stat -c '%u:%g:%a' "$SYSTEM_KMS_CTM_HELPER" 2>/dev/null || true)"
+  version="$("$SYSTEM_KMS_CTM_HELPER" --version 2>/dev/null || true)"
+  [[ "$owner_mode" == "0:0:755" && "$version" == "FLASH-KMS-CTM-1" ]] ||
+    die "The installed KMS CTM helper failed its root ownership/version check."
+  info "Verified root-owned, non-setuid KMS CTM helper: $SYSTEM_KMS_CTM_HELPER"
+}
+
+remove_kms_ctm_helper() {
+  [[ -e "$SYSTEM_KMS_CTM_HELPER" || -L "$SYSTEM_KMS_CTM_HELPER" ]] || return 0
+  [[ -f "$SYSTEM_KMS_CTM_HELPER" && ! -L "$SYSTEM_KMS_CTM_HELPER" ]] ||
+    die "Refusing to remove an unexpected KMS CTM helper path."
+  local owner_mode version remaining
+  owner_mode="$(stat -c '%u:%g:%a' "$SYSTEM_KMS_CTM_HELPER" 2>/dev/null || true)"
+  [[ "$owner_mode" == "0:0:755" ]] ||
+    die "Refusing to remove KMS CTM helper with unexpected ownership or mode: $owner_mode."
+  version="$("$SYSTEM_KMS_CTM_HELPER" --version 2>/dev/null || true)"
+  [[ "$version" == "FLASH-KMS-CTM-1" ]] ||
+    die "Refusing to remove an unrecognised KMS CTM helper."
+  remaining="$(enabled_restore_instances)"
+  if [[ -n "$remaining" ]]; then
+    warn "Other desktop accounts still have FLASH hardware restore enabled; keeping the shared KMS CTM helper."
+    return 0
+  fi
+  run_privileged_command /usr/bin/rm -f -- "$SYSTEM_KMS_CTM_HELPER"
+  info "Removed the managed root KMS CTM helper."
+}
+
 install_kernel_restore_service() {
   [[ -f "$SYSTEM_KERNEL_HELPER" ]] || die "The root-owned kernel helper must be installed before the boot restore service."
   local desktop_user instance tmpdir tmp owner_mode
@@ -1953,6 +1999,7 @@ main() {
       build_helper
       install_ui
       install_kernel_privileged_helper
+      install_kms_ctm_helper
       install_kernel_restore_service
       if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
       install_launcher_copy
@@ -1970,6 +2017,7 @@ main() {
       ensure_helper
       install_ui
       install_kernel_privileged_helper
+      install_kms_ctm_helper
       install_kernel_restore_service
       install_launcher_copy
       [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed launcher is missing. Run this script from a saved .sh file, then retry."
@@ -2136,8 +2184,9 @@ main() {
       [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
       rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT" \
         "$desktop_dir/NVIDIA Control Panel.desktop" "$APP_MENU_DIR/nvidia-control-panel-flash.desktop"
+      remove_kms_ctm_helper
       remove_kernel_privileged_helper
-      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$AUTOTUNE_BACKEND_FILE" "$GPU_CONTROL_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$FAN_BACKEND_FILE" "$CTM_RESTORE_FILE"
+      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$AUTOTUNE_BACKEND_FILE" "$GPU_CONTROL_BACKEND_FILE" "$GPU_COLOR_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$KMS_CTM_HELPER" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$FAN_BACKEND_FILE" "$CTM_RESTORE_FILE"
       info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings and per-monitor display profiles remain under $CONFIG_DIR."
       ;;
 
