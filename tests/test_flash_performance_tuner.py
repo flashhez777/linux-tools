@@ -307,6 +307,36 @@ class DesktopThreadSchedulingTests(unittest.TestCase):
                 self.assertEqual([levels[tid] for tid in (100, 101, 200)], [0, 4, 0])
                 self.assertEqual(levels[300], 0)
 
+    def test_priority_state_is_saved_before_any_thread_is_reniced(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "proc"
+            root.mkdir()
+            self.make_proc_process(root, 100, "dwm", [100], 1000)
+            state_file = Path(temporary) / "original-state.json"
+            state_file.write_text(
+                '{"policies": {}, "manager": "none", "swappiness": "", "thread_nice": []}',
+                encoding="utf-8",
+            )
+            levels = {100: 0}
+            with (
+                patch.object(MODULE, "PROC_ROOT", root),
+                patch.object(MODULE, "STATE_FILE", state_file),
+                patch.object(MODULE.os, "geteuid", return_value=0),
+                patch.object(
+                    MODULE.os, "getpriority",
+                    side_effect=lambda _which, who: levels[who],
+                ),
+                patch.object(
+                    MODULE.os, "setpriority",
+                    side_effect=lambda _which, who, value: levels.__setitem__(who, value),
+                ) as setpriority,
+                patch.object(MODULE, "save_tuner_state", return_value=False),
+            ):
+                result = MODULE.tune_desktop_thread_scheduling()
+                self.assertEqual(result["adjusted_threads"], 0)
+                setpriority.assert_not_called()
+                self.assertEqual(levels[100], 0)
+
     def test_restore_does_not_overwrite_a_later_user_priority_change(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "proc"
