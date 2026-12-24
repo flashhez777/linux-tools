@@ -268,5 +268,41 @@ class AntiCheatPreflightTests(unittest.TestCase):
         self.assertEqual(report["windows_driver_files"], [])
 
 
+
+
+class OptionalProbeResilienceTests(unittest.TestCase):
+    def test_input_device_report_survives_optional_command_timeouts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            missing = Path(temp) / "missing"
+            def available(command):
+                return "/usr/bin/" + command if command in {"lsusb", "bluetoothctl", "sdl2-jstest"} else None
+            with patch.object(app.shutil, "which", side_effect=available), \
+                 patch.object(app, "run_command", side_effect=app.subprocess.TimeoutExpired("probe", timeout=1)):
+                report = app.input_device_report(missing, missing, missing, missing)
+        self.assertEqual(report["usb_devices"], [])
+        self.assertEqual(report["bluetooth_devices"], [])
+        self.assertEqual(report["sdl_gamepad_devices"], [])
+
+    def test_performance_report_has_safe_empty_hardware_fallbacks(self):
+        with patch.object(app.shutil, "which", return_value=None):
+            report = app.performance_report(
+                proc_root=Path("/flash-test-no-proc"),
+                sys_root=Path("/flash-test-no-sys"),
+                sample_interval=0,
+            )
+        self.assertIn("cpu", report)
+        self.assertIn("memory", report)
+        self.assertIn("gpus", report)
+        self.assertEqual(report["gpus"], [])
+        self.assertIsNone(report["cpu"]["usage_percent"])
+
+    def test_compatibility_report_reports_missing_tools_without_failing(self):
+        with patch.object(app.shutil, "which", return_value=None):
+            report = app.compatibility_report()
+        self.assertIn("checks", report)
+        self.assertIn("graphics_diagnostics", report)
+        self.assertTrue(any(item["name"] == "Wine" for item in report["checks"]))
+
+
 if __name__ == "__main__":
     unittest.main()
