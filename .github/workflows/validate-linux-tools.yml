@@ -47,7 +47,7 @@ jobs:
           bash -n install-flash-grub-performance-tuner.sh
           bash -n install-flash-qos-scheduler.sh
           bash -n flash-qos-scheduler-uninstall.sh
-          python3 -m py_compile flash-performance-tuner.py flash-grub-performance-tuner.py
+          python3 -m py_compile flash-kali-desktop-tuner.py flash-performance-tuner.py flash-grub-performance-tuner.py
           python3 -m py_compile flash-qos-scheduler.py
           python3 -m py_compile flash-kali-system-tuner.py
           systemd-analyze verify systemd/flash-performance-tuner.service
@@ -72,6 +72,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode_termux.py -v
       - name: Run PhysX installer regression tests
         run: python3 -m unittest discover -s tests -p test_physx_installer.py -v
+      - name: Run Kali desktop OLED tuner regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_kali_desktop_tuner.py -v
       - name: Run FLASH VAIN Viewer regression tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer.py -v
       - name: Run FLASH VAIN Viewer hardware profile regression tests
