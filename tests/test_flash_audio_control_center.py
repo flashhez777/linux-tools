@@ -306,12 +306,17 @@ class FlashAudioControlCenterTests(unittest.TestCase):
              patch.object(MODULE, "write_profile_preset", return_value="FLASH Dynamic 65%") as write_preset, \
              patch.object(MODULE, "write_login_profile") as login, \
              patch.object(MODULE, "apply_profile_to_session", return_value="FLASH Dynamic 65%") as apply, \
+             patch.object(MODULE, "stop_latency_tuner_service") as stop_tuner, \
+             patch.object(MODULE, "install_latency_tuner_service", return_value=Path("/tmp/flash-audio-latency-tuner.service")) as install_tuner, \
              patch.object(MODULE, "install_recovery_service", return_value=Path("/tmp/flash-audio-recovery.service")):
             messages = MODULE.setup_automatic_audio("pipewire", "dynamic", 65, "balanced")
         restart.assert_called_once()
         write_preset.assert_called_once_with("dynamic", 65)
         login.assert_called_once_with("dynamic", 65)
         apply.assert_called_once_with("dynamic", 65)
+        stop_tuner.assert_called_once_with()
+        install_tuner.assert_called_once_with()
+        self.assertTrue(any("Enabled adaptive XRUN-aware latency tuner" in item for item in messages))
         self.assertTrue(any("Installed tuned EasyEffects preset" in item for item in messages))
         self.assertTrue(any("Applied now and saved for desktop login" in item for item in messages))
 
@@ -336,6 +341,30 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         service.assert_called_once_with("pipewire")
         self.assertTrue(any("EasyEffects profile setup failed" in item for item in messages))
         self.assertTrue(any("Enabled user recovery service" in item for item in messages))
+
+    def test_adaptive_latency_service_unit_is_real_user_service(self):
+        unit = MODULE.build_latency_tuner_service()
+        self.assertTrue(unit.startswith(MODULE.LATENCY_TUNER_SERVICE_MARKER + "\n[Unit]\n"))
+        self.assertIn("ExecStart=/usr/bin/python3 " + str(MODULE.LATENCY_TUNER_SCRIPT) + " daemon\n", unit)
+        self.assertIn("Restart=on-failure\n", unit)
+        self.assertIn("After=pipewire.service\n", unit)
+        self.assertIn("ProtectSystem=full\n", unit)
+        self.assertNotIn("User=root", unit)
+        self.assertNotIn("sudo ", unit)
+        self.assertNotIn("\\\\n", unit)
+
+    def test_latency_service_installer_preserves_unowned_service(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            config_home = Path(directory)
+            service = MODULE.latency_tuner_service_path(config_home)
+            service.parent.mkdir(parents=True)
+            service.write_text("[Unit]\nDescription=User service\n", encoding="utf-8")
+            with patch.object(MODULE, "LATENCY_TUNER_SCRIPT", Path("/tmp/fake-latency-tuner.py")):
+                Path("/tmp/fake-latency-tuner.py").write_text("#!/usr/bin/env python3\\n", encoding="utf-8")
+                with self.assertRaises(MODULE.AudioCenterError):
+                    MODULE.install_latency_tuner_service(config_home=config_home, enable=False)
+                Path("/tmp/fake-latency-tuner.py").unlink()
 
     def test_gui_exposes_latency_controls_and_recovery(self):
         source = SCRIPT.read_text(encoding="utf-8")
