@@ -91,6 +91,35 @@ class MotionAndCompositorProfileTests(unittest.TestCase):
             MODULE.validate_vblank("force")
 
 
+class OledAppearanceIntegrationTests(unittest.TestCase):
+    def test_apply_invokes_installed_oled_theme_engine(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-oled-dark-mode-kali.sh"
+            script.write_text("#!/usr/bin/env bash\\nprintf 'OLED:%s\\n' \"$*\"\\n", encoding="utf-8")
+            with patch.object(MODULE, "OLED_THEME_COMMAND", script):
+                messages = MODULE.apply_oled_appearance()
+        self.assertIn("OLED:apply --desktop auto", "\\n".join(messages))
+
+    def test_restore_invokes_oled_engine_only_when_a_backup_exists(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-oled-dark-mode-kali.sh"
+            script.write_text("#!/usr/bin/env bash\\nprintf 'OLED:%s\\n' \"$*\"\\n", encoding="utf-8")
+            manifest = Path(temp) / "manifest"
+            manifest.write_text("ABSENT|.config/gtk-3.0/gtk.css\\n", encoding="utf-8")
+            with patch.object(MODULE, "OLED_THEME_COMMAND", script), patch.object(MODULE, "OLED_STATE_MANIFEST", manifest):
+                messages = MODULE.restore_oled_appearance()
+        self.assertIn("OLED:restore", "\\n".join(messages))
+
+    def test_restore_skips_when_no_oled_backup_exists(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-oled-dark-mode-kali.sh"
+            script.write_text("#!/usr/bin/env bash\\nexit 0\\n", encoding="utf-8")
+            manifest = Path(temp) / "missing-manifest"
+            with patch.object(MODULE, "OLED_THEME_COMMAND", script), patch.object(MODULE, "OLED_STATE_MANIFEST", manifest):
+                messages = MODULE.restore_oled_appearance()
+        self.assertTrue(any("no saved FLASH OLED appearance" in item.lower() for item in messages))
+
+
 class DwmAppearanceTests(unittest.TestCase):
     def test_dwm_fragment_uses_flash_oled_palette_and_standard_suckless_symbols(self):
         fragment = MODULE.build_dwm_oled_fragment()
