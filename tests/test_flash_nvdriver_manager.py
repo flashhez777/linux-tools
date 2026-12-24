@@ -72,6 +72,12 @@ class NvdriverSourceContractTests(unittest.TestCase):
             (source / "LICENSE").write_text("missing license", encoding="utf-8")
             self.assertFalse(manager.source_status(source)["ready"])
 
+    def test_source_pin_is_the_reviewed_upstream_commit(self):
+        self.assertEqual(
+            manager.PINNED_UPSTREAM_COMMIT,
+            "8e6115c3e55b41fd3e98ca43b0080c30c4d20ca0",
+        )
+
     def test_source_status_reports_an_uninitialized_submodule(self):
         with tempfile.TemporaryDirectory() as tmp:
             status = manager.source_status(Path(tmp) / "nvdriver")
@@ -81,7 +87,7 @@ class NvdriverSourceContractTests(unittest.TestCase):
 
 class SafeStagingTests(unittest.TestCase):
     def test_stage_path_must_not_be_a_live_system_module_destination(self):
-        for unsafe in (Path("/"), Path("/lib/modules"), Path("/usr/lib/modules")):
+        for unsafe in (Path("/"), Path("/lib/modules"), Path("/usr/lib/modules"), Path("/usr/local/lib/modules")):
             with self.subTest(path=str(unsafe)):
                 with self.assertRaises(ValueError):
                     manager.validate_stage_directory(unsafe)
