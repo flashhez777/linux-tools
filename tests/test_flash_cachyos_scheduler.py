@@ -21,7 +21,7 @@ class CachyOSCatalogTests(unittest.TestCase):
 
     def test_profiles_include_documented_bpfland_lavd_and_p2dq_flags(self):
         self.assertEqual(MODULE.DOCUMENTED_ARGS["bpfland"]["lowlatency"],
-                         ["-m", "performance"])
+                         ["-m", "performance", "-w"])
         self.assertEqual(MODULE.DOCUMENTED_ARGS["lavd"]["gaming"],
                          ["--performance", "--pinned-slice-us", "500"])
         self.assertEqual(MODULE.DOCUMENTED_ARGS["p2dq"]["powersave"],
