@@ -295,7 +295,7 @@ class IntelKernelBackendTests(unittest.TestCase):
             device = root / "pci" / "0000:03:00.0"
             device.mkdir(parents=True)
             attribute = device / "power_dpm_force_performance_level"
-            attribute.write_text("auto\\n", encoding="ascii")
+            attribute.write_text("auto\n", encoding="ascii")
             result = backend.apply_amd_performance_level(attribute, "high")
             self.assertEqual(result, {"previous": "auto", "current": "high"})
             self.assertEqual(attribute.read_text(encoding="ascii").strip(), "high")
@@ -305,7 +305,7 @@ class IntelKernelBackendTests(unittest.TestCase):
     def test_amd_performance_level_restores_previous_value_when_readback_differs(self):
         with tempfile.TemporaryDirectory() as tmp:
             attribute = Path(tmp) / "power_dpm_force_performance_level"
-            attribute.write_text("auto\\n", encoding="ascii")
+            attribute.write_text("auto\n", encoding="ascii")
             original_writer = backend._write_text
             backend._write_text = lambda path, value: None
             try:
@@ -320,7 +320,7 @@ class IntelKernelBackendTests(unittest.TestCase):
             device = root / "pci" / "0000:03:00.0"
             device.mkdir(parents=True)
             (device / "vendor").write_text("0x1002\\n", encoding="ascii")
-            (device / "power_dpm_force_performance_level").write_text("auto\\n", encoding="ascii")
+            (device / "power_dpm_force_performance_level").write_text("auto\n", encoding="ascii")
             driver = root / "drivers" / "amdgpu"
             driver.mkdir(parents=True)
             (device / "driver").symlink_to(driver)
