@@ -178,6 +178,7 @@ class PowerPolicyTests(unittest.TestCase):
                 power_source_provider=lambda: "battery",
                 runner=self.runner,
                 conflict_provider=lambda: False,
+                gpu_snapshot_provider=lambda: [],
             )
         self.assertEqual(result["effective_profile"], "battery")
         self.assertTrue(any(
