@@ -25,7 +25,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         help_text = help_result.stdout.lower()
         for value in ("--desktop", "plasma", "gnome", "cinnamon", "mint",
                       "xfce", "mate", "performance", "restore",
-                      "windows-11-inspired", "vain-inspired"):
+                      "angelcore", "monochrome"):
             self.assertIn(value, help_text)
 
     def test_all_supported_desktops_have_native_linux_appearance_handlers(self):
