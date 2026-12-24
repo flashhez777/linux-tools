@@ -5,9 +5,9 @@ set -Eeuo pipefail
 
 VERSION="1.0.0"
 INSTALL_ID="FLASH_KALI_ANIMATED_WALLPAPER_V1"
-DATA_HOME="\${XDG_DATA_HOME:-$HOME/.local/share}"
-CACHE_HOME="\${XDG_CACHE_HOME:-$HOME/.cache}"
-CONFIG_HOME="\${XDG_CONFIG_HOME:-$HOME/.config}"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 WALLPAPER_IMAGE="$DATA_HOME/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg"
 CACHE_DIR="$CACHE_HOME/flash-kali-animated-wallpaper"
 BASE_PNG="$CACHE_DIR/base.png"
@@ -21,7 +21,7 @@ fail() { printf '[FLASH][WALLPAPER][ERROR] %s\n' "$*" >&2; exit 1; }
 
 require_user() {
     [[ $EUID -ne 0 ]] || fail "Run as your normal desktop user, not with sudo."
-    [[ -n "\${HOME:-}" && "$HOME" != "/" ]] || fail "HOME is missing or unsafe."
+    [[ -n "${HOME:-}" && "$HOME" != "/" ]] || fail "HOME is missing or unsafe."
     [[ "$(uname -s)" == "Linux" ]] || fail "This wallpaper controller is Linux-only."
 }
 
@@ -83,9 +83,9 @@ backend_ready() {
 }
 
 start_wallpaper() {
-    [[ -n "\${DISPLAY:-}\${WAYLAND_DISPLAY:-}" ]] ||
+    [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] ||
         fail "No graphical X11 or Wayland session was detected."
-    if [[ -n "\${WAYLAND_DISPLAY:-}" && "\${XDG_CURRENT_DESKTOP:-}" == *GNOME* ]]; then
+    if [[ -n "${WAYLAND_DISPLAY:-}" && "${XDG_CURRENT_DESKTOP:-}" == *GNOME* ]]; then
         warn "GNOME Wayland does not expose the layer-shell surface this renderer needs; keeping the static wallpaper."
         return 0
     fi
@@ -120,7 +120,7 @@ status_wallpaper() {
 }
 
 main() {
-    local command="\${1:-status}"
+    local command="${1:-status}"
     shift || true
     [[ $# -eq 0 ]] || fail "Unexpected arguments. Use start, stop, status, pause or resume."
     require_user
