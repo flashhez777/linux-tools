@@ -2262,7 +2262,7 @@ if tk is not None:
                 elif extension == ".txt":
                     pages = (
                         "Overview", "CPU", "GPU", "Memory", "Hardware Profiles", "HWiNFO",
-                        "Network", "Platform", "Sensors", "PCI / Kernel",
+                        "Safe Controls", "Network", "Platform", "Sensors", "PCI / Kernel",
                         "Kernel Access", "MSR",
                     )
                     output = "\n\n".join(
