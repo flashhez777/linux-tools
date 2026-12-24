@@ -24,7 +24,9 @@ import flash_kali_cache_cleaner_core as core
 
 APP_NAME = "FLASH Kali Cache Cleaner"
 APP_MARKER = "FLASH_KALI_CACHE_CLEANER_CLI_V1"
-VERSION = "2026.12.24.3"
+VERSION = "2026.12.24.4"
+DEFAULT_SCHEDULED_CLEANUP_INTERVAL_SECONDS = 86400.0
+MIN_SCHEDULED_CLEANUP_INTERVAL_SECONDS = 3600.0
 APT_ARCHIVE_DIR = core.APT_ARCHIVE_DIR
 
 
@@ -83,6 +85,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--watch-cooldown", type=float, default=300.0,
         help="minimum seconds between cleanup passes while space remains low (default: 300)",
+    )
+    parser.add_argument(
+        "--scheduled-cleanup-interval",
+        type=float,
+        default=DEFAULT_SCHEDULED_CLEANUP_INTERVAL_SECONDS,
+        help="unattended Recommended-cache maintenance interval in seconds (minimum 3600; default 86400)",
     )
     parser.add_argument(
         "--min-free-percent", type=float, default=15.0,
@@ -551,13 +559,22 @@ def _watch_storage_sense(
     ):
         print("[FLASH][ERROR] --watch-cooldown must be between 60 and 86400 seconds.", file=stderr)
         return 2
+    if (
+        not math.isfinite(args.scheduled_cleanup_interval)
+        or args.scheduled_cleanup_interval < MIN_SCHEDULED_CLEANUP_INTERVAL_SECONDS
+        or args.scheduled_cleanup_interval > 31_536_000.0
+    ):
+        print("[FLASH][ERROR] --scheduled-cleanup-interval must be between 3600 and 31536000 seconds.", file=stderr)
+        return 2
 
     args.quiet = True
     home_path = Path(home or Path.home()).expanduser()
     last_cleanup_at = None
+    next_scheduled_cleanup_at = time.monotonic() + args.scheduled_cleanup_interval
     previous_low_space = None
     print(
-        f"[FLASH][INFO] Continuous Storage Sense monitor started; polling every {args.watch_interval:g}s.",
+        f"[FLASH][INFO] Continuous monitor started; polling every {args.watch_interval:g}s, "
+        f"with a full application-cache and expired-log sweep every {args.scheduled_cleanup_interval:g}s.",
         file=stdout,
         flush=True,
     )
@@ -588,14 +605,27 @@ def _watch_storage_sense(
                 print("[FLASH][INFO] Storage returned above the low-space thresholds.", file=stdout, flush=True)
                 last_cleanup_at = None
 
-            if low_space:
-                now = time.monotonic()
-                cleanup_due = (
-                    last_cleanup_at is None
-                    or now - last_cleanup_at >= args.watch_cooldown
-                )
-                if cleanup_due:
+            now = time.monotonic()
+            scheduled_due = now >= next_scheduled_cleanup_at
+            cooldown_elapsed = (
+                last_cleanup_at is None
+                or now - last_cleanup_at >= args.watch_cooldown
+            )
+            if (low_space or scheduled_due) and cooldown_elapsed:
+                scheduled_only = scheduled_due
+                if scheduled_only:
+                    print("[FLASH][INFO] Daily maintenance is due; cleaning all discovered app caches and expired application logs.", file=stdout, flush=True)
+                    original_storage_sense = args.storage_sense
+                    original_critical_cleanup = args.disk_cleanup_on_critical
+                    original_profile = args.profile
+                    args.storage_sense = False
+                    args.disk_cleanup_on_critical = False
+                    args.profile = "All user caches"
+                else:
                     print("[FLASH][INFO] Starting allowlisted low-space cache cleanup.", file=stdout, flush=True)
+                    original_storage_sense = None
+                    original_critical_cleanup = None
+                try:
                     result = _run(
                         args,
                         home=home,
@@ -607,19 +637,27 @@ def _watch_storage_sense(
                         apt_cleaner=apt_cleaner,
                         apt_sizer=apt_sizer,
                     )
-                    last_cleanup_at = time.monotonic()
-                    if result:
-                        print(
-                            f"[FLASH][WARN] Cleanup pass returned status {result}; retry is cooldown-limited.",
-                            file=stderr,
-                            flush=True,
-                        )
-                    else:
-                        print(
-                            f"[FLASH][INFO] Cleanup pass finished; next pass is rate-limited to once per {args.watch_cooldown:g}s while storage stays low.",
-                            file=stdout,
-                            flush=True,
-                        )
+                finally:
+                    if scheduled_only:
+                        args.storage_sense = original_storage_sense
+                        args.disk_cleanup_on_critical = original_critical_cleanup
+                        args.profile = original_profile
+                completed_at = time.monotonic()
+                last_cleanup_at = completed_at
+                if scheduled_due and not result:
+                    next_scheduled_cleanup_at = completed_at + args.scheduled_cleanup_interval
+                if result:
+                    print(
+                        f"[FLASH][WARN] Cleanup pass returned status {result}; retry is cooldown-limited.",
+                        file=stderr,
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"[FLASH][INFO] Cleanup pass finished; the next scheduled pass is in {args.scheduled_cleanup_interval:g}s.",
+                        file=stdout,
+                        flush=True,
+                    )
             previous_low_space = low_space
 
         if stop_event is None:

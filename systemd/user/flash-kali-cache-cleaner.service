@@ -7,7 +7,7 @@ Wants=flash-kali-cache-cleaner-startup.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick --watch --watch-interval 1 --watch-cooldown 300
+ExecStart=/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick --watch --watch-interval 1 --watch-cooldown 300 --scheduled-cleanup-interval 86400
 Restart=always
 RestartSec=10s
 TimeoutStopSec=15s

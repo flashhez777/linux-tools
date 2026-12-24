@@ -51,11 +51,12 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn('install -m 0644 "$temp_dir/$CLI_MODULE" "$LIB_DIR/$CLI_MODULE"', self.installer)
         self.assertIn('install -m 0644 "$temp_dir/$CORE_MODULE" "$LIB_DIR/$CORE_MODULE"', self.installer)
         self.assertIn("systemctl --user daemon-reload", self.installer)
-        self.assertIn('systemctl --user enable --now "$SERVICE_NAME"', self.installer)
+        self.assertIn('systemctl --user enable "$SERVICE_NAME"', self.installer)
+        self.assertIn('systemctl --user restart "$SERVICE_NAME"', self.installer)
         self.assertIn('systemctl --user disable --now "$TIMER_NAME"', self.installer)
 
     def test_systemd_service_runs_python_cli_without_privilege_escalation_or_apt(self):
-        self.assertIn("/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick --watch --watch-interval 1 --watch-cooldown 300", self.service)
+        self.assertIn("/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick --watch --watch-interval 1 --watch-cooldown 300 --scheduled-cleanup-interval 86400", self.service)
         self.assertIn("NoNewPrivileges=yes", self.service)
         self.assertNotIn("sudo", self.service)
         self.assertNotIn("apt-get", self.service)
@@ -104,7 +105,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn('fetch "systemd/user/$STARTUP_SERVICE_NAME"', self.installer)
         self.assertIn('install -m 0644 "$temp_dir/$STARTUP_SERVICE_NAME" "$UNIT_DIR/$STARTUP_SERVICE_NAME"', self.installer)
         self.assertIn('systemctl --user enable --now "$STARTUP_SERVICE_NAME"', self.installer)
-        self.assertIn("Startup  : Clears all allowlisted user caches, including browser caches once per boot", self.installer)
+        self.assertIn("Startup  : All discovered app caches; browser caches only when browsers are closed", self.installer)
         self.assertIn('systemctl --user disable --now "$STARTUP_SERVICE_NAME"', self.installer)
         self.assertIn('"$UNIT_DIR/$STARTUP_SERVICE_NAME"', self.installer)
 
@@ -116,7 +117,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("FLASH_KALI_CACHE_CLEANER_SYSTEM_V1", self.installer)
         self.assertIn("FLASH_KALI_CACHE_CLEANER_SYSTEM_SERVICE_V1", self.installer)
         self.assertIn('sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_MODULE" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE"', self.installer)
-        self.assertIn('sudo systemctl enable --now "$SYSTEM_SERVICE_NAME"', self.installer)
+        self.assertIn('sudo systemctl enable "$SYSTEM_SERVICE_NAME"', self.installer)
+        self.assertIn('sudo systemctl restart "$SYSTEM_SERVICE_NAME"', self.installer)
         self.assertIn('sudo systemctl disable --now "$SYSTEM_SERVICE_NAME"', self.installer)
         self.assertTrue(SYSTEM_HELPER.is_file())
         self.assertTrue(SYSTEM_SERVICE.is_file())
@@ -132,7 +134,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("IOWeight=10", self.system_service)
         self.assertIn("MemoryHigh=64M", self.system_service)
         self.assertIn("Root background monitor", self.installer)
-        self.assertIn("cleanup cooldown 300 seconds", self.installer)
+        self.assertIn("300-second cooldown", self.installer)
         self.assertIn("systemd watchdog 45-second heartbeat", self.installer)
         self.assertIn("64 MiB soft memory.high threshold", self.installer)
 
@@ -197,6 +199,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         )
         self.assertIn("systemctl --user status flash-kali-cache-cleaner.service", readme)
         self.assertIn("every second", readme.lower())
+        self.assertIn("30 days", readme.lower())
+        self.assertIn("hidden", readme.lower())
         self.assertNotIn("daily at 04:15", readme.lower())
         self.assertIn("--storage-sense", readme)
         self.assertIn("service-only", readme.lower())
@@ -210,6 +214,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("--user-only", self.service)
         self.assertIn("--yes", self.service)
         self.assertIn("--quick", self.service)
+        self.assertIn("--scheduled-cleanup-interval 86400", self.service)
         self.assertNotIn("sudo", self.service)
         self.assertNotIn("apt-get", self.service)
 
@@ -217,6 +222,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("every second", self.installer.lower())
         self.assertIn("Storage Sense", self.installer)
         self.assertIn("low-space", self.installer)
+        self.assertIn("daily", self.installer.lower())
+        self.assertIn("24 hours", self.installer.lower())
 
 
 

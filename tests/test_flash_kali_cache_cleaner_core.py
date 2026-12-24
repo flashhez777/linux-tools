@@ -2,7 +2,9 @@
 """Regression tests for the cache-only FLASH Python engine."""
 
 from pathlib import Path
+import os
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,8 +17,8 @@ class CacheCleanerCoreTests(unittest.TestCase):
         target_ids = {item["id"] for item in core.CACHE_TARGETS}
         self.assertTrue({
             "thumbnails", "fontconfig", "mesa", "pip", "uv", "npm", "yarn",
-            "pnpm", "poetry", "composer", "go-build", "ccache", "meson",
-            "cargo", "gradle", "browser", "media-apps",
+            "app-caches", "app-logs", "pnpm", "poetry", "composer", "go-build",
+            "ccache", "meson", "cargo", "gradle", "browser", "media-apps",
         }.issubset(target_ids))
         for target in core.CACHE_TARGETS:
             for relative in target["paths"]:
@@ -26,7 +28,7 @@ class CacheCleanerCoreTests(unittest.TestCase):
     def test_allowlist_excludes_os_configuration_logs_and_personal_data(self):
         forbidden = (
             "/etc/", "/usr/", "/bin/", "/boot/", "/var/log/", "/var/lib/",
-            ".config/", ".mozilla/", "Downloads/", "Documents/", "Trash/",
+            ".mozilla/", "Downloads/", "Documents/", "Trash/",
             "/tmp/", "/var/tmp/",
         )
         for target in core.CACHE_TARGETS:
@@ -34,6 +36,118 @@ class CacheCleanerCoreTests(unittest.TestCase):
                 normalized = "/" + relative.strip("/") + "/"
                 for denied in forbidden:
                     self.assertNotIn(denied, normalized, target["id"])
+                if target["id"] not in {"app-caches", "app-logs"}:
+                    self.assertNotIn(".config/", normalized, target["id"])
+
+    def test_all_app_cache_discovery_finds_hidden_xdg_flatpak_snap_and_desktop_roots(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            relative_paths = (
+                ".cache/editor",
+                ".var/app/org.example.Editor/cache",
+                "snap/editor/current/.cache",
+                ".config/editor/Cache",
+                ".local/share/editor/cache",
+            )
+            for index, relative in enumerate(relative_paths):
+                cache = home / relative
+                cache.mkdir(parents=True)
+                (cache / f"payload-{index}.bin").write_bytes(b"cache-data")
+
+            outside = Path(temp) / "outside"
+            outside.mkdir()
+            protected = outside / "keep.bin"
+            protected.write_bytes(b"preserve")
+            (home / ".cache" / "linked-cache").symlink_to(outside, target_is_directory=True)
+
+            discovered = core._discover_named_cache_directories(home.resolve())
+            discovered_relative = {path.relative_to(home).as_posix() for path in discovered}
+            self.assertTrue(set(relative_paths).issubset(discovered_relative))
+            self.assertNotIn(".cache/linked-cache", discovered_relative)
+
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("app-caches", home=home, running_browsers=[])
+
+            self.assertEqual(result["status"], "cleaned")
+            for relative in relative_paths:
+                self.assertEqual(list((home / relative).iterdir()), [])
+            self.assertEqual(protected.read_bytes(), b"preserve")
+
+    def test_app_cache_cleanup_preserves_browser_and_open_cache_trees(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            browser_cache = home / ".cache" / "google-chrome"
+            editor_cache = home / ".cache" / "editor"
+            browser_cache.mkdir(parents=True)
+            editor_cache.mkdir(parents=True)
+            browser_file = browser_cache / "browser.cache"
+            editor_file = editor_cache / "editor.cache"
+            browser_file.write_bytes(b"browser")
+            editor_file.write_bytes(b"editor")
+
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("app-caches", home=home, running_browsers=["chrome"])
+            self.assertTrue(browser_file.exists())
+            self.assertFalse(editor_file.exists())
+            self.assertIn("google-chrome", " ".join(result["skipped"]))
+
+            editor_file.write_bytes(b"open")
+            with patch.object(core, "_open_user_fd_paths", return_value={str(editor_file)}):
+                result = core.clean_target("app-caches", home=home, running_browsers=[])
+            self.assertTrue(editor_file.exists())
+            self.assertIn("editor", " ".join(result["skipped"]))
+
+    def test_application_log_cleanup_removes_only_expired_closed_hidden_logs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            state_logs = home / ".local" / "state" / "editor" / "logs"
+            config_logs = home / ".config" / "chat" / "logs"
+            state_logs.mkdir(parents=True)
+            config_logs.mkdir(parents=True)
+            old_hidden = state_logs / ".debug.log"
+            old_rotated = config_logs / "application.log.1.gz"
+            recent = config_logs / "current.log"
+            non_log = config_logs / "settings.json"
+            for path in (old_hidden, old_rotated, recent, non_log):
+                path.write_bytes(b"log-data")
+            old_time = time.time() - (31 * 24 * 60 * 60)
+            os.utime(old_hidden, (old_time, old_time))
+            os.utime(old_rotated, (old_time, old_time))
+
+            with patch.object(core, "_open_user_fd_paths", return_value={str(old_rotated)}):
+                result = core.clean_target("app-logs", home=home)
+
+            self.assertEqual(result["status"], "cleaned")
+            self.assertFalse(old_hidden.exists())
+            self.assertTrue(old_rotated.exists(), "open log files must be preserved")
+            self.assertTrue(recent.exists(), "recent logs must be preserved")
+            self.assertTrue(non_log.exists(), "application settings must be preserved")
+            self.assertEqual(result["removed"], 1)
+
+    def test_application_log_scan_includes_hidden_cache_npm_and_gradle_logs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            relative_paths = (
+                ".cache/editor/logs/editor.log",
+                ".npm/_logs/old-debug.log",
+                ".gradle/daemon/8.0/daemon.log",
+            )
+            for relative in relative_paths:
+                path = home / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("old log", encoding="utf-8")
+                old_time = time.time() - (31 * 24 * 60 * 60)
+                os.utime(path, (old_time, old_time))
+
+            found = {path.relative_to(home).as_posix() for path in core._discover_application_log_files(home.resolve())}
+            self.assertTrue(set(relative_paths).issubset(found))
+
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("app-logs", home=home)
+
+            self.assertEqual(result["status"], "cleaned")
+            self.assertEqual(result["removed"], len(relative_paths))
+            self.assertTrue(all(not (home / path).exists() for path in relative_paths))
 
     def test_scan_measures_existing_cache_and_ignores_missing_paths(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -150,7 +264,8 @@ class CacheCleanerCoreTests(unittest.TestCase):
                 payload.write_bytes(b"browser cache")
                 cache_dirs.append((cache, payload))
 
-            result = core.clean_target("browser", home=home, running_browsers=[])
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("browser", home=home, running_browsers=[])
 
             self.assertEqual(result["status"], "cleaned")
             for cache, payload in cache_dirs:
@@ -164,6 +279,28 @@ class CacheCleanerCoreTests(unittest.TestCase):
             "brave", "brave-browser", "microsoft-edge", "msedge",
             "vivaldi", "vivaldi-bin", "opera", "opera-gx", "librewolf",
         }.issubset(set(core.BROWSER_PROCESSES)))
+
+    def test_browser_cleanup_includes_discovered_hidden_profile_cache_directories(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            cache = home / ".config" / "google-chrome" / "Default" / "Cache"
+            firefox_cache = home / ".mozilla" / "firefox" / "test.default-release" / "cache2"
+            cache.mkdir(parents=True)
+            firefox_cache.mkdir(parents=True)
+            profile_database = firefox_cache.parent / "places.sqlite"
+            profile_database.write_bytes(b"preserve profile database")
+            payload = cache / "entry.bin"
+            firefox_payload = firefox_cache / "entries"
+            payload.write_bytes(b"browser cache")
+            firefox_payload.write_bytes(b"firefox cache")
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("browser", home=home, running_browsers=[])
+            self.assertEqual(result["status"], "cleaned")
+            self.assertFalse(payload.exists())
+            self.assertFalse(firefox_payload.exists())
+            self.assertTrue(cache.is_dir())
+            self.assertTrue(firefox_cache.is_dir())
+            self.assertEqual(profile_database.read_bytes(), b"preserve profile database")
 
     def test_browser_cache_is_skipped_when_browser_is_running(self):
         with tempfile.TemporaryDirectory() as temp:

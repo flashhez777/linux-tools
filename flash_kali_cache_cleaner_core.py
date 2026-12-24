@@ -11,10 +11,28 @@ from pathlib import Path, PurePosixPath
 import shutil
 import stat
 import subprocess
+import time
 from typing import Optional
 
 
 CACHE_TARGETS = (
+    {
+        "id": "app-caches",
+        "group": "Application caches",
+        "label": "All discovered application caches (including hidden caches)",
+        "description": "Rebuildable cache directories under the XDG cache home and common hidden Flatpak, Snap, desktop-application and per-app data locations. Active browser caches and cache trees with open file handles are skipped.",
+        "paths": (".cache", ".var/app", "snap", ".local/share", ".local/state", ".config",
+                  ".gradle", ".cargo", ".npm", ".yarn", ".pnpm-store", ".m2"),
+        "default": True,
+    },
+    {
+        "id": "app-logs",
+        "group": "Application logs",
+        "label": "Expired application logs (30-day retention)",
+        "description": "Only old .log and rotated .log files under hidden XDG state, config, data, Flatpak and Snap directories are eligible. Recent logs and files open by a process are preserved.",
+        "paths": (".local/state", ".local/share", ".config", ".var/app", "snap"),
+        "default": True,
+    },
     {
         "id": "thumbnails",
         "group": "Desktop & graphics",
@@ -176,6 +194,8 @@ PROFILE_OPTIONS = (
     "Developer caches",
     "Browser caches",
     "Media & application caches",
+    "Application caches",
+    "Application logs",
     "All user caches",
     "Disk Cleanup",
 )
@@ -259,8 +279,9 @@ def build_scan_report(
         "application": "FLASH Cache Cleaner",
         "generated_at": generated_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "scope": (
-            "Fixed user-cache allowlist only. No system configuration, installed packages, "
-            "browser profiles, personal files, logs, or temporary system directories are included."
+            "Fixed user-cache allowlist plus discovered cache-named directories and expired application log files. "
+            "No application settings, browser profiles, personal documents, downloads, project directories, "
+            "installed packages, or arbitrary system directories are included."
         ),
         "selected_target_ids": [item["id"] for item in targets if item["selected"]],
         "targets": targets,
@@ -331,6 +352,230 @@ def _safe_cache_directory(root: Path, relative_path: str) -> Optional[Path]:
     except (OSError, ValueError):
         return None
     return candidate
+
+
+APP_CACHE_SCAN_ROOTS = (
+    ".var/app", "snap", ".local/share", ".local/state", ".config", ".mozilla/firefox",
+)
+APP_CACHE_FIXED_PATHS = (
+    ".gradle/caches", ".cargo/registry/cache", ".npm/_cacache",
+    ".yarn/cache", ".pnpm-store", ".m2/repository",
+)
+APP_LOG_SCAN_ROOTS = (
+    ".cache", ".local/state", ".local/share", ".config", ".var/app", "snap",
+    ".npm/_logs", ".gradle/daemon", ".mozilla/firefox",
+)
+CACHE_DIRECTORY_NAMES = frozenset({
+    "cache", ".cache", "caches", "cache2", "cachestorage", "httpcache",
+    "appcache", "htmlcache", "downloadcache", "shadercache", "shader_cache",
+    "code cache", "gpu cache", "gpucache",
+})
+SCAN_SKIP_DIRECTORY_NAMES = frozenset({
+    ".git", ".svn", "node_modules", "compatdata", "steamapps",
+    "games", "game", "downloads", "documents", "pictures",
+    "videos", "music", "trash",
+})
+LOG_RETENTION_SECONDS = 30 * 24 * 60 * 60
+MAX_DISCOVERY_DIRECTORIES = 20_000
+MAX_DISCOVERY_DEPTH = 8
+BROWSER_CACHE_MARKERS = frozenset({
+    "mozilla", "firefox", "chromium", "google-chrome", "bravesoftware",
+    "microsoft-edge", "vivaldi", "opera", "librewolf",
+})
+
+
+def _is_within(path: Path, parent: Path) -> bool:
+    try:
+        return os.path.commonpath((str(path), str(parent))) == str(parent)
+    except (OSError, ValueError):
+        return False
+
+
+def _discover_named_cache_directories(root: Path) -> list[Path]:
+    """Find cache-named roots below known user-owned XDG/app data directories."""
+    found = set()
+    cache_home = _safe_cache_directory(root, ".cache")
+    if cache_home is not None:
+        try:
+            if cache_home.is_dir():
+                with os.scandir(cache_home) as entries:
+                    for entry in entries:
+                        if entry.is_dir(follow_symlinks=False):
+                            candidate = _safe_cache_directory(
+                                root, Path(entry.path).relative_to(root).as_posix()
+                            )
+                            if candidate is not None:
+                                found.add(candidate)
+        except OSError:
+            pass
+
+    for relative in APP_CACHE_FIXED_PATHS:
+        candidate = _safe_cache_directory(root, relative)
+        if candidate is not None and candidate.is_dir():
+            found.add(candidate)
+
+    per_root_limit = max(1, MAX_DISCOVERY_DIRECTORIES // max(1, len(APP_CACHE_SCAN_ROOTS)))
+    for relative_root in APP_CACHE_SCAN_ROOTS:
+        visited = 0
+        base = _safe_cache_directory(root, relative_root)
+        if base is None or not base.is_dir():
+            continue
+        pending = [(base, 0)]
+        while pending and visited < per_root_limit:
+            current, depth = pending.pop()
+            visited += 1
+            try:
+                with os.scandir(current) as entries:
+                    for entry in entries:
+                        try:
+                            if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                                continue
+                            child = Path(entry.path)
+                            child_name = entry.name.casefold()
+                            if child_name in CACHE_DIRECTORY_NAMES:
+                                safe = _safe_cache_directory(
+                                    root, child.relative_to(root).as_posix()
+                                )
+                                if safe is not None:
+                                    found.add(safe)
+                                continue
+                            if child_name in SCAN_SKIP_DIRECTORY_NAMES or depth >= MAX_DISCOVERY_DEPTH:
+                                continue
+                            pending.append((child, depth + 1))
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+
+    # Steam's shader cache is disposable; game installs and compatibility data are not.
+    steam_shader_cache = _safe_cache_directory(
+        root, ".local/share/Steam/steamapps/shadercache"
+    )
+    if steam_shader_cache is not None and steam_shader_cache.is_dir():
+        found.add(steam_shader_cache)
+    return sorted(found, key=lambda item: item.as_posix().casefold())
+
+
+def _is_log_filename(name: str) -> bool:
+    lowered = name.casefold()
+    if lowered.endswith((".lock", ".pid", ".socket", ".sock")):
+        return False
+    if lowered.endswith((".log", ".log.gz", ".log.xz", ".log.zst", ".log.old")):
+        return True
+    if ".log." in lowered:
+        tail = lowered.rsplit(".log.", 1)[-1]
+        suffix = tail.split(".", 1)[0]
+        return suffix.isdigit() or suffix in {"old", "bak", "backup"}
+    return False
+
+
+def _discover_application_log_files(root: Path) -> list[Path]:
+    """Find log-shaped regular files only under known hidden app-state roots."""
+    found = set()
+    per_root_limit = max(1, MAX_DISCOVERY_DIRECTORIES // max(1, len(APP_LOG_SCAN_ROOTS)))
+    for relative_root in APP_LOG_SCAN_ROOTS:
+        visited = 0
+        base = _safe_cache_directory(root, relative_root)
+        if base is None or not base.is_dir():
+            continue
+        pending = [(base, 0)]
+        while pending and visited < MAX_DISCOVERY_DIRECTORIES:
+            current, depth = pending.pop()
+            visited += 1
+            try:
+                with os.scandir(current) as entries:
+                    for entry in entries:
+                        try:
+                            if entry.is_symlink():
+                                continue
+                            if entry.is_dir(follow_symlinks=False):
+                                if entry.name.casefold() in SCAN_SKIP_DIRECTORY_NAMES or depth >= MAX_DISCOVERY_DEPTH:
+                                    continue
+                                pending.append((Path(entry.path), depth + 1))
+                            elif entry.is_file(follow_symlinks=False) and _is_log_filename(entry.name):
+                                found.add(Path(entry.path))
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+    return sorted(found, key=lambda item: item.as_posix().casefold())
+
+
+def _open_user_fd_paths(proc_root: Path = Path("/proc")) -> Optional[set[str]]:
+    """Inventory this user's open file descriptors; None means the check failed."""
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return None
+    current_uid = os.getuid()
+    opened = set()
+    for process in entries:
+        if not process.name.isdigit():
+            continue
+        try:
+            if process.stat().st_uid != current_uid:
+                continue
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+        try:
+            status = (process / "status").read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+        uid_line = next((line for line in status.splitlines() if line.startswith("Uid:")), None)
+        if uid_line is None:
+            return None
+        try:
+            process_uid = int(uid_line.split()[1])
+        except (IndexError, ValueError):
+            return None
+        if process_uid != current_uid:
+            continue
+        fd_directory = process / "fd"
+        try:
+            descriptors = list(fd_directory.iterdir())
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+        for descriptor in descriptors:
+            try:
+                target = os.readlink(descriptor)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return None
+            if target.endswith(" (deleted)"):
+                target = target[:-10]
+            if os.path.isabs(target):
+                opened.add(os.path.normpath(target))
+    return opened
+
+
+def _has_open_descriptor(path: Path, opened_paths: set[str], *, descendants: bool) -> bool:
+    candidate = str(path)
+    for opened in opened_paths:
+        if opened == candidate:
+            return True
+        if descendants:
+            try:
+                if os.path.commonpath((opened, candidate)) == candidate:
+                    return True
+            except (OSError, ValueError):
+                continue
+    return False
+
+
+def _reported_base_paths(root: Path, paths: list[Path], allowed_bases: tuple[str, ...]) -> tuple[str, ...]:
+    found = []
+    for relative in allowed_bases:
+        base = root / relative
+        if any(_is_within(path, base) for path in paths):
+            found.append(relative)
+    return tuple(found)
 
 
 def _directory_size(path: Path) -> int:
@@ -493,16 +738,23 @@ def detect_targets(
     for index, definition in enumerate(definitions, 1):
         found = []
         skipped = []
-        for relative in definition["paths"]:
-            path = _safe_cache_directory(root, relative)
-            if path is None:
-                skipped.append(relative)
-                continue
-            try:
-                if path.is_dir():
-                    found.append(relative)
-            except OSError:
-                skipped.append(relative)
+        if definition["id"] == "app-caches":
+            discovered = _discover_named_cache_directories(root)
+            found.extend(_reported_base_paths(root, discovered, definition["paths"]))
+        elif definition["id"] == "app-logs":
+            discovered = _discover_application_log_files(root)
+            found.extend(_reported_base_paths(root, discovered, definition["paths"]))
+        else:
+            for relative in definition["paths"]:
+                path = _safe_cache_directory(root, relative)
+                if path is None:
+                    skipped.append(relative)
+                    continue
+                try:
+                    if path.is_dir():
+                        found.append(relative)
+                except OSError:
+                    skipped.append(relative)
 
         results.append({
             "id": definition["id"],
@@ -549,18 +801,34 @@ def scan_targets(
         skipped = []
         existing_paths = []
 
-        for relative in definition["paths"]:
-            path = _safe_cache_directory(root, relative)
-            if path is None:
-                skipped.append(relative)
-                continue
-            try:
-                is_directory = path.is_dir()
-            except OSError:
-                is_directory = False
-            if is_directory:
-                found.append(relative)
-                existing_paths.append((relative, path))
+        if definition["id"] == "app-caches":
+            discovered = _discover_named_cache_directories(root)
+            found.extend(_reported_base_paths(root, discovered, definition["paths"]))
+            size = sum(_directory_size(path) for path in discovered)
+        elif definition["id"] == "app-logs":
+            discovered_logs = _discover_application_log_files(root)
+            found.extend(_reported_base_paths(root, discovered_logs, definition["paths"]))
+            cutoff = time.time() - LOG_RETENTION_SECONDS
+            for log_path in discovered_logs:
+                try:
+                    info = log_path.stat(follow_symlinks=False)
+                    if stat.S_ISREG(info.st_mode) and info.st_mtime <= cutoff:
+                        size += info.st_size
+                except OSError:
+                    continue
+        else:
+            for relative in definition["paths"]:
+                path = _safe_cache_directory(root, relative)
+                if path is None:
+                    skipped.append(relative)
+                    continue
+                try:
+                    is_directory = path.is_dir()
+                except OSError:
+                    is_directory = False
+                if is_directory:
+                    found.append(relative)
+                    existing_paths.append((relative, path))
 
         fast_sizes = _directory_sizes_fast(
             [path for _relative, path in existing_paths],
@@ -722,14 +990,20 @@ def find_running_browsers() -> list:
         return ["process-check-unavailable"]
     running = []
     for process_name in BROWSER_PROCESSES:
-        result = subprocess.run(
-            [pgrep, "-x", process_name],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                [pgrep, "-x", process_name],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return ["process-check-unavailable"]
         if result.returncode == 0:
             running.append(process_name)
+        elif result.returncode != 1:
+            return ["process-check-unavailable"]
     return running
 
 
@@ -755,6 +1029,85 @@ def _empty_directory(path: Path) -> tuple:
     return removed, errors
 
 
+def clean_application_caches(
+    home: Optional[Path] = None,
+    *,
+    running_browsers: Optional[list] = None,
+) -> dict:
+    """Clear discovered app-cache directories, protecting active/open cache trees."""
+    root = _home_root(home)
+    cache_directories = _discover_named_cache_directories(root)
+    if not cache_directories:
+        return {"id": "app-caches", "status": "empty", "removed": 0, "errors": [],
+                "message": "No discovered application cache directories were found."}
+
+    opened_paths = _open_user_fd_paths()
+    if opened_paths is None:
+        return {"id": "app-caches", "status": "skipped", "removed": 0, "errors": [],
+                "message": "Application caches were preserved because open-file activity could not be verified."}
+
+    removed = 0
+    errors = []
+    skipped = []
+    for cache_path in cache_directories:
+        relative_parts = {part.casefold() for part in cache_path.relative_to(root).parts}
+        if relative_parts.intersection(BROWSER_CACHE_MARKERS):
+            skipped.append(cache_path.relative_to(root).as_posix())
+            continue
+        if _has_open_descriptor(cache_path, opened_paths, descendants=True):
+            skipped.append(cache_path.relative_to(root).as_posix())
+            continue
+        count, path_errors = _empty_directory(cache_path)
+        removed += count
+        errors.extend(f"{cache_path.relative_to(root).as_posix()}/{item}" for item in path_errors)
+
+    status = "error" if errors else ("cleaned" if removed else ("skipped" if skipped else "empty"))
+    message = "Discovered application cache contents removed." if removed else "No eligible application cache contents were removed."
+    if skipped:
+        message += f" Preserved {len(skipped)} browser, open, or unverified cache tree(s) for their dedicated safety checks."
+    return {"id": "app-caches", "status": status, "removed": removed,
+            "errors": errors, "skipped": skipped, "message": message}
+
+
+def clean_application_logs(home: Optional[Path] = None) -> dict:
+    """Delete only closed application log files older than the 30-day retention."""
+    root = _home_root(home)
+    log_files = _discover_application_log_files(root)
+    if not log_files:
+        return {"id": "app-logs", "status": "empty", "removed": 0, "errors": [],
+                "message": "No application log files were discovered in the managed hidden directories."}
+    opened_paths = _open_user_fd_paths()
+    if opened_paths is None:
+        return {"id": "app-logs", "status": "skipped", "removed": 0, "errors": [],
+                "message": "Application logs were preserved because open-file activity could not be verified."}
+
+    cutoff = time.time() - LOG_RETENTION_SECONDS
+    removed = 0
+    skipped = []
+    errors = []
+    for log_path in log_files:
+        try:
+            info = log_path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_mtime > cutoff:
+                continue
+            if _has_open_descriptor(log_path, opened_paths, descendants=False):
+                skipped.append(log_path.relative_to(root).as_posix())
+                continue
+            log_path.unlink()
+            removed += 1
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            errors.append(f"{log_path.relative_to(root).as_posix()}: {exc}")
+
+    status = "error" if errors else ("cleaned" if removed else ("skipped" if skipped else "empty"))
+    message = f"Removed {removed} expired application log file(s) older than 30 days."
+    if skipped:
+        message += f" Preserved {len(skipped)} log file(s) still open by a process."
+    return {"id": "app-logs", "status": status, "removed": removed,
+            "errors": errors, "skipped": skipped, "message": message}
+
+
 def clean_target(
     target_id: str,
     home: Optional[Path] = None,
@@ -762,6 +1115,11 @@ def clean_target(
 ) -> dict:
     definition = _target_definition(target_id)
     root = _home_root(home)
+
+    if target_id == "app-caches":
+        return clean_application_caches(root, running_browsers=running_browsers)
+    if target_id == "app-logs":
+        return clean_application_logs(root)
 
     if target_id == "browser":
         active = find_running_browsers() if running_browsers is None else running_browsers
@@ -773,6 +1131,48 @@ def clean_target(
                 "errors": [],
                 "message": "Close browser applications before clearing their temporary caches.",
             }
+        opened_paths = _open_user_fd_paths()
+        if opened_paths is None:
+            return {"id": target_id, "status": "skipped", "removed": 0, "errors": [],
+                    "message": "Browser caches were preserved because open-file activity could not be verified."}
+        browser_paths = set()
+        for relative in definition["paths"]:
+            candidate = _safe_cache_directory(root, relative)
+            if candidate is not None and candidate.is_dir():
+                browser_paths.add(candidate)
+        fixed_browser_paths = set(browser_paths)
+        for candidate in _discover_named_cache_directories(root):
+            relative_parts = {part.casefold() for part in candidate.relative_to(root).parts}
+            if not relative_parts.intersection(BROWSER_CACHE_MARKERS):
+                continue
+            # Explicit browser cache roots are authoritative. Do not add a
+            # discovered parent or child as a second target: an ancestor
+            # would delete the cache-root directory, while a child would
+            # leave other entries in the intended cache root untouched.
+            if any(
+                _is_within(candidate, fixed) or _is_within(fixed, candidate)
+                for fixed in fixed_browser_paths
+            ):
+                continue
+            browser_paths.add(candidate)
+        removed = 0
+        skipped = []
+        errors = []
+        for browser_path in sorted(browser_paths, key=lambda item: len(item.parts)):
+            if not browser_path.is_dir():
+                continue
+            if _has_open_descriptor(browser_path, opened_paths, descendants=True):
+                skipped.append(browser_path.relative_to(root).as_posix())
+                continue
+            count, path_errors = _empty_directory(browser_path)
+            removed += count
+            errors.extend(f"{browser_path.relative_to(root).as_posix()}/{item}" for item in path_errors)
+        status = "error" if errors else ("cleaned" if removed else ("skipped" if skipped else "empty"))
+        message = "Browser temporary cache contents removed." if removed else "No eligible browser cache contents were removed."
+        if skipped:
+            message += f" Preserved {len(skipped)} browser cache tree(s) with open file handles."
+        return {"id": target_id, "status": status, "removed": removed,
+                "errors": errors, "skipped": skipped, "message": message}
 
     removed = 0
     errors = []
