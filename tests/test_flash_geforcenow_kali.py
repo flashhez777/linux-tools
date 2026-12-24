@@ -121,33 +121,66 @@ class SafeTuningTests(unittest.TestCase):
                 privileged.assert_called_once_with(["dev", "wlan0", "set", "power_save", "off"])
                 self.assertIn("increases power use", message)
 
-    def test_install_provisions_freedesktop_2408_from_flathub_in_user_scope(self):
+    def test_freedesktop_runtime_metadata_is_parsed_from_nvidia_app_manifest(self):
+        metadata = "[Application]\nruntime=org.freedesktop.Platform/x86_64/26.08\n"
+        self.assertEqual(
+            app.parse_freedesktop_runtime_ref(metadata),
+            "org.freedesktop.Platform//26.08",
+        )
+
+    def test_freedesktop_runtime_eol_dates_follow_the_published_two_year_cycle(self):
+        self.assertEqual(app.freedesktop_runtime_eol_date("24.08").isoformat(), "2026-10-01")
+        self.assertEqual(app.freedesktop_runtime_eol_date("25.08").isoformat(), "2027-10-01")
+        self.assertEqual(app.freedesktop_runtime_eol_date("26.08").isoformat(), "2028-10-01")
+        self.assertFalse(app.freedesktop_runtime_is_supported("24.08", as_of=app.date(2026, 12, 24)))
+        self.assertTrue(app.freedesktop_runtime_is_supported("25.08", as_of=app.date(2026, 12, 24)))
+        self.assertTrue(app.freedesktop_runtime_is_supported("26.08", as_of=app.date(2026, 12, 24)))
+
+    def test_install_skips_nvidia_app_when_published_runtime_is_eol(self):
         responses = [
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "[Application]\nruntime=org.freedesktop.Platform/x86_64/24.08\n", "stderr": ""})(),
+        ]
+        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
+             patch.object(app, "run_command", side_effect=responses) as run:
+            message = app.install_official_client(as_of=app.date(2026, 12, 24))
+        self.assertIn("Native NVIDIA Flatpak skipped", message)
+        self.assertIn("24.08", message)
+        self.assertIn("2026-10-01", message)
+        self.assertEqual(run.call_count, 3)
+
+    def test_install_uses_the_manifest_runtime_when_it_is_still_supported(self):
+        responses = [
+            type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "[Application]\nruntime=org.freedesktop.Platform/x86_64/26.08\n", "stderr": ""})(),
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
         ]
         with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
              patch.object(app, "run_command", side_effect=responses) as run:
-            message = app.install_official_client()
-        self.assertIn("24.08 Freedesktop runtime", message)
+            message = app.install_official_client(as_of=app.date(2026, 12, 24))
+        self.assertIn("Freedesktop 26.08 runtime", message)
         calls = [call.args[0] for call in run.call_args_list]
-        self.assertEqual(calls[0], ["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", app.FLATHUB_REMOTE_URL])
-        self.assertEqual(calls[1], ["flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update", "flathub", "org.freedesktop.Platform//24.08"])
-        self.assertEqual(calls[2], ["flatpak", "remote-add", "--user", "--if-not-exists", app.FLATPAK_REMOTE, app.FLATPAK_REMOTE_URL])
-        self.assertEqual(calls[3][-2:], [app.FLATPAK_REMOTE, app.APP_ID])
+        self.assertEqual(calls[0], ["flatpak", "remote-add", "--user", "--if-not-exists", app.FLATHUB_REMOTE, app.FLATHUB_REMOTE_URL])
+        self.assertEqual(calls[1], ["flatpak", "remote-add", "--user", "--if-not-exists", app.FLATPAK_REMOTE, app.FLATPAK_REMOTE_URL])
+        self.assertEqual(calls[2], ["flatpak", "remote-info", "--user", "--show-metadata", app.FLATPAK_REMOTE, app.APP_ID])
+        self.assertEqual(calls[3][-2:], [app.FLATHUB_REMOTE, "org.freedesktop.Platform//26.08"])
+        self.assertEqual(calls[4][-2:], [app.FLATPAK_REMOTE, app.APP_ID])
 
-    def test_install_stops_if_required_runtime_cannot_be_installed(self):
+    def test_install_stops_if_required_supported_runtime_cannot_be_installed(self):
         responses = [
             type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "[Application]\nruntime=org.freedesktop.Platform/x86_64/26.08\n", "stderr": ""})(),
             type("R", (), {"returncode": 1, "stdout": "", "stderr": "runtime not found"})(),
         ]
         with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
              patch.object(app, "run_command", side_effect=responses) as run:
-            with self.assertRaisesRegex(RuntimeError, "org.freedesktop.Platform//24.08"):
-                app.install_official_client()
-        self.assertEqual(run.call_count, 2)
+            with self.assertRaisesRegex(RuntimeError, "org.freedesktop.Platform//26.08"):
+                app.install_official_client(as_of=app.date(2026, 12, 24))
+        self.assertEqual(run.call_count, 4)
 
     def test_launch_falls_back_to_flash_chromium_browser_when_flatpak_is_missing(self):
         with patch.object(app, "flatpak_installed", return_value=False), \
