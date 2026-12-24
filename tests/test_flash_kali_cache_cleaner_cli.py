@@ -405,6 +405,11 @@ class UnifiedCleanerCLITests(unittest.TestCase):
                 )
                 self.assertEqual(result, 2)
 
+    def test_all_user_caches_profile_includes_browser_cache_for_startup_purge(self):
+        selected = cli.resolve_target_ids("All user caches")
+        self.assertIn("browser", selected)
+        self.assertEqual(set(selected), {item["id"] for item in core.CACHE_TARGETS})
+
     def test_disk_cleanup_profile_never_selects_browser_cache(self):
         selected = cli.resolve_target_ids("Disk Cleanup")
         self.assertEqual(selected, core.target_ids_for_profile("Disk Cleanup"))
