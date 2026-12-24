@@ -1378,3 +1378,9 @@ Use the serial shown by `adb devices -l`; `YOUR_ADB_SERIAL` is a placeholder. Th
 ### FLASH Windows Gaming control center
 
 Launch the installed graphical control center with `flash-windows-gaming-kali-ui`. Its Home page starts before hardware probes finish; **Compatibility** audits the local runtime and graphics stack, while **Performance** reports read-only CPU, memory, GPU and load telemetry. Startup errors are logged to `~/.local/state/flash-windows-gaming-kali/ui-startup.log` (or the configured `XDG_STATE_HOME`). See [the full gaming guide](docs/FLASH-WINDOWS-GAMING-KALI.md).
+
+
+Gaming UI regression checks:
+
+    python3 -m unittest discover -s tests -p test_flash_windows_gaming_ui.py -v
+    python3 -m unittest discover -s tests -p test_flash_windows_gaming_kali.py -v
