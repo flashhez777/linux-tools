@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""FLASH adaptive performance tuner for Kali Linux / Debian.
+"""FLASH maximum-performance CPU and adaptive system tuner for Kali Linux / Debian.
 
-Controls only exposed CPUFreq governors and EPP preferences. It never writes
-frequency limits, voltage, turbo, GPU clocks, or GPU memory allocation.
+Requests the strongest exposed CPU governor/EPP policy without selecting
+powersave or power-saving profiles. It never writes voltage, firmware power
+limits, GPU clocks, or GPU memory allocation.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 BASE = Path("/var/lib/flash-performance-tuner")
 STATE_FILE = BASE / "original-state.json"
 RUN_DIR = Path("/run/flash-performance-tuner")
@@ -99,6 +100,139 @@ def parse_cpu_set(value: str) -> list[int]:
         else:
             raise ValueError(f"Invalid CPU id: {part}")
     return sorted(cpus)
+
+
+def parse_cpu_capabilities(cpuinfo: str) -> dict[str, Any]:
+    """Parse kernel-exported CPU ISA capabilities without executing CPU instructions."""
+    def field(name: str) -> str:
+        match = re.search(
+            rf"(?mi)^\\s*{re.escape(name)}\\s*:\\s*(.+?)\\s*$", cpuinfo
+        )
+        return match.group(1).strip() if match else ""
+
+    feature_match = re.search(
+        r"(?mi)^\\s*(?:flags|features)\\s*:\\s*(.+?)\\s*$", cpuinfo
+    )
+    flags = set(feature_match.group(1).lower().split()) if feature_match else set()
+    known_features = {
+        "aes", "sha_ni", "vaes", "sse4_2", "avx", "avx2", "avx_vnni",
+        "avx512f", "avx512_vnni", "avx512_bf16", "amx_tile", "amx_int8",
+        "amx_bf16", "asimd", "neon", "sve", "sve2", "sme", "sme2",
+    }
+    features = sorted(flags & known_features)
+    if "sme2" in flags:
+        vector_tier = "sme2"
+    elif "avx512f" in flags:
+        vector_tier = "avx512"
+    elif "sve2" in flags:
+        vector_tier = "sve2"
+    elif "avx2" in flags:
+        vector_tier = "avx2"
+    elif "sve" in flags:
+        vector_tier = "sve"
+    elif "avx" in flags:
+        vector_tier = "avx"
+    elif "asimd" in flags or "neon" in flags:
+        vector_tier = "neon"
+    elif "sse4_2" in flags:
+        vector_tier = "sse4.2"
+    else:
+        vector_tier = "scalar"
+
+    if "amx_tile" in flags:
+        matrix_engine = "amx"
+    elif "sme2" in flags:
+        matrix_engine = "sme2"
+    elif "sme" in flags:
+        matrix_engine = "sme"
+    else:
+        matrix_engine = "none"
+
+    return {
+        "vendor": field("vendor_id") or field("CPU implementer") or "unknown",
+        "model": field("model name") or field("Model") or field("Hardware") or "unknown",
+        "microcode": field("microcode") or "unknown",
+        "vector_tier": vector_tier,
+        "matrix_engine": matrix_engine,
+        "instruction_features": features,
+        "kernel_reported_features": bool(feature_match),
+    }
+
+
+def detect_cpu_capabilities(cpuinfo_path: Path | None = None) -> dict[str, Any]:
+    """Read CPU instruction capabilities from procfs; never infer unsupported ISAs."""
+    path = cpuinfo_path or (PROC_ROOT / "cpuinfo")
+    return parse_cpu_capabilities(read_text(path))
+
+
+def parse_cache_size_bytes(value: str) -> int:
+    """Parse sysfs cache sizes such as 32K, 2M, or 1G."""
+    match = re.fullmatch(r"\\s*(\\d+)\\s*([KMG]?)\\s*", value.upper())
+    if not match:
+        return 0
+    multiplier = {"": 1, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3}[match.group(2)]
+    return int(match.group(1)) * multiplier
+
+
+def discover_cpu_cache_topology(
+    cpu_root: Path | None = None,
+) -> dict[str, Any]:
+    """Discover unique CPU cache domains and sizes from Linux sysfs."""
+    root = cpu_root or CPU_ROOT
+    records: dict[tuple[int, str, tuple[int, ...]], dict[str, Any]] = {}
+    try:
+        cpu_paths = sorted(
+            (path for path in root.glob("cpu[0-9]*") if path.is_dir()),
+            key=lambda path: int(path.name[3:]) if path.name[3:].isdigit() else -1,
+        )
+    except OSError:
+        cpu_paths = []
+
+    for cpu_path in cpu_paths:
+        try:
+            cache_paths = sorted((cpu_path / "cache").glob("index*"))
+        except OSError:
+            cache_paths = []
+        for cache_path in cache_paths:
+            level_text = read_text(cache_path / "level")
+            size_text = read_text(cache_path / "size")
+            cache_type = read_text(cache_path / "type").lower()
+            shared_text = read_text(cache_path / "shared_cpu_list")
+            if not level_text.isdigit() or not cache_type or not size_text:
+                continue
+            try:
+                shared_cpus = tuple(parse_cpu_set(shared_text)) if shared_text else (
+                    int(cpu_path.name[3:]),
+                )
+            except (ValueError, IndexError):
+                shared_cpus = (int(cpu_path.name[3:]),)
+            level = int(level_text)
+            size_bytes = parse_cache_size_bytes(size_text)
+            if size_bytes <= 0:
+                continue
+            key = (level, cache_type, shared_cpus)
+            record = {
+                "level": level,
+                "type": cache_type,
+                "size_bytes": size_bytes,
+                "shared_cpus": format_cpu_set(list(shared_cpus)),
+            }
+            if key not in records or size_bytes > records[key]["size_bytes"]:
+                records[key] = record
+
+    levels = sorted(
+        records.values(),
+        key=lambda item: (item["level"], item["type"], item["shared_cpus"]),
+    )
+    last_level = max(
+        (item["size_bytes"] for item in levels if item["level"] >= 3),
+        default=0,
+    )
+    return {
+        "cache_domains": levels,
+        "last_level_cache_bytes": last_level,
+        "last_level_cache_kib": last_level // 1024,
+    }
 
 
 def format_cpu_set(cpus: list[int] | set[int]) -> str:
@@ -281,8 +415,12 @@ def select_cpu_profile_cpu_set(topology: dict[str, Any], profile: str) -> set[in
 
 def build_thread_director_environment(
     topology: dict[str, Any], jobs: int,
+    cpu_capabilities: dict[str, Any] | None = None,
+    cache_topology: dict[str, Any] | None = None,
 ) -> dict[str, str]:
-    """Build portable OpenMP/BLAS hints and FLASH topology telemetry."""
+    """Build hybrid-core, cache, ISA and maximum-concurrency workload hints."""
+    capabilities = cpu_capabilities or detect_cpu_capabilities()
+    caches = cache_topology or discover_cpu_cache_topology()
     return {
         "FLASH_CPU_ARCHITECTURE": str(topology.get("architecture", "unknown")),
         "FLASH_CPU_TOPOLOGY_SOURCE": str(topology.get("source", "unknown")),
@@ -296,13 +434,22 @@ def build_thread_director_environment(
         "FLASH_CPU_PHYSICAL_CORES": str(int(topology.get("physical_core_count", 0))),
         "FLASH_CPU_LOGICAL_THREADS": str(int(topology.get("logical_cpu_count", 0))),
         "FLASH_CPU_SMT_ENABLED": "1" if topology.get("smt_enabled") else "0",
+        "FLASH_CPU_VENDOR": str(capabilities.get("vendor", "unknown")),
+        "FLASH_CPU_MODEL": str(capabilities.get("model", "unknown")),
+        "FLASH_CPU_VECTOR_TIER": str(capabilities.get("vector_tier", "unknown")),
+        "FLASH_CPU_MATRIX_ENGINE": str(capabilities.get("matrix_engine", "none")),
+        "FLASH_CPU_ISA_FEATURES": ",".join(capabilities.get("instruction_features", [])),
+        "FLASH_CPU_L3_CACHE_KIB": str(int(caches.get("last_level_cache_kib", 0))),
+        "FLASH_CPU_EXECUTION_POLICY": "hybrid-aware-spread",
         "OMP_NUM_THREADS": str(max(1, int(jobs))),
         "OMP_PLACES": "cores",
         "OMP_PROC_BIND": "spread",
-        "OMP_DYNAMIC": "TRUE",
+        "OMP_DYNAMIC": "FALSE",
         "MKL_NUM_THREADS": str(max(1, int(jobs))),
+        "MKL_DYNAMIC": "FALSE",
         "BLIS_NUM_THREADS": str(max(1, int(jobs))),
         "VECLIB_MAXIMUM_THREADS": str(max(1, int(jobs))),
+        "NUMEXPR_MAX_THREADS": str(max(1, int(jobs))),
     }
 
 
@@ -695,29 +842,18 @@ def choose_cpu_policy(
     governors: list[str], on_ac: bool, busy: bool,
     temperature: float | None, memory_low: bool,
 ) -> str | None:
-    """Prefer maximum CPU performance; thermal protection takes precedence."""
+    """Choose the strongest supported governor and never request powersave."""
     supported = set(governors)
-    if not supported:
-        return None
-    if temperature is not None and temperature >= 85:
-        order = ("schedutil", "ondemand", "conservative", "powersave", "performance")
-    else:
-        order = ("performance", "schedutil", "ondemand", "conservative", "powersave")
+    order = ("performance", "schedutil", "ondemand", "conservative")
     return next((item for item in order if item in supported), None)
 
 
 def choose_epp(
     available: list[str], on_ac: bool, busy: bool, temperature: float | None,
 ) -> str | None:
-    """Prefer the most performance-oriented EPP while thermally safe."""
+    """Request the explicit maximum-performance EPP only; never choose power/balanced EPP."""
     supported = set(available)
-    if not supported:
-        return None
-    if temperature is not None and temperature >= 85:
-        order = ("balance_power", "power", "balance_performance", "performance")
-    else:
-        order = ("performance", "balance_performance", "balance_power", "power")
-    return next((item for item in order if item in supported), None)
+    return "performance" if "performance" in supported else None
 
 
 def detect_gpu_memory() -> dict[str, Any]:
@@ -834,6 +970,11 @@ def available_power_profiles() -> set[str]:
         }
     except (OSError, subprocess.TimeoutExpired):
         return set()
+
+
+def choose_power_profile(available: set[str] | list[str]) -> str | None:
+    """Select performance only; do not silently fall back to balanced or power-saver."""
+    return "performance" if "performance" in set(available) else None
 
 
 def run_power_profile(profile: str) -> bool:
@@ -1604,6 +1745,8 @@ def write_limits(
     swap: dict[str, Any] | None = None,
     target_swappiness: int | None = None,
     topology: dict[str, Any] | None = None,
+    cpu_capabilities: dict[str, Any] | None = None,
+    cache_topology: dict[str, Any] | None = None,
 ) -> int:
     # Under high dedicated-VRAM pressure, leave one additional slot free for
     # GPU-heavy applications. This is a conservative scheduling hint only.
@@ -1614,7 +1757,7 @@ def write_limits(
     total_gib = available_kib / 1024 / 1024
     swap = swap or {}
     topology = topology or discover_cpu_topology()
-    director_env = build_thread_director_environment(topology, jobs)
+    director_env = build_thread_director_environment(topology, jobs, cpu_capabilities, cache_topology)
     lines = [
         f"FLASH_CPU_THREADS={max(1, cpu_threads)}",
         f"FLASH_PARALLEL_JOBS={jobs}",
@@ -1653,9 +1796,11 @@ def collect_status() -> dict[str, Any]:
     for policy in policy_dirs():
         policies.append({
             "name": policy.name,
+            "driver": read_text(policy / "scaling_driver") or "unavailable",
             "governor": read_text(policy / "scaling_governor") or "unavailable",
             "available_governors": available_values(policy / "scaling_available_governors"),
             "epp": read_text(policy / "energy_performance_preference") or "unavailable",
+            "available_epp": available_values(policy / "energy_performance_available_preferences"),
             "max_frequency_khz": read_text(policy / "cpuinfo_max_freq") or "unavailable",
             "current_frequency_khz": read_text(policy / "scaling_cur_freq") or "unavailable",
         })
@@ -1676,6 +1821,8 @@ def collect_status() -> dict[str, Any]:
         "policies": policies,
         "turbo": turbo_status(),
         "cpu_topology": discover_cpu_topology(),
+        "cpu_capabilities": detect_cpu_capabilities(),
+        "cpu_cache": discover_cpu_cache_topology(),
         "memory_speed": detect_memory_speed(),
         "interrupts": read_irq_inventory(),
         "manager": manager_state(),
@@ -1703,7 +1850,7 @@ def apply_tuning() -> dict[str, Any]:
     jobs = write_limits(
         status["cpu_threads_online"], memory["available_kib"],
         status["gpu_memory"], status["swap"], target_swappiness,
-        status["cpu_topology"],
+        status["cpu_topology"], status["cpu_capabilities"], status["cpu_cache"],
     )
     scheduling = tune_desktop_thread_scheduling()
     messages.append(scheduling["message"])
@@ -1716,13 +1863,19 @@ def apply_tuning() -> dict[str, Any]:
         messages.append(turbo["message"])
 
     if manager == "tlp":
-        messages.append("TLP is active; CPU policy writes skipped to avoid conflicting power managers.")
+        messages.append(
+            "TLP is active; FLASH will not fight or disable it. Configure TLP's CPU policy for performance "
+            "to make TLP-managed governor settings match the FLASH performance target."
+        )
     elif manager == "power-profiles":
-        target = "power-saver" if temp is not None and temp >= 85 else "performance"
-        if run_power_profile(target):
-            messages.append(f"Power profile set to {target}.")
+        target = choose_power_profile(available_power_profiles())
+        if target and run_power_profile(target):
+            messages.append("Power profile set to performance; balanced and power-saver profiles are never requested.")
         else:
-            messages.append("Power Profiles daemon detected, but the requested profile was unavailable.")
+            messages.append(
+                "Power Profiles daemon is active but does not expose an applicable performance profile; "
+                "FLASH refuses to fall back to balanced or power-saver."
+            )
     elif manager != "none":
         messages.append(
             f"{manager} is active; direct CPUFreq writes skipped to avoid competing with its policy."
@@ -1734,14 +1887,18 @@ def apply_tuning() -> dict[str, Any]:
             target_governor = choose_cpu_policy(
                 governors, on_ac, busy, temp, low_memory
             )
-            if target_governor and write_text(policy / "scaling_governor", target_governor):
-                changed += 1
+            if target_governor:
+                governor_path = policy / "scaling_governor"
+                if read_text(governor_path) == target_governor:
+                    changed += 1
+                elif write_text(governor_path, target_governor) and read_text(governor_path) == target_governor:
+                    changed += 1
             epp_path = policy / "energy_performance_preference"
             epp_target = choose_epp(
                 available_values(policy / "energy_performance_available_preferences"),
                 on_ac, busy, temp,
             )
-            if epp_target and epp_path.exists():
+            if epp_target and epp_path.exists() and read_text(epp_path) != epp_target:
                 write_text(epp_path, epp_target)
         messages.append(
             f"Updated {changed} CPUFreq policy/policies."
@@ -1768,7 +1925,10 @@ def apply_tuning() -> dict[str, Any]:
         )
 
     if temp is not None and temp >= 85:
-        messages.append(f"Thermal safeguard active ({temp:.1f} C): conservative CPU policy selected.")
+        messages.append(
+            f"Thermal safeguard active ({temp:.1f} C): FLASH keeps its performance request; "
+            "kernel, firmware and hardware thermal throttling remain authoritative."
+        )
     if low_memory:
         messages.append("Low-memory safeguard active: parallel job count reduced.")
     if status["gpu_memory"]["pressure"]:
@@ -1851,9 +2011,12 @@ def collect_hardware_report() -> dict[str, Any]:
         "cpu": cpu_info,
         "platform": platform,
         "topology": topology,
+        "cpu_capabilities": detect_cpu_capabilities(),
+        "cpu_cache": discover_cpu_cache_topology(),
         "cpu_policies": [
             {
                 "name": policy.name,
+                "driver": read_text(policy / "scaling_driver") or "unavailable",
                 "governor": read_text(policy / "scaling_governor") or "unavailable",
                 "epp": read_text(policy / "energy_performance_preference") or "unavailable",
                 "current_frequency_khz": read_text(policy / "scaling_cur_freq") or "unavailable",

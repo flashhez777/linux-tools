@@ -15,6 +15,80 @@ SPEC.loader.exec_module(MODULE)
 
 
 
+class CpuArchitectureEngineTests(unittest.TestCase):
+    def test_detects_avx512_and_amx_without_inventing_unsupported_features(self):
+        cpuinfo = """vendor_id : GenuineIntel
+model name : Example Hybrid CPU
+microcode : 0x123
+flags : fpu sse4_2 avx avx2 avx512f avx512_vnni amx_tile amx_int8
+"""
+        capabilities = MODULE.parse_cpu_capabilities(cpuinfo)
+        self.assertEqual(capabilities["vendor"], "GenuineIntel")
+        self.assertEqual(capabilities["model"], "Example Hybrid CPU")
+        self.assertEqual(capabilities["microcode"], "0x123")
+        self.assertEqual(capabilities["vector_tier"], "avx512")
+        self.assertEqual(capabilities["matrix_engine"], "amx")
+        self.assertIn("avx512_vnni", capabilities["instruction_features"])
+        self.assertIn("amx_int8", capabilities["instruction_features"])
+        self.assertNotIn("avx512_bf16", capabilities["instruction_features"])
+
+    def test_detects_arm_sve_and_neon_features(self):
+        capabilities = MODULE.parse_cpu_capabilities(
+            "CPU implementer : 0x41\nModel : Example ARM CPU\nFeatures : fp asimd sve sve2\n"
+        )
+        self.assertEqual(capabilities["vector_tier"], "sve2")
+        self.assertIn("asimd", capabilities["instruction_features"])
+        self.assertIn("sve2", capabilities["instruction_features"])
+
+    def test_missing_cpu_flags_reports_unknown_features_without_guessing(self):
+        capabilities = MODULE.parse_cpu_capabilities("model name : Generic CPU\n")
+        self.assertEqual(capabilities["vector_tier"], "scalar")
+        self.assertEqual(capabilities["matrix_engine"], "none")
+        self.assertFalse(capabilities["kernel_reported_features"])
+        self.assertEqual(capabilities["instruction_features"], [])
+
+    def test_cache_topology_deduplicates_shared_last_level_cache(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for cpu in (0, 1):
+                cache = root / f"cpu{cpu}" / "cache" / "index3"
+                cache.mkdir(parents=True)
+                (cache / "level").write_text("3", encoding="utf-8")
+                (cache / "type").write_text("Unified", encoding="utf-8")
+                (cache / "size").write_text("8M", encoding="utf-8")
+                (cache / "shared_cpu_list").write_text("0-1", encoding="utf-8")
+            topology = MODULE.discover_cpu_cache_topology(root)
+        self.assertEqual(len(topology["cache_domains"]), 1)
+        self.assertEqual(topology["last_level_cache_bytes"], 8 * 1024 * 1024)
+        self.assertEqual(topology["last_level_cache_kib"], 8192)
+
+    def test_omp_and_mkl_hints_use_fixed_maximum_thread_count(self):
+        topology = {
+            "architecture": "hybrid", "source": "test",
+            "performance_cpus": [0, 1], "efficiency_cpus": [2, 3],
+            "low_power_efficiency_cpus": [], "type_groups": {},
+            "physical_core_count": 4, "logical_cpu_count": 4, "smt_enabled": False,
+        }
+        capabilities = {
+            "vendor": "GenuineIntel", "model": "Test", "vector_tier": "avx2",
+            "matrix_engine": "none", "instruction_features": ["avx2"],
+        }
+        caches = {"last_level_cache_kib": 4096}
+        env = MODULE.build_thread_director_environment(
+            topology, 4, capabilities, caches
+        )
+        self.assertEqual(env["OMP_NUM_THREADS"], "4")
+        self.assertEqual(env["OMP_DYNAMIC"], "FALSE")
+        self.assertEqual(env["MKL_DYNAMIC"], "FALSE")
+        self.assertEqual(env["OMP_PLACES"], "cores")
+        self.assertEqual(env["OMP_PROC_BIND"], "spread")
+        self.assertEqual(env["OMP_DYNAMIC"], "FALSE")
+        self.assertEqual(env["MKL_DYNAMIC"], "FALSE")
+        self.assertEqual(env["FLASH_CPU_VECTOR_TIER"], "avx2")
+        self.assertEqual(env["FLASH_CPU_ISA_FEATURES"], "avx2")
+        self.assertEqual(env["FLASH_CPU_L3_CACHE_KIB"], "4096")
+
+
 class CgroupMemoryBudgetTests(unittest.TestCase):
 
     def test_child_cgroup_budget_is_clamped_by_parent_slice_limit(self):
@@ -141,13 +215,13 @@ class AdaptivePolicyTests(unittest.TestCase):
             "performance",
         )
 
-    def test_thermal_limit_overrides_maximum_performance(self):
+    def test_thermal_conditions_do_not_downgrade_performance_governor(self):
         self.assertEqual(
             MODULE.choose_cpu_policy(
                 ["powersave", "schedutil", "performance"],
                 True, True, 90.0, False
             ),
-            "schedutil",
+            "performance",
         )
 
     def test_performance_epp_is_selected_when_supported(self):
@@ -159,22 +233,22 @@ class AdaptivePolicyTests(unittest.TestCase):
             "performance",
         )
 
-    def test_thermal_limit_uses_a_less_aggressive_epp(self):
+    def test_thermal_conditions_keep_maximum_performance_epp(self):
         self.assertEqual(
             MODULE.choose_epp(
                 ["power", "balance_power", "balance_performance", "performance"],
                 True, True, 90.0
             ),
-            "balance_power",
+            "performance",
         )
 
-    def test_thermal_limit_overrides_performance(self):
+    def test_hot_cpu_still_uses_performance_governor_when_available(self):
         self.assertEqual(
             MODULE.choose_cpu_policy(
                 ["powersave", "schedutil", "performance"],
                 True, True, 91.0, False
             ),
-            "schedutil",
+            "performance",
         )
 
     def test_unknown_temperature_selects_performance_policy(self):
@@ -195,12 +269,24 @@ class AdaptivePolicyTests(unittest.TestCase):
             "performance",
         )
 
-    def test_epp_must_be_supported(self):
-        self.assertEqual(
-            MODULE.choose_epp(["power"], True, True, 50.0),
-            "power",
-        )
+    def test_epp_requires_explicit_performance_support(self):
+        self.assertIsNone(MODULE.choose_epp(["power"], True, True, 50.0))
+        self.assertIsNone(MODULE.choose_epp(["balance_power"], True, True, 50.0))
+        self.assertIsNone(MODULE.choose_epp(["balance_performance"], True, True, 50.0))
         self.assertIsNone(MODULE.choose_epp([], True, True, 50.0))
+
+    def test_governor_fallback_never_selects_powersave(self):
+        self.assertEqual(
+            MODULE.choose_cpu_policy(["powersave", "schedutil"], True, True, 95.0, False),
+            "schedutil",
+        )
+        self.assertIsNone(
+            MODULE.choose_cpu_policy(["powersave"], True, True, 55.0, False)
+        )
+
+    def test_power_profiles_never_falls_back_to_balanced_or_power_saver(self):
+        self.assertEqual(MODULE.choose_power_profile({"performance", "balanced", "power-saver"}), "performance")
+        self.assertIsNone(MODULE.choose_power_profile({"balanced", "power-saver"}))
 
     def test_parallel_jobs_are_bounded_by_cpu_and_ram(self):
         self.assertEqual(MODULE.calculate_parallel_jobs(8, 8 * 1024 * 1024), 5)
