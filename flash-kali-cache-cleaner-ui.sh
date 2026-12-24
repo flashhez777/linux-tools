@@ -5,10 +5,12 @@
 set -Eeuo pipefail
 
 readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
-readonly INSTALLER_VERSION="2026.12.23.4"
+readonly INSTALLER_VERSION="2026.12.23.5"
 readonly GUI_MODULE="flash-kali-cache-cleaner-ui.py"
 readonly CORE_MODULE="flash_kali_cache_cleaner_core.py"
 readonly MAINTENANCE_MODULE="flash_kali_maintenance.py"
+readonly CLI_MODULE="flash_kali_cache_cleaner_cli.py"
+readonly BIN_DIR="$HOME/.local/bin"
 readonly APP_DIR="$HOME/.local/share/flash-kali-cache-cleaner"
 readonly LAUNCHER_DIR="$HOME/.local/share/applications"
 readonly DESKTOP_FILE="$LAUNCHER_DIR/flash-kali-cache-cleaner.desktop"
@@ -22,10 +24,10 @@ usage() {
 FLASH // Kali Cache Cleaner Desktop
 
 Install the desktop application, application-menu entry, and Desktop shortcut:
-  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-4' | bash
+  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-5' | bash
 
 Uninstall the desktop application and both launchers:
-  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-4' | bash -s -- --uninstall
+  curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-5' | bash -s -- --uninstall
 
 The weekly systemd cache-cleaner timer is a separate component and is not
 removed by this UI uninstaller.
@@ -58,7 +60,7 @@ uninstall_ui() {
     desktop_dir="$(resolve_desktop_dir)"
     desktop_shortcut="$desktop_dir/flash-kali-cache-cleaner.desktop"
 
-    rm -f -- "$DESKTOP_FILE" "$desktop_shortcut"
+    rm -f -- "$DESKTOP_FILE" "$desktop_shortcut" "$BIN_DIR/flash-kali-cache-cleaner"
     rm -rf -- "$APP_DIR"
     log "Removed the FLASH desktop application, Desktop shortcut, and application-menu entry."
     log "User startup recovery backups are preserved under ~/.local/state/flash-kali-cache-cleaner/startup-backups."
@@ -88,6 +90,15 @@ ensure_tkinter() {
     sudo -v
     sudo apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends python3-tk
     /usr/bin/python3 -c 'import tkinter' >/dev/null 2>&1 || fail "python3-tk installation completed, but /usr/bin/python3 still cannot import tkinter."
+}
+
+write_cli_launcher() {
+    cat > "$BIN_DIR/flash-kali-cache-cleaner" <<'LAUNCHER'
+#!/bin/sh
+APP_DIR="$HOME/.local/share/flash-kali-cache-cleaner"
+exec /usr/bin/python3 "$APP_DIR/flash_kali_cache_cleaner_cli.py" "$@"
+LAUNCHER
+    chmod 0755 "$BIN_DIR/flash-kali-cache-cleaner"
 }
 
 write_launcher() {
@@ -148,6 +159,7 @@ main() {
     fetch "$GUI_MODULE" "$temp_dir/$GUI_MODULE"
     fetch "$CORE_MODULE" "$temp_dir/$CORE_MODULE"
     fetch "$MAINTENANCE_MODULE" "$temp_dir/$MAINTENANCE_MODULE"
+    fetch "$CLI_MODULE" "$temp_dir/$CLI_MODULE"
 
     verify_identity() {
         local module_path="$1" expected_marker="$2" module_label="$3"
@@ -162,9 +174,10 @@ main() {
     verify_identity "$temp_dir/$GUI_MODULE" "FLASH_KALI_CACHE_CLEANER_GUI_V1" "Desktop application"
     verify_identity "$temp_dir/$CORE_MODULE" "FLASH_KALI_CACHE_CLEANER_CORE_V1" "Cleanup engine"
     verify_identity "$temp_dir/$MAINTENANCE_MODULE" "FLASH_KALI_MAINTENANCE_V1" "Maintenance module"
+    verify_identity "$temp_dir/$CLI_MODULE" "FLASH_KALI_CACHE_CLEANER_CLI_V1" "Python CLI"
 
     /usr/bin/python3 -m py_compile \
-        "$temp_dir/$GUI_MODULE" "$temp_dir/$CORE_MODULE" "$temp_dir/$MAINTENANCE_MODULE" \
+        "$temp_dir/$GUI_MODULE" "$temp_dir/$CORE_MODULE" "$temp_dir/$MAINTENANCE_MODULE" "$temp_dir/$CLI_MODULE" \
         || fail "Downloaded Python files failed compilation."
 
     ensure_tkinter
@@ -173,10 +186,13 @@ main() {
     desktop_dir="$(resolve_desktop_dir)"
     desktop_shortcut="$desktop_dir/flash-kali-cache-cleaner.desktop"
 
-    install -d -m 0755 "$APP_DIR" "$LAUNCHER_DIR" "$desktop_dir"
+    install -d -m 0755 "$APP_DIR" "$LAUNCHER_DIR" "$BIN_DIR" "$desktop_dir"
     install -m 0644 "$temp_dir/$GUI_MODULE" "$APP_DIR/$GUI_MODULE"
     install -m 0644 "$temp_dir/$CORE_MODULE" "$APP_DIR/$CORE_MODULE"
     install -m 0644 "$temp_dir/$MAINTENANCE_MODULE" "$APP_DIR/$MAINTENANCE_MODULE"
+    install -m 0644 "$temp_dir/$CLI_MODULE" "$APP_DIR/$CLI_MODULE"
+
+    write_cli_launcher
 
     # The menu launcher is a standard non-executable .desktop entry.
     write_launcher "$DESKTOP_FILE" 0644

@@ -58,8 +58,8 @@ CACHE_TARGETS = (
         "id": "npm",
         "group": "Package-manager caches",
         "label": "npm content cache",
-        "description": "npm's content-addressed download cache, not project node_modules.",
-        "paths": (".npm/_cacache",),
+        "description": "npm's content-addressed download caches; project node_modules are never targeted.",
+        "paths": (".npm/_cacache", ".cache/npm"),
         "default": True,
     },
     {
@@ -100,7 +100,7 @@ CACHE_TARGETS = (
         "label": "Go build cache",
         "description": "Compiled Go build results; next builds may take longer.",
         "paths": (".cache/go-build",),
-        "default": False,
+        "default": True,
     },
     {
         "id": "ccache",
@@ -465,6 +465,132 @@ def scan_targets(
         if progress_callback is not None:
             progress_callback(index, total_targets, definition["label"])
     return results
+
+
+APT_ARCHIVE_DIR = Path("/var/cache/apt/archives")
+PACKAGE_MANAGER_PROCESSES = (
+    "apt",
+    "apt-get",
+    "dpkg",
+    "unattended-upgrade",
+    "packagekitd",
+)
+
+
+def apt_archive_size(path: Path = APT_ARCHIVE_DIR) -> int:
+    """Count regular downloaded APT archives only; never follow symbolic links."""
+    try:
+        if path.is_symlink() or not path.is_dir():
+            return 0
+        total = 0
+        with os.scandir(path) as entries:
+            for entry in entries:
+                if not entry.name.endswith((".deb", ".udeb")):
+                    continue
+                try:
+                    if entry.is_file(follow_symlinks=False):
+                        info = entry.stat(follow_symlinks=False)
+                        if stat.S_ISREG(info.st_mode):
+                            total += info.st_size
+                except OSError:
+                    continue
+        return total
+    except OSError:
+        return 0
+
+
+def _package_manager_activity(runner=None, which=None) -> tuple[bool, list]:
+    """Fail closed when process-manager activity cannot be checked."""
+    runner = runner or subprocess.run
+    which = which or shutil.which
+    pgrep = which("pgrep")
+    if not pgrep:
+        return True, ["process-check-unavailable"]
+
+    active = []
+    for process_name in PACKAGE_MANAGER_PROCESSES:
+        try:
+            result = runner(
+                [pgrep, "-x", process_name],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return True, ["process-check-unavailable"]
+        if result.returncode == 0:
+            return True, [process_name]
+        if result.returncode != 1:
+            return True, ["process-check-unavailable"]
+    return False, []
+
+
+def clean_apt_archives(
+    authorizer: str = "sudo",
+    *,
+    runner=None,
+    which=None,
+) -> tuple[bool, str]:
+    """Clean only APT download archives through sudo or Polkit.
+
+    No install, remove, autoremove, purge, upgrade, or distribution-upgrade
+    operations are exposed by this function.
+    """
+    runner = runner or subprocess.run
+    which = which or shutil.which
+    if authorizer not in ("sudo", "pkexec"):
+        raise ValueError("APT authorizer must be 'sudo' or 'pkexec'.")
+
+    apt_get = which("apt-get")
+    elevation = which(authorizer)
+    if not apt_get:
+        return False, "apt-get is unavailable; APT archive cleanup was skipped."
+    if not elevation:
+        return False, f"{authorizer} is unavailable; APT archive cleanup was skipped."
+
+    busy, processes = _package_manager_activity(runner=runner, which=which)
+    if busy:
+        if processes == ["process-check-unavailable"]:
+            return False, "APT cleanup skipped because package-manager activity could not be checked."
+        return False, "APT cleanup skipped because package management is active: " + ", ".join(processes)
+
+    if authorizer == "sudo":
+        try:
+            authorization = runner(
+                [elevation, "-v"],
+                stdin=None,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return False, f"Could not authorize APT cleanup: {exc}"
+        if authorization.returncode != 0:
+            return False, "Administrator authorization failed; APT archive cleanup was skipped."
+
+    # The only permitted package operations here are apt-get clean and apt-get autoclean.
+    for operation in ("clean", "autoclean"):
+        try:
+            result = runner(
+                [elevation, apt_get, operation],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return False, "APT archive cleanup timed out; installed packages were not changed."
+        except OSError as exc:
+            return False, f"Could not run apt-get {operation}: {exc}"
+        if result.returncode != 0:
+            details = (result.stderr or result.stdout or "APT returned an error.").strip()
+            return False, f"apt-get {operation} failed: {details[-500:]}"
+
+    return True, "APT downloaded package archives cleaned; installed packages were not changed."
 
 
 def find_running_browsers() -> list:

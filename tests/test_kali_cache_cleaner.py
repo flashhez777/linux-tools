@@ -1,55 +1,59 @@
 #!/usr/bin/env python3
-"""Contract tests for the FLASH Kali cache cleaner."""
+"""Compatibility-bootstrap contract tests for the unified Python cache cleaner."""
 
 from pathlib import Path
 import subprocess
+import sys
 import unittest
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "flash-kali-cache-cleaner.sh"
+CLI = ROOT / "flash_kali_cache_cleaner_cli.py"
+CORE = ROOT / "flash_kali_cache_cleaner_core.py"
+GUI = ROOT / "flash-kali-cache-cleaner-ui.py"
 README = ROOT / "README.md"
 
 
 class KaliCacheCleanerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.source = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
+        cls.wrapper = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
+        cls.cli = CLI.read_text(encoding="utf-8") if CLI.exists() else ""
+        cls.core = CORE.read_text(encoding="utf-8") if CORE.exists() else ""
+        cls.gui = GUI.read_text(encoding="utf-8") if GUI.exists() else ""
 
-    def test_script_exists_and_has_valid_bash_syntax(self):
-        self.assertTrue(SCRIPT.is_file(), "Kali cache cleaner is missing")
+    def test_legacy_entrypoint_is_only_a_python_bootstrap(self):
+        self.assertTrue(SCRIPT.is_file(), "Kali cache-cleaner compatibility entry point is missing")
         result = subprocess.run(
             ["bash", "-n", str(SCRIPT)], capture_output=True, text=True, check=False
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("flash_kali_cache_cleaner_cli.py", self.wrapper)
+        self.assertIn("flash_kali_cache_cleaner_core.py", self.wrapper)
+        self.assertIn("python3 -m py_compile", self.wrapper)
+        self.assertIn("--proto '=https'", self.wrapper)
+        self.assertIn("FLASH_KALI_CACHE_CLEANER_CLI_V1", self.wrapper)
+        self.assertIn("exec python3", self.wrapper)
+        self.assertNotIn("apt-get clean", self.wrapper)
+        self.assertNotIn("find \"$target\" -mindepth", self.wrapper)
 
-    def test_bootstrap_uses_latest_https_repository_copy(self):
-        self.assertIn(
-            "https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner.sh",
-            self.source,
+    def test_cli_and_desktop_gui_share_the_same_cache_core(self):
+        self.assertTrue(CLI.is_file(), "Unified Python CLI is missing")
+        self.assertTrue(CORE.is_file(), "Shared cache core is missing")
+        self.assertIn("import flash_kali_cache_cleaner_core as core", self.cli)
+        self.assertIn("import flash_kali_cache_cleaner_core as core", self.gui)
+        compile_result = subprocess.run(
+            [sys.executable, "-m", "py_compile", str(CLI), str(CORE)],
+            capture_output=True,
+            text=True,
+            check=False,
         )
-        self.assertIn("--proto '=https'", self.source)
-        self.assertIn("bash -n", self.source)
-        self.assertIn("FLASH_KALI_CACHE_CLEANER_V1", self.source)
+        self.assertEqual(compile_result.returncode, 0, compile_result.stderr)
 
-    def test_only_explicitly_allowlisted_user_cache_paths_are_removed(self):
-        for cache_name in (
-            "thumbnails",
-            "fontconfig",
-            "mesa_shader_cache",
-            "mesa_shader_cache_db",
-            "pip",
-            "uv",
-            "npm",
-            "yarn",
-            "go-build",
-        ):
-            self.assertIn(f'"$HOME/.cache/{cache_name}"', self.source)
-        self.assertIn('find "$target" -mindepth 1 -maxdepth 1', self.source)
-
-    def test_apt_cleanup_does_not_remove_packages_or_change_system_upgrades(self):
-        self.assertIn("apt-get clean", self.source)
-        self.assertIn("apt-get autoclean", self.source)
+    def test_python_cli_owns_confirmation_dry_run_and_apt_policy(self):
+        for required in ("--dry-run", "--yes", "--user-only", "--no-apt", "--report"):
+            self.assertIn(required, self.cli)
+        self.assertIn("apt-get clean and apt-get autoclean", self.core)
         for forbidden in (
             "apt-get autoremove",
             "apt-get purge",
@@ -58,40 +62,28 @@ class KaliCacheCleanerTests(unittest.TestCase):
             "apt-get dist-upgrade",
             "journalctl --vacuum",
         ):
-            self.assertNotIn(forbidden, self.source)
+            self.assertNotIn(forbidden, self.core)
 
-    def test_personal_data_and_system_temp_are_not_cleanup_targets(self):
+    def test_shared_core_excludes_personal_data_and_system_temp(self):
         for forbidden in (
-            '"$HOME/.config"',
-            '"$HOME/.local/share"',
-            '"$HOME/Downloads"',
-            '"$HOME/.mozilla"',
-            '"$HOME/.config/google-chrome"',
-            '"$HOME/.config/chromium"',
-            'rm -rf /tmp',
-            'rm -rf /var/tmp',
+            '".config/"',
+            '".mozilla/"',
+            '"/tmp/"',
+            '"/var/tmp/"',
+            "Downloads/",
+            "Documents/",
+            "Trash/",
         ):
-            self.assertNotIn(forbidden, self.source)
+            self.assertNotIn(forbidden, self.core)
 
-    def test_confirmation_and_dry_run_modes_exist(self):
-        self.assertIn("--dry-run", self.source)
-        self.assertIn("--yes", self.source)
-        self.assertIn("read -r -p", self.source)
-        self.assertIn("answer </dev/tty", self.source)
-        self.assertNotIn("[[ -t 0 ]]", self.source)
-        self.assertIn("DRY_RUN", self.source)
-
-    def test_does_not_require_installing_extra_packages(self):
-        self.assertNotIn("apt-get install", self.source)
-        self.assertNotIn("apt install", self.source)
-
-    def test_readme_documents_curl_install_and_safe_scope(self):
+    def test_readme_documents_legacy_command_and_python_engine(self):
         readme = README.read_text(encoding="utf-8") if README.exists() else ""
         self.assertIn(
             "curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner.sh | bash",
             readme,
         )
         self.assertIn("FLASH Kali Cache Cleaner", readme)
+        self.assertIn("Python", readme)
 
 
 if __name__ == "__main__":
