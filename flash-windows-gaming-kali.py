@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 SAFE_PREFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
 DEFAULT_PREFIX = "default"
 STATE_ROOT = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))) / "flash-windows-gaming-kali"
@@ -127,6 +127,207 @@ def input_device_report(proc_path: Path = Path("/proc/bus/input/devices"),
     }
 
 
+
+ENGINE_PROFILES = (
+ {"key":"unreal","name":"Unreal Engine","graphics_apis":["Direct3D 11","Direct3D 12","Vulkan"],"translation_path":"D3D11 to DXVK; D3D12 to VKD3D-Proton; Vulkan native.","support_level":"varies","caveats":"Game build, launcher, anti-cheat, media, ray tracing and shader compilation are title-specific."},
+ {"key":"unity","name":"Unity","graphics_apis":["Direct3D 11","Direct3D 12","Vulkan","OpenGL"],"translation_path":"D3D11 to DXVK; D3D12 to VKD3D-Proton; Vulkan/OpenGL native.","support_level":"varies","caveats":"Mono and IL2CPP builds differ; launchers, video playback, anti-cheat and dependencies vary."},
+ {"key":"godot","name":"Godot","graphics_apis":["Vulkan","OpenGL","Direct3D 12 (Windows builds)"],"translation_path":"Windows D3D builds use DXVK/VKD3D; native Linux builds use host Vulkan/OpenGL.","support_level":"varies","caveats":"Renderer and engine version matter; use native Linux builds when available."},
+ {"key":"cryengine","name":"CRYENGINE","graphics_apis":["Direct3D 11","Direct3D 12","Vulkan (version-dependent)"],"translation_path":"D3D11 to DXVK; D3D12 to VKD3D-Proton.","support_level":"limited","caveats":"Launcher, DRM, anti-cheat and graphics features can block individual titles."},
+ {"key":"source","name":"Source","graphics_apis":["Direct3D 9","OpenGL","Vulkan (title-dependent)"],"translation_path":"D3D9 to DXVK; OpenGL/Vulkan to host APIs.","support_level":"varies","caveats":"Source generations and launchers differ; prefer native builds where supplied."},
+ {"key":"source2","name":"Source 2","graphics_apis":["Vulkan","Direct3D (build-dependent)"],"translation_path":"Native Vulkan for Linux builds; Proton translates supported Windows D3D paths.","support_level":"varies","caveats":"Steam runtime, shader cache, anti-cheat and game-specific distribution matter."},
+ {"key":"idtech","name":"id Tech","graphics_apis":["OpenGL","Vulkan","Direct3D (version-dependent)"],"translation_path":"Native OpenGL/Vulkan where available; D3D11 to DXVK; D3D12 to VKD3D-Proton.","support_level":"varies","caveats":"Different id Tech generations use different renderers and launchers."},
+ {"key":"gamemaker","name":"GameMaker","graphics_apis":["OpenGL","Direct3D 11 (runtime/build-dependent)"],"translation_path":"Native Linux runtime where supplied; supported Windows D3D paths may use DXVK.","support_level":"varies","caveats":"Video, controller handling and older runtime dependencies can require workarounds."},
+ {"key":"rpgmaker","name":"RPG Maker","graphics_apis":["DirectX 9","OpenGL / Chromium"],"translation_path":"Legacy D3D may use DXVK; Chromium/Electron builds rely on Wine and media support.","support_level":"varies","caveats":"XP, VX Ace, MV and MZ use different runtimes and dependencies."},
+ {"key":"renpy","name":"Ren'Py","graphics_apis":["OpenGL","DirectX (Windows builds)"],"translation_path":"Prefer native Linux distribution; supported Windows rendering runs through Wine.","support_level":"varies","caveats":"Video codecs, embedded web content and bundled Python extensions may limit compatibility."},
+ {"key":"frostbite","name":"Frostbite","graphics_apis":["Direct3D 11","Direct3D 12"],"translation_path":"D3D11 to DXVK; D3D12 to VKD3D-Proton.","support_level":"limited","caveats":"EA launcher, DRM, kernel-mode anti-cheat and title-specific integration can prevent launch."},
+ {"key":"creation","name":"Creation Engine","graphics_apis":["Direct3D 11","Direct3D 12 (title-dependent)"],"translation_path":"D3D11 to DXVK; D3D12 to VKD3D-Proton.","support_level":"varies","caveats":"Mods, script extenders, proprietary tools, launchers and DRM require separate testing."},
+ {"key":"monogame","name":"MonoGame / XNA","graphics_apis":["Direct3D 9/11","OpenGL","Vulkan (backend-dependent)"],"translation_path":"D3D to DXVK; native OpenGL/Vulkan uses Linux graphics libraries.","support_level":"varies","caveats":"Older XNA titles may require legacy .NET, XAudio/XACT or DirectX components."},
+ {"key":"electron","name":"Electron / Chromium","graphics_apis":["Direct3D / ANGLE","OpenGL","Vulkan"],"translation_path":"Windows ANGLE/D3D paths may use DXVK; native Linux build is preferable.","support_level":"varies","caveats":"DRM, hardware video decode, browser sandboxing and embedded runtime behavior vary."},
+ {"key":"custom","name":"Custom / proprietary engine","graphics_apis":["Unknown until inspected"],"translation_path":"Use the API selected by the title; supported D3D11/12 paths can use DXVK/VKD3D-Proton.","support_level":"limited","caveats":"There is no generic engine fix. Validate title, launcher, DRM, codecs and anti-cheat."},
+)
+
+def engine_compatibility_catalog():
+    return [dict(item, graphics_apis=list(item["graphics_apis"])) for item in ENGINE_PROFILES]
+
+def get_engine_profile(key):
+    if not isinstance(key, str):
+        raise ValueError("Engine key must be a string.")
+    for item in ENGINE_PROFILES:
+        if item["key"] == key.strip().casefold():
+            return dict(item, graphics_apis=list(item["graphics_apis"]))
+    raise ValueError("Unknown engine profile: " + key)
+
+AGILITY_SDK_RETAIL = "1.621.0"
+AGILITY_SDK_VERSION = 621
+AGILITY_SDK_RELEASE_DATE = "2026-12-02"
+AGILITY_SDK_PREVIEW = "1.722.1-preview"
+AGILITY_SDK_DOWNLOADS = "https://devblogs.microsoft.com/directx/directx12agility/"
+AGILITY_SDK_GETTING_STARTED = "https://devblogs.microsoft.com/directx/gettingstarted-dx12agility/"
+AGILITY_NUGET_URL = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.621.0/microsoft.direct3d.d3d12.1.621.0.nupkg"
+GITHUB_REPO_API = "https://api.github.com/repos/flashhez777/linux-tools"
+GITHUB_RAW_BASE = "https://raw.githubusercontent.com/flashhez777/linux-tools"
+FLASH_UPDATE_FILES = {
+ "flash-windows-gaming-kali.py": "# FLASH_WINDOWS_GAMING_KALI_V1",
+ "flash-windows-gaming-kali-ui.py": "# FLASH_WINDOWS_GAMING_KALI_UI_V1",
+}
+
+def _https_get(url, maximum=64 * 1024 * 1024):
+    import urllib.request
+    request = urllib.request.Request(url, headers={"User-Agent":"FLASH-Windows-Gaming/1.1","Accept":"application/octet-stream"})
+    with urllib.request.urlopen(request, timeout=45) as response:
+        data = response.read(maximum + 1)
+    if len(data) > maximum:
+        raise RuntimeError("Refusing oversized HTTPS response.")
+    return data
+
+def directx_agility_status(game_exe=None):
+    info = {
+      "latest_retail":AGILITY_SDK_RETAIL, "d3d12sdk_version":AGILITY_SDK_VERSION,
+      "release_date":AGILITY_SDK_RELEASE_DATE, "latest_preview":AGILITY_SDK_PREVIEW,
+      "downloads":AGILITY_SDK_DOWNLOADS, "getting_started":AGILITY_SDK_GETTING_STARTED,
+      "nuget_package":AGILITY_NUGET_URL,
+      "runtime_model":"Agility SDK is an app-local Windows D3D12 redistributable selected by D3D12SDKVersion and D3D12SDKPath exports.",
+      "linux_status":"Microsoft's Windows D3D12Core runtime is not installed globally into Wine. VKD3D-Proton supplies its own D3D12 implementation; it is not the Microsoft Agility SDK.",
+      "wine_compatibility":"Partial and title/feature dependent. Do not assume Agility SDK 1.621 features or Shader Model 6.10 are implemented by VKD3D-Proton."
+    }
+    if game_exe:
+        executable = Path(game_exe).expanduser().resolve()
+        if not executable.is_file() or executable.suffix.lower() != ".exe":
+            raise ValueError("Agility inspection requires an existing Windows .exe.")
+        directory = executable.parent
+        candidates = [directory / "D3D12" / "D3D12Core.dll", directory / "D3D12Core.dll"]
+        core_dll = next((p for p in candidates if p.is_file()), None)
+        layers = next((p for p in (directory / "D3D12" / "D3D12SDKLayers.dll", directory / "D3D12SDKLayers.dll") if p.is_file()), None)
+        exports = []
+        objdump = shutil.which("objdump")
+        if objdump:
+            output = run_command([objdump, "-p", str(executable)], timeout=15)
+            if output.returncode == 0:
+                for symbol in ("D3D12SDKVersion","D3D12SDKPath"):
+                    if re.search(r"\\b" + symbol + r"\\b", output.stdout):
+                        exports.append(symbol)
+        info["game"] = {
+          "executable":str(executable), "d3d12core":str(core_dll) if core_dll else None,
+          "sdk_layers":str(layers) if layers else None, "detected_exports":exports,
+          "app_local_redist_detected":core_dll is not None,
+          "export_detection":"objdump PE export-table inspection" if objdump else "unavailable; install binutils",
+          "note":"DLL presence alone does not prove that the game exports matching Agility SDK version/path symbols or that Wine implements the requested APIs."
+        }
+    return info
+
+def download_agility_sdk_reference():
+    import io, zipfile
+    data = _https_get(AGILITY_NUGET_URL, maximum=128 * 1024 * 1024)
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = archive.namelist()
+            if not any(n.lower().endswith(".nuspec") for n in names):
+                raise RuntimeError("Downloaded file is not a NuGet package.")
+            dlls = [n for n in names if n.lower().endswith("d3d12core.dll")]
+            if not dlls:
+                raise RuntimeError("NuGet package does not contain D3D12Core.dll.")
+    except zipfile.BadZipFile as exc:
+        raise RuntimeError("Agility SDK download failed ZIP validation.") from exc
+    target = (Path(os.environ.get("XDG_DATA_HOME", str(Path.home()/".local/share")))
+              / "flash-windows-gaming-kali" / "sdk-reference"
+              / ("Microsoft.Direct3D.D3D12-" + AGILITY_SDK_RETAIL + ".nupkg"))
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if target.is_symlink():
+        raise RuntimeError("Refusing to overwrite a symbolic-link SDK reference file.")
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.write_bytes(data)
+    os.chmod(temporary, 0o600)
+    temporary.replace(target)
+    return {"version":AGILITY_SDK_RETAIL,"path":str(target),"bytes":len(data),
+            "d3d12core_entries":dlls,
+            "note":"Developer reference package only; not installed into Wine or game folders."}
+
+def update_flash_files(apply=False):
+    import tempfile, hashlib
+    api_data = _https_get(GITHUB_REPO_API + "/commits/main", maximum=1024*1024)
+    try:
+        commit = json.loads(api_data.decode("utf-8"))["sha"]
+    except Exception as exc:
+        raise RuntimeError("Could not identify latest FLASH commit.") from exc
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise RuntimeError("GitHub returned an invalid commit SHA.")
+    directory = Path(__file__).resolve().parent
+    staged = {}
+    for filename, marker in FLASH_UPDATE_FILES.items():
+        data = _https_get(f"{GITHUB_RAW_BASE}/{commit}/{filename}", maximum=4*1024*1024)
+        if marker.encode() not in data:
+            raise RuntimeError("Identity marker missing in " + filename)
+        if filename.endswith(".py"):
+            try:
+                compile(data.decode("utf-8"), filename, "exec")
+            except Exception as exc:
+                raise RuntimeError("Downloaded Python syntax validation failed for " + filename) from exc
+        staged[filename] = data
+    result = {"latest_commit":commit,
+              "files":{name:{"sha256":hashlib.sha256(data).hexdigest(),"bytes":len(data)} for name,data in staged.items()},
+              "applied":False}
+    if not apply:
+        result["note"] = "Update checked. Use update --apply to install the verified files."
+        return result
+    backup_root = (Path(os.environ.get("XDG_DATA_HOME", str(Path.home()/".local/share")))
+                   / "flash-windows-gaming-kali" / "backups" / commit[:12])
+    state_root = backup_root.parent.parent
+    backup_parent = backup_root.parent
+    if state_root.is_symlink() or backup_parent.is_symlink() or backup_root.is_symlink():
+        raise RuntimeError("Refusing a symbolic-link update backup path.")
+    backup_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    original, temp_paths, replaced = {}, {}, []
+    try:
+        for filename, data in staged.items():
+            dest = directory / filename
+            if dest.is_symlink():
+                raise RuntimeError("Refusing to replace symbolic-link file: " + str(dest))
+            if dest.exists() and not dest.is_file():
+                raise RuntimeError("Refusing to replace non-file path: " + str(dest))
+            old = dest.read_bytes() if dest.exists() else None
+            original[filename] = old
+            if old is not None:
+                backup = backup_root / filename
+                if backup.is_symlink():
+                    raise RuntimeError("Refusing a symbolic-link backup file: " + str(backup))
+                if not backup.exists():
+                    backup.write_bytes(old)
+                    os.chmod(backup, 0o600)
+            fd, temp_name = tempfile.mkstemp(prefix=".flash-update-", dir=str(directory))
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            temp_paths[filename] = Path(temp_name)
+        for filename, temp_path in temp_paths.items():
+            os.chmod(temp_path, 0o755)
+            os.replace(temp_path, directory / filename)
+            replaced.append(filename)
+    except Exception:
+        for filename in reversed(replaced):
+            old = original[filename]
+            dest = directory / filename
+            if old is None:
+                dest.unlink(missing_ok=True)
+            else:
+                rollback = dest.with_name(dest.name + ".rollback")
+                rollback.write_bytes(old)
+                os.chmod(rollback, 0o755)
+                os.replace(rollback, dest)
+        for path in temp_paths.values():
+            path.unlink(missing_ok=True)
+        raise
+    state_file = (Path(os.environ.get("XDG_STATE_HOME", str(Path.home()/".local/state")))
+                  / "flash-windows-gaming-kali" / "update.json")
+    state_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    state_file.write_text(json.dumps({"commit":commit,"files":result["files"]},indent=2)+"\\n",encoding="utf-8")
+    os.chmod(state_file,0o600)
+    result["applied"] = True
+    result["backup_directory"] = str(backup_root)
+    result["note"] = "FLASH core and UI updated; Wine/Proton and prefix components remain independently managed."
+    return result
+
+
 def command_status() -> dict[str, str | None]:
     return {name: shutil.which(name) for name in OPTIONAL_COMMANDS}
 
@@ -151,6 +352,8 @@ def build_status() -> dict[str, Any]:
         "architecture": os.uname().machine if hasattr(os, "uname") else "unknown",
         "commands": command_status(),
         "input": input_device_report(),
+        "engine_profiles": len(ENGINE_PROFILES),
+        "directx_agility": directx_agility_status(),
         "prefix_root": str(PREFIX_ROOT),
         "limits": [
             "Wine/Proton translates Windows user-mode APIs; it is not a Windows NT kernel emulator.",
@@ -301,6 +504,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="Print machine-readable JSON")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("status", help="Report Wine, Vulkan, GPU tools and input-device stack")
+    engine_cmd = sub.add_parser("engines", help="Show graphics compatibility profiles for common game engines")
+    engine_cmd.add_argument("engine", nargs="?", help="Engine key such as unreal, unity, godot or frostbite")
+    agility_cmd = sub.add_parser("agility", help="Inspect or download the DirectX Agility SDK developer package")
+    agility_cmd.add_argument("--game", help="Inspect app-local D3D12 redist beside this Windows executable")
+    agility_cmd.add_argument("--download-sdk", action="store_true", help="Download and validate official NuGet package as a developer reference")
+    update_cmd = sub.add_parser("update", help="Check or apply FLASH core/UI updates")
+    update_cmd.add_argument("--apply", action="store_true", help="Apply verified update with backups and rollback")
     sub.add_parser("controllers", help="List USB/Bluetooth/HID and input devices without reading input events")
     init = sub.add_parser("init", help="Initialize a managed 64-bit Wine prefix and install DXVK/VKD3D")
     init.add_argument("--prefix", default=DEFAULT_PREFIX)
@@ -318,6 +528,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.action == "status":
             print_json_or_text(build_status(), args.json)
+            return 0
+        if args.action == "engines":
+            value = [get_engine_profile(args.engine)] if args.engine else engine_compatibility_catalog()
+            print_json_or_text(value, args.json)
+            return 0
+        if args.action == "agility":
+            value = download_agility_sdk_reference() if args.download_sdk else directx_agility_status(args.game)
+            print_json_or_text(value, args.json)
+            return 0
+        if args.action == "update":
+            print_json_or_text(update_flash_files(apply=args.apply), args.json)
             return 0
         if args.action == "controllers":
             print_json_or_text(input_device_report(), args.json)

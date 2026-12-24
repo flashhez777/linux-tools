@@ -138,3 +138,47 @@ For an actual Windows kernel and full Windows driver stack, use a properly licen
 ## Validation and support information
 
 The installer validates the downloaded Python helper with `py_compile` before installation. The repository test suite checks installer contracts, safe prefix-name validation, controller parsing, metadata-only reporting, per-process environment construction and safe launch preconditions. Package availability and actual game/device compatibility must still be validated on the target Kali hardware.
+
+
+## Windows 11-inspired desktop UI
+
+The separate flash-windows-gaming-kali-ui.py application provides a Windows 11-inspired control center: left navigation, dashboard cards, game picker, Wine prefix selector, per-launch GameMode/MangoHud/Gamescope controls, engine catalogue, controller inventory, DirectX diagnostics and update controls. It is a Linux desktop application and does not replace the Kali shell, Explorer, DWM, Windows registry or Windows services.
+
+Launch it with flash-windows-gaming-kali-ui, or use the desktop/menu shortcut created by the installer. Tkinter is supplied by python3-tk when available.
+
+## Game-engine compatibility catalogue
+
+The UI and CLI expose engine profiles for Unreal, Unity, Godot, CRYENGINE, Source, Source 2, id Tech, GameMaker, RPG Maker, Ren'Py, Frostbite, Creation Engine, MonoGame/XNA, Electron/Chromium and custom engines. The profiles describe common graphics API routes: Direct3D 9/10/11 through DXVK, Direct3D 12 through VKD3D-Proton, and native Vulkan/OpenGL paths.
+
+An engine name does not prove compatibility. Each game depends on its actual renderer, build, launcher, DRM, codecs, anti-cheat, GPU features and Wine/Proton version. The engine selector is guidance and does not patch the engine or force a renderer.
+
+## DirectX 12 Agility SDK
+
+As checked on December 24, 2026, Microsoft's latest retail Agility SDK is 1.621.0, with D3D12SDKVersion = 621. The latest listed preview is 1.722.1-preview. Retail 1.621.0 was released on December 2, 2026. See the official DirectX Agility SDK downloads page:
+https://devblogs.microsoft.com/directx/directx12agility/
+
+Microsoft describes the application-local runtime model here:
+https://devblogs.microsoft.com/directx/gettingstarted-dx12agility/
+
+Agility SDK is an app-local Windows D3D12 redistributable. A participating game's executable exports D3D12SDKVersion and D3D12SDKPath; the Windows D3D12 loader selects the app-local D3D12Core.dll and checks the requested SDK version. It is not a Linux graphics driver and must not be copied indiscriminately into Wine prefixes.
+
+FLASH exposes these commands:
+
+    flash-windows-gaming-kali agility
+    flash-windows-gaming-kali agility --game "/path/to/game.exe"
+    flash-windows-gaming-kali agility --download-sdk
+
+The NuGet download is stored in FLASH's private per-user data directory. It is a developer reference package only; FLASH does not inject Microsoft's Windows D3D12Core runtime into Wine. VKD3D-Proton implements its own D3D12-to-Vulkan path, including a D3D12Core loader split for games that expect that file layout, but this does not equal full Agility SDK 1.621 feature support. Do not claim Shader Model 6.10, new depth UAV features or preview DXR features work unless the specific VKD3D-Proton version, GPU driver and game support them.
+
+## Automatic updates
+
+The installer enables a weekly systemd user timer by default. It checks GitHub's main branch, resolves the latest commit to an immutable SHA, downloads only the FLASH core and UI from that commit over HTTPS, verifies their identity markers and Python syntax, saves the previous files, then atomically replaces them. If a replacement fails, already replaced files are restored from the in-memory originals. The updater does not run as root.
+
+    flash-windows-gaming-kali update
+    flash-windows-gaming-kali update --apply
+    systemctl --user status flash-windows-gaming-kali-update.timer
+    systemctl --user list-timers flash-windows-gaming-kali-update.timer
+
+The scheduled updater updates FLASH itself, not the operating system. Kali APT owns Wine/Mesa and system packages; Steam owns its Proton runtimes; game launchers own their app metadata. FLASH does not silently replace game prefixes or download opaque graphics DLLs. Wine/Proton graphics components use their own supported package/launcher channels. Update backups are stored below ~/.local/share/flash-windows-gaming-kali/backups/.
+
+Disable automatic updates during install with --no-auto-update. Uninstall removes only the FLASH-marked timer/service and preserves Wine prefixes and games by default.

@@ -61,5 +61,37 @@ class DesktopUiContractTests(unittest.TestCase):
         self.assertIn("kernel-mode anti-cheat", source)
 
 
+    def test_directx_agility_metadata_tracks_latest_retail_and_preview(self):
+        status = app.directx_agility_status()
+        self.assertEqual(status["latest_retail"], "1.621.0")
+        self.assertEqual(status["d3d12sdk_version"], 621)
+        self.assertEqual(status["latest_preview"], "1.722.1-preview")
+        self.assertIn("not installed globally into Wine", status["linux_status"])
+
+    def test_agility_inspection_detects_app_local_d3d12core_without_claiming_support(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            game = root / "game.exe"
+            game.write_bytes(b"MZ")
+            (root / "D3D12").mkdir()
+            (root / "D3D12" / "D3D12Core.dll").write_bytes(b"MZ")
+            status = app.directx_agility_status(str(game))
+        self.assertTrue(status["game"]["app_local_redist_detected"])
+        self.assertIn("does not prove", status["game"]["note"])
+
+    def test_engine_catalog_has_major_engine_families(self):
+        catalog = app.engine_compatibility_catalog()
+        keys = {item["key"] for item in catalog}
+        self.assertGreaterEqual(len(keys), 12)
+        for key in ("unreal","unity","godot","cryengine","source","source2","idtech",
+                    "gamemaker","rpgmaker","renpy","frostbite","custom"):
+            self.assertIn(key, keys)
+
+    def test_engine_lookup_rejects_unknown_name(self):
+        with self.assertRaises(ValueError):
+            app.get_engine_profile("unknown-engine")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -50,6 +50,8 @@ The repository is actively evolving. This README describes functionality that is
 
 | Tool | Purpose | Status |
 |---|---|---|
+| <code>flash-windows-gaming-kali-ui.py</code> | Windows 11-inspired Tkinter control center for games, engine profiles, controllers, DirectX diagnostics and updates | Available |
+| DirectX Agility SDK | Retail-version detection, app-local redist inspection and optional NuGet developer-reference download; no fake Wine runtime injection | Available |
 | <code>flash-windows-gaming-kali.py</code> / <code>install-flash-windows-gaming-kali.sh</code> | Wine gaming launcher, managed prefixes, DXVK/VKD3D setup, Vulkan diagnostics, GameMode/MangoHud/Gamescope and USB/Bluetooth/HID/SDL inventory | Available |
 | <code>docs/FLASH-WINDOWS-GAMING-KALI.md</code> | Installation, DirectX translation, Steam/Proton, controller/HID coverage, performance profiles and kernel/anti-cheat limits | Available |
 | <code>tests/test_flash_windows_gaming_kali.py</code> | Installer, safe Wine-prefix, controller parsing, HID diagnostics and launch-contract regression tests | Available |
@@ -402,6 +404,20 @@ flash-windows-gaming-kali run --prefix my-game --performance --mangohud --gamesc
 The `--performance`, `--mangohud`, `--gamescope` and `--fps-limit` options are per-launch. The installer does not force GPU clocks, disable thermal controls, modify kernel scheduling, change BIOS settings, grant broad input-device permissions or build third-party kernel modules. See [the full gaming and hardware guide](docs/FLASH-WINDOWS-GAMING-KALI.md) for prefix management, Steam/Proton setup, supported peripherals and limitations.
 
 **Kernel and driver limitation:** Wine/Proton provide Windows user-mode API compatibility; they do not emulate/boot the Windows NT kernel or load arbitrary Windows `.sys` drivers. Kernel-mode anti-cheat and vendor-only Windows hardware features are not generally available. Hardware compatibility depends on Linux kernel drivers, firmware, udev, SDL/HIDAPI and the specific game. This is not a claim of universal Windows 11 hardware parity.
+
+---
+
+## // Windows 11-inspired gaming compatibility UI
+
+FLASH Windows Gaming has a Windows 11-inspired Linux desktop control center for game launch, Wine prefixes, controller/HID diagnostics, engine guidance, DirectX 12 Agility SDK inspection and update controls. It does not replace Kali's desktop shell or emulate Windows NT.
+
+The UI includes engine-oriented graphics guidance for Unreal, Unity, Godot, CRYENGINE, Source/Source 2, id Tech, GameMaker, RPG Maker, Ren'Py, Frostbite, Creation Engine, MonoGame/XNA, Electron and custom engines. Profiles explain probable Direct3D/Vulkan translation paths, not guaranteed compatibility for every game.
+
+DirectX Agility SDK: as checked December 24, 2026, latest retail package is 1.621.0 (D3D12SDKVersion 621), with preview 1.722.1-preview. FLASH detects app-local D3D12Core.dll and can download the official NuGet developer package as a reference. It does not install Microsoft's Windows D3D12Core runtime into Wine. VKD3D-Proton is a separate D3D12 implementation, not full Agility SDK support.
+
+Auto-update: a weekly user-level systemd timer checks an immutable Git commit, downloads only FLASH core/UI files, validates identity markers and Python syntax, and keeps backups. APT, Steam/Proton and game components continue to use their own update channels. Run flash-windows-gaming-kali update --apply for a manual update.
+
+See docs/FLASH-WINDOWS-GAMING-KALI.md for compatibility limits and operations.
 
 ---
 
