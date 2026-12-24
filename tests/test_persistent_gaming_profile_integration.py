@@ -18,8 +18,13 @@ class PersistentGamingProfileTests(unittest.TestCase):
         self.assertIn('GAMING_PROFILE_UNIT="flash-kali-gaming-profile.service"', self.installer)
         self.assertIn("# FLASH_KALI_GAMING_PROFILE_SERVICE_V1", self.installer)
         self.assertIn("_hardware-apply --profile gaming", self.installer)
-        self.assertIn('systemctl enable --now "$GAMING_PROFILE_UNIT"', self.installer)
+        self.assertIn('sudo systemctl enable "$GAMING_PROFILE_UNIT"', self.installer)
+        self.assertIn('sudo systemctl start "$GAMING_PROFILE_UNIT"', self.installer)
         self.assertIn("WantedBy=multi-user.target", self.installer)
+
+    def test_installer_requires_normal_user_and_pinned_raw_base(self):
+        self.assertIn('FLASH_RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.installer)
+        self.assertIn("Run this installer as your normal desktop user, not with sudo.", self.installer)
 
     def test_service_is_oneshot_and_waits_for_device_discovery(self):
         self.assertIn("Type=oneshot", self.installer)
