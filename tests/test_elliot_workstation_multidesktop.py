@@ -50,26 +50,29 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         ):
             self.assertIn(value, source)
 
-    def test_fallen_angelcore_hierarchy_is_linux_monochrome_gtk_css(self):
+    def test_windows11_canary_oled_hierarchy_is_linux_native_fluent_gtk_css(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
         for value in (
-            "Fallen Angelcore Mono: gothic cathedral geometry",
+            'WINDOWS11_CANARY_BUILD="29728.1002"',
+            "FLASH_WINDOWS11_CANARY_GTK3_BEGIN",
+            "FLASH_WINDOWS11_CANARY_GTK4_BEGIN",
             ".xfce4-panel.background",
             ".tasklist button",
             "navigation-sidebar row:selected",
             "popup-menu",
             "suggested-action",
-            "#07080B",
-            "#DDE1E8",
-            "#343A45",
-            "Angelcore hierarchy",
+            "#000000",
+            "#60CDFF",
+            "#003E68",
+            "write_windows11_oled_shell",
+            "write_windows11_kde_colorscheme",
+            "apply_thunar_explorer_preferences",
+            "DWM-equivalent",
+            "Explorer-equivalent",
         ):
             self.assertIn(value, source)
-        gtk3_start = source.index("write_gtk3_css() {")
-        gtk4_start = source.index("write_gtk4_css() {", gtk3_start)
-        active_gtk_css = source[gtk3_start:gtk4_start]
-        self.assertNotIn("#00E5C0", active_gtk_css)
-        self.assertNotIn("#60A5FA", active_gtk_css)
+        self.assertNotIn("#00E5C0", source)
+        self.assertNotIn("#60A5FA", source)
         self.assertIn("apply_desktop_specific", source)
 
     def test_angelcore_theme_assets_are_in_first_run_backup_and_restore_manifest(self):
@@ -96,15 +99,16 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         self.assertNotIn(".ps1", source)
         self.assertIn("kali/linux-only", source)
 
-    def test_repository_documents_fallen_angelcore_mono_linux_design(self):
+    def test_repository_documents_windows11_canary_oled_linux_design(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         for value in (
-            "Fallen Angelcore Mono Workstation",
+            "Windows 11 Canary OLED Workstation",
             "KDE Plasma",
             "Cinnamon",
-            "Angelcore",
-            "monochrome",
-            "Kali/Linux only",
+            "29728.1002",
+            "#000000",
+            "Linux-native",
+            "Explorer-equivalent",
         ):
             self.assertIn(value, readme)
 
