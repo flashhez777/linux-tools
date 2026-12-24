@@ -1655,6 +1655,95 @@ KDECOLORS
   chmod 0600 "$file"
 }
 
+write_windows11_kde_colorscheme() {
+  local file="$HOME/.local/share/color-schemes/FLASH-Windows11-Canary-OLED.colors"
+  install -d -m 0700 "$(dirname "$file")"
+  cat > "$file" <<'WIN11KDE'
+[General]
+Name=FLASH Windows 11 Canary OLED
+ColorScheme=FLASH-Windows11-Canary-OLED
+
+[Colors:Window]
+BackgroundAlternate=8,11,16
+BackgroundNormal=0,0,0
+DecorationFocus=96,205,255
+DecorationHover=138,217,255
+ForegroundActive=243,244,246
+ForegroundInactive=161,167,178
+ForegroundLink=96,205,255
+ForegroundNegative=255,190,195
+ForegroundNeutral=255,214,150
+ForegroundNormal=243,244,246
+ForegroundPositive=142,232,180
+ForegroundVisited=174,190,205
+
+[Colors:View]
+BackgroundAlternate=8,11,16
+BackgroundNormal=0,0,0
+DecorationFocus=96,205,255
+DecorationHover=138,217,255
+ForegroundActive=243,244,246
+ForegroundInactive=161,167,178
+ForegroundLink=96,205,255
+ForegroundNegative=255,190,195
+ForegroundNeutral=255,214,150
+ForegroundNormal=243,244,246
+ForegroundPositive=142,232,180
+ForegroundVisited=174,190,205
+
+[Colors:Button]
+BackgroundAlternate=24,30,40
+BackgroundNormal=17,21,28
+DecorationFocus=96,205,255
+DecorationHover=138,217,255
+ForegroundActive=243,244,246
+ForegroundInactive=161,167,178
+ForegroundLink=96,205,255
+ForegroundNegative=255,190,195
+ForegroundNeutral=255,214,150
+ForegroundNormal=243,244,246
+ForegroundPositive=142,232,180
+ForegroundVisited=174,190,205
+
+[Colors:Selection]
+BackgroundAlternate=0,62,104
+BackgroundNormal=0,62,104
+DecorationFocus=96,205,255
+DecorationHover=96,205,255
+ForegroundActive=255,255,255
+ForegroundInactive=243,244,246
+ForegroundLink=255,255,255
+ForegroundNegative=255,255,255
+ForegroundNeutral=255,255,255
+ForegroundNormal=255,255,255
+ForegroundPositive=255,255,255
+ForegroundVisited=255,255,255
+
+[Colors:Tooltip]
+BackgroundAlternate=8,11,16
+BackgroundNormal=17,21,28
+DecorationFocus=96,205,255
+DecorationHover=138,217,255
+ForegroundActive=243,244,246
+ForegroundInactive=161,167,178
+ForegroundLink=96,205,255
+ForegroundNegative=255,190,195
+ForegroundNeutral=255,214,150
+ForegroundNormal=243,244,246
+ForegroundPositive=142,232,180
+ForegroundVisited=174,190,205
+
+[WM]
+activeBackground=0,0,0
+activeBlend=243,244,246
+activeForeground=243,244,246
+inactiveBackground=8,11,16
+inactiveBlend=161,167,178
+inactiveForeground=180,187,198
+WIN11KDE
+  chmod 0600 "$file"
+}
+
 apply_plasma_appearance() {
   local kwrite="" animation_factor=1.0
   case "$MOTION_PROFILE" in
@@ -1662,21 +1751,22 @@ apply_plasma_appearance() {
     reduced) animation_factor=0 ;;
   esac
   write_kde_colorscheme
+  write_windows11_kde_colorscheme
   if command -v kwriteconfig6 >/dev/null 2>&1; then
     kwrite="$(command -v kwriteconfig6)"
   elif command -v kwriteconfig5 >/dev/null 2>&1; then
     kwrite="$(command -v kwriteconfig5)"
   fi
   if [[ -n "$kwrite" ]]; then
-    "$kwrite" --file kdeglobals --group General --key ColorScheme "FLASH-Fallen-Angelcore-Mono" ||
-      warn "Could not set the Plasma color-scheme selector."
-    "$kwrite" --file kdeglobals --group General --key AccentColor "221,225,232" ||
-      warn "Could not set the Plasma monochrome silver accent."
+    "$kwrite" --file kdeglobals --group General --key ColorScheme "FLASH-Windows11-Canary-OLED" ||
+      warn "Could not set the Windows 11 Canary OLED Plasma color scheme."
+    "$kwrite" --file kdeglobals --group General --key AccentColor "96,205,255" ||
+      warn "Could not set the Windows 11 blue accent."
     "$kwrite" --file kdeglobals --group KDE --key AnimationDurationFactor "$animation_factor" ||
       warn "Could not set the Plasma animation duration."
   else
-    ini_set "$HOME/.config/kdeglobals" General ColorScheme "FLASH-Fallen-Angelcore-Mono"
-    ini_set "$HOME/.config/kdeglobals" General AccentColor "221,225,232"
+    ini_set "$HOME/.config/kdeglobals" General ColorScheme "FLASH-Windows11-Canary-OLED"
+    ini_set "$HOME/.config/kdeglobals" General AccentColor "96,205,255"
     ini_set "$HOME/.config/kdeglobals" KDE AnimationDurationFactor "$animation_factor"
   fi
   if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
@@ -1685,11 +1775,16 @@ apply_plasma_appearance() {
   else
     warn "plasma-apply-colorscheme is unavailable; the color scheme is installed and selected in kdeglobals."
   fi
+  if command -v kwriteconfig6 >/dev/null 2>&1; then
+    kwriteconfig6 --file kwinrc --group Plugins --key blurEnabled true || warn "Could not enable KWin blur for transient flyouts."
+  elif command -v kwriteconfig5 >/dev/null 2>&1; then
+    kwriteconfig5 --file kwinrc --group Plugins --key blurEnabled true || warn "Could not enable KWin blur for transient flyouts."
+  fi
   if [[ -s "$WALLPAPER_FILE" ]] && command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
     plasma-apply-wallpaperimage "$WALLPAPER_FILE" ||
       warn "Plasma wallpaper could not be changed; the existing wallpaper was left in place."
   fi
-  info "KDE Plasma configured with obsidian surfaces, silver focus states and the Fallen Angelcore wallpaper."
+  info "KDE Plasma configured with Windows 11 Canary OLED Qt surfaces, blue accent, native KWin composition and dark flyouts."
 }
 
 write_cinnamon_theme() {
