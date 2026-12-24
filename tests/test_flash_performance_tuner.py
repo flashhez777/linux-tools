@@ -590,7 +590,8 @@ class InterruptAffinityTests(unittest.TestCase):
         self.assertEqual(inventory, [])
 
     def test_irq_apply_refuses_to_compete_with_irqbalance(self):
-        with patch.object(MODULE, "irqbalance_active", return_value=True):
+        with patch.object(MODULE.os, "geteuid", return_value=0), \
+             patch.object(MODULE, "irqbalance_active", return_value=True):
             result = MODULE.apply_irq_affinity(
                 {"online_cpus": [0, 1], "performance_cpus": [0, 1], "primary_cpus": [0, 1]},
                 "latency",
