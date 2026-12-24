@@ -28,6 +28,11 @@ def build_parser() -> argparse.ArgumentParser:
     output = argparse.ArgumentParser(add_help=False)
     output.add_argument("--json", action="store_true", help="emit machine-readable JSON")
 
+    clean = sub.add_parser("clean", parents=[output], help="preview or apply an allowlisted cache profile")
+    clean.add_argument("--home", type=Path, default=Path.home())
+    clean.add_argument("--profile", choices=core.PROFILE_OPTIONS, default="Recommended")
+    clean.add_argument("--yes", action="store_true", help="confirm clearing the selected cache profile")
+
     health = sub.add_parser("health", parents=[output], help="read-only system health check")
     health.add_argument("--home", type=Path, default=Path.home())
 
@@ -102,6 +107,32 @@ def main(argv=None, *, stdout: TextIO | None = None, home: Path | None = None) -
     stdout = stdout or sys.stdout
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "clean":
+            selected_home = args.home if home is None else home
+            target_ids = core.target_ids_for_profile(args.profile)
+            scan = core.scan_targets(selected_home, target_ids=target_ids)
+            if args.yes:
+                results = [
+                    core.clean_target(target_id, home=selected_home)
+                    for target_id in target_ids
+                ]
+                report = {
+                    "profile": args.profile,
+                    "scan": scan,
+                    "results": results,
+                    "dry_run": False,
+                }
+            else:
+                report = {
+                    "profile": args.profile,
+                    "scan": scan,
+                    "dry_run": True,
+                    "message": "Preview only. Use --yes to clear selected cache contents.",
+                }
+            _emit(report, as_json=args.json, stdout=stdout)
+            failed = any(item.get("status") == "error" for item in report.get("results", []))
+            return 1 if failed else 0
+
         if args.command == "health":
             report = maintenance.system_health(args.home if home is None else home)
             report["startup_entries"] = maintenance.list_user_startup_entries(args.home if home is None else home)
