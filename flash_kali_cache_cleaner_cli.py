@@ -14,6 +14,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from typing import Callable, TextIO
 
@@ -152,14 +153,21 @@ def _human_scan_report(report: dict, apt_size: int, stream: TextIO) -> None:
 
 
 def _write_report(path: str, payload: dict) -> None:
+    """Atomically save a private JSON report without following temp-file symlinks."""
     destination = Path(path).expanduser()
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_name(destination.name + ".flash-tmp")
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{destination.name}.flash-",
+        dir=str(destination.parent),
+    )
+    temporary = Path(temporary_name)
     try:
-        temporary.write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, indent=2, ensure_ascii=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o600)
         os.replace(temporary, destination)
     except Exception:
         try:
