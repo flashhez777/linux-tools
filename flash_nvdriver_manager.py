@@ -449,7 +449,7 @@ def simulated_secondary_gpu_layout_status(
                 ("class", pci_class),
                 ("boot_vga", boot_vga),
             ):
-                (function / filename).write_text(value + "\\n", encoding="ascii")
+                (function / filename).write_text(value + "\n", encoding="ascii")
 
         layout = secondary_gpu_layout_status(
             pci_root, drm_root, allow_nvidia_connected_output=True
