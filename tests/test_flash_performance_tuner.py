@@ -510,12 +510,14 @@ class TurboBoostTests(unittest.TestCase):
             turbo = root / "no_turbo"
             turbo.write_text("0", encoding="utf-8")
             state = {"turbo": {"path": str(turbo), "original": "1", "applied": "0"}}
-            restored = MODULE.restore_turbo_boost(state)
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", root):
+                restored = MODULE.restore_turbo_boost(state)
             self.assertTrue(restored)
             self.assertEqual(turbo.read_text().strip(), "1")
             turbo.write_text("1", encoding="utf-8")
             state["turbo"]["applied"] = "0"
-            self.assertFalse(MODULE.restore_turbo_boost(state))
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", root):
+                self.assertFalse(MODULE.restore_turbo_boost(state))
             self.assertEqual(turbo.read_text().strip(), "1")
 
 
@@ -544,6 +546,97 @@ class RecoveryAndWatchdogTests(unittest.TestCase):
         restore.assert_called_once()
         snapshot.assert_called_once_with(force=True)
         self.assertEqual(messages, ["restored"])
+
+
+
+
+class InterruptAffinityTests(unittest.TestCase):
+    def make_irq_tree(self, root, irq, affinity, effective=None):
+        irq_dir = root / str(irq)
+        irq_dir.mkdir(parents=True)
+        (irq_dir / "smp_affinity_list").write_text(affinity, encoding="utf-8")
+        (irq_dir / "effective_affinity_list").write_text(
+            effective if effective is not None else affinity, encoding="utf-8"
+        )
+
+    def test_inventory_classifies_audio_gpu_network_and_usb_interrupts(self):
+        interrupts = """           CPU0       CPU1       CPU2       CPU3
+  42:        100          0          0          0 IR-PCI-MSI 0000:00:1f.3 snd_hda_intel
+  43:          0          0         80          0 IR-PCI-MSI 0000:01:00.0 i915
+  44:          0         50          0          0 IR-PCI-MSI 0000:02:00.0 enp2s0
+  45:          0          0          0         25 IR-PCI-MSI 0000:00:14.0 xhci_hcd
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_irq_tree(root, 42, "0")
+            self.make_irq_tree(root, 43, "2")
+            self.make_irq_tree(root, 44, "1")
+            self.make_irq_tree(root, 45, "3")
+            inventory = MODULE.read_irq_inventory(interrupts, root)
+        self.assertEqual(
+            {item["irq"]: item["category"] for item in inventory},
+            {"42": "audio", "43": "gpu", "44": "network", "45": "usb"},
+        )
+        self.assertTrue(all(item["writable"] for item in inventory))
+
+    def test_irq_plan_is_empty_for_unclassified_and_per_cpu_interrupts(self):
+        interrupts = """           CPU0       CPU1
+  0:          1          2    IO-APIC   2-edge      timer
+  1:          3          4    IO-APIC   1-edge      i8042
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            inventory = MODULE.read_irq_inventory(interrupts, Path(temporary))
+        self.assertEqual(inventory, [])
+
+    def test_irq_apply_refuses_to_compete_with_irqbalance(self):
+        with patch.object(MODULE, "irqbalance_active", return_value=True):
+            result = MODULE.apply_irq_affinity(
+                {"online_cpus": [0, 1], "performance_cpus": [0, 1], "primary_cpus": [0, 1]},
+                "latency",
+            )
+        self.assertFalse(result["applied"])
+        self.assertIn("irqbalance", result["message"])
+
+    def test_irq_affinity_restore_only_reverts_unchanged_flash_values(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_irq_tree(root, 42, "1")
+            state = {
+                "irq_affinity": [{
+                    "irq": "42", "path": str(root / "42" / "smp_affinity_list"),
+                    "original": "1", "applied": "0",
+                }]
+            }
+            with patch.object(MODULE, "PROC_IRQ_ROOT", root):
+                restored = MODULE.restore_irq_affinity(state)
+            self.assertEqual(restored["restored"], 1)
+            self.assertEqual((root / "42" / "smp_affinity_list").read_text(), "1")
+            state["irq_affinity"][0]["applied"] = "0"
+            (root / "42" / "smp_affinity_list").write_text("2")
+            with patch.object(MODULE, "PROC_IRQ_ROOT", root):
+                restored = MODULE.restore_irq_affinity(state)
+            self.assertEqual(restored["restored"], 0)
+            self.assertEqual((root / "42" / "smp_affinity_list").read_text(), "2")
+
+
+class ProcessInspectorTests(unittest.TestCase):
+    def test_process_profile_applies_background_nice_and_efficiency_cpu_mask(self):
+        topology = {
+            "architecture": "hybrid", "online_cpus": [0, 1, 2, 3],
+            "performance_cpus": [0, 1], "efficiency_cpus": [2, 3],
+            "low_power_efficiency_cpus": [], "primary_cpus": [0, 1],
+            "physical_core_count": 4, "logical_cpu_count": 4, "smt_enabled": False,
+        }
+        with patch.object(MODULE, "discover_cpu_topology", return_value=topology), \
+             patch.object(MODULE.os, "geteuid", return_value=1000), \
+             patch.object(MODULE.os, "sched_getaffinity", return_value={0, 1, 2, 3}), \
+             patch.object(MODULE.os, "sched_setaffinity") as set_affinity, \
+             patch.object(MODULE.os, "setpriority") as set_priority, \
+             patch.object(MODULE.os, "execvp", side_effect=FileNotFoundError):
+            result = MODULE.run_with_cpu_profile("background", ["missing-app"])
+        self.assertEqual(result, 127)
+        set_affinity.assert_called_once_with(0, {2, 3})
+        set_priority.assert_called_once_with(MODULE.os.PRIO_PROCESS, 0, 5)
 
 
 if __name__ == "__main__":
