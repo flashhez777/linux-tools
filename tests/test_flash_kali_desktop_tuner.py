@@ -170,17 +170,34 @@ class AnimatedWallpaperIntegrationTests(unittest.TestCase):
     def test_apply_starts_the_animated_wallpaper_when_installed(self):
         with tempfile.TemporaryDirectory() as temp:
             script = Path(temp) / "flash-kali-animated-wallpaper.sh"
-            script.write_text('#!/usr/bin/env bash\\n# FLASH_KALI_ANIMATED_WALLPAPER_V1\\nprintf "WALLPAPER:%s\\n" "$*"\\n', encoding="utf-8")
-            with patch.object(MODULE, "ANIMATED_WALLPAPER_COMMAND", script):
+            script.write_text("# FLASH_KALI_ANIMATED_WALLPAPER_V1\\n", encoding="utf-8")
+            completed = MODULE.subprocess.CompletedProcess(
+                args=["bash", str(script), "start"], returncode=0,
+                stdout="WALLPAPER:start\\n", stderr=""
+            )
+            with (
+                patch.object(MODULE, "detect_desktop", return_value="plasma"),
+                patch.object(MODULE, "ANIMATED_WALLPAPER_COMMAND", script),
+                patch.object(MODULE, "run", return_value=completed) as run_mock,
+            ):
                 messages = MODULE.apply_animated_wallpaper()
+            self.assertEqual(run_mock.call_args.args[0], ["bash", str(script), "start"])
         self.assertIn("WALLPAPER:start", "\\n".join(messages))
 
     def test_restore_stops_the_animated_wallpaper_when_installed(self):
         with tempfile.TemporaryDirectory() as temp:
             script = Path(temp) / "flash-kali-animated-wallpaper.sh"
-            script.write_text('#!/usr/bin/env bash\\n# FLASH_KALI_ANIMATED_WALLPAPER_V1\\nprintf "WALLPAPER:%s\\n" "$*"\\n', encoding="utf-8")
-            with patch.object(MODULE, "ANIMATED_WALLPAPER_COMMAND", script):
+            script.write_text("# FLASH_KALI_ANIMATED_WALLPAPER_V1\\n", encoding="utf-8")
+            completed = MODULE.subprocess.CompletedProcess(
+                args=["bash", str(script), "stop"], returncode=0,
+                stdout="WALLPAPER:stop\\n", stderr=""
+            )
+            with (
+                patch.object(MODULE, "ANIMATED_WALLPAPER_COMMAND", script),
+                patch.object(MODULE, "run", return_value=completed) as run_mock,
+            ):
                 messages = MODULE.restore_animated_wallpaper()
+            self.assertEqual(run_mock.call_args.args[0], ["bash", str(script), "stop"])
         self.assertIn("WALLPAPER:stop", "\\n".join(messages))
 
     def test_apply_skips_cleanly_when_wallpaper_engine_is_not_installed(self):
