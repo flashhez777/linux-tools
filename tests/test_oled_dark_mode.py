@@ -168,7 +168,7 @@ args = sys.argv[1:]
 if "-o" not in args:
     sys.exit(2)
 target = Path(args[args.index("-o") + 1])
-target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-oled-version="2"><title>FLASH Elliot OLED</title></svg>', encoding="utf-8")
+target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-oled-version="3"><title>FLASH Elliot OLED</title></svg>', encoding="utf-8")
 """, encoding="utf-8")
             fake_curl.chmod(0o755)
             fake_gsettings = fake_bin / "gsettings"
@@ -288,7 +288,7 @@ else:
             wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
             self.assertTrue(autostart.is_file())
             self.assertTrue(wrapper.is_file())
-            self.assertIn("FLASH OLED Pitch Black V2", autostart.read_text(encoding="utf-8"))
+            self.assertIn("FLASH Elliot Workstation V3", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
 
             restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,
