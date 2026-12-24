@@ -50,9 +50,27 @@ class FlashKaliIntelAvsAudioFixTests(unittest.TestCase):
 
     def test_installs_relevant_firmware_and_alsa_profiles(self):
         self.assertIn("firmware-intel-sound", self.source)
+        self.assertIn("firmware-sof-signed", self.source)
         self.assertIn("alsa-utils", self.source)
         self.assertIn("alsa-ucm-conf", self.source)
         self.assertIn("non-free-firmware", self.source)
+
+    def test_blacklists_failing_avs_module_and_forces_legacy_hda(self):
+        self.assertIn("blacklist snd_soc_avs", self.source)
+        self.assertIn("module_blacklist=snd_soc_avs", self.source)
+        self.assertIn("options snd-intel-dspcfg dsp_driver=1", self.source)
+        self.assertIn("snd_intel_dspcfg.dsp_driver=1", self.source)
+
+    def test_reuses_prior_flash_backup_without_losing_original_config(self):
+        self.assertIn("Preserving original settings from earlier FLASH installation", self.source)
+        self.assertIn("grub.was_absent", self.source)
+        self.assertIn("modprobe.was_absent", self.source)
+        self.assertNotIn("A previous FLASH backup exists", self.source)
+
+    def test_diagnostics_show_effective_boot_parameters_and_probe_context(self):
+        self.assertIn("/proc/cmdline", self.source)
+        self.assertIn("grep -B20 -A30", self.source)
+        self.assertIn("intel/avs/skl/dsp_basefw.bin", self.source)
 
     def test_persists_both_modprobe_and_kernel_command_line_settings(self):
         self.assertIn("/etc/modprobe.d/flash-intel-avs-audio-fix.conf", self.source)
@@ -68,9 +86,10 @@ class FlashKaliIntelAvsAudioFixTests(unittest.TestCase):
         self.assertIn("grub.original", self.source)
         self.assertIn("modprobe.original", self.source)
 
-    def test_does_not_unload_or_blacklist_kernel_audio_drivers(self):
-        for forbidden in ("modprobe -r", "rmmod ", "blacklist snd", "apt-get remove", "apt-get purge"):
+    def test_does_not_unload_kernel_audio_drivers_or_remove_packages(self):
+        for forbidden in ("modprobe -r", "rmmod ", "apt-get remove", "apt-get purge"):
             self.assertNotIn(forbidden, self.source)
+        self.assertIn("blacklist snd_soc_avs", self.source)
         self.assertIn("A reboot is required", self.source)
 
     def test_does_not_force_a_full_system_upgrade_or_modify_audio_server_stack(self):
