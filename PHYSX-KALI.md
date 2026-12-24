@@ -1,13 +1,14 @@
 # FLASH NVIDIA PhysX SDK for Kali Linux
 
-The FLASH PhysX installer downloads and builds NVIDIA's **PhysX SDK** for the current user. It is a native C++ physics library for applications and game/simulation engines; it is not a graphics driver, Vulkan/OpenGL driver, or a system-wide game-performance switch.
+The FLASH PhysX installer downloads and builds NVIDIA's **PhysX SDK** for the current user. The CPU library works on systems with NVIDIA, AMD or Intel graphics, including integrated GPUs (iGPUs), dedicated GPUs, hybrid-graphics laptops and systems with no GPU. PhysX is a native C++ physics library for applications and game/simulation engines; it is not a graphics driver or a system-wide game-performance switch.
 
 ## What is installed
 
 - NVIDIA PhysX SDK **5.13.0**, sourced from upstream tag **ovphysx-0.8.1** at pinned commit **f87feb8a733d81fe168e427656bdcc11be104187**.
 - Optimized Release libraries and public headers.
-- CPU simulation on supported x86_64 and aarch64 Linux systems.
-- Optional CUDA-backed PhysX GPU simulation on compatible x86_64 NVIDIA systems.
+- CPU simulation on supported x86_64 and aarch64 Linux systems, independently of whether the display hardware is NVIDIA, AMD or Intel.
+- PCI display-controller inventory covering NVIDIA, AMD and Intel devices, including iGPU-class devices.
+- Optional CUDA-backed PhysX GPU simulation on compatible x86_64 NVIDIA systems only.
 - A per-user install under **~/.local/opt/flash-physx/current**.
 - A shell environment file at **~/.config/flash-physx/env.sh**.
 
@@ -17,15 +18,17 @@ The installer uses NVIDIA's upstream CMake presets as templates and creates a sm
 
 | Component | Behavior |
 |---|---|
-| CPU | Built every time. Uses the upstream multithreaded, SIMD-capable PhysX implementation. |
-| GPU | Built only when explicitly available: NVIDIA GPU compute capability 7.0 (Volta) or newer, CUDA Toolkit 12.8+, and a driver reporting CUDA 12.8 compatibility. |
+| CPU | Built every time. Uses the upstream multithreaded, SIMD-capable PhysX implementation on NVIDIA, AMD and Intel systems, including iGPU-only computers. |
+| NVIDIA GPU | Optional CUDA simulation, only with compute capability 7.0 (Volta) or newer, CUDA Toolkit 12.8+, and a driver reporting CUDA 12.8 compatibility. |
+| AMD GPU / AMD iGPU | Detected and reported; PhysX simulation uses CPU. No native AMD GPU solver is provided by this SDK. |
+| Intel GPU / Intel iGPU | Detected and reported; PhysX simulation uses CPU. No native Intel GPU solver is provided by this SDK. |
 | Unsupported GPU setup | The default **--gpu auto** mode falls back to CPU-only. |
 | Forced GPU | **--gpu on** stops with a clear error if any GPU prerequisite is missing. |
 | CPU-only | **--gpu off** or **--cpu-only** skips CUDA detection and builds CPU PhysX. |
 
 **Important:** PhysX GPU simulation is application-level CUDA physics. It is not automatically enabled for every application merely because the SDK is installed. An application must create a CUDA context manager and enable the appropriate PhysX scene flags. NVIDIA documents that the GPU path accelerates specific stages (such as broad phase, contact generation, shape/body management and the constraint solver); other work remains on the CPU.
 
-The GPU path does not use AMD or Intel GPUs. The installer does not install or replace NVIDIA drivers or CUDA Toolkit packages, because driver installation is distribution/kernel-specific and a wrong driver can make the desktop unusable. When GPU prerequisites are absent, the CPU SDK remains usable.
+The GPU path does not use AMD or Intel GPUs, including AMD integrated Radeon graphics and Intel UHD/Iris Xe graphics. The installer detects these devices and reports their bound Linux drivers, but PhysX simulation runs through the CPU backend on those systems. This is the upstream SDK capability boundary: PhysX 5.13.0's public Linux GPU path is CUDA-based, not a generic Vulkan-compute backend. The installer does not install or replace NVIDIA drivers or CUDA Toolkit packages, because driver installation is distribution/kernel-specific and a wrong driver can make the desktop unusable. When GPU prerequisites are absent, the CPU SDK remains usable.
 
 ## Install
 
@@ -62,7 +65,7 @@ The source tag and full commit are pinned so a future upstream branch change can
 
 ## Diagnose and verify
 
-The diagnostic mode is read-only:
+The diagnostic mode is read-only. It lists PCI display controllers (which includes typical integrated and discrete GPUs), their detected vendor, PCI description and bound kernel driver, and separately reports NVIDIA CUDA eligibility:
 
 ~~~~bash
 bash flash-physx-kali.sh --diagnose
