@@ -38,7 +38,7 @@ EOF
 }
 
 require_termux() {
-    if [[ -z "\${PREFIX:-}" || ! -x "$PREFIX/bin/pkg" ]]; then
+    if [[ -z "${PREFIX:-}" || ! -x "$PREFIX/bin/pkg" ]]; then
         err 'Run this script inside Termux.'
         return 1
     fi
@@ -98,10 +98,10 @@ PY
 )" || { err 'Could not identify a valid official Magisk APK.'; return 1; }
 
     mapfile -t fields <<< "$metadata"
-    name="\${fields[0]:-}"
-    url="\${fields[1]:-}"
-    digest="\${fields[2]:-}"
-    tag="\${fields[3]:-unknown}"
+    name="${fields[0]:-}"
+    url="${fields[1]:-}"
+    digest="${fields[2]:-}"
+    tag="${fields[3]:-unknown}"
     [[ -n "$name" && -n "$url" ]] || { err 'Release metadata is incomplete.'; return 1; }
 
     tmp="$CACHE/.download.$$"
@@ -122,7 +122,7 @@ PY
 
     if [[ -n "$digest" ]]; then
         actual="$(sha256sum "$tmp" | awk '{print $1}')"
-        [[ "\${actual,,}" == "\${digest#sha256:}" ]] || {
+        [[ "${actual,,}" == "${digest#sha256:}" ]] || {
             rm -f -- "$tmp"
             err 'SHA-256 mismatch; refusing to install this APK.'
             return 1
