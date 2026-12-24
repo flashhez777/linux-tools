@@ -209,7 +209,7 @@ class KaliInstallerScriptTests(unittest.TestCase):
         installer = (ROOT / "install-flash-nvdriver-kali.sh").read_text(encoding="utf-8")
         self.assertNotIn("\\${", installer)
         self.assertIn('"${PACKAGES[@]}"', installer)
-        self.assertIn('"${EUID:-$(id -u)}"', installer)
+        self.assertIn('if [[ ${EUID:-$(id -u)} -ne 0 ]]; then', installer)
         self.assertIn('"${FLASH_NVD_REPO_DIR:-/opt/flash/linux-tools-nvdriver}"', installer)
 
 
