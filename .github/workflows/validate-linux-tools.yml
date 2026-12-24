@@ -42,7 +42,8 @@ jobs:
           bash -n install-flash-kali-system-tuner.sh
           bash -n install-flash-vain-viewer.sh
           bash -n flash-performance-suite-install.sh
-          python3 -m py_compile flash-performance-tuner.py
+          bash -n install-flash-grub-performance-tuner.sh
+          python3 -m py_compile flash-performance-tuner.py flash-grub-performance-tuner.py
           python3 -m py_compile flash-kali-system-tuner.py
           systemd-analyze verify systemd/flash-performance-tuner.service
           systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service
@@ -66,5 +67,7 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_physx_installer.py -v
       - name: Run FLASH VAIN Viewer regression tests
         run: python3 -m unittest discover -s tests -p test_flash_vain_viewer.py -v
+      - name: Run GRUB performance tuner regression tests
+        run: python3 -m unittest discover -s tests -p test_flash_grub_performance_tuner.py -v
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v

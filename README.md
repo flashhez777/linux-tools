@@ -86,6 +86,9 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
 | <code>flash-performance-tuner.py</code> | Adaptive CPUFreq governor/EPP tuning, thermal safeguards, RAM-aware thread limits, and GPU VRAM telemetry | Available |
+| <code>flash-grub-performance-tuner.py</code> | Reversible GRUB menu profile with two-second default timeout, visible recovery menu, syntax validation, backup checksum and rollback | Available |
+| <code>install-flash-grub-performance-tuner.sh</code> | Validated one-command installer for the GRUB boot-menu tuner | Available |
+| <code>tests/test_flash_grub_performance_tuner.py</code> | GRUB config preservation, idempotency, backup/rollback, syntax-failure recovery and installer contract tests | Available |
 | <code>flash-kali-system-tuner.py</code> | Kali system diagnostics and safe orchestration of the adaptive CPU/swap tuner, optional SSD trim, and isolated DWM/Picom profile | Available |
 | <code>install-flash-kali-system-tuner.sh</code> | One-command curl installer for the Kali system tuner, optional CPU service, and DWM/Picom dependencies | Available |
 | <code>tests/test_flash_kali_system_tuner_install.py</code> | Installer validation, ownership, DWM gating, and safe-uninstall contract tests | Available |
@@ -456,6 +459,32 @@ The theme restore does not remove the independently installed performance servic
 - A pitch-black theme reduces pixel power only on emissive displays such as OLED. Kali laptops and desktops with IPS/LCD panels still display black as backlit pixels.
 - Restart affected applications or log out and back in where a desktop does not reload its theme immediately.
 
+## // GRUB boot profile — FLASH GRUB Performance Tuner
+
+The FLASH GRUB Performance Tuner shortens the boot-menu wait without disabling the menu or removing recovery entries. Its default profile sets <code>GRUB_TIMEOUT_STYLE="menu"</code> and <code>GRUB_TIMEOUT=2</code>; an optional <code>--timeout</code> value may be set from 1 to 10 seconds.
+
+Install it from Kali as your normal user:
+
+```bash
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash
+```
+
+Preview and apply the profile:
+
+```bash
+flash-grub-performance-tuner --status
+flash-grub-performance-tuner --dry-run
+sudo flash-grub-performance-tuner --apply
+```
+
+Restore the exact first-install <code>/etc/default/grub</code> snapshot:
+
+```bash
+sudo flash-grub-performance-tuner --rollback
+```
+
+The tuner validates the defaults file as shell syntax, takes a root-only checksum-verified backup, writes atomically, runs <code>update-grub</code>, and restores the original file if regeneration fails. Repeated apply operations preserve the first backup. It does not change <code>GRUB_CMDLINE_LINUX*</code>, CPU governors, CPU frequency limits, thermal controls, mitigations, watchdogs, IOMMU policy, or initramfs contents, and it never reboots automatically. This is a boot-menu delay optimization, not a claim of higher in-session CPU/GPU throughput.
+
 ## // ThinkPad battery & power management
 
 The ThinkPad Battery Manager configures an **85% charging-resume threshold and an 88% charging-stop threshold** using TLP and the Linux ThinkPad ACPI battery interface. It also enables TLP laptop power management at boot.
@@ -571,7 +600,9 @@ bash -n flash-intel-color.sh
 python3 -m py_compile flash-intel-control-center.py flash_intel_kernel_backend.py flash_gpu_control_backend.py flash_intel_ctm_restore.py
 bash -n flash-oled-dark-mode-kali.sh
 bash -n flash-performance-tuner-install.sh
-python3 -m py_compile flash-performance-tuner.py
+bash -n install-flash-grub-performance-tuner.sh
+python3 -m py_compile flash-performance-tuner.py flash-grub-performance-tuner.py
+python3 -m unittest discover -s tests -p test_flash_grub_performance_tuner.py -v
 systemd-analyze verify systemd/flash-performance-tuner.service
 bash -n flash-kali-cache-cleaner.sh
 bash -n flash-kali-cache-cleaner-service.sh
@@ -608,7 +639,8 @@ linux-tools/
 │   ├── test_flash_intel_ddc.py
 │   └── test_oled_dark_mode.py
 │   └── test_flash_performance_tuner.py
-│   └── test_flash_performance_suite_installer.py
+│   ├── test_flash_performance_suite_installer.py
+│   └── test_flash_grub_performance_tuner.py
 ├── install-discord-phoenix-sunbird-kali.sh
 ├── flash-mrrobot-kali.sh
 ├── thinkpad-battery-manager.sh
@@ -637,6 +669,8 @@ linux-tools/
 ├── flash-oled-dark-mode-kali.sh
 ├── flash-performance-tuner.py
 ├── flash-performance-tuner-install.sh
+├── flash-grub-performance-tuner.py
+├── install-flash-grub-performance-tuner.sh
 ├── flash-performance-suite-install.sh
 ├── flash-laptop-speaker-clarity.json
 └── README.md
