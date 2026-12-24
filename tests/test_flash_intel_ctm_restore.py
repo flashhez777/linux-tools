@@ -63,7 +63,8 @@ class CTMRestoreTests(unittest.TestCase):
         runner = FakeRunner(matrix=base)
         with tempfile.TemporaryDirectory() as tmp:
             state_file = Path(tmp) / "ctm-state.json"
-            state_file.write_text(json.dumps(saved_state(base, base)), encoding="utf-8")
+            saved_last = restore.compose_saved_adjustment(base, 32, 135, 6500)
+            state_file.write_text(json.dumps(saved_state(base, saved_last)), encoding="utf-8")
             result = restore.restore_saved_ctm_states(state_file, "/fake/ctm-helper", runner=runner)
             updated = json.loads(state_file.read_text(encoding="utf-8"))
         self.assertEqual(result[0]["status"], "restored")
