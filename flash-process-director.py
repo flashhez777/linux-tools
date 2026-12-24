@@ -455,6 +455,10 @@ def apply_rules_cycle(
             f"{restored['restored_affinity']} thread affinities and "
             f"{restored['restored_nice']} nice values."
         )
+        # The saved snapshot belongs to the old rules generation. Once that
+        # generation has been restored (or its conflicts safely skipped), do
+        # not keep re-reading it on every daemon cycle.
+        STATE_FILE.unlink(missing_ok=True)
         state = None
     if not rules:
         if state:
