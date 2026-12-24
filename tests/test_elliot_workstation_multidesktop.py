@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for the FLASH Windows 10 Dark Linux desktop profile."""
+"""Regression tests for the FLASH Windows 10 Light OLED Linux desktop profile."""
 
 from pathlib import Path
 import subprocess
@@ -25,7 +25,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         help_text = help_result.stdout.lower()
         for value in ("--desktop", "plasma", "gnome", "cinnamon", "mint",
                       "xfce", "mate", "performance", "restore",
-                      "windows 10", "graphite", "blue", "square-corner"):
+                      "windows 10", "light oled", "white", "blue", "square-corner"):
             self.assertIn(value, help_text)
 
     def test_all_supported_desktops_have_native_linux_appearance_handlers(self):
@@ -33,7 +33,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         for value in (
             "detect_desktop",
             "apply_plasma_appearance",
-            "write_windows10_kde_colorscheme",
+            "write_windows10_light_oled_kde_colorscheme",
             "FLASH-Elliot-OLED.colors",
             "plasma-apply-colorscheme",
             "plasma-apply-wallpaperimage",
@@ -42,7 +42,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
             ".themes/FLASH-Elliot-OLED/cinnamon/cinnamon.css",
             "org.cinnamon.theme",
             "org.cinnamon.desktop.background",
-            "apply_gnome_dark_preference",
+            "apply_gnome_light_preference",
             "org.gnome.desktop.interface accent-color",
             "apply_xfce_appearance",
             "DESKTOP_OVERRIDE",
@@ -50,24 +50,26 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         ):
             self.assertIn(value, source)
 
-    def test_windows10_dark_hierarchy_is_linux_native_graphite_and_blue_css(self):
+    def test_windows10_dark_hierarchy_is_linux_native_light-neutral_and_blue_css(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
         for value in (
             'WINDOWS10_RELEASE="22H2"',
-            "FLASH_WINDOWS10_DARK_GTK3_BEGIN",
-            "FLASH_WINDOWS10_DARK_GTK4_BEGIN",
+            "FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN",
+            "FLASH_WINDOWS10_LIGHT_OLED_GTK4_BEGIN",
             ".xfce4-panel.background",
             ".tasklist button",
             "navigation-sidebar row:selected",
             "popup-menu",
             "suggested-action",
-            "#1E1E1E",
-            "#2D2D30",
+            "#FFFFFF",
+            "#F6F6F6",
+            "#EEEEEE",
+            "#1F1F1F",
             "#0078D7",
-            "#094771",
+            "#CDE8FF",
             "border-radius: 0;",
-            "write_windows10_dark_shell",
-            "write_windows10_kde_colorscheme",
+            "write_windows10_light_oled_shell",
+            "write_windows10_light_oled_kde_colorscheme",
             "apply_thunar_explorer_preferences",
             "DWM-equivalent",
             "Explorer-equivalent",
@@ -104,14 +106,14 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         self.assertNotIn(".ps1", source)
         self.assertIn("kali/linux-only", source)
 
-    def test_repository_documents_windows10_dark_linux_design(self):
+    def test_repository_documents_windows10_light_oled_linux_design(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         for value in (
-            "Windows 10 Dark Workstation",
+            "Windows 10 Light OLED Workstation",
             "KDE Plasma",
             "Cinnamon",
             "22H2",
-            "#1E1E1E",
+            "#FFFFFF",
             "#0078D7",
             "Linux-native",
             "Explorer-equivalent",
