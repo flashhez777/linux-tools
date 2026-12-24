@@ -123,7 +123,9 @@ class UnifiedCleanerCLITests(unittest.TestCase):
             (root / "pkg.deb").write_bytes(b"12345")
             (root / "pkg.udeb").write_bytes(b"12")
             (root / "notes.txt").write_bytes(b"ignored")
-            external = root / "outside.deb"
+            outside_dir = root / "outside"
+            outside_dir.mkdir()
+            external = outside_dir / "linked-target.deb"
             external.write_bytes(b"external")
             (root / "linked.deb").symlink_to(external)
             size = cli.apt_archive_size(root)
@@ -138,7 +140,7 @@ class UnifiedCleanerCLITests(unittest.TestCase):
         run.return_value = Active()
         ok, message = cli.clean_apt_archives()
         self.assertFalse(ok)
-        self.assertIn("package-management", message)
+        self.assertIn("package management is active", message)
         run.assert_called_once()
 
     def test_empty_selection_refuses_to_trigger_any_cleanup(self):
