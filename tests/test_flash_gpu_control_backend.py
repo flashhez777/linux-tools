@@ -148,5 +148,65 @@ Valid values for 'GPUPowerMizerMode' are: 0, 1, and 2.
         self.assertFalse(result["detected"] is False)
 
 
+    def test_nvidia_powermizer_is_scoped_to_gpu_index_and_read_back_verified(self):
+        before = """Attribute 'GPUPowerMizerMode' (host:0[gpu:1]): 1.
+Valid values for 'GPUPowerMizerMode' are: 0, 1, and 2.
+"""
+        after = """Attribute 'GPUPowerMizerMode' (host:0[gpu:1]): 2.
+Valid values for 'GPUPowerMizerMode' are: 0, 1, and 2.
+"""
+        runner = FakeRunner([(0, before, ""), (0, "", ""), (0, after, "")])
+        result = gpu.apply_nvidia_powermizer(1, 2, runner=runner)
+        self.assertEqual(result, {"previous": 1, "current": 2})
+        self.assertEqual(runner.calls[0][1:3], ["-q", "[gpu:1]/GPUPowerMizerMode"])
+        self.assertEqual(runner.calls[1][1:3], ["-a", "[gpu:1]/GPUPowerMizerMode=2"])
+        self.assertEqual(runner.calls[2][1:3], ["-q", "[gpu:1]/GPUPowerMizerMode"])
+
+    def test_nvidia_powermizer_rejects_unsupported_driver_modes_and_failed_readback(self):
+        before = """Attribute 'GPUPowerMizerMode' (host:0[gpu:0]): 0.
+Valid values for 'GPUPowerMizerMode' are: 0 and 1.
+"""
+        runner = FakeRunner([(0, before, "")])
+        with self.assertRaises(ValueError):
+            gpu.apply_nvidia_powermizer(0, 2, runner=runner)
+        after = before
+        runner = FakeRunner([(0, before, ""), (0, "", ""), (0, after, "")])
+        with self.assertRaises(OSError):
+            gpu.apply_nvidia_powermizer(0, 1, runner=runner)
+
+    def test_nvidia_power_limit_is_bounded_and_read_back_verified(self):
+        runner = FakeRunner([(0, "", ""), (0, "175\n", "")])
+        result = gpu.apply_nvidia_power_limit(
+            0, 175, 100, 200, runner=runner,
+        )
+        self.assertEqual(result, {"previous": 0.0, "current": 175.0})
+        self.assertEqual(runner.calls[0][1:], ["-i", "0", "-pl", "175"])
+        self.assertIn("--query-gpu=power.limit", runner.calls[1])
+
+    def test_nvidia_power_limit_rejects_out_of_range_values_and_unverified_result(self):
+        runner = FakeRunner([])
+        with self.assertRaises(ValueError):
+            gpu.apply_nvidia_power_limit(0, 250, 100, 200, runner=runner)
+        runner = FakeRunner([(0, "", ""), (0, "160\n", "")])
+        with self.assertRaises(OSError):
+            gpu.apply_nvidia_power_limit(0, 175, 100, 200, runner=runner)
+
+    def test_nvidia_telemetry_maps_short_and_long_pci_domain_prefixes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_device(root, "0000:01:00.0", "0x10de", "0x2684", "nvidia", "card0")
+            fields = gpu.NVIDIA_QUERY_FIELDS.split(",")
+            values = ["0", "NVIDIA RTX", "580.10", "00000000:01:00.0", "P2",
+                      "62", "91", "58", "4096", "8192", "2100", "8000", "95", "150", "45"]
+            full_row = ",".join(values) + "\n"
+            power_row = "0, 00000000:01:00.0, 150, 100, 200\n"
+            runner = FakeRunner([(0, full_row, ""), (0, power_row, "")])
+            result = gpu.collect_snapshot(
+                pci_root=root / "pci", drm_root=root / "drm", runner=runner,
+            )
+        self.assertEqual(result["devices"][0]["telemetry"]["name"], "NVIDIA RTX")
+        self.assertEqual(result["devices"][0]["telemetry"]["power_max_w"], 200)
+
+
 if __name__ == "__main__":
     unittest.main()
