@@ -364,8 +364,8 @@ APP_LOG_SCAN_ROOTS = (
     ".npm/_logs", ".gradle/daemon",
 )
 CACHE_DIRECTORY_NAMES = frozenset({
-    "cache", ".cache", "caches", "shadercache", "shader_cache",
-    "code cache", "gpu cache", "gpucache",
+    "cache", ".cache", "caches", "cache2", "cachestorage", "httpcache",
+    "shadercache", "shader_cache", "code cache", "gpu cache", "gpucache",
 })
 SCAN_SKIP_DIRECTORY_NAMES = frozenset({
     ".git", ".svn", "node_modules", "compatdata", "steamapps",
@@ -411,13 +411,14 @@ def _discover_named_cache_directories(root: Path) -> list[Path]:
         if candidate is not None and candidate.is_dir():
             found.add(candidate)
 
-    visited = 0
+    per_root_limit = max(1, MAX_DISCOVERY_DIRECTORIES // max(1, len(APP_CACHE_SCAN_ROOTS)))
     for relative_root in APP_CACHE_SCAN_ROOTS:
+        visited = 0
         base = _safe_cache_directory(root, relative_root)
         if base is None or not base.is_dir():
             continue
         pending = [(base, 0)]
-        while pending and visited < MAX_DISCOVERY_DIRECTORIES:
+        while pending and visited < per_root_limit:
             current, depth = pending.pop()
             visited += 1
             try:
@@ -468,8 +469,9 @@ def _is_log_filename(name: str) -> bool:
 def _discover_application_log_files(root: Path) -> list[Path]:
     """Find log-shaped regular files only under known hidden app-state roots."""
     found = set()
-    visited = 0
+    per_root_limit = max(1, MAX_DISCOVERY_DIRECTORIES // max(1, len(APP_LOG_SCAN_ROOTS)))
     for relative_root in APP_LOG_SCAN_ROOTS:
+        visited = 0
         base = _safe_cache_directory(root, relative_root)
         if base is None or not base.is_dir():
             continue
