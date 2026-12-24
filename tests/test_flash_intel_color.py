@@ -138,6 +138,15 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn("$GAMING_BACKEND_FILE", uninstall)
 
 
+    def test_custom_mode_profile_cli_accepts_and_restores_modeline_fields(self):
+        for value in ("--custom-name", "--custom-clock", "--custom-timings",
+                      "--custom-flags", "CUSTOM_NAME=", "CUSTOM_CLOCK=",
+                      "CUSTOM_TIMINGS=", "CUSTOM_FLAGS=",
+                      "prepare_saved_custom_mode", "xrandr --dryrun"):
+            self.assertIn(value.lower(), self.source.lower())
+        self.assertIn('display_custom_name', self.source)
+        self.assertIn('"$display_custom_flags"', self.source)
+
     def test_ctm_restore_module_is_installed_and_runs_at_x11_login(self):
         for value in (
             "CTM_RESTORE_FILE",
