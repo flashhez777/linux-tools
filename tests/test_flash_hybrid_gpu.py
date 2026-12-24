@@ -481,5 +481,17 @@ class HybridGpuTests(unittest.TestCase):
 
 
 
+    def test_installer_waits_for_apt_locks_and_never_deletes_lock_files(self):
+        installer = (Path(__file__).resolve().parents[1] / "install-flash-hybrid-gpu.sh").read_text()
+        self.assertIn("APT_LOCK_TIMEOUT", installer)
+        self.assertIn("wait_for_apt_locks", installer)
+        self.assertIn("apt_get_with_lock_wait update", installer)
+        self.assertIn('apt_get_with_lock_wait install -y --no-install-recommends', installer)
+        self.assertIn("7zip", installer)
+        self.assertNotIn("rm -f /var/lib/dpkg/lock", installer)
+        self.assertNotIn("rm -f /var/lib/apt/lists/lock", installer)
+
+
+
 if __name__ == "__main__":
     unittest.main()
