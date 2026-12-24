@@ -133,6 +133,19 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
         self.assertIn("sudo install -o root -g root -m 0755", installer)
         self.assertNotIn("curl | sudo bash", installer)
 
+    def test_installer_automatically_applies_grub_after_install_by_default(self):
+        installer = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn('APPLY_GRUB=1', installer)
+        self.assertIn('sudo "$INSTALL_PATH" --apply --timeout "$TIMEOUT"', installer)
+        self.assertIn('Automatic GRUB configuration completed', installer)
+
+    def test_installer_has_explicit_install_only_and_timeout_options(self):
+        installer = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn('--install-only', installer)
+        self.assertIn('--timeout', installer)
+        self.assertIn('TIMEOUT=2', installer)
+        self.assertIn('TIMEOUT', installer)
+
     def test_script_has_help_status_apply_rollback_and_safety_contract(self):
         source = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("FLASH_GRUB_PERFORMANCE_TUNER_V1", source)
