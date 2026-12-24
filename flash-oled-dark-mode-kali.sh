@@ -47,7 +47,8 @@ Theme profile:
   syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
   GTK 2/3/4, Xfce, KDE Plasma, GNOME, Linux Mint/Cinnamon and MATE receive
   desktop-aware styling, with a Windows-11-inspired compact shell layout.
-  Everything in this package runs directly on Kali/Linux; no Windows-side companion is included.
+  Windows-11-inspired compact shell and VAIN-inspired grouped playbook
+  hierarchy are rendered natively by Linux GTK/KDE/Cinnamon settings.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -64,6 +65,10 @@ Desktop selection:
   --desktop gnome      GNOME dark preference and teal accent when supported.
   --desktop xfce       Existing Kali/Xfce profile.
   --desktop mate       MATE appearance profile.
+
+Design language:
+  Elliot/Mr. Robot cyber-noir, black/graphite surfaces, teal active states,
+  blue technical accents, compact app menus and grouped playbook-style UI.
 
 Commands:
   install                 Apply theme, install CLI, and enable login apply.
@@ -1416,6 +1421,8 @@ apply_reduced_motion() {
 
 
 apply_desktop_specific() {
+  # VΛIN-inspired hierarchy: concise navigation groups, visible state cues,
+  # compact tool surfaces and consistent active/selected states; Linux-native only.
   local selected="$DESKTOP_OVERRIDE"
   if [[ "$selected" == "auto" ]]; then
     selected="$(detect_desktop)"
