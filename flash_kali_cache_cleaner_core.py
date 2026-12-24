@@ -354,18 +354,21 @@ def _safe_cache_directory(root: Path, relative_path: str) -> Optional[Path]:
     return candidate
 
 
-APP_CACHE_SCAN_ROOTS = (".var/app", "snap", ".local/share", ".local/state", ".config")
+APP_CACHE_SCAN_ROOTS = (
+    ".var/app", "snap", ".local/share", ".local/state", ".config", ".mozilla/firefox",
+)
 APP_CACHE_FIXED_PATHS = (
     ".gradle/caches", ".cargo/registry/cache", ".npm/_cacache",
     ".yarn/cache", ".pnpm-store", ".m2/repository",
 )
 APP_LOG_SCAN_ROOTS = (
     ".cache", ".local/state", ".local/share", ".config", ".var/app", "snap",
-    ".npm/_logs", ".gradle/daemon",
+    ".npm/_logs", ".gradle/daemon", ".mozilla/firefox",
 )
 CACHE_DIRECTORY_NAMES = frozenset({
     "cache", ".cache", "caches", "cache2", "cachestorage", "httpcache",
-    "shadercache", "shader_cache", "code cache", "gpu cache", "gpucache",
+    "appcache", "htmlcache", "downloadcache", "shadercache", "shader_cache",
+    "code cache", "gpu cache", "gpucache",
 })
 SCAN_SKIP_DIRECTORY_NAMES = frozenset({
     ".git", ".svn", "node_modules", "compatdata", "steamapps",
