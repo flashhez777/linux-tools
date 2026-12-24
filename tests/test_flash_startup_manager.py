@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "flash-startup-manager.py"
@@ -52,6 +54,15 @@ class StartupClassificationTests(unittest.TestCase):
         )
         self.assertEqual(result["category"], "review")
         self.assertFalse(result["eligible_for_disable"])
+
+    def test_explicit_target_home_ignores_callers_xdg_config_home(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            target_home = Path(temporary) / "target-home"
+            foreign_xdg = Path(temporary) / "foreign-xdg"
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(foreign_xdg)}):
+                result = MODULE._user_config_home(target_home)
+            self.assertEqual(result, target_home / ".config")
+            self.assertNotEqual(result, foreign_xdg)
 
     def test_optional_system_service_allowlist_excludes_critical_services(self):
         self.assertTrue(MODULE.is_optional_service("cups.service"))
