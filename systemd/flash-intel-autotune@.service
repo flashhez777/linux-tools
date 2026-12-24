@@ -1,0 +1,31 @@
+# Managed by FLASH headless Intel Graphics Auto-Tune. Do not edit in place.
+[Unit]
+Description=FLASH persistent graphics Auto-Tune policy for %i
+Documentation=https://github.com/flashhez777/linux-tools
+After=local-fs.target systemd-modules-load.service systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+ConditionPathExists=/usr/libexec/flash-intel-autotune-service.py
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /usr/libexec/flash-intel-autotune-service.py run --user %i
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=180
+UMask=0077
+Nice=5
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectKernelTunables=no
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/sys/class/drm /sys/devices /sys/class/backlight
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -29,7 +29,7 @@ class IntelColorTunerTests(unittest.TestCase):
     def test_graphics_component_downloads_bypass_stale_raw_cache(self):
         self.assertIn("Cache-Control: no-cache", self.source)
         self.assertIn("Pragma: no-cache", self.source)
-        self.assertIn("flash_cache=graphics-control-center-v3", self.source)
+        self.assertIn("flash_cache=headless-graphics-v1", self.source)
     def test_uses_linux_display_apis_and_intel_device_check(self):
         for value in ("XRRSetCrtcGamma", "drmModeCrtcSetGamma", "drmIsMaster",
                       "drmSetMaster", "0x8086", "/dev/dri/card"):
@@ -91,25 +91,28 @@ class IntelColorTunerTests(unittest.TestCase):
                       "Per-output gamma control requires an active X11/XRandR session"):
             self.assertIn(value, self.source)
 
-    def test_installer_verifies_and_installs_full_graphics_feature_dependencies(self):
+    def test_installer_is_headless_and_keeps_cli_graphics_dependencies(self):
         required = (
-            "build-essential", "pkg-config", "libx11-dev", "libxrandr-dev", "libdrm-dev", "fancontrol",
-            "python3-tk", "x11-xserver-utils", "x11-utils", "xcvt", "ddcutil", "i2c-tools", "colord", "xiccd",
-            "mpv", "intel-gpu-tools", "vainfo", "mesa-va-drivers",
-            "intel-media-va-driver", "i965-va-driver", "mesa-vulkan-drivers",
-            "vulkan-tools", "mesa-utils", "mangohud", "pciutils", "lshw",
-            "acpi", "lm-sensors", "dmidecode", "usbutils", "util-linux", "procps", "kmod", "polkitd", "pkexec", "xfconf", "xfce4-settings", "libglib2.0-bin", "firmware-intel-graphics", "xdg-utils", "xdg-user-dirs",
+            "build-essential", "pkg-config", "libx11-dev", "libxrandr-dev", "libdrm-dev",
+            "python3", "x11-xserver-utils", "x11-utils", "xcvt", "ddcutil", "i2c-tools",
+            "colord", "xiccd", "mpv", "vainfo", "mesa-va-drivers", "mesa-vulkan-drivers",
+            "vulkan-tools", "mesa-utils", "mangohud", "pciutils", "lshw", "acpi",
+            "lm-sensors", "dmidecode", "usbutils", "util-linux", "procps", "kmod", "pkexec",
+            "firmware-intel-graphics",
         )
         for package in required:
             self.assertIn(package, self.source)
+        for removed_gui_dependency in ("python3-tk", "xfconf", "xfce4-settings", "xdg-user-dirs"):
+            self.assertNotIn(removed_gui_dependency, self.source)
         self.assertNotIn("policykit-1", self.source)
-        self.assertIn('pkexec is still unavailable after installing the pkexec package.', self.source)
         self.assertIn("required_packages", self.source)
         self.assertIn('command -v modinfo >/dev/null 2>&1', self.source)
         self.assertIn("apt-cache policy gamescope", self.source)
-        self.assertIn("command -v cvt", self.source)
         self.assertIn("install_optional_gamescope", self.source)
         self.assertIn("dpkg-query -W", self.source)
+        self.assertIn("install_headless_components", self.source)
+        self.assertNotIn("install_ui", self.source)
+        self.assertNotIn("run_gui", self.source)
         self.assertIn("All FLASH required and feature dependencies are already installed.", self.source)
 
     def test_waits_for_package_manager_without_deleting_locks(self):
@@ -117,23 +120,22 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn("Do not delete lock files", self.source)
         self.assertNotIn("rm -f /var/lib/dpkg/lock", self.source)
 
-    def test_gpu_inventory_backend_is_installed_beside_the_ui_and_removed(self):
-        ui_source = (ROOT / "flash-intel-control-center.py").read_text(encoding="utf-8")
-        self.assertIn("import flash_gpu_control_backend as gpu_control_backend", ui_source)
+    def test_gpu_inventory_backend_is_installed_without_a_gui_and_removed(self):
         for value in (
             'GPU_CONTROL_BACKEND_FILE="$DATA_DIR/flash_gpu_control_backend.py"',
             'GPU_CONTROL_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_gpu_control_backend.py"',
             'gpu_control_tmp="$(mktemp "$DATA_DIR/.gpu-control-backend.XXXXXX.py")"',
-            '"$GPU_CONTROL_BACKEND_REPO_URL" "$gpu_control_tmp"',
-            '"$gpu_control_tmp"',
+            'fetch_file "$GPU_CONTROL_BACKEND_REPO_URL" "$gpu_control_tmp"',
             'install -m 0644 "$gpu_control_tmp" "$GPU_CONTROL_BACKEND_FILE"',
-            "GPU inventory backend installed",
+            "flash_gpu_control_backend",
         ):
             self.assertIn(value, self.source)
+        self.assertNotIn("UI_FILE", self.source)
+        self.assertNotIn("install_ui", self.source)
         uninstall = self.source.split("    uninstall)", 1)[1]
         self.assertIn("$GPU_CONTROL_BACKEND_FILE", uninstall)
 
-    def test_installs_and_removes_kernel_backend_with_ui(self):
+    def test_installs_and_removes_headless_kernel_and_color_backends(self):
         for value in (
             "FAN_BACKEND_FILE",
             "FAN_BACKEND_REPO_URL",
@@ -157,11 +159,11 @@ class IntelColorTunerTests(unittest.TestCase):
             'autotune_tmp="$(mktemp "$DATA_DIR/.autotune-backend.XXXXXX.py")"',
             'gpu_color_tmp="$(mktemp "$DATA_DIR/.gpu-color-backend.XXXXXX.py")"',
             'install -m 0644 "$autotune_tmp" "$AUTOTUNE_BACKEND_FILE"',
-            "import flash_intel_kernel_backend, flash_intel_autotune",
+            "import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_autotune_service",
             "flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend",
             "flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend",
             "flash_gpu_color_backend, flash_fan_control_backend",
-            '"$python_bin" -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"',
+            '/usr/bin/python3 -m py_compile "$backend_tmp" "$autotune_tmp" "$service_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"',
             "COLOR_PIPELINE_FILE",
             "COLOR_PIPELINE_REPO_URL",
             "CTM_HELPER",
@@ -268,19 +270,19 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertLess(apply.index("apply_saved_display"), apply.index("apply_current"))
         self.assertLess(apply.index("apply_current"), apply.index("apply_saved_output_colors"))
 
-    def test_root_boot_service_installs_per_user_i915_xe_and_backlight_restore(self):
+    def test_root_boot_service_persistently_runs_headless_auto_tune(self):
         for token in (
-            "install_kernel_restore_service", "flash-intel-hardware-restore@",
-            "restore-user-profiles --user %i", "systemctl enable", "systemctl start",
-            "first boot restore did not complete", "journalctl",
-            "/etc/systemd/system/flash-intel-hardware-restore@.service",
-            "remove_kernel_restore_service",
+            "install_autotune_service", "flash-intel-autotune@",
+            "flash-intel-autotune-service.py run --user %i", "systemctl enable",
+            "systemctl restart", "systemctl start", "journalctl",
+            "/etc/systemd/system/flash-intel-autotune@.service",
+            "ReadWritePaths=/sys/class/drm /sys/devices /sys/class/backlight",
+            "restore-user-profiles",
         ):
             self.assertIn(token.lower(), self.source.lower())
-        unit = (ROOT / "systemd/flash-intel-hardware-restore@.service").read_text(encoding="utf-8")
-        for token in ("After=systemd-modules-load.service", "systemd-udev-settle.service", "display-manager.service",
-                      "ProtectHome=read-only", "ProtectKernelTunables=no",
-                      "restore-user-profiles --user %i", "WantedBy=graphical.target"):
+        unit = (ROOT / "systemd/flash-intel-autotune@.service").read_text(encoding="utf-8")
+        for token in ("Type=simple", "Restart=on-failure", "ProtectHome=read-only",
+                      "ProtectKernelTunables=no", "WantedBy=multi-user.target"):
             self.assertIn(token, unit)
 
     def test_restore_unit_enablement_is_not_failed_by_immediate_profile_restore(self):

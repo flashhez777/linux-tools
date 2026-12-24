@@ -13,7 +13,6 @@ class IntelKmsCtmTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source = SOURCE.read_text(encoding="utf-8") if SOURCE.exists() else ""
-        cls.ui = UI.read_text(encoding="utf-8") if UI.exists() else ""
         cls.installer = INSTALLER.read_text(encoding="utf-8") if INSTALLER.exists() else ""
 
     def test_helper_is_a_real_atomic_drm_ctm_client(self):
@@ -48,26 +47,31 @@ class IntelKmsCtmTests(unittest.TestCase):
         self.assertIn("O_NOFOLLOW", self.source)
         self.assertIn("valid_connector_token", self.source)
 
-    def test_ui_uses_a_fixed_root_helper_and_explains_compositor_ownership(self):
+    def test_headless_installer_keeps_kms_ctm_helper_but_has_no_gui_runtime(self):
+        self.assertFalse(UI.exists(), "The retired control-center GUI must not be present.")
         for token in (
-            "SYSTEM_KMS_CTM_HELPER", "_run_kms_ctm_helper",
-            "probe_kms_ctm", "apply_kms_ctm",
-            "pkexec", "compositor owns DRM master",
+            "SYSTEM_KMS_CTM_HELPER", "install_kms_ctm_helper",
+            "remove_kms_ctm_helper", "flash-intel-kms-ctm.c",
+            "compositor owns DRM master",
         ):
-            self.assertIn(token.lower(), self.ui.lower())
+            self.assertIn(token.lower(), self.installer.lower())
+        for token in ("install_ui", "run_gui", "python3-tk", "    ui)"):
+            self.assertNotIn(token, self.installer)
 
-    def test_install_and_uninstall_manage_root_ctm_after_disabling_restore_instances(self):
-        install_block = self.installer.split("    install|repair)", 1)[1].split("    doctor)", 1)[0]
-        ui_block = self.installer.split("    ui)", 1)[1].split("    save-connector-property)", 1)[0]
-        uninstall = self.installer.split("    uninstall)", 1)[1].split("    *)", 1)[0]
+    def test_install_and_uninstall_manage_root_ctm_helper_with_boot_service(self):
+        install_block = self.installer.split("    install|repair)", 1)[1].split(
+            "    install-evdi)", 1
+        )[0]
+        uninstall = self.installer.split("    uninstall)", 1)[1].split(
+            "    *)", 1
+        )[0]
         self.assertIn("install_kms_ctm_helper", install_block)
-        # Normal GUI launch is deliberately side-effect-free; helper setup is
-        # performed by the explicit install command, not on every app launch.
-        self.assertNotIn("install_kms_ctm_helper", ui_block)
-        self.assertNotIn("install_kernel_restore_service", ui_block)
+        self.assertIn("install_autotune_service", install_block)
+        self.assertIn("remove_autotune_service", uninstall)
         self.assertIn("remove_kernel_restore_service", uninstall)
         self.assertIn("remove_kms_ctm_helper", uninstall)
-        self.assertLess(uninstall.index("remove_kernel_restore_service"), uninstall.index("remove_kms_ctm_helper"))
+        self.assertLess(uninstall.index("remove_kernel_restore_service"),
+                        uninstall.index("remove_kms_ctm_helper"))
 
     def test_installer_builds_and_installs_only_the_fixed_root_helper(self):
         for token in (

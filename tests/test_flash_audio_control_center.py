@@ -374,7 +374,9 @@ class FlashAudioControlCenterTests(unittest.TestCase):
             tuner = root / "flash-audio-latency-tuner.py"
             tuner.write_text("#!/usr/bin/env python3\\n", encoding="utf-8")
             with patch.object(MODULE, "LATENCY_TUNER_SCRIPT", tuner), \
-                 patch.object(MODULE.shutil, "which", return_value="/usr/bin/pw-tool"), \
+                 patch.object(MODULE, "shutil", type("FakeShutil", (), {
+                     "which": staticmethod(lambda name: "/usr/bin/" + name if name in {"pw-metadata", "pw-top"} else None)
+                 })), \
                  patch.object(MODULE, "start_latency_tuner_service", return_value=True) as start:
                 service = MODULE.install_latency_tuner_service(config_home=root / "config", enable=True)
             unit = service.read_text(encoding="utf-8")

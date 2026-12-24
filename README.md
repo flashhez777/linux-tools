@@ -80,7 +80,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_audio_control_center.py</code> | User-session panel, six tuned EasyEffects profiles, intensity, login persistence, PipeWire latency selection, recovery watchdog, HRTF surround and Dolby capability reporting | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-physx-kali.sh</code> | Pinned NVIDIA PhysX 5.13.0 source build, NVIDIA/AMD/Intel and iGPU inventory, CPU SDK installation, and NVIDIA CUDA-gated optional GPU PhysX | Available |
-| <code>flash-intel-color.sh</code> | Persistent color tuning and complete FLASH Graphics Control Center installer/repair, normal-desktop-user re-entry, Tk interpreter selection, GUI smoke testing and startup doctor | Available |
+| <code>flash-intel-color.sh</code> | Headless CLI for persistent display color, connector profiles, MPV video presets and a root-owned Intel i915/Xe boot Auto-Tune service | Available |
+| <code>flash_intel_autotune_service.py</code> / <code>systemd/flash-intel-autotune@.service</code> | Root-owned, per-user boot service for capability-bounded Intel graphics Auto-Tune and persistent MPV user-profile management | Available |
 | <code>flash_vain_viewer.py</code> | VAIN-inspired hardware telemetry GUI for CPU, GPU, DIMM/SPD, BIOS/board, sensors, PCI/USB, NIC offload/queue state, plus a per-user process/thread Governor and CPU-profile rule editor | Available |
 | <code>flash_vain_viewer_core.py</code> | Portable CPU/SMBIOS/SPD parsers with serial-number redaction and explicit unknown-value handling | Available |
 | <code>flash_vain_viewer_advanced.py</code> | Expanded CPU-Z/CPUID, GPU-Z NVIDIA/DRM, PCIe/VBIOS/VRAM, HWiNFO-style sensor hierarchy, SMART health and live kernel-access capability inventory | Available |
@@ -91,13 +92,12 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_vain_viewer_hardware.py</code> | GPU/Network page rendering, NVIDIA telemetry parsing, ethtool features and privacy regression tests | Available |
 | <code>tests/test_flash_vain_viewer_governor.py</code> | Process/thread inspection, per-user rules validation, atomic config writes and permission checks | Available |
 | <code>tests/test_flash_vain_viewer_advanced.py</code> | Sensor unit conversion, GPU identity, NVIDIA VBIOS/PCIe/VRAM queries, SMART device validation and HWiNFO page rendering | Available |
-| <code>flash-intel-control-center.py</code> | FLASH NVIDIA-style iGPU control panel for Intel/AMD laptop graphics, plus cross-vendor GPU controls, display/color/video, memory, gaming and performance pages | Available |
 | <code>flash-nvidia-driver.sh</code> / <code>flash_nvdriver_manager.py</code> | NVIDIA PCI inventory, isolated synthetic PCI simulation, kernel-backed VKMS virtual display tests, pinned MIT nvdriver source, offline checks, kernel build/staging, and guarded persistent PRIME DRM/KMS or compute-only secondary-dGPU installation | Available |
 | <code>flash_hybrid_gpu.py</code> / <code>install-flash-hybrid-gpu.sh</code> | Intel-host QEMU/KVM hybrid virtualization with a VirGL 3D VirtIO guest GPU, truthful PCI inventory, QCOW2 creation and safe guest launch | Available |
 | <code>install-flash-nvdriver-kali.sh</code> / <code>uninstall-flash-nvdriver-kali.sh</code> | One-command Kali/Debian NVIDIA installer and owned-helper-safe uninstaller, with native 580.x DRM/KMS + PRIME profile by default and compute-only fallback | Available |
 | <code>flash-nvidia-offload</code> | Per-application NVIDIA PRIME render-offload launcher for GLX, Vulkan and EGL applications | Available |
 | <code>flash_nvidia_display.py</code> | NVIDIA-owned DRM connector inventory and capability-checked Xorg Reverse-PRIME output-provider attachment | Available |
-| <code>install-flash-igpu-control-panel.sh</code> | One-command Kali/Debian installer for the Intel/AMD iGPU control panel and NVIDIA Control Panel desktop shortcut | Available |
+| <code>install-flash-igpu-control-panel.sh</code> | One-command Kali/Debian installer for the headless Intel/AMD graphics CLI and persistent Auto-Tune service | Available |
 | <code>flash_gpu_control_backend.py</code> | Intel/AMD/NVIDIA PCI graphics detection, telemetry and capability-gated vendor controls; hardware capabilities are never guessed | Available |
 | <code>flash_intel_kernel_backend.py</code> | Intel DRM telemetry, guarded Xe/i915 frequency writes, validated boot-time iGPU/backlight restoration, bounded AMD DPM/power-cap writes, restricted EVDI virtual outputs and sanitized inventory | Available |
 | <code>flash_fan_control_backend.py</code> | Read-only inventory of laptop/desktop hwmon fan RPM, alarms, and exposed PWM channels; reports standard fancontrol tooling without overriding OEM curves | Available |
@@ -155,7 +155,6 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_kali_intel_avs_audio_fix.py</code> | Intel PCI gating, DSP driver parameter, firmware, GRUB/initramfs persistence, rollback and safety regression tests | Available |
 | <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
 | <code>tests/test_flash_intel_color.py</code> | Intel color-tuner CLI, display backend, persistence, and safety contract tests | Available |
-| <code>tests/test_flash_intel_control_center.py</code> | Desktop UI syntax, navigation, vendor GPU controls, per-monitor display profiles, kernel performance and safe subprocess contract tests | Available |
 | <code>tests/test_flash_gpu_control_backend.py</code> | Cross-vendor GPU detection, NVIDIA telemetry/PowerMizer/power-limit read-back, and driver-bounded AMD capability tests | Available |
 | <code>tests/test_flash_intel_kernel_backend.py</code> | Intel DRM/sysfs telemetry, i915 read-only paths, Xe frequency validation, DRM fdinfo, backlight and power-sensor tests | Available |
 | <code>tests/test_flash_intel_color_pipeline.py</code> | Hue/saturation transform, CTM composition, S31.32 conversion and RandR word-layout tests | Available |
@@ -544,79 +543,69 @@ Use `--diagnose` for a read-only NVIDIA/AMD/Intel GPU inventory and CUDA report,
 
 This is a physics SDK for programs and engines, not a graphics driver or system-wide GPU acceleration toggle. PhysX 5.13.0 does not expose a generic Vulkan GPU solver, so installation cannot move AMD/Intel physics workloads onto their GPUs. GPU simulation on supported NVIDIA hardware must also be enabled by the application using the PhysX CUDA context manager and scene flags. The installer does not install/replace NVIDIA drivers, alter kernel modules, clocks or boot settings, or reboot automatically. See [PHYSX-KALI.md](PHYSX-KALI.md) for detailed requirements, diagnostics, CMake integration, and uninstall behavior.
 
-## // Intel display color tuning
+## // Intel display color tuning and headless graphics Auto-Tune
 
-The FLASH Intel Color Tuner changes the display pipeline's per-CRTC RGB gamma lookup table. It offers brightness offset, contrast, gamma, and independent red/green/blue gain controls. Settings are saved in the user's configuration directory and automatically reapplied at login in X11 sessions. Run it as your normal desktop user; do not start the installer with `sudo`.
+FLASH Intel graphics management is now a **headless CLI**. The installer does not install or start the Tkinter control-center window or create desktop shortcuts. Run it from the normal logged-in desktop account, not with a root shell; it requests elevation only for fixed systemd/helper operations.
 
-### GUI launch, repair, and diagnostics
+Install or repair the full tool:
 
-Start the installer from a terminal inside the logged-in desktop session, as the normal desktop user. Do not prefix it with `sudo`; FLASH requests elevation only for the fixed system operations that need it. The launcher can recover the invoking desktop user when an install is started through `sudo`, but normal-user installation avoids losing the display-session environment.
-
-**First installation or repair from the current repository version:**
-
-~~~bash
-tmp="$(mktemp)" || exit 1
+```bash
+tmp="$(mktemp)" &&
 curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 \
   https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-color.sh \
   -o "$tmp" &&
 bash -n "$tmp" &&
-bash "$tmp" install
-result=$?
+bash "$tmp" repair
+flash_exit_code=$?
 rm -f -- "$tmp"
-exit "$result"
-~~~
-
-**After the launcher is installed:**
-
-~~~bash
-~/.local/bin/flash-intel-color.sh repair
-~/.local/bin/flash-intel-color.sh doctor
-~/.local/bin/flash-intel-color.sh ui
-~~~
-
-`repair` refreshes the UI and backend modules, rebuilds the display helpers and verifies GUI startup. `doctor` checks the Python/Tk interpreter, desktop display, backend imports, window mapping and all ten main pages.
-
-FLASH selects an interpreter that can actually import Tkinter, preferring `/usr/bin/python3` so it uses the distro-managed `python3-tk` runtime instead of an unrelated pyenv/Conda interpreter. Tkinter needs an X11/XWayland `DISPLAY`; a Wayland session without XWayland cannot host this Tk interface.
-
-The launcher records Python selection, display-session presence, Tk initialization and the complete startup traceback in the private `~/.local/state/flash-intel-color/startup.log` (or `$XDG_STATE_HOME/flash-intel-color/startup.log`). Read it with:
-
-~~~bash
-tail -n 120 "$HOME/.local/state/flash-intel-color/startup.log"
-~~~
-
-During installation, FLASH performs a real Tk window-mapping smoke test against the active display, or under Xvfb when no display is inherited. It dispatches the Tk event loop and builds all ten top-level pages. Test mode suppresses delayed display-profile restoration so testing never changes hardware settings. GitHub Actions performs the same GUI smoke test in addition to Python compilation and the unit/contract tests.
-
-**Automatic reboot restoration:** accepted per-output resolution/refresh/custom timing, rotation, X/Y transform and allowlisted connector settings are stored under `~/.config/flash-intel-color/`. At X11 desktop login, FLASH waits for XRandR to become available, restores display modes and connector signalling first, then the global and per-output gamma/color profiles, then saved hue/saturation/white-point CTM adjustments. A restore log is written to `~/.local/state/flash-intel-color/restore-last.log` (or `$XDG_STATE_HOME/flash-intel-color/restore-last.log`).
-
-Intel i915/Xe frequency limits and physical panel backlight values are saved in a private `hardware-settings.json` profile. The installer enables the root-owned `flash-intel-hardware-restore@USER.service`; it starts after kernel module loading, udev settle and the display manager, matches the GPU by PCI address (not unstable `card0` numbering), retries hardware discovery for a bounded period, validates the user-owned profile and writes only the documented bounded driver/backlight sysfs controls. Inspect boot restoration with:
-
-```bash
-systemctl status "flash-intel-hardware-restore@$(id -un).service"
-journalctl -u "flash-intel-hardware-restore@$(id -un).service" -b --no-pager
-cat "${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/restore-last.log"
+exit "$flash_exit_code"
 ```
 
-Use `~/.local/bin/flash-intel-color.sh autostart enable` to enable both restore paths, or `autostart disable` to disable them while keeping saved profiles. ICC profile assignments are retained by colord; MPV and gaming profiles remain in their respective application configuration files; compatible monitors retain DDC/CI values in monitor firmware. Wayland display modes and system-wide color management remain compositor-owned; FLASH does not force XRandR or direct KMS changes over a Wayland compositor.
-
-Download to a temporary file, validate its Bash syntax, then install:
+The root-owned `flash-intel-autotune@USERNAME.service` starts at boot, reads a private user-owned policy and checks the active Intel `i915`/`xe` interfaces every 30 seconds. The default `auto` policy selects the driver's balanced dynamic range on AC and a capped battery profile on battery. `balanced`, `performance`, `gaming` and `battery` profiles remain limited to live kernel-advertised frequency bounds. The daemon does not write firmware, MSRs, MMIO, debugfs, arbitrary kernel memory or undocumented driver settings.
 
 ```bash
-tmp="$(mktemp)" || exit 1
-trap 'rm -f -- "$tmp"' EXIT
-curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-color.sh -o "$tmp" && bash -n "$tmp" && bash "$tmp" install
+# Inspect the saved policy and service state
+~/.local/bin/flash-intel-color.sh autotune show
+
+# Set a persistent policy; takes effect immediately and at later boots
+~/.local/bin/flash-intel-color.sh autotune set-profile auto
+~/.local/bin/flash-intel-color.sh autotune set-profile balanced
+~/.local/bin/flash-intel-color.sh autotune set-profile performance
+~/.local/bin/flash-intel-color.sh autotune set-profile gaming
+~/.local/bin/flash-intel-color.sh autotune set-profile battery
+
+systemctl status "flash-intel-autotune@$(id -un).service"
+journalctl -u "flash-intel-autotune@$(id -un).service" -b --no-pager
 ```
 
-Example adjustments after installation:
+Global and per-output gamma settings persist in the user's configuration directory and restore at X11 login. For example:
 
 ```bash
 ~/.local/bin/flash-intel-color.sh set --brightness 4 --contrast 108 --gamma 1.05
 ~/.local/bin/flash-intel-color.sh set --red 105 --green 100 --blue 94
 ~/.local/bin/flash-intel-color.sh status
-~/.local/bin/flash-intel-color.sh reset
+~/.local/bin/flash-intel-color.sh apply
 ```
 
+Accepted output modes and allowlisted connector settings can be persisted with `save-display` and `save-connector-property`. The user-session restore hook waits for XRandR, then restores display mode, connector signalling, gamma LUT and saved hue/saturation/white-point CTM. Wayland color and display configuration remain owned by the compositor; a pre-login root service cannot safely replace that session pipeline.
+
+MPV video settings are stored in the user's `mpv.conf` and applied by MPV during playback:
+
+```bash
+~/.local/bin/flash-intel-color.sh autotune video show
+~/.local/bin/flash-intel-color.sh autotune video set-profile Standard
+~/.local/bin/flash-intel-color.sh autotune video set-profile Cinema
+~/.local/bin/flash-intel-color.sh autotune video set-profile Vivid
+~/.local/bin/flash-intel-color.sh autotune video set-profile Low-light
+~/.local/bin/flash-intel-color.sh autotune video set-profile Natural
+```
+
+These are persistent MPV settings, not system-wide filters for every video application. The headless Auto-Tune daemon specifically manages supported Intel GPU frequency and (when installed and not managed by a conflicting power manager) `power-profiles-daemon` state. Cross-vendor NVIDIA/AMD controls, monitor DDC/CI, ICC assignment, fan curves and game-specific options require their own documented driver/session/application interfaces and are not universally valid boot-time controls.
+
+Full CLI and persistence documentation: [docs/FLASH-INTEL-HEADLESS.md](docs/FLASH-INTEL-HEADLESS.md).
 
 ### FLASH NVIDIA Driver Integration (real NVIDIA hardware only)
+
 
 FLASH pins the upstream `nvdriver/nvdriver` MIT-licensed clean-room Rust Linux kernel driver as a submodule at commit `8e6115c3e55b41fd3e98ca43b0080c30c4d20ca0`. The complete upstream source, documentation and licence notices are available at `drivers/nvdriver` after submodule initialization. This avoids copying hundreds of megabytes of upstream analysis, capture and report artifacts into the main FLASH Git history.
 
@@ -640,76 +629,9 @@ The build produces kernel modules for real NVIDIA hardware; the stage command wr
 
 The upstream support matrix distinguishes live physical-silicon testing from offline/emulated support. Building the module does not prove that a given NVIDIA card, display path, suspend/resume cycle or CUDA workload is supported. A live replacement install requires a separate hardware-specific recovery plan.
 
-### FLASH NVIDIA Control Panel (iGPU Edition)
+### Former graphical panel
 
-The installer creates an executable **FLASH Graphics Control Center** shortcut and a second Desktop/application-menu shortcut named **NVIDIA Control Panel**. Both launch the same FLASH iGPU control panel through <code>~/.local/bin/flash-intel-color.sh ui</code>. The NVIDIA-named shortcut is a compatibility name for the requested interface; its desktop-entry comment and in-app notice explicitly state that it is not NVIDIA software or an NVIDIA kernel driver. The panel uses the laptop's existing Linux <code>i915</code>, <code>xe</code> or <code>amdgpu</code> kernel driver and Mesa userspace drivers. It does not create an NVIDIA GPU or replace vendor kernel drivers.
-
-Install the iGPU control panel on Kali/Debian-family laptops:
-
-```bash
-curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-igpu-control-panel.sh | bash
-```
-
-Vendor-specific extras are hardware-gated: Intel firmware/telemetry/media packages are considered only when an Intel PCI display controller is detected, and <code>firmware-amd-graphics</code> is considered only when an AMD PCI display controller is detected. Packages are installed only when an APT candidate is available; missing candidates produce a warning instead of changing repository configuration. The shared UI uses the existing cross-vendor GPU backend and does not require a separate NVIDIA dGPU. The launcher downloads and validates the UI, Intel kernel backend, colour-matrix maths, DDC/CI, EDID/colord, GPU memory and Mesa gaming-profile backends plus the XRandR CTM helper over HTTPS. It also installs a fixed, root-owned helper at <code>/usr/libexec/flash-intel-kernel-control</code>; this requires authorization during installation. The GUI checks helper ownership and permissions before requesting an individual privileged operation. The helper now includes a read-only hardware/OS inventory command covering DMI/firmware, CPU, memory, PCI, USB, block devices, loaded kernel modules and failed systemd units. Inventory commands are fixed and allowlisted, output identifiers are redacted, and the GUI remains unprivileged. Uninstall removes only FLASH-created launchers, installed application files and this exact helper. Run the installer as your normal desktop user, not as root.
-
-The navy desktop combines feature categories found in **NVIDIA Control Panel / NVIDIA App**, **AMD Software: Adrenalin Edition**, **Intel Graphics Software** and **Intel Graphics Command Center**. Its pages are Home, Graphics, GPU Control, Display, Video, Performance, System, Support and Preferences. Display contains General, Color, Information and Global Settings tabs. FLASH provides Linux equivalents where the active GPU driver, kernel, display server and monitor expose the underlying interface; it is not a binary or feature-for-feature clone of those Windows products. See the [NVIDIA-to-Intel Linux feature parity research](docs/intel-graphics-nvidia-feature-parity.md) for a feature-by-feature capability matrix and source references.
-
-The Home page reports every supported PCI display adapter. When exactly one adapter is enumerated, it states that **only one PCI display adapter is visible to Linux**; this is deliberately not treated as proof of the silicon's integrated/discrete classification, since firmware can hide devices. The control panel targets laptops using Intel and AMD integrated graphics, including single-GPU systems that have no separate dGPU. It remains able to inspect other supported PCI graphics devices when present.
-
-The iGPU control panel is a userspace manager, not a replacement driver. Intel Xe frequency requests are bounded and the kernel's PCODE/firmware and thermal controls still decide actual clocks. AMD DPM and hwmon controls are shown only when <code>amdgpu</code> publishes them. On AMD APUs, the documented <code>power1_average</code>/<code>power1_input</code> values may represent SoC power including the CPU, not GPU-only power. [Linux Xe frequency documentation](https://www.kernel.org/doc/html/latest/gpu/xe/xe_gt_freq.html) · [Linux AMDGPU thermal and power interfaces](https://docs.kernel.org/gpu/amdgpu/thermal.html) · [Mesa driver platforms](https://docs.mesa3d.org/systems.html) · [Mesa DRI_PRIME environment variables](https://docs.mesa3d.org/envvars.html).
-
-**Cross-vendor GPU control:** The GPU Control page identifies NVIDIA, AMD and Intel PCI display adapters, associates NVIDIA telemetry with its PCI device, and displays live temperature/load/memory/clock/power/fan data only where the driver exports it. NVIDIA settings include PowerMizer when <code>nvidia-settings</code> reports a usable <code>GPUPowerMizerMode</code> attribute and board power-limit adjustment only when <code>nvidia-smi</code> returns a valid current/minimum/maximum range; the power-limit write uses the fixed root-owned helper, is read back and rolled back if the driver does not retain it. AMD controls include the documented <code>amdgpu</code> DPM policy (<code>auto</code>, <code>low</code>, <code>high</code>) and hwmon power cap only when the active driver exports a complete range; both are bounded, use the fixed root-owned helper and verify read-back. Intel Xe frequency requests are available on both GPU Control and Performance through the documented per-GT <code>freq0</code> interface. i915 min/max/boost controls are available only when the running kernel exports writable <code>gt_min_freq_mhz</code>, <code>gt_max_freq_mhz</code> and optional <code>gt_boost_freq_mhz</code> attributes with valid RPn/RP0 bounds. Both drivers expose bounded Automatic and Performance requests plus an in-session Revert Last action; kernel/firmware, workload and thermal policy still decide actual clocks. Fan curves, voltage offsets, firmware settings and undocumented clock registers are not fabricated or written. DLSS/DLAA/Reflex/RTX HDR/RTX Video and NVIDIA capture/filter features remain driver-, RTX-hardware-, API- or game-integrated. MangoHud and OBS provide Linux overlay/capture workflows, not a feature-equivalent ShadowPlay/Freestyle clone.
-
-**GPU driver and PCIe diagnostics:** GPU Control also reports PCIe current/maximum speed and link width, revision/subsystem IDs, NUMA/local CPU placement, IOMMU group and runtime power-management status/counters where sysfs exports them. Optional NVIDIA utility failures are isolated so an absent `nvidia-smi` does not hide Intel/AMD devices, and non-NVIDIA systems do not invoke NVIDIA tools. The i915/xe driver inspector remains read-only for module parameters, debugfs and configfs; writable min/max frequency controls are a separate narrowly-scoped sysfs feature.
-
-**3D and gaming profiles:** The Graphics page supports named per-application profiles. A profile can select the default GPU or a secondary Mesa GPU via <code>DRI_PRIME</code> when hybrid graphics are detected; enable/disable Mesa's disk shader cache and set its maximum cache size; optionally enable Mesa's experimental <code>mesa_glthread</code>; request GameMode through <code>gamemoderun</code>; choose Mesa's documented Vulkan WSI presentation mode; and enable per-game vkBasalt CAS, DLS, FXAA or SMAA post-processing using a private generated config. MangoHud overlay fields include FPS, frame timing, CPU/GPU statistics, temperatures, clocks, power, memory, battery, process I/O, present mode and throttling indicators where the hardware exports them. MangoHud profiles can set an FPS limit, a Vulkan present/VSync mode and an OpenGL VSync interval. Profiles wrap games with **Gamescope FSR 1 spatial upscaling** or **Gamescope NIS** and expose Gamescope scaler modes: automatic, integer, fit, fill and stretch. The wrapper uses the detected desktop output resolution and validated render-scale/sharpness settings. OBS Studio can be launched as an external recording/streaming integration; capture and encoder setup remain in OBS. GameMode's documented CPU/process optimizations are not an Intel GPU overclock, vkBasalt is Vulkan-only, and Mesa WSI is Vulkan-only. Gamescope is installed only when an APT candidate exists in the configured repositories. **DLSS, native FSR (including temporal/ML variants) and XeSS** remain game-integrated; FLASH does not pretend an environment variable or root permission can activate them. Their actual activation remains inside each compatible game's renderer/settings. NVIDIA DLSS requires supported GeForce RTX hardware; XeSS availability depends on the game's API path, implementation and GPU compatibility; AMD's ML-based FSR feature set has generation-specific hardware requirements. Gamescope's FSR filter is FSR 1 and is not equivalent to newer FSR versions. Launches use validated executable paths, argument arrays and a child-process environment; they do not modify system-wide driver files.
-**GPU memory and DedicatedSegmentSize:** The Performance page reports VRAM and GTT totals/usage only when the kernel exports those counters, and reports explicit **Graphics Stolen Memory** ranges if the kernel publishes them in <code>/proc/iomem</code>. It distinguishes these values from each other. Intel's historical <code>DedicatedSegmentSize</code> is a Windows graphics-driver compatibility/reporting value; it changes the memory amount reported to WDDM applications and does not create physical VRAM. Linux does not expose this as a supported writable hardware control. Actual DVMT/stolen-memory reservation is configured by system firmware during boot, so FLASH reports it only when the running kernel exposes it and does not provide a fake runtime slider.
-
-
-**Color pipeline and white point:** On X11, the Color page probes the selected output for a writable RandR <code>CTM</code> property. If present, FLASH enables Hue (-180° to +180°), Saturation (0–200%) and white-point temperature (2500–10000 K); slider changes are debounced and applied live. The CTM state and selected values are restored on X11 login only when the current transform still matches FLASH's saved baseline or previous applied value; if another application changed the CTM, FLASH leaves it untouched. The Display page's neutral/D65 baseline action resets software gamma/RGB gains, Hue and Saturation to neutral and white point to 6500 K; it is not a measured sRGB calibration. Temperature uses a Bradford chromatic-adaptation matrix in linear RGB; hue and saturation use a separate YIQ chroma transform. These are real display-pipeline CTM transforms, not gamma-slider or MPV-only approximations. The selected display's existing CTM is preserved as the baseline, checked for outside changes, and restored on reset. Cloned outputs sharing one CRTC are rejected. Controls remain unavailable if the driver/X server does not expose a writable CTM. Wayland color transforms remain compositor-managed.
-
-The Color page also includes brightness, contrast, gamma and independent RGB gains through the gamma LUT, quick presets, and saved color profiles. Gamma-LUT profiles are scoped to the selected output: a dedicated XRandR helper identifies its CRTC, refuses shared/cloned CRTCs, and saves each monitor's settings separately for login restoration. The global CLI behavior remains available when no output is specified. Color transforms and LUT values are still limited by the active display server and hardware.
-
-**HDR sink capability and HDR10+ signalling:** The Display → HDR page scans every connected DRM connector and parses valid CTA EDID extensions. It reports the sink's static HDR metadata block, PQ/SMPTE ST 2084 (HDR10), HLG and HDR10+ vendor/dynamic-metadata signalling separately. These are advertised sink capabilities, not proof that HDR is currently active. The Linux DRM <code>HDR_OUTPUT_METADATA</code> connector property is a userspace metadata transport used by the compositor/display server; it is not a universal switch for forcing HDR. The compositor must negotiate the output mode, compose SDR/HDR layers, tone-map as needed and submit metadata. HDR10+ requires a compatible source, dynamic metadata path, compositor/driver, link and sink; the standard static <code>HDR_OUTPUT_METADATA</code> property alone does not provide generic HDR10+ passthrough. MPV profiles offer Wayland color-space hint modes for compatible output paths, but those settings are playback-scoped and are not an HDR10+ enable switch. HDR controls are therefore reported per monitor and per driver rather than advertised as universally available across all Intel UHD generations.
-
-**Virtual displays:** Display → Virtual Displays uses the optional EVDI DRM kernel module when available. The installer checks for <code>evdi-dkms</code>, DKMS and headers matching the running kernel; unavailable packages, custom kernels without matching headers, DKMS build errors and Secure Boot signing requirements are reported rather than bypassed. The UI can create 1–8 EVDI virtual DRM devices and persist <code>initial_device_count</code> through FLASH-owned files in <code>/etc/modprobe.d/</code> and <code>/etc/modules-load.d/</code>. The root helper writes only the documented EVDI <code>/sys/devices/evdi/add</code> interface and these exact configuration files. It refuses to overwrite unrelated administrator files and does not unload or remove live outputs. EVDI outputs are standard DRM connectors; XRandR/compositor support determines whether they join the current desktop. A userspace consumer is needed to stream/export their rendered frames. VKMS is detected for headless KMS testing, not marketed as an additional desktop monitor. Once an EVDI output appears, its resolution, refresh rate and custom modes use the ordinary per-output display profiles. At graphical login, FLASH waits up to 20 seconds for saved X11 outputs to appear before replaying their modes; Wayland display modes remain compositor-managed.
-
-**Display persistence:** FLASH enables its XDG login-restore entry during installation. It waits up to 20 seconds for saved X11 connectors to appear, then restores each output's resolution, refresh rate, rotation, transform, custom timing, driver-advertised GPU scaling mode, max BPC, Broadcast RGB range and Colorspace. When a custom timing is accepted, the same per-output display-mode profile stores the custom mode name, pixel clock, eight horizontal/vertical timing values and sync flags. At login, FLASH validates the stored modeline, recreates it with <code>xrandr --newmode</code> when needed, attaches it with <code>xrandr --addmode</code>, preflights it and then selects the saved mode/refresh before restoring color. The four connector properties are saved per output only after the user accepts the 15-second Keep test; on restore they are applied after the mode and verified by reading the property back. If the connector or property is no longer available, FLASH skips it rather than changing a different display. XRandR physical mode/property changes are X11-only; Wayland compositors retain ownership of their output configuration. Saved profiles live under <code>~/.config/flash-intel-color/</code> and remain until explicitly reset or uninstalled settings are removed.
-
-
-
-**Multi-display layout:** Display → General → Multi-display layout can position the selected connected output left/right/above/below/identical to another output and set the primary display. Position changes are preflighted with XRandR and revert to the captured coordinates if the apply fails. Accepted positions and the primary-output marker are saved in a private <code>~/.config/flash-intel-color/display-layout.json</code> profile. At X11 login, FLASH restores the saved per-output modes first, then preflights and applies the complete connected-output position set in one RandR command, and restores the primary output last. Disconnected outputs are skipped; invalid, symlinked, non-user-owned or group/world-accessible profile files are rejected. Wayland display topology remains compositor-managed.
-
-**Display and Change Resolution:** The Display General page inventories physical connectors directly from <code>/sys/class/drm</code>, reports kernel connector status, modes and EDID monitor identity/checksum, and offers AUTO-DETECT MONITORS to rescan and stage a connected output. It then selects each output independently, its advertised resolution and refresh rate, rotation and an XRandR desktop transform. The automatic monitor selector prefers a valid EDID preferred/native timing, then an XRandR preferred mode, then the largest advertised resolution; within that resolution it selects the highest refresh rate actually advertised by the active X server. It never invents a timing in automatic mode. The transform selector now includes fractional, unity and larger X/Y scale presets and accepts bounded custom XxY values (0.25x–4x per axis). Where the connector exposes a writable **scaling mode**, FLASH offers only the exact driver-advertised values (commonly Full, Full aspect or Center); it does not fabricate GPU-versus-display scaling switches. Global integer scaling is not a universal desktop control; integer scaling is offered in Gamescope game profiles. The page also includes an NVCP-inspired output-signal panel: desktop X root visual depth via <code>xdpyinfo</code>; output maximum BPC through the connector's <code>max bpc</code> property; connector colorspace choices; and Full/Limited/Automatic RGB range through <code>Broadcast RGB</code>. These controls are capability-gated and use a 15-second confirm/rollback. Max BPC is a driver request ceiling rather than proof of the negotiated wire depth, and Colorspace is colorimetry rather than a universal chroma-subsampling selector.
->
-> **Custom resolutions and refresh rates:** On X11, the Custom Resolution panel generates a VESA CVT or reduced-blanking modeline using <code>cvt</code> from the <code>xcvt</code> package. The Timing standard selector is Automatic-only: FLASH prefers CVT reduced blanking when EDID scan-rate/pixel-clock limits accept it, then falls back to conventional CVT when the reduced-blanking candidate is rejected. FLASH bounds dimensions (320×240 through 16384×8640), refresh (24–360 Hz), pixel clock and timing fields; validates the modeline; checks EDID vertical/horizontal scan-rate and pixel-clock ranges where the monitor reports them; attaches the timing to the selected output; and asks for confirmation with automatic rollback. Every mode change is preflighted with XRandR's non-mutating <code>--dryrun</code>, leaving CRTC allocation to RandR rather than forcing CRTC 0. Accepted custom modes are saved into a separate per-output profile under <code>~/.config/flash-intel-color/display-modes/</code>; the X11 login restore recreates/attaches that timing before applying it. Standard and custom mode profiles are kept per output so an internal panel and external monitor do not overwrite each other's settings. This does not guarantee that a panel, cable, adapter or GPU link can handle a mode. Wayland mode changes must be configured through the compositor.
-
-For compatible **external** monitors, DDC/CI now exposes brightness (0x10), contrast (0x12), red/green/blue gain (0x16/0x18/0x1A) and RGB black levels (0x6C/0x6E/0x70) only when continuous values are returned by the monitor. Install <code>ddcutil</code> with <code>sudo apt install ddcutil</code>; the user must have access to the monitor's I²C device. These controls are separate from the laptop's physical panel backlight. FLASH bounds values to the monitor-reported range and attempts rollback if a multi-control update fails.
-
-**ICC profiles:** The Color page can import validated <code>.icc</code>/<code>.icm</code> files and assign a default profile to the selected colord display device. This requires the optional <code>colord</code> service and a session display enumerator such as <code>xiccd</code> (Kali: <code>sudo apt install colord xiccd</code>). FLASH imports profiles into the user color-profile store and maps only a device whose <code>XRANDR_name</code> metadata exactly matches the selected connector. colord profile assignment does not by itself guarantee desktop-wide correction: a compatible session color-management service and application support must load the profile.
-
-**Performance:** The Performance page reads Intel DRM/PCI identity, i915/Xe frequency telemetry, Xe throttle reasons, runtime power state, RC6 residency where exposed, temperature and power/energy hwmon channels, plus per-process engine-time and memory counters from <code>/proc/PID/fdinfo</code>. Optional 3.5-second refresh calculates per-process busy percentages from the difference between successive cumulative engine counters. The first sample is marked as sampling; unavailable counters remain unavailable. When <code>power-profiles-daemon</code> is installed, FLASH offers only the profiles it reports (performance, balanced and/or power-saver). The control is disabled when TLP appears active. This changes the system power policy, not an Intel GPU voltage or overclock setting. Optional <code>intel_gpu_top</code> provides an additional live monitor; on Kali install it with <code>sudo apt install intel-gpu-tools</code> if desired.
-
-For Xe devices whose GT exposes <code>freq0/min_freq</code>, <code>max_freq</code>, <code>rpn_freq</code> and <code>rp0_freq</code>, FLASH enables minimum/maximum frequency requests within driver-reported bounds. Changes are validated and verified after writing; rejected changes trigger a rollback. When direct access is not permitted, the UI requests authorization through <code>pkexec</code> for the fixed root-owned helper. The GUI never runs its user-writable Python backend as root. The same helper offers a separate read-only inventory operation; it executes only fixed diagnostic commands and does not accept paths, commands or write requests from the GUI. Firmware, thermal and power policy still determine the actual running frequency, and may throttle below the requested maximum. These limits are runtime requests, not a persistent overclock or a guarantee of higher performance.
-
-**i915 policy:** The Performance page reports legacy i915 frequency/RC6 telemetry. The separate GPU Control page can apply bounded min/max requests and an optional boost value only when the running kernel exports writable `gt_min_freq_mhz`, `gt_max_freq_mhz` and (optionally) `gt_boost_freq_mhz` attributes with valid RPn/RP0 bounds. FLASH does not write undocumented legacy frequency files, module parameters, MMIO or debugfs. Accepted i915/Xe frequency settings are saved for the root-owned boot restore service; requests remain subject to driver, firmware, power and thermal policy.
-
-**FLASH Intel Auto-Tune:** The Auto-Tune page combines supported Intel i915/Xe frequency controls and system power profiles into a hardware-aware plan. **Auto** detects AC versus battery and selects Balanced or Battery Saver. Balanced returns i915 to kernel-reported defaults or Xe to its RPN–RP0 dynamic range; Performance/Gaming requests an RPe/RPN floor and RP0 ceiling; Battery Saver caps at RPe. All writes stay within live kernel-advertised bounds, use the fixed root-owned kernel helper, and save old values for explicit restore. TLP, auto-cpufreq, tuned and laptop-mode conflicts prevent FLASH from competing for system power policy. This is adaptive control of exposed Linux interfaces, not an overclock scanner or a guarantee of higher frame rates.
-
-**Cross-vendor colour and graphics controls:** The updated control centre uses an AMD Adrenalin-style colour layout with per-display hue, saturation, white point, gamma, brightness/contrast, ICC profile management and Vivid Gaming presets. Shared colour adjustments use the selected output's writable DRM CTM or gamma LUT; they do not depend on the GPU vendor. When the NVIDIA X driver exposes them, FLASH can query and set display-scoped Digital Vibrance and dithering values through NV-CONTROL, validating the driver's advertised range and reading the value back. A per-vendor capability matrix inventories major NVIDIA Control Panel, AMD Adrenalin and Intel Graphics categories and labels each as supported, partial or unavailable. Linux userspace equivalents such as Gamescope scaling, vkBasalt sharpening, GameMode, MangoHud and OBS are identified as alternatives, not presented as the exact Windows vendor implementation.
-
-**Root DRM CTM fallback:** An optional fixed C helper uses the standard DRM atomic CRTC CTM property for hue/saturation/white-point access when direct DRM master is legitimately available. It is installed root:root mode 0755, never setuid; the UI requests authorization through PolicyKit. It refuses to displace an active X11/Wayland compositor, rejects shared CRTCs and out-of-range matrices, tests the atomic commit, verifies the active CTM blob and attempts rollback on failure. In normal desktop sessions use the existing XRandR path or the Wayland compositor's colour management. The privileged helper is not a way to bypass display-server ownership.
-
-**Vendor feature boundary:** DLSS/DLAA, NVIDIA Reflex, RTX HDR/RTX Video, DSR/DLDSR, Radeon Anti-Lag, Chill, Boost, Enhanced Sync, Fluid Motion Frames/HYPR-RX and XeSS are game-, API-, Windows-driver- or vendor-stack-integrated features. Where Linux does not expose a documented equivalent, the capability matrix marks them unavailable. Gamescope or vkBasalt may provide a partial userspace alternative but are not claimed to be the original vendor feature.
-
-**Video:** The Video page saves a named MPV profile with brightness, contrast, hue, saturation and gamma, plus optional hardware decoding (<code>hwdec=auto-safe</code>), display-resample interpolation, sharpness, HQDN3D noise reduction, deinterlacing, debanding, scaling filters, HDR tone mapping and optional Wayland target-colorspace hints. Quick presets include Standard, Cinema, Vivid, Low-light and Natural. These settings apply to MPV playback only and depend on MPV/FFmpeg filter support, installed VA-API/Vulkan drivers and the active video output. Wayland color-space hints are not a system-wide HDR switch and do not guarantee HDR10+ dynamic-metadata passthrough. FLASH does not represent them as system-wide Intel video post-processing. Vendor/OEM skin-tone processing, DPST and panel self-refresh are not made into fake Linux controls.
-
-**Automatic dependencies:** The installer checks the complete package set and installs missing compiler/X11/DRM development libraries, Python/Tkinter, XRandR, X11 diagnostics (<code>xdpyinfo</code>), CVT modeline generation (<code>xcvt</code>/<code>cvt</code>), Xfce settings tools, GSettings, Intel graphics firmware, DDC/CI and I²C utilities, colord/xiccd, MPV, Intel GPU tools, VA-API and Vulkan drivers/utilities, Mesa utilities, MangoHud, PCI/hardware inventory tools, PolicyKit/<code>pkexec</code> and XDG utilities. EVDI is an optional kernel add-on: where the repositories provide <code>evdi-dkms</code> and matching <code>linux-headers-$(uname -r)</code>, FLASH installs those with DKMS; otherwise the physical-display control centre remains usable and virtual EVDI outputs stay unavailable. Gamescope is also installed only when a configured APT candidate exists. The installer waits for active APT/dpkg processes and never removes package-manager lock files. <code>xiccd</code> is a colord bridge for X11; do not run it alongside native desktop colour management on GNOME/KDE.
-
-**Low-level access policy:** FLASH uses documented DRM, RandR, sysfs, hwmon, runtime-PM, procfs and colord interfaces. The desktop UI is never run as root. Privilege elevation is limited to fixed commands in a root-owned helper: documented Xe frequency requests, named panel-backlight updates, EVDI virtual-device creation and FLASH-owned EVDI boot configuration, plus a read-only system inventory. It does not provide a generic root shell or arbitrary command/path execution. FLASH does not patch kernel modules, write arbitrary MMIO or MSRs, use debugfs as a control API, modify undocumented driver parameters, change <code>/dev/dri</code> permissions, change GPU voltage or firmware, or reload the graphics driver. Missing hardware interfaces remain visibly unavailable instead of being simulated.
-
-Open the graphical interface after installation with <code>~/.local/bin/flash-intel-color.sh ui</code>. When it does not appear, run <code>~/.local/bin/flash-intel-color.sh doctor</code> from the same desktop terminal; the doctor requires the actual X11/XWayland display rather than accepting an Xvfb-only pass.
+The former Tkinter graphics control center is no longer installed or launched by FLASH Intel Color Tuner. The headless CLI exposes the supported persistent workflows: Intel i915/Xe Auto-Tune, display gamma/color settings, saved X11 display/connector profiles and MPV video presets. The former Tkinter control-center source and GUI-only test suite have been removed from the repository. No desktop shortcut or GUI dependency is installed. Cross-vendor capability research remains available in [the NVIDIA-to-Intel Linux feature-parity notes](docs/intel-graphics-nvidia-feature-parity.md).
 
 ## // Fallen Angelcore Mono Workstation — Kali/Linux only
 
@@ -898,7 +820,7 @@ By default, the installer:
 4. Preserves active TLP, Power Profiles Daemon, auto-cpufreq and tuned policies rather than stopping or masking them. FLASH defers CPUFreq/EPP writes when another manager owns that policy.
 5. Skips the optional ThinkPad battery charge-threshold policy so this installation does not silently change battery charging limits.
 
-The graphics control center exposes only controls advertised by the active driver: Intel i915/Xe GT frequency requests when the kernel exports safe writable bounds, AMDGPU DPM/power-cap interfaces when available, and NVIDIA PowerMizer/power-limit controls when the NVIDIA driver exposes them. NVIDIA PowerMizer is session-scoped; not every vendor setting can be made persistent across a reboot. Saved Intel GT/backlight profiles can be restored by the installed root-owned service after the user explicitly saves and accepts them.
+The headless graphics tuner uses only controls advertised by the active driver: Intel i915/Xe GT frequency requests when the kernel exports safe writable bounds, AMDGPU DPM/power-cap interfaces when available, and NVIDIA PowerMizer/power-limit controls when the NVIDIA driver exposes them. NVIDIA PowerMizer is session-scoped; not every vendor setting can be made persistent across a reboot. Saved Intel GT/backlight profiles can be restored by the installed root-owned service after the user explicitly saves and accepts them.
 
 Check the live report and service:
 
@@ -1039,7 +961,7 @@ bash -n thinkpad-battery-manager.sh
 bash -n flash-audio-enhancement-kali.sh
 bash -n flash-intel-graphics-kali.sh
 bash -n flash-intel-color.sh
-python3 -m py_compile flash-intel-control-center.py flash_intel_kernel_backend.py flash_gpu_control_backend.py flash_intel_ctm_restore.py
+python3 -m py_compile flash_intel_kernel_backend.py flash_intel_autotune.py flash_intel_autotune_service.py flash_gpu_control_backend.py flash_intel_ctm_restore.py
 bash -n flash-oled-dark-mode-kali.sh
 bash -n flash-performance-tuner-install.sh
 bash -n install-flash-grub-performance-tuner.sh
@@ -1074,7 +996,6 @@ linux-tools/
 │   ├── test_flash_audio_enhancement.py
 │   ├── test_intel_graphics_installer.py
 │   ├── test_flash_intel_color.py
-│   ├── test_flash_intel_control_center.py
 │   ├── test_flash_intel_kernel_backend.py
 │   ├── test_flash_intel_color_pipeline.py
 │   ├── test_flash_intel_ctm_helper.py
@@ -1098,7 +1019,6 @@ linux-tools/
 ├── flash-audio-enhancement-kali.sh
 ├── flash-intel-graphics-kali.sh
 ├── flash-intel-color.sh
-├── flash-intel-control-center.py
 ├── flash_intel_kernel_backend.py
 ├── flash_gpu_control_backend.py
 ├── flash_intel_ctm_restore.py
