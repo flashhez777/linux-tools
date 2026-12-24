@@ -219,3 +219,27 @@ Recognized filename families include Easy Anti-Cheat, BattlEye, Riot Vanguard, F
 No general-purpose Wine/Proton patch can guarantee compatibility with all anti-cheat products. Anti-cheat support is a publisher-controlled, title-specific decision. This tool provides an honest preflight and a launch-path recommendation; it does not circumvent enforcement.
 
 The installer logs this boundary as an informational message. It is not an installation failure.
+
+
+## // Startup recovery, compatibility and performance pages
+
+The desktop UI opens its Home page before collecting hardware and runtime details. Optional USB, Bluetooth and SDL probes are time-bounded and a failed probe is treated as unavailable metadata rather than a fatal application error. If the GUI still fails to start, its traceback is appended to:
+
+    ~/.local/state/flash-windows-gaming-kali/ui-startup.log
+
+The desktop entry uses the same launcher wrapper and can send a desktop notification when a startup error occurs. On installations using a custom `XDG_STATE_HOME`, the log is stored below that state directory.
+
+The **Compatibility** page checks local Wine/Winetricks/Steam/Proton availability, Vulkan and OpenGL diagnostics, GameMode, MangoHud, Gamescope, SDL diagnostics and foreign package architectures. These are local environment checks, not per-game certification. The exact game's launcher, DRM, API, driver and publisher anti-cheat policy still determine compatibility.
+
+The **Performance** page reports read-only CPU utilization/frequency, CPU governors exported by cpufreq, memory/swap use, load average, and GPU telemetry exported by DRM sysfs or `nvidia-smi`. It can refresh every three seconds while open. It does not change CPU/GPU clocks, voltage, fan curves, power limits, kernel parameters or scheduler policy.
+
+Useful recovery commands:
+
+    flash-windows-gaming-kali-ui
+    tail -n 100 ~/.local/state/flash-windows-gaming-kali/ui-startup.log
+    python3 -c 'import tkinter; print("Tkinter OK")'
+    echo "${DISPLAY:-${WAYLAND_DISPLAY:-no graphical display variable}}"
+
+If Tkinter is missing on Kali, install the distribution package:
+
+    sudo apt update && sudo apt install -y python3-tk
