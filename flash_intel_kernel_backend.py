@@ -2,9 +2,9 @@
 """Read Intel DRM/sysfs telemetry and make narrowly-scoped Xe frequency requests.
 
 The module is deliberately read-only by default. It never writes MMIO, MSRs,
-debugfs, module parameters, or undocumented i915 controls. Its only write paths
-are the documented Xe min_freq/max_freq interface and named kernel backlight
-devices, both after validating the exported hardware limits.
+debugfs, module parameters, or undocumented i915 controls. Its bounded write
+paths are documented Xe frequency sysfs, amdgpu DPM/power-cap attributes,
+NVIDIA nvidia-smi power limits, and named kernel backlight devices.
 """
 from __future__ import annotations
 
@@ -860,8 +860,8 @@ def resolve_nvidia_smi_binary() -> Path:
         if (
             resolved.is_file()
             and metadata.st_uid == 0
-            and not metadata.st_mode & (os.stat.S_IWGRP | os.stat.S_IWOTH)
-            and os.access(resolved, os.X_OK)
+            and not metadata.st_mode & 0o022
+            and metadata.st_mode & 0o111
         ):
             return resolved
     raise FileNotFoundError("A root-owned, protected nvidia-smi executable was not found in standard system paths.")
@@ -935,16 +935,22 @@ def apply_nvidia_power_limit(
     )
     if applied.returncode != 0:
         raise OSError((applied.stderr or applied.stdout).strip() or "nvidia-smi rejected the GPU power-limit request.")
-    verified = read_nvidia_power_bounds(gpu_index, binary=executable, runner=runner)
-    if abs(verified["current_w"] - requested) <= 0.51:
+    try:
+        verified = read_nvidia_power_bounds(gpu_index, binary=executable, runner=runner)
+    except (OSError, ValueError, TypeError):
+        verified = {}
+    if verified and abs(verified["current_w"] - requested) <= 0.51:
         return {"previous_w": previous, "current_w": verified["current_w"]}
     rollback = runner(
         [executable, "-i", str(gpu_index), "-pl", f"{previous:g}"],
         text=True, capture_output=True, timeout=15, check=False, shell=False,
         env={**os.environ, "LC_ALL": "C"},
     )
-    restored = read_nvidia_power_bounds(gpu_index, binary=executable, runner=runner)
-    if rollback.returncode != 0 or abs(restored["current_w"] - previous) > 0.51:
+    try:
+        restored = read_nvidia_power_bounds(gpu_index, binary=executable, runner=runner)
+    except (OSError, ValueError, TypeError):
+        restored = {}
+    if rollback.returncode != 0 or not restored or abs(restored["current_w"] - previous) > 0.51:
         raise OSError("NVIDIA power-limit read-back failed and the previous limit could not be restored.")
     raise OSError("The NVIDIA driver did not retain the requested power limit; the previous limit was restored.")
 
