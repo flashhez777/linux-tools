@@ -255,6 +255,11 @@ def apply_cycle() -> dict[str, Any]:
             "active": False,
             "message": "PipeWire quantum was changed externally; FLASH yielded control.",
         }
+    if not created and applied is None and current != original:
+        return {
+            "active": False,
+            "message": "PipeWire quantum changed before FLASH applied a profile; yielding to the external setting.",
+        }
 
     minimum = max(MIN_QUANTUM, settings.get("clock.min-quantum", MIN_QUANTUM))
     maximum = min(MAX_QUANTUM, settings.get("clock.max-quantum", MAX_QUANTUM))
@@ -263,7 +268,7 @@ def apply_cycle() -> dict[str, Any]:
 
     xruns = read_xrun_count()
     stable = int(state.get("stable_cycles", 0))
-    if created or applied is None:
+    if created:
         target = current if current <= START_QUANTUM else START_QUANTUM
         if xruns is not None and xruns > 0:
             target = choose_next_quantum(target, True, 0, minimum, maximum)
