@@ -1508,7 +1508,7 @@ def validate_timer_slack_ns(value: int) -> int:
     if isinstance(value, bool):
         raise ValueError("timer slack must be an integer number of nanoseconds")
     parsed = int(value)
-    if parsed < 1 or parsed > NOISE_MAX_SLACK_NS:
+    if parsed < 0 or parsed > NOISE_MAX_SLACK_NS:
         raise ValueError(f"timer slack must be between 1 and {NOISE_MAX_SLACK_NS} nanoseconds")
     return parsed
 
@@ -1575,7 +1575,10 @@ def _proc_start_time(path: Path) -> str:
 
 
 def _read_timer_slack_path(path: Path) -> int:
-    return validate_timer_slack_ns(int(path.read_text(encoding="ascii").strip(), 10))
+    value = int(path.read_text(encoding="ascii").strip(), 10)
+    if value < 0:
+        raise ValueError("kernel returned a negative timer slack value")
+    return value
 
 
 def _write_timer_slack_path(path: Path, value: int) -> None:
@@ -1738,6 +1741,7 @@ def restore_process_timer_slack(
     state_file: Path = NOISE_STATE_FILE,
     proc_root: Path = Path("/proc"),
     caller_uid: int | None = None,
+    pid_filter: set[int] | None = None,
 ) -> dict[str, int]:
     state_path = Path(state_file)
     state = _load_noise_state(state_path)
@@ -1754,6 +1758,8 @@ def restore_process_timer_slack(
                 raise ValueError("invalid process identity")
         except (KeyError, TypeError, ValueError):
             conflicts += 1
+            continue
+        if pid_filter is not None and pid not in pid_filter:
             continue
         if os.geteuid() != 0 and uid != owner_uid:
             conflicts += 1
@@ -1859,7 +1865,9 @@ def apply_scheduler_noise_cycle(
     }
     restored = 0
     if stale_pids:
-        result = restore_process_timer_slack(Path(state_file), proc_root, caller_uid=owner_uid)
+        result = restore_process_timer_slack(
+            Path(state_file), proc_root, caller_uid=owner_uid, pid_filter=stale_pids
+        )
         restored = result["restored"]
         conflicts += result["conflicts"]
     return {
