@@ -15,12 +15,16 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         cls.ui = UI.read_text(encoding="utf-8")
 
     def test_ui_command_is_a_local_launch_not_an_installer(self):
-        branch = self.launcher.split("    ui)\n", 1)[1].split(
+        branch = self.launcher.split("    ui)", 1)[1].split(
             "\n    save-connector-property)", 1
         )[0]
-        self.assertIn('if python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"; then', branch)
-        self.assertIn("could not start (exit code", branch)
-        self.assertIn("startup.log", branch)
+        runner = self.launcher.split("run_gui() {", 1)[1].split(
+            "\nrun_gui_doctor() {", 1
+        )[0]
+        self.assertIn("run_gui", branch)
+        self.assertIn("launch_failure", runner)
+        self.assertIn("startup.log", runner)
+        self.assertIn("DISPLAY", runner)
         for forbidden in (
             "install_dependencies",
             "install_ui",
@@ -111,7 +115,7 @@ class IntelControlCenterStartupTests(unittest.TestCase):
 
     def test_root_invocations_return_to_the_original_desktop_user(self):
         helper = self.launcher.split("run_as_desktop_user() {", 1)[1].split(
-            "\nfetch_file()", 1
+            "\ninstall_ui()", 1
         )[0]
         self.assertIn("SUDO_USER", helper)
         self.assertIn("getent passwd", helper)
@@ -120,8 +124,8 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         self.assertIn("DISPLAY", helper)
 
     def test_install_repairs_and_smoke_tests_the_installed_gui(self):
-        branch = self.launcher.split("    install)", 1)[1].split(
-            "\n    install-evdi)", 1
+        branch = self.launcher.split("    install|repair)", 1)[1].split(
+            "\n    doctor)", 1
         )[0]
         self.assertLess(branch.index("install_launcher_copy"), branch.index("install_ui"))
         self.assertIn("verify_installed_ui", branch)
@@ -129,22 +133,27 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         self.assertIn("doctor)", self.launcher)
 
     def test_gui_launcher_sets_backend_path_and_captures_startup_log(self):
-        branch = self.launcher.split("    ui)", 1)[1].split(
-            "\n    save-connector-property)", 1
+        runner = self.launcher.split("run_gui() {", 1)[1].split(
+            "\nrun_gui_doctor() {", 1
         )[0]
-        self.assertIn("PYTHONPATH", branch)
-        self.assertIn("PYTHONUNBUFFERED", branch)
-        self.assertIn("startup.log", branch)
-        self.assertIn("run_gui", branch)
+        self.assertIn("PYTHONPATH", runner)
+        self.assertIn("PYTHONUNBUFFERED", runner)
+        self.assertIn("startup.log", runner)
+        self.assertIn("DISPLAY", runner)
+        self.assertIn("resolve_tk_python", runner)
 
     def test_doctor_checks_display_and_runs_gui_smoke_test(self):
         doctor = self.launcher.split("run_gui_doctor() {", 1)[1].split(
-            "\nrun_gui() {", 1
+            "\n\nmain()", 1
+        )[0]
+        smoke = self.launcher.split("run_ui_smoke_test() {", 1)[1].split(
+            "\nverify_installed_ui()", 1
         )[0]
         self.assertIn("DISPLAY", doctor)
         self.assertIn("WAYLAND_DISPLAY", doctor)
-        self.assertIn("--smoke-test", doctor)
-        self.assertIn("tkinter", doctor)
+        self.assertIn("resolve_tk_python", doctor)
+        self.assertIn("--smoke-test", smoke)
+        self.assertIn("tkinter", self.launcher)
 
 
 
