@@ -582,7 +582,7 @@ def apply_backlight(device: str, value: int,
 
 
 RESTORE_PROFILE_NAME = "hardware-settings.json"
-RESTORE_USERNAME_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}\\$?")
+RESTORE_USERNAME_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 PCI_ADDRESS_RE = re.compile(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-7]")
 BACKLIGHT_DEVICE_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 XE_GT_ID_RE = re.compile(r"tile[0-9]{1,2}/gt[0-9]{1,2}")
@@ -625,14 +625,30 @@ def _read_user_restore_profile(username: str) -> tuple[int, dict[str, Any]]:
         raise PermissionError("The FLASH restore configuration path is not a directory.")
     if home_info.st_uid != account.pw_uid or config_parent.st_uid != account.pw_uid or config_info.st_uid != account.pw_uid:
         raise PermissionError("The FLASH restore directories are not owned by the selected desktop account.")
-    if config_parent.st_mode & (stat.S_IWGRP | stat.S_IWOTH) or config_info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+    if (
+        home_info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        or config_parent.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        or config_info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+    ):
         raise PermissionError("The FLASH restore directories are group/world writable.")
     if not stat.S_ISREG(profile_info.st_mode) or profile_info.st_uid != account.pw_uid:
         raise PermissionError("The FLASH hardware restore profile is not a regular file owned by the desktop account.")
-    if profile_info.st_mode & (stat.S_IWGRP | stat.S_IWOTH) or profile_info.st_size > MAX_RESTORE_PROFILE_BYTES:
-        raise PermissionError("The FLASH hardware restore profile has unsafe permissions or an excessive size.")
-    with profile_path.open("r", encoding="utf-8") as stream:
-        raw = json.load(stream)
+    if profile_info.st_mode & 0o077 or profile_info.st_size > MAX_RESTORE_PROFILE_BYTES:
+        raise PermissionError("The FLASH hardware restore profile must be private and at most 64 KiB.")
+    descriptor = os.open(profile_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
+        opened = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or opened.st_uid != account.pw_uid
+            or opened.st_ino != profile_info.st_ino
+            or opened.st_size > MAX_RESTORE_PROFILE_BYTES
+        ):
+            raise PermissionError("The FLASH hardware restore profile changed during secure open.")
+        raw_text = stream.read(MAX_RESTORE_PROFILE_BYTES + 1)
+    if len(raw_text.encode("utf-8")) > MAX_RESTORE_PROFILE_BYTES:
+        raise ValueError("The FLASH hardware restore profile is too large.")
+    raw = json.loads(raw_text)
     if not isinstance(raw, dict) or raw.get("version") != 1:
         raise ValueError("The FLASH hardware restore profile has an unsupported format version.")
     if set(raw) - {"version", "intel_frequencies", "backlights", "updated_at"}:
@@ -742,7 +758,10 @@ def restore_user_hardware_profiles(
         raise ValueError("Hardware restore attempts must be between 1 and 60.")
     if not isinstance(retry_interval, (int, float)) or not 0 <= retry_interval <= 10:
         raise ValueError("Hardware restore retry interval is outside the safe range.")
-    _uid, profile = _read_user_restore_profile(username)
+    try:
+        _uid, profile = _read_user_restore_profile(username)
+    except FileNotFoundError:
+        return {"user": username, "status": "no-saved-hardware-settings", "results": []}
     frequency_profiles = profile["intel_frequencies"]
     backlight_profiles = profile["backlights"]
     if not frequency_profiles and not backlight_profiles:
