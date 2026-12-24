@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for the FLASH Elliot Workstation Linux-only design profile."""
+"""Regression tests for the FLASH Fallen Angelcore Mono Linux desktop profile."""
 
 from pathlib import Path
 import subprocess
@@ -25,7 +25,7 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         help_text = help_result.stdout.lower()
         for value in ("--desktop", "plasma", "gnome", "cinnamon", "mint",
                       "xfce", "mate", "performance", "restore",
-                      "windows-11-inspired", "vain-inspired"):
+                      "angelcore", "monochrome"):
             self.assertIn(value, help_text)
 
     def test_all_supported_desktops_have_native_linux_appearance_handlers(self):
@@ -50,34 +50,40 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         ):
             self.assertIn(value, source)
 
-    def test_windows_11_inspired_and_playbook_hierarchy_are_linux_gtk_css(self):
+    def test_fallen_angelcore_hierarchy_is_linux_monochrome_gtk_css(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
         for value in (
-            "Windows 11-inspired compact shell treatment",
+            "Fallen Angelcore Mono: gothic cathedral geometry",
             ".xfce4-panel.background",
             ".tasklist button",
             "navigation-sidebar row:selected",
             "popup-menu",
             "suggested-action",
-            "#000000",
-            "#00E5C0",
-            "#60A5FA",
+            "#07080B",
+            "#DDE1E8",
+            "#343A45",
+            "Angelcore hierarchy",
         ):
             self.assertIn(value, source)
-        self.assertIn("VΛIN-inspired", source)
+        gtk3_start = source.index("write_gtk3_css() {")
+        gtk4_start = source.index("write_gtk4_css() {", gtk3_start)
+        active_gtk_css = source[gtk3_start:gtk4_start]
+        self.assertNotIn("#00E5C0", active_gtk_css)
+        self.assertNotIn("#60A5FA", active_gtk_css)
         self.assertIn("apply_desktop_specific", source)
 
-    def test_theme_files_are_in_first_run_backup_and_restore_manifest(self):
+    def test_angelcore_theme_assets_are_in_first_run_backup_and_restore_manifest(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
         for value in (
-            ".local/share/color-schemes/FLASH-Elliot-OLED.colors",
+            ".local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors",
+            ".themes/FLASH-Fallen-Angelcore-Mono/index.theme",
+            'install -d -m 0700 "$theme/cinnamon" "$theme/gnome-shell"',
+            ".themes/FLASH-Fallen-Angelcore-Mono/cinnamon/cinnamon.css",
+            ".themes/FLASH-Fallen-Angelcore-Mono/cinnamon/metadata.json",
+            ".themes/FLASH-Fallen-Angelcore-Mono/gnome-shell/gnome-shell.css",
+            ".config/gtk-3.0/gtk.css",
+            ".config/gtk-4.0/gtk.css",
             ".themes/FLASH-Elliot-OLED/index.theme",
-            ".themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css",
-            ".themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css",
-            'install -d -m 0700 "$theme/gtk-3.0" "$theme/gtk-4.0" "$theme/cinnamon" "$theme/gnome-shell"',
-            ".themes/FLASH-Elliot-OLED/cinnamon/cinnamon.css",
-            ".themes/FLASH-Elliot-OLED/cinnamon/metadata.json",
-            ".themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css",
             "extend_file_backup_manifest",
             "restore_theme",
         ):
@@ -90,17 +96,15 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         self.assertNotIn(".ps1", source)
         self.assertIn("kali/linux-only", source)
 
-    def test_repository_playbook_documents_vain_inspired_original_linux_design(self):
+    def test_repository_documents_fallen_angelcore_mono_linux_design(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         for value in (
-            "Elliot Workstation Playbook",
+            "Fallen Angelcore Mono Workstation",
             "KDE Plasma",
             "Cinnamon",
-            "Windows 11-inspired",
-            "VAIN-inspired",
-            "Toolbox",
-            "Governor",
-            "Kali/Linux-only",
+            "Angelcore",
+            "monochrome",
+            "Kali/Linux only",
         ):
             self.assertIn(value, readme)
 

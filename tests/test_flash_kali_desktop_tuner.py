@@ -79,6 +79,28 @@ class MotionAndCompositorProfileTests(unittest.TestCase):
         )
         self.assertEqual(MODULE.kde_animation_factor("reduced"), "0")
 
+    def test_full_motion_enables_animations_on_each_supported_desktop(self):
+        for desktop, key in (
+            ("gnome", "enable-animations"),
+            ("cinnamon", "enable-animations"),
+            ("mate", "gtk-enable-animations"),
+        ):
+            schema = {
+                "gnome": "org.gnome.desktop.interface",
+                "cinnamon": "org.cinnamon.desktop.interface",
+                "mate": "org.mate.interface",
+            }[desktop]
+            self.assertEqual(MODULE.gsettings_motion_profile(desktop, "full")[(schema, key)], "true")
+        xfce = MODULE.xfconf_motion_profile("full")
+        self.assertEqual(xfce["/Gtk/EnableAnimations"], ("true", "bool"))
+        self.assertEqual(xfce["/Gtk/CursorBlink"], ("true", "bool"))
+        self.assertEqual(MODULE.kde_animation_factor("full"), "1.0")
+
+    def test_reduced_motion_still_disables_native_animation_controls(self):
+        self.assertEqual(MODULE.xfconf_motion_profile("reduced")["/Gtk/EnableAnimations"], ("false", "bool"))
+        self.assertEqual(MODULE.xfconf_motion_profile("reduced")["/Gtk/CursorBlink"], ("false", "bool"))
+        self.assertEqual(MODULE.kde_animation_factor("reduced"), "0")
+
     def test_xfwm_profile_uses_native_vblank_auto_and_compositing(self):
         profile = MODULE.xfwm_profile("auto")
         self.assertEqual(profile["/general/vblank_mode"], ("auto", "string"))
@@ -121,11 +143,11 @@ class OledAppearanceIntegrationTests(unittest.TestCase):
 
 
 class DwmAppearanceTests(unittest.TestCase):
-    def test_dwm_fragment_uses_flash_oled_palette_and_standard_suckless_symbols(self):
+    def test_dwm_fragment_uses_fallen_angelcore_monochrome_palette(self):
         fragment = MODULE.build_dwm_oled_fragment()
         for value in (
-            "#000000", "#05080D", "#14232D", "#00E5C0",
-            "#003A42", "#60A5FA", "#F2F5FA",
+            "#07080B", "#0D1016", "#2A303A", "#DDE1E8",
+            "#343A45", "#E9EBF0",
             "SchemeNorm", "SchemeSel", "borderpx",
         ):
             self.assertIn(value, fragment)
@@ -142,6 +164,65 @@ class DwmAppearanceTests(unittest.TestCase):
             path.write_text(MODULE.build_dwm_oled_fragment() + "\n/* user edit */\n")
             self.assertFalse(MODULE.remove_dwm_fragment(path))
             self.assertTrue(path.exists())
+
+
+class AnimatedWallpaperIntegrationTests(unittest.TestCase):
+    def test_apply_starts_the_animated_wallpaper_when_installed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-kali-animated-wallpaper.sh"
+            script.write_text('#!/usr/bin/env bash\\n# FLASH_KALI_ANIMATED_WALLPAPER_V1\\nprintf "WALLPAPER:%s\\n" "$*"\\n', encoding="utf-8")
+            with patch.object(MODULE, "ANIMATED_WALLPAPER_COMMAND", script):
+                messages = MODULE.apply_animated_wallpaper()
+        self.assertIn("WALLPAPER:start", "\\n".join(messages))
+
+    def test_restore_stops_the_animated_wallpaper_when_installed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-kali-animated-wallpaper.sh"
+            script.write_text('#!/usr/bin/env bash\\n# FLASH_KALI_ANIMATED_WALLPAPER_V1\\nprintf "WALLPAPER:%s\\n" "$*"\\n', encoding="utf-8")
+            with patch.object(MODULE, "ANIMATED_WALLPAPER_COMMAND", script):
+                messages = MODULE.restore_animated_wallpaper()
+        self.assertIn("WALLPAPER:stop", "\\n".join(messages))
+
+    def test_apply_skips_cleanly_when_wallpaper_engine_is_not_installed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "missing-wallpaper.sh"
+            with patch.object(MODULE, "ANIMATED_WALLPAPER_COMMAND", script):
+                messages = MODULE.apply_animated_wallpaper()
+        self.assertTrue(any("not installed" in item.lower() for item in messages))
+
+class XfceRecoveryTests(unittest.TestCase):
+    def test_clean_xfdesktop_restart_drops_inherited_preload(self):
+        self.assertTrue(callable(getattr(MODULE, "restart_xfce_desktop_clean", None)))
+        with patch.object(MODULE, "detect_desktop", return_value="xfce"), \
+             patch.object(MODULE.shutil, "which", return_value="/usr/bin/xfdesktop"), \
+             patch.object(MODULE, "run") as run_mock, \
+             patch.object(MODULE.subprocess, "Popen") as popen_mock, \
+             patch.dict(MODULE.os.environ, {"LD_PRELOAD": "/tmp/flash-test.so"}):
+            message = MODULE.restart_xfce_desktop_clean()
+        self.assertIn("xfdesktop", message.lower())
+        self.assertEqual(run_mock.call_args.args[0], ["xfdesktop", "--quit"])
+        launch_env = popen_mock.call_args.kwargs["env"]
+        self.assertNotIn("LD_PRELOAD", launch_env)
+
+class DesktopRepairTests(unittest.TestCase):
+    def test_repair_restores_saved_theme_then_reapplies_the_new_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-oled-dark-mode-kali.sh"
+            script.write_text("#!/usr/bin/env bash\\n# FLASH_OLED_DARK_MODE_KALI_V1\\n", encoding="utf-8")
+            completed = MODULE.subprocess.CompletedProcess(
+                args=["bash", str(script), "repair"], returncode=0,
+                stdout="ANGELCORE_REPAIRED\\n", stderr=""
+            )
+            with (
+                patch.object(MODULE, "OLED_THEME_COMMAND", script),
+                patch.object(MODULE.os, "geteuid", return_value=1000),
+                patch.object(MODULE, "run", return_value=completed) as run_mock,
+            ):
+                self.assertEqual(MODULE.repair_desktop(MODULE.argparse.Namespace()), 0)
+            self.assertEqual(
+                run_mock.call_args.args[0],
+                ["bash", str(script), "repair"],
+            )
 
 
 if __name__ == "__main__":
