@@ -92,10 +92,12 @@ class IntelHeadlessGraphicsTests(unittest.TestCase):
         self.assertIn("xrandr --query", wrapper)
         self.assertIn("apply --backend auto --quiet", wrapper)
         self.assertIn("XDG_SESSION_TYPE", wrapper)
-        self.assertIn("flash_intel_ctm_restore.py", wrapper)
+        self.assertIn('python3 "$CTM_RESTORE_FILE"', wrapper)
+        self.assertIn("$CTM_HELPER", wrapper)
 
     def test_video_settings_are_application_scoped_not_claimed_as_kernel_toggles(self):
-        self.assertIn("MPV video", self.launcher)
+        self.assertIn("configure-video", self.launcher)
+        self.assertIn("MPV_PROFILES", self.service)
         self.assertIn("application-scoped", self.launcher)
         self.assertIn("not global kernel", self.launcher)
 
