@@ -967,6 +967,7 @@ Run `flash-kali-cache-cleaner-tools --help` for the complete command list.
 
 | Area | Command | Behavior |
 |---|---|---|
+| Custom Clean | `flash-kali-cache-cleaner-tools clean` | Preview allowlisted cache profiles; explicit `--yes` applies cleanup |
 | Health Check | `flash-kali-cache-cleaner-tools health` | Read-only disk, memory, startup, software-update and browser-extension inventory |
 | Disk Analyzer | `flash-kali-cache-cleaner-tools disk-analyze` | Directory and file-type space usage |
 | Large Files | `flash-kali-cache-cleaner-tools large-files` | Find large files without deleting them |
@@ -984,6 +985,12 @@ Examples:
 ```bash
 # Machine-readable health report
 flash-kali-cache-cleaner-tools health --json
+
+# Preview the recommended cache-cleaning profile
+flash-kali-cache-cleaner-tools clean --profile "Recommended"
+
+# Apply a selected profile after reviewing the preview
+flash-kali-cache-cleaner-tools clean --profile "Disk Cleanup" --yes
 
 # Largest files under your home
 flash-kali-cache-cleaner-tools large-files --min-size 500000000
