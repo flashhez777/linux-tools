@@ -144,6 +144,7 @@ class ControlCenter(tk.Tk):
         self.profiles_file = self.config_dir / "profiles.json"
         self.gaming_profiles_file = self.config_dir / "gaming-profiles.json"
         self.ctm_state_file = self.config_dir / "ctm-state.json"
+        self.display_layout_file = self.config_dir / "display-layout.json"
         # The root-owned boot service uses this canonical per-user location independent of XDG_CONFIG_HOME.
         self.hardware_settings_file = Path.home() / ".config" / "flash-intel-color" / "hardware-settings.json"
         self.state_dir = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-intel-color"
@@ -1779,6 +1780,51 @@ class ControlCenter(tk.Tk):
                 color=MUTED, wraplength=850,
             ).pack(anchor="w", padx=16, pady=(0, 10))
 
+    def save_xrandr_layout_profile(self) -> int:
+        """Atomically save connected output positions and the primary marker."""
+        if display_backend is None:
+            raise RuntimeError("The FLASH XRandR display backend is missing.")
+        query = run(["xrandr", "--query"], timeout=12)
+        if query.returncode != 0:
+            raise RuntimeError((query.stderr or query.stdout).strip() or "XRandR layout query failed.")
+        layout = display_backend.parse_xrandr_layout(query.stdout)
+        entries: dict[str, dict[str, object]] = {}
+        for name, info in layout.get("outputs", {}).items():
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", name):
+                continue
+            if not isinstance(info, dict):
+                continue
+            position = info.get("position")
+            if not isinstance(position, (tuple, list)) or len(position) != 2:
+                continue
+            x, y = position
+            if any(isinstance(value, bool) or not isinstance(value, int) for value in (x, y)):
+                continue
+            if any(not -32768 <= value <= 32768 for value in (x, y)):
+                continue
+            entries[name] = {
+                "x": x, "y": y, "primary": bool(info.get("primary")),
+            }
+        if not entries:
+            raise RuntimeError("XRandR did not report an active output position to save.")
+        if sum(bool(value["primary"]) for value in entries.values()) > 1:
+            raise RuntimeError("XRandR reported more than one primary output.")
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".display-layout.", dir=str(self.config_dir))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump({"version": 1, "outputs": entries}, stream, indent=2)
+                stream.write("\n")
+            os.chmod(tmp_name, 0o600)
+            os.replace(tmp_name, self.display_layout_file)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+        return len(entries)
+
     def apply_output_layout(self) -> None:
         """Move the selected output relative to a connected reference display."""
         if self.is_wayland_session():
@@ -1826,10 +1872,19 @@ class ControlCenter(tk.Tk):
                 detail += "\nWARNING: automatic position rollback also failed: " + str(result.get("rollback_error", "unknown error"))
             messagebox.showerror("Display position failed", detail)
             return
+        try:
+            saved_count = self.save_xrandr_layout_profile()
+        except (OSError, RuntimeError, ValueError) as exc:
+            messagebox.showwarning(
+                "Display layout applied",
+                f"{output_name} was positioned {relation} {reference}, but persistence could not be saved: {exc}",
+            )
+            self.refresh_outputs()
+            return
         self.refresh_outputs()
         messagebox.showinfo(
             "Display layout",
-            f"{output_name} was positioned {relation} {reference}. The X server selected a compatible CRTC.",
+            f"{output_name} was positioned {relation} {reference}. Saved the positions of {saved_count} active output(s) for the next X11 login.",
         )
 
     def set_primary_output(self) -> None:
@@ -1883,8 +1938,17 @@ class ControlCenter(tk.Tk):
         except (ValueError, TypeError, OSError, RuntimeError) as exc:
             messagebox.showerror("Primary display", str(exc))
             return
+        try:
+            self.save_xrandr_layout_profile()
+        except (OSError, RuntimeError, ValueError) as exc:
+            messagebox.showwarning(
+                "Primary display applied",
+                f"{output_name} is now primary, but persistence could not be saved: {exc}",
+            )
+            self.refresh_outputs()
+            return
         self.refresh_outputs()
-        messagebox.showinfo("Primary display", f"{output_name} is now the primary display.")
+        messagebox.showinfo("Primary display", f"{output_name} is now primary and will be restored at the next X11 login.")
 
     def run_display_mode_transaction(
         self,
