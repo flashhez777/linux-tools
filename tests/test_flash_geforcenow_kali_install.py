@@ -51,6 +51,7 @@ class InstallerContractTests(unittest.TestCase):
     def test_installer_delegates_native_runtime_validation_to_manifest_aware_app(self):
         self.assertIn('python3 "$APP_FILE" --install-native', self.source)
         self.assertIn("Inspecting NVIDIA's published Flatpak runtime requirement", self.source)
+        self.assertIn("EOL runtimes are skipped.", self.source)
         self.assertIn("Native NVIDIA Flatpak skipped:", self.source)
         self.assertIn("--no-native", self.source)
         self.assertNotIn('FREEDESKTOP_RUNTIME="org.freedesktop.Platform//24.08"', self.source)
