@@ -11,6 +11,8 @@ readonly APT_METADATA_LOCK_TIMEOUT_SECONDS=600
 readonly APT_LOCK_RETRY_INTERVAL_SECONDS=5
 readonly CONTROL_CENTER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_audio_control_center.py"
 readonly CONTROL_CENTER_MARKER="FLASH_AUDIO_CONTROL_CENTER_V1"
+readonly LATENCY_TUNER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-audio-latency-tuner.py"
+readonly LATENCY_TUNER_MARKER="FLASH_AUDIO_LATENCY_TUNER_V1"
 readonly AVS_FIX_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-intel-avs-audio-fix.sh"
 readonly AVS_FIX_MARKER="FLASH_KALI_INTEL_AVS_AUDIO_FIX_V1"
 
@@ -416,16 +418,20 @@ printf '\n'
 CONTROL_CENTER_INSTALLED=0
 CONTROL_CENTER_TMP=""
 CONTROL_CENTER_CACHE=""
+LATENCY_TUNER_TMP=""
 CONTROL_CENTER_LAUNCHER_TMP=""
 CONTROL_CENTER_DESKTOP_TMP=""
 if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
     CONTROL_CENTER_TMP="$(mktemp "${TMPDIR:-/tmp}/flash-audio-control-center.XXXXXX.py")"
     CONTROL_CENTER_CACHE="${CONTROL_CENTER_TMP}.pycache"
+    LATENCY_TUNER_TMP="$(mktemp "${TMPDIR:-/tmp}/flash-audio-latency-tuner.XXXXXX.py")"
     CONTROL_CENTER_LAUNCHER_TMP="$(mktemp "${TMPDIR:-/tmp}/flash-audio-launcher.XXXXXX")"
     CONTROL_CENTER_DESKTOP_TMP="$(mktemp "${TMPDIR:-/tmp}/flash-audio-desktop.XXXXXX")"
     if curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 "$CONTROL_CENTER_URL" --output "$CONTROL_CENTER_TMP" &&
        grep -Fq "$CONTROL_CENTER_MARKER" "$CONTROL_CENTER_TMP" &&
-       PYTHONPYCACHEPREFIX="$CONTROL_CENTER_CACHE" python3 -m py_compile "$CONTROL_CENTER_TMP"; then
+       curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 "$LATENCY_TUNER_URL" --output "$LATENCY_TUNER_TMP" &&
+       grep -Fq "$LATENCY_TUNER_MARKER" "$LATENCY_TUNER_TMP" &&
+       PYTHONPYCACHEPREFIX="$CONTROL_CENTER_CACHE" python3 -m py_compile "$CONTROL_CENTER_TMP" "$LATENCY_TUNER_TMP"; then
         cat > "$CONTROL_CENTER_LAUNCHER_TMP" <<'FLASH_LAUNCHER'
 #!/bin/sh
 exec /usr/bin/python3 /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py "$@"
@@ -446,6 +452,7 @@ FLASH_DESKTOP
            grep -Fq 'exec /usr/bin/python3 /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py "$@"' "$CONTROL_CENTER_LAUNCHER_TMP" &&
            sudo install -d -m 0755 /usr/local/lib/flash-audio-control-center /usr/share/applications &&
            sudo install -m 0644 "$CONTROL_CENTER_TMP" /usr/local/lib/flash-audio-control-center/flash_audio_control_center.py &&
+           sudo install -m 0644 "$LATENCY_TUNER_TMP" /usr/local/lib/flash-audio-control-center/flash-audio-latency-tuner.py &&
            sudo install -m 0755 "$CONTROL_CENTER_LAUNCHER_TMP" /usr/local/bin/flash-audio-control-center &&
            sudo install -m 0644 "$CONTROL_CENTER_DESKTOP_TMP" /usr/share/applications/flash-audio-control-center.desktop; then
             CONTROL_CENTER_INSTALLED=1
@@ -464,6 +471,7 @@ else
 fi
 [[ -z "$CONTROL_CENTER_TMP" ]] || rm -f -- "$CONTROL_CENTER_TMP"
 [[ -z "$CONTROL_CENTER_CACHE" ]] || rm -rf -- "$CONTROL_CENTER_CACHE"
+[[ -z "$LATENCY_TUNER_TMP" ]] || rm -f -- "$LATENCY_TUNER_TMP"
 [[ -z "$CONTROL_CENTER_LAUNCHER_TMP" ]] || rm -f -- "$CONTROL_CENTER_LAUNCHER_TMP"
 [[ -z "$CONTROL_CENTER_DESKTOP_TMP" ]] || rm -f -- "$CONTROL_CENTER_DESKTOP_TMP"
 printf '\n'
