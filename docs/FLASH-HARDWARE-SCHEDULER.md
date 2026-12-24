@@ -27,6 +27,21 @@ A detected runtime library is not proof that a physical accelerator is attached.
 
 Every CPU mask is intersected with the process's existing affinity/cpuset. FLASH never expands container or administrator restrictions. Existing application thread-count environment variables are preserved.
 
+## Windows 11-inspired QoS policy
+
+The `windows11` command translates Windows workload QoS intent into Linux-native hints. It does not import the Windows scheduler or replace Linux scheduling. Roles are High, Game, Multimedia, Medium, Low and Utility; High/Game/Multimedia prefer kernel-reported high-capacity or AMD preferred-core CPUs, while Low/Utility prefer exposed efficiency CPUs and use conservative utilization caps. A homogeneous CPU falls back to all allowed CPUs rather than inventing P/E classes.
+
+```bash
+flash-performance-tuner windows11 status
+flash-performance-tuner windows11 plan --role game
+flash-performance-tuner windows11 plan --role utility
+flash-performance-tuner windows11 run --role game -- steam
+flash-performance-tuner windows11 run --role multimedia -- ardour
+flash-performance-tuner windows11 run --role utility -- updatedb
+```
+
+The scheduler reports Intel HFI/ITMT and AMD P-State preferred-core data only when the kernel exposes them. UCLAMP is applied through the Linux per-task `sched_setattr()` interface when accepted by the kernel. These are hints, not fixed clock rates or real-time scheduling. See [FLASH Windows 11-Inspired QoS Scheduler](FLASH-WINDOWS11-SCHEDULER.md) for the role mapping, compatibility limits and references.
+
 ## Physical cores, SMT and per-thread placement
 
 The topology report separates physical cores from online logical CPUs. It reads each CPU's `thread_siblings_list`, kernel CPU-capacity value, Intel CPU-type group (when exported), and the kernel's `/sys/devices/system/cpu/smt/{active,control}` status when available. It reports per-core P/performance, E/efficiency or general classification, each core's primary logical CPU and SMT siblings. Missing kernel interfaces are reported as unavailable; FLASH does not guess.
