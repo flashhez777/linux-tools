@@ -26,6 +26,13 @@ XFCONF_BACKUP="$STATE_DIR/xfconf-manifest"
 UI_FONT="Sans"
 MONO_FONT="Monospace"
 DESKTOP_OVERRIDE="${FLASH_DESKTOP:-auto}"
+MOTION_PROFILE="${FLASH_MOTION:-full}"
+GTK_ANIMATIONS=1
+GTK_CURSOR_BLINK=1
+GTK_ANIMATIONS_BOOL=true
+CSS_TRANSITION_DURATION=220ms
+CSS_SPIN_DURATION=1.2s
+CSS_PULSE_DURATION=900ms
 
 info() { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -37,7 +44,7 @@ usage() {
 FLASH ELLIOT WORKSTATION — OLED PITCH-BLACK V3
 
 Usage:
-  flash-oled-dark-mode-kali.sh [install|apply] [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--performance]
+  flash-oled-dark-mode-kali.sh [install|apply] [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--motion full|balanced|reduced] [--performance]
   flash-oled-dark-mode-kali.sh status
   flash-oled-dark-mode-kali.sh restore|uninstall
   flash-oled-dark-mode-kali.sh performance [enable|status|restore]
@@ -48,8 +55,10 @@ Theme profile:
   syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
   GTK 2, GTK 3 and GTK 4, Xfce, KDE Plasma, GNOME, Linux Mint/Cinnamon and MATE receive
   desktop-aware styling, with a Windows-11-inspired compact shell layout.
-  Windows-11-inspired compact shell and VAIN-inspired grouped playbook
-  hierarchy are rendered natively by Linux GTK/KDE/Cinnamon settings.
+  Modern interaction design adds responsive hover/focus transitions, animated
+  spinners and focus pulses, rounded graphite controls, refined panels and
+  native desktop animation preferences. Motion can be set to full, balanced
+  or reduced without replacing the dark color palette.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -66,10 +75,13 @@ Desktop selection:
   --desktop gnome      GNOME dark preference and teal accent when supported.
   --desktop xfce       Existing Kali/Xfce profile.
   --desktop mate       MATE appearance profile.
+  --motion full        Enable GTK/shell animations and cursor blink (default).
+  --motion balanced    Keep native animations with shorter UI transitions.
+  --motion reduced     Disable non-essential motion and cursor blinking.
 
 Design language:
-  Elliot/Mr. Robot cyber-noir, black/graphite surfaces, teal active states,
-  blue technical accents, compact app menus and grouped playbook-style UI.
+  Elliot cyber-noir, OLED-black surfaces, graphite glass-like controls, teal
+  focus states, cool-blue accents, rounded widgets and animated microinteractions.
 
 Commands:
   install                 Apply theme, install CLI, and enable login apply.
@@ -97,6 +109,26 @@ HELP
 check_user() {
   (( EUID != 0 )) || die "Run as your normal desktop user, not root or sudo; the optional performance installer requests administrator approval itself."
   [[ -n "${HOME:-}" && "$HOME" != "/" ]] || die "HOME is missing or unsafe."
+}
+
+set_motion_profile() {
+  case "$MOTION_PROFILE" in
+    full)
+      GTK_ANIMATIONS=1; GTK_CURSOR_BLINK=1; GTK_ANIMATIONS_BOOL=true
+      CSS_TRANSITION_DURATION=220ms; CSS_SPIN_DURATION=1.2s; CSS_PULSE_DURATION=900ms
+      ;;
+    balanced)
+      GTK_ANIMATIONS=1; GTK_CURSOR_BLINK=1; GTK_ANIMATIONS_BOOL=true
+      CSS_TRANSITION_DURATION=140ms; CSS_SPIN_DURATION=1.7s; CSS_PULSE_DURATION=700ms
+      ;;
+    reduced)
+      GTK_ANIMATIONS=0; GTK_CURSOR_BLINK=0; GTK_ANIMATIONS_BOOL=false
+      CSS_TRANSITION_DURATION=0s; CSS_SPIN_DURATION=0s; CSS_PULSE_DURATION=0s
+      ;;
+    *)
+      die "Invalid motion profile '$MOTION_PROFILE'. Choose full, balanced, or reduced."
+      ;;
+  esac
 }
 
 check_os() {
@@ -309,10 +341,10 @@ choose_fonts() {
   local candidate
   UI_FONT="Sans"
   MONO_FONT="Monospace"
-  for candidate in "Noto Sans" "Inter" "DejaVu Sans" "Liberation Sans"; do
+  for candidate in "Inter" "Noto Sans" "DejaVu Sans" "Liberation Sans"; do
     if font_available "$candidate"; then UI_FONT="$candidate"; break; fi
   done
-  for candidate in "Hack" "JetBrains Mono" "Fira Code" "Source Code Pro" "Cascadia Code" "DejaVu Sans Mono" "Liberation Mono"; do
+  for candidate in "JetBrains Mono" "Hack" "Fira Code" "Source Code Pro" "Cascadia Code" "DejaVu Sans Mono" "Liberation Mono"; do
     if font_available "$candidate"; then MONO_FONT="$candidate"; break; fi
   done
 }
@@ -418,7 +450,7 @@ choose_existing_theme() {
 
 choose_existing_icon_theme() {
   local candidate directory
-  for candidate in "RaveH2O" "raveh2o" "Papirus-Dark" "Adwaita"; do
+  for candidate in "Papirus-Dark" "Tela-dark" "Fluent-dark" "kora-dark" "Adwaita" "RaveH2O" "raveh2o"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
         printf '%s\n' "$candidate"; return 0
@@ -430,7 +462,7 @@ choose_existing_icon_theme() {
 
 choose_existing_cursor_theme() {
   local candidate directory
-  for candidate in "Bibata-Modern-Ice" "Adwaita" "DMZ-White"; do
+  for candidate in "Bibata-Modern-Ice" "Bibata-Modern-Classic" "Adwaita" "DMZ-White"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
         printf '%s\n' "$candidate"; return 0
@@ -458,8 +490,8 @@ apply_xfce_appearance() {
   cursor_theme="$(choose_existing_cursor_theme || true)"
   xfconf_set xsettings /Gtk/FontName "$UI_FONT 10" || warn "Could not set the Xfce UI font."
   xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" || warn "Could not set the Xfce monospace font."
-  xfconf_set xsettings /Gtk/EnableAnimations false bool || warn "Could not disable GTK animations through Xfconf."
-  xfconf_set xsettings /Gtk/CursorBlink false bool || warn "Could not disable GTK cursor blinking."
+  xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK animations through Xfconf."
+  xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
   [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set available GTK theme $gtk_theme."
   [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set available icon theme $icon_theme."
   [[ -z "$cursor_theme" ]] || xfconf_set xsettings /Gtk/CursorThemeName "$cursor_theme" || warn "Could not set available cursor theme $cursor_theme."
@@ -535,10 +567,6 @@ write_gtk3_css() {
 
 * {
   color: #F2F5FA;
-  transition-property: none;
-  transition-duration: 0s;
-  animation-name: none;
-  animation-duration: 0s;
 }
 window, dialog, popover, menu, .background, .view, textview,
 treeview, iconview, notebook, menubar, infobar, statusbar,
@@ -779,8 +807,53 @@ treeview.view:selected, .view:selected, row:selected {
 GTK3
   chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
-  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-enable-animations 0
-  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-cursor-blink 0
+  cat >> "$HOME/.config/gtk-3.0/gtk.css" <<EOF
+/* FLASH modern motion layer: native GTK transitions and keyframe animation. */
+@keyframes flash-oled-spin {
+  to { -gtk-icon-transform: rotate(1turn); }
+}
+@keyframes flash-oled-focus {
+  0% { background-color: #003A42; }
+  45% { background-color: #0A5960; }
+  100% { background-color: #003A42; }
+}
+button, entry, dropdown, combobox, spinbutton, switch, scale slider,
+notebook tab, .tasklist button, .xfce4-panel .panel-button {
+  transition-property: background-color, border-color, color;
+  transition-duration: ${CSS_TRANSITION_DURATION};
+  transition-timing-function: ease-out;
+}
+button, entry, dropdown, combobox, spinbutton, switch { border-radius: 8px; }
+button:hover, .tasklist button:hover { border-color: #1B5960; }
+button:active, button:checked { transition-duration: 80ms; }
+.suggested-action:focus {
+  animation-name: flash-oled-focus;
+  animation-duration: ${CSS_PULSE_DURATION};
+  animation-timing-function: ease-out;
+  animation-iteration-count: 1;
+}
+spinner {
+  animation-name: flash-oled-spin;
+  animation-duration: ${CSS_SPIN_DURATION};
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.xfce4-panel.background .tasklist button:checked {
+  animation-name: flash-oled-focus;
+  animation-duration: ${CSS_PULSE_DURATION};
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+headerbar, .titlebar { border-bottom: 1px solid #14232D; }
+popover contents, menu, .menu {
+  border: 1px solid #1B303C;
+  border-radius: 10px;
+}
+tooltip { border: 1px solid #1B303C; border-radius: 7px; }
+EOF
+  chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
+  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-enable-animations "$GTK_ANIMATIONS"
+  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-cursor-blink "$GTK_CURSOR_BLINK"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
 }
 
@@ -815,10 +888,6 @@ write_gtk4_css() {
 
 * {
   color: #F2F5FA;
-  transition-property: none;
-  transition-duration: 0s;
-  animation-name: none;
-  animation-duration: 0s;
 }
 window, dialog, popover, menu, tooltip, .background, .view,
 textview, listview, gridview, columnview, .sidebar,
@@ -858,8 +927,46 @@ progressbar progress { background-color: #00E5C0; }
 GTK4
   chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
-  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-enable-animations 0
-  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-cursor-blink 0
+  cat >> "$HOME/.config/gtk-4.0/gtk.css" <<EOF
+/* FLASH modern motion layer: native GTK4 transitions and keyframe animation. */
+@keyframes flash-oled-spin {
+  to { -gtk-icon-transform: rotate(1turn); }
+}
+@keyframes flash-oled-focus {
+  0% { background-color: #003A42; }
+  45% { background-color: #0A5960; }
+  100% { background-color: #003A42; }
+}
+button, entry, dropdown, combobox, spinbutton, switch, scale slider,
+notebook tab, listview row, gridview child {
+  transition-property: background-color, border-color, color;
+  transition-duration: ${CSS_TRANSITION_DURATION};
+  transition-timing-function: ease-out;
+}
+button, entry, dropdown, combobox, spinbutton, switch { border-radius: 8px; }
+button:active, button:checked { transition-duration: 80ms; }
+.suggested-action:focus {
+  animation-name: flash-oled-focus;
+  animation-duration: ${CSS_PULSE_DURATION};
+  animation-timing-function: ease-out;
+  animation-iteration-count: 1;
+}
+spinner {
+  animation-name: flash-oled-spin;
+  animation-duration: ${CSS_SPIN_DURATION};
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+headerbar, .titlebar { border-bottom: 1px solid #14232D; }
+popover contents, menu {
+  border: 1px solid #1B303C;
+  border-radius: 10px;
+}
+tooltip { border: 1px solid #1B303C; border-radius: 7px; }
+EOF
+  chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
+  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-enable-animations "$GTK_ANIMATIONS"
+  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-cursor-blink "$GTK_CURSOR_BLINK"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
 }
 
@@ -1326,8 +1433,8 @@ apply_cinnamon_appearance() {
   write_cinnamon_theme
   gsettings_set_if_available org.cinnamon.theme name "'FLASH-Elliot-OLED'"
   gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'FLASH-Elliot-OLED'"
-  gsettings_set_if_available org.cinnamon.desktop.interface enable-animations false
-  gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations false
+  gsettings_set_if_available org.cinnamon.desktop.interface enable-animations "$GTK_ANIMATIONS_BOOL"
+  gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
   gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
   if [[ -s "$WALLPAPER_FILE" ]]; then
@@ -1406,7 +1513,7 @@ apply_gnome_dark_preference() {
   fi
 }
 
-apply_reduced_motion() {
+apply_motion_profile() {
   local schema key
   if command -v gsettings >/dev/null 2>&1; then
     for schema in org.gnome.desktop.interface org.mate.interface org.cinnamon.desktop.interface; do
@@ -1415,12 +1522,20 @@ apply_reduced_motion() {
       fi
       for key in enable-animations gtk-enable-animations; do
         if gsettings list-keys "$schema" 2>/dev/null | grep -Fxq "$key"; then
-          gsettings set "$schema" "$key" false ||
-            warn "Could not disable animations via $schema:$key."
+          gsettings set "$schema" "$key" "$GTK_ANIMATIONS_BOOL" ||
+            warn "Could not set animation preference via $schema:$key."
         fi
       done
     done
   fi
+  if [[ "${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}" == *[Xx][Ff][Cc][Ee]* ]] ||
+     [[ "$DESKTOP_OVERRIDE" == "xfce" ]] || pgrep -x xfce4-panel >/dev/null 2>&1; then
+    xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool ||
+      warn "Could not set Xfce GTK animation preference."
+    xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool ||
+      warn "Could not set Xfce cursor blink preference."
+  fi
+  info "Motion profile applied: $MOTION_PROFILE (GTK animations=$GTK_ANIMATIONS_BOOL, transitions=$CSS_TRANSITION_DURATION)."
 }
 
 
@@ -1588,10 +1703,10 @@ apply_theme() {
   write_mousepad_colorscheme
   download_elliot_wallpaper || true
   apply_desktop_specific
-  apply_reduced_motion
+  apply_motion_profile
 
-  info "FLASH Elliot Workstation V3 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
-  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK, shell/panel surfaces, terminal/editor colors, compact menus and reduced motion where supported."
+  info "FLASH Elliot Workstation V3 applied: OLED surfaces, modern graphite controls, teal focus, blue technical accents and $MOTION_PROFILE motion."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK, shell/panel surfaces, terminal/editor colors, animated controls and $MOTION_PROFILE motion where supported."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -1662,6 +1777,7 @@ status() {
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
   printf '  Desktop profile: %s\n' "${SELECTED_DESKTOP:-$(detect_desktop)}"
+  printf '  Motion profile: %s\n' "$MOTION_PROFILE"
   if [[ -f "$MANIFEST" ]]; then
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
@@ -1703,6 +1819,11 @@ main() {
             DESKTOP_OVERRIDE="$2"
             shift
             ;;
+          --motion)
+            (($# >= 2)) || die "--motion needs a value."
+            MOTION_PROFILE="$2"
+            shift
+            ;;
           *) die "Unexpected argument: $1. Run '$0 help'." ;;
         esac
         shift
@@ -1711,8 +1832,13 @@ main() {
         auto|xfce|plasma|gnome|cinnamon|mate) ;;
         *) die "Invalid desktop profile '$DESKTOP_OVERRIDE'. Choose auto, xfce, plasma, gnome, cinnamon, or mate." ;;
       esac
+      case "$MOTION_PROFILE" in
+        full|balanced|reduced) ;;
+        *) die "Invalid motion profile '$MOTION_PROFILE'. Choose full, balanced, or reduced." ;;
+      esac
       check_user
       check_os
+      set_motion_profile
       apply_theme
       if [[ "$command" == "install" ]]; then
         install_self
