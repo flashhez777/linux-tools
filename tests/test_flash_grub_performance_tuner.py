@@ -126,11 +126,13 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
         syntax = subprocess.run(["bash", "-n", str(INSTALLER)], capture_output=True, text=True, check=False)
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
         installer = INSTALLER.read_text(encoding="utf-8")
-        self.assertIn("FLASH_GRUB_PERFORMANCE_INSTALLER_V1", installer)
+        self.assertIn("FLASH_GRUB_PERFORMANCE_INSTALLER_V2", installer)
         self.assertIn('readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"', installer)
         self.assertIn('readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py"', installer)
         self.assertIn("python3 -m py_compile", installer)
         self.assertIn("sudo install -o root -g root -m 0755", installer)
+        self.assertIn("sudo -v", installer)
+        self.assertIn('sudo "$INSTALL_PATH" --apply --timeout "$TIMEOUT"', installer)
         self.assertNotIn("curl | sudo bash", installer)
 
     def test_installer_automatically_applies_grub_after_install_by_default(self):
