@@ -184,6 +184,7 @@ The repository is actively evolving. This README describes functionality that is
 
 
 | <code>flash-android11-termux-tuner.sh</code> | Android 11 Termux maintenance, device diagnostics, root/Shizuku detection, reversible UI animation tuning and restore | Available |
+| <code>flash-win10-android-termux.sh</code> | Windows 10/Metro-style Android home-screen setup, zero-animation tuning with root, backup/restore, and non-interactive setup | Available |
 | <code>install-nodejs-termux.sh</code> | Automatic Termux Node.js LTS installer with npm verification and a Node.js fallback | Available |
  
 ### FLASH NVIDIA secondary dGPU — PRIME + native DRM/KMS
@@ -297,6 +298,27 @@ bash "$HOME/flash-android11-termux-tuner.sh" --auto
 ```
 
 The tuner performs Termux package maintenance and read-only device diagnostics without root. When root or an authorized Shizuku `rish` shell is already available, it can also apply reversible Android animation-scale settings after saving the original values. It does not exploit the device, self-grant root, bypass ADB pairing, silently unlock the bootloader, change CPU voltage/governors/thermal limits, disable Android packages, or delete user data. Use `--restore` to restore the saved animation values and `--adb-guide` for the supported ADB/Shizuku setup guidance.
+
+### Windows 10-style Android appearance
+
+Run this directly from **Termux**. It downloads the setup script, applies the three Android framework animation scales at zero when root permission is available, then opens the Square Home Play Store listing and Android Home-app settings:
+
+```bash
+pkg install -y curl
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-win10-android-termux.sh -o "$HOME/flash-win10-android-termux.sh" &&
+chmod 700 "$HOME/flash-win10-android-termux.sh" &&
+bash "$HOME/flash-win10-android-termux.sh" --auto
+```
+
+Install Square Home from the page that opens, then select it as the default Home app. It provides the Windows 10/Metro-style tile launcher; Android does not permit a Termux script to silently install and select a launcher or replace protected system UI components. The script does not install background services, delete data, overclock hardware, or change CPU/thermal settings.
+
+Root is used only when already available and approved. Without root or an authorized ADB shell, Android blocks ordinary Termux apps from writing the protected animation settings; the script reports the three Developer options to set manually: **Window animation scale**, **Transition animation scale**, and **Animator duration scale**. Zero scales remove framework-managed transitions, but cannot disable animations implemented internally by individual apps.
+
+Restore the saved animation settings with:
+
+```bash
+bash "$HOME/flash-win10-android-termux.sh" --restore
+```
 
 ### Termux Node.js LTS installer
 
