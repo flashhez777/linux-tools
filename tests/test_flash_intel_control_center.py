@@ -28,7 +28,7 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("flash-intel-control-center.py", self.launcher)
         self.assertIn("python3 -m", self.launcher)
         self.assertIn("flash_intel_kernel_backend.py", self.launcher)
-        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp"', self.launcher)
+        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"', self.launcher)
         self.assertIn("COLOR_PIPELINE_REPO_URL", self.launcher)
         self.assertIn("CTM_SOURCE_REPO_URL", self.launcher)
         self.assertIn('cc -O2 -Wall -Wextra -Wpedantic', self.launcher)
@@ -89,7 +89,7 @@ class IntelControlCenterTests(unittest.TestCase):
 
 
     def test_custom_display_resolution_has_cvt_mode_generation_and_timed_rollback(self):
-        for token in ("CUSTOM RESOLUTION", "GENERATE + APPLY CUSTOM MODE",
+        for token in ("CUSTOM RESOLUTION", "TEST CUSTOM RESOLUTION",
                       "create_custom_display_mode", "cvt", "--newmode", "--addmode",
                       "validate_custom_mode_request", "parse_cvt_modeline",
                       "confirm_display_mode", "custom_mode"):
@@ -99,7 +99,7 @@ class IntelControlCenterTests(unittest.TestCase):
         for token in ("0.5x0.5", "0.67x0.67", "0.75x0.75", "1.25x1.25",
                       "1.5x1.5", "2.0x2.0", "Scaling mode",
                       "randr_property_info(output_name",
-                      "GPU versus display scaling"):
+                      "GPU scaling is unavailable", "active driver did not advertise a writable"):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_nvidia_change_resolution_signal_controls_are_hardware_capability_checked(self):
@@ -113,7 +113,7 @@ class IntelControlCenterTests(unittest.TestCase):
         backend = (ROOT / "flash_intel_display_backend.py").read_text(encoding="utf-8")
         for token in ("--dryrun", "old_transform", "persist_display_profile",
                       "--custom-name", "--custom-clock", "--custom-timings",
-                      "--custom-flags", "recreated at later X11 logins",
+                      "--custom-flags", "recreated on subsequent X11 logins",
                       "prepare_saved_custom_mode", "CUSTOM_NAME",
                       "CUSTOM_TIMINGS", "display-modes", "load_saved_custom_modeline",
                       "XDG_SESSION_TYPE"):
@@ -329,6 +329,33 @@ class IntelControlCenterTests(unittest.TestCase):
             "matrices_close",
         ):
             self.assertIn(token.lower(), manager.lower())
+
+    def test_gpu_scaling_maps_driver_modes_to_nvidia_style_choices(self):
+        for token in ("GPU scaling", "Stretched", "Aspect ratio", "No scaling",
+                      "scaling_mode_choices", "Full aspect"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_standard_color_sliders_have_debounced_non_persistent_live_preview(self):
+        for token in ("schedule_live_color_apply", "_apply_live_color_preview",
+                      "RESTORE SAVED COLOR", '["preview"]',
+                      "Temporary per-output color preview"):
+            self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+
+    def test_custom_resolution_uses_explicit_test_keep_revert_workflow(self):
+        for token in ("TEST CUSTOM RESOLUTION", "confirm_display_mode",
+                      "Reverting in 15 seconds", "REVERT", "KEEP",
+                      "persist=True", "xrandr", "dry_run=True"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_performance_page_inventories_all_hwmon_fans_and_reports_control_support(self):
+        backend = ROOT / "flash_fan_control_backend.py"
+        self.assertTrue(backend.is_file())
+        fan_source = backend.read_text(encoding="utf-8")
+        for token in ("def collect_fans", "fan*_input", "pwm", "read-only"):
+            self.assertIn(token.lower(), fan_source.lower())
+        for token in ("Fan control & cooling", "fan_control_backend.collect_snapshot",
+                      "fancontrol", "pwmconfig", "RPM", "firmware"):
+            self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
 
 
 if __name__ == "__main__":

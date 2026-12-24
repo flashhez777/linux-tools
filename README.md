@@ -62,9 +62,10 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-physx-kali.sh</code> | Pinned NVIDIA PhysX 5.13.0 source build, NVIDIA/AMD/Intel and iGPU inventory, CPU SDK installation, and NVIDIA CUDA-gated optional GPU PhysX | Available |
 | <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS | Available |
-| <code>flash-intel-control-center.py</code> | Cross-vendor GPU Control plus Graphics profiles, per-monitor Display/Color, MPV Video, GPU Memory, Performance, System and Support pages | Available |
+| <code>flash-intel-control-center.py</code> | Cross-vendor GPU Control, driver-advertised GPU scaling modes, live color preview, timed custom-resolution tests, per-monitor profiles, MPV Video, GPU Memory and Performance pages | Available |
 | <code>flash_gpu_control_backend.py</code> | NVIDIA/AMD/Intel PCI detection, vendor telemetry, and capability-gated PowerMizer, NVIDIA power-limit, AMD DPM and hwmon power-cap interfaces | Available |
 | <code>flash_intel_kernel_backend.py</code> | Intel DRM telemetry, guarded Xe frequency/backlight writes, bounded AMD DPM/power-cap writes, and sanitized root-authorized read-only OS/hardware inventory | Available |
+| <code>flash_fan_control_backend.py</code> | Read-only inventory of laptop/desktop hwmon fan RPM, alarms, and exposed PWM channels; reports standard fancontrol tooling without overriding OEM curves | Available |
 | <code>flash_intel_display_backend.py</code> | EDID decoding, kernel connector inventory, allowlisted connector-property validation, ICC file validation and colord display-profile mapping | Available |
 | <code>flash_intel_memory_backend.py</code> | Read-only GPU VRAM/GTT accounting, explicit Graphics Stolen Memory ranges and DedicatedSegmentSize explanation | Available |
 | <code>flash_intel_gaming_backend.py</code> | Per-game Mesa/MangoHud profiles, Gamescope FSR/NIS wrappers and clearly marked native DLSS/FSR/XeSS preferences | Available |

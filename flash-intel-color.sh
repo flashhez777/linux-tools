@@ -33,6 +33,8 @@ DISPLAY_BACKEND_FILE="$DATA_DIR/flash_intel_display_backend.py"
 DISPLAY_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_display_backend.py"
 MEMORY_BACKEND_FILE="$DATA_DIR/flash_intel_memory_backend.py"
 MEMORY_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_memory_backend.py"
+FAN_BACKEND_FILE="$DATA_DIR/flash_fan_control_backend.py"
+FAN_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_fan_control_backend.py"
 GAMING_BACKEND_FILE="$DATA_DIR/flash_intel_gaming_backend.py"
 GAMING_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_gaming_backend.py"
 SYSTEM_KERNEL_HELPER="/usr/libexec/flash-intel-kernel-control"
@@ -64,6 +66,7 @@ Commands:
   ui                              Open the IGCC-inspired desktop control center
   status [--backend auto|x11|kms]
   apply  [--backend auto|x11|kms]  Apply saved settings
+  preview [options]               Temporarily apply one output profile without saving
   set    [options]                Change settings, apply them, and save on success
   reset  [--backend auto|x11|kms]  Set neutral values and save them
   save-display --output ...        Save accepted XRandR mode for X11 login restore
@@ -151,7 +154,7 @@ install_dependencies() {
     mpv intel-gpu-tools vainfo libva2 libva-drm2 libva-x11-2
     mesa-va-drivers intel-media-va-driver i965-va-driver
     libvulkan1 mesa-vulkan-drivers vulkan-tools mesa-utils mangohud
-    pciutils lshw acpi lm-sensors dmidecode usbutils util-linux procps kmod
+    pciutils lshw acpi lm-sensors fancontrol dmidecode usbutils util-linux procps kmod
   )
   local missing=0 package state
   for package in "${required_packages[@]}"; do
@@ -241,7 +244,7 @@ install_ui() {
   command -v python3 >/dev/null 2>&1 || die "Python 3 is required for the desktop UI."
   python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is missing. Run '$0 install' to install python3-tk."
   mkdir -p "$DATA_DIR"
-  local tmp backend_tmp pipeline_tmp ddc_tmp display_tmp memory_tmp gaming_tmp ctm_restore_tmp ctm_source_tmp ctm_binary_tmp
+  local tmp backend_tmp pipeline_tmp ddc_tmp display_tmp memory_tmp gaming_tmp fan_tmp ctm_restore_tmp ctm_source_tmp ctm_binary_tmp
   tmp="$(mktemp "$DATA_DIR/.control-center.XXXXXX.py")"
   backend_tmp="$(mktemp "$DATA_DIR/.kernel-backend.XXXXXX.py")"
   pipeline_tmp="$(mktemp "$DATA_DIR/.color-pipeline.XXXXXX.py")"
@@ -249,6 +252,7 @@ install_ui() {
   display_tmp="$(mktemp "$DATA_DIR/.display-backend.XXXXXX.py")"
   memory_tmp="$(mktemp "$DATA_DIR/.memory-backend.XXXXXX.py")"
   gaming_tmp="$(mktemp "$DATA_DIR/.gaming-backend.XXXXXX.py")"
+  fan_tmp="$(mktemp "$DATA_DIR/.fan-backend.XXXXXX.py")"
   ctm_restore_tmp="$(mktemp "$DATA_DIR/.ctm-restore.XXXXXX.py")"
   ctm_source_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX.c")"
   ctm_binary_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX")"
@@ -259,20 +263,21 @@ install_ui() {
      ! fetch_file "$DISPLAY_BACKEND_REPO_URL" "$display_tmp" ||
      ! fetch_file "$MEMORY_BACKEND_REPO_URL" "$memory_tmp" ||
      ! fetch_file "$GAMING_BACKEND_REPO_URL" "$gaming_tmp" ||
+     ! fetch_file "$FAN_BACKEND_REPO_URL" "$fan_tmp" ||
      ! fetch_file "$CTM_RESTORE_REPO_URL" "$ctm_restore_tmp" ||
       ! fetch_file "$CTM_SOURCE_REPO_URL" "$ctm_source_tmp"; then
-    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     die "Could not download the FLASH UI, kernel backend, color pipeline, DDC/CI and display modules, or CTM helper source."
   fi
-  if ! python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_restore_tmp"; then
-    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+  if ! python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"; then
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "A downloaded FLASH Python component failed syntax validation."
   fi
   if ! cc -O2 -Wall -Wextra -Wpedantic \
       $(pkg-config --cflags xrandr x11) "$ctm_source_tmp" -o "$ctm_binary_tmp" \
       $(pkg-config --libs xrandr x11) -lm; then
-    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "The XRandR CTM helper did not compile. Hue and saturation controls cannot be installed."
   fi
@@ -284,9 +289,10 @@ install_ui() {
   install -m 0644 "$display_tmp" "$DISPLAY_BACKEND_FILE"
   install -m 0644 "$memory_tmp" "$MEMORY_BACKEND_FILE"
   install -m 0644 "$gaming_tmp" "$GAMING_BACKEND_FILE"
+  install -m 0644 "$fan_tmp" "$FAN_BACKEND_FILE"
   install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"
   install -m 0755 "$ctm_binary_tmp" "$CTM_HELPER"
-  rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+  rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
   info "Desktop UI installed: $UI_FILE"
   info "Kernel telemetry backend installed: $KERNEL_BACKEND_FILE"
   info "Hardware hue/saturation CTM helper installed: $CTM_HELPER"
@@ -295,6 +301,7 @@ install_ui() {
   info "Display connector and ICC profile backend installed: $DISPLAY_BACKEND_FILE"
   info "GPU memory inventory backend installed: $MEMORY_BACKEND_FILE"
   info "Mesa gaming profile backend installed: $GAMING_BACKEND_FILE"
+  info "System fan telemetry backend installed: $FAN_BACKEND_FILE (read-only)"
 }
 
 install_kernel_privileged_helper() {
@@ -1302,6 +1309,27 @@ main() {
       (( QUIET )) || info "Saved global and per-display color settings applied."
       ;;
 
+    preview)
+      load_config
+      while (($#)); do
+        case "$1" in
+          --brightness) (($# >= 2)) || die "--brightness requires a value."; BRIGHTNESS="$2"; shift 2 ;;
+          --contrast) (($# >= 2)) || die "--contrast requires a value."; CONTRAST="$2"; shift 2 ;;
+          --gamma) (($# >= 2)) || die "--gamma requires a value."; GAMMA="$2"; shift 2 ;;
+          --red) (($# >= 2)) || die "--red requires a value."; RED="$2"; shift 2 ;;
+          --green) (($# >= 2)) || die "--green requires a value."; GREEN="$2"; shift 2 ;;
+          --blue) (($# >= 2)) || die "--blue requires a value."; BLUE="$2"; shift 2 ;;
+          --backend) (($# >= 2)) || die "--backend requires a value."; BACKEND="$2"; shift 2 ;;
+          --output) (($# >= 2)) || die "--output requires a value."; TARGET_OUTPUT="$2"; shift 2 ;;
+          *) die "Unknown preview option: $1" ;;
+        esac
+      done
+      [[ "$BACKEND" == auto || "$BACKEND" == x11 ]] || die "Per-output color previews require the X11 backend."
+      [[ "$TARGET_OUTPUT" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "preview requires a valid --output NAME."
+      apply_current
+      info "Temporary per-output color preview applied; no settings file was changed."
+      ;;
+
     set)
       load_config
       while (($#)); do
@@ -1361,7 +1389,7 @@ main() {
       [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
       rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT"
       remove_kernel_privileged_helper
-      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$CTM_RESTORE_FILE"
+      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$FAN_BACKEND_FILE" "$CTM_RESTORE_FILE"
       info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings and per-monitor display profiles remain under $CONFIG_DIR."
       ;;
 

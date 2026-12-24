@@ -323,6 +323,21 @@ Filename: /home/user/.local/share/icc/srgb.icc
                 None,
             )
 
+    def test_driver_scaling_modes_map_to_clear_gpu_scaling_choices(self):
+        choices = display.scaling_mode_choices(["Full", "Full aspect", "Center", "None"])
+        self.assertEqual(
+            choices,
+            [
+                {"label": "Stretched", "value": "Full"},
+                {"label": "Aspect ratio", "value": "Full aspect"},
+                {"label": "No scaling (centered)", "value": "Center"},
+                {"label": "No scaling", "value": "None"},
+            ],
+        )
+        self.assertEqual(display.scaling_mode_choices(["Unsupported"]), [
+            {"label": "Unsupported", "value": "Unsupported"}
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()
