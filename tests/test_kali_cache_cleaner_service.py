@@ -104,7 +104,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn('fetch "systemd/user/$STARTUP_SERVICE_NAME"', self.installer)
         self.assertIn('install -m 0644 "$temp_dir/$STARTUP_SERVICE_NAME" "$UNIT_DIR/$STARTUP_SERVICE_NAME"', self.installer)
         self.assertIn('systemctl --user enable --now "$STARTUP_SERVICE_NAME"', self.installer)
-        self.assertIn("Startup  : Clears all allowlisted user caches, including browser caches once per boot", self.installer)
+        self.assertIn("Startup  : All discovered app caches; browser caches only when browsers are closed", self.installer)
         self.assertIn('systemctl --user disable --now "$STARTUP_SERVICE_NAME"', self.installer)
         self.assertIn('"$UNIT_DIR/$STARTUP_SERVICE_NAME"', self.installer)
 
@@ -132,7 +132,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("IOWeight=10", self.system_service)
         self.assertIn("MemoryHigh=64M", self.system_service)
         self.assertIn("Root background monitor", self.installer)
-        self.assertIn("cleanup cooldown 300 seconds", self.installer)
+        self.assertIn("300-second cooldown", self.installer)
         self.assertIn("systemd watchdog 45-second heartbeat", self.installer)
         self.assertIn("64 MiB soft memory.high threshold", self.installer)
 
