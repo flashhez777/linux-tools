@@ -257,12 +257,13 @@ def apply_bore_values(
 
     state = _load_state(state_path)
     records = state.setdefault("values", {})
-    applied: list[str] = []
     for key, value in values.items():
         validate_bore_value(key, int(value))
-        path = root / key
-        if not path.is_file():
+        if not (root / key).is_file():
             raise ValueError(f"{key} is not exposed by the running kernel; no value was written.")
+    applied: list[str] = []
+    for key, value in values.items():
+        path = root / key
         current = int(path.read_text(encoding="utf-8").strip(), 10)
         existing = records.get(key)
         if existing:
@@ -418,13 +419,14 @@ def systemd_unit_active(unit: str, systemctl: str = SYSTEMCTL) -> bool:
 def systemd_unit_enabled(unit: str, systemctl: str = SYSTEMCTL) -> bool:
     try:
         result = subprocess.run(
-            [systemctl, "is-enabled", "--quiet", unit],
+            [systemctl, "is-enabled", unit],
             check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
             timeout=10,
         )
-        return result.returncode == 0
+        state = (result.stdout or "").strip().splitlines()
+        return bool(state and state[0] in {"enabled", "enabled-runtime", "linked", "linked-runtime"})
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -579,9 +581,10 @@ def update_loader_config(contents: str, scheduler: str, mode: str) -> str:
         raise ValueError(f"Unsupported CachyOS catalog scheduler: {alias}")
     if mode not in SCX_MODES:
         raise ValueError(f"Unknown scheduler profile: {mode}")
+    mode_names = {"auto": "Auto", "gaming": "Gaming", "lowlatency": "LowLatency", "powersave": "PowerSave", "server": "Server"}
     defaults = {
         "default_sched": f'"scx_{alias}"',
-        "default_mode": f'"{mode.title() if mode != "lowlatency" else "LowLatency"}"',
+        "default_mode": f'"{mode_names[mode]}"',
     }
     lines = contents.splitlines()
     found: set[str] = set()
