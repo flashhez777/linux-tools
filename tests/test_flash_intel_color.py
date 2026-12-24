@@ -186,9 +186,11 @@ class IntelColorTunerTests(unittest.TestCase):
                       "outputs", "primary_count", "xrandr --dryrun",
                       "--pos", "--primary"):
             self.assertIn(token.lower(), restore.lower())
-        apply = self.source.split("    apply)", 1)[1].split("    preview)", 1)[0]
-        self.assertIn("restore_saved_display_layout", apply)
-        self.assertLess(apply.index("apply_saved_display"), apply.index("apply_current"))
+        apply = self.source.split("apply_saved_display() {", 1)[1].split("connector_property_slug() {", 1)[0]
+        self.assertLess(apply.index("apply_saved_display_profile"), apply.index("restore_saved_display_layout"))
+        self.assertLess(apply.index("restore_saved_display_layout"), apply.index("apply_saved_connector_properties"))
+        cli_apply = self.source.split("    apply)", 1)[1].split("    preview)", 1)[0]
+        self.assertLess(cli_apply.index("apply_saved_display"), cli_apply.index("apply_current"))
     def test_custom_mode_profile_cli_accepts_and_restores_modeline_fields(self):
         for value in ("--custom-name", "--custom-clock", "--custom-timings",
                       "--custom-flags", "CUSTOM_NAME=", "CUSTOM_CLOCK=",
