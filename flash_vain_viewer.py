@@ -1162,6 +1162,7 @@ if tk is not None:
             self.current_page = "Overview"
             self.busy = False
             self._auto_privileged_scan_pending = True
+            self._automatic_privileged_probe_attempted = False
             self._automatic_privileged_probe_active = False
             self.status_var = tk.StringVar(value="INITIALIZING")
             self._build_ui()
@@ -1245,7 +1246,7 @@ if tk is not None:
             self.status_bar.grid(row=1, column=0, sticky="ew", padx=26, pady=(0, 0))
             tk.Label(self.status_bar, textvariable=self.status_var, bg=PANEL, fg=GREEN,
                      font=("DejaVu Sans", 8, "bold")).pack(side="left", padx=12, pady=8)
-            tk.Label(self.status_bar, text="PRIVILEGE: ON-DEMAND   ·   HARDWARE: READ-ONLY   ·   GOVERNOR: USER-SCOPED",
+            tk.Label(self.status_bar, text="PRIVILEGE: STARTUP AUTO + ON-DEMAND   ·   HARDWARE: READ-ONLY   ·   GOVERNOR: USER-SCOPED",
                      bg=PANEL, fg=MUTED, font=("DejaVu Sans", 8)).pack(side="right", padx=12, pady=8)
 
             self.output = ScrolledText(
@@ -1369,7 +1370,8 @@ if tk is not None:
                     self.after(350, self._start_automatic_privileged_probe)
 
         def _start_automatic_privileged_probe(self) -> None:
-            if not self.busy and self._auto_privileged_scan_pending is False:
+            if not self.busy and not self._automatic_privileged_probe_attempted:
+                self._automatic_privileged_probe_attempted = True
                 self.deep_probe(automatic=True)
 
         def deep_probe(self, automatic: bool = False) -> None:
@@ -1380,6 +1382,8 @@ if tk is not None:
                 "It does not write SPD, MSRs, PCI configuration, ports, ACPI tables or memory. Continue?",
             ):
                 return
+            if not automatic:
+                self._automatic_privileged_probe_attempted = True
 
             def work() -> dict[str, Any]:
                 data = run_privileged_action("inventory", timeout=75)
