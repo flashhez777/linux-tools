@@ -200,6 +200,49 @@ install_optional_gamescope() {
   fi
 }
 
+install_optional_intel_graphics() {
+  local has_intel=0 vendor_path device_dir class candidate package state
+  for vendor_path in /sys/bus/pci/devices/*/vendor; do
+    [[ -r "$vendor_path" ]] || continue
+    [[ "$(cat "$vendor_path" 2>/dev/null || true)" == "0x8086" ]] || continue
+    device_dir="${vendor_path%/vendor}"
+    class="$(cat "$device_dir/class" 2>/dev/null || true)"
+    if [[ "$class" == 0x03* ]]; then
+      has_intel=1
+      break
+    fi
+  done
+  (( has_intel )) || return 0
+
+  local -a candidates=()
+  for package in firmware-intel-graphics intel-gpu-tools intel-media-va-driver i965-va-driver; do
+    state="$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)"
+    [[ "$state" == "installed" ]] && continue
+    candidate="$(apt-cache policy "$package" 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }')"
+    if [[ -n "$candidate" && "$candidate" != "(none)" ]]; then
+      candidates+=("$package")
+    else
+      warn "Optional Intel graphics package $package has no APT candidate; its related telemetry or media feature may be unavailable."
+    fi
+  done
+  (("${#candidates[@]}" > 0)) || return 0
+
+  local -a apt_cmd=(apt-get)
+  if (( EUID != 0 )); then
+    command -v sudo >/dev/null 2>&1 || {
+      warn "Optional Intel graphics packages are available but sudo is unavailable; install them manually if needed: ${candidates[*]}"
+      return 0
+    }
+    apt_cmd=(sudo apt-get)
+  fi
+  wait_for_package_manager
+  info "Installing optional Intel graphics firmware, telemetry and media packages for the detected Intel display controller..."
+  "${apt_cmd[@]}" install -y --no-install-recommends "${candidates[@]}" || {
+    warn "One or more optional Intel graphics packages could not be installed. The core FLASH control panel remains available."
+    return 0
+  }
+}
+
 install_optional_amd_firmware() {
   local has_amd=0 vendor_path device_dir class candidate package state
   for vendor_path in /sys/bus/pci/devices/*/vendor; do
@@ -252,10 +295,9 @@ install_dependencies() {
     python3 python3-tk x11-xserver-utils x11-utils xcvt
     xdg-utils xdg-user-dirs curl ca-certificates polkitd pkexec
     xfconf xfce4-settings libglib2.0-bin
-    firmware-intel-graphics
     ddcutil i2c-tools colord xiccd
-    mpv intel-gpu-tools vainfo libva2 libva-drm2 libva-x11-2
-    mesa-va-drivers intel-media-va-driver i965-va-driver
+    mpv vainfo libva2 libva-drm2 libva-x11-2
+    mesa-va-drivers
     libvulkan1 mesa-vulkan-drivers vulkan-tools mesa-utils mangohud
     pciutils lshw acpi lm-sensors fancontrol dmidecode usbutils util-linux procps kmod
   )
@@ -276,7 +318,6 @@ install_dependencies() {
      command -v ddcutil >/dev/null 2>&1 &&
      command -v colormgr >/dev/null 2>&1 &&
      command -v mpv >/dev/null 2>&1 &&
-     command -v intel_gpu_top >/dev/null 2>&1 &&
      command -v vainfo >/dev/null 2>&1 &&
      command -v vulkaninfo >/dev/null 2>&1 &&
      command -v glxinfo >/dev/null 2>&1 &&
@@ -294,6 +335,7 @@ install_dependencies() {
      command -v modinfo >/dev/null 2>&1 &&
      command -v systemctl >/dev/null 2>&1 &&
      python3 -c 'import tkinter' >/dev/null 2>&1; then
+    install_optional_intel_graphics
     install_optional_amd_firmware
     install_optional_gamescope
     install_optional_evdi
@@ -320,7 +362,6 @@ install_dependencies() {
   command -v ddcutil >/dev/null 2>&1 || die "ddcutil is still unavailable after dependency installation."
   command -v colormgr >/dev/null 2>&1 || die "colormgr is still unavailable after installing colord."
   command -v mpv >/dev/null 2>&1 || die "MPV is still unavailable after dependency installation."
-  command -v intel_gpu_top >/dev/null 2>&1 || die "intel_gpu_top is still unavailable after installing intel-gpu-tools."
   command -v vainfo >/dev/null 2>&1 || die "vainfo is still unavailable after installing VA-API diagnostics."
   command -v vulkaninfo >/dev/null 2>&1 || die "vulkaninfo is still unavailable after installing vulkan-tools."
   command -v glxinfo >/dev/null 2>&1 || die "glxinfo is still unavailable after installing mesa-utils."
@@ -337,6 +378,7 @@ install_dependencies() {
   command -v lsmod >/dev/null 2>&1 || die "lsmod is unavailable after installing kmod."
   command -v modinfo >/dev/null 2>&1 || die "modinfo is unavailable after installing kmod."
   command -v systemctl >/dev/null 2>&1 || die "systemctl is unavailable; FLASH root inventory requires systemd tools."
+  install_optional_intel_graphics
   install_optional_amd_firmware
   install_optional_gamescope
   install_optional_evdi
