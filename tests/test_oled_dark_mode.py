@@ -418,7 +418,7 @@ else:
             mousepad_xml = mousepad_scheme.read_text(encoding="utf-8")
             self.assertIn('id="flash-windows10-dark"', mousepad_xml)
             self.assertIn('<color name="black" value="#1E1E1E"/>', mousepad_xml)
-            self.assertIn('<color name="silver" value="#0078D7"/>', mousepad_xml)
+            self.assertIn('<color name="blue" value="#0078D7"/>', mousepad_xml)
             self.assertIn('<style name="text" foreground="white" background="black"/>', mousepad_xml)
             parsed_scheme = ET.fromstring(mousepad_xml)
             self.assertEqual(parsed_scheme.attrib.get("id"), "flash-windows10-dark")
