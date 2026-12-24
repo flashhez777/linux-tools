@@ -686,7 +686,7 @@ AMD_PERFORMANCE_LEVELS = {"auto", "low", "high"}
 
 def _write_text(path: Path, value: str) -> None:
     with Path(path).open("w", encoding="ascii") as stream:
-        stream.write(value + "\\n")
+        stream.write(value + "\n")
 
 
 def resolve_amd_performance_path(
@@ -694,7 +694,7 @@ def resolve_amd_performance_path(
     pci_root: Path = Path("/sys/bus/pci/devices"),
 ) -> Path:
     """Resolve the bounded amdgpu performance-level sysfs attribute by PCI BDF."""
-    if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-7]", pci_address):
+    if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]", pci_address):
         raise ValueError("Invalid PCI address for AMD GPU.")
     device = Path(pci_root) / pci_address
     try:
