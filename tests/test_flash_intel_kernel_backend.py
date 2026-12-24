@@ -327,8 +327,10 @@ class IntelKernelBackendTests(unittest.TestCase):
             (panel / "max_brightness").write_text("1000\n", encoding="utf-8")
             result = backend.apply_backlight("intel_backlight", 750, root)
             self.assertEqual(result, {"brightness": 750, "maximum": 1000})
-            with self.assertRaises(ValueError):
-                backend.apply_backlight("../device", 10, root)
+            for invalid_name in ("../device", ".", ".."):
+                with self.subTest(device=invalid_name):
+                    with self.assertRaises(ValueError):
+                        backend.apply_backlight(invalid_name, 10, root)
             with self.assertRaises(ValueError):
                 backend.apply_backlight("intel_backlight", 1001, root)
 

@@ -538,7 +538,11 @@ def collect_backlights(backlight_root: Path = Path("/sys/class/backlight")) -> l
 def apply_backlight(device: str, value: int,
                     backlight_root: Path = Path("/sys/class/backlight")) -> dict[str, int]:
     """Write only a named existing kernel backlight device, clamped to its range."""
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", device):
+    if (
+        not isinstance(device, str)
+        or device in {".", ".."}
+        or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", device)
+    ):
         raise ValueError("Invalid backlight device name.")
     entry = Path(backlight_root) / device
     maximum = read_int(entry / "max_brightness")

@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Regression tests for the FLASH Intel Graphics Control Center launch path."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = ROOT / "flash-intel-color.sh"
+UI = ROOT / "flash-intel-control-center.py"
+
+
+class IntelControlCenterStartupTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.launcher = LAUNCHER.read_text(encoding="utf-8")
+        cls.ui = UI.read_text(encoding="utf-8")
+
+    def test_ui_command_is_a_local_launch_not_an_installer(self):
+        branch = self.launcher.split("    ui)\n", 1)[1].split(
+            "\n    save-connector-property)", 1
+        )[0]
+        self.assertIn('exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"', branch)
+        for forbidden in (
+            "install_dependencies",
+            "install_ui",
+            "install_kernel_privileged_helper",
+            "install_kms_ctm_helper",
+            "install_kernel_restore_service",
+            "authorize_sudo",
+            "fetch_file ",
+            "apt-get ",
+        ):
+            self.assertNotIn(forbidden, branch)
+
+    def test_navigation_normalizes_hyphenated_page_labels(self):
+        show_page = self.ui.split("    def show_page(", 1)[1].split(
+            "    def detect_gpu(", 1
+        )[0]
+        self.assertIn('name.casefold().replace(" ", "_").replace("-", "_")', show_page)
+        self.assertIn("builder = getattr(type(self), builder_name, None)", show_page)
+        self.assertIn("builder(self)", show_page)
+        self.assertIn("if not callable(builder):", show_page)
+
+    def test_fetch_redirects_are_https_only(self):
+        fetcher = self.launcher.split("fetch_file() {", 1)[1].split(
+            "\ninstall_ui() {", 1
+        )[0]
+        self.assertIn("--proto-redir '=https'", fetcher)
+
+    def test_launcher_reports_and_logs_desktop_start_failures(self):
+        self.assertIn("launch_failure()", self.launcher)
+        self.assertIn("startup.log", self.launcher)
+        self.assertIn("zenity --error", self.launcher)
+        self.assertIn("notify-send --urgency=critical", self.launcher)
+
+    def test_gui_window_size_adapts_to_the_available_screen(self):
+        self.assertIn("winfo_screenwidth()", self.ui)
+        self.assertIn("winfo_screenheight()", self.ui)
+        self.assertIn("window_width = min(1220", self.ui)
+        self.assertIn("window_height = min(820", self.ui)
+
+    def test_gui_closes_even_if_color_preview_rollback_fails(self):
+        close = self.ui.split("    def _close_control_center(", 1)[1].split(
+            "    def report_callback_exception(", 1
+        )[0]
+        self.assertIn("except Exception as exc:", close)
+        self.assertIn("finally:", close)
+        self.assertIn("self.destroy()", close)
+
+    def test_gui_supports_a_real_tk_startup_smoke_test(self):
+        self.assertIn("--smoke-test", self.ui)
+        self.assertIn("run_startup_smoke_test", self.ui)
+        self.assertIn("xvfb-run", (ROOT / ".github/workflows/validate-linux-tools.yml").read_text(
+            encoding="utf-8"
+        ))
+
+    def test_gui_startup_errors_are_written_to_a_private_state_log(self):
+        self.assertIn("startup.log", self.ui)
+        self.assertIn("0o600", self.ui)
+        self.assertIn("traceback", self.ui)
+
+    def test_startup_smoke_test_exercises_each_top_level_page(self):
+        for page in (
+            '"Home"', '"Auto-Tune"', '"Graphics"', '"GPU Control"', '"Display"',
+            '"Video"', '"Performance"', '"System"', '"Support"', '"Preferences"',
+        ):
+            self.assertIn(page, self.ui)
+        self.assertIn("update_idletasks", self.ui)
+
+
+if __name__ == "__main__":
+    unittest.main()

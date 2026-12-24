@@ -19,6 +19,7 @@ import stat
 import sys
 import tempfile
 import time
+import traceback
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -248,8 +249,14 @@ class ControlCenter(tk.Tk):
         self.gaming_profiles: list[dict[str, object]] = []
         self.outputs = self.detect_outputs()
         self.title(APP_NAME)
-        self.geometry("1220x820")
-        self.minsize(1000, 680)
+        screen_width = max(480, int(self.winfo_screenwidth()))
+        screen_height = max(400, int(self.winfo_screenheight()))
+        window_width = min(1220, max(480, screen_width - 40))
+        window_height = min(820, max(400, screen_height - 80))
+        x = max(0, (screen_width - window_width) // 2)
+        y = max(0, (screen_height - window_height) // 2)
+        self.geometry(f"{window_width}x{window_height}+{x}+{y}")
+        self.minsize(min(1000, window_width), min(680, window_height))
         self.configure(bg=BG)
         self._configure_style()
         self._build_shell()
@@ -259,10 +266,26 @@ class ControlCenter(tk.Tk):
             self.after(900, self.restore_saved_ctm_profiles)
 
     def _close_control_center(self) -> None:
-        """Restore an uncommitted gamma/RGB preview before closing the control center."""
-        if self._live_color_preview_active:
-            self.restore_color_preview()
-        self.destroy()
+        """Attempt to restore an uncommitted preview, but always close the window."""
+        try:
+            if self._live_color_preview_active:
+                self.restore_color_preview()
+        except Exception as exc:
+            print(f"FLASH: could not fully restore the temporary color preview: {exc}", file=sys.stderr)
+        finally:
+            try:
+                self.destroy()
+            except tk.TclError:
+                pass
+
+    def report_callback_exception(
+        self, exc: type[BaseException], value: BaseException, tb: object
+    ) -> None:
+        """Persist Tk callback failures instead of losing them in a hidden stderr."""
+        log_path = _log_startup_failure(value, tb)
+        print(f"FLASH GUI action failed: {value}", file=sys.stderr)
+        if log_path:
+            print(f"GUI diagnostics: {log_path}", file=sys.stderr)
 
     @staticmethod
     def _number(value: object, default: float) -> float:
@@ -410,7 +433,15 @@ class ControlCenter(tk.Tk):
         assert self.content is not None
         for child in self.content.winfo_children():
             child.destroy()
-        getattr(self, "build_" + name.lower().replace(" ", "_"))()
+        # Navigation labels are presentation strings (for example
+        # "Auto-Tune"), while Python method names use underscores.
+        builder_name = "build_" + name.casefold().replace(" ", "_").replace("-", "_")
+        # Resolve against the class itself, not Tk's dynamic Tcl attribute
+        # namespace. Only methods declared by this UI class are valid pages.
+        builder = getattr(type(self), builder_name, None)
+        if not callable(builder):
+            raise ValueError(f"Unknown control-center page: {name!r}")
+        builder(self)
 
     def detect_gpu(self) -> list[str]:
         """Discover all supported PCI display adapters without assuming a dGPU."""
@@ -7313,18 +7344,74 @@ def shutil_which(program: str) -> str | None:
     return which(program)
 
 
+def _log_startup_failure(
+    exc: BaseException, traceback_obj: object | None = None
+) -> Path | None:
+    """Write a private traceback without exposing environment variables or secrets."""
+    state_home = Path(
+        os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local" / "state"))
+    ).expanduser()
+    log_dir = state_home / "flash-intel-color"
+    log_path = log_dir / "startup.log"
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(log_path, flags, 0o600)
+        with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(f"\\n[{time.strftime('%Y-%m-%dT%H:%M:%S%z')}] GUI startup failure\\n")
+            traceback.print_exception(
+                type(exc), exc,
+                traceback_obj if traceback_obj is not None else exc.__traceback__,
+                file=stream,
+            )
+        return log_path
+    except OSError:
+        return None
+
+
+def run_startup_smoke_test(app: ControlCenter) -> None:
+    """Build every primary page under a real Tk interpreter, then close cleanly."""
+    pages = (
+        "Home", "Auto-Tune", "Graphics", "GPU Control", "Display",
+        "Video", "Performance", "System", "Support", "Preferences",
+    )
+    try:
+        for page in pages:
+            app.show_page(page)
+            app.update_idletasks()
+    finally:
+        app.destroy()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=APP_NAME)
     parser.add_argument("--cli", required=True, help="Path to installed flash-intel-color.sh")
+    parser.add_argument(
+        "--smoke-test", action="store_true", help=argparse.SUPPRESS,
+    )
     args = parser.parse_args()
-    if not Path(args.cli).is_file():
-        print(f"FLASH CLI not found: {args.cli}", file=sys.stderr)
+    cli_path = Path(args.cli).expanduser()
+    if not cli_path.is_file():
+        print(f"FLASH CLI not found: {cli_path}", file=sys.stderr)
         return 2
     try:
-        app = ControlCenter(args.cli)
-        app.mainloop()
+        app = ControlCenter(str(cli_path))
+        if args.smoke_test:
+            run_startup_smoke_test(app)
+        else:
+            app.mainloop()
     except tk.TclError as exc:
+        log_path = _log_startup_failure(exc)
         print(f"Cannot start the graphical interface: {exc}", file=sys.stderr)
+        if log_path:
+            print(f"Startup details: {log_path}", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        log_path = _log_startup_failure(exc)
+        print(f"FLASH Intel Graphics Control Center failed during startup: {exc}", file=sys.stderr)
+        if log_path:
+            print(f"Startup details: {log_path}", file=sys.stderr)
         return 1
     return 0
 
