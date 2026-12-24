@@ -75,8 +75,10 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_vain_viewer_hardware.py</code> | GPU/Network page rendering, NVIDIA telemetry parsing, ethtool features and privacy regression tests | Available |
 | <code>tests/test_flash_vain_viewer_governor.py</code> | Process/thread inspection, per-user rules validation, atomic config writes and permission checks | Available |
 | <code>flash-intel-control-center.py</code> | FLASH NVIDIA-style iGPU control panel for Intel/AMD laptop graphics, plus cross-vendor GPU controls, display/color/video, memory, gaming and performance pages | Available |
-| <code>flash-nvidia-driver.sh</code> / <code>flash_nvdriver_manager.py</code> | NVIDIA PCI inventory, pinned MIT nvdriver source, offline checks, kernel build/staging, and guarded persistent compute-only secondary-dGPU installation | Available |
-| <code>install-flash-nvdriver-kali.sh</code> | One-command Kali/Debian installer with kernel headers and pinned Rust setup, Intel/AMD-primary safety checks, boot registration, and NVIDIA display KMS disabled | Available |
+| <code>flash-nvidia-driver.sh</code> / <code>flash_nvdriver_manager.py</code> | NVIDIA PCI inventory, pinned MIT nvdriver source, offline checks, kernel build/staging, and guarded persistent PRIME DRM/KMS or compute-only secondary-dGPU installation | Available |
+| <code>install-flash-nvdriver-kali.sh</code> / <code>uninstall-flash-nvdriver-kali.sh</code> | One-command Kali/Debian NVIDIA installer and owned-helper-safe uninstaller, with native 580.x DRM/KMS + PRIME profile by default and compute-only fallback | Available |
+| <code>flash-nvidia-offload</code> | Per-application NVIDIA PRIME render-offload launcher for GLX, Vulkan and EGL applications | Available |
+| <code>flash_nvidia_display.py</code> | NVIDIA-owned DRM connector inventory and capability-checked Xorg Reverse-PRIME output-provider attachment | Available |
 | <code>install-flash-igpu-control-panel.sh</code> | One-command Kali/Debian installer for the Intel/AMD iGPU control panel and NVIDIA Control Panel desktop shortcut | Available |
 | <code>flash_gpu_control_backend.py</code> | Intel/AMD/NVIDIA PCI graphics detection, telemetry and capability-gated vendor controls; hardware capabilities are never guessed | Available |
 | <code>flash_intel_kernel_backend.py</code> | Intel DRM telemetry, guarded Xe/i915 frequency writes, validated boot-time iGPU/backlight restoration, bounded AMD DPM/power-cap writes, restricted EVDI virtual outputs and sanitized inventory | Available |
@@ -135,15 +137,40 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-android11-termux-tuner.sh</code> | Android 11 Termux maintenance, device diagnostics, root/Shizuku detection, reversible UI animation tuning and restore | Available |
 | <code>install-nodejs-termux.sh</code> | Automatic Termux Node.js LTS installer with npm verification and a Node.js fallback | Available |
  
-### FLASH NVIDIA secondary dGPU installer
+### FLASH NVIDIA secondary dGPU — PRIME + native DRM/KMS
 
-Install the pinned upstream `nvdriver` on Kali as a boot-persistent **compute-only secondary NVIDIA GPU**. The Intel/AMD iGPU remains the display adapter; NVIDIA DRM/KMS takeover is disabled.
+Install the pinned upstream NVDriver on Kali with **native NVIDIA DRM/KMS and PRIME render offload**. Intel/AMD remains the primary display adapter:
 
 ```bash
 curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-nvdriver-kali.sh | sudo bash
 ```
 
-The installer fetches the source, installs compiler/Rust/kernel-header prerequisites, builds, registers the module under the running kernel, updates initramfs, and verifies the NVIDIA PCI device is bound. It stops on Intel-only hardware, an NVIDIA primary display path, VFIO ownership, missing matching headers, or unresolved Secure Boot signing. It does not install proprietary NVIDIA userspace libraries or claim every GPU family is physically validated. See [drivers/README.md](drivers/README.md) for support limits and recovery.
+This builds and registers `nvidia_rs.ko`, `nvidia_rs_modeset.ko`, and `nvidia_rs_drm.ko`, enables `modeset=1`, updates initramfs, and checks PCI binding and DRM-node ownership. It installs `flash-nvidia-offload` for per-application rendering and `flash-nvidia-display` for NVIDIA DRM connector inspection and guarded Xorg Reverse-PRIME output attachment.
+
+Run applications on the NVIDIA dGPU:
+
+```bash
+flash-nvidia-offload glxinfo -B
+flash-nvidia-offload vulkaninfo --summary
+flash-nvidia-offload steam
+```
+
+Inspect/attach an NVIDIA-connected output on Xorg:
+
+```bash
+flash-nvidia-display status
+flash-nvidia-display enable
+```
+
+To install the compute-only profile instead, use `--display-mode compute`. The native standalone DRM/KMS profile requires matching **NVIDIA 580.x GLX/EGL userspace** plus the NVIDIA Vulkan ICD and a kernel with DRM/KMS helpers enabled. Kali's published `550.163.01-7` driver package does not satisfy this 580.x profile; the installer stops before replacing the current driver if the matching userspace is absent. It also refuses Intel-only systems, NVIDIA-primary display layouts, VFIO-bound GPUs, unsupported PCI aliases, missing headers, and unresolved Secure Boot signing.
+
+The native standalone KMS path has been physically validated upstream on selected GPUs, including an RTX 4060; that is not blanket validation for every laptop, port-wiring layout, GPU generation, Xorg/Wayland compositor, or kernel. Xorg output routing requires RandR providers with the correct capabilities; Wayland connectors are exposed for the compositor and desktop display settings to manage. Read [drivers/README.md](drivers/README.md) for mode selection, compatibility checks, hardware coverage and recovery.
+
+To remove the integration and its FLASH helper programs:
+
+```bash
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/uninstall-flash-nvdriver-kali.sh | sudo bash
+```
 
 ### FLASH Autonomous Network QoS Scheduler
 

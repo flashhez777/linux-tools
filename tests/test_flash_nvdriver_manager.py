@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import flash_nvdriver_manager as manager
+import flash_nvidia_display as nvidia_display
 
 
 class NvidiaPciDiscoveryTests(unittest.TestCase):
@@ -108,6 +109,81 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             self.assertFalse(report["eligible"])
             self.assertTrue(any("connected" in item.lower() for item in report["blockers"]))
 
+
+    def test_prime_mode_allows_nvidia_connected_outputs_but_keeps_intel_primary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            pci.mkdir()
+            self.make_device(pci, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915", 1)
+            nvidia = self.make_device(pci, "0000:01:00.0", "0x10de", "0x2684", "0x030000", "nouveau", 0)
+            drm = root / "drm"
+            (drm / "card1-HDMI-A-1").mkdir(parents=True)
+            (drm / "card1").mkdir()
+            (drm / "card1" / "device").symlink_to(nvidia)
+            (drm / "card1-HDMI-A-1" / "status").write_text("connected\n", encoding="ascii")
+            report = manager.secondary_gpu_layout_status(pci, drm, allow_nvidia_connected_output=True)
+            self.assertTrue(report["eligible"], report["blockers"])
+            self.assertEqual(report["primary"]["vendor_id"], "0x8086")
+            self.assertEqual(report["connected_nvidia_outputs"], ["0000:01:00.0 (card1-HDMI-A-1)"])
+
+    def test_prime_install_environment_loads_native_drm_modeset_without_stock_bridge(self):
+        env = manager.secondary_install_environment("prime")
+        self.assertEqual(env["AUTOLOAD"], "1")
+        self.assertEqual(env["LOAD_DESKTOP_KMS"], "1")
+        self.assertEqual(env["STANDALONE_DESKTOP"], "1")
+        self.assertEqual(env["BUILD_BRIDGES"], "0")
+
+    def test_compute_install_environment_keeps_drm_modeset_disabled(self):
+        env = manager.secondary_install_environment("compute")
+        self.assertEqual(env["LOAD_DESKTOP_KMS"], "0")
+        self.assertEqual(env["STANDALONE_DESKTOP"], "0")
+
+    def test_prime_mode_requires_matching_580_glx_egl_and_vulkan_userspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            libs = root / "libs"
+            libs.mkdir()
+            for soname in ("libGLX_nvidia.so.580.196.07", "libEGL_nvidia.so.580.196.07"):
+                (libs / soname).write_text("", encoding="ascii")
+            (libs / "libGLX_nvidia.so.0").symlink_to("libGLX_nvidia.so.580.196.07")
+            (libs / "libEGL_nvidia.so.0").symlink_to("libEGL_nvidia.so.580.196.07")
+            vulkan = root / "vulkan"
+            vulkan.mkdir()
+            (vulkan / "nvidia_icd.json").write_text("{}", encoding="ascii")
+            report = manager.nvidia_prime_userspace_status([libs], [vulkan])
+            self.assertTrue(report["eligible"], report["blockers"])
+            self.assertEqual(report["version"], "580.196.07")
+
+    def test_prime_mode_rejects_mismatched_or_unsupported_550_userspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            libs = root / "libs"
+            libs.mkdir()
+            for soname in ("libGLX_nvidia.so.550.163.01", "libEGL_nvidia.so.550.163.01"):
+                (libs / soname).write_text("", encoding="ascii")
+            (libs / "libGLX_nvidia.so.0").symlink_to("libGLX_nvidia.so.550.163.01")
+            (libs / "libEGL_nvidia.so.0").symlink_to("libEGL_nvidia.so.550.163.01")
+            vulkan = root / "vulkan"
+            vulkan.mkdir()
+            (vulkan / "nvidia_icd.json").write_text("{}", encoding="ascii")
+            report = manager.nvidia_prime_userspace_status([libs], [vulkan])
+            self.assertFalse(report["eligible"])
+            self.assertTrue(any("580" in item for item in report["blockers"]))
+
+    def test_prime_mode_rejects_kernel_without_drm_kms_support(self):
+        report = manager.parse_kernel_drm_config(
+            "CONFIG_DRM=y\n# CONFIG_DRM_KMS_HELPER is not set\n"
+        )
+        self.assertFalse(report["eligible"])
+        self.assertIn("CONFIG_DRM_KMS_HELPER", report["disabled"])
+
+    def test_prime_mode_accepts_kernel_with_drm_and_kms_helpers(self):
+        report = manager.parse_kernel_drm_config(
+            "CONFIG_DRM=y\nCONFIG_DRM_KMS_HELPER=m\n"
+        )
+        self.assertTrue(report["eligible"], report)
+
     def test_rejects_vfio_bound_nvidia_device(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -147,6 +223,86 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
         self.assertTrue(manager._module_alias_matches_device([three_d_alias], "0x2684", "0x030200"))
         self.assertFalse(manager._module_alias_matches_device([vga_alias], "0x1234", "0x030000"))
         self.assertFalse(manager._module_alias_matches_device([vga_alias], "0x2684", "0x030200"))
+
+
+class NvidiaDisplayRoutingTests(unittest.TestCase):
+    def test_parses_xrandr_provider_capabilities(self):
+        providers = nvidia_display.parse_xrandr_providers(
+            "Providers: number : 2\n"
+            "Provider 0: id: 0x48 cap: 0xf crtcs: 3 outputs: 6 associated providers: 1 name:modesetting\n"
+            "Provider 1: id: 0x257 cap: 0x2 crtcs: 4 outputs: 5 associated providers: 1 name:NVIDIA-G0\n"
+        )
+        self.assertEqual(len(providers), 2)
+        self.assertTrue(providers[0]["source_output"])
+        self.assertTrue(providers[1]["sink_output"])
+        self.assertEqual(providers[1]["name"], "NVIDIA-G0")
+
+
+    def test_drm_inventory_reports_nvidia_rs_card_connectors_not_stock_cards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci"
+            drm = root / "drm"
+            drivers = root / "drivers"
+            pci.mkdir()
+            drm.mkdir()
+            rs_driver = drivers / "nvidia_rs"
+            nouveau_driver = drivers / "nouveau"
+            rs_driver.mkdir(parents=True)
+            nouveau_driver.mkdir(parents=True)
+
+            for bdf, driver in (
+                ("0000:01:00.0", rs_driver),
+                ("0000:02:00.0", nouveau_driver),
+            ):
+                device = pci / bdf
+                device.mkdir()
+                (device / "vendor").write_text("0x10de", encoding="ascii")
+                (device / "device").write_text("0x2684", encoding="ascii")
+                (device / "class").write_text("0x030000", encoding="ascii")
+                (device / "driver").symlink_to(driver)
+
+            card1 = drm / "card1"
+            card1.mkdir()
+            (card1 / "device").symlink_to(pci / "0000:01:00.0")
+            card2 = drm / "card2"
+            card2.mkdir()
+            (card2 / "device").symlink_to(pci / "0000:02:00.0")
+            connector = drm / "card1-HDMI-A-1"
+            connector.mkdir()
+            (connector / "status").write_text("connected\n", encoding="ascii")
+
+            inventory = manager.nvidia_drm_inventory(pci, drm)
+            self.assertEqual([item["node"] for item in inventory], ["card1"])
+            self.assertEqual(inventory[0]["driver"], "nvidia_rs")
+            self.assertEqual(inventory[0]["connectors"], [
+                {"name": "card1-HDMI-A-1", "status": "connected"}
+            ])
+
+    def test_selects_nvidia_output_sink_and_modesetting_output_source(self):
+        nvidia, source, error = nvidia_display.choose_reverse_prime_providers([
+            {"name": "modesetting", "source_output": True, "sink_output": True},
+            {"name": "NVIDIA-G0", "source_output": False, "sink_output": True},
+        ])
+        self.assertIsNone(error)
+        self.assertEqual(nvidia, "NVIDIA-G0")
+        self.assertEqual(source, "modesetting")
+
+    def test_refuses_ambiguous_or_missing_randr_providers(self):
+        nvidia, source, error = nvidia_display.choose_reverse_prime_providers([
+            {"name": "modesetting", "source_output": True},
+            {"name": "NVIDIA-G0", "sink_output": True},
+            {"name": "NVIDIA-G1", "sink_output": True},
+        ])
+        self.assertIsNone(nvidia)
+        self.assertIsNone(source)
+        self.assertIn("exactly one NVIDIA", error)
+
+    def test_manager_installs_owned_helpers_for_prime_mode(self):
+        manager_source = (ROOT / "flash_nvdriver_manager.py").read_text(encoding="utf-8")
+        self.assertIn("flash-nvidia-offload", manager_source)
+        self.assertIn("flash-nvidia-display", manager_source)
+        self.assertIn("flash_nvidia_display.py", manager_source)
 
 
 class NvdriverSourceContractTests(unittest.TestCase):
@@ -190,7 +346,7 @@ class SafeStagingTests(unittest.TestCase):
             self.assertEqual(manager.validate_stage_directory(target), target.resolve())
 
     def test_secondary_install_environment_keeps_intel_as_primary(self):
-        env = manager.secondary_install_environment()
+        env = manager.secondary_install_environment("compute")
         self.assertEqual(env["AUTOLOAD"], "1")
         self.assertEqual(env["LOAD_DESKTOP_KMS"], "0")
         self.assertEqual(env["STANDALONE_DESKTOP"], "0")
@@ -206,6 +362,44 @@ class SafeStagingTests(unittest.TestCase):
         self.assertEqual(set(choices), {"status", "init", "check", "build", "stage", "install"})
         self.assertIn("--dry-run", choices["install"].format_help())
         self.assertIn("--source-dir", choices["install"].format_help())
+        self.assertIn("--display-mode", choices["install"].format_help())
+        self.assertEqual(choices["install"].get_default("display_mode"), "prime")
+
+    def test_refuses_to_overwrite_unowned_prime_helper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "flash-nvidia-display"
+            destination.write_text("user-owned file\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                manager.validate_owned_helper_destination(
+                    destination, "FLASH_NVIDIA_DISPLAY_ROUTING_HELPER"
+                )
+
+    def test_accepts_existing_flash_owned_prime_helper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "flash-nvidia-display"
+            destination.write_text(
+                "# FLASH_NVIDIA_DISPLAY_ROUTING_HELPER\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                manager.validate_owned_helper_destination(
+                    destination, "FLASH_NVIDIA_DISPLAY_ROUTING_HELPER"
+                ),
+                destination,
+            )
+
+    def test_refuses_symlink_at_prime_helper_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "target"
+            target.write_text("# FLASH_NVIDIA_DISPLAY_ROUTING_HELPER\n", encoding="utf-8")
+            link = root / "flash-nvidia-display"
+            link.symlink_to(target)
+            with self.assertRaises(ValueError):
+                manager.validate_owned_helper_destination(
+                    link, "FLASH_NVIDIA_DISPLAY_ROUTING_HELPER"
+                )
+
 
 class KaliInstallerScriptTests(unittest.TestCase):
     def test_shell_variables_are_expanded_not_escaped_as_literals(self):
@@ -214,6 +408,23 @@ class KaliInstallerScriptTests(unittest.TestCase):
         self.assertIn('"${PACKAGES[@]}"', installer)
         self.assertIn('if [[ ${EUID:-$(id -u)} -ne 0 ]]; then', installer)
         self.assertIn('"${FLASH_NVD_REPO_DIR:-/opt/flash/linux-tools-nvdriver}"', installer)
+
+
+class KaliNvdriverUninstallerTests(unittest.TestCase):
+    def test_uninstaller_has_correct_shell_expansions_and_owned_helper_cleanup(self):
+        script = (ROOT / "uninstall-flash-nvdriver-kali.sh").read_text(encoding="utf-8")
+        self.assertNotIn("\\${", script)
+        self.assertIn('if [[ ${EUID:-$(id -u)} -ne 0 ]]; then', script)
+        self.assertIn("UNLOAD=1 bash uninstall.sh", script)
+        self.assertIn("FLASH_NVIDIA_PRIME_OFFLOAD_HELPER", script)
+        self.assertIn("FLASH_NVIDIA_DISPLAY_ROUTING_HELPER", script)
+        self.assertIn('update-initramfs -u -k "$KERNEL"', script)
+
+    def test_prime_helper_sources_have_expected_ownership_markers(self):
+        offload = (ROOT / "flash-nvidia-offload").read_text(encoding="utf-8")
+        display = (ROOT / "flash_nvidia_display.py").read_text(encoding="utf-8")
+        self.assertIn("FLASH_NVIDIA_PRIME_OFFLOAD_HELPER", offload)
+        self.assertIn("FLASH_NVIDIA_DISPLAY_ROUTING_HELPER", display)
 
 
 if __name__ == "__main__":
