@@ -135,5 +135,69 @@ Filename: /home/user/.local/share/icc/srgb.icc
         with self.assertRaises(ValueError):
             display.build_profile_assignment_commands("not a device", "profile")
 
+
+    def test_custom_resolution_request_validation_bounds_dimensions_and_refresh(self):
+        request = display.validate_custom_mode_request(1920, 1080, 59.94)
+        self.assertEqual(request["width"], 1920)
+        self.assertEqual(request["height"], 1080)
+        self.assertAlmostEqual(request["refresh_hz"], 59.94)
+        for args in (
+            (319, 1080, 60), (1920, 239, 60), (16385, 1080, 60),
+            (1920, 8641, 60), (1920, 1080, 23), (1920, 1080, 361),
+        ):
+            with self.subTest(args=args):
+                with self.assertRaises(ValueError):
+                    display.validate_custom_mode_request(*args)
+
+    def test_cvt_modeline_parser_extracts_pixel_clock_timing_and_actual_refresh(self):
+        parsed = display.parse_cvt_modeline(
+            'Modeline "1920x1080R" 138.50 1920 1968 2000 2080 '
+            '1080 1083 1088 1111 -HSync +Vsync'
+        )
+        self.assertEqual(parsed["mode_name"], "1920x1080R")
+        self.assertEqual(parsed["pixel_clock_mhz"], 138.5)
+        self.assertEqual(parsed["horizontal_total"], 2080)
+        self.assertEqual(parsed["vertical_total"], 1111)
+        self.assertGreater(parsed["refresh_hz"], 59.8)
+        self.assertLess(parsed["refresh_hz"], 60.1)
+        self.assertEqual(parsed["flags"], ["-HSync", "+Vsync"])
+        self.assertEqual(parsed["arguments"][1:9], [
+            "1920", "1968", "2000", "2080", "1080", "1083", "1088", "1111",
+        ])
+
+    def test_cvt_modeline_parser_rejects_bad_clock_order_and_unknown_flags(self):
+        invalid = (
+            'Modeline "bad" 0 1920 1968 2000 2080 1080 1083 1088 1111 -HSync +Vsync',
+            'Modeline "bad" 138.50 1920 1900 2000 2080 1080 1083 1088 1111 -HSync +Vsync',
+            'Modeline "bad" 138.50 1920 1968 2000 2080 1080 1083 1088 1111 -Unknown',
+            'Modeline "../bad" 138.50 1920 1968 2000 2080 1080 1083 1088 1111 -HSync +Vsync',
+        )
+        for modeline in invalid:
+            with self.subTest(modeline=modeline):
+                with self.assertRaises(ValueError):
+                    display.parse_cvt_modeline(modeline)
+
+    def test_custom_modeline_is_checked_against_edid_frequency_and_pixel_clock_limits(self):
+        parsed = display.parse_cvt_modeline(
+            'Modeline "1920x1080R" 138.50 1920 1968 2000 2080 '
+            '1080 1083 1088 1111 -HSync +Vsync'
+        )
+        limits = {
+            "minimum_vertical_hz": 50,
+            "maximum_vertical_hz": 75,
+            "minimum_horizontal_khz": 30,
+            "maximum_horizontal_khz": 80,
+            "maximum_pixel_clock_mhz": 160,
+        }
+        check = display.validate_modeline_against_edid(parsed, limits)
+        self.assertTrue(check["checked"])
+        self.assertTrue(check["valid"])
+        with self.assertRaises(ValueError):
+            display.validate_modeline_against_edid(
+                parsed, {**limits, "maximum_pixel_clock_mhz": 100}
+            )
+        self.assertFalse(display.validate_modeline_against_edid(parsed, None)["checked"])
+
+
 if __name__ == "__main__":
     unittest.main()
