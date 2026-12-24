@@ -117,7 +117,7 @@ class OledAppearanceIntegrationTests(unittest.TestCase):
             manifest = Path(temp) / "missing-manifest"
             with patch.object(MODULE, "OLED_THEME_COMMAND", script), patch.object(MODULE, "OLED_STATE_MANIFEST", manifest):
                 messages = MODULE.restore_oled_appearance()
-        self.assertTrue(any("no saved FLASH OLED appearance" in item.lower() for item in messages))
+        self.assertTrue(any("no saved flash oled appearance" in item.lower() for item in messages))
 
 
 class DwmAppearanceTests(unittest.TestCase):
