@@ -61,8 +61,9 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_geforcenow_kali.py</code> / <code>tests/test_flash_geforcenow_kali_install.py</code> | Unit and installer-contract regression tests for the FLASH GeForce NOW Kali integration | Available |
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
-| <code>flash-elliot-desktop-widgets.sh</code> / <code>flash-elliot-widget-data.py</code> | Six independent SHA-256-verified Conky HUD windows for per-core CPU, hardware/sensors, network/socket states, process CPU/RAM, storage/I/O, security posture and cached crypto quotes | Available |
-| <code>flash-elliot-widgets.conkyrc</code> / <code>docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md</code> | OLED-black / electric-teal widget layout, automatic APT dependency setup, XDG user autostart, configuration, and uninstall guide | Available |
+| <code>flash-elliot-desktop-widgets.sh</code>, <code>flash-elliot-widget-data.py</code>, <code>flash-elliot-packet-monitor.py</code> | Eight-panel security/developer HUD, shared telemetry cache, bounded local packet-metadata capture, process/network visibility and hardware/kernel telemetry | Available |
+| <code>flash-elliot-mini-chat.py</code> / <code>flash-elliot-chatgpt-bridge.mjs</code> | Compact desktop chat window with ChatGPT OAuth, Gemini Google account/API authentication, and DeepSeek account/API-key connection | Available |
+| <code>flash-elliot-widgets.conkyrc</code> / <code>docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md</code> | Eight OLED-black / electric-teal panels, packet capture privacy boundary, AI provider setup, shared-cache performance and uninstall guide | Available |
 | <code>tests/test_flash_elliot_desktop_widgets.py</code> | Installer, hash pin, telemetry parsing, network selection, market-cache, and dashboard layout regression tests | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Fast allowlist-only cache detection and cleanup; optional deep size analysis and APT archives | Available |
@@ -688,22 +689,38 @@ The theme restore does not remove the independently installed performance servic
 - A pitch-black theme reduces pixel power only on emissive displays such as OLED. Kali laptops and desktops with IPS/LCD panels still display black as backlit pixels.
 - Restart affected applications or log out and back in where a desktop does not reload its theme immediately.
 
-## // FLASH Elliot Desktop Widgets — six-panel live observability HUD
+## // FLASH Elliot Security & Developer Workstation — eight-panel HUD
 
-**FLASH Elliot Desktop Widgets 2.0** expands the original single overlay into six independent, terminal-style Conky windows positioned around the desktop. The OLED-black / electric-teal presentation complements the Elliot Workstation profile while leaving the desktop panel and window-manager layout alone.
+**FLASH Elliot Desktop Widgets 3.0** adds live packet-metadata capture, security events, developer diagnostics, kernel pressure telemetry and an integrated mini-chat to the existing Conky HUD.
 
 | Panel | Live telemetry |
 |---|---|
-| **System core** | CPU load, per-core utilization bars, RAM, swap, uptime, temperature and GPU counters where exported |
-| **Network operations** | Default interface, IPv4, RX/TX rates, VPN-interface hints, TCP states, UDP/TCP socket counts and local listening ports |
-| **Process intel** | Top CPU and memory consumers, sampled from accessible /proc entries |
-| **Hardware watch** | CPU identity/frequency, PCI GPU and driver identity, available thermal sensors, battery, AppArmor, ASLR, kernel lockdown and Secure Boot status where readable |
-| **Storage / I/O** | Block read/write rates, mounted filesystem capacity and Linux I/O pressure where exported |
-| **Market telemetry** | BTC, ETH and SOL market estimates and 24-hour percentage changes with a local cache |
+| **System core** | CPU load/per-core activity, RAM, swap, uptime, temperature and GPU counters where exported |
+| **Network operations** | Interface rates, local sockets/listeners, process/PID-to-socket ownership where exposed, local packet metadata, top peers/protocols and recent packet headers |
+| **Process intel** | Top CPU and memory consumers from readable procfs entries |
+| **Hardware watch** | CPU/GPU identity, PCI drivers, sensors, power data, kernel PSI and tracing tool inventory |
+| **Security events** | Failed services, local firewall/security-service state and recent kernel errors |
+| **Developer workbench** | Compilers, runtimes, debuggers, tracing utilities and local Docker/Podman inventory |
+| **Storage / I/O** | Block read/write rates, mounted filesystem capacity and Linux I/O pressure |
+| **Market telemetry** | Cached BTC/ETH/SOL reference quotes |
 
-The local collector refreshes system/network/process information every 1–5 seconds depending on the panel. Market quotes use a separate five-minute default cache. Every hardware metric is capability-gated: unsupported or inaccessible interfaces are reported as unavailable, never fabricated.
+### Local packet metadata
 
-Install from the logged-in graphical desktop as the normal user (not with sudo):
+The TShark capture worker runs non-promiscuously on the local default-route interface, with a 128-byte snap length and an explicit header-field allow-list. It records packet timing, size, protocol, source/destination IP/port metadata, TCP flags and a DNS query/response indicator. TShark transiently receives up to 128 bytes per packet for protocol dissection, but FLASH does not render or persist packet payloads, write PCAP, store DNS names, scan remote hosts or modify firewall/routes. The log is bounded and stored locally with owner-only permissions. Only dumpcap receives packet-capture privileges through the wireshark group.
+
+### Performance
+
+A single user-level cache service uses four bounded workers to sample system sections independently and serves snapshots to all eight panels. Slow developer-tool inventory, journal queries and external market requests do not block CPU/network refreshes. The cache reduces duplicated procfs/sysfs scans, hardware probes, service checks and tool-version discovery. Developer inventory is sampled every 120 seconds; market quotes use a 300-second cache; CPU and packet metadata remain fast.
+
+### Desktop AI mini-chat
+
+- **ChatGPT:** official Sign in with ChatGPT OAuth for eligible accounts, with explicit opt-in to optional ChatGPT plan usage.
+- **Gemini:** Google Cloud browser OAuth through Application Default Credentials/Vertex AI, or a Gemini API key.
+- **DeepSeek:** DeepSeek account login followed by API-key creation through its official platform. The official API uses Bearer API keys; FLASH does not scrape browser cookies or claim unsupported OAuth.
+
+API keys and OAuth encryption keys are held in Linux Secret Service. Chat transcripts remain in memory. Ctrl+Alt+Space toggles the chat window on Xfce when the shortcut is available. The upstream OpenAI Sign-in DevKit is licensed for noncommercial use only; review its license before commercial use or redistribution.
+
+Install or upgrade from a logged-in desktop as the normal user (not with sudo):
 
 ~~~bash
 tmp="$(mktemp)" || exit 1
@@ -715,20 +732,20 @@ bash -n "$tmp" &&
 bash "$tmp" install
 ~~~
 
-The installer installs conky-all and Python 3 from configured APT repositories only when needed, downloads and SHA-256-verifies the collector plus all six panel layouts, creates a per-user XDG autostart entry, and starts six independent Conky windows. It uses no root service. Upgrade from the previous single-window version stops the old managed Conky process before starting the six new panels.
-
-Manage all panels together:
+Manage:
 
 ~~~bash
 ~/.local/bin/flash-elliot-desktop-widgets status
 ~/.local/bin/flash-elliot-desktop-widgets restart
 ~/.local/bin/flash-elliot-desktop-widgets stop
-~/.local/bin/flash-elliot-desktop-widgets uninstall
+~/.local/bin/flash-elliot-mini-chat --toggle
 ~~~
 
-Panel layouts are user-editable under ~/.config/flash-elliot-widgets/panels/; market options are in ~/.config/flash-elliot-widgets/config.json. The collector reads local /proc, /sys and interface counters. It does not capture packets, scan networks, enumerate remote hosts, alter firewall/routes, change hardware clocks, or request public-IP data. TCP listener information is limited to local kernel socket metadata.
+The installer SHA-256-verifies downloaded assets, installs required APT dependencies, enables two user-level systemd services (shared telemetry and packet metadata capture), and configures per-user autostart. ChatGPT sign-in requires Node.js 22+ and an unlocked Linux Secret Service keyring. Gemini OAuth requires Google Cloud CLI, a Cloud project with Vertex AI enabled and billing. DeepSeek uses its API key after account login.
 
-See [the full widget guide](docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md) for all panel data, sampling intervals, crypto configuration, Wayland compositor limitations, and uninstall instructions. Xfce/X11 is the primary target; desktop placement on Wayland depends on Conky and compositor support.
+Packet metadata is sensitive even without payloads: IP/port pairs, protocols, timing and peer relationships can reveal usage patterns. It is not uploaded by FLASH. Use uninstall --purge to remove local telemetry, packet logs, provider settings and saved keyring secrets. System packages and the wireshark group remain installed.
+
+See [the full Elliot workstation guide](docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md) for provider setup, local data boundaries, sample intervals, service diagnostics, limitations and uninstall instructions. Xfce/X11 is the primary target; Wayland placement depends on compositor support.
 
 ## // GRUB + hardware performance boot profile
 

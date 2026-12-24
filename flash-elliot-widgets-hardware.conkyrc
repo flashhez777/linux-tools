@@ -6,7 +6,7 @@ conky.config = {
  own_window=true, own_window_argb_visual=true, own_window_argb_value=218,
  own_window_class='FlashElliotHardware',
  own_window_hints='undecorated,below,sticky,skip_taskbar,skip_pager', own_window_type='desktop',
- own_window_transparent=false, override_utf8_locale=true, update_interval=3.0,
+ own_window_transparent=false, override_utf8_locale=true, update_interval=2.0,
  use_xft=true, xftalpha=0.96, font='DejaVu Sans Mono:size=8', uppercase=false,
  use_spacer='none', no_buffers=true, total_run_times=0,
 };
@@ -14,9 +14,11 @@ conky.text = [[
 ${color 00E5C0}${font DejaVu Sans Mono:bold:size=11}F L A S H  //  H A R D W A R E  W A T C H${font}${color}
 ${color 607D8B}CPU / GPU / PCI / THERMAL / BATTERY${color}
 ${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${execi 5 "$HOME/.local/bin/flash-elliot-widget-data.py" hardware}
+${execi 12 "$HOME/.local/bin/flash-elliot-widget-data.py" cache hardware}
 ${color 00E5C0}KERNEL SECURITY POSTURE${color}
-${execi 10 "$HOME/.local/bin/flash-elliot-widget-data.py" security}
+${execi 20 "$HOME/.local/bin/flash-elliot-widget-data.py" cache security}
+${color 00E5C0}KERNEL PSI / TRACING TOOLS${color}
+${execi 6 "$HOME/.local/bin/flash-elliot-widget-data.py" cache kernel}
 ${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
 ${color 607D8B}UNAVAILABLE VALUES ARE NOT SIMULATED; SENSOR ACCESS IS DRIVER-DEFINED${color}
 ]];

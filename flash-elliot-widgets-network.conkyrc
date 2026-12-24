@@ -6,7 +6,7 @@ conky.config = {
  own_window=true, own_window_argb_visual=true, own_window_argb_value=218,
  own_window_class='FlashElliotNetwork',
  own_window_hints='undecorated,below,sticky,skip_taskbar,skip_pager', own_window_type='desktop',
- own_window_transparent=false, override_utf8_locale=true, update_interval=1.0,
+ own_window_transparent=false, override_utf8_locale=true, update_interval=2.0,
  use_xft=true, xftalpha=0.96, font='DejaVu Sans Mono:size=9', uppercase=false,
  use_spacer='none', no_buffers=true, total_run_times=0,
 };
@@ -14,12 +14,14 @@ conky.text = [[
 ${color 00E5C0}${font DejaVu Sans Mono:bold:size=11}F L A S H  //  N E T W O R K  O P S${font}${color}
 ${color 607D8B}LINK / ROUTING / SOCKETS / TCP STATE${color}
 ${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${execi 2 "$HOME/.local/bin/flash-elliot-widget-data.py" network}
+${execi 3 "$HOME/.local/bin/flash-elliot-widget-data.py" cache network}
 ${color 00E5C0}DOWNLOAD${color}  ${downspeedf} KiB/s
 ${downspeedgraph 30,410 00E5C0 14232D}
 ${color 00E5C0}UPLOAD${color}    ${upspeedf} KiB/s
 ${upspeedgraph 30,410 60A5FA 14232D}
 ${color 00E5C0}TCP / UDP / LISTENERS${color}
-${execi 3 "$HOME/.local/bin/flash-elliot-widget-data.py" connections}
+${execi 5 "$HOME/.local/bin/flash-elliot-widget-data.py" cache connections}
+${color 00E5C0}LIVE PACKET METADATA${color}
+${execi 3 "$HOME/.local/bin/flash-elliot-widget-data.py" cache capture}
 ${color 607D8B}METRICS ARE LOCAL KERNEL METADATA; NO PACKET CAPTURE${color}
 ]];
