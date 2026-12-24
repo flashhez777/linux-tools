@@ -45,6 +45,7 @@ flash-geforce-now-kali --install-controller-bridge
 flash-geforce-now-kali --remove-controller-bridge
 flash-geforce-now-kali --ultimate-profile 5k120 --speed-test
 flash-geforce-now-kali --ultimate-profile cinematic
+flash-geforce-now-kali --ultimate-features
 flash-geforce-now-kali --install-qos-scheduler
 flash-geforce-now-kali --qos-status
 flash-geforce-now-kali --remove-qos-scheduler
@@ -132,32 +133,69 @@ No browser flag can reduce physical network distance to an NVIDIA data center or
 
 
 
-## Ultimate streaming profiles and local preflight
+## Ultimate streaming profiles and Linux support matrix
 
-The app includes local preflight targets based on NVIDIA's current published recommendations:
+The **native NVIDIA Linux app** is the correct client for Ultimate high-resolution and high-frame-rate modes. NVIDIA announced that the native Linux app left beta on August 13, 2026. The FLASH Chromium window remains experimental: NVIDIA's current browser matrix does not list Linux desktop browsers.
 
-| FLASH profile | Streaming target | NVIDIA recommended bandwidth |
+Run the current Linux feature matrix:
+
+~~~~bash
+flash-geforce-now-kali --ultimate-features
+~~~~
+
+NVIDIA's Linux-specific setup guide lists these network floors:
+
+| FLASH profile | Streaming target | NVIDIA Linux guide bandwidth |
 |---|---:|---:|
-| `competitive-360` | 1920×1080 at 360 FPS | 48 Mbps |
+| `competitive-360` | 1920×1080 at 360 FPS | 55 Mbps |
 | `competitive-240` | 2560×1440 at 240 FPS | 55 Mbps |
 | `4k120` | 3840×2160 at 120 FPS | 45 Mbps |
 | `5k120` | 5120×2180 at 120 FPS | 65 Mbps |
-| `cinematic` | Cinematic Quality Streaming | 100 Mbps |
+| `cinematic` | Cinematic Quality Streaming | 100 Mbps recommended for best quality |
 
-Run a measured preflight and compare it with a profile:
+NVIDIA's general FAQ quotes 48 Mbps for 1080p/360 FPS, while the Linux-specific setup guide groups FHD/QHD 240/360 FPS at 55 Mbps. FLASH deliberately uses the more conservative Linux-specific 55 Mbps target for both Linux high-refresh profiles.
+
+Run a measured preflight:
 
 ~~~~bash
 flash-geforce-now-kali --ultimate-profile 5k120 --speed-test
 flash-geforce-now-kali --ultimate-profile cinematic --speed-test
 ~~~~
 
-FLASH reports whether the Cloudflare throughput result is below the published minimum, meets the minimum, or has approximately 25% headroom. It does not claim that a Cloudflare test is an NVIDIA data-center measurement. Use NVIDIA's in-client network test for the actual selected stream route.
+The 8 MB Cloudflare test is a throughput reference only. It does **not** measure latency or throughput to the selected NVIDIA data center. NVIDIA requires latency below 80 ms to its data center and recommends below 40 ms; run the GeForce NOW **in-app network test** for the real service route.
 
-The profile menu also prints NVIDIA's feature/client caveats. For Reflex Competitive mode, NVIDIA's current guide directs users to **Settings → Streaming Quality → Competitive**, then a Reflex-enabled game and its in-game Reflex setting. Higher Competitive frame-rate modes are restricted to eligible Ultimate sessions, RTX 5080-ready games, high-refresh displays and supported Windows/macOS native clients. Cinematic Quality Streaming's full Cinematic mode is limited to NVIDIA's listed native app platforms; some individual CQS image features have a broader but still device-specific platform matrix. Kali's browser route is experimental and cannot be promised to expose these controls.
+### Hardware and mode eligibility
 
-FLASH does not write NVIDIA account settings, modify subscription status, unlock 4K/5K/HDR/240/360 FPS, force a codec, or change NVIDIA server settings. It supplies measured network targets and diagnostics for the local side only.
+NVIDIA's Linux support table specifies different local decoder/display requirements per stream mode. Examples:
 
+- **5K/120 FPS:** Ultimate + an RTX 5080 Ready game; NVIDIA GeForce 30 Series+, Intel Iris Xe 12th Gen+, or AMD RDNA 3+.
+- **4K/120 FPS:** Ultimate; NVIDIA GeForce 10 Series+, Intel UHD 730/750 (11th Gen+), or AMD RDNA 1+.
+- **QHD/240 FPS and FHD/360 FPS:** Ultimate + an RTX 5080 Ready game; NVIDIA GeForce 10 Series+, Intel Iris Xe 12th Gen+, or AMD RDNA 1+.
+- NVIDIA's Linux app requires a Vulkan H.264/H.265-capable GPU. NVIDIA lists driver 580.126.07+ for NVIDIA GPUs and Mesa 24.2.8 as the recommended Intel/AMD Mesa version.
 
+These are eligibility examples, not guarantees. The current game, server rig, account, display EDID/refresh rate, decoder capability and client build all affect what the app exposes.
+
+### Balanced, Custom and low-latency settings
+
+- **Balanced mode:** NVIDIA says 5K, 4K, UW-QHD and QHD at 120 FPS, plus any 240/360 FPS stream, require wired Ethernet in Balanced mode.
+- **Custom mode:** NVIDIA documents Custom mode for selecting 120/240/360 FPS over Wi-Fi when the network, display and hardware support it. Start with maximum bitrate **Auto**.
+- **Connection:** Prefer wired Ethernet. If unavailable, use a clean 5 GHz Wi-Fi connection and avoid congested/repeater hops.
+- **Latency:** Target below 40 ms to NVIDIA; 80 ms is the stated maximum requirement. Do not treat a ping to 1.1.1.1 as the service latency.
+- **VSync:** NVIDIA's Linux guide recommends Adaptive for a balance of latency and smoothness. Turning VSync off may lower latency further but can introduce tearing.
+- **Network adaptation:** If the current client exposes **Adjust for network conditions**, choose **Optimal Latency** for responsiveness or **Optimal Quality** for visual fidelity. This is an NVIDIA client control, not a local FLASH setting.
+- **Reflex Competitive mode:** NVIDIA's Linux setup guide describes the dedicated Competitive/Reflex mode as requiring a Windows PC. FLASH therefore does not claim that Linux exposes the same dedicated Reflex Competitive mode. The Linux native app's Custom mode separately documents high-frame-rate selection.
+
+### Linux client feature availability
+
+NVIDIA's Linux support guide currently lists HDR, AV1, Cloud G-SYNC/VRR, AI Scaling, video recording/Instant Replay, and racing wheels/flight controls as unavailable on the native Linux app. YUV444 is limited to NVIDIA Turing GPUs and newer.
+
+An older section of that Linux support guide also lists surround sound as unavailable, but GeForce NOW release highlights for version 2.0.89 later announced a fix for the native Linux app: Ultimate can stream stereo, 5.1 or 7.1 audio. FLASH reports this newer release information instead of repeating the older limitation.
+
+The native Linux app is officially out of beta, but NVIDIA's current OS requirements list **Ubuntu 24.04 LTS**, not Kali. NVIDIA recommends Xorg (X11) for NVIDIA GPUs and Wayland for AMD/Intel GPUs. Kali may run the Flatpak, but remains outside the published OS support matrix.
+
+FLASH can inspect and tune the local network path, report mode requirements and manage the optional CAKE scheduler. It cannot grant an Ultimate entitlement, allocate an RTX 5080 server, unlock HDR/AV1/VRR features, force a codec, or change NVIDIA-side resolution, FPS, Reflex or image-quality settings. Those remain controlled by NVIDIA's service and the actual client.
+
+Sources: [NVIDIA Linux Ultimate setup guide](https://nvidia.custhelp.com/app/answers/detail/a_id/5786), [Linux system requirements](https://www.nvidia.com/en-eu/geforce-now/system-reqs/), [native Linux app launch announcement](https://blogs.nvidia.com/blog/geforce-now-thursday-linux-native-app/), and [GeForce NOW release highlights](https://gcp-cdnx.nvidia.com/en-us/geforce-now/release-highlights/).
 
 ## Adaptive low-latency QoS integration
 
