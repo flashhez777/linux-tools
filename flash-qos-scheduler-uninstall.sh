@@ -22,7 +22,7 @@ if [[ -e "$UNIT_PATH" ]] && ! grep -Fqx '# FLASH_QOS_SCHEDULER_SERVICE_V1' "$UNI
 fi
 
 if systemctl list-unit-files flash-qos-scheduler.service --no-legend 2>/dev/null | grep -q flash-qos-scheduler.service; then
-  systemctl disable --now flash-qos-scheduler.service || true
+  systemctl disable --now flash-qos-scheduler.service || fail "Could not stop/disable flash-qos-scheduler; leaving installed files and recovery state intact."
 fi
 if [[ -x "$APP_PATH" ]]; then
   "$APP_PATH" restore || fail "Could not safely restore FLASH-owned qdisc state; recovery files have been preserved."
