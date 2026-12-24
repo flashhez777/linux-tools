@@ -210,7 +210,7 @@ if [ "$NO_I386" -eq 0 ]; then
       libglib2.0-0:i386 libgstreamer1.0-0:i386 libgstreamer-plugins-base1.0-0:i386 \
       libusb-1.0-0:i386)
 fi
-if command -v nvidia-smi >/dev/null 2>&1 && [ "$NO_I386" -eq 0 ]; then
+if { command -v nvidia-smi >/dev/null 2>&1 || [ -r /proc/driver/nvidia/version ]; } && [ "$NO_I386" -eq 0 ]; then
     PACKAGES+=(nvidia-driver-libs:i386 nvidia-vulkan-icd:i386)
 fi
 AVAILABLE=()
@@ -245,7 +245,7 @@ cat > "$EXE_BIN_FILE" <<EOF
 #!/usr/bin/env bash
 # FLASH_WINDOWS_GAMING_KALI_EXE_HANDLER_V1
 if [ "\$#" -ne 1 ]; then
-    printf '[FLASH][ERROR] Expected one Windows .exe path.\\n' >&2
+    printf '[FLASH][ERROR] Expected one Windows .exe path.\n' >&2
     exit 2
 fi
 exec "$BIN_FILE" open-exe "\$1"
@@ -266,7 +266,7 @@ cat > "$MIME_PACKAGE_FILE" <<'EOF'
 EOF
 chmod 0644 "$MIME_PACKAGE_FILE"
 if command -v update-mime-database >/dev/null 2>&1; then
-    update-mime-database "$HOME/.local/share/mime" || warn "Could not refresh the user MIME database."
+    update-mime-database "$DATA_HOME/mime" || warn "Could not refresh the user MIME database."
 fi
 
 cat > "$EXE_DESKTOP_FILE" <<EOF
