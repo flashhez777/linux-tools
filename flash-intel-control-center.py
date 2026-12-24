@@ -19,6 +19,7 @@ import stat
 import sys
 import tempfile
 import time
+import traceback
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -7313,18 +7314,68 @@ def shutil_which(program: str) -> str | None:
     return which(program)
 
 
+def _log_startup_failure(exc: BaseException) -> Path | None:
+    """Write a private traceback without exposing environment variables or secrets."""
+    state_home = Path(
+        os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local" / "state"))
+    ).expanduser()
+    log_dir = state_home / "flash-intel-color"
+    log_path = log_dir / "startup.log"
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(log_path, flags, 0o600)
+        with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(f"\\n[{time.strftime('%Y-%m-%dT%H:%M:%S%z')}] GUI startup failure\\n")
+            traceback.print_exception(type(exc), exc, exc.__traceback__, file=stream)
+        return log_path
+    except OSError:
+        return None
+
+
+def run_startup_smoke_test(app: ControlCenter) -> None:
+    """Build every primary page under a real Tk interpreter, then close cleanly."""
+    pages = (
+        "Home", "Auto-Tune", "Graphics", "GPU Control", "Display",
+        "Video", "Performance", "System", "Support", "Preferences",
+    )
+    try:
+        for page in pages:
+            app.show_page(page)
+            app.update_idletasks()
+    finally:
+        app.destroy()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=APP_NAME)
     parser.add_argument("--cli", required=True, help="Path to installed flash-intel-color.sh")
+    parser.add_argument(
+        "--smoke-test", action="store_true", help=argparse.SUPPRESS,
+    )
     args = parser.parse_args()
-    if not Path(args.cli).is_file():
-        print(f"FLASH CLI not found: {args.cli}", file=sys.stderr)
+    cli_path = Path(args.cli).expanduser()
+    if not cli_path.is_file():
+        print(f"FLASH CLI not found: {cli_path}", file=sys.stderr)
         return 2
     try:
-        app = ControlCenter(args.cli)
-        app.mainloop()
+        app = ControlCenter(str(cli_path))
+        if args.smoke_test:
+            run_startup_smoke_test(app)
+        else:
+            app.mainloop()
     except tk.TclError as exc:
+        log_path = _log_startup_failure(exc)
         print(f"Cannot start the graphical interface: {exc}", file=sys.stderr)
+        if log_path:
+            print(f"Startup details: {log_path}", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        log_path = _log_startup_failure(exc)
+        print(f"FLASH Intel Graphics Control Center failed during startup: {exc}", file=sys.stderr)
+        if log_path:
+            print(f"Startup details: {log_path}", file=sys.stderr)
         return 1
     return 0
 
