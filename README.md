@@ -60,7 +60,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
-| <code>flash-physx-kali.sh</code> | Pinned NVIDIA PhysX 5.13.0 source build, CPU SDK installation, and CUDA/Volta-gated optional GPU PhysX | Available |
+| <code>flash-physx-kali.sh</code> | Pinned NVIDIA PhysX 5.13.0 source build, NVIDIA/AMD/Intel and iGPU inventory, CPU SDK installation, and NVIDIA CUDA-gated optional GPU PhysX | Available |
 | <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS | Available |
 | <code>flash-intel-control-center.py</code> | IGCC-inspired control center with Graphics profiles, Display/Color, MPV Video, GPU Memory, Performance, System and Support pages | Available |
 | <code>flash_intel_kernel_backend.py</code> | Intel DRM telemetry, guarded Xe frequency/backlight writes, and sanitized root-authorized read-only OS/hardware inventory | Available |
@@ -205,7 +205,7 @@ tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashh
 
 ## // NVIDIA PhysX SDK for Kali Linux
 
-The FLASH PhysX installer downloads and builds the native **NVIDIA PhysX SDK 5.13.0** for your current user. It always builds the optimized CPU libraries and enables optional CUDA GPU PhysX only when it detects an x86_64 NVIDIA GPU with compute capability 7.0 or newer, CUDA Toolkit 12.8+, and a driver reporting CUDA 12.8 compatibility. Otherwise it completes with the CPU SDK.
+The FLASH PhysX installer downloads and builds the native **NVIDIA PhysX SDK 5.13.0** for your current user. Its CPU backend works across NVIDIA, AMD and Intel systems, including laptops using only integrated graphics. It inventories PCI display devices and reports their bound kernel drivers. Optional CUDA GPU PhysX is a separate NVIDIA-only backend: it requires an x86_64 NVIDIA GPU with compute capability 7.0 or newer, CUDA Toolkit 12.8+, and a driver reporting CUDA 12.8 compatibility. AMD and Intel GPUs (including Radeon and UHD/Iris Xe iGPUs) are detected, but PhysX simulation uses the CPU on those systems.
 
 Run as your normal desktop user (not with `sudo`):
 
@@ -219,9 +219,9 @@ rm -f -- "$tmp"
 exit "$result"
 ```
 
-Use `--diagnose` for a read-only hardware/CUDA report, `--gpu on` to require GPU build support, or `--cpu-only` to skip CUDA. The installer uses a pinned upstream source tag, installs under `~/.local/opt/flash-physx/current`, writes a shell environment file at `~/.config/flash-physx/env.sh`, and verifies the headers/core libraries before activating the installation. Source the environment file with `source ~/.config/flash-physx/env.sh` before building an application.
+Use `--diagnose` for a read-only NVIDIA/AMD/Intel GPU inventory and CUDA report, `--gpu on` to require NVIDIA CUDA GPU build support, or `--cpu-only` to skip CUDA. The installer uses a pinned upstream source tag, installs under `~/.local/opt/flash-physx/current`, writes a shell environment file at `~/.config/flash-physx/env.sh`, and verifies the headers/core libraries before activating the installation. Source the environment file with `source ~/.config/flash-physx/env.sh` before building an application.
 
-This is a physics SDK for programs and engines, not a graphics driver or system-wide GPU acceleration toggle. GPU simulation must also be enabled by the application using the PhysX CUDA context manager and scene flags. The installer does not install/replace NVIDIA drivers, alter kernel modules, clocks or boot settings, or reboot automatically. See [PHYSX-KALI.md](PHYSX-KALI.md) for detailed requirements, diagnostics, CMake integration, and uninstall behavior.
+This is a physics SDK for programs and engines, not a graphics driver or system-wide GPU acceleration toggle. PhysX 5.13.0 does not expose a generic Vulkan GPU solver, so installation cannot move AMD/Intel physics workloads onto their GPUs. GPU simulation on supported NVIDIA hardware must also be enabled by the application using the PhysX CUDA context manager and scene flags. The installer does not install/replace NVIDIA drivers, alter kernel modules, clocks or boot settings, or reboot automatically. See [PHYSX-KALI.md](PHYSX-KALI.md) for detailed requirements, diagnostics, CMake integration, and uninstall behavior.
 
 ## // Intel display color tuning
 
