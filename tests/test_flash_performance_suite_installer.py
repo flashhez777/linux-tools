@@ -73,6 +73,23 @@ class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
         ):
             self.assertNotIn(command, self.source)
 
+    def test_supports_respect_power_managers_mode_without_forcing_takeover(self):
+        self.assertIn("--respect-power-managers", self.source)
+        self.assertIn('if (( RESPECT_POWER_MANAGERS )); then', self.source)
+        self.assertIn('--respect-power-managers', self.source)
+        self.assertIn("Skipping takeover; existing CPU power managers remain enabled", self.source)
+
+    def test_can_skip_optional_thinkpad_charge_threshold_changes(self):
+        self.assertIn("--skip-thinkpad-battery", self.source)
+        self.assertIn("SKIP_THINKPAD_BATTERY=1", self.source)
+        self.assertIn("ThinkPad battery policy skipped by request", self.source)
+
+    def test_control_center_is_enabled_for_supported_intel_amd_and_nvidia_display_devices(self):
+        for vendor in ('0x8086', '0x1002', '0x10de'):
+            self.assertIn(vendor, self.source)
+        self.assertIn('DISPLAY_GPU=1', self.source)
+        self.assertIn('bash "$TMP/flash-intel-color.sh" install', self.source)
+
     def test_adaptive_service_is_installed_and_verified(self):
         self.assertIn('sudo bash "$TMP/flash-performance-tuner-install.sh"', self.source)
         self.assertIn("systemctl is-enabled --quiet flash-performance-tuner.service", self.source)
