@@ -31,6 +31,20 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, branch)
 
+    def test_navigation_normalizes_hyphenated_page_labels(self):
+        show_page = self.ui.split("    def show_page(", 1)[1].split(
+            "    def detect_gpu(", 1
+        )[0]
+        self.assertIn('re.sub(r"[\\\\s-]+", "_", name.casefold())', show_page)
+        self.assertIn("builder = getattr(self, builder_name, None)", show_page)
+        self.assertIn("if not callable(builder):", show_page)
+
+    def test_fetch_redirects_are_https_only(self):
+        fetcher = self.launcher.split("fetch_file() {", 1)[1].split(
+            "\\n}", 1
+        )[0]
+        self.assertIn("--proto-redir '=https'", fetcher)
+
     def test_gui_supports_a_real_tk_startup_smoke_test(self):
         self.assertIn("--smoke-test", self.ui)
         self.assertIn("run_startup_smoke_test", self.ui)
