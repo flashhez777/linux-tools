@@ -150,16 +150,16 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
         syntax = subprocess.run(["bash", "-n", str(INSTALLER)], capture_output=True, text=True, check=False)
         self.assertEqual(syntax.returncode, 0, syntax.stderr)
         installer = INSTALLER.read_text(encoding="utf-8")
-        self.assertIn("FLASH_GRUB_PERFORMANCE_INSTALLER_V4", installer)
+        self.assertIn("FLASH_GRUB_PERFORMANCE_INSTALLER_V5", installer)
         self.assertIn('readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"', installer)
-        self.assertIn('readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py?flash_cache=grub-tuner-v2"', installer)
+        self.assertIn('readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py?flash_cache=grub-tuner-v3"', installer)
         self.assertIn("python3 -m py_compile", installer)
         self.assertIn("sudo install -o root -g root -m 0755", installer)
         self.assertIn("FLASH_PERFORMANCE_SUITE_INSTALLER_V4", installer)
         self.assertIn('bash "$TMP_DIR/flash-performance-suite-install.sh"', installer)
         self.assertIn("--respect-power-managers --skip-thinkpad-battery", installer)
         self.assertIn("sudo -v", installer)
-        self.assertIn("FLASH_GRUB_PERFORMANCE_TUNER_V(1|2)", installer)
+        self.assertIn("FLASH_GRUB_PERFORMANCE_TUNER_V(1|2|3)", installer)
         self.assertIn('sudo "$INSTALL_PATH" --apply --timeout "$TIMEOUT"', installer)
         self.assertNotIn("curl | sudo bash", installer)
 
@@ -263,7 +263,7 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
 
     def test_script_has_help_status_apply_rollback_and_safety_contract(self):
         source = SCRIPT.read_text(encoding="utf-8")
-        self.assertIn("FLASH_GRUB_PERFORMANCE_TUNER_V2", source)
+        self.assertIn("FLASH_GRUB_PERFORMANCE_TUNER_V3", source)
         self.assertIn("--apply", source)
         self.assertIn("--status", source)
         self.assertIn("--rollback", source)
