@@ -1009,7 +1009,7 @@ download_performance_installer() {
 }
 
 run_performance_installer() {
-  local action="\${1:-install}" temporary result=0
+  local action="${1:-install}" temporary result=0
   command -v systemctl >/dev/null 2>&1 || {
     error "systemd is required for the persistent adaptive performance service."
     return 1
@@ -1074,10 +1074,29 @@ restore_performance_tuner() {
 }
 
 performance_status() {
+  local active=unavailable enabled=unavailable
+  if command -v systemctl >/dev/null 2>&1; then
+    active="$(systemctl is-active flash-performance-tuner.service 2>/dev/null || printf unknown)"
+    enabled="$(systemctl is-enabled flash-performance-tuner.service 2>/dev/null || printf unknown)"
+  fi
+  printf 'FLASH Adaptive Performance Tuner\n'
+  printf '  Service active: %s\n' "$active"
+  printf '  Service enabled: %s\n' "$enabled"
+  if [[ "$active" == active ]] && command -v flash-performance-tuner >/dev/null 2>&1; then
+    printf '\n'
+    flash-performance-tuner status || warn "Could not read the adaptive tuner status."
+  elif [[ "$active" == active ]]; then
+    info "Service is active; run 'sudo flash-performance-tuner status' for detailed telemetry."
+  else
+    info "Performance tuning is not currently active. Use 'performance enable' or install --performance."
+  fi
+}
+
+status() {
   printf 'FLASH OLED Pitch Black V2\n'
-  printf '  User: %s\n' "\${USER:-$(id -un)}"
-  printf '  Desktop: %s\n' "\${XDG_CURRENT_DESKTOP:-unknown}"
-  printf '  Session: %s\n' "\${XDG_SESSION_TYPE:-unknown}"
+  printf '  User: %s\n' "${USER:-$(id -un)}"
+  printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
+  printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
   if [[ -f "$MANIFEST" ]]; then
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
@@ -1102,7 +1121,7 @@ install_self() {
 }
 
 main() {
-  local command="\${1:-install}" performance_requested=0 action
+  local command="${1:-install}" performance_requested=0 action
   case "$command" in
     help|-h|--help)
       usage ;;
@@ -1124,7 +1143,7 @@ main() {
       if [[ "$command" == "install" ]]; then
         install_self
       fi
-      if [[ -x "$INSTALL_PATH" && "\${FLASH_OLED_AUTOSTART:-0}" != "1" ]]; then
+      if [[ -x "$INSTALL_PATH" && "${FLASH_OLED_AUTOSTART:-0}" != "1" ]]; then
         install_autostart
       fi
       if (( performance_requested )); then
@@ -1132,7 +1151,7 @@ main() {
       fi
       ;;
     performance)
-      action="\${2:-status}"
+      action="${2:-status}"
       (($# <= 2)) || die "performance accepts one action: enable, status, or restore."
       case "$action" in
         enable|restore|status) ;;
