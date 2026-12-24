@@ -615,6 +615,22 @@ class SchedulerNoiseManagementTests(unittest.TestCase):
                     caller_uid=1000, effective_uid=1000,
                 )
 
+    def test_noise_cycle_skips_when_active_window_is_not_current_users_process(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "proc"
+            root.mkdir()
+            self.make_proc_fixture(root, tids=(2345,))
+            state = Path(temporary) / "noise-state.json"
+            result = MODULE.apply_scheduler_noise_cycle(
+                9876, proc_root=root, state_file=state, uid=1000
+            )
+            timer = root / "2345/task/2345/timerslack_ns"
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["managed_processes"], 0)
+            self.assertIn("not a live process owned", result["reason"])
+            self.assertEqual(timer.read_text(encoding="ascii").strip(), "50000")
+            self.assertFalse(state.exists())
+
     def test_noise_daemon_parser_has_interval_and_command(self):
         args = MODULE.build_parser().parse_args(["noise", "daemon", "--interval", "3"])
         self.assertEqual(args.action, "noise")
