@@ -39,6 +39,7 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
 
     def test_repairs_the_user_audio_session_without_root_systemctl(self):
         self.assertIn("systemctl --user", self.source)
+        self.assertIn("ps -u", self.source)
         self.assertIn("wireplumber.service", self.source)
         self.assertIn("pipewire.service", self.source)
         self.assertIn("pipewire-pulse.service", self.source)
@@ -71,7 +72,10 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
 
     def test_has_lock_timeout_and_no_apt_lock_file_deletion(self):
         self.assertIn("APT_DPKG_LOCK_TIMEOUT_SECONDS=600", self.source)
+        self.assertIn("APT_METADATA_LOCK_TIMEOUT_SECONDS=600", self.source)
+        self.assertIn("APT_LOCK_RETRY_INTERVAL_SECONDS=5", self.source)
         self.assertIn("DPkg::Lock::Timeout=$APT_DPKG_LOCK_TIMEOUT_SECONDS", self.source)
+        self.assertIn("APT lists lock is busy", self.source)
         self.assertIn("Never delete dpkg or APT lock files", self.source)
 
     def test_reports_hardware_and_post_repair_sink_state(self):
