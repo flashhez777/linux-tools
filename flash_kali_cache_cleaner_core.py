@@ -501,13 +501,19 @@ def _discover_application_log_files(root: Path) -> list[Path]:
     return sorted(found, key=lambda item: item.as_posix().casefold())
 
 
-def _open_user_fd_paths(proc_root: Path = Path("/proc")) -> Optional[set[str]]:
-    """Inventory this user's open file descriptors; None means the check failed."""
+def _open_user_fd_paths(
+    proc_root: Path = Path("/proc"),
+    *,
+    user_uid: int | None = None,
+) -> Optional[set[str]]:
+    """Inventory one user's open file descriptors; None means the check failed."""
     try:
         entries = list(proc_root.iterdir())
     except OSError:
         return None
-    current_uid = os.getuid()
+    current_uid = os.getuid() if user_uid is None else int(user_uid)
+    if current_uid < 0:
+        raise ValueError("User UID cannot be negative.")
     opened = set()
     for process in entries:
         if not process.name.isdigit():
@@ -1033,6 +1039,8 @@ def clean_application_caches(
     home: Optional[Path] = None,
     *,
     running_browsers: Optional[list] = None,
+    process_uid: int | None = None,
+    proc_root: Path = Path("/proc"),
 ) -> dict:
     """Clear discovered app-cache directories, protecting active/open cache trees."""
     root = _home_root(home)
@@ -1041,7 +1049,7 @@ def clean_application_caches(
         return {"id": "app-caches", "status": "empty", "removed": 0, "errors": [],
                 "message": "No discovered application cache directories were found."}
 
-    opened_paths = _open_user_fd_paths()
+    opened_paths = _open_user_fd_paths(proc_root, user_uid=process_uid)
     if opened_paths is None:
         return {"id": "app-caches", "status": "skipped", "removed": 0, "errors": [],
                 "message": "Application caches were preserved because open-file activity could not be verified."}
@@ -1069,14 +1077,19 @@ def clean_application_caches(
             "errors": errors, "skipped": skipped, "message": message}
 
 
-def clean_application_logs(home: Optional[Path] = None) -> dict:
+def clean_application_logs(
+    home: Optional[Path] = None,
+    *,
+    process_uid: int | None = None,
+    proc_root: Path = Path("/proc"),
+) -> dict:
     """Delete only closed application log files older than the 30-day retention."""
     root = _home_root(home)
     log_files = _discover_application_log_files(root)
     if not log_files:
         return {"id": "app-logs", "status": "empty", "removed": 0, "errors": [],
                 "message": "No application log files were discovered in the managed hidden directories."}
-    opened_paths = _open_user_fd_paths()
+    opened_paths = _open_user_fd_paths(proc_root, user_uid=process_uid)
     if opened_paths is None:
         return {"id": "app-logs", "status": "skipped", "removed": 0, "errors": [],
                 "message": "Application logs were preserved because open-file activity could not be verified."}
@@ -1112,14 +1125,26 @@ def clean_target(
     target_id: str,
     home: Optional[Path] = None,
     running_browsers: Optional[list] = None,
+    *,
+    process_uid: int | None = None,
+    proc_root: Path = Path("/proc"),
 ) -> dict:
     definition = _target_definition(target_id)
     root = _home_root(home)
 
     if target_id == "app-caches":
-        return clean_application_caches(root, running_browsers=running_browsers)
+        return clean_application_caches(
+            root,
+            running_browsers=running_browsers,
+            process_uid=process_uid,
+            proc_root=proc_root,
+        )
     if target_id == "app-logs":
-        return clean_application_logs(root)
+        return clean_application_logs(
+            root,
+            process_uid=process_uid,
+            proc_root=proc_root,
+        )
 
     if target_id == "browser":
         active = find_running_browsers() if running_browsers is None else running_browsers
@@ -1131,7 +1156,7 @@ def clean_target(
                 "errors": [],
                 "message": "Close browser applications before clearing their temporary caches.",
             }
-        opened_paths = _open_user_fd_paths()
+        opened_paths = _open_user_fd_paths(proc_root, user_uid=process_uid)
         if opened_paths is None:
             return {"id": target_id, "status": "skipped", "removed": 0, "errors": [],
                     "message": "Browser caches were preserved because open-file activity could not be verified."}
