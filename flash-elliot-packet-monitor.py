@@ -122,7 +122,7 @@ class PacketAggregator:
     """Bounded in-memory packet/flow metadata aggregator."""
 
     def __init__(self, max_events: int = MAX_RECENT_EVENTS, retention_seconds: int = DEFAULT_RETENTION_SECONDS):
-        self.max_events = max(100, min(int(max_events), 20000))
+        self.max_events = max(1, min(int(max_events), 20000))
         self.retention_seconds = max(1, min(int(retention_seconds), 86400))
         self.events: collections.deque[dict[str, Any]] = collections.deque(maxlen=self.max_events)
         self.packets_total = 0

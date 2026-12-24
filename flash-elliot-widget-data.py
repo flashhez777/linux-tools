@@ -631,7 +631,7 @@ def parse_socket_owners(text: str) -> list[str]:
         owner = re.search(r'users:\(\("([^"]+)",pid=(\d+)', line)
         if not owner:
             continue
-        process_name, process_pid = owner.group(2)[:18], owner.group(3)
+        process_name, process_pid = owner.group(1)[:18], owner.group(2)
         rows.append(f"{process_pid:>7} {process_name:<18} {fields[4][:26]} > {fields[5][:26]}")
         if len(rows) >= 6:
             break

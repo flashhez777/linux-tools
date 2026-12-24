@@ -314,7 +314,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
         collector = DATA_PROGRAM.read_text(encoding="utf-8")
         installer = INSTALLER.read_text(encoding="utf-8")
         self.assertIn("serve_dashboard_cache", collector)
-        self.assertIn("ThreadPoolExecutor(max_workers=4)", collector)
+        self.assertIn("concurrent.futures.ThreadPoolExecutor(max_workers=4)", collector)
         self.assertIn("import concurrent.futures", collector)
         self.assertIn("render_cached_section", collector)
         self.assertIn('"developer": (collect_developer, 120.0)', collector)
@@ -352,7 +352,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
             with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(config_dir)}):
                 mini_chat.save_config({
                     "provider": "deepseek", "deepseek_model": "deepseek-flash",
-                    "gemini_model": "gemini-2.5-flash", "google_project_id": "test-project-12345",
+                    "gemini_model": "gemini-3.8-flash", "google_project_id": "test-project-12345",
                     "google_location": "us-central1", "max_output_tokens": 1024,
                 })
                 saved = mini_chat.config_path().read_text(encoding="utf-8")
