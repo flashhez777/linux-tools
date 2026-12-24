@@ -207,9 +207,14 @@ UNIT
         systemctl --user import-environment "${import_vars[@]}" >/dev/null 2>&1 || true
     fi
     systemctl --user daemon-reload
-    if systemctl --user enable --now flash-kali-dwm-tuner.service; then
-        if systemctl --user is-active --quiet flash-kali-dwm-tuner.service; then
-            log "Automatic DWM session service is enabled and running."
+    if systemctl --user is-active --quiet flash-kali-dwm-tuner.service; then
+        systemctl --user restart flash-kali-dwm-tuner.service || warn "Could not restart the existing DWM service with the updated tuner."
+    elif ! systemctl --user enable --now flash-kali-dwm-tuner.service; then
+        warn "Could not enable the DWM user service. Inspect systemd --user availability and retry."
+        return 0
+    fi
+    if systemctl --user is-active --quiet flash-kali-dwm-tuner.service; then
+        log "Automatic DWM session service is enabled and running."
         else
             warn "DWM service was enabled but is not active. Inspect: journalctl --user -u flash-kali-dwm-tuner.service -n 80 --no-pager"
         fi
