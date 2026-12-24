@@ -28,6 +28,10 @@ CSRSS_SERVICE="/etc/systemd/system/flash-linux-csrss.service"
 RUNTIME_STATE_DIR="/var/lib/flash-linux-runtime"
 STATE_DIR="/var/lib/flash-performance-tuner"
 
+info(){ printf '[FLASH][INFO] %s\n' "$*"; }
+fail(){ printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
+
+
 if [[ -e "$STARTUP_MANAGER_BIN" ]] && ! grep -Fqx "# FLASH_STARTUP_MANAGER_V1" "$STARTUP_MANAGER_BIN"; then
   fail "Startup manager executable is not FLASH-owned; refusing to remove it."
 fi
@@ -40,9 +44,6 @@ fi
 if [[ -e "$NOISE_SERVICE" ]] && ! grep -Fqx "# FLASH_HARDWARE_SCHEDULER_NOISE_V1" "$NOISE_SERVICE"; then
   fail "Scheduler noise service is not FLASH-owned; refusing to remove it."
 fi
-
-info(){ printf '[FLASH][INFO] %s\n' "$*"; }
-fail(){ printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || fail "Run with sudo: sudo bash $0"
 command -v systemctl >/dev/null 2>&1 || fail "systemd is required to remove the installed service."
