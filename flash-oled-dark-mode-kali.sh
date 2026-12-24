@@ -432,10 +432,10 @@ apply_xfce_appearance() {
   # Xfce Terminal 1.1+ stores settings in this Xfconf channel. Older versions
   # continue to read terminalrc, which is also managed below.
   xfconf_set xfce4-terminal /color-background '#000000' || warn "Could not set Xfce Terminal background."
-  xfconf_set xfce4-terminal /color-foreground '#eeeeee' || warn "Could not set Xfce Terminal foreground."
+  xfconf_set xfce4-terminal /color-foreground '#F2F5FA' || warn "Could not set Xfce Terminal foreground."
   xfconf_set xfce4-terminal /color-cursor '#00E5C0' || warn "Could not set Xfce Terminal cursor color."
   xfconf_set xfce4-terminal /color-selection '#003A42' || warn "Could not set Xfce Terminal selection color."
-  xfconf_set xfce4-terminal /color-palette '#000000;#E06C75;#64D8CB;#D4C28A;#3B9B9B;#C678DD;#56B6C2;#D8E5E8;#4C5964;#F07178;#8EE6D4;#F0DFAF;#61AFEF;#D8A0DF;#75D7E3;#FFFFFF' || warn "Could not set Xfce Terminal palette."
+  xfconf_set xfce4-terminal /color-palette '#000000;#F07178;#00E5C0;#FDE68A;#60A5FA;#C4B5FD;#67E8F9;#F2F5FA;#526174;#FB7185;#6EE7B7;#FACC15;#93C5FD;#D8B4FE;#22D3EE;#FFFFFF' || warn "Could not set Xfce Terminal palette."
   xfconf_set xfce4-terminal /color-selection-use-default false bool || warn "Could not set Xfce Terminal selection mode."
   xfconf_set xfce4-terminal /color-cursor-use-default false bool || warn "Could not set Xfce Terminal cursor mode."
   xfconf_set xfce4-terminal /font-name "$MONO_FONT 10" || warn "Could not set Xfce Terminal font."
@@ -596,7 +596,9 @@ GTK3
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-enable-animations 0
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-cursor-blink 0
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
-}write_gtk4_css() {
+}
+
+write_gtk4_css() {
   install -d -m 0700 "$HOME/.config/gtk-4.0"
   cat > "$HOME/.config/gtk-4.0/gtk.css" <<'GTK4'
 /* FLASH OLED Pitch Black — V2 / GTK4 */
@@ -673,7 +675,9 @@ GTK4
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-enable-animations 0
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-cursor-blink 0
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
-}write_gtk2_theme() {
+}
+
+write_gtk2_theme() {
   cat > "$HOME/.gtkrc-2.0" <<'GTK2'
 # FLASH OLED Dark Mode — generated; restore with flash-oled-dark-mode-kali.sh restore
 style "flash-oled-dark" {
@@ -682,15 +686,15 @@ style "flash-oled-dark" {
   bg[PRELIGHT] = "#081119"
   bg[SELECTED] = "#00E5C0"
   bg[INSENSITIVE] = "#080808"
-  fg[NORMAL] = "#eeeeee"
+  fg[NORMAL] = "#F2F5FA"
   fg[ACTIVE] = "#ffffff"
   fg[PRELIGHT] = "#ffffff"
   fg[SELECTED] = "#ffffff"
-  fg[INSENSITIVE] = "#777777"
+  fg[INSENSITIVE] = "#758391"
   base[NORMAL] = "#000000"
   base[ACTIVE] = "#000000"
   base[SELECTED] = "#003A42"
-  text[NORMAL] = "#eeeeee"
+  text[NORMAL] = "#F2F5FA"
   text[SELECTED] = "#ffffff"
 }
 gtk-font-name = "$UI_FONT 10"
@@ -702,12 +706,12 @@ GTK2
 write_xfce_terminal() {
   local file="$HOME/.config/xfce4/terminal/terminalrc"
   # Keep the user's existing terminal profile and alter only color-related keys.
-  ini_set "$file" Configuration ColorForeground '#eeeeee'
+  ini_set "$file" Configuration ColorForeground '#F2F5FA'
   ini_set "$file" Configuration ColorBackground '#000000'
   ini_set "$file" Configuration ColorCursor '#00E5C0'
   ini_set "$file" Configuration ColorSelection '#003A42'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
-  ini_set "$file" Configuration ColorPalette '#000000;#E06C75;#64D8CB;#D4C28A;#3B9B9B;#C678DD;#56B6C2;#D8E5E8;#4C5964;#F07178;#8EE6D4;#F0DFAF;#61AFEF;#D8A0DF;#75D7E3;#FFFFFF'
+  ini_set "$file" Configuration ColorPalette '#000000;#F07178;#00E5C0;#FDE68A;#60A5FA;#C4B5FD;#67E8F9;#F2F5FA;#526174;#FB7185;#6EE7B7;#FACC15;#93C5FD;#D8B4FE;#22D3EE;#FFFFFF'
   ini_set "$file" Configuration FontName "$MONO_FONT 10"
   ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
 }
@@ -884,12 +888,12 @@ download_elliot_wallpaper() {
     warn "curl is unavailable; the Elliot OLED wallpaper was not downloaded."
     return 1
   }
-  tmp="$(mktemp "\${WALLPAPER_FILE}.XXXXXX")" || return 1
+  tmp="$(mktemp "${WALLPAPER_FILE}.XXXXXX")" || return 1
   if curl -fsSL --retry 2 --connect-timeout 8 --max-time 45 "$WALLPAPER_URL" -o "$tmp" &&
-     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp"; then
+     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-oled-version="2"' "$tmp"; then
     mv -f -- "$tmp" "$WALLPAPER_FILE"
     chmod 0644 "$WALLPAPER_FILE"
-    info "Installed the pitch-black Elliot-inspired OLED wallpaper."
+    info "Installed the FLASH OLED Pitch Black V2 4K wallpaper."
     return 0
   fi
   rm -f -- "$tmp"
@@ -940,9 +944,9 @@ apply_gsettings_appearance() {
   done
 
   [[ -s "$WALLPAPER_FILE" ]] || return 0
-  escaped="\${WALLPAPER_FILE//%/%25}"
-  escaped="\${escaped// /%20}"
-  escaped="\${escaped//#/%23}"
+  escaped="${WALLPAPER_FILE//%/%25}"
+  escaped="${escaped// /%20}"
+  escaped="${escaped//#/%23}"
   uri="file://$escaped"
 
   gsettings_set_if_available org.gnome.desktop.background picture-uri "'$uri'"
@@ -1018,7 +1022,7 @@ run_performance_installer() {
     error "sudo is required to install or restore system CPU policy."
     return 1
   }
-  temporary="$(mktemp "\${TMPDIR:-/tmp}/flash-performance-installer.XXXXXX")" || {
+  temporary="$(mktemp "${TMPDIR:-/tmp}/flash-performance-installer.XXXXXX")" || {
     error "Could not create temporary installer file."
     return 1
   }
