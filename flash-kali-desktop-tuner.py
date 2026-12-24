@@ -413,6 +413,7 @@ def build_dwm_oled_fragment() -> str:
  */
 static const unsigned int borderpx = 2;
 static const char flash_norm_fg[] = "#F2F5FA";
+static const char flash_alt_bg[] = "#05080D";
 static const char flash_norm_bg[] = "#000000";
 static const char flash_norm_border[] = "#14232D";
 static const char flash_sel_fg[] = "#F2F5FA";
