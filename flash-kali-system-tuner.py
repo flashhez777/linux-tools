@@ -75,6 +75,17 @@ def service_state(service: str) -> tuple[str, str]:
         (enabled.stdout.strip() if enabled else "unknown"),
     )
 
+def user_service_state(service: str) -> tuple[str, str]:
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        return "unavailable", "unavailable"
+    active = run([systemctl, "--user", "is-active", service], timeout=3)
+    enabled = run([systemctl, "--user", "is-enabled", service], timeout=3)
+    return (
+        (active.stdout.strip() if active else "unknown"),
+        (enabled.stdout.strip() if enabled else "unknown"),
+    )
+
 
 def detect_window_manager() -> str:
     """Return the active WM name where detectable; do not infer from DE alone."""
@@ -126,11 +137,11 @@ def import_dwm_session_environment(proc_root: Path = Path("/proc")) -> bool:
             continue
         process_dir = proc_root / raw_pid
         status = read_text(process_dir / "status")
-        uid_match = re.search(r"(?m)^Uid:\\s+\\d+\\s+(\\d+)", status)
+        uid_match = re.search(r"(?m)^Uid:\s+\d+\s+(\d+)", status)
         if not uid_match or int(uid_match.group(1)) != os.geteuid():
             continue
         try:
-            entries = (process_dir / "environ").read_bytes().split(b"\\0")
+            entries = (process_dir / "environ").read_bytes().split(b"\0")
         except OSError:
             continue
         imported: dict[str, str] = {}
@@ -454,6 +465,7 @@ def system_status() -> dict[str, Any]:
             })
     wm = detect_window_manager()
     active, enabled = trim_status()
+    dwm_active, dwm_enabled = user_service_state("flash-kali-dwm-tuner.service")
     return {
         "version": VERSION,
         "distribution": read_text(Path("/etc/os-release")),
@@ -469,6 +481,7 @@ def system_status() -> dict[str, Any]:
         "picom_installed": bool(shutil.which("picom")),
         "ssd_discard_devices": detect_ssd_devices(),
         "fstrim_timer": {"active": active, "enabled": enabled},
+        "dwm_service": {"active": dwm_active, "enabled": dwm_enabled},
         "power_managers": {
             name: is_service_active(name) for name in (
                 "tlp.service", "power-profiles-daemon.service",
@@ -495,6 +508,8 @@ def print_status() -> None:
     print(f"SSD discard devices: {', '.join(status['ssd_discard_devices']) if status['ssd_discard_devices'] else 'none detected'}")
     trim = status["fstrim_timer"]
     print(f"fstrim.timer: active={trim['active']} enabled={trim['enabled']}")
+    dwm_service = status["dwm_service"]
+    print(f"DWM user service: active={dwm_service['active']} enabled={dwm_service['enabled']}")
     managers = [name for name, active in status["power_managers"].items() if active]
     print(f"External power managers: {', '.join(managers) if managers else 'none detected'}")
     print("\nFLASH Adaptive Performance Tuner:")
