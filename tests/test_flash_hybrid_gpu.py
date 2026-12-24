@@ -1,3 +1,5 @@
+import hashlib
+import json
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -309,6 +311,185 @@ class HybridGpuTests(unittest.TestCase):
     def test_systemd_argument_escaping_rejects_line_breaks(self):
         with self.assertRaisesRegex(ValueError, "line breaks"):
             hybrid.systemd_quote_argument("bad\nvalue")
+
+
+
+    def _fake_kali_archive_runner(self, archive_bytes=b"official-archive", extracted_files=("kali.qcow2",), qemu_info=None):
+        def run(command, **kwargs):
+            if Path(command[0]).name == "curl":
+                output = Path(command[command.index("--output") + 1])
+                output.write_bytes(archive_bytes)
+                return hybrid.subprocess.CompletedProcess(command, 0, "", "")
+            if Path(command[0]).name in {"7zz", "7z"}:
+                output_dir = Path(next(item[2:] for item in command if item.startswith("-o")))
+                output_dir.mkdir(parents=True, exist_ok=True)
+                for filename in extracted_files:
+                    path = output_dir / filename
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b"qcow2-image-data")
+                return hybrid.subprocess.CompletedProcess(command, 0, "", "")
+            if Path(command[0]).name == "qemu-img" and command[1:3] == ["info", "--output=json"]:
+                info = qemu_info or {"format": "qcow2", "virtual-size": 85899345920}
+                return hybrid.subprocess.CompletedProcess(command, 0, json.dumps(info), "")
+            return hybrid.subprocess.CompletedProcess(command, 1, "", "unexpected command")
+        return run
+
+    def test_bootstrap_downloads_checksums_and_extracts_official_kali_qemu_disk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            disk = root / "kali-guest" / "disk.qcow2"
+            archive = b"official-archive"
+            digest = hashlib.sha256(archive).hexdigest()
+            with patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
+                result = hybrid.download_kali_qemu_image(
+                    disk,
+                    cache_dir=root / "cache",
+                    qemu_img="/usr/bin/qemu-img",
+                    expected_sha256=digest,
+                    runner=self._fake_kali_archive_runner(archive_bytes=archive),
+                )
+            self.assertTrue(disk.is_file())
+            self.assertEqual(disk.read_bytes(), b"qcow2-image-data")
+            self.assertTrue(result["verified_checksum"])
+            self.assertEqual(result["sha256"], digest)
+            self.assertTrue(result["downloaded_archive"])
+            self.assertEqual(result["virtual_size"], 85899345920)
+            self.assertTrue((root / "cache" / hybrid.KALI_QEMU_ARCHIVE_NAME).is_file())
+
+    def test_bootstrap_preserves_existing_guest_disk_without_network_or_extraction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            disk = Path(tmp) / "kali" / "disk.qcow2"
+            disk.parent.mkdir()
+            disk.write_bytes(b"existing-user-data")
+            result = hybrid.download_kali_qemu_image(
+                disk, cache_dir=Path(tmp) / "cache", qemu_img="/usr/bin/qemu-img",
+                runner=lambda *args, **kwargs: self.fail("existing disk must not be replaced"),
+            )
+            self.assertFalse(result["downloaded_archive"])
+            self.assertEqual(disk.read_bytes(), b"existing-user-data")
+
+    def test_bootstrap_rejects_bad_official_archive_checksum(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            disk = root / "kali" / "disk.qcow2"
+            archive = b"tampered-archive"
+            with patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
+                with self.assertRaisesRegex(RuntimeError, "SHA-256 verification failed"):
+                    hybrid.download_kali_qemu_image(
+                        disk, cache_dir=root / "cache", qemu_img="/usr/bin/qemu-img",
+                        expected_sha256="0" * 64,
+                        runner=self._fake_kali_archive_runner(archive_bytes=archive),
+                    )
+            self.assertFalse(disk.exists())
+            self.assertFalse((root / "cache" / hybrid.KALI_QEMU_ARCHIVE_NAME).exists())
+
+    def test_bootstrap_refuses_archive_without_exactly_one_qcow2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = b"official-archive"
+            digest = hashlib.sha256(archive).hexdigest()
+            with patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
+                with self.assertRaisesRegex(RuntimeError, "exactly one QCOW2"):
+                    hybrid.download_kali_qemu_image(
+                        root / "kali" / "disk.qcow2", cache_dir=root / "cache",
+                        qemu_img="/usr/bin/qemu-img", expected_sha256=digest,
+                        runner=self._fake_kali_archive_runner(archive_bytes=archive, extracted_files=("readme.txt",)),
+                    )
+            self.assertFalse((root / "kali" / "disk.qcow2").exists())
+
+    def test_bootstrap_refuses_ambiguous_multiple_qcow2_members(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = b"official-archive"
+            digest = hashlib.sha256(archive).hexdigest()
+            with patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
+                with self.assertRaisesRegex(RuntimeError, "exactly one QCOW2"):
+                    hybrid.download_kali_qemu_image(
+                        root / "kali" / "disk.qcow2", cache_dir=root / "cache",
+                        qemu_img="/usr/bin/qemu-img", expected_sha256=digest,
+                        runner=self._fake_kali_archive_runner(
+                            archive_bytes=archive,
+                            extracted_files=("one.qcow2", "nested/two.qcow2"),
+                        ),
+                    )
+            self.assertFalse((root / "kali" / "disk.qcow2").exists())
+
+    def test_bootstrap_rejects_non_qcow2_image_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = b"official-archive"
+            digest = hashlib.sha256(archive).hexdigest()
+            with patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
+                with self.assertRaisesRegex(RuntimeError, "not a valid QCOW2"):
+                    hybrid.download_kali_qemu_image(
+                        root / "kali" / "disk.qcow2", cache_dir=root / "cache",
+                        qemu_img="/usr/bin/qemu-img", expected_sha256=digest,
+                        runner=self._fake_kali_archive_runner(
+                            archive_bytes=archive, qemu_info={"format": "raw", "virtual-size": 1024},
+                        ),
+                    )
+            self.assertFalse((root / "kali" / "disk.qcow2").exists())
+
+    def test_bootstrap_uses_pinned_official_kali_qemu_url_and_digest(self):
+        self.assertIn("kali-linux-2026.3-qemu-amd64.7z", hybrid.KALI_QEMU_ARCHIVE_URL)
+        self.assertEqual(len(hybrid.KALI_QEMU_ARCHIVE_SHA256), 64)
+        self.assertTrue(all(char in "0123456789abcdef" for char in hybrid.KALI_QEMU_ARCHIVE_SHA256))
+
+
+
+    def test_run_without_iso_bootstraps_prebuilt_kali_before_starting_qemu(self):
+        import argparse
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            disk_root = root / "vms"
+            def bootstrap(disk_path, **kwargs):
+                disk_path.parent.mkdir(parents=True, exist_ok=True)
+                disk_path.write_bytes(b"verified-kali-disk")
+                return {"path": str(disk_path), "verified_checksum": True, "downloaded_archive": True}
+            status = {
+                "qemu_binary": "/usr/bin/qemu-system-x86_64",
+                "kvm_available": True,
+                "host_gl_software_renderer": False,
+                "host_gl_renderer": "Mesa Intel UHD",
+            }
+            qemu = {
+                "devices": {"virtio-vga-gl"},
+                "display_backends": {"gtk"},
+            }
+            args = argparse.Namespace(
+                name="kali-guest", vm_root=disk_root, iso=None,
+                disk_gb=64, memory_mib=4096, cpus=4, no_3d=False,
+            )
+            completed = hybrid.subprocess.CompletedProcess(["qemu"], 0, "", "")
+            with patch.object(hybrid.os, "geteuid", return_value=1000), \
+                 patch.object(hybrid, "_require_graphical_session"), \
+                 patch.object(hybrid, "collect_status", return_value=status), \
+                 patch.object(hybrid, "qemu_runtime_inventory", return_value=qemu), \
+                 patch.object(hybrid, "_total_memory_mib", return_value=16384), \
+                 patch.object(hybrid.shutil, "which", return_value="/usr/bin/qemu-img"), \
+                 patch.object(hybrid, "download_kali_qemu_image", side_effect=bootstrap) as download, \
+                 patch.object(hybrid.subprocess, "run", return_value=completed) as qemu_run, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                result = hybrid.command_run(args)
+            download.assert_called_once()
+            self.assertEqual(result, 0)
+            command = qemu_run.call_args.args[0]
+            self.assertIn("virtio-vga-gl", command)
+            self.assertTrue((disk_root / "kali-guest" / "disk.qcow2").is_file())
+
+
+
+    def test_installer_waits_for_apt_locks_and_never_deletes_lock_files(self):
+        installer = (Path(__file__).resolve().parents[1] / "install-flash-hybrid-gpu.sh").read_text()
+        self.assertIn("APT_LOCK_TIMEOUT", installer)
+        self.assertIn("wait_for_apt_locks", installer)
+        self.assertIn("apt_get_with_lock_wait update", installer)
+        self.assertIn('apt_get_with_lock_wait install -y --no-install-recommends', installer)
+        self.assertIn("7zip", installer)
+        self.assertNotIn("rm -f /var/lib/dpkg/lock", installer)
+        self.assertNotIn("rm -f /var/lib/apt/lists/lock", installer)
 
 
 
