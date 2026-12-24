@@ -44,6 +44,32 @@ CUSTOM_MODE_MAX_HEIGHT = 8640
 CUSTOM_MODE_MIN_REFRESH_HZ = 24.0
 CUSTOM_MODE_MAX_REFRESH_HZ = 360.0
 CUSTOM_MODE_MAX_PIXEL_CLOCK_MHZ = 2000.0
+SCALING_MODE_LABELS = {
+    "full": "Stretched",
+    "full aspect": "Aspect ratio",
+    "center": "No scaling (centered)",
+    "none": "No scaling",
+}
+
+
+def scaling_mode_choices(values: list[object]) -> list[dict[str, str]]:
+    """Map only driver-advertised RandR scaling modes to user-facing labels."""
+    if not isinstance(values, list):
+        return []
+    choices: list[dict[str, str]] = []
+    used_labels: set[str] = set()
+    for item in values:
+        value = str(item).strip()
+        if not value or len(value) > 64:
+            continue
+        label = SCALING_MODE_LABELS.get(value.casefold(), value)
+        if label in used_labels:
+            label = f"{label} ({value})"
+        used_labels.add(label)
+        choices.append({"label": label, "value": value})
+    return choices
+
+
 CVT_MODELINE_FLAGS = {"-hsync", "+hsync", "-vsync", "+vsync", "interlace", "doublescan"}
 
 
