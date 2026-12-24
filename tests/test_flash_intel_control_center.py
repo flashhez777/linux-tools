@@ -516,6 +516,7 @@ class IntelControlCenterTests(unittest.TestCase):
             "gamemoderun", "MESA_VK_WSI_PRESENT_MODE", "VKBASALT_CONFIG_FILE",
             "ENABLE_VKBASALT", "vkbasalt", "casSharpness",
             "vulkan_present_mode", "gamemode", "write_vkbasalt_config",
+            "find_vkbasalt_layer_manifest", "VK_LAYER_VKBASALT_post_processing",
         ):
             self.assertIn(token.lower(), backend.lower())
         for token in (
