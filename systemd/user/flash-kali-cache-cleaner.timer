@@ -1,8 +1,8 @@
 [Unit]
-Description=Run FLASH Kali Cache Cleaner weekly
+Description=Run FLASH Storage Sense daily low-space check
 
 [Timer]
-OnCalendar=Sun 04:15
+OnCalendar=*-*-* 04:15:00
 Persistent=true
 RandomizedDelaySec=30m
 AccuracySec=1h
