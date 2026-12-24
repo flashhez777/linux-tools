@@ -110,13 +110,15 @@ class IntelControlCenterTests(unittest.TestCase):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_custom_resolution_is_persistent_per_output_and_recreated_on_x11_login(self):
-        for token in ("--dryrun", "old_transform", "--transform",
-                      "persist_display_profile", "--custom-name", "--custom-clock",
-                      "--custom-timings", "--custom-flags",
-                      "recreated on subsequent X11 logins",
+        backend = (ROOT / "flash_intel_display_backend.py").read_text(encoding="utf-8")
+        for token in ("--dryrun", "old_transform", "persist_display_profile",
+                      "--custom-name", "--custom-clock", "--custom-timings",
+                      "--custom-flags", "recreated on subsequent X11 logins",
                       "prepare_saved_custom_mode", "CUSTOM_NAME",
                       "CUSTOM_TIMINGS", "XDG_SESSION_TYPE"):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+        self.assertIn("build_xrandr_transform_args", self.ui)
+        self.assertIn('"--transform"', backend)
 
     def test_automatic_monitor_mode_uses_edid_preference_and_advertised_refresh_rates(self):
         backend = (ROOT / "flash_intel_display_backend.py").read_text(encoding="utf-8")
