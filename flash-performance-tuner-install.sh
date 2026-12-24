@@ -2,7 +2,12 @@
 # FLASH_PERFORMANCE_TUNER_INSTALLER_V1
 set -Eeuo pipefail
 
-REPO="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
+REPO="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"
+REPO="${REPO%/}"
+case "$REPO" in
+  https://raw.githubusercontent.com/flashhez777/linux-tools/*) ;;
+  *) printf '[FLASH][ERROR] FLASH_RAW_BASE must use the official linux-tools raw GitHub path.\\n' >&2; exit 1 ;;
+esac
 APP_DIR="/usr/local/lib/flash-performance-tuner"
 BIN="/usr/local/bin/flash-performance-tuner"
 STARTUP_MANAGER_BIN="/usr/local/bin/flash-startup-manager"
