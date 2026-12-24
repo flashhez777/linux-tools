@@ -2236,10 +2236,9 @@ parse_common_backend() {
 
 
 autotune_optimize() {
-  local username instance policy_file
+  local username instance
   username="$(id -un)"
   instance="${SYSTEMD_AUTOTUNE_UNIT_NAME}${username}.service"
-  policy_file="$HOME/.config/flash-intel-color/autotune-policy.json"
 
   [[ "$EUID" -ne 0 ]] || die "Run autotune optimize as your normal desktop user, without sudo."
   [[ -f "$AUTOTUNE_SERVICE_FILE" && -f "$AUTOTUNE_BACKEND_FILE" &&
