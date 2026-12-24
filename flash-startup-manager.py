@@ -58,6 +58,9 @@ SYNC_TOKENS = (
     "pcloud", "insync", "seafile", "owncloud",
 )
 
+GAMING_APP_TOKENS = ("steam", "lutris", "heroic", "epicgameslauncher", "epic-games")
+BROWSER_IDE_TOKENS = ("firefox", "chromium", "google-chrome", "brave", "code", "visual-studio-code", "jetbrains")
+
 OPTIONAL_SYSTEM_SERVICES = {
     "bluetooth.service": "Bluetooth device support; keep enabled when using Bluetooth peripherals.",
     "cups.service": "Printing service; keep enabled when printing locally or over the network.",
@@ -138,9 +141,16 @@ def classify_desktop_entry(filename: str, contents: str) -> dict[str, Any]:
         reason = f"Cloud/data synchronization component ({sync}); disabling may delay file synchronization."
     elif optional:
         category = "optional"
+        if _matches_token(haystack, GAMING_APP_TOKENS):
+            profile_group = "gaming"
+        elif _matches_token(haystack, BROWSER_IDE_TOKENS):
+            profile_group = "browsers"
+        else:
+            profile_group = "background"
         reason = f"Optional application ({optional}); it can be launched manually when needed."
     else:
         category = "review"
+        profile_group = "review"
         reason = "Unknown startup entry; inspect its purpose before changing it."
 
     return {
@@ -152,6 +162,7 @@ def classify_desktop_entry(filename: str, contents: str) -> dict[str, Any]:
         "category": category,
         "reason": reason,
         "eligible_for_disable": category == "optional",
+        "profile_group": profile_group if category == "optional" else category,
     }
 
 
@@ -245,9 +256,16 @@ def plan_autostart_changes(
 ) -> dict[str, Any]:
     if profile not in {"performance", "gaming", "lean"}:
         raise ValueError(f"Unknown profile: {profile}")
+    allowed_groups = {
+        "performance": {"background"},
+        "gaming": {"background", "gaming"},
+        "lean": {"background", "gaming", "browsers"},
+    }[profile]
     targets = [
         item for item in entries
-        if item.get("eligible_for_disable") and item.get("enabled")
+        if item.get("eligible_for_disable")
+        and item.get("enabled")
+        and item.get("profile_group", "background") in allowed_groups
     ]
     return {
         "profile": profile,
