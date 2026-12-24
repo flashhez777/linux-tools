@@ -454,6 +454,7 @@ def run_daemon() -> int:
             f"Stopped; restored {restored['restored_affinity']} CPU masks and "
             f"{restored['restored_nice']} nice values where unchanged."
         )
+        STATE_FILE.unlink(missing_ok=True)
     return 0
 
 
