@@ -282,11 +282,11 @@ Description=FLASH persistent Kali gaming hardware profile
 Documentation=https://github.com/flashhez777/linux-tools
 After=systemd-udev-settle.service
 Wants=systemd-udev-settle.service
-ConditionPathExists=$APP_DIR/flash-kali-system-tuner.py
+ConditionPathExists="$APP_DIR/flash-kali-system-tuner.py"
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 $APP_DIR/flash-kali-system-tuner.py _hardware-apply --profile gaming
+ExecStart=/usr/bin/python3 "$APP_DIR/flash-kali-system-tuner.py" _hardware-apply --profile gaming
 RemainAfterExit=yes
 UMask=0077
 NoNewPrivileges=yes
@@ -301,16 +301,22 @@ StandardError=journal
 [Install]
 WantedBy=multi-user.target
 UNIT
+    command -v systemd-analyze >/dev/null 2>&1 || fail "systemd-analyze is required to validate the gaming profile unit."
+    systemd-analyze verify "$TMP_DIR/$GAMING_PROFILE_UNIT" || fail "Persistent gaming profile unit validation failed."
     sudo install -o root -g root -m 0644 "$TMP_DIR/$GAMING_PROFILE_UNIT" "$unit_path" ||
         fail "Could not install the persistent gaming profile unit."
     sudo systemctl daemon-reload
-    sudo systemctl enable --now "$GAMING_PROFILE_UNIT" ||
-        fail "Could not enable/start the persistent gaming profile. Inspect: journalctl -u $GAMING_PROFILE_UNIT -n 80 --no-pager"
-    log "Enabled persistent gaming hardware profile at boot: $GAMING_PROFILE_UNIT"
+    sudo systemctl enable "$GAMING_PROFILE_UNIT" ||
+        fail "Could not enable the persistent gaming profile unit."
+    if sudo systemctl start "$GAMING_PROFILE_UNIT"; then
+        log "Enabled and applied persistent gaming hardware profile: $GAMING_PROFILE_UNIT"
+    else
+        warn "Gaming profile is enabled for future boots, but the initial apply was incomplete. Inspect: journalctl -u $GAMING_PROFILE_UNIT -n 80 --no-pager"
+    fi
 
     local intel_color="$BIN_DIR/flash-intel-color.sh"
     if [[ -x "$intel_color" ]]; then
-        if "$intel_color" autotune set-profile gaming && "$intel_color" autotune enable; then
+        if "$intel_color" autotune enable && "$intel_color" autotune set-profile gaming; then
             log "FLASH Intel Color is synchronized to the persistent gaming profile."
         else
             warn "Kali gaming profile is enabled, but FLASH Intel Color could not be synchronized. Run: $intel_color autotune set-profile gaming && $intel_color autotune enable"
