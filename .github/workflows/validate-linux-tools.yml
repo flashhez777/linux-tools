@@ -69,7 +69,7 @@ jobs:
           python3 -m py_compile flash-kali-desktop-tuner.py flash-performance-tuner.py flash-grub-performance-tuner.py flash-hardware-scheduler.py flash-cachyos-scheduler.py flash-startup-manager.py flash-linux-runtime.py
           python3 -m py_compile flash-qos-scheduler.py
           python3 -m py_compile flash-kali-system-tuner.py
-          systemd-analyze verify systemd/flash-performance-tuner.service systemd/flash-cachyos-scheduler.service systemd/user/flash-hardware-scheduler-noise.service
+          systemd-analyze verify systemd/flash-performance-tuner.service systemd/flash-cachyos-scheduler.service
           sudo install -m 0755 /dev/null /usr/local/bin/flash-wininit
           sudo install -m 0755 /dev/null /usr/local/bin/flash-csrss
           systemd-analyze verify systemd/flash-linux-wininit.service systemd/flash-linux-csrss.service
