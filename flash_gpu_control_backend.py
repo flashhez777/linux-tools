@@ -313,25 +313,149 @@ def collect_nvidia_telemetry(
 
 
 def collect_nvidia_powermizer(
+    gpu_index: int = 0,
     *,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     nvidia_settings: str = "nvidia-settings",
-    gpu_target: str = "[gpu:0]/GPUPowerMizerMode",
 ) -> dict[str, Any] | None:
-    """Query PowerMizer only when the NVIDIA X control utility and display exist."""
-    result = _run(runner, [nvidia_settings, "-q", gpu_target], timeout=10)
+    """Query PowerMizer only when the NVIDIA X control utility exposes it."""
+    if isinstance(gpu_index, bool) or not isinstance(gpu_index, int) or not 0 <= gpu_index <= 15:
+        return None
+    target = f"[gpu:{gpu_index}]/GPUPowerMizerMode"
+    result = _run(runner, [nvidia_settings, "-q", target], timeout=10)
     if result.returncode != 0:
         return None
     parsed = parse_nvidia_settings_attribute(result.stdout, "GPUPowerMizerMode")
     if not parsed:
         return None
     supported = [value for value in parsed["supported"] if value in NVIDIA_POWER_MIZER_MODES]
+    if parsed["current"] not in supported:
+        return None
     return {
         "current": parsed["current"],
         "supported": supported,
         "labels": {str(value): NVIDIA_POWER_MIZER_MODES[value] for value in supported},
         "session_scoped": True,
     }
+
+
+def apply_nvidia_powermizer(
+    gpu_index: int,
+    mode: int,
+    *,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    nvidia_settings: str = "nvidia-settings",
+) -> dict[str, int]:
+    """Apply a driver-advertised PowerMizer mode and verify the resulting value."""
+    current_info = collect_nvidia_powermizer(
+        gpu_index, runner=runner, nvidia_settings=nvidia_settings,
+    )
+    if current_info is None:
+        raise ValueError("NVIDIA PowerMizer is unavailable in this X session or is not exposed by the driver.")
+    if isinstance(mode, bool) or not isinstance(mode, int) or mode not in current_info["supported"]:
+        raise ValueError("The requested NVIDIA PowerMizer mode is not advertised by this driver.")
+    previous = int(current_info["current"])
+    if mode == previous:
+        return {"previous": previous, "current": previous}
+    target = f"[gpu:{gpu_index}]/GPUPowerMizerMode"
+    applied = _run(
+        runner,
+        [nvidia_settings, "-a", f"{target}={mode}"],
+        timeout=12,
+    )
+    if applied.returncode != 0:
+        raise OSError((applied.stderr or applied.stdout).strip() or "nvidia-settings rejected the PowerMizer request.")
+    verified = collect_nvidia_powermizer(
+        gpu_index, runner=runner, nvidia_settings=nvidia_settings,
+    )
+    if verified is not None and int(verified["current"]) == mode:
+        return {"previous": previous, "current": mode}
+    rollback = _run(
+        runner,
+        [nvidia_settings, "-a", f"{target}={previous}"],
+        timeout=12,
+    )
+    after_rollback = collect_nvidia_powermizer(
+        gpu_index, runner=runner, nvidia_settings=nvidia_settings,
+    )
+    if rollback.returncode != 0 or after_rollback is None or int(after_rollback["current"]) != previous:
+        raise OSError("PowerMizer read-back failed and the previous mode could not be restored.")
+    raise OSError("The NVIDIA driver did not retain the requested PowerMizer mode; the previous mode was restored.")
+
+
+def query_nvidia_power_limit(
+    gpu_index: int,
+    *,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    nvidia_smi: str = "nvidia-smi",
+) -> dict[str, float] | None:
+    """Return NVIDIA power-limit bounds only when the driver reports all fields."""
+    if isinstance(gpu_index, bool) or not isinstance(gpu_index, int) or not 0 <= gpu_index <= 15:
+        return None
+    fields = ["power.limit", "power.min_limit", "power.max_limit"]
+    result = _run(
+        runner,
+        [nvidia_smi, "-i", str(gpu_index), f"--query-gpu={','.join(fields)}",
+         "--format=csv,noheader,nounits"],
+        timeout=12,
+    )
+    if result.returncode != 0:
+        return None
+    rows = parse_nvidia_smi_csv(result.stdout, fields)
+    if len(rows) != 1:
+        return None
+    current = _number(rows[0].get("power.limit"))
+    minimum = _number(rows[0].get("power.min_limit"))
+    maximum = _number(rows[0].get("power.max_limit"))
+    if current is None or minimum is None or maximum is None:
+        return None
+    try:
+        # Validate the driver-reported domain using a legal midpoint.
+        validate_power_cap_watts(minimum, minimum, maximum)
+        if current < minimum or current > maximum:
+            return None
+    except ValueError:
+        return None
+    return {"current_w": current, "minimum_w": minimum, "maximum_w": maximum}
+
+
+def apply_nvidia_power_limit(
+    gpu_index: int,
+    watts: object,
+    *,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    nvidia_smi: str = "nvidia-smi",
+) -> dict[str, float]:
+    """Set a bounded NVIDIA board power limit and verify/rollback the read-back."""
+    info = query_nvidia_power_limit(gpu_index, runner=runner, nvidia_smi=nvidia_smi)
+    if info is None:
+        raise ValueError("The NVIDIA driver did not expose a writable power-limit range for this GPU.")
+    requested = validate_power_cap_watts(watts, info["minimum_w"], info["maximum_w"])
+    previous = float(info["current_w"])
+    if abs(requested - previous) < 0.01:
+        return {"previous": previous, "current": previous}
+    applied = _run(
+        runner,
+        [nvidia_smi, "-i", str(gpu_index), "-pl", f"{requested:g}"],
+        timeout=15,
+    )
+    if applied.returncode != 0:
+        raise OSError((applied.stderr or applied.stdout).strip() or "nvidia-smi rejected the power-limit request.")
+    verified = query_nvidia_power_limit(gpu_index, runner=runner, nvidia_smi=nvidia_smi)
+    if verified is not None and abs(float(verified["current_w"]) - requested) <= 0.51:
+        return {"previous": previous, "current": float(verified["current_w"])}
+    rollback = _run(
+        runner,
+        [nvidia_smi, "-i", str(gpu_index), "-pl", f"{previous:g}"],
+        timeout=15,
+    )
+    after_rollback = query_nvidia_power_limit(
+        gpu_index, runner=runner, nvidia_smi=nvidia_smi,
+    )
+    if rollback.returncode != 0 or after_rollback is None or abs(float(after_rollback["current_w"]) - previous) > 0.51:
+        raise OSError("NVIDIA power-limit read-back failed and the previous limit could not be restored.")
+    raise OSError("The NVIDIA driver did not retain the requested power limit; the previous limit was restored.")
+
 
 
 def collect_snapshot(
@@ -343,13 +467,18 @@ def collect_snapshot(
     """Return all detected GPUs, vendor telemetry and only exposed controls."""
     devices = detect_gpu_devices(pci_root=pci_root, drm_root=drm_root)
     nvidia = collect_nvidia_telemetry(runner=runner)
+    def normalized_pci_address(value: object) -> str:
+        text = str(value or "").strip().casefold()
+        return re.sub(r"^[0-9a-f]{4,8}:", "", text)
+
     by_bus = {
-        str(item.get("pci_bus_id", "")).replace("00000000:", "").casefold(): item
+        normalized_pci_address(item.get("pci_bus_id")): item
         for item in nvidia
+        if normalized_pci_address(item.get("pci_bus_id"))
     }
     for device in devices:
         if device["vendor"] == "NVIDIA":
-            telemetry = by_bus.get(str(device["pci_address"]).casefold())
+            telemetry = by_bus.get(normalized_pci_address(device["pci_address"]))
             if telemetry:
                 device["telemetry"].update(telemetry)
             device["controls"]["nvidia_smi"] = bool(telemetry)
