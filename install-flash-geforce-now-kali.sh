@@ -97,6 +97,7 @@ command -v ip >/dev/null 2>&1 || add_missing iproute2
 command -v ping >/dev/null 2>&1 || add_missing iputils-ping
 command -v lspci >/dev/null 2>&1 || add_missing pciutils
 command -v iw >/dev/null 2>&1 || add_missing iw
+if ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v google-chrome >/dev/null 2>&1; then add_missing chromium; fi
 command -v xdg-user-dir >/dev/null 2>&1 || add_missing xdg-user-dirs
 command -v xdg-open >/dev/null 2>&1 || add_missing xdg-utils
 if [ "$NO_NATIVE" -eq 0 ]; then command -v flatpak >/dev/null 2>&1 || add_missing flatpak; fi
@@ -131,7 +132,7 @@ cat > "$MENU_FILE" <<EOF
 Type=Application
 Name=FLASH GeForce NOW
 Comment=Official NVIDIA GeForce NOW client, controller diagnostics and network checks
-Exec="$BIN_FILE" --launch
+Exec="$BIN_FILE" --browser
 TryExec=$BIN_FILE
 Icon=applications-games
 Terminal=false
@@ -144,6 +145,7 @@ chmod 0755 "$MENU_FILE" "$DESKTOP_FILE"
 if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true; fi
 log "Created application menu entry: $MENU_FILE"
 log "Created desktop shortcut: $DESKTOP_FILE"
+log "Desktop shortcut launches the dedicated FLASH Chromium app profile, not the system default browser."
 
 if [ "$NO_NATIVE" -eq 0 ]; then
     # NVIDIA's app depends on Freedesktop Platform 24.08. Provision the
@@ -155,7 +157,7 @@ if [ "$NO_NATIVE" -eq 0 ]; then
                 if flatpak install --user --noninteractive --assumeyes --or-update "$REMOTE_NAME" "$APP_ID"; then
                     log "NVIDIA's official GeForce NOW Flatpak installed."
                 else
-                    warn "GeForce NOW installation failed after provisioning its runtime; use the browser fallback in FLASH."
+                    warn "GeForce NOW installation failed after provisioning its runtime; use the dedicated FLASH Chromium browser instead of the system default browser."
                 fi
             else
                 warn "Could not add NVIDIA's Flatpak remote; browser fallback is still available."
