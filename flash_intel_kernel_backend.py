@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,130 @@ INTEL_VENDOR = "0x8086"
 DRM_ROOT = Path("/sys/class/drm")
 PROC_ROOT = Path("/proc")
 HWMON_ROOT = Path("/sys/class/hwmon")
+
+
+
+OS_RELEASE_KEYS = {
+    "NAME", "PRETTY_NAME", "ID", "ID_LIKE", "VERSION", "VERSION_ID",
+    "VERSION_CODENAME", "BUILD_ID",
+}
+SYSTEM_INVENTORY_COMMANDS: tuple[tuple[str, tuple[str, ...], int], ...] = (
+    ("hardware", ("lshw", "-sanitize", "-json"), 24000),
+    ("pci_devices_and_drivers", ("lspci", "-nnk"), 14000),
+    ("usb_devices", ("lsusb",), 5000),
+    ("block_devices", ("lsblk", "-J", "-o",
+                       "NAME,TYPE,SIZE,FSTYPE,MOUNTPOINTS,MODEL,TRAN,ROTA,RO"), 12000),
+    ("cpu_topology", ("lscpu",), 5000),
+    ("memory", ("free", "-h"), 2000),
+    ("loaded_kernel_modules", ("lsmod",), 10000),
+    ("firmware_and_platform", ("dmidecode", "--type",
+                               "bios,system,baseboard,chassis,processor,memory"), 12000),
+    ("failed_system_units", ("systemctl", "--failed", "--no-pager", "--plain"), 5000),
+)
+
+
+def _redact_inventory_output(value: str, limit: int) -> str:
+    """Remove common device identifiers before displaying an inventory report."""
+    value = re.sub(
+        r"(?im)^(\\s*(?:serial(?: number)?|system uuid|uuid|asset tag|service tag|"
+        r"product serial number|chassis serial number)\\s*:\\s*).*$",
+        r"\\1[redacted]",
+        value,
+    )
+    value = re.sub(
+        r"""(?i)(["']?(?:serial|serial_number|uuid|asset_tag|service_tag)["']?\\s*:\\s*)("[^"]*"|'[^']*'|[^,\\r\\n}]+)""",
+        r'\\1"[redacted]"',
+        value,
+    )
+    value = re.sub(
+        r"(?i)\\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\\b",
+        "[redacted-mac]",
+        value,
+    )
+    if len(value) > limit:
+        value = value[:limit] + "\\n[FLASH] Output truncated for display.\\n"
+    return value
+
+
+def collect_system_inventory(
+    command_runner: Any = None,
+    which_fn: Any = None,
+) -> dict[str, Any]:
+    """Collect a read-only OS/hardware report through a fixed command allowlist.
+
+    This operation is intended to run from the root-owned helper after a
+    pkexec authorization prompt. It does not accept caller-supplied commands,
+    paths, shell fragments or write operations.
+    """
+    runner = command_runner or subprocess.run
+    find_executable = which_fn or shutil.which
+    os_values: dict[str, str] = {}
+    for line in read_text(Path("/etc/os-release")).splitlines():
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key in OS_RELEASE_KEYS:
+            os_values[key] = value.strip().strip('"').strip("'")
+    try:
+        kernel = os.uname().release
+        architecture = os.uname().machine
+    except OSError:
+        kernel = "unavailable"
+        architecture = "unavailable"
+
+    report: dict[str, Any] = {
+        "os": {
+            "distribution": os_values,
+            "kernel": kernel,
+            "architecture": architecture,
+            "effective_uid": os.geteuid(),
+        },
+        "sections": {},
+        "security": {
+            "mode": "read-only",
+            "redaction": "serial numbers, UUIDs, asset/service tags and MAC addresses are redacted",
+            "command_policy": "fixed allowlist; no shell; no caller-supplied arguments",
+        },
+    }
+
+    for name, arguments, limit in SYSTEM_INVENTORY_COMMANDS:
+        executable = find_executable(arguments[0])
+        if not executable:
+            report["sections"][name] = {
+                "status": "not-installed",
+                "output": f"{arguments[0]} is not installed.",
+            }
+            continue
+        command = [executable, *arguments[1:]]
+        try:
+            completed = runner(
+                command,
+                text=True,
+                capture_output=True,
+                timeout=25,
+                check=False,
+                shell=False,
+                env={**os.environ, "LC_ALL": "C"},
+            )
+            output = (completed.stdout or "")
+            if completed.returncode != 0 and completed.stderr:
+                output = (output + "\\n" + completed.stderr).strip()
+            report["sections"][name] = {
+                "status": "ok" if completed.returncode == 0 else "error",
+                "returncode": int(completed.returncode),
+                "output": _redact_inventory_output(output, limit),
+            }
+        except subprocess.TimeoutExpired:
+            report["sections"][name] = {
+                "status": "timeout",
+                "output": f"{arguments[0]} exceeded its 25-second timeout.",
+            }
+        except OSError as exc:
+            report["sections"][name] = {
+                "status": "error",
+                "output": str(exc)[:1000],
+            }
+    return report
 
 
 def read_text(path: Path, default: str = "") -> str:
@@ -560,6 +685,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH Intel kernel graphics backend")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("probe", help="Read Intel GPU kernel and DRM telemetry")
+    sub.add_parser("inventory", help="Read a sanitized OS and hardware inventory (no writes)")
     write = sub.add_parser("write-frequency", help="Apply documented Xe frequency limits")
     write.add_argument("--card", required=True)
     write.add_argument("--tile", required=True)
@@ -574,6 +700,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "probe":
             print(json.dumps(collect_snapshot(), indent=2))
+            return 0
+        if args.command == "inventory":
+            print(json.dumps(collect_system_inventory(), indent=2))
             return 0
         if args.command == "write-frequency":
             freq_dir = resolve_xe_frequency_dir(args.card, args.tile, args.gt)
