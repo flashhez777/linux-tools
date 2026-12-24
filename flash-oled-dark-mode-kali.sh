@@ -47,7 +47,7 @@ Theme profile:
   syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
   GTK 2/3/4, Xfce, KDE Plasma, GNOME, Linux Mint/Cinnamon and MATE receive
   desktop-aware styling, with a Windows-11-inspired compact shell layout.
-  Everything in this package runs on Kali/Linux; there is no PowerShell path.
+  Everything in this package runs directly on Kali/Linux; no Windows-side companion is included.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -95,7 +95,7 @@ check_user() {
 
 check_os() {
   [[ -r /etc/os-release ]] || die "Cannot identify the operating system (/etc/os-release is missing)."
-  [[ "$(uname -s)" == "Linux" ]] || die "This installer is Kali/Linux-only; it does not install or run Windows or PowerShell scripts."
+  [[ "$(uname -s)" == "Linux" ]] || die "This installer is Kali/Linux-only and cannot be run as a Windows installer."
   # shellcheck disable=SC1091
   . /etc/os-release
   case " ${ID:-} ${ID_LIKE:-} " in
@@ -115,7 +115,6 @@ target_files() {
     '.config/gtk-4.0/gtk.css' \
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
-    '.config/powershell/Microsoft.PowerShell_profile.ps1' \
     '.local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
     '.local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
     '.local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
