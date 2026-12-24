@@ -1438,7 +1438,6 @@ apply_desktop_specific() {
     gnome)
       write_cinnamon_theme
       apply_gsettings_appearance
-      apply_gnome_dark_preference
       ;;
     xfce)
       apply_xfce_appearance
@@ -1454,6 +1453,9 @@ apply_desktop_specific() {
       die "Unsupported desktop '$selected'. Choose auto, xfce, plasma, gnome, cinnamon, or mate."
       ;;
   esac
+  # Keep the dark preference aligned for GTK apps on every session where the
+  # GNOME interface schema exists; unsupported schemas are skipped safely.
+  apply_gnome_dark_preference
   SELECTED_DESKTOP="$selected"
   info "Desktop profile selected: $SELECTED_DESKTOP"
 }
