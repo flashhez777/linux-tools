@@ -48,14 +48,13 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('bash "$BRIDGE_INSTALLER_FILE" --uninstall', self.source)
         self.assertIn('BRIDGE_SERVICE_FILE="/etc/systemd/system/flash-geforce-now-controller-bridge.service"', self.source)
 
-    def test_installer_provisions_runtime_and_nvidia_app_in_user_scope(self):
-        self.assertIn('FLATHUB_URL="https://dl.flathub.org/repo/flathub.flatpakrepo"', self.source)
-        self.assertIn('FREEDESKTOP_RUNTIME="org.freedesktop.Platform//24.08"', self.source)
-        self.assertIn('flatpak remote-add --user --if-not-exists "$FLATHUB_REMOTE" "$FLATHUB_URL"', self.source)
-        self.assertIn('flatpak install --user --noninteractive --assumeyes --or-update "$FLATHUB_REMOTE" "$FREEDESKTOP_RUNTIME"', self.source)
-        self.assertIn("flatpak remote-add --user", self.source)
-        self.assertIn("flatpak install --user", self.source)
-        self.assertIn("com.nvidia.geforcenow", self.source)
+    def test_installer_delegates_native_runtime_validation_to_manifest_aware_app(self):
+        self.assertIn('python3 "$APP_FILE" --install-native', self.source)
+        self.assertIn("Inspecting NVIDIA's published Flatpak runtime requirement", self.source)
+        self.assertIn("Native NVIDIA Flatpak skipped:", self.source)
+        self.assertIn("--no-native", self.source)
+        self.assertNotIn('FREEDESKTOP_RUNTIME="org.freedesktop.Platform//24.08"', self.source)
+        self.assertNotIn('flatpak install --user --noninteractive --assumeyes --or-update "$FLATHUB_REMOTE" "$FREEDESKTOP_RUNTIME"', self.source)
 
     def test_installer_rejects_root_and_exposes_safe_uninstall_flags(self):
         self.assertTrue('[[ $EUID -ne 0 ]]' in self.source or '$(id -u)" -ne 0' in self.source)
