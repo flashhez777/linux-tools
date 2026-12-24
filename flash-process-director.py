@@ -18,12 +18,93 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 POLL_INTERVAL = 5
 ALLOWED_PROFILES = {
     "responsive", "performance", "throughput",
     "balanced", "background", "efficiency",
 }
+# MMCSS-inspired defaults: exact Linux executable/comm names only. Profiles
+# are normal scheduler/affinity hints; real-time audio remains owned by
+# PipeWire/JACK and the kernel's RTKit/audio policy.
+DEFAULT_RULES = [
+    {"match": "pipewire", "profile": "responsive"},
+    {"match": "pipewire-pulse", "profile": "responsive"},
+    {"match": "wireplumber", "profile": "responsive"},
+    {"match": "pulseaudio", "profile": "responsive"},
+    {"match": "jackd", "profile": "responsive"},
+    {"match": "jackdbus", "profile": "responsive"},
+    {"match": "easyeffects", "profile": "responsive"},
+    {"match": "carla", "profile": "responsive"},
+    {"match": "ardour", "profile": "responsive"},
+    {"match": "reaper", "profile": "responsive"},
+    {"match": "bitwig-studio", "profile": "responsive"},
+    {"match": "gamescope", "profile": "performance"},
+    {"match": "steam", "profile": "performance"},
+    {"match": "steamwebhelper", "profile": "responsive"},
+    {"match": "wine", "profile": "performance"},
+    {"match": "wine64-preloader", "profile": "performance"},
+    {"match": "wineserver", "profile": "performance"},
+    {"match": "proton", "profile": "performance"},
+    {"match": "umu-run", "profile": "performance"},
+    {"match": "umu", "profile": "performance"},
+    {"match": "lutris", "profile": "performance"},
+    {"match": "heroic", "profile": "performance"},
+    {"match": "dwm", "profile": "responsive"},
+    {"match": "picom", "profile": "responsive"},
+    {"match": "xfwm4", "profile": "responsive"},
+    {"match": "xfdesktop", "profile": "responsive"},
+    {"match": "xfce4-panel", "profile": "responsive"},
+    {"match": "xfce4-session", "profile": "responsive"},
+    {"match": "xfsettingsd", "profile": "responsive"},
+    {"match": "kwin_x11", "profile": "responsive"},
+    {"match": "kwin_wayland", "profile": "responsive"},
+    {"match": "plasmashell", "profile": "responsive"},
+    {"match": "gnome-shell", "profile": "responsive"},
+    {"match": "mutter", "profile": "responsive"},
+    {"match": "sway", "profile": "responsive"},
+    {"match": "hyprland", "profile": "responsive"},
+    {"match": "wayfire", "profile": "responsive"},
+    {"match": "labwc", "profile": "responsive"},
+    {"match": "openbox", "profile": "responsive"},
+    {"match": "i3", "profile": "responsive"},
+    {"match": "bspwm", "profile": "responsive"},
+    {"match": "awesome", "profile": "responsive"},
+    {"match": "xcompmgr", "profile": "responsive"},
+    {"match": "Xwayland", "profile": "responsive"},
+    {"match": "firefox", "profile": "responsive"},
+    {"match": "chromium", "profile": "responsive"},
+    {"match": "chrome", "profile": "responsive"},
+    {"match": "brave", "profile": "responsive"},
+    {"match": "vivaldi", "profile": "responsive"},
+    {"match": "librewolf", "profile": "responsive"},
+    {"match": "obs", "profile": "throughput"},
+    {"match": "obs-studio", "profile": "throughput"},
+    {"match": "ffmpeg", "profile": "throughput"},
+    {"match": "mpv", "profile": "responsive"},
+    {"match": "vlc", "profile": "responsive"},
+    {"match": "kdenlive", "profile": "throughput"},
+    {"match": "shotcut", "profile": "throughput"},
+    {"match": "cc1", "profile": "throughput"},
+    {"match": "cc1plus", "profile": "throughput"},
+    {"match": "rustc", "profile": "throughput"},
+    {"match": "cargo", "profile": "throughput"},
+    {"match": "ninja", "profile": "throughput"},
+    {"match": "make", "profile": "throughput"},
+    {"match": "cmake", "profile": "throughput"},
+    {"match": "meson", "profile": "throughput"},
+    {"match": "updatedb", "profile": "background"},
+    {"match": "tracker-miner-fs", "profile": "background"},
+    {"match": "tracker-extract-3", "profile": "background"},
+    {"match": "baloo_file", "profile": "background"},
+    {"match": "baloo_file_extractor", "profile": "background"},
+    {"match": "locate", "profile": "background"},
+    {"match": "mlocate", "profile": "background"},
+    {"match": "apt", "profile": "background"},
+    {"match": "apt-get", "profile": "background"},
+    {"match": "dpkg", "profile": "background"},
+    {"match": "flatpak", "profile": "background"},
+]
 CONFIG_DIR = Path(os.environ.get(
     "XDG_CONFIG_HOME", str(Path.home() / ".config")
 )) / "flash-performance-tuner"
@@ -87,14 +168,44 @@ def init_config() -> bool:
     template = {
         "version": 1,
         "rules": [],
-        "example": [
-            {"match": "firefox", "profile": "responsive"},
-            {"match": "steam", "profile": "performance"},
-            {"match": "cc1", "profile": "throughput"},
-            {"match": "updatedb", "profile": "background"},
-        ],
+        "defaults_seeded": False,
+        "example": DEFAULT_RULES,
     }
     return save_json(CONFIG_FILE, template)
+
+
+def seed_default_rules() -> dict[str, Any]:
+    """Enable conservative per-user MMCSS-inspired rules exactly once.
+
+    Existing custom rules are never replaced. Once defaults_seeded is true,
+    an intentionally empty rules array remains empty on subsequent starts.
+    """
+    if CONFIG_FILE.is_symlink():
+        raise ValueError(f"Refusing to follow process-rules symlink: {CONFIG_FILE}")
+    if not CONFIG_FILE.exists():
+        if not init_config():
+            raise OSError(f"Could not initialize process rules: {CONFIG_FILE}")
+    info = CONFIG_FILE.stat()
+    if info.st_uid != os.getuid():
+        raise PermissionError("process-rules.json is not owned by the current user")
+    if info.st_mode & 0o022:
+        raise PermissionError("process-rules.json must not be group/world writable")
+    config = load_json(CONFIG_FILE)
+    if config is None or config.get("version") != 1 or not isinstance(config.get("rules"), list):
+        raise ValueError("process-rules.json is unreadable or has an invalid structure")
+    if config.get("defaults_seeded") is True:
+        return {"seeded": False, "rules": len(validate_rules(config)), "message": "MMCSS defaults already initialized; custom or intentionally empty rules were preserved."}
+    current = validate_rules(config)
+    if current:
+        config["defaults_seeded"] = True
+        if not save_json(CONFIG_FILE, config):
+            raise OSError("Could not save process rules metadata")
+        return {"seeded": False, "rules": len(current), "message": "Existing custom process rules preserved; automatic defaults were not added."}
+    config["rules"] = [dict(rule) for rule in DEFAULT_RULES]
+    config["defaults_seeded"] = True
+    if not save_json(CONFIG_FILE, config):
+        raise OSError("Could not save default MMCSS process rules")
+    return {"seeded": True, "rules": len(DEFAULT_RULES), "message": f"Enabled {len(DEFAULT_RULES)} exact-name MMCSS-inspired process rules."}
 
 
 def validate_rules(config: dict[str, Any]) -> list[dict[str, str]]:
@@ -471,7 +582,7 @@ def main() -> int:
         description="FLASH per-user process/thread CPU profile rules."
     )
     parser.add_argument(
-        "command", nargs="?", choices=("init", "status", "apply", "restore", "daemon"),
+        "command", nargs="?", choices=("init", "enable", "status", "apply", "restore", "daemon"),
         default="status",
     )
     args = parser.parse_args()
@@ -481,6 +592,10 @@ def main() -> int:
     if args.command == "init":
         created = init_config()
         print(f"Process rules file {'created' if created else 'already exists'}: {CONFIG_FILE}")
+        return 0
+    if args.command == "enable":
+        result = seed_default_rules()
+        print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     if args.command == "status":
         rules = load_rules()
