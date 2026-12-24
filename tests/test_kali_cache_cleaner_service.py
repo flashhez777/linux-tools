@@ -47,14 +47,14 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn('systemctl --user enable --now "$TIMER_NAME"', self.installer)
 
     def test_systemd_service_runs_python_cli_without_privilege_escalation_or_apt(self):
-        self.assertIn("/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --user-only --yes --quick", self.service)
+        self.assertIn("/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --user-only --yes --quick", self.service)
         self.assertIn("NoNewPrivileges=yes", self.service)
         self.assertNotIn("sudo", self.service)
         self.assertNotIn("apt-get", self.service)
         self.assertNotIn("FLASH_CACHE_CLEANER_INTERNAL", self.service)
 
     def test_timer_is_weekly_persistent_and_jittered(self):
-        self.assertIn("OnCalendar=Sun 04:15", self.timer)
+        self.assertIn("OnCalendar=daily", self.timer)
         self.assertIn("Persistent=true", self.timer)
         self.assertIn("RandomizedDelaySec=30m", self.timer)
         self.assertIn("Unit=flash-kali-cache-cleaner.service", self.timer)
@@ -108,11 +108,27 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
             readme,
         )
         self.assertIn("systemctl --user status flash-kali-cache-cleaner.timer", readme)
-        self.assertIn("weekly", readme.lower())
+        self.assertIn("daily", readme.lower())
+        self.assertIn("--storage-sense", readme)
         self.assertIn("service-only", readme.lower())
         self.assertNotIn("flash-kali-cache-cleaner-ui.py", readme)
         self.assertNotIn("flash-kali-cache-cleaner-ui.sh", readme)
         self.assertNotIn("FLASH Cache Cleaner Desktop", readme)
+
+    def test_service_uses_storage_sense_and_never_uses_root_apt_cleanup(self):
+        self.assertIn("--storage-sense", self.service)
+        self.assertIn("--user-only", self.service)
+        self.assertIn("--yes", self.service)
+        self.assertIn("--quick", self.service)
+        self.assertNotIn("sudo", self.service)
+        self.assertNotIn("apt-get", self.service)
+
+    def test_installer_documents_daily_low_space_cleanup(self):
+        self.assertIn("OnCalendar=daily", self.timer)
+        self.assertIn("Storage Sense", self.installer)
+        self.assertIn("low-space", self.installer)
+
+
 
 
 if __name__ == "__main__":
