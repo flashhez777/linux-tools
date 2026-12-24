@@ -372,9 +372,9 @@ class IntelKernelBackendTests(unittest.TestCase):
         class Runner:
             def __init__(self):
                 self.responses = [
-                    (0, "150, 100, 200\\n", ""),
+                    (0, "150, 100, 200\n", ""),
                     (0, "", ""),
-                    (0, "175, 100, 200\\n", ""),
+                    (0, "175, 100, 200\n", ""),
                 ]
                 self.calls = []
 
@@ -399,7 +399,7 @@ class IntelKernelBackendTests(unittest.TestCase):
 
             def __call__(self, args, **kwargs):
                 self.calls.append(args)
-                return subprocess.CompletedProcess(args, 0, "150, 100, 200\\n", "")
+                return subprocess.CompletedProcess(args, 0, "150, 100, 200\n", "")
 
         runner = Runner()
         with self.assertRaises(ValueError):
@@ -412,11 +412,11 @@ class IntelKernelBackendTests(unittest.TestCase):
         class Runner:
             def __init__(self):
                 self.responses = [
-                    (0, "150, 100, 200\\n", ""),
+                    (0, "150, 100, 200\n", ""),
                     (0, "", ""),
-                    (0, "160, 100, 200\\n", ""),
+                    (0, "160, 100, 200\n", ""),
                     (0, "", ""),
-                    (0, "150, 100, 200\\n", ""),
+                    (0, "150, 100, 200\n", ""),
                 ]
                 self.calls = []
 
