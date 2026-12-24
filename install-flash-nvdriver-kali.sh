@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install FLASH's pinned nvdriver as a compute-only secondary GPU on Kali.
+# Install FLASH's pinned nvdriver as a secondary NVIDIA GPU with PRIME DRM/KMS by default on Kali.
 set -Eeuo pipefail
 
 log() { printf '[FLASH][NVDRIVER-INSTALL] %s\n' "$*"; }
