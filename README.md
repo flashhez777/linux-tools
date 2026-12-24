@@ -682,7 +682,7 @@ Run as the normal desktop user, **not with sudo**. This command installs the fea
 tmp="$(mktemp)" || exit 1
 trap 'rm -f -- "$tmp"' EXIT
 curl -fsSL --retry 3 --connect-timeout 10 --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/feat/windows11-canary-oled-shell/flash-oled-dark-mode-kali.sh \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/37e25594f52c5d7f6cc2370146b9a9d3b3b6e9aa/flash-oled-dark-mode-kali.sh \
   -o "$tmp" &&
 bash -n "$tmp" &&
 bash "$tmp" install --desktop auto --motion balanced
