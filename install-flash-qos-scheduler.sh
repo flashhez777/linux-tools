@@ -40,7 +40,9 @@ The local policy engine is offline and does not use Ollama, hosted LLMs, or APIs
 USAGE
 }
 
-[[ ${EUID:-$(id -u)} -eq 0 ]] || fail "Run with sudo: curl ... | sudo bash"
+if [[ "$(id -u)" != "0" ]]; then
+  fail "Run with sudo: curl ... | sudo bash"
+fi
 [[ -r /etc/os-release ]] || fail "Cannot identify this operating system."
 # shellcheck disable=SC1091
 . /etc/os-release
