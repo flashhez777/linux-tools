@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -333,6 +334,290 @@ def command_run(args: argparse.Namespace) -> int:
         return 2
 
 
+
+AUTOSTART_MARKER = "# Managed by FLASH Hybrid GPU; edits will be replaced by the FLASH CLI."
+
+
+def systemd_quote_argument(value: str) -> str:
+    """Quote one systemd ExecStart argument (no shell is involved)."""
+    if "\x00" in value or "\n" in value or "\r" in value:
+        raise ValueError("systemd service arguments cannot contain NUL or line breaks.")
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    return '"' + escaped + '"'
+
+
+def autostart_unit_name(vm_name: str) -> str:
+    return f"flash-hybrid-gpu-{validate_vm_name(vm_name)}.service"
+
+
+def render_user_autostart_unit(
+    *,
+    vm_name: str,
+    vm_root: Path | str,
+    manager_binary: str,
+    memory_mib: int = 4096,
+    cpus: int = 4,
+    no_3d: bool = False,
+) -> str:
+    """Render a per-user service that starts the VM after the graphical session."""
+    name = validate_vm_name(vm_name)
+    if not 1024 <= int(memory_mib) <= 262144:
+        raise ValueError("Memory must be between 1024 and 262144 MiB.")
+    if not 1 <= int(cpus) <= 256:
+        raise ValueError("CPU count must be between 1 and 256.")
+    root = Path(vm_root).expanduser().resolve()
+    command = [
+        str(Path(manager_binary).expanduser().resolve()),
+        "--vm-root", str(root),
+        "run", "--name", name,
+        "--memory-mib", str(int(memory_mib)),
+        "--cpus", str(int(cpus)),
+    ]
+    if no_3d:
+        command.append("--no-3d")
+    exec_start = " ".join(systemd_quote_argument(item) for item in command)
+    return "\n".join((
+        AUTOSTART_MARKER,
+        "[Unit]",
+        f"Description=FLASH VirtIO hybrid GPU guest ({name})",
+        "Documentation=https://github.com/flashhez777/linux-tools/blob/main/docs/FLASH-HYBRID-GPU.md",
+        "After=graphical-session.target",
+        "PartOf=graphical-session.target",
+        "",
+        "[Service]",
+        "Type=simple",
+        f"ExecStart={exec_start}",
+        "Restart=no",
+        "KillMode=control-group",
+        "TimeoutStopSec=30",
+        "Nice=5",
+        "Environment=PYTHONUNBUFFERED=1",
+        "",
+        "[Install]",
+        "WantedBy=graphical-session.target",
+        "",
+    ))
+
+
+def _atomic_write_text(path: Path, content: str, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent, text=True)
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _systemctl_call(
+    systemctl_binary: str,
+    arguments: Sequence[str],
+    *,
+    runner: Callable[..., Any] = subprocess.run,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    command = [systemctl_binary, "--user", *arguments]
+    result = runner(command, capture_output=True, text=True, check=False, timeout=45)
+    if check and getattr(result, "returncode", 0) != 0:
+        detail = (getattr(result, "stderr", "") or getattr(result, "stdout", "") or "systemctl failed").strip()
+        raise RuntimeError(f"{' '.join(arguments)} failed: {detail}")
+    return result
+
+
+def install_user_autostart(
+    *,
+    vm_name: str,
+    vm_root: Path | str = DEFAULT_VM_ROOT,
+    memory_mib: int = 4096,
+    cpus: int = 4,
+    no_3d: bool = False,
+    config_home: Path | str | None = None,
+    manager_binary: str = "/usr/local/bin/flash-hybrid-gpu",
+    systemctl_binary: str | None = None,
+    environment: dict[str, str] | None = None,
+    runner: Callable[..., Any] = subprocess.run,
+) -> dict[str, Any]:
+    """Install/enable a user service; start immediately only inside a GUI session."""
+    if os.geteuid() == 0:
+        raise RuntimeError("Install graphical autostart as the normal desktop user, not root.")
+    name = validate_vm_name(vm_name)
+    root = Path(vm_root).expanduser().resolve()
+    disk = root / name / "disk.qcow2"
+    if not disk.is_file():
+        raise RuntimeError(
+            f"Guest disk is missing: {disk}. Create/install the guest before enabling autostart."
+        )
+    systemctl = systemctl_binary or shutil.which("systemctl")
+    if not systemctl:
+        raise RuntimeError("systemctl is required for graphical-session autostart.")
+    config = Path(config_home).expanduser() if config_home is not None else (
+        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")).expanduser()
+    )
+    unit_path = config / "systemd" / "user" / autostart_unit_name(name)
+    unit_content = render_user_autostart_unit(
+        vm_name=name, vm_root=root, manager_binary=manager_binary,
+        memory_mib=memory_mib, cpus=cpus, no_3d=no_3d,
+    )
+    previous_content: str | None = None
+    if unit_path.exists():
+        previous_content = unit_path.read_text(encoding="utf-8")
+        if AUTOSTART_MARKER not in previous_content:
+            raise RuntimeError(f"Refusing to overwrite an unowned systemd unit: {unit_path}")
+    _atomic_write_text(unit_path, unit_content)
+    try:
+        _systemctl_call(systemctl, ["daemon-reload"], runner=runner)
+        env = dict(os.environ if environment is None else environment)
+        graphical = bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+        imported = [
+            key for key in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR")
+            if env.get(key)
+        ]
+        if graphical and imported:
+            _systemctl_call(systemctl, ["import-environment", *imported], runner=runner)
+        _systemctl_call(systemctl, ["enable", autostart_unit_name(name)], runner=runner)
+        started = False
+        start_warning = None
+        if graphical:
+            start_result = _systemctl_call(
+                systemctl, ["start", autostart_unit_name(name)], runner=runner, check=False
+            )
+            started = getattr(start_result, "returncode", 0) == 0
+            if not started:
+                start_warning = (
+                    getattr(start_result, "stderr", "") or getattr(start_result, "stdout", "")
+                    or "The service is enabled for the next graphical login but did not start in this session."
+                ).strip()
+        return {
+            "unit": autostart_unit_name(name),
+            "unit_path": str(unit_path),
+            "enabled": True,
+            "started_now": started,
+            "starts_on": "graphical-session.target",
+            "warning": start_warning,
+        }
+    except Exception:
+        if previous_content is None:
+            try:
+                unit_path.unlink()
+            except OSError:
+                pass
+        else:
+            _atomic_write_text(unit_path, previous_content)
+        try:
+            _systemctl_call(systemctl, ["daemon-reload"], runner=runner, check=False)
+        except Exception:
+            pass
+        raise
+
+
+def remove_user_autostart(
+    *,
+    vm_name: str,
+    config_home: Path | str | None = None,
+    systemctl_binary: str | None = None,
+    runner: Callable[..., Any] = subprocess.run,
+) -> dict[str, Any]:
+    """Disable and remove only the FLASH-owned unit for the selected guest."""
+    if os.geteuid() == 0:
+        raise RuntimeError("Remove graphical autostart as the normal desktop user, not root.")
+    name = validate_vm_name(vm_name)
+    config = Path(config_home).expanduser() if config_home is not None else (
+        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")).expanduser()
+    )
+    unit_name = autostart_unit_name(name)
+    unit_path = config / "systemd" / "user" / unit_name
+    if not unit_path.is_file():
+        return {"unit": unit_name, "removed": False, "reason": "unit-not-found"}
+    existing = unit_path.read_text(encoding="utf-8")
+    if AUTOSTART_MARKER not in existing:
+        raise RuntimeError(f"Refusing to remove an unowned systemd unit: {unit_path}")
+    systemctl = systemctl_binary or shutil.which("systemctl")
+    if not systemctl:
+        raise RuntimeError("systemctl is required to safely disable graphical-session autostart.")
+    _systemctl_call(systemctl, ["disable", "--now", unit_name], runner=runner)
+    unit_path.unlink()
+    _systemctl_call(systemctl, ["daemon-reload"], runner=runner)
+    return {"unit": unit_name, "removed": True}
+
+
+def user_autostart_status(
+    *,
+    vm_name: str,
+    config_home: Path | str | None = None,
+    systemctl_binary: str | None = None,
+    runner: Callable[..., Any] = subprocess.run,
+) -> dict[str, Any]:
+    name = validate_vm_name(vm_name)
+    config = Path(config_home).expanduser() if config_home is not None else (
+        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")).expanduser()
+    )
+    unit_name = autostart_unit_name(name)
+    unit_path = config / "systemd" / "user" / unit_name
+    systemctl = systemctl_binary or shutil.which("systemctl")
+    if not systemctl:
+        return {"unit": unit_name, "unit_file_present": unit_path.is_file(), "enabled": False, "active": False,
+                "error": "systemctl not found"}
+    enabled = _systemctl_call(systemctl, ["is-enabled", unit_name], runner=runner, check=False)
+    active = _systemctl_call(systemctl, ["is-active", unit_name], runner=runner, check=False)
+    return {
+        "unit": unit_name,
+        "unit_file_present": unit_path.is_file(),
+        "enabled": getattr(enabled, "returncode", 1) == 0,
+        "enable_state": (getattr(enabled, "stdout", "") or "").strip() or "disabled",
+        "active": getattr(active, "returncode", 1) == 0,
+        "active_state": (getattr(active, "stdout", "") or "").strip() or "inactive",
+        "starts_on": "graphical-session.target",
+    }
+
+
+def command_autostart_install(args: argparse.Namespace) -> int:
+    try:
+        manager_binary = shutil.which("flash-hybrid-gpu") or "/usr/local/bin/flash-hybrid-gpu"
+        result = install_user_autostart(
+            vm_name=args.name, vm_root=args.vm_root,
+            memory_mib=args.memory_mib, cpus=args.cpus, no_3d=args.no_3d,
+            manager_binary=manager_binary,
+        )
+        print(json.dumps(result, indent=2, sort_keys=True))
+        print("[FLASH][OK] Guest autostart is enabled for the next graphical login.")
+        if result["started_now"]:
+            print("[FLASH][INFO] Guest start was requested in the current graphical session.")
+        if result["warning"]:
+            print(f"[FLASH][WARN] {result['warning']}", file=sys.stderr)
+        return 0
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+        print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
+        return 2
+
+
+def command_autostart_remove(args: argparse.Namespace) -> int:
+    try:
+        result = remove_user_autostart(vm_name=args.name)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+        print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
+        return 2
+
+
+def command_autostart_status(args: argparse.Namespace) -> int:
+    try:
+        print(json.dumps(user_autostart_status(vm_name=args.name), indent=2, sort_keys=True))
+        return 0
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+        print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
+        return 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="FLASH Intel-host / VirtIO-GPU hybrid virtualization manager")
     parser.add_argument("--vm-root", type=Path, default=DEFAULT_VM_ROOT, help="VM storage directory")
@@ -350,6 +635,20 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--cpus", type=int, default=max(1, min(4, (os.cpu_count() or 2) // 2)))
     run.add_argument("--no-3d", action="store_true", help="Use basic 2D VirtIO display instead of VirGL 3D")
     run.set_defaults(func=command_run)
+    autostart = sub.add_parser("autostart", help="Manage graphical-session guest autostart")
+    autostart_sub = autostart.add_subparsers(dest="autostart_action", required=True)
+    auto_install = autostart_sub.add_parser("install", help="Enable guest startup after desktop login")
+    auto_install.add_argument("--name", default="kali-guest")
+    auto_install.add_argument("--memory-mib", type=int, default=4096)
+    auto_install.add_argument("--cpus", type=int, default=4)
+    auto_install.add_argument("--no-3d", action="store_true")
+    auto_install.set_defaults(func=command_autostart_install)
+    auto_remove = autostart_sub.add_parser("remove", help="Disable and remove FLASH guest autostart")
+    auto_remove.add_argument("--name", default="kali-guest")
+    auto_remove.set_defaults(func=command_autostart_remove)
+    auto_status = autostart_sub.add_parser("status", help="Inspect guest autostart state")
+    auto_status.add_argument("--name", default="kali-guest")
+    auto_status.set_defaults(func=command_autostart_status)
     return parser
 
 
