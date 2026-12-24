@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH_IGPU_CONTROL_PANEL_INSTALLER_V1
-# Install the cross-vendor FLASH graphics control panel on single-GPU laptops.
+# Install the cross-vendor FLASH headless graphics tuner on single-GPU laptops.
 set -Eeuo pipefail
 
 RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
@@ -24,12 +24,12 @@ curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
 bash -n "$SOURCE" || fail "The downloaded graphics installer failed Bash syntax validation."
 grep -Fq 'FLASH Intel Color Tuner' "$SOURCE" ||
   fail "The downloaded file did not match the expected FLASH installer identity."
-grep -Fq 'install_ui()' "$SOURCE" ||
-  fail "The downloaded installer does not contain the expected graphics UI installation routine."
+grep -Fq 'install_headless_components()' "$SOURCE" ||
+  fail "The downloaded installer does not contain the expected headless graphics installation routine."
 
 info "Installing Mesa, display, telemetry and available vendor firmware dependencies..."
 info "The in-kernel i915/Xe or amdgpu driver remains the hardware driver; FLASH does not install a replacement kernel driver."
 bash "$TMP_DIR/flash-intel-color.sh" install
 
-info "Installation command completed. The installer creates the FLASH Graphics Control Center shortcut and the NVIDIA Control Panel compatibility shortcut."
-info "The NVIDIA Control Panel shortcut launches FLASH iGPU software; it is not NVIDIA software."
+info "Headless graphics installation completed. No graphical control center or desktop shortcut is installed."
+info "Use ~/.local/bin/flash-intel-color.sh autotune show to inspect the saved boot-persistent policy."
