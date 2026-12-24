@@ -12,6 +12,8 @@ CORE = ROOT / "flash_kali_cache_cleaner_core.py"
 INSTALLER = ROOT / "flash-kali-cache-cleaner-service.sh"
 SERVICE = ROOT / "systemd/user/flash-kali-cache-cleaner.service"
 STARTUP_SERVICE = ROOT / "systemd/user/flash-kali-cache-cleaner-startup.service"
+SYSTEM_SERVICE = ROOT / "systemd/flash-kali-cache-cleaner-system.service"
+SYSTEM_HELPER = ROOT / "flash_kali_cache_cleaner_system.py"
 TIMER = ROOT / "systemd/user/flash-kali-cache-cleaner.timer"
 README = ROOT / "README.md"
 
@@ -23,6 +25,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         cls.cli = CLI.read_text(encoding="utf-8") if CLI.exists() else ""
         cls.installer = INSTALLER.read_text(encoding="utf-8") if INSTALLER.exists() else ""
         cls.service = SERVICE.read_text(encoding="utf-8") if SERVICE.exists() else ""
+        cls.system_service = SYSTEM_SERVICE.read_text(encoding="utf-8") if SYSTEM_SERVICE.exists() else ""
+        cls.system_helper = SYSTEM_HELPER.read_text(encoding="utf-8") if SYSTEM_HELPER.exists() else ""
         cls.timer = TIMER.read_text(encoding="utf-8") if TIMER.exists() else ""
 
     def test_installer_exists_and_has_valid_bash_syntax(self):
@@ -103,6 +107,22 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("Startup  : Clears all allowlisted user caches, including browser caches once per boot", self.installer)
         self.assertIn('systemctl --user disable --now "$STARTUP_SERVICE_NAME"', self.installer)
         self.assertIn('"$UNIT_DIR/$STARTUP_SERVICE_NAME"', self.installer)
+
+    def test_installer_installs_and_enables_root_owned_system_maintenance(self):
+        self.assertIn('readonly SYSTEM_MODULE="flash_kali_cache_cleaner_system.py"', self.installer)
+        self.assertIn('readonly SYSTEM_SERVICE_NAME="flash-kali-cache-cleaner-system.service"', self.installer)
+        self.assertIn('fetch "$SYSTEM_MODULE" "$temp_dir/$SYSTEM_MODULE"', self.installer)
+        self.assertIn('fetch "systemd/$SYSTEM_SERVICE_NAME" "$temp_dir/$SYSTEM_SERVICE_NAME"', self.installer)
+        self.assertIn("FLASH_KALI_CACHE_CLEANER_SYSTEM_V1", self.installer)
+        self.assertIn("FLASH_KALI_CACHE_CLEANER_SYSTEM_SERVICE_V1", self.installer)
+        self.assertIn('sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_MODULE" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE"', self.installer)
+        self.assertIn('sudo systemctl enable --now "$SYSTEM_SERVICE_NAME"', self.installer)
+        self.assertIn('sudo systemctl disable --now "$SYSTEM_SERVICE_NAME"', self.installer)
+        self.assertTrue(SYSTEM_HELPER.is_file())
+        self.assertTrue(SYSTEM_SERVICE.is_file())
+        self.assertIn("/usr/libexec/flash_kali_cache_cleaner_system.py", self.system_service)
+        self.assertIn("User=root", self.system_service)
+        self.assertIn("ProtectHome=yes", self.system_service)
 
     def test_service_is_a_persistent_continuous_user_service_not_a_timer(self):
         self.assertFalse(TIMER.exists(), "daily timer must be removed from the repository")

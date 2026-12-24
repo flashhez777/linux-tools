@@ -12,9 +12,13 @@ readonly LAUNCHER_DIR="$HOME/.local/share/applications"
 readonly UNIT_DIR="$HOME/.config/systemd/user"
 readonly CLI_MODULE="flash_kali_cache_cleaner_cli.py"
 readonly CORE_MODULE="flash_kali_cache_cleaner_core.py"
+readonly SYSTEM_MODULE="flash_kali_cache_cleaner_system.py"
 readonly SERVICE_NAME="flash-kali-cache-cleaner.service"
 readonly STARTUP_SERVICE_NAME="flash-kali-cache-cleaner-startup.service"
+readonly SYSTEM_SERVICE_NAME="flash-kali-cache-cleaner-system.service"
 readonly TIMER_NAME="flash-kali-cache-cleaner.timer"
+readonly SYSTEM_LIB_DIR="/usr/libexec"
+readonly SYSTEM_UNIT_DIR="/etc/systemd/system"
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -34,7 +38,7 @@ This is a service-only installation: it removes the legacy FLASH GUI menu entry,
 Desktop shortcut and managed GUI files, and installs no desktop application or
 Tk dependency. The CLI remains available in ~/.local/bin.
 At user-manager startup, a one-shot service clears all allowlisted user caches, including temporary browser cache directories. The continuous service then checks home-filesystem free space every second and cleans recommended user caches only when free
-space is at or below 15% or 10 GiB. If still critically low after that pass, it clears the remaining non-browser cache categories at 5% or 3 GiB. Cleanup passes are limited to one every five minutes while storage remains low. The background service never touches APT.
+space is at or below 15% or 10 GiB. If still critically low after that pass, it clears the remaining non-browser cache categories at 5% or 3 GiB. Cleanup passes are limited to one every five minutes while storage remains low. A separate root-owned systemd service runs age-based system temporary-file cleanup, APT archive cleanup (only when package management is idle), and system-journal retention on boot. It never removes installed packages or package indexes.
 USAGE
 }
 
@@ -148,6 +152,15 @@ uninstall_service() {
     systemctl --user daemon-reload
     systemctl --user reset-failed "$SERVICE_NAME" "$STARTUP_SERVICE_NAME" "$TIMER_NAME" >/dev/null 2>&1 || true
     log "Removed the FLASH continuous service, legacy timer, CLI launcher, and installed Python engine."
+    if command -v sudo >/dev/null 2>&1; then
+        sudo systemctl disable --now "$SYSTEM_SERVICE_NAME" >/dev/null 2>&1 || true
+        sudo rm -f -- "$SYSTEM_UNIT_DIR/$SYSTEM_SERVICE_NAME" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE"
+        sudo systemctl daemon-reload
+        sudo systemctl reset-failed "$SYSTEM_SERVICE_NAME" >/dev/null 2>&1 || true
+        log "Removed the root-owned OS maintenance service and helper."
+    else
+        warn "sudo is unavailable; the root-owned OS maintenance service was not removed."
+    fi
     log "Systemd user lingering is left unchanged because other user services may rely on it."
     log "No cache files were deleted by the uninstaller."
 }
@@ -195,21 +208,25 @@ main() {
         [[ -s "$destination" ]] || fail "Downloaded file is empty: $remote"
     }
 
-    log "Downloading the unified Python cleaner and systemd user units..."
+    log "Downloading the user cleaner, root maintenance helper, and systemd units..."
     fetch "$CLI_MODULE" "$temp_dir/$CLI_MODULE"
     fetch "$CORE_MODULE" "$temp_dir/$CORE_MODULE"
+    fetch "$SYSTEM_MODULE" "$temp_dir/$SYSTEM_MODULE"
     fetch "systemd/user/$SERVICE_NAME" "$temp_dir/$SERVICE_NAME"
     fetch "systemd/user/$STARTUP_SERVICE_NAME" "$temp_dir/$STARTUP_SERVICE_NAME"
+    fetch "systemd/$SYSTEM_SERVICE_NAME" "$temp_dir/$SYSTEM_SERVICE_NAME"
 
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CLI_V1" "$temp_dir/$CLI_MODULE" || fail "Python CLI identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/$CORE_MODULE" || fail "Python core identity check failed."
+    grep -Fq "FLASH_KALI_CACHE_CLEANER_SYSTEM_V1" "$temp_dir/$SYSTEM_MODULE" || fail "System maintenance helper identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_STARTUP_SERVICE_V1" "$temp_dir/$STARTUP_SERVICE_NAME" || fail "Startup service identity check failed."
+    grep -Fq "FLASH_KALI_CACHE_CLEANER_SYSTEM_SERVICE_V1" "$temp_dir/$SYSTEM_SERVICE_NAME" || fail "System maintenance service identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_SERVICE_V1" "$temp_dir/$SERVICE_NAME" || {
         warn "Downloaded service unit failed its identity marker check; received header:"
         sed -n '1,8p' "$temp_dir/$SERVICE_NAME" >&2
         fail "Service unit identity check failed. The downloaded unit may be stale or incomplete."
     }
-    python3 -m py_compile "$temp_dir/$CLI_MODULE" "$temp_dir/$CORE_MODULE" || fail "Python cleaner modules failed compilation."
+    python3 -m py_compile "$temp_dir/$CLI_MODULE" "$temp_dir/$CORE_MODULE" "$temp_dir/$SYSTEM_MODULE" || fail "Python cleaner modules failed compilation."
 
     install -d -m 0755 "$LIB_DIR" "$UNIT_DIR"
     install -m 0644 "$temp_dir/$CLI_MODULE" "$LIB_DIR/$CLI_MODULE"
@@ -223,6 +240,15 @@ main() {
     remove_legacy_gui
     write_cli_launcher
     ensure_user_linger
+
+    command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the root-owned OS maintenance service."
+    log "Installing the restricted root-owned OS maintenance helper and system unit..."
+    sudo -v || fail "Administrator authentication is required to install system maintenance."
+    sudo install -d -m 0755 "$SYSTEM_LIB_DIR" "$SYSTEM_UNIT_DIR"
+    sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_MODULE" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE"
+    sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_SERVICE_NAME" "$SYSTEM_UNIT_DIR/$SYSTEM_SERVICE_NAME"
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now "$SYSTEM_SERVICE_NAME"
 
     log "Reloading the systemd user manager..."
     systemctl --user daemon-reload
@@ -241,8 +267,11 @@ main() {
     printf 'CLI      : %s/flash-kali-cache-cleaner\n' "$BIN_DIR"
     printf 'Threshold: 15% free space or 10 GiB free space (whichever is reached first)\n'
     printf 'Escalate : Additional non-browser caches only at 5% or 3 GiB free space\n'
-    printf 'APT      : Not touched by the background service\n'
-    printf '\nStatus:\n'
+    printf 'OS       : Age-expired tmpfiles, APT archives when idle, journal capped at 14 days / 200 MiB\n'
+    printf 'Packages : Installed packages and APT indexes are preserved\n'
+    printf '\nSystem maintenance status:\n'
+    sudo systemctl status "$SYSTEM_SERVICE_NAME" --no-pager --full || true
+    printf '\nUser service status:\n'
     systemctl --user status "$SERVICE_NAME" --no-pager --full || true
     printf '\nUseful commands:\n'
     printf '  journalctl --user -u flash-kali-cache-cleaner.service -f\n'

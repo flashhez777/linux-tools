@@ -56,7 +56,9 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-kali-cache-cleaner.sh</code> | Fast allowlist-only cache detection and cleanup; optional deep size analysis and APT archives | Available |
 | <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, boot-time full user-cache purge including browser caches, and persistent one-second Storage Sense monitor | Available |
 | <code>flash_kali_cache_cleaner_cli.py</code> | Quick CLI with low-space Storage Sense automation and manual Disk Cleanup mode | Available |
-| <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe cache detection, free-space thresholds, profiles, and allowlisted cache deletion engine | Available |
+| <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe user-cache detection, free-space thresholds, profiles, and allowlisted cache deletion engine | Available |
+| <code>flash_kali_cache_cleaner_system.py</code> | Root-scoped allowlisted OS maintenance: APT download archives, age-expired system temporary/cache files, and bounded system-journal retention | Available |
+| <code>systemd/flash-kali-cache-cleaner-system.service</code> | Hardened root-owned boot service for safe OS-level cache, temporary-file, and journal maintenance | Available |
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-kali-audio-repair.sh</code> | PipeWire/PulseAudio/ALSA recovery for Kali's Dummy Output problem, Intel SOF firmware checks, user-service restart and output-sink verification | Available |
@@ -492,9 +494,11 @@ The installer also migrates older FLASH desktop installations: it removes the pr
 
 **Continuous Storage Sense automation:** the service checks the filesystem containing your home directory **once every second**, without running a scheduled timer. When storage is healthy, each check performs only a filesystem free-space query and does not scan or delete cache files. It triggers when either free space is at or below **15%** or the free-space floor is at or below **10 GiB**. When triggered, it first clears only the recommended regenerable user-cache categories. It then checks free space again; if storage remains critically low (at or below **5%** or **3 GiB** free), it automatically clears the remaining allowlisted non-browser caches. Browser caches remain excluded in both automatic stages. To avoid disk churn and needless repeated deletion, cleanup passes are limited to **one every five minutes** while storage remains below the trigger. Once storage recovers above the trigger, the cooldown resets.
 
-The installer enables **systemd user lingering** using `sudo loginctl enable-linger` so the user service can continue after logout and start when the machine boots. This requires a one-time administrator authentication. The cleaner itself runs as your normal user with no root privileges. Lingering is left enabled by the uninstaller because other user services may also depend on it.
+The installer enables **systemd user lingering** using `sudo loginctl enable-linger` so the user service can continue after logout and start when the machine boots. It also installs a separate root-owned system unit and helper under `/etc/systemd/system` and `/usr/libexec`. This requires administrator authentication. The user cleaner remains unprivileged; only the narrow OS-maintenance helper runs as root. Lingering is left enabled by the uninstaller because other user services may also depend on it.
 
-**Boot-time cache purge:** at each user-manager startup, a separate one-shot service runs the **All user caches** allowlist once before the continuous monitor. This includes the supported browser temporary-cache roots for Firefox/LibreWolf, Chromium, Google Chrome, Brave, Microsoft Edge, Vivaldi and Opera/Opera GX. It empties cache contents, not the cache root directories. If a supported browser process is still running, the browser-cache category is skipped rather than risking corruption; the purge does not terminate browsers. Browser profile folders and their cookies, passwords, bookmarks, history, extensions, sessions and downloads are not deleted. In particular, it does not delete `~/.mozilla`, `~/.config/google-chrome`, `~/.config/chromium`, or other profile/configuration directories.
+**Boot-time user-cache purge:** at each user-manager startup, a one-shot service runs the **All user caches** allowlist once before the continuous monitor. This includes the supported browser temporary-cache roots for Firefox/LibreWolf, Chromium, Google Chrome, Brave, Microsoft Edge, Vivaldi and Opera/Opera GX. It empties cache contents, not cache-root directories. If a supported browser process is still running, the browser-cache category is skipped rather than risking corruption; the purge does not terminate browsers. Browser profile folders and their cookies, passwords, bookmarks, history, extensions, sessions and downloads are preserved.
+
+**Boot-time OS maintenance:** a separate root-owned systemd service also runs once during boot. It runs `systemd-tmpfiles --clean` to remove only system temporary/cache entries whose configured age has expired; runs `apt-get clean` to remove downloaded APT package archives when no APT/dpkg/PackageKit/unattended-upgrade process is active; rotates the system journal and vacuums archived journal data to a **14-day / 200 MiB** retention target. APT package indexes, installed packages, dependencies, kernels, drivers and package-manager databases are preserved. If package activity is detected or process checking is unavailable, APT cleanup is skipped. The system service does not blindly empty `/tmp` or `/var/tmp`, and does not manually delete files from `/var/log`; non-journal logs remain under the distribution's normal logrotate policy.
 
 **Manual Disk Cleanup:** use the wider `Disk Cleanup` profile when you explicitly choose to reclaim more user-space storage. It includes non-browser user-cache categories and leaves browser caches for the startup purge or an explicit `All user caches` run:
 
@@ -522,7 +526,9 @@ Check the startup purge and continuous monitor:
 ```bash
 systemctl --user status flash-kali-cache-cleaner-startup.service
 systemctl --user status flash-kali-cache-cleaner.service
+sudo systemctl status flash-kali-cache-cleaner-system.service
 journalctl --user -u flash-kali-cache-cleaner-startup.service -n 50 --no-pager
+sudo journalctl -u flash-kali-cache-cleaner-system.service -b --no-pager
 journalctl --user -u flash-kali-cache-cleaner.service -f
 ```
 
@@ -533,7 +539,7 @@ systemctl --user disable --now flash-kali-cache-cleaner.service
 systemctl --user enable --now flash-kali-cache-cleaner.service
 ```
 
-The cache engine uses a fixed allowlist and rejects unsafe paths and symbolic-link traversal. Storage Sense runs without root privileges and never touches APT. Neither mode deletes Downloads, Trash, documents, project directories, browser profiles, cookies, passwords, application settings, logs, installed packages, system binaries, drivers, kernels, boot files, `/tmp`, or `/var/tmp`. Manual APT archive cleanup remains a separate, administrator-authorized operation; it does not remove installed packages.
+The user cache engine uses a fixed allowlist and rejects unsafe paths and symbolic-link traversal. Its Storage Sense monitor runs without root privileges and never touches APT. The separate hardened system service uses only the fixed commands described above: age-based `systemd-tmpfiles` cleanup, idle-checked `apt-get clean`, and bounded journald retention. Neither service deletes Downloads, Trash, documents, project directories, browser profiles, cookies, passwords, application settings, installed packages, dependencies, system binaries, drivers, kernels, boot files, or APT package indexes. System temporary files are removed only when their tmpfiles age policy expires; ordinary files in `/var/log` are left to logrotate.
 
 Uninstall the continuous service, CLI launcher, and its installed Python engine:
 
@@ -631,8 +637,8 @@ linux-tools/
 ## // Security notes
 
 - The installers must be run as the normal desktop user, not as root.
-- The cache cleaner runs as an unprivileged systemd user service with a fixed cache allowlist; scheduled runs never use sudo, remove installed packages, or touch personal files. APT archive cleanup is a separate manual CLI option.
-- APT elevation is requested only when system dependencies are missing.
+- User-cache cleanup runs as an unprivileged systemd service with a fixed allowlist. A separate hardened root-owned systemd unit performs only the documented APT archive, age-expired tmpfiles, and bounded journal cleanup; it never uninstalls packages or touches personal files.
+- Administrator access for the OS maintenance service is limited to fixed cleanup commands; it never installs, upgrades, removes, or runs `autoremove`.
 - The upstream installer is downloaded from the official Sunbird asset endpoint: [install-discord.sh](https://assets.sunbird.tools/plugins/install-discord.sh).
 - FLASH validates the downloaded loader against the CRC32 published in Sunbird's metadata. CRC32 detects transfer or file mismatches; it is **not** a cryptographic authenticity signature.
 - The upstream installer is a separately maintained component. Review its source and behavior before running it in environments with strict software-supply-chain requirements.
