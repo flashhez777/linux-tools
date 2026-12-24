@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Unit tests for FLASH GeForce NOW Kali launcher helpers."""
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import importlib.util
+
+APP_PATH = Path(__file__).resolve().parents[1] / "flash-geforcenow-kali.py"
+SPEC = importlib.util.spec_from_file_location("flash_geforcenow_kali", APP_PATH)
+app = importlib.util.module_from_spec(SPEC)
+assert SPEC and SPEC.loader
+SPEC.loader.exec_module(app)
+
+
+class NetworkParserTests(unittest.TestCase):
+    def test_parse_default_route_extracts_device_source_and_gateway(self):
+        result = app.parse_default_route("1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.44 uid 1000")
+        self.assertEqual(result, {"interface": "wlan0", "source_ip": "192.168.1.44", "gateway": "192.168.1.1"})
+
+    def test_parse_default_route_handles_missing_fields(self):
+        self.assertEqual(app.parse_default_route("unreachable"), {"interface": None, "source_ip": None, "gateway": None})
+
+    def test_parse_ping_summary_reads_loss_and_rtt(self):
+        output = "8 packets transmitted, 8 received, 0% packet loss, time 7010ms\nrtt min/avg/max/mdev = 12.100/15.250/21.000/2.500 ms"
+        result = app.parse_ping_summary(output)
+        self.assertEqual(result["packet_loss_percent"], 0.0)
+        self.assertEqual(result["rtt_avg_ms"], 15.25)
+        self.assertEqual(result["rtt_deviation_ms"], 2.5)
+
+    def test_parse_ping_summary_tolerates_unavailable_statistics(self):
+        result = app.parse_ping_summary("ping: network unreachable")
+        self.assertIsNone(result["packet_loss_percent"])
+        self.assertIsNone(result["rtt_avg_ms"])
+
+    def test_bandwidth_recommendations_match_published_thresholds(self):
+        self.assertIn("below NVIDIA's 15 Mbps HD baseline", app.bandwidth_recommendation(10))
+        self.assertIn("25 Mbps FHD baseline", app.bandwidth_recommendation(20))
+        self.assertIn("35 Mbps QHD/120 FPS baseline", app.bandwidth_recommendation(30))
+        self.assertIn("45 Mbps 4K/120 FPS baseline", app.bandwidth_recommendation(40))
+        self.assertIn("65 Mbps 5K/120 FPS baseline", app.bandwidth_recommendation(50))
+        self.assertIn("5K/120 FPS bandwidth baseline", app.bandwidth_recommendation(70))
+
+
+class GamepadTests(unittest.TestCase):
+    def test_detects_js_handler_and_named_gamepads(self):
+        contents = '''I: Bus=0003 Vendor=045e Product=0b13 Version=0111
+N: Name="Xbox Wireless Controller"
+H: Handlers=event7 js0
+
+I: Bus=0011 Vendor=0001 Product=0001 Version=ab83
+N: Name="AT Translated Set 2 keyboard"
+H: Handlers=event1
+
+I: Bus=0005 Vendor=054c Product=0ce6 Version=0100
+N: Name="Wireless Controller"
+H: Handlers=event9 js1
+'''
+        result = app.parse_linux_gamepads(contents)
+        self.assertEqual([item["name"] for item in result], ["Xbox Wireless Controller", "Wireless Controller"])
+        self.assertIn("js0", result[0]["nodes"])
+
+    def test_gamepad_test_page_uses_gamepad_api_without_remote_scripts(self):
+        html = app.gamepad_tester_html()
+        self.assertIn("navigator.getGamepads", html)
+        self.assertIn("gamepadconnected", html)
+        self.assertNotIn("https://", html)
+
+
+class SafeTuningTests(unittest.TestCase):
+    def test_wifi_tuning_refuses_ethernet_without_privileged_write(self):
+        with patch.object(app, "detect_default_interface", return_value={"interface": "enp1s0"}), \
+             patch.object(app, "_privileged_iw") as privileged:
+            with self.assertRaisesRegex(RuntimeError, "not Wi-Fi"):
+                app.apply_wifi_low_latency()
+            privileged.assert_not_called()
+
+    def test_restore_without_backup_is_a_noop(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(app, "WIFI_STATE_FILE", Path(temp) / "wifi.json"):
+            self.assertIn("nothing was changed", app.restore_wifi_power_save())
+
+    def test_wifi_tuning_saves_original_state_before_changing_it(self):
+        with tempfile.TemporaryDirectory() as temp:
+            backup = Path(temp) / "wifi.json"
+            with patch.object(app, "WIFI_STATE_FILE", backup), \
+                 patch.object(app, "detect_default_interface", return_value={"interface": "wlan0"}), \
+                 patch.object(app, "is_wireless", return_value=True), \
+                 patch.object(app, "current_wifi_power_save", return_value="on"), \
+                 patch.object(app, "_privileged_iw", return_value=type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()) as privileged:
+                message = app.apply_wifi_low_latency()
+                self.assertTrue(backup.is_file())
+                self.assertEqual(__import__("json").loads(backup.read_text())["original_power_save"], "on")
+                privileged.assert_called_once_with(["dev", "wlan0", "set", "power_save", "off"])
+                self.assertIn("increases power use", message)
+
+    def test_install_uses_official_nvidia_flatpak_origin_and_app_id(self):
+        responses = [
+            type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+            type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})(),
+        ]
+        with patch.object(app.shutil, "which", return_value="/usr/bin/flatpak"), \
+             patch.object(app, "run_command", side_effect=responses) as run:
+            message = app.install_official_client()
+        self.assertIn("official GeForce NOW Flatpak", message)
+        calls = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(calls[0][:4], ["flatpak", "remote-add", "--user", "--if-not-exists"])
+        self.assertEqual(calls[0][-1], app.FLATPAK_REMOTE_URL)
+        self.assertEqual(calls[1][-2:], [app.FLATPAK_REMOTE, app.APP_ID])
+
+    def test_launch_falls_back_to_official_web_client_when_flatpak_is_missing(self):
+        with patch.object(app, "flatpak_installed", return_value=False), \
+             patch.object(app.webbrowser, "open") as open_browser:
+            message = app.launch_native()
+        open_browser.assert_called_once_with(app.WEB_CLIENT_URL)
+        self.assertIn("opened NVIDIA's official web client", message)
+
+    def test_web_client_uses_the_canonical_nvidia_url(self):
+        self.assertEqual(app.WEB_CLIENT_URL, "https://play.geforcenow.com/")
+
+    def test_nvidia_network_and_server_location_guides_use_real_support_articles(self):
+        self.assertEqual(app.NETWORK_TEST_URL, "https://nvidia.custhelp.com/app/answers/detail/a_id/5224")
+        self.assertEqual(app.SERVER_LOCATION_URL, "https://nvidia.custhelp.com/app/answers/detail/a_id/5283")
+
+    def test_app_does_not_attempt_country_or_ip_spoofing(self):
+        source = APP_PATH.read_text(encoding="utf-8").lower()
+        self.assertNotIn("geolocation.override", source)
+        self.assertNotIn("hosts_file", source)
+        self.assertNotIn("ip spoof", source)
+
+
+if __name__ == "__main__":
+    unittest.main()
