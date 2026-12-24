@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+      - name: Unpack FLASH Memory Guardian sources
+        run: tar -xJf assets/flash-memory-guardian.tar.xz -C .
       - name: Install Intel display helper build dependencies
         run: |
           sudo apt-get update
@@ -51,6 +53,9 @@ jobs:
           python3 -m py_compile flash-elliot-widget-data.py
           bash -n flash-performance-tuner-install.sh
           bash -n flash-performance-tuner-uninstall.sh
+          bash -n install-flash-memory-guardian.sh
+          python3 -m py_compile flash_memory_guardian.py
+          systemd-analyze verify systemd/flash-memory-guardian.service
           bash -n install-flash-hardware-scheduler.sh
           bash -n uninstall-flash-hardware-scheduler.sh
           bash -n install-flash-kali-system-tuner.sh
@@ -120,5 +125,7 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_flash_performance_tuner.py -v
       - name: Run FLASH Linux runtime regression tests
         run: python3 -m unittest discover -s tests -p test_flash_linux_runtime.py -v
+      - name: Run FLASH Memory Guardian contract tests
+        run: python3 -m unittest discover -s tests -p test_flash_memory_guardian.py -v
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
