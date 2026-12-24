@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 
 RAW_BASE='https://raw.githubusercontent.com/flashhez777/linux-tools/main'
-APP_SCRIPT_BLOB_SHA='PENDING_BLOB_SHA'
+APP_SCRIPT_BLOB_SHA='f377ea4f2e4f6aa3274fcdaa8195ca0b44eb89e1'
 INSTALL_DIR="${HOME}/.local/lib/flash-mrrobot-apps"
 BIN_DIR="${HOME}/.local/bin"
 APP_SCRIPT="${INSTALL_DIR}/flash_mrrobot_apps.py"
