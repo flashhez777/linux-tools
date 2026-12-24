@@ -5,8 +5,7 @@ After=default.target
 
 [Service]
 Type=oneshot
-Environment=FLASH_CACHE_CLEANER_INTERNAL=1
-ExecStart=/bin/bash %h/.local/bin/flash-kali-cache-cleaner.sh --user-only --yes
+ExecStart=/usr/bin/python3 %h/.local/bin/flash-kali-cache-cleaner --user-only --yes
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=yes
