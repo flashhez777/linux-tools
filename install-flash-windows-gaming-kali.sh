@@ -154,7 +154,21 @@ install -m 0755 "$DOWNLOADED" "$APP_FILE"
 install -m 0755 "$DOWNLOADED_UI" "$UI_FILE"
 printf '#!/usr/bin/env bash\nexec /usr/bin/python3 "%s" "$@"\n' "$APP_FILE" > "$BIN_FILE"
 chmod 0755 "$BIN_FILE"
-printf '#!/usr/bin/env bash\nexec /usr/bin/python3 "%s" "$@"\n' "$UI_FILE" > "$UI_BIN_FILE"
+cat > "$UI_BIN_FILE" <<EOF
+#!/usr/bin/env bash
+STATE_HOME="\${XDG_STATE_HOME:-\$HOME/.local/state}"
+LOG_DIR="\$STATE_HOME/flash-windows-gaming-kali"
+LOG_FILE="\$LOG_DIR/ui-startup.log"
+mkdir -p -- "\$LOG_DIR" 2>/dev/null || true
+/usr/bin/python3 "$UI_FILE" "\$@" >> "\$LOG_FILE" 2>&1
+STATUS=\$?
+if [ "\$STATUS" -ne 0 ]; then
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send "FLASH Gaming UI failed to start" "See \$LOG_FILE" >/dev/null 2>&1 || true
+    fi
+fi
+exit "\$STATUS"
+EOF
 chmod 0755 "$UI_BIN_FILE"
 
 cat > "$MENU_FILE" <<EOF
