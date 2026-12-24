@@ -98,8 +98,7 @@ class IntelHeadlessGraphicsTests(unittest.TestCase):
     def test_video_settings_are_application_scoped_not_claimed_as_kernel_toggles(self):
         self.assertIn("configure-video", self.launcher)
         self.assertIn("MPV_PROFILES", self.service)
-        self.assertIn("application-scoped", self.launcher)
-        self.assertIn("not global kernel", self.launcher)
+        self.assertIn("The settings apply to MPV playback, not other video applications.", self.service)
 
 
 if __name__ == "__main__":
