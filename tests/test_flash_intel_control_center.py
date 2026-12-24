@@ -87,6 +87,34 @@ class IntelControlCenterTests(unittest.TestCase):
                       "Physical display-mode changes must be made through your Wayland compositor"):
             self.assertIn(token, self.ui)
 
+
+    def test_custom_display_resolution_has_cvt_mode_generation_and_timed_rollback(self):
+        for token in ("CUSTOM RESOLUTION", "GENERATE + APPLY CUSTOM MODE",
+                      "create_custom_display_mode", "cvt", "--newmode", "--addmode",
+                      "validate_custom_mode_request", "parse_cvt_modeline",
+                      "confirm_display_mode", "custom_mode"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_display_scaling_exposes_xrandr_presets_and_driver_advertised_scaling(self):
+        for token in ("0.5x0.5", "0.67x0.67", "0.75x0.75", "1.25x1.25",
+                      "1.5x1.5", "2.0x2.0", "Scaling mode",
+                      "randr_property_info(output_name, \\"scaling mode\\")",
+                      "GPU versus display scaling"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_nvidia_change_resolution_signal_controls_are_hardware_capability_checked(self):
+        for token in ("Desktop color depth", "Output color depth",
+                      "Output color format", "Output dynamic range",
+                      "Broadcast RGB", "max bpc", "Colorspace",
+                      "xdpyinfo", "APPLY MAX BPC", "APPLY RGB RANGE"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_custom_resolution_is_x11_only_and_temporary_until_session_end(self):
+        for token in ("Custom modelines are temporary for this X11 session",
+                      "custom mode was not saved to login restoration",
+                      "is_wayland_session", "xrandr", "--rmmode"):
+            self.assertIn(token.lower(), self.ui.lower())
+
     def test_performance_page_uses_kernel_telemetry_and_guarded_controls(self):
         for token in ("build_performance", "collect_snapshot", "freq0",
                       "write-frequency", "write-backlight", "pkexec",
