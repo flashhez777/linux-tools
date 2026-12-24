@@ -437,7 +437,7 @@ install_dependencies() {
 fetch_file() {
   local url="$1" destination="$2" separator="?"
   [[ "$url" == *\?* ]] && separator="&"
-  local cache_url="${url}${separator}flash_cache=graphics-control-center-v3"
+  local cache_url="${url}${separator}flash_cache=headless-graphics-v1"
   curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
     --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' --tlsv1.2 \
     -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
@@ -994,6 +994,68 @@ install_launcher_copy() {
   fi
   [[ -z "$download_tmp" ]] || rm -f -- "$download_tmp"
   [[ -x "$INSTALLED_SCRIPT" ]] || die "FLASH launcher installation could not be verified at $INSTALLED_SCRIPT."
+}
+
+install_headless_components() {
+  info "Installing FLASH headless color, display, video and GPU policy modules..."
+  mkdir -p "$DATA_DIR"
+  local backend_tmp autotune_tmp service_tmp gpu_control_tmp gpu_color_tmp pipeline_tmp
+  local ddc_tmp display_tmp memory_tmp gaming_tmp fan_tmp ctm_restore_tmp
+  local ctm_source_tmp ctm_binary_tmp kms_ctm_source_tmp kms_ctm_binary_tmp
+  backend_tmp="$(mktemp "$DATA_DIR/.kernel-backend.XXXXXX.py")"
+  autotune_tmp="$(mktemp "$DATA_DIR/.autotune-backend.XXXXXX.py")"
+  service_tmp="$(mktemp "$DATA_DIR/.autotune-service.XXXXXX.py")"
+  gpu_control_tmp="$(mktemp "$DATA_DIR/.gpu-control-backend.XXXXXX.py")"
+  gpu_color_tmp="$(mktemp "$DATA_DIR/.gpu-color-backend.XXXXXX.py")"
+  pipeline_tmp="$(mktemp "$DATA_DIR/.color-pipeline.XXXXXX.py")"
+  ddc_tmp="$(mktemp "$DATA_DIR/.ddc-support.XXXXXX.py")"
+  display_tmp="$(mktemp "$DATA_DIR/.display-backend.XXXXXX.py")"
+  memory_tmp="$(mktemp "$DATA_DIR/.memory-backend.XXXXXX.py")"
+  gaming_tmp="$(mktemp "$DATA_DIR/.gaming-backend.XXXXXX.py")"
+  fan_tmp="$(mktemp "$DATA_DIR/.fan-backend.XXXXXX.py")"
+  ctm_restore_tmp="$(mktemp "$DATA_DIR/.ctm-restore.XXXXXX.py")"
+  ctm_source_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX.c")"
+  ctm_binary_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX")"
+  kms_ctm_source_tmp="$(mktemp "$DATA_DIR/.kms-ctm-helper.XXXXXX.c")"
+  kms_ctm_binary_tmp="$(mktemp "$DATA_DIR/.kms-ctm-helper.XXXXXX")"
+
+  if ! fetch_file "$KERNEL_BACKEND_REPO_URL" "$backend_tmp" || ! fetch_file "$AUTOTUNE_BACKEND_REPO_URL" "$autotune_tmp" || ! fetch_file "$AUTOTUNE_SERVICE_REPO_URL" "$service_tmp" || ! fetch_file "$GPU_CONTROL_BACKEND_REPO_URL" "$gpu_control_tmp" || ! fetch_file "$GPU_COLOR_BACKEND_REPO_URL" "$gpu_color_tmp" || ! fetch_file "$COLOR_PIPELINE_REPO_URL" "$pipeline_tmp" || ! fetch_file "$DDC_MODULE_REPO_URL" "$ddc_tmp" || ! fetch_file "$DISPLAY_BACKEND_REPO_URL" "$display_tmp" || ! fetch_file "$MEMORY_BACKEND_REPO_URL" "$memory_tmp" || ! fetch_file "$GAMING_BACKEND_REPO_URL" "$gaming_tmp" || ! fetch_file "$FAN_BACKEND_REPO_URL" "$fan_tmp" || ! fetch_file "$CTM_RESTORE_REPO_URL" "$ctm_restore_tmp" || ! fetch_file "$CTM_SOURCE_REPO_URL" "$ctm_source_tmp" || ! fetch_file "$KMS_CTM_SOURCE_REPO_URL" "$kms_ctm_source_tmp"; then
+    rm -f -- "$backend_tmp" "$autotune_tmp" "$service_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
+    die "Could not retrieve one or more headless FLASH graphics components."
+  fi
+
+  if ! /usr/bin/python3 -m py_compile "$backend_tmp" "$autotune_tmp" "$service_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"; then
+    rm -f -- "$backend_tmp" "$autotune_tmp" "$service_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
+    rm -rf -- "$DATA_DIR/__pycache__"
+    die "A downloaded headless FLASH Python module failed syntax validation."
+  fi
+  if ! cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) "$ctm_source_tmp" -o "$ctm_binary_tmp" $(pkg-config --libs xrandr x11) -lm; then
+    die "The X11 color-transform helper failed to compile."
+  fi
+  if ! cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags libdrm) "$kms_ctm_source_tmp" -o "$kms_ctm_binary_tmp" $(pkg-config --libs libdrm) -lm; then
+    die "The optional root KMS color-transform helper failed to compile."
+  fi
+
+  install -m 0644 "$backend_tmp" "$KERNEL_BACKEND_FILE"
+  install -m 0644 "$autotune_tmp" "$AUTOTUNE_BACKEND_FILE"
+  install -m 0644 "$service_tmp" "$AUTOTUNE_SERVICE_FILE"
+  install -m 0644 "$gpu_control_tmp" "$GPU_CONTROL_BACKEND_FILE"
+  install -m 0644 "$gpu_color_tmp" "$GPU_COLOR_BACKEND_FILE"
+  install -m 0644 "$pipeline_tmp" "$COLOR_PIPELINE_FILE"
+  install -m 0644 "$ddc_tmp" "$DDC_MODULE_FILE"
+  install -m 0644 "$display_tmp" "$DISPLAY_BACKEND_FILE"
+  install -m 0644 "$memory_tmp" "$MEMORY_BACKEND_FILE"
+  install -m 0644 "$gaming_tmp" "$GAMING_BACKEND_FILE"
+  install -m 0644 "$fan_tmp" "$FAN_BACKEND_FILE"
+  install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"
+  rm -rf -- "$DATA_DIR/__pycache__"
+  PYTHONPATH="$DATA_DIR" /usr/bin/python3 -c 'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_autotune_service, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend' || die "The installed headless Python module graph failed its import check."
+  install -m 0755 "$ctm_binary_tmp" "$CTM_HELPER"
+  install -m 0755 "$kms_ctm_binary_tmp" "$KMS_CTM_HELPER"
+  rm -f -- "$backend_tmp" "$autotune_tmp" "$service_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
+  rm -f -- "$DATA_DIR/flash-intel-control-center.py"
+  remove_legacy_gui_artifacts
+  info "Headless color, display, MPV/video, GPU telemetry, gaming and kernel policy modules installed."
 }
 
 write_helper_source() {
