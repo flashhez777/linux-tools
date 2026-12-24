@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# FLASH_CPU_ENGINE_V1
 """FLASH CPU Engine: capability-aware Intel/AMD/Linux CPU policy manager.
 Uses documented Linux sysfs and scheduler APIs; never writes raw MSRs, SMU
 mailboxes, PCI config, /dev/mem, voltage controls, or undocumented MMIO.
