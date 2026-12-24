@@ -166,6 +166,7 @@ fi
 # are shown only when the active driver actually exposes them.
 DISPLAY_GPU=0
 GPU_VENDORS=()
+GRAPHICS_STATUS="skipped (no supported display GPU)"
 for vendor_path in /sys/bus/pci/devices/*/vendor; do
   [[ -r "$vendor_path" ]] || continue
   vendor="$(cat "$vendor_path" 2>/dev/null || true)"
@@ -185,15 +186,36 @@ done
 
 if (( DISPLAY_GPU )); then
   info "Supported display controller(s) detected: ${GPU_VENDORS[*]}. Installing FLASH Graphics Control Center..."
+  # The desktop UI is an independent feature. Preserve its full installer output
+  # so a display-stack failure cannot hide the already installed CPU/RAM service.
+  GRAPHICS_LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-performance-suite"
+  if mkdir -p "$GRAPHICS_LOG_DIR"; then
+    chmod 0700 "$GRAPHICS_LOG_DIR" 2>/dev/null || true
+    GRAPHICS_LOG="$GRAPHICS_LOG_DIR/graphics-install.log"
+  else
+    GRAPHICS_LOG="$TMP/flash-graphics-install.log"
+  fi
+  : > "$GRAPHICS_LOG" || GRAPHICS_LOG="$TMP/flash-graphics-install.log"
+  : > "$GRAPHICS_LOG"
+  chmod 0600 "$GRAPHICS_LOG" 2>/dev/null || true
+
   # Run as the desktop user: UI, launchers and profiles belong in that user's home.
   # System dependencies and the fixed privileged helper request sudo as required.
-  if ! bash "$TMP/flash-intel-color.sh" install; then
-    fail "Graphics Control Center installation failed. The adaptive CPU/RAM service is installed; inspect the graphics installer output and rerun this suite installer."
+  if ! bash "$TMP/flash-intel-color.sh" install 2>&1 | tee "$GRAPHICS_LOG"; then
+    GRAPHICS_STATUS="installation failed (full log: $GRAPHICS_LOG)"
+    warn "Graphics Control Center installation failed. The adaptive CPU/RAM service remains installed and enabled."
+    warn "Full graphics installer output is saved to: $GRAPHICS_LOG"
+    warn "Last 35 lines of graphics installer output:"
+    tail -n 35 "$GRAPHICS_LOG" >&2 || true
+  else
+    GRAPHICS_STATUS="installed"
+    # The root restore unit applies saved, explicitly accepted Intel GT/backlight
+    # settings at boot. A restore warning does not invalidate the desktop UI.
+    if ! bash "$TMP/flash-intel-color.sh" autostart enable 2>&1 | tee -a "$GRAPHICS_LOG"; then
+      GRAPHICS_STATUS="installed; autostart needs attention (log: $GRAPHICS_LOG)"
+      warn "Graphics Control Center was installed, but its saved hardware restore could not be enabled. See: $GRAPHICS_LOG"
+    fi
   fi
-  # The root restore unit applies saved, explicitly accepted Intel GT/backlight
-  # settings at boot. It does not invent an overclock or GPU power limit.
-  bash "$TMP/flash-intel-color.sh" autostart enable ||
-    warn "Graphics Control Center was installed, but its saved hardware restore could not be enabled."
 else
   info "No supported Intel/AMD/NVIDIA PCI display controller detected. Skipping the graphics UI; CPU/RAM service remains enabled."
 fi
@@ -266,7 +288,10 @@ printf '============================================================\n'
 printf ' FLASH // UNIFIED PERFORMANCE SUITE\n'
 printf '============================================================\n'
 printf 'Adaptive CPU / EPP / RAM / swap : installed and enabled\n'
-printf 'Graphics Control Center         : %s\n' "$([[ $DISPLAY_GPU -eq 1 ]] && printf 'installed (%s)' "${GPU_VENDORS[*]}" || printf 'skipped (no supported display GPU)')"
+printf 'Graphics Control Center         : %s\n' "$GRAPHICS_STATUS"
+if (( DISPLAY_GPU )); then
+  printf 'Graphics install log             : %s\n' "$GRAPHICS_LOG"
+fi
 printf 'ThinkPad TLP battery manager    : %s\n' "$THINKPAD_STATUS"
 printf '\n'
 printf 'Hardware report : sudo flash-performance-tuner status\n'
