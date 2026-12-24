@@ -25,6 +25,7 @@ STATE_FILE = BASE / "original-state.json"
 RUN_DIR = Path("/run/flash-performance-tuner")
 LIMITS_FILE = RUN_DIR / "limits.env"
 CPU_ROOT = Path("/sys/devices/system/cpu")
+CPU_TYPES_ROOT = CPU_ROOT / "types"
 SYS_CPUFREQ_ROOT = CPU_ROOT / "cpufreq"
 INTEL_PSTATE_ROOT = CPU_ROOT / "intel_pstate"
 SYSCTL_SWAPPINESS = Path("/proc/sys/vm/swappiness")
@@ -116,9 +117,13 @@ def format_cpu_set(cpus: list[int] | set[int]) -> str:
     return ",".join(ranges)
 
 
-def discover_cpu_topology(cpu_root: Path | None = None) -> dict[str, Any]:
-    """Discover hybrid tiers and SMT from kernel-exported sysfs topology/capacity."""
+def discover_cpu_topology(
+    cpu_root: Path | None = None,
+    cpu_types_root: Path | None = None,
+) -> dict[str, Any]:
+    """Discover CPU tiers from kernel capacity, core-type, or Intel CPU-type sysfs."""
     root = cpu_root or CPU_ROOT
+    types_root = cpu_types_root or CPU_TYPES_ROOT
     online_text = read_text(root / "online")
     try:
         online = parse_cpu_set(online_text) if online_text else []
@@ -155,6 +160,21 @@ def discover_cpu_topology(cpu_root: Path | None = None) -> dict[str, Any]:
     efficiency: list[int] = []
     low_power_efficiency: list[int] = []
     source = "unknown"
+    exported_type_groups: dict[str, list[int]] = {}
+    try:
+        type_dirs = sorted(path for path in types_root.iterdir() if path.is_dir())
+    except OSError:
+        type_dirs = []
+    for type_dir in type_dirs:
+        cpulist_path = type_dir / "cpulist"
+        if not cpulist_path.is_file():
+            continue
+        try:
+            cpus = sorted(set(parse_cpu_set(read_text(cpulist_path))) & online_set)
+        except ValueError:
+            continue
+        if cpus:
+            exported_type_groups[type_dir.name.lower()] = cpus
     if len(set(capacities.values())) >= 2:
         levels = sorted(set(capacities.values()), reverse=True)
         highest, lowest = levels[0], levels[-1]
@@ -176,6 +196,27 @@ def discover_cpu_topology(cpu_root: Path | None = None) -> dict[str, Any]:
         )
         architecture = "three-tier-hybrid" if low_power_efficiency else "hybrid"
         source = "kernel-core-type"
+    elif any(name.startswith("intel_core") for name in exported_type_groups) and any(
+        name.startswith("intel_atom") for name in exported_type_groups
+    ):
+        performance = sorted({
+            cpu for name, cpus in exported_type_groups.items()
+            if name.startswith("intel_core") for cpu in cpus
+        })
+        low_power_efficiency = sorted({
+            cpu for name, cpus in exported_type_groups.items()
+            if name.startswith("intel_atom") and any(
+                marker in name for marker in ("lpe", "low_power", "low-power", "lowpower")
+            ) for cpu in cpus
+        })
+        efficiency = sorted({
+            cpu for name, cpus in exported_type_groups.items()
+            if name.startswith("intel_atom") and not any(
+                marker in name for marker in ("lpe", "low_power", "low-power", "lowpower")
+            ) for cpu in cpus
+        })
+        architecture = "three-tier-hybrid" if low_power_efficiency else "hybrid"
+        source = "kernel-intel-cpu-types"
     else:
         performance = list(online)
         architecture = "homogeneous"
@@ -202,6 +243,7 @@ def discover_cpu_topology(cpu_root: Path | None = None) -> dict[str, Any]:
         "performance_cpus": performance,
         "efficiency_cpus": efficiency,
         "low_power_efficiency_cpus": low_power_efficiency,
+        "type_groups": exported_type_groups,
         "capacity": {str(cpu): capacities[cpu] for cpu in sorted(capacities)},
     }
 
@@ -246,6 +288,10 @@ def build_thread_director_environment(
         "FLASH_CPU_PERFORMANCE_CPUS": format_cpu_set(topology.get("performance_cpus", [])),
         "FLASH_CPU_EFFICIENCY_CPUS": format_cpu_set(topology.get("efficiency_cpus", [])),
         "FLASH_CPU_LPE_CPUS": format_cpu_set(topology.get("low_power_efficiency_cpus", [])),
+        "FLASH_CPU_TYPE_GROUPS": ";".join(
+            f"{name}:{format_cpu_set(cpus)}"
+            for name, cpus in sorted(topology.get("type_groups", {}).items())
+        ),
         "FLASH_CPU_PHYSICAL_CORES": str(int(topology.get("physical_core_count", 0))),
         "FLASH_CPU_LOGICAL_THREADS": str(int(topology.get("logical_cpu_count", 0))),
         "FLASH_CPU_SMT_ENABLED": "1" if topology.get("smt_enabled") else "0",
