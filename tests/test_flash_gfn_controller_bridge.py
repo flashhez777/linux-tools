@@ -97,7 +97,7 @@ class UltimateLinuxFeatureMatrixTests(unittest.TestCase):
         matrix = app.ULTIMATE_LINUX_FEATURE_MATRIX
         self.assertEqual(matrix["supported_linux_os"], "Ubuntu 24.04 LTS")
         self.assertIn("Kali", matrix["kali_status"])
-        self.assertIn("native app", matrix["recommended_client"].lower())
+        self.assertIn("native linux app", matrix["recommended_client"].lower())
         self.assertIn("not listed", matrix["browser_status"].lower())
 
     def test_linux_matrix_covers_high_refresh_hardware_gates_and_latency(self):
