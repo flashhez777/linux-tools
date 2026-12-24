@@ -218,11 +218,14 @@ class IntelControlCenterTests(unittest.TestCase):
     def test_vendor_gpu_control_page_exposes_only_driver_backed_controls(self):
         for token in ("GPU Control", "build_gpu_control", "gpu_control_backend.collect_snapshot",
                       "NVIDIA PowerMizer", "apply_nvidia_powermizer",
-                      "NVIDIA board power limit", "apply_nvidia_power_limit",
+                      "NVIDIA board power limit", "write-nvidia-power-limit",
                       "AMD DPM performance level", "write-amd-performance-level",
                       "AMD board power cap", "write-amd-power-cap",
                       "Intel Xe GT frequency", "capability-gated"):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+        kernel_backend_source = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
+        self.assertIn("def apply_nvidia_power_limit", kernel_backend_source)
+        self.assertIn("resolve_nvidia_smi_binary", kernel_backend_source)
         backend = (ROOT / "flash_gpu_control_backend.py").read_text(encoding="utf-8")
         for token in ("nvidia-smi", "nvidia-settings", "power.min_limit",
                       "GPUPowerMizerMode", "amdgpu", "power_dpm_force_performance_level"):
