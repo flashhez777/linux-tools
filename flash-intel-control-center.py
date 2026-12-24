@@ -1641,30 +1641,34 @@ class ControlCenter(tk.Tk):
                 return
             added_mode = True
 
-        preflight_args = display_backend.build_xrandr_mode_command(
-            output_name, mode_name, self.rotation_var.get(), scale, dry_run=True,
+        requested_rotation = (
+            self.rotation_var.get()
+            if self.rotation_var.get() != old_rotation else None
         )
-        preflight = run(preflight_args, timeout=15)
-        if preflight.returncode != 0:
-            self.cleanup_custom_mode(output_name, mode_name, created_mode, added_mode)
-            messagebox.showerror(
-                "Custom display mode rejected before apply",
-                (preflight.stderr or preflight.stdout).strip()
-                or "XRandR cannot allocate a compatible CRTC for this timing. No mode change was made.",
-            )
-            return
-
-        apply_args = display_backend.build_xrandr_mode_command(
-            output_name, mode_name, self.rotation_var.get(), scale,
+        transaction = self.run_display_mode_transaction(
+            output_name, mode_name, f"{float(modeline['refresh_hz']):g}",
+            requested_rotation, scale,
+            old_mode=old_mode, old_rate=old_rate,
+            old_rotation=old_rotation, old_transform=old_transform,
         )
-        applied = run(apply_args, timeout=20)
-        if applied.returncode != 0:
+        if transaction.get("status") != "applied":
             self.cleanup_custom_mode(output_name, mode_name, created_mode, added_mode)
-            messagebox.showerror(
-                "Custom display mode failed",
-                (applied.stderr or applied.stdout).strip()
-                or "The display driver rejected the custom timing. The previous mode was not intentionally changed.",
+            detail = (
+                f"XRandR {transaction.get('stage', 'configuration')} failed:\n"
+                f"{transaction.get('error', 'Unknown XRandR error')}"
             )
+            if transaction.get("rollback_succeeded") is True:
+                detail += "\nThe previous display mode and transform were restored."
+            elif transaction.get("rollback_succeeded") is False:
+                detail += (
+                    "\nWARNING: automatic rollback also failed: "
+                    + str(transaction.get("rollback_error", "unknown error"))
+                )
+            detail += (
+                "\n\nThe requested timing may exceed the monitor, cable, adapter, "
+                "GPU link or X server framebuffer limits. No CRTC is forced."
+            )
+            messagebox.showerror("Custom display mode failed", detail)
             return
 
         self.last_custom_modeline = dict(modeline)
