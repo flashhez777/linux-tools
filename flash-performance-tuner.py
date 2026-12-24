@@ -29,6 +29,9 @@ SYS_CPUFREQ_ROOT = CPU_ROOT / "cpufreq"
 INTEL_PSTATE_ROOT = CPU_ROOT / "intel_pstate"
 SYSCTL_SWAPPINESS = Path("/proc/sys/vm/swappiness")
 PROC_ROOT = Path("/proc")
+PROC_IRQ_ROOT = Path("/proc/irq")
+INTERRUPTS_FILE = Path("/proc/interrupts")
+SYS_IRQ_ROOT = Path("/sys/kernel/irq")
 DESKTOP_PROCESSES = {"dwm", "picom"}
 DESKTOP_THREAD_NICE = -5
 STOP = False
@@ -307,7 +310,12 @@ def run_with_cpu_profile(profile: str, command: list[str]) -> int:
     if not selected:
         print("The selected CPU profile does not intersect the current allowed CPU set.", file=sys.stderr)
         return 2
+    reserved = reserved_io_cpus()
+    if profile in ("responsive", "performance") and len(selected - reserved) >= 1:
+        selected -= reserved
     try:
+        if profile == "background":
+            os.setpriority(os.PRIO_PROCESS, 0, 5)
         os.sched_setaffinity(0, selected)
         log(
             f"Launching {command[0]} with profile={profile} "
@@ -861,6 +869,7 @@ def snapshot_settings(force: bool = False) -> dict[str, Any]:
         "swappiness": read_text(SYSCTL_SWAPPINESS),
         "thread_nice": [],
         "turbo": None,
+        "irq_affinity": [],
     }
     # Snapshot CPUFreq only when FLASH owns that interface. TLP and
     # power-profiles-daemon remain authoritative when either is active.
@@ -968,6 +977,293 @@ def thread_identity_is_live(record: dict[str, Any], proc_root: Path | None = Non
         and proc_start_time(thread_dir / "stat") == str(record.get("thread_start", ""))
         and read_text(process_dir / "comm") == str(record.get("process", ""))
     )
+
+
+
+
+def classify_irq(description: str) -> str | None:
+    value = description.lower()
+    if any(token in value for token in ("snd", "hda", "soundwire", "audio", "sof")):
+        return "audio"
+    if any(token in value for token in ("i915", "xe", "amdgpu", "nvidia", "drm")):
+        return "gpu"
+    if any(token in value for token in ("xhci", "ehci", "usb")):
+        return "usb"
+    if any(token in value for token in (
+        "ethernet", "enp", "eno", "eth", "wlan", "iwl", "r8169",
+        "igc", "e1000", "ixgbe", "i40e", "atlantic",
+    )):
+        return "network"
+    return None
+
+
+def read_irq_inventory(
+    interrupts_text: str | None = None,
+    proc_irq_root: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Read device IRQ ownership and current affinity; never writes interrupt masks."""
+    root = proc_irq_root or PROC_IRQ_ROOT
+    if interrupts_text is None:
+        interrupts_text = read_text(INTERRUPTS_FILE)
+    inventory: list[dict[str, Any]] = []
+    for line in interrupts_text.splitlines():
+        match = re.match(r"^\s*(\d+):\s+(.*)$", line)
+        if not match:
+            continue
+        irq, remainder = match.group(1), match.group(2).split()
+        index = 0
+        while index < len(remainder) and remainder[index].isdigit():
+            index += 1
+        if index >= len(remainder):
+            continue
+        description = " ".join(remainder[index:])
+        category = classify_irq(description)
+        if not category:
+            continue
+        irq_dir = root / irq
+        affinity_path = irq_dir / "smp_affinity_list"
+        effective_path = irq_dir / "effective_affinity_list"
+        managed = read_text(SYS_IRQ_ROOT / irq / "managed") in ("1", "Y", "y")
+        affinity = read_text(affinity_path)
+        effective = read_text(effective_path)
+        inventory.append({
+            "irq": irq,
+            "category": category,
+            "description": description,
+            "affinity": affinity or "unavailable",
+            "effective_affinity": effective or "unavailable",
+            "path": str(affinity_path),
+            "writable": affinity_path.is_file() and bool(affinity) and not managed,
+            "managed": managed,
+        })
+    return inventory
+
+
+def irqbalance_active() -> bool:
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        return False
+    for service in ("irqbalance.service", "irqbalance"):
+        try:
+            result = subprocess.run(
+                [systemctl, "is-active", "--quiet", service],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=2, check=False,
+            )
+            if result.returncode == 0:
+                return True
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+    return False
+
+
+def build_irq_affinity_plan(
+    topology: dict[str, Any], inventory: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Recommend a round-robin spread over primary performance cores."""
+    cpus = sorted(set(topology.get("primary_cpus", [])) & set(topology.get("online_cpus", [])))
+    performance = set(topology.get("performance_cpus", []))
+    cpus = [cpu for cpu in cpus if cpu in performance] or sorted(performance)
+    if not cpus:
+        cpus = sorted(set(topology.get("online_cpus", [])))
+    plan: list[dict[str, Any]] = []
+    category_order = {"audio": 0, "usb": 1, "gpu": 2, "network": 3}
+    eligible = sorted(
+        (item for item in inventory if item.get("writable") and not item.get("managed")),
+        key=lambda item: (category_order.get(str(item.get("category")), 9), int(item["irq"])),
+    )
+    for index, item in enumerate(eligible):
+        if not cpus:
+            break
+        cpu = cpus[index % len(cpus)]
+        plan.append({
+            "irq": item["irq"],
+            "category": item["category"],
+            "description": item["description"],
+            "original": item["affinity"],
+            "target": str(cpu),
+            "path": item["path"],
+        })
+    return plan
+
+
+def apply_irq_affinity(
+    topology: dict[str, Any] | None = None,
+    profile: str = "latency",
+    inventory: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Apply explicitly requested, reversible IRQ affinity; do not fight irqbalance."""
+    if os.geteuid() != 0:
+        return {"applied": False, "message": "IRQ affinity changes require root."}
+    if profile != "latency":
+        return {"applied": False, "message": "Only the reviewed latency IRQ profile is supported."}
+    if irqbalance_active():
+        return {"applied": False, "message": "irqbalance is active; FLASH will not compete with it."}
+    topology = topology or discover_cpu_topology()
+    inventory = inventory if inventory is not None else read_irq_inventory()
+    plan = build_irq_affinity_plan(topology, inventory)
+    if not plan:
+        return {"applied": False, "message": "No writable, un-managed device IRQs were found."}
+    try:
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8")) if STATE_FILE.is_file() else snapshot_settings()
+        if not isinstance(state, dict):
+            raise ValueError("state is not an object")
+    except (OSError, json.JSONDecodeError, ValueError):
+        return {"applied": False, "message": "Saved tuner state is unreadable; IRQs were not changed."}
+    existing = state.get("irq_affinity", [])
+    tracked = {str(item.get("irq")) for item in existing if isinstance(item, dict)}
+    new_records: list[dict[str, Any]] = []
+    for item in plan:
+        if item["irq"] in tracked:
+            continue
+        new_records.append({
+            "irq": item["irq"], "path": item["path"],
+            "original": item["original"], "applied": item["target"],
+        })
+    state["irq_affinity"] = list(existing) + new_records
+    if new_records and not save_tuner_state(state):
+        return {"applied": False, "message": "Could not save IRQ rollback state; no affinity was changed."}
+    changed = skipped = 0
+    for item in plan:
+        if item["irq"] in tracked:
+            continue
+        path = Path(item["path"])
+        if not path.is_file() or read_text(path) != item["original"]:
+            skipped += 1
+            continue
+        if write_text(path, item["target"]) and read_text(path) == item["target"]:
+            changed += 1
+        else:
+            skipped += 1
+    return {
+        "applied": changed > 0,
+        "changed": changed,
+        "skipped": skipped,
+        "plan": plan,
+        "message": f"Applied latency affinity to {changed} device IRQ(s); {skipped} unchanged or unsupported.",
+    }
+
+
+def restore_irq_affinity(state: dict[str, Any]) -> dict[str, int]:
+    """Restore only IRQ affinities still equal to FLASH's recorded assignment."""
+    records = state.get("irq_affinity", []) if isinstance(state, dict) else []
+    restored = skipped = 0
+    for item in records:
+        if not isinstance(item, dict):
+            continue
+        path = Path(str(item.get("path", "")))
+        if not str(path).startswith(str(PROC_IRQ_ROOT) + "/") or not path.is_file():
+            skipped += 1
+            continue
+        if read_text(path) != str(item.get("applied", "")):
+            skipped += 1
+            continue
+        original = str(item.get("original", ""))
+        try:
+            cpus = parse_cpu_set(original)
+            if not cpus:
+                skipped += 1
+                continue
+        except ValueError:
+            skipped += 1
+            continue
+        if write_text(path, original) and parse_cpu_set(read_text(path)) == cpus:
+            restored += 1
+        else:
+            skipped += 1
+    return {"restored": restored, "skipped": skipped}
+
+
+def reserved_io_cpus(inventory: list[dict[str, Any]] | None = None) -> set[int]:
+    """Return CPUs reserved by explicitly narrowed audio/GPU/USB/NIC IRQ masks."""
+    inventory = inventory if inventory is not None else read_irq_inventory()
+    online = set(parse_cpu_set(read_text(CPU_ROOT / "online")))
+    reserved: set[int] = set()
+    for item in inventory:
+        if item.get("category") not in {"audio", "gpu", "usb", "network"}:
+            continue
+        try:
+            affinity = set(parse_cpu_set(str(item.get("affinity", ""))))
+        except ValueError:
+            continue
+        if len(affinity) == 1 and affinity < online:
+            reserved |= affinity
+    return reserved
+
+
+def parse_proc_stat_line(raw: str) -> dict[str, Any] | None:
+    """Extract stable process fields from /proc/[pid]/stat."""
+    match = re.match(r"^\d+\s+\((.*)\)\s+(.*)$", raw)
+    if not match:
+        return None
+    fields = match.group(2).split()
+    if len(fields) <= 36:
+        return None
+    try:
+        return {
+            "state": fields[0],
+            "priority": int(fields[15]),
+            "nice": int(fields[16]),
+            "threads": int(fields[17]),
+            "start_time": fields[19],
+            "processor": int(fields[36]),
+        }
+    except (ValueError, IndexError):
+        return None
+
+
+def process_thread_snapshot(proc_root: Path | None = None, limit: int = 200) -> list[dict[str, Any]]:
+    """Expose process/thread placement and niceness for a VAIN-Governor-like CLI view."""
+    root = proc_root or PROC_ROOT
+    processes: list[dict[str, Any]] = []
+    try:
+        dirs = list(root.iterdir())
+    except OSError:
+        return processes
+    for proc_dir in dirs:
+        if not proc_dir.name.isdigit():
+            continue
+        stat = parse_proc_stat_line(read_text(proc_dir / "stat"))
+        if not stat:
+            continue
+        comm = read_text(proc_dir / "comm")
+        cpus = ""
+        for line in read_text(proc_dir / "status").splitlines():
+            if line.startswith("Cpus_allowed_list:"):
+                cpus = line.split(":", 1)[1].strip()
+                break
+        threads: list[dict[str, Any]] = []
+        task_root = proc_dir / "task"
+        try:
+            task_dirs = list(task_root.iterdir())
+        except OSError:
+            task_dirs = []
+        for task_dir in task_dirs:
+            if not task_dir.name.isdigit():
+                continue
+            thread_stat = parse_proc_stat_line(read_text(task_dir / "stat"))
+            if not thread_stat:
+                continue
+            threads.append({
+                "tid": int(task_dir.name),
+                "state": thread_stat["state"],
+                "priority": thread_stat["priority"],
+                "nice": thread_stat["nice"],
+                "processor": thread_stat["processor"],
+            })
+        processes.append({
+            "pid": int(proc_dir.name),
+            "name": comm,
+            "state": stat["state"],
+            "priority": stat["priority"],
+            "nice": stat["nice"],
+            "threads": len(threads),
+            "processor": stat["processor"],
+            "cpu_affinity": cpus,
+            "thread_details": threads,
+        })
+    return sorted(processes, key=lambda item: (item["name"].lower(), item["pid"]))[:max(1, limit)]
+
 
 
 def save_tuner_state(state: dict[str, Any]) -> bool:
@@ -1131,6 +1427,9 @@ def restore_settings() -> list[str]:
     messages: list[str] = []
     if restore_turbo_boost(state):
         messages.append("Restored the original CPU turbo-permission state.")
+    irq_restore = restore_irq_affinity(state)
+    if irq_restore["restored"]:
+        messages.append(f"Restored {irq_restore['restored']} device IRQ affinity assignment(s).")
     thread_restore = restore_desktop_thread_scheduling(state)
     if thread_restore["restored_threads"]:
         messages.append(
@@ -1252,6 +1551,7 @@ def collect_status() -> dict[str, Any]:
         "turbo": turbo_status(),
         "cpu_topology": discover_cpu_topology(),
         "memory_speed": detect_memory_speed(),
+        "interrupts": read_irq_inventory(),
         "manager": manager_state(),
         "recommended_parallel_jobs": calculate_parallel_jobs(
             online_cpu_count(), memory["available_kib"], bool(gpu.get("pressure"))
@@ -1464,6 +1764,11 @@ def main() -> int:
     subparsers.add_parser("status", help="Read CPU, turbo, memory and topology telemetry")
     subparsers.add_parser("apply", help="Apply supported performance policy")
     subparsers.add_parser("restore", help="Restore FLASH-owned runtime changes")
+    subparsers.add_parser("processes", help="List process/thread priority, affinity and CPU placement")
+    subparsers.add_parser("irq-plan", help="Inspect device IRQ affinity and print a safe latency plan")
+    subparsers.add_parser("irq-restore", help="Restore FLASH-owned IRQ affinity changes")
+    irq_apply_parser = subparsers.add_parser("irq-apply", help="Explicitly apply the reversible device IRQ latency profile")
+    irq_apply_parser.add_argument("--profile", choices=("latency",), default="latency")
     daemon_parser = subparsers.add_parser("daemon", help="Run the auto-recovering system service")
     daemon_parser.add_argument("--interval", type=int, default=int(
         os.environ.get("FLASH_PERFORMANCE_INTERVAL", "15")
@@ -1493,6 +1798,34 @@ def main() -> int:
             return 1
         snapshot_settings()
         print_status(apply_tuning())
+        return 0
+    if command == "processes":
+        print_status({"processes": process_thread_snapshot()})
+        return 0
+    if command == "irq-plan":
+        inventory = read_irq_inventory()
+        print_status({
+            "irqbalance_active": irqbalance_active(),
+            "inventory": inventory,
+            "latency_plan": build_irq_affinity_plan(discover_cpu_topology(), inventory),
+        })
+        return 0
+    if command == "irq-apply":
+        if os.geteuid() != 0:
+            print("Run irq-apply with sudo.", file=sys.stderr)
+            return 1
+        snapshot_settings()
+        print_status(apply_irq_affinity(profile=args.profile))
+        return 0
+    if command == "irq-restore":
+        if os.geteuid() != 0:
+            print("Run irq-restore with sudo.", file=sys.stderr)
+            return 1
+        if not STATE_FILE.is_file():
+            print("No saved FLASH IRQ state exists.")
+            return 0
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        print_status(restore_irq_affinity(state))
         return 0
     if command == "run":
         program = list(args.program)
