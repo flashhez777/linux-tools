@@ -525,13 +525,17 @@ def apply(args: argparse.Namespace) -> int:
     status = system_status()
     if detect_dwm(status["window_manager"]):
         backend = choose_picom_backend(args.backend)
+        profile_ready = False
         try:
             result = write_dwm_profile(backend=backend)
+            profile_ready = read_text(PICOM_CONFIG) == build_picom_config(backend).strip()
             print(f"DWM Picom profile: {result} ({backend}); {PICOM_CONFIG}")
         except (OSError, FileExistsError, ValueError) as exc:
             print(f"DWM profile skipped: {exc}")
-        if args.start_picom:
+        if args.start_picom and profile_ready:
             print(start_picom())
+        elif args.start_picom:
+            print("Picom was not started because the FLASH profile is unavailable or user-owned.")
     else:
         print("DWM not active; no DWM/Picom configuration was changed.")
     if args.enable_trim:
@@ -577,8 +581,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     dwm_parser = sub.add_parser("dwm", help="Generate/launch the isolated low-effects Picom profile for DWM")
     dwm_parser.add_argument("--backend", choices=("auto", "glx", "xrender"), default="auto")
     dwm_parser.add_argument("--start", action="store_true", help="Start Picom after config generation if no compositor exists")
+    daemon_parser = sub.add_parser("daemon", help="Continuously manage the DWM session and FLASH Picom profile")
+    daemon_parser.add_argument("--interval", type=int, default=10, help="Poll interval in seconds (5..60)")
     args = parser.parse_args(argv)
     command = args.command or "status"
+    if command == "daemon":
+        return run_dwm_daemon(args.interval)
     if command == "status":
         print_status()
         return 0
