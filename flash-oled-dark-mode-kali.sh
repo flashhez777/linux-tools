@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# FLASH Elliot OLED Pitch-Black Desktop Profile for Kali Linux
-# Reversible, per-user V2 styling for GTK2/3/4, GNOME/MATE, Xfce and Mousepad.
+# FLASH Elliot Workstation: multi-desktop OLED Pitch-Black profile for Linux.
+# Reversible, per-user styling for Kali, Linux Mint, KDE Plasma, GNOME and Xfce.
 # No sudo for theme-only mode; adaptive performance is explicitly opt-in.
 set -Eeuo pipefail
 
@@ -9,7 +9,7 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
-OLED_PITCH_BLACK_VERSION=2
+OLED_PITCH_BLACK_VERSION=3
 PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
 WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg"
 WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/elliot-mr-robot-oled-wallpaper.svg"
@@ -48,7 +48,6 @@ Theme profile:
   GTK 2/3/4, Xfce, KDE Plasma, GNOME, Linux Mint/Cinnamon and MATE receive
   desktop-aware styling. A separate Windows 11 companion script uses the
   same tokens. This profile is reversible and does not replace system shells.
-  are managed per user. Toolkit animations and cursor blinking are disabled.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -98,7 +97,14 @@ check_os() {
   # Kali is the target; other Debian-family distributions are allowed with a warning.
   # shellcheck disable=SC1091
   . /etc/os-release
-  if [[ "${ID:-}" != "kali" && "${ID:-}" != "debian" && "${ID:-}" != "ubuntu" && " ${ID_LIKE:-} " != *" debian "* ]]; then
+  if [[ "$(uname -s)" != "Linux" ]]; then
+    die "This desktop profile supports Linux only. Use the separate Windows 11 PowerShell companion on Windows."
+  fi
+  if [[ "${ID:-}" != "kali" && "${ID:-}" != "linuxmint" && "${ID:-}" != "debian" && "${ID:-}" != "ubuntu" && " ${ID_LIKE:-} " != *" debian "* ]]; then
+    warn "Detected ${PRETTY_NAME:-Linux}; the theme uses user-level desktop APIs and no distro package manager."
+  elif [[ "${ID:-}" != "kali" ]]; then
+    warn "Detected ${PRETTY_NAME:-Debian-family Linux}; Kali is the primary tested target."
+  fi
     die "Unsupported distribution: ${PRETTY_NAME:-unknown}. This installer targets Kali/Debian-family systems."
   fi
   [[ "${ID:-}" == "kali" ]] || warn "Detected ${PRETTY_NAME:-Debian-family Linux}; Kali is the primary target."
