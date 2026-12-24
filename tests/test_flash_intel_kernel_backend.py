@@ -97,6 +97,41 @@ class IntelKernelBackendTests(unittest.TestCase):
         self.assertEqual(result["maximum_cap_mhz"], 1200)
         self.assertEqual(result["boost_mhz"], 900)
 
+    def test_i915_automatic_policy_uses_kernel_reported_default_frequency_limits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / "card0"
+            defaults = card / "gt" / "gt0" / "defaults"
+            defaults.mkdir(parents=True)
+            for key, value in {
+                "gt_min_freq_mhz": 300,
+                "gt_max_freq_mhz": 1000,
+                "gt_RPn_freq_mhz": 200,
+                "gt_RP0_freq_mhz": 1200,
+            }.items():
+                (card / key).write_text(f"{value}\\n", encoding="utf-8")
+            (defaults / "rps_min_freq_mhz").write_text("350\\n", encoding="ascii")
+            (defaults / "rps_max_freq_mhz").write_text("1100\\n", encoding="ascii")
+            result = backend.read_i915_legacy_frequency(card)
+        self.assertEqual(result["default_minimum_mhz"], 350)
+        self.assertEqual(result["default_maximum_mhz"], 1100)
+
+    def test_i915_frequency_controls_are_not_marked_writable_when_sysfs_is_read_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / "card0"
+            card.mkdir()
+            for key, value in {
+                "gt_min_freq_mhz": 300,
+                "gt_max_freq_mhz": 1000,
+                "gt_RPn_freq_mhz": 200,
+                "gt_RP0_freq_mhz": 1200,
+            }.items():
+                path = card / key
+                path.write_text(f"{value}\\n", encoding="utf-8")
+                path.chmod(0o444)
+            result = backend.read_i915_legacy_frequency(card)
+        self.assertFalse(result["write_supported"])
+
+
     def test_i915_frequency_request_is_bounded_and_readback_verified(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
