@@ -13,6 +13,7 @@ readonly CURRENT_LINK="$LINK_ROOT/current"
 readonly CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/flash-physx"
 readonly CONFIG_FILE="$CONFIG_DIR/env.sh"
 readonly APT_LOCK_TIMEOUT=600
+readonly APT_UPDATE_RETRY_INTERVAL=5
 readonly PCI_DEVICES_PATH="${FLASH_PHYSX_PCI_DEVICES_PATH:-/sys/bus/pci/devices}"
 
 GPU_MODE="auto"
@@ -271,13 +272,62 @@ package_available() {
     [[ -n "$candidate" && "$candidate" != "(none)" ]]
 }
 
+apt_update_with_lock_retry() {
+    local timeout="${1:-$APT_LOCK_TIMEOUT}"
+    local retry_interval="${2:-$APT_UPDATE_RETRY_INTERVAL}"
+    local output_file start elapsed status wait_seconds remaining lock_owner
+
+    [[ "$timeout" =~ ^[1-9][0-9]*$ ]] ||
+        fail "APT update lock timeout must be a positive integer."
+    [[ "$retry_interval" =~ ^[1-9][0-9]*$ ]] ||
+        fail "APT update retry interval must be a positive integer."
+
+    # Authenticate before capturing apt output so a sudo password prompt stays visible.
+    sudo -v || fail "Unable to obtain sudo credentials for APT."
+    output_file="$(mktemp)" || fail "Unable to create a temporary APT output file."
+    start="$SECONDS"
+
+    log "Waiting up to ${timeout}s for APT metadata lock contention; retry interval: ${retry_interval}s."
+    while true; do
+        if sudo apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_TIMEOUT" update >"$output_file" 2>&1; then
+            cat -- "$output_file"
+            rm -f -- "$output_file"
+            return 0
+        else
+            status=$?
+        fi
+
+        # DPkg::Lock::Timeout does not cover /var/lib/apt/lists/lock used by update.
+        # Retry only this known contention failure; repository/network errors stay fatal.
+        if ! grep -Eq 'Could not get lock /var/lib/apt/lists/lock|Unable to lock directory /var/lib/apt/lists/?([[:space:]]|$)' "$output_file"; then
+            cat -- "$output_file" >&2
+            rm -f -- "$output_file"
+            return "$status"
+        fi
+
+        elapsed=$((SECONDS - start))
+        if (( elapsed >= timeout )); then
+            cat -- "$output_file" >&2
+            rm -f -- "$output_file"
+            fail "APT lists lock remained busy for ${timeout}s. Let the active apt/packagekit process finish, then rerun; no lock files were removed."
+        fi
+
+        remaining=$((timeout - elapsed))
+        wait_seconds="$retry_interval"
+        (( wait_seconds > remaining )) && wait_seconds="$remaining"
+        lock_owner="$(grep -m1 -Eo 'held by process [0-9]+ \([^)]*\)' "$output_file" || true)"
+        warn "APT lists lock is busy${lock_owner:+ (${lock_owner})}; retrying in ${wait_seconds}s (${elapsed}/${timeout}s elapsed)."
+        sleep "$wait_seconds"
+    done
+}
+
 install_dependencies() {
     local required=(build-essential cmake git curl python3 ca-certificates pciutils)
     [[ "$(uname -m)" == "x86_64" ]] && required+=(clang)
     local missing=() package
 
     log "Refreshing APT metadata; no system upgrade will be run..."
-    sudo apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_TIMEOUT" update ||
+    apt_update_with_lock_retry ||
         fail "apt-get update failed. Check Kali repositories/network."
 
     for package in "${required[@]}"; do
