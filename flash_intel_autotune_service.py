@@ -640,8 +640,12 @@ def write_mesa_profile() -> Path:
     verified = config.read_text(encoding="utf-8")
     if MESA_START_MARK not in verified or "MESA_SHADER_CACHE_MAX_SIZE=2G" not in verified:
         raise OSError("Mesa environment profile read-back verification failed.")
-    _run(subprocess.run, ["systemctl", "--user", "set-environment", "MESA_SHADER_CACHE_MAX_SIZE=2G"])
-    _run(subprocess.run, ["dbus-update-activation-environment", "--systemd", "MESA_SHADER_CACHE_MAX_SIZE=2G"])
+    try:
+        activated = _run(subprocess.run, ["systemctl", "--user", "set-environment", "MESA_SHADER_CACHE_MAX_SIZE=2G"])
+        if activated.returncode != 0:
+            LOG.warning("Mesa cache preference is saved; the active user manager will pick it up at next login.")
+    except OSError:
+        LOG.warning("Mesa cache preference is saved for next login; the current user manager was unavailable.")
     return config
 
 
@@ -669,7 +673,10 @@ def reset_mesa_profile() -> bool:
     existing = config.read_text(encoding="utf-8")
     updated = _replace_mpv_block(existing, None)
     _write_mpv_text(config, updated, os.getuid())
-    _run(subprocess.run, ["systemctl", "--user", "unset-environment", "MESA_SHADER_CACHE_MAX_SIZE"])
+    try:
+        _run(subprocess.run, ["systemctl", "--user", "unset-environment", "MESA_SHADER_CACHE_MAX_SIZE"])
+    except OSError:
+        LOG.warning("Mesa preference was removed from disk; the active user manager could not be updated.")
     return True
 
 
