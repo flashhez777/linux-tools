@@ -35,7 +35,7 @@ class IntelKmsCtmTests(unittest.TestCase):
 
     def test_helper_checks_connector_crtc_sharing_and_readback_rollback(self):
         for token in (
-            "DRM_MODE_CONNECTED", "shared a CRTC", "read_matrix",
+            "DRM_MODE_CONNECTED", "shares a CRTC", "read_matrix",
             "previous CTM could not be restored", "DRM_MODE_ATOMIC_TEST_ONLY",
             "CTM_MAX_ABS",
         ):
