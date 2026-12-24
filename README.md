@@ -50,6 +50,9 @@ The repository is actively evolving. This README describes functionality that is
 
 | Tool | Purpose | Status |
 |---|---|---|
+| <code>flash-windows-gaming-kali.py</code> / <code>install-flash-windows-gaming-kali.sh</code> | Wine gaming launcher, managed prefixes, DXVK/VKD3D setup, Vulkan diagnostics, GameMode/MangoHud/Gamescope and USB/Bluetooth/HID/SDL inventory | Available |
+| <code>docs/FLASH-WINDOWS-GAMING-KALI.md</code> | Installation, DirectX translation, Steam/Proton, controller/HID coverage, performance profiles and kernel/anti-cheat limits | Available |
+| <code>tests/test_flash_windows_gaming_kali.py</code> | Installer, safe Wine-prefix, controller parsing, HID diagnostics and launch-contract regression tests | Available |
 | <code>flash-geforcenow-kali.py</code> / <code>install-flash-geforce-now-kali.sh</code> | Kali Linux launcher for NVIDIA's official GeForce NOW Flatpak, official browser fallback, Gamepad API tester, network diagnostics, bounded throughput test, reversible Wi-Fi power-save toggle, and CAKE/fq_codel QoS guide | Available |
 | <code>docs/FLASH-GEFORCE-NOW-KALI.md</code> | Installation, controller support, NVIDIA network testing, server-location guidance, Ultimate membership links, Kali support limitations and uninstall procedure | Available |
 | <code>tests/test_flash_geforcenow_kali.py</code> / <code>tests/test_flash_geforcenow_kali_install.py</code> | Unit and installer-contract regression tests for the FLASH GeForce NOW Kali integration | Available |
@@ -341,6 +344,36 @@ tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashh
 After installation on PipeWire, open EasyEffects → Output → Presets and select **FLASH Laptop Speaker Clarity**. The preset is a conservative equalizer starting point, not a calibrated profile for every speaker.
 
 **Dolby / Windows driver limitation:** Windows Dolby Audio components are commonly OEM-specific and may include proprietary Windows Audio Processing Objects (APOs). They are not Linux kernel drivers and cannot be installed on Kali as Windows driver packages. This utility provides Linux firmware and audio EQ; it does not install genuine Dolby software, Dolby Atmos licensing, or a proprietary OEM DSP chain.
+
+## // Windows game compatibility & HID hardware for Kali
+
+FLASH Windows Gaming Compatibility creates a Linux-native Wine environment for supported Windows games. It installs available Wine/Winetricks, Vulkan/Mesa, SDL/HIDAPI, Steam device rules, controller diagnostics and optional GameMode/MangoHud/Gamescope tooling. It creates a private 64-bit Wine prefix and configures DXVK/VKD3D where the required tools and downloads are available.
+
+Install as your normal desktop user (not with `sudo`):
+
+```bash
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-windows-gaming-kali.sh \
+  -o /tmp/install-flash-windows-gaming-kali.sh &&
+bash -n /tmp/install-flash-windows-gaming-kali.sh &&
+bash /tmp/install-flash-windows-gaming-kali.sh
+```
+
+**Controller/HID support:** the hardware report covers USB and Bluetooth devices, kernel input nodes, HID raw nodes, relevant loaded modules and SDL-visible controllers. The intended Linux-native stack includes generic USB HID, Xbox-style, PlayStation, Nintendo, keyboard/mouse, joystick and many wheel/HOTAS devices where the active kernel and firmware provide drivers. SDL/Steam Input add standardized mappings and per-game remapping. Check devices with `flash-windows-gaming-kali controllers` or `flash-windows-gaming-kali --json controllers`. The report is metadata-only and never records keystrokes or button presses.
+
+**Launch with per-game performance tools:**
+
+```bash
+flash-windows-gaming-kali init --prefix my-game
+flash-windows-gaming-kali run --prefix my-game --performance --mangohud --gamescope -- \
+  "$HOME/Games/My Game/game.exe"
+```
+
+The `--performance`, `--mangohud`, `--gamescope` and `--fps-limit` options are per-launch. The installer does not force GPU clocks, disable thermal controls, modify kernel scheduling, change BIOS settings, grant broad input-device permissions or build third-party kernel modules. See [the full gaming and hardware guide](docs/FLASH-WINDOWS-GAMING-KALI.md) for prefix management, Steam/Proton setup, supported peripherals and limitations.
+
+**Kernel and driver limitation:** Wine/Proton provide Windows user-mode API compatibility; they do not emulate/boot the Windows NT kernel or load arbitrary Windows `.sys` drivers. Kernel-mode anti-cheat and vendor-only Windows hardware features are not generally available. Hardware compatibility depends on Linux kernel drivers, firmware, udev, SDL/HIDAPI and the specific game. This is not a claim of universal Windows 11 hardware parity.
+
+---
 
 ## // Intel UHD graphics & 3D acceleration
 

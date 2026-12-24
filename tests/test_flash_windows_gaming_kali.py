@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Regression tests for FLASH Windows Gaming Compatibility on Kali."""
+from pathlib import Path
+import importlib.util
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+APP_PATH = ROOT / "flash-windows-gaming-kali.py"
+INSTALLER = ROOT / "install-flash-windows-gaming-kali.sh"
+SPEC = importlib.util.spec_from_file_location("flash_windows_gaming_kali", APP_PATH)
+app = importlib.util.module_from_spec(SPEC)
+assert SPEC and SPEC.loader
+SPEC.loader.exec_module(app)
+
+
+class InstallerContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = INSTALLER.read_text(encoding="utf-8")
+
+    def test_installer_is_marked_and_targets_kali_debian_family(self):
+        self.assertIn("# FLASH_WINDOWS_GAMING_KALI_INSTALLER_V1", self.source)
+        self.assertIn("Kali Linux or a Debian-family derivative is required", self.source)
+
+    def test_installer_runs_unprivileged_and_uses_sudo_only_for_apt_and_architecture(self):
+        self.assertIn('$(id -u)" -ne 0', self.source)
+        self.assertIn("sudo dpkg --add-architecture i386", self.source)
+        self.assertIn("sudo env DEBIAN_FRONTEND=noninteractive apt-get install", self.source)
+        self.assertNotIn("sudo bash", self.source)
+
+    def test_installer_fetches_validated_application_from_linux_tools_main(self):
+        self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/main", self.source)
+        self.assertIn("flash-windows-gaming-kali.py", self.source)
+        self.assertIn("python3 -m py_compile", self.source)
+
+    def test_installer_installs_hid_sdl_vulkan_and_game_performance_packages(self):
+        for package in ("steam-installer", "lutris", "steam-devices", "joystick", "evtest", "usbutils", "bluez",
+                        "libhidapi-hidraw0", "libhidapi-libusb0", "libsdl2-2.0-0",
+                        "libvulkan1", "vulkan-tools", "mesa-vulkan-drivers", "gamemode",
+                        "mangohud", "gamescope", "wine32:i386"):
+            self.assertIn(package, self.source)
+
+    def test_uninstall_preserves_prefixes_and_system_packages_by_default(self):
+        self.assertIn("--purge-prefix", self.source)
+        self.assertIn('rm -rf -- "$STATE_DIR/prefixes"', self.source)
+        self.assertIn("Wine prefixes and installed games were preserved", self.source)
+        self.assertIn("Installed system packages and i386 architecture were left intact", self.source)
+
+    def test_installer_does_not_add_permissive_input_device_rules_or_kernel_modules(self):
+        lowered = self.source.lower()
+        self.assertNotIn("/etc/udev/rules.d", lowered)
+        self.assertNotIn("modprobe", lowered)
+        self.assertNotIn("chmod 666 /dev/input", lowered)
+        self.assertNotIn("dkms", lowered)
+
+
+class InputParsingTests(unittest.TestCase):
+    SAMPLE = '''I: Bus=0003 Vendor=045e Product=0b13 Version=0111
+N: Name="Xbox Wireless Controller"
+H: Handlers=event7 js0
+
+I: Bus=0003 Vendor=054c Product=0ce6 Version=0100
+N: Name="Wireless Controller Touchpad"
+H: Handlers=event9 js1
+
+I: Bus=0003 Vendor=046d Product=c52b Version=1200
+N: Name="Logitech USB Optical Mouse"
+H: Handlers=event3 mouse0
+
+I: Bus=0003 Vendor=046d Product=c31c Version=0111
+N: Name="USB Keyboard"
+H: Handlers=sysrq kbd event4
+'''
+
+    def test_parser_detects_gamepads_touchpads_mice_and_keyboards(self):
+        result = app.parse_input_devices(self.SAMPLE)
+        self.assertEqual(len(result), 4)
+        self.assertEqual(result[0]["type"], "controller/joystick")
+        self.assertEqual(result[1]["type"], "touchscreen/touchpad")
+        self.assertEqual(result[2]["type"], "mouse")
+        self.assertEqual(result[3]["type"], "keyboard")
+
+    def test_parser_does_not_return_serial_number_or_event_payloads(self):
+        result = app.parse_input_devices(self.SAMPLE + "U: Uniq=PRIVATE-SERIAL\\n")
+        self.assertNotIn("PRIVATE-SERIAL", repr(result))
+        self.assertNotIn("key presses", repr(result).lower())
+
+    def test_input_report_handles_missing_proc_and_sysfs_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            result = app.input_device_report(root / "missing", root / "input",
+                                             root / "hidraw", root / "modules")
+        self.assertEqual(result["input_devices"], [])
+        self.assertEqual(result["hidraw_devices"], [])
+        self.assertEqual(result["usb_devices"], [])
+        self.assertEqual(result["bluetooth_devices"], [])
+        self.assertEqual(result["sdl_gamepad_devices"], [])
+        self.assertEqual(result["loaded_input_modules"], [])
+        self.assertIn("does not record keystrokes", result["note"])
+
+
+class PrefixAndLaunchTests(unittest.TestCase):
+    def test_prefix_name_validation_blocks_path_traversal(self):
+        with self.assertRaises(ValueError):
+            app.prefix_path("../../etc")
+        with self.assertRaises(ValueError):
+            app.prefix_path("bad name")
+
+    def test_environment_uses_managed_prefix_and_quiet_graphics_logging(self):
+        with patch.object(app, "PREFIX_ROOT", Path("/tmp/flash-prefixes")):
+            env, requested = app.build_game_environment("default")
+        self.assertEqual(env["WINEPREFIX"], "/tmp/flash-prefixes/default")
+        self.assertEqual(env["WINEDEBUG"], "-all")
+        self.assertEqual(env["DXVK_LOG_LEVEL"], "none")
+        self.assertEqual(env["VKD3D_DEBUG"], "none")
+        self.assertIn("MESA_SHADER_CACHE_MAX_SIZE", env)
+        self.assertEqual(requested, [])
+
+    def test_performance_mode_requires_gamemode_and_mangohud_only_when_selected(self):
+        with patch.object(app.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"gamemoderun", "mangohud"} else None):
+            env, requested = app.build_game_environment(performance=True, mangohud=True, fps_limit=90)
+        self.assertEqual(requested, ["gamemoderun", "mangohud"])
+        self.assertEqual(env["MANGOHUD"], "1")
+        self.assertEqual(env["MANGOHUD_CONFIG"], "fps_limit=90,no_display=0")
+
+    def test_invalid_fps_cap_is_rejected(self):
+        for value in (-1, 1, 500, True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                app.build_game_environment(fps_limit=value)
+
+    def test_extra_environment_variables_are_restricted(self):
+        with self.assertRaises(ValueError):
+            app.build_game_environment(extra_env={"LD_PRELOAD;rm": "bad"})
+
+    def test_dry_run_shows_launch_command_without_wine_installed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            prefix = root / "prefixes" / "default"
+            prefix.mkdir(parents=True)
+            exe = root / "Test Game.exe"
+            exe.write_bytes(b"MZ")
+            with patch.object(app, "PREFIX_ROOT", root / "prefixes"), \
+                 patch.object(app.shutil, "which", return_value=None):
+                result = app.launch_game(str(exe), ["-windowed"], dry_run=True)
+        self.assertEqual(result, 0)
+
+    def test_prefix_initializer_refuses_symbolic_link(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            real = root / "real"
+            real.mkdir()
+            link = root / "link"
+            link.symlink_to(real, target_is_directory=True)
+            with patch.object(app, "PREFIX_ROOT", root):
+                with self.assertRaisesRegex(RuntimeError, "symbolic-link prefix"):
+                    app.initialize_prefix("link")
+
+    def test_launch_requires_existing_managed_prefix_and_exe(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.object(app, "PREFIX_ROOT", root):
+                with self.assertRaisesRegex(RuntimeError, "Run 'init'"):
+                    app.launch_game("/tmp/game.exe", [])
+                prefix = root / "default"
+                prefix.mkdir()
+                with self.assertRaisesRegex(ValueError, "existing Windows .exe"):
+                    app.launch_game("/does/not/exist.exe", [])
+
+
+if __name__ == "__main__":
+    unittest.main()
