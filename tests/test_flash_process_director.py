@@ -177,6 +177,27 @@ class ProcessDirectorLifecycleTests(unittest.TestCase):
             self.assertEqual(nice_values[100], 0)
             self.assertEqual(nice_values[101], 0)
 
+    def test_changed_rules_signature_is_saved_even_without_matching_processes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_file = Path(temporary) / "state" / "state.json"
+            old_state = {"version": MODULE.VERSION, "rules_signature": "old", "threads": []}
+            state_file.parent.mkdir(parents=True)
+            state_file.write_text(json.dumps(old_state), encoding="utf-8")
+            rules = [{"match": "future-app", "profile": "responsive"}]
+            with (
+                patch.object(MODULE, "STATE_FILE", state_file),
+                patch.object(MODULE, "load_rules", return_value=rules),
+                patch.object(MODULE, "discover_user_threads", return_value=[]),
+                patch.object(MODULE.TUNER, "discover_cpu_topology", return_value={}),
+            ):
+                first = MODULE.apply_rules_cycle()
+                saved = MODULE.load_json(state_file)
+                second = MODULE.apply_rules_cycle()
+            self.assertEqual(first["matched_threads"], 0)
+            self.assertEqual(second["matched_threads"], 0)
+            self.assertEqual(saved["rules_signature"], MODULE.config_signature(rules))
+            self.assertEqual(saved["threads"], [])
+
     def test_restore_does_not_overwrite_user_changes_after_director_applies(self):
         with tempfile.TemporaryDirectory() as temporary:
             proc_root = Path(temporary) / "proc"
