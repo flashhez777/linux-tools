@@ -1480,8 +1480,8 @@ apply_motion_profile() {
 
 
 apply_desktop_specific() {
-  # VΛIN-inspired hierarchy: concise navigation groups, visible state cues,
-  # compact tool surfaces and consistent active/selected states; Linux-native only.
+  # Fallen Angelcore hierarchy: quiet navigation groups, visible state cues,
+  # layered monochrome surfaces and consistent active/selected states; Linux-native only.
   local selected="$DESKTOP_OVERRIDE"
   if [[ "$selected" == "auto" ]]; then
     selected="$(detect_desktop)"
