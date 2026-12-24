@@ -312,7 +312,7 @@ else:
             self.assertIn("ColorSelection=#003E68", terminal_config)
             self.assertIn("FontName=", terminal_config)
             wallpaper = home / ".local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg"
-            self.assertTrue(wallpaper.is_file())
+            self.assertTrue(wallpaper.is_file(), installed.stdout + installed.stderr)
             self.assertIn('data-flash-windows11-canary="29728.1002"', wallpaper.read_text(encoding="utf-8"))
             xfconf_entries = xfconf_store.read_text(encoding="utf-8").splitlines()
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/color-background" in line for line in xfconf_entries))
