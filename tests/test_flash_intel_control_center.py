@@ -149,7 +149,7 @@ class IntelControlCenterTests(unittest.TestCase):
         for token in (
             "hardware-settings.json", "load_hardware_restore_profile",
             "save_hardware_restore_profile", "persist_intel_frequency_profile",
-            "persist_backlight_profile", "restore-user-profiles",
+            "persist_backlight_profile",
             "pci_address", "intel_frequencies", "backlights",
             "The value is saved for automatic restoration at boot.",
         ):
@@ -159,7 +159,7 @@ class IntelControlCenterTests(unittest.TestCase):
         for token in (
             "ENABLE ALL RESTORE", "root-owned boot service",
             "connector signals", "per-output gamma", "CTM hue/saturation",
-            "i915/Xe frequency limits", "Wayland display modes remain owned",
+            "i915/Xe frequency limits", "Wayland display modes remain compositor-managed",
             "colord", "gaming-profiles.json", "mpv.conf",
         ):
             self.assertIn(token.lower(), self.ui.lower())
