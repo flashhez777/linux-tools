@@ -131,7 +131,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_kali_system_tuner_install.py</code> | Installer validation, ownership, DWM gating, and safe-uninstall contract tests | Available |
 | <code>systemd/user/flash-kali-dwm-tuner.service</code> | Persistent user service that monitors DWM sessions and manages only the FLASH Picom process | Available |
 | <code>tests/test_flash_kali_system_tuner.py</code> | DWM detection, Picom profile preservation, compositor conflict protection, and backend selection tests | Available |
-| <code>flash-performance-tuner-install.sh</code> | Installs/enables the CPU tuner, hardware scheduler, Linux runtime roles and memory-aware service-host layout | Available |
+| <code>flash-performance-tuner-install.sh</code> | Installs/enables the CPU tuner, SMT/P+E-aware hardware scheduler, per-thread placement, Linux runtime roles and memory-aware service-host layout | Available |
 | <code>flash-performance-suite-install.sh</code> | Hardware-aware unified installer for FLASH CPU/swap tuning, graphics controls and supported ThinkPad/TLP power features | Available |
 | <code>systemd/flash-performance-tuner.service</code> | Boot-enabled system service for adaptive CPU and resource tuning | Available |
 | <code>tests/test_flash_performance_tuner.py</code> | Performance-first governor/EPP selection, thermal fallback, reversible desktop thread priorities, power-manager detection, swap restoration and RAM concurrency | Available |
