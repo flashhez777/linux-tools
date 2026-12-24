@@ -238,5 +238,85 @@ class FlashAudioControlCenterTests(unittest.TestCase):
             )
             self.assertIsNone(MODULE.read_login_profile(path))
 
+    def test_pipewire_latency_configs_are_real_multiline_and_bounded(self):
+        for profile in ("balanced", "low-latency", "powersave"):
+            with self.subTest(profile=profile):
+                config = MODULE.build_pipewire_tuning_config(profile, cpu_count=4)
+                self.assertTrue(config.startswith(MODULE.PIPEWIRE_TUNING_MARKER + "\n"))
+                self.assertIn("\ncontext.properties = {\n", config)
+                self.assertIn("default.clock.quantum =", config)
+                self.assertIn("default.clock.min-quantum =", config)
+                self.assertIn("default.clock.max-quantum =", config)
+                self.assertNotIn("\\n", config)
+        self.assertIn("default.clock.quantum = 512\n", MODULE.build_pipewire_tuning_config("balanced", 4))
+        self.assertIn("default.clock.quantum = 128\n", MODULE.build_pipewire_tuning_config("low-latency", 4))
+        self.assertIn("default.clock.quantum = 1024\n", MODULE.build_pipewire_tuning_config("powersave", 4))
+
+    def test_pipewire_latency_profile_is_detected_from_flash_owned_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path, changed = MODULE.write_pipewire_tuning("low-latency", config_home=Path(directory), cpu_count=4)
+            self.assertTrue(changed)
+            self.assertTrue(path.is_file())
+            self.assertEqual(MODULE.detect_latency_profile(Path(directory)), "low-latency")
+
+    def test_pipewire_latency_restore_preserves_original_user_configuration(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            config_home = Path(directory)
+            path = MODULE.pipewire_tuning_path(config_home)
+            path.parent.mkdir(parents=True)
+            original = "context.properties = {\n    default.clock.quantum = 768\n}\n"
+            path.write_text(original, encoding="utf-8")
+            MODULE.write_pipewire_tuning("balanced", config_home=config_home, cpu_count=4)
+            backups = list(path.parent.glob(path.name + ".pre-flash-*"))
+            self.assertEqual(len(backups), 1)
+            self.assertTrue(MODULE.restore_pipewire_tuning(config_home))
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+    def test_recovery_service_is_valid_multiline_user_service_not_root_service(self):
+        unit = MODULE.build_recovery_service("pipewire")
+        self.assertTrue(unit.startswith(MODULE.RECOVERY_SERVICE_MARKER + "\n[Unit]\n"))
+        self.assertIn("\n[Service]\n", unit)
+        self.assertIn("ExecStart=/usr/bin/python3 ", unit)
+        self.assertIn("--watch-recovery --stack pipewire\n", unit)
+        self.assertIn("Restart=on-failure\n", unit)
+        self.assertNotIn("\\n", unit)
+        self.assertNotIn("User=root", unit)
+        self.assertNotIn("sudo ", unit)
+
+    def test_automatic_setup_installs_and_applies_tuned_easyeffects_profile(self):
+        with patch.object(MODULE, "write_pipewire_tuning", return_value=(Path("/tmp/pipewire.conf"), True)), \
+             patch.object(MODULE, "pipewire_active", return_value=True), \
+             patch.object(MODULE, "restart_pipewire") as restart, \
+             patch.object(MODULE.shutil, "which", return_value="/usr/bin/easyeffects"), \
+             patch.object(MODULE, "write_profile_preset", return_value="FLASH Dynamic 65%") as write_preset, \
+             patch.object(MODULE, "write_login_profile") as login, \
+             patch.object(MODULE, "apply_profile_to_session", return_value="FLASH Dynamic 65%") as apply, \
+             patch.object(MODULE, "install_recovery_service", return_value=Path("/tmp/flash-audio-recovery.service")):
+            messages = MODULE.setup_automatic_audio("pipewire", "dynamic", 65, "balanced")
+        restart.assert_called_once()
+        write_preset.assert_called_once_with("dynamic", 65)
+        login.assert_called_once_with("dynamic", 65)
+        apply.assert_called_once_with("dynamic", 65)
+        self.assertTrue(any("Installed tuned EasyEffects preset" in item for item in messages))
+        self.assertTrue(any("Applied now and saved for desktop login" in item for item in messages))
+
+    def test_automatic_setup_does_not_claim_easy_effects_when_missing(self):
+        with patch.object(MODULE, "write_pipewire_tuning", return_value=(Path("/tmp/pipewire.conf"), False)), \
+             patch.object(MODULE, "pipewire_active", return_value=True), \
+             patch.object(MODULE.shutil, "which", return_value=None), \
+             patch.object(MODULE, "install_recovery_service", return_value=Path("/tmp/flash-audio-recovery.service")):
+            messages = MODULE.setup_automatic_audio("pipewire")
+        self.assertTrue(any("EasyEffects is not installed" in item for item in messages))
+
+    def test_gui_exposes_latency_controls_and_recovery(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("PipeWire latency and automatic recovery", source)
+        self.assertIn("Apply latency profile", source)
+        self.assertIn("Restore previous settings", source)
+        self.assertIn("apply_latency_profile", source)
+        self.assertIn("restore_latency_profile", source)
+
 if __name__ == "__main__":
     unittest.main()
