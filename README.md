@@ -51,7 +51,7 @@ The repository is actively evolving. This README describes functionality that is
 | Tool | Purpose | Status |
 |---|---|---|
 | <code>flash-windows-gaming-kali.py anticheat</code> | Read-only per-game anti-cheat signature preflight with Proton/native-Windows recommendations; no bypass or driver tampering | Available |
-| <code>flash-windows-gaming-kali-ui.py</code> | Windows 11-inspired Tkinter control center for games, engine profiles, controllers, DirectX diagnostics and updates | Available |
+| <code>flash-windows-gaming-kali-ui.py</code> | Tkinter gaming control center with asynchronous startup, runtime/graphics compatibility audit, CPU/RAM/GPU telemetry, engine profiles, controllers, DirectX and updates | Available |
 | DirectX Agility SDK | Retail-version detection, app-local redist inspection and optional NuGet developer-reference download; no fake Wine runtime injection | Available |
 | <code>flash-windows-gaming-kali.py</code> / <code>install-flash-windows-gaming-kali.sh</code> | Wine gaming launcher, managed prefixes, DXVK/VKD3D setup, Vulkan diagnostics, GameMode/MangoHud/Gamescope and USB/Bluetooth/HID/SDL inventory | Available |
 | <code>docs/FLASH-WINDOWS-GAMING-KALI.md</code> | Installation, DirectX translation, Steam/Proton, controller/HID coverage, performance profiles and kernel/anti-cheat limits | Available |
