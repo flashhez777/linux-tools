@@ -13,6 +13,7 @@ APP_DIR="$APP_BASE/flash-kali-system-tuner"
 COMMAND_PATH="$BIN_DIR/flash-kali-system-tuner"
 DESKTOP_COMMAND_PATH="$BIN_DIR/flash-kali-desktop-tuner"
 OLED_THEME_COMMAND_PATH="$BIN_DIR/flash-oled-dark-mode-kali.sh"
+WALLPAPER_COMMAND_PATH="$BIN_DIR/flash-kali-animated-wallpaper.sh"
 STATE_DIR="$STATE_BASE/flash-kali-system-tuner"
 CPU_SERVICE_MARKER="$STATE_DIR/cpu-service-installed-by-flash"
 SYSTEM_SERVICE="flash-performance-tuner.service"
@@ -22,6 +23,7 @@ DWM_USER_SERVICE_MARKER="# FLASH_KALI_DWM_TUNER_SERVICE_V1"
 
 NO_CPU_SERVICE=0
 NO_PICOM=0
+NO_ANIMATED_WALLPAPER=0
 UNINSTALL=0
 TMP_DIR=""
 
@@ -39,6 +41,7 @@ Install automatically (run as your normal desktop user):
 Options:
   --no-cpu-service  Install the CLI but do not install/enable the CPU tuning service.
   --no-picom        Do not install Picom utilities or start the DWM Picom profile.
+  --no-animated-wallpaper  Keep the static wallpaper and skip video/rendering dependencies.
   --uninstall       Remove the FLASH CLI and only a CPU service installed by this installer.
   --help            Show this help.
 
@@ -71,13 +74,14 @@ parse_args() {
         case "$1" in
             --no-cpu-service) NO_CPU_SERVICE=1 ;;
             --no-picom) NO_PICOM=1 ;;
+            --no-animated-wallpaper) NO_ANIMATED_WALLPAPER=1 ;;
             --uninstall) UNINSTALL=1 ;;
             --help|-h) usage; exit 0 ;;
             *) fail "Unknown option: $1 (use --help)." ;;
         esac
         shift
     done
-    if (( UNINSTALL && (NO_CPU_SERVICE || NO_PICOM) )); then
+    if (( UNINSTALL && (NO_CPU_SERVICE || NO_PICOM || NO_ANIMATED_WALLPAPER) )); then
         fail "--uninstall cannot be combined with install options."
     fi
 }
@@ -157,6 +161,38 @@ install_dwm_dependencies() {
     fi
     if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"; then
         warn "DWM dependency installation failed; the FLASH CLI remains installed."
+        return 0
+    fi
+}
+install_animated_wallpaper_dependencies() {
+    if (( NO_ANIMATED_WALLPAPER )); then
+        log "Animated wallpaper dependencies skipped by --no-animated-wallpaper."
+        return 0
+    fi
+    local missing=()
+    local package
+    for package in mpv libmpv2 ffmpeg gcc python3 x11-utils x11-xserver-utils librsvg2-bin libwayland-egl1; do
+        if ! is_package_installed "$package"; then missing+=("$package"); fi
+    done
+    if [[ -z "\${missing[*]}" ]]; then
+        log "Animated wallpaper dependencies are already installed."
+        return 0
+    fi
+    command -v sudo >/dev/null 2>&1 || {
+        warn "sudo is unavailable; skipping animated wallpaper packages: \${missing[*]}"
+        return 0
+    }
+    log "Installing animated wallpaper dependencies: \${missing[*]}"
+    sudo -v || {
+        warn "Administrator authorization was not granted; skipping animated wallpaper packages."
+        return 0
+    }
+    if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get update; then
+        warn "APT index refresh failed; animated wallpaper dependencies were not installed."
+        return 0
+    fi
+    if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "\${missing[@]}"; then
+        warn "Animated wallpaper dependency installation failed; the static OLED wallpaper remains available."
         return 0
     fi
 }
@@ -362,6 +398,7 @@ install_app() {
     fi
 
     install_dwm_dependencies
+    install_animated_wallpaper_dependencies
 
     install_dwm_user_service
 
