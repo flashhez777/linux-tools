@@ -21,6 +21,10 @@ STATE_DIR = STATE_ROOT / "flash-kali-desktop-tuner"
 STATE_FILE = STATE_DIR / "first-run.json"
 DWM_FRAGMENT = FLASH_CONFIG_DIR / "dwm-oled-colors.h"
 MISSING = "__FLASH_DESKTOP_TUNER_MISSING__"
+OLED_THEME_COMMAND = Path.home() / ".local/bin/flash-oled-dark-mode-kali.sh"
+OLED_STATE_MANIFEST = Path(
+    os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")
+) / "flash-oled-dark-mode" / "manifest"
 
 
 def run(command: Sequence[str], timeout: float = 6.0) -> subprocess.CompletedProcess[str] | None:
@@ -582,6 +586,51 @@ def remove_dwm_fragment(path: Path = DWM_FRAGMENT) -> bool:
     return True
 
 
+def apply_oled_appearance() -> list[str]:
+    """Apply the full GTK/application OLED theme when its validated engine is installed."""
+    if OLED_THEME_COMMAND.is_symlink():
+        return ["Refused to run the OLED appearance engine through a symbolic link."]
+    if not OLED_THEME_COMMAND.is_file():
+        return ["Full OLED application appearance engine is not installed; run the FLASH Kali tuner installer."]
+    result = run(
+        ["bash", str(OLED_THEME_COMMAND), "apply", "--desktop", "auto"],
+        timeout=240,
+    )
+    if result is None:
+        return ["Could not start the full OLED application appearance engine."]
+    messages = [line for line in result.stdout.splitlines() if line.strip()]
+    messages.extend(line for line in result.stderr.splitlines() if line.strip())
+    if result.returncode == 0:
+        messages.append("Full OLED application appearance applied.")
+    else:
+        messages.append(
+            f"Full OLED application appearance reported exit code {result.returncode}; inspect the messages above."
+        )
+    return messages
+
+
+def restore_oled_appearance() -> list[str]:
+    """Restore the OLED engine's own first-run snapshot, if one exists."""
+    if OLED_STATE_MANIFEST.is_symlink():
+        return ["Refused to read the OLED appearance backup through a symbolic link."]
+    if not OLED_STATE_MANIFEST.is_file():
+        return ["No saved FLASH OLED appearance state; skipped."]
+    if OLED_THEME_COMMAND.is_symlink() or not OLED_THEME_COMMAND.is_file():
+        return ["OLED appearance backup exists, but its restore command is unavailable."]
+    result = run(["bash", str(OLED_THEME_COMMAND), "restore"], timeout=180)
+    if result is None:
+        return ["Could not start OLED appearance restore."]
+    messages = [line for line in result.stdout.splitlines() if line.strip()]
+    messages.extend(line for line in result.stderr.splitlines() if line.strip())
+    if result.returncode == 0:
+        messages.append("Full OLED application appearance restore completed.")
+    else:
+        messages.append(
+            f"OLED appearance restore reported exit code {result.returncode}; inspect the messages above."
+        )
+    return messages
+
+
 def apply_profile(args: argparse.Namespace) -> int:
     if os.geteuid() == 0:
         print("Run as your logged-in Kali desktop user, not with sudo.", file=sys.stderr)
@@ -626,6 +675,7 @@ def apply_profile(args: argparse.Namespace) -> int:
     else:
         print("Unknown desktop session; no window-manager/compositor settings were forced.")
 
+    print("\\n".join(apply_oled_appearance()))
     save_state(state)
     print("The OLED GTK/KDE/Cinnamon appearance is provided by FLASH Elliot Workstation V3; this tuner changes file-manager defaults, motion and supported compositor settings.")
     print("No packages, kernel parameters, GPU clocks, boot settings, power-manager services, or unrelated compositor processes were changed.")
@@ -649,6 +699,8 @@ def status() -> int:
         picom_file = CONFIG_ROOT / "flash-kali-system-tuner" / "picom-dwm.conf"
         print(f"Picom VSync: {'true' if 'vsync = true;' in read_text(picom_file) else 'false/unknown'}")
         print(f"DWM OLED fragment: {'present' if DWM_FRAGMENT.is_file() else 'not generated'} (manual config.h integration required)")
+    print(f"Full OLED appearance engine: {'installed' if OLED_THEME_COMMAND.is_file() and not OLED_THEME_COMMAND.is_symlink() else 'not installed'}")
+    print(f"Full OLED appearance backup: {'present' if OLED_STATE_MANIFEST.is_file() and not OLED_STATE_MANIFEST.is_symlink() else 'not created'}")
     state_exists = STATE_FILE.is_file() and not STATE_FILE.is_symlink()
     print(f"Restore snapshot: {'present' if state_exists else 'not created'}")
     return 0
@@ -659,7 +711,8 @@ def restore(args: argparse.Namespace) -> int:
         print("Run as your logged-in Kali desktop user, not with sudo.", file=sys.stderr)
         return 2
     state = load_state()
-    messages = restore_gsettings(state)
+    messages = restore_oled_appearance()
+    messages.extend(restore_gsettings(state))
     messages.extend(restore_xfconf(state))
     messages.append(restore_kde_animation(state))
     messages.extend(restore_dolphin_profile(state))
@@ -674,7 +727,7 @@ def restore(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Reversible Kali Linux file-manager, animation, compositor and OLED desktop tuning.")
+    parser = argparse.ArgumentParser(description="Reversible Kali Linux full OLED application appearance, file-manager, animation and compositor tuning.")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("status", help="Read-only desktop, file-manager and compositor report")
     apply_parser = sub.add_parser("apply", help="Apply safe Linux-native file-manager, animation and VSync preferences")
