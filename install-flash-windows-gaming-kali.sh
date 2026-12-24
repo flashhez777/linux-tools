@@ -16,7 +16,7 @@ APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 MENU_FILE="$APPS_DIR/flash-windows-gaming-kali.desktop"
 EXE_DESKTOP_NAME="flash-windows-gaming-kali-exe.desktop"
 EXE_DESKTOP_FILE="$APPS_DIR/$EXE_DESKTOP_NAME"
-MIME_PACKAGE_DIR="$HOME/.local/share/mime/packages"
+MIME_PACKAGE_DIR="$DATA_HOME/mime/packages"
 MIME_PACKAGE_FILE="$MIME_PACKAGE_DIR/flash-windows-gaming-kali.xml"
 DESKTOP_DIR="$HOME/Desktop"
 DESKTOP_FILE="$DESKTOP_DIR/FLASH Windows Gaming.desktop"
@@ -166,7 +166,7 @@ PY
     if [ -f "$EXE_BIN_FILE" ] && grep -Fq 'FLASH_WINDOWS_GAMING_KALI_EXE_HANDLER_V1' "$EXE_BIN_FILE"; then rm -f -- "$EXE_BIN_FILE"; fi
     if [ -f "$EXE_DESKTOP_FILE" ] && grep -Fq 'X-FLASH-WindowsGaming-Managed=true' "$EXE_DESKTOP_FILE"; then rm -f -- "$EXE_DESKTOP_FILE"; fi
     if [ -f "$MIME_PACKAGE_FILE" ] && grep -Fq 'FLASH_WINDOWS_GAMING_KALI_EXE_MIME_V1' "$MIME_PACKAGE_FILE"; then rm -f -- "$MIME_PACKAGE_FILE"; fi
-    if command -v update-mime-database >/dev/null 2>&1; then update-mime-database "$HOME/.local/share/mime" >/dev/null 2>&1 || true; fi
+    if command -v update-mime-database >/dev/null 2>&1; then update-mime-database "$DATA_HOME/mime" >/dev/null 2>&1 || true; fi
     log "FLASH launcher removed. Installed system packages and i386 architecture were left intact."
     [ "$PURGE_PREFIX" -eq 1 ] || log "Wine prefixes and installed games were preserved."
     exit 0
@@ -176,6 +176,9 @@ fi
 [ ! -e "$UI_FILE" ] || grep -Fq '# FLASH_WINDOWS_GAMING_KALI_UI_V1' "$UI_FILE" || fail "Existing UI file is not FLASH-managed; refusing to overwrite it."
 [ ! -e "$BIN_FILE" ] || grep -Fq 'flash-windows-gaming-kali.py' "$BIN_FILE" || fail "Existing launcher is not FLASH-managed; refusing to overwrite it."
 [ ! -e "$UI_BIN_FILE" ] || grep -Fq 'flash-windows-gaming-kali-ui.py' "$UI_BIN_FILE" || fail "Existing UI launcher is not FLASH-managed; refusing to overwrite it."
+[ ! -L "$EXE_BIN_FILE" ] || fail "Windows executable launcher is a symbolic link; refusing to overwrite it."
+[ ! -L "$EXE_DESKTOP_FILE" ] || fail "Windows executable desktop entry is a symbolic link; refusing to overwrite it."
+[ ! -L "$MIME_PACKAGE_FILE" ] || fail "Windows executable MIME package is a symbolic link; refusing to overwrite it."
 [ ! -e "$EXE_BIN_FILE" ] || grep -Fq 'FLASH_WINDOWS_GAMING_KALI_EXE_HANDLER_V1' "$EXE_BIN_FILE" || fail "Existing .exe launcher is not FLASH-managed; refusing to overwrite it."
 [ ! -e "$EXE_DESKTOP_FILE" ] || grep -Fq 'X-FLASH-WindowsGaming-Managed=true' "$EXE_DESKTOP_FILE" || fail "Existing .exe desktop entry is not FLASH-managed; refusing to overwrite it."
 [ ! -e "$MIME_PACKAGE_FILE" ] || grep -Fq 'FLASH_WINDOWS_GAMING_KALI_EXE_MIME_V1' "$MIME_PACKAGE_FILE" || fail "Existing .exe MIME package is not FLASH-managed; refusing to overwrite it."
