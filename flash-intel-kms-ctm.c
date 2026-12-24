@@ -8,6 +8,7 @@
  *
  * Matrix coefficients use the kernel's S31.32 sign-magnitude representation.
  */
+#define _GNU_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <fcntl.h>
