@@ -277,7 +277,7 @@ class AutoTuneExecutionTests(unittest.TestCase):
         with self.assertRaises(autotune.AutoTuneExecutionError):
             autotune.execute_plan(plan, apply_action=apply, rollback_action=rollback)
         self.assertEqual(applied, ["xe-frequency", "power-profile"])
-        self.assertEqual(rolled_back, ["xe-frequency"])
+        self.assertEqual(rolled_back, ["power-profile", "xe-frequency"])
 
     def test_undo_state_is_written_atomically_with_private_permissions(self):
         plan = autotune.build_plan(
