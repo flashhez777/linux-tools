@@ -2959,6 +2959,8 @@ def main() -> int:
     subparsers.add_parser("hardware", help="Show the read-only FLASH VAIN hardware inventory")
     scheduler_parser = subparsers.add_parser("scheduler", help="Run the integrated FLASH hardware-aware scheduler")
     scheduler_parser.add_argument("scheduler_args", nargs=argparse.REMAINDER)
+    windows11_parser = subparsers.add_parser("windows11", help="Run the Windows 11-inspired QoS scheduler on Linux")
+    windows11_parser.add_argument("windows11_args", nargs=argparse.REMAINDER)
     runtime_parser = subparsers.add_parser("runtime", help="Run FLASH boot/session and service-host compatibility tools")
     runtime_parser.add_argument("runtime_args", nargs=argparse.REMAINDER)
     cpu_engine_parser = subparsers.add_parser("cpu-engine", help="Run the unified Intel/AMD CPU capability and boost engine")
@@ -2999,6 +3001,8 @@ def main() -> int:
         return 0
     if command == "scheduler":
         return run_hardware_scheduler(args.scheduler_args)
+    if command == "windows11":
+        return run_hardware_scheduler(["windows11", *args.windows11_args])
     if command == "runtime":
         return run_linux_runtime(args.runtime_args)
     if command == "cpu-engine":
