@@ -28,7 +28,8 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn("flash-intel-control-center.py", self.launcher)
         self.assertIn("python3 -m", self.launcher)
         self.assertIn("flash_intel_kernel_backend.py", self.launcher)
-        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"', self.launcher)
+        self.assertIn("flash_intel_autotune.py", self.launcher)
+        self.assertIn('python3 -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"', self.launcher)
         self.assertIn("COLOR_PIPELINE_REPO_URL", self.launcher)
         self.assertIn("CTM_SOURCE_REPO_URL", self.launcher)
         self.assertIn('cc -O2 -Wall -Wextra -Wpedantic', self.launcher)
@@ -228,7 +229,8 @@ class IntelControlCenterTests(unittest.TestCase):
 
     def test_performance_power_profiles_are_optional_and_capability_checked(self):
         for token in ("powerprofilesctl", "performance", "balanced", "power-saver",
-                      "tlp", "set_power_profile"):
+                      "tlp.service", "auto-cpufreq.service", "tuned.service",
+                      "laptop-mode.service", "set_power_profile"):
             self.assertIn(token.lower(), self.ui.lower())
 
     def test_video_page_exposes_mpV_processing_options_and_profiles(self):
@@ -261,6 +263,28 @@ class IntelControlCenterTests(unittest.TestCase):
 
     def test_display_detect_refresh_uses_the_actual_navigation_page_name(self):
         self.assertIn('if self.page == "Display":', self.ui)
+
+    def test_intel_auto_tune_page_has_hardware_aware_profiles_and_reversible_apply(self):
+        for token in (
+            "Auto-Tune", "build_auto_tune", "run_auto_tune", "restore_auto_tune",
+            "AUTO-TUNE EVERYTHING", "RESTORE LAST AUTO-TUNE",
+            "_collect_auto_tune_plan", "autotune_backend.build_plan",
+            "autotune_backend.execute_plan", "autotune_backend.inverse_plan",
+            "autotune_backend.write_undo_state", "autotune_backend.read_undo_state",
+            "powerprofilesctl", "persist_intel_frequency_profile",
+            "The previous values are saved",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+        backend = ROOT / "flash_intel_autotune.py"
+        self.assertTrue(backend.is_file())
+        source = backend.read_text(encoding="utf-8").lower()
+        for token in (
+            "detect_power_source", "power_manager_conflict",
+            "write_undo_state", "execute_plan", "rollback",
+            "rpn", "rpe", "rp0", "preserved",
+        ):
+            self.assertIn(token.lower(), source)
+        self.assertIn("Auto-Tune", self.ui)
 
     def test_video_hardware_decode_and_motion_options_are_mpv_scoped(self):
         for token in ("hwdec_enabled", "auto-safe", "interpolation_enabled",
@@ -541,6 +565,39 @@ class IntelControlCenterTests(unittest.TestCase):
             "vulkan_present_mode=self.gaming_vulkan_present_mode_var.get()",
         ):
             self.assertIn(token.lower(), self.ui.lower())
+
+    def test_vendor_color_panel_exposes_driver_backed_nvidia_and_shared_color_controls(self):
+        for token in (
+            "build_nvidia_color_controls", "DigitalVibrance",
+            "apply_nvidia_color_attribute", "build_vendor_feature_matrix",
+            "build_vendor_feature_matrix_card", "VIVID GAMING",
+            "DitheringDepth", "AMD Adrenalin-style",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+        backend = ROOT / "flash_gpu_color_backend.py"
+        self.assertTrue(backend.is_file())
+        source = backend.read_text(encoding="utf-8")
+        self.assertIn("def build_vendor_feature_matrix", source)
+        self.assertIn("def apply_nvidia_color_attribute", source)
+
+    def test_root_kms_ctm_is_fixed_privileged_fallback_not_a_compositor_bypass(self):
+        for token in (
+            "SYSTEM_KMS_CTM_HELPER", "_run_kms_ctm_helper",
+            "probe_kms_ctm", "apply_kms_ctm", "pkexec",
+            "compositor owns DRM master",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+        helper = ROOT / "flash-intel-kms-ctm.c"
+        self.assertTrue(helper.is_file())
+        source = helper.read_text(encoding="utf-8")
+        for token in (
+            "DRM_MODE_OBJECT_CRTC", '"CTM"', "DRM_MODE_ATOMIC_TEST_ONLY",
+            "drmSetMaster", "drmIsMaster", "drmModeAtomicCommit",
+            "will not override display ownership",
+        ):
+            self.assertIn(token, source)
+        self.assertNotIn("system(", source)
+        self.assertNotIn("popen(", source)
 
     def test_custom_resolution_explains_same_profile_modeline_recreation_at_login(self):
         for token in (
