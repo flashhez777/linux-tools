@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # FLASH Intel Color Tuner
+# FLASH_INTEL_COLOR_LAUNCHER_V1
 # X11: set the CRTC gamma LUT through RandR (the X server owns DRM master).
 # KMS: set the legacy DRM CRTC gamma LUT directly through libdrm ioctls.
 # This does not write GPU firmware, overclock, voltage, or kernel parameters.
@@ -18,6 +19,7 @@ AUTOSTART_FILE="$AUTOSTART_DIR/${APP}.desktop"
 AUTOSTART_WRAPPER="$BIN_DIR/${APP}-autostart"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/$APP"
 UI_FILE="$DATA_DIR/flash-intel-control-center.py"
+LAUNCHER_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-color.sh"
 UI_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-control-center.py"
 GPU_CONTROL_BACKEND_FILE="$DATA_DIR/flash_gpu_control_backend.py"
 GPU_CONTROL_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_gpu_control_backend.py"
@@ -864,13 +866,42 @@ EOF
 }
 
 install_launcher_copy() {
-  if [[ -f "$0" && "$0" != "$INSTALLED_SCRIPT" ]]; then
-    install -m 0755 "$(readlink -f -- "$0")" "$INSTALLED_SCRIPT"
-  elif [[ "$0" == "$INSTALLED_SCRIPT" ]]; then
+  local source="${BASH_SOURCE[0]:-}" download_tmp=""
+  mkdir -p "$BIN_DIR"
+
+  # BASH_SOURCE is empty for "curl ... | bash"; $0 is then the Bash
+  # executable, not this script. Never copy an unverified $0 into the launcher path.
+  if [[ -n "$source" && -f "$source" ]]; then
+    source="$(readlink -f -- "$source")"
+    if [[ ! -r "$source" ]] || ! grep -Fq "FLASH_INTEL_COLOR_LAUNCHER_V1" "$source"; then
+      source=""
+    fi
+  else
+    source=""
+  fi
+
+  # A piped installer has no source filename. Fetch the launcher itself over
+  # HTTPS, then verify its identity and Bash syntax before installing it.
+  if [[ -z "$source" ]]; then
+    download_tmp="$(mktemp "$BIN_DIR/.flash-intel-color-launcher.XXXXXX")"
+    if ! fetch_file "$LAUNCHER_REPO_URL" "$download_tmp"; then
+      rm -f -- "$download_tmp"
+      die "Could not retrieve the FLASH launcher from the trusted HTTPS repository. No desktop shortcut was created."
+    fi
+    if ! grep -Fq "FLASH_INTEL_COLOR_LAUNCHER_V1" "$download_tmp" || ! bash -n "$download_tmp"; then
+      rm -f -- "$download_tmp"
+      die "The downloaded FLASH launcher failed identity or Bash syntax validation."
+    fi
+    source="$download_tmp"
+  fi
+
+  if [[ -f "$INSTALLED_SCRIPT" && "$source" -ef "$INSTALLED_SCRIPT" ]]; then
     chmod 0755 "$INSTALLED_SCRIPT"
   else
-    warn "Could not copy the running script. Save it as $INSTALLED_SCRIPT to enable the graphical UI and login persistence."
+    install -m 0755 -- "$source" "$INSTALLED_SCRIPT"
   fi
+  [[ -z "$download_tmp" ]] || rm -f -- "$download_tmp"
+  [[ -x "$INSTALLED_SCRIPT" ]] || die "FLASH launcher installation could not be verified at $INSTALLED_SCRIPT."
 }
 
 write_helper_source() {
@@ -2048,7 +2079,12 @@ main() {
         launch_failure "Python 3 is missing. Run the install command from a terminal to repair dependencies."
       python3 -c 'import tkinter' >/dev/null 2>&1 ||
         launch_failure "Tkinter is missing. Run the install command from a terminal to install python3-tk."
-      exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"
+      if python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"; then
+        exit 0
+      else
+        local gui_status=$?
+        launch_failure "FLASH Graphics Control Center could not start (exit code ${gui_status}). Check ${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log for the traceback."
+      fi
       ;;
 
     save-connector-property)

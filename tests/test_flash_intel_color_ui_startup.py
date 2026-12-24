@@ -18,7 +18,9 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         branch = self.launcher.split("    ui)\n", 1)[1].split(
             "\n    save-connector-property)", 1
         )[0]
-        self.assertIn('exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"', branch)
+        self.assertIn('if python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"; then', branch)
+        self.assertIn("could not start (exit code", branch)
+        self.assertIn("startup.log", branch)
         for forbidden in (
             "install_dependencies",
             "install_ui",
@@ -85,6 +87,26 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         ):
             self.assertIn(page, self.ui)
         self.assertIn("update_idletasks", self.ui)
+
+
+    def test_piped_installer_installs_a_real_launcher_instead_of_copying_bash(self):
+        function = self.launcher.split("install_launcher_copy() {", 1)[1].split(
+            "\nwrite_helper_source()", 1
+        )[0]
+        self.assertIn('local source="${BASH_SOURCE[0]:-}"', function)
+        self.assertIn("LAUNCHER_REPO_URL", function)
+        self.assertIn("FLASH_INTEL_COLOR_LAUNCHER_V1", function)
+        self.assertIn('bash -n "$download_tmp"', function)
+        self.assertNotIn('readlink -f -- "$0"', function)
+
+
+    def test_desktop_launcher_reports_tk_startup_failures_to_the_user(self):
+        branch = self.launcher.split("    ui)\n", 1)[1].split(
+            "\n    save-connector-property)", 1
+        )[0]
+        self.assertIn('if python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"; then', branch)
+        self.assertIn("launch_failure", branch)
+        self.assertIn("startup.log", branch)
 
 
 if __name__ == "__main__":
