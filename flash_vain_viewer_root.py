@@ -312,7 +312,7 @@ def read_allowlisted_msrs() -> dict[str, Any]:
     }
 
 
-def read_flash_vain_ro_driver(device_path: str | Path = "/dev/flash-vain-ro") -> dict[str, Any]:
+def read_flash_vain_ro_driver(device_path: str | Path = Path("/dev/flash-vain-ro")) -> dict[str, Any]:
     """Read the fixed, bounded FLASH VAIN kernel telemetry report."""
     from flash_vain_hardware_access import read_driver_snapshot
     return read_driver_snapshot(device_path)
