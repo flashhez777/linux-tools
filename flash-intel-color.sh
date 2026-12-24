@@ -2184,6 +2184,7 @@ main() {
       [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
       rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT" \
         "$desktop_dir/NVIDIA Control Panel.desktop" "$APP_MENU_DIR/nvidia-control-panel-flash.desktop"
+      remove_kernel_restore_service
       remove_kms_ctm_helper
       remove_kernel_privileged_helper
       rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$AUTOTUNE_BACKEND_FILE" "$GPU_CONTROL_BACKEND_FILE" "$GPU_COLOR_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$KMS_CTM_HELPER" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$FAN_BACKEND_FILE" "$CTM_RESTORE_FILE"
