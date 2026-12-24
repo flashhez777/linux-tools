@@ -463,6 +463,26 @@ class CpuThreadAndHybridTopologyTests(unittest.TestCase):
                     set_affinity=lambda *_: self.fail("must not tune another user's process"),
                 )
 
+
+    def test_explicit_thread_cap_overrides_inherited_openmp_and_blas_hints(self):
+        env = MODULE.build_workload_environment(
+            {"cpu": {}, "accelerators": []},
+            "compute",
+            2,
+            {"OMP_NUM_THREADS": "8", "MKL_NUM_THREADS": "6"},
+            force_thread_hints=True,
+        )
+        self.assertEqual(env["OMP_NUM_THREADS"], "2")
+        self.assertEqual(env["MKL_NUM_THREADS"], "2")
+        preserved = MODULE.build_workload_environment(
+            {"cpu": {}, "accelerators": []},
+            "compute",
+            2,
+            {"OMP_NUM_THREADS": "8"},
+        )
+        self.assertEqual(preserved["OMP_NUM_THREADS"], "8")
+
+
     def test_parser_exposes_smt_cluster_thread_and_thread_inspection_controls(self):
         parser = MODULE.build_parser()
         plan = parser.parse_args([
