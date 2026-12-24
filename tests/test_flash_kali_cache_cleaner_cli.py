@@ -59,6 +59,12 @@ class UnifiedCleanerCLITests(unittest.TestCase):
         self.assertEqual(cleaned, ["thumbnails"])
         self.assertIn("not measured", output.getvalue().casefold())
 
+    def test_quick_detection_is_default_and_recursive_analysis_is_opt_in(self):
+        default_args = cli.build_parser().parse_args(["--user-only"])
+        analyze_args = cli.build_parser().parse_args(["--analyze", "--user-only"])
+        self.assertTrue(default_args.quick)
+        self.assertFalse(analyze_args.quick)
+
     def test_recommended_profile_includes_legacy_cli_targets(self):
         targets = {item["id"]: item for item in core.CACHE_TARGETS}
         expected = {
@@ -90,7 +96,7 @@ class UnifiedCleanerCLITests(unittest.TestCase):
         with patch.object(cli.core, "scan_targets", side_effect=scanner):
             with patch.object(cli.core, "clean_target") as cleaner:
                 result = cli.main(
-                    ["--dry-run", "--user-only", "--target", "thumbnails"],
+                    ["--dry-run", "--analyze", "--user-only", "--target", "thumbnails"],
                     stdout=output,
                     stderr=StringIO(),
                 )
@@ -118,7 +124,7 @@ class UnifiedCleanerCLITests(unittest.TestCase):
             with patch.object(cli.core, "clean_target", side_effect=cleaner):
                 with patch.object(cli, "clean_apt_archives") as apt_cleaner:
                     result = cli.main(
-                        ["--yes", "--user-only", "--target", "thumbnails"],
+                        ["--yes", "--analyze", "--user-only", "--target", "thumbnails"],
                         stdout=output,
                         stderr=StringIO(),
                     )
@@ -140,7 +146,7 @@ class UnifiedCleanerCLITests(unittest.TestCase):
 
             with patch.object(cli.core, "scan_targets", side_effect=scanner):
                 result = cli.main(
-                    ["--dry-run", "--user-only", "--target", "thumbnails", "--report", str(report_path)],
+                    ["--dry-run", "--analyze", "--user-only", "--target", "thumbnails", "--report", str(report_path)],
                     stdout=output,
                     stderr=StringIO(),
                 )
@@ -232,7 +238,7 @@ class UnifiedCleanerCLITests(unittest.TestCase):
     def test_empty_selection_refuses_to_trigger_any_cleanup(self):
         output = StringIO()
         result = cli.main(
-            ["--yes", "--user-only", "--target", "thumbnails"],
+            ["--yes", "--analyze", "--user-only", "--target", "thumbnails"],
             stdout=output,
             stderr=StringIO(),
             scanner=lambda **kwargs: [],
