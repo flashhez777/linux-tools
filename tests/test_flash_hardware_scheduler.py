@@ -506,13 +506,13 @@ class SchedulerNoiseManagementTests(unittest.TestCase):
         process = root / str(pid)
         process.mkdir(parents=True)
         (process / "status").write_text(
-            f"Name:\\t{name}\\nUid:\\t{uid}\\t{uid}\\t{uid}\\t{uid}\\n",
+            f"Name:\t{name}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n",
             encoding="utf-8",
         )
         (process / "comm").write_text(name, encoding="utf-8")
-        (process / "cmdline").write_bytes(f"/usr/bin/{name}".encode() + b"\\0")
+        (process / "cmdline").write_bytes(f"/usr/bin/{name}".encode() + b"\0")
         (process / "stat").write_text(
-            f"{pid} ({name}) S " + " ".join(["0"] * 18 + ["777"]) + "\\n",
+            f"{pid} ({name}) S " + " ".join(["0"] * 18 + ["777"]) + "\n",
             encoding="utf-8",
         )
         for tid in tids:
@@ -520,10 +520,10 @@ class SchedulerNoiseManagementTests(unittest.TestCase):
             task.mkdir(parents=True)
             (task / "comm").write_text(name + "-thread", encoding="utf-8")
             (task / "stat").write_text(
-                f"{tid} ({name}-thread) S " + " ".join(["0"] * 18 + [str(777 + tid)]) + "\\n",
+                f"{tid} ({name}-thread) S " + " ".join(["0"] * 18 + [str(777 + tid)]) + "\n",
                 encoding="utf-8",
             )
-            (task / "timerslack_ns").write_text("50000\\n", encoding="ascii")
+            (task / "timerslack_ns").write_text("50000\n", encoding="ascii")
         return process
 
     def test_foreground_and_background_profiles_choose_distinct_timer_slack(self):
