@@ -101,7 +101,7 @@ class AudioLifecycleTests(unittest.TestCase):
             with patch.object(MODULE, "STATE_DIR", state_dir), \
                  patch.object(MODULE, "STATE_FILE", state_file), \
                  patch.object(MODULE, "read_settings", return_value=settings), \
-                 patch.object(MODULE, "read_xrun_count", return_value=None), \
+                 patch.object(MODULE, "read_xrun_count", return_value=0), \
                  patch.object(MODULE, "write_quantum", return_value=True) as write:
                 result = MODULE.apply_cycle()
                 state = MODULE.load_state()
@@ -116,7 +116,7 @@ class AudioLifecycleTests(unittest.TestCase):
             state_dir, state_file = self.with_state(temporary)
             state_dir.mkdir()
             state_file.write_text(
-                '{"original_quantum": 1024, "applied_quantum": 256, "stable_cycles": 0}',
+                '{"original_quantum": 1024, "applied_quantum": 256, "stable_cycles": 0, "last_xruns": 1}',
                 encoding="utf-8",
             )
             settings = {"clock.quantum": 256, "clock.min-quantum": 128, "clock.max-quantum": 1024}
@@ -128,6 +128,37 @@ class AudioLifecycleTests(unittest.TestCase):
                 result = MODULE.apply_cycle()
             self.assertEqual(result["quantum"], 512)
             write.assert_called_once_with(512)
+
+    def test_existing_xrun_total_is_not_treated_as_a_new_xrun(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_dir, state_file = self.with_state(temporary)
+            state_dir.mkdir()
+            state_file.write_text(
+                '{"original_quantum": 1024, "applied_quantum": 512, "stable_cycles": 2, "last_xruns": 7}',
+                encoding="utf-8",
+            )
+            settings = {"clock.quantum": 512, "clock.min-quantum": 128, "clock.max-quantum": 1024}
+            with patch.object(MODULE, "STATE_DIR", state_dir), \
+                 patch.object(MODULE, "STATE_FILE", state_file), \
+                 patch.object(MODULE, "read_settings", return_value=settings), \
+                 patch.object(MODULE, "read_xrun_count", return_value=7), \
+                 patch.object(MODULE, "write_quantum") as write:
+                result = MODULE.apply_cycle()
+            self.assertEqual(result["quantum"], 512)
+            write.assert_not_called()
+
+    def test_no_xrun_telemetry_does_not_lower_latency_blindly(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_dir, state_file = self.with_state(temporary)
+            settings = {"clock.quantum": 1024, "clock.min-quantum": 128, "clock.max-quantum": 1024}
+            with patch.object(MODULE, "STATE_DIR", state_dir), \
+                 patch.object(MODULE, "STATE_FILE", state_file), \
+                 patch.object(MODULE, "read_settings", return_value=settings), \
+                 patch.object(MODULE, "read_xrun_count", return_value=None), \
+                 patch.object(MODULE, "write_quantum") as write:
+                result = MODULE.apply_cycle()
+            self.assertEqual(result["quantum"], 1024)
+            write.assert_not_called()
 
     def test_initial_xruns_keep_the_current_higher_latency_quantum(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -147,7 +178,7 @@ class AudioLifecycleTests(unittest.TestCase):
             state_dir, state_file = self.with_state(temporary)
             state_dir.mkdir()
             state_file.write_text(
-                '{"original_quantum": 1024, "applied_quantum": null, "stable_cycles": 5}',
+                '{"original_quantum": 1024, "applied_quantum": null, "stable_cycles": 5, "last_xruns": 0}',
                 encoding="utf-8",
             )
             settings = {"clock.quantum": 1024, "clock.min-quantum": 128, "clock.max-quantum": 1024}
