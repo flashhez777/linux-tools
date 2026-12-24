@@ -165,16 +165,22 @@ def classify_pressure(metrics: dict[str, Any]) -> str:
     full = float(metrics.get("psi_full_avg10", 0.0))
     swap_out = int(metrics.get("swap_out_bytes", 0))
     process_growth = int(metrics.get("process_growth_bytes", 0))
+    zram_util = float(metrics.get("zram_util_ratio", 0.0))
 
     if ratio <= 0.05 or full >= 2.0 or some >= 15.0:
         return "critical"
-    if ratio <= 0.10 or full >= 0.5 or some >= 5.0 or swap_out >= 256 * MIB:
+    if (
+        ratio <= 0.10 or full >= 0.5 or some >= 5.0
+        or swap_out >= 256 * MIB
+        or (zram_util >= 0.95 and ratio <= 0.15)
+    ):
         return "high"
     growth_limit = max(128 * MIB, int(total * 0.03))
     if (
         ratio <= 0.18 or full >= 0.1 or some >= 1.0
         or swap_out >= 64 * MIB
         or (ratio < 0.30 and process_growth >= growth_limit)
+        or (zram_util >= 0.80 and ratio <= 0.25)
     ):
         return "moderate"
     return "normal"
@@ -254,15 +260,22 @@ def collect_snapshot(
     swap_out_bytes = swap_out_pages * page_size
 
     zram_stats: list[dict[str, int | str]] = []
+    zram_mem_used = 0
+    zram_mem_limit = 0
     for mm_stat in (sys_root / "block").glob("zram*/mm_stat"):
         fields = _read_text(mm_stat).split()
         if len(fields) >= 3:
             try:
+                mem_used = int(fields[2])
+                mem_limit = _read_int(mm_stat.parent / "mem_limit", 0)
+                zram_mem_used += mem_used
+                zram_mem_limit += max(0, mem_limit)
                 zram_stats.append({
                     "device": mm_stat.parent.name,
                     "orig_data_bytes": int(fields[0]),
                     "compr_data_bytes": int(fields[1]),
-                    "mem_used_bytes": int(fields[2]),
+                    "mem_used_bytes": mem_used,
+                    "mem_limit_bytes": mem_limit,
                 })
             except ValueError:
                 continue
@@ -283,6 +296,9 @@ def collect_snapshot(
         "disk_swap_active": any(not item["zram"] for item in swaps),
         "active_swaps": swaps,
         "zram_stats": zram_stats,
+        "zram_mem_used_bytes": zram_mem_used,
+        "zram_mem_limit_bytes": zram_mem_limit,
+        "zram_util_ratio": (zram_mem_used / zram_mem_limit) if zram_mem_limit > 0 else 0.0,
         "top_processes": processes[:5],
         "vmstat": {key: vmstat.get(key, 0) for key in ("pswpin", "pswpout", "pgmajfault")},
         "processes": {item["identity"]: item["rss_bytes"] for item in processes[:20]},
