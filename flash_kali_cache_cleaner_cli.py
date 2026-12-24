@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from typing import Callable, TextIO
 
@@ -22,7 +24,7 @@ import flash_kali_cache_cleaner_core as core
 
 APP_NAME = "FLASH Kali Cache Cleaner"
 APP_MARKER = "FLASH_KALI_CACHE_CLEANER_CLI_V1"
-VERSION = "2026.12.24.2"
+VERSION = "2026.12.24.3"
 APT_ARCHIVE_DIR = core.APT_ARCHIVE_DIR
 
 
@@ -69,6 +71,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--storage-sense", action="store_true",
         help="check the home filesystem and clean only recommended user caches when storage is low",
+    )
+    parser.add_argument(
+        "--watch", action="store_true",
+        help="continuously monitor home filesystem free space and run Storage Sense when low",
+    )
+    parser.add_argument(
+        "--watch-interval", type=float, default=1.0,
+        help="continuous monitor polling interval in seconds (minimum 1; default: 1)",
+    )
+    parser.add_argument(
+        "--watch-cooldown", type=float, default=300.0,
+        help="minimum seconds between cleanup passes while space remains low (default: 300)",
     )
     parser.add_argument(
         "--min-free-percent", type=float, default=15.0,
@@ -491,6 +505,132 @@ def _run(
     return 1 if failed else 0
 
 
+def _watch_storage_sense(
+    args: argparse.Namespace,
+    *,
+    home: Path | None,
+    stdout: TextIO,
+    stderr: TextIO,
+    scanner: Callable,
+    cleaner: Callable,
+    confirmer: Callable,
+    apt_cleaner: Callable,
+    apt_sizer: Callable,
+    stop_event=None,
+) -> int:
+    """Monitor free space continuously, but throttle destructive cleanup passes."""
+    if not args.storage_sense or not args.user_only or not args.yes:
+        print(
+            "[FLASH][ERROR] --watch requires --storage-sense --user-only --yes.",
+            file=stderr,
+        )
+        return 2
+    if args.dry_run or args.json or args.report or args.list_targets:
+        print(
+            "[FLASH][ERROR] --watch cannot be combined with --dry-run, --json, --report, or --list-targets.",
+            file=stderr,
+        )
+        return 2
+    if args.disk_cleanup or args.targets or args.profile != "Recommended":
+        print(
+            "[FLASH][ERROR] --watch always uses the Recommended Storage Sense profile.",
+            file=stderr,
+        )
+        return 2
+    if (
+        not math.isfinite(args.watch_interval)
+        or args.watch_interval < 1.0
+        or args.watch_interval > 300.0
+    ):
+        print("[FLASH][ERROR] --watch-interval must be between 1 and 300 seconds.", file=stderr)
+        return 2
+    if (
+        not math.isfinite(args.watch_cooldown)
+        or args.watch_cooldown < 60.0
+        or args.watch_cooldown > 86400.0
+    ):
+        print("[FLASH][ERROR] --watch-cooldown must be between 60 and 86400 seconds.", file=stderr)
+        return 2
+
+    args.quiet = True
+    home_path = Path(home or Path.home()).expanduser()
+    last_cleanup_at = None
+    previous_low_space = None
+    print(
+        f"[FLASH][INFO] Continuous Storage Sense monitor started; polling every {args.watch_interval:g}s.",
+        file=stdout,
+        flush=True,
+    )
+
+    while stop_event is None or not stop_event.is_set():
+        try:
+            usage = shutil.disk_usage(home_path)
+            decision = core.storage_sense_decision(
+                usage,
+                min_free_percent=args.min_free_percent,
+                min_free_gb=args.min_free_gb,
+            )
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"[FLASH][WARN] Storage check failed: {exc}", file=stderr, flush=True)
+            decision = None
+
+        if decision is not None:
+            low_space = bool(decision["low_space"])
+            if low_space and previous_low_space is not True:
+                print(
+                    "[FLASH][WARN] Low storage detected "
+                    f"({decision['free_percent']:.1f}% free, {decision['free_gb']:.2f} GiB); "
+                    "checking eligible cache categories.",
+                    file=stdout,
+                    flush=True,
+                )
+            elif not low_space and previous_low_space is True:
+                print("[FLASH][INFO] Storage returned above the low-space thresholds.", file=stdout, flush=True)
+                last_cleanup_at = None
+
+            if low_space:
+                now = time.monotonic()
+                cleanup_due = (
+                    last_cleanup_at is None
+                    or now - last_cleanup_at >= args.watch_cooldown
+                )
+                if cleanup_due:
+                    print("[FLASH][INFO] Starting allowlisted low-space cache cleanup.", file=stdout, flush=True)
+                    result = _run(
+                        args,
+                        home=home,
+                        stdout=stdout,
+                        stderr=stderr,
+                        scanner=scanner,
+                        cleaner=cleaner,
+                        confirmer=confirmer,
+                        apt_cleaner=apt_cleaner,
+                        apt_sizer=apt_sizer,
+                    )
+                    last_cleanup_at = time.monotonic()
+                    if result:
+                        print(
+                            f"[FLASH][WARN] Cleanup pass returned status {result}; retry is cooldown-limited.",
+                            file=stderr,
+                            flush=True,
+                        )
+                    else:
+                        print(
+                            f"[FLASH][INFO] Cleanup pass finished; next pass is rate-limited to once per {args.watch_cooldown:g}s while storage stays low.",
+                            file=stdout,
+                            flush=True,
+                        )
+            previous_low_space = low_space
+
+        if stop_event is None:
+            time.sleep(args.watch_interval)
+        else:
+            stop_event.wait(args.watch_interval)
+
+    print("[FLASH][INFO] Continuous Storage Sense monitor stopped.", file=stdout, flush=True)
+    return 0
+
+
 def main(
     argv=None,
     *,
@@ -502,6 +642,7 @@ def main(
     confirmer: Callable | None = None,
     apt_cleaner: Callable | None = None,
     apt_sizer: Callable | None = None,
+    stop_event=None,
 ) -> int:
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
@@ -524,16 +665,34 @@ def main(
         return 2
 
     try:
+        resolved_scanner = scanner or core.scan_targets
+        resolved_cleaner = cleaner or core.clean_target
+        resolved_confirmer = confirmer or _confirm_cleanup
+        resolved_apt_cleaner = apt_cleaner or clean_apt_archives
+        resolved_apt_sizer = apt_sizer or apt_archive_size
+        if args.watch:
+            return _watch_storage_sense(
+                args,
+                home=home,
+                stdout=stdout,
+                stderr=stderr,
+                scanner=resolved_scanner,
+                cleaner=resolved_cleaner,
+                confirmer=resolved_confirmer,
+                apt_cleaner=resolved_apt_cleaner,
+                apt_sizer=resolved_apt_sizer,
+                stop_event=stop_event,
+            )
         return _run(
             args,
             home=home,
             stdout=stdout,
             stderr=stderr,
-            scanner=scanner or core.scan_targets,
-            cleaner=cleaner or core.clean_target,
-            confirmer=confirmer or _confirm_cleanup,
-            apt_cleaner=apt_cleaner or clean_apt_archives,
-            apt_sizer=apt_sizer or apt_archive_size,
+            scanner=resolved_scanner,
+            cleaner=resolved_cleaner,
+            confirmer=resolved_confirmer,
+            apt_cleaner=resolved_apt_cleaner,
+            apt_sizer=resolved_apt_sizer,
         )
     except (OSError, ValueError, TypeError) as exc:
         print(f"[FLASH][ERROR] {exc}", file=stderr)
