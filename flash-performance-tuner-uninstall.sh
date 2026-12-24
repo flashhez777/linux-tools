@@ -4,6 +4,7 @@ set -Eeuo pipefail
 
 APP_DIR="/usr/local/lib/flash-performance-tuner"
 BIN="/usr/local/bin/flash-performance-tuner"
+STARTUP_MANAGER_BIN="/usr/local/bin/flash-startup-manager"
 SERVICE="/etc/systemd/system/flash-performance-tuner.service"
 PROFILE="/etc/profile.d/flash-performance-tuner.sh"
 AUDIO_APP_DIR="/usr/local/lib/flash-audio-latency-tuner"
@@ -24,6 +25,10 @@ CSRSS_SERVICE="/etc/systemd/system/flash-linux-csrss.service"
 RUNTIME_STATE_DIR="/var/lib/flash-linux-runtime"
 STATE_DIR="/var/lib/flash-performance-tuner"
 
+if [[ -e "$STARTUP_MANAGER_BIN" ]] && ! grep -Fqx "# FLASH_STARTUP_MANAGER_V1" "$STARTUP_MANAGER_BIN"; then
+  fail "Startup manager executable is not FLASH-owned; refusing to remove it."
+fi
+
 info(){ printf '[FLASH][INFO] %s\n' "$*"; }
 fail(){ printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 
@@ -34,6 +39,28 @@ if [[ -f "$SERVICE" ]] &&
    { ! grep -Fqx 'Description=FLASH Adaptive CPU and Memory Performance Tuner' "$SERVICE" ||
      ! grep -Fq '/usr/local/lib/flash-performance-tuner/flash-performance-tuner.py daemon' "$SERVICE"; }; then
   fail "Existing CPU service unit is not recognized as FLASH-owned; refusing to remove it."
+fi
+
+info "Restoring desktop startup entries and optional services before removing FLASH..."
+if [[ -x "$APP_DIR/flash-startup-manager.py" ]]; then
+  python3 "$APP_DIR/flash-startup-manager.py" service-restore ||
+    fail "Could not restore optional system services; preserving FLASH recovery data."
+  [[ ! -e /var/lib/flash-startup-manager/services.json ]] ||
+    fail "Optional service recovery records remain; resolve conflicts before uninstalling."
+  declare -A STARTUP_HOMES=()
+  for STARTUP_HOME in /home/* /root; do
+    [[ -d "$STARTUP_HOME" ]] && STARTUP_HOMES["$STARTUP_HOME"]=1
+  done
+  if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
+    STARTUP_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+    [[ -d "$STARTUP_HOME" ]] && STARTUP_HOMES["$STARTUP_HOME"]=1
+  fi
+  for STARTUP_HOME in "${!STARTUP_HOMES[@]}"; do
+    if [[ -f "$STARTUP_HOME/.local/state/flash-startup-manager/state.json" ]]; then
+      python3 "$APP_DIR/flash-startup-manager.py" restore --home "$STARTUP_HOME" ||
+        fail "Could not restore startup entries for $STARTUP_HOME; preserving FLASH installation."
+    fi
+  done
 fi
 
 info "Stopping the root background service and restoring FLASH-owned runtime settings..."
@@ -148,7 +175,8 @@ if [[ -f "$PROCESS_SERVICE_FILE" ]] && grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVI
   rm -f -- "$PROCESS_SERVICE_FILE" "$PROCESS_BIN"
 fi
 
-rm -f -- "$BIN" "$SERVICE" "$PROFILE" /etc/default/flash-performance-tuner
+rm -f -- "$BIN" "$STARTUP_MANAGER_BIN" "$SERVICE" "$PROFILE" /etc/default/flash-performance-tuner
+rm -rf -- /var/lib/flash-startup-manager
 rm -rf -- "$APP_DIR" "$STATE_DIR" /run/flash-performance-tuner
 systemctl daemon-reload
 info "FLASH Adaptive Performance Tuner removed; custom services and system packages were preserved."
