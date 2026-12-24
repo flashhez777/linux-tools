@@ -84,7 +84,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-performance-tuner-install.sh</code> | Installs, enables, and removes the adaptive performance systemd service | Available |
 | <code>flash-performance-suite-install.sh</code> | Hardware-aware unified installer for FLASH CPU/swap tuning, Intel Control Center and supported ThinkPad/TLP power features | Available |
 | <code>systemd/flash-performance-tuner.service</code> | Boot-enabled system service for adaptive CPU and resource tuning | Available |
-| <code>tests/test_flash_performance_tuner.py</code> | Performance-first governor/EPP selection, thermal fallback, desktop thread priorities, power-manager detection, swap restoration and RAM concurrency | Available |
+| <code>tests/test_flash_performance_tuner.py</code> | Performance-first governor/EPP selection, thermal fallback, reversible desktop thread priorities, power-manager detection, swap restoration and RAM concurrency | Available |
 | <code>tests/test_flash_performance_suite_installer.py</code> | Unified suite installer detection, dependency staging and hardware-gating regression tests | Available |
 | <code>flash-laptop-speaker-clarity.json</code> | SHA-256-verified 10-band EasyEffects output EQ preset | Available |
 | <code>tests/test_sunbird_loader_metadata.py</code> | Regression tests for current and historical Sunbird loader metadata | Available |
@@ -637,7 +637,7 @@ sudo journalctl -u flash-performance-tuner -f
 The FLASH Adaptive Performance Tuner is a systemd-managed service for Kali Linux laptops and desktops. It polls hardware state every 15 seconds and adjusts only interfaces exposed by the active Linux CPU driver.
 
 **What it adapts:**
-- CPUFreq policy prefers the `performance` governor whenever exposed. A confirmed CPU temperature at or above 85 C takes precedence and selects a cooler available governor; a missing temperature reading does not block the performance request.
+- CPUFreq policy prefers the `performance` governor whenever exposed. A confirmed CPU temperature at or above 85 C takes precedence and selects a cooler available governor; a missing temperature reading does not block the performance request. The service snapshots per-thread niceness before any DWM/Picom adjustment so it can roll back safely.
 - EPP prefers `performance` whenever supported, with a less aggressive preference under the thermal guard. The system service also applies a reversible nice-level boost to DWM/Picom threads only; it retains the normal Linux scheduler class and never assigns real-time FIFO/RR priorities.
 - Build and compute concurrency hints from online CPU threads and available RAM. New login shells source `/run/flash-performance-tuner/limits.env`, which exports `MAKEFLAGS`, `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, and FLASH resource variables.
 - GPU memory telemetry through `nvidia-smi` or DRM sysfs when available. Integrated Intel graphics is identified as shared system memory. High reported dedicated-VRAM pressure reserves one parallel-job slot.
