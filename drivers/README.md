@@ -64,7 +64,7 @@ The manager installs the module under `/lib/modules/$(uname -r)/updates/nvdriver
 
 **Secondary mode is compute-only.** It sets `LOAD_DESKTOP_KMS=0`, does not load `nvidia_rs_drm` or `nvidia_rs_modeset`, and leaves the Intel/AMD display driver in charge of the desktop. It is not a promise of full PRIME graphics offload or NVIDIA display-output support.
 
-The installer fails closed unless it can confirm all of the following: a visible NVIDIA PCI GPU; an Intel/AMD `boot_vga=1` primary adapter; NVIDIA `boot_vga=0`; no connected display output owned by NVIDIA; no VFIO binding; matching running-kernel headers; and a successful Secure Boot state check. It builds first and checks the resulting module's PCI aliases before installing. It will not convert an Intel-only laptop into an NVIDIA system.
+The installer fails closed unless it can confirm all of the following: a visible NVIDIA PCI GPU; an Intel/AMD `boot_vga=1` primary adapter; NVIDIA is not marked `boot_vga=1` (some 3D-class devices do not expose `boot_vga`); no connected display output owned by NVIDIA; no VFIO binding; matching running-kernel headers; and a successful Secure Boot state check. It builds first and checks the resulting module's PCI aliases before installing. It will not convert an Intel-only laptop into an NVIDIA system.
 
 Builds require Python 3, Make, a C toolchain, the pinned Rust toolchain, and headers matching the running kernel. If Secure Boot is enabled, an enrolled MOK key pair is required; the script does not silently disable Secure Boot or attempt an interactive key enrollment.
 
