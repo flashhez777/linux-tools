@@ -429,9 +429,13 @@ install_dependencies() {
 }
 
 fetch_file() {
+  local url="$1" destination="$2" separator="?"
+  [[ "$url" == *\?* ]] && separator="&"
+  local cache_url="${url}${separator}flash_cache=graphics-control-center-v2"
   curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
     --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
-    "$1" --output "$2"
+    -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+    "$cache_url" --output "$destination"
 }
 
 install_ui() {
@@ -609,7 +613,10 @@ EOF
       return 0
     fi
     run_privileged_command /usr/bin/systemctl daemon-reload
-    run_privileged_command /usr/bin/systemctl enable --now "$instance"
+    run_privileged_command /usr/bin/systemctl enable "$instance"
+  if ! run_privileged_command /usr/bin/systemctl start "$instance"; then
+    warn "Boot-time hardware restore is enabled, but the first boot restore did not complete. Inspect: sudo journalctl -u $instance -n 40 --no-pager"
+  fi
     info "Enabled boot-time iGPU frequency and panel-brightness restore for $desktop_user."
     return 0
   fi
@@ -628,7 +635,10 @@ EOF
   owner_mode="$(stat -c '%u:%g:%a' "$SYSTEMD_RESTORE_UNIT" 2>/dev/null || true)"
   [[ "$owner_mode" == "0:0:644" ]] || die "The FLASH hardware restore unit has unsafe ownership or mode: $owner_mode."
   run_privileged_command /usr/bin/systemctl daemon-reload
-  run_privileged_command /usr/bin/systemctl enable --now "$instance"
+  run_privileged_command /usr/bin/systemctl enable "$instance"
+    if ! run_privileged_command /usr/bin/systemctl start "$instance"; then
+      warn "Boot-time hardware restore is enabled, but the first boot restore did not complete. Inspect: sudo journalctl -u $instance -n 40 --no-pager"
+    fi
   info "Enabled boot-time iGPU frequency and panel-brightness restore for $desktop_user."
 }
 
