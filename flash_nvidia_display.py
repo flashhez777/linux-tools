@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# FLASH_NVIDIA_DISPLAY_ROUTING_HELPER
 """Safe Xorg RandR attachment for NVIDIA outputs exposed by nvidia_rs_drm.
 
 Wayland display routing is owned by the active compositor; this utility only
