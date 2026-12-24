@@ -2,7 +2,7 @@
 # FLASH_KALI_SYSTEM_TUNER_INSTALLER_V1
 set -Eeuo pipefail
 
-RAW_BASE="https://rawg.githubusercontent.com/flashhez777/linux-tools/main"
+RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
 APP_BASE="$HOME/.local/share"
 BIN_DIR="$HOME/.local/bin"
 STATE_BASE="$HOME/.local/state"
