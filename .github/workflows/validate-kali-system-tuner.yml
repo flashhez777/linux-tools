@@ -26,6 +26,7 @@ on:
       - 'tests/test_flash_vain_viewer_core.py'
       - 'tests/test_flash_vain_viewer.py'
       - 'tests/test_flash_vain_viewer_hardware.py'
+      - 'tests/test_flash_vain_viewer_governor.py'
       - '.github/workflows/validate-kali-system-tuner.yml'
   pull_request:
     branches: [main]
@@ -56,6 +57,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_flash_vain_viewer_core.py -v
           python3 -m unittest discover -s tests -p test_flash_vain_viewer.py -v
           python3 -m unittest discover -s tests -p test_flash_vain_viewer_hardware.py -v
+          python3 -m unittest discover -s tests -p test_flash_vain_viewer_governor.py -v
       - name: Run CPU and audio installer tests
         run: python3 -m unittest discover -s tests -p test_flash_performance_tuner_install.py -v
       - name: Run system and DWM tuning tests
