@@ -111,6 +111,14 @@ def parse_pw_top_errors(output: str) -> int | None:
     return max(totals) if totals else None
 
 
+def estimated_latency_ms(settings: dict[str, int]) -> float | None:
+    quantum = settings.get("clock.quantum")
+    rate = settings.get("clock.rate")
+    if not isinstance(quantum, int) or not isinstance(rate, int) or rate <= 0:
+        return None
+    return round(quantum * 1000.0 / rate, 2)
+
+
 def read_xrun_count() -> int | None:
     command = shutil.which("pw-top")
     if not command:
@@ -269,9 +277,7 @@ def apply_cycle() -> dict[str, Any]:
     xruns = read_xrun_count()
     stable = int(state.get("stable_cycles", 0))
     if created:
-        target = current if current <= START_QUANTUM else START_QUANTUM
-        if xruns is not None and xruns > 0:
-            target = choose_next_quantum(target, True, 0, minimum, maximum)
+        target = current if (current <= START_QUANTUM or (xruns is not None and xruns > 0)) else START_QUANTUM
         stable = 0
     elif xruns is None:
         target = current
@@ -323,15 +329,22 @@ def run_daemon() -> int:
     signal.signal(signal.SIGTERM, signal_handler)
     signal.signal(signal.SIGINT, signal_handler)
     log(f"Audio latency tuner {VERSION} started; checking every {POLL_INTERVAL}s.")
+    consecutive_failures = 0
     while not STOP:
         try:
             result = apply_cycle()
-            if result.get("active"):
-                log(result["message"])
-            else:
-                log(result["message"])
+            consecutive_failures = 0
+            log(result["message"])
         except Exception as exc:
-            log(f"Audio cycle failed safely: {type(exc).__name__}: {exc}")
+            consecutive_failures += 1
+            log(f"Audio cycle failed safely ({consecutive_failures}/3): {type(exc).__name__}: {exc}")
+            if consecutive_failures >= 3:
+                log("Starting audio recovery: restoring FLASH quantum and clearing its adaptation baseline.")
+                try:
+                    log(restore_audio_settings())
+                    consecutive_failures = 0
+                except Exception as recovery_error:
+                    log(f"Audio recovery failed safely: {type(recovery_error).__name__}: {recovery_error}")
         for _ in range(POLL_INTERVAL):
             if STOP:
                 break
@@ -359,6 +372,7 @@ def main() -> int:
             "version": VERSION,
             "pipewire_available": settings is not None,
             "settings": settings or {},
+            "estimated_graph_quantum_ms": estimated_latency_ms(settings) if settings else None,
             "xruns": read_xrun_count(),
             "saved_state": load_state() or {},
             "min_quantum_frames": MIN_QUANTUM,
