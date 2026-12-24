@@ -5,7 +5,7 @@
 set -Eeuo pipefail
 
 readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
-readonly INSTALLER_VERSION="2026.12.23.5"
+readonly INSTALLER_VERSION="2026.12.24.1"
 readonly GUI_MODULE="flash-kali-cache-cleaner-ui.py"
 readonly CORE_MODULE="flash_kali_cache_cleaner_core.py"
 readonly MAINTENANCE_MODULE="flash_kali_maintenance.py"
