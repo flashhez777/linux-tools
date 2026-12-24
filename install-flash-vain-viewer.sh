@@ -76,7 +76,7 @@ else
   warn "No supported MSR or SPD telemetry modules were found for this kernel."
 fi
 
-for package in numactl edac-utils hwloc cpuid; do
+for package in numactl edac-utils hwloc cpuid hwinfo inxi mesa-utils vulkan-tools clinfo smartmontools nvme-cli; do
   if ! dpkg-query -W "$package" >/dev/null 2>&1; then
     if ! apt-get install -y --no-install-recommends "$package"; then
       warn "Optional package $package could not be installed; its data will be unavailable."
@@ -98,11 +98,13 @@ download() {
 download "flash_vain_viewer.py"
 download "flash_vain_viewer_core.py"
 download "flash_vain_viewer_kernel.py"
+download "flash_vain_viewer_profiles.py"
 download "flash_vain_viewer_root.py"
 
 install -d -m 0755 "$APP_DIR" "$HELPER_DIR" "$(dirname "$BIN")" "$(dirname "$DESKTOP_FILE")"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer_core.py"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_kernel.py" "$APP_DIR/flash_vain_viewer_kernel.py"
+install -m 0644 "$TMP_DIR/flash_vain_viewer_profiles.py" "$APP_DIR/flash_vain_viewer_profiles.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer.py" "$APP_DIR/flash_vain_viewer.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer_root.py" "$HELPER_DIR/root-helper.py"
 
@@ -172,6 +174,7 @@ log "Checking Python syntax."
   "$APP_DIR/flash_vain_viewer.py" \
   "$APP_DIR/flash_vain_viewer_core.py" \
   "$APP_DIR/flash_vain_viewer_kernel.py" \
+  "$APP_DIR/flash_vain_viewer_profiles.py" \
   "$HELPER_DIR/root-helper.py"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
