@@ -208,7 +208,9 @@ if [ "$NO_I386" -eq 0 ]; then
       libxcursor1:i386 libxi6:i386 libxinerama1:i386 libxxf86vm1:i386 libxrender1:i386 \
       libwayland-client0:i386 libwayland-egl1:i386 libwayland-cursor0:i386 \
       libglib2.0-0:i386 libgstreamer1.0-0:i386 libgstreamer-plugins-base1.0-0:i386 \
-      libusb-1.0-0:i386)
+      libusb-1.0-0:i386 libudev1:i386 libdbus-1-3:i386 libdrm2:i386 libgbm1:i386 \
+      libegl1:i386 libglx0:i386 libxcomposite1:i386 libxfixes3:i386 libxdamage1:i386 \
+      libxss1:i386 libxkbcommon0:i386)
 fi
 if { command -v nvidia-smi >/dev/null 2>&1 || [ -r /proc/driver/nvidia/version ]; } && [ "$NO_I386" -eq 0 ]; then
     PACKAGES+=(nvidia-driver-libs:i386 nvidia-vulkan-icd:i386)
