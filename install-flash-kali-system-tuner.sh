@@ -164,9 +164,33 @@ install_dwm_dependencies() {
         return 0
     fi
 }
+is_xfce_session() {
+    local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
+    [[ "$desktop" == *XFCE* || "$desktop" == *xfce* ]] || pgrep -x xfce4-panel >/dev/null 2>&1
+}
+
+restart_xfce_shell_clean() {
+    is_xfce_session || return 0
+    command -v xfdesktop >/dev/null 2>&1 || {
+        warn "xfdesktop is unavailable; the Xfce session may need a logout/login."
+        return 0
+    }
+    xfdesktop --quit >/dev/null 2>&1 || true
+    for _ in {1..30}; do
+        pgrep -x xfdesktop >/dev/null 2>&1 || break
+        sleep 0.1
+    done
+    env -u LD_PRELOAD setsid xfdesktop </dev/null >/dev/null 2>&1 9>&- &
+    log "Restarted xfdesktop without the FLASH transparency preload."
+}
+
 install_animated_wallpaper_dependencies() {
     if (( NO_ANIMATED_WALLPAPER )); then
         log "Animated wallpaper dependencies skipped by --no-animated-wallpaper."
+        return 0
+    fi
+    if is_xfce_session; then
+        log "Xfce uses its native static wallpaper; video-overlay dependencies are not installed."
         return 0
     fi
     local missing=()
@@ -205,6 +229,9 @@ disable_animated_wallpaper_if_requested() {
     elif [[ -e "$WALLPAPER_COMMAND_PATH" || -L "$WALLPAPER_COMMAND_PATH" ]]; then
         log "Non-FLASH animated wallpaper command was preserved."
     fi
+    # The previous renderer could leave xfdesktop running with an injected
+    # LD_PRELOAD library. Restore the stock shell before removing its backend.
+    restart_xfce_shell_clean
     if [[ -f "$APP_DIR/flash-kali-animated-wallpaper.sh" ]] &&
        grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$APP_DIR/flash-kali-animated-wallpaper.sh"; then
         rm -f -- "$APP_DIR/flash-kali-animated-wallpaper.sh" "$APP_DIR/flash-kali-animated-wallpaper.sh.new"
