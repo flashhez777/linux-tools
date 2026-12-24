@@ -243,6 +243,7 @@ install_dependencies() {
      command -v lscpu >/dev/null 2>&1 &&
      command -v free >/dev/null 2>&1 &&
      command -v lsmod >/dev/null 2>&1 &&
+     command -v modinfo >/dev/null 2>&1 &&
      command -v systemctl >/dev/null 2>&1 &&
      python3 -c 'import tkinter' >/dev/null 2>&1; then
     install_optional_gamescope
@@ -285,6 +286,7 @@ install_dependencies() {
   command -v lscpu >/dev/null 2>&1 || die "lscpu is unavailable after installing util-linux."
   command -v free >/dev/null 2>&1 || die "free is unavailable after installing procps."
   command -v lsmod >/dev/null 2>&1 || die "lsmod is unavailable after installing kmod."
+  command -v modinfo >/dev/null 2>&1 || die "modinfo is unavailable after installing kmod."
   command -v systemctl >/dev/null 2>&1 || die "systemctl is unavailable; FLASH root inventory requires systemd tools."
   install_optional_gamescope
   install_optional_evdi
