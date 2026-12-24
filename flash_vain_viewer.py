@@ -72,6 +72,13 @@ except ImportError:
     from flash_vain_viewer_advanced import collect_advanced_inventory
 
 try:
+    from flash_vain_safe_controls import collect_safe_controls
+except ImportError:
+    from pathlib import Path as _SafeControlsPath
+    sys.path.insert(0, str(_SafeControlsPath(__file__).resolve().parent))
+    from flash_vain_safe_controls import collect_safe_controls
+
+try:
     import tkinter as tk
     from tkinter import filedialog, messagebox, simpledialog
     from tkinter.scrolledtext import ScrolledText
@@ -84,7 +91,7 @@ except ImportError:
 
 
 APP_NAME = "FLASH VAIN VIEWER"
-APP_VERSION = "0.7.0"
+APP_VERSION = "0.8.0"
 BG = "#07090c"
 SIDEBAR = "#0b0f13"
 PANEL = "#10161c"
@@ -732,6 +739,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
         "hardware": kernel_hardware,
         "profiles": collect_hardware_profiles(),
         "advanced": collect_advanced_inventory(privileged=False),
+        "safe_controls": collect_safe_controls(),
         "network": collect_network_info(),
         "processes": collect_process_governor_snapshot(),
         "sensors": {
@@ -764,8 +772,8 @@ def helper_path() -> Path:
     return Path(__file__).resolve().with_name("flash_vain_viewer_root.py")
 
 
-def run_privileged_action(action: str, timeout: int = 30) -> dict[str, Any]:
-    """Call the installed allow-listed helper through polkit; never pass arbitrary commands."""
+def run_privileged_action(action: str, *arguments: str, timeout: int = 30) -> dict[str, Any]:
+    """Call a fixed helper action through polkit; arguments are validated by the helper."""
     helper = helper_path()
     if not helper.is_file():
         return {"error": f"Privileged helper not found: {helper}"}
@@ -774,7 +782,7 @@ def run_privileged_action(action: str, timeout: int = 30) -> dict[str, Any]:
     if not Path(python).exists():
         python = sys.executable
 
-    argv = [python, str(helper), action]
+    argv = [python, str(helper), action, *[str(item) for item in arguments]]
     if os.geteuid() != 0:
         pkexec = shutil.which("pkexec")
         if not pkexec:
@@ -1239,6 +1247,45 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
             "Unique serial numbers, UUIDs, MAC addresses and IP addresses are excluded from these summaries.",
             "No benchmark or stress workload is started automatically. Optional tools are shown as available only.",
         ])
+    elif page == "Safe Controls":
+        safe_controls = snapshot.get("safe_controls", {})
+        cpu_lines = []
+        for policy in safe_controls.get("cpufreq", []):
+            cpu_lines.append(
+                f"policy{policy.get('policy')} | CPUs={policy.get('affected_cpus', 'N/A')} | "
+                f"governor={policy.get('governor', 'N/A')} | "
+                f"frequency={policy.get('min_khz', 'N/A')}..{policy.get('max_khz', 'N/A')} kHz"
+            )
+            if policy.get("available"):
+                cpu_lines.append(
+                    "  hardware range="
+                    f"{policy.get('hardware_min_khz', 'N/A')}..{policy.get('hardware_max_khz', 'N/A')} kHz | "
+                    "governors=" + " ".join(policy.get("available_governors", []))
+                )
+            elif policy.get("error"):
+                cpu_lines.append("  " + policy["error"])
+        section("CPU FREQUENCY POLICY — KERNEL-VALIDATED SETTINGS",
+                cpu_lines or "No CPUFreq policy controls are exposed by the active kernel.")
+        pci_lines = [
+            f"{item.get('bdf')} | driver={item.get('driver', 'N/A')} | "
+            f"runtime={item.get('runtime_status', 'N/A')} | control={item.get('control', 'N/A')}"
+            for item in safe_controls.get("pci_runtime_power", [])
+        ]
+        section("PCI RUNTIME POWER MANAGEMENT — AUTO / ON ONLY",
+                pci_lines or "No PCI runtime-PM control attributes are exposed.")
+        section("RAW HARDWARE ACCESS BOUNDARY", [
+            "MSR writes: not provided. CPU performance is controlled through kernel CPUFreq policies.",
+            "Generic I/O-port access: not provided. Use the bound serial/GPIO/SPI/I2C device driver.",
+            "Physical-memory mapping: not provided. Device memory is owned by its specific Linux driver.",
+            "Raw PCI configuration writes: not provided. This page offers only PCI runtime-PM auto/on.",
+            "Changes require administrator authentication and are limited to interfaces advertised by the running kernel.",
+            "CPU frequency values are validated against the policy's hardware min/max; governors must be advertised by that policy.",
+            "PCI runtime power control accepts only 'auto' or 'on'. It does not detach drivers, reset devices or change PCI config space.",
+        ])
+        section("CONTROL CHANGE SAFETY", safe_controls.get("policy", [
+            "Only explicit, validated Linux subsystem settings are writable.",
+            "No arbitrary register, I/O-port, PCI or physical-memory addresses are accepted.",
+        ]))
     elif page == "Network":
         network = snapshot.get("network", {})
         interfaces = network.get("interfaces", [])
@@ -1634,7 +1681,7 @@ if tk is not None:
 
             tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=16, pady=(16, 14))
             self.nav_buttons: dict[str, tk.Button] = {}
-            for page in ("Overview", "CPU", "GPU", "Memory", "Hardware Profiles", "HWiNFO", "Network", "Governor", "Platform", "Sensors", "PCI / Kernel", "Kernel Access", "MSR", "Raw Report"):
+            for page in ("Overview", "CPU", "GPU", "Memory", "Hardware Profiles", "HWiNFO", "Network", "Safe Controls", "Governor", "Platform", "Sensors", "PCI / Kernel", "Kernel Access", "MSR", "Raw Report"):
                 button = tk.Button(
                     sidebar, text="   " + page.upper(), anchor="w",
                     command=lambda selected=page: self.show_page(selected),
@@ -1685,6 +1732,10 @@ if tk is not None:
                 self._button(actions, "REMOVE RULE", self.remove_process_rule, PANEL_2, TEXT),
                 self._button(actions, "APPLY RULES", self.apply_process_rules, AMBER, BG),
             ]
+            self.safe_control_action_buttons = [
+                self._button(actions, "SET CPU POLICY", self.set_cpu_policy, PANEL_2, TEXT),
+                self._button(actions, "SET PCI RUNTIME PM", self.set_pci_runtime_power, AMBER, BG),
+            ]
             self._button(actions, "EXPORT", self.export_report, PANEL_2, TEXT).pack(side="left", padx=4)
 
             self.status_bar = tk.Frame(main, bg=PANEL, highlightthickness=1,
@@ -1692,7 +1743,7 @@ if tk is not None:
             self.status_bar.grid(row=1, column=0, sticky="ew", padx=26, pady=(0, 0))
             tk.Label(self.status_bar, textvariable=self.status_var, bg=PANEL, fg=GREEN,
                      font=("DejaVu Sans", 8, "bold")).pack(side="left", padx=12, pady=8)
-            tk.Label(self.status_bar, text="PRIVILEGE: STARTUP AUTO + ON-DEMAND   ·   HARDWARE: READ-ONLY   ·   GOVERNOR: USER-SCOPED",
+            tk.Label(self.status_bar, text="INVENTORY: READ-ONLY   ·   SAFE CONTROLS: KERNEL-VALIDATED   ·   PRIVILEGE: POLICYKIT",
                      bg=PANEL, fg=MUTED, font=("DejaVu Sans", 8)).pack(side="right", padx=12, pady=8)
 
             self.output = ScrolledText(
@@ -1732,12 +1783,17 @@ if tk is not None:
                     fg=ACCENT if selected else MUTED,
                 )
             if page == "Governor":
-                for button in self.hardware_action_buttons:
+                for button in self.hardware_action_buttons + self.safe_control_action_buttons:
                     button.pack_forget()
                 for button in self.governor_action_buttons:
                     button.pack(side="left", padx=4)
+            elif page == "Safe Controls":
+                for button in self.hardware_action_buttons + self.governor_action_buttons:
+                    button.pack_forget()
+                for button in self.safe_control_action_buttons:
+                    button.pack(side="left", padx=4)
             else:
-                for button in self.governor_action_buttons:
+                for button in self.governor_action_buttons + self.safe_control_action_buttons:
                     button.pack_forget()
                 for button in self.hardware_action_buttons:
                     button.pack(side="left", padx=4)
@@ -1922,6 +1978,135 @@ if tk is not None:
                 return {"msr": inventory.get("msr", {})}
 
             self._start_worker("Loading optional read-only MSR interface…", work)
+
+        def set_cpu_policy(self) -> None:
+            if simpledialog is None or messagebox is None:
+                return
+            policies = [
+                item for item in self.snapshot.get("safe_controls", {}).get("cpufreq", [])
+                if item.get("available")
+            ]
+            if not policies:
+                messagebox.showinfo(APP_NAME, "The kernel does not expose a writable CPUFreq policy on this system.")
+                return
+            options = "\n".join(
+                f"policy{item['policy']}: {item['governor']} | "
+                f"{item['min_khz']}..{item['max_khz']} kHz | "
+                f"governors: {', '.join(item.get('available_governors', []))}"
+                for item in policies
+            )
+            policy_id = simpledialog.askstring(
+                APP_NAME, "CPUFreq policy ID (number only):\n" + options,
+                initialvalue=str(policies[0]["policy"]), parent=self,
+            )
+            if policy_id is None:
+                return
+            selected = next((item for item in policies if item["policy"] == policy_id), None)
+            if selected is None:
+                messagebox.showerror(APP_NAME, "That CPUFreq policy is not in the discovered policy list.")
+                return
+            governor_text = simpledialog.askstring(
+                APP_NAME,
+                "Governor (blank keeps current). Available: "
+                + ", ".join(selected.get("available_governors", [])),
+                initialvalue=selected.get("governor", ""),
+                parent=self,
+            )
+            if governor_text is None:
+                return
+            min_text = simpledialog.askstring(
+                APP_NAME,
+                "Minimum frequency in kHz (blank keeps current). Hardware range: "
+                f"{selected.get('hardware_min_khz')}..{selected.get('hardware_max_khz')}",
+                initialvalue=str(selected.get("min_khz", "")), parent=self,
+            )
+            if min_text is None:
+                return
+            max_text = simpledialog.askstring(
+                APP_NAME, "Maximum frequency in kHz (blank keeps current).",
+                initialvalue=str(selected.get("max_khz", "")), parent=self,
+            )
+            if max_text is None:
+                return
+            governor_arg = governor_text.strip() or "-"
+            min_arg = min_text.strip() or "-"
+            max_arg = max_text.strip() or "-"
+            if not messagebox.askyesno(
+                APP_NAME,
+                f"Apply CPUFreq policy{policy_id}?\n\n"
+                f"Governor: {governor_arg}\nMinimum: {min_arg} kHz\nMaximum: {max_arg} kHz\n\n"
+                "The kernel-advertised governor list and hardware frequency limits will be enforced. "
+                "Administrator authentication is required. Continue?",
+                parent=self,
+            ):
+                return
+
+            def work() -> dict[str, Any]:
+                result = run_privileged_action(
+                    "set-cpufreq-policy", policy_id, governor_arg, min_arg, max_arg, timeout=20,
+                )
+                if not result.get("success"):
+                    raise RuntimeError(result.get("error", "CPUFreq policy change failed."))
+                refreshed = run_privileged_action("safe-controls", timeout=15)
+                return {"safe_controls": refreshed.get("safe_controls", self.snapshot.get("safe_controls", {}))}
+
+            self._start_worker("Applying validated CPUFreq policy…", work)
+
+        def set_pci_runtime_power(self) -> None:
+            if simpledialog is None or messagebox is None:
+                return
+            devices = self.snapshot.get("safe_controls", {}).get("pci_runtime_power", [])
+            if not devices:
+                messagebox.showinfo(
+                    APP_NAME,
+                    "No PCI device currently exposes the standard runtime-PM control attribute.",
+                    parent=self,
+                )
+                return
+            device_text = "\n".join(
+                f"{item['bdf']} | {item.get('driver', 'N/A')} | "
+                f"{item.get('runtime_status', 'N/A')} | control={item.get('control', 'N/A')}"
+                for item in devices
+            )
+            bdf = simpledialog.askstring(
+                APP_NAME, "PCI BDF to change:\n" + device_text,
+                initialvalue=devices[0]["bdf"], parent=self,
+            )
+            if bdf is None:
+                return
+            if bdf not in {item["bdf"] for item in devices}:
+                messagebox.showerror(APP_NAME, "That PCI BDF is not in the discovered runtime-PM list.")
+                return
+            mode = simpledialog.askstring(
+                APP_NAME, "Runtime power policy: 'auto' or 'on'.",
+                initialvalue="on", parent=self,
+            )
+            if mode is None:
+                return
+            mode = mode.strip().lower()
+            if mode not in {"auto", "on"}:
+                messagebox.showerror(APP_NAME, "Only 'auto' and 'on' are supported.")
+                return
+            if not messagebox.askyesno(
+                APP_NAME,
+                f"Set PCI device {bdf} runtime-PM control to '{mode}'?\n\n"
+                "'auto' permits runtime power management; 'on' keeps the device active. "
+                "This does not change PCI configuration space or detach the driver. "
+                "Administrator authentication is required. Continue?",
+                parent=self,
+            ):
+                return
+
+            def work() -> dict[str, Any]:
+                result = run_privileged_action(
+                    "set-pci-runtime-power", bdf, mode, timeout=15,
+                )
+                if not result.get("success"):
+                    raise RuntimeError(result.get("error", "PCI runtime power change failed."))
+                refreshed = run_privileged_action("safe-controls", timeout=15)
+                return {"safe_controls": refreshed.get("safe_controls", self.snapshot.get("safe_controls", {}))}
+
+            self._start_worker("Applying validated PCI runtime power policy…", work)
 
         def refresh_governor_page(self) -> None:
             if not self.snapshot:
