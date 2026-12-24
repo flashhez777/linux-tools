@@ -133,7 +133,7 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
         self.assertNotIn("apt-get purge pulseaudio", self.source)
 
     def test_optional_control_panel_failure_does_not_abort_audio_repair(self):
-        self.assertIn("continuing with the audio repair", self.source)
+        self.assertIn("continuing with core audio repair", self.source)
         self.assertIn("Tkinter is unavailable", self.source)
         self.assertIn("python3 -m py_compile", self.source)
 
