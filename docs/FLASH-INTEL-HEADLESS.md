@@ -13,9 +13,9 @@ curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 \
   -o "$tmp" &&
 bash -n "$tmp" &&
 bash "$tmp" repair
-status=$?
+flash_exit_code=$?
 rm -f -- "$tmp"
-exit "$status"
+exit "$flash_exit_code"
 ```
 
 The installer builds the documented X11/DRM color helpers, installs the color/display/GPU/video support modules, removes old FLASH desktop shortcuts and GUI files from the user's installed data directory, writes a default MPV Standard profile only when no FLASH MPV profile exists, and enables a root-owned systemd service for the current desktop user.
