@@ -484,7 +484,7 @@ class TurboBoostTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "boost").write_text("0", encoding="utf-8")
-            with patch.object(MODULE, "INTEL_PSTATE_ROOT", root / "missing"), \\
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", root / "missing"), \
                  patch.object(MODULE, "SYS_CPUFREQ_ROOT", root):
                 info = MODULE.turbo_control_info()
         self.assertEqual(info["path"], str(root / "boost"))
@@ -496,8 +496,8 @@ class TurboBoostTests(unittest.TestCase):
                 root = Path(temporary)
                 turbo = root / "no_turbo"
                 turbo.write_text("1", encoding="utf-8")
-                with patch.object(MODULE, "INTEL_PSTATE_ROOT", root), \\
-                     patch.object(MODULE, "SYS_CPUFREQ_ROOT", root / "cpufreq"), \\
+                with patch.object(MODULE, "INTEL_PSTATE_ROOT", root), \
+                     patch.object(MODULE, "SYS_CPUFREQ_ROOT", root / "cpufreq"), \
                      patch.object(MODULE, "STATE_FILE", root / "state.json"):
                     state = {"turbo": {"path": str(turbo), "original": "1", "applied": None}}
                     result = MODULE.apply_turbo_boost(state, temperature, manager)
@@ -538,7 +538,7 @@ class RecoveryAndWatchdogTests(unittest.TestCase):
             self.assertFalse(MODULE.systemd_notify("READY=1"))
 
     def test_recovery_restores_owned_runtime_changes_and_takes_a_fresh_snapshot(self):
-        with patch.object(MODULE, "restore_settings", return_value=["restored"]) as restore, \\
+        with patch.object(MODULE, "restore_settings", return_value=["restored"]) as restore, \
              patch.object(MODULE, "snapshot_settings", return_value={"policies": {}}) as snapshot:
             messages = MODULE.recover_runtime_state()
         restore.assert_called_once()
