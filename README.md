@@ -714,6 +714,7 @@ Check the final state:
 
 ```bash
 sudo flash-performance-tuner status
+sudo flash-performance-tuner hardware
 sudo systemctl status flash-performance-tuner
 sudo journalctl -u flash-performance-tuner -f
 ```
@@ -777,10 +778,10 @@ Stop the service (which restores the startup CPU policy):
 sudo systemctl disable --now flash-performance-tuner
 ```
 
-Uninstall:
+Remove the tuner with its separate, dedicated remover:
 
 ```bash
-tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh -o "$tmp" && sudo bash "$tmp" --uninstall; result=$?; rm -f -- "$tmp"; exit "$result"
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-uninstall.sh -o /tmp/flash-performance-tuner-uninstall.sh && sudo bash /tmp/flash-performance-tuner-uninstall.sh
 ```
 
 For systems with temperature or VRAM telemetry unavailable, those fields are reported as unavailable; the service will not invent readings or attempt unsupported hardware controls.

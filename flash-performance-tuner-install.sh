@@ -39,54 +39,8 @@ if [[ -f "$SERVICE" ]] &&
   fail "Existing CPU service unit is not recognized as FLASH-owned; refusing to replace it."
 fi
 
-if [[ "${1:-}" == "--uninstall" ]]; then
-  info "Stopping and restoring FLASH performance settings..."
-  if [[ -f "$AUDIO_SERVICE" ]] && grep -Fqx '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$AUDIO_SERVICE"; then
-    systemctl --global disable flash-audio-latency-tuner.service >/dev/null 2>&1 || true
-    if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
-      AUDIO_UID="$(id -u "$SUDO_USER")"
-      if [[ -S "/run/user/$AUDIO_UID/bus" ]]; then
-        runuser -u "$SUDO_USER" -- env \
-          XDG_RUNTIME_DIR="/run/user/$AUDIO_UID" \
-          DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$AUDIO_UID/bus" \
-          systemctl --user disable --now flash-audio-latency-tuner.service >/dev/null 2>&1 || true
-      fi
-    fi
-    rm -f -- "$AUDIO_SERVICE" "$AUDIO_BIN"
-    rm -rf -- "$AUDIO_APP_DIR"
-  fi
-  if [[ -f "$PROCESS_SERVICE_FILE" ]] && grep -Fqx '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$PROCESS_SERVICE_FILE"; then
-    systemctl --global disable "$PROCESS_SERVICE" >/dev/null 2>&1 || true
-    if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
-      PROCESS_UID="$(id -u "$SUDO_USER")"
-      PROCESS_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
-      if [[ -S "/run/user/$PROCESS_UID/bus" ]]; then
-        runuser -u "$SUDO_USER" -- env \
-          HOME="$PROCESS_HOME" \
-          XDG_RUNTIME_DIR="/run/user/$PROCESS_UID" \
-          DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$PROCESS_UID/bus" \
-          systemctl --user disable --now "$PROCESS_SERVICE" >/dev/null 2>&1 || true
-      fi
-      # Restore the user's saved per-thread affinity/nice values even when
-      # no graphical session bus is available.
-      if [[ -x "$APP_DIR/flash-process-director.py" ]]; then
-        runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
-          python3 "$APP_DIR/flash-process-director.py" restore >/dev/null 2>&1 || true
-      fi
-    fi
-    rm -f -- "$PROCESS_SERVICE_FILE" "$PROCESS_BIN"
-  fi
-  systemctl disable --now flash-performance-tuner.service >/dev/null 2>&1 || true
-  if [[ -x "$APP_DIR/flash-performance-tuner.py" ]]; then
-    python3 "$APP_DIR/flash-performance-tuner.py" restore || true
-    python3 "$APP_DIR/flash-performance-tuner.py" release-takeover ||
-      fail "Could not restore the original power-manager states; preserving FLASH recovery data."
-  fi
-  rm -f -- "$BIN" "$SERVICE" "$PROFILE" /etc/default/flash-performance-tuner
-  rm -rf -- "$APP_DIR" /var/lib/flash-performance-tuner /run/flash-performance-tuner
-  systemctl daemon-reload
-  info "FLASH Adaptive Performance Tuner removed."
-  exit 0
+if (( $# > 0 )); then
+  fail "This is the install/update command and accepts no options. Use the separate FLASH performance-tuner removal script when removing it."
 fi
 
 if command -v curl >/dev/null 2>&1; then
@@ -244,8 +198,12 @@ if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
 fi
 
 sleep 1
+service_user="$(systemctl show -p User --value flash-performance-tuner.service)"
+[[ "$service_user" == "root" ]] || fail "FLASH service is not configured to run with root privileges."
+systemctl is-enabled --quiet flash-performance-tuner.service ||
+  fail "FLASH CPU service is not enabled for automatic boot startup."
 if systemctl is-active --quiet flash-performance-tuner.service; then
-  info "Service is active."
+  info "Root background service is active and enabled at boot."
 else
   warn "Service did not report active. Inspect: sudo journalctl -u flash-performance-tuner -n 80 --no-pager"
   exit 1
@@ -265,4 +223,4 @@ printf 'Edit rules: ~/.config/flash-performance-tuner/process-rules.json\n'
 printf 'Process logs: journalctl --user -u flash-process-director -f\n'
 printf 'Logs:     sudo journalctl -u flash-performance-tuner -f\n'
 printf 'Stop:     sudo systemctl disable --now flash-performance-tuner\n'
-printf 'Uninstall: curl -fsSL %s/flash-performance-tuner-install.sh -o /tmp/flash-performance-tuner-install.sh && sudo bash /tmp/flash-performance-tuner-install.sh --uninstall\n' "$REPO"
+printf 'Remove:    curl -fsSL --retry 3 %s/flash-performance-tuner-uninstall.sh -o /tmp/flash-performance-tuner-uninstall.sh && sudo bash /tmp/flash-performance-tuner-uninstall.sh\n' "$REPO"

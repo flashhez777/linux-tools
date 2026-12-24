@@ -38,6 +38,7 @@ jobs:
           bash -n install-nodejs-termux.sh
           python3 -m py_compile assets/generate_elliot_android_wallpaper.py
           bash -n flash-performance-tuner-install.sh
+          bash -n flash-performance-tuner-uninstall.sh
           bash -n install-flash-kali-system-tuner.sh
           bash -n install-flash-vain-viewer.sh
           bash -n flash-performance-suite-install.sh

@@ -2,7 +2,7 @@
 [Unit]
 Description=FLASH Adaptive CPU and Memory Performance Tuner
 Documentation=https://github.com/flashhez777/linux-tools
-After=multi-user.target
+After=local-fs.target systemd-modules-load.service
 ConditionPathExists=/usr/local/lib/flash-performance-tuner/flash-performance-tuner.py
 
 [Service]
@@ -12,10 +12,15 @@ WatchdogSec=60
 TimeoutStartSec=30
 User=root
 Group=root
+UMask=0077
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
 EnvironmentFile=-/etc/default/flash-performance-tuner
+ExecStartPre=/usr/bin/test -d /sys/devices/system/cpu
 ExecStart=/usr/bin/python3 /usr/local/lib/flash-performance-tuner/flash-performance-tuner.py daemon
 Restart=on-failure
-RestartSec=5
+RestartSec=3
 KillSignal=SIGTERM
 TimeoutStopSec=30
 Nice=5
