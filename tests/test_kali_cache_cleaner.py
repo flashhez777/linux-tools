@@ -82,12 +82,12 @@ class KaliCacheCleanerTests(unittest.TestCase):
     def test_readme_documents_service_only_install_and_python_engine(self):
         readme = README.read_text(encoding="utf-8") if README.exists() else ""
         self.assertIn(
-            "curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash",
+            "curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash",
             readme,
         )
         self.assertIn("FLASH Cache Cleaner", readme)
         self.assertIn("Python", readme)
-        self.assertIn("continuous systemd user service", readme)
+        self.assertIn("single persistent root-owned systemd service", readme)
         self.assertIn("once every second", readme)
         self.assertNotIn("FLASH Cache Cleaner Desktop", readme)
 

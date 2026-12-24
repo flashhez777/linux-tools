@@ -384,5 +384,27 @@ class CacheCleanerCoreTests(unittest.TestCase):
 
 
 
+    def test_open_file_inventory_can_target_a_specific_user_uid(self):
+        with tempfile.TemporaryDirectory() as temp:
+            proc = Path(temp) / "proc"
+            process = proc / "1234"
+            fd_directory = process / "fd"
+            fd_directory.mkdir(parents=True)
+            uid = os.getuid()
+            (process / "comm").write_text("editor\n", encoding="utf-8")
+            (process / "status").write_text(
+                f"Name:\teditor\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n",
+                encoding="utf-8",
+            )
+            opened_file = Path(temp) / "active-cache.bin"
+            opened_file.write_bytes(b"active")
+            (fd_directory / "7").symlink_to(opened_file)
+
+            opened = core._open_user_fd_paths(proc, user_uid=uid)
+
+        self.assertIsNotNone(opened)
+        self.assertIn(str(opened_file), opened)
+
+
 if __name__ == "__main__":
     unittest.main()
