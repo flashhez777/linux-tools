@@ -58,12 +58,15 @@ class OledDarkModeTests(unittest.TestCase):
                       "FLASH_OLED_AUTOSTART", "remove_autostart"):
             self.assertIn(value, self.source)
 
-    def test_windows_like_desktop_appearance_features_are_present(self):
+    def test_windows_inspired_desktop_appearance_is_linux_native(self):
         for value in ("#00E5C0", ".xfce4-panel.background", ".tasklist button",
                       "xfconf-query", "/Gtk/FontName", "/Gtk/MonospaceFontName",
-                      "ColorBackground", "FontName", "Set-PSReadLineOption",
-                      "Microsoft.PowerShell_profile.ps1"):
+                      "Windows 11-inspired compact shell treatment",
+                      "navigation-sidebar row:selected", "popup-menu",
+                      "suggested-action"):
             self.assertIn(value, self.source)
+        self.assertNotIn("PowerShell", self.source)
+        self.assertNotIn(".ps1", self.source)
 
     def test_elliot_oled_profile_includes_wallpaper_teal_palette_and_desktop_backends(self):
         for value in ("WALLPAPER_FILE=", "download_elliot_wallpaper",
@@ -168,7 +171,7 @@ args = sys.argv[1:]
 if "-o" not in args:
     sys.exit(2)
 target = Path(args[args.index("-o") + 1])
-target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-oled-version="2"><title>FLASH Elliot OLED</title></svg>', encoding="utf-8")
+target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-oled-version="3"><title>FLASH Elliot OLED</title></svg>', encoding="utf-8")
 """, encoding="utf-8")
             fake_curl.chmod(0o755)
             fake_gsettings = fake_bin / "gsettings"
@@ -280,15 +283,13 @@ else:
             self.assertIn(".xfce4-panel.background", gtk_css)
             self.assertIn(".tasklist button", gtk_css)
             self.assertTrue((home / ".local/bin/flash-oled-dark-mode-kali.sh").is_file())
-            ps_contents = ps_profile.read_text(encoding="utf-8")
-            self.assertIn("# original PowerShell profile", ps_contents)
-            self.assertIn("Set-PSReadLineOption", ps_contents)
-            self.assertIn("FLASH OLED Dark Mode", ps_contents)
+            # This Kali/Linux appearance profile must not modify PowerShell files.
+            self.assertEqual(ps_profile.read_text(encoding="utf-8"), original_ps_profile)
             autostart = home / ".config/autostart/flash-oled-dark-mode.desktop"
             wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
             self.assertTrue(autostart.is_file())
             self.assertTrue(wrapper.is_file())
-            self.assertIn("FLASH OLED Pitch Black V2", autostart.read_text(encoding="utf-8"))
+            self.assertIn("FLASH Elliot Workstation V3", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
 
             restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,

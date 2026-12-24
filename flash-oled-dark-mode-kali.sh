@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# FLASH Elliot OLED Pitch-Black Desktop Profile for Kali Linux
-# Reversible, per-user V2 styling for GTK2/3/4, GNOME/MATE, Xfce and Mousepad.
+# FLASH Elliot Workstation: multi-desktop OLED Pitch-Black profile for Linux.
+# Reversible, per-user styling for Kali, Linux Mint, KDE Plasma, GNOME and Xfce.
 # No sudo for theme-only mode; adaptive performance is explicitly opt-in.
 set -Eeuo pipefail
 
@@ -9,7 +9,7 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
-OLED_PITCH_BLACK_VERSION=2
+OLED_PITCH_BLACK_VERSION=3
 PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
 WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg"
 WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/elliot-mr-robot-oled-wallpaper.svg"
@@ -24,6 +24,7 @@ MOUSEPAD_CURRENT_LINE_BACKUP="$STATE_DIR/mousepad-highlight-current-line"
 XFCONF_BACKUP="$STATE_DIR/xfconf-manifest"
 UI_FONT="Sans"
 MONO_FONT="Monospace"
+DESKTOP_OVERRIDE="${FLASH_DESKTOP:-auto}"
 
 info() { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -32,10 +33,10 @@ die() { error "$*"; exit 1; }
 
 usage() {
   cat <<'HELP'
-FLASH OLED PITCH-BLACK V2 — Kali Linux
+FLASH ELLIOT WORKSTATION — OLED PITCH-BLACK V3
 
 Usage:
-  flash-oled-dark-mode-kali.sh [install|apply] [--performance]
+  flash-oled-dark-mode-kali.sh [install|apply] [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--performance]
   flash-oled-dark-mode-kali.sh status
   flash-oled-dark-mode-kali.sh restore|uninstall
   flash-oled-dark-mode-kali.sh performance [enable|status|restore]
@@ -44,8 +45,10 @@ Theme profile:
   Pure-black (#000000) application surfaces, graphite micro-surfaces,
   high-contrast text, electric-teal focus/selection, cool-blue secondary
   syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
-  GTK 2, GTK 3 and GTK 4, supported Xfce, GNOME/MATE, Mousepad and PowerShell settings
-  are managed per user. Toolkit animations and cursor blinking are disabled.
+  GTK 2, GTK 3 and GTK 4, Xfce, KDE Plasma, GNOME, Linux Mint/Cinnamon and MATE receive
+  desktop-aware styling, with a Windows-11-inspired compact shell layout.
+  Windows-11-inspired compact shell and VAIN-inspired grouped playbook
+  hierarchy are rendered natively by Linux GTK/KDE/Cinnamon settings.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -54,6 +57,18 @@ Responsive performance profile (opt-in):
   managers, sizes parallel build jobs from available RAM/GPU memory, adapts
   swap only when active, and can raise DWM/Picom thread priority to nice -5.
   This is adaptive low-latency tuning, not literal zero latency.
+
+Desktop selection:
+  --desktop auto       Detect the running desktop from the session environment.
+  --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
+  --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
+  --desktop gnome      GNOME dark preference and teal accent when supported.
+  --desktop xfce       Existing Kali/Xfce profile.
+  --desktop mate       MATE appearance profile.
+
+Design language:
+  Elliot/Mr. Robot cyber-noir, black/graphite surfaces, teal active states,
+  blue technical accents, compact app menus and grouped playbook-style UI.
 
 Commands:
   install                 Apply theme, install CLI, and enable login apply.
@@ -73,8 +88,9 @@ frequency limits, disable thermal controls, set real-time scheduling, force
 GPU clocks, or change kernel/boot settings. It respects TLP and other active
 power managers rather than competing with them.
 
-Run as your normal desktop user, never with sudo. Theme changes stay in your
-home directory; only the explicitly requested performance service uses sudo.
+Run as your normal desktop user, never with sudo. This is a Kali/Linux-only
+visual profile; all theme changes stay in your home directory. Only the
+explicitly requested Linux performance service uses sudo.
 HELP
 }
 check_user() {
@@ -84,13 +100,13 @@ check_user() {
 
 check_os() {
   [[ -r /etc/os-release ]] || die "Cannot identify the operating system (/etc/os-release is missing)."
-  # Kali is the target; other Debian-family distributions are allowed with a warning.
+  [[ "$(uname -s)" == "Linux" ]] || die "This installer is Kali/Linux-only and cannot be run as a Windows installer."
   # shellcheck disable=SC1091
   . /etc/os-release
-  if [[ "${ID:-}" != "kali" && "${ID:-}" != "debian" && "${ID:-}" != "ubuntu" && " ${ID_LIKE:-} " != *" debian "* ]]; then
-    die "Unsupported distribution: ${PRETTY_NAME:-unknown}. This installer targets Kali/Debian-family systems."
-  fi
-  [[ "${ID:-}" == "kali" ]] || warn "Detected ${PRETTY_NAME:-Debian-family Linux}; Kali is the primary target."
+  case " ${ID:-} ${ID_LIKE:-} " in
+    *kali*|*debian*|*ubuntu*|*linuxmint*) ;;
+    *) warn "Detected ${PRETTY_NAME:-Linux}; the theme uses user-level desktop APIs and no distro package manager." ;;
+  esac
 }
 
 # Save every target only once. The manifest distinguishes pre-existing files
@@ -104,13 +120,21 @@ target_files() {
     '.config/gtk-4.0/gtk.css' \
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
-    '.config/powershell/Microsoft.PowerShell_profile.ps1' \
     '.local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
     '.local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
     '.local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
-    '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-oled-pitch-black.xml'
+    '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
+    '.config/kdeglobals' \
+    '.config/plasma-org.kde.plasma.desktop-appletsrc' \
+    '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
+    '.themes/FLASH-Elliot-OLED/index.theme' \
+    '.themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css' \
+    '.themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css' \
+    '.themes/FLASH-Elliot-OLED/cinnamon/metadata.json' \
+    '.themes/FLASH-Elliot-OLED/cinnamon/cinnamon.css' \
+    '.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css'
 }
 
 # When an older FLASH release already created a manifest, extend it for new
@@ -221,6 +245,17 @@ gsettings_appearance_targets() {
     'org.gnome.desktop.interface|cursor-theme' \
     'org.gnome.desktop.interface|font-name' \
     'org.gnome.desktop.interface|monospace-font-name' \
+    'org.gnome.desktop.interface|accent-color' \
+    'org.gnome.shell.extensions.user-theme|name' \
+    'org.cinnamon.desktop.interface|gtk-theme' \
+    'org.cinnamon.desktop.interface|icon-theme' \
+    'org.cinnamon.desktop.interface|cursor-theme' \
+    'org.cinnamon.desktop.interface|font-name' \
+    'org.cinnamon.desktop.interface|monospace-font-name' \
+    'org.cinnamon.desktop.interface|enable-animations' \
+    'org.cinnamon.theme|name' \
+    'org.cinnamon.desktop.background|picture-uri' \
+    'org.cinnamon.desktop.background|picture-options' \
     'org.gnome.desktop.background|picture-uri' \
     'org.gnome.desktop.background|picture-uri-dark' \
     'org.gnome.desktop.background|picture-options' \
@@ -366,7 +401,7 @@ choose_existing_theme() {
   if [[ "$kind" == "xfwm" ]]; then
     candidates=("DustBlue" "Dust-Blue" "Kali-Dark" "Adwaita-dark" "Yaru-dark")
   else
-    candidates=("B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
+    candidates=("FLASH-Elliot-OLED" "B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
   fi
   for candidate in "${candidates[@]}"; do
     for directory in "$HOME/.themes" "$HOME/.local/share/themes" /usr/share/themes; do
@@ -407,7 +442,8 @@ choose_existing_cursor_theme() {
 apply_xfce_appearance() {
   local desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}"
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
-     ! pgrep -x xfce4-panel >/dev/null 2>&1; then
+     ! pgrep -x xfce4-panel >/dev/null 2>&1 &&
+     [[ "$DESKTOP_OVERRIDE" != "xfce" ]]; then
     return 0
   fi
   command -v xfconf-query >/dev/null 2>&1 || {
@@ -481,7 +517,7 @@ ini_set() {
 write_gtk3_css() {
   install -d -m 0700 "$HOME/.config/gtk-3.0"
   cat > "$HOME/.config/gtk-3.0/gtk.css" <<'GTK3'
-/* FLASH OLED Pitch Black — V2 / cyber-noir graphite + electric teal */
+/* FLASH Elliot Workstation V3 / cyber-noir graphite + electric teal */
 @define-color theme_bg_color #000000;
 @define-color theme_base_color #000000;
 @define-color theme_fg_color #F2F5FA;
@@ -545,11 +581,130 @@ scrollbar slider {
 }
 progressbar trough { background-color: #081119; border: 1px solid #14232D; }
 progressbar progress { background-color: #00E5C0; }
+
+/* VAIN-inspired playbook hierarchy adapted to native GTK widgets. */
+.sidebar, .navigation-sidebar, .sidebar-pane, .content-view {
+  background-color: #000000;
+  color: #DCE7EF;
+}
+.navigation-sidebar row, .sidebar row {
+  padding: 6px 9px;
+  border-radius: 4px;
+}
+.navigation-sidebar row:selected, .sidebar row:selected {
+  background-color: #003A42;
+  color: #FFFFFF;
+  border-left: 2px solid #00E5C0;
+}
+
+/* Compact Windows-11-inspired task/navigation surfaces; still GTK-native. */
+headerbar, .titlebar {
+  min-height: 34px;
+}
+button, entry, dropdown {
+  border-radius: 6px;
+}
+popover contents, menu {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border: 1px solid #14232D;
+  border-radius: 8px;
+}
+menuitem {
+  color: #F2F5FA;
+  padding: 6px 12px;
+}
+menuitem:hover {
+  background-color: #003A42;
+  color: #FFFFFF;
+}
+
+.card, .view.card {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border: 1px solid #14232D;
+  border-radius: 7px;
+}
+button.suggested-action {
+  background-color: #003A42;
+  color: #FFFFFF;
+  border-color: #00A995;
+}
+button.suggested-action:hover {
+  background-color: #07545A;
+  color: #FFFFFF;
+}
+button.destructive-action {
+  background-color: #251014;
+  color: #FCA5A5;
+  border-color: #632A34;
+}
+switch:checked, check:checked, radio:checked {
+  background-color: #00E5C0;
+  color: #00110F;
+}
+scale highlight, progressbar progress { background-color: #00E5C0; }
+headerbar .title, .titlebar .title { color: #FFFFFF; font-weight: 600; }
+.dim-label, .subtitle, .secondary { color: #8A9AAF; }
+
 tooltip {
   background-color: #05080D;
   color: #F2F5FA;
   border: 1px solid #14232D;
 }
+
+/* VAIN-inspired playbook hierarchy: grouped navigation, compact data rows,
+   quiet section separators and one restrained primary-action accent. */
+.sidebar, .navigation-sidebar, .source-list, .places-treeview,
+.sidebar-pane, .content-view {
+  background-color: #000000;
+  color: #DCE7EF;
+}
+.sidebar row, .navigation-sidebar row, .source-list row {
+  padding: 6px 9px;
+  border-radius: 4px;
+}
+.sidebar row:selected, .navigation-sidebar row:selected,
+.source-list row:selected {
+  background-color: #003A42;
+  color: #FFFFFF;
+  border-left: 2px solid #00E5C0;
+}
+.card, .view.card, .content-view.card {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border: 1px solid #14232D;
+  border-radius: 7px;
+}
+button.suggested-action, .suggested-action {
+  background-color: #003A42;
+  color: #FFFFFF;
+  border-color: #00A995;
+}
+button.suggested-action:hover, .suggested-action:hover {
+  background-color: #07545A;
+  color: #FFFFFF;
+}
+button.destructive-action, .destructive-action {
+  background-color: #251014;
+  color: #FCA5A5;
+  border-color: #632A34;
+}
+switch:checked, check:checked, radio:checked {
+  background-color: #00E5C0;
+  color: #00110F;
+}
+scale highlight, progressbar progress {
+  background-color: #00E5C0;
+}
+headerbar .title, .titlebar .title {
+  color: #FFFFFF;
+  font-weight: 600;
+}
+.dim-label, .subtitle, .secondary {
+  color: #8A9AAF;
+}
+
 
 /* Xfce panel: true-black base, fine graphite edges, restrained teal state line. */
 .xfce4-panel.background, #XfcePanelWindow {
@@ -577,6 +732,36 @@ tooltip {
   border-bottom: 2px solid #00E5C0;
   color: #FFFFFF;
 }
+
+/* Windows 11-inspired compact shell treatment, rendered by Linux GTK. */
+.xfce4-panel.background {
+  background-color: #000000;
+  border-top: 1px solid #14232D;
+}
+.xfce4-panel .tasklist button {
+  border-radius: 6px;
+  padding: 3px 8px;
+  margin: 3px 2px;
+}
+.xfce4-panel .tasklist button:checked {
+  border-bottom: 2px solid #00E5C0;
+  border-radius: 5px 5px 2px 2px;
+}
+menu, .menu, .popup, popover contents {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border: 1px solid #14232D;
+  border-radius: 7px;
+}
+menuitem, .menuitem {
+  color: #F2F5FA;
+  padding: 6px 12px;
+}
+menuitem:hover, .menuitem:hover, menuitem:focus {
+  background-color: #003A42;
+  color: #FFFFFF;
+}
+
 XfdesktopIconView.view, .xfdesktop-icon-view {
   background-color: transparent;
   color: #DCE7EF;
@@ -601,7 +786,7 @@ GTK3
 write_gtk4_css() {
   install -d -m 0700 "$HOME/.config/gtk-4.0"
   cat > "$HOME/.config/gtk-4.0/gtk.css" <<'GTK4'
-/* FLASH OLED Pitch Black — V2 / GTK4 */
+/* FLASH Elliot Workstation V3 / GTK4 */
 @define-color window_bg_color #000000;
 @define-color window_fg_color #F2F5FA;
 @define-color view_bg_color #000000;
@@ -729,7 +914,7 @@ write_mousepad_colorscheme() {
     xml="$directory/flash-oled-pitch-black.xml"
     cat > "$xml" <<'MOUSEPAD'
 <?xml version="1.0" encoding="UTF-8"?>
-<style-scheme id="flash-oled-pitch-black" name="FLASH OLED Pitch Black — V2" version="2.0">
+<style-scheme id="flash-oled-pitch-black" name="FLASH Elliot Workstation V3" version="2.0">
   <author>FLASH Linux Tools</author>
   <_description>Pure-black editor canvas, clear white text, restrained blue accents, and readable syntax colors.</_description>
   <color name="black" value="#000000"/>
@@ -813,54 +998,6 @@ MOUSEPAD
   fi
 }
 
-write_powershell_profile() {
-  command -v pwsh >/dev/null 2>&1 || [[ -f "$HOME/.config/powershell/Microsoft.PowerShell_profile.ps1" ]] || return 0
-  local profile="$HOME/.config/powershell/Microsoft.PowerShell_profile.ps1"
-  install -d -m 0700 "$(dirname "$profile")"
-  [[ -f "$profile" ]] || : > "$profile"
-  local tmp
-  tmp="$(mktemp "${profile}.XXXXXX")"
-  awk '
-    /^# >>> FLASH OLED Dark Mode >>>$/ { skip=1; next }
-    /^# <<< FLASH OLED Dark Mode <<<$/ { skip=0; next }
-    !skip { print }
-  ' "$profile" > "$tmp"
-  cat "$tmp" > "$profile"
-  rm -f -- "$tmp"
-  cat >> "$profile" <<'POWERSHELL'
-
-# >>> FLASH OLED Dark Mode >>>
-try {
-    if (Get-Module -ListAvailable -Name PSReadLine) {
-        Import-Module PSReadLine -ErrorAction SilentlyContinue
-        Set-PSReadLineOption -Colors @{
-            Command   = 'Cyan'
-            Parameter = 'Gray'
-            String    = 'Yellow'
-            Operator  = 'DarkGray'
-            Variable  = 'Cyan'
-            Number    = 'Green'
-            Type      = 'Green'
-            Member    = 'Cyan'
-            Error     = 'Red'
-        }
-    }
-} catch {
-    # Keep PowerShell usable even when an older PSReadLine lacks a color option.
-}
-function global:prompt {
-    $location = (Get-Location).Path
-    Write-Host "$env:USER " -ForegroundColor Cyan -NoNewline
-    Write-Host $location -ForegroundColor Gray -NoNewline
-    Write-Host " > " -ForegroundColor DarkCyan -NoNewline
-    return " "
-}
-# <<< FLASH OLED Dark Mode <<<
-POWERSHELL
-  chmod 0600 "$profile"
-}
-
-
 gsettings_has_key() {
   local schema="$1" key="$2"
   command -v gsettings >/dev/null 2>&1 || return 1
@@ -881,7 +1018,7 @@ download_elliot_wallpaper() {
   install -d -m 0700 "$(dirname "$WALLPAPER_FILE")"
   if [[ -s "$WALLPAPER_FILE" ]] && grep -q '<svg' "$WALLPAPER_FILE" &&
      grep -q 'viewBox="0 0 3840 2160"' "$WALLPAPER_FILE" &&
-     grep -q 'data-flash-oled-version="2"' "$WALLPAPER_FILE"; then
+     grep -q 'data-flash-oled-version="3"' "$WALLPAPER_FILE"; then
     return 0
   fi
   command -v curl >/dev/null 2>&1 || {
@@ -890,10 +1027,10 @@ download_elliot_wallpaper() {
   }
   tmp="$(mktemp "${WALLPAPER_FILE}.XXXXXX")" || return 1
   if curl -fsSL --retry 2 --connect-timeout 8 --max-time 45 "$WALLPAPER_URL" -o "$tmp" &&
-     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-oled-version="2"' "$tmp"; then
+     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-oled-version="3"' "$tmp"; then
     mv -f -- "$tmp" "$WALLPAPER_FILE"
     chmod 0644 "$WALLPAPER_FILE"
-    info "Installed the FLASH OLED Pitch Black V2 4K wallpaper."
+    info "Installed the FLASH Elliot Workstation V3 4K wallpaper."
     return 0
   fi
   rm -f -- "$tmp"
@@ -904,7 +1041,8 @@ download_elliot_wallpaper() {
 apply_xfce_wallpaper() {
   local desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}" property applied=0
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
-     ! pgrep -x xfce4-panel >/dev/null 2>&1; then
+     ! pgrep -x xfce4-panel >/dev/null 2>&1 &&
+     [[ "$DESKTOP_OVERRIDE" != "xfce" ]]; then
     return 0
   fi
   [[ -s "$WALLPAPER_FILE" ]] || return 0
@@ -928,13 +1066,291 @@ apply_xfce_wallpaper() {
   fi
 }
 
+
+detect_desktop() {
+  local session
+  session="$(printf '%s %s' "${XDG_CURRENT_DESKTOP:-}" "${DESKTOP_SESSION:-}" | tr '[:upper:]' '[:lower:]')"
+  case "$session" in
+    *cinnamon*|*x-cinnamon*) printf 'cinnamon\n' ;;
+    *plasma*|*kde*) printf 'plasma\n' ;;
+    *gnome*) printf 'gnome\n' ;;
+    *xfce*) printf 'xfce\n' ;;
+    *mate*) printf 'mate\n' ;;
+    *)
+      if pgrep -x cinnamon >/dev/null 2>&1 || pgrep -x cinnamon-session >/dev/null 2>&1; then
+        printf 'cinnamon\n'
+      elif pgrep -x plasmashell >/dev/null 2>&1; then
+        printf 'plasma\n'
+      elif pgrep -x gnome-shell >/dev/null 2>&1; then
+        printf 'gnome\n'
+      elif pgrep -x xfce4-panel >/dev/null 2>&1; then
+        printf 'xfce\n'
+      elif pgrep -x mate-session >/dev/null 2>&1; then
+        printf 'mate\n'
+      else
+        printf 'generic\n'
+      fi
+      ;;
+  esac
+}
+
+write_kde_colorscheme() {
+  local file="$HOME/.local/share/color-schemes/FLASH-Elliot-OLED.colors"
+  install -d -m 0700 "$(dirname "$file")"
+  cat > "$file" <<'KDECOLORS'
+[General]
+Name=FLASH Elliot OLED
+ColorScheme=FLASH-Elliot-OLED
+
+[ColorEffects:Disabled]
+Color=56,64,76
+ColorAmount=0
+ColorEffect=0
+ContrastAmount=0
+ContrastEffect=0
+IntensityAmount=0
+IntensityEffect=0
+
+[Colors:Window]
+BackgroundAlternate=8,17,25
+BackgroundNormal=0,0,0
+DecorationFocus=0,229,192
+DecorationHover=0,166,153
+ForegroundActive=0,229,192
+ForegroundInactive=113,128,150
+ForegroundLink=96,165,250
+ForegroundNegative=248,113,113
+ForegroundNeutral=253,230,138
+ForegroundNormal=242,245,250
+ForegroundPositive=134,239,172
+ForegroundVisited=196,181,253
+
+[Colors:View]
+BackgroundAlternate=5,8,13
+BackgroundNormal=0,0,0
+DecorationFocus=0,229,192
+DecorationHover=0,166,153
+ForegroundActive=0,229,192
+ForegroundInactive=113,128,150
+ForegroundLink=96,165,250
+ForegroundNegative=248,113,113
+ForegroundNeutral=253,230,138
+ForegroundNormal=242,245,250
+ForegroundPositive=134,239,172
+ForegroundVisited=196,181,253
+
+[Colors:Button]
+BackgroundAlternate=8,17,25
+BackgroundNormal=5,8,13
+DecorationFocus=0,229,192
+DecorationHover=0,166,153
+ForegroundActive=0,229,192
+ForegroundInactive=113,128,150
+ForegroundLink=96,165,250
+ForegroundNegative=248,113,113
+ForegroundNeutral=253,230,138
+ForegroundNormal=242,245,250
+ForegroundPositive=134,239,172
+ForegroundVisited=196,181,253
+
+[Colors:Selection]
+BackgroundAlternate=0,58,66
+BackgroundNormal=0,58,66
+DecorationFocus=0,229,192
+DecorationHover=0,229,192
+ForegroundActive=255,255,255
+ForegroundInactive=220,231,239
+ForegroundLink=147,197,253
+ForegroundNegative=254,202,202
+ForegroundNeutral=254,243,199
+ForegroundNormal=255,255,255
+ForegroundPositive=187,247,208
+ForegroundVisited=221,214,254
+
+[Colors:Tooltip]
+BackgroundAlternate=8,17,25
+BackgroundNormal=5,8,13
+DecorationFocus=0,229,192
+DecorationHover=0,166,153
+ForegroundActive=0,229,192
+ForegroundInactive=113,128,150
+ForegroundLink=96,165,250
+ForegroundNegative=248,113,113
+ForegroundNeutral=253,230,138
+ForegroundNormal=242,245,250
+ForegroundPositive=134,239,172
+ForegroundVisited=196,181,253
+
+[WM]
+activeBackground=0,0,0
+activeBlend=242,245,250
+activeForeground=242,245,250
+inactiveBackground=5,8,13
+inactiveBlend=113,128,150
+inactiveForeground=170,181,194
+KDECOLORS
+  chmod 0600 "$file"
+}
+
+apply_plasma_appearance() {
+  local kwrite=""
+  write_kde_colorscheme
+  if command -v kwriteconfig6 >/dev/null 2>&1; then
+    kwrite="$(command -v kwriteconfig6)"
+  elif command -v kwriteconfig5 >/dev/null 2>&1; then
+    kwrite="$(command -v kwriteconfig5)"
+  fi
+  if [[ -n "$kwrite" ]]; then
+    "$kwrite" --file kdeglobals --group General --key ColorScheme "FLASH-Elliot-OLED" ||
+      warn "Could not set the Plasma color-scheme selector."
+    "$kwrite" --file kdeglobals --group General --key AccentColor "0,229,192" ||
+      warn "Could not set the Plasma accent color."
+    "$kwrite" --file kdeglobals --group KDE --key AnimationDurationFactor "0" ||
+      warn "Could not reduce Plasma animation duration."
+  else
+    ini_set "$HOME/.config/kdeglobals" General ColorScheme "FLASH-Elliot-OLED"
+    ini_set "$HOME/.config/kdeglobals" General AccentColor "0,229,192"
+    ini_set "$HOME/.config/kdeglobals" KDE AnimationDurationFactor "0"
+  fi
+  if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
+    plasma-apply-colorscheme "FLASH-Elliot-OLED" ||
+      warn "Plasma could not activate the new color scheme immediately; it remains installed."
+  else
+    warn "plasma-apply-colorscheme is unavailable; the color scheme is installed and selected in kdeglobals."
+  fi
+  if [[ -s "$WALLPAPER_FILE" ]] && command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
+    plasma-apply-wallpaperimage "$WALLPAPER_FILE" ||
+      warn "Plasma wallpaper could not be changed; the existing wallpaper was left in place."
+  fi
+  info "KDE Plasma profile configured: pitch-black surfaces, teal accent, blue links, compact technical contrast and the shared Elliot wallpaper."
+}
+
+write_cinnamon_theme() {
+  local theme="$HOME/.themes/FLASH-Elliot-OLED"
+  install -d -m 0700 "$theme/gtk-3.0" "$theme/gtk-4.0" "$theme/cinnamon" "$theme/gnome-shell"
+  cat > "$theme/index.theme" <<'CINNAMONINDEX'
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=FLASH-Elliot-OLED
+Comment=FLASH Elliot workstation OLED pitch-black theme
+CINNAMONINDEX
+  chmod 0644 "$theme/index.theme"
+  cp -f -- "$HOME/.config/gtk-3.0/gtk.css" "$theme/gtk-3.0/gtk.css"
+  cp -f -- "$HOME/.config/gtk-4.0/gtk.css" "$theme/gtk-4.0/gtk.css"
+  chmod 0644 "$theme/gtk-3.0/gtk.css" "$theme/gtk-4.0/gtk.css"
+  cat > "$theme/cinnamon/metadata.json" <<'CINNAMONMETA'
+{
+  "uuid": "FLASH-Elliot-OLED",
+  "name": "FLASH Elliot OLED",
+  "description": "OLED pitch-black, compact Windows-11-inspired and VAIN-inspired Linux desktop styling",
+  "author": "FLASH",
+  "version": "3.0"
+}
+CINNAMONMETA
+  chmod 0644 "$theme/cinnamon/metadata.json"
+  cat > "$theme/cinnamon/cinnamon.css" <<'CINNAMONCSS'
+/* FLASH Elliot Workstation — Cinnamon panel, menus and applets */
+#panel, .panel, .panel-top, .panel-bottom, .panel-left, .panel-right {
+  background-color: #000000;
+  color: #F2F5FA;
+  border-color: #14232D;
+}
+#panel .panel-button, .panel .panel-button {
+  color: #F2F5FA;
+  border: 0;
+  background-color: transparent;
+}
+#panel .panel-button:hover, .panel .panel-button:hover {
+  color: #00E5C0;
+  background-color: #081119;
+}
+#panel .panel-button:checked, .panel .panel-button:checked {
+  color: #00E5C0;
+  background-color: #000000;
+  border-bottom: 2px solid #00E5C0;
+}
+.popup-menu, .menu, .menu-background, .popup-menu-content {
+  color: #F2F5FA;
+  background-color: #05080D;
+  border: 1px solid #14232D;
+}
+.popup-menu-item, .menu-item {
+  color: #F2F5FA;
+  background-color: transparent;
+}
+.popup-menu-item:hover, .menu-item:hover,
+.popup-menu-item:focus, .menu-item:focus {
+  color: #FFFFFF;
+  background-color: #003A42;
+}
+.popup-menu-item:active, .menu-item:active {
+  color: #00E5C0;
+}
+.modal-dialog, .notification-applet, .calendar {
+  color: #F2F5FA;
+  background-color: #05080D;
+  border-color: #14232D;
+}
+CINNAMONCSS
+  chmod 0644 "$theme/cinnamon/cinnamon.css"
+  cat > "$theme/gnome-shell/gnome-shell.css" <<'GNOMESHELL'
+/* Optional GNOME User Themes extension stylesheet. */
+#panel {
+  background-color: #000000;
+  color: #F2F5FA;
+  border-bottom: 1px solid #14232D;
+}
+#panel .panel-button:hover {
+  color: #00E5C0;
+  background-color: #081119;
+}
+#panel .panel-button:active,
+#panel .panel-button:checked {
+  color: #00E5C0;
+}
+.popup-menu {
+  color: #F2F5FA;
+  background-color: #05080D;
+  border: 1px solid #14232D;
+}
+.popup-menu-item:hover {
+  color: #FFFFFF;
+  background-color: #003A42;
+}
+GNOMESHELL
+  chmod 0644 "$theme/gnome-shell/gnome-shell.css"
+}
+
+apply_cinnamon_appearance() {
+  write_cinnamon_theme
+  gsettings_set_if_available org.cinnamon.theme name "'FLASH-Elliot-OLED'"
+  gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'FLASH-Elliot-OLED'"
+  gsettings_set_if_available org.cinnamon.desktop.interface enable-animations false
+  gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations false
+  gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
+  gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+  if [[ -s "$WALLPAPER_FILE" ]]; then
+    local escaped uri
+    escaped="${WALLPAPER_FILE//%/%25}"
+    escaped="${escaped// /%20}"
+    escaped="${escaped//#/%23}"
+    uri="file://$escaped"
+    gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
+    gsettings_set_if_available org.cinnamon.desktop.background picture-options "'zoom'"
+    gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#000000'"
+    gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#000000'"
+    gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
+  fi
+  info "Cinnamon profile configured: black panel and menus, teal selected states and compact technical styling."
+}
+
 apply_gsettings_appearance() {
   local gtk_theme icon_theme cursor_theme uri escaped schema
   gtk_theme="$(choose_existing_theme gtk || true)"
   icon_theme="$(choose_existing_icon_theme || true)"
   cursor_theme="$(choose_existing_cursor_theme || true)"
 
-  for schema in org.gnome.desktop.interface org.mate.interface; do
+  for schema in org.gnome.desktop.interface org.mate.interface org.cinnamon.desktop.interface; do
     gsettings_has_key "$schema" gtk-theme || continue
     [[ -z "$gtk_theme" ]] || gsettings_set_if_available "$schema" gtk-theme "'$gtk_theme'"
     [[ -z "$icon_theme" ]] || gsettings_set_if_available "$schema" icon-theme "'$icon_theme'"
@@ -942,6 +1358,11 @@ apply_gsettings_appearance() {
     gsettings_set_if_available "$schema" font-name "'$UI_FONT 10'"
     gsettings_set_if_available "$schema" monospace-font-name "'$MONO_FONT 10'"
   done
+
+  if [[ -d "$HOME/.themes/FLASH-Elliot-OLED" ]]; then
+    gsettings_set_if_available org.cinnamon.theme name "'FLASH-Elliot-OLED'"
+    gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'FLASH-Elliot-OLED'"
+  fi
 
   [[ -s "$WALLPAPER_FILE" ]] || return 0
   escaped="${WALLPAPER_FILE//%/%25}"
@@ -956,6 +1377,12 @@ apply_gsettings_appearance() {
   gsettings_set_if_available org.gnome.desktop.background secondary-color "'#000000'"
   gsettings_set_if_available org.gnome.desktop.background color-shading-type "'solid'"
 
+  gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
+  gsettings_set_if_available org.cinnamon.desktop.background picture-options "'zoom'"
+  gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#000000'"
+  gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#000000'"
+  gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
+
   gsettings_set_if_available org.mate.background picture-filename "'$WALLPAPER_FILE'"
   gsettings_set_if_available org.mate.background picture-options "'zoom'"
   gsettings_set_if_available org.mate.background primary-color "'#000000'"
@@ -964,18 +1391,24 @@ apply_gsettings_appearance() {
 }
 
 apply_gnome_dark_preference() {
-  if command -v gsettings >/dev/null 2>&1 && \
-     gsettings list-schemas 2>/dev/null | grep -Fxq 'org.gnome.desktop.interface' && \
-     gsettings list-keys org.gnome.desktop.interface 2>/dev/null | grep -Fxq 'color-scheme'; then
-    gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' || \
-      warn "Could not set the GNOME color preference; GTK overrides were still applied."
+  if gsettings_has_key org.gnome.desktop.interface color-scheme; then
+    gsettings set org.gnome.desktop.interface color-scheme prefer-dark ||
+      warn "Could not set the GNOME dark color preference."
+  fi
+  # Newer GNOME releases expose a named accent-color preference. Older releases
+  # simply skip this key and retain the GTK teal stylesheet.
+  gsettings_set_if_available org.gnome.desktop.interface accent-color "'teal'"
+  # Shell theme activation is only attempted when the User Themes extension
+  # schema is already installed; no extension is downloaded or enabled here.
+  if [[ -f "$HOME/.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css" ]]; then
+    gsettings_set_if_available org.gnome.shell.extensions.user-theme name "'FLASH-Elliot-OLED'"
   fi
 }
 
 apply_reduced_motion() {
   local schema key
   if command -v gsettings >/dev/null 2>&1; then
-    for schema in org.gnome.desktop.interface org.mate.interface; do
+    for schema in org.gnome.desktop.interface org.mate.interface org.cinnamon.desktop.interface; do
       if ! gsettings list-schemas 2>/dev/null | grep -Fxq "$schema"; then
         continue
       fi
@@ -989,6 +1422,44 @@ apply_reduced_motion() {
   fi
 }
 
+
+apply_desktop_specific() {
+  # VΛIN-inspired hierarchy: concise navigation groups, visible state cues,
+  # compact tool surfaces and consistent active/selected states; Linux-native only.
+  local selected="$DESKTOP_OVERRIDE"
+  if [[ "$selected" == "auto" ]]; then
+    selected="$(detect_desktop)"
+  fi
+  case "$selected" in
+    plasma)
+      apply_plasma_appearance
+      ;;
+    cinnamon)
+      apply_cinnamon_appearance
+      ;;
+    gnome)
+      write_cinnamon_theme
+      ;;
+    xfce)
+      apply_xfce_appearance
+      apply_xfce_wallpaper
+      ;;
+    mate)
+      ;;
+    generic)
+      ;;
+    *)
+      die "Unsupported desktop '$selected'. Choose auto, xfce, plasma, gnome, cinnamon, or mate."
+      ;;
+  esac
+  # Shared GTK preferences and wallpaper should also be consistent on Plasma,
+  # Xfce and MATE sessions that expose the GNOME background/interface schemas.
+  apply_gsettings_appearance
+  # Keep the dark preference aligned for GTK apps on every supported session.
+  apply_gnome_dark_preference
+  SELECTED_DESKTOP="$selected"
+  info "Desktop profile selected: $SELECTED_DESKTOP"
+}
 
 download_performance_installer() {
   local destination="$1"
@@ -1084,15 +1555,15 @@ install_autostart() {
   install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env bash
-# FLASH OLED Pitch Black V2 — apply after the graphical desktop session starts.
-FLASH_OLED_AUTOSTART=1 exec "$INSTALL_PATH" apply >/dev/null 2>&1
+# FLASH Elliot Workstation V3 — apply after the graphical desktop session starts.
+FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_OLED_AUTOSTART=1 exec "$INSTALL_PATH" apply >/dev/null 2>&1
 EOF
   chmod 0755 "$AUTOSTART_WRAPPER"
   cat > "$AUTOSTART_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=FLASH OLED Pitch Black V2
-Comment=Re-apply FLASH OLED-black V2 styling at login
+Name=FLASH Elliot Workstation V3
+Comment=Re-apply the FLASH Elliot OLED workstation design at login
 Exec="$AUTOSTART_WRAPPER"
 Terminal=false
 X-GNOME-Autostart-enabled=true
@@ -1114,16 +1585,12 @@ apply_theme() {
   write_gtk2_theme
   write_xfce_terminal
   write_mousepad_colorscheme
-  write_powershell_profile
-  apply_xfce_appearance
   download_elliot_wallpaper || true
-  apply_xfce_wallpaper
-  apply_gsettings_appearance
-  apply_gnome_dark_preference
+  apply_desktop_specific
   apply_reduced_motion
 
-  info "FLASH OLED Pitch Black V2 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
-  info "GTK 2/3/4 apps, supported Xfce wallpaper/panel/window/icon/cursor settings, GTK Task Manager, Mousepad, terminal and optional PowerShell profile are configured."
+  info "FLASH Elliot Workstation V3 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK, shell/panel surfaces, terminal/editor colors, compact menus and reduced motion where supported."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -1189,10 +1656,11 @@ performance_status() {
 }
 
 status() {
-  printf 'FLASH OLED Pitch Black V2\n'
+  printf 'FLASH Elliot Workstation V3\n'
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
+  printf '  Desktop profile: %s\n' "${SELECTED_DESKTOP:-$(detect_desktop)}"
   if [[ -f "$MANIFEST" ]]; then
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
@@ -1229,10 +1697,19 @@ main() {
       while (($#)); do
         case "$1" in
           --performance) performance_requested=1 ;;
+          --desktop)
+            (($# >= 2)) || die "--desktop needs a value."
+            DESKTOP_OVERRIDE="$2"
+            shift
+            ;;
           *) die "Unexpected argument: $1. Run '$0 help'." ;;
         esac
         shift
       done
+      case "$DESKTOP_OVERRIDE" in
+        auto|xfce|plasma|gnome|cinnamon|mate) ;;
+        *) die "Invalid desktop profile '$DESKTOP_OVERRIDE'. Choose auto, xfce, plasma, gnome, cinnamon, or mate." ;;
+      esac
       check_user
       check_os
       apply_theme
@@ -1275,7 +1752,7 @@ main() {
       fi
       remove_autostart
       rm -f -- "$INSTALL_PATH"
-      info "FLASH OLED Dark Mode uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
+      info "FLASH Elliot Workstation theme uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
       ;;
     *)
       usage
