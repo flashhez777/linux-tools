@@ -218,6 +218,7 @@ class AutoTunePlanTests(unittest.TestCase):
         )
         self.assertEqual(plan["actions"], [])
         self.assertTrue(any(item["category"] == "Intel GPU" for item in plan["skipped"]))
+        self.assertTrue(any(item["category"] == "System power profile" for item in plan["skipped"]))
 
     def test_plan_preserves_user_color_icc_fan_hdr_and_memory_settings(self):
         plan = autotune.build_plan(xe_snapshot(), profile="auto", power_source="ac")
