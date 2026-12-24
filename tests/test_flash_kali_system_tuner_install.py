@@ -19,14 +19,44 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
     def test_documented_single_curl_install_command_is_available(self):
         self.assertIn("raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash", self.source)
 
+    def test_installer_validates_cpu_engine_with_stable_identity(self):
+        self.assertIn('INSTALL_ID = "FLASH_PERFORMANCE_TUNER_V1"', self.source)
+        self.assertIn("CPU tuner identity check failed", self.source)
+        self.assertNotIn("FLASH adaptive performance tuner for Kali Linux / Debian.", self.source)
+
+    def test_installer_applies_desktop_profile_automatically_after_install(self):
+        self.assertIn('"$DESKTOP_COMMAND_PATH" apply --desktop auto --motion balanced --vblank auto', self.source)
+        self.assertIn("Automatic desktop tuning completed", self.source)
+
+
+    def test_installs_and_applies_full_oled_appearance_engine(self):
+        self.assertIn('fetch_file "flash-oled-dark-mode-kali.sh"', self.source)
+        self.assertIn("FLASH_OLED_DARK_MODE_KALI_V1", self.source)
+        self.assertIn('bash -n "$TMP_DIR/flash-oled-dark-mode-kali.sh"', self.source)
+        self.assertIn('"$APP_DIR/flash-oled-dark-mode-kali.sh" install --desktop auto', self.source)
+        self.assertIn("OLED appearance profile", self.source)
+
+    def test_uninstaller_removes_oled_appearance_engine(self):
+        self.assertIn('"$OLED_THEME_COMMAND_PATH"', self.source)
+        self.assertIn('"$APP_DIR/flash-oled-dark-mode-kali.sh"', self.source)
+
+    def test_official_repository_branch_override_is_validated(self):
+        self.assertIn('RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
+        self.assertIn("validate_raw_base", self.source)
+        self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/*", self.source)
+        self.assertIn("Only the official repository host/path is accepted.", self.source)
+
+
     def test_refuses_root_execution_and_supports_kali_debian_family(self):
         self.assertIn('$EUID -ne 0', self.source)
         self.assertIn("/etc/os-release", self.source)
         self.assertIn("Kali Linux and Debian-family distributions", self.source)
 
-    def test_downloads_both_tuner_modules_over_https(self):
+    def test_downloads_all_tuner_modules_over_https(self):
         self.assertIn('fetch_file "flash-kali-system-tuner.py"', self.source)
+        self.assertIn('fetch_file "flash-kali-desktop-tuner.py"', self.source)
         self.assertIn('fetch_file "flash-performance-tuner.py"', self.source)
+        self.assertIn('FLASH_KALI_DESKTOP_TUNER_V1', self.source)
         self.assertIn("--proto '=https'", self.source)
         self.assertIn("--tlsv1.2", self.source)
 
@@ -38,6 +68,7 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
     def test_installs_user_cli_and_optional_cpu_service(self):
         self.assertIn('$HOME/.local/bin', self.source)
         self.assertIn("flash-kali-system-tuner", self.source)
+        self.assertIn("flash-kali-desktop-tuner", self.source)
         self.assertIn("--no-cpu-service", self.source)
         self.assertIn("flash-performance-tuner-install.sh", self.source)
 
@@ -56,6 +87,7 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
     def test_uninstaller_removes_cpu_service_only_with_ownership_marker(self):
         self.assertIn("if [[ -f \"$CPU_SERVICE_MARKER\" ]]", self.source)
         self.assertIn("--uninstall", self.source)
+        self.assertIn('"$DESKTOP_COMMAND_PATH"', self.source)
         self.assertIn("CPU service was not installed by this installer; leaving it untouched.", self.source)
 
     def test_installs_and_enables_persistent_dwm_user_service(self):

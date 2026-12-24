@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# FLASH_OLED_DARK_MODE_KALI_V1
 # FLASH Elliot Workstation: multi-desktop OLED Pitch-Black profile for Linux.
 # Reversible, per-user styling for Kali, Linux Mint, KDE Plasma, GNOME and Xfce.
 # No sudo for theme-only mode; adaptive performance is explicitly opt-in.

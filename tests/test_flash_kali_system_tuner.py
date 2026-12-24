@@ -24,23 +24,33 @@ class DwmDetectionTests(unittest.TestCase):
 
 
 class PicomProfileTests(unittest.TestCase):
-    def test_generated_profile_disables_vsync_and_expensive_effects(self):
+    def test_generated_profile_uses_vsync_and_subtle_oled_shadows(self):
         config = MODULE.build_picom_config("glx")
         self.assertIn('backend = "glx";', config)
-        self.assertIn("vsync = false;", config)
-        self.assertIn("shadow = false;", config)
+        self.assertIn("vsync = true;", config)
+        self.assertIn("shadow = true;", config)
+        self.assertIn("shadow-radius = 8;", config)
+        self.assertIn("shadow-opacity = 0.28;", config)
         self.assertIn("fading = false;", config)
         self.assertIn("use-damage = true;", config)
-        self.assertIn("unredir-if-possible = true;", config)
+        self.assertIn("unredir-if-possible = false;", config)
 
-    def test_upgrades_only_an_exact_legacy_flash_profile_and_disables_vsync(self):
+    def test_upgrade_recognizes_exact_previous_flash_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "picom-dwm.conf"
+            target.write_text(MODULE.build_previous_picom_config("xrender"))
+            result = MODULE.write_dwm_profile(target, "glx")
+            self.assertEqual(result, "upgraded-legacy-flash-profile")
+            self.assertEqual(target.read_text(), MODULE.build_picom_config("glx"))
+
+    def test_upgrades_only_an_exact_legacy_flash_profile_to_vsync_profile(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp) / "picom-dwm.conf"
             target.write_text(MODULE.build_legacy_picom_config("xrender"))
             result = MODULE.write_dwm_profile(target, "glx")
             self.assertEqual(result, "upgraded-legacy-flash-profile")
             self.assertEqual(target.read_text(), MODULE.build_picom_config("glx"))
-            self.assertIn("vsync = false;", target.read_text())
+            self.assertIn("vsync = true;", target.read_text())
 
     def test_restore_removes_legacy_flash_profile(self):
         with tempfile.TemporaryDirectory() as temp:

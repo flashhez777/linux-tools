@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Regression tests for the FLASH Kali Linux desktop/OLED profile tuner."""
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE_PATH = ROOT / "flash-kali-desktop-tuner.py"
+SPEC = importlib.util.spec_from_file_location("flash_kali_desktop_tuner", MODULE_PATH)
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC.loader is not None
+SPEC.loader.exec_module(MODULE)
+
+
+class DesktopDetectionTests(unittest.TestCase):
+    def test_maps_linux_file_manager_desktop_entries(self):
+        self.assertEqual(MODULE.normalize_file_manager("thunar.desktop"), "thunar")
+        self.assertEqual(MODULE.normalize_file_manager("org.gnome.Nautilus.desktop"), "nautilus")
+        self.assertEqual(MODULE.normalize_file_manager("org.kde.dolphin.desktop"), "dolphin")
+        self.assertEqual(MODULE.normalize_file_manager("nemo.desktop"), "nemo")
+        self.assertEqual(MODULE.normalize_file_manager("unknown.desktop"), "unknown")
+
+
+class FileManagerProfileTests(unittest.TestCase):
+    def test_thunar_profile_uses_native_xfconf_preferences(self):
+        profile = MODULE.thunar_profile()
+        self.assertEqual(profile["/default-view"], ("ThunarDetailsView", "string"))
+        self.assertEqual(profile["/last-view"], ("ThunarDetailsView", "string"))
+        self.assertEqual(profile["/last-show-hidden"], ("false", "bool"))
+        self.assertEqual(profile["/last-statusbar-visible"], ("true", "bool"))
+        self.assertEqual(profile["/misc-folders-first"], ("true", "bool"))
+        self.assertEqual(profile["/misc-hidden-last"], ("true", "bool"))
+        self.assertEqual(profile["/misc-full-path-in-tab-title"], ("true", "bool"))
+        self.assertEqual(profile["/misc-thumbnail-mode"], ("only-local", "string"))
+
+    def test_nautilus_profile_uses_supported_schema_values(self):
+        profile = MODULE.nautilus_profile()
+        self.assertEqual(profile["default-folder-viewer"], "'list-view'")
+        self.assertEqual(profile["show-image-thumbnails"], "'local-only'")
+        self.assertNotIn("show-hidden-files", profile)
+
+    def test_dolphin_uses_upstream_documented_kconfig_keys(self):
+        self.assertEqual(MODULE.file_manager_support("dolphin"), "managed")
+        self.assertEqual(MODULE.dolphin_general_profile()[("General", "GlobalViewProps")], "true")
+        self.assertEqual(MODULE.dolphin_general_profile()[("General", "ShowFullPathInTitlebar")], "true")
+        view = MODULE.dolphin_global_view_profile()
+        self.assertEqual(view[("Dolphin", "ViewMode")], "1")
+        self.assertEqual(view[("Dolphin", "SortFoldersFirst")], "true")
+        self.assertEqual(view[("Settings", "HiddenFilesShown")], "false")
+        self.assertEqual(view[("Dolphin", "PreviewsShown")], "false")
+
+
+class MotionAndCompositorProfileTests(unittest.TestCase):
+    def test_gnome_reduced_motion_maps_to_native_gsettings(self):
+        profile = MODULE.gsettings_motion_profile("gnome", "reduced")
+        self.assertEqual(profile[("org.gnome.desktop.interface", "enable-animations")], "false")
+
+    def test_cinnamon_mate_and_xfce_have_separate_native_motion_controls(self):
+        cinnamon = MODULE.gsettings_motion_profile("cinnamon", "reduced")
+        mate = MODULE.gsettings_motion_profile("mate", "reduced")
+        xfce = MODULE.xfconf_motion_profile("reduced")
+        self.assertEqual(cinnamon[("org.cinnamon.desktop.interface", "enable-animations")], "false")
+        self.assertEqual(mate[("org.mate.interface", "gtk-enable-animations")], "false")
+        self.assertEqual(xfce["/Gtk/EnableAnimations"], ("false", "bool"))
+        self.assertEqual(xfce["/Gtk/CursorBlink"], ("false", "bool"))
+
+    def test_balanced_motion_retains_native_animation_support(self):
+        self.assertEqual(
+            MODULE.gsettings_motion_profile("gnome", "balanced")[
+                ("org.gnome.desktop.interface", "enable-animations")
+            ],
+            "true",
+        )
+        self.assertEqual(
+            MODULE.kde_animation_factor("balanced"),
+            "0.5",
+        )
+        self.assertEqual(MODULE.kde_animation_factor("reduced"), "0")
+
+    def test_xfwm_profile_uses_native_vblank_auto_and_compositing(self):
+        profile = MODULE.xfwm_profile("auto")
+        self.assertEqual(profile["/general/vblank_mode"], ("auto", "string"))
+        self.assertEqual(profile["/general/use_compositing"], ("true", "bool"))
+
+    def test_vblank_mode_is_validated(self):
+        for value in ("auto", "glx", "xpresent", "off"):
+            self.assertEqual(MODULE.validate_vblank(value), value)
+        with self.assertRaises(ValueError):
+            MODULE.validate_vblank("force")
+
+
+class OledAppearanceIntegrationTests(unittest.TestCase):
+    def test_apply_invokes_installed_oled_theme_engine(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-oled-dark-mode-kali.sh"
+            script.write_text('#!/usr/bin/env bash\nprintf "OLED:%s\\n" "$*"\n', encoding="utf-8")
+            with patch.object(MODULE, "OLED_THEME_COMMAND", script):
+                messages = MODULE.apply_oled_appearance()
+        self.assertIn("OLED:apply --desktop auto", "\n".join(messages))
+
+    def test_restore_invokes_oled_engine_only_when_a_backup_exists(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-oled-dark-mode-kali.sh"
+            script.write_text('#!/usr/bin/env bash\nprintf "OLED:%s\\n" "$*"\n', encoding="utf-8")
+            manifest = Path(temp) / "manifest"
+            manifest.write_text("ABSENT|.config/gtk-3.0/gtk.css\n", encoding="utf-8")
+            with patch.object(MODULE, "OLED_THEME_COMMAND", script), patch.object(MODULE, "OLED_STATE_MANIFEST", manifest):
+                messages = MODULE.restore_oled_appearance()
+        self.assertIn("OLED:restore", "\n".join(messages))
+
+    def test_restore_skips_when_no_oled_backup_exists(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-oled-dark-mode-kali.sh"
+            script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            manifest = Path(temp) / "missing-manifest"
+            with patch.object(MODULE, "OLED_THEME_COMMAND", script), patch.object(MODULE, "OLED_STATE_MANIFEST", manifest):
+                messages = MODULE.restore_oled_appearance()
+        self.assertTrue(any("no saved flash oled appearance" in item.lower() for item in messages))
+
+
+class DwmAppearanceTests(unittest.TestCase):
+    def test_dwm_fragment_uses_flash_oled_palette_and_standard_suckless_symbols(self):
+        fragment = MODULE.build_dwm_oled_fragment()
+        for value in (
+            "#000000", "#05080D", "#14232D", "#00E5C0",
+            "#003A42", "#60A5FA", "#F2F5FA",
+            "SchemeNorm", "SchemeSel", "borderpx",
+        ):
+            self.assertIn(value, fragment)
+        self.assertIn("manual", fragment.lower())
+        self.assertIn("replace the existing borderpx and colors declarations", fragment.lower())
+        self.assertNotIn("static const char flash_norm_fg", fragment)
+
+    def test_fragment_restore_only_removes_unchanged_generated_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "dwm-oled-colors.h"
+            path.write_text(MODULE.build_dwm_oled_fragment())
+            self.assertTrue(MODULE.remove_dwm_fragment(path))
+            self.assertFalse(path.exists())
+            path.write_text(MODULE.build_dwm_oled_fragment() + "\n/* user edit */\n")
+            self.assertFalse(MODULE.remove_dwm_fragment(path))
+            self.assertTrue(path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
