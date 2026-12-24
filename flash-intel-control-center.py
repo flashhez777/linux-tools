@@ -1211,7 +1211,7 @@ class ControlCenter(tk.Tk):
             ).pack(anchor="w", padx=14, pady=5)
         self.label(
             card,
-            "After KEEP, FLASH saves GPU scaling mode, max BPC, Broadcast RGB and Colorspace per output for X11 login restoration. Values are reapplied only if the same connector and writable property are present.",
+            "After KEEP, FLASH can save this connector value for X11 login: GPU scaling mode, max BPC, Broadcast RGB and Colorspace are stored per output and reapplied only if the same writable connector property is present.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=14, pady=(4, 6))
         self.label(
