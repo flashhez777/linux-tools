@@ -643,8 +643,10 @@ def collect_hardware_report(
     dmi_root: Path = Path("/sys/class/dmi/id"),
     thp_root: Path = Path("/sys/kernel/mm/transparent_hugepage"),
     zswap_root: Path = Path("/sys/module/zswap/parameters"),
+    kernel_config_path: Path | None = None,
+    cmdline_path: Path = Path("/proc/cmdline"),
 ) -> dict[str, object]:
-    """Collect a read-only, serial-free CPU, GPU, memory and firmware inventory."""
+    """Collect a read-only, serial-free CPU, GPU, memory, kernel and firmware inventory."""
     cpuinfo = _optional_text(cpuinfo_path)
     cpu_values: dict[str, str] = {}
     for line in cpuinfo.splitlines():
@@ -668,6 +670,17 @@ def collect_hardware_report(
         boost_allowed = None
         boost_source = "not exposed"
     amd_pstate_status = _optional_text(cpu_root / "amd_pstate/status", "not exposed")
+    kernel_config, kernel_config_source = _read_kernel_config(kernel_config_path)
+    kernel_release = _optional_text(Path("/proc/sys/kernel/osrelease"), "unavailable")
+    kernel_cmdline = _optional_text(cmdline_path)
+    preempt_dynamic_value = _kernel_config_value(kernel_config, "PREEMPT_DYNAMIC")
+    kernel = {
+        "release": kernel_release,
+        "config_source": kernel_config_source,
+        "preempt_dynamic": None if preempt_dynamic_value is None else preempt_dynamic_value == "y",
+        "preempt_model": _preemption_model(kernel_config),
+        "cmdline": kernel_cmdline,
+    }
 
     try:
         meminfo = meminfo_path.read_text(encoding="ascii", errors="replace")
@@ -704,6 +717,7 @@ def collect_hardware_report(
             "amd_pstate_status": amd_pstate_status,
         },
         "memory": memory,
+        "kernel": kernel,
         "firmware": firmware,
         "gpus": _read_gpu_inventory(drm_root),
     }
@@ -719,8 +733,9 @@ def show_hardware_report() -> None:
     memory = report["memory"]
     firmware = report["firmware"]
     gpus = report["gpus"]
+    kernel = report["kernel"]
     assert isinstance(cpu, dict) and isinstance(memory, dict)
-    assert isinstance(firmware, dict) and isinstance(gpus, list)
+    assert isinstance(firmware, dict) and isinstance(gpus, list) and isinstance(kernel, dict)
 
     print("FLASH // Hardware-aware boot and performance report")
     print("\\n========== CPU ==========")
@@ -728,6 +743,9 @@ def show_hardware_report() -> None:
     print(f"Vendor: {cpu['vendor_id']}")
     print(f"Hardware boost permission: {cpu['boost_allowed']} ({cpu['boost_source']})")
     print(f"AMD P-State status: {cpu['amd_pstate_status']}")
+    print(f"Kernel release: {kernel['release']}")
+    print(f"Preemption model: {kernel['preempt_model']} (PREEMPT_DYNAMIC={kernel['preempt_dynamic']})")
+    print(f"Kernel config source: {kernel['config_source']}")
     policies = cpu["policies"]
     if policies:
         for policy in policies:
@@ -775,7 +793,18 @@ def show_hardware_report() -> None:
     else:
         print("Adaptive CPU/RAM service CLI: not installed")
         print("Install the FLASH Unified Performance Suite to enable supported boot-time CPU/RAM tuning.")
-    print("GPU tuning remains limited to documented controls exposed by the active vendor driver.")
+    print("GPU boot-time tuning: GRUB cannot create or increase dedicated VRAM.")
+    print("Intel iGPU memory is shared system RAM/GTT; firmware stolen-memory reservations are configured in BIOS/UEFI.")
+    print("AMD/NVIDIA dedicated VRAM capacity is physical; do not use test-only VRAM limits or deprecated GTT sizing as an upgrade.")
+    print("GPU clocks, power limits and fan curves remain vendor-driver/runtime controls and are capability-gated.")
+    try:
+        _, plan = _host_profile_plan("gaming")
+        print("\n========== RECOMMENDED GRUB PROFILE: GAMING ==========")
+        print("Proposed parameters: " + (" ".join(plan["arguments"]) if plan["arguments"] else "(no additional safe boot parameters detected)"))
+        for note in plan["notes"]:
+            print(f"  - {note}")
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Profile preview unavailable: {exc}")
 
 def show_status() -> None:
     _check_config_path(GRUB_FILE)
