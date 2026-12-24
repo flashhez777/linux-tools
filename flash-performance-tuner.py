@@ -1363,6 +1363,32 @@ def signal_handler(_signum: int, _frame: Any) -> None:
     STOP = True
 
 
+
+
+def systemd_notify(message: str) -> bool:
+    """Send an sd_notify datagram without adding a Python package dependency."""
+    address = os.environ.get("NOTIFY_SOCKET", "")
+    if not address:
+        return False
+    if address.startswith("@"):
+        address = "\\0" + address[1:]
+    try:
+        import socket
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as connection:
+            connection.connect(address)
+            connection.sendall(message.encode("utf-8"))
+        return True
+    except OSError:
+        return False
+
+
+def recover_runtime_state() -> list[str]:
+    """Roll back FLASH-owned runtime knobs and take a fresh recovery baseline."""
+    messages = restore_settings()
+    snapshot_settings(force=True)
+    return messages
+
+
 def run_daemon(interval: int) -> int:
     if os.geteuid() != 0:
         log("The daemon must run as root. Start it through systemd.")
@@ -1370,67 +1396,109 @@ def run_daemon(interval: int) -> int:
     snapshot_settings()
     signal.signal(signal.SIGTERM, signal_handler)
     signal.signal(signal.SIGINT, signal_handler)
+    systemd_notify("READY=1\\nSTATUS=FLASH adaptive CPU, turbo and hybrid topology tuner ready")
     log(f"Adaptive tuner {VERSION} started; polling every {interval}s.")
+    consecutive_failures = 0
     try:
         while not STOP:
             try:
                 status = apply_tuning()
+                consecutive_failures = 0
                 cpu = status["cpu_threads_online"]
                 ram = status["memory"]["available_kib"] / 1024 / 1024
                 governor = ",".join(
                     sorted({p["governor"] for p in status["policies"]})
                 ) or status["manager"]
+                topology = status.get("cpu_topology", {})
+                memory_speed = status.get("memory_speed", {}).get("configured_mts")
                 log(
                     f"power={status['power_source']} cpu_threads={cpu} "
-                    f"governor={governor} RAM_available={ram:.2f}GiB "
+                    f"governor={governor} architecture={topology.get('architecture', 'unknown')} "
+                    f"physical_cores={topology.get('physical_core_count', 'unknown')} "
+                    f"SMT={int(bool(topology.get('smt_enabled')))} "
+                    f"RAM_available={ram:.2f}GiB "
+                    f"RAM_configured_MTs={memory_speed or 'unknown'} "
                     f"swap={status['swap']['kind']} "
-                    f"swappiness={status['swappiness']['current']}"
-                    f"->{status['swappiness']['target']} "
+                    f"turbo={status.get('turbo', {}).get('enabled', 'unknown')} "
                     f"build_jobs={status['recommended_parallel_jobs']}"
                 )
+                systemd_notify("STATUS=FLASH tuning healthy")
             except Exception as exc:
-                log(f"Cycle failed safely: {type(exc).__name__}: {exc}")
-            for _ in range(max(1, interval)):
+                consecutive_failures += 1
+                log(
+                    f"Cycle failed safely ({consecutive_failures}/3): "
+                    f"{type(exc).__name__}: {exc}"
+                )
+                if consecutive_failures >= 3:
+                    log("Starting automatic recovery: restoring FLASH-owned runtime changes and re-baselining.")
+                    try:
+                        for message in recover_runtime_state():
+                            log(message)
+                        consecutive_failures = 0
+                        log("Automatic recovery completed; tuning will retry on the next cycle.")
+                    except Exception as recovery_error:
+                        log(
+                            f"Automatic recovery attempt failed: "
+                            f"{type(recovery_error).__name__}: {recovery_error}"
+                        )
+                        systemd_notify("STATUS=FLASH recovery attempt failed; systemd watchdog remains active")
+            for second in range(max(1, interval)):
                 if STOP:
                     break
+                if second % 10 == 0:
+                    systemd_notify("WATCHDOG=1")
                 time.sleep(1)
     finally:
+        systemd_notify("STOPPING=1")
         for message in restore_settings():
             log(message)
-        log("Adaptive tuner stopped.")
+        log("Adaptive tuner stopped; FLASH-owned runtime changes restored where still unchanged.")
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="FLASH adaptive CPU, memory and GPU telemetry tuner for Kali Linux."
+        description="FLASH adaptive CPU, memory, turbo and hybrid Thread Director for Kali Linux."
     )
-    parser.add_argument(
-        "command", nargs="?", choices=("daemon", "status", "apply", "restore"),
-        default="status",
-    )
-    parser.add_argument("--interval", type=int, default=int(
+    subparsers = parser.add_subparsers(dest="command")
+    subparsers.add_parser("status", help="Read CPU, turbo, memory and topology telemetry")
+    subparsers.add_parser("apply", help="Apply supported performance policy")
+    subparsers.add_parser("restore", help="Restore FLASH-owned runtime changes")
+    daemon_parser = subparsers.add_parser("daemon", help="Run the auto-recovering system service")
+    daemon_parser.add_argument("--interval", type=int, default=int(
         os.environ.get("FLASH_PERFORMANCE_INTERVAL", "15")
     ))
+    run_parser = subparsers.add_parser("run", help="Launch an application with a process-local hybrid CPU profile")
+    run_parser.add_argument(
+        "--profile", choices=("responsive", "performance", "throughput", "background", "efficiency", "balanced"),
+        default="balanced",
+    )
+    run_parser.add_argument("program", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    command = args.command or "status"
 
-    if args.command == "status":
+    if command == "status":
         print_status(collect_status())
         return 0
-    if args.command == "restore":
+    if command == "restore":
         if os.geteuid() != 0:
             print("Run restore with sudo.", file=sys.stderr)
             return 1
         for message in restore_settings():
             log(message)
         return 0
-    if args.command == "apply":
+    if command == "apply":
         if os.geteuid() != 0:
             print("Run apply with sudo.", file=sys.stderr)
             return 1
         snapshot_settings()
         print_status(apply_tuning())
         return 0
+    if command == "run":
+        program = list(args.program)
+        if program and program[0] == "--":
+            program = program[1:]
+        return run_with_cpu_profile(args.profile, program)
     return run_daemon(max(5, min(args.interval, 300)))
 
 
