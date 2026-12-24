@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import importlib.util
 import math
 import os
 import re
@@ -1779,6 +1780,99 @@ def apply_tuning() -> dict[str, Any]:
     return status
 
 
+def load_vain_viewer_core() -> Any | None:
+    """Load the portable, privacy-redacting hardware parser shipped beside FLASH."""
+    core_path = Path(__file__).with_name("flash_vain_viewer_core.py")
+    if not core_path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("flash_vain_viewer_core", core_path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def collect_hardware_report() -> dict[str, Any]:
+    """Read CPU, hybrid topology, DIMM and BIOS telemetry without changing hardware."""
+    core = load_vain_viewer_core()
+    if core is None:
+        return {
+            "available": False,
+            "message": "flash_vain_viewer_core.py is missing; reinstall FLASH to restore the hardware viewer.",
+        }
+
+    cpu_info = core.parse_cpuinfo(read_text(Path("/proc/cpuinfo")))
+    platform = core.identify_cpu_platform(cpu_info)
+    memory = memory_info()
+    topology = discover_cpu_topology()
+    dimms: list[dict[str, str]] = []
+    bios: list[dict[str, Any]] = []
+    processors: list[dict[str, Any]] = []
+    dmi_source = "unavailable"
+    dmidecode = shutil.which("dmidecode")
+    if dmidecode:
+        try:
+            result = subprocess.run(
+                [dmidecode, "--type", "bios", "--type", "processor", "--type", "memory"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            if result.returncode == 0:
+                dmi_source = "SMBIOS/dmidecode"
+                sections = core.parse_dmi_sections(result.stdout)
+                dimms = core.extract_dimm_records(result.stdout)
+                for section in sections:
+                    fields = section.get("fields", {})
+                    if section.get("type_id") == 0:
+                        bios.append({
+                            "vendor": fields.get("Vendor", "Not exposed"),
+                            "version": fields.get("Version", "Not exposed"),
+                            "release_date": fields.get("Release Date", "Not exposed"),
+                            "rom_size": fields.get("ROM Size", "Not exposed"),
+                        })
+                    elif section.get("type_id") == 4:
+                        processors.append({
+                            "socket": fields.get("Socket Designation", "Not exposed"),
+                            "manufacturer": fields.get("Manufacturer", "Not exposed"),
+                            "version": fields.get("Version", "Not exposed"),
+                            "current_speed": fields.get("Current Speed", "Not exposed"),
+                            "max_speed": fields.get("Max Speed", "Not exposed"),
+                            "core_count": fields.get("Core Count", "Not exposed"),
+                            "enabled_core_count": fields.get("Core Enabled", "Not exposed"),
+                            "thread_count": fields.get("Thread Count", "Not exposed"),
+                        })
+        except (OSError, subprocess.TimeoutExpired):
+            dmi_source = "dmidecode-error"
+
+    meminfo_text = read_text(Path("/proc/meminfo"))
+    return {
+        "available": True,
+        "cpu": cpu_info,
+        "platform": platform,
+        "topology": topology,
+        "cpu_policies": collect_status()["policies"],
+        "turbo": turbo_status(),
+        "memory": {
+            **memory,
+            "generation": core.infer_memory_generation(dimms),
+            "configured_speed_mts": detect_memory_speed().get("configured_mts"),
+            "formatted_total": core.format_bytes(memory.get("total_kib", 0) * 1024),
+            "formatted_available": core.format_bytes(memory.get("available_kib", 0) * 1024),
+            "meminfo_fields": core.parse_meminfo(meminfo_text),
+        },
+        "dimm_modules": dimms,
+        "smbios_processors": processors,
+        "bios": bios,
+        "dmi_source": dmi_source,
+        "privacy": {
+            "serial_numbers": "redacted before parsing",
+            "system_uuid": "not collected",
+            "asset_tags": "redacted before parsing",
+            "raw_dmi_dump": "not returned",
+        },
+    }
+
+
 def print_status(status: dict[str, Any]) -> None:
     print(json.dumps(status, indent=2, sort_keys=True))
 
@@ -1887,6 +1981,7 @@ def main() -> int:
     )
     subparsers = parser.add_subparsers(dest="command")
     subparsers.add_parser("status", help="Read CPU, turbo, memory and topology telemetry")
+    subparsers.add_parser("hardware", help="Show the read-only FLASH VAIN hardware inventory")
     subparsers.add_parser("apply", help="Apply supported performance policy")
     subparsers.add_parser("restore", help="Restore FLASH-owned runtime changes")
     subparsers.add_parser("processes", help="List process/thread priority, affinity and CPU placement")
@@ -1909,6 +2004,9 @@ def main() -> int:
 
     if command == "status":
         print_status(collect_status())
+        return 0
+    if command == "hardware":
+        print_status(collect_hardware_report())
         return 0
     if command == "restore":
         if os.geteuid() != 0:
