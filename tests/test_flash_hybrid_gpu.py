@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import flash_hybrid_gpu as hybrid
@@ -131,6 +132,185 @@ class HybridGpuTests(unittest.TestCase):
         self.assertFalse(report["creates_nvidia_pci_device"])
         self.assertFalse(report["nvidia_prime_offload"])
         self.assertEqual(report["host_gpus"][0]["vendor"], "intel")
+
+
+    def _fake_systemctl_runner(self, calls):
+        def run(command, **kwargs):
+            calls.append(command)
+            return hybrid.subprocess.CompletedProcess(command, 0, "active\n", "")
+        return run
+
+    def test_autostart_unit_runs_after_graphical_login_and_uses_virtio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            unit = hybrid.render_user_autostart_unit(
+                vm_name="kali-guest", vm_root=Path(tmp) / "vm root",
+                manager_binary="/usr/local/bin/flash-hybrid-gpu",
+                memory_mib=8192, cpus=6, no_3d=False,
+            )
+        self.assertIn("After=graphical-session.target", unit)
+        self.assertIn("PartOf=graphical-session.target", unit)
+        self.assertIn("WantedBy=graphical-session.target", unit)
+        self.assertIn('"virtio"', unit) is False
+        self.assertIn("flash-hybrid-gpu", unit)
+        self.assertIn("--memory-mib", unit)
+        self.assertIn("8192", unit)
+        self.assertNotIn("nvidia", unit.lower())
+        self.assertNotIn("Restart=always", unit)
+
+    def test_autostart_unit_quotes_paths_and_selects_2d_when_requested(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'VM "storage"'
+            unit = hybrid.render_user_autostart_unit(
+                vm_name="kali", vm_root=root,
+                manager_binary="/usr/local/bin/flash-hybrid-gpu",
+                no_3d=True,
+            )
+        self.assertIn('\\"storage\\"', unit)
+        self.assertIn("--no-3d", unit)
+
+    def test_autostart_install_requires_an_existing_guest_disk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(hybrid.os, "geteuid", return_value=1000):
+                with self.assertRaisesRegex(RuntimeError, "Guest disk is missing"):
+                    hybrid.install_user_autostart(
+                        vm_name="kali", vm_root=tmp, config_home=Path(tmp) / "config",
+                        manager_binary="/usr/local/bin/flash-hybrid-gpu",
+                        systemctl_binary="/usr/bin/systemctl",
+                        runner=lambda *args, **kwargs: self.fail("systemctl must not run"),
+                    )
+
+    def test_autostart_install_enables_and_starts_inside_graphical_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "vms"
+            disk = root / "kali" / "disk.qcow2"
+            disk.parent.mkdir(parents=True)
+            disk.write_bytes(b"qcow2-test")
+            config = Path(tmp) / "config"
+            calls = []
+            environment = {
+                "DISPLAY": ":0",
+                "XDG_RUNTIME_DIR": "/run/user/1000",
+                "XAUTHORITY": "/tmp/xauthority",
+            }
+            with patch.object(hybrid.os, "geteuid", return_value=1000):
+                result = hybrid.install_user_autostart(
+                    vm_name="kali", vm_root=root, config_home=config,
+                    manager_binary="/usr/local/bin/flash-hybrid-gpu",
+                    systemctl_binary="/usr/bin/systemctl",
+                    environment=environment, runner=self._fake_systemctl_runner(calls),
+                )
+            unit = (config / "systemd" / "user" / "flash-hybrid-gpu-kali.service").read_text()
+        self.assertTrue(result["enabled"])
+        self.assertTrue(result["started_now"])
+        self.assertIn(["/usr/bin/systemctl", "--user", "daemon-reload"], calls)
+        self.assertIn(["/usr/bin/systemctl", "--user", "import-environment", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR"], calls)
+        self.assertIn(["/usr/bin/systemctl", "--user", "enable", "flash-hybrid-gpu-kali.service"], calls)
+        self.assertIn(["/usr/bin/systemctl", "--user", "start", "flash-hybrid-gpu-kali.service"], calls)
+        self.assertIn("graphical-session.target", unit)
+
+    def test_autostart_install_defers_start_without_a_graphical_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "vms"
+            disk = root / "kali" / "disk.qcow2"
+            disk.parent.mkdir(parents=True)
+            disk.write_bytes(b"qcow2-test")
+            calls = []
+            with patch.object(hybrid.os, "geteuid", return_value=1000):
+                result = hybrid.install_user_autostart(
+                    vm_name="kali", vm_root=root, config_home=Path(tmp) / "config",
+                    manager_binary="/usr/local/bin/flash-hybrid-gpu",
+                    systemctl_binary="/usr/bin/systemctl",
+                    environment={}, runner=self._fake_systemctl_runner(calls),
+                )
+        self.assertFalse(result["started_now"])
+        self.assertFalse(any(command[-2] == "start" for command in calls if len(command) >= 3))
+        self.assertTrue(any("enable" in command for command in calls))
+
+    def test_autostart_install_refuses_to_overwrite_unowned_unit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "vms"
+            disk = root / "kali" / "disk.qcow2"
+            disk.parent.mkdir(parents=True)
+            disk.write_bytes(b"qcow2-test")
+            config = Path(tmp) / "config"
+            unit_path = config / "systemd" / "user" / "flash-hybrid-gpu-kali.service"
+            unit_path.parent.mkdir(parents=True)
+            unit_path.write_text("[Unit]\nDescription=User service\n")
+            with patch.object(hybrid.os, "geteuid", return_value=1000):
+                with self.assertRaisesRegex(RuntimeError, "unowned systemd unit"):
+                    hybrid.install_user_autostart(
+                        vm_name="kali", vm_root=root, config_home=config,
+                        manager_binary="/usr/local/bin/flash-hybrid-gpu",
+                        systemctl_binary="/usr/bin/systemctl",
+                        runner=lambda *args, **kwargs: self.fail("systemctl must not run"),
+                    )
+            self.assertEqual(unit_path.read_text(), "[Unit]\nDescription=User service\n")
+
+    def test_autostart_remove_disables_and_removes_only_owned_unit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            unit_path = config / "systemd" / "user" / "flash-hybrid-gpu-kali.service"
+            unit_path.parent.mkdir(parents=True)
+            unit_path.write_text(hybrid.render_user_autostart_unit(
+                vm_name="kali", vm_root=Path(tmp) / "vms",
+                manager_binary="/usr/local/bin/flash-hybrid-gpu",
+            ))
+            calls = []
+            with patch.object(hybrid.os, "geteuid", return_value=1000):
+                result = hybrid.remove_user_autostart(
+                    vm_name="kali", config_home=config,
+                    systemctl_binary="/usr/bin/systemctl",
+                    runner=self._fake_systemctl_runner(calls),
+                )
+            self.assertTrue(result["removed"])
+            self.assertFalse(unit_path.exists())
+        self.assertIn(["/usr/bin/systemctl", "--user", "disable", "--now", "flash-hybrid-gpu-kali.service"], calls)
+        self.assertIn(["/usr/bin/systemctl", "--user", "daemon-reload"], calls)
+
+    def test_autostart_remove_refuses_to_delete_unowned_unit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            unit_path = config / "systemd" / "user" / "flash-hybrid-gpu-kali.service"
+            unit_path.parent.mkdir(parents=True)
+            unit_path.write_text("[Unit]\nDescription=Foreign service\n")
+            with patch.object(hybrid.os, "geteuid", return_value=1000):
+                with self.assertRaisesRegex(RuntimeError, "unowned systemd unit"):
+                    hybrid.remove_user_autostart(
+                        vm_name="kali", config_home=config,
+                        systemctl_binary="/usr/bin/systemctl",
+                        runner=lambda *args, **kwargs: self.fail("systemctl must not run"),
+                    )
+            self.assertTrue(unit_path.exists())
+
+    def test_autostart_status_reports_unit_and_systemd_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            unit_path = config / "systemd" / "user" / "flash-hybrid-gpu-kali.service"
+            unit_path.parent.mkdir(parents=True)
+            unit_path.write_text(hybrid.render_user_autostart_unit(
+                vm_name="kali", vm_root=Path(tmp) / "vms",
+                manager_binary="/usr/local/bin/flash-hybrid-gpu",
+            ))
+            states = {"is-enabled": "enabled\n", "is-active": "active\n"}
+            calls = []
+            def fake_run(command, **kwargs):
+                calls.append(command)
+                state = command[-2]
+                return hybrid.subprocess.CompletedProcess(command, 0, states[state], "")
+            result = hybrid.user_autostart_status(
+                vm_name="kali", config_home=config,
+                systemctl_binary="/usr/bin/systemctl", runner=fake_run,
+            )
+        self.assertTrue(result["unit_file_present"])
+        self.assertTrue(result["enabled"])
+        self.assertTrue(result["active"])
+        self.assertEqual(result["enable_state"], "enabled")
+        self.assertEqual(result["active_state"], "active")
+
+    def test_systemd_argument_escaping_rejects_line_breaks(self):
+        with self.assertRaisesRegex(ValueError, "line breaks"):
+            hybrid.systemd_quote_argument("bad\nvalue")
+
 
 
 if __name__ == "__main__":
