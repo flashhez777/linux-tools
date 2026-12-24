@@ -1725,7 +1725,7 @@ apply_theme() {
 
 restore_theme() {
   [[ -f "$MANIFEST" ]] || die "No FLASH backup was found. Nothing was restored."
-  if [[ -x "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" ]]; then
+  if [[ -x "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" ]] && grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$HOME/.local/bin/flash-kali-animated-wallpaper.sh"; then
     "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" stop || warn "Could not stop the FLASH animated wallpaper cleanly."
   fi
   while IFS='|' read -r state relative; do
