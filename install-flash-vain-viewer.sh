@@ -31,28 +31,49 @@ apt-get install -y --no-install-recommends \
 
 command -v pkexec >/dev/null 2>&1 || die "The pkexec executable is still missing after installing polkitd and pkexec. Check APT sources and package configuration."
 
-# Configure the standard in-tree Linux MSR module for automatic boot loading
-# on x86. This is read-only telemetry for this application; no generic I/O-port,
-# PCI-write or physical-memory interface is installed.
+# Load only standard kernel telemetry modules that exist for this running kernel.
+# The list is deliberately limited to MSR and known SPD EEPROM drivers. No raw
+# i2c-dev interface, arbitrary port I/O, PCI writes or physical-memory driver is installed.
 ARCH="$(uname -m)"
+BOOT_MODULES=()
 if [[ "$ARCH" == "x86_64" || "$ARCH" =~ ^i[3-6]86$ ]]; then
-  MODULES_LOAD_FILE="/etc/modules-load.d/flash-vain-viewer.conf"
   if [[ -d /sys/module/msr ]] || { command -v modprobe >/dev/null 2>&1 && modprobe -n -q msr; }; then
-    install -d -m 0755 /etc/modules-load.d
-    printf '%s\n' 'msr' > "$MODULES_LOAD_FILE"
-    chmod 0644 "$MODULES_LOAD_FILE"
-    if command -v modprobe >/dev/null 2>&1 && modprobe msr; then
-      log "The in-tree MSR module is loaded and configured for automatic loading at boot."
-    elif [[ -d /sys/module/msr ]]; then
-      log "The in-tree MSR module is already built into or loaded by the kernel."
-    else
-      warn "The MSR module is configured for boot loading, but could not be loaded now. The viewer will continue without MSR telemetry."
-    fi
+    BOOT_MODULES+=(msr)
   else
-    warn "This kernel does not expose an MSR module for the running kernel; boot autoload was not configured."
+    warn "The current kernel does not provide the standard x86 MSR module."
   fi
 else
-  log "Non-x86 architecture detected; x86 MSR autoload is not applicable."
+  log "Non-x86 architecture detected; MSR module loading is not applicable."
+fi
+
+# ee1004 handles DDR4 SPD; spd5118 handles JEDEC DDR5 SPD hubs; at24/eeprom
+# support EEPROMs already described to the kernel by firmware/platform code.
+for module in ee1004 spd5118 at24 eeprom; do
+  if [[ -d "/sys/module/$module" ]] || {
+    command -v modprobe >/dev/null 2>&1 && modprobe -n -q "$module";
+  }; then
+    BOOT_MODULES+=("$module")
+  else
+    warn "SPD driver $module is not available in the running kernel; skipping it."
+  fi
+done
+
+MODULES_LOAD_FILE="/etc/modules-load.d/flash-vain-viewer.conf"
+if (( ${#BOOT_MODULES[@]} > 0 )); then
+  install -d -m 0755 /etc/modules-load.d
+  printf '%s\\n' "${BOOT_MODULES[@]}" > "$MODULES_LOAD_FILE"
+  chmod 0644 "$MODULES_LOAD_FILE"
+  if command -v modprobe >/dev/null 2>&1; then
+    for module in "${BOOT_MODULES[@]}"; do
+      if [[ ! -d "/sys/module/$module" ]] && ! modprobe "$module"; then
+        warn "Could not load optional telemetry module $module now. It remains configured for boot loading."
+      fi
+    done
+  fi
+  log "Configured supported telemetry modules for automatic boot loading: ${BOOT_MODULES[*]}"
+else
+  rm -f "$MODULES_LOAD_FILE"
+  warn "No supported MSR or SPD telemetry modules were found for this kernel."
 fi
 
 for package in numactl edac-utils hwloc cpuid; do
