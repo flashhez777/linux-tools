@@ -46,8 +46,8 @@ Theme profile:
   high-contrast text, electric-teal focus/selection, cool-blue secondary
   syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
   GTK 2/3/4, Xfce, KDE Plasma, GNOME, Linux Mint/Cinnamon and MATE receive
-  desktop-aware styling. A separate Windows 11 companion script uses the
-  same tokens. This profile is reversible and does not replace system shells.
+  desktop-aware styling, with a Windows-11-inspired compact shell layout.
+  Everything in this package runs on Kali/Linux; there is no PowerShell path.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -83,8 +83,9 @@ frequency limits, disable thermal controls, set real-time scheduling, force
 GPU clocks, or change kernel/boot settings. It respects TLP and other active
 power managers rather than competing with them.
 
-Run as your normal desktop user, never with sudo. Theme changes stay in your
-home directory; only the explicitly requested performance service uses sudo.
+Run as your normal desktop user, never with sudo. This is a Kali/Linux-only
+visual profile; all theme changes stay in your home directory. Only the
+explicitly requested Linux performance service uses sudo.
 HELP
 }
 check_user() {
@@ -94,7 +95,7 @@ check_user() {
 
 check_os() {
   [[ -r /etc/os-release ]] || die "Cannot identify the operating system (/etc/os-release is missing)."
-  [[ "$(uname -s)" == "Linux" ]] || die "This desktop profile supports Linux only. Use the separate Windows 11 PowerShell companion on Windows."
+  [[ "$(uname -s)" == "Linux" ]] || die "This installer is Kali/Linux-only; it does not install or run Windows or PowerShell scripts."
   # shellcheck disable=SC1091
   . /etc/os-release
   case " ${ID:-} ${ID_LIKE:-} " in
@@ -589,6 +590,29 @@ progressbar progress { background-color: #00E5C0; }
   color: #FFFFFF;
   border-left: 2px solid #00E5C0;
 }
+
+/* Compact Windows-11-inspired task/navigation surfaces; still GTK-native. */
+headerbar, .titlebar {
+  min-height: 34px;
+}
+button, entry, dropdown {
+  border-radius: 6px;
+}
+popover contents, menu {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border: 1px solid #14232D;
+  border-radius: 8px;
+}
+menuitem {
+  color: #F2F5FA;
+  padding: 6px 12px;
+}
+menuitem:hover {
+  background-color: #003A42;
+  color: #FFFFFF;
+}
+
 .card, .view.card {
   background-color: #05080D;
   color: #F2F5FA;
@@ -702,6 +726,36 @@ headerbar .title, .titlebar .title {
   border-bottom: 2px solid #00E5C0;
   color: #FFFFFF;
 }
+
+/* Windows 11-inspired compact shell treatment, rendered by Linux GTK. */
+.xfce4-panel.background {
+  background-color: #000000;
+  border-top: 1px solid #14232D;
+}
+.xfce4-panel .tasklist button {
+  border-radius: 6px;
+  padding: 3px 8px;
+  margin: 3px 2px;
+}
+.xfce4-panel .tasklist button:checked {
+  border-bottom: 2px solid #00E5C0;
+  border-radius: 5px 5px 2px 2px;
+}
+menu, .menu, .popup, popover contents {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border: 1px solid #14232D;
+  border-radius: 7px;
+}
+menuitem, .menuitem {
+  color: #F2F5FA;
+  padding: 6px 12px;
+}
+menuitem:hover, .menuitem:hover, menuitem:focus {
+  background-color: #003A42;
+  color: #FFFFFF;
+}
+
 XfdesktopIconView.view, .xfdesktop-icon-view {
   background-color: transparent;
   color: #DCE7EF;
@@ -937,54 +991,6 @@ MOUSEPAD
     warn "Mousepad GSettings schema is not installed; its OLED style file is staged for selection in Edit > Preferences > View."
   fi
 }
-
-write_powershell_profile() {
-  command -v pwsh >/dev/null 2>&1 || [[ -f "$HOME/.config/powershell/Microsoft.PowerShell_profile.ps1" ]] || return 0
-  local profile="$HOME/.config/powershell/Microsoft.PowerShell_profile.ps1"
-  install -d -m 0700 "$(dirname "$profile")"
-  [[ -f "$profile" ]] || : > "$profile"
-  local tmp
-  tmp="$(mktemp "${profile}.XXXXXX")"
-  awk '
-    /^# >>> FLASH OLED Dark Mode >>>$/ { skip=1; next }
-    /^# <<< FLASH OLED Dark Mode <<<$/ { skip=0; next }
-    !skip { print }
-  ' "$profile" > "$tmp"
-  cat "$tmp" > "$profile"
-  rm -f -- "$tmp"
-  cat >> "$profile" <<'POWERSHELL'
-
-# >>> FLASH OLED Dark Mode >>>
-try {
-    if (Get-Module -ListAvailable -Name PSReadLine) {
-        Import-Module PSReadLine -ErrorAction SilentlyContinue
-        Set-PSReadLineOption -Colors @{
-            Command   = 'Cyan'
-            Parameter = 'Gray'
-            String    = 'Yellow'
-            Operator  = 'DarkGray'
-            Variable  = 'Cyan'
-            Number    = 'Green'
-            Type      = 'Green'
-            Member    = 'Cyan'
-            Error     = 'Red'
-        }
-    }
-} catch {
-    # Keep PowerShell usable even when an older PSReadLine lacks a color option.
-}
-function global:prompt {
-    $location = (Get-Location).Path
-    Write-Host "$env:USER " -ForegroundColor Cyan -NoNewline
-    Write-Host $location -ForegroundColor Gray -NoNewline
-    Write-Host " > " -ForegroundColor DarkCyan -NoNewline
-    return " "
-}
-# <<< FLASH OLED Dark Mode <<<
-POWERSHELL
-  chmod 0600 "$profile"
-}
-
 
 gsettings_has_key() {
   local schema="$1" key="$2"
@@ -1557,13 +1563,12 @@ apply_theme() {
   write_gtk2_theme
   write_xfce_terminal
   write_mousepad_colorscheme
-  write_powershell_profile
   download_elliot_wallpaper || true
   apply_desktop_specific
   apply_reduced_motion
 
   info "FLASH Elliot Workstation V3 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
-  info "GTK 2/3/4 apps, supported Xfce wallpaper/panel/window/icon/cursor settings, GTK Task Manager, Mousepad, terminal and optional PowerShell profile are configured."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK, shell/panel surfaces, terminal/editor colors, compact menus and reduced motion where supported."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
