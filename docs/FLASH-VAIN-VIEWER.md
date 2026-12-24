@@ -44,6 +44,24 @@ The Network page reads the adapter's sysfs link state and queue counts and, when
 
 The report intentionally omits MAC and IP addresses. Unsupported values are reported as unavailable rather than guessed.
 
+## Per-user Process Governor
+
+The GUI includes a **Governor** page that reads the current user's process and thread state from procfs. It displays CPU placement, allowed CPU lists, normal scheduler priority/nice, thread count, process I/O byte counters and the kernel OOM score/adjustment. It does not collect command-line arguments or inspect other users' processes.
+
+The page can add, replace and remove exact-executable-name CPU profile rules. Rules are stored in the user's configuration directory at XDG_CONFIG_HOME/flash-performance-tuner/process-rules.json (normally ~/.config/flash-performance-tuner/process-rules.json) with mode 0600. The viewer validates the file before saving. Saving a rule does not itself write scheduler settings; the separate Process Director CLI/service must be installed to apply it.
+
+```bash
+# Install/enable the CPU and Process Director services from the current desktop user
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh -o /tmp/flash-performance-tuner-install.sh
+sudo bash /tmp/flash-performance-tuner-install.sh
+
+# Inspect the per-user rule file and service
+flash-process-director status
+systemctl --user status flash-process-director.service
+```
+
+Supported profiles are responsive, performance, throughput, balanced, background and efficiency. The director only manages processes owned by the logged-in user and uses normal Linux scheduler priority/affinity controls. It records per-thread before/after state and restores only values that still match its own last write. Another program's subsequent changes take precedence. I/O counters and OOM score are shown as telemetry; the viewer does not change I/O priority, cgroup weights or OOM adjustments.
+
 ## Memory timing accuracy
 
 The viewer deliberately separates three different kinds of data:
