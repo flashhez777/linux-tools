@@ -187,7 +187,7 @@ class PhysXInstallerTests(unittest.TestCase):
 
             dpkg_query = fake_bin / "dpkg-query"
             dpkg_query.write_text(
-                "#!/bin/sh\\nprintf '%s\\\\n' installed\\n",
+                "\n".join(["#!/bin/sh", "printf 'installed\\n'", ""]),
                 encoding="utf-8",
             )
             dpkg_query.chmod(0o755)
@@ -195,9 +195,12 @@ class PhysXInstallerTests(unittest.TestCase):
             for command in ("sudo", "apt-get"):
                 executable = fake_bin / command
                 executable.write_text(
-                    "#!/bin/sh\\n"
-                    'printf "%s\\\\n" "$0 $*" >> "$FLASH_APT_TEST_CALLS"\\n'
-                    "exit 99\\n",
+                    "\n".join([
+                        "#!/bin/sh",
+                        'printf "%s\\n" "$0 $*" >> "$FLASH_APT_TEST_CALLS"',
+                        "exit 99",
+                        "",
+                    ]),
                     encoding="utf-8",
                 )
                 executable.chmod(0o755)
@@ -231,25 +234,35 @@ class PhysXInstallerTests(unittest.TestCase):
 
             sudo = fake_bin / "sudo"
             sudo.write_text(
-                "#!/bin/sh\\n"
-                'if [ "${1:-}" = "-v" ]; then exit 0; fi\\n'
-                'exec "$@"\\n',
+                "\n".join([
+                    "#!/bin/sh",
+                    'if [ "\${1:-}" = "-v" ]; then exit 0; fi',
+                    'exec "$@"',
+                    "",
+                ]),
                 encoding="utf-8",
             )
             sudo.chmod(0o755)
 
             apt_get = fake_bin / "apt-get"
             apt_get.write_text(
-                "#!/bin/sh\\n"
-                'printf "%s\\\\n" "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1391754 (apt-get)" "E: Unable to lock directory /var/lib/apt/lists/" >&2\\n'
-                "exit 100\\n",
+                "\n".join([
+                    "#!/bin/sh",
+                    'printf "%s\\n" "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1391754 (apt-get)" "E: Unable to lock directory /var/lib/apt/lists/" >&2',
+                    "exit 100",
+                    "",
+                ]),
                 encoding="utf-8",
             )
             apt_get.chmod(0o755)
 
             fake_ps = fake_bin / "ps"
             fake_ps.write_text(
-                "#!/bin/sh\\nprintf '%s\\\\n' '1391754 1 S 10:00 0.0 0.1 apt-get update'\\n",
+                "\n".join([
+                    "#!/bin/sh",
+                    "printf '%s\\n' '1391754 1 S 10:00 0.0 0.1 apt-get update'",
+                    "",
+                ]),
                 encoding="utf-8",
             )
             fake_ps.chmod(0o755)
