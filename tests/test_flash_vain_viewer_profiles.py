@@ -9,6 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import flash_vain_viewer_profiles as profiles
+import flash_vain_viewer as viewer
 
 
 class FlashVainViewerProfilesTests(unittest.TestCase):
@@ -111,6 +112,63 @@ class FlashVainViewerProfilesTests(unittest.TestCase):
             for key in ("cpu_features", "pci_devices", "audio", "graphics_apis", "optional_tools"):
                 self.assertIn(key, result)
             self.assertTrue(result["read_only"])
+
+    def test_hardware_profiles_report_renders_cpu_pci_audio_and_api_sections(self):
+        snapshot = {
+            "profiles": {
+                "cpu_features": {
+                    "logical_cpu_count": 2,
+                    "common_features": ["fpu", "sse4_2"],
+                    "union_features": ["avx", "fpu", "sse4_2"],
+                    "heterogeneous_features": {"avx": [1]},
+                    "per_cpu": [],
+                },
+                "pci_devices": [{
+                    "bdf": "0000:01:00.0", "class": "0x030000",
+                    "vendor": "0x10de", "device": "0x2684",
+                    "current_link_speed": "16.0 GT/s PCIe", "current_link_width": "x16",
+                    "max_link_speed": "32.0 GT/s PCIe", "max_link_width": "x16",
+                    "driver": "nvidia",
+                }],
+                "audio": {
+                    "available": True, "card_count": 1, "pcm_count": 1,
+                    "cards": [{"index": "0", "id": "PCH", "driver": "HDA-Intel", "name": "Example Audio"}],
+                    "pcm_devices": [{"device": "00-00", "name": "Analog", "capabilities": "playback 1"}],
+                },
+                "graphics_apis": {
+                    "glxinfo": {"available": True, "summary": "OpenGL renderer: Example GPU", "error": ""},
+                    "vulkaninfo": {"available": False, "summary": "", "error": "not installed"},
+                    "clinfo": {"available": False, "summary": "", "error": "not installed"},
+                },
+                "optional_tools": [{"name": "hwinfo", "available": True, "path": "/usr/sbin/hwinfo"}],
+            }
+        }
+        report = viewer.render_report(snapshot, "Hardware Profiles")
+        self.assertIn("CPU CAPABILITIES / CPUID FEATURE MATRIX", report)
+        self.assertIn("PCI DEVICE / SUBVENDOR / NEGOTIATED LINK INVENTORY", report)
+        self.assertIn("32.0 GT/s PCIe x16", report)
+        self.assertIn("AUDIO / ALSA CONTROLLER INVENTORY", report)
+        self.assertIn("OPENGL / VULKAN / OPENCL RUNTIME INVENTORY", report)
+
+    def test_gpu_report_includes_pcie_link_and_graphics_runtime_details(self):
+        snapshot = {
+            "profiles": {
+                "pci_devices": [{
+                    "bdf": "0000:01:00.0", "class": "0x030000",
+                    "vendor": "0x10de", "device": "0x2684", "driver": "nvidia",
+                    "current_link_speed": "8.0 GT/s PCIe", "current_link_width": "x8",
+                    "max_link_speed": "16.0 GT/s PCIe", "max_link_width": "x16",
+                }],
+                "graphics_apis": {
+                    "vulkaninfo": {"available": True, "summary": "GPU0: Example Device", "error": ""},
+                },
+            }
+        }
+        report = viewer.render_report(snapshot, "GPU")
+        self.assertIn("GPU PCI ID / PCI EXPRESS LINK", report)
+        self.assertIn("8.0 GT/s PCIe", report)
+        self.assertIn("GRAPHICS API / COMPUTE RUNTIMES", report)
+        self.assertIn("Example Device", report)
 
     def test_pci_inventory_caps_device_count(self):
         with tempfile.TemporaryDirectory() as temporary:
