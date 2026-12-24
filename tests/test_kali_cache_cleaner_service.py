@@ -117,6 +117,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
 
     def test_service_uses_storage_sense_and_never_uses_root_apt_cleanup(self):
         self.assertIn("--storage-sense", self.service)
+        self.assertIn("--disk-cleanup-on-critical", self.service)
         self.assertIn("--user-only", self.service)
         self.assertIn("--yes", self.service)
         self.assertIn("--quick", self.service)
