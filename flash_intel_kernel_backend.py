@@ -778,9 +778,45 @@ def restore_user_hardware_profiles(
             }
         except OSError:
             backlight_names = set()
-        found_pci = {str(item.get("pci_address", "")).lower() for item in devices}
-        all_gpus_ready = all(str(item["pci_address"]).lower() in found_pci for item in frequency_profiles)
-        all_backlights_ready = set(backlight_profiles).issubset(backlight_names)
+        by_pci_now = {str(item.get("pci_address", "")).lower(): item for item in devices}
+        all_gpus_ready = True
+        for saved in frequency_profiles:
+            current_device = by_pci_now.get(str(saved["pci_address"]).lower())
+            if current_device is None:
+                all_gpus_ready = False
+                break
+            active_driver = str(current_device.get("driver", "unbound"))
+            if active_driver == "unbound":
+                all_gpus_ready = False
+                break
+            if active_driver != saved["driver"]:
+                # A different bound driver is a final mismatch, not a reason to
+                # wait indefinitely for a driver that is not configured.
+                continue
+            if saved["driver"] == "i915":
+                frequency = current_device.get("legacy_frequency") or {}
+                if not frequency.get("write_supported"):
+                    all_gpus_ready = False
+                    break
+            else:
+                available_groups = {
+                    str(group.get("id")): group
+                    for group in current_device.get("frequency_groups", [])
+                    if isinstance(group, dict)
+                }
+                if any(
+                    group_id not in available_groups
+                    or not available_groups[group_id].get("write_supported")
+                    for group_id in saved["groups"]
+                ):
+                    all_gpus_ready = False
+                    break
+        all_backlights_ready = all(
+            device in backlight_names
+            and read_int(Path(backlight_root) / device / "brightness") is not None
+            and read_int(Path(backlight_root) / device / "max_brightness") is not None
+            for device in backlight_profiles
+        )
         if all_gpus_ready and all_backlights_ready:
             break
         if attempt + 1 < attempts:
