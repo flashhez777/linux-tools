@@ -2157,24 +2157,106 @@ parse_common_backend() {
   [[ "$BACKEND" == auto || "$BACKEND" == x11 || "$BACKEND" == kms ]] || die "Backend must be auto, x11, or kms."
 }
 
+run_gui() {
+  [[ -x "$INSTALLED_SCRIPT" ]] ||
+    launch_failure "FLASH is not installed for this desktop user at $INSTALLED_SCRIPT. Run '$INSTALLED_SCRIPT repair' from a normal desktop terminal."
+  [[ -f "$UI_FILE" && -r "$UI_FILE" ]] ||
+    launch_failure "The GUI file is missing at $UI_FILE. Run '$INSTALLED_SCRIPT repair'."
+
+  local python_bin log_file state_dir
+  python_bin="$(resolve_tk_python)" ||
+    launch_failure "No Python interpreter with Tk 8.6 is available. Install python3-tk for /usr/bin/python3 and run repair."
+  state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
+  log_file="$state_dir/startup.log"
+  mkdir -p "$state_dir" 2>/dev/null ||
+    launch_failure "Cannot create the GUI diagnostics directory: $state_dir"
+  chmod 0700 "$state_dir" 2>/dev/null || true
+  [[ ! -L "$log_file" ]] ||
+    launch_failure "Refusing to write startup diagnostics through a symbolic link: $log_file"
+
+  {
+    printf '\n[%s] GUI launcher invoked\n' "$(date -Is 2>/dev/null || date)"
+    printf 'user=%s uid=%s python=%s\n' "$(id -un 2>/dev/null || printf unknown)" "$(id -u)" "$python_bin"
+    printf 'DISPLAY_present=%s WAYLAND_DISPLAY_present=%s XDG_SESSION_TYPE=%s\n' \
+      "$([[ -n "${DISPLAY:-}" ]] && printf yes || printf no)" \
+      "$([[ -n "${WAYLAND_DISPLAY:-}" ]] && printf yes || printf no)" \
+      "${XDG_SESSION_TYPE:-unknown}"
+    printf 'ui_file=%s cli_file=%s\n' "$UI_FILE" "$INSTALLED_SCRIPT"
+  } >>"$log_file" 2>/dev/null || true
+  chmod 0600 "$log_file" 2>/dev/null || true
+
+  if ! "$python_bin" -c 'import tkinter; print("Python Tk:", tkinter.TkVersion)' >>"$log_file" 2>&1; then
+    launch_failure "Tkinter cannot be imported by $python_bin. Install python3-tk for that interpreter, then run repair. Diagnostics: $log_file"
+  fi
+
+  if env "PYTHONPATH=$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "PYTHONUNBUFFERED=1" \
+      "$python_bin" "$UI_FILE" --cli "$INSTALLED_SCRIPT" >>"$log_file" 2>&1; then
+    return 0
+  else
+    local gui_status=$?
+    launch_failure "FLASH Graphics Control Center exited during startup (exit code $gui_status). The full traceback and display diagnostics are in $log_file."
+  fi
+}
+
+run_gui_doctor() {
+  local python_bin
+  info "FLASH Graphics Control Center diagnostics"
+  info "Desktop user: $(id -un 2>/dev/null || printf unknown) (uid $(id -u))"
+  info "Launcher: $INSTALLED_SCRIPT"
+  info "GUI: $UI_FILE"
+  info "Data directory: $DATA_DIR"
+  info "DISPLAY present: $([[ -n "${DISPLAY:-}" ]] && printf yes || printf no)"
+  info "WAYLAND_DISPLAY present: $([[ -n "${WAYLAND_DISPLAY:-}" ]] && printf yes || printf no)"
+  [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed FLASH launcher is missing or not executable: $INSTALLED_SCRIPT"
+  [[ -r "$UI_FILE" ]] || die "GUI Python file is missing or unreadable: $UI_FILE"
+  python_bin="$(resolve_tk_python)" || die "No Python interpreter with Tk 8.6 was found. Install python3-tk."
+  info "Tk-capable Python: $python_bin"
+  "$python_bin" -c 'import tkinter; print("Tk version:", tkinter.TkVersion); print("Tcl version:", tkinter.TclVersion)' ||
+    die "Tkinter runtime check failed."
+  PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" "$python_bin" -c \
+    'import flash_intel_kernel_backend, flash_intel_autotune, flash_intel_color_pipeline, flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend, flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend, flash_gpu_color_backend, flash_fan_control_backend' ||
+    die "One or more installed GUI backend modules failed to import."
+  if run_ui_smoke_test; then
+    info "PASS: Tk window mapped and all ten GUI pages rendered."
+  else
+    local result=$?
+    if (( result == 2 )); then
+      die "No desktop DISPLAY or xvfb-run is available. Run doctor from a logged-in X11/XWayland desktop session."
+    fi
+    die "FAIL: GUI smoke test exited with code $result. Inspect ${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log."
+  fi
+}
+
 main() {
   local command="${1:-help}"
   [[ $# -eq 0 ]] || shift
   case "$command" in
+    install|repair|ui|doctor)
+      (( EUID != 0 )) || run_as_desktop_user "$command" "$@"
+      ;;
+  esac
+  case "$command" in
     help|-h|--help)
       usage ;;
 
-    install)
+    install|repair)
       build_helper
+      install_launcher_copy
       install_ui
       install_kernel_privileged_helper
       install_kms_ctm_helper
       install_kernel_restore_service
       if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
       install_launcher_copy
+      verify_installed_ui
       write_desktop_shortcuts
       if [[ -f "$INSTALLED_SCRIPT" ]]; then write_autostart; fi
-      info "Installation complete. Launch FLASH Graphics Control Center or the NVIDIA Control Panel (FLASH iGPU) shortcut."
+      info "Installation/repair complete. Launch with: $INSTALLED_SCRIPT ui"
+      info "To inspect any future launch failure: $INSTALLED_SCRIPT doctor"
+      ;;
+
+    doctor)
+      run_gui_doctor
       ;;
 
     install-evdi)
@@ -2182,23 +2264,8 @@ main() {
       ;;
 
     ui)
-      # Opening the desktop application must never install packages, download
-      # code, compile helpers, or request root privileges. Installation and
-      # repair are explicit operations performed by the separate install verb.
-      [[ -x "$INSTALLED_SCRIPT" ]] ||
-        launch_failure "FLASH is not installed at $INSTALLED_SCRIPT. Run the install command from a terminal."
-      [[ -f "$UI_FILE" && -r "$UI_FILE" ]] ||
-        launch_failure "The GUI files are missing. Run the install command from a terminal to repair the installation."
-      command -v python3 >/dev/null 2>&1 ||
-        launch_failure "Python 3 is missing. Run the install command from a terminal to repair dependencies."
-      python3 -c 'import tkinter' >/dev/null 2>&1 ||
-        launch_failure "Tkinter is missing. Run the install command from a terminal to install python3-tk."
-      if python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"; then
-        exit 0
-      else
-        local gui_status=$?
-        launch_failure "FLASH Graphics Control Center could not start (exit code ${gui_status}). Check ${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/startup.log for the traceback."
-      fi
+      # This remains a per-user GUI process. It never requests root privileges.
+      run_gui
       ;;
 
     save-connector-property)
