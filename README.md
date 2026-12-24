@@ -817,6 +817,15 @@ The responsive profile selects primary P-core siblings where kernel topology exp
 
 <code>flash-performance-tuner hardware</code> uses the bundled portable parser to show CPU family/model/microcode, live kernel CPU topology, SMBIOS BIOS/processor information, DIMM size/type/rate and memory capacity. Firmware serial numbers, UUIDs and asset tags are redacted; the raw DMI dump is not returned. Nova Lake-S/L recognition uses the public Linux CPU model identifiers; actual P/E/LP-E counts, SMT state and process placement are taken from the running kernel's sysfs topology, never assumed from a marketing SKU.
 
+For the full desktop interface, install the separate Tkinter viewer and its optional hardware-probe dependencies:
+
+```bash
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-vain-viewer.sh | sudo bash
+```
+
+Launch it from the application menu or run `flash-vain-viewer`. It includes CPU/cache/CPUFreq, DIMM/SMBIOS, optional read-only SPD, EDAC, sensors, PCI/USB, ACPI table names, vulnerability status and an allow-listed MSR readout. Privileged probes use PolicyKit and do not accept arbitrary commands or hardware addresses. Loading the standard `msr` module is an explicit, optional, current-boot action. The GUI is separate from the background services so headless installations do not need Tkinter or desktop packages.
+
 **Adaptive PipeWire audio latency:**
 
 The separate <code>flash-audio-latency-tuner.service</code> runs as the logged-in user. It begins at a moderate graph quantum, increases it when the aggregate PipeWire <code>pw-top</code> ERR counter rises, and reduces it only after six stable samples. The supported range is 128–1024 frames, constrained by PipeWire's own min/max settings. It yields if an application forces the quantum or another component changes it. It does not change ALSA mixer levels, write WirePlumber/PipeWire files, or switch an active PulseAudio session.
