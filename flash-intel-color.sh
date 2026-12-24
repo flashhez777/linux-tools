@@ -89,7 +89,8 @@ Commands:
   autotune show                    Show the saved persistent Auto-Tune policy
   autotune set-profile PROFILE     Persist auto|balanced|performance|battery|gaming
   autotune enable|disable          Enable/disable the root systemd policy service
-  autotune video show|set-profile  Persist Standard/Cinema/Vivid/Low-light/Natural MPV settings\n  autotune mesa show|apply|reset Persist safe Mesa shader-cache preferences
+  autotune video show|set-profile  Persist Standard/Cinema/Vivid/Low-light/Natural MPV settings
+  autotune mesa show|apply|reset Persist safe Mesa shader-cache preferences
   autotune video reset             Remove only FLASH-managed MPV settings
   autotune gpu-limit set BDF W     Save an explicit AMD/NVIDIA GPU power limit in watts
   autotune gpu-limit clear BDF     Remove one saved GPU power limit
@@ -2285,7 +2286,8 @@ autotune_optimize() {
     info "Display calibration and mode settings remain with the active Wayland/compositor session; no unsupported global override was forced."
   fi
 
-  info "Adaptive GPU, Mesa shader-cache, MPV video and saved display policies are configured."\n  info "Adaptive GPU policy is active and persistent across reboot."
+  info "Adaptive GPU, Mesa shader-cache, MPV video and saved display policies are configured."
+  info "Adaptive GPU policy is active and persistent across reboot."
   info "The service applies driver-exposed Intel i915/Xe frequency limits, AMD amdgpu DPM, and only explicitly saved AMD/NVIDIA power caps."
   info "Unsupported controls are skipped and recorded in: journalctl -u $instance -b --no-pager"
 }
