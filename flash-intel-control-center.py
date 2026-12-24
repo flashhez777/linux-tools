@@ -5463,18 +5463,7 @@ class ControlCenter(tk.Tk):
 
         self.build_intel_kernel_driver_controls(self.content)
 
-        compatibility = self.card(self.content, "GPU vendor feature map • NVIDIA App / AMD Adrenalin / Intel Graphics")
-        compatibility.pack(fill="x", pady=10)
-        self.label(
-            compatibility,
-            "Capability-gated Linux interfaces only: NVIDIA telemetry, driver-advertised PowerMizer and supported board power limits are exposed here. DLSS, DLAA, Reflex, RTX HDR, RTX Video and many RTX effects remain hardware-, driver-, API- or game-integrated; FLASH does not force them globally. Game profiles are in Graphics, display and color controls are in Display, and MangoHud / OBS provide Linux overlay and capture workflows rather than pretending to be ShadowPlay or NVIDIA Freestyle.",
-            color=MUTED, wraplength=860,
-        ).pack(anchor="w", padx=16, pady=(0, 8))
-        self.label(
-            compatibility,
-            "AMD: DPM policy and bounded hwmon power cap are available only when amdgpu exports them. Fan curves, voltage offsets and manual clocks remain unavailable unless a separate, verified driver interface is present. Intel: Xe frequency requests use the documented per-GT min/max API. i915 min/max/boost controls are enabled only when the running kernel exports writable gt_*_freq_mhz attributes and valid RPn/RP0 bounds. All vendors use per-application profiles where supported.",
-            color=MUTED, wraplength=860,
-        ).pack(anchor="w", padx=16, pady=(0, 14))
+        self.build_vendor_feature_matrix_card(self.content)
 
 
     def _find_drm_connector_for_output(self, output_name: str) -> tuple[str, str] | None:
