@@ -21,6 +21,8 @@ UI_FILE="$DATA_DIR/flash-intel-control-center.py"
 UI_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-control-center.py"
 GPU_CONTROL_BACKEND_FILE="$DATA_DIR/flash_gpu_control_backend.py"
 GPU_CONTROL_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_gpu_control_backend.py"
+GPU_COLOR_BACKEND_FILE="$DATA_DIR/flash_gpu_color_backend.py"
+GPU_COLOR_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_gpu_color_backend.py"
 KERNEL_BACKEND_FILE="$DATA_DIR/flash_intel_kernel_backend.py"
 KERNEL_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_kernel_backend.py"
 AUTOTUNE_BACKEND_FILE="$DATA_DIR/flash_intel_autotune.py"
@@ -31,6 +33,9 @@ CTM_HELPER="$DATA_DIR/flash-intel-color-ctm-helper"
 CTM_RESTORE_FILE="$DATA_DIR/flash_intel_ctm_restore.py"
 CTM_RESTORE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_ctm_restore.py"
 CTM_SOURCE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-ctm.c"
+KMS_CTM_HELPER="$DATA_DIR/flash-intel-kms-ctm"
+KMS_CTM_SOURCE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-intel-kms-ctm.c"
+SYSTEM_KMS_CTM_HELPER="/usr/libexec/flash-intel-kms-ctm"
 DDC_MODULE_FILE="$DATA_DIR/flash_intel_ddc.py"
 DDC_MODULE_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_intel_ddc.py"
 DISPLAY_BACKEND_FILE="$DATA_DIR/flash_intel_display_backend.py"
@@ -444,11 +449,12 @@ install_ui() {
   command -v python3 >/dev/null 2>&1 || die "Python 3 is required for the desktop UI."
   python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is missing. Run '$0 install' to install python3-tk."
   mkdir -p "$DATA_DIR"
-  local tmp backend_tmp autotune_tmp gpu_control_tmp pipeline_tmp ddc_tmp display_tmp memory_tmp gaming_tmp fan_tmp ctm_restore_tmp ctm_source_tmp ctm_binary_tmp
+  local tmp backend_tmp autotune_tmp gpu_control_tmp gpu_color_tmp pipeline_tmp ddc_tmp display_tmp memory_tmp gaming_tmp fan_tmp ctm_restore_tmp ctm_source_tmp ctm_binary_tmp kms_ctm_source_tmp kms_ctm_binary_tmp
   tmp="$(mktemp "$DATA_DIR/.control-center.XXXXXX.py")"
   backend_tmp="$(mktemp "$DATA_DIR/.kernel-backend.XXXXXX.py")"
   autotune_tmp="$(mktemp "$DATA_DIR/.autotune-backend.XXXXXX.py")"
   gpu_control_tmp="$(mktemp "$DATA_DIR/.gpu-control-backend.XXXXXX.py")"
+  gpu_color_tmp="$(mktemp "$DATA_DIR/.gpu-color-backend.XXXXXX.py")"
   pipeline_tmp="$(mktemp "$DATA_DIR/.color-pipeline.XXXXXX.py")"
   ddc_tmp="$(mktemp "$DATA_DIR/.ddc-support.XXXXXX.py")"
   display_tmp="$(mktemp "$DATA_DIR/.display-backend.XXXXXX.py")"
@@ -458,10 +464,13 @@ install_ui() {
   ctm_restore_tmp="$(mktemp "$DATA_DIR/.ctm-restore.XXXXXX.py")"
   ctm_source_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX.c")"
   ctm_binary_tmp="$(mktemp "$DATA_DIR/.ctm-helper.XXXXXX")"
+  kms_ctm_source_tmp="$(mktemp "$DATA_DIR/.kms-ctm-helper.XXXXXX.c")"
+  kms_ctm_binary_tmp="$(mktemp "$DATA_DIR/.kms-ctm-helper.XXXXXX")"
   if ! fetch_file "$UI_REPO_URL" "$tmp" ||
      ! fetch_file "$KERNEL_BACKEND_REPO_URL" "$backend_tmp" ||
      ! fetch_file "$AUTOTUNE_BACKEND_REPO_URL" "$autotune_tmp" ||
      ! fetch_file "$GPU_CONTROL_BACKEND_REPO_URL" "$gpu_control_tmp" ||
+     ! fetch_file "$GPU_COLOR_BACKEND_REPO_URL" "$gpu_color_tmp" ||
      ! fetch_file "$COLOR_PIPELINE_REPO_URL" "$pipeline_tmp" ||
      ! fetch_file "$DDC_MODULE_REPO_URL" "$ddc_tmp" ||
      ! fetch_file "$DISPLAY_BACKEND_REPO_URL" "$display_tmp" ||
@@ -469,11 +478,12 @@ install_ui() {
      ! fetch_file "$GAMING_BACKEND_REPO_URL" "$gaming_tmp" ||
      ! fetch_file "$FAN_BACKEND_REPO_URL" "$fan_tmp" ||
      ! fetch_file "$CTM_RESTORE_REPO_URL" "$ctm_restore_tmp" ||
-      ! fetch_file "$CTM_SOURCE_REPO_URL" "$ctm_source_tmp"; then
-    rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+      ! fetch_file "$CTM_SOURCE_REPO_URL" "$ctm_source_tmp" ||
+      ! fetch_file "$KMS_CTM_SOURCE_REPO_URL" "$kms_ctm_source_tmp"; then
+    rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
     die "Could not download the FLASH UI, Intel kernel backend, GPU inventory backend, color pipeline, DDC/CI and display modules, or CTM helper source."
   fi
-  if ! python3 -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"; then
+  if ! python3 -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"; then
     rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "A downloaded FLASH Python component failed syntax validation."
@@ -481,16 +491,24 @@ install_ui() {
   if ! cc -O2 -Wall -Wextra -Wpedantic \
       $(pkg-config --cflags xrandr x11) "$ctm_source_tmp" -o "$ctm_binary_tmp" \
       $(pkg-config --libs xrandr x11) -lm; then
-    rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+    rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "The XRandR CTM helper did not compile. Hue and saturation controls cannot be installed."
+  fi
+  if ! cc -O2 -Wall -Wextra -Wpedantic \
+      $(pkg-config --cflags libdrm) "$kms_ctm_source_tmp" -o "$kms_ctm_binary_tmp" \
+      $(pkg-config --libs libdrm) -lm; then
+    rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
+    rm -rf -- "$DATA_DIR/__pycache__"
+    die "The optional root DRM atomic CTM helper did not compile. Direct kernel CTM access will not be installed."
   fi
   rm -rf -- "$DATA_DIR/__pycache__"
   install -m 0755 "$tmp" "$UI_FILE"
   install -m 0644 "$backend_tmp" "$KERNEL_BACKEND_FILE"
   install -m 0644 "$autotune_tmp" "$AUTOTUNE_BACKEND_FILE"
   install -m 0644 "$gpu_control_tmp" "$GPU_CONTROL_BACKEND_FILE"
-  if ! PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import flash_intel_autotune, flash_gpu_control_backend'; then
+  install -m 0644 "$gpu_color_tmp" "$GPU_COLOR_BACKEND_FILE"
+  if ! PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import flash_intel_autotune, flash_gpu_control_backend, flash_gpu_color_backend'; then
     die "GPU inventory backend failed its post-install import check: $GPU_CONTROL_BACKEND_FILE"
   fi
   rm -rf -- "$DATA_DIR/__pycache__"
@@ -502,12 +520,15 @@ install_ui() {
   install -m 0644 "$fan_tmp" "$FAN_BACKEND_FILE"
   install -m 0644 "$ctm_restore_tmp" "$CTM_RESTORE_FILE"
   install -m 0755 "$ctm_binary_tmp" "$CTM_HELPER"
-  rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+  install -m 0755 "$kms_ctm_binary_tmp" "$KMS_CTM_HELPER"
+  rm -f -- "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp" "$kms_ctm_source_tmp" "$kms_ctm_binary_tmp"
   info "Desktop UI installed: $UI_FILE"
   info "Kernel telemetry backend installed: $KERNEL_BACKEND_FILE"
   info "Intel Auto-Tune planner installed and import-verified: $AUTOTUNE_BACKEND_FILE"
   info "GPU inventory backend installed and import-verified: $GPU_CONTROL_BACKEND_FILE"
+  info "Cross-vendor color backend installed and import-verified: $GPU_COLOR_BACKEND_FILE"
   info "Hardware hue/saturation CTM helper installed: $CTM_HELPER"
+  info "Root KMS atomic CTM helper staged and syntax-compiled: $KMS_CTM_HELPER"
   info "Automatic per-output hue/saturation restore module installed: $CTM_RESTORE_FILE"
   info "Optional external monitor DDC/CI support installed: $DDC_MODULE_FILE"
   info "Display connector and ICC profile backend installed: $DISPLAY_BACKEND_FILE"
