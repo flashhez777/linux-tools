@@ -43,7 +43,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn('readonly CORE_MODULE="flash_kali_cache_cleaner_core.py"', self.installer)
         self.assertIn('fetch "$CLI_MODULE" "$temp_dir/$CLI_MODULE"', self.installer)
         self.assertIn('fetch "$CORE_MODULE" "$temp_dir/$CORE_MODULE"', self.installer)
-        self.assertIn('fetch "systemd/user/$SERVICE_NAME" "$temp_dir/$SERVICE_NAME"', self.installer)
+        self.assertNotIn('fetch "systemd/user/$SERVICE_NAME"', self.installer)
+        self.assertNotIn('fetch "systemd/user/$STARTUP_SERVICE_NAME"', self.installer)
         self.assertNotIn('fetch "systemd/user/$TIMER_NAME"', self.installer)
         self.assertIn("FLASH_KALI_CACHE_CLEANER_CLI_V1", self.installer)
         self.assertIn("FLASH_KALI_CACHE_CLEANER_CORE_V1", self.installer)
@@ -66,14 +67,10 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertNotIn("FLASH_CACHE_CLEANER_INTERNAL", self.service)
 
 
-    def test_service_identity_check_uses_stable_service_marker(self):
-        self.assertIn("# FLASH_KALI_CACHE_CLEANER_SERVICE_V1", self.service)
+    def test_root_service_identity_check_uses_stable_system_marker(self):
+        self.assertIn("# FLASH_KALI_CACHE_CLEANER_SYSTEM_SERVICE_V1", self.system_service)
         self.assertIn(
-            'grep -Fq "FLASH_KALI_CACHE_CLEANER_SERVICE_V1" "$temp_dir/$SERVICE_NAME"',
-            self.installer,
-        )
-        self.assertNotIn(
-            'grep -Fq "FLASH Cache Cleaner (Storage Sense low-space mode)" "$temp_dir/$SERVICE_NAME"',
+            'grep -Fq "FLASH_KALI_CACHE_CLEANER_SYSTEM_SERVICE_V1" "$temp_dir/$SYSTEM_SERVICE_NAME"',
             self.installer,
         )
 
