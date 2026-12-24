@@ -713,5 +713,202 @@ class IntelKernelBackendTests(unittest.TestCase):
         self.assertIn("not unloaded", result["note"])
 
 
+    def _make_user_restore_profile(self, home: Path, payload: dict) -> Path:
+        import json
+        config_parent = home / ".config"
+        config_dir = config_parent / "flash-intel-color"
+        config_dir.mkdir(parents=True)
+        config_parent.chmod(0o755)
+        config_dir.chmod(0o700)
+        profile = config_dir / backend.RESTORE_PROFILE_NAME
+        profile.write_text(json.dumps(payload), encoding="utf-8")
+        profile.chmod(0o600)
+        return profile
+
+    def _make_i915_restore_device(self, drm_root: Path, pci_root: Path, pci_address: str):
+        pci = pci_root / pci_address
+        pci.mkdir(parents=True)
+        (pci / "vendor").write_text("0x8086\\n", encoding="ascii")
+        (pci / "device").write_text("0x9a49\\n", encoding="ascii")
+        (pci / "driver").symlink_to("/sys/bus/pci/drivers/i915")
+        card = drm_root / "card0"
+        card.mkdir(parents=True)
+        (card / "device").symlink_to(pci)
+        for key, value in {
+            "gt_min_freq_mhz": 300,
+            "gt_max_freq_mhz": 1000,
+            "gt_RPn_freq_mhz": 200,
+            "gt_RPe_freq_mhz": 600,
+            "gt_RP0_freq_mhz": 1200,
+            "gt_boost_freq_mhz": 900,
+        }.items():
+            attribute = card / key
+            attribute.write_text(f"{value}\\n", encoding="ascii")
+            attribute.chmod(0o644)
+        return card
+
+    def test_boot_restore_applies_saved_i915_frequency_by_pci_identity_and_backlight(self):
+        import json
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home" / "desktop"
+            home.mkdir(parents=True)
+            home.chmod(0o755)
+            profile = self._make_user_restore_profile(home, {
+                "version": 1,
+                "intel_frequencies": [{
+                    "pci_address": "0000:00:02.0",
+                    "driver": "i915",
+                    "minimum_mhz": 500,
+                    "maximum_mhz": 1100,
+                    "boost_mhz": 1000,
+                }],
+                "backlights": {"intel_backlight": 750},
+            })
+            drm_root = root / "sys" / "class" / "drm"
+            drm_root.mkdir(parents=True)
+            card = self._make_i915_restore_device(
+                drm_root, root / "sys" / "bus" / "pci" / "devices", "0000:00:02.0"
+            )
+            backlights = root / "sys" / "class" / "backlight" / "intel_backlight"
+            backlights.mkdir(parents=True)
+            (backlights / "brightness").write_text("350\\n", encoding="ascii")
+            (backlights / "max_brightness").write_text("1000\\n", encoding="ascii")
+            account = SimpleNamespace(pw_uid=__import__("os").getuid(), pw_dir=str(home))
+            with mock.patch.object(backend.pwd, "getpwnam", return_value=account):
+                result = backend.restore_user_hardware_profiles(
+                    "desktop", drm_root=drm_root,
+                    backlight_root=backlights.parent,
+                    attempts=1, retry_interval=0,
+                )
+            self.assertEqual(result["status"], "restored")
+            self.assertEqual(backend.read_int(card / "gt_min_freq_mhz"), 500)
+            self.assertEqual(backend.read_int(card / "gt_max_freq_mhz"), 1100)
+            self.assertEqual(backend.read_int(card / "gt_boost_freq_mhz"), 1000)
+            self.assertEqual(backend.read_int(backlights / "brightness"), 750)
+            self.assertEqual(profile.stat().st_mode & 0o777, 0o600)
+
+    def test_boot_restore_matches_xe_tiles_and_does_not_depend_on_drm_card_number(self):
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home" / "desktop"
+            home.mkdir(parents=True)
+            home.chmod(0o755)
+            self._make_user_restore_profile(home, {
+                "version": 1,
+                "intel_frequencies": [{
+                    "pci_address": "0000:00:02.0",
+                    "driver": "xe",
+                    "groups": {
+                        "tile0/gt0": {"minimum_mhz": 450, "maximum_mhz": 1050}
+                    },
+                }],
+                "backlights": {},
+            })
+            drm_root = root / "sys" / "class" / "drm"
+            drm_root.mkdir(parents=True)
+            pci = root / "sys" / "bus" / "pci" / "devices" / "0000:00:02.0"
+            pci.mkdir(parents=True)
+            (pci / "vendor").write_text("0x8086\\n", encoding="ascii")
+            (pci / "device").write_text("0x56a0\\n", encoding="ascii")
+            (pci / "driver").symlink_to("/sys/bus/pci/drivers/xe")
+            freq = self.make_freq(pci)
+            card = drm_root / "card7"
+            card.mkdir(parents=True)
+            (card / "device").symlink_to(pci)
+            account = SimpleNamespace(pw_uid=__import__("os").getuid(), pw_dir=str(home))
+            with mock.patch.object(backend.pwd, "getpwnam", return_value=account):
+                result = backend.restore_user_hardware_profiles(
+                    "desktop", drm_root=drm_root,
+                    backlight_root=root / "sys" / "class" / "backlight",
+                    attempts=1, retry_interval=0,
+                )
+            self.assertEqual(result["status"], "restored")
+            self.assertEqual(backend.read_int(freq / "min_freq"), 450)
+            self.assertEqual(backend.read_int(freq / "max_freq"), 1050)
+
+    def test_boot_restore_rejects_symlink_and_group_writable_profile_files(self):
+        import json
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home" / "desktop"
+            home.mkdir(parents=True)
+            home.chmod(0o755)
+            profile = self._make_user_restore_profile(home, {
+                "version": 1, "intel_frequencies": [], "backlights": {},
+            })
+            account = SimpleNamespace(pw_uid=__import__("os").getuid(), pw_dir=str(home))
+            target = root / "target.json"
+            target.write_text(json.dumps({"version": 1, "intel_frequencies": [], "backlights": {}}))
+            profile.unlink()
+            profile.symlink_to(target)
+            with mock.patch.object(backend.pwd, "getpwnam", return_value=account):
+                with self.assertRaises(PermissionError):
+                    backend.restore_user_hardware_profiles(
+                        "desktop", attempts=1, retry_interval=0,
+                    )
+            profile.unlink()
+            profile.write_text(json.dumps({"version": 1, "intel_frequencies": [], "backlights": {}}))
+            profile.chmod(0o664)
+            with mock.patch.object(backend.pwd, "getpwnam", return_value=account):
+                with self.assertRaises(PermissionError):
+                    backend.restore_user_hardware_profiles(
+                        "desktop", attempts=1, retry_interval=0,
+                    )
+
+    def test_boot_restore_reports_missing_profile_without_failing_first_boot(self):
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home" / "desktop"
+            home.mkdir(parents=True)
+            home.chmod(0o755)
+            account = SimpleNamespace(pw_uid=__import__("os").getuid(), pw_dir=str(home))
+            with mock.patch.object(backend.pwd, "getpwnam", return_value=account):
+                result = backend.restore_user_hardware_profiles(
+                    "desktop", attempts=1, retry_interval=0,
+                )
+        self.assertEqual(result["status"], "no-saved-hardware-settings")
+
+    def test_restore_profile_rejects_invalid_frequency_ranges_and_unknown_fields(self):
+        import json
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home" / "desktop"
+            home.mkdir(parents=True)
+            home.chmod(0o755)
+            profile = self._make_user_restore_profile(home, {
+                "version": 1,
+                "unexpected": True,
+                "intel_frequencies": [],
+                "backlights": {},
+            })
+            account = SimpleNamespace(pw_uid=__import__("os").getuid(), pw_dir=str(home))
+            with mock.patch.object(backend.pwd, "getpwnam", return_value=account):
+                with self.assertRaises(ValueError):
+                    backend.restore_user_hardware_profiles("desktop", attempts=1, retry_interval=0)
+            profile.write_text(json.dumps({
+                "version": 1,
+                "intel_frequencies": [{
+                    "pci_address": "0000:00:02.0", "driver": "i915",
+                    "minimum_mhz": 1200, "maximum_mhz": 1200, "boost_mhz": None,
+                }],
+                "backlights": {},
+            }), encoding="utf-8")
+            profile.chmod(0o600)
+            with mock.patch.object(backend.pwd, "getpwnam", return_value=account):
+                with self.assertRaises(ValueError):
+                    backend.restore_user_hardware_profiles("desktop", attempts=1, retry_interval=0)
+
+
+
 if __name__ == "__main__":
     unittest.main()
