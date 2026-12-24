@@ -22,41 +22,37 @@ class IntelControlCenterTests(unittest.TestCase):
         pipeline = ROOT / "flash_intel_color_pipeline.py"
         self.assertTrue(pipeline.is_file())
 
-    def test_shell_launcher_has_ui_command_and_download_validation(self):
-        self.assertIn("ui)", self.launcher)
-        self.assertIn("install_ui", self.launcher)
-        self.assertIn("flash-intel-control-center.py", self.launcher)
-        self.assertIn("resolve_tk_python", self.launcher)
-        self.assertIn("flash_intel_kernel_backend.py", self.launcher)
-        self.assertIn("flash_intel_autotune.py", self.launcher)
-        self.assertIn("flash_gpu_color_backend.py", self.launcher)
-        self.assertIn("flash-intel-kms-ctm.c", self.launcher)
-        self.assertIn("install_kms_ctm_helper", self.launcher)
-        self.assertIn('"$python_bin" -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"', self.launcher)
-        self.assertIn("COLOR_PIPELINE_REPO_URL", self.launcher)
-        self.assertIn("CTM_SOURCE_REPO_URL", self.launcher)
-        self.assertIn('cc -O2 -Wall -Wextra -Wpedantic', self.launcher)
-        self.assertIn("flash-intel-color-ctm-helper", self.launcher)
-        self.assertIn("KERNEL_BACKEND_REPO_URL", self.launcher)
-        self.assertIn("$KERNEL_BACKEND_FILE", self.launcher)
-        self.assertIn("install_kernel_privileged_helper", self.launcher)
-        self.assertIn("authorize_sudo", self.launcher)
-        self.assertIn("sudo -n install -D -o root -g root -m 0755", self.launcher)
-        self.assertIn("SYSTEM_KERNEL_HELPER", self.launcher)
-
-    def test_installer_creates_desktop_and_app_menu_shortcuts(self):
-        for token in ("write_desktop_shortcuts", "xdg-user-dir", "Desktop",
-                      "flash-intel-control-center.desktop", "applications",
-                      "Categories=Settings;HardwareSettings;", "chmod 0755"):
+    def test_shell_launcher_exposes_headless_cli_and_backend_download_validation(self):
+        self.assertIn("autotune)", self.launcher)
+        self.assertIn("install_headless_components", self.launcher)
+        self.assertNotIn("ui)", self.launcher)
+        self.assertNotIn("install_ui", self.launcher)
+        for token in (
+            "flash_intel_kernel_backend.py", "flash_intel_autotune.py",
+            "flash_intel_autotune_service.py", "flash_gpu_color_backend.py",
+            "flash-intel-kms-ctm.c", "install_kms_ctm_helper",
+            "/usr/bin/python3 -m py_compile", "COLOR_PIPELINE_REPO_URL",
+            "CTM_SOURCE_REPO_URL", "flash-intel-color-ctm-helper",
+            "KERNEL_BACKEND_REPO_URL", "$KERNEL_BACKEND_FILE",
+            "AUTOTUNE_SERVICE_REPO_URL", "install_autotune_service",
+            "SYSTEMD_AUTOTUNE_UNIT", "authorize_sudo",
+        ):
             self.assertIn(token, self.launcher)
 
-    def test_shortcut_points_to_installed_ui_launcher_and_is_removed_on_uninstall(self):
-        self.assertIn('Exec="$desktop_exec" ui', self.launcher)
-        self.assertIn('desktop_exec="${INSTALLED_SCRIPT', self.launcher)
-        self.assertIn('rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT"', self.launcher)
+    def test_installer_removes_legacy_shortcuts_without_creating_gui_shortcuts(self):
+        self.assertIn("remove_legacy_gui_artifacts", self.launcher)
+        self.assertNotIn("write_desktop_shortcuts", self.launcher)
+        self.assertNotIn("Categories=Settings;HardwareSettings;", self.launcher)
+        self.assertNotIn("Exec=\"$desktop_exec\" ui", self.launcher)
+        self.assertIn('rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop"', self.launcher)
 
-    def test_tkinter_and_xrandr_dependencies_are_installed(self):
-        self.assertIn("python3-tk", self.launcher)
+    def test_no_gui_shortcut_is_created_or_exposed(self):
+        self.assertNotIn("MENU_SHORTCUT", self.launcher)
+        self.assertNotIn("APP_MENU_DIR", self.launcher)
+        self.assertNotIn('Exec="$desktop_exec" ui', self.launcher)
+
+    def test_tkinter_is_not_a_runtime_dependency_but_xrandr_cli_is_retained(self):
+        self.assertNotIn("python3-tk", self.launcher)
         self.assertIn("x11-xserver-utils", self.launcher)
 
     def test_igcc_navigation_and_tabs_exist(self):
