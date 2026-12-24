@@ -54,7 +54,7 @@ Theme profile:
   ash-grey borders and silver focus/selection. The 4K Fallen Angelcore wallpaper
   pairs gothic nave arches, a broken halo, layered wings and a bowed angelic
   silhouette. Terminal and Mousepad use a matching grayscale syntax hierarchy.
-  GTK 2/3/4 receive scoped application styling that preserves the user's
+  GTK 2, GTK 3 and GTK 4 receive scoped application styling that preserves the user's
   installed GTK, icon and cursor themes and retains pre-existing custom CSS.
   Xfce keeps its native desktop shell and static wallpaper; the unstable video
   overlay is disabled. KDE Plasma and Cinnamon receive native monochrome shell
