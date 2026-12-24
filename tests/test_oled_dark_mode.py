@@ -66,7 +66,9 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertNotIn('candidates=("FLASH-Fallen-Angelcore-Mono"', self.source)
         self.assertNotIn('gtk-theme-name "FLASH-Fallen-Angelcore-Mono"', self.source)
         self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
-        self.assertNotIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
+        self.assertIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
+        self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Fallen-Angelcore-Mono\'"', self.source)
+        self.assertNotIn('gtk-theme-name "FLASH-Fallen-Angelcore-Mono"', self.source)
 
     def test_autostart_preserves_the_selected_motion_profile(self):
         self.assertIn('FLASH_MOTION="$MOTION_PROFILE"', self.source)
@@ -196,7 +198,7 @@ args = sys.argv[1:]
 if "-o" not in args:
     sys.exit(2)
 target = Path(args[args.index("-o") + 1])
-target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-oled-version="3"><title>FLASH Fallen Angelcore Mono</title></svg>', encoding="utf-8")
+target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-angelcore-version="1"><title>FLASH Fallen Angelcore Mono</title></svg>', encoding="utf-8")
 """, encoding="utf-8")
             fake_curl.chmod(0o755)
             fake_gsettings = fake_bin / "gsettings"
@@ -252,7 +254,7 @@ else:
             installed = subprocess.run([ "bash", str(SCRIPT), "install", "--motion", "full"], env=env,
                                        capture_output=True, text=True)
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
-            self.assertIn("#000000", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
+            self.assertIn("#07080B", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
             self.assertTrue((home / ".themes/FLASH-Fallen-Angelcore-Mono/cinnamon/cinnamon.css").is_file())
             self.assertFalse((home / ".themes/FLASH-Fallen-Angelcore-Mono/gtk-3.0/gtk.css").exists())
             self.assertFalse((home / ".themes/FLASH-Fallen-Angelcore-Mono/gtk-4.0/gtk.css").exists())
