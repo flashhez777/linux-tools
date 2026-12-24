@@ -42,7 +42,7 @@ maintenance across root and local interactive-user home directories. It uses the
 shared cache allowlist to clean rebuildable XDG, Flatpak, Snap, browser, desktop-app
 and developer/package caches; removes only closed .log and rotated .log files older
 than 30 days; and skips browser cache cleanup while supported browsers are running
-or when process/file-handle checks cannot be verified. service accounts, symlinked
+or when process/file-handle checks cannot be verified. system-range UID or nologin/false-shell accounts, symlinked
 homes, application settings, browser profiles, game installs, projects, downloads
 and personal files are not cleanup targets. Low-space passes are throttled to at
 least five minutes. The root service checks system and managed home
@@ -224,6 +224,16 @@ main() {
     remove_legacy_gui
     write_cli_launcher
 
+    command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the root-owned OS maintenance service."
+    log "Installing the restricted root-owned OS maintenance helper and system unit..."
+    sudo -v || fail "Administrator authentication is required to install system maintenance."
+    sudo install -d -m 0755 "$SYSTEM_LIB_DIR" "$SYSTEM_UNIT_DIR"
+    sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_MODULE" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE"
+    sudo install -o root -g root -m 0644 "$temp_dir/$CORE_MODULE" "$SYSTEM_LIB_DIR/$CORE_MODULE"
+    sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_SERVICE_NAME" "$SYSTEM_UNIT_DIR/$SYSTEM_SERVICE_NAME"
+    sudo systemctl daemon-reload
+    sudo systemctl enable "$SYSTEM_SERVICE_NAME"
+
     # The root service now owns automatic sweeps for every managed account.
     # Retire prior per-user daemons before starting it to avoid cleanup races.
     log "Disabling previous per-user automatic cleaners; the root service now handles all managed homes..."
@@ -234,15 +244,6 @@ main() {
     rm -f -- "$UNIT_DIR/$SERVICE_NAME" "$UNIT_DIR/$STARTUP_SERVICE_NAME" "$UNIT_DIR/$TIMER_NAME"
     systemctl --user daemon-reload
 
-    command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the root-owned OS maintenance service."
-    log "Installing the restricted root-owned OS maintenance helper and system unit..."
-    sudo -v || fail "Administrator authentication is required to install system maintenance."
-    sudo install -d -m 0755 "$SYSTEM_LIB_DIR" "$SYSTEM_UNIT_DIR"
-    sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_MODULE" "$SYSTEM_LIB_DIR/$SYSTEM_MODULE"
-    sudo install -o root -g root -m 0644 "$temp_dir/$CORE_MODULE" "$SYSTEM_LIB_DIR/$CORE_MODULE"
-    sudo install -o root -g root -m 0644 "$temp_dir/$SYSTEM_SERVICE_NAME" "$SYSTEM_UNIT_DIR/$SYSTEM_SERVICE_NAME"
-    sudo systemctl daemon-reload
-    sudo systemctl enable "$SYSTEM_SERVICE_NAME"
     # Restart rather than relying on enable --now: upgrades must reload the
     # updated helper and ExecStart even when the previous unit is already active.
     sudo systemctl restart "$SYSTEM_SERVICE_NAME"
@@ -253,7 +254,7 @@ main() {
     printf ' FLASH // AUTOMATIC CACHE CLEANUP ENABLED\n'
     printf '============================================================\n'
     printf 'Engine   : Shared Python cache engine (user CLI + root system service)\n'
-    printf 'Scope    : Root and interactive local user homes; safe cache allowlist only\n'
+    printf 'Scope    : Root and interactive account homes; safe cache allowlist only\n'
     printf 'Startup  : All managed home caches/logs; browsers only when closed and verified\n'
     printf 'Daily    : Full all-user cache/log sweep every 24 hours\n'
     printf 'Monitor  : Checks system and managed home filesystems every 1 second\n'
@@ -269,7 +270,7 @@ main() {
     printf 'OS data  : Age-expired tmpfiles, idle-only APT archives, journal capped at 14 days / 200 MiB\n'
     printf 'Logs     : App .log files retained 30 days; system journals retained 14 days / 200 MiB\n'
     printf 'Packages : Installed packages and APT indexes are preserved\n'
-    printf 'Accounts : UID 0 and interactive UID >= 1000; service/nologin accounts excluded\n'
+    printf 'Accounts : UID 0 and UID >= 1000 with interactive shells; system-range/nologin excluded\n'
     printf 'Kernel   : No custom module, module loading, or kernel security relaxation\n'
     printf '\nSystem maintenance status:\n'
     sudo systemctl status "$SYSTEM_SERVICE_NAME" --no-pager --full || true
