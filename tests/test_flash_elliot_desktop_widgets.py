@@ -55,7 +55,7 @@ class FlashElliotDesktopWidgetTests(unittest.TestCase):
         help_result = subprocess.run(["bash", str(INSTALLER), "help"], capture_output=True, text=True)
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
         for required in ("install", "status", "restart", "uninstall", "--purge", "not with sudo",
-                         "eight", "packet", "mini-chat", "noncommercial"):
+                         "one compact panel", "packet", "mini-chat", "noncommercial"):
             self.assertIn(required, help_result.stdout.lower())
 
     def test_python_collector_compiles_and_exposes_all_live_sections(self):

@@ -5,7 +5,7 @@ set -Eeuo pipefail
 APP_NAME='FLASH Elliot Desktop Widgets'
 APP_VERSION='3.1.0'
 REPOSITORY='https://raw.githubusercontent.com/flashhez777/linux-tools/main'
-DATA_SHA256='ee4bebddb86589dcd705f357cfdd419952b37369f1f7d1ffb5df5ce4e12b9ee5'
+DATA_SHA256='b567bebfd827d32b25524431b2089b18369a2a9b0538042f1b964d7a0fdd1cb1'
 CHAT_SHA256='ad9a5cbe6963e6cd50b9362ed4c4a7190e115c7cd3b84fa207c902a2d65936a3'
 CHAT_BRIDGE_SHA256='d7e03506e59e0403137dece6ed6454ca80ea3bb87c2fd5380ee8528c61b6fd3c'
 CHATGPT_SDK_COMMIT='0a36fefeb913055c8c7a1a29b63d82b96b2e841a'
@@ -136,6 +136,7 @@ Run as your logged-in desktop user, NOT with sudo. Xfce/X11 is the primary
 target. Unavailable temperature counters remain unavailable; no data is made up.
 The installer stops and retires old panel/packet-capture services. Customized
 legacy panels are moved to disabled backup files rather than deleted.
+ChatGPT sign-in uses an upstream SDK licensed for noncommercial use only.
 Use uninstall --purge to remove configuration, local metadata and saved keyring
 credentials. The installer does not remove system packages or user groups.
 USAGE
