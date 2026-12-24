@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Contract tests for the FLASH Kali multi-vendor PhysX installer."""
 from pathlib import Path
+import os
 import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +57,35 @@ class PhysXInstallerTests(unittest.TestCase):
         ):
             self.assertIn(value, self.source)
 
+    def test_diagnostic_enumerates_nvidia_amd_intel_and_igpu_pci_devices(self):
+        devices = (
+            ("0000:00:02.0", "0x8086", "0x030000"),  # Typical Intel iGPU slot
+            ("0000:03:00.0", "0x1002", "0x030000"),  # AMD display controller
+            ("0000:01:00.0", "0x10de", "0x030200"),  # NVIDIA 3D controller
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for address, vendor, device_class in devices:
+                device = root / address
+                device.mkdir()
+                (device / "vendor").write_text(vendor, encoding="utf-8")
+                (device / "class").write_text(device_class, encoding="utf-8")
+
+            environment = os.environ.copy()
+            environment["FLASH_PHYSX_PCI_DEVICES_PATH"] = str(root)
+            result = subprocess.run(
+                ["bash", str(SCRIPT), "--diagnose"],
+                capture_output=True,
+                text=True,
+                env=environment,
+            )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("0000:00:02.0 | Intel", result.stdout)
+        self.assertIn("0000:03:00.0 | AMD", result.stdout)
+        self.assertIn("0000:01:00.0 | NVIDIA", result.stdout)
+        self.assertIn("includes iGPU and dGPU", result.stdout)
+
     def test_gpu_backend_does_not_claim_amd_or_intel_compute(self):
         self.assertIn("not a generic Vulkan", self.source)
         self.assertIn("AMD/Intel GPU compute is not provided", self.source)
@@ -76,6 +107,7 @@ class PhysXInstallerTests(unittest.TestCase):
 
     def test_apt_waits_for_lock_and_does_not_upgrade_or_delete_locks(self):
         self.assertIn("APT_LOCK_TIMEOUT=600", self.source)
+        self.assertIn("PCI_DEVICES_PATH", self.source)
         self.assertIn("DPkg::Lock::Timeout=$APT_LOCK_TIMEOUT", self.source)
         self.assertIn("sudo env DEBIAN_FRONTEND=noninteractive apt-get", self.source)
         self.assertNotIn("apt-get upgrade", self.source)
@@ -99,7 +131,7 @@ class PhysXInstallerTests(unittest.TestCase):
             self.assertNotIn(forbidden, self.source)
 
     def test_downloaded_source_is_validated_and_gpu_library_is_checked(self):
-        self.assertIn("fetch --quiet --depth 1 origin", self.source)
+        self.assertIn('fetch --quiet --depth 1 origin "refs/tags/$UPSTREAM_TAG"', self.source)
         self.assertIn('[[ "$current" == "$UPSTREAM_COMMIT" ]]', self.source)
         self.assertIn("*PhysXGpu*.so*", self.source)
         self.assertIn("GPU support is not being reported as installed", self.source)
