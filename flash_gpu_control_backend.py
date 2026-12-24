@@ -48,7 +48,7 @@ def _number(value: object) -> float | None:
     text = str(value).strip()
     if not text or text.casefold() in {"n/a", "na", "not supported", "[not supported]", "-"}:
         return None
-    match = re.search(r"[-+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?", text)
+    match = re.search(r"[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?", text)
     if not match:
         return None
     try:
@@ -92,18 +92,18 @@ def parse_nvidia_settings_attribute(output: str, attribute: str) -> dict[str, An
     if not isinstance(output, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", attribute):
         return None
     current = re.search(
-        rf"(?im)^\\s*Attribute ['\"]{re.escape(attribute)}['\"] \\([^)]*\\):\\s*(-?\\d+)\\.",
+        rf"(?im)^\s*Attribute ['\"]{re.escape(attribute)}['\"] \([^)]*\):\s*(-?\d+)\.",
         output,
     )
     if not current:
         return None
     valid = re.search(
-        rf"(?im)^\\s*Valid values for ['\"]{re.escape(attribute)}['\"] are:\\s*([^\\r\\n]+)",
+        rf"(?im)^\s*Valid values for ['\"]{re.escape(attribute)}['\"] are:\s*([^\r\n]+)",
         output,
     )
     supported: list[int] = []
     if valid:
-        for token in re.findall(r"-?\\d+", valid.group(1)):
+        for token in re.findall(r"-?\d+", valid.group(1)):
             try:
                 supported.append(int(token))
             except ValueError:
@@ -129,7 +129,7 @@ def _hwmon_records(device_path: Path) -> list[dict[str, Any]]:
         for file in hwmon.iterdir():
             if not file.is_file() or file.name == "name":
                 continue
-            if re.fullmatch(r"(?:temp\\d+_(?:input|label)|fan\\d+_input|freq\\d+_input|power\\d+_(?:average|input|cap|cap_min|cap_max)|pwm\\d+(?:_enable|_min|_max)?)", file.name):
+            if re.fullmatch(r"(?:temp\d+_(?:input|label)|fan\d+_input|freq\d+_input|power\d+_(?:average|input|cap|cap_min|cap_max)|pwm\d+(?:_enable|_min|_max)?)", file.name):
                 value = _read(file)
                 if value is not None:
                     values[file.name] = value
@@ -148,13 +148,13 @@ def _metric_snapshot(hwmon_records: list[dict[str, Any]]) -> dict[str, Any]:
             value = _number(raw)
             if value is None:
                 continue
-            if re.fullmatch(r"temp\\d+_input", key):
+            if re.fullmatch(r"temp\d+_input", key):
                 snapshot.setdefault("temperatures_c", []).append(value / 1000.0)
-            elif re.fullmatch(r"fan\\d+_input", key):
+            elif re.fullmatch(r"fan\d+_input", key):
                 snapshot.setdefault("fans_rpm", []).append(value)
-            elif re.fullmatch(r"power\\d+_(?:average|input)", key):
+            elif re.fullmatch(r"power\d+_(?:average|input)", key):
                 snapshot.setdefault("power_w", []).append(value / 1_000_000.0)
-            elif re.fullmatch(r"freq\\d+_input", key):
+            elif re.fullmatch(r"freq\d+_input", key):
                 snapshot.setdefault("frequencies_mhz", []).append(value / 1_000_000.0)
         if "power1_cap" in values:
             power_caps.append({
@@ -176,7 +176,7 @@ def _pci_to_card_map(drm_root: Path) -> dict[str, str]:
     if not drm_root.exists():
         return result
     for card in drm_root.iterdir():
-        if not re.fullmatch(r"card\\d+", card.name):
+        if not re.fullmatch(r"card\d+", card.name):
             continue
         device = card / "device"
         if not device.exists():
