@@ -200,6 +200,50 @@ install_optional_gamescope() {
   fi
 }
 
+install_optional_amd_firmware() {
+  local has_amd=0 vendor_path device_dir class candidate package state
+  for vendor_path in /sys/bus/pci/devices/*/vendor; do
+    [[ -r "$vendor_path" ]] || continue
+    [[ "$(cat "$vendor_path" 2>/dev/null || true)" == "0x1002" ]] || continue
+    device_dir="${vendor_path%/vendor}"
+    class="$(cat "$device_dir/class" 2>/dev/null || true)"
+    if [[ "$class" == 0x03* ]]; then
+      has_amd=1
+      break
+    fi
+  done
+  (( has_amd )) || return 0
+  package="firmware-amd-graphics"
+  state="$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)"
+  [[ "$state" == "installed" ]] && {
+    info "AMD graphics firmware package is already installed."
+    return 0
+  }
+  command -v apt-cache >/dev/null 2>&1 || {
+    warn "AMD graphics firmware package lookup is unavailable; using firmware already present on the system."
+    return 0
+  }
+  candidate="$(apt-cache policy "$package" 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }')"
+  if [[ -z "$candidate" || "$candidate" == "(none)" ]]; then
+    warn "No APT candidate for firmware-amd-graphics. Check that the non-free-firmware repository is enabled if this AMD GPU needs external firmware."
+    return 0
+  fi
+  local -a apt_cmd=(apt-get)
+  if (( EUID != 0 )); then
+    command -v sudo >/dev/null 2>&1 || {
+      warn "AMD firmware is available but sudo is unavailable; install it with: sudo apt install firmware-amd-graphics"
+      return 0
+    }
+    apt_cmd=(sudo apt-get)
+  fi
+  wait_for_package_manager
+  info "Installing AMD graphics firmware for the detected AMD display controller..."
+  "${apt_cmd[@]}" install -y --no-install-recommends "$package" || {
+    warn "AMD firmware installation failed. The existing kernel/Mesa stack was left unchanged."
+    return 0
+  }
+}
+
 install_dependencies() {
   # Complete package set for FLASH display, colour, gaming, telemetry and video features.
   # dpkg-query avoids unnecessary updates when every dependency is already present.
@@ -250,6 +294,7 @@ install_dependencies() {
      command -v modinfo >/dev/null 2>&1 &&
      command -v systemctl >/dev/null 2>&1 &&
      python3 -c 'import tkinter' >/dev/null 2>&1; then
+    install_optional_amd_firmware
     install_optional_gamescope
     install_optional_evdi
     info "All FLASH required and feature dependencies are already installed."
@@ -292,6 +337,7 @@ install_dependencies() {
   command -v lsmod >/dev/null 2>&1 || die "lsmod is unavailable after installing kmod."
   command -v modinfo >/dev/null 2>&1 || die "modinfo is unavailable after installing kmod."
   command -v systemctl >/dev/null 2>&1 || die "systemctl is unavailable; FLASH root inventory requires systemd tools."
+  install_optional_amd_firmware
   install_optional_gamescope
   install_optional_evdi
   python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is unavailable after installing python3-tk."
@@ -577,7 +623,7 @@ write_desktop_shortcuts() {
 Type=Application
 Version=1.0
 Name=FLASH Graphics Control Center
-Comment=Intel graphics display, color and video settings
+Comment=Intel and AMD graphics display, color and video settings
 Exec="$desktop_exec" ui
 Icon=video-display
 Terminal=false
@@ -591,8 +637,34 @@ EOF
     fi
   done
 
+  # Compatibility alias requested by users familiar with NVIDIA Control Panel.
+  # The comment and in-app notice identify this as FLASH software, not NVIDIA software.
+  NVIDIA_DESKTOP_SHORTCUT="$desktop_dir/NVIDIA Control Panel.desktop"
+  NVIDIA_MENU_SHORTCUT="$APP_MENU_DIR/nvidia-control-panel-flash.desktop"
+  for target in "$NVIDIA_DESKTOP_SHORTCUT" "$NVIDIA_MENU_SHORTCUT"; do
+    tmp="$(mktemp "${target}.XXXXXX")"
+    cat > "$tmp" <<EOF
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=NVIDIA Control Panel
+Comment=FLASH iGPU controls for Intel and AMD integrated graphics; not NVIDIA software
+Exec="$desktop_exec" ui
+Icon=preferences-desktop-display
+Terminal=false
+Categories=Settings;HardwareSettings;
+StartupNotify=true
+EOF
+    chmod 0755 "$tmp"
+    mv -f -- "$tmp" "$target"
+    if command -v gio >/dev/null 2>&1; then
+      gio set "$target" metadata::trusted true >/dev/null 2>&1 || true
+    fi
+  done
+
   info "Desktop shortcut created: $DESKTOP_SHORTCUT"
-  info "Application menu entry created: $MENU_SHORTCUT"
+  info "NVIDIA Control Panel compatibility shortcut created: $NVIDIA_DESKTOP_SHORTCUT"
+  info "Application menu entries created: $MENU_SHORTCUT and $NVIDIA_MENU_SHORTCUT"
 }
 
 install_launcher_copy() {
@@ -1758,7 +1830,7 @@ main() {
       install_launcher_copy
       write_desktop_shortcuts
       if [[ -f "$INSTALLED_SCRIPT" ]]; then write_autostart; fi
-      info "Installation complete. Launch FLASH Graphics Control Center from your Desktop shortcut or application menu."
+      info "Installation complete. Launch FLASH Graphics Control Center or the NVIDIA Control Panel (FLASH iGPU) shortcut."
       ;;
 
     install-evdi)
@@ -1934,7 +2006,8 @@ main() {
       fi
       [[ -n "$desktop_dir" ]] || desktop_dir="$HOME/Desktop"
       [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
-      rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT"
+      rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT" \
+        "$desktop_dir/NVIDIA Control Panel.desktop" "$APP_MENU_DIR/nvidia-control-panel-flash.desktop"
       remove_kernel_privileged_helper
       rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$GPU_CONTROL_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$FAN_BACKEND_FILE" "$CTM_RESTORE_FILE"
       info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings and per-monitor display profiles remain under $CONFIG_DIR."
