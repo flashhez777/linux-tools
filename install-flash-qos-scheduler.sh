@@ -8,6 +8,7 @@ readonly UNIT_URL="$RAW_BASE/systemd/flash-qos-scheduler.service"
 readonly APP_PATH="/usr/local/sbin/flash-qos-scheduler"
 readonly UNIT_PATH="/etc/systemd/system/flash-qos-scheduler.service"
 readonly CONFIG_PATH="/etc/default/flash-qos-scheduler"
+readonly MODULES_FILE="/etc/modules-load.d/flash-qos-scheduler.conf"
 TMP_DIR=""
 
 log(){ printf '[FLASH][QOS][INFO] %s\n' "$*"; }
@@ -99,11 +100,31 @@ CONFIG
   chmod 0644 "$CONFIG_PATH"
 fi
 
-# Load optional kernel qdiscs now when available. The service itself never
-# loads modules or changes kernel tunables.
+# Load optional qdisc modules during installation, then persist only modules
+# that the running kernel actually provides. The daemon has no CAP_SYS_MODULE.
+MODULES=()
 if command -v modprobe >/dev/null 2>&1; then
-  modprobe sch_cake 2>/dev/null || warn "sch_cake is unavailable; the service will use fq_codel where safe."
-  modprobe ifb 2>/dev/null || warn "ifb is unavailable; optional download shaping will remain inactive."
+  if modprobe sch_cake 2>/dev/null; then
+    MODULES+=("sch_cake")
+  else
+    warn "sch_cake is unavailable; fq_codel will be used where safe."
+  fi
+  if modprobe ifb 2>/dev/null; then
+    MODULES+=("ifb")
+  else
+    warn "ifb is unavailable; optional download shaping will remain inactive."
+  fi
+fi
+if [[ -e "$MODULES_FILE" ]] && ! grep -Fqx '# FLASH_QOS_MODULES_LOAD_V1' "$MODULES_FILE"; then
+  warn "Existing kernel module-load configuration is not FLASH-owned; preserving it."
+elif (("${#MODULES[@]}" > 0)); then
+  {
+    printf '%s\\n' '# FLASH_QOS_MODULES_LOAD_V1'
+    printf '%s\\n' "${MODULES[@]}"
+  } > "$TMP_DIR/flash-qos-modules.conf"
+  install -D -o root -g root -m 0644 "$TMP_DIR/flash-qos-modules.conf" "$MODULES_FILE"
+elif [[ -e "$MODULES_FILE" ]]; then
+  rm -f -- "$MODULES_FILE"
 fi
 
 systemctl daemon-reload
