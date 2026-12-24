@@ -139,10 +139,10 @@ class BoreRestoreTests(unittest.TestCase):
             "/usr/bin/scxctl", "scx_bpfland", "lowlatency", set(MODULE.SCX_MODES), action="switch"
         )
         self.assertEqual(start, [
-            "/usr/bin/scxctl", "start", "--sched", "scx_lavd", "--mode", "gaming"
+            "/usr/bin/scxctl", "start", "--sched", "lavd", "--mode", "gaming"
         ])
         self.assertEqual(switch, [
-            "/usr/bin/scxctl", "switch", "--sched", "scx_bpfland", "--mode", "lowlatency"
+            "/usr/bin/scxctl", "switch", "--sched", "bpfland", "--mode", "lowlatency"
         ])
 
     def test_scx_loader_mode_arrays_are_parsed_from_scheduler_section(self):
