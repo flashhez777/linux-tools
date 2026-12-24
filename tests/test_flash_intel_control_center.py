@@ -330,6 +330,33 @@ class IntelControlCenterTests(unittest.TestCase):
         ):
             self.assertIn(token.lower(), manager.lower())
 
+    def test_gpu_scaling_maps_driver_modes_to_nvidia_style_choices(self):
+        for token in ("GPU scaling", "Stretched", "Aspect ratio", "No scaling",
+                      "scaling_mode_choices", "Full aspect"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_standard_color_sliders_have_debounced_non_persistent_live_preview(self):
+        for token in ("schedule_live_color_apply", "_apply_live_color_preview",
+                      "RESTORE SAVED COLOR", '["preview"]',
+                      "Temporary per-output color preview"):
+            self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+
+    def test_custom_resolution_uses_explicit_test_keep_revert_workflow(self):
+        for token in ("TEST CUSTOM RESOLUTION", "confirm_display_mode",
+                      "Reverting in 15 seconds", "REVERT", "KEEP",
+                      "persist=True", "xrandr", "--dryrun"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_performance_page_inventories_all_hwmon_fans_and_reports_control_support(self):
+        backend = ROOT / "flash_fan_control_backend.py"
+        self.assertTrue(backend.is_file())
+        fan_source = backend.read_text(encoding="utf-8")
+        for token in ("def collect_fans", "fan*_input", "pwm", "read-only"):
+            self.assertIn(token.lower(), fan_source.lower())
+        for token in ("Fan control & cooling", "fan_control_backend.collect_fans",
+                      "fancontrol", "pwmconfig", "fan speed", "firmware"):
+            self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
