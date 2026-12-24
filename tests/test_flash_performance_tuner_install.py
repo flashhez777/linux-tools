@@ -32,7 +32,7 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn("systemctl --user enable --now flash-audio-latency-tuner.service", self.source)
 
     def test_audio_tuner_does_not_replace_a_custom_user_unit(self):
-        self.assertIn('! grep -Fqx \'# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1\' "$AUDIO_SERVICE"', self.source)
+        self.assertIn("if [[ ! -e \"$AUDIO_SERVICE\" ]] || grep -Fqx '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' \"$AUDIO_SERVICE\"; then", self.source)
         self.assertIn("Custom audio latency unit preserved", self.source)
 
     def test_optional_cli_package_install_does_not_switch_audio_server(self):

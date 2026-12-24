@@ -54,7 +54,12 @@ def pw_metadata_command() -> str | None:
 
 
 def read_pipewire_settings(output: str) -> dict[str, int]:
-    """Parse documented pw-metadata key/value output across PipeWire releases."""
+    """Parse PipeWire settings from metadata records and key/value tables.
+
+    Parse one line at a time: metadata may include non-numeric or incomplete
+    values, and a cross-line regular expression can accidentally associate a
+    key with a different record. Only finite decimal integer values are used.
+    """
     settings: dict[str, int] = {}
     keys = (
         "clock.quantum",
@@ -65,15 +70,27 @@ def read_pipewire_settings(output: str) -> dict[str, int]:
     )
     for key in keys:
         escaped = re.escape(key)
-        patterns = (
-            rf"(?is)key\s*[:=]\s*['\"]?{escaped}['\"]?.{0,160}?value\s*[:=]\s*['\"]?(\d+)",
-            rf"(?im)['\"]?{escaped}['\"]?\s*[:=]\s*['\"]?(\d+)",
-            rf"(?im)^\s*{escaped}\s+(\d+)\s*$",
+        key_pattern = re.compile(
+            rf"(?<![A-Za-z0-9_.-])['\"]?{escaped}['\"]?(?![A-Za-z0-9_.-])",
+            re.IGNORECASE,
         )
-        for pattern in patterns:
-            match = re.search(pattern, output)
-            if match:
-                settings[key] = int(match.group(1))
+        value_patterns = (
+            re.compile(r"\bvalue\s*[:=]\s*['\"]?(\d+)\b", re.IGNORECASE),
+            re.compile(rf"['\"]?{escaped}['\"]?\s*[:=]\s*['\"]?(\d+)\b", re.IGNORECASE),
+            re.compile(rf"['\"]?{escaped}['\"]?\s+(\d+)\s*$", re.IGNORECASE),
+        )
+        for line in output.splitlines():
+            if not key_pattern.search(line):
+                continue
+            for value_pattern in value_patterns:
+                match = value_pattern.search(line)
+                if match is None:
+                    continue
+                value = match.group(1)
+                if value is not None and value.isdecimal():
+                    settings[key] = int(value)
+                    break
+            if key in settings:
                 break
     return settings
 

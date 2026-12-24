@@ -215,13 +215,31 @@ class IntelControlCenterTests(unittest.TestCase):
         self.assertIn('profile_args.extend(["--output", str(output["name"])])', self.ui)
         self.assertIn('profile_args = ["set", "--brightness"', self.ui)
 
+    def test_intel_kernel_driver_panel_inspects_parameters_overrides_symbols_and_dwords_read_only(self):
+        for token in (
+            "build_intel_kernel_driver_controls",
+            "collect_intel_driver_inventory",
+            "EXPORT INTEL DRIVER REPORT",
+            "kernel command line",
+            "modprobe options",
+            "DWord",
+            "kernel function symbols",
+            "kallsyms",
+            "ctx_restore_post_bb",
+            "write disabled",
+            "debugfs",
+            "raw MMIO or register writes",
+            "read-only",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+
     def test_vendor_gpu_control_page_exposes_only_driver_backed_controls(self):
         for token in ("GPU Control", "build_gpu_control", "gpu_control_backend.collect_snapshot",
                       "NVIDIA PowerMizer", "apply_nvidia_powermizer",
                       "NVIDIA board power limit", "write-nvidia-power-limit",
                       "AMD DPM performance level", "write-amd-performance-level",
                       "AMD board power cap", "write-amd-power-cap",
-                      "Intel Xe GT frequency", "capability-gated"):
+                      "Intel Xe GT frequency", "capability-gated", "self._build_frequency_control(card, kernel_device, group)") :
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
         kernel_backend_source = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
         self.assertIn("def apply_nvidia_power_limit", kernel_backend_source)
@@ -340,6 +358,14 @@ class IntelControlCenterTests(unittest.TestCase):
                       "RESTORE SAVED COLOR", '["preview"]',
                       "Temporary per-output color preview"):
             self.assertIn(token.lower(), self.ui.lower() + self.launcher.lower())
+
+    def test_custom_resolution_has_separate_test_only_and_persistent_add_actions(self):
+        self.assertIn('"TEST CUSTOM RESOLUTION"', self.ui)
+        self.assertIn('"ADD RESOLUTION"', self.ui)
+        self.assertIn("create_custom_display_mode(persist=False)", self.ui)
+        self.assertIn("create_custom_display_mode(persist=True)", self.ui)
+        self.assertIn("persist=persist", self.ui)
+        self.assertIn("was not saved to your login profile", self.ui)
 
     def test_custom_resolution_uses_explicit_test_keep_revert_workflow(self):
         for token in ("TEST CUSTOM RESOLUTION", "confirm_display_mode",
