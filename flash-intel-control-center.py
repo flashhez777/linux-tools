@@ -153,12 +153,13 @@ def read_kv(path: Path) -> dict[str, str]:
 
 
 class ControlCenter(tk.Tk):
-    def __init__(self, cli_path: str):
+    def __init__(self, cli_path: str, *, smoke_test: bool = False):
         _log_startup_event(
             f"Creating Tk root with Python {sys.version.split()[0]} and Tcl/Tk {tk.TclVersion}/{tk.TkVersion}"
         )
         super().__init__()
         _log_startup_event("Tk root created")
+        self.smoke_test = bool(smoke_test)
         self.cli = str(Path(cli_path).expanduser())
         self.config_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "flash-intel-color"
         self.config_file = self.config_dir / "settings.conf"
@@ -272,7 +273,7 @@ class ControlCenter(tk.Tk):
         self.update_idletasks()
         _log_startup_event("Home page construction finished; initial window deiconified")
         self.after_idle(self._raise_initial_window)
-        if not self.is_wayland_session():
+        if not self.smoke_test and not self.is_wayland_session():
             self.after(900, self.restore_saved_ctm_profiles)
 
     def _raise_initial_window(self) -> None:
@@ -477,7 +478,7 @@ class ControlCenter(tk.Tk):
             )
             panel.pack(fill="x", padx=4, pady=18)
             tk.Label(
-                panel, text=f"{name} could not be loaded",
+                panel, text=f"STARTUP RECOVERY — {name} could not be loaded",
                 bg=PANEL, fg=BAD, font=("Arial", 15, "bold"),
             ).pack(anchor="w", padx=18, pady=(18, 8))
             tk.Label(
@@ -7501,7 +7502,7 @@ def main() -> int:
             f"Launch requested (cli_exists={cli_path.is_file()}, DISPLAY_present={bool(os.environ.get('DISPLAY'))}, "
             f"WAYLAND_present={bool(os.environ.get('WAYLAND_DISPLAY'))})"
         )
-        app = ControlCenter(str(cli_path))
+        app = ControlCenter(str(cli_path), smoke_test=args.smoke_test)
         if args.smoke_test:
             run_startup_smoke_test(app)
         else:
