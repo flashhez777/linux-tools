@@ -57,6 +57,7 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         self.assertIn("startup.log", self.launcher)
         self.assertIn("zenity --error", self.launcher)
         self.assertIn("notify-send --urgency=critical", self.launcher)
+        self.assertIn("xmessage -center", self.launcher)
 
     def test_gui_window_size_adapts_to_the_available_screen(self):
         self.assertIn("winfo_screenwidth()", self.ui)
