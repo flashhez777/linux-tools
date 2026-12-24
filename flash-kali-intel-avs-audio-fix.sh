@@ -13,6 +13,7 @@ readonly BACKUP_DIR="/var/backups/flash-kali-intel-avs-audio-fix"
 readonly MODPROBE_CONF="/etc/modprobe.d/flash-intel-avs-audio-fix.conf"
 readonly GRUB_FILE="/etc/default/grub"
 readonly KERNEL_PARAM="snd_intel_dspcfg.dsp_driver=1"
+readonly AVS_BLACKLIST_PARAM="module_blacklist=snd_soc_avs"
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -27,8 +28,12 @@ The supplied kernel log shows the Intel AVS PCI probe path:
   avs_pci_probe [snd_soc_avs]
 
 This utility installs Intel sound firmware and ALSA profiles, then applies
-the reversible Intel legacy-HDA fallback:
-  snd_intel_dspcfg.dsp_driver=1
+a reversible fallback for systems where the AVS driver fails during probe:
+  - blacklist snd_soc_avs so it cannot claim the PCI audio controller
+  - select legacy HDA with snd_intel_dspcfg.dsp_driver=1
+
+The original GRUB and modprobe configuration is backed up and can be
+restored with --rollback.
 
 The setting is applied at boot. Reboot after installation, then check:
   aplay -l
@@ -48,8 +53,11 @@ Important:
   - The legacy-HDA fallback commonly restores speakers/headphones on affected
     Intel platforms, but may disable digital-microphone (DMIC) capture or DSP
     features. Test after reboot. Use --rollback to restore original settings.
-  - Does not blacklist or unload drivers, patch the kernel, flash firmware,
-    switch PipeWire/PulseAudio, or automatically reboot.
+  - Does not unload drivers, patch the kernel, flash firmware, switch
+    PipeWire/PulseAudio, or automatically reboot.
+  - Explicitly prevents the failing snd_soc_avs module from probing; the
+    legacy HDA driver is selected instead. This can disable internal DMIC
+    capture and DSP functions on some laptop models.
   - The uploaded log does not include the exact PCI audio device ID; this
     script therefore gates changes on detected Intel PCI audio hardware and
     the kernel's advertised dsp_driver parameter.
@@ -101,14 +109,22 @@ if [[ "$MODE" == "--diagnose" ]]; then
         printf 'Currently loaded dsp_driver value: '
         cat /sys/module/snd_intel_dspcfg/parameters/dsp_driver
     fi
+    printf '\n========== EFFECTIVE BOOT PARAMETERS ==========\n'
+    cat /proc/cmdline 2>/dev/null || true
+    printf '\n========== AVS MODULE BLACKLISTS ==========\n'
+    grep -RniE 'snd_soc_avs|snd-intel-dspcfg' /etc/modprobe.d /lib/modprobe.d 2>/dev/null || true
     printf '\n========== ALSA CARDS ==========\n'
     if [[ -r /proc/asound/cards ]]; then cat /proc/asound/cards; else printf 'No /proc/asound/cards\n'; fi
     printf '\n========== AVS / AUDIO KERNEL MESSAGES ==========\n'
     if command -v dmesg >/dev/null 2>&1; then
-        dmesg 2>&1 | grep -Ei 'snd_soc_avs|avs_pci_probe|snd_intel_dsp|snd_hda|firmware.*(audio|intel)|audio.*firmware' | tail -80 || true
+        dmesg -T 2>&1 | grep -B20 -A30 -Ei 'snd_soc_avs|avs_pci_probe|snd_intel_dsp|snd_hda|firmware.*(audio|intel)|audio.*firmware|BUG:|WARNING:|Oops:' | tail -180 || true
     fi
+    printf '\n========== AVS FIRMWARE FILES ==========\n'
+    for firmware_path in /usr/lib/firmware/intel/avs/skl/dsp_basefw.bin /lib/firmware/intel/avs/skl/dsp_basefw.bin /usr/lib/firmware/intel/avs/hda-generic-tplg.bin /lib/firmware/intel/avs/hda-generic-tplg.bin; do
+        [[ -e "$firmware_path" ]] && ls -l "$firmware_path" || true
+    done
     printf '\n========== INSTALLED INTEL SOUND FIRMWARE ==========\n'
-    dpkg-query -W -f='${db:Status-Status} ${Package} ${Version}\n' firmware-intel-sound alsa-utils alsa-ucm-conf 2>/dev/null || true
+    dpkg-query -W firmware-intel-sound firmware-sof-signed alsa-utils alsa-ucm-conf 2>/dev/null || true
     exit 0
 fi
 
@@ -202,10 +218,14 @@ fi
 log "Detected Intel PCI audio controller(s):"
 printf '  %s\n' "${INTEL_AUDIO_DEVICES[@]}"
 log "The uploaded diagnostic includes the snd_soc_avs / avs_pci_probe path."
-warn "The legacy-HDA fallback may restore speakers/headphones but can disable digital microphones and DSP-dependent features."
+warn "This repair explicitly blocks snd_soc_avs and selects legacy HDA. Internal digital-microphone capture and DSP features may be unavailable."
 
 if [[ -d "$BACKUP_DIR" ]]; then
-    fail "A previous FLASH backup exists at $BACKUP_DIR. Use --rollback first, or inspect it manually; refusing to overwrite the original backup."
+    [[ -f "$BACKUP_DIR/state" ]] || fail "An unrecognized backup directory already exists at $BACKUP_DIR; inspect it manually. No files were changed."
+    grep -qx "FLASH Intel AVS audio fallback backup version 1" "$BACKUP_DIR/state" || fail "The existing backup state is not recognized. No files were changed."
+    { [[ -f "$BACKUP_DIR/grub.original" ]] || [[ -f "$BACKUP_DIR/grub.was_absent" ]]; } || fail "The original GRUB backup is incomplete; refusing to overwrite it."
+    { [[ -f "$BACKUP_DIR/modprobe.original" ]] || [[ -f "$BACKUP_DIR/modprobe.was_absent" ]]; } || fail "The original modprobe backup is incomplete; refusing to overwrite it."
+    log "Preserving original settings from earlier FLASH installation at $BACKUP_DIR."
 fi
 
 run_apt_update() {
@@ -246,12 +266,14 @@ package_available() {
 }
 
 PACKAGES=(alsa-utils alsa-ucm-conf)
-if package_available firmware-intel-sound; then
-    PACKAGES+=(firmware-intel-sound)
-else
-    warn "firmware-intel-sound has no APT candidate. Check Kali's non-free-firmware repository component."
-    warn "Kali APT source guidance: https://www.kali.org/docs/general-use/kali-apt-sources/"
-fi
+for firmware_package in firmware-intel-sound firmware-sof-signed; do
+    if package_available "$firmware_package"; then
+        PACKAGES+=("$firmware_package")
+    else
+        warn "$firmware_package has no APT candidate. Check Kali's non-free-firmware repository component."
+        warn "Kali APT source guidance: https://www.kali.org/docs/general-use/kali-apt-sources/"
+    fi
+done
 
 for package in alsa-utils alsa-ucm-conf; do
     package_available "$package" || fail "Required package '$package' is unavailable from configured repositories."
@@ -264,36 +286,47 @@ if ! DEBIAN_FRONTEND=noninteractive apt-get \
     fail "APT package installation failed. No driver override has been applied."
 fi
 
-mkdir -p -- "$BACKUP_DIR"
-chmod 0700 "$BACKUP_DIR"
-if [[ -e "$GRUB_FILE" ]]; then
-    cp -a -- "$GRUB_FILE" "$BACKUP_DIR/grub.original"
-else
-    touch "$BACKUP_DIR/grub.was_absent"
+if [[ ! -d "$BACKUP_DIR" ]]; then
+    mkdir -p -- "$BACKUP_DIR"
+    chmod 0700 "$BACKUP_DIR"
+    if [[ -e "$GRUB_FILE" ]]; then
+        cp -a -- "$GRUB_FILE" "$BACKUP_DIR/grub.original"
+    else
+        touch "$BACKUP_DIR/grub.was_absent"
+    fi
+    if [[ -e "$MODPROBE_CONF" ]]; then
+        cp -a -- "$MODPROBE_CONF" "$BACKUP_DIR/modprobe.original"
+    else
+        touch "$BACKUP_DIR/modprobe.was_absent"
+    fi
+    printf 'FLASH Intel AVS audio fallback backup version 1\n' > "$BACKUP_DIR/state"
+    chmod 0600 "$BACKUP_DIR"/*
 fi
-if [[ -e "$MODPROBE_CONF" ]]; then
-    cp -a -- "$MODPROBE_CONF" "$BACKUP_DIR/modprobe.original"
-else
-    touch "$BACKUP_DIR/modprobe.was_absent"
-fi
-printf 'FLASH Intel AVS audio fallback backup version 1\n' > "$BACKUP_DIR/state"
-chmod 0600 "$BACKUP_DIR"/*
 
 log "Writing reversible modprobe configuration..."
 install -d -m 0755 /etc/modprobe.d
 cat > "$MODPROBE_CONF" <<'MODPROBE'
 # FLASH Intel AVS audio recovery.
+# Prevent the failing AVS module from claiming the Intel PCI audio controller.
+blacklist snd_soc_avs
 # Prefer legacy HDA for Intel DSP devices; reversible with the FLASH rollback command.
 options snd-intel-dspcfg dsp_driver=1
 MODPROBE
 chmod 0644 "$MODPROBE_CONF"
 
-log "Adding the legacy-HDA selection to GRUB's kernel command line..."
+log "Adding legacy-HDA selection and AVS module blacklist to GRUB..."
 if ! grep -Fq "$KERNEL_PARAM" "$GRUB_FILE"; then
     cat >> "$GRUB_FILE" <<'GRUB'
 
 # FLASH Intel AVS audio recovery (remove with flash-kali-intel-avs-audio-fix.sh --rollback).
 GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT} snd_intel_dspcfg.dsp_driver=1"
+GRUB
+fi
+if ! grep -Fq "$AVS_BLACKLIST_PARAM" "$GRUB_FILE"; then
+    cat >> "$GRUB_FILE" <<'GRUB'
+
+# Prevent the failing AVS driver from claiming the PCI audio controller.
+GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT} module_blacklist=snd_soc_avs"
 GRUB
 fi
 
@@ -327,15 +360,16 @@ if ! update-grub; then
     fail "Could not regenerate GRUB; original settings were restored."
 fi
 
-log "Intel legacy-HDA fallback configured."
+log "Intel AVS blacklist and legacy-HDA fallback configured."
 printf '\n'
 printf 'NEXT STEPS\n'
 printf '  1. Reboot: sudo reboot\n'
 printf '  2. Check cards: aplay -l\n'
 printf '  3. Check ALSA: cat /proc/asound/cards\n'
-printf '  4. Check driver: lspci -nnk | grep -A5 -B2 -i audio\n'
+printf '  4. Confirm boot options: cat /proc/cmdline\n'
+printf '  5. Confirm driver: lspci -nnk | grep -A5 -B2 -i audio\n'
 printf '\n'
-warn "A reboot is required before this driver selection takes effect."
+warn "A reboot is required before the AVS blacklist and legacy-HDA selection take effect."
 warn "The fallback may affect digital-microphone capture and DSP functions."
 log "Original settings are backed up in: $BACKUP_DIR"
 log "To undo the FLASH changes later, run this script with --rollback."
