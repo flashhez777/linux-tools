@@ -356,6 +356,7 @@ source, destination, preset_name, gpu = sys.argv[1:]
 tree = ET.parse(source)
 root = tree.getroot()
 root.set("name", preset_name)
+scalar_math_found = False
 
 for switch in root.findall("./CMakeSwitches/cmakeSwitch"):
     name = switch.get("name")
@@ -367,6 +368,22 @@ for switch in root.findall("./CMakeSwitches/cmakeSwitch"):
         switch.set("value", "False")
     elif name == "PX_GENERATE_STATIC_LIBRARIES":
         switch.set("value", "True")
+    elif name == "PX_SCALAR_MATH":
+        # False means do not disable SIMD math in the PhysX build.
+        switch.set("value", "False")
+        scalar_math_found = True
+
+if not scalar_math_found:
+    switches = root.find("./CMakeSwitches")
+    ET.SubElement(
+        switches,
+        "cmakeSwitch",
+        {
+            "name": "PX_SCALAR_MATH",
+            "value": "False",
+            "comment": "Keep PhysX SIMD math enabled",
+        },
+    )
 
 for parameter in root.findall("./CMakeParams/cmakeParam"):
     if parameter.get("name") == "CMAKE_INSTALL_PREFIX":
