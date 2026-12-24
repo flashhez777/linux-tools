@@ -2,7 +2,9 @@
 # Install FLASH VAIN Viewer on Kali Linux / Debian-family systems.
 set -Eeuo pipefail
 
-REPO_RAW="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
+REPO_REF="${FLASH_VAIN_VIEWER_REF:-main}"
+[[ "$REPO_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || die "Invalid FLASH_VAIN_VIEWER_REF."
+REPO_RAW="https://raw.githubusercontent.com/flashhez777/linux-tools/$REPO_REF"
 APP_DIR="/opt/flash-vain-viewer"
 HELPER_DIR="/usr/libexec/flash-vain-viewer"
 BIN="/usr/local/bin/flash-vain-viewer"
