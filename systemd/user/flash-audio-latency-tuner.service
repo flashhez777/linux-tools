@@ -1,0 +1,26 @@
+# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1
+[Unit]
+Description=FLASH adaptive PipeWire audio latency tuner
+Documentation=https://github.com/flashhez777/linux-tools
+After=pipewire.service wireplumber.service
+ConditionPathExists=/usr/local/lib/flash-audio-latency-tuner/flash-audio-latency-tuner.py
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/flash-audio-latency-tuner/flash-audio-latency-tuner.py daemon
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=default.target
