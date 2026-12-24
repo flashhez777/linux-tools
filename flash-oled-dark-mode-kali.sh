@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH_OLED_DARK_MODE_KALI_V1
-# FLASH Elliot Workstation: multi-desktop OLED Pitch-Black profile for Linux.
+# FLASH Fallen Angelcore Mono Workstation: multi-desktop OLED Pitch-Black profile for Linux.
 # Reversible, per-user styling for Kali, Linux Mint, KDE Plasma, GNOME and Xfce.
 # No sudo for theme-only mode; adaptive performance is explicitly opt-in.
 set -Eeuo pipefail
@@ -153,21 +153,21 @@ target_files() {
     '.config/gtk-4.0/gtk.css' \
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
-    '.local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
-    '.local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
-    '.local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
-    '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
-    '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
-    '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
+    '.local/share/gtksourceview-3.0/styles/flash-angelcore-mono.xml' \
+    '.local/share/gtksourceview-4/styles/flash-angelcore-mono.xml' \
+    '.local/share/gtksourceview-5/styles/flash-angelcore-mono.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-angelcore-mono.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-angelcore-mono.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-angelcore-mono.xml' \
     '.config/kdeglobals' \
     '.config/plasma-org.kde.plasma.desktop-appletsrc' \
-    '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
-    '.themes/FLASH-Elliot-OLED/index.theme' \
-    '.themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css' \
-    '.themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css' \
-    '.themes/FLASH-Elliot-OLED/cinnamon/metadata.json' \
-    '.themes/FLASH-Elliot-OLED/cinnamon/cinnamon.css' \
-    '.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css'
+    '.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/index.theme' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/gtk-3.0/gtk.css' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/gtk-4.0/gtk.css' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/cinnamon/metadata.json' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/cinnamon/cinnamon.css' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/gnome-shell/gnome-shell.css'
 }
 
 # When an older FLASH release already created a manifest, extend it for new
@@ -483,34 +483,28 @@ apply_xfce_appearance() {
     warn "xfconf-query is unavailable; Xfce-specific font/window settings were skipped."
     return 0
   }
-  local gtk_theme xfwm_theme icon_theme cursor_theme
-  gtk_theme="$(choose_existing_theme gtk || true)"
+  local xfwm_theme
   xfwm_theme="$(choose_existing_theme xfwm || true)"
-  icon_theme="$(choose_existing_icon_theme || true)"
-  cursor_theme="$(choose_existing_cursor_theme || true)"
   xfconf_set xsettings /Gtk/FontName "$UI_FONT 10" || warn "Could not set the Xfce UI font."
   xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" || warn "Could not set the Xfce monospace font."
   xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK animations through Xfconf."
   xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
-  [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set available GTK theme $gtk_theme."
-  [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set available icon theme $icon_theme."
-  [[ -z "$cursor_theme" ]] || xfconf_set xsettings /Gtk/CursorThemeName "$cursor_theme" || warn "Could not set available cursor theme $cursor_theme."
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
 
   # Xfce Terminal 1.1+ stores settings in this Xfconf channel. Older versions
   # continue to read terminalrc, which is also managed below.
   xfconf_set xfce4-terminal /color-background '#000000' || warn "Could not set Xfce Terminal background."
-  xfconf_set xfce4-terminal /color-foreground '#F2F5FA' || warn "Could not set Xfce Terminal foreground."
-  xfconf_set xfce4-terminal /color-cursor '#00E5C0' || warn "Could not set Xfce Terminal cursor color."
-  xfconf_set xfce4-terminal /color-selection '#003A42' || warn "Could not set Xfce Terminal selection color."
-  xfconf_set xfce4-terminal /color-palette '#000000;#F07178;#00E5C0;#FDE68A;#60A5FA;#C4B5FD;#67E8F9;#F2F5FA;#526174;#FB7185;#6EE7B7;#FACC15;#93C5FD;#D8B4FE;#22D3EE;#FFFFFF' || warn "Could not set Xfce Terminal palette."
+  xfconf_set xfce4-terminal /color-foreground '#E9EBF0' || warn "Could not set Xfce Terminal foreground."
+  xfconf_set xfce4-terminal /color-cursor '#DDE1E8' || warn "Could not set Xfce Terminal cursor color."
+  xfconf_set xfce4-terminal /color-selection '#343A45' || warn "Could not set Xfce Terminal selection color."
+  xfconf_set xfce4-terminal /color-palette '#000000;#C4CAD3;#DDE1E8;#C4CAD3;#DDE1E8;#B4BAC4;#C4CAD3;#E9EBF0;#707884;#C4CAD3;#DDE1E8;#DDE1E8;#E4E7ED;#D8B4FE;#22D3EE;#FFFFFF' || warn "Could not set Xfce Terminal palette."
   xfconf_set xfce4-terminal /color-selection-use-default false bool || warn "Could not set Xfce Terminal selection mode."
   xfconf_set xfce4-terminal /color-cursor-use-default false bool || warn "Could not set Xfce Terminal cursor mode."
   xfconf_set xfce4-terminal /font-name "$MONO_FONT 10" || warn "Could not set Xfce Terminal font."
   xfconf_set xfce4-terminal /font-use-system false bool || warn "Could not set Xfce Terminal font mode."
   if pgrep -x xfce4-panel >/dev/null 2>&1; then
-    xfce4-panel --restart >/dev/null 2>&1 || warn "Could not restart xfce4-panel; new CSS loads at next login."
+    info "Xfce panel left running; updated GTK styling will load as panels/applications are restarted."
   fi
 }
 
@@ -1041,7 +1035,7 @@ download_elliot_wallpaper() {
     return 0
   fi
   command -v curl >/dev/null 2>&1 || {
-    warn "curl is unavailable; the Elliot OLED wallpaper was not downloaded."
+    warn "curl is unavailable; the Fallen Angelcore Mono wallpaper was not downloaded."
     return 1
   }
   tmp="$(mktemp "${WALLPAPER_FILE}.XXXXXX")" || return 1
@@ -1049,11 +1043,11 @@ download_elliot_wallpaper() {
      grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-oled-version="3"' "$tmp"; then
     mv -f -- "$tmp" "$WALLPAPER_FILE"
     chmod 0644 "$WALLPAPER_FILE"
-    info "Installed the FLASH Elliot Workstation V3 4K wallpaper."
+    info "Installed the FLASH Fallen Angelcore Mono 4K wallpaper."
     return 0
   fi
   rm -f -- "$tmp"
-  warn "The Elliot OLED wallpaper download or SVG validation failed; the existing desktop background was left unchanged."
+  warn "The Fallen Angelcore Mono wallpaper download or SVG validation failed; the existing desktop background was left unchanged."
   return 1
 }
 
@@ -1079,7 +1073,7 @@ apply_xfce_wallpaper() {
     esac
   done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
   if (( applied )); then
-    info "Applied the Mr. Robot-inspired wallpaper to existing Xfce monitor/workspace slots."
+    info "Applied the Fallen Angelcore-inspired wallpaper to existing Xfce monitor/workspace slots."
   else
     warn "Xfce exposes no existing wallpaper slots; its wallpaper configuration was left unchanged."
   fi
@@ -1114,15 +1108,15 @@ detect_desktop() {
 }
 
 write_kde_colorscheme() {
-  local file="$HOME/.local/share/color-schemes/FLASH-Elliot-OLED.colors"
+  local file="$HOME/.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors"
   install -d -m 0700 "$(dirname "$file")"
   cat > "$file" <<'KDECOLORS'
 [General]
-Name=FLASH Elliot OLED
-ColorScheme=FLASH-Elliot-OLED
+Name=FLASH Fallen Angelcore Mono
+ColorScheme=FLASH-Fallen-Angelcore-Mono
 
 [ColorEffects:Disabled]
-Color=56,64,76
+Color=70,76,86
 ColorAmount=0
 ColorEffect=0
 ContrastAmount=0
@@ -1131,88 +1125,92 @@ IntensityAmount=0
 IntensityEffect=0
 
 [Colors:Window]
-BackgroundAlternate=8,17,25
-BackgroundNormal=0,0,0
-DecorationFocus=0,229,192
-DecorationHover=0,166,153
-ForegroundActive=0,229,192
-ForegroundInactive=113,128,150
-ForegroundLink=96,165,250
-ForegroundNegative=248,113,113
-ForegroundNeutral=253,230,138
-ForegroundNormal=242,245,250
-ForegroundPositive=134,239,172
-ForegroundVisited=196,181,253
+BackgroundAlternate=15,18,24
+BackgroundNormal=7,8,11
+DecorationFocus=221,225,232
+DecorationHover=174,181,192
+ForegroundActive=233,235,240
+ForegroundInactive=146,153,165
+ForegroundLink=221,225,232
+ForegroundNegative=196,202,211
+ForegroundNeutral=174,181,192
+ForegroundNormal=233,235,240
+ForegroundPositive=221,225,232
+ForegroundVisited=174,181,192
 
 [Colors:View]
-BackgroundAlternate=5,8,13
-BackgroundNormal=0,0,0
-DecorationFocus=0,229,192
-DecorationHover=0,166,153
-ForegroundActive=0,229,192
-ForegroundInactive=113,128,150
-ForegroundLink=96,165,250
-ForegroundNegative=248,113,113
-ForegroundNeutral=253,230,138
-ForegroundNormal=242,245,250
-ForegroundPositive=134,239,172
-ForegroundVisited=196,181,253
+BackgroundAlternate=13,16,22
+BackgroundNormal=9,11,16
+DecorationFocus=221,225,232
+DecorationHover=174,181,192
+ForegroundActive=233,235,240
+ForegroundInactive=146,153,165
+ForegroundLink=221,225,232
+ForegroundNegative=196,202,211
+ForegroundNeutral=174,181,192
+ForegroundNormal=233,235,240
+ForegroundPositive=221,225,232
+ForegroundVisited=174,181,192
 
 [Colors:Button]
-BackgroundAlternate=8,17,25
-BackgroundNormal=5,8,13
-DecorationFocus=0,229,192
-DecorationHover=0,166,153
-ForegroundActive=0,229,192
-ForegroundInactive=113,128,150
-ForegroundLink=96,165,250
-ForegroundNegative=248,113,113
-ForegroundNeutral=253,230,138
-ForegroundNormal=242,245,250
-ForegroundPositive=134,239,172
-ForegroundVisited=196,181,253
+BackgroundAlternate=20,24,33
+BackgroundNormal=13,16,22
+DecorationFocus=221,225,232
+DecorationHover=174,181,192
+ForegroundActive=233,235,240
+ForegroundInactive=146,153,165
+ForegroundLink=221,225,232
+ForegroundNegative=196,202,211
+ForegroundNeutral=174,181,192
+ForegroundNormal=233,235,240
+ForegroundPositive=221,225,232
+ForegroundVisited=174,181,192
 
 [Colors:Selection]
-BackgroundAlternate=0,58,66
-BackgroundNormal=0,58,66
-DecorationFocus=0,229,192
-DecorationHover=0,229,192
+BackgroundAlternate=52,58,69
+BackgroundNormal=52,58,69
+DecorationFocus=221,225,232
+DecorationHover=221,225,232
 ForegroundActive=255,255,255
-ForegroundInactive=220,231,239
-ForegroundLink=147,197,253
-ForegroundNegative=254,202,202
-ForegroundNeutral=254,243,199
+ForegroundInactive=233,235,240
+ForegroundLink=255,255,255
+ForegroundNegative=233,235,240
+ForegroundNeutral=233,235,240
 ForegroundNormal=255,255,255
-ForegroundPositive=187,247,208
-ForegroundVisited=221,214,254
+ForegroundPositive=255,255,255
+ForegroundVisited=233,235,240
 
 [Colors:Tooltip]
-BackgroundAlternate=8,17,25
-BackgroundNormal=5,8,13
-DecorationFocus=0,229,192
-DecorationHover=0,166,153
-ForegroundActive=0,229,192
-ForegroundInactive=113,128,150
-ForegroundLink=96,165,250
-ForegroundNegative=248,113,113
-ForegroundNeutral=253,230,138
-ForegroundNormal=242,245,250
-ForegroundPositive=134,239,172
-ForegroundVisited=196,181,253
+BackgroundAlternate=15,18,24
+BackgroundNormal=13,16,22
+DecorationFocus=221,225,232
+DecorationHover=174,181,192
+ForegroundActive=233,235,240
+ForegroundInactive=146,153,165
+ForegroundLink=221,225,232
+ForegroundNegative=196,202,211
+ForegroundNeutral=174,181,192
+ForegroundNormal=233,235,240
+ForegroundPositive=221,225,232
+ForegroundVisited=174,181,192
 
 [WM]
-activeBackground=0,0,0
-activeBlend=242,245,250
-activeForeground=242,245,250
-inactiveBackground=5,8,13
-inactiveBlend=113,128,150
-inactiveForeground=170,181,194
+activeBackground=7,8,11
+activeBlend=233,235,240
+activeForeground=241,242,245
+inactiveBackground=13,16,22
+inactiveBlend=146,153,165
+inactiveForeground=174,181,192
 KDECOLORS
   chmod 0600 "$file"
 }
 
 apply_plasma_appearance() {
-  local kwrite=""
+  local kwrite="" animation_factor=1.0
+  case "$MOTION_PROFILE" in
+    balanced) animation_factor=0.65 ;;
+    reduced) animation_factor=0 ;;
+  esac
   write_kde_colorscheme
   if command -v kwriteconfig6 >/dev/null 2>&1; then
     kwrite="$(command -v kwriteconfig6)"
@@ -1220,19 +1218,19 @@ apply_plasma_appearance() {
     kwrite="$(command -v kwriteconfig5)"
   fi
   if [[ -n "$kwrite" ]]; then
-    "$kwrite" --file kdeglobals --group General --key ColorScheme "FLASH-Elliot-OLED" ||
+    "$kwrite" --file kdeglobals --group General --key ColorScheme "FLASH-Fallen-Angelcore-Mono" ||
       warn "Could not set the Plasma color-scheme selector."
-    "$kwrite" --file kdeglobals --group General --key AccentColor "0,229,192" ||
-      warn "Could not set the Plasma accent color."
-    "$kwrite" --file kdeglobals --group KDE --key AnimationDurationFactor "0" ||
-      warn "Could not reduce Plasma animation duration."
+    "$kwrite" --file kdeglobals --group General --key AccentColor "221,225,232" ||
+      warn "Could not set the Plasma monochrome silver accent."
+    "$kwrite" --file kdeglobals --group KDE --key AnimationDurationFactor "$animation_factor" ||
+      warn "Could not set the Plasma animation duration."
   else
-    ini_set "$HOME/.config/kdeglobals" General ColorScheme "FLASH-Elliot-OLED"
-    ini_set "$HOME/.config/kdeglobals" General AccentColor "0,229,192"
-    ini_set "$HOME/.config/kdeglobals" KDE AnimationDurationFactor "0"
+    ini_set "$HOME/.config/kdeglobals" General ColorScheme "FLASH-Fallen-Angelcore-Mono"
+    ini_set "$HOME/.config/kdeglobals" General AccentColor "221,225,232"
+    ini_set "$HOME/.config/kdeglobals" KDE AnimationDurationFactor "$animation_factor"
   fi
   if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
-    plasma-apply-colorscheme "FLASH-Elliot-OLED" ||
+    plasma-apply-colorscheme "FLASH-Fallen-Angelcore-Mono" ||
       warn "Plasma could not activate the new color scheme immediately; it remains installed."
   else
     warn "plasma-apply-colorscheme is unavailable; the color scheme is installed and selected in kdeglobals."
@@ -1241,163 +1239,158 @@ apply_plasma_appearance() {
     plasma-apply-wallpaperimage "$WALLPAPER_FILE" ||
       warn "Plasma wallpaper could not be changed; the existing wallpaper was left in place."
   fi
-  info "KDE Plasma profile configured: pitch-black surfaces, teal accent, blue links, compact technical contrast and the shared Elliot wallpaper."
+  info "KDE Plasma configured with obsidian surfaces, silver focus states and the Fallen Angelcore wallpaper."
 }
 
 write_cinnamon_theme() {
-  local theme="$HOME/.themes/FLASH-Elliot-OLED"
-  install -d -m 0700 "$theme/gtk-3.0" "$theme/gtk-4.0" "$theme/cinnamon" "$theme/gnome-shell"
+  local theme="$HOME/.themes/FLASH-Fallen-Angelcore-Mono"
+  install -d -m 0700 "$theme/cinnamon" "$theme/gnome-shell"
   cat > "$theme/index.theme" <<'CINNAMONINDEX'
 [Desktop Entry]
 Type=X-GNOME-Metatheme
-Name=FLASH-Elliot-OLED
-Comment=FLASH Elliot workstation OLED pitch-black theme
+Name=FLASH Fallen Angelcore Mono
+Comment=Obsidian, ash and pearl monochrome desktop shell styling
 CINNAMONINDEX
   chmod 0644 "$theme/index.theme"
-  cp -f -- "$HOME/.config/gtk-3.0/gtk.css" "$theme/gtk-3.0/gtk.css"
-  cp -f -- "$HOME/.config/gtk-4.0/gtk.css" "$theme/gtk-4.0/gtk.css"
-  chmod 0644 "$theme/gtk-3.0/gtk.css" "$theme/gtk-4.0/gtk.css"
   cat > "$theme/cinnamon/metadata.json" <<'CINNAMONMETA'
 {
-  "uuid": "FLASH-Elliot-OLED",
-  "name": "FLASH Elliot OLED",
-  "description": "OLED pitch-black, compact Windows-11-inspired and VAIN-inspired Linux desktop styling",
+  "uuid": "FLASH-Fallen-Angelcore-Mono",
+  "name": "FLASH Fallen Angelcore Mono",
+  "description": "Gothic monochrome Cinnamon panel, menus and applets",
   "author": "FLASH",
-  "version": "3.0"
+  "version": "1.0"
 }
 CINNAMONMETA
   chmod 0644 "$theme/cinnamon/metadata.json"
   cat > "$theme/cinnamon/cinnamon.css" <<'CINNAMONCSS'
-/* FLASH Elliot Workstation — Cinnamon panel, menus and applets */
+/* FLASH Fallen Angelcore Mono — Cinnamon desktop shell */
 #panel, .panel, .panel-top, .panel-bottom, .panel-left, .panel-right {
-  background-color: #000000;
-  color: #F2F5FA;
-  border-color: #14232D;
+  background-color: #07080B;
+  color: #E9EBF0;
+  border-color: #2A303A;
 }
 #panel .panel-button, .panel .panel-button {
-  color: #F2F5FA;
+  color: #E9EBF0;
   border: 0;
   background-color: transparent;
+  transition-duration: 160ms;
 }
 #panel .panel-button:hover, .panel .panel-button:hover {
-  color: #00E5C0;
-  background-color: #081119;
+  color: #FFFFFF;
+  background-color: #171B23;
 }
 #panel .panel-button:checked, .panel .panel-button:checked {
-  color: #00E5C0;
-  background-color: #000000;
-  border-bottom: 2px solid #00E5C0;
+  color: #FFFFFF;
+  background-color: #11151C;
+  border-bottom: 2px solid #DDE1E8;
 }
 .popup-menu, .menu, .menu-background, .popup-menu-content {
-  color: #F2F5FA;
-  background-color: #05080D;
-  border: 1px solid #14232D;
+  color: #E9EBF0;
+  background-color: #0D1016;
+  border: 1px solid #343A45;
 }
 .popup-menu-item, .menu-item {
-  color: #F2F5FA;
+  color: #E9EBF0;
   background-color: transparent;
 }
 .popup-menu-item:hover, .menu-item:hover,
 .popup-menu-item:focus, .menu-item:focus {
   color: #FFFFFF;
-  background-color: #003A42;
+  background-color: #343A45;
 }
 .popup-menu-item:active, .menu-item:active {
-  color: #00E5C0;
+  color: #FFFFFF;
 }
 .modal-dialog, .notification-applet, .calendar {
-  color: #F2F5FA;
-  background-color: #05080D;
-  border-color: #14232D;
+  color: #E9EBF0;
+  background-color: #0D1016;
+  border-color: #343A45;
 }
 CINNAMONCSS
   chmod 0644 "$theme/cinnamon/cinnamon.css"
   cat > "$theme/gnome-shell/gnome-shell.css" <<'GNOMESHELL'
 /* Optional GNOME User Themes extension stylesheet. */
 #panel {
-  background-color: #000000;
-  color: #F2F5FA;
-  border-bottom: 1px solid #14232D;
+  background-color: #07080B;
+  color: #E9EBF0;
+  border-bottom: 1px solid #2A303A;
 }
 #panel .panel-button:hover {
-  color: #00E5C0;
-  background-color: #081119;
+  color: #FFFFFF;
+  background-color: #171B23;
 }
 #panel .panel-button:active,
 #panel .panel-button:checked {
-  color: #00E5C0;
+  color: #FFFFFF;
 }
 .popup-menu {
-  color: #F2F5FA;
-  background-color: #05080D;
-  border: 1px solid #14232D;
+  color: #E9EBF0;
+  background-color: #0D1016;
+  border: 1px solid #343A45;
 }
 .popup-menu-item:hover {
   color: #FFFFFF;
-  background-color: #003A42;
+  background-color: #343A45;
 }
 GNOMESHELL
   chmod 0644 "$theme/gnome-shell/gnome-shell.css"
 }
 
 apply_cinnamon_appearance() {
+  gsettings_set_if_available org.cinnamon.theme name "'FLASH-Fallen-Angelcore-Mono'"
   gsettings_set_if_available org.cinnamon.desktop.interface enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
   gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
   if [[ -s "$WALLPAPER_FILE" ]]; then
     local escaped uri
-    escaped="${WALLPAPER_FILE//%/%25}"
-    escaped="${escaped// /%20}"
-    escaped="${escaped//#/%23}"
+    escaped="\${WALLPAPER_FILE//%/%25}"
+    escaped="\${escaped// /%20}"
+    escaped="\${escaped//#/%23}"
     uri="file://$escaped"
     gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
     gsettings_set_if_available org.cinnamon.desktop.background picture-options "'zoom'"
-    gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#000000'"
-    gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#000000'"
+    gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#07080B'"
+    gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#07080B'"
     gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
   fi
-  info "Cinnamon profile configured: black panel and menus, teal selected states and compact technical styling."
+  info "Cinnamon shell configured with the Fallen Angelcore Mono theme."
 }
 
 apply_gsettings_appearance() {
-  local gtk_theme icon_theme cursor_theme uri escaped schema
-  gtk_theme="$(choose_existing_theme gtk || true)"
-  icon_theme="$(choose_existing_icon_theme || true)"
-  cursor_theme="$(choose_existing_cursor_theme || true)"
-
-  for schema in org.gnome.desktop.interface org.mate.interface org.cinnamon.desktop.interface; do
-    gsettings_has_key "$schema" gtk-theme || continue
-    [[ -z "$gtk_theme" ]] || gsettings_set_if_available "$schema" gtk-theme "'$gtk_theme'"
-    [[ -z "$icon_theme" ]] || gsettings_set_if_available "$schema" icon-theme "'$icon_theme'"
-    [[ -z "$cursor_theme" ]] || gsettings_set_if_available "$schema" cursor-theme "'$cursor_theme'"
-    gsettings_set_if_available "$schema" font-name "'$UI_FONT 10'"
-    gsettings_set_if_available "$schema" monospace-font-name "'$MONO_FONT 10'"
-  done
+  local uri escaped
+  # Preserve the user's installed GTK, icon and cursor themes. FLASH styles
+  # application surfaces in per-user GTK CSS and only adjusts typography.
+  gsettings_set_if_available org.gnome.desktop.interface font-name "'$UI_FONT 10'"
+  gsettings_set_if_available org.gnome.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.mate.interface font-name "'$UI_FONT 10'"
+  gsettings_set_if_available org.mate.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
+  gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
 
   [[ -s "$WALLPAPER_FILE" ]] || return 0
-  escaped="${WALLPAPER_FILE//%/%25}"
-  escaped="${escaped// /%20}"
-  escaped="${escaped//#/%23}"
+  escaped="\${WALLPAPER_FILE//%/%25}"
+  escaped="\${escaped// /%20}"
+  escaped="\${escaped//#/%23}"
   uri="file://$escaped"
 
   gsettings_set_if_available org.gnome.desktop.background picture-uri "'$uri'"
   gsettings_set_if_available org.gnome.desktop.background picture-uri-dark "'$uri'"
   gsettings_set_if_available org.gnome.desktop.background picture-options "'zoom'"
-  gsettings_set_if_available org.gnome.desktop.background primary-color "'#000000'"
-  gsettings_set_if_available org.gnome.desktop.background secondary-color "'#000000'"
+  gsettings_set_if_available org.gnome.desktop.background primary-color "'#07080B'"
+  gsettings_set_if_available org.gnome.desktop.background secondary-color "'#07080B'"
   gsettings_set_if_available org.gnome.desktop.background color-shading-type "'solid'"
 
   gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
   gsettings_set_if_available org.cinnamon.desktop.background picture-options "'zoom'"
-  gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#000000'"
-  gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#000000'"
+  gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#07080B'"
+  gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#07080B'"
   gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
 
   gsettings_set_if_available org.mate.background picture-filename "'$WALLPAPER_FILE'"
   gsettings_set_if_available org.mate.background picture-options "'zoom'"
-  gsettings_set_if_available org.mate.background primary-color "'#000000'"
-  gsettings_set_if_available org.mate.background secondary-color "'#000000'"
+  gsettings_set_if_available org.mate.background primary-color "'#07080B'"
+  gsettings_set_if_available org.mate.background secondary-color "'#07080B'"
   gsettings_set_if_available org.mate.background color-shading-type "'solid'"
 }
 
@@ -1406,11 +1399,9 @@ apply_gnome_dark_preference() {
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark ||
       warn "Could not set the GNOME dark color preference."
   fi
-  # Newer GNOME releases expose a named accent-color preference. Older releases
-  # simply skip this key and retain the GTK teal stylesheet.
-  gsettings_set_if_available org.gnome.desktop.interface accent-color "'teal'"
-  # The generated FLASH CSS is an application override, not a complete
-  # GNOME Shell theme. Never activate it as a GNOME Shell theme.
+  # GNOME's supported slate accent is the closest native monochrome option.
+  gsettings_set_if_available org.gnome.desktop.interface accent-color "'slate'"
+  # Shell themes are not activated unless the user enables them separately.
 }
 
 apply_motion_profile() {
@@ -1573,7 +1564,7 @@ install_autostart() {
   install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env bash
-# FLASH Elliot Workstation V3 — apply after the graphical desktop session starts.
+# FLASH Fallen Angelcore Mono — apply after the graphical desktop session starts.
 FLASH_MOTION="$MOTION_PROFILE"
 export FLASH_MOTION
 FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_OLED_AUTOSTART=1 "$INSTALL_PATH" apply --motion "$FLASH_MOTION" >/dev/null 2>&1 || true
@@ -1589,8 +1580,8 @@ EOF
   cat > "$AUTOSTART_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=FLASH Elliot Workstation V3
-Comment=Re-apply the FLASH Elliot OLED workstation design at login
+Name=FLASH Fallen Angelcore Mono
+Comment=Re-apply the FLASH Fallen Angelcore Mono workstation design at login
 Exec="$AUTOSTART_WRAPPER"
 Terminal=false
 X-GNOME-Autostart-enabled=true
@@ -1616,7 +1607,7 @@ apply_theme() {
   apply_desktop_specific
   apply_motion_profile
 
-  info "FLASH Elliot Workstation V3 applied: OLED surfaces, modern graphite controls, teal focus, blue technical accents and $MOTION_PROFILE motion."
+  info "FLASH Fallen Angelcore Mono applied: OLED surfaces, modern graphite controls, teal focus, blue technical accents and $MOTION_PROFILE motion."
   info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK, shell/panel surfaces, terminal/editor colors, animated controls and $MOTION_PROFILE motion where supported."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
@@ -1686,7 +1677,7 @@ performance_status() {
 }
 
 status() {
-  printf 'FLASH Elliot Workstation V3\n'
+  printf 'FLASH Fallen Angelcore Mono\n'
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
@@ -1793,7 +1784,7 @@ main() {
       fi
       remove_autostart
       rm -f -- "$INSTALL_PATH"
-      info "FLASH Elliot Workstation theme uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
+      info "FLASH Fallen Angelcore Mono Workstation theme uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
       ;;
     *)
       usage
