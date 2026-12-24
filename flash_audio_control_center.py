@@ -1351,10 +1351,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.setup_automatic:
             if not args.stack:
                 parser.error("--setup-automatic requires --stack")
-            for message in setup_automatic_audio(
+            messages = setup_automatic_audio(
                 args.stack, args.apply_profile or "dynamic", args.intensity, args.latency,
-            ):
+            )
+            for message in messages:
                 print("[FLASH][AUDIO] " + message)
+            if args.stack == "pipewire" and not any(
+                message.startswith("Applied now and saved for desktop login:")
+                for message in messages
+            ):
+                return 1
             return 0
         if args.apply_profile:
             if not 0 <= args.intensity <= 100:
