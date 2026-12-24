@@ -108,7 +108,7 @@ class Windows10DesktopShellTests(unittest.TestCase):
             "Task Manager",
             "File Explorer",
             "Xfce panel geometry",
-            "native Linux window manager",
+            "actual Linux window managers",
             "rollback",
         ):
             self.assertIn(value.lower(), self.readme.lower())
