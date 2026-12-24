@@ -382,7 +382,7 @@ def _run(
         if not args.quiet and not args.json:
             print(f"[FLASH][{'INFO' if ok else 'WARN'}] {message}", file=stdout)
 
-    report["disk_after"] = _disk_summary((Path("/"), Path(home or Path.home())))
+    report["disk_after"] = _disk_summary((("root", Path("/")), ("home", Path(home or Path.home()))))
     if args.report:
         try:
             _write_report(args.report, report)
