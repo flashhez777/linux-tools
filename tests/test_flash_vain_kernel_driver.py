@@ -106,7 +106,7 @@ class FlashVainReadOnlyDriverContractTests(unittest.TestCase):
     def test_root_helper_reads_fixed_driver_device_without_taking_register_arguments(self):
         source = HELPER.read_text(encoding="utf-8")
         self.assertIn("def read_flash_vain_ro_driver", source)
-        self.assertIn('Path("/dev/flash-vain-ro")', source)
+        self.assertIn('device_path: str | Path = "/dev/flash-vain-ro"', source)
         self.assertIn("flash_vain_ro_driver", source)
         self.assertNotRegex(source, r"read_flash_vain_ro_driver\([^)]*msr")
 
