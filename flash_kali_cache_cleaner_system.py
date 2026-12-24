@@ -8,7 +8,9 @@ import argparse
 import math
 import os
 from pathlib import Path
+import pwd
 import shutil
+import stat
 import socket
 import subprocess
 import sys
@@ -27,6 +29,144 @@ SYSTEM_BINARIES = {
     "apt-get": ("/usr/bin/apt-get", "/bin/apt-get"),
     "journalctl": ("/usr/bin/journalctl", "/bin/journalctl"),
 }
+MIN_INTERACTIVE_UID = 1000
+NON_INTERACTIVE_SHELLS = frozenset({"false", "nologin"})
+USER_CACHE_TARGETS = ("app-caches", "app-logs", "browser")
+
+
+def _safe_home_directory(raw_home: str) -> Path | None:
+    """Accept an existing absolute home only when no path component is a symlink."""
+    try:
+        candidate = Path(raw_home)
+        if (
+            not candidate.is_absolute()
+            or candidate == Path("/")
+            or ".." in candidate.parts
+        ):
+            return None
+        current = Path("/")
+        for part in candidate.parts[1:]:
+            current = current / part
+            info = current.lstat()
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                return None
+        resolved = candidate.resolve(strict=True)
+        if resolved != candidate:
+            return None
+        return candidate
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def managed_user_homes(*, user_records=None) -> list[tuple[int, Path]]:
+    """Return root and local interactive-user homes, excluding unsafe/service homes.
+
+    UID 0 is included explicitly. Other accounts must have UID >= 1000 and a
+    configured interactive shell. Missing homes, symlinked path components,
+    and ambiguous shared home directories are excluded.
+    """
+    records = pwd.getpwall() if user_records is None else user_records
+    accepted = []
+    owners_by_home = {}
+    rejected_shared_homes = set()
+
+    for record in records:
+        try:
+            uid = int(record.pw_uid)
+            name = str(record.pw_name)
+            shell = str(getattr(record, "pw_shell", "") or "")
+            raw_home = str(record.pw_dir)
+        except (AttributeError, TypeError, ValueError):
+            continue
+
+        if uid != 0:
+            if uid < MIN_INTERACTIVE_UID or not shell.startswith("/"):
+                continue
+            if Path(shell).name.casefold() in NON_INTERACTIVE_SHELLS:
+                continue
+
+        home = _safe_home_directory(raw_home)
+        if home is None:
+            continue
+        previous_uid = owners_by_home.get(home)
+        if previous_uid is not None and previous_uid != uid:
+            rejected_shared_homes.add(home)
+            continue
+        owners_by_home[home] = uid
+        accepted.append((uid, home, name))
+
+    return sorted(
+        ((uid, home) for uid, home, _name in accepted if home not in rejected_shared_homes),
+        key=lambda item: (item[0], str(item[1])),
+    )
+
+
+def clean_all_user_cache_data(
+    *,
+    cache_engine=None,
+    user_records=None,
+    proc_root: Path = Path("/proc"),
+) -> int:
+    """Run the shared cache/log/browser allowlist against every managed local home."""
+    if cache_engine is None:
+        try:
+            import flash_kali_cache_cleaner_core as cache_engine
+        except ImportError as exc:
+            print(f"[FLASH][WARN] Shared cache engine unavailable; user cache sweep skipped: {exc}")
+            return 1
+
+    homes = managed_user_homes(user_records=user_records)
+    if not homes:
+        print("[FLASH][INFO] No eligible local user home directories were found.")
+        return 0
+
+    try:
+        running_browsers = cache_engine.find_running_browsers()
+        if running_browsers is None:
+            running_browsers = ["process-check-unavailable"]
+    except Exception as exc:
+        print(f"[FLASH][WARN] Browser process check failed; browser caches will be preserved: {exc}")
+        running_browsers = ["process-check-unavailable"]
+
+    failures = 0
+    for uid, home in homes:
+        for target_id in USER_CACHE_TARGETS:
+            try:
+                result = cache_engine.clean_target(
+                    target_id,
+                    home=home,
+                    running_browsers=running_browsers,
+                    process_uid=uid,
+                    proc_root=proc_root,
+                )
+            except Exception as exc:
+                print(
+                    f"[FLASH][WARN] User cache cleanup failed for UID {uid} ({target_id}): {exc}",
+                    flush=True,
+                )
+                failures += 1
+                continue
+
+            status = str(result.get("status", "error")).casefold()
+            removed = int(result.get("removed", 0) or 0)
+            if status == "error":
+                failures += 1
+                print(
+                    f"[FLASH][WARN] User cache cleanup reported an error for UID {uid} ({target_id}).",
+                    flush=True,
+                )
+            elif removed:
+                print(
+                    f"[FLASH][INFO] UID {uid}: {target_id} cleanup removed {removed} cache/log entries.",
+                    flush=True,
+                )
+            elif status == "skipped":
+                print(
+                    f"[FLASH][INFO] UID {uid}: {target_id} preserved by an active-use or safety check.",
+                    flush=True,
+                )
+
+    return 1 if failures else 0
 
 
 def find_system_binary(name: str) -> str | None:
@@ -121,11 +261,25 @@ def run_system_cleanup(
     runner: Callable | None = None,
     which: Callable | None = None,
     proc_root: Path = Path("/proc"),
+    user_cache_cleaner: Callable | None = None,
 ) -> int:
-    """Apply fixed, conservative OS cleanup operations. Never uninstall packages."""
+    """Apply fixed, conservative OS and all-user cache maintenance operations."""
     runner = runner or subprocess.run
     which = which or find_system_binary
     failures = 0
+
+    # All-user cache cleanup is performed only by the managed root service.
+    # It reuses the core allowlist and per-UID open-file checks; no shell or
+    # arbitrary path command is exposed to the user-space service.
+    cleaner = user_cache_cleaner
+    if cleaner is None and hasattr(os, "geteuid") and os.geteuid() == 0:
+        cleaner = clean_all_user_cache_data
+    if cleaner is not None:
+        try:
+            failures += bool(cleaner(proc_root=proc_root))
+        except Exception as exc:
+            print(f"[FLASH][WARN] All-user cache maintenance failed safely: {exc}", flush=True)
+            failures += 1
 
     # Use the distribution's tmpfiles age policy. This removes only entries
     # whose configured lifetime has expired; it does not empty /tmp blindly.
@@ -253,8 +407,9 @@ def system_storage_is_low(
     disk_usage: Callable | None = None,
     min_free_percent: float = 15.0,
     min_free_gb: float = 10.0,
+    monitor_paths: tuple[str, ...] | None = None,
 ) -> bool:
-    """Return whether / or /var has reached a configured low-space threshold."""
+    """Return whether a system or managed home filesystem reached its low-space threshold."""
     disk_usage = disk_usage or shutil.disk_usage
     percent_limit = float(min_free_percent)
     gigabyte_limit = float(min_free_gb)
@@ -266,7 +421,7 @@ def system_storage_is_low(
         raise ValueError("At least one system free-space threshold must be greater than zero.")
 
     byte_limit = int(gigabyte_limit * (1024 ** 3))
-    for mount_point in SYSTEM_MONITOR_PATHS:
+    for mount_point in (monitor_paths or SYSTEM_MONITOR_PATHS):
         try:
             usage = disk_usage(mount_point)
             total = int(usage.total)
@@ -321,6 +476,8 @@ def watch_system_cleanup(
     clock = clock or time.monotonic
     send_notification = notify or systemd_notify
     heartbeat_interval = watchdog_interval_seconds(watchdog_usec)
+    managed_homes = managed_user_homes()
+    monitor_paths = tuple(dict.fromkeys((*SYSTEM_MONITOR_PATHS, *(str(home) for _uid, home in managed_homes))))
     heartbeat_stop = threading.Event()
     heartbeat_thread = None
 
@@ -350,6 +507,7 @@ def watch_system_cleanup(
                 disk_usage=disk_usage,
                 min_free_percent=min_free_percent,
                 min_free_gb=min_free_gb,
+                monitor_paths=monitor_paths,
             )
             now = clock()
             scheduled_due = now - last_cleanup >= maintenance_interval
