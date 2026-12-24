@@ -182,3 +182,15 @@ The installer enables a weekly systemd user timer by default. It checks GitHub's
 The scheduled updater updates FLASH itself, not the operating system. Kali APT owns Wine/Mesa and system packages; Steam owns its Proton runtimes; game launchers own their app metadata. FLASH does not silently replace game prefixes or download opaque graphics DLLs. Wine/Proton graphics components use their own supported package/launcher channels. Update backups are stored below ~/.local/share/flash-windows-gaming-kali/backups/.
 
 Disable automatic updates during install with --no-auto-update. Uninstall removes only the FLASH-marked timer/service and preserves Wine prefixes and games by default.
+
+
+## Steam Proton runner
+
+The desktop UI and CLI can launch a Windows executable through an already-installed Steam Proton runtime. Proton is discovered in the normal Steam library, the Steam Flatpak library, and Steam's compatibilitytools.d directories. Steam must be installed and opened at least once, and a Proton compatibility tool must already be installed in Steam.
+
+For the CLI:
+
+    flash-windows-gaming-kali run --proton --prefix game-a --performance --mangohud -- /absolute/path/game.exe
+
+The UI has a runner selector for Wine or Steam Proton. Proton uses an isolated compatdata directory under that FLASH prefix and lets Proton create its own pfx on first launch. Proton supplies VKD3D-Proton for Direct3D 12 and DXVK for supported Direct3D 9/10/11 games. Steam remains the owner of the Proton runtime updates; the FLASH updater does not replace Steam's Proton builds.
+

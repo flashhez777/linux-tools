@@ -169,5 +169,37 @@ class PrefixAndLaunchTests(unittest.TestCase):
                     app.launch_game("/does/not/exist.exe", [])
 
 
+class ProtonRunnerTests(unittest.TestCase):
+    def test_discovers_steam_proton_in_common_library(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "Steam"
+            runner = root / "steamapps" / "common" / "Proton Experimental" / "proton"
+            runner.parent.mkdir(parents=True)
+            runner.write_text("#!/bin/sh\\n", encoding="utf-8")
+            runner.chmod(0o755)
+            results = app.discover_proton_runtimes((root,))
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["name"], "Proton Experimental")
+        self.assertEqual(results[0]["path"], str(runner.resolve()))
+
+    def test_proton_prefix_is_isolated_from_regular_wine_prefix(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.object(app, "PREFIX_ROOT", root):
+                compat = app.prepare_proton_prefix("test-game")
+            self.assertEqual(compat, root / "test-game" / "proton-compatdata")
+            self.assertTrue((compat.parent).is_dir())
+            self.assertFalse((compat / "system.reg").exists())
+
+    def test_unknown_proton_tool_is_rejected(self):
+        with patch.object(app, "discover_proton_runtimes", return_value=[
+            {"name":"Proton 10","path":"/tmp/Proton10/proton","steam_root":"/tmp/Steam"}
+        ]):
+            with self.assertRaises(RuntimeError):
+                app.resolve_proton_runtime("missing-tool")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -353,6 +353,7 @@ def build_status() -> dict[str, Any]:
         "commands": command_status(),
         "input": input_device_report(),
         "engine_profiles": len(ENGINE_PROFILES),
+        "proton_runtimes": discover_proton_runtimes(),
         "directx_agility": directx_agility_status(),
         "prefix_root": str(PREFIX_ROOT),
         "limits": [
@@ -367,6 +368,84 @@ def validate_prefix_name(name: str) -> str:
     if not isinstance(name, str) or not SAFE_PREFIX.fullmatch(name):
         raise ValueError("Prefix name must be 1–32 safe letters, numbers, dots, underscores or hyphens.")
     return name
+
+
+
+STEAM_ROOT_CANDIDATES = (
+    Path.home() / ".steam" / "steam",
+    Path.home() / ".local" / "share" / "Steam",
+    Path.home() / ".var" / "app" / "com.valvesoftware.Steam" / "data" / "Steam",
+)
+
+
+def discover_proton_runtimes(roots=None):
+    """Find Proton runners in native Steam and Steam Flatpak library roots."""
+    selected_roots = STEAM_ROOT_CANDIDATES if roots is None else tuple(Path(item).expanduser() for item in roots)
+    found = {}
+    for root in selected_roots:
+        try:
+            resolved_root = root.resolve(strict=True)
+        except OSError:
+            continue
+        for parent in (resolved_root / "steamapps" / "common",
+                       resolved_root / "compatibilitytools.d"):
+            if not parent.is_dir():
+                continue
+            try:
+                directories = list(parent.iterdir())
+            except OSError:
+                continue
+            for directory in directories:
+                runner = directory / "proton"
+                if runner.is_file():
+                    try:
+                        resolved_runner = runner.resolve(strict=True)
+                    except OSError:
+                        continue
+                    found[str(resolved_runner)] = {
+                        "name": directory.name,
+                        "path": str(resolved_runner),
+                        "steam_root": str(resolved_root),
+                    }
+    values = list(found.values())
+    values.sort(key=lambda item: (
+        "experimental" in item["name"].casefold(),
+        item["name"].casefold(),
+    ), reverse=True)
+    return values
+
+
+def resolve_proton_runtime(selection=None):
+    runtimes = discover_proton_runtimes()
+    if not runtimes:
+        raise RuntimeError(
+            "No Steam Proton runtime was found. Install Steam, open it once, "
+            "and install a Proton compatibility tool from Steam Settings."
+        )
+    if selection in (None, "", "latest"):
+        return runtimes[0]
+    for runtime in runtimes:
+        if selection in (runtime["name"], runtime["path"]):
+            return runtime
+    raise RuntimeError("The selected Proton runtime is not installed or was not found in Steam libraries.")
+
+
+def prepare_proton_prefix(name=DEFAULT_PREFIX):
+    """Create isolated Steam compatdata; Proton itself creates the Windows pfx on first run."""
+    prefix = prefix_path(name)
+    if prefix.is_symlink():
+        raise RuntimeError(f"Refusing a symbolic-link Proton prefix: {prefix}")
+    prefix.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(prefix, 0o700)
+    compat_data = prefix / "proton-compatdata"
+    if compat_data.is_symlink():
+        raise RuntimeError(f"Refusing a symbolic-link Proton compatdata path: {compat_data}")
+    compat_data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(compat_data, 0o700)
+    pfx = compat_data / "pfx"
+    if pfx.is_symlink():
+        raise RuntimeError(f"Refusing a symbolic-link Proton pfx: {pfx}")
+    return compat_data
 
 
 def prefix_path(name: str = DEFAULT_PREFIX) -> Path:
@@ -436,9 +515,16 @@ def build_game_environment(name: str = DEFAULT_PREFIX, *, performance: bool = Fa
 def launch_game(program: str, arguments: Sequence[str], *, name: str = DEFAULT_PREFIX,
                 performance: bool = False, mangohud: bool = False,
                 gamescope: bool = False, fps_limit: int = 0,
+                runner: str = "wine", proton_tool: str | None = None,
                 dry_run: bool = False) -> int:
     prefix = prefix_path(name)
-    if not prefix.is_dir() or prefix.is_symlink():
+    if runner not in {"wine", "proton"}:
+        raise ValueError("Runner must be wine or proton.")
+    proton_runtime = None
+    if runner == "proton":
+        compat_data = prepare_proton_prefix(name)
+        proton_runtime = resolve_proton_runtime(proton_tool)
+    elif not prefix.is_dir() or prefix.is_symlink():
         raise RuntimeError(f"Wine prefix does not exist or is unsafe: {prefix}. Run 'init' first.")
     executable = Path(program).expanduser()
     if not executable.is_absolute():
@@ -449,15 +535,23 @@ def launch_game(program: str, arguments: Sequence[str], *, name: str = DEFAULT_P
     env, requested = build_game_environment(name, performance=performance,
                                              mangohud=mangohud, fps_limit=fps_limit)
     missing = [command for command in requested if not shutil.which(command)]
-    wine = shutil.which("wine")
-    if not wine:
-        missing.append("wine")
+    if runner == "proton":
+        assert proton_runtime is not None
+        env["STEAM_COMPAT_DATA_PATH"] = str(compat_data)
+        env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = proton_runtime["steam_root"]
+        env["WINEPREFIX"] = str(compat_data / "pfx")
+        runner_command = [proton_runtime["path"], "run", str(executable), *arguments]
+    else:
+        wine = shutil.which("wine")
+        if not wine:
+            missing.append("wine")
+        runner_command = [wine or "wine", str(executable), *arguments]
     gamescope_bin = shutil.which("gamescope") if gamescope else None
     if gamescope and not gamescope_bin:
         missing.append("gamescope")
     if missing and not dry_run:
         raise RuntimeError("Required launch tools are not installed: " + ", ".join(missing))
-    command: list[str] = [wine or "wine", str(executable), *arguments]
+    command: list[str] = list(runner_command)
     if performance:
         command.insert(0, shutil.which("gamemoderun") or "gamemoderun")
     if mangohud or fps_limit:
@@ -468,6 +562,7 @@ def launch_game(program: str, arguments: Sequence[str], *, name: str = DEFAULT_P
         print(json.dumps({"command": command, "missing_tools": missing, "environment": {
             key: env[key] for key in ("WINEPREFIX", "WINEDEBUG", "DXVK_LOG_LEVEL",
                                       "VKD3D_DEBUG", "MESA_SHADER_CACHE_MAX_SIZE", "MANGOHUD",
+                                      "STEAM_COMPAT_DATA_PATH", "STEAM_COMPAT_CLIENT_INSTALL_PATH",
                                       "MANGOHUD_CONFIG") if key in env}}, indent=2))
         return 0
     return subprocess.call(command, env=env)
@@ -521,6 +616,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     run.add_argument("--mangohud", action="store_true", help="Show MangoHud overlay")
     run.add_argument("--gamescope", action="store_true", help="Wrap the game in Gamescope")
     run.add_argument("--fps-limit", type=int, default=0)
+    run.add_argument("--proton", action="store_true", help="Use the latest installed Steam Proton runtime (includes VKD3D-Proton)")
+    run.add_argument("--proton-tool", help="Select an installed Proton tool by folder name or full runner path")
     run.add_argument("--dry-run", action="store_true")
     run.add_argument("program")
     run.add_argument("arguments", nargs=argparse.REMAINDER)
@@ -550,6 +647,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return launch_game(args.program, args.arguments, name=args.prefix,
                                performance=args.performance, mangohud=args.mangohud,
                                gamescope=args.gamescope, fps_limit=args.fps_limit,
+                               runner="proton" if args.proton else "wine", proton_tool=args.proton_tool,
                                dry_run=args.dry_run)
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"[FLASH][ERROR] {exc}", file=sys.stderr)

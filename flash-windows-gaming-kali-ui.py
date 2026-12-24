@@ -88,6 +88,7 @@ class FlashGamingUI:
         self.game_path = tk.StringVar()
         self.prefix = tk.StringVar(value="default")
         self.engine_key = tk.StringVar(value="custom")
+        self.runner = tk.StringVar(value="Wine")
         self.use_gamemode = tk.BooleanVar(value=True)
         self.use_mangohud = tk.BooleanVar(value=True)
         self.use_gamescope = tk.BooleanVar(value=False)
@@ -127,9 +128,11 @@ class FlashGamingUI:
         settings.pack(fill="x")
         ttk.Label(settings, text="Wine prefix").grid(row=0, column=0, sticky="w")
         ttk.Entry(settings, textvariable=self.prefix, width=17).grid(row=0, column=1, padx=8, sticky="w")
-        ttk.Label(settings, text="Engine profile").grid(row=0, column=2, sticky="w", padx=(18, 0))
+        ttk.Label(settings, text="Runner").grid(row=0, column=2, sticky="w", padx=(18, 0))
+        ttk.Combobox(settings, textvariable=self.runner, values=("Wine", "Steam Proton"), state="readonly", width=14).grid(row=0, column=3, padx=8, sticky="w")
+        ttk.Label(settings, text="Engine profile").grid(row=0, column=4, sticky="w", padx=(12, 0))
         keys = [item["key"] for item in self.core.engine_compatibility_catalog()]
-        ttk.Combobox(settings, textvariable=self.engine_key, values=keys, state="readonly", width=17).grid(row=0, column=3, padx=8, sticky="w")
+        ttk.Combobox(settings, textvariable=self.engine_key, values=keys, state="readonly", width=16).grid(row=0, column=5, padx=8, sticky="w")
         options = ttk.Frame(parent, style="Panel.TFrame")
         options.pack(fill="x", pady=(10, 0))
         ttk.Checkbutton(options, text="GameMode", variable=self.use_gamemode).pack(side="left", padx=(0, 12))
@@ -157,13 +160,17 @@ class FlashGamingUI:
         except Exception as exc:
             messagebox.showerror("Invalid game configuration", str(exc))
             return
+        runner = "proton" if self.runner.get() == "Steam Proton" else "wine"
         def worker():
             try:
-                if not self.core.prefix_path(name).exists():
+                if runner == "proton":
+                    self.core.prepare_proton_prefix(name)
+                elif not self.core.prefix_path(name).exists():
                     self.root.after(0, lambda:self.status_var.set("Creating Wine prefix…"))
                     self.core.initialize_prefix(name)
                 self.core.launch_game(path, [], name=name, performance=self.use_gamemode.get(),
-                    mangohud=self.use_mangohud.get(), gamescope=self.use_gamescope.get(), fps_limit=fps)
+                    mangohud=self.use_mangohud.get(), gamescope=self.use_gamescope.get(),
+                    fps_limit=fps, runner=runner)
                 self.root.after(0, lambda:self.status_var.set("Game process exited."))
             except Exception as exc:
                 self.root.after(0, lambda msg=str(exc):messagebox.showerror("Launch failed", msg))
