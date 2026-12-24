@@ -299,7 +299,7 @@ def collect_basic_snapshot() -> dict[str, Any]:
         },
         "msr": {
             "available": False,
-            "reason": "Not scanned. Use Deep Probe; the standard msr module can be loaded on request.",
+            "reason": "Not scanned. The standard Linux msr module is configured to load at boot where available; use Deep Probe for allow-listed read-only telemetry.",
             "registers": {},
         },
         "diagnostics": [],
@@ -326,7 +326,7 @@ def run_privileged_action(action: str, timeout: int = 30) -> dict[str, Any]:
     if os.geteuid() != 0:
         pkexec = shutil.which("pkexec")
         if not pkexec:
-            return {"error": "pkexec is unavailable. Install policykit-1 or run the helper manually as root."}
+            return {"error": "pkexec is unavailable. Install polkitd and pkexec, or run the fixed helper manually as root."}
         argv.insert(0, pkexec)
 
     try:
