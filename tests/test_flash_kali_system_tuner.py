@@ -398,6 +398,30 @@ class GameThreadAnalysisTests(unittest.TestCase):
 
 
 
+    def test_restore_keeps_journal_when_a_managed_device_is_missing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "sys"
+            root.mkdir()
+            state = Path(temporary) / "state.json"
+            state.write_text(
+                MODULE.json.dumps({
+                    "controls": {
+                        "usb:1-2": {
+                            "kind": "sysfs",
+                            "path": str(root / "bus/usb/devices/1-2/power/control"),
+                            "original": "auto",
+                            "applied": "on",
+                            "device": "Keyboard",
+                        }
+                    }
+                }),
+                encoding="utf-8",
+            )
+            with patch.object(MODULE.os, "geteuid", return_value=0):
+                result = MODULE.restore_kali_hardware_profile(root, state)
+        self.assertEqual(result["missing"], ["usb:1-2"])
+        self.assertTrue(state.exists())
+
     def test_apply_refuses_to_replace_corrupt_hardware_recovery_journal(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "sys"
