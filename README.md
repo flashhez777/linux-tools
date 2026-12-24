@@ -67,11 +67,11 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_elliot_desktop_widgets.py</code> | Installer, hash pin, telemetry parsing, network selection, market-cache, and dashboard layout regression tests | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Fast allowlist-only cache detection and cleanup; optional deep size analysis and APT archives | Available |
-| <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, boot-time full user-cache purge including browser caches, and persistent one-second Storage Sense monitor | Available |
+| <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer for the persistent all-user root cache/log sweeper and one-second Storage Sense monitor | Available |
 | <code>flash_kali_cache_cleaner_cli.py</code> | Quick CLI with low-space Storage Sense automation and manual Disk Cleanup mode | Available |
 | <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe user-cache detection, free-space thresholds, profiles, and allowlisted cache deletion engine | Available |
 | <code>flash_kali_cache_cleaner_system.py</code> | Root-scoped allowlisted OS maintenance: APT download archives, age-expired system temporary/cache files, and bounded system-journal retention | Available |
-| <code>systemd/flash-kali-cache-cleaner-system.service</code> | Hardened root-owned boot service for safe OS-level cache, temporary-file, and journal maintenance | Available |
+| <code>systemd/flash-kali-cache-cleaner-system.service</code> | Root-owned all-user cache/log/browser maintenance plus bounded OS temporary-file, APT-archive and journal maintenance | Available |
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-kali-audio-repair.sh</code> | Cross-vendor PipeWire/PulseAudio/ALSA recovery, optional EasyEffects + SOFA HRTF dependencies, Dolby endpoint reporting and control-panel installation | Available |
@@ -116,15 +116,15 @@ The repository is actively evolving. This README describes functionality that is
 | <code>install-flash-hardware-scheduler.sh</code> / <code>uninstall-flash-hardware-scheduler.sh</code> | TLS-validated scheduler install/update and ownership-checked IRQ rollback | Available |
 | <code>systemd/user/flash-hardware-scheduler-dwm.service</code> | Optional per-user DWM interactive CPU-affinity watcher | Available |
 | <code>docs/FLASH-HARDWARE-SCHEDULER.md</code> / <code>tests/test_flash_hardware_scheduler.py</code> | Scheduler architecture, Linux idle/interrupt semantics, and regression coverage | Available |
-| <code>flash-grub-performance-tuner.py</code> | Reversible GRUB menu profile with two-second default timeout, visible recovery menu, syntax validation, backup checksum and rollback | Available |
-| <code>flash-grub-performance-tuner.py --hardware</code> | Read-only CPUFreq, turbo, BIOS/UEFI, RAM/swap, THP/zswap, GPU driver, VRAM and GTT capability inventory | Available |
+| <code>flash-grub-performance-tuner.py</code> | Reversible GRUB menu plus capability-gated gaming/latency/throughput CPU and kernel-preemption profiles, with syntax validation, first-install backup and rollback | Available |
+| <code>flash-grub-performance-tuner.py --hardware</code> | CPUFreq/EPP/turbo, CPU vendor P-State mode, PREEMPT_DYNAMIC kernel config, RAM/swap, GPU driver, VRAM/GTT and BIOS/UEFI limits | Available |
 | <code>flash-qos-scheduler.py</code> | Offline autonomous network QoS policy engine using CAKE/fq_codel, throughput, queue backlog and latency telemetry | Available |
 | <code>install-flash-qos-scheduler.sh</code> | Validated installer for the privileged systemd network QoS service | Available |
 | <code>flash-qos-scheduler-uninstall.sh</code> | Ownership-checked service removal and qdisc restore | Available |
 | <code>systemd/flash-qos-scheduler.service</code> | Hardened CAP_NET_ADMIN/CAP_NET_RAW service with automatic startup and restart | Available |
 | <code>docs/FLASH-QOS-SCHEDULER.md</code> | Network shaping configuration, offline policy-engine scope, safety boundaries and recovery guide | Available |
 | <code>tests/test_flash_qos_scheduler.py</code> | Route detection, congestion policy, hysteresis, command validation, config and service contract tests | Available |
-| <code>install-flash-grub-performance-tuner.sh</code> | Validated one-command installer for the GRUB boot-menu tuner | Available |
+| <code>install-flash-grub-performance-tuner.sh</code> | Validated one-command installer for the hardware-aware GRUB CPU profile and adaptive runtime CPU/RAM/GPU suite | Available |
 | <code>tests/test_flash_grub_performance_tuner.py</code> | GRUB config preservation, idempotency, backup/rollback, syntax-failure recovery and installer contract tests | Available |
 | <code>flash-kali-system-tuner.py</code> | Kali system diagnostics and safe orchestration of the adaptive CPU/swap tuner, optional SSD trim, and isolated DWM/Picom profile | Available |
 | <code>install-flash-kali-system-tuner.sh</code> | One-command curl installer for the Kali system tuner, optional CPU service, and DWM/Picom dependencies | Available |
@@ -605,6 +605,14 @@ For Xe devices whose GT exposes <code>freq0/min_freq</code>, <code>max_freq</cod
 
 **i915 policy:** The Performance page reports legacy i915 frequency/RC6 telemetry. The separate GPU Control page can apply bounded min/max requests and an optional boost value only when the running kernel exports writable `gt_min_freq_mhz`, `gt_max_freq_mhz` and (optionally) `gt_boost_freq_mhz` attributes with valid RPn/RP0 bounds. FLASH does not write undocumented legacy frequency files, module parameters, MMIO or debugfs. Accepted i915/Xe frequency settings are saved for the root-owned boot restore service; requests remain subject to driver, firmware, power and thermal policy.
 
+**FLASH Intel Auto-Tune:** The Auto-Tune page combines supported Intel i915/Xe frequency controls and system power profiles into a hardware-aware plan. **Auto** detects AC versus battery and selects Balanced or Battery Saver. Balanced returns i915 to kernel-reported defaults or Xe to its RPN–RP0 dynamic range; Performance/Gaming requests an RPe/RPN floor and RP0 ceiling; Battery Saver caps at RPe. All writes stay within live kernel-advertised bounds, use the fixed root-owned kernel helper, and save old values for explicit restore. TLP, auto-cpufreq, tuned and laptop-mode conflicts prevent FLASH from competing for system power policy. This is adaptive control of exposed Linux interfaces, not an overclock scanner or a guarantee of higher frame rates.
+
+**Cross-vendor colour and graphics controls:** The updated control centre uses an AMD Adrenalin-style colour layout with per-display hue, saturation, white point, gamma, brightness/contrast, ICC profile management and Vivid Gaming presets. Shared colour adjustments use the selected output's writable DRM CTM or gamma LUT; they do not depend on the GPU vendor. When the NVIDIA X driver exposes them, FLASH can query and set display-scoped Digital Vibrance and dithering values through NV-CONTROL, validating the driver's advertised range and reading the value back. A per-vendor capability matrix inventories major NVIDIA Control Panel, AMD Adrenalin and Intel Graphics categories and labels each as supported, partial or unavailable. Linux userspace equivalents such as Gamescope scaling, vkBasalt sharpening, GameMode, MangoHud and OBS are identified as alternatives, not presented as the exact Windows vendor implementation.
+
+**Root DRM CTM fallback:** An optional fixed C helper uses the standard DRM atomic CRTC CTM property for hue/saturation/white-point access when direct DRM master is legitimately available. It is installed root:root mode 0755, never setuid; the UI requests authorization through PolicyKit. It refuses to displace an active X11/Wayland compositor, rejects shared CRTCs and out-of-range matrices, tests the atomic commit, verifies the active CTM blob and attempts rollback on failure. In normal desktop sessions use the existing XRandR path or the Wayland compositor's colour management. The privileged helper is not a way to bypass display-server ownership.
+
+**Vendor feature boundary:** DLSS/DLAA, NVIDIA Reflex, RTX HDR/RTX Video, DSR/DLDSR, Radeon Anti-Lag, Chill, Boost, Enhanced Sync, Fluid Motion Frames/HYPR-RX and XeSS are game-, API-, Windows-driver- or vendor-stack-integrated features. Where Linux does not expose a documented equivalent, the capability matrix marks them unavailable. Gamescope or vkBasalt may provide a partial userspace alternative but are not claimed to be the original vendor feature.
+
 **Video:** The Video page saves a named MPV profile with brightness, contrast, hue, saturation and gamma, plus optional hardware decoding (<code>hwdec=auto-safe</code>), display-resample interpolation, sharpness, HQDN3D noise reduction, deinterlacing, debanding, scaling filters, HDR tone mapping and optional Wayland target-colorspace hints. Quick presets include Standard, Cinema, Vivid, Low-light and Natural. These settings apply to MPV playback only and depend on MPV/FFmpeg filter support, installed VA-API/Vulkan drivers and the active video output. Wayland color-space hints are not a system-wide HDR switch and do not guarantee HDR10+ dynamic-metadata passthrough. FLASH does not represent them as system-wide Intel video post-processing. Vendor/OEM skin-tone processing, DPST and panel self-refresh are not made into fake Linux controls.
 
 **Automatic dependencies:** The installer checks the complete package set and installs missing compiler/X11/DRM development libraries, Python/Tkinter, XRandR, X11 diagnostics (<code>xdpyinfo</code>), CVT modeline generation (<code>xcvt</code>/<code>cvt</code>), Xfce settings tools, GSettings, Intel graphics firmware, DDC/CI and I²C utilities, colord/xiccd, MPV, Intel GPU tools, VA-API and Vulkan drivers/utilities, Mesa utilities, MangoHud, PCI/hardware inventory tools, PolicyKit/<code>pkexec</code> and XDG utilities. EVDI is an optional kernel add-on: where the repositories provide <code>evdi-dkms</code> and matching <code>linux-headers-$(uname -r)</code>, FLASH installs those with DKMS; otherwise the physical-display control centre remains usable and virtual EVDI outputs stay unavailable. Gamescope is also installed only when a configured APT candidate exists. The installer waits for active APT/dpkg processes and never removes package-manager lock files. <code>xiccd</code> is a colord bridge for X11; do not run it alongside native desktop colour management on GNOME/KDE.
@@ -786,7 +794,7 @@ See [the full Elliot workstation guide](docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md) fo
 
 ## // GRUB + hardware performance boot profile
 
-The FLASH boot-performance installer configures the visible GRUB menu and installs the existing adaptive runtime hardware services. GRUB is responsible for the menu; systemd services handle supported CPU/RAM policy after Linux starts.
+The FLASH boot-performance installer configures the visible GRUB menu, applies the default **gaming** kernel profile when the detected CPU and running kernel expose supported controls, and installs the existing adaptive runtime hardware services. GRUB handles boot-time CPU P-State mode and preemption selection; the systemd services handle supported CPU frequency/EPP, turbo permission, GPU controls and memory policy after Linux starts.
 
 Run one command from Kali as your normal user (do not prefix it with <code>sudo</code>):
 
@@ -796,7 +804,7 @@ curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/m
 
 By default, the installer:
 
-1. Validates and installs the FLASH GRUB tuner, saves the original <code>/etc/default/grub</code>, sets a visible two-second menu, and runs <code>update-grub</code>.
+1. Validates and installs the FLASH GRUB tuner, saves the original <code>/etc/default/grub</code>, sets a visible two-second menu, evaluates the gaming profile against CPU/kernel capabilities, and runs <code>update-grub</code>.
 2. Installs and enables the FLASH Adaptive Performance Tuner system service for boot-time CPUFreq/EPP policy where FLASH owns that interface, hardware turbo permission where the kernel exposes it, memory-aware worker hints, GPU-memory telemetry and adaptive live swap policy.
 3. Detects Intel, AMD and NVIDIA PCI display controllers. When supported display hardware is present, it installs the cross-vendor FLASH Graphics Control Center and enables its saved-profile restore service.
 4. Preserves active TLP, Power Profiles Daemon, auto-cpufreq and tuned policies rather than stopping or masking them. FLASH defers CPUFreq/EPP writes when another manager owns that policy.
@@ -813,7 +821,11 @@ sudo systemctl status flash-performance-tuner
 sudo journalctl -u flash-performance-tuner -f
 ```
 
-The hardware report includes CPU model, CPUFreq driver/governor/EPP, kernel-exposed turbo permission, BIOS vendor/version, RAM and swap, Transparent Huge Pages and zswap state, GPU vendor/driver, and driver-reported dedicated VRAM or shared GTT. Serial numbers and system UUIDs are not queried.
+The hardware report includes CPU model, CPUFreq driver/governor/EPP, Intel/AMD P-State status, kernel preemption model and PREEMPT_DYNAMIC availability, kernel command line, BIOS vendor/version, RAM and swap, Transparent Huge Pages and zswap state, GPU vendor/driver, and driver-reported dedicated VRAM or shared GTT. Serial numbers and system UUIDs are not queried.
+
+Available boot profiles are <code>balanced</code> (no added kernel arguments), <code>gaming</code> (full preemption where supported), <code>latency</code> (full preemption plus threaded IRQs where appropriate), and <code>throughput</code> (no preemption where dynamic preemption is supported). Intel/AMD P-State mode selection is added only when its existing driver/status proves the target mode is supported. Existing kernel parameters always take precedence. Preview a profile with <code>sudo flash-grub-performance-tuner --dry-run --profile gaming</code>; apply a selected profile with <code>sudo flash-grub-performance-tuner --apply --profile gaming</code>.
+
+GRUB cannot manufacture VRAM, increase a GPU's physical memory, raise firmware power limits, overclock a CPU/GPU, or unlock BIOS/UEFI settings. Intel iGPUs use shared system memory/GTT; the firmware's UMA/stolen-memory reservation, if exposed, must be changed in BIOS/UEFI. AMD/NVIDIA dedicated VRAM is physical. The installer does not use AMDGPU's VRAM testing limit or deprecated GTT sizing as fake upgrades.
 
 Optional installer arguments:
 
@@ -826,6 +838,12 @@ curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/m
 
 # Use a three-second GRUB menu wait
 curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash -s -- --timeout 3
+
+# Select a different boot-time CPU profile
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-grub-performance-tuner.sh | bash -s -- --profile latency
+
+# Preview without editing /etc/default/grub
+sudo flash-grub-performance-tuner --dry-run --profile gaming
 ```
 
 Rollback the original GRUB file:
@@ -866,81 +884,61 @@ Before using APT, the installer waits for active dpkg/APT lock holders (includin
 
 ## // FLASH Cache Cleaner — Storage Sense and Disk Cleanup
 
-FLASH Cache Cleaner is distributed as a **continuous systemd user service**. There is no desktop GUI, Tk application, application-menu entry, or Desktop shortcut.
+FLASH Cache Cleaner is distributed as a **single persistent root-owned systemd service** plus an unprivileged CLI. There is no desktop GUI, Tk application, application-menu entry, or Desktop shortcut.
 
 Install and enable the automation as your normal desktop user (do not use `sudo`):
 
 ```bash
-curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
 ```
 
-The installer also migrates older FLASH desktop installations: it removes the previous FLASH application-menu entry, Desktop shortcut, managed GUI Python modules, and GUI application folder when empty. It preserves unrelated files in that folder and does not uninstall system packages. The terminal command remains available at `~/.local/bin/flash-kali-cache-cleaner`.
+The installer migrates older FLASH desktop and user-service installations. It retires the previous per-user automatic cleanup units to prevent duplicate cleaners from racing over the same files, installs the shared cache engine for the root service under `/usr/libexec`, and leaves the normal-user CLI at `~/.local/bin/flash-kali-cache-cleaner`. Administrator authentication is required to install and start the system service. User-manager lingering is not required.
 
-**Continuous Storage Sense automation:** the service checks the filesystem containing your home directory **once every second**. While storage is healthy, each check performs only a lightweight filesystem free-space query. When free space reaches **15% or 10 GiB**, it automatically clears the recommended regenerable app-cache categories and expired application logs; if space remains critically low (**5% or 3 GiB**), it escalates to the other allowlisted non-browser cache categories. Cache trees with open file handles are preserved. Browser cache trees are excluded from this generic sweep and are handled separately only when supported browsers are closed. Low-space cleanup passes are limited to **one every five minutes**; this is a monitoring cadence, not a continuous deletion loop.
+**System-wide account scope:** FLASH now handles all interactive user homes: the root service includes UID 0 (root) and accounts with UID 1000 or higher that have a configured interactive login shell and an existing, non-symlinked home directory. System-range UIDs, nologin/false-shell accounts, missing homes, symlinked home paths and ambiguous shared home directories are excluded. The service uses the same fixed cache discovery/deletion engine as the CLI, passing the target UID to open-file checks so another user's files are not treated as idle merely because the cleaner itself runs as root.
 
-The installer enables **systemd user lingering** using `sudo loginctl enable-linger` so the user service can continue after logout and start when the machine boots. It also installs a separate root-owned system unit and helper under `/etc/systemd/system` and `/usr/libexec`. This requires administrator authentication. The user cleaner remains unprivileged; only the narrow OS-maintenance helper runs as root. Lingering is left enabled by the uninstaller because other user services may also depend on it.
+**Automatic all-user cleanup:** at service startup and every 24 hours, the root service scans managed home directories for rebuildable application caches and expired application logs. It discovers hidden XDG, Flatpak, Snap, desktop-app and common developer/package-cache locations. It deletes only closed `.log` and rotated `.log` files older than **30 days**. It checks supported browsers system-wide and clears browser temporary-cache directories only when no supported browser is running and open-file checks succeed. A failed or unavailable browser/process/file-handle check causes the affected cache to be preserved, not forcibly removed.
 
-**Boot-time user-cache purge:** at each user-manager startup, a one-shot service runs the **All user caches** allowlist once before the continuous user monitor. It includes all discovered cache-named directories under the hidden XDG cache, Flatpak, Snap, desktop-application and common developer/package-cache locations. Supported browser temporary caches are handled separately for Firefox/LibreWolf, Chromium, Google Chrome, Brave, Microsoft Edge, Vivaldi and Opera/Opera GX. Cache contents are emptied while cache roots remain in place. If a supported browser is running, its cache trees are skipped; the cleaner never terminates the browser or removes browser profiles, cookies, passwords, bookmarks, history, extensions, sessions or downloads.
+**Reactive Storage Sense:** the root service checks `/`, `/var` and each discovered managed home filesystem once every second using lightweight free-space queries. When the configured low-space threshold is reached (**15% free or 10 GiB free**), it runs the bounded all-user cache/log maintenance pass, subject to a minimum **300-second cooldown**. Scheduled daily maintenance takes priority when both conditions are due. The one-second cadence is not a one-second deletion loop.
 
-**Persistent root OS maintenance:** a separate root-owned systemd service starts at boot, performs one bounded cleanup pass, then repeats system maintenance every **24 hours** and sooner when storage is low (never more often than once per five minutes during low-space recovery). Its **45-second watchdog** automatically restarts a failed or unresponsive monitor. It checks `/` and `/var` every second using lightweight filesystem queries. Each maintenance pass runs `systemd-tmpfiles --clean` according to configured file ages, runs `apt-get clean` only when package management is idle, rotates the system journal and vacuums archived journal data to a **14-day / 200 MiB** retention target. APT indexes, installed packages, dependencies, kernels, drivers and package-manager databases are preserved. If package activity is detected or process checking is unavailable, APT cleanup is skipped. It never blindly empties `/tmp` or `/var/tmp`, and does not manually delete ordinary files from `/var/log`; those remain under logrotate policy. The one-second cadence is not a one-second deletion loop. The systemd unit uses low CPU/I/O weights and a **64 MiB `MemoryHigh` soft threshold**, not a hard cap; zero RAM use or zero performance impact cannot be guaranteed.
+**System maintenance:** each maintenance pass also runs `systemd-tmpfiles --clean` according to configured file ages, runs `apt-get clean` only when package management is idle and process checks succeed, rotates the system journal, and vacuums archived journal data to a **14-day / 200 MiB** retention target. APT indexes, installed packages, dependencies, kernels, drivers and package-manager databases are preserved. Ordinary files in `/var/log` remain under logrotate policy; `/tmp` and `/var/tmp` are never blindly emptied.
 
-**Daily hidden-cache and log cleanup:** every **24 hours**, the user service runs the complete `All user caches` allowlist, including discovered cache-named directories under `~/.cache`, `~/.config`, `~/.local/share`, `~/.local/state`, `~/.var/app` (Flatpak), `~/snap`, and common hidden developer/package-cache locations such as `~/.gradle/caches`, `~/.cargo/registry/cache`, `~/.npm/_cacache`, `~/.yarn/cache`, `~/.pnpm-store` and `~/.m2/repository`. It also removes only application `.log` and rotated `.log` files older than **30 days** under hidden `~/.cache`, XDG state/config/data, Flatpak and Snap directories, including common `~/.npm/_logs` and `~/.gradle/daemon` locations. Recent logs, open log files, symlinks, settings, app data, project folders, game installs and browser profiles are preserved. Directory discovery is bounded and does not follow symlinks; cache trees with open file descriptors are skipped. Browser cache directories are cleaned only by the browser-specific phase when no supported browser is running.
+**Safety boundaries:** the cache engine rejects symlink traversal, bounds discovery to 20,000 directories and a depth of 8, preserves cache roots, skips active/open cache trees, and never targets Downloads, Trash, documents, project folders, game installs, browser profiles, cookies, passwords, bookmarks, history, extensions, sessions, application settings or arbitrary system directories. The root service has access to the selected home trees (`ProtectHome=no`) but retains `NoNewPrivileges=yes`, `ProtectKernelModules=yes`, `ProtectKernelTunables=yes` and `ProtectControlGroups=yes`. No custom kernel module, unrestricted kernel interface, Secure Boot change or kernel security relaxation is needed for file/cache maintenance.
 
-**Manual Disk Cleanup:** use the wider `Disk Cleanup` profile when you explicitly choose to reclaim more user-space storage. It includes non-browser user-cache categories and expired application logs while leaving browser caches for the startup purge or an explicit `All user caches` run:
+**Manual CLI:** commands continue to run as the normal logged-in user and apply only to that user's home. Use the wider profile when explicitly reclaiming more user-space cache storage:
 
 ```bash
 flash-kali-cache-cleaner --disk-cleanup --analyze --user-only
 
 # Include supported browser temporary-cache directories too (close browsers first)
 flash-kali-cache-cleaner --profile "All user caches" --analyze --user-only
-```
 
-Inspect the automatic policy without deleting anything:
-
-```bash
+# Inspect the current user's automatic Storage Sense policy without deleting anything
 flash-kali-cache-cleaner --storage-sense --dry-run --user-only
 ```
 
-You can adjust the trigger thresholds for a manual Storage Sense run:
+Check or inspect the system-wide service:
 
 ```bash
-flash-kali-cache-cleaner --storage-sense --min-free-percent 12 --min-free-gb 8 --dry-run --user-only
-```
-
-Check the startup purge and continuous monitor:
-
-```bash
-systemctl --user status flash-kali-cache-cleaner-startup.service
-systemctl --user status flash-kali-cache-cleaner.service
 sudo systemctl status flash-kali-cache-cleaner-system.service
 sudo systemctl show flash-kali-cache-cleaner-system.service -p ActiveState -p SubState -p WatchdogUSec -p MemoryCurrent
 sudo journalctl -u flash-kali-cache-cleaner-system.service -f
-journalctl --user -u flash-kali-cache-cleaner-startup.service -n 50 --no-pager
 sudo journalctl -u flash-kali-cache-cleaner-system.service -b --no-pager
-journalctl --user -u flash-kali-cache-cleaner.service -f
 ```
 
-Stop or restart continuous monitoring:
+Stop or restart automatic all-user maintenance:
 
 ```bash
-# User cache monitor (runs as your desktop user)
-systemctl --user disable --now flash-kali-cache-cleaner.service
-systemctl --user enable --now flash-kali-cache-cleaner.service
-
-# OS maintenance monitor (runs as root through systemd)
 sudo systemctl disable --now flash-kali-cache-cleaner-system.service
 sudo systemctl enable --now flash-kali-cache-cleaner-system.service
 ```
 
-The user cache engine uses a fixed cache-directory and log-file discovery policy, verifies paths remain under the home directory, rejects symlink traversal, and skips cache trees with open file handles. Its unprivileged user service performs daily all-cache/expired-log maintenance and reactive low-space cleanup; it never touches APT. The separate hardened root service performs daily and low-space-triggered age-based `systemd-tmpfiles` cleanup, idle-checked `apt-get clean`, and bounded journald retention. Neither service deletes Downloads, Trash, documents, project directories, browser profiles, cookies, passwords, application settings, installed packages, dependencies, system binaries, drivers, kernels, boot files, or APT package indexes. Application logs are retained for 30 days; ordinary system files in `/var/log` remain under logrotate policy.
-
-Uninstall the continuous service, CLI launcher, and its installed Python engine:
+Uninstall the system service and user CLI:
 
 ```bash
-curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
 ```
 
-The uninstaller also removes any remaining legacy FLASH GUI shortcut and managed GUI files. It does not delete cache contents, user documents, unrelated files, or system packages.
+The uninstaller removes the FLASH service and its installed helpers but does not delete cache contents, user documents, unrelated files, packages or system data.
 
 ## // Run the tests
 
