@@ -54,7 +54,7 @@ resolve_desktop_dir() {
         "$HOME"/*) ;;
         *) candidate="$HOME/Desktop" ;;
     esac
-    printf '%s\\n' "$candidate"
+    printf '%s\n' "$candidate"
 }
 
 remove_legacy_gui() {
@@ -62,20 +62,22 @@ remove_legacy_gui() {
     desktop_dir="$(resolve_desktop_dir)"
     desktop_shortcut="$desktop_dir/flash-kali-cache-cleaner.desktop"
 
-    rm -f -- \\
-        "$LAUNCHER_DIR/flash-kali-cache-cleaner.desktop" \\
-        "$desktop_shortcut" \\
+    # Remove the exact menu and Desktop launchers created by the former GUI installer.
+    rm -f -- \
+        "$LAUNCHER_DIR/flash-kali-cache-cleaner.desktop" \
+        "$desktop_shortcut" \
         "$HOME/Desktop/flash-kali-cache-cleaner.desktop"
 
-    rm -f -- \\
-        "$APP_DIR/flash-kali-cache-cleaner-ui.py" \\
-        "$APP_DIR/flash_kali_cache_cleaner_core.py" \\
-        "$APP_DIR/flash_kali_cache_cleaner_cli.py" \\
+    # Remove only known modules from the old GUI app directory.
+    rm -f -- \
+        "$APP_DIR/flash-kali-cache-cleaner-ui.py" \
+        "$APP_DIR/flash_kali_cache_cleaner_core.py" \
+        "$APP_DIR/flash_kali_cache_cleaner_cli.py" \
         "$APP_DIR/flash_kali_maintenance.py"
-    rm -f -- \\
-        "$APP_DIR/__pycache__/flash-kali-cache-cleaner-ui."*.pyc \\
-        "$APP_DIR/__pycache__/flash_kali_cache_cleaner_core."*.pyc \\
-        "$APP_DIR/__pycache__/flash_kali_cache_cleaner_cli."*.pyc \\
+    rm -f -- \
+        "$APP_DIR/__pycache__/flash-kali-cache-cleaner-ui."*.pyc \
+        "$APP_DIR/__pycache__/flash_kali_cache_cleaner_core."*.pyc \
+        "$APP_DIR/__pycache__/flash_kali_cache_cleaner_cli."*.pyc \
         "$APP_DIR/__pycache__/flash_kali_maintenance."*.pyc
     rmdir -- "$APP_DIR/__pycache__" 2>/dev/null || true
     rmdir -- "$APP_DIR" 2>/dev/null || true
@@ -181,9 +183,9 @@ main() {
     printf 'Engine   : Shared Python CLI and cache core (service-only)\n'
     printf 'Schedule : Every Sunday at 04:15 local time\n'
     printf 'Delay    : Randomized up to 30 minutes\n'
-    printf 'Scope    : Allowlisted user caches only
-    printf 'GUI      : Removed; no desktop shortcut or menu entry
-    printf 'CLI      : %s/flash-kali-cache-cleaner\n'
+    printf 'Scope    : Allowlisted user caches only\n'
+    printf 'GUI      : Removed; no desktop shortcut or menu entry\n'
+    printf 'CLI      : %s/flash-kali-cache-cleaner\n' "$BIN_DIR"
     printf 'APT      : Not touched by the background service\n'
     printf '\nStatus:\n'
     systemctl --user status "$TIMER_NAME" --no-pager --full || true
