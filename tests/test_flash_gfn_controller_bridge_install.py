@@ -10,11 +10,13 @@ BASE_INSTALLER = ROOT / "install-flash-geforce-now-kali.sh"
 
 
 class ControllerBridgeInstallerTests(unittest.TestCase):
-    def test_controller_bridge_install_is_explicit_opt_in(self):
+    def test_base_installer_installs_controller_bridge_by_default_with_opt_out(self):
         source = BASE_INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("INSTALL_CONTROLLER_BRIDGE=1", source)
         self.assertIn("install-flash-geforce-now-controller-bridge.sh", source)
-        self.assertIn("--install-controller-bridge", source)
-        self.assertNotIn("systemctl enable --now flash-geforce-now-controller-bridge.service", source)
+        self.assertIn('bash "$BRIDGE_INSTALLER_FILE"', source)
+        self.assertIn("--no-controller-bridge", source)
+        self.assertIn("Optional controller compatibility bridge is bundled but not enabled", source)
 
     def test_installer_checks_identity_and_validates_the_downloaded_source(self):
         source = INSTALLER.read_text(encoding="utf-8")
@@ -22,6 +24,9 @@ class ControllerBridgeInstallerTests(unittest.TestCase):
         self.assertIn("FLASH_GFN_CONTROLLER_BRIDGE_V1", source)
         self.assertIn("python3 -m py_compile", source)
         self.assertIn("python3-evdev", source)
+        self.assertIn("kmod", source)
+        self.assertIn("modprobe uinput", source)
+        self.assertIn("uinput", source)
         self.assertIn("systemctl enable --now flash-geforce-now-controller-bridge.service", source)
 
     def test_installer_has_a_reversible_uninstall_path(self):
