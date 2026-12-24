@@ -21,9 +21,9 @@ class CachyOSCatalogTests(unittest.TestCase):
 
     def test_profiles_include_documented_bpfland_lavd_and_p2dq_flags(self):
         self.assertEqual(MODULE.DOCUMENTED_ARGS["bpfland"]["lowlatency"],
-                         ["-m", "performance", "-w"])
+                         ["-m", "performance"])
         self.assertEqual(MODULE.DOCUMENTED_ARGS["lavd"]["gaming"],
-                         ["--performance"])
+                         ["--performance", "--pinned-slice-us", "500"])
         self.assertEqual(MODULE.DOCUMENTED_ARGS["p2dq"]["powersave"],
                          ["--sched-mode", "efficiency"])
 
@@ -129,6 +129,58 @@ class BoreRestoreTests(unittest.TestCase):
             current = (root / "sched_bore").read_text(encoding="utf-8").strip()
         self.assertEqual(result["restored"], 1)
         self.assertEqual(current, "0")
+
+
+    def test_scxctl_command_uses_documented_start_and_switch_modes(self):
+        start = MODULE.build_scxctl_switch_command(
+            "/usr/bin/scxctl", "lavd", "gaming", set(MODULE.SCX_MODES), action="start"
+        )
+        switch = MODULE.build_scxctl_switch_command(
+            "/usr/bin/scxctl", "scx_bpfland", "lowlatency", set(MODULE.SCX_MODES), action="switch"
+        )
+        self.assertEqual(start, [
+            "/usr/bin/scxctl", "start", "--sched", "scx_lavd", "--mode", "gaming"
+        ])
+        self.assertEqual(switch, [
+            "/usr/bin/scxctl", "switch", "--sched", "scx_bpfland", "--mode", "lowlatency"
+        ])
+
+    def test_scx_loader_mode_arrays_are_parsed_from_scheduler_section(self):
+        config = """default_sched = "scx_lavd"
+default_mode = "Gaming"
+
+[scheds.scx_lavd]
+auto_mode = ["--autopilot", "--pinned-slice-us", "500"]
+gaming_mode = ["--performance", "--pinned-slice-us", "500"]
+
+[scheds.scx_bpfland]
+lowlatency_mode = ["-m", "performance"]
+"""
+        modes = MODULE.parse_loader_config_modes(config, "lavd")
+        self.assertEqual(modes["auto"], ["--autopilot", "--pinned-slice-us", "500"])
+        self.assertEqual(modes["gaming"], ["--performance", "--pinned-slice-us", "500"])
+        self.assertNotIn("lowlatency", modes)
+
+    def test_tickless_is_not_selected_by_default_auto_catalog_order(self):
+        stable = [
+            name for name, metadata in MODULE.SCHEDULER_CATALOG.items()
+            if not metadata["experimental"]
+        ]
+        self.assertNotIn("tickless", stable)
+
+    def test_loader_default_parser_preserves_existing_user_choice(self):
+        defaults = MODULE.parse_loader_defaults(
+            'default_sched = "scx_lavd"\ndefault_mode = "Gaming"\n[scheds.scx_lavd]\n'
+        )
+        self.assertEqual(defaults, {"default_sched": "scx_lavd", "default_mode": "Gaming"})
+
+    def test_auto_profile_prefers_existing_installed_scheduler(self):
+        selected = MODULE.choose_auto_scheduler(
+            {"default_sched": "scx_lavd", "default_mode": "Gaming"},
+            {"lavd", "bpfland"},
+        )
+        self.assertEqual(selected, ("lavd", "gaming"))
+
 
 
 if __name__ == "__main__":
