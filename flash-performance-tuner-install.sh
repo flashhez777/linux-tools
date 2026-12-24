@@ -191,6 +191,9 @@ if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
   runuser -u "$SUDO_USER" -- env HOME="$PROCESS_HOME" \
     python3 "$APP_DIR/flash-process-director.py" init ||
     warn "Could not initialize process-rules.json; create it with: flash-process-director init"
+  runuser -u "$SUDO_USER" -- install -d -m 0700 \
+    "$PROCESS_HOME/.local/state/flash-process-director" ||
+    warn "Could not initialize the Process Director state directory; inspect its ownership and permissions."
 fi
 
 if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
