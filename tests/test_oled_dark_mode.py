@@ -42,12 +42,29 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertIn("Run as your normal desktop user", self.source)
         self.assertIn("No sudo", self.source)
 
-    def test_animation_controls_are_disabled_and_reversible(self):
-        for value in ("gtk-enable-animations 0", "gtk-cursor-blink 0",
-                      "transition-property: none", "animation-name: none",
-                      "/Gtk/EnableAnimations", "/Gtk/CursorBlink",
-                      "apply_reduced_motion", "restore_gsettings_key"):
+    def test_animation_profiles_support_full_balanced_and_reduced_motion(self):
+        for value in (
+            'MOTION_PROFILE="${FLASH_MOTION:-full}"',
+            'set_motion_profile',
+            '--motion full|balanced|reduced',
+            'GTK_ANIMATIONS=1',
+            'CSS_TRANSITION_DURATION=220ms',
+            '@keyframes flash-oled-spin',
+            'animation-name: flash-oled-spin',
+            'transition-property: background-color, border-color, color',
+            'transition-duration: ${CSS_TRANSITION_DURATION}',
+            '/Gtk/EnableAnimations',
+            '/Gtk/CursorBlink',
+            'apply_motion_profile',
+            'restore_gsettings_key',
+        ):
             self.assertIn(value, self.source)
+        self.assertNotIn('transition-property: none', self.source)
+        self.assertNotIn('animation-name: none', self.source)
+
+    def test_autostart_preserves_the_selected_motion_profile(self):
+        self.assertIn('FLASH_MOTION="$MOTION_PROFILE"', self.source)
+        self.assertIn('--motion "$FLASH_MOTION"', self.source)
 
     def test_mousepad_pitch_black_scheme_is_installed_and_selected(self):
         for value in ("write_mousepad_colorscheme", "flash-oled-pitch-black",
@@ -227,16 +244,16 @@ else:
                         "XDG_STATE_HOME": str(state), "XDG_CURRENT_DESKTOP": "XFCE",
                         "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", "")})
 
-            installed = subprocess.run([ "bash", str(SCRIPT), "install"], env=env,
+            installed = subprocess.run([ "bash", str(SCRIPT), "install", "--motion", "full"], env=env,
                                        capture_output=True, text=True)
             self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
             self.assertIn("#000000", (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8"))
             gtk_settings = (home / ".config/gtk-3.0/settings.ini").read_text(encoding="utf-8")
-            self.assertIn("gtk-enable-animations=0", gtk_settings)
-            self.assertIn("gtk-cursor-blink=0", gtk_settings)
+            self.assertIn("gtk-enable-animations=1", gtk_settings)
+            self.assertIn("gtk-cursor-blink=1", gtk_settings)
             gtk4_settings = (home / ".config/gtk-4.0/settings.ini").read_text(encoding="utf-8")
-            self.assertIn("gtk-enable-animations=0", gtk4_settings)
-            self.assertIn("gtk-cursor-blink=0", gtk4_settings)
+            self.assertIn("gtk-enable-animations=1", gtk4_settings)
+            self.assertIn("gtk-cursor-blink=1", gtk4_settings)
             font_setting = next((line for line in gtk_settings.splitlines()
                                  if line.startswith("gtk-font-name=")), "")
             self.assertTrue(font_setting.endswith(" 10"), font_setting)
@@ -252,23 +269,23 @@ else:
             self.assertTrue(any(line.startswith("xfce4-terminal") and "/font-name" in line for line in xfconf_entries))
             self.assertTrue(any(line.startswith("xsettings") and "/Gtk/FontName" in line for line in xfconf_entries))
             xfconf_rows = [line.split("|") for line in xfconf_entries]
-            self.assertIn(["xsettings", "/Gtk/EnableAnimations", "bool", "false"], xfconf_rows)
-            self.assertIn(["xsettings", "/Gtk/CursorBlink", "bool", "false"], xfconf_rows)
+            self.assertIn(["xsettings", "/Gtk/EnableAnimations", "bool", "true"], xfconf_rows)
+            self.assertIn(["xsettings", "/Gtk/CursorBlink", "bool", "true"], xfconf_rows)
             self.assertTrue(
                 any(row[0] == "xfce4-desktop" and row[1].endswith("/last-image") and wallpaper.as_posix() in row[3] for row in xfconf_rows),
                 "Xfce wallpaper was not applied. Installer output:\\n" + installed.stdout + installed.stderr + "\\nXfconf rows: " + repr(xfconf_rows),
             )
             self.assertTrue(any(row[0] == "xfce4-desktop" and row[1].endswith("/image-style") and row[3] == "5" for row in xfconf_rows))
             gtk_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
-            self.assertIn("transition-property: none", gtk_css)
-            self.assertIn("animation-name: none", gtk_css)
+            self.assertIn("transition-property: background-color, border-color, color", gtk_css)
+            self.assertIn("@keyframes flash-oled-spin", gtk_css)
             gsettings_log = (home / "gsettings-set.log").read_text(encoding="utf-8")
             gsettings_rows = [line.split("\t") for line in gsettings_log.splitlines()]
             self.assertIn(["org.gnome.desktop.interface", "color-scheme", "prefer-dark"], gsettings_rows)
             self.assertTrue(any(row[0] == "org.gnome.desktop.background" and row[1] == "picture-uri-dark" for row in gsettings_rows))
             self.assertTrue(any(row[0] == "org.mate.background" and row[1] == "picture-filename" for row in gsettings_rows))
-            self.assertIn(["org.gnome.desktop.interface", "enable-animations", "false"], gsettings_rows)
-            self.assertIn(["org.mate.interface", "gtk-enable-animations", "false"], gsettings_rows)
+            self.assertIn(["org.gnome.desktop.interface", "enable-animations", "true"], gsettings_rows)
+            self.assertIn(["org.mate.interface", "gtk-enable-animations", "true"], gsettings_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "color-scheme", "flash-oled-pitch-black"], gsettings_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "show-line-numbers", "true"], gsettings_rows)
             self.assertIn(["org.xfce.mousepad.preferences.view", "highlight-current-line", "true"], gsettings_rows)
