@@ -507,33 +507,66 @@ run_as_desktop_user() {
     die "The invoking desktop account has an invalid home-directory record."
 
   # Previous sudo-based builds may have left only FLASH-owned user directories
-  # root-owned. Repair those exact namespaces; never chown the user's whole HOME.
+  # root-owned. Repair only exact FLASH namespaces, and never traverse a
+  # symlinked HOME/.config/.local/Desktop parent.
   local app_owned_path
-  for app_owned_path in \
-    "$desktop_home/.config/flash-intel-color" \
-    "$desktop_home/.local/share/flash-intel-color" \
-    "$desktop_home/.local/state/flash-intel-color"; do
-    if [[ -d "$app_owned_path" && ! -L "$app_owned_path" ]]; then
-      chown -hR -- "$uid:$gid" "$app_owned_path" ||
-        die "Could not repair ownership of the FLASH-owned directory $app_owned_path."
+  if [[ -d "$desktop_home" && ! -L "$desktop_home" &&
+        -d "$desktop_home/.config" && ! -L "$desktop_home/.config" &&
+        -d "$desktop_home/.config/flash-intel-color" &&
+        ! -L "$desktop_home/.config/flash-intel-color" ]]; then
+    chown -hR -- "$uid:$gid" "$desktop_home/.config/flash-intel-color" ||
+      die "Could not repair ownership of the FLASH-owned configuration directory."
+  fi
+  if [[ -d "$desktop_home" && ! -L "$desktop_home" &&
+        -d "$desktop_home/.local" && ! -L "$desktop_home/.local" ]]; then
+    if [[ -d "$desktop_home/.local/share" && ! -L "$desktop_home/.local/share" ]]; then
+      if [[ -d "$desktop_home/.local/share/flash-intel-color" &&
+            ! -L "$desktop_home/.local/share/flash-intel-color" ]]; then
+        chown -hR -- "$uid:$gid" "$desktop_home/.local/share/flash-intel-color" ||
+          die "Could not repair ownership of the FLASH-owned application-data directory."
+      fi
+      if [[ -d "$desktop_home/.local/share/applications" &&
+            ! -L "$desktop_home/.local/share/applications" ]]; then
+        for app_owned_path in \
+          "$desktop_home/.local/share/applications/flash-intel-control-center.desktop" \
+          "$desktop_home/.local/share/applications/nvidia-control-panel-flash.desktop"; do
+          if [[ -f "$app_owned_path" && ! -L "$app_owned_path" ]]; then
+            chown -- "$uid:$gid" "$app_owned_path" ||
+              die "Could not repair ownership of the FLASH-owned desktop entry."
+          fi
+        done
+      fi
     fi
-  done
-  for app_owned_path in \
-    "$desktop_home/.local/bin/flash-intel-color.sh" \
-    "$desktop_home/.local/bin/flash-intel-color-helper" \
-    "$desktop_home/.local/bin/flash-intel-color-autostart" \
-    "$desktop_home/.local/share/applications/flash-intel-control-center.desktop" \
-    "$desktop_home/.local/share/applications/nvidia-control-panel-flash.desktop" \
-    "$desktop_home/Desktop/FLASH Graphics Control Center.desktop" \
-    "$desktop_home/Desktop/NVIDIA Control Panel.desktop"; do
-    if [[ -f "$app_owned_path" && ! -L "$app_owned_path" ]]; then
-      chown -- "$uid:$gid" "$app_owned_path" ||
-        die "Could not repair ownership of the FLASH-owned file $app_owned_path."
+    if [[ -d "$desktop_home/.local/state" && ! -L "$desktop_home/.local/state" &&
+          -d "$desktop_home/.local/state/flash-intel-color" &&
+          ! -L "$desktop_home/.local/state/flash-intel-color" ]]; then
+      chown -hR -- "$uid:$gid" "$desktop_home/.local/state/flash-intel-color" ||
+        die "Could not repair ownership of the FLASH-owned diagnostic state."
     fi
-  done
-
+    if [[ -d "$desktop_home/.local/bin" && ! -L "$desktop_home/.local/bin" ]]; then
+      for app_owned_path in \
+        "$desktop_home/.local/bin/flash-intel-color.sh" \
+        "$desktop_home/.local/bin/flash-intel-color-helper" \
+        "$desktop_home/.local/bin/flash-intel-color-autostart"; do
+        if [[ -f "$app_owned_path" && ! -L "$app_owned_path" ]]; then
+          chown -- "$uid:$gid" "$app_owned_path" ||
+            die "Could not repair ownership of the FLASH-owned launcher/helper."
+        fi
+      done
+    fi
+  fi
+  if [[ -d "$desktop_home/Desktop" && ! -L "$desktop_home/Desktop" ]]; then
+    for app_owned_path in \
+      "$desktop_home/Desktop/FLASH Graphics Control Center.desktop" \
+      "$desktop_home/Desktop/NVIDIA Control Panel.desktop"; do
+      if [[ -f "$app_owned_path" && ! -L "$app_owned_path" ]]; then
+        chown -- "$uid:$gid" "$app_owned_path" ||
+          die "Could not repair ownership of the FLASH-owned desktop shortcut."
+      fi
+    done
+  fi
   local download_tmp
-  download_tmp="$(mktemp "${TMPDIR:-/tmp}/flash-intel-color-user-launcher.XXXXXX.sh")"
+  download_tmp="$(mktemp "/tmp/flash-intel-color-user-launcher.XXXXXX.sh")"
   if ! fetch_file "$LAUNCHER_REPO_URL" "$download_tmp" ||
      ! grep -Fq "FLASH_INTEL_COLOR_LAUNCHER_V2" "$download_tmp" ||
      ! bash -n "$download_tmp"; then
