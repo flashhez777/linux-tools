@@ -6,15 +6,33 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 from typing import Callable
 
 PACKAGE_MANAGER_PROCESSES = frozenset({
     "apt", "apt-get", "dpkg", "dpkg-deb", "unattended-upgrade",
-    "unattended-upgr", "packagekitd", "apt.systemd.daily", "apt.systemd.dai",
+    "unattended-upgr", "packagekitd", "aptd", "aptdaemon",
+    "apt.systemd.daily", "apt.systemd.dai",
 })
+
+SYSTEM_BINARIES = {
+    "systemd-tmpfiles": ("/usr/bin/systemd-tmpfiles", "/bin/systemd-tmpfiles"),
+    "apt-get": ("/usr/bin/apt-get", "/bin/apt-get"),
+    "journalctl": ("/usr/bin/journalctl", "/bin/journalctl"),
+}
+
+
+def find_system_binary(name: str) -> str | None:
+    """Resolve only fixed system binary paths; never trust an inherited PATH as root."""
+    for raw_path in SYSTEM_BINARIES.get(name, ()):
+        candidate = Path(raw_path)
+        try:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+        except OSError:
+            continue
+    return None
 
 
 def active_package_manager_processes(proc_root: Path = Path("/proc")) -> list[str] | None:
@@ -100,7 +118,7 @@ def run_system_cleanup(
 ) -> int:
     """Apply fixed, conservative OS cleanup operations. Never uninstall packages."""
     runner = runner or subprocess.run
-    which = which or shutil.which
+    which = which or find_system_binary
     failures = 0
 
     # Use the distribution's tmpfiles age policy. This removes only entries
