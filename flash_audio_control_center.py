@@ -9,6 +9,7 @@ code, implement Dolby Atmos decoding, or imply Dolby certification.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -20,6 +21,15 @@ from typing import Dict, List, Optional, Tuple
 
 APP_MARKER = "FLASH_AUDIO_CONTROL_CENTER_V1"
 HRTF_MARKER = "# FLASH-HRTF-VIRTUAL-SURROUND-V1"
+AUTOSTART_MARKER = "# FLASH-AUDIO-CONTROL-CENTER-AUTOSTART-V1"
+PROFILE_PRESET_NAMES = {
+    "soft": "FLASH Soft",
+    "dynamic": "FLASH Dynamic",
+    "cinema": "FLASH Cinema",
+    "night": "FLASH Night",
+    "voice": "FLASH Voice",
+    "bass": "FLASH Bass",
+}
 GLOBAL_PRESET_DIR = Path("/usr/share/flash-audio-control-center/presets")
 HRTF_CONFIG_RELATIVE = Path("pipewire/pipewire.conf.d/99-flash-hrtf-virtual-surround.conf")
 SOFA_CANDIDATES = (
@@ -131,7 +141,7 @@ def collect_dolby_metadata() -> str:
     return "\n".join(sections)
 
 
-def equalizer_settings(gains: List[float]) -> dict:
+def equalizer_settings(gains: List[float], output_gain: float = -3.0) -> dict:
     frequencies = [31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0]
     channels = {}
     for channel in ("left", "right"):
@@ -145,17 +155,20 @@ def equalizer_settings(gains: List[float]) -> dict:
     return {
         "balance": 0.0, "bypass": False, "decramp": "Off", "input-gain": 0.0,
         "left": channels["left"], "mode": "IIR", "num-bands": 10,
-        "output-gain": -2.0, "right": channels["right"], "split-channels": False,
+        "output-gain": output_gain, "right": channels["right"], "split-channels": False,
     }
 
 
-def compressor_settings(mode: str, threshold: float, ratio: float, attack: float, release: float) -> dict:
+def compressor_settings(
+    mode: str, threshold: float, ratio: float, attack: float, release: float,
+    makeup: float = 0.0,
+) -> dict:
     return {
         "bypass": False, "input-gain": 0.0, "output-gain": 0.0,
         "dry": -80.01, "wet": 0.0, "dry-wet-balance": 100.0,
         "mode": mode, "attack": attack, "release": release,
         "release-threshold": -80.01, "threshold": threshold, "hold": 0.0,
-        "ratio": ratio, "knee": -9.0, "makeup": 0.0,
+        "ratio": ratio, "knee": -9.0, "makeup": makeup,
         "boost-threshold": -42.0, "boost-amount": 3.0,
         "stereo-split": False,
         "sidechain": {
@@ -178,31 +191,69 @@ def limiter_settings(threshold: float = -1.5) -> dict:
     }
 
 
-def build_preset(profile: str, major_version: int) -> dict:
-    """Build a compact EasyEffects output preset for v7 or v8+."""
+def build_preset(profile: str, major_version: int, intensity: float = 65.0) -> dict:
+    """Build a conservative EasyEffects output preset for v7 or v8+.
+
+    Intensity scales tonal shaping and dynamics. The final limiter and negative
+    EQ output gain preserve digital headroom; these are starting points, not
+    speaker calibration or a Dolby-licensed processing chain.
+    """
+    try:
+        intensity_value = float(intensity)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Intensity must be a finite number from 0 to 100.") from exc
+    if not math.isfinite(intensity_value):
+        raise ValueError("Intensity must be a finite number from 0 to 100.")
+    intensity_value = max(0.0, min(100.0, intensity_value))
+    level = intensity_value / 100.0
+
     suffix = "#0" if major_version >= 8 else ""
     equalizer_key = "equalizer" + suffix
     compressor_key = "compressor" + suffix
     limiter_key = "limiter" + suffix
+
     if profile == "soft":
-        gains = [-0.5, -0.2, 0.2, 0.3, 0.2, 0.0, 0.3, 0.4, 0.2, -0.3]
-        compressor = compressor_settings("Upward", -26.0, 1.35, 18.0, 220.0)
-        order = [equalizer_key, compressor_key, limiter_key]
+        base_gains = [-0.4, -0.2, 0.1, 0.2, 0.1, 0.0, 0.2, 0.3, 0.2, -0.2]
+        compressor = compressor_settings("Upward", -30.0, 1.2, 22.0, 260.0, 0.0)
+        output_gain = -3.0
     elif profile == "dynamic":
-        gains = [-1.0, 0.0, 1.2, 0.5, 0.0, 0.0, 1.0, 1.5, 1.2, 0.8]
-        compressor = compressor_settings("Upward", -18.0, 2.0, 8.0, 140.0)
-        order = [compressor_key, equalizer_key, limiter_key]
+        # Downward compression reduces loud peaks; restrained makeup restores
+        # average level, while the final true-peak limiter constrains overs.
+        base_gains = [-0.3, 0.1, 0.5, 0.3, 0.0, 0.0, 0.4, 0.7, 0.5, 0.2]
+        threshold = -18.0 - (8.0 * level)
+        ratio = 1.35 + (1.25 * level)
+        attack = 18.0 - (9.0 * level)
+        release = 260.0 - (110.0 * level)
+        makeup = 0.25 + (1.25 * level)
+        compressor = compressor_settings("Downward", threshold, ratio, attack, release, makeup)
+        output_gain = -3.5
     elif profile == "cinema":
-        gains = [1.0, 1.4, 1.0, 0.3, -0.5, 0.0, 0.7, 1.0, 1.1, 0.8]
-        compressor = compressor_settings("Downward", -20.0, 1.6, 18.0, 220.0)
-        order = [equalizer_key, compressor_key, limiter_key]
+        base_gains = [0.7, 0.9, 0.6, 0.2, -0.3, 0.0, 0.5, 0.7, 0.6, 0.3]
+        compressor = compressor_settings("Downward", -22.0, 1.7, 18.0, 240.0, 0.5)
+        output_gain = -3.5
+    elif profile == "night":
+        base_gains = [-0.4, -0.2, 0.0, 0.1, 0.1, 0.1, 0.0, -0.2, -0.5, -0.7]
+        threshold = -27.0 - (5.0 * level)
+        ratio = 2.5 + (1.25 * level)
+        compressor = compressor_settings("Downward", threshold, ratio, 5.0, 300.0, 1.0 + level)
+        output_gain = -4.0
+    elif profile == "voice":
+        base_gains = [-1.0, -0.8, -0.4, 0.0, 0.4, 0.8, 1.1, 0.8, 0.2, -0.4]
+        compressor = compressor_settings("Downward", -25.0, 2.0, 10.0, 190.0, 0.5)
+        output_gain = -3.5
+    elif profile == "bass":
+        base_gains = [1.0, 1.4, 1.0, 0.3, -0.3, -0.2, 0.1, 0.3, 0.2, 0.0]
+        compressor = compressor_settings("Downward", -23.0, 1.8, 16.0, 210.0, 0.5)
+        output_gain = -4.5
     else:
         raise ValueError("Unknown FLASH audio profile: " + profile)
+
+    gains = [round(gain * level, 2) for gain in base_gains]
     output = {
-        equalizer_key: equalizer_settings(gains),
+        equalizer_key: equalizer_settings(gains, output_gain=output_gain),
         compressor_key: compressor,
-        limiter_key: limiter_settings(),
-        "plugins_order": order,
+        limiter_key: limiter_settings(threshold=-1.5),
+        "plugins_order": [compressor_key, equalizer_key, limiter_key],
     }
     return {"output": output}
 
@@ -215,31 +266,140 @@ def easyeffects_version() -> int:
     return int(match.group(1))
 
 
-def install_managed_presets() -> List[str]:
-    """Create missing FLASH profiles; never overwrite existing user presets."""
-    if not GLOBAL_PRESET_DIR.is_dir():
-        raise AudioCenterError("The FLASH preset directory is missing. Re-run the audio installer.")
-    major = easyeffects_version()
-    if major >= 8:
+def easyeffects_preset_directory(major_version: int) -> Path:
+    """Return the native EasyEffects preset directory for its major version."""
+    if major_version >= 8:
         base = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share")))
-        target_dir = base / "easyeffects" / "output"
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
-        target_dir = base / "easyeffects" / "output"
+    return base / "easyeffects" / "output"
+
+
+def write_profile_preset(profile: str, intensity: float = 65.0) -> str:
+    """Write a generated user preset without replacing any pre-existing file."""
+    if profile not in PROFILE_PRESET_NAMES:
+        raise ValueError("Unknown FLASH audio profile: " + profile)
+    major = easyeffects_version()
+    target_dir = easyeffects_preset_directory(major)
     target_dir.mkdir(parents=True, exist_ok=True)
-    created = []
-    for profile, name in (("soft", SOFT_NAME), ("dynamic", DYNAMIC_NAME), ("cinema", CINEMA_NAME)):
+    rendered = json.dumps(build_preset(profile, major, intensity), indent=2, sort_keys=True) + "\n"
+    if profile == "dynamic":
+        base_name = "FLASH Dynamic " + str(int(round(float(intensity)))) + "%"
+    else:
+        base_name = PROFILE_PRESET_NAMES[profile]
+
+    # Reuse an identical FLASH preset; otherwise choose a free filename. This
+    # deliberately preserves an existing user preset even if it shares a name.
+    for suffix in range(1, 100):
+        name = base_name if suffix == 1 else base_name + " (FLASH " + str(suffix) + ")"
         target = target_dir / (name + ".json")
         if target.exists():
+            try:
+                if target.read_text(encoding="utf-8") == rendered:
+                    return name
+            except OSError:
+                continue
             continue
-        temporary = target.with_suffix(".json.tmp")
-        temporary.write_text(
-            json.dumps(build_preset(profile, major), indent=2) + "\n",
-            encoding="utf-8",
-        )
-        os.replace(temporary, target)
-        created.append(name)
+        temporary = target.with_name(target.name + ".tmp")
+        try:
+            temporary.write_text(rendered, encoding="utf-8")
+            os.replace(temporary, target)
+            return name
+        finally:
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+    raise AudioCenterError("Could not allocate a safe filename for the FLASH preset.")
+
+
+def install_managed_presets() -> List[str]:
+    """Create the six standard FLASH presets without replacing user files."""
+    created = []
+    for profile in PROFILE_PRESET_NAMES:
+        before = set(easyeffects_preset_directory(easyeffects_version()).glob("*.json"))
+        name = write_profile_preset(profile, 65)
+        after = set(easyeffects_preset_directory(easyeffects_version()).glob("*.json"))
+        if after - before:
+            created.append(name)
     return created
+
+
+def autostart_file_path() -> Path:
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
+    return config_home / "autostart" / "flash-audio-profile.desktop"
+
+
+def build_autostart_entry(profile: str, intensity: int = 65) -> str:
+    """Build a per-user XDG autostart entry; it does not run as root."""
+    if profile not in PROFILE_PRESET_NAMES:
+        raise ValueError("Unknown FLASH audio profile: " + profile)
+    intensity_value = max(0, min(100, int(intensity)))
+    return (
+        AUTOSTART_MARKER + "\n"
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=FLASH Audio Profile (" + PROFILE_PRESET_NAMES[profile] + ")\n"
+        "Comment=Apply a FLASH EasyEffects profile in this user's desktop session\n"
+        "Exec=/usr/local/bin/flash-audio-control-center --apply-profile "
+        + profile + " --intensity " + str(intensity_value) + "\n"
+        "TryExec=/usr/local/bin/flash-audio-control-center\n"
+        "Terminal=false\n"
+        "X-GNOME-Autostart-enabled=true\n"
+    )
+
+
+def write_login_profile(
+    profile: Optional[str], intensity: int = 65, path: Optional[Path] = None,
+) -> Optional[Path]:
+    """Enable or disable the user-owned login profile without touching other entries."""
+    target = path or autostart_file_path()
+    if profile is None:
+        if not target.exists():
+            return None
+        existing = target.read_text(encoding="utf-8", errors="replace")
+        if AUTOSTART_MARKER not in existing:
+            raise AudioCenterError("The autostart file is not FLASH-owned; refusing to remove it.")
+        target.unlink()
+        return None
+    if target.exists():
+        existing = target.read_text(encoding="utf-8", errors="replace")
+        if AUTOSTART_MARKER not in existing:
+            raise AudioCenterError("The autostart path is already owned by another application.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".tmp")
+    try:
+        temporary.write_text(build_autostart_entry(profile, intensity), encoding="utf-8")
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, target)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+    return target
+
+
+def login_profile_enabled() -> bool:
+    path = autostart_file_path()
+    try:
+        return path.is_file() and AUTOSTART_MARKER in path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
+def apply_profile_to_session(profile: str, intensity: float = 65.0) -> str:
+    """Load a FLASH preset into the active PipeWire/EasyEffects user session."""
+    if os.geteuid() == 0:
+        raise AudioCenterError("Run audio processing in the logged-in user session, never as root.")
+    if not pipewire_active():
+        raise AudioCenterError("FLASH enhancement profiles require an active PipeWire session.")
+    if shutil.which("easyeffects") is None:
+        raise AudioCenterError("EasyEffects is not installed. Re-run the combined audio installer.")
+    name = write_profile_preset(profile, intensity)
+    run_command(["easyeffects", "--load-preset", name], timeout=20)
+    run_command(["easyeffects", "--bypass", "2"], timeout=10)
+    return name
 
 
 def sofa_file() -> Optional[Path]:
@@ -417,6 +577,8 @@ class AudioCenter:
         self.mute_var = tk.StringVar(value="Toggle mute")
         self.dolby_var = tk.StringVar()
         self.surround_var = tk.StringVar()
+        self.profile_var = tk.StringVar(value="dynamic")
+        self.login_var = tk.BooleanVar(value=login_profile_enabled())
         self._build()
         self.refresh()
 
@@ -468,15 +630,38 @@ class AudioCenter:
         effects.pack(fill="x", pady=5)
         ttk.Label(
             effects,
-            text="Soft is a restrained speaker/speech profile. Dynamic provides stronger loudness leveling "
-                 "with upward compression and true-peak limiting. Cinema adds a restrained movie curve.",
+            text="Choose a one-click profile. Dynamic reduces loud peaks, raises average loudness "
+                 "conservatively and ends with a true-peak limiter. Night narrows level differences; "
+                 "Voice prioritizes intelligibility; Bass adds a restrained low-frequency lift.",
             wraplength=680, style="Sub.TLabel",
         ).pack(anchor="w", pady=(0, 8))
         profile_row = ttk.Frame(effects)
         profile_row.pack(fill="x")
-        ttk.Button(profile_row, text="FLASH Soft", command=lambda: self.load_profile("soft")).pack(side="left")
-        ttk.Button(profile_row, text="FLASH Dynamic", command=lambda: self.load_profile("dynamic")).pack(side="left", padx=8)
-        ttk.Button(profile_row, text="FLASH Cinema", command=lambda: self.load_profile("cinema")).pack(side="left", padx=8)
+        for label, profile in (
+            ("Soft", "soft"), ("Dynamic", "dynamic"), ("Night", "night"),
+            ("Voice", "voice"), ("Bass", "bass"), ("Cinema", "cinema"),
+        ):
+            ttk.Button(
+                profile_row, text="FLASH " + label,
+                command=lambda selected=profile: self.load_profile(selected),
+            ).pack(side="left", padx=(0, 5))
+        intensity_row = ttk.Frame(effects)
+        intensity_row.pack(fill="x", pady=(10, 0))
+        ttk.Label(intensity_row, text="Dynamic intensity").pack(side="left")
+        self.intensity_scale = ttk.Scale(
+            intensity_row, from_=0, to=100, orient="horizontal",
+            command=self._intensity_preview,
+        )
+        self.intensity_scale.pack(side="left", fill="x", expand=True, padx=10)
+        self.intensity_scale.set(65)
+        self.intensity_value = ttk.Label(intensity_row, text="65%")
+        self.intensity_value.pack(side="right")
+        login_row = ttk.Frame(effects)
+        login_row.pack(fill="x", pady=(8, 0))
+        ttk.Checkbutton(
+            login_row, text="Apply selected profile automatically at desktop login",
+            variable=self.login_var, command=self.update_login_profile,
+        ).pack(side="left")
         utility_row = ttk.Frame(effects)
         utility_row.pack(fill="x", pady=(7, 0))
         ttk.Button(utility_row, text="Bypass effects", command=self.bypass_effects).pack(side="left")
@@ -523,6 +708,21 @@ class AudioCenter:
 
     def _volume_preview(self, value: str) -> None:
         self.volume_value.configure(text=str(int(float(value))) + "%")
+
+    def _intensity_preview(self, value: str) -> None:
+        self.intensity_value.configure(text=str(max(0, min(100, int(float(value))))) + "%")
+
+    def update_login_profile(self) -> None:
+        try:
+            if self.login_var.get():
+                write_login_profile(self.profile_var.get(), int(float(self.intensity_scale.get())))
+                self.status_var.set("Selected FLASH profile will be applied at desktop login.")
+            else:
+                write_login_profile(None)
+                self.status_var.set("FLASH automatic profile at login disabled.")
+        except (AudioCenterError, OSError, ValueError) as exc:
+            self.login_var.set(False)
+            self.messagebox.showerror("Login profile", str(exc))
 
     def refresh(self) -> None:
         try:
@@ -586,20 +786,13 @@ class AudioCenter:
             self.messagebox.showerror("Mute", str(exc))
 
     def load_profile(self, profile: str) -> None:
-        if not pipewire_active():
-            self.messagebox.showinfo("Effects unavailable", "EasyEffects profiles require PipeWire. Your current audio server was left unchanged.")
-            return
         try:
-            if shutil.which("easyeffects") is None:
-                raise AudioCenterError("EasyEffects is not installed. Re-run the combined audio installer.")
-            install_managed_presets()
-            names = {"soft": SOFT_NAME, "dynamic": DYNAMIC_NAME, "cinema": CINEMA_NAME}
-            if profile not in names:
-                raise AudioCenterError("Unknown FLASH audio profile: " + profile)
-            name = names[profile]
-            run_command(["easyeffects", "--load-preset", name])
-            run_command(["easyeffects", "--bypass", "2"])
-            self.status_var.set("Loaded " + name)
+            intensity = int(float(self.intensity_scale.get()))
+            name = apply_profile_to_session(profile, intensity)
+            self.profile_var.set(profile)
+            if self.login_var.get():
+                write_login_profile(profile, intensity)
+            self.status_var.set("Loaded " + name + " • " + str(intensity) + "% intensity")
         except (AudioCenterError, OSError, ValueError) as exc:
             self.messagebox.showerror("Audio profile", str(exc))
 
@@ -675,10 +868,36 @@ class AudioCenter:
             self.messagebox.showerror("HRTF removal", str(exc))
 
 
-def main() -> int:
+def main(argv: Optional[List[str]] = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="FLASH Linux audio profile control center")
+    parser.add_argument(
+        "--apply-profile", choices=tuple(PROFILE_PRESET_NAMES),
+        help="apply a preset in the current user's PipeWire/EasyEffects session",
+    )
+    parser.add_argument(
+        "--intensity", type=int, default=65,
+        help="profile intensity from 0 to 100 (default: 65)",
+    )
+    args = parser.parse_args(argv)
+
     if os.geteuid() == 0:
         print("Do not run FLASH Audio Control Center with sudo; launch it from your desktop session.", file=sys.stderr)
         return 2
+
+    if args.apply_profile:
+        if not 0 <= args.intensity <= 100:
+            print("Intensity must be between 0 and 100.", file=sys.stderr)
+            return 2
+        try:
+            name = apply_profile_to_session(args.apply_profile, args.intensity)
+        except (AudioCenterError, OSError, ValueError) as exc:
+            print("FLASH audio profile failed: " + str(exc), file=sys.stderr)
+            return 1
+        print("Applied " + name)
+        return 0
+
     try:
         import tkinter as tk
     except ImportError:
