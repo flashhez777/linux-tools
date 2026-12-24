@@ -75,18 +75,19 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("?build=$build_nonce", self.installer)
         self.assertNotIn("build=20261224-storage-sense1", self.installer)
 
-    def test_startup_cleanup_unit_clears_all_allowlisted_non_browser_user_caches(self):
+    def test_startup_cleanup_unit_clears_all_allowlisted_user_caches_including_browsers(self):
         self.assertTrue(STARTUP_SERVICE.is_file(), "boot-time cleanup unit is missing")
         startup = STARTUP_SERVICE.read_text(encoding="utf-8")
         self.assertIn("# FLASH_KALI_CACHE_CLEANER_STARTUP_SERVICE_V1", startup)
         self.assertIn("Type=oneshot", startup)
         self.assertIn("RemainAfterExit=yes", startup)
         self.assertIn(
-            "/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --disk-cleanup --user-only --yes --quick",
+            "/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --profile \"All user caches\" --user-only --yes --quick",
             startup,
         )
         self.assertNotIn("--storage-sense", startup)
-        self.assertNotIn("browser", startup.lower())
+        self.assertIn("All user caches", startup)
+        self.assertNotIn("--disk-cleanup", startup)
         self.assertNotIn("apt-get", startup)
         self.assertIn("WantedBy=default.target", startup)
 
@@ -99,6 +100,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn('fetch "systemd/user/$STARTUP_SERVICE_NAME"', self.installer)
         self.assertIn('install -m 0644 "$temp_dir/$STARTUP_SERVICE_NAME" "$UNIT_DIR/$STARTUP_SERVICE_NAME"', self.installer)
         self.assertIn('systemctl --user enable --now "$STARTUP_SERVICE_NAME"', self.installer)
+        self.assertIn("Startup  : Clears all allowlisted user caches, including browser caches once per boot", self.installer)
         self.assertIn('systemctl --user disable --now "$STARTUP_SERVICE_NAME"', self.installer)
         self.assertIn('"$UNIT_DIR/$STARTUP_SERVICE_NAME"', self.installer)
 
