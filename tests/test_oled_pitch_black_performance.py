@@ -28,13 +28,13 @@ class OledPitchBlackPerformanceTests(unittest.TestCase):
     def test_v2_theme_uses_consistent_pitch_black_teal_and_cool_blue_tokens(self):
         source = SCRIPT.read_text(encoding="utf-8")
         for token in (
-            "OLED_PITCH_BLACK_VERSION=2",
+            "OLED_PITCH_BLACK_VERSION=3",
             "#000000",
             "#05080D",
             "#00E5C0",
             "#60A5FA",
             "#003A42",
-            "FLASH OLED Pitch Black — V2",
+            "FLASH Elliot Workstation V3",
         ):
             self.assertIn(token, source)
         self.assertIn("theme_base_color", source)
