@@ -128,6 +128,15 @@ if [[ "$MODE" == "--diagnose" ]]; then
     for firmware_path in /usr/lib/firmware/intel/avs/skl/dsp_basefw.bin /lib/firmware/intel/avs/skl/dsp_basefw.bin /usr/lib/firmware/intel/avs/hda-generic-tplg.bin /lib/firmware/intel/avs/hda-generic-tplg.bin; do
         [[ -e "$firmware_path" ]] && ls -l "$firmware_path" || true
     done
+    printf '\n========== AUDIO OUTPUT / DOLBY FORMATS ==========\n'
+    if command -v pactl >/dev/null 2>&1; then
+        pactl list sinks 2>/dev/null | grep -Ei -C2 'formats:|ac-?3|e-?ac-?3|truehd|dolby atmos' | head -100 || true
+    else
+        warn "pactl is unavailable; pulseaudio-utils provides endpoint format reporting."
+    fi
+    printf '\n========== AUDIO ENHANCEMENT COMPONENTS ==========\n'
+    dpkg-query -W easyeffects lsp-plugins-lv2 libmysofa1 python3-tk pulseaudio-utils pavucontrol 2>/dev/null || true
+    [[ -x /usr/local/bin/flash-audio-control-center ]] && printf 'Control panel: /usr/local/bin/flash-audio-control-center\n' || true
     printf '\n========== INSTALLED INTEL SOUND FIRMWARE ==========\n'
     dpkg-query -W firmware-intel-sound firmware-sof-signed alsa-utils alsa-ucm-conf 2>/dev/null || true
     exit 0
@@ -425,8 +434,15 @@ printf '  2. Check cards: aplay -l\n'
 printf '  3. Check ALSA: cat /proc/asound/cards\n'
 printf '  4. Confirm boot options: cat /proc/cmdline\n'
 printf '  5. Confirm driver: lspci -nnk | grep -A5 -B2 -i audio\n'
+printf '  6. Open audio panel: flash-audio-control-center\n'
 printf '\n'
 warn "A reboot is required before the AVS blacklist and legacy-HDA selection take effect."
 warn "The fallback may affect digital-microphone capture and DSP functions."
+if [[ "$FLASH_AVS_AUDIO_PIPEWIRE" -eq 1 ]]; then
+    log "PipeWire enhancement profiles and optional SOFA HRTF support were installed when repository packages were available."
+    log "The control panel reports endpoint Dolby formats; passthrough depends on the receiver, connection and playback application."
+else
+    warn "No PipeWire desktop session was detected; advanced EasyEffects/HRTF profiles were not installed."
+fi
 log "Original settings are backed up in: $BACKUP_DIR"
 log "To undo the FLASH changes later, run this script with --rollback."
