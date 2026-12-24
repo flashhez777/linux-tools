@@ -1019,6 +1019,7 @@ def configure_evdi_virtual_displays(
     evdi_root: Path | None = None,
     module_root: Path = Path("/sys/module"),
     runner: Any = subprocess.run,
+    writer: Any = _write_text,
     modprobe_binary: Path | str | None = None,
 ) -> dict[str, Any]:
     """Create EVDI DRM virtual displays and optionally make their count boot-persistent.
@@ -1071,7 +1072,7 @@ def configure_evdi_virtual_displays(
         add_attribute = evdi_root / "add"
         if not add_attribute.is_file():
             raise OSError("EVDI is loaded but its documented sysfs add attribute is unavailable.")
-        _write_text(add_attribute, str(count - current))
+        writer(add_attribute, str(count - current))
         verified = read_int(evdi_root / "count")
         if verified is None or verified < count:
             raise OSError("EVDI did not create the requested virtual display count.")
@@ -1214,7 +1215,7 @@ def main(argv: list[str] | None = None) -> int:
             if os.geteuid() != 0:
                 raise PermissionError("Disabling EVDI boot configuration requires administrator authorization.")
             result = disable_evdi_persistence()
-        if args.command == "write-frequency":
+        elif args.command == "write-frequency":
             freq_dir = resolve_xe_frequency_dir(args.card, args.tile, args.gt)
             if os.geteuid() != 0 and not os.access(freq_dir / "min_freq", os.W_OK):
                 raise PermissionError("Writing GPU frequency limits requires authorization.")
@@ -1233,11 +1234,13 @@ def main(argv: list[str] | None = None) -> int:
             if os.geteuid() != 0 and not os.access(current, os.W_OK):
                 raise PermissionError("Changing the AMD GPU power cap requires authorization.")
             result = apply_amd_power_cap(current, minimum, maximum, args.watts)
-        else:
+        elif args.command == "write-backlight":
             entry = Path("/sys/class/backlight") / args.device
             if os.geteuid() != 0 and not os.access(entry / "brightness", os.W_OK):
                 raise PermissionError("Writing panel brightness requires authorization.")
             result = apply_backlight(args.device, args.value)
+        else:
+            raise ValueError(f"Unsupported kernel helper command: {args.command}")
         print(json.dumps(result))
         return 0
     except (OSError, ValueError) as exc:
