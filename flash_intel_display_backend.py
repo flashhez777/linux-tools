@@ -536,6 +536,7 @@ def _parse_cta_hdr_capabilities(blocks: list[bytes]) -> dict[str, Any]:
             "hlg": False,
         },
         "static_metadata_types": [],
+        "smpte_st2086": False,
         "dynamic_metadata_types": [],
         "hdr10_plus_vendor_block": False,
         "hdr10_plus_advertised": False,
@@ -582,6 +583,7 @@ def _parse_cta_hdr_capabilities(blocks: list[bytes]) -> dict[str, Any]:
                 }
                 if metadata_bits & 0x01:
                     result["static_metadata_types"].append(1)
+                    result["smpte_st2086"] = True
             elif extended_tag == 0x07 and extended:
                 # HDR Dynamic Metadata Data Block. The first byte may be the
                 # following-data length; retain only explicit non-zero type IDs.
