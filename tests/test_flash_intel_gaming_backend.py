@@ -264,5 +264,43 @@ class GamingBackendTests(unittest.TestCase):
         self.assertEqual(restored[0]["render_scale"], 80)
         self.assertEqual(restored[0]["upscaler_sharpness"], 8)
 
+
+    def test_gamescope_scaling_modes_include_integer_fit_fill_and_stretch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\n", encoding="utf-8")
+            executable.chmod(0o755)
+            gamescope = Path(tmp) / "gamescope"
+            gamescope.write_text("#!/bin/sh\n", encoding="utf-8")
+            gamescope.chmod(0o755)
+            for mode in ("auto", "integer", "fit", "fill", "stretch"):
+                with self.subTest(mode=mode):
+                    profile = gaming.validate_profile(
+                        "Game", str(executable), upscaler="gamescope-fsr",
+                        gamescope_scaler=mode,
+                    )
+                    argv, _ = gaming.build_launch_spec(
+                        profile, {}, gamescope_path=str(gamescope),
+                        output_resolution=(1920, 1080),
+                    )
+                    self.assertEqual(argv[argv.index("-S") + 1], mode)
+
+    def test_gamescope_scaler_rejects_unrecognized_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\n", encoding="utf-8")
+            executable.chmod(0o755)
+            with self.assertRaises(ValueError):
+                gaming.validate_profile(
+                    "Game", str(executable), gamescope_scaler="shell",
+                )
+
+    def test_legacy_profiles_default_gamescope_scaler_to_auto(self):
+        profiles = gaming.parse_profile_document(
+            '{"version":1,"applications":[{"name":"Old","executable":"/tmp/old"}]}'
+        )
+        self.assertEqual(profiles[0]["gamescope_scaler"], "auto")
+
+
 if __name__ == "__main__":
     unittest.main()
