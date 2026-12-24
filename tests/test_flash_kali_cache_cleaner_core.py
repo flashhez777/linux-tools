@@ -124,6 +124,31 @@ class CacheCleanerCoreTests(unittest.TestCase):
             self.assertTrue(non_log.exists(), "application settings must be preserved")
             self.assertEqual(result["removed"], 1)
 
+    def test_application_log_scan_includes_hidden_cache_npm_and_gradle_logs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            relative_paths = (
+                ".cache/editor/logs/editor.log",
+                ".npm/_logs/old-debug.log",
+                ".gradle/daemon/8.0/daemon.log",
+            )
+            for relative in relative_paths:
+                path = home / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("old log", encoding="utf-8")
+                old_time = time.time() - (31 * 24 * 60 * 60)
+                os.utime(path, (old_time, old_time))
+
+            found = {path.relative_to(home).as_posix() for path in core._discover_application_log_files(home.resolve())}
+            self.assertTrue(set(relative_paths).issubset(found))
+
+            with patch.object(core, "_open_user_fd_paths", return_value=set()):
+                result = core.clean_target("app-logs", home=home)
+
+            self.assertEqual(result["status"], "cleaned")
+            self.assertEqual(result["removed"], len(relative_paths))
+            self.assertTrue(all(not (home / path).exists() for path in relative_paths))
+
     def test_scan_measures_existing_cache_and_ignores_missing_paths(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
