@@ -231,6 +231,16 @@ print_diagnostics() {
         printf 'No active non-free-firmware component found in the standard APT source files.\n'
     fi
 
+    printf '\nDolby / HDMI output formats reported by the audio server:\n'
+    if command -v pactl >/dev/null 2>&1; then
+        pactl list sinks 2>/dev/null | grep -Ei -C2 "formats:|ac-?3|e-?ac-?3|truehd|dolby atmos" | head -100 || true
+    else
+        printf 'pactl is unavailable.\\n'
+    fi
+    printf '\nFLASH Audio Control Center and enhancement packages:\n'
+    dpkg-query -W easyeffects lsp-plugins-lv2 libmysofa1 python3-tk pavucontrol 2>/dev/null || true
+    [[ -x /usr/local/bin/flash-audio-control-center ]] && printf 'Control panel: /usr/local/bin/flash-audio-control-center\\n' || true
+
     printf '\nLoaded sound modules:\n'
     if command -v lsmod >/dev/null 2>&1; then
         lsmod 2>/dev/null | grep -E '^(snd|soundwire)' || true
@@ -259,9 +269,9 @@ else
     PACKAGES=(pulseaudio pulseaudio-utils alsa-utils alsa-ucm-conf pciutils pavucontrol)
 fi
 
-OPTIONAL_AUDIO_PACKAGES=(python3-tk pulseaudio-utils)
+OPTIONAL_AUDIO_PACKAGES=(python3-tk)
 if [[ "$AUDIO_STACK" == "pipewire" ]]; then
-    OPTIONAL_AUDIO_PACKAGES+=(easyeffects lsp-plugins-lv2 libmysofa1)
+    OPTIONAL_AUDIO_PACKAGES+=(pulseaudio-utils easyeffects lsp-plugins-lv2 libmysofa1)
 else
     warn "Native PulseAudio detected: EasyEffects and PipeWire HRTF are unavailable; Dolby endpoint reporting and device controls remain available."
 fi
