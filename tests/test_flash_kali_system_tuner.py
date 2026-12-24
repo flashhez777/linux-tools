@@ -159,6 +159,21 @@ class DwmSessionServiceTests(unittest.TestCase):
             stop.assert_called_once()
 
 
+
+    def test_service_stops_its_picom_when_a_different_compositor_appears(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp) / "picom.pid.json"
+            state.write_text('{"pid":123,"config":"/tmp/picom-dwm.conf"}')
+            with patch.dict(MODULE.os.environ, {"DISPLAY": ":1"}), \
+                 patch.object(MODULE, "PID_STATE", state), \
+                 patch.object(MODULE, "detect_window_manager", return_value="dwm"), \
+                 patch.object(MODULE, "import_dwm_session_environment", return_value=True), \
+                 patch.object(MODULE, "detect_compositors", return_value=["picom", "compton"]), \
+                 patch.object(MODULE, "stop_our_picom", return_value="stopped FLASH Picom") as stop:
+                result = MODULE.manage_dwm_session()
+            self.assertIn("External compositor detected", result)
+            stop.assert_called_once()
+
     def test_daemon_rejects_root_and_normalizes_poll_interval(self):
         self.assertEqual(MODULE.normalize_daemon_interval(1), 5)
         self.assertEqual(MODULE.normalize_daemon_interval(999), 60)
