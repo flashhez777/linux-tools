@@ -586,8 +586,9 @@ def _parse_cta_hdr_capabilities(blocks: list[bytes]) -> dict[str, Any]:
                 # HDR Dynamic Metadata Data Block. The first byte may be the
                 # following-data length; retain only explicit non-zero type IDs.
                 dynamic_data = extended
-                if dynamic_data[0] == len(dynamic_data) - 1:
-                    dynamic_data = dynamic_data[1:]
+                if dynamic_data[0] != len(dynamic_data) - 1:
+                    continue
+                dynamic_data = dynamic_data[1:]
                 if dynamic_data:
                     metadata_type = dynamic_data[0]
                     if metadata_type not in result["dynamic_metadata_types"]:
