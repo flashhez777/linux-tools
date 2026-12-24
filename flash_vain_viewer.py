@@ -333,10 +333,10 @@ def collect_gpu_info() -> dict[str, Any]:
     }
 
 
-def collect_network_info() -> dict[str, Any]:
+def collect_network_info(net_root: Path | None = None) -> dict[str, Any]:
     """Inventory link, driver, channels, rings, coalescing and offloads read-only."""
     ethtool = shutil.which("ethtool")
-    root = Path("/sys/class/net")
+    root = net_root or Path("/sys/class/net")
     interfaces: list[dict[str, Any]] = []
     try:
         names = sorted(path.name for path in root.iterdir())
