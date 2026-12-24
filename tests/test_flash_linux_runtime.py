@@ -223,8 +223,14 @@ class RuntimeSystemdUnitTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertNotIn('python3 "$RUNTIME_BIN" wininit apply', installer)
-        self.assertIn("systemctl enable --now flash-linux-wininit.service", installer)
+        self.assertIn("systemctl reset-failed flash-linux-wininit.service flash-linux-csrss.service", installer)
+        self.assertIn("systemctl enable flash-linux-wininit.service", installer)
+        self.assertIn("systemctl restart flash-linux-wininit.service", installer)
+        self.assertIn("systemctl enable flash-linux-csrss.service", installer)
+        self.assertIn("systemctl restart flash-linux-csrss.service", installer)
+        self.assertIn("systemctl status flash-linux-wininit.service --no-pager -l", installer)
         self.assertIn("journalctl -u flash-linux-wininit.service -n 80 --no-pager", installer)
+        self.assertIn("systemctl status flash-linux-csrss.service --no-pager -l", installer)
         self.assertIn("journalctl -u flash-linux-csrss.service -n 80 --no-pager", installer)
 
 
