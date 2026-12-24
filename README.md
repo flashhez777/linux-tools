@@ -403,7 +403,14 @@ systemctl --user status flash-audio-recovery.service
 journalctl --user -u flash-audio-recovery.service -f
 ~~~~
 
-This is a user-session watchdog, not a root daemon. It does not run PipeWire, PulseAudio or EasyEffects as root, and it does not switch between sound servers.
+Disable or re-enable the recovery monitor without removing the audio repair:
+
+~~~~bash
+systemctl --user disable --now flash-audio-recovery.service
+systemctl --user enable --now flash-audio-recovery.service
+~~~~
+
+This is a user-session watchdog, not a root daemon. It does not run PipeWire, PulseAudio or EasyEffects as root, and it does not switch between sound servers. The installer recreates the FLASH launcher using a validated multiline shell wrapper, replacing older malformed wrappers that may contain a literal '\n' in their interpreter line.
 
 **Virtual surround (HRTF):** the panel can optionally create a PipeWire 5.1-PCM-to-binaural-stereo virtual sink using the system SOFA HRTF data. It spatializes front/centre/rear channels and low-passes the LFE channel into the stereo mix. Enable it from the panel; this requires PipeWire's SOFA filter support and a suitable 5.1 PCM source, and restarts the current user's PipeWire service. Ordinary stereo content is not automatically converted into discrete 5.1.
 
