@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# FLASH_PERFORMANCE_TUNER_INSTALLER_V1
 set -Eeuo pipefail
 
 REPO="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
