@@ -135,6 +135,37 @@ class SystemCacheCleanerTests(unittest.TestCase):
         self.assertEqual(calls, ["cleanup"])
         self.assertEqual(event.waits, [1.0])
 
+    def test_watcher_runs_daily_system_maintenance_even_when_storage_is_healthy(self):
+        class StopAfterOneWait:
+            def __init__(self):
+                self.stopped = False
+
+            def is_set(self):
+                return self.stopped
+
+            def wait(self, _interval):
+                self.stopped = True
+
+        event = StopAfterOneWait()
+        calls = []
+        healthy = SimpleNamespace(total=100 * 1024**3, free=25 * 1024**3, used=75 * 1024**3)
+        clock_values = iter((100.0, 86_500.0, 86_500.0))
+
+        with patch.object(system, "run_system_cleanup", side_effect=lambda **kwargs: calls.append("cleanup") or 0):
+            result = system.watch_system_cleanup(
+                stop_event=event,
+                disk_usage=lambda _path: healthy,
+                clock=lambda: next(clock_values),
+                maintenance_interval=86_400.0,
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(calls, ["cleanup", "cleanup"])
+
+    def test_watcher_rejects_scheduled_system_maintenance_shorter_than_one_hour(self):
+        with self.assertRaises(ValueError):
+            system.watch_system_cleanup(maintenance_interval=3_599.0)
+
     def test_watcher_rejects_millisecond_or_nanosecond_polling(self):
         for interval in (0.001, 0.000000001, 0.0, -1.0):
             with self.subTest(interval=interval):
@@ -252,7 +283,7 @@ class SystemCacheCleanerTests(unittest.TestCase):
         self.assertIn("NoNewPrivileges=yes", content)
         self.assertIn("ProtectSystem=full", content)
         self.assertIn("ProtectHome=yes", content)
-        self.assertIn("--watch --watch-interval 1 --watch-cooldown 300", content)
+        self.assertIn("--watch --watch-interval 1 --watch-cooldown 300 --maintenance-interval 86400", content)
         self.assertIn("WatchdogSec=45s", content)
         self.assertIn("NotifyAccess=main", content)
         self.assertIn("Restart=always", content)
