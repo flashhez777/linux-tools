@@ -131,7 +131,7 @@ class FlashGrubPerformanceTunerTests(unittest.TestCase):
         self.assertIn('readonly SCRIPT_URL="$RAW_BASE/flash-grub-performance-tuner.py"', installer)
         self.assertIn("python3 -m py_compile", installer)
         self.assertIn("sudo install -o root -g root -m 0755", installer)
-        self.assertIn("FLASH_PERFORMANCE_SUITE_INSTALLER_V2", installer)
+        self.assertIn("FLASH_PERFORMANCE_SUITE_INSTALLER_V3", installer)
         self.assertIn('bash "$TMP_DIR/flash-performance-suite-install.sh"', installer)
         self.assertIn("--respect-power-managers --skip-thinkpad-battery", installer)
         self.assertIn("sudo -v", installer)

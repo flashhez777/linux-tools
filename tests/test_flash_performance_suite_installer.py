@@ -49,8 +49,21 @@ class FlashPerformanceSuiteInstallerTests(unittest.TestCase):
     def test_adaptive_engine_identity_uses_a_stable_versioned_marker(self):
         marker = "# FLASH_PERFORMANCE_TUNER_ENGINE_V1"
         self.assertIn(marker, self.engine_source)
-        self.assertIn(f"grep -Fq '{marker}' \"$TMP/flash-performance-tuner.py\"", self.source)
+        self.assertIn(f"grep -Fq '{marker}' \"$engine\"", self.source)
         self.assertNotIn("grep -Fq 'FLASH Adaptive Performance Tuner'", self.source)
+
+    def test_engine_download_bypasses_raw_file_caches(self):
+        self.assertIn("Cache-Control: no-cache", self.source)
+        self.assertIn("Pragma: no-cache", self.source)
+        self.assertIn("flash_cache=", self.source)
+
+    def test_engine_identity_accepts_marker_or_verified_compatible_versioned_engine(self):
+        self.assertIn("FLASH_PERFORMANCE_TUNER_ENGINE_V1", self.source)
+        self.assertIn("ast.parse", self.source)
+        self.assertIn("run_daemon", self.source)
+        self.assertIn("VERSION", self.source)
+        self.assertIn("module_doc", self.source)
+        self.assertIn("legacy-compatible", self.source)
 
     def test_graphics_control_center_is_gated_to_supported_vendor_display_devices(self):
         for vendor in ("0x8086", "0x1002", "0x10de"):

@@ -67,7 +67,7 @@ USAGE
 done
 
 if command -v curl >/dev/null 2>&1; then
-  FETCH=(curl -fsSL --retry 3 --connect-timeout 15 --max-time 180)
+  FETCH=(curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 -H 'Cache-Control: no-cache' -H 'Pragma: no-cache')
 elif command -v wget >/dev/null 2>&1; then
   FETCH=(wget -qO-)
 else
@@ -80,7 +80,7 @@ if [[ -f "$PROCESS_SERVICE_FILE" ]] &&
 fi
 
 info "Downloading and validating the performance engine..."
-"${FETCH[@]}" "$REPO/flash-performance-tuner.py" > "$TMP/flash-performance-tuner.py"
+"${FETCH[@]}" "$REPO/flash-performance-tuner.py?flash_cache=engine-v1" > "$TMP/flash-performance-tuner.py"
 "${FETCH[@]}" "$REPO/systemd/flash-performance-tuner.service" > "$TMP/flash-performance-tuner.service"
 "${FETCH[@]}" "$REPO/flash-audio-latency-tuner.py" > "$TMP/flash-audio-latency-tuner.py"
 "${FETCH[@]}" "$REPO/systemd/user/flash-audio-latency-tuner.service" > "$TMP/flash-audio-latency-tuner.service"
@@ -95,6 +95,7 @@ info "Downloading and validating the performance engine..."
 [[ -s "$TMP/flash-process-director.service" ]] || fail "Process director user service download is empty."
 [[ -s "$TMP/flash_vain_viewer_core.py" ]] || fail "VAIN hardware viewer core download is empty."
 python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-audio-latency-tuner.py" "$TMP/flash-process-director.py" "$TMP/flash_vain_viewer_core.py" || fail "Python syntax validation failed."
+grep -Fq '# FLASH_PERFORMANCE_TUNER_ENGINE_V1' "$TMP/flash-performance-tuner.py" || fail "Adaptive CPU engine identity check failed; the cache-busted download did not contain the expected FLASH engine marker."
 grep -q "FLASH Adaptive CPU and Memory Performance Tuner" "$TMP/flash-performance-tuner.service" || fail "systemd unit identity check failed."
 grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_V1' "$TMP/flash-audio-latency-tuner.py" || fail "Audio engine identity check failed."
 grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$TMP/flash-audio-latency-tuner.service" || fail "Audio user service identity check failed."
