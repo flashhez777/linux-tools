@@ -326,11 +326,15 @@ Open the graphical interface after installation:
 
 <code>~/.local/bin/flash-intel-color.sh ui</code>
 
-## // OLED pitch-black dark mode
+## // OLED pitch-black dark mode — V2
 
-FLASH OLED Dark Mode applies an **Elliot Alderson / Mr. Robot-inspired OLED pitch-black profile** to the appearance settings exposed by Kali's active desktop. Application surfaces remain pure black (`#000000`), with high-contrast light text, restrained graphite separators, teal accent (`#00A6A6`), deeper teal selection (`#003E46`) and a subtle mint cursor (`#5EEAD4`). It pairs these settings with a bundled 4K wallpaper whose base layer is pure black and whose teal glow, scanlines and circuit details are deliberately low-contrast. The design evokes the workstation's atmosphere without claiming to reproduce a fictional computer's exact configuration.
+FLASH OLED Pitch Black V2 is a full visual refresh for the Kali desktop: **pure-black application canvases (#000000)**, graphite control surfaces, electric-teal focus/selection (#00E5C0), cool-blue secondary syntax accents (#60A5FA), high-contrast text, and a redesigned 4K cyber-noir wallpaper. It retains the Elliott Alderson / Mr. Robot-inspired visual direction without sacrificing readable text and control states.
 
-Install and apply it as your normal desktop user (do **not** use `sudo`):
+The theme covers the user-level settings exposed by GTK 2/3/4, supported Xfce components, GNOME/MATE schemas, Mousepad/GtkSourceView, Xfce Terminal and an optional PowerShell profile. GTK/toolkit animations and cursor blinking are disabled where those APIs exist. Toolkit-level changes do not disable private animation systems in Qt, Electron, browsers, games or individual applications. Xfce compositing remains enabled; the installer does not replace the compositor or reconfigure panel geometry/plugins.
+
+### Install the redesigned theme
+
+Run as your normal desktop user (never with `sudo`):
 
 ```bash
 tmp="$(mktemp)" || exit 1
@@ -340,42 +344,75 @@ bash -n "$tmp" &&
 bash "$tmp" install
 ```
 
-The installer manages these user-level appearance settings:
+The installer saves the original per-user files and settings on the first apply, refreshes the wallpaper only after validating the V2 SVG marker, installs the CLI under `~/.local/bin`, and enables a user desktop-login autostart entry. Reapplying does not overwrite the original first-run snapshot.
 
-| Area | Customization |
+| Area | V2 treatment |
 |---|---|
-| GTK 2/3/4 applications | Pure-black surfaces, light text, teal accent/selection, graphite separators and consistent dark widgets |
-| Motion and cursor | Disables GTK toolkit animations and cursor blinking, and removes GTK CSS transitions/animations |
-| Xfce panel/taskbar | Pitch-black panel, transparent task buttons, restrained teal hover/active marker; existing panel layout/plugins remain unchanged |
-| GTK Task Manager/System Monitor | Black list/table surfaces and deep-teal selected rows through GTK styling |
-| Mousepad (Kali/Xfce Notepad) | Dedicated GtkSourceView style: pure-black editor canvas, white text, mint cursor, teal selection, restrained syntax colors, line numbers and current-line marker |
-| Window decorations | Prefers already-installed Dust Blue / Kali-Dark / Adwaita-dark-compatible themes; otherwise leaves the current theme unchanged |
-| Fonts | Selects an installed Linux UI font and prefers Hack for monospace, with generic fallbacks; no fonts are installed |
-| Icons and cursor | Prefers already-installed RaveH2O / Papirus-Dark / Adwaita icon themes and an available light cursor theme; no theme packages are installed |
-| Xfce Terminal | Pitch-black background, teal selection/mint cursor, restrained teal/graphite 16-color palette and selected monospace font |
-| PowerShell | Adds a user-scoped PSReadLine color scheme and prompt when `pwsh` exists or a profile already exists |
-| GNOME/MATE appearance | Sets the wallpaper, black background colours, dark-compatible installed theme/icon/cursor choices and font preferences only when schemas and keys are available |
+| GTK 2/3/4 | Pitch-black canvases; graphite headers/controls; teal focus and selection; blue secondary accents |
+| Xfce panel/taskbar | Black panel and transparent task buttons; restrained teal active marker; existing panel layout/plugins retained |
+| Mousepad | Dedicated V2 GtkSourceView style; black editor, high-contrast white text, teal cursor/selection, blue syntax/link accents |
+| Xfce Terminal | Black background, readable foreground, teal cursor/selection and coordinated 16-color ANSI palette |
+| GNOME/MATE | Dark preference, wallpaper, installed compatible theme/icon/cursor and font choices where supported |
+| Motion | GTK toolkit animations and cursor blinking disabled where exposed; no compositor or WM replacement |
+| Wallpaper | New 3840 × 2160 black/teal/blue corner-circuit design, with low-contrast detail |
 
-The wallpaper is saved as `~/.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg`. On Xfce, the installer updates each already-existing monitor/workspace `last-image` and `image-style` property. On GNOME/MATE, it updates the supported background URI or filename, scaling mode and solid-black background colours. The SVG is validated before replacing the local copy. If the wallpaper cannot be retrieved or the current desktop exposes no compatible property, the existing background is left unchanged. Xfce/GNOME/MATE theme, icon, cursor, font and wallpaper values are backed up and restored individually. Xfce Terminal settings continue to use its Xfconf channel, with legacy `terminalrc` preferences for older releases.
+### Optional adaptive performance profile
 
-**Animation scope:** GTK's toolkit-wide animation preference is disabled through GTK settings/Xfce Xsettings; GNOME/MATE animation preferences are disabled when their schemas and keys exist. GTK CSS transitions and animations are set to none, and GTK cursor blinking is disabled. This covers toolkit-level effects, not animation implemented privately inside an application, browser page, Electron/Qt UI, video, or a desktop component with its own independent animation engine. Xfce compositing is deliberately left enabled so transparency, shadows, and normal rendering are not broken; this does not claim to suppress every Xfwm/compositor effect.
+Performance tuning is opt-in. The `--performance` option downloads the existing FLASH Adaptive Performance Tuner installer, validates its identity and Bash syntax, then requests administrator authorization to install its systemd service. This reuses the repository's existing CPU policy controller; it does not create a second governor daemon.
 
-Mousepad receives a dedicated `FLASH OLED Pitch Black` GtkSourceView style scheme using the same black/white/teal palette rather than relying only on the application window theme. The installer writes the scheme to per-user GtkSourceView 3.0, 4 and 5 style directories and also stages it in the Mousepad Flatpak data directory when present. For a native installation, it selects the scheme through `org.xfce.mousepad.preferences.view color-scheme` when that GSettings key exists and enables line numbers/current-line highlighting when supported. A Flatpak build may keep its own GSettings database; in that case select **FLASH OLED Pitch Black** under Mousepad **Edit → Preferences → View → Color scheme**. The scheme XML files and original Mousepad color-scheme/view preferences are included in rollback; existing files with the same scheme filename are backed up first.
+Install theme and enable the adaptive tuner in one run:
 
-The installer runs as the normal desktop user and does not use sudo, apt, install packages, download third-party theme packs, replace system theme files, change login/display managers, or modify drivers. It uses only appearance themes/icons/cursor assets that are already installed. It does not change panel geometry, panel position, plugins or compositor state. Toolkit and GTK CSS animations are disabled where supported, while Xfce compositing is deliberately preserved. Application-private animation engines, browsers, Qt/Electron themes, websites, login screens, boot screens and TTY consoles remain outside these desktop theme APIs.
+```bash
+tmp="$(mktemp)" || exit 1
+trap 'rm -f -- "$tmp"' EXIT
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh -o "$tmp" &&
+bash -n "$tmp" &&
+bash "$tmp" install --performance
+```
 
-Original settings are backed up under `~/.local/state/flash-oled-dark-mode/original` (plus Xfconf and GSettings snapshots). The installer also creates `~/.config/autostart/flash-oled-dark-mode.desktop` and a user-owned launcher so the theme and reduced-motion preferences are reapplied at graphical login. No systemd service or root access is required. Existing installations are upgraded by adding backups only for newly-managed preferences; the original first-run snapshots are retained.
+Enable it separately later:
 
-Check or restore the theme:
+```bash
+~/.local/bin/flash-oled-dark-mode-kali.sh performance enable
+```
+
+The existing adaptive tuner provides:
+- The most performance-oriented CPUFreq governor and EPP exposed by the active driver, with a conservative thermal response at high temperatures.
+- Respect for TLP, Power Profiles Daemon, auto-cpufreq, tuned, Intel LPMD and other recognized power managers; FLASH does not compete with an active policy owner.
+- RAM/GPU-memory-aware build concurrency hints through `MAKEFLAGS`, OpenMP and BLAS variables.
+- Swap-aware `vm.swappiness` adjustment only when active zram/disk swap exists.
+- A reversible nice -5 scheduling boost for DWM/Picom threads, using normal scheduler policy—not real-time scheduling.
+
+Check the service and telemetry:
+
+```bash
+~/.local/bin/flash-oled-dark-mode-kali.sh performance status
+sudo flash-performance-tuner status
+sudo systemctl status flash-performance-tuner.service
+sudo journalctl -u flash-performance-tuner.service -f
+```
+
+Restore the performance policy separately:
+
+```bash
+~/.local/bin/flash-oled-dark-mode-kali.sh performance restore
+```
+
+The performance service has thermal safeguards and restores the CPU governor/EPP, power-profile, thread priority and swappiness values that it still owns when stopped/uninstalled. It does **not** overclock, raise voltage, force CPU frequency limits, disable thermal controls, set real-time priorities, force GPU clocks, allocate VRAM, edit kernel/boot configuration or disable another power manager.
+
+**“Zero delay” is not physically achievable.** This profile reduces avoidable toolkit animation and uses the existing adaptive performance controls, but application workload, storage, display refresh, driver scheduling, network latency and hardware limits still affect response time. Performance improvements must be measured on the target machine; no fixed latency or FPS gain is claimed.
+
+### Check, restore or uninstall
 
 ```bash
 ~/.local/bin/flash-oled-dark-mode-kali.sh status
 ~/.local/bin/flash-oled-dark-mode-kali.sh restore
+~/.local/bin/flash-oled-dark-mode-kali.sh uninstall
 ```
 
-Use `restore` to restore files and Xfconf/GSettings preferences and disable automatic login apply. Use `uninstall` to restore settings and remove the installed FLASH command. Re-running `install` or `apply` preserves the first-run backup.
+`restore` returns the original desktop theme/settings and disables automatic theme apply. `uninstall` also removes the CLI. The adaptive performance service is independently managed: it is **not** removed by theme restore/uninstall; use `performance restore` for that separate system-level rollback.
 
-**Compatibility limits:** the theme applies to GTK applications and the Xfce desktop components described above. Qt applications, Electron apps with their own UI themes, browser websites, LightDM/login screens, boot splash, and TTY consoles are not forcibly modified. These applications use different theme systems; globally overriding them could break their existing toolkit or platform configuration. A black software theme only saves display power on panels that can actually turn black pixels off (such as OLED); it does not convert an LCD panel into OLED. Restart affected applications or log out and back in to reload every setting.
+**Compatibility limits:** the theme applies to GTK and supported desktop settings only. Qt applications, Electron apps with private UI themes, browser websites, LightDM/login screens, boot splash and TTY consoles are not forcibly reconfigured. A black software theme only reduces display power on panels that can switch black pixels off (such as OLED); it does not convert an LCD panel into OLED. Restart affected applications or log out and back in to reload every theme setting.
 
 ## // ThinkPad battery & power management
 
