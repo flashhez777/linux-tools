@@ -585,9 +585,9 @@ PIPEWIRE_TUNING_MARKER = "# FLASH-AUDIO-PIPEWIRE-TUNING-V1"
 RECOVERY_SERVICE_MARKER = "# FLASH-AUDIO-RECOVERY-SERVICE-V1"
 RECOVERY_SERVICE_NAME = "flash-audio-recovery.service"
 LATENCY_PROFILES = {
-    "balanced": {"quantum": 256, "minimum": 128, "maximum": 1024},
+    "balanced": {"quantum": 512, "minimum": 256, "maximum": 1024},
     "low-latency": {"quantum": 128, "minimum": 64, "maximum": 512},
-    "powersave": {"quantum": 512, "minimum": 256, "maximum": 2048},
+    "powersave": {"quantum": 1024, "minimum": 512, "maximum": 2048},
 }
 
 
@@ -607,7 +607,7 @@ def build_pipewire_tuning_config(
         raise ValueError("Unknown latency profile: " + profile)
     values = dict(LATENCY_PROFILES[profile])
     if profile == "balanced" and (cpu_count or os.cpu_count() or 1) <= 2:
-        values = {"quantum": 512, "minimum": 256, "maximum": 2048}
+        values = {"quantum": 1024, "minimum": 512, "maximum": 2048}
     return (
         PIPEWIRE_TUNING_MARKER + "\\n"
         "# FLASH balanced latency / stability tuning. Values are audio frames.\\n"
@@ -618,6 +618,24 @@ def build_pipewire_tuning_config(
         "    default.clock.min-quantum = " + str(values["minimum"]) + "\\n"
         "    default.clock.max-quantum = " + str(values["maximum"]) + "\\n"
         "}\\n"
+    )
+
+
+def detect_latency_profile(config_home: Optional[Path] = None) -> str:
+    """Identify a FLASH-owned latency tier from its current drop-in."""
+    try:
+        text = pipewire_tuning_path(config_home).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "balanced"
+    if PIPEWIRE_TUNING_MARKER not in text:
+        return "balanced"
+    match = re.search(r"(?m)^\\s*default\\.clock\\.quantum\\s*=\\s*(\\d+)\\s*$", text)
+    if not match:
+        return "balanced"
+    quantum = int(match.group(1))
+    return min(
+        LATENCY_PROFILES,
+        key=lambda profile: abs(LATENCY_PROFILES[profile]["quantum"] - quantum),
     )
 
 
@@ -855,18 +873,31 @@ def watch_audio_recovery(stack: str, interval: int = 20) -> None:
 
 def setup_automatic_audio(
     stack: str, profile: str = "dynamic", intensity: int = 65,
+    latency: str = "balanced",
 ) -> List[str]:
-    """Set up conservative latency tuning, user recovery, and login enhancement."""
-    messages = []
+    """Install tuned EasyEffects preset, apply it now, and persist user recovery."""
+    if stack not in ("pipewire", "pulseaudio"):
+        raise ValueError("Audio stack must be pipewire or pulseaudio.")
+    if not 0 <= int(intensity) <= 100:
+        raise ValueError("Profile intensity must be between 0 and 100.")
+    messages: List[str] = []
     if stack == "pipewire":
-        path, changed = write_pipewire_tuning("balanced")
+        path, changed = write_pipewire_tuning(latency)
         messages.append(("Wrote " if changed else "Verified ") + str(path))
-        try:
-            write_profile_preset(profile, intensity)
+        if changed and pipewire_active():
+            restart_pipewire()
+            messages.append("Restarted the user PipeWire service to load latency settings.")
+        if shutil.which("easyeffects") is None:
+            messages.append("EasyEffects is not installed; preset installation was skipped.")
+        else:
+            preset_name = write_profile_preset(profile, intensity)
+            messages.append("Installed tuned EasyEffects preset: " + preset_name)
             write_login_profile(profile, intensity)
-            messages.append("Enabled " + profile + " profile at next desktop login")
-        except (AudioCenterError, OSError, ValueError) as exc:
-            messages.append("Enhancement autostart skipped: " + str(exc))
+            if pipewire_active():
+                applied_name = apply_profile_to_session(profile, intensity)
+                messages.append("Applied now and saved for desktop login: " + applied_name)
+            else:
+                messages.append("Saved the profile for login; PipeWire is not currently responding.")
     service = install_recovery_service(stack)
     messages.append("Enabled user recovery service: " + str(service))
     return messages
@@ -892,6 +923,7 @@ class AudioCenter:
         self.mute_var = tk.StringVar(value="Toggle mute")
         self.dolby_var = tk.StringVar()
         self.surround_var = tk.StringVar()
+        self.latency_var = tk.StringVar(value=detect_latency_profile())
         saved_login = read_login_profile()
         self.profile_var = tk.StringVar(
             value=(saved_login or {}).get("profile", "dynamic")
@@ -973,9 +1005,9 @@ class AudioCenter:
         )
         self.intensity_scale.pack(side="left", fill="x", expand=True, padx=10)
         self.intensity_scale.set(self.initial_intensity)
-        self._intensity_preview(str(self.initial_intensity))
-        self.intensity_value = ttk.Label(intensity_row, text="65%")
+        self.intensity_value = ttk.Label(intensity_row, text=str(self.initial_intensity) + "%")
         self.intensity_value.pack(side="right")
+        self._intensity_preview(str(self.initial_intensity))
         login_row = ttk.Frame(effects)
         login_row.pack(fill="x", pady=(8, 0))
         ttk.Checkbutton(
@@ -987,6 +1019,37 @@ class AudioCenter:
         ttk.Button(utility_row, text="Bypass effects", command=self.bypass_effects).pack(side="left")
         ttk.Button(utility_row, text="Open EasyEffects", command=self.open_easyeffects).pack(side="left", padx=8)
         ttk.Button(utility_row, text="Mixer", command=self.open_mixer).pack(side="left")
+
+        latency = ttk.LabelFrame(outer, text="PipeWire latency and automatic recovery", padding=12)
+        latency.pack(fill="x", pady=5)
+        ttk.Label(
+            latency,
+            text="Balanced is the stable default. Low-latency reduces graph buffering and may cause "
+                 "xruns on busy or older hardware. Powersave increases buffering and reduces wakeups. "
+                 "Applying a profile restarts PipeWire in this user session.",
+            wraplength=680, style="Sub.TLabel",
+        ).pack(anchor="w", pady=(0, 8))
+        latency_row = ttk.Frame(latency)
+        latency_row.pack(fill="x")
+        ttk.Label(latency_row, text="Latency profile").pack(side="left")
+        latency_combo = ttk.Combobox(
+            latency_row, textvariable=self.latency_var, state="readonly",
+            values=tuple(LATENCY_PROFILES), width=18,
+        )
+        latency_combo.pack(side="left", padx=8)
+        ttk.Button(
+            latency_row, text="Apply latency profile", command=self.apply_latency_profile,
+        ).pack(side="left", padx=4)
+        ttk.Button(
+            latency_row, text="Restore previous settings", command=self.restore_latency_profile,
+        ).pack(side="left", padx=4)
+        ttk.Label(
+            latency,
+            text="Automatic recovery service monitors the active sound server every 20 seconds. "
+                 "It restarts managed user audio units only after repeated health-check failures; "
+                 "it does not loop-restart a server that is healthy but has no hardware card.",
+            wraplength=680, style="Sub.TLabel",
+        ).pack(anchor="w", pady=(8, 0))
 
         spatial = ttk.LabelFrame(outer, text="Virtual surround (HRTF)", padding=12)
         spatial.pack(fill="x", pady=5)
@@ -1031,6 +1094,50 @@ class AudioCenter:
 
     def _intensity_preview(self, value: str) -> None:
         self.intensity_value.configure(text=str(max(0, min(100, int(float(value))))) + "%")
+
+    def apply_latency_profile(self) -> None:
+        if not pipewire_active():
+            self.messagebox.showinfo(
+                "PipeWire required",
+                "Latency tuning requires the active PipeWire audio stack. Native PulseAudio was left unchanged.",
+            )
+            return
+        profile = self.latency_var.get()
+        if profile not in LATENCY_PROFILES:
+            self.messagebox.showerror("Latency profile", "Select a valid latency profile.")
+            return
+        if not self.messagebox.askyesno(
+            "Apply PipeWire latency profile",
+            "Write the FLASH-owned user configuration and restart PipeWire? Audio playback will pause briefly.",
+        ):
+            return
+        try:
+            path, changed = write_pipewire_tuning(profile)
+            if changed:
+                restart_pipewire()
+            self.status_var.set(
+                "Applied " + profile + " latency profile" if changed
+                else "Latency profile already configured: " + profile
+            )
+            self.refresh()
+        except (AudioCenterError, OSError, ValueError) as exc:
+            self.messagebox.showerror("Latency tuning failed", str(exc))
+
+    def restore_latency_profile(self) -> None:
+        if not self.messagebox.askyesno(
+            "Restore PipeWire configuration",
+            "Restore the first PipeWire configuration backup, or remove only the FLASH-owned tuning file, then restart PipeWire?",
+        ):
+            return
+        try:
+            changed = restore_pipewire_tuning()
+            if changed and pipewire_active():
+                restart_pipewire()
+            self.latency_var.set("balanced")
+            self.status_var.set("Previous PipeWire configuration restored." if changed else "No FLASH latency tuning was installed.")
+            self.refresh()
+        except (AudioCenterError, OSError) as exc:
+            self.messagebox.showerror("Latency restore failed", str(exc))
 
     def update_login_profile(self) -> None:
         try:
@@ -1196,27 +1303,56 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--apply-profile", choices=tuple(PROFILE_PRESET_NAMES),
         help="apply a preset in the current user's PipeWire/EasyEffects session",
     )
-    parser.add_argument(
-        "--intensity", type=int, default=65,
-        help="profile intensity from 0 to 100 (default: 65)",
-    )
+    parser.add_argument("--intensity", type=int, default=65, help="profile intensity from 0 to 100")
+    parser.add_argument("--setup-automatic", action="store_true", help="install tuned profile, latency and recovery service")
+    parser.add_argument("--stack", choices=("pipewire", "pulseaudio"), help="active audio server for recovery service")
+    parser.add_argument("--latency", choices=tuple(LATENCY_PROFILES), default="balanced", help="PipeWire latency tier")
+    parser.add_argument("--latency-profile", choices=tuple(LATENCY_PROFILES), help="write and apply a PipeWire latency tier")
+    parser.add_argument("--restore-latency", action="store_true", help="restore prior PipeWire latency configuration")
+    parser.add_argument("--watch-recovery", action="store_true", help="run the user-session recovery watchdog")
     args = parser.parse_args(argv)
 
     if os.geteuid() == 0:
         print("Do not run FLASH Audio Control Center with sudo; launch it from your desktop session.", file=sys.stderr)
         return 2
 
-    if args.apply_profile:
-        if not 0 <= args.intensity <= 100:
-            print("Intensity must be between 0 and 100.", file=sys.stderr)
-            return 2
-        try:
+    try:
+        if args.watch_recovery:
+            if not args.stack:
+                parser.error("--watch-recovery requires --stack")
+            watch_audio_recovery(args.stack)
+            return 0
+        if args.setup_automatic:
+            if not args.stack:
+                parser.error("--setup-automatic requires --stack")
+            for message in setup_automatic_audio(
+                args.stack, args.apply_profile or "dynamic", args.intensity, args.latency,
+            ):
+                print("[FLASH][AUDIO] " + message)
+            return 0
+        if args.apply_profile:
+            if not 0 <= args.intensity <= 100:
+                parser.error("--intensity must be between 0 and 100")
             name = apply_profile_to_session(args.apply_profile, args.intensity)
-        except (AudioCenterError, OSError, ValueError) as exc:
-            print("FLASH audio profile failed: " + str(exc), file=sys.stderr)
-            return 1
-        print("Applied " + name)
-        return 0
+            print("Applied " + name)
+            return 0
+        if args.latency_profile:
+            if not pipewire_active():
+                raise AudioCenterError("Latency profiles require an active PipeWire session.")
+            path, changed = write_pipewire_tuning(args.latency_profile)
+            if changed:
+                restart_pipewire()
+            print(("Applied " if changed else "Already active: ") + args.latency_profile + " (" + str(path) + ")")
+            return 0
+        if args.restore_latency:
+            changed = restore_pipewire_tuning()
+            if changed and pipewire_active():
+                restart_pipewire()
+            print("Previous PipeWire tuning restored." if changed else "No FLASH latency profile was installed.")
+            return 0
+    except (AudioCenterError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        print("FLASH audio operation failed: " + str(exc), file=sys.stderr)
+        return 1
 
     try:
         import tkinter as tk
