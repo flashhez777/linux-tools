@@ -72,8 +72,14 @@ class GovernorRuleFileTests(unittest.TestCase):
 class ProcFixture:
     @staticmethod
     def write_stat(path: Path, pid: int, name: str, start: int):
-        tail = ["S"] + ["0"] * 18 + [str(start)]
-        path.write_text(f"{pid} ({name}) " + " ".join(tail) + "\n", encoding="utf-8")
+        fields = ["0"] * 37
+        fields[0] = "S"
+        fields[15] = "20"
+        fields[16] = "0"
+        fields[17] = "1"
+        fields[19] = str(start)
+        fields[36] = "1"
+        path.write_text(f"{pid} ({name}) " + " ".join(fields) + "\n", encoding="utf-8")
 
     @classmethod
     def create_process(
