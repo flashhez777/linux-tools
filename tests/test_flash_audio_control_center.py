@@ -152,6 +152,13 @@ class FlashAudioControlCenterTests(unittest.TestCase):
                     self.assertIn("compressor" + suffix, output)
                     self.assertIn("limiter" + suffix, output)
 
+    def test_zero_profile_intensity_neutralizes_compression_on_all_profiles(self):
+        for profile in ("soft", "dynamic", "cinema", "night", "voice", "bass"):
+            with self.subTest(profile=profile):
+                compressor = MODULE.build_preset(profile, 8, 0)["output"]["compressor#0"]
+                self.assertEqual(compressor["ratio"], 1.0)
+                self.assertEqual(compressor["makeup"], 0.0)
+
     def test_dynamic_intensity_changes_compressor_and_rejects_non_finite_values(self):
         zero = MODULE.build_preset("dynamic", 8, 0)["output"]["compressor#0"]
         low = MODULE.build_preset("dynamic", 8, 10)["output"]["compressor#0"]
