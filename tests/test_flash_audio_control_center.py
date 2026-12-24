@@ -347,7 +347,7 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         self.assertTrue(unit.startswith(MODULE.LATENCY_TUNER_SERVICE_MARKER + "\n[Unit]\n"))
         self.assertIn("ExecStart=/usr/bin/python3 " + str(MODULE.LATENCY_TUNER_SCRIPT) + " daemon\n", unit)
         self.assertIn("Restart=on-failure\n", unit)
-        self.assertIn("After=pipewire.service\n", unit)
+        self.assertIn("After=pipewire.service wireplumber.service\n", unit)
         self.assertIn("ProtectSystem=full\n", unit)
         self.assertNotIn("User=root", unit)
         self.assertNotIn("sudo ", unit)
