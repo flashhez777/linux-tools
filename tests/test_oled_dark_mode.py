@@ -407,7 +407,7 @@ else:
                 "xfce4-desktop|/backdrop/screen0/monitor0/workspace0/last-image|string|/home/original-wallpaper.svg\n"
                 "xfce4-desktop|/backdrop/screen0/monitor0/workspace0/image-style|int|4\n"
                 "xfce4-panel|/panels|array:int|0\n"
-                "xfce4-panel|/panels/panel-1/plugin-ids|array:int|10\\x1f11\n"
+                "xfce4-panel|/panels/panel-1/plugin-ids|array:int|10\x1f11\n"
                 "xfce4-panel|/plugins/plugin-2/items|array:string|/usr/share/applications/old-launcher.desktop\n",
                 encoding="utf-8",
             )
