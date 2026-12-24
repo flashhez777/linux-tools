@@ -160,8 +160,11 @@ STATE_HOME="\${XDG_STATE_HOME:-\$HOME/.local/state}"
 LOG_DIR="\$STATE_HOME/flash-windows-gaming-kali"
 LOG_FILE="\$LOG_DIR/ui-startup.log"
 mkdir -p -- "\$LOG_DIR" 2>/dev/null || true
-/usr/bin/python3 "$UI_FILE" "\$@" >> "\$LOG_FILE" 2>&1
-STATUS=\$?
+if /usr/bin/python3 "$UI_FILE" "\$@" >> "\$LOG_FILE" 2>&1; then
+    STATUS=0
+else
+    STATUS=\$?
+fi
 if [ "\$STATUS" -ne 0 ]; then
     if command -v notify-send >/dev/null 2>&1; then
         notify-send "FLASH Gaming UI failed to start" "See \$LOG_FILE" >/dev/null 2>&1 || true
