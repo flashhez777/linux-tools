@@ -242,7 +242,8 @@ class IntelColorTunerTests(unittest.TestCase):
     def test_root_boot_service_installs_per_user_i915_xe_and_backlight_restore(self):
         for token in (
             "install_kernel_restore_service", "flash-intel-hardware-restore@",
-            "restore-user-profiles --user %i", "systemctl enable --now",
+            "restore-user-profiles --user %i", "systemctl enable", "systemctl start",
+            "first boot restore did not complete", "journalctl",
             "/etc/systemd/system/flash-intel-hardware-restore@.service",
             "remove_kernel_restore_service",
         ):
@@ -252,6 +253,12 @@ class IntelColorTunerTests(unittest.TestCase):
                       "ProtectHome=read-only", "ProtectKernelTunables=no",
                       "restore-user-profiles --user %i", "WantedBy=graphical.target"):
             self.assertIn(token, unit)
+
+    def test_restore_unit_enablement_is_not_failed_by_immediate_profile_restore(self):
+        self.assertNotIn("systemctl enable --now", self.source)
+        self.assertIn('run_privileged_command /usr/bin/systemctl enable "$instance"', self.source)
+        self.assertIn('run_privileged_command /usr/bin/systemctl start "$instance"', self.source)
+        self.assertIn("first boot restore did not complete", self.source)
 
     def test_login_restore_keeps_a_log_and_runs_ctm_after_mode_and_gamma_restore(self):
         wrapper = self.source.split('cat > "$AUTOSTART_WRAPPER" <<EOF', 1)[1].split("\\nEOF", 1)[0]
