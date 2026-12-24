@@ -7,6 +7,7 @@ hardware, load NVIDIA drivers on the host, or enable host NVIDIA PRIME offload.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -22,6 +23,15 @@ PCI_BDF_RE = re.compile(r"^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]$"
 VM_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$")
 VENDOR_NAMES = {"0x8086": "intel", "0x10de": "nvidia", "0x1002": "amd", "0x1af4": "virtio"}
 DEFAULT_VM_ROOT = Path.home() / ".local" / "share" / "flash-hybrid-gpu"
+
+KALI_QEMU_VERSION = "2026.3"
+KALI_QEMU_ARCHIVE_NAME = f"kali-linux-{KALI_QEMU_VERSION}-qemu-amd64.7z"
+KALI_QEMU_ARCHIVE_URL = (
+    f"https://kali.download/kali-images/kali-{KALI_QEMU_VERSION}/{KALI_QEMU_ARCHIVE_NAME}"
+)
+# Published by the official Kali 2026.3 SHA256SUMS file.
+KALI_QEMU_ARCHIVE_SHA256 = "6a73c8496064cc5e6b26a82084b7a7e6d0aea92047e555af34a9208fd430bae8"
+
 
 
 def _read(path: Path) -> str:
@@ -211,6 +221,150 @@ def ensure_vm_disk(disk_path: Path | str, disk_gb: int, *, qemu_img: str,
     return True
 
 
+
+def sha256_file(path: Path | str, *, chunk_size: int = 1024 * 1024) -> str:
+    """Hash a local download incrementally without loading it into memory."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        while chunk := stream.read(chunk_size):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def download_kali_qemu_image(
+    disk_path: Path | str,
+    *,
+    cache_dir: Path | str,
+    qemu_img: str,
+    curl_binary: str | None = None,
+    extractor_binary: str | None = None,
+    url: str = KALI_QEMU_ARCHIVE_URL,
+    expected_sha256: str = KALI_QEMU_ARCHIVE_SHA256,
+    runner: Callable[..., Any] = subprocess.run,
+) -> dict[str, Any]:
+    """Download, verify, extract and install the official prebuilt Kali QEMU disk.
+
+    The archive checksum is pinned to Kali's published SHA256SUMS. Existing VM
+    disks are never overwritten. The archive is kept in a cache for future use.
+    """
+    disk = Path(disk_path).expanduser().resolve()
+    if disk.exists() or disk.is_symlink():
+        return {
+            "path": str(disk),
+            "already_present": True,
+            "downloaded_archive": False,
+            "verified_checksum": False,
+        }
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+        raise ValueError("Expected archive SHA-256 must be 64 lowercase hexadecimal characters.")
+    if not qemu_img:
+        raise RuntimeError("qemu-img is required to validate the downloaded guest disk.")
+    curl = curl_binary or shutil.which("curl")
+    if not curl:
+        raise RuntimeError("curl is required to download the official Kali QEMU image.")
+    extractor = extractor_binary or shutil.which("7zz") or shutil.which("7z")
+    if not extractor:
+        raise RuntimeError("7-Zip is required to extract the official Kali QEMU image. Install the '7zip' package.")
+    disk.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    cache = Path(cache_dir).expanduser().resolve()
+    cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+    archive = cache / KALI_QEMU_ARCHIVE_NAME
+    partial = cache / f"{KALI_QEMU_ARCHIVE_NAME}.part"
+    if archive.is_symlink() or partial.is_symlink():
+        raise RuntimeError("Refusing to use a symlink for the FLASH Kali image cache.")
+    downloaded = False
+    if archive.is_file():
+        if sha256_file(archive) != expected_sha256:
+            archive.unlink()
+    if not archive.is_file():
+        command = [
+            curl, "--fail", "--location", "--retry", "5", "--retry-delay", "3",
+            "--connect-timeout", "30", "--continue-at", "-", "--output", str(partial), url,
+        ]
+        result = runner(command, capture_output=True, text=True, check=False, timeout=60 * 60)
+        if getattr(result, "returncode", 0) != 0:
+            detail = (getattr(result, "stderr", "") or getattr(result, "stdout", "") or "curl failed").strip()
+            raise RuntimeError(f"Could not download the official Kali QEMU archive: {detail}")
+        if not partial.is_file():
+            raise RuntimeError("curl reported success but the Kali QEMU archive was not written.")
+        actual_sha256 = sha256_file(partial)
+        if actual_sha256 != expected_sha256:
+            partial.unlink(missing_ok=True)
+            raise RuntimeError(
+                "Official Kali QEMU archive SHA-256 verification failed. "
+                f"Expected {expected_sha256}; received {actual_sha256}. The archive was discarded."
+            )
+        os.replace(partial, archive)
+        downloaded = True
+
+    if sha256_file(archive) != expected_sha256:
+        archive.unlink(missing_ok=True)
+        raise RuntimeError("Cached Kali QEMU archive failed SHA-256 verification and was discarded.")
+
+    with tempfile.TemporaryDirectory(prefix=f".{disk.stem}.kali-extract-", dir=disk.parent) as temp_name:
+        extraction = Path(temp_name)
+        command = [extractor, "x", "-y", f"-o{extraction}", str(archive)]
+        result = runner(command, capture_output=True, text=True, check=False, timeout=60 * 60)
+        if getattr(result, "returncode", 0) != 0:
+            detail = (getattr(result, "stderr", "") or getattr(result, "stdout", "") or "7-Zip extraction failed").strip()
+            raise RuntimeError(f"Could not extract official Kali QEMU image: {detail}")
+        candidates = sorted(
+            path for path in extraction.rglob("*")
+            if path.is_file() and not path.is_symlink() and path.suffix.lower() == ".qcow2"
+        )
+        if len(candidates) != 1:
+            raise RuntimeError(
+                f"Expected exactly one QCOW2 disk in the official Kali QEMU archive; found {len(candidates)}."
+            )
+        source = candidates[0]
+        try:
+            source.resolve().relative_to(extraction.resolve())
+        except ValueError as exc:
+            raise RuntimeError("Extracted QCOW2 escaped the temporary extraction directory.") from exc
+
+        result = runner(
+            [qemu_img, "info", "--output=json", str(source)],
+            capture_output=True, text=True, check=False, timeout=60,
+        )
+        if getattr(result, "returncode", 0) != 0:
+            detail = (getattr(result, "stderr", "") or getattr(result, "stdout", "") or "qemu-img info failed").strip()
+            raise RuntimeError(f"Could not validate extracted Kali QCOW2 image: {detail}")
+        try:
+            metadata = json.loads(getattr(result, "stdout", "") or "{}")
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("qemu-img returned invalid JSON while validating the Kali disk.") from exc
+        virtual_size = metadata.get("virtual-size")
+        if metadata.get("format") != "qcow2" or not isinstance(virtual_size, int) or virtual_size <= 0:
+            raise RuntimeError("Extracted Kali disk is not a valid QCOW2 image with a positive virtual size.")
+        if metadata.get("backing-filename"):
+            raise RuntimeError("Refusing a Kali QCOW2 image with an external backing-file dependency.")
+
+        try:
+            # Hard-linking within the VM directory makes publication atomic and
+            # fails rather than replacing a disk created concurrently by the user.
+            os.link(source, disk)
+        except FileExistsError:
+            return {
+                "path": str(disk),
+                "already_present": True,
+                "downloaded_archive": downloaded,
+                "verified_checksum": True,
+            }
+        source.unlink()
+
+    return {
+        "path": str(disk),
+        "already_present": False,
+        "downloaded_archive": downloaded,
+        "verified_checksum": True,
+        "sha256": expected_sha256,
+        "source_url": url,
+        "virtual_size": virtual_size,
+        "default_username": "kali",
+        "default_password": "kali",
+    }
+
+
 def build_qemu_command(*, qemu_binary: str, vm_name: str, disk_path: Path | str,
                        iso_path: Path | str | None, memory_mib: int, cpus: int,
                        kvm_available: bool, graphics: dict[str, str]) -> list[str]:
@@ -283,6 +437,30 @@ def command_create(args: argparse.Namespace) -> int:
         return 2
 
 
+
+def command_bootstrap(args: argparse.Namespace) -> int:
+    if os.geteuid() == 0:
+        print("[FLASH][ERROR] Download guest images as your normal desktop user, not root.", file=sys.stderr)
+        return 2
+    try:
+        name = validate_vm_name(args.name)
+        qemu_img = shutil.which("qemu-img")
+        if not qemu_img:
+            raise RuntimeError("qemu-img not found. Run the FLASH hybrid GPU installer first.")
+        root = args.vm_root.expanduser().resolve()
+        disk = root / name / "disk.qcow2"
+        result = download_kali_qemu_image(
+            disk, cache_dir=root / ".downloads", qemu_img=qemu_img,
+        )
+        print(json.dumps(result, indent=2, sort_keys=True))
+        print("[FLASH][OK] Prebuilt Kali guest is ready; no installer ISO was needed.")
+        print("[FLASH][INFO] Default guest login is kali / kali. Change the password after first login.")
+        return 0
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+        print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
+        return 2
+
+
 def command_run(args: argparse.Namespace) -> int:
     if os.geteuid() == 0:
         print("[FLASH][ERROR] Do not launch the desktop VM as root. Run flash-hybrid-gpu as your logged-in user.", file=sys.stderr)
@@ -303,13 +481,22 @@ def command_run(args: argparse.Namespace) -> int:
         if host_memory and args.memory_mib > host_memory * 0.75:
             raise ValueError(f"Requested guest memory ({args.memory_mib} MiB) exceeds 75% of host RAM ({host_memory} MiB).")
         disk = args.vm_root.expanduser().resolve() / name / "disk.qcow2"
-        if not disk.exists() and iso is None:
-            raise RuntimeError(f"No virtual disk exists for {name}. Supply --iso for the first boot or run create first.")
         qemu_img = shutil.which("qemu-img")
         if not qemu_img:
             raise RuntimeError("qemu-img not found. Run the FLASH hybrid GPU installer first.")
+        if not disk.exists() and iso is None:
+            print("[FLASH][INFO] No guest disk found and no ISO was supplied; bootstrapping the official prebuilt Kali QEMU image.")
+            bootstrap = download_kali_qemu_image(
+                disk,
+                cache_dir=args.vm_root.expanduser().resolve() / ".downloads",
+                qemu_img=qemu_img,
+            )
+            if bootstrap.get("verified_checksum"):
+                print("[FLASH][OK] Official Kali QEMU image SHA-256 verified and QCOW2 disk installed.")
+            if bootstrap.get("default_username"):
+                print("[FLASH][INFO] Default guest login is kali / kali. Change the password after first login.")
         if ensure_vm_disk(disk, args.disk_gb, qemu_img=qemu_img):
-            print(f"[FLASH][INFO] Created new VM disk: {disk}")
+            print(f"[FLASH][INFO] Created new blank QCOW2 disk: {disk}")
         if iso:
             print(f"[FLASH][INFO] Booting installer ISO: {iso}")
         if graphics["mode"] == "virgl-3d":
@@ -627,9 +814,12 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--name", default="kali-guest")
     create.add_argument("--disk-gb", type=int, default=64)
     create.set_defaults(func=command_create)
-    run = sub.add_parser("run", help="Run a QEMU guest with a VirtIO GPU")
+    bootstrap = sub.add_parser("bootstrap", help="Download and verify the official prebuilt Kali QEMU guest without an ISO")
+    bootstrap.add_argument("--name", default="kali-guest")
+    bootstrap.set_defaults(func=command_bootstrap)
+    run = sub.add_parser("run", help="Run a QEMU guest with a VirtIO GPU; downloads prebuilt Kali when no disk/ISO exists")
     run.add_argument("--name", default="kali-guest")
-    run.add_argument("--iso", help="Installer ISO for first boot (optional after OS installation)")
+    run.add_argument("--iso", help="Optional installer ISO; without it FLASH downloads a verified prebuilt Kali QEMU VM on first run.")
     run.add_argument("--disk-gb", type=int, default=64)
     run.add_argument("--memory-mib", type=int, default=4096)
     run.add_argument("--cpus", type=int, default=max(1, min(4, (os.cpu_count() or 2) // 2)))
