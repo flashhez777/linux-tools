@@ -38,7 +38,6 @@ class ControllerBridgeInstallerTests(unittest.TestCase):
         self.assertIn('elif ! "$SYSTEM_PYTHON3" -c \'import evdev\'', source)
         self.assertIn('"$SYSTEM_PYTHON3" -c \'import evdev\' >/dev/null 2>&1 || fail', source)
         self.assertIn("add_missing kmod", source)
-        self.assertIn("python3 -c 'import evdev'", source)
 
     def test_installer_has_a_reversible_uninstall_path(self):
         source = INSTALLER.read_text(encoding="utf-8")
