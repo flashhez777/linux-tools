@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# FLASH Elliot Desktop Widgets 3.1 — minimal low-overhead workstation HUD.
+# FLASH Elliot Desktop Widgets 3.2 — Windows 10 Undercover-compatible HUD.
 set -Eeuo pipefail
 
 APP_NAME='FLASH Elliot Desktop Widgets'
-APP_VERSION='3.1.0'
+APP_VERSION='3.2.0'
 REPOSITORY='https://raw.githubusercontent.com/flashhez777/linux-tools/main'
-DATA_SHA256='b567bebfd827d32b25524431b2089b18369a2a9b0538042f1b964d7a0fdd1cb1'
+DATA_SHA256='893aa13e040bde27048e2c647c207f603ee5d34c770b121005ef37b867f6509b'
 CHAT_SHA256='ad9a5cbe6963e6cd50b9362ed4c4a7190e115c7cd3b84fa207c902a2d65936a3'
 CHAT_BRIDGE_SHA256='d7e03506e59e0403137dece6ed6454ca80ea3bb87c2fd5380ee8528c61b6fd3c'
 CHATGPT_SDK_COMMIT='0a36fefeb913055c8c7a1a29b63d82b96b2e841a'
-PANEL_SYSTEM_SHA256='73eeb87c340ba02c1ed70c67cf8348f401fef2be3caa86e1a9bdacae1526178d'
+PANEL_SYSTEM_SHA256='eea73d31604325e45a07ff8e78df5b4defc1107038e889bb7a2f068da11e3471'
 PANEL_NETWORK_SHA256='73e96ba8db0175086d318cb26e54e40c413b9321ca8c170510ab3360fe5463bf'
 PANEL_PROCESSES_SHA256='0450b9731dffa56679d6d820842e5feb668de32479e14ceef4801916aea108b1'
 PANEL_HARDWARE_SHA256='a491e997ff7c5b932ea8e352d5e72e1a32c399ab17599f45bf3d94fb10b1b0c6'
@@ -116,7 +116,7 @@ Usage:
   ~/.local/bin/flash-elliot-desktop-widgets uninstall [--purge]
   ~/.local/bin/flash-elliot-mini-chat
 
-One compact panel:
+One compact panel — Windows 10-style Performance view:
   CPU usage, load, memory, swap, temperature when exported, and uptime
   Network throughput for the default-route interface
   Top five local processes by CPU or resident-memory pressure
@@ -133,7 +133,8 @@ Mini-chat remains available on demand. Run it manually to open ChatGPT, Gemini
 or DeepSeek. Provider auth remains separate from the monitoring HUD.
 
 Run as your logged-in desktop user, NOT with sudo. Xfce/X11 is the primary
-target. Unavailable temperature counters remain unavailable; no data is made up.
+target. The appearance is designed to blend with Kali Undercover Mode but does
+not toggle or modify it. Unavailable temperature counters remain unavailable.
 The installer stops and retires old panel/packet-capture services. Customized
 legacy panels are moved to disabled backup files rather than deleted.
 ChatGPT sign-in uses an upstream SDK licensed for noncommercial use only.

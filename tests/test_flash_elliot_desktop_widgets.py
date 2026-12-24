@@ -187,6 +187,11 @@ lo 00000000 00000000 0001 0 0 1 00000000
             self.assertIn("BTC", second)
             fetch.assert_called_once_with(["bitcoin"], "usd")
 
+    def test_undercover_telemetry_does_not_expose_linux_hostname(self):
+        source = DATA_PROGRAM.read_text(encoding="utf-8")
+        self.assertIn('f"SYSTEM  UP  {uptime_label}"', source)
+        self.assertNotIn("socket.gethostname()", source)
+
     def test_hud_is_one_compact_window_with_low_refresh_rates(self):
         source = PANEL_CONFIGS["system"].read_text(encoding="utf-8")
         self.assertIn("own_window=true", source)
@@ -199,6 +204,14 @@ lo 00000000 00000000 0001 0 0 1 00000000
         self.assertNotIn("cache processes", source)
         self.assertNotIn("cpugraph", source)
         self.assertNotIn("cache cores", source)
+        self.assertIn("own_window_colour='F2F2F2'", source)
+        self.assertIn("own_window_argb_value=248", source)
+        self.assertIn("default_color='20252B'", source)
+        self.assertIn("0078D7", source)
+        self.assertIn("font='sans:size=10'", source)
+        self.assertIn("Performance", source)
+        self.assertIn("own_window_type='desktop'", source)
+        self.assertNotIn("kali-undercover", source.lower())
 
     def test_installer_backs_up_custom_active_panel_before_activating_tuned_panel(self):
         source = INSTALLER.read_text(encoding="utf-8")
@@ -252,6 +265,11 @@ lo 00000000 00000000 0001 0 0 1 00000000
         self.assertIn("NodeSource Node.js", source)
         self.assertIn("ChatGPT SDK build will be skipped", source)
 
+
+    def test_installer_reports_windows_10_undercover_hud_version(self):
+        source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("APP_VERSION='3.2.0'", source)
+        self.assertRegex(source, r"does\s+not toggle or modify it")
 
     def test_installer_manages_one_panel_cache_and_on_demand_chat(self):
         source = INSTALLER.read_text(encoding="utf-8")

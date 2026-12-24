@@ -1,18 +1,20 @@
-# FLASH Elliot Desktop Widgets 3.1 — Minimal HUD
+# FLASH Elliot Desktop Widgets 3.2 — Windows 10 Undercover HUD
 
-FLASH Elliot is now a **single-window, low-overhead desktop HUD** for Kali Linux and Debian/Ubuntu-family desktops. It keeps only the measurements useful during normal desktop and gaming use:
+FLASH Elliot is a **single-window, low-overhead Conky HUD** designed to blend into Kali Linux when Windows 10-style Kali Undercover Mode is already enabled. It keeps only the measurements useful during normal desktop and gaming use. The HUD uses a compact Windows 10 Performance/Task Manager-inspired surface; it does not activate, toggle or modify Kali Undercover, Xfce themes, panels, icons or wallpaper.
 
 1. **System:** aggregate CPU utilization, load average, memory, swap, CPU temperature when exported, and uptime.
 2. **Network:** default-route interface, local IPv4 address, receive rate and transmit rate.
 3. **Processes:** five processes with the strongest combined CPU or resident-memory usage, refreshed every 30 seconds.
 
-These are sections in one compact Conky window, not separate desktop widgets.
+These are sections in one compact Conky window, not separate desktop widgets. The visible panel intentionally avoids Kali, FLASH and Undercover branding, and omits the Linux hostname, so it does not advertise the underlying distribution.
 
 ## Performance profile
 
 | Component | Policy |
 |---|---|
 | Conky windows | One |
+| Appearance | Windows 10 light surface, blue accent, sans-serif headings and aligned monospace telemetry |
+| Window placement | Desktop layer; below normal application windows and skipped in task switching |
 | HUD refresh | 5 seconds |
 | CPU/memory sampler | 5 seconds |
 | Network sampler | 5 seconds |
@@ -55,12 +57,12 @@ trap 'rm -f -- "$tmp"' EXIT
 curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
   "https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-elliot-desktop-widgets.sh?cache=$(date +%s)" \
   -o "$tmp" &&
-grep -Fq "APP_VERSION='3.1.0'" "$tmp" &&
+grep -Fq "APP_VERSION='3.2.0'" "$tmp" &&
 bash -n "$tmp" &&
 bash "$tmp" install
 ```
 
-The upgrade stops old panels and the prior packet-capture service before installing the compact HUD. It does not uninstall APT packages or remove the user's `wireshark` group membership.
+The upgrade stops old panels and the prior packet-capture service before installing the compact HUD. It backs up the active system panel before activating the Windows 10-style layout. It does not uninstall APT packages or remove the user's `wireshark` group membership.
 
 ## Commands
 

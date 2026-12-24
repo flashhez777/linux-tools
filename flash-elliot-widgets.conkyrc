@@ -1,19 +1,21 @@
 conky.config = {
  alignment='top_right', background=false, border_width=0, cpu_avg_samples=2,
- default_color='D8E0E8', default_outline_color='000000', default_shade_color='000000',
+ default_color='20252B', default_outline_color='FFFFFF', default_shade_color='000000',
  double_buffer=true, draw_borders=false, draw_graph_borders=false, draw_outline=false, draw_shades=false,
- gap_x=24, gap_y=40, minimum_width=390, maximum_width=390,
- own_window=true, own_window_argb_visual=true, own_window_argb_value=218,
- own_window_class='FlashElliotSystem',
+ gap_x=28, gap_y=64, minimum_width=500, maximum_width=500,
+ own_window=true, own_window_argb_visual=true, own_window_argb_value=248,
+ own_window_class='SystemPerformance',
+ own_window_colour='F2F2F2',
  own_window_hints='undecorated,below,sticky,skip_taskbar,skip_pager', own_window_type='desktop',
  own_window_transparent=false, override_utf8_locale=true, update_interval=5.0,
- use_xft=true, xftalpha=0.96, font='DejaVu Sans Mono:size=9', uppercase=false,
+ use_xft=true, xftalpha=1.0, font='sans:size=10', uppercase=false,
  use_spacer='none', no_buffers=true, total_run_times=0,
 };
 conky.text = [[
-${color 00E5C0}${font DejaVu Sans Mono:bold:size=11}F L A S H  //  S Y S T E M  S T A T U S${font}${color}
-${color 607D8B}LOW-OVERHEAD HUD  •  5 SECOND REFRESH${color}
-${color 14232D}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${color}
-${execi 5 "$HOME/.local/bin/flash-elliot-widget-data.py" cache compact}
-${color 607D8B}One panel • local counters only • no packet capture or external polling${color}
+${color 0078D7}${font sans:bold:size=14}Performance${font}${color}
+${color 606060}${font sans:size=9}SYSTEM OVERVIEW${font}${color}
+${color 0078D7}${hr 2}${color}
+${color 20252B}${font monospace:size=9}${execi 5 "$HOME/.local/bin/flash-elliot-widget-data.py" cache compact}${font}${color}
+${color 0078D7}${hr 1}${color}
+${color 606060}${font sans:size=8}LOCAL METRICS  •  REFRESH 5s  •  PROCESS SCAN 30s${font}${color}
 ]];

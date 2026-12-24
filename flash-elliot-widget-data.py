@@ -308,7 +308,7 @@ def collect_telemetry() -> str:
         load = "unavailable"
     cpu_label = f"{cpu_pct:.0f}%" if cpu_pct is not None else "sampling"
     return "\n".join([
-        f"HOST  {socket.gethostname()[:32]}   UP  {uptime_label}",
+        f"SYSTEM  UP  {uptime_label}",
         f"CPU   {cpu_label:>9}   LOAD  {load}",
         f"TEMP  {read_temperature():>9}   RAM  {format_bytes(used_mem)}/{format_bytes(total_mem)} ({mem_percent:.0f}%)",
         f"SWAP  {format_bytes(swap_used)}/{format_bytes(swap_total)}",
