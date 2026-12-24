@@ -115,10 +115,13 @@ def secondary_gpu_layout_status(
     if not primary:
         blockers.append("No Intel/AMD boot_vga=1 primary display adapter was positively identified.")
     for item in nvidia:
-        if item["boot_vga"] != "0":
-            blockers.append(
-                f"NVIDIA device {item['pci_address']} is not positively identified as secondary (boot_vga={item['boot_vga']})."
-            )
+        # Some 3D-class PCI devices do not expose boot_vga. A positively identified
+        # Intel/AMD boot VGA plus no active NVIDIA display output is sufficient in
+        # that case; an NVIDIA boot_vga=1 is always a hard stop.
+        if item["boot_vga"] == "1":
+            blockers.append(f"NVIDIA device {item['pci_address']} is marked as the boot display adapter.")
+        elif item["boot_vga"] not in {"0", "unknown"}:
+            blockers.append(f"NVIDIA device {item['pci_address']} has an unrecognized boot_vga value ({item['boot_vga']}).")
         if item["driver"] == "vfio-pci":
             blockers.append(f"NVIDIA device {item['pci_address']} is bound to vfio-pci; refusing to take it from a VM.")
 
@@ -293,9 +296,20 @@ def install_secondary_driver(
             item["pci_address"] for item in layout["nvidia_devices"]
             if (Path("/sys/bus/pci/drivers/nvidia_rs") / item["pci_address"]).exists()
         ]
-        if bound and not existing:
-            print("[FLASH][INFO] nvdriver is already loaded and bound as a secondary device: " + ", ".join(bound))
-            return 0
+        if bound:
+            boot_file = Path("/etc/modules-load.d/nvdriver.conf")
+            modprobe_file = Path("/etc/modprobe.d/nvdriver.conf")
+            already_persistent = (
+                module_dir.is_dir()
+                and "nvidia_rs" in _read(boot_file).splitlines()
+                and "blacklist nouveau" in _read(modprobe_file)
+                and "blacklist nvidia" in _read(modprobe_file)
+            )
+            if already_persistent:
+                print("[FLASH][INFO] nvdriver is already installed, boot-registered, and bound as a secondary device: " + ", ".join(bound))
+                return 0
+            print("[FLASH][ERROR] nvidia_rs is already bound, but its persistent secondary-GPU policy is incomplete. Refusing to overwrite a live driver.", file=sys.stderr)
+            return 2
     if existing or module_dir.exists():
         print("[FLASH][ERROR] A previous nvdriver installation or managed policy already exists; refusing to overwrite it.", file=sys.stderr)
         print("[FLASH][ERROR] Review drivers/README.md for the upstream uninstall and recovery procedure.", file=sys.stderr)
@@ -636,6 +650,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 },
                 "source": source,
                 "runtime_testable": bool(devices),
+                "secondary_gpu_layout": secondary_gpu_layout_status(args.pci_root),
                 "warning": (
                     None
                     if devices
