@@ -54,10 +54,9 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
 | <code>thinkpad-battery-manager.sh</code> | Self-updating ThinkPad battery limiter (85% start / 88% stop) and TLP laptop power management | Available |
 | <code>flash-kali-cache-cleaner.sh</code> | Fast allowlist-only cache detection and cleanup; optional deep size analysis and APT archives | Available |
-| <code>flash-kali-cache-cleaner-service.sh</code> | Installs and manages the weekly systemd user timer for automatic cache cleanup | Available |
-| <code>flash-kali-cache-cleaner-ui.sh</code> | Installs and launches the CCleaner-style FLASH desktop application | Available |
-| <code>flash-kali-cache-cleaner-ui.py</code> | Tk desktop interface for cache analysis, category selection, and cleanup activity | Available |
-| <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe cache inventory, profiles, and allowlisted cache deletion engine | Available |
+| <code>flash-kali-cache-cleaner-service.sh</code> | Service-only installer, legacy GUI removal, and weekly systemd user timer | Available |
+| <code>flash_kali_cache_cleaner_cli.py</code> | Quick-by-default terminal interface for manual and scheduled cache cleanup | Available |
+| <code>flash_kali_cache_cleaner_core.py</code> | Symlink-safe cache detection, optional size analysis, profiles, and allowlisted cache deletion engine | Available |
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
@@ -86,7 +85,6 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_thinkpad_battery_manager.py</code> | Installer contract and Bash syntax regression tests | Available |
 | <code>tests/test_kali_cache_cleaner.py</code> | Cache-cleaner safety and interface contract tests | Available |
 | <code>tests/test_kali_cache_cleaner_service.py</code> | systemd timer, installer, and user-only cleanup regression tests | Available |
-| <code>tests/test_flash_cache_cleaner_gui.py</code> | GUI installer, allowlist, symlink safety, browser guard, and cleanup regression tests | Available |
 | <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
 | <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
 | <code>tests/test_flash_intel_color.py</code> | Intel color-tuner CLI, display backend, persistence, and safety contract tests | Available |
@@ -340,114 +338,21 @@ Before using APT, the installer waits for active dpkg/APT lock holders (includin
 **Hardware note:** the 88% limit requires firmware and a Linux kernel driver that expose writable `charge_control_start_threshold` and `charge_control_end_threshold` attributes. Unsupported hardware is reported rather than silently treated as configured. A battery already above 88% will not be discharged by the threshold.
 
 
-## // Safe cache cleanup
+## // FLASH Cache Cleaner — service-only
 
-The FLASH Kali Cache Cleaner removes only selected regenerable caches. Run it as your normal desktop user (not with `sudo`):
+FLASH Cache Cleaner is distributed as a **systemd user service and weekly timer**. There is no desktop GUI, Tk application, application-menu entry, or Desktop shortcut.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner.sh | bash
-```
-
-**Quick detection is the default.** It checks only the existence and safety of the allowlisted cache directories, then cleans selected cache contents after confirmation. It does not recursively measure every file first.
-
-Preview the quick cleanup plan without deleting anything:
+Install and enable the automation as your normal desktop user (do not use `sudo`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner.sh | bash -s -- --dry-run --user-only
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
 ```
 
-Run a full recursive size analysis only when you need exact cache-size estimates:
+The installer also migrates older FLASH desktop installations: it removes the previous FLASH application-menu entry, Desktop shortcut, managed GUI Python modules, and GUI application folder when empty. It preserves unrelated files in that folder and does not uninstall system packages. The terminal command remains available at `~/.local/bin/flash-kali-cache-cleaner`.
 
-```bash
-flash-kali-cache-cleaner --analyze --dry-run --user-only
-```
+**Automation schedule:** every Sunday at 04:15 local time, with up to 30 minutes of randomized delay. The timer is persistent and runs in the logged-in user's systemd manager. It uses quick detection, skips recursive size measurement, and cleans only the recommended regenerable user-cache categories. It never uses sudo or changes installed packages.
 
-The normal run asks for confirmation through your terminal. Use `--yes` only when you intend to approve cleanup without a prompt. The recommended profile clears regenerable thumbnail, Fontconfig, Mesa shader, pip, uv, npm, Yarn, and Go build caches. APT downloaded archives are a separate optional operation using only `apt-get clean` and `apt-get autoclean`; it never uninstalls packages.
-
-It does **not** remove installed packages, run `autoremove`, upgrade the system, delete browser profiles, touch documents or downloads, clear logs, or delete arbitrary files from `/etc`, `/usr`, `/var/lib`, `/boot`, `/tmp`, or `/var/tmp`. The CLI records filesystem capacity without crawling the disk. Actual space reclaimed depends on which allowlisted caches exist.
-
-
-
-### FLASH Cache Cleaner Desktop
-
-For a graphical interface inspired by CCleaner, install the FLASH desktop application:
-
-```bash
-curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261224-quick1' | bash
-```
-
-Open **FLASH Cache Cleaner** from the Kali application menu or double-click `flash-kali-cache-cleaner.desktop` on your Desktop. The installer uses the configured XDG Desktop folder (`xdg-user-dir DESKTOP`) and falls back to `~/Desktop`; it marks the shortcut executable and sets desktop trust metadata when `gio` is available. The installer uses the system Python Tk interface; when `python3-tk` is missing, it asks for administrator authentication and installs that GUI dependency only.
-
-#### Cleaner
-
-The cleaner provides category profiles, category search, a read-only cleanup preview, and JSON reports. On startup and after cleanup it uses quick path detection instead of a recursive size scan; the Analyze button remains available when you need size estimates. Cleanup requires a separate confirmation.
-The terminal CLI and desktop GUI now share the same Python cache engine and fixed target allowlist. The legacy \`flash-kali-cache-cleaner.sh\` command is only an HTTPS-validated Python bootstrap; all analysis and deletion logic runs in \`flash_kali_cache_cleaner_cli.py\` and \`flash_kali_cache_cleaner_core.py\`. The desktop installer also creates \`~/.local/bin/flash-kali-cache-cleaner\`.
-
-Quick detection is the default; use `--analyze` (or `--measure`) for recursive size measurement. Use the terminal command to preview or clean selected profiles:
-
-\`\`\`bash
-flash-kali-cache-cleaner --dry-run --user-only
-flash-kali-cache-cleaner --analyze --dry-run --user-only
-flash-kali-cache-cleaner --profile "Developer caches" --dry-run --user-only
-flash-kali-cache-cleaner --profile "All user caches" --dry-run --user-only
-flash-kali-cache-cleaner --yes --user-only
-\`\`\`
-
-\`--target ID\` can be repeated to choose individual allowlisted categories. \`--json\` writes a machine-readable report to stdout, and \`--report PATH\` saves a local JSON report. \`--user-only\` excludes APT; without it, APT archives are a separate operation protected by a package-manager activity check and sudo authentication.
-Analyze now scans only the categories you selected, uses GNU `du` for native directory-size measurement, and shows category-by-category progress while scanning in the background. Quick detection is the default on GUI startup, post-clean refresh, CLI runs, and the scheduled user service; it checks allowlisted directory paths only. If GNU `du` is unavailable or cannot report a path during explicit analysis, the scanner falls back to the Python walker.
-
-| Category | Cache targets |
-|---|---|
-| Desktop & graphics | Thumbnails, Fontconfig, Mesa shader cache |
-| Package-manager caches | pip, uv, npm, Yarn, pnpm, Poetry, Composer |
-| Developer caches | Go build, ccache, Meson, Cargo downloaded archives, Gradle caches |
-| Browser caches | Firefox, Chromium, Chrome, Brave temporary cache directories |
-| Media & application caches | Electron, GStreamer, OBS Studio, JetBrains, yt-dlp cache folders |
-| System cache (optional) | APT downloaded package archives, with Polkit authentication |
-
-Recommended categories are selected by default. Developer, browser, and media/application caches are optional. Browser cache cleanup is skipped while a supported browser process is running. Gradle, Cargo, and package-manager caches can require downloads or rebuilds again later.
-
-#### Maintenance suite
-
-The main window also includes these Linux-native maintenance tools:
-
-| Tool | Function | Modification policy |
-|---|---|---|
-| Health Check | Reports root/home disk capacity, memory use, and conservative recommendations | Read-only |
-| Disk Analyzer | Totals storage by top-level directory and file extension | Read-only |
-| Large File Finder | Lists large files under a folder you choose, with a configurable size threshold | Read-only |
-| Duplicate Finder | Hashes files and groups byte-identical duplicates; reports potential space savings | Read-only; no delete button |
-| Startup Apps | Lists user-session autostart entries and can disable/restore them | Reversible; saves exact original file bytes before disabling |
-| Software Updates | Lists packages marked upgradable in the local APT index | Read-only; does not refresh indexes or install updates |
-| Hardware & Drivers | Displays kernel, PCI kernel-driver bindings, and USB device inventory | Read-only; no driver replacement |
-| Scheduled Clean | Enables/disables the existing FLASH systemd user timer | User-level timer only |
-| Tool Report Export | Saves the latest maintenance inspection results as local JSON | Local file export only |
-
-Disk, large-file, and duplicate scans operate on a folder you explicitly select. They do not follow symbolic links or cross into other filesystems. Large-file and duplicate results are informational; FLASH does not delete or move those files.
-
-Startup management is restricted to entries in your user autostart directory. Disabling an entry saves an exact recovery copy under `~/.local/state/flash-kali-cache-cleaner/startup-backups`; restoring it writes the saved original back. System-wide autostart entries are not listed or changed. Uninstalling the GUI deliberately preserves these startup backups.
-
-The scheduled-cleaning screen manages only `flash-kali-cache-cleaner.timer` in your systemd **user** manager. The separate service installer creates the weekly Sunday 04:15 local schedule with up to 30 minutes of randomized delay. Its background cleanup runs `/usr/bin/python3` against the same CLI and core modules used by the desktop app; it remains user-cache-only and does not run APT.
-
-**Protected data and unsupported Windows-only functions:** the GUI does not target browser profiles, cookies, saved passwords, browsing history, bookmarks, application settings, project folders, source code, installed packages, system configuration, system logs, `/tmp`, or `/var/tmp`. APT cleanup only runs `apt-get clean` and `apt-get autoclean`; it does not uninstall or upgrade packages. Linux has no Windows Registry, so registry repair is not applicable. Secure drive wiping, automatic driver replacement, cloud-account cleaning, and automatic package removal are not included.
-
-Remove the desktop interface, its Desktop shortcut, and its application-menu entry without changing the weekly timer or deleting cache contents:
-
-```bash
-curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261224-quick1' | bash -s -- --uninstall
-```
-
-### Automatic weekly cleanup service
-
-Install and enable the systemd **user timer** (no `sudo` required):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
-```
-
-The timer runs every **Sunday at 04:15 local time**, with up to 30 minutes of randomized delay. It uses `Persistent=true`, so a missed run is started when your systemd user manager next becomes active. It runs only while your user manager is available; on a normal desktop this means after you log in. The background service cleans only the allowlisted caches in your home directory. It does not invoke sudo or touch APT, avoiding password prompts and privileged background deletion.
-
-Check the timer and recent logs:
+Check the timer and service:
 
 ```bash
 systemctl --user status flash-kali-cache-cleaner.timer
@@ -461,53 +366,23 @@ Run a cleanup immediately:
 systemctl --user start flash-kali-cache-cleaner.service
 ```
 
-Disable the schedule, or fully uninstall the user service and installed cleaner:
+Run the CLI manually or inspect a plan:
 
 ```bash
-systemctl --user disable --now flash-kali-cache-cleaner.timer
-curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
+flash-kali-cache-cleaner --user-only
+flash-kali-cache-cleaner --dry-run --user-only
+flash-kali-cache-cleaner --analyze --dry-run --user-only
 ```
 
-The uninstaller removes only the FLASH-managed unit files and installed cleaner; it does not delete cache contents. To refresh the installed cleaner and unit files after repository updates, rerun the installation command.
+Quick detection is the default. Use `--analyze` when you need recursive size estimates. The cache engine uses a fixed allowlist and does not remove installed packages, system binaries, drivers, kernels, boot files, personal documents, application configuration, logs, project directories, `/tmp`, or `/var/tmp`. APT archive cleanup remains a separate optional CLI operation; the scheduled service does not touch APT.
 
-## // Compatibility
+Uninstall the timer, service, CLI launcher, and its installed Python engine:
 
-| Requirement | Supported configuration |
-|---|---|
-| Primary distribution | Kali Linux |
-| Compatible distributions | Debian-family systems, including Debian and Ubuntu |
-| CPU architectures | x86-64 and ARM64 |
-| Package manager | APT |
-| Runtime | Bash and Python 3 |
-| Desktop | XDG-compatible Linux desktop session |
+```bash
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall
+```
 
-The installer checks the operating system and CPU architecture before proceeding. Unsupported architectures and non-Debian-family distributions are rejected.
-
-### Dependencies
-
-The installer checks for the required utilities and installs missing APT packages when needed:
-
-- <code>curl</code>, <code>ca-certificates</code>
-- <code>tar</code>, <code>brotli</code>
-- <code>python3</code>
-- <code>util-linux</code> (for <code>setsid</code>)
-- <code>xdg-user-dirs</code>
-
-A working APT configuration and network connection are required.
-
-## // Installation and recovery
-
-The installer is designed to be safe to re-run after an interrupted setup.
-
-1. It checks the operating system, architecture, and required dependencies.
-2. It downloads the official Sunbird installer over HTTPS and checks the downloaded shell script with <code>sh -n</code>.
-3. It runs the upstream installer non-interactively so the recommended Phoenix build can be selected automatically.
-4. If the first Sunbird loader update fails after Phoenix has been installed, FLASH attempts a separate loader recovery.
-5. Recovery resolves the correct current or historical loader from Sunbird's published metadata, downloads it with retries, and validates its CRC32 before replacing the installed loader.
-6. On a later run, an existing Phoenix installation is reused; the installer checks the loader rather than downloading the large Phoenix package again.
-7. It verifies the Sunbird launcher and creates a Desktop shortcut.
-
-A loader that fails checksum validation is not installed. If recovery cannot complete, the script exits with an error instead of reporting a successful installation.
+The uninstaller also removes any remaining legacy FLASH GUI shortcut and managed GUI files. It does not delete cache contents, user documents, unrelated files, or system packages.
 
 ## // Run the tests
 
@@ -527,7 +402,6 @@ python3 -m py_compile flash-performance-tuner.py
 systemd-analyze verify systemd/flash-performance-tuner.service
 bash -n flash-kali-cache-cleaner.sh
 bash -n flash-kali-cache-cleaner-service.sh
-bash -n flash-kali-cache-cleaner-ui.sh
 python3 -m unittest discover -s tests -v
 ~~~~
 
@@ -549,7 +423,7 @@ linux-tools/
 │   ├── test_thinkpad_battery_manager.py
 │   ├── test_kali_cache_cleaner.py
 │   ├── test_kali_cache_cleaner_service.py
-│   ├── test_flash_cache_cleaner_gui.py
+│   ├── test_flash_kali_cache_cleaner_core.py
 │   └── test_flash_kali_maintenance.py
 │   ├── test_flash_audio_enhancement.py
 │   ├── test_intel_graphics_installer.py
@@ -567,8 +441,7 @@ linux-tools/
 ├── thinkpad-battery-manager.sh
 ├── flash-kali-cache-cleaner.sh
 ├── flash-kali-cache-cleaner-service.sh
-├── flash-kali-cache-cleaner-ui.sh
-├── flash-kali-cache-cleaner-ui.py
+├── flash_kali_cache_cleaner_cli.py
 ├── flash_kali_cache_cleaner_core.py
 ├── flash_kali_maintenance.py
 ├── systemd/
