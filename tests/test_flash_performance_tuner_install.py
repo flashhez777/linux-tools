@@ -222,7 +222,7 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn('flash-performance-tuner windows11 run --role multimedia -- ardour', self.source)
 
     def test_installer_integrates_cpu_engine_and_exposes_one_command_tree(self):
-        self.assertIn('"$REPO/flash-kali-cpu-engine/flash_cpu_engine.py"', self.source)
+        self.assertIn('"$REPO/flash-kali-cpu-engine/flash_cpu_engine.py?flash_cache=cpu-engine-v1"', self.source)
         self.assertIn('FLASH_CPU_ENGINE_V1', self.source)
         self.assertIn('/usr/local/lib/flash-cpu-engine/flash_cpu_engine.py', self.source)
         self.assertIn('/usr/local/bin/flash-cpu-engine', self.source)
