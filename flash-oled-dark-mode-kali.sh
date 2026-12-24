@@ -23,6 +23,7 @@ MOUSEPAD_SCHEME_BACKUP="$STATE_DIR/mousepad-color-scheme"
 MOUSEPAD_LINES_BACKUP="$STATE_DIR/mousepad-line-numbers"
 MOUSEPAD_CURRENT_LINE_BACKUP="$STATE_DIR/mousepad-highlight-current-line"
 XFCONF_BACKUP="$STATE_DIR/xfconf-manifest"
+XFCONF_ARRAY_BACKUP="$STATE_DIR/xfconf-array-manifest"
 UI_FONT="Sans"
 MONO_FONT="Monospace"
 DESKTOP_OVERRIDE="${FLASH_DESKTOP:-auto}"
@@ -50,14 +51,13 @@ Usage:
   flash-oled-dark-mode-kali.sh performance [enable|status|restore]
 
 Theme profile:
-  A Windows 10 light palette with light neutral surfaces, classic Windows blue focus,
-  square-corner controls, compact Explorer-like navigation and a 4K Windows 10-inspired wallpaper.
-  GTK 2, GTK 3, GTK 4 and Qt applications receive light surfaces while existing
-  icon/cursor themes and user CSS remain intact. Xfwm4/KWin stay the Linux-native window
-  managers (DWM-equivalent); Thunar/Dolphin/Nautilus remain the file managers
-  (Explorer-equivalent). This does not install Windows EXEs. Translucent flyout
-  styling uses KWin blur where supported. Existing panel positions and plugins
-  are preserved. Motion profiles remain full, balanced or reduced.
+  A Windows 10 light palette with neutral surfaces, classic blue focus, square controls,
+  Explorer navigation and a locally generated 4K wallpaper. On Xfce, the installer creates
+  a bottom Start/taskbar with pinned File Explorer, Task Manager and Terminal launchers,
+  grouped window buttons, a system tray, clock and show-desktop control. Xfwm4 remains the
+  Linux-native window manager and Thunar remains the file manager. Panel arrays, plugin
+  settings and shortcuts are backed up for rollback. Other desktops keep their native shell
+  structure and receive the supported light styling; no Windows binaries are installed.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -72,7 +72,7 @@ Desktop selection:
   --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
   --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
   --desktop gnome      GNOME light preference and blue accent when supported.
-  --desktop xfce       Existing Kali/Xfce profile.
+  --desktop xfce       Kali/Xfce with a Windows 10-style Start menu and bottom taskbar.
   --desktop mate       MATE appearance profile.
   --motion full        Enable GTK/shell animations and cursor blink (default).
   --motion balanced    Keep native animations with shorter UI transitions.
@@ -90,7 +90,7 @@ Commands:
   performance enable      Install or update the adaptive performance service.
   performance status      Show service and hardware-tuner status.
   performance restore     Stop the service and restore its managed system settings.
-  restore                 Restore the original user theme/settings backup.
+  restore                 Restore the original theme, panel layout and shortcut backup.
   repair                  Restore the saved pre-FLASH UI, then re-apply Windows 10 Light OLED.
   uninstall               Restore the theme and remove its CLI/autostart entry.
   status                  Show theme and performance service status.
@@ -156,6 +156,10 @@ target_files() {
     '.config/gtk-4.0/gtk.css' \
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
+    '.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml' \
+    '.local/share/applications/flash-windows10-file-manager.desktop' \
+    '.local/share/applications/flash-windows10-task-manager.desktop' \
+    '.local/share/applications/flash-windows10-terminal.desktop' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
@@ -281,6 +285,7 @@ create_backup() {
     # first snapshot. New managed files and settings get one original snapshot.
     extend_file_backup_manifest
     save_xfconf_backup
+    save_xfconf_array_backup
     save_gsettings_key org.gnome.desktop.interface enable-animations "$GNOME_ANIM_BACKUP"
     save_gsettings_key org.mate.interface gtk-enable-animations "$MATE_ANIM_BACKUP"
     save_gsettings_key org.xfce.mousepad.preferences.view color-scheme "$MOUSEPAD_SCHEME_BACKUP"
@@ -310,6 +315,7 @@ create_backup() {
   # Snapshot only the scalar Xfconf properties FLASH may alter. This lets
   # restore put existing values back and remove properties that were absent.
   save_xfconf_backup
+  save_xfconf_array_backup
 
   # Preserve only the GNOME dark-preference key when the schema is available.
   if command -v gsettings >/dev/null 2>&1 && \
@@ -467,7 +473,51 @@ xfconf_targets() {
     'xfce4-terminal|/color-selection-use-default' \
     'xfce4-terminal|/color-cursor-use-default' \
     'xfce4-terminal|/font-name' \
-    'xfce4-terminal|/font-use-system'
+    'xfce4-terminal|/font-use-system' \
+    'xfce4-panel|/panels/panel-1/position' \
+    'xfce4-panel|/panels/panel-1/length' \
+    'xfce4-panel|/panels/panel-1/size' \
+    'xfce4-panel|/panels/panel-1/position-locked' \
+    'xfce4-panel|/panels/panel-1/icon-size' \
+    'xfce4-panel|/panels/panel-1/background-style' \
+    'xfce4-panel|/panels/panel-1/autohide-behavior' \
+    'xfce4-panel|/panels/panel-1/length-adjust' \
+    'xfce4-panel|/panels/panel-1/mode' \
+    'xfce4-panel|/panels/panel-1/enter-opacity' \
+    'xfce4-panel|/panels/panel-1/leave-opacity' \
+    'xfce4-panel|/plugins/plugin-1' \
+    'xfce4-panel|/plugins/plugin-1/button-title' \
+    'xfce4-panel|/plugins/plugin-1/button-icon' \
+    'xfce4-panel|/plugins/plugin-1/show-button-title' \
+    'xfce4-panel|/plugins/plugin-1/show-menu-icons' \
+    'xfce4-panel|/plugins/plugin-2' \
+    'xfce4-panel|/plugins/plugin-3' \
+    'xfce4-panel|/plugins/plugin-4' \
+    'xfce4-panel|/plugins/plugin-5' \
+    'xfce4-panel|/plugins/plugin-5/grouping' \
+    'xfce4-panel|/plugins/plugin-5/include-all-monitors' \
+    'xfce4-panel|/plugins/plugin-5/include-all-workspaces' \
+    'xfce4-panel|/plugins/plugin-5/flat-buttons' \
+    'xfce4-panel|/plugins/plugin-5/show-labels' \
+    'xfce4-panel|/plugins/plugin-5/show-handle' \
+    'xfce4-panel|/plugins/plugin-5/window-scrolling' \
+    'xfce4-panel|/plugins/plugin-6' \
+    'xfce4-panel|/plugins/plugin-6/expand' \
+    'xfce4-panel|/plugins/plugin-6/style' \
+    'xfce4-panel|/plugins/plugin-7' \
+    'xfce4-panel|/plugins/plugin-7/square-icons' \
+    'xfce4-panel|/plugins/plugin-7/icon-size' \
+    'xfce4-panel|/plugins/plugin-8' \
+    'xfce4-panel|/plugins/plugin-8/mode' \
+    'xfce4-panel|/plugins/plugin-8/digital-format' \
+    'xfce4-panel|/plugins/plugin-8/tooltip-format' \
+    'xfce4-panel|/plugins/plugin-9' \
+    'xfce4-keyboard-shortcuts|/commands/custom/<Primary><Shift>Escape' \
+    'xfwm4|/general/double_click_action' \
+    'xfwm4|/general/raise_on_click' \
+    'xfwm4|/general/snap_to_border' \
+    'xfwm4|/general/snap_to_windows' \
+    'xfwm4|/general/tile_on_move'
   # Xfce creates wallpaper settings per monitor and workspace.
   if command -v xfconf-query >/dev/null 2>&1; then
     while IFS= read -r property; do
@@ -476,6 +526,69 @@ xfconf_targets() {
       esac
     done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
   fi
+}
+
+xfconf_array_targets() {
+  printf '%s\n' \
+    'xfce4-panel|/panels|int' \
+    'xfce4-panel|/panels/panel-1/plugin-ids|int' \
+    'xfce4-panel|/plugins/plugin-2/items|string' \
+    'xfce4-panel|/plugins/plugin-3/items|string' \
+    'xfce4-panel|/plugins/plugin-4/items|string'
+}
+
+save_xfconf_array_backup() {
+  install -d -m 0700 "$STATE_DIR"
+  touch "$XFCONF_ARRAY_BACKUP"
+  chmod 0600 "$XFCONF_ARRAY_BACKUP"
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  local channel property type value encoded values
+  while IFS='|' read -r channel property type; do
+    [[ -n "$channel" && -n "$property" && -n "$type" ]] || continue
+    if grep -Fq "|$channel|$property|" "$XFCONF_ARRAY_BACKUP"; then
+      continue
+    fi
+    if value="$(xfconf-query -c "$channel" -p "$property" 2>/dev/null)"; then
+      if [[ "$value" == "Value is an array with "* ]]; then
+        values="$(printf '%s\n' "$value" | sed '1d; s/^[[:space:]]*[0-9][[:space:]]*=[[:space:]]*//')"
+      else
+        values="$value"
+      fi
+      encoded="$(printf '%s\n' "$values" | base64 -w0)"
+      printf 'ARRAY_PRESENT|%s|%s|%s|%s\n' "$channel" "$property" "$type" "$encoded" >> "$XFCONF_ARRAY_BACKUP"
+    else
+      printf 'ARRAY_ABSENT|%s|%s|%s|\n' "$channel" "$property" "$type" >> "$XFCONF_ARRAY_BACKUP"
+    fi
+  done < <(xfconf_array_targets)
+}
+
+restore_xfconf_arrays() {
+  [[ -f "$XFCONF_ARRAY_BACKUP" ]] || return 0
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  local state channel property type encoded decoded value
+  local -a arguments=()
+  while IFS='|' read -r state channel property type encoded; do
+    [[ -n "$channel" && -n "$property" && -n "$type" ]] || continue
+    case "$state" in
+      ARRAY_PRESENT)
+        decoded="$(printf '%s' "$encoded" | base64 -d 2>/dev/null || true)"
+        arguments=()
+        while IFS= read -r value; do
+          [[ -n "$value" ]] || continue
+          arguments+=(--type "$type" --set "$value")
+        done <<< "$decoded"
+        if (("\${#arguments[@]}")); then
+          xfconf-query -c "$channel" -p "$property" "\${arguments[@]}" --array >/dev/null ||
+            warn "Could not restore Xfconf array $channel:$property."
+        else
+          xfconf-query -c "$channel" -p "$property" --reset >/dev/null 2>&1 || true
+        fi
+        ;;
+      ARRAY_ABSENT)
+        xfconf-query -c "$channel" -p "$property" --reset >/dev/null 2>&1 || true
+        ;;
+    esac
+  done < "$XFCONF_ARRAY_BACKUP"
 }
 
 save_xfconf_backup() {
