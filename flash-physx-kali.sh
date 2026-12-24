@@ -315,7 +315,7 @@ apt_update_with_lock_retry() {
         remaining=$((timeout - elapsed))
         wait_seconds="$retry_interval"
         (( wait_seconds > remaining )) && wait_seconds="$remaining"
-        lock_owner="$(grep -m1 -Eo 'held by process [0-9]+ \\([^)]*\\)' "$output_file" || true)"
+        lock_owner="$(grep -m1 -Eo 'held by process [0-9]+ \([^)]*\)' "$output_file" || true)"
         warn "APT lists lock is busy${lock_owner:+ (${lock_owner})}; retrying in ${wait_seconds}s (${elapsed}/${timeout}s elapsed)."
         sleep "$wait_seconds"
     done
