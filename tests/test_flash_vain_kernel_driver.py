@@ -133,6 +133,8 @@ class FlashVainReadOnlyDriverContractTests(unittest.TestCase):
 
     def test_installer_builds_and_only_autoloads_after_successful_module_load(self):
         source = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn('REPO_REF="${FLASH_VAIN_VIEWER_REF:-main}"', source)
+        self.assertIn('REPO_RAW="https://raw.githubusercontent.com/flashhez777/linux-tools/$REPO_REF"', source)
         self.assertIn("dkms add -m flash-vain-ro", source)
         self.assertIn("dkms build -m flash-vain-ro", source)
         self.assertIn("dkms install -m flash-vain-ro", source)
