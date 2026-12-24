@@ -827,7 +827,7 @@ def restore_turbo_boost(state: dict[str, Any]) -> bool:
 def parse_memory_speed(dmi_output: str) -> int | None:
     """Return configured DRAM transfer rate in MT/s; never infer or overclock it."""
     values = re.findall(
-        r"(?mi)^\\s*Configured (?:Memory )?Speed:\\s*(\\d+)\\s*MT/s\\s*$",
+        r"(?mi)^\s*Configured (?:Memory )?Speed:\s*(\d+)\s*MT/s\s*$",
         dmi_output,
     )
     parsed = [int(value) for value in values if int(value) > 0]
