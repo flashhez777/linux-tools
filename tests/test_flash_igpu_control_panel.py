@@ -73,7 +73,7 @@ class FlashIGPUControlPanelTests(unittest.TestCase):
             "firmware-amd-graphics",
         ):
             self.assertIn(token, self.launcher)
-        required = self.launcher.split("local -a required_packages=(", 1)[1].split("\\n  )", 1)[0]
+        required = self.launcher.split("local -a required_packages=(", 1)[1].split("\n  )", 1)[0]
         for package in ("firmware-intel-graphics", "intel-gpu-tools", "intel-media-va-driver", "i965-va-driver"):
             self.assertNotIn(package, required)
 
