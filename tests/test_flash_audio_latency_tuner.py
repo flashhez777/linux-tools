@@ -69,7 +69,7 @@ class QuantumPolicyTests(unittest.TestCase):
     def test_quantum_increases_immediately_after_xruns(self):
         self.assertEqual(MODULE.choose_next_quantum(128, True, 0), 256)
         self.assertEqual(MODULE.choose_next_quantum(256, True, 0), 512)
-        self.assertEqual(MODULE.choose_next_quantum(1024, True, 0), 1024)
+        self.assertEqual(MODULE.choose_next_quantum(1024, True, 0), 2048)
 
     def test_quantum_only_decreases_after_six_stable_cycles(self):
         self.assertEqual(MODULE.choose_next_quantum(512, False, 5), 512)
@@ -81,6 +81,12 @@ class QuantumPolicyTests(unittest.TestCase):
         self.assertEqual(MODULE.clamp_quantum(128, settings), 256)
         self.assertEqual(MODULE.clamp_quantum(1024, settings), 512)
 
+
+    def test_powersave_latency_floor_prevents_adaptive_reduction_below_1024(self):
+        settings = {"clock.quantum": 1024, "clock.min-quantum": 1024, "clock.max-quantum": 2048}
+        self.assertEqual(MODULE.clamp_quantum(256, settings), 1024)
+        self.assertEqual(MODULE.choose_next_quantum(1024, True, 0, 1024, 2048), 2048)
+        self.assertEqual(MODULE.choose_next_quantum(2048, False, 6, 1024, 2048), 1024)
 
 class AudioLifecycleTests(unittest.TestCase):
     def with_state(self, temporary):
