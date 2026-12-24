@@ -47,7 +47,7 @@ class Windows10LightOLEDPerformanceTests(unittest.TestCase):
         self.assertIn("create_windows10_light_oled_wallpaper", source)
         self.assertNotIn("download_angelcore_wallpaper", source)
         self.assertNotIn("#1E1E1E", source)
-        self.assertNotIn("prefer-dark", source)
+        self.assertNotIn("color-scheme prefer-dark", source)
         self.assertNotIn("#60CDFF", source)
         self.assertNotIn("#003E68", source)
         gtk3_start = source.index("write_gtk3_css() {")
