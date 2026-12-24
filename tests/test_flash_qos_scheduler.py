@@ -58,6 +58,13 @@ class FlashQosSchedulerTests(unittest.TestCase):
         self.assertIn("diffserv4", command)
         self.assertIn("dual-srchost", command)
         self.assertIn("ack-filter", command)
+        self.assertIn("handle", command)
+        self.assertIn(MODULE.QDISC_HANDLE, command)
+
+    def test_root_qdisc_identity_parser_recognizes_only_the_flash_handle(self):
+        self.assertEqual(MODULE.parse_root_qdisc_details("qdisc cake 7e57: root refcnt 2\n"), ("cake", "7e57:"))
+        self.assertEqual(MODULE.parse_root_qdisc_details("qdisc cake 1: root refcnt 2\n"), ("cake", "1:"))
+        self.assertIsNone(MODULE.parse_root_qdisc_details("qdisc fq_codel 0: parent 1:1\n"))
 
     def test_unlimited_cake_command_does_not_invent_a_bandwidth_limit(self):
         command = MODULE.build_egress_cake_command("wlan0", "bulk", None)
@@ -120,6 +127,27 @@ class FlashQosSchedulerTests(unittest.TestCase):
         self.assertNotIn("openai", source)
         self.assertNotIn("requests", source)
         self.assertNotIn("urllib.request", source)
+
+
+    def test_installer_persists_only_available_optional_modules_and_uninstaller_removes_owned_file(self):
+        installer = (ROOT / "install-flash-qos-scheduler.sh").read_text(encoding="utf-8")
+        uninstaller = (ROOT / "flash-qos-scheduler-uninstall.sh").read_text(encoding="utf-8")
+        self.assertIn("FLASH_QOS_MODULES_LOAD_V1", installer)
+        self.assertIn("MODULES+=(\"sch_cake\")", installer)
+        self.assertIn("MODULES+=(\"ifb\")", installer)
+        self.assertIn("FLASH_QOS_MODULES_LOAD_V1", uninstaller)
+        self.assertIn("rm -f -- \"$MODULES_FILE\"", uninstaller)
+
+    def test_service_has_root_identity_but_only_network_capabilities(self):
+        unit = (ROOT / "systemd" / "flash-qos-scheduler.service").read_text(encoding="utf-8")
+        self.assertIn("User=root", unit)
+        self.assertIn("CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW", unit)
+        self.assertIn("AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW", unit)
+        self.assertNotIn("CAP_SYS_ADMIN", unit)
+        self.assertNotIn("CAP_SYS_MODULE", unit)
+        self.assertIn("ProtectKernelModules=true", unit)
+        self.assertIn("ProtectKernelTunables=true", unit)
+
 
 
 if __name__ == "__main__":
