@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contract tests for the FLASH Kali NVIDIA PhysX installer."""
+"""Contract tests for the FLASH Kali multi-vendor PhysX installer."""
 from pathlib import Path
 import subprocess
 import unittest
@@ -28,6 +28,7 @@ class PhysXInstallerTests(unittest.TestCase):
         self.assertIn("--gpu auto|on|off", result.stdout)
         self.assertIn("--diagnose", result.stdout)
         self.assertIn("--uninstall", result.stdout)
+        self.assertIn("NVIDIA, AMD and Intel systems", result.stdout)
 
     def test_uses_pinned_upstream_physx_sdk(self):
         self.assertIn("NVIDIA-Omniverse/PhysX.git", self.source)
@@ -42,6 +43,22 @@ class PhysXInstallerTests(unittest.TestCase):
         self.assertIn("linux-gcc-cpu-only", self.source)
         self.assertIn("PX_GENERATE_GPU_PROJECTS", self.source)
         self.assertIn("GPU_READY", self.source)
+
+    def test_cpu_backend_supports_all_display_vendors_and_igpus(self):
+        for value in (
+            "0x10de", "0x1002", "0x8086",
+            'vendor_name="NVIDIA"', 'vendor_name="AMD"', 'vendor_name="Intel"',
+            "PCI class 0x03; includes iGPU and dGPU",
+            "PhysX CPU simulation is independent of this graphics-vendor inventory",
+            "upstream PhysX GPU simulation backend is NVIDIA CUDA-only",
+            "NVIDIA/AMD/Intel systems, including iGPU-only systems",
+        ):
+            self.assertIn(value, self.source)
+
+    def test_gpu_backend_does_not_claim_amd_or_intel_compute(self):
+        self.assertIn("not a generic Vulkan", self.source)
+        self.assertIn("AMD/Intel GPU compute is not provided", self.source)
+        self.assertIn("detect_all_gpus", self.source)
 
     def test_gpu_build_is_gated_by_cuda_driver_and_volta_or_newer(self):
         self.assertIn('version_ge "$driver_cuda" "12.8"', self.source)
@@ -59,6 +76,7 @@ class PhysXInstallerTests(unittest.TestCase):
 
     def test_apt_waits_for_lock_and_does_not_upgrade_or_delete_locks(self):
         self.assertIn("DPkg::Lock::Timeout=600", self.source)
+        self.assertIn("sudo env DEBIAN_FRONTEND=noninteractive apt-get", self.source)
         self.assertNotIn("apt-get upgrade", self.source)
         self.assertNotIn("apt-get full-upgrade", self.source)
         self.assertNotIn("apt-get dist-upgrade", self.source)
