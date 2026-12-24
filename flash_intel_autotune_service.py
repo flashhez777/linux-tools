@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# FLASH_AUTOTUNE_SERVICE_V1
 """Headless, persistent FLASH graphics policy service.
 
 The system service runs as root but accepts only a small, owner-verified policy
