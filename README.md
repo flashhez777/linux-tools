@@ -46,7 +46,7 @@ The project currently includes an automated **Discord Phoenix + Sunbird installe
 
 ### Mr. Robot application menu
 
-After merging the application-suite change, install it on Kali as your normal user:
+Install it on Kali as your normal user:
 
 ```bash
 curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-mrrobot-app-suite.sh -o /tmp/install-flash-mrrobot-app-suite.sh && bash /tmp/install-flash-mrrobot-app-suite.sh install
