@@ -560,6 +560,58 @@ def restore_default_scheduler() -> dict[str, Any]:
         raise RuntimeError((result.stderr or result.stdout or f"scxctl exited {result.returncode}").strip())
     return {"restored": True, "output": (result.stdout + result.stderr).strip()}
 
+def parse_loader_defaults(contents: str) -> dict[str, str | None]:
+    """Parse only top-level scheduler defaults from the scx_loader TOML."""
+    values: dict[str, str | None] = {"default_sched": None, "default_mode": None}
+    in_table = False
+    for raw in contents.splitlines():
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            in_table = True
+            continue
+        if in_table or "=" not in line or line.startswith("#"):
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key in values:
+            match = re.match(r'^"([^"]*)"', value)
+            if match:
+                values[key] = match.group(1)
+    return values
+
+
+def normalize_scx_profile(value: str | None) -> str:
+    normalized = (value or "Auto").casefold().replace("-", "").replace("_", "").replace(" ", "")
+    aliases = {
+        "auto": "auto",
+        "gaming": "gaming",
+        "lowlatency": "lowlatency",
+        "powersave": "powersave",
+        "server": "server",
+    }
+    if normalized not in aliases:
+        raise ValueError(f"Unknown scx_loader default mode: {value}")
+    return aliases[normalized]
+
+
+def choose_auto_scheduler(
+    defaults: dict[str, str | None],
+    installed: set[str],
+) -> tuple[str, str] | None:
+    """Preserve an installed user choice, otherwise choose a stable installed scheduler."""
+    requested = defaults.get("default_sched")
+    if requested:
+        alias = normalize_scheduler_name(requested)
+        if alias not in installed:
+            return None
+        return alias, normalize_scx_profile(defaults.get("default_mode"))
+    preference = ("lavd", "bpfland", "p2dq", "rusty", "flash", "cosmos", "beerland")
+    for name in preference:
+        metadata = SCHEDULER_CATALOG.get(name, {})
+        if name in installed and not metadata.get("experimental", True):
+            return name, "auto"
+    return None
+
+
 def update_loader_config(contents: str, scheduler: str, mode: str) -> str:
     alias = normalize_scheduler_name(scheduler)
     if alias not in SCHEDULER_CATALOG:
@@ -680,6 +732,53 @@ def restore_loader_config(
         return {"restored": 0, "conflicts": 1}
 
 
+def _systemd_text_state(verb: str, unit: str) -> str:
+    try:
+        result = subprocess.run(
+            [SYSTEMCTL, verb, unit],
+            check=False, capture_output=True, text=True, timeout=10,
+        )
+        return (result.stdout or "").strip().splitlines()[0] if result.stdout.strip() else "unknown"
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return "unknown"
+
+
+def restore_loader_service(state_file: Path | str = LOADER_STATE_FILE) -> dict[str, int]:
+    if os.geteuid() != 0:
+        raise PermissionError("Restoring scx_loader.service requires root.")
+    state_path = Path(state_file)
+    state = _load_state(state_path)
+    record = state.get("service")
+    if not isinstance(record, dict):
+        return {"restored": 0, "conflicts": 0}
+    enabled_now = systemd_unit_enabled("scx_loader.service")
+    active_now = systemd_unit_active("scx_loader.service")
+    expected_enabled = bool(record.get("expected_enabled", True))
+    expected_active = bool(record.get("expected_active", True))
+    if enabled_now != expected_enabled or active_now != expected_active:
+        return {"restored": 0, "conflicts": 1}
+    try:
+        if active_now and not bool(record.get("was_active")):
+            result = _run([SYSTEMCTL, "stop", "scx_loader.service"], timeout=30)
+            if result.returncode != 0:
+                return {"restored": 0, "conflicts": 1}
+        if enabled_now and not bool(record.get("was_enabled")):
+            result = _run([SYSTEMCTL, "disable", "scx_loader.service"], timeout=30)
+            if result.returncode != 0:
+                return {"restored": 0, "conflicts": 1}
+        state.pop("service", None)
+        if state:
+            _save_state(state_path, state)
+        else:
+            try:
+                state_path.unlink()
+            except FileNotFoundError:
+                pass
+        return {"restored": 1, "conflicts": 0}
+    except (OSError, RuntimeError):
+        return {"restored": 0, "conflicts": 1}
+
+
 def enable_loader(
     scheduler: str,
     profile: str,
@@ -690,14 +789,87 @@ def enable_loader(
         raise PermissionError("Enabling the system-wide sched-ext loader requires root.")
     require_sched_ext_support()
     ensure_loader_exclusive()
-    result = save_loader_default(scheduler, profile, config_path, state_file)
     if not systemd_unit_exists("scx_loader.service"):
-        raise RuntimeError("scx_loader.service is not installed; configuration was saved but the loader was not enabled.")
+        raise RuntimeError("scx_loader.service is not installed.")
+    state_path = Path(state_file)
+    state = _load_state(state_path)
+    if "service" not in state:
+        state["service"] = {
+            "was_enabled": systemd_unit_enabled("scx_loader.service"),
+            "was_active": systemd_unit_active("scx_loader.service"),
+            "expected_enabled": True,
+            "expected_active": True,
+        }
+        state["version"] = 1
+        _save_state(state_path, state)
+    result = save_loader_default(scheduler, profile, config_path, state_path)
     command = _run([SYSTEMCTL, "enable", "--now", "scx_loader.service"], timeout=60)
     if command.returncode != 0:
         raise RuntimeError((command.stderr or command.stdout or "Could not enable scx_loader.service").strip())
     result["enabled"] = True
     return result
+
+
+def auto_configure() -> dict[str, Any]:
+    """Apply supported BORE defaults and select an installed stable sched-ext scheduler."""
+    if os.geteuid() != 0:
+        raise PermissionError("Run CachyOS scheduler automation with sudo.")
+    report: dict[str, Any] = {"bore": {"status": "not-available"}, "sched_ext": {"status": "not-configured"}}
+    capabilities = detect_kernel_capabilities()
+    if capabilities["bore"]["available"]:
+        report["bore"] = {"status": "applied", **apply_bore_defaults()}
+    else:
+        report["bore"] = {"status": "not-available", "reason": "The running kernel does not expose BORE sysctls."}
+
+    if not capabilities["sched_ext"]["compiled"]:
+        report["sched_ext"] = {
+            "status": "skipped",
+            "reason": "The running kernel does not expose sched-ext support; the native kernel scheduler remains active.",
+        }
+        return report
+    if not systemd_unit_exists("scx_loader.service"):
+        report["sched_ext"] = {"status": "skipped", "reason": "scx_loader.service is not installed; FLASH does not download BPF schedulers."}
+        return report
+    try:
+        ensure_loader_exclusive()
+    except RuntimeError as exc:
+        report["sched_ext"] = {"status": "skipped", "reason": str(exc)}
+        return report
+    binary = shutil.which(SCXCTL)
+    if not binary:
+        report["sched_ext"] = {"status": "skipped", "reason": "scxctl is not installed; install a compatible upstream sched-ext package first."}
+        return report
+
+    installed = discover_available_schedulers(binary)
+    config_path = _loader_config_path()
+    try:
+        contents = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
+    except OSError:
+        contents = ""
+    defaults = parse_loader_defaults(contents)
+    selected = choose_auto_scheduler(defaults, installed)
+    if selected is None:
+        if defaults.get("default_sched"):
+            report["sched_ext"] = {
+                "status": "skipped",
+                "reason": f"Configured scheduler {defaults['default_sched']} is not installed; preserving the existing user configuration.",
+                "installed": sorted(installed),
+            }
+        else:
+            report["sched_ext"] = {
+                "status": "skipped",
+                "reason": "No supported stable sched-ext scheduler binary is installed; the native scheduler remains active.",
+                "installed": sorted(installed),
+            }
+        return report
+
+    scheduler, profile = selected
+    report["sched_ext"]["configured"] = enable_loader(
+        scheduler, profile, config_path=config_path
+    )
+    report["sched_ext"]["switch"] = switch_scheduler(scheduler, profile)
+    report["sched_ext"]["status"] = "active"
+    return report
 
 
 def detect_installed_tools() -> dict[str, Any]:
