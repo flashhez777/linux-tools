@@ -304,8 +304,8 @@ def detect_gpu_devices(
         performance_file = entry / "power_dpm_force_performance_level"
         intel_freq = sorted(entry.glob("tile*/gt*/freq0"))
         intel_freq.extend(sorted(entry.glob("gt*/freq0")))
-        i915_min = (Path("/sys/class/drm") / card / "gt_min_freq_mhz") if card else Path("/nonexistent")
-        i915_max = (Path("/sys/class/drm") / card / "gt_max_freq_mhz") if card else Path("/nonexistent")
+        i915_min = (drm_path / card / "gt_min_freq_mhz") if card else Path("/nonexistent")
+        i915_max = (drm_path / card / "gt_max_freq_mhz") if card else Path("/nonexistent")
         try:
             import stat
             i915_frequency = (
