@@ -151,7 +151,7 @@ read_night_mode() {
 
 save_first_run_backup() {
   local key value night_mode temp_dir
-  install -d -m 0700 "$STATE_ROOT"
+  install -d -m 0700 "$STATE_ROOT" "$DEVICE_STATE_DIR"
   if [[ -f "$SNAPSHOT_DIR/.complete" ]]; then
     info "Preserving the original first-run Android settings backup."
     return 0
@@ -161,7 +161,7 @@ save_first_run_backup() {
   night_mode="$(read_night_mode)" ||
     die "This Android build does not expose a readable uimode night setting; refusing to change dark mode without a rollback value."
 
-  temp_dir="$(mktemp -d "$STATE_ROOT/.snapshot.XXXXXX")" || die "Could not create a settings backup."
+  temp_dir="$(mktemp -d "$DEVICE_STATE_DIR/.snapshot.XXXXXX")" || die "Could not create a settings backup."
   for key in "${ANIMATION_KEYS[@]}"; do
     value="$(adb_device shell settings get global "$key" 2>/dev/null | tr -d '\r')" ||
       { rm -rf -- "$temp_dir"; die "Could not read the original '$key' setting."; }
@@ -176,7 +176,7 @@ save_first_run_backup() {
     printf 'android_api=%s\n' "$ANDROID_SDK"
   } > "$temp_dir/device-info"
   touch "$temp_dir/.complete"
-  chmod 0600 "$temp_dir"/*
+  chmod 0600 "$temp_dir"/* "$temp_dir/.complete"
   mv -- "$temp_dir" "$SNAPSHOT_DIR"
   chmod 0700 "$SNAPSHOT_DIR"
   info "Saved original dark-mode and animation settings to $SNAPSHOT_DIR."
