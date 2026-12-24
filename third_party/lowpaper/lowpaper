@@ -689,7 +689,7 @@ set_fit() {  # change fit live and remember it
     for ((i=0; i+1<${#saved[@]}; i++)); do
       if [ "${saved[i]}" = "-f" ]; then saved[i+1]="$1"; fi
     done
-    printf '%s\\0' "${saved[@]}" > "$CFG/last"
+    printf '%s\0' "${saved[@]}" > "$CFG/last"
   fi
 }
 
