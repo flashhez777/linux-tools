@@ -168,7 +168,6 @@ install_dwm_user_service() {
 [Unit]
 Description=FLASH automatic DWM session and Picom tuner
 Documentation=https://github.com/flashhez777/linux-tools
-PartOf=graphical-session.target
 
 [Service]
 Type=simple

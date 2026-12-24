@@ -68,6 +68,7 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         unit_text = unit.read_text(encoding="utf-8")
         self.assertIn("ExecStart=/usr/bin/env bash %h/.local/bin/flash-kali-system-tuner daemon --interval 10", unit_text)
         self.assertIn("NoNewPrivileges=true", unit_text)
+        self.assertNotIn("PartOf=graphical-session.target", unit_text)
         self.assertNotIn("User=root", unit_text)
         self.assertNotIn("sudo ", unit_text)
 
