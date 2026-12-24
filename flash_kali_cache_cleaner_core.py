@@ -520,10 +520,10 @@ def _package_manager_activity(runner=None, which=None) -> tuple[bool, list]:
         except (OSError, subprocess.TimeoutExpired):
             return True, ["process-check-unavailable"]
         if result.returncode == 0:
-            active.append(process_name)
-        elif result.returncode != 1:
+            return True, [process_name]
+        if result.returncode != 1:
             return True, ["process-check-unavailable"]
-    return bool(active), active
+    return False, []
 
 
 def clean_apt_archives(
