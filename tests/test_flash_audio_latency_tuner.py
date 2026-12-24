@@ -45,6 +45,13 @@ R 63  256     48000 0.2   0.4   1.1  2.1  3    alsa_input
 """
         self.assertEqual(MODULE.parse_pw_top_errors(output), 3)
 
+    def test_pw_top_error_parser_sums_errors_across_pipewire_nodes(self):
+        output = """S ID  QUANT   RATE  WAIT  BUSY  W/Q  B/Q ERR  NAME
+R 62  256     48000 0.1   0.3   1.0  2.0  2    alsa_output
+R 63  256     48000 0.2   0.4   1.1  2.1  3    alsa_input
+"""
+        self.assertEqual(MODULE.parse_pw_top_errors(output), 5)
+
     def test_pw_top_parser_returns_none_when_no_err_column_exists(self):
         self.assertIsNone(MODULE.parse_pw_top_errors("No PipeWire graph data"))
 
