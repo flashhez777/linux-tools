@@ -85,6 +85,7 @@ The uninstaller does not remove other Flatpak apps or global system settings.
 - [GeForce NOW Linux download and Flatpak instructions](https://www.nvidia.com/en-eu/geforce-now/download/)
 - [GeForce NOW system requirements](https://www.nvidia.com/en-eu/geforce-now/system-reqs/)
 - [GeForce NOW memberships](https://www.nvidia.com/en-eu/geforce-now/premium-memberships/)
+- [GeForce NOW US memberships](https://www.nvidia.com/en-us/geforce-now/premium-memberships/)
 - [GeForce NOW official browser client](https://play.geforcenow.com/mall/)
 - [NVIDIA: test the connection to GeForce NOW data centers](https://nvidia.custhelp.com/app/answers/detail/a_id/5224)
 - [NVIDIA: change GeForce NOW server location](https://nvidia.custhelp.com/app/answers/detail/a_id/5283)
