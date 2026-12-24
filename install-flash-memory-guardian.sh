@@ -19,7 +19,7 @@ readonly SERVICE_SHA256="07d5eec0d225411a445d204c7f70b0a15d17682473a4687709aadf2
 readonly ADAPTIVE_SHA256="dbba9b99c266de066de92290f2e7722c68a6dbab5431f9f2b10dd4d570b93738"
 readonly ADAPTIVE_SERVICE_SHA256="d8528b9886c04d32292e4a48567aeca458c513214cde45caa41ec8c51f60e9fc"
 readonly ADAPTIVE_TIMER_SHA256="ef0f7f79d4c8a5338d41ed4a6536f65855b1def4955b3075cfdb0f80e44e2ee4"
-readonly BUNDLE_SHA256="646913864f33eb8d6fcbd47589ac189c539eabdf576d05a4acbaf27b2c661b1"
+readonly BUNDLE_SHA256="646913864f33eb8d6fcbd47589ac189c539eabdf576d05aa4acbaf27b2c661b1"
 TMP_DIR=""
 
 log() { printf '[FLASH][INFO] %s\n' "$*"; }
@@ -99,7 +99,7 @@ install_service() {
     local adaptive="$TMP_DIR/flash_memory_adaptive.py"
     local adaptive_unit="$TMP_DIR/flash-memory-adaptive.service"
     local adaptive_timer="$TMP_DIR/flash-memory-adaptive.timer"
-    local nonce="$(date +%s)-$-${RANDOM}"
+    local nonce="$(date +%s)-$$-$RANDOM"
     curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
         --proto '=https' --tlsv1.2 -H 'Cache-Control: no-cache' \
         "${RAW_BASE}/assets/flash-memory-guardian.tar.xz?build=${nonce}" -o "$bundle" || fail "Bundle download failed."
@@ -108,7 +108,7 @@ install_service() {
         curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
             --proto '=https' --tlsv1.2 -H 'Cache-Control: no-cache' \
             "${RAW_BASE}/${relative_path}?build=${nonce}" -o "$destination" || fail "Download failed: $relative_path"
-        printf '%s  %s\\n' "$expected_sha" "$destination" | sha256sum --check --status || fail "SHA-256 mismatch: $relative_path"
+        printf '%s  %s\n' "$expected_sha" "$destination" | sha256sum --check --status || fail "SHA-256 mismatch: $relative_path"
     }
     fetch_verified_component "flash_memory_adaptive.py" "$adaptive" "$ADAPTIVE_SHA256"
     fetch_verified_component "systemd/flash-memory-adaptive.service" "$adaptive_unit" "$ADAPTIVE_SERVICE_SHA256"
