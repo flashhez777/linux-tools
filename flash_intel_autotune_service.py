@@ -635,7 +635,7 @@ def write_mesa_profile() -> Path:
         *(f"{key}={value}" for key, value in MESA_PROFILE_VALUES.items()),
         MESA_END_MARK,
     ])
-    updated = _replace_mpv_block(existing, block)
+    updated = _replace_mpv_block(existing, block, MESA_START_MARK, MESA_END_MARK)
     _write_mpv_text(config, updated, uid)
     verified = config.read_text(encoding="utf-8")
     if MESA_START_MARK not in verified or "MESA_SHADER_CACHE_MAX_SIZE=2G" not in verified:
@@ -671,7 +671,7 @@ def reset_mesa_profile() -> bool:
     if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid() or meta.st_size > 1_048_576:
         raise PermissionError("Existing Mesa environment file is not a safe user-owned regular file.")
     existing = config.read_text(encoding="utf-8")
-    updated = _replace_mpv_block(existing, None)
+    updated = _replace_mpv_block(existing, None, MESA_START_MARK, MESA_END_MARK)
     _write_mpv_text(config, updated, os.getuid())
     try:
         _run(subprocess.run, ["systemctl", "--user", "unset-environment", "MESA_SHADER_CACHE_MAX_SIZE"])
@@ -742,14 +742,19 @@ def _ensure_owned_directory(path: Path, uid: int) -> None:
         raise PermissionError(f"MPV configuration directory is group/world writable: {path}")
 
 
-def _replace_mpv_block(existing: str, replacement: str | None) -> str:
-    starts = existing.count(MPV_START_MARK)
-    ends = existing.count(MPV_END_MARK)
+def _replace_mpv_block(
+    existing: str,
+    replacement: str | None,
+    start_marker: str = MPV_START_MARK,
+    end_marker: str = MPV_END_MARK,
+) -> str:
+    starts = existing.count(start_marker)
+    ends = existing.count(end_marker)
     if starts != ends or starts > 1:
-        raise ValueError("Existing MPV configuration has duplicate or mismatched FLASH markers; refusing to rewrite it.")
+        raise ValueError("Existing configuration has duplicate or mismatched FLASH markers; refusing to rewrite it.")
     if starts == 1:
-        start = existing.index(MPV_START_MARK)
-        end = existing.index(MPV_END_MARK, start) + len(MPV_END_MARK)
+        start = existing.index(start_marker)
+        end = existing.index(end_marker, start) + len(end_marker)
         if end < len(existing) and existing[end:end + 1] == "\n":
             end += 1
         existing = (existing[:start] + existing[end:]).rstrip()
