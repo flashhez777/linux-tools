@@ -77,7 +77,7 @@ Commands:
   save-display --output ...        Save accepted XRandR mode for X11 login restore
   save-connector-property ...       Save selected connector scaling/signal setting for X11 login
   reset-display                    Remove saved display-mode restoration
-  autostart enable|disable         Enable/disable automatic login restore
+  autostart enable|disable         Enable/disable complete X11 login and hardware boot restore
   uninstall                       Remove helper and autostart (keeps settings)
   help
 
@@ -104,7 +104,7 @@ Backends:
   kms         Direct libdrm DRM_IOCTL_MODE_SETGAMMA access. Usually requires
               DRM-master access; a running Wayland/X11 compositor normally owns it.
 
-The desktop UI adds per-app 3D/game profiles, GPU-memory reporting, XRandR display/colour controls, ICC and DDC/CI, MPV video profiles, physical panel backlight, Intel DRM telemetry, process engine/memory counters, and supported Xe frequency-limit requests. i915 frequency telemetry remains read-only. The root-owned helper is installed at
+The desktop UI adds per-app 3D/game profiles, GPU-memory reporting, XRandR display/colour controls, ICC and DDC/CI, MPV video profiles, physical panel backlight, Intel DRM telemetry, process engine/memory counters, and capability-gated Xe/i915 frequency requests. i915 min/max and optional boost writes are enabled only when the active kernel exports writable gt_*_freq_mhz attributes within valid RPn/RP0 bounds; accepted Intel frequency and panel-brightness values are restored at boot by a root-owned systemd service. The helper is installed at
 /usr/libexec/flash-intel-kernel-control. Global hue/saturation remain unavailable
 where the active driver/backend exposes no CTM or compositor color-management API.
 Wayland behavior depends on the compositor.
