@@ -171,6 +171,56 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
         self.assertEqual(result, 2)
         run.assert_not_called()
 
+    def test_virtual_kms_start_does_not_modprobe_a_builtin_kernel_driver(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            config.write_text("CONFIG_DRM_VKMS=y\\n", encoding="ascii")
+            with patch.object(manager.os, "geteuid", return_value=0), \\
+                 patch.object(manager.subprocess, "run") as run, \\
+                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                result = manager.virtual_kms_command(
+                    argparse.Namespace(action="start"),
+                    kernel_release="test-kernel",
+                    config_paths=[config],
+                    proc_config=None,
+                    modules_root=Path(tmp) / "modules",
+                )
+
+        self.assertEqual(result, 2)
+        run.assert_not_called()
+
+    def test_virtual_kms_stop_refuses_to_unload_a_builtin_driver(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / "config"
+            config.write_text("CONFIG_DRM_VKMS=y\\n", encoding="ascii")
+            module_root = root / "sys-module"
+            drm_root = root / "drm"
+            module_root.mkdir()
+            drm_root.mkdir()
+            platform_device = root / "platform" / "vkms" / "drm"
+            driver = root / "platform" / "vkms"
+            platform_device.mkdir(parents=True)
+            (platform_device / "driver").symlink_to(driver)
+            (drm_root / "card7").mkdir()
+            (drm_root / "card7" / "device").symlink_to(platform_device)
+
+            with patch.object(manager.os, "geteuid", return_value=0), \\
+                 patch.object(manager.subprocess, "run") as run, \\
+                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                result = manager.virtual_kms_command(
+                    argparse.Namespace(action="stop"),
+                    module_root=module_root,
+                    drm_root=drm_root,
+                    kernel_release="test-kernel",
+                    config_paths=[config],
+                    proc_config=None,
+                    modules_root=root / "modules",
+                )
+
+        self.assertEqual(result, 2)
+        run.assert_not_called()
+
     def test_virtual_kms_status_reports_only_vkms_device_and_not_nvidia(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
