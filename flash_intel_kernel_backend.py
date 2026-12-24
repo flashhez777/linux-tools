@@ -841,6 +841,114 @@ def apply_amd_power_cap(
     }
 
 
+NVIDIA_POWER_QUERY_FIELDS = "power.limit,power.min_limit,power.max_limit"
+
+
+def resolve_nvidia_smi_binary() -> Path:
+    """Find a system-owned NVIDIA utility from fixed paths before root execution."""
+    candidates = (
+        Path("/usr/bin/nvidia-smi"),
+        Path("/usr/local/bin/nvidia-smi"),
+        Path("/bin/nvidia-smi"),
+    )
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve(strict=True)
+            metadata = resolved.stat()
+        except OSError:
+            continue
+        if (
+            resolved.is_file()
+            and metadata.st_uid == 0
+            and not metadata.st_mode & (os.stat.S_IWGRP | os.stat.S_IWOTH)
+            and os.access(resolved, os.X_OK)
+        ):
+            return resolved
+    raise FileNotFoundError("A root-owned, protected nvidia-smi executable was not found in standard system paths.")
+
+
+def read_nvidia_power_bounds(
+    gpu_index: int,
+    *,
+    binary: Path | str | None = None,
+    runner: Any = subprocess.run,
+) -> dict[str, float]:
+    """Read the selected NVIDIA GPU's live power range, without guessing limits."""
+    if isinstance(gpu_index, bool) or not isinstance(gpu_index, int) or not 0 <= gpu_index <= 15:
+        raise ValueError("NVIDIA GPU index must be between 0 and 15.")
+    executable = str(binary or resolve_nvidia_smi_binary())
+    result = runner(
+        [executable, "-i", str(gpu_index), f"--query-gpu={NVIDIA_POWER_QUERY_FIELDS}",
+         "--format=csv,noheader,nounits"],
+        text=True, capture_output=True, timeout=12, check=False, shell=False,
+        env={**os.environ, "LC_ALL": "C"},
+    )
+    if result.returncode != 0:
+        raise OSError((result.stderr or result.stdout).strip() or "nvidia-smi could not query this GPU's power range.")
+    rows = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    if len(rows) != 1:
+        raise ValueError("nvidia-smi did not return exactly one power-range record.")
+    parts = [item.strip() for item in rows[0].split(",")]
+    if len(parts) != 3:
+        raise ValueError("nvidia-smi returned an incomplete power-range record.")
+    try:
+        current, minimum, maximum = (float(item) for item in parts)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("The NVIDIA driver reported an unsupported or invalid power range.") from exc
+    import math
+    if not all(math.isfinite(value) for value in (current, minimum, maximum)):
+        raise ValueError("The NVIDIA driver reported a non-finite power range.")
+    if not 0 < minimum <= current <= maximum <= 2000:
+        raise ValueError("The NVIDIA driver reported an invalid GPU power-cap range.")
+    return {"current_w": current, "minimum_w": minimum, "maximum_w": maximum}
+
+
+def apply_nvidia_power_limit(
+    gpu_index: int,
+    watts: object,
+    *,
+    binary: Path | str | None = None,
+    runner: Any = subprocess.run,
+) -> dict[str, float]:
+    """Set a driver-bounded NVIDIA board power limit and verify/rollback read-back."""
+    executable = str(binary or resolve_nvidia_smi_binary())
+    info = read_nvidia_power_bounds(gpu_index, binary=executable, runner=runner)
+    try:
+        requested = float(watts)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("NVIDIA GPU power limit must be a finite number of watts.") from exc
+    import math
+    if not math.isfinite(requested):
+        raise ValueError("NVIDIA GPU power limit must be a finite number of watts.")
+    requested = round(requested, 1)
+    if requested < info["minimum_w"] or requested > info["maximum_w"]:
+        raise ValueError(
+            f"NVIDIA GPU power limit must be within {info['minimum_w']:g}–{info['maximum_w']:g} W."
+        )
+    previous = float(info["current_w"])
+    if abs(requested - previous) < 0.05:
+        return {"previous_w": previous, "current_w": previous}
+    applied = runner(
+        [executable, "-i", str(gpu_index), "-pl", f"{requested:g}"],
+        text=True, capture_output=True, timeout=15, check=False, shell=False,
+        env={**os.environ, "LC_ALL": "C"},
+    )
+    if applied.returncode != 0:
+        raise OSError((applied.stderr or applied.stdout).strip() or "nvidia-smi rejected the GPU power-limit request.")
+    verified = read_nvidia_power_bounds(gpu_index, binary=executable, runner=runner)
+    if abs(verified["current_w"] - requested) <= 0.51:
+        return {"previous_w": previous, "current_w": verified["current_w"]}
+    rollback = runner(
+        [executable, "-i", str(gpu_index), "-pl", f"{previous:g}"],
+        text=True, capture_output=True, timeout=15, check=False, shell=False,
+        env={**os.environ, "LC_ALL": "C"},
+    )
+    restored = read_nvidia_power_bounds(gpu_index, binary=executable, runner=runner)
+    if rollback.returncode != 0 or abs(restored["current_w"] - previous) > 0.51:
+        raise OSError("NVIDIA power-limit read-back failed and the previous limit could not be restored.")
+    raise OSError("The NVIDIA driver did not retain the requested power limit; the previous limit was restored.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH Intel kernel graphics backend")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -855,6 +963,9 @@ def main(argv: list[str] | None = None) -> int:
     amd_policy = sub.add_parser("write-amd-performance-level", help="Set a documented amdgpu DPM performance level")
     amd_policy.add_argument("--pci-address", required=True)
     amd_policy.add_argument("--level", required=True, choices=sorted(AMD_PERFORMANCE_LEVELS))
+    nvidia_power = sub.add_parser("write-nvidia-power-limit", help="Set a driver-bounded NVIDIA board power limit")
+    nvidia_power.add_argument("--gpu-index", required=True, type=int)
+    nvidia_power.add_argument("--watts", required=True, type=float)
     amd_power = sub.add_parser("write-amd-power-cap", help="Set the bounded amdgpu hwmon board power cap")
     amd_power.add_argument("--pci-address", required=True)
     amd_power.add_argument("--watts", required=True, type=float)
@@ -880,6 +991,10 @@ def main(argv: list[str] | None = None) -> int:
             if os.geteuid() != 0 and not os.access(attribute, os.W_OK):
                 raise PermissionError("Changing AMD GPU performance policy requires authorization.")
             result = apply_amd_performance_level(attribute, args.level)
+        elif args.command == "write-nvidia-power-limit":
+            if os.geteuid() != 0:
+                raise PermissionError("Changing the NVIDIA GPU power limit requires authorization.")
+            result = apply_nvidia_power_limit(args.gpu_index, args.watts)
         elif args.command == "write-amd-power-cap":
             current, minimum, maximum = resolve_amd_power_cap_paths(args.pci_address)
             if os.geteuid() != 0 and not os.access(current, os.W_OK):
