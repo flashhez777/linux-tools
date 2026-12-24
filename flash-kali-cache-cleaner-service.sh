@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FLASH // Kali Cache Cleaner systemd user-timer installer
+# FLASH // Kali Cache Cleaner systemd user Storage Sense installer
 # FLASH_KALI_CACHE_CLEANER_SERVICE_INSTALLER_V2
 
 set -Eeuo pipefail
@@ -23,7 +23,7 @@ usage() {
     cat <<'USAGE'
 FLASH // Kali Cache Cleaner — systemd user timer
 
-Install and enable the weekly automatic Python cache cleanup:
+Install and enable daily Storage Sense-style low-space maintenance:
   curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
 
 Remove the timer, service unit, and installed Python cleaner:
@@ -32,8 +32,9 @@ Remove the timer, service unit, and installed Python cleaner:
 This is a service-only installation: it removes the legacy FLASH GUI menu entry,
 Desktop shortcut and managed GUI files, and installs no desktop application or
 Tk dependency. The CLI remains available in ~/.local/bin.
-The timer runs Sunday at 04:15 local time with up to 30 minutes of randomized
-delay. It cleans user caches only; the background service never touches APT.
+The timer checks the home filesystem daily at 04:15 local time with up to 30
+minutes of randomized delay. It cleans recommended user caches only when free
+space is at or below 15% or 10 GiB. The background service never touches APT.
 USAGE
 }
 
@@ -171,7 +172,7 @@ main() {
             --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 \
             -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
             --proto '=https' --tlsv1.2 \
-            "$RAW_BASE/$remote?build=20261224-service1" --output "$destination"
+            "$RAW_BASE/$remote?build=20261224-storage-sense1" --output "$destination"
         [[ -s "$destination" ]] || fail "Downloaded file is empty: $remote"
     }
 
@@ -184,7 +185,7 @@ main() {
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CLI_V1" "$temp_dir/$CLI_MODULE" || fail "Python CLI identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/$CORE_MODULE" || fail "Python core identity check failed."
     grep -Fq "FLASH Kali Cache Cleaner" "$temp_dir/$SERVICE_NAME" || fail "Service unit identity check failed."
-    grep -Fq "Run FLASH Kali Cache Cleaner weekly" "$temp_dir/$TIMER_NAME" || fail "Timer unit identity check failed."
+    grep -Fq "Run FLASH Storage Sense daily low-space check" "$temp_dir/$TIMER_NAME" || fail "Timer unit identity check failed."
     python3 -m py_compile "$temp_dir/$CLI_MODULE" "$temp_dir/$CORE_MODULE" || fail "Python cleaner modules failed compilation."
 
     install -d -m 0755 "$LIB_DIR" "$UNIT_DIR"
@@ -204,12 +205,12 @@ main() {
     printf ' FLASH // AUTOMATIC CACHE CLEANUP ENABLED\n'
     printf '============================================================\n'
     printf 'Engine   : Shared Python CLI and cache core (service-only)\n'
-    printf 'Schedule : Every Sunday at 04:15 local time\n'
+    printf 'Schedule : Daily at 04:15 local time\n'
     printf 'Delay    : Randomized up to 30 minutes\n'
-    printf 'Scope    : Allowlisted user caches only\n'
+    printf 'Mode     : Storage Sense — clean recommended caches only when space is low\n'
     printf 'GUI      : Removed; no desktop shortcut or menu entry\n'
     printf 'CLI      : %s/flash-kali-cache-cleaner\n' "$BIN_DIR"
-    printf 'APT      : Not touched by the background service\n'
+    printf 'Threshold: 15% free space or 10 GiB free space (whichever is reached first)\nAPT      : Not touched by the background service\n'
     printf '\nStatus:\n'
     systemctl --user status "$TIMER_NAME" --no-pager --full || true
     printf '\nUseful commands:\n'
@@ -219,7 +220,7 @@ main() {
     printf '  systemctl --user disable --now flash-kali-cache-cleaner.timer\n'
     printf '  /usr/bin/python3 "%s/%s" --dry-run --user-only\n' "$LIB_DIR" "$CLI_MODULE"
     printf '  curl -fsSL %s/flash-kali-cache-cleaner-service.sh | bash -s -- --uninstall\n' "$RAW_BASE"
-    log "The weekly timer is enabled. It will run at the next scheduled time."
+    log "The daily Storage Sense timer is enabled. It will run at the next scheduled time."
 }
 
 main "$@"
