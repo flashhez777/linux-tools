@@ -632,6 +632,23 @@ sudo journalctl -u flash-performance-tuner -f
 
 ---
 
+
+### Intel kernel-driver controls and low-level inspection
+
+The GPU Control page includes an **Intel kernel driver • i915 / xe advanced inspection** section. It inventories the active Intel driver, module version and source version, all currently exported module parameters, parameter permissions, installed modinfo descriptions, numeric DWORD representations, kernel function symbol names, active i915./xe. command-line overrides, modprobe options, DRM debugfs entry names and Xe configfs pre-probe attributes. A sanitized JSON report can be exported from the page.
+
+This is a low-level inspection feature, not a generic kernel register editor:
+
+- Linux module parameters are not Windows registry DWORDs. Numeric values are shown in decimal and, when representable, as a 32-bit hexadecimal DWORD for reference. This representation is not a GPU MMIO address and the inspector does not write it.
+- Module parameter permissions and lifetimes differ by driver. The panel reports the actual permissions on the running kernel and obtains descriptions from modinfo; it does not assume each parameter can be changed live. Current upstream i915 source declares its module parameter sysfs entries read-only and directs selected runtime parameter changes through driver-specific debugfs. See the [upstream i915 parameter implementation](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/i915/i915_params.c).
+- Kernel function names are read from /proc/kallsyms, with symbol addresses deliberately omitted. These are diagnostic symbols, not a supported API and not callable controls.
+- debugfs is a diagnostic developer interface, not a stable userspace ABI. FLASH lists available nodes but does not write them. See the [Linux debugfs documentation](https://dri.freedesktop.org/docs/drm/filesystems/debugfs.html).
+- Xe configfs can expose pre-probe device attributes such as GT/engine filters, survivability settings and context-restore buffers. Those are not ordinary live tuning toggles; several apply before binding and some invalid choices can prevent the GPU from probing. Context-restore DWords can execute raw GPU commands and register writes during context switches; FLASH reports whether a buffer is configured and its DWord token count, but withholds the payload and does not offer a write path. See the [Xe configfs documentation](https://docs.kernel.org/gpu/xe/xe_configfs.html).
+- Runtime Xe GT frequency limits remain on the existing Performance page and are applied only through the documented min_freq / max_freq interface within the driver's rpn_freq / rp0_freq bounds. See the [Xe GT frequency documentation](https://www.kernel.org/doc/html/latest/gpu/xe/xe_gt_freq.html).
+
+No arbitrary modprobe option changes, module reload, PCI unbind/rebind, firmware override, debugfs write, context-restore batch buffer, MMIO access or register modification is performed by this inspector. This prevents a GUI action from unexpectedly detaching the active display driver or leaving the desktop without a working display.
+
+
 ## FLASH Adaptive Performance Tuner
 
 The FLASH Adaptive Performance Tuner is a systemd-managed service for Kali Linux laptops and desktops. It polls hardware state every 15 seconds and adjusts only interfaces exposed by the active Linux CPU driver.
