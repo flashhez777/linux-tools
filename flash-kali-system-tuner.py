@@ -252,7 +252,7 @@ def build_picom_config(backend: str = "xrender") -> str:
         "use-damage = true;\n"
         "detect-client-opacity = true;\n"
         "unredir-if-possible = true;\n"
-        "glx-no-stencil = true;\n"
+
     )
 
 
