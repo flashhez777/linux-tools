@@ -90,6 +90,10 @@ Commands:
   autotune enable|disable          Enable/disable the root systemd policy service
   autotune video show|set-profile  Persist Standard/Cinema/Vivid/Low-light/Natural MPV settings
   autotune video reset             Remove only FLASH-managed MPV settings
+  autotune gpu-limit set BDF W     Save an explicit AMD/NVIDIA GPU power limit in watts
+  autotune gpu-limit clear BDF     Remove one saved GPU power limit
+  autotune gpu-limit set BDF W     Persist a driver-bounded AMD/NVIDIA power cap
+  autotune gpu-limit clear BDF     Remove a saved GPU power cap
   save-display --output ...        Save accepted display mode for X11 login restore
   save-connector-property ...      Save accepted DRM connector setting
   reset-display                    Remove saved display-mode restoration
@@ -112,10 +116,11 @@ Persistent Auto-Tune:
   battery          Cap the GPU request at the driver's efficient frequency
   gaming           Same capability-bounded GPU request as performance
 
-The root service checks i915/Xe sysfs controls every 30 seconds, detects AC
-or battery, re-detects hardware and reapplies your saved policy. Only documented
-driver-bounded settings are written. No firmware, MSR, MMIO, debugfs or raw
-kernel-memory access is used.
+The root service checks Intel i915/Xe and AMD DPM controls every 30 seconds,
+detects AC or battery, re-detects PCI devices and reapplies your saved policy.
+Optional AMD/NVIDIA power limits are applied only for PCI devices and watt values
+you explicitly save; the active driver range is validated on every cycle.
+No firmware, MSR, MMIO, debugfs or raw kernel-memory access is used.
 
 Display mode and color profiles restore in the logged-in user session because
 X11 gamma/CTM and Wayland color management are display-server owned. Video and
@@ -801,7 +806,7 @@ enabled_autotune_instances() {
 }
 
 install_autotune_service() {
-  [[ -f "$KERNEL_BACKEND_FILE" && -f "$AUTOTUNE_BACKEND_FILE" && -f "$AUTOTUNE_SERVICE_FILE" ]] || die "Headless Auto-Tune modules are missing; run repair before enabling the service."
+  [[ -f "$KERNEL_BACKEND_FILE" && -f "$AUTOTUNE_BACKEND_FILE" && -f "$AUTOTUNE_SERVICE_FILE" && -f "$GPU_CONTROL_BACKEND_FILE" ]] || die "Headless Auto-Tune/GPU modules are missing; run repair before enabling the service."
   local desktop_user instance tmpdir unit_tmp owner_mode desktop_home
   desktop_user="$(restore_service_user)"
   desktop_home="$(getent passwd "$desktop_user" | cut -d: -f6)"
@@ -819,7 +824,7 @@ install_autotune_service() {
     system_dir_mode="$(stat -c '%u:%g:%a' "$SYSTEM_AUTOTUNE_MODULE_DIR" 2>/dev/null || true)"
     [[ "$system_dir_mode" == "0:0:755" ]] || die "The Auto-Tune module directory must be root:root mode 0755."
   fi
-  for managed_path in "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py"; do
+  for managed_path in "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_gpu_control_backend.py"; do
     if [[ -e "$managed_path" || -L "$managed_path" ]]; then
       [[ -f "$managed_path" && ! -L "$managed_path" ]] || die "Refusing to overwrite an unexpected Auto-Tune module path: $managed_path"
       managed_mode="$(stat -c '%u:%g:%a' "$managed_path" 2>/dev/null || true)"
@@ -835,6 +840,7 @@ install_autotune_service() {
   run_privileged_command /usr/bin/install -d -o root -g root -m 0755 "$SYSTEM_AUTOTUNE_MODULE_DIR"
   run_privileged_command /usr/bin/install -D -o root -g root -m 0644 "$KERNEL_BACKEND_FILE" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py"
   run_privileged_command /usr/bin/install -D -o root -g root -m 0644 "$AUTOTUNE_BACKEND_FILE" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py"
+  run_privileged_command /usr/bin/install -D -o root -g root -m 0644 "$GPU_CONTROL_BACKEND_FILE" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_gpu_control_backend.py"
   run_privileged_command /usr/bin/install -D -o root -g root -m 0755 "$AUTOTUNE_SERVICE_FILE" "$SYSTEM_AUTOTUNE_SERVICE"
 
   tmpdir="$(mktemp -d /tmp/flash-intel-autotune.XXXXXX)"
@@ -924,7 +930,7 @@ remove_autotune_service() {
     [[ "$owner_mode" == "0:0:755" ]] || die "Auto-Tune service executable has unexpected ownership or mode."
     run_privileged_command /usr/bin/rm -f -- "$SYSTEM_AUTOTUNE_SERVICE"
   fi
-  for managed in "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py"; do
+  for managed in "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_gpu_control_backend.py"; do
     if [[ -e "$managed" || -L "$managed" ]]; then
       [[ -f "$managed" && ! -L "$managed" ]] || die "Refusing to remove an unexpected Auto-Tune module path: $managed"
       owner_mode="$(stat -c '%u:%g:%a' "$managed" 2>/dev/null || true)"
@@ -2261,6 +2267,30 @@ autotune_command() {
       run_privileged_command /usr/bin/systemctl restart "$instance"
       info "Saved $profile as the persistent graphics policy. The root service has been restarted."
       ;;
+    gpu-limit)
+      local gpu_limit_action="${1:-}" pci watts
+      [[ $# -eq 0 ]] || shift
+      case "$gpu_limit_action" in
+        set)
+          (($# == 2)) || die "Usage: $INSTALLED_SCRIPT autotune gpu-limit set 0000:01:00.0 WATTS"
+          pci="$1"; watts="$2"
+          [[ "$pci" =~ ^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.[0-7]$ ]] || die "Invalid PCI BDF. Expected 0000:01:00.0."
+          [[ "$watts" =~ ^[0-9]+([.][0-9]{1,3})?$ ]] || die "Power limit must be a positive numeric watt value."
+          PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" set-gpu-power-limit --pci "$pci" --watts "$watts" || die "Could not save the requested GPU power limit."
+          run_privileged_command /usr/bin/systemctl restart "$instance"
+          info "Saved the PCI-scoped GPU power limit; the root service will apply it when the live driver exposes a valid range."
+          ;;
+        clear)
+          (($# == 1)) || die "Usage: $INSTALLED_SCRIPT autotune gpu-limit clear 0000:01:00.0"
+          pci="$1"
+          [[ "$pci" =~ ^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.[0-7]$ ]] || die "Invalid PCI BDF. Expected 0000:01:00.0."
+          PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" clear-gpu-power-limit --pci "$pci" || die "Could not clear the saved GPU power limit."
+          run_privileged_command /usr/bin/systemctl restart "$instance"
+          info "Removed the saved GPU power limit for $pci. The device driver now controls its power target."
+          ;;
+        *) die "Usage: $INSTALLED_SCRIPT autotune gpu-limit set BDF WATTS | clear BDF" ;;
+      esac
+      ;;
     video)
       local video_action="${1:-show}" video_profile
       [[ $# -eq 0 ]] || shift
@@ -2281,7 +2311,7 @@ autotune_command() {
     enable) install_autotune_service ;;
     disable) remove_autotune_service ;;
     *)
-      die "Usage: $INSTALLED_SCRIPT autotune show|set-profile PROFILE [--interval 15..300]|enable|disable" ;;
+      die "Usage: $INSTALLED_SCRIPT autotune show|set-profile PROFILE [--interval 15..300]|gpu-limit set BDF WATTS|gpu-limit clear BDF|video ...|enable|disable" ;;
   esac
 }
 
