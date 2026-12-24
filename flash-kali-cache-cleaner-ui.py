@@ -8,7 +8,6 @@ import os
 from datetime import datetime
 from pathlib import Path
 import queue
-import shutil
 import subprocess
 import threading
 import tkinter as tk
@@ -40,47 +39,9 @@ def human_size(value: int) -> str:
     return core.format_bytes(value)
 
 
-def command_running(names: tuple) -> list:
-    pgrep = shutil.which("pgrep")
-    if not pgrep:
-        return ["process-check-unavailable"]
-    active = []
-    for name in names:
-        result = subprocess.run(
-            [pgrep, "-x", name],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        if result.returncode == 0:
-            active.append(name)
-    return active
-
-
 def clean_apt_archives() -> tuple:
-    if not shutil.which("pkexec"):
-        return False, "pkexec is unavailable. APT cleanup was skipped."
-    if not shutil.which("apt-get"):
-        return False, "apt-get is unavailable. APT cleanup was skipped."
-    active = command_running(("apt", "apt-get", "dpkg", "unattended-upgrade", "packagekitd"))
-    if active:
-        return False, "APT cleanup skipped because package management is active: " + ", ".join(active)
-    try:
-        result = subprocess.run(
-            ["pkexec", "/bin/sh", "-c", "apt-get clean && apt-get autoclean"],
-            capture_output=True,
-            text=True,
-            timeout=300,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return False, "APT cleanup timed out; no package installation or removal was attempted."
-    except OSError as exc:
-        return False, f"Could not start the APT cleanup helper: {exc}"
-    if result.returncode != 0:
-        details = (result.stderr or result.stdout or "Authentication cancelled or APT returned an error.").strip()
-        return False, "APT cleanup did not complete: " + details[-500:]
-    return True, "APT downloaded package archives cleaned. Installed packages were not changed."
+    """Run the shared APT policy through Polkit for desktop sessions."""
+    return core.clean_apt_archives(authorizer="pkexec")
 
 
 class FlashCacheCleanerApp:
@@ -395,23 +356,7 @@ class FlashCacheCleanerApp:
 
     @staticmethod
     def _apt_size() -> int:
-        path = Path("/var/cache/apt/archives")
-        if not path.is_dir() or path.is_symlink():
-            return 0
-        total = 0
-        try:
-            for current, dirs, files in os.walk(path, followlinks=False):
-                dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
-                for name in files:
-                    file_path = Path(current) / name
-                    try:
-                        if file_path.is_file() and not file_path.is_symlink() and file_path.suffix in (".deb", ".udeb"):
-                            total += file_path.stat().st_size
-                    except OSError:
-                        continue
-        except OSError:
-            return 0
-        return total
+        return core.apt_archive_size()
 
     def select_recommended(self) -> None:
         self.profile_var.set("Recommended")
