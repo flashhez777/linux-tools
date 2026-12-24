@@ -141,7 +141,13 @@ class IntelColorTunerTests(unittest.TestCase):
             "KERNEL_BACKEND_FILE",
             "KERNEL_BACKEND_REPO_URL",
             "flash_intel_kernel_backend.py",
-            'python3 -m py_compile "$tmp" "$backend_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"',
+            "AUTOTUNE_BACKEND_FILE",
+            "AUTOTUNE_BACKEND_REPO_URL",
+            "flash_intel_autotune.py",
+            'autotune_tmp="$(mktemp "$DATA_DIR/.autotune-backend.XXXXXX.py")"',
+            'install -m 0644 "$autotune_tmp" "$AUTOTUNE_BACKEND_FILE"',
+            "import flash_intel_autotune, flash_gpu_control_backend",
+            'python3 -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"',
             "COLOR_PIPELINE_FILE",
             "COLOR_PIPELINE_REPO_URL",
             "CTM_HELPER",
@@ -155,6 +161,7 @@ class IntelColorTunerTests(unittest.TestCase):
             self.assertIn(value, self.source)
         uninstall = self.source.split("    uninstall)", 1)[1]
         self.assertIn("$KERNEL_BACKEND_FILE", uninstall)
+        self.assertIn("$AUTOTUNE_BACKEND_FILE", uninstall)
         self.assertIn("$COLOR_PIPELINE_FILE", uninstall)
         self.assertIn("$CTM_HELPER", uninstall)
         self.assertIn("$DDC_MODULE_FILE", uninstall)
