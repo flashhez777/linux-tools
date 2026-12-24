@@ -17,7 +17,6 @@
 #include <linux/string.h>
 #include <linux/types.h>
 
-#include <asm/cpufeature.h>
 #include <asm/msr.h>
 
 #define FLASH_DRIVER_VERSION "1.0.0"
@@ -46,6 +45,14 @@ static void flash_cpuid(u32 leaf, u32 *eax, u32 *ebx, u32 *ecx, u32 *edx)
     asm volatile("cpuid"
                  : "=a" (*eax), "=b" (*ebx), "=c" (*ecx), "=d" (*edx)
                  : "a" (leaf), "c" (0));
+}
+
+static bool flash_cpu_has_msr(void)
+{
+    u32 eax = 0, ebx = 0, ecx = 0, edx = 0;
+
+    flash_cpuid(1, &eax, &ebx, &ecx, &edx);
+    return (edx & (1U << 5)) != 0;
 }
 
 static void flash_get_cpu_identity(struct flash_cpu_identity *identity)
@@ -201,7 +208,7 @@ static struct miscdevice flash_device = {
 
 static int __init flash_vain_ro_init(void)
 {
-    if (!boot_cpu_has(X86_FEATURE_MSR))
+    if (!flash_cpu_has_msr())
         return -EOPNOTSUPP;
     return misc_register(&flash_device);
 }
