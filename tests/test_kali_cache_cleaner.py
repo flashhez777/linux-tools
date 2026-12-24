@@ -53,8 +53,7 @@ class KaliCacheCleanerTests(unittest.TestCase):
     def test_python_cli_owns_confirmation_dry_run_and_apt_policy(self):
         for required in ("--dry-run", "--yes", "--user-only", "--no-apt", "--report"):
             self.assertIn(required, self.cli)
-        self.assertIn("apt-get clean", self.cli)
-        self.assertIn("apt-get autoclean", self.cli)
+        self.assertIn("apt-get clean and apt-get autoclean", self.cli)
         for forbidden in (
             "apt-get autoremove",
             "apt-get purge",
