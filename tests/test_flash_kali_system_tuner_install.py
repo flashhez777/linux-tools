@@ -25,9 +25,15 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertNotIn("FLASH adaptive performance tuner for Kali Linux / Debian.", self.source)
 
     def test_installer_applies_desktop_profile_automatically_after_install(self):
-        self.assertIn('"$DESKTOP_COMMAND_PATH" apply --desktop auto --motion balanced --vblank auto', self.source)
+        self.assertIn('"$DESKTOP_COMMAND_PATH" apply --desktop auto --motion full --vblank auto', self.source)
         self.assertIn("Automatic desktop tuning completed", self.source)
 
+
+    def test_xfce_uses_static_wallpaper_and_skips_video_overlay_dependencies(self):
+        self.assertIn("is_xfce_session()", self.source)
+        self.assertIn("restart_xfce_shell_clean", self.source)
+        self.assertIn("Xfce uses its native static wallpaper", self.source)
+        self.assertIn("video-overlay dependencies are not installed", self.source)
 
     def test_installs_and_applies_full_oled_appearance_engine(self):
         self.assertIn('fetch_file "flash-oled-dark-mode-kali.sh"', self.source)
@@ -40,12 +46,30 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
         self.assertIn('"$OLED_THEME_COMMAND_PATH"', self.source)
         self.assertIn('"$APP_DIR/flash-oled-dark-mode-kali.sh"', self.source)
 
+    def test_installs_pinned_animated_wallpaper_and_its_dependencies(self):
+        self.assertIn('fetch_file "flash-kali-animated-wallpaper.sh"', self.source)
+        self.assertIn('fetch_file "third_party/lowpaper/lowpaper"', self.source)
+        self.assertIn('fetch_file "third_party/lowpaper/LICENSE"', self.source)
+        self.assertIn("mpv", self.source)
+        self.assertIn("ffmpeg", self.source)
+        self.assertIn("librsvg2-bin", self.source)
+        self.assertIn("--no-animated-wallpaper", self.source)
+
+    def test_installer_applies_and_autostarts_animated_wallpaper(self):
+        self.assertIn('"$WALLPAPER_COMMAND_PATH" start', self.source)
+        self.assertIn('"$WALLPAPER_COMMAND_PATH" start', self.source)
+
     def test_official_repository_branch_override_is_validated(self):
         self.assertIn('RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
         self.assertIn("validate_raw_base", self.source)
         self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/*", self.source)
         self.assertIn("Only the official repository host/path is accepted.", self.source)
 
+
+    def test_dwm_picom_services_and_packages_are_only_enabled_for_dwm(self):
+        self.assertIn("is_dwm_session()", self.source)
+        self.assertIn("DWM/Picom packages are skipped because this is not a DWM session.", self.source)
+        self.assertIn("Automatic DWM/Picom user service skipped because this is not a DWM session.", self.source)
 
     def test_refuses_root_execution_and_supports_kali_debian_family(self):
         self.assertIn('$EUID -ne 0', self.source)
