@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -171,6 +172,7 @@ PROFILE_OPTIONS = (
     "Browser caches",
     "Media & application caches",
     "All user caches",
+    "Disk Cleanup",
 )
 
 
@@ -180,6 +182,9 @@ def target_ids_for_profile(profile: str) -> list:
         return [item["id"] for item in CACHE_TARGETS if item["default"]]
     if profile == "All user caches":
         return [item["id"] for item in CACHE_TARGETS]
+    if profile == "Disk Cleanup":
+        # A broader manual profile, but never include browser caches by default.
+        return [item["id"] for item in CACHE_TARGETS if item["id"] != "browser"]
     if profile not in PROFILE_OPTIONS:
         raise ValueError(f"Unknown cleanup profile: {profile}")
     return [
@@ -399,6 +404,57 @@ def format_bytes(size: int) -> str:
         value /= 1024
     return f"{value:.1f} TB"
 
+
+
+def storage_sense_decision(
+    usage,
+    *,
+    min_free_percent: float = 15.0,
+    min_free_gb: float = 10.0,
+) -> dict:
+    """Evaluate free space on the home filesystem without modifying it.
+
+    Cleanup is recommended when either the free-space percentage or the
+    absolute free-space floor reaches its configured threshold.
+    """
+    try:
+        percent_limit = float(min_free_percent)
+        gigabyte_limit = float(min_free_gb)
+        total_bytes = int(usage.total)
+        free_bytes = max(0, int(usage.free))
+    except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("A valid disk-usage result and numeric thresholds are required.") from exc
+
+    if not math.isfinite(percent_limit) or not 0.0 <= percent_limit <= 100.0:
+        raise ValueError("Minimum free-space percentage must be between 0 and 100.")
+    if not math.isfinite(gigabyte_limit) or gigabyte_limit < 0.0:
+        raise ValueError("Minimum free-space GB must be a finite non-negative number.")
+    if percent_limit == 0.0 and gigabyte_limit == 0.0:
+        raise ValueError("At least one Storage Sense threshold must be greater than zero.")
+    if total_bytes <= 0:
+        raise ValueError("The home filesystem reported an invalid capacity.")
+
+    free_percent = (free_bytes / total_bytes) * 100.0
+    byte_limit = int(gigabyte_limit * (1024 ** 3))
+    percent_triggered = percent_limit > 0.0 and free_percent <= percent_limit
+    absolute_triggered = byte_limit > 0 and free_bytes <= byte_limit
+    reasons = []
+    if percent_triggered:
+        reasons.append("free percentage is at or below the configured limit")
+    if absolute_triggered:
+        reasons.append("free space is at or below the configured GB limit")
+
+    return {
+        "checked": True,
+        "low_space": bool(reasons),
+        "total_bytes": total_bytes,
+        "free_bytes": free_bytes,
+        "free_percent": round(free_percent, 1),
+        "free_gb": round(free_bytes / (1024 ** 3), 2),
+        "min_free_percent": percent_limit,
+        "min_free_gb": gigabyte_limit,
+        "trigger_reasons": reasons,
+    }
 
 def detect_targets(
     home: Optional[Path] = None,
