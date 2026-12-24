@@ -73,7 +73,7 @@ elif cmd[:1] == ["getprop"]:
         "ro.product.name": "Note_9",
         "ro.product.marketname": "CUBOT NOTE 9",
         "ro.product.manufacturer": os.environ.get("FLASH_FAKE_ANDROID_MANUFACTURER", "CUBOT"),
-        "ro.product.brand": "CUBOT",
+        "ro.product.brand": os.environ.get("FLASH_FAKE_ANDROID_MANUFACTURER", "CUBOT"),
     }
     print(values.get(prop, ""))
 elif cmd[:3] == ["cmd", "uimode", "night"]:
