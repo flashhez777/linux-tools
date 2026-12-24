@@ -36,7 +36,7 @@ flash-geforce-now-kali --restore-wifi
 ## Included features
 
 - Native-app management through NVIDIA's official GeForceNOW Flatpak remote and com.nvidia.geforcenow app ID.
-- Browser fallback to https://play.geforcenow.com/.
+- Browser fallback to https://play.geforcenow.com/mall/.
 - Gamepad discovery from Linux input devices and a loopback-only browser Gamepad API tester. NVIDIA explicitly lists Xbox and DualSense/DualShock 4 controllers; additional controllers may work depending on Linux kernel and browser support.
 - Network checks for the active interface, Wi-Fi power-save state, local reference ping/loss, NVIDIA web-host DNS and HTTPS reachability, plus an opt-in bounded 8 MB Cloudflare throughput test.
 - Optional temporary Wi-Fi power-save disable. The original state is recorded in ~/.local/state/flash-geforce-now-kali/wifi-power-save.json; --restore-wifi replays that state. It is not enabled automatically and may increase battery use.
@@ -83,6 +83,6 @@ The uninstaller does not remove other Flatpak apps or global system settings.
 - [GeForce NOW Linux download and Flatpak instructions](https://www.nvidia.com/en-eu/geforce-now/download/)
 - [GeForce NOW system requirements](https://www.nvidia.com/en-eu/geforce-now/system-reqs/)
 - [GeForce NOW memberships](https://www.nvidia.com/en-eu/geforce-now/premium-memberships/)
-- [GeForce NOW official browser client](https://play.geforcenow.com/)
+- [GeForce NOW official browser client](https://play.geforcenow.com/mall/)
 - [NVIDIA: test the connection to GeForce NOW data centers](https://nvidia.custhelp.com/app/answers/detail/a_id/5224)
 - [NVIDIA: change GeForce NOW server location](https://nvidia.custhelp.com/app/answers/detail/a_id/5283)
