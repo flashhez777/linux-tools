@@ -5811,7 +5811,7 @@ class ControlCenter(tk.Tk):
             ).pack(anchor="w", padx=16, pady=(0, 12))
             return
         found = 0
-        for display_index in range(8):
+        for display_index in range(4):
             attributes = {
                 name: gpu_color_backend.query_nvidia_color_attribute(display_index, name)
                 for name in ("DigitalVibrance", "Dithering", "DitheringDepth")
@@ -5920,7 +5920,7 @@ class ControlCenter(tk.Tk):
         )
         vrr = bool(re.search(r"(?im)^\s*(vrr_capable|vrr_min|vrr_max)\s*:", properties))
         icc = bool(shutil_which("colormgr") and display_backend is not None)
-        backlight = bool(list(Path("/sys/class/backlight").glob("*/brightness"))) or bool(shutil_which("ddcutil"))
+        backlight = bool(list(Path("/sys/class/backlight").glob("*/brightness"))) or self.ddc_display_number is not None
         nvidia_color: dict[str, bool] = {}
         if gpu_control_backend is not None and gpu_color_backend is not None:
             snapshot = gpu_control_backend.collect_snapshot()
@@ -5935,6 +5935,8 @@ class ControlCenter(tk.Tk):
             "gamemode": bool(shutil_which("gamemoderun")),
             "gamescope": bool(shutil_which("gamescope")),
             "vkbasalt": bool(shutil_which("vkbasalt")),
+            "mangohud": bool(shutil_which("mangohud")),
+            "obs": bool(shutil_which("obs")),
             "vulkan": bool(shutil_which("vulkaninfo")),
             "vaapi": bool(shutil_which("vainfo")),
         }
