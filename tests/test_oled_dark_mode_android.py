@@ -30,6 +30,10 @@ def save():
 if not args:
     sys.exit(2)
 
+if args[0] == "start-server":
+    print("* daemon started successfully")
+    sys.exit(0)
+
 if args[0] == "devices":
     print("List of devices attached")
     print(f"{serial} device product:OnePlusNord3 model:CPH2493 device:larry")
