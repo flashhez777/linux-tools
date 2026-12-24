@@ -334,7 +334,7 @@ class UnifiedCleanerCLITests(unittest.TestCase):
             "found_paths": (item["paths"][0],), "skipped_paths": (),
         } for item in core.CACHE_TARGETS if item["id"] != "browser"]
 
-        with patch.object(cli.shutil, "disk_usage", side_effect=[critical, critical]):
+        with patch.object(cli.shutil, "disk_usage", return_value=critical):
             with patch.object(cli.core, "detect_targets", return_value=detected):
                 with patch.object(cli.core, "clean_target", side_effect=lambda target_id, **kwargs: (
                     selected.append(target_id) or {
