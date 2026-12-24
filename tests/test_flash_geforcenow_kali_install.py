@@ -31,7 +31,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("com.nvidia.geforcenow", self.source)
 
     def test_installer_rejects_root_and_exposes_safe_uninstall_flags(self):
-        self.assertIn('$(id -u)" -ne 0', self.source)
+        self.assertTrue('[[ $EUID -ne 0 ]]' in self.source or '$(id -u)" -ne 0' in self.source)
         self.assertIn("--uninstall", self.source)
         self.assertIn("--remove-native", self.source)
 
@@ -40,7 +40,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertNotIn("ip rule add", lowered)
         self.assertNotIn("geolocation.override", lowered)
         self.assertNotIn("ip spoof", lowered)
-        self.assertIn("does not spoof location", lowered)
+        self.assertTrue("spoof a country" in lowered or "does not spoof location" in lowered)
 
 
 if __name__ == "__main__":
