@@ -863,7 +863,7 @@ class ControlCenter(tk.Tk):
             messagebox.showwarning(
                 "Monitor detection",
                 "The kernel DRM connector scan completed, but XRandR did not expose a connected physical output. "
-                "In Wayland, use the compositor's display settings.\\n\\n" + detail,
+                "In Wayland, use the compositor's display settings.\n\n" + detail,
             )
             return
         names = {str(item.get("name", "")) for item in self.outputs}
@@ -871,20 +871,38 @@ class ControlCenter(tk.Tk):
             item for item in connected
             if str(item.get("connector", "")) in names
         ]
+        mapped_names = {str(item.get("connector", "")) for item in mapped}
         selected = next(
-            (item for item in self.outputs if item.get("name") == self.output_var.get()),
+            (
+                item for item in self.outputs
+                if item.get("name") == self.output_var.get()
+                and str(item.get("name", "")) in mapped_names
+            ),
             None,
         )
         if selected is None:
             selected = next(
-                (item for item in self.outputs if re.search(r"\\bprimary\\b", str(item.get("raw", "")), re.I)),
+                (
+                    item for item in self.outputs
+                    if str(item.get("name", "")) in mapped_names
+                    and re.search(r"\bprimary\b", str(item.get("raw", "")), re.I)
+                ),
                 None,
             )
         if selected is None:
             selected = next(
-                (item for item in self.outputs if str(item.get("name", "")).startswith(("eDP-", "LVDS-", "DSI-"))),
-                self.outputs[0],
+                (
+                    item for item in self.outputs
+                    if str(item.get("name", "")).startswith(("eDP-", "LVDS-", "DSI-"))
+                    and str(item.get("name", "")) in mapped_names
+                ),
+                None,
             )
+        if selected is None and mapped:
+            mapped_name = str(mapped[0].get("connector", ""))
+            selected = next((item for item in self.outputs if str(item.get("name", "")) == mapped_name), None)
+        if selected is None:
+            selected = self.outputs[0]
         output_name = str(selected["name"])
         self.output_var.set(output_name)
         connector = next(
@@ -914,7 +932,7 @@ class ControlCenter(tk.Tk):
         self.show_page("Display")
         messagebox.showinfo(
             "Automatic monitor detection",
-            detail + "\\n\\nThe selected mode is only staged in the controls; press APPLY DISPLAY MODE to change the output.",
+            detail + "\n\nThe selected mode is only staged in the controls; press APPLY DISPLAY MODE to change the output.",
         )
 
     def build_display_general(self, parent: tk.Widget) -> None:
@@ -953,7 +971,7 @@ class ControlCenter(tk.Tk):
         else:
             self.label(
                 detection,
-                "No connected physical DRM connectors were reported. The kernel scan is independent of XRandR; virtual outputs may appear in XRandR only.",
+                "No connected monitors were reported by the DRM connector scan. This kernel hardware scan is independent of XRandR; virtual outputs may appear in XRandR only.",
                 color=MUTED, wraplength=850,
             ).pack(anchor="w", padx=14, pady=(0, 10))
         names = [str(o["name"]) for o in self.outputs]
@@ -4588,7 +4606,7 @@ class ControlCenter(tk.Tk):
         ).pack(anchor="w", padx=16, pady=(0, 8))
         self.label(
             compatibility,
-            "AMD: DPM policy and bounded hwmon power cap are available only when amdgpu exports them. Fan curves, voltage offsets and manual clocks remain unavailable unless a separate, verified driver interface is present. Intel: Xe frequency requests are available only through the supported Xe sysfs API; i915 remains telemetry-only. All vendors use per-application profiles where supported.",
+            "AMD: DPM policy and bounded hwmon power cap are available only when amdgpu exports them. Fan curves, voltage offsets and manual clocks remain unavailable unless a separate, verified driver interface is present. Intel: Xe frequency requests use the documented per-GT min/max API. i915 min/max/boost controls are enabled only when the running kernel exports writable gt_*_freq_mhz attributes and valid RPn/RP0 bounds. All vendors use per-application profiles where supported.",
             color=MUTED, wraplength=860,
         ).pack(anchor="w", padx=16, pady=(0, 14))
 
