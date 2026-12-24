@@ -131,6 +131,11 @@ class IntelControlCenterTests(unittest.TestCase):
         ):
             self.assertIn(token.lower(), self.ui.lower())
 
+    def test_multi_display_layout_profile_is_private_and_saved_after_apply(self):
+        for token in ("display_layout_file", "save_xrandr_layout_profile",
+                      "display-layout.json", "tempfile.mkstemp",
+                      "os.chmod(tmp_name, 0o600)", "os.replace(tmp_name") :
+            self.assertIn(token.lower(), self.ui.lower())
     def test_nvidia_change_resolution_signal_controls_are_hardware_capability_checked(self):
         for token in ("Desktop color depth", "Output color depth",
                       "Output color format", "Output dynamic range",
