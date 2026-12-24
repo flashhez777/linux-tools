@@ -180,7 +180,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
             "stop_panel",
             "panel_pids",
             "PANEL_CONFIG_DIR",
-            "six separate",
+            "Six separate",
             "multi-panel",
         ):
             self.assertIn(marker, source)
