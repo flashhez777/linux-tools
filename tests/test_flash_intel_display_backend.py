@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for display connector inventory, EDID, colord and safe property handling."""
 import importlib.util
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -309,7 +310,7 @@ Filename: /home/user/.local/share/icc/srgb.icc
         self.assertEqual(command[:3], ["xrandr", "--dryrun", "--output"])
         self.assertIn("--mode", command)
         self.assertNotIn("--crtc", command)
-        self.assertEqual(command[-2:], ["--scale", "1x1"])
+        self.assertNotIn("--scale", command)
 
     def test_xrandr_identity_scale_is_omitted_to_avoid_unnecessary_crtc_reconfiguration(self):
         command = display.build_xrandr_mode_command(
