@@ -53,6 +53,17 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertNotIn("apt-get", self.service)
         self.assertNotIn("FLASH_CACHE_CLEANER_INTERNAL", self.service)
 
+
+    def test_service_identity_check_matches_storage_sense_unit_description(self):
+        self.assertIn(
+            'grep -Fq "FLASH Cache Cleaner (Storage Sense low-space mode)" "$temp_dir/$SERVICE_NAME"',
+            self.installer,
+        )
+        self.assertNotIn(
+            'grep -Fq "FLASH Kali Cache Cleaner" "$temp_dir/$SERVICE_NAME"',
+            self.installer,
+        )
+
     def test_timer_is_daily_persistent_and_jittered(self):
         self.assertIn("OnCalendar=*-*-* 04:15:00", self.timer)
         self.assertIn("Persistent=true", self.timer)
