@@ -282,6 +282,256 @@ def require_root() -> None:
         raise RuntimeError("Administrator privileges are required. Run with sudo.")
 
 
+
+PCI_VENDORS = {
+    "0x8086": "Intel",
+    "0x1002": "AMD",
+    "0x10de": "NVIDIA",
+}
+
+
+def _optional_text(path: Path, default: str = "") -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return default
+
+
+def _meminfo_number(contents: str, key: str) -> int:
+    for line in contents.splitlines():
+        if line.startswith(key + ":"):
+            parts = line.split()
+            if len(parts) >= 2:
+                try:
+                    return max(0, int(parts[1]))
+                except ValueError:
+                    return 0
+    return 0
+
+
+def _read_policy_inventory(cpu_root: Path) -> list[dict[str, str]]:
+    result: list[dict[str, str]] = []
+    for policy in sorted((cpu_root / "cpufreq").glob("policy*")):
+        if not policy.is_dir():
+            continue
+        result.append({
+            "name": policy.name,
+            "driver": _optional_text(policy / "scaling_driver", "unavailable"),
+            "governor": _optional_text(policy / "scaling_governor", "unavailable"),
+            "available_governors": _optional_text(policy / "scaling_available_governors", "unavailable"),
+            "epp": _optional_text(policy / "energy_performance_preference", "not exposed"),
+            "available_epp": _optional_text(policy / "energy_performance_available_preferences", "not exposed"),
+            "minimum_khz": _optional_text(policy / "scaling_min_freq", "unavailable"),
+            "maximum_khz": _optional_text(policy / "scaling_max_freq", "unavailable"),
+        })
+    return result
+
+
+def _read_gpu_inventory(drm_root: Path) -> list[dict[str, object]]:
+    records: list[dict[str, object]] = []
+    seen_devices: set[str] = set()
+    for card in sorted(drm_root.glob("card*")):
+        if not re.fullmatch(r"card[0-9]+", card.name):
+            continue
+        device_path = card / "device"
+        vendor_id = _optional_text(device_path / "vendor").lower()
+        if vendor_id not in PCI_VENDORS:
+            continue
+        device_id = _optional_text(device_path / "device").lower() or "unknown"
+        pci_class = _optional_text(device_path / "class").lower() or "unknown"
+        try:
+            pci_address = device_path.resolve(strict=True).name
+        except OSError:
+            pci_address = device_id
+        if pci_address in seen_devices:
+            continue
+        seen_devices.add(pci_address)
+        try:
+            driver = (device_path / "driver").resolve(strict=True).name
+        except OSError:
+            driver = "unbound"
+
+        def mib(attribute: str) -> int | None:
+            raw = _optional_text(device_path / attribute)
+            if not raw:
+                return None
+            try:
+                value = int(raw, 0)
+            except ValueError:
+                return None
+            return value // (1024 * 1024) if value >= 0 else None
+
+        vram_total = mib("mem_info_vram_total")
+        vram_used = mib("mem_info_vram_used")
+        gtt_total = mib("mem_info_gtt_total")
+        gtt_used = mib("mem_info_gtt_used")
+        vendor = PCI_VENDORS[vendor_id]
+        if vram_total is not None and vram_total > 0:
+            memory_model = "dedicated VRAM"
+        elif vendor == "Intel" or (gtt_total is not None and gtt_total > 0):
+            memory_model = "shared system RAM / GTT"
+        else:
+            memory_model = "driver telemetry unavailable"
+        records.append({
+            "card": card.name,
+            "pci_address": pci_address,
+            "vendor": vendor,
+            "vendor_id": vendor_id,
+            "device_id": device_id,
+            "pci_class": pci_class,
+            "driver": driver,
+            "boot_vga": _optional_text(device_path / "boot_vga", "unknown"),
+            "vram_total_mib": vram_total,
+            "vram_used_mib": vram_used,
+            "gtt_total_mib": gtt_total,
+            "gtt_used_mib": gtt_used,
+            "memory_model": memory_model,
+        })
+    return records
+
+
+def collect_hardware_report(
+    cpuinfo_path: Path = Path("/proc/cpuinfo"),
+    meminfo_path: Path = Path("/proc/meminfo"),
+    cpu_root: Path = Path("/sys/devices/system/cpu"),
+    drm_root: Path = Path("/sys/class/drm"),
+    dmi_root: Path = Path("/sys/class/dmi/id"),
+    thp_root: Path = Path("/sys/kernel/mm/transparent_hugepage"),
+    zswap_root: Path = Path("/sys/module/zswap/parameters"),
+) -> dict[str, object]:
+    """Collect a read-only, serial-free CPU, GPU, memory and firmware inventory."""
+    cpuinfo = _optional_text(cpuinfo_path)
+    cpu_values: dict[str, str] = {}
+    for line in cpuinfo.splitlines():
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        key = key.strip()
+        if key in {"vendor_id", "model name", "CPU implementer", "CPU part"} and key not in cpu_values:
+            cpu_values[key] = value.strip()
+
+    policies = _read_policy_inventory(cpu_root)
+    intel_no_turbo = _optional_text(cpu_root / "intel_pstate/no_turbo")
+    generic_boost = _optional_text(cpu_root / "cpufreq/boost")
+    if intel_no_turbo in {"0", "1"}:
+        boost_allowed: bool | None = intel_no_turbo == "0"
+        boost_source = "intel_pstate/no_turbo"
+    elif generic_boost in {"0", "1"}:
+        boost_allowed = generic_boost == "1"
+        boost_source = "cpufreq/boost"
+    else:
+        boost_allowed = None
+        boost_source = "not exposed"
+    amd_pstate_status = _optional_text(cpu_root / "amd_pstate/status", "not exposed")
+
+    try:
+        meminfo = meminfo_path.read_text(encoding="ascii", errors="replace")
+    except OSError:
+        meminfo = ""
+    memory = {
+        "total_kib": _meminfo_number(meminfo, "MemTotal"),
+        "available_kib": _meminfo_number(meminfo, "MemAvailable"),
+        "swap_total_kib": _meminfo_number(meminfo, "SwapTotal"),
+        "swap_free_kib": _meminfo_number(meminfo, "SwapFree"),
+        "transparent_hugepage": _optional_text(thp_root / "enabled", "not exposed"),
+        "zswap_enabled": _optional_text(zswap_root / "enabled", "not exposed"),
+    }
+    firmware = {
+        "system_vendor": _optional_text(dmi_root / "sys_vendor", "unavailable"),
+        "product_name": _optional_text(dmi_root / "product_name", "unavailable"),
+        "bios_vendor": _optional_text(dmi_root / "bios_vendor", "unavailable"),
+        "bios_version": _optional_text(dmi_root / "bios_version", "unavailable"),
+        "bios_date": _optional_text(dmi_root / "bios_date", "unavailable"),
+        "unlock_note": (
+            "GRUB cannot unlock BIOS/UEFI menus, CPU multipliers, voltage controls, "
+            "XMP/EXPO or firmware power limits. Those controls require supported firmware "
+            "settings and cannot be bypassed by kernel command-line parameters."
+        ),
+    }
+    return {
+        "cpu": {
+            "vendor_id": cpu_values.get("vendor_id", "unavailable"),
+            "model_name": cpu_values.get("model name", "unavailable"),
+            "policies": policies,
+            "boost_allowed": boost_allowed,
+            "boost_source": boost_source,
+            "intel_pstate_no_turbo": intel_no_turbo or "not exposed",
+            "amd_pstate_status": amd_pstate_status,
+        },
+        "memory": memory,
+        "firmware": firmware,
+        "gpus": _read_gpu_inventory(drm_root),
+    }
+
+
+def _format_mib(value: object) -> str:
+    return f"{value} MiB" if isinstance(value, int) else "not exposed"
+
+
+def show_hardware_report() -> None:
+    report = collect_hardware_report()
+    cpu = report["cpu"]
+    memory = report["memory"]
+    firmware = report["firmware"]
+    gpus = report["gpus"]
+    assert isinstance(cpu, dict) and isinstance(memory, dict)
+    assert isinstance(firmware, dict) and isinstance(gpus, list)
+
+    print("FLASH // Hardware-aware boot and performance report")
+    print("\\n========== CPU ==========")
+    print(f"Processor: {cpu['model_name']}")
+    print(f"Vendor: {cpu['vendor_id']}")
+    print(f"Hardware boost permission: {cpu['boost_allowed']} ({cpu['boost_source']})")
+    print(f"AMD P-State status: {cpu['amd_pstate_status']}")
+    policies = cpu["policies"]
+    if policies:
+        for policy in policies:
+            print(
+                f"{policy['name']}: driver={policy['driver']} governor={policy['governor']} "
+                f"EPP={policy['epp']} min={policy['minimum_khz']} kHz max={policy['maximum_khz']} kHz"
+            )
+    else:
+        print("CPUFreq policy inventory: unavailable")
+
+    print("\\n========== GPU / iGPU / VRAM ==========")
+    if not gpus:
+        print("No Intel/AMD/NVIDIA DRM devices were readable.")
+    for gpu in gpus:
+        print(
+            f"{gpu['card']} {gpu['vendor']} PCI {gpu['pci_address']} "
+            f"device={gpu['device_id']} driver={gpu['driver']}"
+        )
+        print(
+            f"  memory={gpu['memory_model']} VRAM={_format_mib(gpu['vram_used_mib'])} used / "
+            f"{_format_mib(gpu['vram_total_mib'])} total; "
+            f"GTT={_format_mib(gpu['gtt_used_mib'])} used / {_format_mib(gpu['gtt_total_mib'])} total"
+        )
+
+    print("\\n========== RAM / SWAP ==========")
+    print(f"RAM total: {memory['total_kib'] / 1024 / 1024:.2f} GiB")
+    print(f"RAM available: {memory['available_kib'] / 1024 / 1024:.2f} GiB")
+    print(f"Swap: {memory['swap_total_kib'] / 1024 / 1024:.2f} GiB total; "
+          f"{memory['swap_free_kib'] / 1024 / 1024:.2f} GiB free")
+    print(f"Transparent huge pages: {memory['transparent_hugepage']}")
+    print(f"zswap enabled: {memory['zswap_enabled']}")
+
+    print("\\n========== BIOS / UEFI ==========")
+    print(f"System: {firmware['system_vendor']} {firmware['product_name']}")
+    print(f"Firmware: {firmware['bios_vendor']} {firmware['bios_version']} ({firmware['bios_date']})")
+    print("Serial numbers and system UUIDs are not queried.")
+    print(firmware["unlock_note"])
+
+    print("\\n========== FLASH RUNTIME CONTROL ==========")
+    if shutil.which("flash-performance-tuner"):
+        print("Adaptive CPU/RAM service CLI: installed")
+        print("Inspect: sudo flash-performance-tuner status")
+        print("Inspect hardware: sudo flash-performance-tuner hardware")
+        print("Service: sudo systemctl status flash-performance-tuner")
+    else:
+        print("Adaptive CPU/RAM service CLI: not installed")
+        print("Install the FLASH Unified Performance Suite to enable supported boot-time CPU/RAM tuning.")
+    print("GPU tuning remains limited to documented controls exposed by the active vendor driver.")
+
 def show_status() -> None:
     _check_config_path(GRUB_FILE)
     text = GRUB_FILE.read_text(encoding="utf-8")
@@ -321,6 +571,7 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_argument("--rollback", action="store_true", help="Restore the original GRUB configuration.")
     actions.add_argument("--status", action="store_true", help="Show current GRUB settings (default action).")
     actions.add_argument("--dry-run", action="store_true", help="Preview the proposed settings without modifying files.")
+    actions.add_argument("--hardware", action="store_true", help="Show read-only CPU, GPU, VRAM, RAM and firmware capability inventory.")
     parser.add_argument(
         "--timeout",
         type=int,
@@ -336,6 +587,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.dry_run:
             show_dry_run(args.timeout)
+            return 0
+        if args.hardware:
+            show_hardware_report()
             return 0
         if args.apply:
             require_root()
