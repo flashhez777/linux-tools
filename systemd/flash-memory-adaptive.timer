@@ -1,0 +1,13 @@
+# FLASH_MEMORY_ADAPTIVE_TIMER_V1
+[Unit]
+Description=Periodically evaluate memory pressure and adapt FLASH swap policy
+
+[Timer]
+OnBootSec=45s
+OnUnitActiveSec=30s
+AccuracySec=5s
+Persistent=true
+Unit=flash-memory-adaptive.service
+
+[Install]
+WantedBy=timers.target

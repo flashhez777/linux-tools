@@ -1,0 +1,29 @@
+# FLASH_MEMORY_ADAPTIVE_SERVICE_V1
+[Unit]
+Description=FLASH Adaptive Memory and Swap Policy Controller
+Documentation=https://github.com/flashhez777/linux-tools
+After=local-fs.target systemd-sysctl.service flash-memory-guardian.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 /usr/local/lib/flash-memory-guardian/flash_memory_adaptive.py --once
+Nice=10
+CPUWeight=10
+IOSchedulingClass=idle
+IOSchedulingPriority=7
+MemoryMax=96M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=false
+ProtectKernelTunables=false
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/proc/sys/vm /var/lib/flash-memory-guardian
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=true
+RestrictSUIDSGID=true

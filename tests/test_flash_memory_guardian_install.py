@@ -103,6 +103,25 @@ class MemoryGuardianBundleResolverTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Usage: sudo bash", result.stdout)
 
+    def test_installer_downloads_and_pins_adaptive_controller_components(self):
+        self.assertIn('ADAPTIVE_SHA256="6d19fa495c1b03f440c3a8c07aeaf545affa2a296c5b02c29b21cef4b103bd89"', self.source)
+        self.assertIn('ADAPTIVE_SERVICE_SHA256="d8528b9886c04d32292e4a48567aeca458c513214cde45caa41ec8c51f60e9fc"', self.source)
+        self.assertIn('ADAPTIVE_TIMER_SHA256="ef0f7f79d4c8a5338d41ed4a6536f65855b1def4955b3075cfdb0f80e44e2ee4"', self.source)
+        self.assertIn('fetch_verified_component "flash_memory_adaptive.py"', self.source)
+        self.assertIn('fetch_verified_component "systemd/flash-memory-adaptive.service"', self.source)
+        self.assertIn('fetch_verified_component "systemd/flash-memory-adaptive.timer"', self.source)
+
+    def test_installer_provisions_fallback_swap_and_enables_adaptive_timer(self):
+        self.assertIn('python3 "$ADAPTIVE_APP" --provision-swapfile', self.source)
+        self.assertIn('systemctl enable --now "$ADAPTIVE_TIMER_NAME"', self.source)
+        self.assertIn('systemctl start "$ADAPTIVE_UNIT_NAME"', self.source)
+        self.assertIn('systemctl is-active --quiet "$ADAPTIVE_TIMER_NAME"', self.source)
+
+    def test_uninstaller_stops_timer_and_restores_adaptive_policy(self):
+        self.assertIn('systemctl disable --now "$ADAPTIVE_TIMER_NAME"', self.source)
+        self.assertIn('python3 "$ADAPTIVE_APP" --restore', self.source)
+        self.assertIn('rm -f -- "$UNIT" "$ADAPTIVE_UNIT" "$ADAPTIVE_TIMER"', self.source)
+
     def test_installer_can_be_sourced_without_running_main(self):
         result = subprocess.run(
             [

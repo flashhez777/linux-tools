@@ -109,6 +109,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash-performance-tuner.py</code> + <code>flash-hardware-scheduler.py</code> + <code>flash-linux-runtime.py</code> | Integrated maximum-frequency CPU policy, hardware-aware workload placement, idle/IRQ telemetry, DWM watcher, session runtime and RAM-based service-host cgroups | Available |
 | <code>install-flash-memory-guardian.sh</code> | SHA-256-verifying installer for boot-enabled root-owned zram setup | Available |
 | <code>assets/flash-memory-guardian.tar.xz</code> | Bundled Memory Guardian engine, systemd oneshot unit, tests and operations documentation | Available |
+| <code>flash_memory_adaptive.py</code> + <code>systemd/flash-memory-adaptive.service</code> / <code>systemd/flash-memory-adaptive.timer</code> | 30-second memory PSI, process RSS growth, swap-out and zram-pool controller; reversible swappiness/page-cluster policy and guarded disk-swap fallback | Available |
+| <code>docs/FLASH-MEMORY-ADAPTIVE.md</code> + <code>tests/test_flash_memory_adaptive.py</code> | Adaptive thresholds, hysteresis, swapfile safeguards, administrator-override handling and regression tests | Available |
 | <code>flash-hardware-scheduler.py</code> | Intel/AMD-aware process placement, CPU hybrid/ISA/NPU/TPU discovery, Linux system/idle/IRQ telemetry, kernel-thread inventory and reversible IRQ-affinity controls | Available |
 | <code>install-flash-hardware-scheduler.sh</code> / <code>uninstall-flash-hardware-scheduler.sh</code> | TLS-validated scheduler install/update and ownership-checked IRQ rollback | Available |
 | <code>systemd/user/flash-hardware-scheduler-dwm.service</code> | Optional per-user DWM interactive CPU-affinity watcher | Available |
