@@ -1303,6 +1303,52 @@ apply_saved_display_profile() {
 }
 
 
+remove_saved_layout_output() {
+  local output="$1"
+  local layout_file="$CONFIG_DIR/display-layout.json"
+  [[ -f "$layout_file" ]] || return 0
+  command -v python3 >/dev/null 2>&1 || { warn "Python is unavailable; saved layout entry for $output was kept."; return 1; }
+  python3 - "$layout_file" "$output" <<'PY'
+import json
+import os
+import re
+import stat
+import tempfile
+import sys
+
+path, output = sys.argv[1:3]
+try:
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
+        raise ValueError("unsafe display layout file")
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", output):
+        raise ValueError("invalid output identity")
+    with open(path, "r", encoding="utf-8") as stream:
+        data = json.load(stream)
+    if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("outputs"), dict):
+        raise ValueError("invalid display layout profile")
+    data["outputs"].pop(output, None)
+    if not data["outputs"]:
+        os.unlink(path)
+    else:
+        fd, temporary = tempfile.mkstemp(prefix=".display-layout-reset.", dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(data, stream, indent=2)
+                stream.write("\n")
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, path)
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+except (OSError, ValueError, TypeError, json.JSONDecodeError):
+    raise SystemExit(1)
+PY
+}
+
 restore_saved_display_layout() {
   local layout_file="$CONFIG_DIR/display-layout.json"
   [[ -f "$layout_file" ]] || return 0
@@ -1778,11 +1824,13 @@ main() {
         local legacy_output
         legacy_output="$(sed -n 's/^OUTPUT=//p' "$DISPLAY_CONFIG" 2>/dev/null | head -n 1)"
         [[ "$legacy_output" != "$reset_output" ]] || rm -f -- "$DISPLAY_CONFIG"
+        remove_saved_layout_output "$reset_output" || warn "The saved multi-display layout entry could not be removed."
         info "Saved display-mode restoration removed for $reset_output."
       else
         rm -f -- "$DISPLAY_MODE_CONFIG_DIR"/*.conf "$DISPLAY_CONFIG"
         rm -f -- "$CONNECTOR_PROPERTY_CONFIG_DIR"/*.conf
-        info "All saved display-mode restoration profiles removed."
+        rm -f -- "$CONFIG_DIR/display-layout.json"
+        info "All saved display-mode and multi-display layout profiles removed."
       fi
       ;;
 
