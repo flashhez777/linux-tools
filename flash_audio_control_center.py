@@ -584,6 +584,9 @@ def set_default_sink(name: str) -> None:
 PIPEWIRE_TUNING_MARKER = "# FLASH-AUDIO-PIPEWIRE-TUNING-V1"
 RECOVERY_SERVICE_MARKER = "# FLASH-AUDIO-RECOVERY-SERVICE-V1"
 RECOVERY_SERVICE_NAME = "flash-audio-recovery.service"
+LATENCY_TUNER_SERVICE_MARKER = "# FLASH-AUDIO-LATENCY-TUNER-SERVICE-V1"
+LATENCY_TUNER_SERVICE_NAME = "flash-audio-latency-tuner.service"
+LATENCY_TUNER_SCRIPT = Path("/usr/local/lib/flash-audio-control-center/flash-audio-latency-tuner.py")
 LATENCY_PROFILES = {
     "balanced": {"quantum": 512, "minimum": 256, "maximum": 1024},
     "low-latency": {"quantum": 128, "minimum": 64, "maximum": 512},
@@ -720,6 +723,97 @@ def build_recovery_service(stack: str) -> str:
 
 def recovery_service_path(config_home: Optional[Path] = None) -> Path:
     return (config_home or xdg_config_home()) / "systemd" / "user" / RECOVERY_SERVICE_NAME
+
+
+def latency_tuner_service_path(config_home: Optional[Path] = None) -> Path:
+    return (config_home or xdg_config_home()) / "systemd" / "user" / LATENCY_TUNER_SERVICE_NAME
+
+
+def build_latency_tuner_service() -> str:
+    return (
+        LATENCY_TUNER_SERVICE_MARKER + "\n"
+        "[Unit]\n"
+        "Description=FLASH adaptive PipeWire latency and XRUN tuner\n"
+        "Wants=pipewire.service\n"
+        "After=pipewire.service\n"
+        "StartLimitIntervalSec=0\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        "ExecStart=/usr/bin/python3 " + str(LATENCY_TUNER_SCRIPT) + " daemon\n"
+        "Restart=on-failure\n"
+        "RestartSec=10\n"
+        "NoNewPrivileges=yes\n"
+        "PrivateTmp=yes\n"
+        "ProtectSystem=full\n\n"
+        "[Install]\n"
+        "WantedBy=default.target\n"
+    )
+
+
+def latency_tuner_service_installed() -> bool:
+    try:
+        return latency_tuner_service_path().is_file() and (
+            LATENCY_TUNER_SERVICE_MARKER in
+            latency_tuner_service_path().read_text(encoding="utf-8", errors="replace")
+        )
+    except OSError:
+        return False
+
+
+def stop_latency_tuner_service() -> bool:
+    if not latency_tuner_service_installed():
+        return False
+    result = subprocess.run(
+        ["systemctl", "--user", "stop", LATENCY_TUNER_SERVICE_NAME],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=20, check=False,
+    )
+    return result.returncode == 0
+
+
+def start_latency_tuner_service() -> bool:
+    if not latency_tuner_service_installed():
+        return False
+    result = subprocess.run(
+        ["systemctl", "--user", "daemon-reload"],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=10, check=False,
+    )
+    if result.returncode != 0:
+        return False
+    result = subprocess.run(
+        ["systemctl", "--user", "enable", "--now", LATENCY_TUNER_SERVICE_NAME],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=20, check=False,
+    )
+    return result.returncode == 0
+
+
+def install_latency_tuner_service(
+    config_home: Optional[Path] = None, enable: bool = True,
+) -> Path:
+    if not LATENCY_TUNER_SCRIPT.is_file():
+        raise AudioCenterError("The FLASH adaptive latency tuner script is missing.")
+    path = latency_tuner_service_path(config_home)
+    desired = build_latency_tuner_service()
+    if path.exists() and LATENCY_TUNER_SERVICE_MARKER not in path.read_text(
+        encoding="utf-8", errors="replace"
+    ):
+        raise AudioCenterError("A non-FLASH latency tuner service already exists at " + str(path))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        temporary.write_text(desired, encoding="utf-8")
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+    if enable and not start_latency_tuner_service():
+        raise AudioCenterError("Could not enable the FLASH adaptive latency service.")
+    return path
 
 
 def install_recovery_service(
@@ -900,6 +994,9 @@ def setup_automatic_audio(
         raise ValueError("Profile intensity must be between 0 and 100.")
     messages: List[str] = []
     if stack == "pipewire":
+        # Stop adaptive writes while the fixed PipeWire configuration is
+        # replaced. Stopping the tuner performs its own guarded rollback.
+        stop_latency_tuner_service()
         try:
             path, changed = write_pipewire_tuning(latency)
             messages.append(("Wrote " if changed else "Verified ") + str(path))
@@ -923,6 +1020,12 @@ def setup_automatic_audio(
                     messages.append("Saved the profile for login; PipeWire is not currently responding.")
             except (AudioCenterError, OSError, ValueError, subprocess.SubprocessError) as exc:
                 messages.append("EasyEffects profile setup failed: " + str(exc))
+
+        try:
+            tuner_service = install_latency_tuner_service()
+            messages.append("Enabled adaptive XRUN-aware latency tuner: " + str(tuner_service))
+        except (AudioCenterError, OSError, subprocess.SubprocessError) as exc:
+            messages.append("Adaptive latency tuner was not enabled: " + str(exc))
 
     service = install_recovery_service(stack)
     messages.append("Enabled user recovery service: " + str(service))
