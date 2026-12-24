@@ -43,9 +43,10 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
     def test_installs_pinned_animated_wallpaper_and_its_dependencies(self):
         self.assertIn('fetch_file "flash-kali-animated-wallpaper.sh"', self.source)
         self.assertIn('fetch_file "third_party/lowpaper/lowpaper"', self.source)
-        self.assertIn('fetch_file "assets/flash-kali-oled-animated-wallpaper.mp4"', self.source)
-        self.assertIn("606e45d3ce636edf0e77e7f6cda95f3d9e20560e4abfa7e07476b3cf57a1a071", self.source)
+        self.assertIn('fetch_file "third_party/lowpaper/LICENSE"', self.source)
         self.assertIn("mpv", self.source)
+        self.assertIn("ffmpeg", self.source)
+        self.assertIn("librsvg2-bin", self.source)
         self.assertIn("--no-animated-wallpaper", self.source)
 
     def test_installer_applies_and_autostarts_animated_wallpaper(self):
