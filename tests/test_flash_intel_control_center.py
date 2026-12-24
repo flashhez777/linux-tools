@@ -131,6 +131,29 @@ class IntelControlCenterTests(unittest.TestCase):
                       "advertised_rates_hz"):
             self.assertIn(token.lower(), backend.lower())
 
+    def test_custom_resolution_uses_automatic_timing_only(self):
+        for token in ('custom_timing_var = tk.StringVar(value="Automatic")',
+                      'values=("Automatic",)',
+                      "generate_automatic_cvt_modeline"):
+            self.assertIn(token.lower(), self.ui.lower())
+        self.assertNotIn('values=("reduced", "standard")', self.ui.lower())
+
+    def test_monitor_detection_uses_kernel_drm_connectors_and_edid_identity(self):
+        for token in ("AUTO-DETECT MONITORS", "auto_detect_monitors",
+                      "collect_connector_inventory", "connected monitors",
+                      "preferred_timing", "checksum_valid"):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_i915_gpu_frequency_controls_are_driver_gated_and_reversible(self):
+        for token in ("_build_i915_frequency_control", "write-i915-frequency",
+                      "AUTOMATIC", "PERFORMANCE", "REVERT LAST",
+                      "apply_i915_frequency_limits"):
+            self.assertIn(token.lower(), self.ui.lower())
+        backend = (ROOT / "flash_intel_kernel_backend.py").read_text(encoding="utf-8")
+        self.assertIn("def resolve_i915_card_path", backend)
+        self.assertIn("def apply_i915_frequency_limits", backend)
+
+
     def test_monitor_edid_override_is_export_only_and_never_flashes_monitor_eeprom(self):
         for token in ("EXPORT CRU-STYLE EDID OVERRIDE", "add_edid_detailed_timing",
                       "asksaveasfilename", "does not write monitor EEPROM"):
