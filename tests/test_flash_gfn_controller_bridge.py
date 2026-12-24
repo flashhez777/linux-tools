@@ -74,7 +74,9 @@ class UltimateProfileTests(unittest.TestCase):
     def test_ultimate_streaming_targets_reflect_current_nvidia_recommendations(self):
         profiles = app.ULTIMATE_STREAMING_PROFILES
         self.assertEqual(profiles["competitive-360"]["minimum_mbps"], 55)
+        self.assertEqual(profiles["fhd240"]["minimum_mbps"], 55)
         self.assertEqual(profiles["competitive-240"]["minimum_mbps"], 55)
+        self.assertEqual(profiles["qhd120"]["minimum_mbps"], 35)
         self.assertEqual(profiles["4k120"]["minimum_mbps"], 45)
         self.assertEqual(profiles["5k120"]["minimum_mbps"], 65)
         self.assertEqual(profiles["cinematic"]["minimum_mbps"], 100)
