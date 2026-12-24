@@ -35,7 +35,7 @@ Optional bandwidth configuration:
 Uninstall:
   curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-qos-scheduler-uninstall.sh | sudo bash
 
-Download shaping is disabled by default; enabling it without a fixed rate uses CAKE autorate-ingress.
+Download shaping automatically attempts CAKE autorate-ingress when the interface has no existing ingress/clsact manager.
 The local policy engine is offline and does not use Ollama, hosted LLMs, or APIs.
 USAGE
 }
@@ -93,10 +93,10 @@ if [[ ! -e "$CONFIG_PATH" ]]; then
 # 0 means no fixed rate limit. CAKE still provides per-flow queue management.
 FLASH_QOS_UPLOAD_KBIT=0
 
-# Download shaping is OFF by default. Set ENABLE_DOWNLOAD=1 to use CAKE's
-# autorate-ingress estimator, or set a measured fixed WAN rate in kbit/s.
+# Download shaping is attempted automatically with CAKE autorate-ingress.
+# Set ENABLE_DOWNLOAD=0 to disable; a positive DOWNLOAD_KBIT selects fixed rate.
 FLASH_QOS_DOWNLOAD_KBIT=0
-FLASH_QOS_ENABLE_DOWNLOAD=0
+FLASH_QOS_ENABLE_DOWNLOAD=1
 
 # Telemetry sampling and latency probe cadence.
 FLASH_QOS_POLL_INTERVAL=5
