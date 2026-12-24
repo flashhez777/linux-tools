@@ -716,7 +716,7 @@ python3 flash-kali-system-tuner.py apply
 - CPU governor and EPP selection, thermal safeguards, RAM/VRAM-aware job limits, and live swap policy are delegated to <code>flash-performance-tuner.py</code>. If the systemd performance service is already active, the system tuner does not start a second controller.
 - Hardware, kernel, memory, CPUFreq, active power managers, storage discard capability, current window manager, compositor and <code>fstrim.timer</code> state are reported without changing them.
 - Optional <code>--enable-trim</code> enables systemd's weekly <code>fstrim.timer</code> only after a discard-capable non-rotational block device is detected. The previous timer state is saved for restoration. It does not run <code>fstrim</code> directly or erase filesystem data.
-- When suckless **DWM** is the active window manager, the tool can create a dedicated Picom profile that disables shadows/fading, retains VSync and uses damage tracking. GLX is selected only when <code>glxinfo</code> confirms direct rendering; otherwise the profile uses XRender. The user's existing Picom configuration is not overwritten.
+- When suckless **DWM** is the active window manager, the tool can create a dedicated Picom profile that disables shadows/fading, retains VSync and uses damage tracking. GLX is selected only when <code>glxinfo</code> confirms direct rendering and OpenGL 3.3 or newer; otherwise the profile uses XRender, Picom's safer fallback. The user's existing Picom configuration is not overwritten.
 - <code>--start-picom</code> or <code>dwm --start</code> starts the FLASH Picom profile only when no known compositor is already running. The tool records the exact process/config pair and will only stop that process during restore.
 
 Examples:
