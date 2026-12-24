@@ -373,7 +373,7 @@ if [[ -n "${SUDO_USER:-}" ]] && id "$SUDO_USER" >/dev/null 2>&1; then
       fi
     fi
   else
-    info "Per-user audio latency and Process Director services are globally enabled and will start at the user's next login."
+    info "Per-user audio, Process Director and scheduler-noise services are globally enabled and will start at the user's next login."
   fi
 fi
 
@@ -393,6 +393,13 @@ info "Installation complete."
 printf '\n'
 printf 'Hardware: sudo flash-performance-tuner hardware\n'
 printf 'Integrated hardware scheduler: flash-performance-tuner scheduler hardware\n'
+printf 'CachyOS scheduler status/auto: sudo flash-performance-tuner cachyos status / auto\n'
+printf 'CachyOS scheduler switch: sudo flash-performance-tuner cachyos switch --sched lavd --profile gaming\n'
+printf 'CachyOS BORE status: sudo flash-performance-tuner cachyos bore status\n'
+printf 'Scheduler-noise status/scan: flash-performance-tuner scheduler noise status / scan\n'
+printf 'Scheduler-noise restore: flash-performance-tuner scheduler noise restore\n'
+printf 'Startup plan/apply: flash-performance-tuner startup plan --profile gaming / apply --profile gaming\n'
+printf 'Startup restore: flash-performance-tuner startup restore\n'
 printf 'System/idle/IRQ view: flash-performance-tuner scheduler system status\n'
 printf 'Wininit compatibility role: flash-wininit status\n'
 printf 'CSRSS-compatible sessions: flash-csrss sessions\n'
