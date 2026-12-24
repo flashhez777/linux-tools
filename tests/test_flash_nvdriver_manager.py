@@ -3,8 +3,10 @@
 
 from contextlib import redirect_stdout
 from pathlib import Path
+import argparse
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -53,6 +55,121 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             pci_root.mkdir()
             self.make_device(pci_root, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915")
             self.assertEqual(manager.detect_nvidia_devices(pci_root), [])
+
+    def test_kernel_config_option_parser_handles_module_builtin_disabled_and_missing(self):
+        self.assertEqual(
+            manager.parse_kernel_config_option("CONFIG_DRM_VKMS=m\\n", "CONFIG_DRM_VKMS"),
+            "m",
+        )
+        self.assertEqual(
+            manager.parse_kernel_config_option("CONFIG_DRM_VKMS=y\\n", "CONFIG_DRM_VKMS"),
+            "y",
+        )
+        self.assertEqual(
+            manager.parse_kernel_config_option("# CONFIG_DRM_VKMS is not set\\n", "CONFIG_DRM_VKMS"),
+            "n",
+        )
+        self.assertIsNone(
+            manager.parse_kernel_config_option("CONFIG_DRM=y\\n", "CONFIG_DRM_VKMS")
+        )
+
+    def test_kernel_config_option_status_reads_the_running_kernel_config_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            config.write_text("CONFIG_DRM_VKMS=y\\n", encoding="ascii")
+
+            status = manager.kernel_config_option_status(
+                "CONFIG_DRM_VKMS", "test-kernel", config_paths=[config]
+            )
+
+        self.assertEqual(status["value"], "y")
+        self.assertEqual(status["source"], str(config))
+
+    def test_virtual_kms_status_recognizes_builtin_vkms_without_module_sysfs_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            modules = root / "modules"
+            drm = root / "drm"
+            config = root / "config"
+            modules.mkdir()
+            drm.mkdir()
+            config.write_text("CONFIG_DRM_VKMS=y\\n", encoding="ascii")
+
+            platform_device = root / "platform" / "vkms" / "drm"
+            driver = root / "platform" / "vkms"
+            platform_device.mkdir(parents=True)
+            (platform_device / "driver").symlink_to(driver)
+            (drm / "card7").mkdir()
+            (drm / "card7" / "device").symlink_to(platform_device)
+
+            report = manager.virtual_kms_status(
+                modules, drm, kernel_release="test-kernel", config_paths=[config]
+            )
+
+        self.assertTrue(report["module_loaded"])
+        self.assertTrue(report["module_builtin"])
+        self.assertEqual(report["kernel_config"]["value"], "y")
+        self.assertEqual(report["devices"][0]["node"], "card7")
+
+    def test_virtual_kms_status_reports_disabled_kernel_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            modules = root / "modules"
+            drm = root / "drm"
+            config = root / "config"
+            modules.mkdir()
+            drm.mkdir()
+            config.write_text("# CONFIG_DRM_VKMS is not set\\n", encoding="ascii")
+
+            report = manager.virtual_kms_status(
+                modules, drm, kernel_release="test-kernel", config_paths=[config]
+            )
+
+        self.assertEqual(report["kernel_config"]["value"], "n")
+        self.assertFalse(report["module_available"])
+
+    def test_virtual_kms_start_uses_modprobe_without_requiring_modinfo(self):
+        inactive = {
+            "module_loaded": False,
+            "module_builtin": False,
+            "kernel_config": {"value": "m", "source": "/boot/config-test"},
+            "module_available": True,
+            "devices": [],
+        }
+        active = {
+            "module_loaded": True,
+            "module_builtin": False,
+            "kernel_config": {"value": "m", "source": "/boot/config-test"},
+            "module_available": True,
+            "devices": [{"node": "card7"}],
+        }
+        completed = subprocess.CompletedProcess(["modprobe", "vkms"], 0, "", "")
+        with patch.object(manager.os, "geteuid", return_value=0), \\
+             patch.object(manager.shutil, "which", side_effect=lambda name: "/sbin/modprobe" if name == "modprobe" else None), \\
+             patch.object(manager, "virtual_kms_status", side_effect=[inactive, active]), \\
+             patch.object(manager.subprocess, "run", return_value=completed) as run, \\
+             redirect_stdout(io.StringIO()):
+            result = manager.virtual_kms_command(argparse.Namespace(action="start"))
+
+        self.assertEqual(result, 0)
+        run.assert_called_once_with(["modprobe", "vkms"], check=False, timeout=30)
+
+    def test_virtual_kms_start_does_not_try_to_load_disabled_kernel_config(self):
+        disabled = {
+            "module_loaded": False,
+            "module_builtin": False,
+            "kernel_config": {"value": "n", "source": "/boot/config-test"},
+            "module_available": False,
+            "devices": [],
+        }
+        with patch.object(manager.os, "geteuid", return_value=0), \\
+             patch.object(manager, "virtual_kms_status", return_value=disabled), \\
+             patch.object(manager.subprocess, "run") as run, \\
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            result = manager.virtual_kms_command(argparse.Namespace(action="start"))
+
+        self.assertEqual(result, 2)
+        run.assert_not_called()
 
     def test_virtual_kms_status_reports_only_vkms_device_and_not_nvidia(self):
         with tempfile.TemporaryDirectory() as tmp:
