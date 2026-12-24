@@ -122,25 +122,25 @@ class AdaptivePolicyTests(unittest.TestCase):
                 ["powersave", "schedutil", "performance"],
                 True, True, 91.0, False
             ),
-            "powersave",
+            "schedutil",
         )
 
-    def test_unknown_temperature_avoids_forcing_performance(self):
+    def test_unknown_temperature_selects_performance_policy(self):
         self.assertEqual(
             MODULE.choose_cpu_policy(
                 ["powersave", "schedutil", "performance"],
                 True, True, None, False
             ),
-            "schedutil",
+            "performance",
         )
 
-    def test_low_memory_avoids_performance_governor(self):
+    def test_low_memory_only_limits_parallel_jobs_not_cpu_governor(self):
         self.assertEqual(
             MODULE.choose_cpu_policy(
                 ["powersave", "schedutil", "performance"],
                 True, True, 55.0, True
             ),
-            "schedutil",
+            "performance",
         )
 
     def test_epp_must_be_supported(self):
