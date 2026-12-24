@@ -355,6 +355,29 @@ class ProtonDefaultAndExeAssociationTests(unittest.TestCase):
         with patch.object(app, "discover_proton_runtimes", return_value=[]):
             self.assertEqual(app.default_game_runner(), "wine")
 
+
+    def test_proton_launch_uses_umu_runtime_when_available(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            exe = root / "Game.exe"
+            exe.write_bytes(b"MZ")
+            runtime = {"name":"Proton Experimental",
+                       "path":"/steam/steamapps/common/Proton Experimental/proton",
+                       "steam_root":"/steam"}
+            which = lambda command: "/usr/bin/umu-run" if command == "umu-run" else None
+            with patch.object(app, "PREFIX_ROOT", root / "prefixes"), \\
+                 patch.object(app, "resolve_proton_runtime", return_value=runtime), \\
+                 patch.object(app.shutil, "which", side_effect=which), \\
+                 patch.object(app.subprocess, "call", return_value=0) as call:
+                result = app.launch_game(str(exe), [], name="test-exe", runner="proton")
+        self.assertEqual(result, 0)
+        command = call.call_args.args[0]
+        environment = call.call_args.kwargs["env"]
+        self.assertEqual(command[0], "/usr/bin/umu-run")
+        self.assertEqual(environment["GAMEID"], "flash-test-exe")
+        self.assertEqual(environment["PROTONPATH"], "/steam/steamapps/common/Proton Experimental")
+        self.assertTrue(environment["WINEPREFIX"].endswith("/test-exe/proton-compatdata/pfx"))
+
     def test_open_windows_executable_routes_through_proton(self):
         with tempfile.TemporaryDirectory() as temp:
             exe = Path(temp) / "Setup.exe"
