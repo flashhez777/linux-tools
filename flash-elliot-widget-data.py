@@ -306,19 +306,12 @@ def collect_telemetry() -> str:
         load = " ".join(f"{value:.2f}" for value in os.getloadavg())
     except OSError:
         load = "unavailable"
-    try:
-        disk = shutil.disk_usage("/")
-        disk_label = f"{format_bytes(disk.free)} free / {format_bytes(disk.total)}"
-    except OSError:
-        disk_label = "unavailable"
-
     cpu_label = f"{cpu_pct:.0f}%" if cpu_pct is not None else "sampling"
     return "\n".join([
         f"HOST  {socket.gethostname()[:32]}   UP  {uptime_label}",
         f"CPU   {cpu_label:>9}   LOAD  {load}",
         f"TEMP  {read_temperature():>9}   RAM  {format_bytes(used_mem)}/{format_bytes(total_mem)} ({mem_percent:.0f}%)",
-        f"SWAP  {format_bytes(swap_used)}/{format_bytes(swap_total)}   DISK  {disk_label}",
-        gpu_summary(),
+        f"SWAP  {format_bytes(swap_used)}/{format_bytes(swap_total)}",
     ])
 
 
@@ -352,12 +345,9 @@ def collect_network() -> str:
                 pass
         local_ip = get_ipv4_address(interface)
 
-    vpn = detect_vpn_interfaces()
-    vpn_label = ", ".join(vpn[:3]) if vpn else "not detected"
     return "\n".join([
         f"NET   {interface or 'no default route'}   IPv4  {local_ip}",
         f"RX    {format_rate(rx_rate):>12}   TX  {format_rate(tx_rate)}",
-        f"VPN   {vpn_label}",
     ])
 
 
@@ -586,10 +576,8 @@ def collect_processes() -> str:
         pass
     if not rows:
         return "Process table unavailable"
-    top_cpu = sorted(rows, key=lambda row: row[0], reverse=True)[:8]
-    top_mem = sorted(rows, key=lambda row: row[1], reverse=True)[:4]
-    lines = ["PID      CPU   RAM  PROCESS", *[row[2] for row in top_cpu],
-             "", "TOP MEMORY", *[row[2] for row in top_mem]]
+    top = sorted(rows, key=lambda row: max(row[0], row[1]), reverse=True)[:5]
+    lines = ["PID      CPU   RAM  PROCESS", *[row[2] for row in top]]
     return "\n".join(lines)
 
 
@@ -1016,19 +1004,10 @@ def render_cached_section(section: str) -> str:
 def serve_dashboard_cache() -> int:
     """Collect telemetry concurrently with a bounded worker pool; panels read snapshots."""
     collectors = {
-        "telemetry": (collect_telemetry, 3.0),
-        "cores": (collect_cores, 3.0),
-        "network": (collect_network, 3.0),
-        "connections": (collect_connections, 6.0),
-        "processes": (collect_processes, 6.0),
-        "hardware": (collect_hardware, 12.0),
-        "security": (collect_security, 20.0),
-        "storage": (collect_storage, 8.0),
-        "capture": (collect_capture, 2.0),
-        "developer": (collect_developer, 120.0),
-        "events": (collect_events, 20.0),
-        "kernel": (collect_kernel, 6.0),
-        "crypto": (collect_crypto, 300.0),
+        # Only the three low-cost local sections shown by the compact HUD run here.
+        "telemetry": (collect_telemetry, 5.0),
+        "network": (collect_network, 5.0),
+        "processes": (collect_processes, 30.0),
     }
     path = dashboard_cache_path()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1040,7 +1019,7 @@ def serve_dashboard_cache() -> int:
     }
     last_run: dict[str, float] = {}
     pending: dict[str, concurrent.futures.Future] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="flash-widget") as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="flash-widget") as executor:
         while True:
             now = time.monotonic()
             for name, (collector, interval) in collectors.items():
@@ -1068,7 +1047,7 @@ def serve_dashboard_cache() -> int:
                     })
                 except OSError:
                     pass
-            time.sleep(0.5)
+            time.sleep(1.0)
 
 
 def main(argv: list[str] | None = None) -> int:
