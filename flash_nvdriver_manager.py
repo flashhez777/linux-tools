@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """FLASH integration and guarded secondary-GPU installer for upstream nvdriver.
 
-The install path is limited to a real NVIDIA dGPU behind a confirmed non-NVIDIA
-primary display adapter. It installs the core compute module, disables NVIDIA
-DRM/KMS display takeover, and registers the module at boot.
+The installer keeps an Intel/AMD iGPU primary and offers either a compute-only
+profile or the upstream standalone 580.x DRM/KMS + PRIME profile for a secondary
+NVIDIA dGPU. It does not claim unsupported GPU/display combinations work.
 """
 
 from __future__ import annotations
@@ -72,9 +72,176 @@ def detect_nvidia_devices(pci_root: Path | str = Path("/sys/bus/pci/devices")) -
 
 
 
+
+def parse_kernel_drm_config(data: str) -> dict[str, Any]:
+    """Parse the kernel's DRM/KMS build flags without guessing missing values."""
+    required = ("CONFIG_DRM", "CONFIG_DRM_KMS_HELPER")
+    values: dict[str, str] = {}
+    duplicates: list[str] = []
+    for line in data.splitlines():
+        if line.startswith("# CONFIG_") and line.endswith(" is not set"):
+            key, value = line[2:-11], "n"
+        elif line.startswith("CONFIG_") and "=" in line:
+            key, value = line.split("=", 1)
+        else:
+            continue
+        if key not in required:
+            continue
+        if key in values:
+            duplicates.append(key)
+        values[key] = value
+    disabled = [key for key in required if values.get(key) == "n"]
+    missing = [key for key in required if key not in values]
+    invalid = [key for key in required if key in values and values[key] not in {"y", "m", "n"}]
+    eligible = not (disabled or missing or invalid or duplicates)
+    return {
+        "eligible": eligible,
+        "values": {key: values.get(key) for key in required},
+        "disabled": sorted(set(disabled)),
+        "missing": sorted(set(missing)),
+        "invalid": sorted(set(invalid + duplicates)),
+    }
+
+
+def kernel_drm_config_status(
+    kernel_release: str,
+    *,
+    config_paths: Sequence[Path] | None = None,
+) -> dict[str, Any]:
+    """Read the running kernel config from Kali's boot config or prepared headers."""
+    candidates = list(config_paths) if config_paths is not None else [
+        Path(f"/boot/config-{kernel_release}"),
+        Path(f"/lib/modules/{kernel_release}/build/.config"),
+    ]
+    for candidate in candidates:
+        try:
+            data = candidate.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        report = parse_kernel_drm_config(data)
+        report["source"] = str(candidate)
+        return report
+    return {
+        "eligible": False,
+        "source": None,
+        "values": {},
+        "disabled": [],
+        "missing": ["CONFIG_DRM", "CONFIG_DRM_KMS_HELPER"],
+        "invalid": [],
+    }
+
+
+def _resolved_library_version(path: Path) -> str | None:
+    try:
+        if not path.exists():
+            return None
+        target = path.resolve(strict=True)
+    except OSError:
+        return None
+    match = re.search(r"\\.so\\.(\\d+(?:\\.\\d+){1,2})$", target.name)
+    return match.group(1) if match else None
+
+
+def nvidia_prime_userspace_status(
+    library_roots: Sequence[Path] | None = None,
+    vulkan_roots: Sequence[Path] | None = None,
+) -> dict[str, Any]:
+    """Require a coherent 580.x GLX/EGL userspace and NVIDIA Vulkan ICD for native Stage 2."""
+    libs = list(library_roots) if library_roots is not None else [
+        Path("/usr/lib/x86_64-linux-gnu"), Path("/usr/lib64"), Path("/usr/lib")
+    ]
+    icd_roots = list(vulkan_roots) if vulkan_roots is not None else [
+        Path("/usr/share/vulkan/icd.d"), Path("/etc/vulkan/icd.d")
+    ]
+
+    versions: dict[str, str | None] = {}
+    for label, soname in (
+        ("GLX", "libGLX_nvidia.so.0"),
+        ("EGL", "libEGL_nvidia.so.0"),
+    ):
+        version = None
+        for root in libs:
+            version = _resolved_library_version(root / soname)
+            if version:
+                break
+        versions[label] = version
+
+    icd_paths = [
+        root / "nvidia_icd.json"
+        for root in icd_roots
+        if (root / "nvidia_icd.json").is_file()
+    ]
+    blockers: list[str] = []
+    if not versions["GLX"]:
+        blockers.append("NVIDIA libGLX_nvidia.so.0 is missing; install the matching NVIDIA 580.x userspace libraries.")
+    if not versions["EGL"]:
+        blockers.append("NVIDIA libEGL_nvidia.so.0 is missing; install the matching NVIDIA 580.x userspace libraries.")
+    present_versions = {version for version in versions.values() if version}
+    if len(present_versions) > 1:
+        blockers.append("NVIDIA GLX and EGL libraries have different versions; align the userspace packages.")
+    version = next(iter(present_versions), None)
+    if version and not version.startswith("580."):
+        blockers.append(
+            f"NVIDIA userspace {version} is not compatible with this pinned native standalone DRM/KMS profile; "
+            "the upstream standalone Stage 2 stack is 580.x-only."
+        )
+    if not icd_paths:
+        blockers.append("NVIDIA Vulkan ICD nvidia_icd.json is missing; Vulkan PRIME offload cannot be enabled.")
+    return {
+        "eligible": not blockers,
+        "version": version,
+        "libraries": versions,
+        "vulkan_icd": [str(path) for path in icd_paths],
+        "blockers": blockers,
+    }
+
+
+def nvidia_drm_inventory(
+    pci_root: Path | str = Path("/sys/bus/pci/devices"),
+    drm_root: Path | str = Path("/sys/class/drm"),
+) -> list[dict[str, Any]]:
+    """Inventory DRM cards/render nodes whose sysfs device is an NVIDIA PCI function."""
+    pci, drm = Path(pci_root), Path(drm_root)
+    found: list[dict[str, Any]] = []
+    try:
+        entries = sorted(drm.iterdir(), key=lambda item: item.name)
+    except OSError:
+        return found
+    for entry in entries:
+        if not re.fullmatch(r"(?:card\\d+|renderD\\d+)", entry.name):
+            continue
+        device_link = entry / "device"
+        try:
+            bdf = device_link.resolve(strict=True).name
+        except OSError:
+            continue
+        if not PCI_BDF_RE.fullmatch(bdf) or _read(pci / bdf / "vendor").lower() != NVIDIA_VENDOR_ID:
+            continue
+        try:
+            driver_link = pci / bdf / "driver"
+            driver = driver_link.resolve(strict=True).name if driver_link.is_symlink() else "unbound"
+        except OSError:
+            driver = "unbound"
+        connectors = []
+        if entry.name.startswith("card"):
+            for status_file in sorted(drm.glob(f"{entry.name}-*/status")):
+                connectors.append({
+                    "name": status_file.parent.name,
+                    "status": _read(status_file) or "unknown",
+                })
+        found.append({
+            "node": entry.name,
+            "pci_address": bdf,
+            "driver": driver,
+            "connectors": connectors,
+        })
+    return found
+
 def secondary_gpu_layout_status(
     pci_root: Path | str = Path("/sys/bus/pci/devices"),
     drm_root: Path | str = Path("/sys/class/drm"),
+    *,
+    allow_nvidia_connected_output: bool = False,
 ) -> dict[str, Any]:
     """Require an Intel/AMD boot VGA and an NVIDIA non-primary, non-display dGPU."""
     pci, drm = Path(pci_root), Path(drm_root)
@@ -140,9 +307,9 @@ def secondary_gpu_layout_status(
             continue
         if PCI_BDF_RE.fullmatch(bdf) and _read(pci / bdf / "vendor").lower() == NVIDIA_VENDOR_ID:
             connected_nvidia.append(f"{bdf} ({status_file.parent.name})")
-    if connected_nvidia:
+    if connected_nvidia and not allow_nvidia_connected_output:
         blockers.append(
-            "An active display output is connected to NVIDIA hardware; compute-only secondary mode will not take over a display: "
+            "An active display output is connected to NVIDIA hardware; use the PRIME/DRM/KMS profile to enable it: "
             + ", ".join(connected_nvidia)
         )
     return {
@@ -155,12 +322,15 @@ def secondary_gpu_layout_status(
     }
 
 
-def secondary_install_environment() -> dict[str, str]:
-    """Upstream install.sh policy: persistent compute dGPU, no NVIDIA display KMS."""
+def secondary_install_environment(display_mode: str = "compute") -> dict[str, str]:
+    """Build the upstream install.sh environment for a secondary NVIDIA dGPU."""
+    if display_mode not in {"compute", "prime"}:
+        raise ValueError(f"Unknown NVIDIA display mode: {display_mode}")
+    prime = display_mode == "prime"
     return {
         "AUTOLOAD": "1",
-        "LOAD_DESKTOP_KMS": "0",
-        "STANDALONE_DESKTOP": "0",
+        "LOAD_DESKTOP_KMS": "1" if prime else "0",
+        "STANDALONE_DESKTOP": "1" if prime else "0",
         "BUILD_BRIDGES": "0",
         "BIND_DEV_NODES": "1",
         "CONFIGURE_MODPROBE": "1",
