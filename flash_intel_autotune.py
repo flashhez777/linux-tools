@@ -337,7 +337,7 @@ def build_plan(
     elif power_manager_conflict:
         skipped.append({
             "category": "System power profile",
-            "reason": "TLP or another power manager is active; FLASH will not compete for system power policy.",
+            "reason": "Power-manager conflict: TLP or another power manager is active; FLASH will not compete for system power policy.",
         })
     elif desired_power not in available:
         skipped.append({
