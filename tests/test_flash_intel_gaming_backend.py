@@ -170,8 +170,8 @@ class GamingBackendTests(unittest.TestCase):
         self.assertEqual(
             argv,
             [str(gamescope), "-f", "-b", "-W", "1920", "-H", "1080",
-             "-w", "1286", "-h", "724", "-F", "fsr", "--sharpness", "5",
-             "--", str(executable)],
+             "-w", "1286", "-h", "724", "-S", "auto", "-F", "fsr",
+             "--sharpness", "5", "--", str(executable)],
         )
         self.assertEqual(env["PATH"], "/usr/bin")
 
