@@ -393,7 +393,7 @@ def apply_vendor_gpu_profile(
                 "target": dpm_level,
                 "result": result,
             })
-        except (OSError, ValueError, PermissionError) as exc:
+        except (OSError, ValueError, PermissionError, TypeError) as exc:
             skipped.append({
                 "category": "AMD DPM",
                 "pci_address": pci,
@@ -482,7 +482,7 @@ def apply_gpu_power_limits(
                 "target": watts,
                 "result": result,
             })
-        except (OSError, ValueError, PermissionError, subprocess.SubprocessError) as exc:
+        except (OSError, ValueError, PermissionError, TypeError, subprocess.SubprocessError) as exc:
             skipped.append({
                 "category": "GPU power limit",
                 "pci_address": pci,
@@ -587,7 +587,7 @@ def run_service(
                 for item in outcome["skipped"]:
                     LOG.info("Skipped %s: %s", item.get("category", "control"), item.get("reason", "not available"))
                 last_signature = signature
-        except (OSError, ValueError, PermissionError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+        except (OSError, ValueError, PermissionError, TypeError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
             LOG.error("Policy cycle failed safely: %s", exc)
             if once:
                 return 1
