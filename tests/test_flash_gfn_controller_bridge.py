@@ -90,6 +90,39 @@ class UltimateProfileTests(unittest.TestCase):
         self.assertEqual(result["recommended_headroom_mbps"], 56.25)
 
 
+class UltimateLinuxFeatureMatrixTests(unittest.TestCase):
+    def test_feature_matrix_distinguishes_linux_native_from_experimental_browser(self):
+        matrix = app.ULTIMATE_LINUX_FEATURE_MATRIX
+        self.assertEqual(matrix["supported_linux_os"], "Ubuntu 24.04 LTS")
+        self.assertIn("Kali", matrix["kali_status"])
+        self.assertIn("native app", matrix["recommended_client"].lower())
+        self.assertIn("not listed", matrix["browser_status"].lower())
+
+    def test_linux_matrix_covers_high_refresh_hardware_gates_and_latency(self):
+        matrix = app.ULTIMATE_LINUX_FEATURE_MATRIX
+        self.assertIn("5K/120 FPS", matrix["high_refresh_modes"])
+        self.assertIn("RTX 5080 Ready", matrix["high_refresh_modes"])
+        self.assertEqual(matrix["latency_recommended_ms"], 40)
+        self.assertEqual(matrix["latency_maximum_ms"], 80)
+
+    def test_profile_notes_do_not_claim_linux_reflex_competitive_mode(self):
+        notes = app.ULTIMATE_STREAMING_PROFILES["competitive-360"]["notes"].lower()
+        self.assertIn("linux", notes)
+        self.assertIn("custom", notes)
+        self.assertIn("windows-only", notes)
+
+    def test_feature_report_explains_network_quality_tradeoffs(self):
+        report = app.format_ultimate_features().lower()
+        for phrase in ("ubuntu 24.04 lts", "kali", "40 ms", "80 ms", "wired ethernet", "custom mode"):
+            self.assertIn(phrase, report)
+
+    def test_feature_report_lists_current_linux_codec_and_display_limitations(self):
+        report = app.format_ultimate_features().lower()
+        for phrase in ("hdr", "av1", "cloud g-sync", "ai scaling", "video recording"):
+            self.assertIn(phrase, report)
+        self.assertIn("surround sound", report)
+
+
 class NetworkDetailsTests(unittest.TestCase):
     def test_parse_wifi_link_includes_signal_tx_rate_and_frequency(self):
         report = app.parse_wifi_link(
