@@ -12,7 +12,7 @@ WALLPAPER_IMAGE="$DATA_HOME/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg
 CACHE_DIR="$CACHE_HOME/flash-kali-animated-wallpaper"
 BASE_PNG="$CACHE_DIR/base.png"
 VIDEO_FILE="$CACHE_DIR/animated.mp4"
-LOWPAPER_PATH="$HOME/.local/bin/lowpaper"
+LOWPAPER_PATH="$DATA_HOME/flash-kali-system-tuner/lowpaper"
 LOWPAPER_CONFIG_DIR="$CONFIG_HOME/flash-kali-animated-wallpaper/lowpaper"
 
 log() { printf '[FLASH][WALLPAPER][INFO] %s\n' "$*"; }
@@ -41,7 +41,7 @@ generate_wallpaper() {
     command -v ffmpeg >/dev/null 2>&1 || fail "ffmpeg is required; run the FLASH Kali tuner installer again."
     command -v rsvg-convert >/dev/null 2>&1 || fail "librsvg2-bin is required; run the FLASH Kali tuner installer again."
 
-    if [[ -s "$VIDEO_FILE" && "$VIDEO_FILE" -nt "$WALLPAPER_IMAGE" ]]; then
+    if [[ -s "$VIDEO_FILE" && "$VIDEO_FILE" -nt "$WALLPAPER_IMAGE" && "$VIDEO_FILE" -nt "${BASH_SOURCE[0]}" ]]; then
         return 0
     fi
 
@@ -94,6 +94,10 @@ start_wallpaper() {
     generate_wallpaper
     export FLASH_LOWPP_CONFIG_DIR="$LOWPAPER_CONFIG_DIR"
     export PATH="$HOME/.local/bin:$PATH"
+    if "$LOWPAPER_PATH" status 2>/dev/null | grep -q 'playing'; then
+        log "Animated wallpaper is already active."
+        return 0
+    fi
     "$LOWPAPER_PATH" -f fill "$VIDEO_FILE"
     log "Animated wallpaper started. Playback pauses automatically under fullscreen/maximized applications."
 }
