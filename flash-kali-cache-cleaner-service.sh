@@ -7,7 +7,7 @@ set -Eeuo pipefail
 readonly RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
 readonly LIB_DIR="$HOME/.local/lib/flash-kali-cache-cleaner"
 readonly BIN_DIR="$HOME/.local/bin"
-readonly GUI_APP_DIR="$HOME/.local/share/flash-kali-cache-cleaner"
+readonly APP_DIR="$HOME/.local/share/flash-kali-cache-cleaner"
 readonly LAUNCHER_DIR="$HOME/.local/share/applications"
 readonly UNIT_DIR="$HOME/.config/systemd/user"
 readonly CLI_MODULE="flash_kali_cache_cleaner_cli.py"
@@ -68,12 +68,12 @@ remove_legacy_gui() {
         "$HOME/Desktop/flash-kali-cache-cleaner.desktop"
 
     rm -f -- \\
-        "$GUI_APP_DIR/flash-kali-cache-cleaner-ui.py" \\
-        "$GUI_APP_DIR/flash_kali_cache_cleaner_core.py" \\
-        "$GUI_APP_DIR/flash_kali_cache_cleaner_cli.py" \\
-        "$GUI_APP_DIR/flash_kali_maintenance.py"
-    rm -rf -- "$GUI_APP_DIR/__pycache__"
-    rmdir -- "$GUI_APP_DIR" 2>/dev/null || true
+        "$APP_DIR/flash-kali-cache-cleaner-ui.py" \\
+        "$APP_DIR/flash_kali_cache_cleaner_core.py" \\
+        "$APP_DIR/flash_kali_cache_cleaner_cli.py" \\
+        "$APP_DIR/flash_kali_maintenance.py"
+    rm -rf -- "$APP_DIR/__pycache__"
+    rmdir -- "$APP_DIR" 2>/dev/null || true
     log "Removed legacy FLASH GUI launchers and managed GUI modules (where present)."
 }
 
