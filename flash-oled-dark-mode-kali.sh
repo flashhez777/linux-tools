@@ -510,7 +510,7 @@ ini_set() {
 write_gtk3_css() {
   install -d -m 0700 "$HOME/.config/gtk-3.0"
   cat > "$HOME/.config/gtk-3.0/gtk.css" <<'GTK3'
-/* FLASH OLED Pitch Black — V2 / cyber-noir graphite + electric teal */
+/* FLASH Elliot Workstation V3 / cyber-noir graphite + electric teal */
 @define-color theme_bg_color #000000;
 @define-color theme_base_color #000000;
 @define-color theme_fg_color #F2F5FA;
@@ -574,11 +574,107 @@ scrollbar slider {
 }
 progressbar trough { background-color: #081119; border: 1px solid #14232D; }
 progressbar progress { background-color: #00E5C0; }
+
+/* VAIN-inspired playbook hierarchy adapted to native GTK widgets. */
+.sidebar, .navigation-sidebar, .sidebar-pane, .content-view {
+  background-color: #000000;
+  color: #DCE7EF;
+}
+.navigation-sidebar row, .sidebar row {
+  padding: 6px 9px;
+  border-radius: 4px;
+}
+.navigation-sidebar row:selected, .sidebar row:selected {
+  background-color: #003A42;
+  color: #FFFFFF;
+  border-left: 2px solid #00E5C0;
+}
+.card, .view.card {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border: 1px solid #14232D;
+  border-radius: 7px;
+}
+button.suggested-action {
+  background-color: #003A42;
+  color: #FFFFFF;
+  border-color: #00A995;
+}
+button.suggested-action:hover {
+  background-color: #07545A;
+  color: #FFFFFF;
+}
+button.destructive-action {
+  background-color: #251014;
+  color: #FCA5A5;
+  border-color: #632A34;
+}
+switch:checked, check:checked, radio:checked {
+  background-color: #00E5C0;
+  color: #00110F;
+}
+scale highlight, progressbar progress { background-color: #00E5C0; }
+headerbar .title, .titlebar .title { color: #FFFFFF; font-weight: 600; }
+.dim-label, .subtitle, .secondary { color: #8A9AAF; }
+
 tooltip {
   background-color: #05080D;
   color: #F2F5FA;
   border: 1px solid #14232D;
 }
+
+/* VAIN-inspired playbook hierarchy: grouped navigation, compact data rows,
+   quiet section separators and one restrained primary-action accent. */
+.sidebar, .navigation-sidebar, .source-list, .places-treeview,
+.sidebar-pane, .content-view {
+  background-color: #000000;
+  color: #DCE7EF;
+}
+.sidebar row, .navigation-sidebar row, .source-list row {
+  padding: 6px 9px;
+  border-radius: 4px;
+}
+.sidebar row:selected, .navigation-sidebar row:selected,
+.source-list row:selected {
+  background-color: #003A42;
+  color: #FFFFFF;
+  border-left: 2px solid #00E5C0;
+}
+.card, .view.card, .content-view.card {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border: 1px solid #14232D;
+  border-radius: 7px;
+}
+button.suggested-action, .suggested-action {
+  background-color: #003A42;
+  color: #FFFFFF;
+  border-color: #00A995;
+}
+button.suggested-action:hover, .suggested-action:hover {
+  background-color: #07545A;
+  color: #FFFFFF;
+}
+button.destructive-action, .destructive-action {
+  background-color: #251014;
+  color: #FCA5A5;
+  border-color: #632A34;
+}
+switch:checked, check:checked, radio:checked {
+  background-color: #00E5C0;
+  color: #00110F;
+}
+scale highlight, progressbar progress {
+  background-color: #00E5C0;
+}
+headerbar .title, .titlebar .title {
+  color: #FFFFFF;
+  font-weight: 600;
+}
+.dim-label, .subtitle, .secondary {
+  color: #8A9AAF;
+}
+
 
 /* Xfce panel: true-black base, fine graphite edges, restrained teal state line. */
 .xfce4-panel.background, #XfcePanelWindow {
@@ -630,7 +726,7 @@ GTK3
 write_gtk4_css() {
   install -d -m 0700 "$HOME/.config/gtk-4.0"
   cat > "$HOME/.config/gtk-4.0/gtk.css" <<'GTK4'
-/* FLASH OLED Pitch Black — V2 / GTK4 */
+/* FLASH Elliot Workstation V3 / GTK4 */
 @define-color window_bg_color #000000;
 @define-color window_fg_color #F2F5FA;
 @define-color view_bg_color #000000;
@@ -758,7 +854,7 @@ write_mousepad_colorscheme() {
     xml="$directory/flash-oled-pitch-black.xml"
     cat > "$xml" <<'MOUSEPAD'
 <?xml version="1.0" encoding="UTF-8"?>
-<style-scheme id="flash-oled-pitch-black" name="FLASH OLED Pitch Black — V2" version="2.0">
+<style-scheme id="flash-oled-pitch-black" name="FLASH Elliot Workstation V3" version="2.0">
   <author>FLASH Linux Tools</author>
   <_description>Pure-black editor canvas, clear white text, restrained blue accents, and readable syntax colors.</_description>
   <color name="black" value="#000000"/>
