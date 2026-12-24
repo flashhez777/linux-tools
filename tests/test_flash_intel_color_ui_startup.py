@@ -36,7 +36,8 @@ class IntelControlCenterStartupTests(unittest.TestCase):
             "    def detect_gpu(", 1
         )[0]
         self.assertIn('name.casefold().replace(" ", "_").replace("-", "_")', show_page)
-        self.assertIn("builder = getattr(self, builder_name, None)", show_page)
+        self.assertIn("builder = getattr(type(self), builder_name, None)", show_page)
+        self.assertIn("builder(self)", show_page)
         self.assertIn("if not callable(builder):", show_page)
 
     def test_fetch_redirects_are_https_only(self):
