@@ -578,7 +578,7 @@ restore_xfconf_arrays() {
           arguments+=(--type "$type" --set "$value")
         done <<< "$decoded"
         if [[ -n "$decoded" ]]; then
-          xfconf-query -c "$channel" -p "$property" "\${arguments[@]}" --array >/dev/null ||
+          xfconf-query -c "$channel" -p "$property" "${arguments[@]}" --array >/dev/null ||
             warn "Could not restore Xfconf array $channel:$property."
         else
           xfconf-query -c "$channel" -p "$property" --reset >/dev/null 2>&1 || true
@@ -1172,7 +1172,7 @@ xfconf_array_set() {
   if ! xfconf-query -c "$channel" -p "$property" >/dev/null 2>&1; then
     create_args=(--create)
   fi
-  xfconf-query -c "$channel" -p "$property" "\${create_args[@]}" "\${arguments[@]}" --array >/dev/null
+  xfconf-query -c "$channel" -p "$property" "${create_args[@]}" "${arguments[@]}" --array >/dev/null
 }
 
 restart_xfce_panel() {
