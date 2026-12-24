@@ -331,5 +331,40 @@ class IntelKernelBackendTests(unittest.TestCase):
 
 
 
+    def test_amd_power_cap_resolver_and_write_enforce_driver_bounds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            device = root / "pci" / "0000:03:00.0"
+            hwmon = device / "hwmon" / "hwmon0"
+            hwmon.mkdir(parents=True)
+            (device / "vendor").write_text("0x1002\n", encoding="ascii")
+            driver = root / "drivers" / "amdgpu"
+            driver.mkdir(parents=True)
+            (device / "driver").symlink_to(driver)
+            (hwmon / "power1_cap").write_text("150000000\n", encoding="ascii")
+            (hwmon / "power1_cap_min").write_text("100000000\n", encoding="ascii")
+            (hwmon / "power1_cap_max").write_text("200000000\n", encoding="ascii")
+            paths = backend.resolve_amd_power_cap_paths("0000:03:00.0", root / "pci")
+            result = backend.apply_amd_power_cap(paths[0], paths[1], paths[2], 175)
+            self.assertEqual(result, {"previous_w": 150.0, "current_w": 175.0})
+            self.assertEqual((hwmon / "power1_cap").read_text().strip(), "175000000")
+            with self.assertRaises(ValueError):
+                backend.apply_amd_power_cap(paths[0], paths[1], paths[2], 201)
+
+    def test_amd_power_cap_resolver_rejects_non_amdgpu_and_unbounded_hwmon(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            device = root / "pci" / "0000:03:00.0"
+            device.mkdir(parents=True)
+            (device / "vendor").write_text("0x1002\n", encoding="ascii")
+            driver = root / "drivers" / "radeon"
+            driver.mkdir(parents=True)
+            (device / "driver").symlink_to(driver)
+            with self.assertRaises(ValueError):
+                backend.resolve_amd_power_cap_paths("0000:03:00.0", root / "pci")
+            with self.assertRaises(ValueError):
+                backend.resolve_amd_power_cap_paths("../unsafe", root / "pci")
+
+
 if __name__ == "__main__":
     unittest.main()
