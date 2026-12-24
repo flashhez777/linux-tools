@@ -639,8 +639,12 @@ class QoSService:
             interface = self._detect_interface()
             if interface != self.observed_interface:
                 if self.interface:
-                    self._restore_download(self.interface)
-                    self._restore_egress(self.interface)
+                    old_interface = self.interface
+                    self._restore_download(old_interface)
+                    self._restore_egress(old_interface)
+                    # Persist the relinquished state so a later route back to
+                    # this interface can safely acquire its default qdisc.
+                    self._save_state()
                 self.interface = None
                 self.observed_interface = interface
                 self.egress_owned = False
