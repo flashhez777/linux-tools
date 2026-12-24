@@ -259,6 +259,34 @@ class AdaptiveControllerIOTests(unittest.TestCase):
         saved = json.loads(self.state.read_text(encoding="utf-8"))
         self.assertTrue(saved["zram_devices"]["zram0"]["user_override"])
 
+    def test_restore_returns_managed_zram_limit_to_its_original_value(self):
+        register_owned_zram(["zram0"], self.proc, self.sys, self.state)
+        (self.proc / "meminfo").write_text(
+            "MemTotal: 16384000 kB\nMemAvailable: 1146880 kB\n"
+            "SwapTotal: 10485760 kB\nSwapFree: 10485760 kB\n",
+            encoding="utf-8",
+        )
+        (self.proc / "pressure" / "memory").write_text(
+            "some avg10=6.00 avg60=4.00 avg300=2.00 total=0\n"
+            "full avg10=0.80 avg60=0.50 avg300=0.20 total=0\n",
+            encoding="utf-8",
+        )
+        (self.proc / "swaps").write_text(
+            "Filename\tType\tSize\tUsed\tPriority\n"
+            "/dev/zram0\tpartition\t8388608\t0\t100\n"
+            "/dev/sda2\tpartition\t2097152\t0\t-2\n",
+            encoding="utf-8",
+        )
+        run_once(self.proc, self.sys, self.state)
+        run_once(self.proc, self.sys, self.state)
+        limit = self.sys / "block" / "zram0" / "mem_limit"
+        self.assertEqual(int(limit.read_text().strip()), int(4 * GIB * 0.8))
+        messages = restore_settings(
+            self.proc, self.state, self.fstab, self.root / "swap", self.sys
+        )
+        self.assertTrue(any("Restored zram0/mem_limit" in item for item in messages))
+        self.assertEqual(int(limit.read_text().strip()), 4 * GIB)
+
     def test_controller_applies_zram_policy_and_restore_returns_original_sysctls(self):
         result = run_once(self.proc, self.sys, self.state)
         self.assertEqual(result["pressure_level"], "normal")
