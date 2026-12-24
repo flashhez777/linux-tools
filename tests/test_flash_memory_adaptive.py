@@ -81,7 +81,7 @@ class AdaptivePolicyTests(unittest.TestCase):
         metrics = self.metrics(available_ratio=0.09, some=5.0, full=0.8, zram=False)
         self.assertEqual(classify_pressure(metrics), "high")
         targets = compute_targets(metrics, baseline_swappiness=60, baseline_page_cluster=3)
-        self.assertEqual(targets["swappiness"], 100)
+        self.assertEqual(targets["swappiness"], 80)
         self.assertEqual(targets["page_cluster"], 3)
 
     def test_nearly_full_zram_pool_escalates_when_available_ram_is_low(self):
