@@ -572,7 +572,8 @@ class InterruptAffinityTests(unittest.TestCase):
             self.make_irq_tree(root, 43, "2")
             self.make_irq_tree(root, 44, "1")
             self.make_irq_tree(root, 45, "3")
-            inventory = MODULE.read_irq_inventory(interrupts, root)
+            with patch.object(MODULE, "SYS_IRQ_ROOT", root / "sys"):
+                inventory = MODULE.read_irq_inventory(interrupts, root)
         self.assertEqual(
             {item["irq"]: item["category"] for item in inventory},
             {"42": "audio", "43": "gpu", "44": "network", "45": "usb"},
@@ -596,6 +597,39 @@ class InterruptAffinityTests(unittest.TestCase):
             )
         self.assertFalse(result["applied"])
         self.assertIn("irqbalance", result["message"])
+
+    def test_irq_apply_saves_original_and_applies_latency_affinity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            irq_root = root / "proc-irq"
+            self.make_irq_tree(irq_root, 42, "0-3")
+            state_file = root / "state.json"
+            state_file.write_text(
+                '{"policies": {}, "manager": "none", "swappiness": "", "thread_nice": [], "irq_affinity": []}',
+                encoding="utf-8",
+            )
+            inventory = [{
+                "irq": "42", "category": "audio", "description": "snd_hda_intel",
+                "affinity": "0-3", "writable": True, "managed": False,
+                "path": str(irq_root / "42" / "smp_affinity_list"),
+            }]
+            topology = {
+                "online_cpus": [0, 1, 2, 3],
+                "primary_cpus": [0, 1],
+                "performance_cpus": [0, 1],
+            }
+            with patch.object(MODULE, "PROC_IRQ_ROOT", irq_root), \
+                 patch.object(MODULE, "STATE_FILE", state_file), \
+                 patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE, "irqbalance_active", return_value=False):
+                result = MODULE.apply_irq_affinity(topology, "latency", inventory)
+                saved = __import__("json").loads(state_file.read_text())
+                restored = MODULE.restore_irq_affinity(saved)
+            self.assertTrue(result["applied"])
+            self.assertEqual((irq_root / "42" / "smp_affinity_list").read_text().strip(), "0")
+            self.assertEqual(saved["irq_affinity"][0]["original"], "0-3")
+            self.assertEqual(restored["restored"], 1)
+            self.assertEqual((irq_root / "42" / "smp_affinity_list").read_text().strip(), "0-3")
 
     def test_irq_affinity_restore_only_reverts_unchanged_flash_values(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -631,6 +665,7 @@ class ProcessInspectorTests(unittest.TestCase):
              patch.object(MODULE.os, "geteuid", return_value=1000), \
              patch.object(MODULE.os, "sched_getaffinity", return_value={0, 1, 2, 3}), \
              patch.object(MODULE.os, "sched_setaffinity") as set_affinity, \
+             patch.object(MODULE, "reserved_io_cpus", return_value=set()), \
              patch.object(MODULE.os, "setpriority") as set_priority, \
              patch.object(MODULE.os, "execvp", side_effect=FileNotFoundError):
             result = MODULE.run_with_cpu_profile("background", ["missing-app"])
