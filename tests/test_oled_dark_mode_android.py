@@ -22,7 +22,7 @@ from pathlib import Path
 args = sys.argv[1:]
 state_path = Path(os.environ["FLASH_FAKE_ADB_STATE"])
 state = json.loads(state_path.read_text(encoding="utf-8"))
-serial = "CPH2493-TEST"
+serial = "CUBOTNOTE9-TEST"
 
 def save():
     state_path.write_text(json.dumps(state), encoding="utf-8")
@@ -36,7 +36,7 @@ if args[0] == "start-server":
 
 if args[0] == "devices":
     print("List of devices attached")
-    print(f"{serial} device product:OnePlusNord3 model:CPH2493 device:larry")
+    print(f"{serial} device product:cubot_note9 model:NOTE_9 device:note9")
     if os.environ.get("FLASH_FAKE_ADB_MULTIPLE") == "1":
         print("SECOND-DEVICE device product:test model:Test device:test")
     sys.exit(0)
@@ -65,11 +65,15 @@ if cmd[:2] == ["mkdir", "-p"]:
 elif cmd[:1] == ["getprop"]:
     prop = cmd[1] if len(cmd) > 1 else ""
     values = {
-        "ro.build.version.sdk": os.environ.get("FLASH_FAKE_ANDROID_SDK", "35"),
-        "ro.build.version.release": "15",
-        "ro.product.model": "CPH2493",
-        "ro.product.device": "larry",
-        "ro.product.manufacturer": "OnePlus",
+        "ro.build.version.sdk": os.environ.get("FLASH_FAKE_ANDROID_SDK", "30"),
+        "ro.build.version.release": "11",
+        "ro.product.model": os.environ.get("FLASH_FAKE_ANDROID_MODEL", "NOTE 9"),
+        "ro.product.device": "note9",
+        "ro.product.product": "cubot_note9",
+        "ro.product.name": "Note_9",
+        "ro.product.marketname": "CUBOT NOTE 9",
+        "ro.product.manufacturer": os.environ.get("FLASH_FAKE_ANDROID_MANUFACTURER", "CUBOT"),
+        "ro.product.brand": os.environ.get("FLASH_FAKE_ANDROID_MANUFACTURER", "CUBOT"),
     }
     print(values.get(prop, ""))
 elif cmd[:3] == ["cmd", "uimode", "night"]:
@@ -184,11 +188,11 @@ shutil.copyfile(os.environ["FLASH_FAKE_WALLPAPER_GENERATOR"], target)
             self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
             self.assertGreater(len(data), 2_000)
             self.assertLess(len(data), 2_000_000)
-            self.assertEqual(int.from_bytes(data[16:20], "big"), 620)
-            self.assertEqual(int.from_bytes(data[20:24], "big"), 1386)
+            self.assertEqual(int.from_bytes(data[16:20], "big"), 720)
+            self.assertEqual(int.from_bytes(data[20:24], "big"), 1600)
 
     def test_apply_stages_wallpaper_and_opens_android_set_wallpaper_flow(self):
-        result = self.run_script("--serial", "CPH2493-TEST", "apply")
+        result = self.run_script("--serial", "CUBOTNOTE9-TEST", "apply")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         images = list(self.storage.glob("FLASH_Elliot_OLED_Android*.png"))
         self.assertEqual(len(images), 1)
@@ -196,19 +200,19 @@ shutil.copyfile(os.environ["FLASH_FAKE_WALLPAPER_GENERATOR"], target)
         self.assertIn("choose", (result.stdout + result.stderr).lower())
 
     def test_apply_sets_dark_mode_and_disables_only_three_animation_scales(self):
-        result = self.run_script("--serial", "CPH2493-TEST", "apply", "--no-wallpaper")
+        result = self.run_script("--serial", "CUBOTNOTE9-TEST", "apply", "--no-wallpaper")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         state = self.adb_state()
         self.assertEqual(state["night_mode"], "yes")
         self.assertEqual(state["settings"]["window_animation_scale"], "0.0")
         self.assertEqual(state["settings"]["transition_animation_scale"], "0.0")
         self.assertEqual(state["settings"]["animator_duration_scale"], "0.0")
-        self.assertIn("CPH2493", result.stdout)
+        self.assertIn("CUBOT NOTE 9", result.stdout)
 
     def test_restore_recovers_original_dark_mode_and_animation_values(self):
-        applied = self.run_script("--serial", "CPH2493-TEST", "apply", "--no-wallpaper")
+        applied = self.run_script("--serial", "CUBOTNOTE9-TEST", "apply", "--no-wallpaper")
         self.assertEqual(applied.returncode, 0, applied.stdout + applied.stderr)
-        restored = self.run_script("--serial", "CPH2493-TEST", "restore")
+        restored = self.run_script("--serial", "CUBOTNOTE9-TEST", "restore")
         self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
         state = self.adb_state()
         self.assertEqual(state["night_mode"], "auto")
@@ -217,15 +221,15 @@ shutil.copyfile(os.environ["FLASH_FAKE_WALLPAPER_GENERATOR"], target)
         self.assertEqual(state["settings"]["animator_duration_scale"], "1.0")
 
     def test_first_backup_is_preserved_when_apply_runs_again(self):
-        first = self.run_script("--serial", "CPH2493-TEST", "apply", "--no-wallpaper")
+        first = self.run_script("--serial", "CUBOTNOTE9-TEST", "apply", "--no-wallpaper")
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         state = self.adb_state()
         state["settings"]["window_animation_scale"] = "0.5"
         state["night_mode"] = "no"
         self.state.write_text(json.dumps(state), encoding="utf-8")
-        second = self.run_script("--serial", "CPH2493-TEST", "apply", "--no-wallpaper")
+        second = self.run_script("--serial", "CUBOTNOTE9-TEST", "apply", "--no-wallpaper")
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
-        restored = self.run_script("--serial", "CPH2493-TEST", "restore")
+        restored = self.run_script("--serial", "CUBOTNOTE9-TEST", "restore")
         self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
         final = self.adb_state()
         self.assertEqual(final["settings"]["window_animation_scale"], "1.0")
@@ -237,13 +241,26 @@ shutil.copyfile(os.environ["FLASH_FAKE_WALLPAPER_GENERATOR"], target)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("multiple", (result.stdout + result.stderr).lower())
 
-    def test_android_below_api_29_is_rejected_before_changes(self):
-        result = self.run_script("--serial", "CPH2493-TEST", "apply", "--no-wallpaper",
-                                 extra_env={"FLASH_FAKE_ANDROID_SDK": "28"})
+    def test_android_version_other_than_11_is_rejected_before_changes(self):
+        result = self.run_script("--serial", "CUBOTNOTE9-TEST", "apply", "--no-wallpaper",
+                                 extra_env={"FLASH_FAKE_ANDROID_SDK": "29"})
         self.assertNotEqual(result.returncode, 0)
         state = self.adb_state()
         self.assertEqual(state["night_mode"], "auto")
         self.assertEqual(state["settings"]["window_animation_scale"], "1.0")
+
+    def test_non_cubot_device_is_rejected_before_changes(self):
+        result = self.run_script("--serial", "CUBOTNOTE9-TEST", "apply", "--no-wallpaper",
+                                 extra_env={"FLASH_FAKE_ANDROID_MANUFACTURER": "OnePlus"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CUBOT NOTE 9", result.stderr)
+        self.assertEqual(self.adb_state()["night_mode"], "auto")
+
+    def test_status_reports_cubot_target_match(self):
+        result = self.run_script("--serial", "CUBOTNOTE9-TEST", "status")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("CUBOT NOTE 9", result.stdout)
+        self.assertIn("target profile: matched", result.stdout.lower())
 
     def test_missing_device_is_reported_without_changes(self):
         result = self.run_script("--serial", "NOT-CONNECTED", "apply", "--no-wallpaper")
