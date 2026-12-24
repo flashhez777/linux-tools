@@ -34,7 +34,7 @@ STATE_DIR = Path(os.environ.get(
 STATE_FILE = STATE_DIR / "state.json"
 PROC_ROOT = Path("/proc")
 STOP = False
-TUNER_PATH = Path(__file__).with_name("flash-performance-tuner.py")
+TUNER_PATH = Path(__file__).resolve().with_name("flash-performance-tuner.py")
 
 _SPEC = importlib.util.spec_from_file_location("flash_performance_tuner_engine", TUNER_PATH)
 if _SPEC is None or _SPEC.loader is None:
