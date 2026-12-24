@@ -4,7 +4,9 @@
 import importlib.util
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "flash-qos-scheduler.py"
@@ -190,6 +192,54 @@ class FlashQosSchedulerTests(unittest.TestCase):
         self.assertNotIn("CAP_SYS_MODULE", unit)
         self.assertIn("ProtectKernelModules=true", unit)
         self.assertIn("ProtectKernelTunables=true", unit)
+
+
+
+    def test_restore_refuses_to_delete_state_when_owned_interface_is_missing(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            state_path = Path(temp_dir) / "state.json"
+            state_path.write_text('{"marker": "FLASH_QOS_SCHEDULER_V1"}', encoding="utf-8")
+            owned_state = {
+                "marker": MODULE.SCRIPT_MARKER,
+                "interface": None,
+                "egress_owned": True,
+                "download_owned": False,
+                "egress_kind": "cake",
+                "baseline_qdisc": "noqueue",
+            }
+            with mock.patch.object(MODULE, "STATE_FILE", state_path), \
+                 mock.patch.object(MODULE, "_safe_state_read", return_value=owned_state):
+                service = MODULE.QoSService(MODULE.QoSConfig.from_env({}))
+                with self.assertRaises(RuntimeError):
+                    service.restore()
+                self.assertTrue(state_path.exists())
+
+    def test_restore_keeps_egress_ownership_when_kernel_rejects_qdisc_deletion(self):
+        service = MODULE.QoSService(MODULE.QoSConfig.from_env({}))
+        service.interface = "eth0"
+        service.egress_owned = True
+        service.egress_kind = "cake"
+        service.baseline_qdisc = "noqueue"
+        failed = MODULE.subprocess.CompletedProcess(["tc"], 1, "", "permission denied")
+        with mock.patch.object(MODULE, "is_flash_qdisc", return_value=True), \
+             mock.patch.object(MODULE, "run_command", return_value=failed):
+            with self.assertRaises(RuntimeError):
+                service._restore_egress("eth0")
+        self.assertTrue(service.egress_owned)
+
+    def test_restore_keeps_download_ownership_when_kernel_rejects_filter_deletion(self):
+        service = MODULE.QoSService(MODULE.QoSConfig.from_env({}))
+        service.interface = "eth0"
+        service.download_owned = True
+        filter_state = MODULE.subprocess.CompletedProcess(
+            ["tc"], 0, "filter protocol all pref 49152 u32 action mirred egress redirect dev flashqos0\n", ""
+        )
+        failed = MODULE.subprocess.CompletedProcess(["tc"], 1, "", "filter busy")
+        with mock.patch.object(MODULE, "is_flash_qdisc", return_value=True), \
+             mock.patch.object(MODULE, "run_command", side_effect=[filter_state, failed]):
+            with self.assertRaises(RuntimeError):
+                service._restore_download("eth0")
+        self.assertTrue(service.download_owned)
 
 
 
