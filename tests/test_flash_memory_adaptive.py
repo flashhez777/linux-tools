@@ -7,6 +7,7 @@ from flash_memory_adaptive import (
     compute_targets,
     parse_meminfo,
     parse_psi,
+    advance_hysteresis,
 )
 
 MIB = 1024 ** 2
@@ -62,7 +63,7 @@ class AdaptivePolicyTests(unittest.TestCase):
         metrics = self.metrics(available_ratio=0.07, some=6.0, full=0.8)
         self.assertEqual(classify_pressure(metrics), "high")
         targets = compute_targets(metrics, baseline_swappiness=60, baseline_page_cluster=3)
-        self.assertEqual(targets["swappiness"], 160)
+        self.assertEqual(targets["swappiness"], 140)
         self.assertEqual(targets["page_cluster"], 0)
 
     def test_disk_swap_only_uses_a_lower_swappiness_ceiling(self):
@@ -79,6 +80,18 @@ class AdaptivePolicyTests(unittest.TestCase):
             zram=True,
         )
         self.assertEqual(classify_pressure(metrics), "moderate")
+
+    def test_hysteresis_requires_two_samples_to_raise_and_three_to_lower(self):
+        level, pending, count = advance_hysteresis("normal", "high", None, 0)
+        self.assertEqual((level, pending, count), ("normal", "high", 1))
+        level, pending, count = advance_hysteresis(level, "high", pending, count)
+        self.assertEqual((level, pending, count), ("high", None, 0))
+        level, pending, count = advance_hysteresis(level, "normal", None, 0)
+        self.assertEqual((level, pending, count), ("high", "normal", 1))
+        level, pending, count = advance_hysteresis(level, "normal", pending, count)
+        self.assertEqual((level, pending, count), ("high", "normal", 2))
+        level, pending, count = advance_hysteresis(level, "normal", pending, count)
+        self.assertEqual((level, pending, count), ("normal", None, 0))
 
     def test_no_swap_devices_means_no_aggressive_swappiness_target(self):
         metrics = self.metrics(zram=False, disk_swap=False, available_ratio=0.08)
