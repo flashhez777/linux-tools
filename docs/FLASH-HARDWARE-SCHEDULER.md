@@ -27,6 +27,51 @@ A detected runtime library is not proof that a physical accelerator is attached.
 
 Every CPU mask is intersected with the process's existing affinity/cpuset. FLASH never expands container or administrator restrictions. Existing application thread-count environment variables are preserved.
 
+## Physical cores, SMT and per-thread placement
+
+The topology report separates physical cores from online logical CPUs. It reads each CPU's `thread_siblings_list`, kernel CPU-capacity value, Intel CPU-type group (when exported), and the kernel's `/sys/devices/system/cpu/smt/{active,control}` status when available. It reports per-core P/performance, E/efficiency or general classification, each core's primary logical CPU and SMT siblings. Missing kernel interfaces are reported as unavailable; FLASH does not guess.
+
+The `auto` placement defaults are intentionally workload-aware:
+
+| Workload | Cluster | SMT selection |
+|---|---|---|
+| interactive | P/performance cores on hybrid CPUs | One logical CPU per physical core |
+| background | E/efficiency cores when exposed | One logical CPU per physical core |
+| balanced | All allowed CPUs | All online siblings |
+| compute / AI | All allowed CPUs | All online siblings |
+| idle | All allowed CPUs | All online siblings |
+
+Override these choices per process. `--threads N` limits the logical CPU set and sets matching OpenMP/BLAS worker-count hints; an explicit value overrides inherited worker-count variables for the launched workload. `--smt-mode off` selects one allowed logical CPU from each physical core; `--smt-mode on` includes all allowed siblings. This is process/thread affinity only. It does not turn hardware SMT on or off globally, offline CPUs, or modify the kernel's SMT controls.
+
+The integrated AIO commands are:
+
+~~~~bash
+# Physical and logical CPU topology, SMT status and P/E core map:
+flash-performance-tuner scheduler topology
+
+# Preview P-core-only placement with SMT siblings disabled for this workload:
+flash-performance-tuner scheduler plan --profile compute --cluster performance --smt-mode off
+
+# Use all P-core logical siblings, capped to eight CPUs:
+flash-performance-tuner scheduler run --profile compute --cluster performance --smt-mode on --threads 8 -- python3 workload.py
+
+# Inspect one process and each thread's current CPU mask:
+flash-performance-tuner scheduler threads list --pid 1234
+
+# Apply one shared allowed mask to each thread:
+flash-performance-tuner scheduler threads tune --pid 1234 --profile interactive --strategy shared
+
+# Pin each thread to one CPU, spread across the selected mask:
+flash-performance-tuner scheduler threads tune --pid 1234 --profile compute --cluster performance --smt-mode on --strategy spread
+~~~~
+
+Thread tuning is limited to the selected process. An unprivileged user can tune only processes owned by that UID; root can administer other user processes. Kernel threads are refused. Each new thread mask is intersected with that TID's existing allowed CPU mask, so FLASH never expands a container or administrator cpuset. `shared` gives each thread the same allowed mask; `spread` gives each thread one logical CPU in round-robin order. Neither mode changes scheduling class to real-time.
+
+## Virtual topology laboratory (simulation only)
+
+`flash-performance-tuner scheduler simulate --p-cores 6 --e-cores 8 --p-smt-threads 2` emits a clearly marked synthetic 6P+8E topology. It is intended for validating planner behavior and demonstrations. It does not spoof or modify CPUID, firmware, kernel CPU topology, `/proc/cpuinfo`, sysfs, or what other applications detect. Linux cannot gain additional real hardware threads through a userspace spoofer; only the kernel and actual processor topology determine which logical CPUs exist.
+
+
 Optional uclamp values use the per-task Linux sched_setattr() interface (range 0–1024). They are not applied unless explicitly requested. Unsupported kernels return a warning rather than falling back to global scheduler changes.
 
 ## System, idle and the Windows comparison
