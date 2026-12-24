@@ -29,7 +29,7 @@ class IntelColorTunerTests(unittest.TestCase):
     def test_graphics_component_downloads_bypass_stale_raw_cache(self):
         self.assertIn("Cache-Control: no-cache", self.source)
         self.assertIn("Pragma: no-cache", self.source)
-        self.assertIn("flash_cache=graphics-control-center-v2", self.source)
+        self.assertIn("flash_cache=graphics-control-center-v3", self.source)
     def test_uses_linux_display_apis_and_intel_device_check(self):
         for value in ("XRRSetCrtcGamma", "drmModeCrtcSetGamma", "drmIsMaster",
                       "drmSetMaster", "0x8086", "/dev/dri/card"):
@@ -161,7 +161,7 @@ class IntelColorTunerTests(unittest.TestCase):
             "flash_intel_ctm_restore, flash_intel_ddc, flash_intel_display_backend",
             "flash_intel_memory_backend, flash_intel_gaming_backend, flash_gpu_control_backend",
             "flash_gpu_color_backend, flash_fan_control_backend",
-            'python3 -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"',
+            '"$python_bin" -m py_compile "$tmp" "$backend_tmp" "$autotune_tmp" "$gpu_control_tmp" "$gpu_color_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"',
             "COLOR_PIPELINE_FILE",
             "COLOR_PIPELINE_REPO_URL",
             "CTM_HELPER",
