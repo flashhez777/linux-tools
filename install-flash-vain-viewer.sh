@@ -26,7 +26,7 @@ apt-get update -y
 # obsolete transitional package name.
 log "Installing GUI, SMBIOS, PCI, sensor, SPD, optional MSR and PolicyKit dependencies."
 apt-get install -y --no-install-recommends \
-  python3 python3-tk curl dmidecode pciutils usbutils \
+  python3 python3-tk curl dmidecode pciutils usbutils ethtool \
   lm-sensors i2c-tools msr-tools polkitd pkexec
 
 command -v pkexec >/dev/null 2>&1 || die "The pkexec executable is still missing after installing polkitd and pkexec. Check APT sources and package configuration."
