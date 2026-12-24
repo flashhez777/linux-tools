@@ -881,6 +881,87 @@ EOF
 }
 
 
+xrandr_output_has_mode() {
+  local target_output="$1" target_mode="$2" query_text="$3"
+  local line first second rest in_target=0
+  while IFS= read -r line; do
+    first=""; second=""; rest=""
+    read -r first second rest <<< "$line" || true
+    if [[ "$second" == "connected" || "$second" == "disconnected" ]]; then
+      [[ "$first" == "$target_output" && "$second" == "connected" ]] && in_target=1 || in_target=0
+      continue
+    fi
+    if (( in_target )) && [[ "$first" == "$target_mode" ]]; then
+      return 0
+    fi
+  done <<< "$query_text"
+  return 1
+}
+
+cleanup_saved_custom_mode() {
+  local output="$1" mode_name="$2" created="$3" attached="$4"
+  if [[ "$attached" == 1 ]]; then
+    xrandr --output "$output" --delmode "$mode_name" >/dev/null 2>&1 || true
+  fi
+  if [[ "$created" == 1 ]]; then
+    xrandr --rmmode "$mode_name" >/dev/null 2>&1 || true
+  fi
+}
+
+prepare_saved_custom_mode() {
+  local output="$1" mode_name="$2" clock="$3" timings_csv="$4" flags_csv="$5"
+  local query verbose first second rest flag
+  local -a timing_values=() flags=()
+  local created=0 attached=0
+
+  [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || { warn "Saved custom mode output name is invalid."; return 1; }
+  [[ "$mode_name" =~ ^FLASH_[A-Za-z0-9._+-]{1,64}$ ]] || { warn "Saved custom mode identity is invalid."; return 1; }
+  [[ "$clock" =~ ^[0-9]+([.][0-9]+)?$ ]] || { warn "Saved custom modeline clock is invalid."; return 1; }
+  awk -v v="$clock" 'BEGIN { exit !(v >= 1 && v <= 2000) }' || { warn "Saved custom modeline clock is outside the supported range."; return 1; }
+  [[ "$timings_csv" =~ ^[0-9]+(,[0-9]+){7}$ ]] || { warn "Saved custom modeline timing vector is invalid."; return 1; }
+  IFS=',' read -r -a timing_values <<< "$timings_csv"
+  if [[ -n "$flags_csv" ]]; then
+    [[ "$flags_csv" =~ ^[A-Za-z+-]+(,[A-Za-z+-]+)*$ ]] || { warn "Saved custom modeline flags are invalid."; return 1; }
+    IFS=',' read -r -a flags <<< "$flags_csv"
+    for flag in "${flags[@]}"; do
+      case "${flag,,}" in
+        -hsync|+hsync|-vsync|+vsync|interlace|doublescan) ;;
+        *) warn "Unsupported saved custom modeline flag: $flag"; return 1 ;;
+      esac
+    done
+  fi
+
+  query="$(xrandr --query 2>/dev/null)" || { warn "XRandR query failed while restoring the saved custom mode."; return 1; }
+  if ! printf '%s\n' "$query" | grep -Eq "^$output connected([[:space:]]|$)"; then
+    warn "Saved display '$output' is not connected; custom mode restoration skipped."
+    return 1
+  fi
+
+  if xrandr --newmode "$mode_name" "$clock" "${timing_values[@]}" "${flags[@]}" >/dev/null 2>&1; then
+    created=1
+  else
+    verbose="$(xrandr --verbose 2>/dev/null || true)"
+    if ! grep -Fq -- "$mode_name" <<< "$verbose"; then
+      warn "XRandR rejected saved custom mode '$mode_name'."
+      return 1
+    fi
+  fi
+
+  if ! xrandr_output_has_mode "$output" "$mode_name" "$query"; then
+    if xrandr --addmode "$output" "$mode_name" >/dev/null 2>&1; then
+      attached=1
+    else
+      warn "Could not attach saved custom mode '$mode_name' to $output."
+      cleanup_saved_custom_mode "$output" "$mode_name" "$created" 0
+      return 1
+    fi
+  fi
+
+  SAVED_CUSTOM_CREATED="$created"
+  SAVED_CUSTOM_ATTACHED="$attached"
+  return 0
+}
+
 apply_saved_display() {
   [[ -f "$DISPLAY_CONFIG" ]] || return 0
   if [[ "${XDG_SESSION_TYPE:-}" == "wayland" || -z "${DISPLAY:-}" ]]; then
@@ -890,6 +971,7 @@ apply_saved_display() {
   command -v xrandr >/dev/null 2>&1 || { warn "xrandr is unavailable; saved display mode was not restored."; return 0; }
 
   local output="" mode="" rate="" rotation="normal" scale="1.0x1.0" colorspace="Default"
+  local custom_name="" custom_clock="" custom_timings="" custom_flags=""
   local key value
   while IFS='=' read -r key value; do
     case "$key" in
@@ -899,39 +981,90 @@ apply_saved_display() {
       ROTATION) rotation="$value" ;;
       SCALE) scale="$value" ;;
       COLORSPACE) colorspace="$value" ;;
+      CUSTOM_NAME) custom_name="$value" ;;
+      CUSTOM_CLOCK) custom_clock="$value" ;;
+      CUSTOM_TIMINGS) custom_timings="$value" ;;
+      CUSTOM_FLAGS) custom_flags="$value" ;;
     esac
   done < "$DISPLAY_CONFIG"
 
-  [[ "$output" =~ ^[A-Za-z0-9._:-]+$ ]] || { warn "Saved display output name is invalid."; return 0; }
+  [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || { warn "Saved display output name is invalid."; return 0; }
   [[ "$mode" =~ ^[0-9]{2,5}x[0-9]{2,5}$ ]] || { warn "Saved display mode is invalid."; return 0; }
   [[ -z "$rate" || "$rate" =~ ^[0-9]+([.][0-9]+)?$ ]] || { warn "Saved refresh rate is invalid."; return 0; }
   [[ "$rotation" == normal || "$rotation" == left || "$rotation" == right || "$rotation" == inverted ]] || { warn "Saved display rotation is invalid."; return 0; }
   [[ "$scale" =~ ^[0-9]+([.][0-9]+)?x[0-9]+([.][0-9]+)?$ ]] || { warn "Saved display scale is invalid."; return 0; }
   [[ "$colorspace" =~ ^[A-Za-z0-9_-]+$ ]] || { warn "Saved display colorspace is invalid."; return 0; }
 
-  if ! xrandr --query 2>/dev/null | grep -Fq "$output connected"; then
+  if ! xrandr --query 2>/dev/null | grep -Eq "^$output connected([[:space:]]|$)"; then
     warn "Saved display '$output' is not currently connected; skipping display restoration."
     return 0
   fi
 
-  local -a args=(xrandr --output "$output" --mode "$mode" --rotate "$rotation" --scale "$scale")
+  local -a args=(xrandr)
+  local created=0 attached=0
+  if [[ -n "$custom_name" ]]; then
+    if ! prepare_saved_custom_mode "$output" "$custom_name" "$custom_clock" "$custom_timings" "$custom_flags"; then
+      warn "Saved custom timing could not be recreated; leaving the current display mode unchanged."
+      return 0
+    fi
+    created="$SAVED_CUSTOM_CREATED"
+    attached="$SAVED_CUSTOM_ATTACHED"
+    args+=(--output "$output" --mode "$custom_name")
+  else
+    args+=(--output "$output" --mode "$mode")
+  fi
   [[ -z "$rate" ]] || args+=(--rate "$rate")
+  args+=(--rotate "$rotation" --scale "$scale")
+
+  local -a dryrun=(xrandr --dryrun "${args[@]:1}")
+  if ! "${dryrun[@]}" >/dev/null 2>&1; then
+    warn "XRandR dry-run rejected the saved display configuration; no CRTC change was made."
+    [[ -z "$custom_name" ]] || cleanup_saved_custom_mode "$output" "$custom_name" "$created" "$attached"
+    return 0
+  fi
+
   [[ "$colorspace" == "Default" ]] || args+=(--set Colorspace "$colorspace")
   if "${args[@]}"; then
     (( QUIET )) || info "Restored saved display mode for $output."
   else
-    warn "Could not restore saved display mode for $output. Your desktop may not advertise that mode anymore."
+    warn "Could not restore saved display mode for $output. The display driver rejected its CRTC configuration."
+    [[ -z "$custom_name" ]] || cleanup_saved_custom_mode "$output" "$custom_name" "$created" "$attached"
   fi
 }
 
 save_display_config() {
   local output="$1" mode="$2" rate="$3" rotation="$4" scale="$5" colorspace="$6"
-  [[ "$output" =~ ^[A-Za-z0-9._:-]+$ ]] || die "Invalid display output name."
+  local custom_name="${7:-}" custom_clock="${8:-}" custom_timings="${9:-}" custom_flags="${10:-}"
+  [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "Invalid display output name."
   [[ "$mode" =~ ^[0-9]{2,5}x[0-9]{2,5}$ ]] || die "Invalid display resolution."
   [[ -z "$rate" || "$rate" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "Invalid refresh rate."
   [[ "$rotation" == normal || "$rotation" == left || "$rotation" == right || "$rotation" == inverted ]] || die "Invalid display rotation."
   [[ "$scale" =~ ^[0-9]+([.][0-9]+)?x[0-9]+([.][0-9]+)?$ ]] || die "Invalid display scale."
   [[ "$colorspace" =~ ^[A-Za-z0-9_-]+$ ]] || die "Invalid display colorspace."
+
+  if [[ -n "$custom_name" ]]; then
+    [[ "$custom_name" =~ ^FLASH_[A-Za-z0-9._+-]{1,64}$ ]] || die "Invalid custom mode identity."
+    [[ "$custom_clock" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "Invalid custom modeline clock."
+    awk -v v="$custom_clock" 'BEGIN { exit !(v >= 1 && v <= 2000) }' || die "Custom modeline clock is outside the supported range."
+    [[ "$custom_timings" =~ ^[0-9]+(,[0-9]+){7}$ ]] || die "Custom modeline timings must be eight comma-separated integers."
+    local -a check_timings=() check_flags=()
+    IFS=',' read -r -a check_timings <<< "$custom_timings"
+    [[ "${check_timings[0]}x${check_timings[4]}" == "$mode" ]] || die "Custom modeline dimensions do not match the saved resolution."
+    if [[ -n "$custom_flags" ]]; then
+      [[ "$custom_flags" =~ ^[A-Za-z+-]+(,[A-Za-z+-]+)*$ ]] || die "Invalid custom modeline flags."
+      IFS=',' read -r -a check_flags <<< "$custom_flags"
+      local flag
+      for flag in "${check_flags[@]}"; do
+        case "${flag,,}" in
+          -hsync|+hsync|-vsync|+vsync|interlace|doublescan) ;;
+          *) die "Unsupported custom modeline flag: $flag" ;;
+        esac
+      done
+    fi
+  else
+    custom_clock=""; custom_timings=""; custom_flags=""
+  fi
+
   mkdir -p "$CONFIG_DIR"
   local tmp
   tmp="$(mktemp "$CONFIG_DIR/.display.XXXXXX")"
@@ -943,6 +1076,10 @@ RATE=$rate
 ROTATION=$rotation
 SCALE=$scale
 COLORSPACE=$colorspace
+CUSTOM_NAME=$custom_name
+CUSTOM_CLOCK=$custom_clock
+CUSTOM_TIMINGS=$custom_timings
+CUSTOM_FLAGS=$custom_flags
 EOF
   chmod 0600 "$tmp"
   mv -f -- "$tmp" "$DISPLAY_CONFIG"
