@@ -2,7 +2,8 @@
 """Narrow privileged helper for FLASH VAIN Viewer.
 
 Only fixed, read-only inventory operations are exposed. The sole state-changing
-the installer configures the standard Linux msr driver for boot-time loading where supported.
+action requests loading the standard Linux msr module; the installer configures
+boot-time loading where supported.
 """
 
 from __future__ import annotations
