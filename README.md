@@ -638,7 +638,7 @@ linux-tools/
 
 - The installers must be run as the normal desktop user, not as root.
 - User-cache cleanup runs as an unprivileged systemd service with a fixed allowlist. A separate hardened root-owned systemd unit performs only the documented APT archive, age-expired tmpfiles, and bounded journal cleanup; it never uninstalls packages or touches personal files.
-- APT elevation is requested only when system dependencies are missing.
+- Administrator access for the OS maintenance service is limited to fixed cleanup commands; it never installs, upgrades, removes, or autore moves packages.
 - The upstream installer is downloaded from the official Sunbird asset endpoint: [install-discord.sh](https://assets.sunbird.tools/plugins/install-discord.sh).
 - FLASH validates the downloaded loader against the CRC32 published in Sunbird's metadata. CRC32 detects transfer or file mismatches; it is **not** a cryptographic authenticity signature.
 - The upstream installer is a separately maintained component. Review its source and behavior before running it in environments with strict software-supply-chain requirements.
