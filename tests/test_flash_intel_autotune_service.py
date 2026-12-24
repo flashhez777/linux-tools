@@ -261,5 +261,103 @@ class MPVProfileTests(unittest.TestCase):
             service.write_mpv_profile("Standard")
 
 
+
+class CrossVendorGpuPolicyTests(unittest.TestCase):
+    def amd_device(self):
+        return {
+            "id": "0000:05:00.0", "pci_address": "0000:05:00.0",
+            "vendor": "AMD", "driver": "amdgpu",
+            "controls": {"amd_power_profile": True},
+        }
+
+    def nvidia_device(self):
+        return {
+            "id": "0000:01:00.0", "pci_address": "0000:01:00.0",
+            "vendor": "NVIDIA", "driver": "nvidia",
+            "controls": {"nvidia_smi": True},
+        }
+
+    def test_policy_persists_driver_scoped_gpu_power_limits(self):
+        policy = service._validate_policy({
+            "version": 1, "profile": "performance", "interval_seconds": 30,
+            "gpu_power_limits_w": {
+                "0000:01:00.0": 220.0,
+                "0000:05:00.0": 95.5,
+            },
+        })
+        self.assertEqual(policy["gpu_power_limits_w"], {
+            "0000:01:00.0": 220.0,
+            "0000:05:00.0": 95.5,
+        })
+
+    def test_policy_rejects_invalid_or_unbounded_gpu_power_limits(self):
+        invalid = (
+            {"bad-bdf": 100.0},
+            {"0000:01:00.0": True},
+            {"0000:01:00.0": float("nan")},
+            {"0000:01:00.0": 0.0},
+            {"0000:01:00.0": 2001.0},
+            {"0000:01:00.0": "220"},
+        )
+        for limits in invalid:
+            with self.subTest(limits=limits), self.assertRaises(ValueError):
+                service._validate_policy({
+                    "version": 1, "profile": "auto", "interval_seconds": 30,
+                    "gpu_power_limits_w": limits,
+                })
+
+    def test_amd_dpm_profile_maps_to_driver_native_policy(self):
+        device = self.amd_device()
+        attribute = Path("/sys/bus/pci/devices/0000:05:00.0/power_dpm_force_performance_level")
+        for profile, expected in (
+            ("balanced", "auto"), ("performance", "high"),
+            ("gaming", "high"), ("battery", "low"),
+        ):
+            with self.subTest(profile=profile), \
+                 mock.patch.object(service.kernel, "resolve_amd_performance_path", return_value=attribute), \
+                 mock.patch.object(service.kernel, "apply_amd_performance_level",
+                                   return_value={"previous": "auto", "current": expected}) as apply:
+                result = service.apply_vendor_gpu_profile(profile, [device])
+            self.assertEqual(result["applied"][0]["target"], expected)
+            apply.assert_called_once_with(attribute, expected)
+
+    def test_amd_gpu_power_limit_uses_kernel_reported_power_cap_trio(self):
+        device = self.amd_device()
+        current = Path("/sys/devices/pci0000:00/0000:05:00.0/hwmon/hwmon3/power1_cap")
+        minimum = current.with_name("power1_cap_min")
+        maximum = current.with_name("power1_cap_max")
+        policy = {"gpu_power_limits_w": {"0000:05:00.0": 95.5}}
+        with mock.patch.object(service.kernel, "resolve_amd_power_cap_paths",
+                               return_value=(current, minimum, maximum)), \
+             mock.patch.object(service.kernel, "apply_amd_power_cap",
+                               return_value={"previous_w": 80.0, "current_w": 95.5}) as apply:
+            result = service.apply_gpu_power_limits(
+                policy, gpu_devices=[device], runner=self._unused_runner,
+            )
+        self.assertEqual(result["applied"][0]["pci_address"], "0000:05:00.0")
+        apply.assert_called_once_with(current, minimum, maximum, 95.5)
+
+    def test_nvidia_gpu_power_limit_resolves_pci_identity_before_index_write(self):
+        device = self.nvidia_device()
+        policy = {"gpu_power_limits_w": {"0000:01:00.0": 220.0}}
+        binary = Path("/usr/bin/nvidia-smi")
+        def runner(command, **kwargs):
+            if command == [str(binary), "--query-gpu=index,pci.bus_id", "--format=csv,noheader,nounits"]:
+                return subprocess.CompletedProcess(command, 0, "0, 00000000:01:00.0\\n", "")
+            return subprocess.CompletedProcess(command, 0, "", "")
+        with mock.patch.object(service.kernel, "resolve_nvidia_smi_binary", return_value=binary), \
+             mock.patch.object(service.kernel, "apply_nvidia_power_limit",
+                               return_value={"previous_w": 180.0, "current_w": 220.0}) as apply:
+            result = service.apply_gpu_power_limits(
+                policy, gpu_devices=[device], runner=runner,
+            )
+        self.assertEqual(result["applied"][0]["pci_address"], "0000:01:00.0")
+        apply.assert_called_once_with(0, 220.0, binary=binary, runner=runner)
+
+    @staticmethod
+    def _unused_runner(command, **kwargs):
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+
 if __name__ == "__main__":
     unittest.main()
