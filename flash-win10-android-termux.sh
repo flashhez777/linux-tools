@@ -19,7 +19,7 @@ RED='\033[1;31m'
 RESET='\033[0m'
 say()  { printf '%b\n' "$*"; }
 ok()   { say "${GREEN}[OK]${RESET} $*"; }
-warn()  { say "${YELLOW}[!]${RESET} $*"; }
+warn() { say "${YELLOW}[!]${RESET} $*"; }
 err()  { say "${RED}[ERROR]${RESET} $*" >&2; }
 
 usage() {
