@@ -743,7 +743,7 @@ class InterruptAffinityTests(unittest.TestCase):
             with patch.object(MODULE, "PROC_IRQ_ROOT", root):
                 restored = MODULE.restore_irq_affinity(state)
             self.assertEqual(restored["restored"], 1)
-            self.assertEqual((root / "42" / "smp_affinity_list").read_text(), "1")
+            self.assertEqual((root / "42" / "smp_affinity_list").read_text().strip(), "1")
             state["irq_affinity"][0]["applied"] = "0"
             (root / "42" / "smp_affinity_list").write_text("2")
             with patch.object(MODULE, "PROC_IRQ_ROOT", root):
