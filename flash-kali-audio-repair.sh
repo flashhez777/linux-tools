@@ -251,7 +251,8 @@ print_diagnostics() {
     dpkg-query -W easyeffects lsp-plugins-lv2 libmysofa1 python3-tk pavucontrol 2>/dev/null || true
     [[ -x /usr/local/bin/flash-audio-control-center ]] && printf 'Control panel: /usr/local/bin/flash-audio-control-center\\n' || true
 
-    printf '\nLoaded sound modules:\n'    if command -v lsmod >/dev/null 2>&1; then
+    printf '\nLoaded sound modules:\n'
+    if command -v lsmod >/dev/null 2>&1; then
         lsmod 2>/dev/null | grep -E '^(snd|soundwire)' || true
     fi
     printf '\n'
