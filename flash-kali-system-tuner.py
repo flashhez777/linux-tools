@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 VERSION = "1.0.0"
+INSTALL_ID = "FLASH_KALI_SYSTEM_TUNER_V1"
 SCRIPT_DIR = Path(__file__).resolve().parent
 CPU_TUNER = SCRIPT_DIR / "flash-performance-tuner.py"
 CONFIG_ROOT = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
