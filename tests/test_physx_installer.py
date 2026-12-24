@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Contract tests for the FLASH Kali NVIDIA PhysX installer."""
+from pathlib import Path
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "flash-physx-kali.sh"
+
+
+class PhysXInstallerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
+
+    def test_script_exists_and_parses(self):
+        self.assertTrue(SCRIPT.is_file())
+        result = subprocess.run(
+            ["bash", "-n", str(SCRIPT)], capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_help_runs_without_privileges_or_system_changes(self):
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "--help"], capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--gpu auto|on|off", result.stdout)
+        self.assertIn("--diagnose", result.stdout)
+        self.assertIn("--uninstall", result.stdout)
+
+    def test_uses_pinned_upstream_physx_sdk(self):
+        self.assertIn("NVIDIA-Omniverse/PhysX.git", self.source)
+        self.assertIn("ovphysx-0.8.1", self.source)
+        self.assertIn("f87feb8a733d81fe168e427656bdcc11be104187", self.source)
+        self.assertIn('EXPECTED_PHYSX_VERSION="5.13.0"', self.source)
+        self.assertIn("PxPhysicsVersion.h", self.source)
+
+    def test_always_builds_cpu_and_only_enables_gpu_when_supported(self):
+        self.assertIn('GPU_MODE="auto"', self.source)
+        self.assertIn("linux-clang-cpu-only", self.source)
+        self.assertIn("linux-gcc-cpu-only", self.source)
+        self.assertIn("PX_GENERATE_GPU_PROJECTS", self.source)
+        self.assertIn("GPU_READY", self.source)
+
+    def test_gpu_build_is_gated_by_cuda_driver_and_volta_or_newer(self):
+        self.assertIn('version_ge "$driver_cuda" "12.8"', self.source)
+        self.assertIn('version_ge "$nvcc_version" "12.8"', self.source)
+        self.assertIn('((a[1] + 0) >= 7)', self.source)
+        self.assertIn("--query-gpu=compute_cap", self.source)
+        self.assertIn("PHYSX_GPU_DEVICE", self.source)
+
+    def test_install_is_user_local_and_has_verification(self):
+        self.assertIn('$HOME/.local/opt/flash-physx', self.source)
+        self.assertIn("FLASH-PHYSX-METADATA.txt", self.source)
+        self.assertIn("PxPhysicsAPI.h", self.source)
+        self.assertIn("*PhysXFoundation*", self.source)
+        self.assertIn("write_environment", self.source)
+
+    def test_apt_waits_for_lock_and_does_not_upgrade_or_delete_locks(self):
+        self.assertIn("DPkg::Lock::Timeout=600", self.source)
+        self.assertNotIn("apt-get upgrade", self.source)
+        self.assertNotIn("apt-get full-upgrade", self.source)
+        self.assertNotIn("apt-get dist-upgrade", self.source)
+        self.assertNotIn("rm -f /var/lib/dpkg/lock", self.source)
+        self.assertNotIn("fuser -k", self.source)
+
+    def test_does_not_replace_nvidia_drivers_or_modify_hardware_policy(self):
+        for forbidden in (
+            "apt-get install -y nvidia-driver",
+            "modprobe -r",
+            "rmmod ",
+            "nvidia-smi -pm 1",
+            "nvidia-smi -pl",
+            "nvidia-smi -ac",
+            "update-grub",
+            "grub-mkconfig",
+            "systemctl restart display-manager",
+        ):
+            self.assertNotIn(forbidden, self.source)
+
+    def test_downloaded_source_is_validated_and_gpu_library_is_checked(self):
+        self.assertIn("git fetch --quiet --depth 1", self.source)
+        self.assertIn('[[ "$current" == "$UPSTREAM_COMMIT" ]]', self.source)
+        self.assertIn("*PhysXGpu*.so*", self.source)
+        self.assertIn("GPU support is not being reported as installed", self.source)
+
+    def test_no_privileged_curl_pipe(self):
+        self.assertNotIn("curl | sudo bash", self.source)
+        self.assertNotIn("curl -fsSL | sudo", self.source)
+
+    def test_no_automatic_reboot_or_driver_reload(self):
+        self.assertIn("No automatic reboot will be performed", self.source)
+        self.assertIn("does not unload or reload", self.source)
+
+
+if __name__ == "__main__":
+    unittest.main()
