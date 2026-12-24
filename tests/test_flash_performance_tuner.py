@@ -18,7 +18,7 @@ SPEC.loader.exec_module(MODULE)
 class CpuArchitectureEngineTests(unittest.TestCase):
     def test_cpu_field_parser_extracts_vendor_model_and_microcode(self):
         capabilities = MODULE.parse_cpu_capabilities(
-            "vendor_id : GenuineIntel\\nmodel name : Example CPU\\nmicrocode : 0xabc\\nflags : avx2\\n"
+            "vendor_id : GenuineIntel\nmodel name : Example CPU\nmicrocode : 0xabc\nflags : avx2\n"
         )
         self.assertEqual(capabilities["vendor"], "GenuineIntel")
         self.assertEqual(capabilities["model"], "Example CPU")
