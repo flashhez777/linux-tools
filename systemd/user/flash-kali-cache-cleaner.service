@@ -5,7 +5,7 @@ After=default.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --user-only --yes --quick
+ExecStart=/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=yes
