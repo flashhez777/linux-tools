@@ -112,10 +112,10 @@ endif()
 
 set(PHYSX_ROOT "$ENV{PHYSX_ROOT}")
 find_path(PHYSX_INCLUDE_DIR PxPhysicsAPI.h
-    HINTS "\${PHYSX_ROOT}/include"
+    HINTS "${PHYSX_ROOT}/include"
     REQUIRED)
 
-target_include_directories(my_app PRIVATE "\${PHYSX_INCLUDE_DIR}")
+target_include_directories(my_app PRIVATE "${PHYSX_INCLUDE_DIR}")
 
 # Add the PhysX libraries required by your application from
 # $PHYSX_LIBRARY_DIRS. NVIDIA's Linux link example is in the upstream docs.
