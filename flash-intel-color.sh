@@ -123,6 +123,24 @@ wait_for_package_manager() {
   done
 }
 
+# A curl | bash installer has a pipe on stdin even when launched from a terminal.
+# sudo can still prompt through /dev/tty, so never use stdin's TTY state as the
+# test for whether the user can authorize a privileged operation.
+has_interactive_terminal() {
+  if [[ -t 0 ]]; then
+    return 0
+  fi
+  [[ -r /dev/tty && -w /dev/tty ]]
+}
+
+authorize_sudo() {
+  (( EUID == 0 )) && return 0
+  command -v sudo >/dev/null 2>&1 || die "sudo is required for system package and helper installation."
+  has_interactive_terminal || die "Administrator authorization requires an interactive terminal. Run this command from a desktop terminal; the documented curl | bash installer is supported."
+  info "Requesting administrator authorization through the controlling terminal..."
+  sudo -v || die "sudo authorization failed. No system packages or privileged helpers were changed."
+}
+
 
 install_optional_evdi() {
   command -v modinfo >/dev/null 2>&1 && modinfo -n evdi >/dev/null 2>&1 && {
@@ -290,6 +308,7 @@ install_optional_amd_firmware() {
 install_dependencies() {
   # Complete package set for FLASH display, colour, gaming, telemetry and video features.
   # dpkg-query avoids unnecessary updates when every dependency is already present.
+  info "Checking required FLASH packages and build tools..."
   local -a required_packages=(
     build-essential pkg-config libx11-dev libxrandr-dev libdrm-dev
     python3 python3-tk x11-xserver-utils x11-utils xcvt
@@ -302,11 +321,12 @@ install_dependencies() {
     pciutils lshw acpi lm-sensors fancontrol dmidecode usbutils util-linux procps kmod
   )
   local missing=0 package state
+  local -a missing_packages=()
   for package in "${required_packages[@]}"; do
     state="$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)"
     if [[ "$state" != "installed" ]]; then
       missing=1
-      break
+      missing_packages+=("$package")
     fi
   done
 
@@ -335,6 +355,8 @@ install_dependencies() {
      command -v modinfo >/dev/null 2>&1 &&
      command -v systemctl >/dev/null 2>&1 &&
      python3 -c 'import tkinter' >/dev/null 2>&1; then
+    info "Required package and command checks passed."
+    info "Checking optional vendor firmware, Gamescope and EVDI support..."
     install_optional_intel_graphics
     install_optional_amd_firmware
     install_optional_gamescope
@@ -343,18 +365,23 @@ install_dependencies() {
     return 0
   fi
 
+  if (( ${#missing_packages[@]} > 0 )); then
+    info "Missing required APT packages: ${missing_packages[*]}"
+  else
+    info "Required packages are installed, but one or more required commands or development metadata are missing."
+  fi
   command -v apt-get >/dev/null 2>&1 || die "Automatic dependency installation requires apt-get (Kali/Debian). Install the FLASH package dependencies manually on this distribution."
   wait_for_package_manager
   local -a apt_cmd=(apt-get)
   if (( EUID != 0 )); then
-    command -v sudo >/dev/null 2>&1 || die "sudo is required to install FLASH dependencies."
-    apt_cmd=(sudo apt-get)
+    authorize_sudo
+    apt_cmd=(sudo -n apt-get)
   fi
-  info "Refreshing APT indexes before installing missing FLASH dependencies..."
-  "${apt_cmd[@]}" update
+  info "APT index refresh can take a while; package installation starts immediately after it."
+  "${apt_cmd[@]}" -o Dpkg::Use-Pty=0 -o Acquire::Retries=2 -o Acquire::http::Timeout=45 -o Acquire::https::Timeout=45 update
   wait_for_package_manager
   info "Installing compiler, X11/DRM headers, CVT modelines, desktop display diagnostics, DDC/CI, ICC, MPV, VA-API, Vulkan, MangoHud and hardware inventory tools..."
-  "${apt_cmd[@]}" install -y --no-install-recommends "${required_packages[@]}"
+  DEBIAN_FRONTEND=noninteractive "${apt_cmd[@]}" -o Dpkg::Use-Pty=0 install -y --no-install-recommends "${required_packages[@]}"
 
   pkg-config --exists xrandr x11 libdrm || die "Development packages were installed, but pkg-config cannot locate xrandr/x11/libdrm."
   command -v cc >/dev/null 2>&1 || die "A C compiler is still unavailable after installing build-essential."
@@ -1134,7 +1161,9 @@ C_SOURCE
 }
 
 build_helper() {
+  info "Preparing the FLASH display helper build..."
   install_dependencies
+  info "Generating the XRandR and DRM/KMS helper source..."
   write_helper_source
   local tmpbin
   tmpbin="$(mktemp "$BIN_DIR/.${APP}-helper.XXXXXX")"
