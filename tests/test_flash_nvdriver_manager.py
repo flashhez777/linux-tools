@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Contract tests for the FLASH NVIDIA driver integration wrapper."""
 
+from contextlib import redirect_stdout
 from pathlib import Path
+import io
+import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -49,6 +53,37 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             pci_root.mkdir()
             self.make_device(pci_root, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915")
             self.assertEqual(manager.detect_nvidia_devices(pci_root), [])
+
+    def test_simulation_uses_synthetic_pci_data_and_never_authorizes_installation(self):
+        report = manager.simulated_secondary_gpu_layout_status()
+
+        self.assertTrue(report["simulation"])
+        self.assertFalse(report["hardware_present"])
+        self.assertFalse(report["installation_allowed"])
+        self.assertFalse(report["runtime_testable"])
+        self.assertTrue(report["secondary_gpu_layout"]["eligible"])
+        self.assertEqual(
+            report["synthetic_nvidia_inventory"][0]["vendor_id"], "0x10de"
+        )
+        self.assertEqual(
+            report["synthetic_nvidia_inventory"][0]["pci_address"], "0000:01:00.0"
+        )
+
+    def test_simulation_rejects_malformed_nvidia_device_ids(self):
+        with self.assertRaises(ValueError):
+            manager.simulated_secondary_gpu_layout_status(device_id="0xnot-a-device")
+
+    def test_simulation_cli_never_calls_the_installer(self):
+        output = io.StringIO()
+        with redirect_stdout(output), patch.object(manager, "install_secondary_driver") as install:
+            result = manager.main(["simulate"])
+
+        install.assert_not_called()
+        payload = json.loads(output.getvalue())
+        self.assertEqual(result, 0)
+        self.assertTrue(payload["simulation"])
+        self.assertFalse(payload["installation_allowed"])
+        self.assertFalse(payload["runtime_testable"])
 
     def test_incomplete_or_unreadable_pci_entries_are_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -400,8 +435,10 @@ class SafeStagingTests(unittest.TestCase):
     def test_install_is_explicitly_a_secondary_gpu_operation(self):
         parser = manager.build_argument_parser()
         choices = parser._subparsers._group_actions[0].choices
-        self.assertEqual(set(choices), {"status", "init", "check", "build", "stage", "install"})
+        self.assertEqual(set(choices), {"status", "init", "check", "build", "stage", "install", "simulate"})
         self.assertIn("--dry-run", choices["install"].format_help())
+        self.assertNotIn("--simulate", choices["install"].format_help())
+        self.assertIn("temporary", choices["simulate"].format_help().lower())
         self.assertIn("--source-dir", choices["install"].format_help())
         self.assertIn("--display-mode", choices["install"].format_help())
         self.assertEqual(choices["install"].get_default("display_mode"), "prime")
