@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FLASH_OLED_DARK_MODE_KALI_V1
-# FLASH Elliot Workstation: multi-desktop OLED Pitch-Black profile for Linux.
+# FLASH Fallen Angelcore Mono Workstation: multi-desktop OLED Pitch-Black profile for Linux.
 # Reversible, per-user styling for Kali, Linux Mint, KDE Plasma, GNOME and Xfce.
 # No sudo for theme-only mode; adaptive performance is explicitly opt-in.
 set -Eeuo pipefail
@@ -10,10 +10,10 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
-OLED_PITCH_BLACK_VERSION=3
+ANGELCORE_VERSION=1
 PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
-WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg"
-WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/elliot-mr-robot-oled-wallpaper.svg"
+WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg"
+WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/flash-fallen-angelcore-wallpaper.svg"
 BACKUP_DIR="$STATE_DIR/original"
 MANIFEST="$STATE_DIR/manifest"
 GNOME_BACKUP="$STATE_DIR/gnome-color-scheme"
@@ -26,6 +26,13 @@ XFCONF_BACKUP="$STATE_DIR/xfconf-manifest"
 UI_FONT="Sans"
 MONO_FONT="Monospace"
 DESKTOP_OVERRIDE="${FLASH_DESKTOP:-auto}"
+MOTION_PROFILE="${FLASH_MOTION:-full}"
+GTK_ANIMATIONS=1
+GTK_CURSOR_BLINK=1
+GTK_ANIMATIONS_BOOL=true
+CSS_TRANSITION_DURATION=220ms
+CSS_SPIN_DURATION=1.2s
+CSS_PULSE_DURATION=900ms
 
 info() { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -34,22 +41,26 @@ die() { error "$*"; exit 1; }
 
 usage() {
   cat <<'HELP'
-FLASH ELLIOT WORKSTATION — OLED PITCH-BLACK V3
+FLASH FALLEN ANGELCORE MONO — GOTHIC MONOCHROME WORKSTATION
 
 Usage:
-  flash-oled-dark-mode-kali.sh [install|apply] [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--performance]
+  flash-oled-dark-mode-kali.sh [install|apply] [--desktop auto|xfce|plasma|gnome|cinnamon|mate] [--motion full|balanced|reduced] [--performance]
   flash-oled-dark-mode-kali.sh status
-  flash-oled-dark-mode-kali.sh restore|uninstall
+  flash-oled-dark-mode-kali.sh restore|repair|uninstall
   flash-oled-dark-mode-kali.sh performance [enable|status|restore]
 
 Theme profile:
-  Pure-black (#000000) application surfaces, graphite micro-surfaces,
-  high-contrast text, electric-teal focus/selection, cool-blue secondary
-  syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
-  GTK 2, GTK 3 and GTK 4, Xfce, KDE Plasma, GNOME, Linux Mint/Cinnamon and MATE receive
-  desktop-aware styling, with a Windows-11-inspired compact shell layout.
-  Windows-11-inspired compact shell and VAIN-inspired grouped playbook
-  hierarchy are rendered natively by Linux GTK/KDE/Cinnamon settings.
+  Obsidian-black application surfaces, layered charcoal panels, pearl text,
+  ash-grey borders and silver focus/selection. The 4K Fallen Angelcore wallpaper
+  pairs gothic nave arches, a broken halo, layered wings and a bowed angelic
+  silhouette. Terminal and Mousepad use a matching grayscale syntax hierarchy.
+  GTK 2, GTK 3 and GTK 4 receive scoped application styling that preserves the user's
+  installed GTK, icon and cursor themes and retains pre-existing custom CSS.
+  Xfce keeps its native desktop shell and static wallpaper; the unstable video
+  overlay is disabled. KDE Plasma and Cinnamon receive native monochrome shell
+  palettes where supported. No panel geometry or plugin layout is rewritten.
+  Restrained hover/focus transitions, animated spinners and one-shot focus
+  feedback complement full, balanced and reduced motion modes.
 
 Responsive performance profile (opt-in):
   --performance installs the existing FLASH Adaptive Performance Tuner
@@ -63,13 +74,17 @@ Desktop selection:
   --desktop auto       Detect the running desktop from the session environment.
   --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
   --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
-  --desktop gnome      GNOME dark preference and teal accent when supported.
+  --desktop gnome      GNOME dark preference and slate/monochrome accent when supported.
   --desktop xfce       Existing Kali/Xfce profile.
   --desktop mate       MATE appearance profile.
+  --motion full        Enable GTK/shell animations and cursor blink (default).
+  --motion balanced    Keep native animations with shorter UI transitions.
+  --motion reduced     Disable non-essential motion and cursor blinking.
 
 Design language:
-  Elliot/Mr. Robot cyber-noir, black/graphite surfaces, teal active states,
-  blue technical accents, compact app menus and grouped playbook-style UI.
+  Fallen Angelcore Mono: gothic cathedral geometry, broken silver halos,
+  feathered wings, obsidian surfaces, ash panels, pearl typography and
+  grayscale technical syntax. No neon or chromatic accent colors.
 
 Commands:
   install                 Apply theme, install CLI, and enable login apply.
@@ -80,6 +95,7 @@ Commands:
   performance status      Show service and hardware-tuner status.
   performance restore     Stop the service and restore its managed system settings.
   restore                 Restore the original user theme/settings backup.
+  repair                  Restore the saved pre-FLASH UI, then safely re-apply Angelcore Mono.
   uninstall               Restore the theme and remove its CLI/autostart entry.
   status                  Show theme and performance service status.
 
@@ -99,6 +115,26 @@ check_user() {
   [[ -n "${HOME:-}" && "$HOME" != "/" ]] || die "HOME is missing or unsafe."
 }
 
+set_motion_profile() {
+  case "$MOTION_PROFILE" in
+    full)
+      GTK_ANIMATIONS=1; GTK_CURSOR_BLINK=1; GTK_ANIMATIONS_BOOL=true
+      CSS_TRANSITION_DURATION=220ms; CSS_SPIN_DURATION=1.2s; CSS_PULSE_DURATION=900ms
+      ;;
+    balanced)
+      GTK_ANIMATIONS=1; GTK_CURSOR_BLINK=1; GTK_ANIMATIONS_BOOL=true
+      CSS_TRANSITION_DURATION=140ms; CSS_SPIN_DURATION=1.7s; CSS_PULSE_DURATION=700ms
+      ;;
+    reduced)
+      GTK_ANIMATIONS=0; GTK_CURSOR_BLINK=0; GTK_ANIMATIONS_BOOL=false
+      CSS_TRANSITION_DURATION=0s; CSS_SPIN_DURATION=0s; CSS_PULSE_DURATION=0s
+      ;;
+    *)
+      die "Invalid motion profile '$MOTION_PROFILE'. Choose full, balanced, or reduced."
+      ;;
+  esac
+}
+
 check_os() {
   [[ -r /etc/os-release ]] || die "Cannot identify the operating system (/etc/os-release is missing)."
   [[ "$(uname -s)" == "Linux" ]] || die "This installer is Kali/Linux-only and cannot be run as a Windows installer."
@@ -116,26 +152,40 @@ target_files() {
   printf '%s\n' \
     '.gtkrc-2.0' \
     '.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg' \
+    '.local/share/backgrounds/flash-fallen-angelcore-wallpaper.svg' \
     '.config/gtk-3.0/gtk.css' \
     '.config/gtk-3.0/settings.ini' \
     '.config/gtk-4.0/gtk.css' \
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
+    '.local/share/gtksourceview-3.0/styles/flash-angelcore-mono.xml' \
+    '.local/share/gtksourceview-4/styles/flash-angelcore-mono.xml' \
+    '.local/share/gtksourceview-5/styles/flash-angelcore-mono.xml' \
     '.local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
     '.local/share/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
     '.local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-oled-pitch-black.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-oled-pitch-black.xml' \
     '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-oled-pitch-black.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-3.0/styles/flash-angelcore-mono.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-4/styles/flash-angelcore-mono.xml' \
+    '.var/app/org.xfce.mousepad/data/gtksourceview-5/styles/flash-angelcore-mono.xml' \
     '.config/kdeglobals' \
     '.config/plasma-org.kde.plasma.desktop-appletsrc' \
     '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
+    '.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors' \
     '.themes/FLASH-Elliot-OLED/index.theme' \
     '.themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css' \
     '.themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css' \
     '.themes/FLASH-Elliot-OLED/cinnamon/metadata.json' \
     '.themes/FLASH-Elliot-OLED/cinnamon/cinnamon.css' \
-    '.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css'
+    '.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/index.theme' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/gtk-3.0/gtk.css' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/gtk-4.0/gtk.css' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/cinnamon/metadata.json' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/cinnamon/cinnamon.css' \
+    '.themes/FLASH-Fallen-Angelcore-Mono/gnome-shell/gnome-shell.css'
 }
 
 # When an older FLASH release already created a manifest, extend it for new
@@ -309,10 +359,10 @@ choose_fonts() {
   local candidate
   UI_FONT="Sans"
   MONO_FONT="Monospace"
-  for candidate in "Noto Sans" "Inter" "DejaVu Sans" "Liberation Sans"; do
+  for candidate in "Inter" "Noto Sans" "DejaVu Sans" "Liberation Sans"; do
     if font_available "$candidate"; then UI_FONT="$candidate"; break; fi
   done
-  for candidate in "Hack" "JetBrains Mono" "Fira Code" "Source Code Pro" "Cascadia Code" "DejaVu Sans Mono" "Liberation Mono"; do
+  for candidate in "JetBrains Mono" "Hack" "Fira Code" "Source Code Pro" "Cascadia Code" "DejaVu Sans Mono" "Liberation Mono"; do
     if font_available "$candidate"; then MONO_FONT="$candidate"; break; fi
   done
 }
@@ -400,9 +450,9 @@ choose_existing_theme() {
   local kind="$1" candidate directory
   local -a candidates
   if [[ "$kind" == "xfwm" ]]; then
-    candidates=("DustBlue" "Dust-Blue" "Kali-Dark" "Adwaita-dark" "Yaru-dark")
+    candidates=("Kali-Dark" "Adwaita-dark" "Yaru-dark" "DustBlue" "Dust-Blue")
   else
-    candidates=("FLASH-Elliot-OLED" "B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
+    candidates=("B00merang Dark" "Kali-Dark" "Adwaita-dark" "Yaru-dark" "BlackMATE" "BlackMate")
   fi
   for candidate in "${candidates[@]}"; do
     for directory in "$HOME/.themes" "$HOME/.local/share/themes" /usr/share/themes; do
@@ -418,7 +468,7 @@ choose_existing_theme() {
 
 choose_existing_icon_theme() {
   local candidate directory
-  for candidate in "RaveH2O" "raveh2o" "Papirus-Dark" "Adwaita"; do
+  for candidate in "Papirus-Dark" "Tela-dark" "Fluent-dark" "kora-dark" "Adwaita" "RaveH2O" "raveh2o"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
         printf '%s\n' "$candidate"; return 0
@@ -430,7 +480,7 @@ choose_existing_icon_theme() {
 
 choose_existing_cursor_theme() {
   local candidate directory
-  for candidate in "Bibata-Modern-Ice" "Adwaita" "DMZ-White"; do
+  for candidate in "Bibata-Modern-Ice" "Bibata-Modern-Classic" "Adwaita" "DMZ-White"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
         printf '%s\n' "$candidate"; return 0
@@ -441,9 +491,10 @@ choose_existing_cursor_theme() {
 }
 
 apply_xfce_appearance() {
-  local desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}"
+  local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
      ! pgrep -x xfce4-panel >/dev/null 2>&1 &&
+     ! pgrep -x xfdesktop >/dev/null 2>&1 &&
      [[ "$DESKTOP_OVERRIDE" != "xfce" ]]; then
     return 0
   fi
@@ -451,34 +502,28 @@ apply_xfce_appearance() {
     warn "xfconf-query is unavailable; Xfce-specific font/window settings were skipped."
     return 0
   }
-  local gtk_theme xfwm_theme icon_theme cursor_theme
-  gtk_theme="$(choose_existing_theme gtk || true)"
+  local xfwm_theme
   xfwm_theme="$(choose_existing_theme xfwm || true)"
-  icon_theme="$(choose_existing_icon_theme || true)"
-  cursor_theme="$(choose_existing_cursor_theme || true)"
   xfconf_set xsettings /Gtk/FontName "$UI_FONT 10" || warn "Could not set the Xfce UI font."
   xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" || warn "Could not set the Xfce monospace font."
-  xfconf_set xsettings /Gtk/EnableAnimations false bool || warn "Could not disable GTK animations through Xfconf."
-  xfconf_set xsettings /Gtk/CursorBlink false bool || warn "Could not disable GTK cursor blinking."
-  [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set available GTK theme $gtk_theme."
-  [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set available icon theme $icon_theme."
-  [[ -z "$cursor_theme" ]] || xfconf_set xsettings /Gtk/CursorThemeName "$cursor_theme" || warn "Could not set available cursor theme $cursor_theme."
+  xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK animations through Xfconf."
+  xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
   [[ -z "$xfwm_theme" ]] || xfconf_set xfwm4 /general/theme "$xfwm_theme" || warn "Could not set available Xfwm theme $xfwm_theme."
   xfconf_set xfwm4 /general/title_font "$UI_FONT Bold 10" || warn "Could not set Xfwm title font."
 
   # Xfce Terminal 1.1+ stores settings in this Xfconf channel. Older versions
   # continue to read terminalrc, which is also managed below.
   xfconf_set xfce4-terminal /color-background '#000000' || warn "Could not set Xfce Terminal background."
-  xfconf_set xfce4-terminal /color-foreground '#F2F5FA' || warn "Could not set Xfce Terminal foreground."
-  xfconf_set xfce4-terminal /color-cursor '#00E5C0' || warn "Could not set Xfce Terminal cursor color."
-  xfconf_set xfce4-terminal /color-selection '#003A42' || warn "Could not set Xfce Terminal selection color."
-  xfconf_set xfce4-terminal /color-palette '#000000;#F07178;#00E5C0;#FDE68A;#60A5FA;#C4B5FD;#67E8F9;#F2F5FA;#526174;#FB7185;#6EE7B7;#FACC15;#93C5FD;#D8B4FE;#22D3EE;#FFFFFF' || warn "Could not set Xfce Terminal palette."
+  xfconf_set xfce4-terminal /color-foreground '#E9EBF0' || warn "Could not set Xfce Terminal foreground."
+  xfconf_set xfce4-terminal /color-cursor '#DDE1E8' || warn "Could not set Xfce Terminal cursor color."
+  xfconf_set xfce4-terminal /color-selection '#343A45' || warn "Could not set Xfce Terminal selection color."
+  xfconf_set xfce4-terminal /color-palette '#000000;#C4CAD3;#DDE1E8;#C4CAD3;#DDE1E8;#B4BAC4;#C4CAD3;#E9EBF0;#707884;#C4CAD3;#DDE1E8;#DDE1E8;#E4E7ED;#D8B4FE;#22D3EE;#FFFFFF' || warn "Could not set Xfce Terminal palette."
   xfconf_set xfce4-terminal /color-selection-use-default false bool || warn "Could not set Xfce Terminal selection mode."
   xfconf_set xfce4-terminal /color-cursor-use-default false bool || warn "Could not set Xfce Terminal cursor mode."
   xfconf_set xfce4-terminal /font-name "$MONO_FONT 10" || warn "Could not set Xfce Terminal font."
   xfconf_set xfce4-terminal /font-use-system false bool || warn "Could not set Xfce Terminal font mode."
   if pgrep -x xfce4-panel >/dev/null 2>&1; then
-    xfce4-panel --restart >/dev/null 2>&1 || warn "Could not restart xfce4-panel; new CSS loads at next login."
+    info "Xfce panel left running; updated GTK styling will load as panels/applications are restarted."
   fi
 }
 
@@ -515,389 +560,408 @@ ini_set() {
   chmod 0600 "$file"
 }
 
+merge_managed_block() {
+  local target="$1" source="$2" start_marker="$3" end_marker="$4" merged
+  [[ ! -L "$target" ]] || die "Refusing to overwrite a symbolic-link style file: $target"
+  merged="$(mktemp "${target}.flash-XXXXXX")" || die "Could not create a temporary style file."
+  if [[ -f "$target" ]]; then
+    if grep -Fqx -- "$start_marker" "$target" && grep -Fqx -- "$end_marker" "$target"; then
+      awk -v start="$start_marker" -v end="$end_marker" '
+        $0 == start { inside=1; next }
+        $0 == end { inside=0; next }
+        !inside { print }
+      ' "$target" > "$merged"
+    else
+      cat "$target" > "$merged"
+    fi
+  fi
+  {
+    printf '%s\n' "$start_marker"
+    cat "$source"
+    printf '\n%s\n' "$end_marker"
+  } >> "$merged"
+  chmod 0600 "$merged"
+  mv -f -- "$merged" "$target"
+  rm -f -- "$source"
+}
+
 write_gtk3_css() {
+  local target="$HOME/.config/gtk-3.0/gtk.css" style_tmp
   install -d -m 0700 "$HOME/.config/gtk-3.0"
-  cat > "$HOME/.config/gtk-3.0/gtk.css" <<'GTK3'
-/* FLASH Elliot Workstation V3 / cyber-noir graphite + electric teal */
-@define-color theme_bg_color #000000;
-@define-color theme_base_color #000000;
-@define-color theme_fg_color #F2F5FA;
-@define-color theme_text_color #F2F5FA;
-@define-color theme_selected_bg_color #003A42;
+  style_tmp="$(mktemp "$HOME/.config/gtk-3.0/.flash-gtk3.XXXXXX")"
+  cat > "$style_tmp" <<'GTK3'
+/* FLASH Fallen Angelcore Mono — scoped GTK3 monochrome surfaces */
+@define-color theme_bg_color #07080B;
+@define-color theme_base_color #090B10;
+@define-color theme_fg_color #E9EBF0;
+@define-color theme_text_color #E9EBF0;
+@define-color theme_selected_bg_color #343A45;
 @define-color theme_selected_fg_color #FFFFFF;
-@define-color accent_color #00E5C0;
-@define-color flash_surface_1 #05080D;
-@define-color flash_surface_2 #081119;
-@define-color flash_border #14232D;
-@define-color flash_blue #60A5FA;
-@define-color insensitive_bg_color #000000;
-@define-color insensitive_fg_color #758391;
+@define-color accent_color #DDE1E8;
+@define-color flash_ink #07080B;
+@define-color flash_surface #0D1016;
+@define-color flash_surface_raised #141821;
+@define-color flash_border #2A303A;
+@define-color flash_silver #DDE1E8;
+@define-color flash_muted #9AA1AD;
 
-* {
-  color: #F2F5FA;
-  transition-property: none;
-  transition-duration: 0s;
-  animation-name: none;
-  animation-duration: 0s;
+window, dialog {
+  background-color: #07080B;
+  color: #E9EBF0;
 }
-window, dialog, popover, menu, .background, .view, textview,
-treeview, iconview, notebook, menubar, infobar, statusbar,
-list, row, frame {
-  background-color: #000000;
-  color: #F2F5FA;
+window.background, .background {
+  background-color: #090B10;
+  color: #E9EBF0;
 }
-headerbar, titlebar, toolbar {
-  background-color: #05080D;
-  background-image: linear-gradient(90deg, #000000, #05080D);
-  color: #FFFFFF;
-  border-color: #14232D;
+.view, textview, treeview, iconview, list, row {
+  background-color: #090B10;
+  color: #E9EBF0;
 }
-entry, spinbutton, combobox, button, switch, .frame, .sidebar {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border-color: #14232D;
+headerbar, .titlebar, toolbar {
+  background-color: #0D1016;
+  color: #F4F5F7;
+  border-color: #2A303A;
 }
-button:hover, menuitem:hover, row:hover, treeview.view:hover {
-  background-color: #081119;
-  border-color: #17434A;
+headerbar:backdrop, .titlebar:backdrop {
+  background-color: #0A0C11;
+  color: #AEB4BF;
 }
-button:active, button:checked, row:selected, treeview.view:selected, *:selected {
-  background-color: #003A42;
-  color: #FFFFFF;
-}
-*:focus, entry:focus {
-  outline-color: #00E5C0;
-  border-color: #00E5C0;
-}
-entry selection, textview text selection {
-  background-color: #003A42;
-  color: #FFFFFF;
-}
-separator { background-color: #14232D; }
-scrollbar trough { background-color: #05080D; }
-scrollbar slider {
-  background-color: #1A343C;
-  border: 1px solid #234752;
-  border-radius: 6px;
-}
-progressbar trough { background-color: #081119; border: 1px solid #14232D; }
-progressbar progress { background-color: #00E5C0; }
-
-/* VAIN-inspired playbook hierarchy adapted to native GTK widgets. */
-.sidebar, .navigation-sidebar, .sidebar-pane, .content-view {
-  background-color: #000000;
-  color: #DCE7EF;
-}
-.navigation-sidebar row, .sidebar row {
-  padding: 6px 9px;
-  border-radius: 4px;
-}
-.navigation-sidebar row:selected, .sidebar row:selected {
-  background-color: #003A42;
-  color: #FFFFFF;
-  border-left: 2px solid #00E5C0;
-}
-
-/* Compact Windows-11-inspired task/navigation surfaces; still GTK-native. */
-headerbar, .titlebar {
-  min-height: 34px;
-}
-button, entry, dropdown {
-  border-radius: 6px;
-}
-popover contents, menu {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border: 1px solid #14232D;
-  border-radius: 8px;
-}
-menuitem {
-  color: #F2F5FA;
-  padding: 6px 12px;
-}
-menuitem:hover {
-  background-color: #003A42;
-  color: #FFFFFF;
-}
-
-.card, .view.card {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border: 1px solid #14232D;
+button, entry, spinbutton, combobox, dropdown, .linked > button {
+  background-color: #141821;
+  color: #E9EBF0;
+  border: 1px solid #2A303A;
   border-radius: 7px;
 }
-button.suggested-action {
-  background-color: #003A42;
+button:hover, entry:hover, spinbutton:hover, combobox:hover {
+  background-color: #1B202A;
+  border-color: #626A76;
+}
+button:active, button:checked, row:selected, treeview.view:selected {
+  background-color: #343A45;
   color: #FFFFFF;
-  border-color: #00A995;
 }
-button.suggested-action:hover {
-  background-color: #07545A;
+button:disabled, entry:disabled {
+  color: #777F8B;
+  background-color: #0D1016;
+}
+*:focus, entry:focus, button:focus {
+  outline-color: #DDE1E8;
+  border-color: #AEB5C0;
+}
+entry selection, textview text selection {
+  background-color: #454C58;
   color: #FFFFFF;
 }
-button.destructive-action {
-  background-color: #251014;
-  color: #FCA5A5;
-  border-color: #632A34;
-}
-switch:checked, check:checked, radio:checked {
-  background-color: #00E5C0;
-  color: #00110F;
-}
-scale highlight, progressbar progress { background-color: #00E5C0; }
-headerbar .title, .titlebar .title { color: #FFFFFF; font-weight: 600; }
-.dim-label, .subtitle, .secondary { color: #8A9AAF; }
-
-tooltip {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border: 1px solid #14232D;
-}
-
-/* VAIN-inspired playbook hierarchy: grouped navigation, compact data rows,
-   quiet section separators and one restrained primary-action accent. */
 .sidebar, .navigation-sidebar, .source-list, .places-treeview,
 .sidebar-pane, .content-view {
-  background-color: #000000;
-  color: #DCE7EF;
+  background-color: #07080B;
+  color: #D9DCE2;
 }
 .sidebar row, .navigation-sidebar row, .source-list row {
   padding: 6px 9px;
-  border-radius: 4px;
+  border-radius: 5px;
 }
 .sidebar row:selected, .navigation-sidebar row:selected,
 .source-list row:selected {
-  background-color: #003A42;
+  background-color: #343A45;
   color: #FFFFFF;
-  border-left: 2px solid #00E5C0;
+  border-left: 2px solid #DDE1E8;
 }
 .card, .view.card, .content-view.card {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border: 1px solid #14232D;
-  border-radius: 7px;
+  background-color: #0D1016;
+  color: #E9EBF0;
+  border: 1px solid #2A303A;
+  border-radius: 9px;
 }
-button.suggested-action, .suggested-action {
-  background-color: #003A42;
-  color: #FFFFFF;
-  border-color: #00A995;
-}
-button.suggested-action:hover, .suggested-action:hover {
-  background-color: #07545A;
-  color: #FFFFFF;
-}
-button.destructive-action, .destructive-action {
-  background-color: #251014;
-  color: #FCA5A5;
-  border-color: #632A34;
-}
-switch:checked, check:checked, radio:checked {
-  background-color: #00E5C0;
-  color: #00110F;
-}
-scale highlight, progressbar progress {
-  background-color: #00E5C0;
-}
-headerbar .title, .titlebar .title {
-  color: #FFFFFF;
-  font-weight: 600;
-}
-.dim-label, .subtitle, .secondary {
-  color: #8A9AAF;
-}
-
-
-/* Xfce panel: true-black base, fine graphite edges, restrained teal state line. */
-.xfce4-panel.background, #XfcePanelWindow {
-  background-color: #000000;
-  color: #F2F5FA;
-}
-.xfce4-panel.background button,
-.xfce4-panel.background button.flat,
-.xfce4-panel.background .tasklist button,
-.xfce4-panel.background .tasklist button.flat {
-  background-color: transparent;
-  background-image: none;
-  border-color: transparent;
-  color: #F2F5FA;
-  box-shadow: none;
-}
-.xfce4-panel.background button:hover,
-.xfce4-panel.background .tasklist button:hover {
-  background-color: #081119;
-  border-color: transparent;
-}
-.xfce4-panel.background .tasklist button:checked,
-.xfce4-panel.background .tasklist button:active {
-  background-color: #000000;
-  border-bottom: 2px solid #00E5C0;
-  color: #FFFFFF;
-}
-
-/* Windows 11-inspired compact shell treatment, rendered by Linux GTK. */
-.xfce4-panel.background {
-  background-color: #000000;
-  border-top: 1px solid #14232D;
-}
-.xfce4-panel .tasklist button {
-  border-radius: 6px;
-  padding: 3px 8px;
-  margin: 3px 2px;
-}
-.xfce4-panel .tasklist button:checked {
-  border-bottom: 2px solid #00E5C0;
-  border-radius: 5px 5px 2px 2px;
-}
-menu, .menu, .popup, popover contents {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border: 1px solid #14232D;
-  border-radius: 7px;
+menu, .menu, popover contents, .popover, tooltip {
+  background-color: #0D1016;
+  color: #E9EBF0;
+  border: 1px solid #343A45;
+  border-radius: 8px;
 }
 menuitem, .menuitem {
-  color: #F2F5FA;
-  padding: 6px 12px;
+  color: #E9EBF0;
+  padding: 6px 11px;
 }
 menuitem:hover, .menuitem:hover, menuitem:focus {
-  background-color: #003A42;
+  background-color: #343A45;
   color: #FFFFFF;
 }
-
+button.suggested-action, .suggested-action {
+  background-color: #DDE1E8;
+  color: #08090C;
+  border-color: #F4F5F7;
+}
+button.suggested-action:hover, .suggested-action:hover {
+  background-color: #F4F5F7;
+  color: #08090C;
+}
+button.destructive-action, .destructive-action {
+  background-color: #282D35;
+  color: #F2F3F5;
+  border-color: #555D68;
+}
+switch:checked, check:checked, radio:checked {
+  background-color: #DDE1E8;
+  color: #08090C;
+}
+scale highlight, progressbar progress {
+  background-color: #C4CAD3;
+}
+progressbar trough {
+  background-color: #171B23;
+  border: 1px solid #303641;
+}
+separator {
+  background-color: #2A303A;
+}
+scrollbar trough {
+  background-color: #0D1016;
+}
+scrollbar slider {
+  background-color: #555D68;
+  border: 1px solid #6A727F;
+  border-radius: 6px;
+}
+tooltip {
+  background-color: #12151C;
+  color: #F4F5F7;
+  border: 1px solid #454C58;
+}
+.xfce4-panel.background {
+  background-color: #07080B;
+  color: #E9EBF0;
+  border-top: 1px solid #2A303A;
+}
+.xfce4-panel .tasklist button {
+  background-color: transparent;
+  border-color: transparent;
+  border-radius: 6px;
+  padding: 3px 9px;
+  margin: 3px 2px;
+}
+.xfce4-panel .tasklist button:hover {
+  background-color: #171B23;
+  border-color: #343A45;
+}
+.xfce4-panel .tasklist button:checked {
+  background-color: #171B23;
+  color: #FFFFFF;
+  border-bottom: 2px solid #DDE1E8;
+  border-radius: 6px 6px 2px 2px;
+}
 XfdesktopIconView.view, .xfdesktop-icon-view {
   background-color: transparent;
-  color: #DCE7EF;
-  text-shadow: 1px 1px 2px #000000;
+  color: #E2E5EA;
+  text-shadow: 1px 1px 3px #000000;
 }
 XfdesktopIconView.view:selected {
-  background-color: #003A42;
-  color: #FFFFFF;
-}
-treeview.view:selected, .view:selected, row:selected {
-  background-color: #003A42;
+  background-color: #343A45;
   color: #FFFFFF;
 }
 GTK3
-  chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
-  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-enable-animations 0
-  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-cursor-blink 0
+  cat >> "$style_tmp" <<EOF
+/* Restrained motion: short surface transitions and one-shot focus feedback. */
+@keyframes flash-angelcore-spin {
+  to { -gtk-icon-transform: rotate(1turn); }
+}
+@keyframes flash-angelcore-focus {
+  0% { background-color: #242A34; }
+  50% { background-color: #454C58; }
+  100% { background-color: #242A34; }
+}
+button, entry, dropdown, combobox, spinbutton, switch, scale slider,
+notebook tab, .tasklist button, .xfce4-panel .panel-button {
+  transition-property: background-color, border-color, color;
+  transition-duration: ${CSS_TRANSITION_DURATION};
+  transition-timing-function: ease-out;
+}
+.suggested-action:focus {
+  animation-name: flash-angelcore-focus;
+  animation-duration: ${CSS_PULSE_DURATION};
+  animation-timing-function: ease-out;
+  animation-iteration-count: 1;
+}
+spinner {
+  animation-name: flash-angelcore-spin;
+  animation-duration: ${CSS_SPIN_DURATION};
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.xfce4-panel .tasklist button:checked {
+  animation-name: flash-angelcore-focus;
+  animation-duration: ${CSS_PULSE_DURATION};
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: 1;
+}
+headerbar, .titlebar { border-bottom: 1px solid #2A303A; }
+EOF
+  merge_managed_block "$target" "$style_tmp" "/* FLASH_ANGELCORE_GTK3_BEGIN */" "/* FLASH_ANGELCORE_GTK3_END */"
+  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-enable-animations "$GTK_ANIMATIONS"
+  ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-cursor-blink "$GTK_CURSOR_BLINK"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
 }
 
 write_gtk4_css() {
+  local target="$HOME/.config/gtk-4.0/gtk.css" style_tmp
   install -d -m 0700 "$HOME/.config/gtk-4.0"
-  cat > "$HOME/.config/gtk-4.0/gtk.css" <<'GTK4'
-/* FLASH Elliot Workstation V3 / GTK4 */
-@define-color window_bg_color #000000;
-@define-color window_fg_color #F2F5FA;
-@define-color view_bg_color #000000;
-@define-color view_fg_color #F2F5FA;
-@define-color headerbar_bg_color #05080D;
-@define-color headerbar_fg_color #FFFFFF;
-@define-color card_bg_color #05080D;
-@define-color card_fg_color #F2F5FA;
-@define-color popover_bg_color #05080D;
-@define-color popover_fg_color #F2F5FA;
-@define-color dialog_bg_color #000000;
-@define-color dialog_fg_color #F2F5FA;
-@define-color sidebar_bg_color #000000;
-@define-color secondary_sidebar_bg_color #05080D;
-@define-color accent_bg_color #00E5C0;
-@define-color accent_fg_color #00110F;
-@define-color borders #14232D;
-@define-color theme_base_color #000000;
-@define-color theme_text_color #F2F5FA;
-@define-color theme_selected_bg_color #003A42;
+  style_tmp="$(mktemp "$HOME/.config/gtk-4.0/.flash-gtk4.XXXXXX")"
+  cat > "$style_tmp" <<'GTK4'
+/* FLASH Fallen Angelcore Mono — scoped GTK4 monochrome surfaces */
+@define-color window_bg_color #07080B;
+@define-color window_fg_color #E9EBF0;
+@define-color view_bg_color #090B10;
+@define-color view_fg_color #E9EBF0;
+@define-color headerbar_bg_color #0D1016;
+@define-color headerbar_fg_color #F4F5F7;
+@define-color card_bg_color #0D1016;
+@define-color card_fg_color #E9EBF0;
+@define-color popover_bg_color #0D1016;
+@define-color popover_fg_color #E9EBF0;
+@define-color dialog_bg_color #07080B;
+@define-color dialog_fg_color #E9EBF0;
+@define-color sidebar_bg_color #07080B;
+@define-color secondary_sidebar_bg_color #0D1016;
+@define-color accent_bg_color #DDE1E8;
+@define-color accent_fg_color #08090C;
+@define-color borders #2A303A;
+@define-color theme_base_color #090B10;
+@define-color theme_text_color #E9EBF0;
+@define-color theme_selected_bg_color #343A45;
 @define-color theme_selected_fg_color #FFFFFF;
-@define-color flash_surface_1 #05080D;
-@define-color flash_surface_2 #081119;
-@define-color flash_blue #60A5FA;
+@define-color flash_surface_1 #0D1016;
+@define-color flash_surface_2 #141821;
+@define-color flash_silver #DDE1E8;
 
-* {
-  color: #F2F5FA;
-  transition-property: none;
-  transition-duration: 0s;
-  animation-name: none;
-  animation-duration: 0s;
+window, dialog {
+  background-color: #07080B;
+  color: #E9EBF0;
 }
-window, dialog, popover, menu, tooltip, .background, .view,
-textview, listview, gridview, columnview, .sidebar,
-.navigation-sidebar, .toolbar, .osd {
-  background-color: #000000;
-  color: #F2F5FA;
+window.background, .background, .view, textview,
+listview, gridview, columnview, .sidebar, .navigation-sidebar {
+  background-color: #090B10;
+  color: #E9EBF0;
 }
 headerbar, .titlebar, .card {
-  background-color: #05080D;
-  background-image: linear-gradient(90deg, #000000, #05080D);
-  color: #FFFFFF;
-  border-color: #14232D;
+  background-color: #0D1016;
+  color: #F4F5F7;
+  border-color: #2A303A;
 }
 entry, button, dropdown, combobox, spinbutton, switch {
-  background-color: #05080D;
-  color: #F2F5FA;
-  border-color: #14232D;
+  background-color: #141821;
+  color: #E9EBF0;
+  border: 1px solid #2A303A;
+  border-radius: 7px;
 }
 button:hover, row:hover {
-  background-color: #081119;
-  border-color: #17434A;
+  background-color: #1B202A;
+  border-color: #626A76;
 }
-button:checked, button:active, row:selected, *:selected {
-  background-color: #003A42;
+button:checked, button:active, row:selected, listview row:selected {
+  background-color: #343A45;
   color: #FFFFFF;
 }
-*:focus { outline-color: #00E5C0; }
+*:focus { outline-color: #DDE1E8; }
 entry selection, textview text selection {
-  background-color: #003A42;
+  background-color: #454C58;
   color: #FFFFFF;
 }
-separator { background-color: #14232D; }
-scrollbar trough { background-color: #05080D; }
-scrollbar slider { background-color: #1A343C; border-radius: 6px; }
-progressbar trough { background-color: #081119; border: 1px solid #14232D; }
-progressbar progress { background-color: #00E5C0; }
+popover, menu, tooltip {
+  background-color: #0D1016;
+  color: #E9EBF0;
+  border: 1px solid #343A45;
+  border-radius: 8px;
+}
+button.suggested-action {
+  background-color: #DDE1E8;
+  color: #08090C;
+  border-color: #F4F5F7;
+}
+button.suggested-action:hover {
+  background-color: #F4F5F7;
+  color: #08090C;
+}
+separator { background-color: #2A303A; }
+scrollbar trough { background-color: #0D1016; }
+scrollbar slider { background-color: #555D68; border-radius: 6px; }
+progressbar trough { background-color: #171B23; border: 1px solid #303641; }
+progressbar progress { background-color: #C4CAD3; }
 GTK4
-  chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
-  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-enable-animations 0
-  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-cursor-blink 0
+  cat >> "$style_tmp" <<EOF
+/* Restrained motion layer, disabled automatically by the reduced profile. */
+@keyframes flash-angelcore-spin {
+  to { -gtk-icon-transform: rotate(1turn); }
+}
+@keyframes flash-angelcore-focus {
+  0% { background-color: #242A34; }
+  50% { background-color: #454C58; }
+  100% { background-color: #242A34; }
+}
+button, entry, dropdown, combobox, spinbutton, switch, scale slider,
+notebook tab, listview row, gridview child {
+  transition-property: background-color, border-color, color;
+  transition-duration: ${CSS_TRANSITION_DURATION};
+  transition-timing-function: ease-out;
+}
+.suggested-action:focus {
+  animation-name: flash-angelcore-focus;
+  animation-duration: ${CSS_PULSE_DURATION};
+  animation-timing-function: ease-out;
+  animation-iteration-count: 1;
+}
+spinner {
+  animation-name: flash-angelcore-spin;
+  animation-duration: ${CSS_SPIN_DURATION};
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+headerbar, .titlebar { border-bottom: 1px solid #2A303A; }
+EOF
+  merge_managed_block "$target" "$style_tmp" "/* FLASH_ANGELCORE_GTK4_BEGIN */" "/* FLASH_ANGELCORE_GTK4_END */"
+  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-enable-animations "$GTK_ANIMATIONS"
+  ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-cursor-blink "$GTK_CURSOR_BLINK"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
 }
 
 write_gtk2_theme() {
-  cat > "$HOME/.gtkrc-2.0" <<'GTK2'
-# FLASH OLED Dark Mode — generated; restore with flash-oled-dark-mode-kali.sh restore
-style "flash-oled-dark" {
-  bg[NORMAL] = "#000000"
-  bg[ACTIVE] = "#000000"
-  bg[PRELIGHT] = "#081119"
-  bg[SELECTED] = "#00E5C0"
-  bg[INSENSITIVE] = "#080808"
-  fg[NORMAL] = "#F2F5FA"
-  fg[ACTIVE] = "#ffffff"
-  fg[PRELIGHT] = "#ffffff"
-  fg[SELECTED] = "#ffffff"
-  fg[INSENSITIVE] = "#758391"
-  base[NORMAL] = "#000000"
-  base[ACTIVE] = "#000000"
-  base[SELECTED] = "#003A42"
-  text[NORMAL] = "#F2F5FA"
-  text[SELECTED] = "#ffffff"
+  local target="$HOME/.gtkrc-2.0" style_tmp
+  style_tmp="$(mktemp "$HOME/.gtkrc-2.0.flash-XXXXXX")"
+  cat > "$style_tmp" <<'GTK2'
+# FLASH Fallen Angelcore Mono — GTK2 monochrome palette
+style "flash-angelcore-mono" {
+  bg[NORMAL] = "#090B10"
+  bg[ACTIVE] = "#0D1016"
+  bg[PRELIGHT] = "#1B202A"
+  bg[SELECTED] = "#343A45"
+  bg[INSENSITIVE] = "#0D1016"
+  fg[NORMAL] = "#E9EBF0"
+  fg[ACTIVE] = "#F4F5F7"
+  fg[PRELIGHT] = "#FFFFFF"
+  fg[SELECTED] = "#FFFFFF"
+  fg[INSENSITIVE] = "#777F8B"
+  base[NORMAL] = "#090B10"
+  base[ACTIVE] = "#0D1016"
+  base[SELECTED] = "#343A45"
+  text[NORMAL] = "#E9EBF0"
+  text[SELECTED] = "#FFFFFF"
 }
 gtk-font-name = "$UI_FONT 10"
-class "*" style "flash-oled-dark"
+class "*" style "flash-angelcore-mono"
 GTK2
-  chmod 0600 "$HOME/.gtkrc-2.0"
+  merge_managed_block "$target" "$style_tmp" "# FLASH_ANGELCORE_GTK2_BEGIN" "# FLASH_ANGELCORE_GTK2_END"
 }
 
 write_xfce_terminal() {
   local file="$HOME/.config/xfce4/terminal/terminalrc"
-  # Keep the user's existing terminal profile and alter only color-related keys.
-  ini_set "$file" Configuration ColorForeground '#F2F5FA'
-  ini_set "$file" Configuration ColorBackground '#000000'
-  ini_set "$file" Configuration ColorCursor '#00E5C0'
-  ini_set "$file" Configuration ColorSelection '#003A42'
+  # Preserve unrelated Terminal settings while applying a legible grayscale palette.
+  ini_set "$file" Configuration ColorForeground '#E9EBF0'
+  ini_set "$file" Configuration ColorBackground '#07080B'
+  ini_set "$file" Configuration ColorCursor '#E4E7ED'
+  ini_set "$file" Configuration ColorSelection '#343A45'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
-  ini_set "$file" Configuration ColorPalette '#000000;#F07178;#00E5C0;#FDE68A;#60A5FA;#C4B5FD;#67E8F9;#F2F5FA;#526174;#FB7185;#6EE7B7;#FACC15;#93C5FD;#D8B4FE;#22D3EE;#FFFFFF'
+  ini_set "$file" Configuration ColorPalette '#07080B;#B5BAC4;#C4CAD3;#D1D5DD;#DDE1E8;#AEB5C0;#D5D9E1;#EFF1F5;#555D68;#D0D4DC;#DDE1E8;#E5E7EC;#C4CAD3;#B8BEC8;#E7E9ED;#FFFFFF'
   ini_set "$file" Configuration FontName "$MONO_FONT 10"
   ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
 }
@@ -912,65 +976,61 @@ write_mousepad_colorscheme() {
     "$HOME/.var/app/org.xfce.mousepad/data/gtksourceview-4/styles" \
     "$HOME/.var/app/org.xfce.mousepad/data/gtksourceview-5/styles"; do
     install -d -m 0700 "$directory"
-    xml="$directory/flash-oled-pitch-black.xml"
+    xml="$directory/flash-angelcore-mono.xml"
     cat > "$xml" <<'MOUSEPAD'
 <?xml version="1.0" encoding="UTF-8"?>
-<style-scheme id="flash-oled-pitch-black" name="FLASH Elliot Workstation V3" version="2.0">
+<style-scheme id="flash-angelcore-mono" name="Fallen Angelcore Mono" version="2.0">
   <author>FLASH Linux Tools</author>
-  <_description>Pure-black editor canvas, clear white text, restrained blue accents, and readable syntax colors.</_description>
-  <color name="black" value="#000000"/>
-  <color name="white" value="#F2F5FA"/>
-  <color name="blue" value="#60A5FA"/>
-  <color name="teal" value="#00E5C0"/>
-  <color name="cyan" value="#67E8F9"/>
-  <color name="green" value="#86EFAC"/>
-  <color name="yellow" value="#FDE68A"/>
-  <color name="purple" value="#C4B5FD"/>
-  <color name="muted" value="#718096"/>
-  <color name="line" value="#05080D"/>
-  <color name="selection" value="#003A42"/>
+  <_description>Gothic monochrome editor palette: obsidian canvas, pearl text, ash comments and silver syntax hierarchy.</_description>
+  <color name="black" value="#07080B"/>
+  <color name="white" value="#F1F2F5"/>
+  <color name="silver" value="#DDE1E8"/>
+  <color name="muted" value="#9299A5"/>
+  <color name="panel" value="#0D1016"/>
+  <color name="selection" value="#343A45"/>
+  <color name="line" value="#11151C"/>
   <style name="text" foreground="white" background="black"/>
   <style name="selection" foreground="#FFFFFF" background="selection"/>
-  <style name="cursor" foreground="#00E5C0"/>
-  <style name="def:link" foreground="#60A5FA" underline="true"/>
+  <style name="cursor" foreground="silver"/>
+  <style name="def:link" foreground="#DDE1E8" underline="true"/>
   <style name="current-line" background="line"/>
-  <style name="line-numbers" foreground="#526174" background="black"/>
-  <style name="current-line-number" foreground="#00E5C0" background="black" bold="true"/>
-  <style name="right-margin" foreground="#1D2938" background="black"/>
-  <style name="bracket-match" foreground="#FFFFFF" background="#123A5A" bold="true"/>
-  <style name="bracket-mismatch" foreground="#FFFFFF" background="#8B1E2D" bold="true"/>
-  <style name="search-match" foreground="#FFFFFF" background="#665000" bold="true"/>
+  <style name="line-numbers" foreground="#707884" background="black"/>
+  <style name="current-line-number" foreground="#E9EBF0" background="black" bold="true"/>
+  <style name="right-margin" foreground="#252B35" background="black"/>
+  <style name="bracket-match" foreground="#FFFFFF" background="#454C58" bold="true"/>
+  <style name="bracket-mismatch" foreground="#F1F2F5" background="#5B626E" bold="true"/>
+  <style name="search-match" foreground="#FFFFFF" background="#555D68" bold="true"/>
   <style name="def:comment" foreground="muted" italic="true"/>
-  <style name="def:doc-comment" foreground="#8A9AAF" italic="true"/>
-  <style name="def:doc-comment-element" foreground="cyan"/>
-  <style name="def:keyword" foreground="blue" bold="true"/>
-  <style name="def:statement" foreground="blue" bold="true"/>
-  <style name="def:type" foreground="cyan"/>
-  <style name="def:builtin" foreground="cyan"/>
-  <style name="def:constant" foreground="purple"/>
-  <style name="def:string" foreground="green"/>
-  <style name="def:special-char" foreground="yellow" bold="true"/>
-  <style name="def:decimal" foreground="yellow"/>
-  <style name="def:floating-point" foreground="yellow"/>
-  <style name="def:identifier" foreground="white"/>
-  <style name="def:function" foreground="#93C5FD"/>
-  <style name="def:operator" foreground="#A5B4C7"/>
-  <style name="def:preprocessor" foreground="#C084FC"/>
-  <style name="def:warning" foreground="#FBBF24" bold="true"/>
-  <style name="def:error" foreground="#F87171" bold="true"/>
-  <style name="xml:element-name" foreground="blue"/>
-  <style name="xml:attribute-name" foreground="cyan"/>
-  <style name="xml:attribute-value" foreground="green"/>
-  <style name="xml:tag" foreground="#A5B4C7"/>
+  <style name="def:doc-comment" foreground="#AEB4BF" italic="true"/>
+  <style name="def:doc-comment-element" foreground="#CDD1D9"/>
+  <style name="def:keyword" foreground="#E4E7ED" bold="true"/>
+  <style name="def:statement" foreground="#D6DAE1" bold="true"/>
+  <style name="def:type" foreground="#C2C8D1"/>
+  <style name="def:builtin" foreground="#C2C8D1"/>
+  <style name="def:constant" foreground="#E8EAF0"/>
+  <style name="def:string" foreground="#B9C0CA"/>
+  <style name="def:special-char" foreground="#E8EAF0" bold="true"/>
+  <style name="def:decimal" foreground="#D1D5DD"/>
+  <style name="def:floating-point" foreground="#D1D5DD"/>
+  <style name="def:identifier" foreground="#E9EBF0"/>
+  <style name="def:function" foreground="#F1F2F5"/>
+  <style name="def:operator" foreground="#AEB5C0"/>
+  <style name="def:preprocessor" foreground="#C4CAD3"/>
+  <style name="def:warning" foreground="#D6DAE1" bold="true"/>
+  <style name="def:error" foreground="#FFFFFF" bold="true"/>
+  <style name="xml:element-name" foreground="#E4E7ED"/>
+  <style name="xml:attribute-name" foreground="#C2C8D1"/>
+  <style name="xml:attribute-value" foreground="#B9C0CA"/>
+  <style name="xml:tag" foreground="#AEB5C0"/>
   <style name="xml:comment" foreground="muted" italic="true"/>
-  <style name="xml:entity" foreground="yellow"/>
-  <style name="sh:variable" foreground="cyan"/>
-  <style name="sh:keyword" foreground="blue" bold="true"/>
-  <style name="sh:string" foreground="green"/>
+  <style name="xml:entity" foreground="#D1D5DD"/>
+  <style name="sh:variable" foreground="#C2C8D1"/>
+  <style name="sh:keyword" foreground="#E4E7ED" bold="true"/>
+  <style name="sh:string" foreground="#B9C0CA"/>
   <style name="sh:comment" foreground="muted" italic="true"/>
-  <style name="python:decimal" foreground="yellow"/>
-  <style name="python:escape" foreground="yellow" bold="true"/>
-  <style name="python:module" foreground="cyan"/>
+  <style name="python:decimal" foreground="#D1D5DD"/>
+  <style name="python:escape" foreground="#E8EAF0" bold="true"/>
+  <style name="python:module" foreground="#C2C8D1"/>
 </style-scheme>
 MOUSEPAD
     chmod 0600 "$xml"
@@ -980,8 +1040,8 @@ MOUSEPAD
      gsettings list-schemas 2>/dev/null | grep -Fxq 'org.xfce.mousepad.preferences.view'; then
     local schema='org.xfce.mousepad.preferences.view'
     if gsettings list-keys "$schema" 2>/dev/null | grep -Fxq 'color-scheme'; then
-      gsettings set "$schema" color-scheme 'flash-oled-pitch-black' ||
-        warn "Could not select the FLASH Mousepad color scheme."
+      gsettings set "$schema" color-scheme 'flash-angelcore-mono' ||
+        warn "Could not select the FLASH Angelcore Mousepad color scheme."
     else
       warn "Mousepad is installed, but its color-scheme preference is unavailable."
     fi
@@ -993,9 +1053,9 @@ MOUSEPAD
       gsettings set "$schema" highlight-current-line true ||
         warn "Could not enable Mousepad current-line highlighting."
     fi
-    info "Mousepad editor canvas set to pure black with white text and blue accents."
+    info "Mousepad editor set to Fallen Angelcore Mono with a readable grayscale syntax hierarchy."
   else
-    warn "Mousepad GSettings schema is not installed; its OLED style file is staged for selection in Edit > Preferences > View."
+    warn "Mousepad GSettings schema is not installed; its Angelcore style file is staged for selection in Edit > Preferences > View."
   fi
 }
 
@@ -1014,35 +1074,36 @@ gsettings_set_if_available() {
   fi
 }
 
-download_elliot_wallpaper() {
+download_angelcore_wallpaper() {
   local tmp
   install -d -m 0700 "$(dirname "$WALLPAPER_FILE")"
   if [[ -s "$WALLPAPER_FILE" ]] && grep -q '<svg' "$WALLPAPER_FILE" &&
      grep -q 'viewBox="0 0 3840 2160"' "$WALLPAPER_FILE" &&
-     grep -q 'data-flash-oled-version="3"' "$WALLPAPER_FILE"; then
+     grep -q 'data-flash-angelcore-version="1"' "$WALLPAPER_FILE"; then
     return 0
   fi
   command -v curl >/dev/null 2>&1 || {
-    warn "curl is unavailable; the Elliot OLED wallpaper was not downloaded."
+    warn "curl is unavailable; the Fallen Angelcore wallpaper was not downloaded."
     return 1
   }
   tmp="$(mktemp "${WALLPAPER_FILE}.XXXXXX")" || return 1
   if curl -fsSL --retry 2 --connect-timeout 8 --max-time 45 "$WALLPAPER_URL" -o "$tmp" &&
-     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-oled-version="3"' "$tmp"; then
+     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-angelcore-version="1"' "$tmp"; then
     mv -f -- "$tmp" "$WALLPAPER_FILE"
     chmod 0644 "$WALLPAPER_FILE"
-    info "Installed the FLASH Elliot Workstation V3 4K wallpaper."
+    info "Installed the FLASH Fallen Angelcore Mono 4K wallpaper."
     return 0
   fi
   rm -f -- "$tmp"
-  warn "The Elliot OLED wallpaper download or SVG validation failed; the existing desktop background was left unchanged."
+  warn "The Angelcore wallpaper download or SVG validation failed; the existing desktop background was left unchanged."
   return 1
 }
 
 apply_xfce_wallpaper() {
-  local desktop="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}" property applied=0
+  local desktop="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}" property applied=0
   if [[ "$desktop" != *XFCE* && "$desktop" != *xfce* ]] &&
      ! pgrep -x xfce4-panel >/dev/null 2>&1 &&
+     ! pgrep -x xfdesktop >/dev/null 2>&1 &&
      [[ "$DESKTOP_OVERRIDE" != "xfce" ]]; then
     return 0
   fi
@@ -1061,7 +1122,7 @@ apply_xfce_wallpaper() {
     esac
   done < <(xfconf-query -c xfce4-desktop -l 2>/dev/null || true)
   if (( applied )); then
-    info "Applied the Mr. Robot-inspired wallpaper to existing Xfce monitor/workspace slots."
+    info "Applied the Fallen Angelcore-inspired wallpaper to existing Xfce monitor/workspace slots."
   else
     warn "Xfce exposes no existing wallpaper slots; its wallpaper configuration was left unchanged."
   fi
@@ -1070,7 +1131,7 @@ apply_xfce_wallpaper() {
 
 detect_desktop() {
   local session
-  session="$(printf '%s %s' "${XDG_CURRENT_DESKTOP:-}" "${DESKTOP_SESSION:-}" | tr '[:upper:]' '[:lower:]')"
+  session="$(printf '%s %s %s' "${XDG_CURRENT_DESKTOP:-}" "${XDG_SESSION_DESKTOP:-}" "${DESKTOP_SESSION:-}" | tr '[:upper:]' '[:lower:]')"
   case "$session" in
     *cinnamon*|*x-cinnamon*) printf 'cinnamon\n' ;;
     *plasma*|*kde*) printf 'plasma\n' ;;
@@ -1084,7 +1145,7 @@ detect_desktop() {
         printf 'plasma\n'
       elif pgrep -x gnome-shell >/dev/null 2>&1; then
         printf 'gnome\n'
-      elif pgrep -x xfce4-panel >/dev/null 2>&1; then
+      elif pgrep -x xfce4-panel >/dev/null 2>&1 || pgrep -x xfdesktop >/dev/null 2>&1; then
         printf 'xfce\n'
       elif pgrep -x mate-session >/dev/null 2>&1; then
         printf 'mate\n'
@@ -1096,15 +1157,15 @@ detect_desktop() {
 }
 
 write_kde_colorscheme() {
-  local file="$HOME/.local/share/color-schemes/FLASH-Elliot-OLED.colors"
+  local file="$HOME/.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors"
   install -d -m 0700 "$(dirname "$file")"
   cat > "$file" <<'KDECOLORS'
 [General]
-Name=FLASH Elliot OLED
-ColorScheme=FLASH-Elliot-OLED
+Name=FLASH Fallen Angelcore Mono
+ColorScheme=FLASH-Fallen-Angelcore-Mono
 
 [ColorEffects:Disabled]
-Color=56,64,76
+Color=70,76,86
 ColorAmount=0
 ColorEffect=0
 ContrastAmount=0
@@ -1113,88 +1174,92 @@ IntensityAmount=0
 IntensityEffect=0
 
 [Colors:Window]
-BackgroundAlternate=8,17,25
-BackgroundNormal=0,0,0
-DecorationFocus=0,229,192
-DecorationHover=0,166,153
-ForegroundActive=0,229,192
-ForegroundInactive=113,128,150
-ForegroundLink=96,165,250
-ForegroundNegative=248,113,113
-ForegroundNeutral=253,230,138
-ForegroundNormal=242,245,250
-ForegroundPositive=134,239,172
-ForegroundVisited=196,181,253
+BackgroundAlternate=15,18,24
+BackgroundNormal=7,8,11
+DecorationFocus=221,225,232
+DecorationHover=174,181,192
+ForegroundActive=233,235,240
+ForegroundInactive=146,153,165
+ForegroundLink=221,225,232
+ForegroundNegative=196,202,211
+ForegroundNeutral=174,181,192
+ForegroundNormal=233,235,240
+ForegroundPositive=221,225,232
+ForegroundVisited=174,181,192
 
 [Colors:View]
-BackgroundAlternate=5,8,13
-BackgroundNormal=0,0,0
-DecorationFocus=0,229,192
-DecorationHover=0,166,153
-ForegroundActive=0,229,192
-ForegroundInactive=113,128,150
-ForegroundLink=96,165,250
-ForegroundNegative=248,113,113
-ForegroundNeutral=253,230,138
-ForegroundNormal=242,245,250
-ForegroundPositive=134,239,172
-ForegroundVisited=196,181,253
+BackgroundAlternate=13,16,22
+BackgroundNormal=9,11,16
+DecorationFocus=221,225,232
+DecorationHover=174,181,192
+ForegroundActive=233,235,240
+ForegroundInactive=146,153,165
+ForegroundLink=221,225,232
+ForegroundNegative=196,202,211
+ForegroundNeutral=174,181,192
+ForegroundNormal=233,235,240
+ForegroundPositive=221,225,232
+ForegroundVisited=174,181,192
 
 [Colors:Button]
-BackgroundAlternate=8,17,25
-BackgroundNormal=5,8,13
-DecorationFocus=0,229,192
-DecorationHover=0,166,153
-ForegroundActive=0,229,192
-ForegroundInactive=113,128,150
-ForegroundLink=96,165,250
-ForegroundNegative=248,113,113
-ForegroundNeutral=253,230,138
-ForegroundNormal=242,245,250
-ForegroundPositive=134,239,172
-ForegroundVisited=196,181,253
+BackgroundAlternate=20,24,33
+BackgroundNormal=13,16,22
+DecorationFocus=221,225,232
+DecorationHover=174,181,192
+ForegroundActive=233,235,240
+ForegroundInactive=146,153,165
+ForegroundLink=221,225,232
+ForegroundNegative=196,202,211
+ForegroundNeutral=174,181,192
+ForegroundNormal=233,235,240
+ForegroundPositive=221,225,232
+ForegroundVisited=174,181,192
 
 [Colors:Selection]
-BackgroundAlternate=0,58,66
-BackgroundNormal=0,58,66
-DecorationFocus=0,229,192
-DecorationHover=0,229,192
+BackgroundAlternate=52,58,69
+BackgroundNormal=52,58,69
+DecorationFocus=221,225,232
+DecorationHover=221,225,232
 ForegroundActive=255,255,255
-ForegroundInactive=220,231,239
-ForegroundLink=147,197,253
-ForegroundNegative=254,202,202
-ForegroundNeutral=254,243,199
+ForegroundInactive=233,235,240
+ForegroundLink=255,255,255
+ForegroundNegative=233,235,240
+ForegroundNeutral=233,235,240
 ForegroundNormal=255,255,255
-ForegroundPositive=187,247,208
-ForegroundVisited=221,214,254
+ForegroundPositive=255,255,255
+ForegroundVisited=233,235,240
 
 [Colors:Tooltip]
-BackgroundAlternate=8,17,25
-BackgroundNormal=5,8,13
-DecorationFocus=0,229,192
-DecorationHover=0,166,153
-ForegroundActive=0,229,192
-ForegroundInactive=113,128,150
-ForegroundLink=96,165,250
-ForegroundNegative=248,113,113
-ForegroundNeutral=253,230,138
-ForegroundNormal=242,245,250
-ForegroundPositive=134,239,172
-ForegroundVisited=196,181,253
+BackgroundAlternate=15,18,24
+BackgroundNormal=13,16,22
+DecorationFocus=221,225,232
+DecorationHover=174,181,192
+ForegroundActive=233,235,240
+ForegroundInactive=146,153,165
+ForegroundLink=221,225,232
+ForegroundNegative=196,202,211
+ForegroundNeutral=174,181,192
+ForegroundNormal=233,235,240
+ForegroundPositive=221,225,232
+ForegroundVisited=174,181,192
 
 [WM]
-activeBackground=0,0,0
-activeBlend=242,245,250
-activeForeground=242,245,250
-inactiveBackground=5,8,13
-inactiveBlend=113,128,150
-inactiveForeground=170,181,194
+activeBackground=7,8,11
+activeBlend=233,235,240
+activeForeground=241,242,245
+inactiveBackground=13,16,22
+inactiveBlend=146,153,165
+inactiveForeground=174,181,192
 KDECOLORS
   chmod 0600 "$file"
 }
 
 apply_plasma_appearance() {
-  local kwrite=""
+  local kwrite="" animation_factor=1.0
+  case "$MOTION_PROFILE" in
+    balanced) animation_factor=0.65 ;;
+    reduced) animation_factor=0 ;;
+  esac
   write_kde_colorscheme
   if command -v kwriteconfig6 >/dev/null 2>&1; then
     kwrite="$(command -v kwriteconfig6)"
@@ -1202,19 +1267,19 @@ apply_plasma_appearance() {
     kwrite="$(command -v kwriteconfig5)"
   fi
   if [[ -n "$kwrite" ]]; then
-    "$kwrite" --file kdeglobals --group General --key ColorScheme "FLASH-Elliot-OLED" ||
+    "$kwrite" --file kdeglobals --group General --key ColorScheme "FLASH-Fallen-Angelcore-Mono" ||
       warn "Could not set the Plasma color-scheme selector."
-    "$kwrite" --file kdeglobals --group General --key AccentColor "0,229,192" ||
-      warn "Could not set the Plasma accent color."
-    "$kwrite" --file kdeglobals --group KDE --key AnimationDurationFactor "0" ||
-      warn "Could not reduce Plasma animation duration."
+    "$kwrite" --file kdeglobals --group General --key AccentColor "221,225,232" ||
+      warn "Could not set the Plasma monochrome silver accent."
+    "$kwrite" --file kdeglobals --group KDE --key AnimationDurationFactor "$animation_factor" ||
+      warn "Could not set the Plasma animation duration."
   else
-    ini_set "$HOME/.config/kdeglobals" General ColorScheme "FLASH-Elliot-OLED"
-    ini_set "$HOME/.config/kdeglobals" General AccentColor "0,229,192"
-    ini_set "$HOME/.config/kdeglobals" KDE AnimationDurationFactor "0"
+    ini_set "$HOME/.config/kdeglobals" General ColorScheme "FLASH-Fallen-Angelcore-Mono"
+    ini_set "$HOME/.config/kdeglobals" General AccentColor "221,225,232"
+    ini_set "$HOME/.config/kdeglobals" KDE AnimationDurationFactor "$animation_factor"
   fi
   if command -v plasma-apply-colorscheme >/dev/null 2>&1; then
-    plasma-apply-colorscheme "FLASH-Elliot-OLED" ||
+    plasma-apply-colorscheme "FLASH-Fallen-Angelcore-Mono" ||
       warn "Plasma could not activate the new color scheme immediately; it remains installed."
   else
     warn "plasma-apply-colorscheme is unavailable; the color scheme is installed and selected in kdeglobals."
@@ -1223,111 +1288,107 @@ apply_plasma_appearance() {
     plasma-apply-wallpaperimage "$WALLPAPER_FILE" ||
       warn "Plasma wallpaper could not be changed; the existing wallpaper was left in place."
   fi
-  info "KDE Plasma profile configured: pitch-black surfaces, teal accent, blue links, compact technical contrast and the shared Elliot wallpaper."
+  info "KDE Plasma configured with obsidian surfaces, silver focus states and the Fallen Angelcore wallpaper."
 }
 
 write_cinnamon_theme() {
-  local theme="$HOME/.themes/FLASH-Elliot-OLED"
-  install -d -m 0700 "$theme/gtk-3.0" "$theme/gtk-4.0" "$theme/cinnamon" "$theme/gnome-shell"
+  local theme="$HOME/.themes/FLASH-Fallen-Angelcore-Mono"
+  install -d -m 0700 "$theme/cinnamon" "$theme/gnome-shell"
   cat > "$theme/index.theme" <<'CINNAMONINDEX'
 [Desktop Entry]
 Type=X-GNOME-Metatheme
-Name=FLASH-Elliot-OLED
-Comment=FLASH Elliot workstation OLED pitch-black theme
+Name=FLASH Fallen Angelcore Mono
+Comment=Obsidian, ash and pearl monochrome desktop shell styling
 CINNAMONINDEX
   chmod 0644 "$theme/index.theme"
-  cp -f -- "$HOME/.config/gtk-3.0/gtk.css" "$theme/gtk-3.0/gtk.css"
-  cp -f -- "$HOME/.config/gtk-4.0/gtk.css" "$theme/gtk-4.0/gtk.css"
-  chmod 0644 "$theme/gtk-3.0/gtk.css" "$theme/gtk-4.0/gtk.css"
   cat > "$theme/cinnamon/metadata.json" <<'CINNAMONMETA'
 {
-  "uuid": "FLASH-Elliot-OLED",
-  "name": "FLASH Elliot OLED",
-  "description": "OLED pitch-black, compact Windows-11-inspired and VAIN-inspired Linux desktop styling",
+  "uuid": "FLASH-Fallen-Angelcore-Mono",
+  "name": "FLASH Fallen Angelcore Mono",
+  "description": "Gothic monochrome Cinnamon panel, menus and applets",
   "author": "FLASH",
-  "version": "3.0"
+  "version": "1.0"
 }
 CINNAMONMETA
   chmod 0644 "$theme/cinnamon/metadata.json"
   cat > "$theme/cinnamon/cinnamon.css" <<'CINNAMONCSS'
-/* FLASH Elliot Workstation — Cinnamon panel, menus and applets */
+/* FLASH Fallen Angelcore Mono — Cinnamon desktop shell */
 #panel, .panel, .panel-top, .panel-bottom, .panel-left, .panel-right {
-  background-color: #000000;
-  color: #F2F5FA;
-  border-color: #14232D;
+  background-color: #07080B;
+  color: #E9EBF0;
+  border-color: #2A303A;
 }
 #panel .panel-button, .panel .panel-button {
-  color: #F2F5FA;
+  color: #E9EBF0;
   border: 0;
   background-color: transparent;
+  transition-duration: 160ms;
 }
 #panel .panel-button:hover, .panel .panel-button:hover {
-  color: #00E5C0;
-  background-color: #081119;
+  color: #FFFFFF;
+  background-color: #171B23;
 }
 #panel .panel-button:checked, .panel .panel-button:checked {
-  color: #00E5C0;
-  background-color: #000000;
-  border-bottom: 2px solid #00E5C0;
+  color: #FFFFFF;
+  background-color: #11151C;
+  border-bottom: 2px solid #DDE1E8;
 }
 .popup-menu, .menu, .menu-background, .popup-menu-content {
-  color: #F2F5FA;
-  background-color: #05080D;
-  border: 1px solid #14232D;
+  color: #E9EBF0;
+  background-color: #0D1016;
+  border: 1px solid #343A45;
 }
 .popup-menu-item, .menu-item {
-  color: #F2F5FA;
+  color: #E9EBF0;
   background-color: transparent;
 }
 .popup-menu-item:hover, .menu-item:hover,
 .popup-menu-item:focus, .menu-item:focus {
   color: #FFFFFF;
-  background-color: #003A42;
+  background-color: #343A45;
 }
 .popup-menu-item:active, .menu-item:active {
-  color: #00E5C0;
+  color: #FFFFFF;
 }
 .modal-dialog, .notification-applet, .calendar {
-  color: #F2F5FA;
-  background-color: #05080D;
-  border-color: #14232D;
+  color: #E9EBF0;
+  background-color: #0D1016;
+  border-color: #343A45;
 }
 CINNAMONCSS
   chmod 0644 "$theme/cinnamon/cinnamon.css"
   cat > "$theme/gnome-shell/gnome-shell.css" <<'GNOMESHELL'
 /* Optional GNOME User Themes extension stylesheet. */
 #panel {
-  background-color: #000000;
-  color: #F2F5FA;
-  border-bottom: 1px solid #14232D;
+  background-color: #07080B;
+  color: #E9EBF0;
+  border-bottom: 1px solid #2A303A;
 }
 #panel .panel-button:hover {
-  color: #00E5C0;
-  background-color: #081119;
+  color: #FFFFFF;
+  background-color: #171B23;
 }
 #panel .panel-button:active,
 #panel .panel-button:checked {
-  color: #00E5C0;
+  color: #FFFFFF;
 }
 .popup-menu {
-  color: #F2F5FA;
-  background-color: #05080D;
-  border: 1px solid #14232D;
+  color: #E9EBF0;
+  background-color: #0D1016;
+  border: 1px solid #343A45;
 }
 .popup-menu-item:hover {
   color: #FFFFFF;
-  background-color: #003A42;
+  background-color: #343A45;
 }
 GNOMESHELL
   chmod 0644 "$theme/gnome-shell/gnome-shell.css"
 }
 
 apply_cinnamon_appearance() {
-  write_cinnamon_theme
-  gsettings_set_if_available org.cinnamon.theme name "'FLASH-Elliot-OLED'"
-  gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'FLASH-Elliot-OLED'"
-  gsettings_set_if_available org.cinnamon.desktop.interface enable-animations false
-  gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations false
+  gsettings_set_if_available org.cinnamon.theme name "'FLASH-Fallen-Angelcore-Mono'"
+  gsettings_set_if_available org.cinnamon.desktop.interface enable-animations "$GTK_ANIMATIONS_BOOL"
+  gsettings_set_if_available org.cinnamon.desktop.interface gtk-enable-animations "$GTK_ANIMATIONS_BOOL"
   gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
   gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
   if [[ -s "$WALLPAPER_FILE" ]]; then
@@ -1338,32 +1399,23 @@ apply_cinnamon_appearance() {
     uri="file://$escaped"
     gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
     gsettings_set_if_available org.cinnamon.desktop.background picture-options "'zoom'"
-    gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#000000'"
-    gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#000000'"
+    gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#07080B'"
+    gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#07080B'"
     gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
   fi
-  info "Cinnamon profile configured: black panel and menus, teal selected states and compact technical styling."
+  info "Cinnamon shell configured with the Fallen Angelcore Mono theme."
 }
 
 apply_gsettings_appearance() {
-  local gtk_theme icon_theme cursor_theme uri escaped schema
-  gtk_theme="$(choose_existing_theme gtk || true)"
-  icon_theme="$(choose_existing_icon_theme || true)"
-  cursor_theme="$(choose_existing_cursor_theme || true)"
-
-  for schema in org.gnome.desktop.interface org.mate.interface org.cinnamon.desktop.interface; do
-    gsettings_has_key "$schema" gtk-theme || continue
-    [[ -z "$gtk_theme" ]] || gsettings_set_if_available "$schema" gtk-theme "'$gtk_theme'"
-    [[ -z "$icon_theme" ]] || gsettings_set_if_available "$schema" icon-theme "'$icon_theme'"
-    [[ -z "$cursor_theme" ]] || gsettings_set_if_available "$schema" cursor-theme "'$cursor_theme'"
-    gsettings_set_if_available "$schema" font-name "'$UI_FONT 10'"
-    gsettings_set_if_available "$schema" monospace-font-name "'$MONO_FONT 10'"
-  done
-
-  if [[ -d "$HOME/.themes/FLASH-Elliot-OLED" ]]; then
-    gsettings_set_if_available org.cinnamon.theme name "'FLASH-Elliot-OLED'"
-    gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "'FLASH-Elliot-OLED'"
-  fi
+  local uri escaped
+  # Preserve the user's installed GTK, icon and cursor themes. FLASH styles
+  # application surfaces in per-user GTK CSS and only adjusts typography.
+  gsettings_set_if_available org.gnome.desktop.interface font-name "'$UI_FONT 10'"
+  gsettings_set_if_available org.gnome.desktop.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.mate.interface font-name "'$UI_FONT 10'"
+  gsettings_set_if_available org.mate.interface monospace-font-name "'$MONO_FONT 10'"
+  gsettings_set_if_available org.cinnamon.desktop.interface font-name "'$UI_FONT 10'"
+  gsettings_set_if_available org.cinnamon.desktop.interface monospace-font-name "'$MONO_FONT 10'"
 
   [[ -s "$WALLPAPER_FILE" ]] || return 0
   escaped="${WALLPAPER_FILE//%/%25}"
@@ -1374,20 +1426,20 @@ apply_gsettings_appearance() {
   gsettings_set_if_available org.gnome.desktop.background picture-uri "'$uri'"
   gsettings_set_if_available org.gnome.desktop.background picture-uri-dark "'$uri'"
   gsettings_set_if_available org.gnome.desktop.background picture-options "'zoom'"
-  gsettings_set_if_available org.gnome.desktop.background primary-color "'#000000'"
-  gsettings_set_if_available org.gnome.desktop.background secondary-color "'#000000'"
+  gsettings_set_if_available org.gnome.desktop.background primary-color "'#07080B'"
+  gsettings_set_if_available org.gnome.desktop.background secondary-color "'#07080B'"
   gsettings_set_if_available org.gnome.desktop.background color-shading-type "'solid'"
 
   gsettings_set_if_available org.cinnamon.desktop.background picture-uri "'$uri'"
   gsettings_set_if_available org.cinnamon.desktop.background picture-options "'zoom'"
-  gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#000000'"
-  gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#000000'"
+  gsettings_set_if_available org.cinnamon.desktop.background primary-color "'#07080B'"
+  gsettings_set_if_available org.cinnamon.desktop.background secondary-color "'#07080B'"
   gsettings_set_if_available org.cinnamon.desktop.background color-shading-type "'solid'"
 
   gsettings_set_if_available org.mate.background picture-filename "'$WALLPAPER_FILE'"
   gsettings_set_if_available org.mate.background picture-options "'zoom'"
-  gsettings_set_if_available org.mate.background primary-color "'#000000'"
-  gsettings_set_if_available org.mate.background secondary-color "'#000000'"
+  gsettings_set_if_available org.mate.background primary-color "'#07080B'"
+  gsettings_set_if_available org.mate.background secondary-color "'#07080B'"
   gsettings_set_if_available org.mate.background color-shading-type "'solid'"
 }
 
@@ -1396,17 +1448,12 @@ apply_gnome_dark_preference() {
     gsettings set org.gnome.desktop.interface color-scheme prefer-dark ||
       warn "Could not set the GNOME dark color preference."
   fi
-  # Newer GNOME releases expose a named accent-color preference. Older releases
-  # simply skip this key and retain the GTK teal stylesheet.
-  gsettings_set_if_available org.gnome.desktop.interface accent-color "'teal'"
-  # Shell theme activation is only attempted when the User Themes extension
-  # schema is already installed; no extension is downloaded or enabled here.
-  if [[ -f "$HOME/.themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css" ]]; then
-    gsettings_set_if_available org.gnome.shell.extensions.user-theme name "'FLASH-Elliot-OLED'"
-  fi
+  # GNOME's supported slate accent is the closest native monochrome option.
+  gsettings_set_if_available org.gnome.desktop.interface accent-color "'slate'"
+  # Shell themes are not activated unless the user enables them separately.
 }
 
-apply_reduced_motion() {
+apply_motion_profile() {
   local schema key
   if command -v gsettings >/dev/null 2>&1; then
     for schema in org.gnome.desktop.interface org.mate.interface org.cinnamon.desktop.interface; do
@@ -1415,22 +1462,33 @@ apply_reduced_motion() {
       fi
       for key in enable-animations gtk-enable-animations; do
         if gsettings list-keys "$schema" 2>/dev/null | grep -Fxq "$key"; then
-          gsettings set "$schema" "$key" false ||
-            warn "Could not disable animations via $schema:$key."
+          gsettings set "$schema" "$key" "$GTK_ANIMATIONS_BOOL" ||
+            warn "Could not set animation preference via $schema:$key."
         fi
       done
     done
   fi
+  if [[ "${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}" == *[Xx][Ff][Cc][Ee]* ]] ||
+     [[ "$DESKTOP_OVERRIDE" == "xfce" ]] || pgrep -x xfce4-panel >/dev/null 2>&1 || pgrep -x xfdesktop >/dev/null 2>&1; then
+    xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool ||
+      warn "Could not set Xfce GTK animation preference."
+    xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool ||
+      warn "Could not set Xfce cursor blink preference."
+  fi
+  info "Motion profile applied: $MOTION_PROFILE (GTK animations=$GTK_ANIMATIONS_BOOL, transitions=$CSS_TRANSITION_DURATION)."
 }
 
 
 apply_desktop_specific() {
-  # VΛIN-inspired hierarchy: concise navigation groups, visible state cues,
-  # compact tool surfaces and consistent active/selected states; Linux-native only.
+  # Fallen Angelcore hierarchy: quiet navigation groups, visible state cues,
+  # layered monochrome surfaces and consistent active/selected states; Linux-native only.
   local selected="$DESKTOP_OVERRIDE"
   if [[ "$selected" == "auto" ]]; then
     selected="$(detect_desktop)"
   fi
+  case "$selected" in
+    cinnamon|gnome) write_cinnamon_theme ;;
+  esac
   case "$selected" in
     plasma)
       apply_plasma_appearance
@@ -1439,7 +1497,6 @@ apply_desktop_specific() {
       apply_cinnamon_appearance
       ;;
     gnome)
-      write_cinnamon_theme
       ;;
     xfce)
       apply_xfce_appearance
@@ -1556,15 +1613,24 @@ install_autostart() {
   install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env bash
-# FLASH Elliot Workstation V3 — apply after the graphical desktop session starts.
-FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_OLED_AUTOSTART=1 exec "$INSTALL_PATH" apply >/dev/null 2>&1
+# FLASH Fallen Angelcore Mono — apply after the graphical desktop session starts.
+FLASH_MOTION="$MOTION_PROFILE"
+export FLASH_MOTION
+FLASH_DESKTOP="$DESKTOP_OVERRIDE" FLASH_OLED_AUTOSTART=1 "$INSTALL_PATH" apply --motion "\$FLASH_MOTION" >/dev/null 2>&1 || true
+if [[ -x "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" ]] && grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$HOME/.local/bin/flash-kali-animated-wallpaper.sh"; then
+  if [[ "\$FLASH_MOTION" == "reduced" ]]; then
+    "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" stop >/dev/null 2>&1 || true
+  else
+    "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" start >/dev/null 2>&1 || true
+  fi
+fi
 EOF
   chmod 0755 "$AUTOSTART_WRAPPER"
   cat > "$AUTOSTART_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=FLASH Elliot Workstation V3
-Comment=Re-apply the FLASH Elliot OLED workstation design at login
+Name=FLASH Fallen Angelcore Mono
+Comment=Re-apply the FLASH Fallen Angelcore Mono workstation design at login
 Exec="$AUTOSTART_WRAPPER"
 Terminal=false
 X-GNOME-Autostart-enabled=true
@@ -1578,7 +1644,22 @@ remove_autostart() {
   rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
 }
 
+restore_legacy_profile_if_detected() {
+  [[ -f "$MANIFEST" ]] || return 0
+  local file
+  for file in "$HOME/.config/gtk-3.0/gtk.css" "$HOME/.config/gtk-4.0/gtk.css" "$HOME/.gtkrc-2.0"; do
+    [[ -f "$file" && ! -L "$file" ]] || continue
+    if grep -Eq 'FLASH Elliot Workstation V3|flash-oled-spin|#00E5C0|#60A5FA|#003A42' "$file"; then
+      warn "Legacy neon FLASH styling detected; restoring the saved first-run settings before applying Angelcore Mono."
+      extend_file_backup_manifest
+      restore_theme
+      return 0
+    fi
+  done
+}
+
 apply_theme() {
+  restore_legacy_profile_if_detected
   create_backup
   choose_fonts
   write_gtk3_css
@@ -1586,18 +1667,21 @@ apply_theme() {
   write_gtk2_theme
   write_xfce_terminal
   write_mousepad_colorscheme
-  download_elliot_wallpaper || true
+  download_angelcore_wallpaper || true
   apply_desktop_specific
-  apply_reduced_motion
+  apply_motion_profile
 
-  info "FLASH Elliot Workstation V3 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
-  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: GTK, shell/panel surfaces, terminal/editor colors, compact menus and reduced motion where supported."
+  info "FLASH Fallen Angelcore Mono applied: obsidian surfaces, ash panels, pearl text, silver focus and $MOTION_PROFILE motion."
+  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: scoped GTK styling, monochrome shell surfaces, terminal/editor colors and $MOTION_PROFILE motion where supported."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
 
 restore_theme() {
   [[ -f "$MANIFEST" ]] || die "No FLASH backup was found. Nothing was restored."
+  if [[ -x "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" ]] && grep -Fq '# FLASH_KALI_ANIMATED_WALLPAPER_V1' "$HOME/.local/bin/flash-kali-animated-wallpaper.sh"; then
+    "$HOME/.local/bin/flash-kali-animated-wallpaper.sh" stop || warn "Could not stop the FLASH animated wallpaper cleanly."
+  fi
   while IFS='|' read -r state relative; do
     [[ -n "$relative" ]] || continue
     local target="$HOME/$relative"
@@ -1637,6 +1721,25 @@ restore_theme() {
   info "Original user settings restored and automatic login apply disabled. Restart affected applications or log out and back in."
 }
 
+repair_theme() {
+  check_user
+  check_os
+  if [[ -f "$MANIFEST" ]]; then
+    # Extend older backups before restore so new FLASH-managed paths are removed
+    # only when they were absent at first use, and pre-existing files survive.
+    extend_file_backup_manifest
+    restore_theme
+  else
+    warn "No previous FLASH snapshot exists; the previous broken appearance cannot be reconstructed automatically."
+  fi
+  set_motion_profile
+  apply_theme
+  if [[ -x "$INSTALL_PATH" ]]; then
+    install_autostart
+  fi
+  info "Desktop repair completed: backed-up settings restored, then Fallen Angelcore Mono applied."
+}
+
 performance_status() {
   local active=unavailable enabled=unavailable
   if command -v systemctl >/dev/null 2>&1; then
@@ -1657,11 +1760,12 @@ performance_status() {
 }
 
 status() {
-  printf 'FLASH Elliot Workstation V3\n'
+  printf 'FLASH Fallen Angelcore Mono\n'
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
   printf '  Desktop profile: %s\n' "${SELECTED_DESKTOP:-$(detect_desktop)}"
+  printf '  Motion profile: %s\n' "$MOTION_PROFILE"
   if [[ -f "$MANIFEST" ]]; then
     printf '  Theme backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
@@ -1703,6 +1807,11 @@ main() {
             DESKTOP_OVERRIDE="$2"
             shift
             ;;
+          --motion)
+            (($# >= 2)) || die "--motion needs a value."
+            MOTION_PROFILE="$2"
+            shift
+            ;;
           *) die "Unexpected argument: $1. Run '$0 help'." ;;
         esac
         shift
@@ -1711,8 +1820,19 @@ main() {
         auto|xfce|plasma|gnome|cinnamon|mate) ;;
         *) die "Invalid desktop profile '$DESKTOP_OVERRIDE'. Choose auto, xfce, plasma, gnome, cinnamon, or mate." ;;
       esac
+      case "$MOTION_PROFILE" in
+        full|balanced|reduced) ;;
+        *) die "Invalid motion profile '$MOTION_PROFILE'. Choose full, balanced, or reduced." ;;
+      esac
       check_user
       check_os
+      if [[ "$command" == "install" && -f "$MANIFEST" ]]; then
+        # Upgrade from a previous FLASH build by restoring the user's first-run
+        # snapshot before applying the new managed style blocks.
+        extend_file_backup_manifest
+        restore_theme
+      fi
+      set_motion_profile
       apply_theme
       if [[ "$command" == "install" ]]; then
         install_self
@@ -1743,6 +1863,9 @@ main() {
       check_user
       (($# == 1)) || die "restore does not accept additional arguments."
       restore_theme ;;
+    repair)
+      (($# == 1)) || die "repair does not accept additional arguments."
+      repair_theme ;;
     uninstall)
       check_user
       (($# == 1)) || die "uninstall does not accept additional arguments."
@@ -1753,7 +1876,7 @@ main() {
       fi
       remove_autostart
       rm -f -- "$INSTALL_PATH"
-      info "FLASH Elliot Workstation theme uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
+      info "FLASH Fallen Angelcore Mono Workstation theme uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
       ;;
     *)
       usage
