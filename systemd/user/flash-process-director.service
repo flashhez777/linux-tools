@@ -1,7 +1,6 @@
 # FLASH_PROCESS_DIRECTOR_SERVICE_V1
 [Unit]
 Description=FLASH MMCSS-inspired multimedia, desktop and game process director
-Wants=default.target
 Documentation=https://github.com/flashhez777/linux-tools
 After=default.target
 ConditionPathExists=/usr/local/lib/flash-performance-tuner/flash-process-director.py
