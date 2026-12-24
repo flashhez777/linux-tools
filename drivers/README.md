@@ -27,34 +27,64 @@ The submodule pins a specific upstream commit. It keeps all upstream source, doc
 
 ## FLASH commands
 
-Run these as a normal user from the repository:
+Read-only and build commands run as a normal user from the repository:
 
 ```bash
-# Read-only PCI/module/source report; does not execute nvidia-smi.
+# PCI/module/source report; does not execute nvidia-smi.
 ./flash-nvidia-driver.sh status
 
 # Fetch the pinned upstream submodule if it is not initialized.
 ./flash-nvidia-driver.sh init
 
-# Upstream offline source, Rust, codegen and test checks; no module loading.
+# Upstream offline source, Rust, codegen and test checks.
 ./flash-nvidia-driver.sh check
 
-# Build kernel modules for the selected kernel headers; does not install or load them.
+# Build kernel modules without installing or loading them.
 ./flash-nvidia-driver.sh build
 
-# Stage built modules in a separate directory; this does not touch /lib/modules.
+# Stage modules outside system directories.
 ./flash-nvidia-driver.sh stage --stage-dir "$HOME/nvdriver-stage"
 ```
 
-Builds require a Rust toolchain from the pinned upstream `rust-toolchain.toml`, Python 3, Make, a C toolchain, and matching kernel headers for the target kernel. The upstream project documents distribution-specific prerequisites and GPU-generation support in its own README and `docs/INSTALL.md`.
+### One-command Kali secondary-dGPU installation
 
-## Driver safety boundary
+For a laptop with an Intel/AMD iGPU driving the display and a real, secondary NVIDIA PCI device, run:
 
-The FLASH manager deliberately exposes only `status`, `init`, `check`, `build`, and `stage`. It does **not** call upstream `install.sh`, `uninstall.sh`, `modprobe`, `insmod`, `rmmod`, `depmod`, `mokutil`, or any tuning utility.
+```bash
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-nvdriver-kali.sh | sudo bash
+```
 
-This restriction is intentional. The upstream install script can unload the stock NVIDIA driver, alter modprobe/udev and boot policy, install firmware, sign/load modules, and manage an optional tuning service. Those operations are not safe to automate on an unspecified laptop. Live installation and physical GPU testing require a separate, device-specific review and a recovery plan. Do not treat an offline build or QEMU check as proof of hardware support.
+The installer downloads FLASH and the pinned upstream submodule, installs Kali/Debian build prerequisites, installs the Rust 1.100.0 toolchain required by the pinned source, builds the module, and invokes the upstream installer with a secondary-GPU policy. To run the hardware checks without building or changing driver policy:
 
-The upstream support matrix distinguishes live physical-silicon testing from offline/emulated support. Check that matrix for the exact PCI device and each requested feature before considering a live driver replacement. Keep stock NVIDIA userspace libraries and firmware in their supported release combinations; do not copy proprietary NVIDIA code or firmware into FLASH.
+```bash
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-nvdriver-kali.sh | sudo bash -s -- --dry-run
+```
+
+The manager installs the module under `/lib/modules/$(uname -r)/updates/nvdriver`, runs `depmod`, updates the current initramfs, configures module and udev policy, enables `nvidia_rs` at boot, and verifies that the NVIDIA PCI function is bound to the module.
+
+**Secondary mode is compute-only.** It sets `LOAD_DESKTOP_KMS=0`, does not load `nvidia_rs_drm` or `nvidia_rs_modeset`, and leaves the Intel/AMD display driver in charge of the desktop. It is not a promise of full PRIME graphics offload or NVIDIA display-output support.
+
+The installer fails closed unless it can confirm all of the following: a visible NVIDIA PCI GPU; an Intel/AMD `boot_vga=1` primary adapter; NVIDIA `boot_vga=0`; no connected display output owned by NVIDIA; no VFIO binding; matching running-kernel headers; and a successful Secure Boot state check. It builds first and checks the resulting module's PCI aliases before installing. It will not convert an Intel-only laptop into an NVIDIA system.
+
+Builds require Python 3, Make, a C toolchain, the pinned Rust toolchain, and headers matching the running kernel. If Secure Boot is enabled, an enrolled MOK key pair is required; the script does not silently disable Secure Boot or attempt an interactive key enrollment.
+
+## Driver support and recovery
+
+The upstream project is an active-development kernel driver. A PCI alias only confirms that the module advertises a device ID; it does not prove that the exact GPU has passed physical bring-up or that every feature works. Read the upstream [GPU support matrix](https://github.com/nvdriver/nvdriver/blob/8e6115c3e55b41fd3e98ca43b0080c30c4d20ca0/docs/GPU_SUPPORT_MATRIX.md) before relying on it. Some GPU families are offline-only or partially validated, and upstream warns that failed hardware bring-up can hang a host. A secondary Intel/AMD display path reduces display-takeover risk but does not eliminate kernel-level risk.
+
+The installer preserves NVIDIA userspace libraries and firmware already supplied by the distribution; it does not bundle proprietary NVIDIA RM code, CUDA libraries, or firmware, and it does not install/replace the proprietary userspace stack. CUDA/NVML applications still require a compatible NVIDIA userspace package version supported by upstream. Never mix firmware or userspace versions arbitrarily.
+
+The persistent profile blacklists the stock `nouveau` and `nvidia*` kernel modules for this NVIDIA device path and autoloads `nvidia_rs` at boot. It does not configure NVIDIA display KMS. Do not run this on a machine where the NVIDIA device is the only display adapter or has an active display cable.
+
+To remove the integration and restore the stock module policy, use the pinned submodule's upstream uninstaller, then rebuild initramfs:
+
+```bash
+cd /opt/flash/linux-tools-nvdriver/drivers/nvdriver
+sudo bash uninstall.sh
+sudo update-initramfs -u -k "$(uname -r)"
+```
+
+If the repository was cloned somewhere else, use that checkout path. The upstream uninstaller removes the nvdriver module files and managed configuration; firmware files copied from an existing NVIDIA package are intentionally preserved.
 
 ## Attribution and source ownership
 
