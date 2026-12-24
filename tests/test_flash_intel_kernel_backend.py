@@ -446,7 +446,7 @@ class IntelKernelBackendTests(unittest.TestCase):
             (evdi_root / "version").write_text("1.14.8\n", encoding="ascii")
             drm = root / "drm"
             connector = drm / "card1-DVI-I-1-1"
-            (connector / "device" / "driver").mkdir(parents=True)
+            (connector / "device").mkdir(parents=True)
             driver = root / "drivers" / "evdi"
             driver.mkdir(parents=True)
             (connector / "device" / "driver").symlink_to(driver)
