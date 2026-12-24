@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +62,18 @@ class MrRobotAppsTests(unittest.TestCase):
             content = (app_dir / "flash-mrrobot-nmap.desktop").read_text(encoding="utf-8")
             self.assertIn("MrRobot;", content)
             self.assertIn("launch nmap", content)
+
+    def test_native_terminal_syntax_is_preferred_over_generic_alternative(self):
+        def which(name):
+            return {
+                "x-terminal-emulator": "/usr/bin/xfce4-terminal",
+                "xfce4-terminal": "/usr/bin/xfce4-terminal",
+            }.get(name)
+
+        with patch.object(apps.shutil, "which", side_effect=which):
+            command = apps._terminal_command(["/usr/bin/nmap", "--help"], "Nmap")
+        self.assertEqual(command[0], "/usr/bin/xfce4-terminal")
+        self.assertIn("--command", command)
 
     def test_uninstall_removes_only_suite_owned_menu_files(self):
         with tempfile.TemporaryDirectory() as tmp:
