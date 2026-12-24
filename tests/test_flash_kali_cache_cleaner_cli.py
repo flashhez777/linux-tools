@@ -323,5 +323,36 @@ class UnifiedCleanerCLITests(unittest.TestCase):
 
 
 
+    def test_storage_sense_escalates_to_disk_cleanup_only_when_space_remains_critical(self):
+        output = StringIO()
+        critical = SimpleNamespace(
+            total=100 * 1024**3, free=2 * 1024**3, used=98 * 1024**3
+        )
+        selected = []
+        detected = [{
+            "id": item["id"], "size": 0, "size_measured": False,
+            "found_paths": (item["paths"][0],), "skipped_paths": (),
+        } for item in core.CACHE_TARGETS if item["id"] != "browser"]
+
+        with patch.object(cli.shutil, "disk_usage", side_effect=[critical, critical]):
+            with patch.object(cli.core, "detect_targets", return_value=detected):
+                with patch.object(cli.core, "clean_target", side_effect=lambda target_id, **kwargs: (
+                    selected.append(target_id) or {
+                        "status": "cleaned", "message": "Cache contents removed.", "removed": 1
+                    }
+                )):
+                    result = cli.main(
+                        ["--storage-sense", "--disk-cleanup-on-critical", "--yes", "--user-only"],
+                        stdout=output,
+                        stderr=StringIO(),
+                    )
+
+        self.assertEqual(result, 0)
+        expected = core.target_ids_for_profile("Disk Cleanup")
+        self.assertEqual(set(selected), set(expected))
+        self.assertNotIn("browser", selected)
+        self.assertIn("critical", output.getvalue().casefold())
+
+
 if __name__ == "__main__":
     unittest.main()
