@@ -700,11 +700,11 @@ The Android dark theme and the three animation-scale settings are standard frame
 
 ### Install from Ubuntu / Linux
 
-On the CUBOT, enable **Developer options → USB debugging**, connect it to the PC, and approve the computer's RSA debugging prompt. If Developer options are hidden, tap **Build number** repeatedly in About phone until Android enables them; use Settings search for “USB debugging” if the menu labels differ. Install Android Platform Tools (`adb`) on the PC. Run this script as your normal Linux user, not with `sudo`.
+On the CUBOT, enable **Developer options → USB debugging**, connect it to the PC, and approve the computer's RSA debugging prompt. If Developer options are hidden, tap **Build number** repeatedly in About phone until Android enables them; use Settings search for “USB debugging” if the menu labels differ.
+
+The installer automatically checks the Linux host and installs missing dependencies before contacting the phone. On Ubuntu, Debian, and Kali it uses the configured APT repositories to install `adb`, `android-sdk-platform-tools-common` (Android USB udev rules), `curl`, and `python3` as required. It asks for your administrator password only when one or more host packages are missing; it does not run the Android device commands as root and does not perform a system upgrade. After the udev rules are installed, unplug and reconnect a phone that was already attached. Run this script as your normal Linux user, not with `sudo`.
 
 ```bash
-adb devices -l
-
 tmp="$(mktemp)" &&
 curl -fsSL --retry 3 \
   https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-android.sh \
@@ -715,6 +715,8 @@ result=$?
 rm -f -- "$tmp"
 exit "$result"
 ```
+
+The first run installs `adb` automatically when it is missing, then starts the ADB server and checks for an authorized phone. You can inspect the connection afterward with `adb devices -l`. A device shown as `unauthorized` needs you to accept the RSA debugging prompt on the CUBOT.
 
 The installer verifies that the connected device identifies itself as CUBOT NOTE 9 and reports Android 11/API 30 before changing settings. It refuses to apply the profile to a different model or Android release. It automatically selects a single authorized device; with multiple phones or emulators, pass the exact serial shown by `adb devices -l`:
 
