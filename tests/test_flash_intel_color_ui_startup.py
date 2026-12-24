@@ -87,5 +87,17 @@ class IntelControlCenterStartupTests(unittest.TestCase):
         self.assertIn("update_idletasks", self.ui)
 
 
+    def test_piped_installer_installs_a_real_launcher_instead_of_copying_bash(self):
+        function = self.launcher.split("install_launcher_copy() {", 1)[1].split(
+            "\nwrite_helper_source()", 1
+        )[0]
+        self.assertIn('local source="${BASH_SOURCE[0]:-}"', function)
+        self.assertIn("LAUNCHER_REPO_URL", function)
+        self.assertIn("FLASH_INTEL_COLOR_LAUNCHER_V1", function)
+        self.assertIn('bash -n "$download_tmp"', function)
+        self.assertNotIn('readlink -f -- "$0"', function)
+
+
+
 if __name__ == "__main__":
     unittest.main()
