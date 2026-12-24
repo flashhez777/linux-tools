@@ -1,0 +1,344 @@
+#!/usr/bin/env bash
+# FLASH // Kali Linux Dummy Output Audio Repair
+# FLASH_KALI_AUDIO_REPAIR_V1
+
+set -Eeuo pipefail
+
+readonly SCRIPT_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-audio-repair.sh"
+readonly SCRIPT_MARKER="FLASH_KALI_AUDIO_REPAIR_V1"
+readonly APT_DPKG_LOCK_TIMEOUT_SECONDS=600
+
+log()  { printf '[FLASH][INFO] %s\n' "$*"; }
+warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
+fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    cat <<'USAGE'
+FLASH // Kali Linux Dummy Output Audio Repair
+
+Detects and repairs common Kali/Debian desktop audio-stack failures that
+produce "Dummy Output" or no playback devices. It preserves the currently
+active sound server (PipeWire or native PulseAudio), installs missing Linux
+packages/firmware, restarts only the current user's audio services, and
+checks whether real output sinks reappear.
+
+Run from a terminal inside the logged-in graphical desktop session, as your
+normal user (never with sudo):
+
+  tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-audio-repair.sh -o "$tmp" && bash "$tmp"; flash_exit_code=$?; rm -f -- "$tmp"; exit "$flash_exit_code"
+
+Diagnostic report only; no packages or services are changed:
+
+  tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-audio-repair.sh -o "$tmp" && bash "$tmp" --diagnose; flash_exit_code=$?; rm -f -- "$tmp"; exit "$flash_exit_code"
+
+Options:
+  --diagnose   Print hardware, ALSA, sound-server and output-sink diagnostics.
+  --repair     Install missing audio packages and restart the detected user
+               audio stack. This is the default action.
+  --help       Show this help.
+
+Safety:
+  - Does not remove PulseAudio or PipeWire packages or switch sound servers.
+  - Does not run a full system upgrade or automatically reboot.
+  - Does not overwrite audio configuration or reset ALSA mixer levels.
+  - Does not unload/blacklist kernel drivers or delete package lock files.
+  - A software repair cannot create a hardware device missing from the kernel
+    or from a virtual machine's hardware configuration.
+USAGE
+}
+
+[[ "${1:-}" == "--help" || "${1:-}" == "-h" ]] && { usage; exit 0; }
+MODE="${1:---repair}"
+[[ "$#" -le 1 ]] || fail "Unexpected arguments: $*"
+case "$MODE" in
+    --diagnose|--repair) ;;
+    *) fail "Unsupported option: $MODE" ;;
+esac
+
+[[ "$EUID" -ne 0 ]] || fail "Run this script as your normal desktop user, not with sudo. It must control your user audio session."
+[[ -r /etc/os-release ]] || fail "Cannot read /etc/os-release; unable to identify this Linux distribution."
+# shellcheck disable=SC1091
+. /etc/os-release
+case "${ID:-}" in
+    kali|debian|ubuntu) ;;
+    *)
+        case " ${ID_LIKE:-} " in
+            *" debian "*) ;;
+            *) fail "This script supports Kali and Debian-family distributions. Detected: ${PRETTY_NAME:-unknown}." ;;
+        esac
+        ;;
+esac
+
+# systemctl --user requires the logged-in desktop user's runtime bus.
+if [[ -z "${XDG_RUNTIME_DIR:-}" && -d "/run/user/$(id -u)" ]]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+
+AUDIO_CONTROLLERS=""
+AUDIO_INTEL=0
+AUDIO_STACK=""
+
+collect_audio_hardware() {
+    if command -v lspci >/dev/null 2>&1; then
+        AUDIO_CONTROLLERS="$(lspci -nnk 2>/dev/null | grep -A3 -Ei 'audio device|multimedia audio controller|audio controller' || true)"
+    else
+        local device device_class vendor_id device_id
+        for device in /sys/bus/pci/devices/*; do
+            [[ -r "$device/class" && -r "$device/vendor" && -r "$device/device" ]] || continue
+            device_class="$(<"$device/class")"
+            [[ "$device_class" == 0x0401* || "$device_class" == 0x0403* ]] || continue
+            vendor_id="$(<"$device/vendor")"
+            device_id="$(<"$device/device")"
+            AUDIO_CONTROLLERS+="${device##*/} Audio controller [${vendor_id#0x}:${device_id#0x}]\n"
+        done
+    fi
+    if grep -Eqi '8086|Intel Corporation' <<<"$AUDIO_CONTROLLERS"; then
+        AUDIO_INTEL=1
+    fi
+}
+
+unit_is_available() {
+    systemctl --user cat "$1" >/dev/null 2>&1
+}
+
+unit_is_active() {
+    systemctl --user is-active --quiet "$1" 2>/dev/null
+}
+
+package_is_installed() {
+    dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null | grep -qx installed
+}
+
+detect_audio_stack() {
+    local server_name="" desktop_hint=""
+    if command -v pactl >/dev/null 2>&1; then
+        server_name="$(pactl info 2>/dev/null | sed -n 's/^Server Name: //p' | head -n1 || true)"
+    fi
+    if grep -qi 'pipewire' <<<"$server_name"; then
+        AUDIO_STACK="pipewire"
+        return
+    elif [[ -n "$server_name" ]]; then
+        # A working native PulseAudio server is intentionally preserved.
+        AUDIO_STACK="pulseaudio"
+        return
+    fi
+
+    if unit_is_active pipewire-pulse.service || unit_is_active pipewire.service; then
+        AUDIO_STACK="pipewire"
+        return
+    elif unit_is_active pulseaudio.service; then
+        AUDIO_STACK="pulseaudio"
+        return
+    fi
+
+    desktop_hint="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}"
+    if grep -Eqi 'KDE|Plasma' <<<"$desktop_hint"; then
+        AUDIO_STACK="pulseaudio"
+    elif package_is_installed pulseaudio && ! package_is_installed pipewire-audio; then
+        AUDIO_STACK="pulseaudio"
+    else
+        # Current standard Kali XFCE/GNOME installations use PipeWire.
+        AUDIO_STACK="pipewire"
+    fi
+}
+
+print_diagnostics() {
+    printf '\n============================================================\n'
+    printf ' FLASH // KALI AUDIO DIAGNOSTICS\n'
+    printf '============================================================\n'
+    printf 'OS: %s\n' "${PRETTY_NAME:-unknown}"
+    printf 'Kernel: %s\n' "$(uname -r 2>/dev/null || printf 'unknown')"
+    printf 'Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-unknown}}"
+    printf 'User session: %s (UID %s)\n' "${USER:-unknown}" "$(id -u)"
+
+    printf '\nDetected PCI audio controller(s):\n'
+    if [[ -n "$AUDIO_CONTROLLERS" ]]; then
+        printf '%s\n' "$AUDIO_CONTROLLERS"
+    else
+        printf 'No PCI audio controller detected. USB, virtual, Bluetooth or platform audio may still be present.\n'
+    fi
+
+    printf '\nALSA playback devices:\n'
+    if command -v aplay >/dev/null 2>&1; then
+        aplay -l 2>&1 || true
+    else
+        printf 'aplay is unavailable (alsa-utils is not installed).\n'
+    fi
+
+    printf '\nSound server:\n'
+    if command -v pactl >/dev/null 2>&1; then
+        pactl info 2>&1 | grep -E '^(Server Name|Server String|Default Sink|Default Source):' || true
+    else
+        printf 'pactl is unavailable (pulseaudio-utils may be missing).\n'
+    fi
+
+    printf '\nOutput sinks:\n'
+    if command -v pactl >/dev/null 2>&1; then
+        local sinks
+        sinks="$(pactl list short sinks 2>/dev/null || true)"
+        if [[ -n "$sinks" ]]; then printf '%s\n' "$sinks"; else printf 'No PulseAudio-compatible output sinks are visible.\n'; fi
+    else
+        printf 'pactl is unavailable.\n'
+    fi
+
+    printf '\nPipeWire graph:\n'
+    if command -v wpctl >/dev/null 2>&1; then
+        wpctl status 2>&1 | head -n 55 || true
+    else
+        printf 'wpctl is unavailable.\n'
+    fi
+
+    printf '\nLoaded sound modules:\n'
+    if command -v lsmod >/dev/null 2>&1; then
+        lsmod 2>/dev/null | grep -E '^(snd|soundwire)' || true
+    fi
+    printf '\n'
+}
+
+collect_audio_hardware
+detect_audio_stack
+
+if [[ "$MODE" == "--diagnose" ]]; then
+    print_diagnostics
+    exit 0
+fi
+
+command -v apt-get >/dev/null 2>&1 || fail "apt-get is missing. This script requires APT-based Kali/Debian."
+command -v apt-cache >/dev/null 2>&1 || fail "apt-cache is missing."
+command -v sudo >/dev/null 2>&1 || fail "sudo is required to install packages. Run from an administrator-capable desktop account."
+
+log "Detected audio stack: $AUDIO_STACK"
+if [[ "$AUDIO_STACK" == "pipewire" ]]; then
+    log "Using the PipeWire audio stack; pipewire-pulse will be retained."
+    PACKAGES=(pipewire-audio alsa-utils alsa-ucm-conf pciutils pavucontrol)
+else
+    log "Detected native PulseAudio; preserving it rather than switching to PipeWire."
+    PACKAGES=(pulseaudio pulseaudio-utils alsa-utils alsa-ucm-conf pciutils pavucontrol)
+fi
+
+log "Refreshing APT metadata. No system upgrade will be run."
+if ! sudo apt-get -o "DPkg::Lock::Timeout=$APT_DPKG_LOCK_TIMEOUT_SECONDS" -o 'Acquire::Retries=3' update; then
+    fail "APT metadata refresh failed. Check network/repository configuration and rerun. Never delete dpkg or APT lock files."
+fi
+
+package_available() {
+    local candidate
+    candidate="$(apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')"
+    [[ -n "$candidate" && "$candidate" != "(none)" ]]
+}
+
+if [[ "$AUDIO_INTEL" -eq 1 ]]; then
+    log "Intel PCI audio hardware detected; checking Intel audio firmware."
+    for firmware_package in firmware-sof-signed firmware-intel-sound; do
+        if package_available "$firmware_package"; then
+            PACKAGES+=("$firmware_package")
+        else
+            warn "$firmware_package has no APT candidate in the current repositories; skipping it. Check Kali non-free-firmware repository availability if SOF firmware is required."
+        fi
+    done
+fi
+
+AVAILABLE_PACKAGES=()
+for package in "${PACKAGES[@]}"; do
+    if package_available "$package"; then
+        AVAILABLE_PACKAGES+=("$package")
+    else
+        case "$package" in
+            pavucontrol|firmware-sof-signed|firmware-intel-sound)
+                warn "Optional package '$package' is unavailable; skipping it."
+                ;;
+            *)
+                fail "Required package '$package' has no APT candidate. Check the Kali repository configuration."
+                ;;
+        esac
+    fi
+done
+
+log "Installing audio packages: ${AVAILABLE_PACKAGES[*]}"
+log "APT will wait up to $APT_DPKG_LOCK_TIMEOUT_SECONDS seconds for the dpkg lock if another package manager is running."
+if ! sudo env DEBIAN_FRONTEND=noninteractive apt-get \
+    -o "DPkg::Lock::Timeout=$APT_DPKG_LOCK_TIMEOUT_SECONDS" \
+    install -y --no-install-recommends "${AVAILABLE_PACKAGES[@]}"; then
+    fail "APT could not install the requested audio packages. Let the active package manager finish, then rerun. Never delete dpkg or APT lock files."
+fi
+
+printf '\n'
+log "Restarting only the detected audio stack in the current user's systemd session..."
+if ! systemctl --user show-environment >/dev/null 2>&1; then
+    warn "The current user's systemd session bus is unavailable. Packages were installed, but audio services could not be restarted. Log into the graphical desktop and rerun --repair."
+else
+    systemctl --user daemon-reload || warn "Could not reload the user systemd manager."
+    restart_user_unit() {
+        local unit="$1"
+        if unit_is_available "$unit"; then
+            if systemctl --user restart "$unit"; then
+                log "Restarted $unit"
+            else
+                warn "Could not restart $unit; inspect: systemctl --user status $unit"
+            fi
+        fi
+    }
+    enable_user_socket() {
+        local unit="$1"
+        if unit_is_available "$unit"; then
+            if systemctl --user enable --now "$unit"; then
+                log "Enabled $unit"
+            else
+                warn "Could not enable $unit; inspect: systemctl --user status $unit"
+            fi
+        fi
+    }
+
+    if [[ "$AUDIO_STACK" == "pipewire" ]]; then
+        enable_user_socket pipewire.socket
+        enable_user_socket pipewire-pulse.socket
+        restart_user_unit pipewire.service
+        restart_user_unit wireplumber.service
+        restart_user_unit pipewire-pulse.service
+        # Older packaged user sessions may have no socket units. In that case,
+        # restarting the service units above is sufficient.
+    else
+        enable_user_socket pulseaudio.socket
+        restart_user_unit pulseaudio.service
+        if ! command -v pactl >/dev/null 2>&1 || ! pactl info >/dev/null 2>&1; then
+            if command -v pulseaudio >/dev/null 2>&1; then
+                pulseaudio --start >/dev/null 2>&1 || warn "PulseAudio did not start; inspect its user journal."
+            fi
+        fi
+    fi
+fi
+
+sleep 3
+printf '\n'
+log "Post-repair audio inventory:"
+if command -v lspci >/dev/null 2>&1; then
+    lspci -nnk 2>/dev/null | grep -A3 -Ei 'audio device|multimedia audio controller|audio controller' || true
+fi
+if command -v aplay >/dev/null 2>&1; then
+    aplay -l 2>&1 || true
+fi
+
+SINKS=""
+if command -v pactl >/dev/null 2>&1; then
+    SINKS="$(pactl list short sinks 2>/dev/null || true)"
+fi
+printf '\nOutput sinks after repair:\n'
+if [[ -n "$SINKS" ]]; then
+    printf '%s\n' "$SINKS"
+else
+    printf 'No output sinks are visible to the current desktop audio session.\n'
+fi
+
+if [[ -n "$SINKS" ]] && grep -Eiv 'auto_null|dummy|null_output' <<<"$SINKS" | grep -q .; then
+    log "A non-dummy audio output sink is now visible. Check the desktop sound menu and select the intended speakers/headphones."
+    log "Repair finished. No reboot is forced; a reboot may be useful if Intel SOF firmware was newly installed."
+    exit 0
+fi
+
+warn "The audio stack was repaired/restarted, but no real output sink is visible yet; the desktop may still show Dummy Output."
+if command -v aplay >/dev/null 2>&1 && ! aplay -l 2>&1 | grep -qE '^card [0-9]+'; then
+    warn "ALSA reports no playback cards. This points below PipeWire/PulseAudio: inspect the controller/driver/firmware, BIOS audio setting, or VM audio-device passthrough."
+fi
+warn "Run this diagnostic command and share its output for hardware-specific diagnosis: bash <(curl -fsSL $SCRIPT_URL) --diagnose"
+warn "The script will not unload drivers, rewrite audio configuration, or pretend to repair missing hardware. No reboot is forced."
+exit 2
