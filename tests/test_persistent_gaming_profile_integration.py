@@ -23,7 +23,7 @@ class PersistentGamingProfileTests(unittest.TestCase):
         self.assertIn("WantedBy=multi-user.target", self.installer)
 
     def test_installer_requires_normal_user_and_pinned_raw_base(self):
-        self.assertIn('FLASH_RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.installer)
+        self.assertIn('RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.installer)
         self.assertIn("Run this installer as your normal desktop user, not with sudo.", self.installer)
 
     def test_service_is_oneshot_and_waits_for_device_discovery(self):
