@@ -294,16 +294,20 @@ def apply_bore_values(
         current = int(path.read_text(encoding="utf-8").strip(), 10)
         existing = records.get(key)
         if existing:
-            if current != int(existing.get("applied", -1)):
-                raise RuntimeError(f"{key} no longer contains FLASH's last value; refusing to overwrite an external change.")
             original = int(existing["original"])
+            previously_applied = int(existing.get("applied", -1))
+            if current not in {previously_applied, original}:
+                raise RuntimeError(f"{key} was changed outside FLASH; refusing to overwrite an administrator value.")
+            # A reboot resets procfs sysctls to kernel defaults. If the value
+            # returned to FLASH's saved original, reapply our requested value.
         else:
             original = current
 
-        path.write_text(f"{int(value)}\n", encoding="ascii")
-        readback = int(path.read_text(encoding="utf-8").strip(), 10)
-        if readback != int(value):
-            raise RuntimeError(f"Kernel rejected {key}={value}; read-back returned {readback}.")
+        if current != int(value):
+            path.write_text(f"{int(value)}\n", encoding="ascii")
+            readback = int(path.read_text(encoding="utf-8").strip(), 10)
+            if readback != int(value):
+                raise RuntimeError(f"Kernel rejected {key}={value}; read-back returned {readback}.")
         records[key] = {"original": original, "applied": int(value)}
         state["version"] = 1
         _save_state(state_path, state)
@@ -330,7 +334,7 @@ def restore_bore_values(
     state_path = Path(state_file)
     state = _load_state(state_path)
     records = state.get("values", {})
-    restored = conflicts = missing = 0
+    restored = conflicts = missing = already_original = 0
     for key, record in list(records.items()):
         path = root / key
         if not path.is_file():
@@ -341,6 +345,11 @@ def restore_bore_values(
             current = int(path.read_text(encoding="utf-8").strip(), 10)
             applied = int(record["applied"])
             original = int(record["original"])
+            if current == original:
+                records.pop(key, None)
+                already_original += 1
+                _save_state(state_path, state)
+                continue
             if current != applied:
                 conflicts += 1
                 continue
@@ -358,7 +367,7 @@ def restore_bore_values(
             state_path.unlink()
         except FileNotFoundError:
             pass
-    return {"restored": restored, "conflicts": conflicts, "missing": missing}
+    return {"restored": restored, "already_original": already_original, "conflicts": conflicts, "missing": missing}
 
 
 def normalize_scheduler_name(name: str) -> str:
