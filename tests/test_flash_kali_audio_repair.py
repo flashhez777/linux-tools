@@ -87,6 +87,19 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
         self.assertIn("APT lists lock is busy", self.source)
         self.assertIn("Never delete dpkg or APT lock files", self.source)
 
+    def test_reprobes_real_hardware_using_sysfs_modaliases(self):
+        self.assertIn("/sys/bus/pci/devices/*", self.source)
+        self.assertIn('sudo modprobe -b "$modalias"', self.source)
+        self.assertIn("/sys/bus/usb/devices/*:*", self.source)
+        self.assertIn('bInterfaceClass', self.source)
+        self.assertIn("udevadm settle --timeout=15", self.source)
+
+    def test_reports_missing_firmware_repository_and_kernel_diagnostics(self):
+        self.assertIn("non-free-firmware", self.source)
+        self.assertIn("firmware-sof-signed", self.source)
+        self.assertIn("sudo dmesg | grep -Ei 'snd|sof|hda|audio|firmware'", self.source)
+        self.assertIn("ALSA still reports no hardware sound cards", self.source)
+
     def test_reports_hardware_and_post_repair_sink_state(self):
         self.assertIn("lspci -nnk", self.source)
         self.assertIn("aplay -l", self.source)
