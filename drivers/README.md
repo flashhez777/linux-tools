@@ -74,7 +74,7 @@ The upstream project is an active-development kernel driver. A PCI alias only co
 
 The installer preserves NVIDIA userspace libraries and firmware already supplied by the distribution; it does not bundle proprietary NVIDIA RM code, CUDA libraries, or firmware, and it does not install/replace the proprietary userspace stack. CUDA/NVML applications still require a compatible NVIDIA userspace package version supported by upstream. Never mix firmware or userspace versions arbitrarily.
 
-The persistent profile blacklists the stock `nouveau` and `nvidia*` kernel modules for this NVIDIA device path and autoloads `nvidia_rs` at boot. It does not configure NVIDIA display KMS. Do not run this on a machine where the NVIDIA device is the only display adapter or has an active display cable.
+The persistent profile globally blacklists the stock `nouveau` and `nvidia*` kernel modules and autoloads `nvidia_rs` at boot. This affects all NVIDIA PCI devices on the host; it is not a per-device blacklist and is not a side-by-side setup with the proprietary kernel module. It does not configure NVIDIA display KMS. Do not run this on a machine where NVIDIA is the only display adapter or owns an active display output.
 
 To remove the integration and restore the stock module policy, use the pinned submodule's upstream uninstaller, then rebuild initramfs:
 
