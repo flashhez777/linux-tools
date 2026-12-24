@@ -10,8 +10,15 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
-WINDOWS10_THEME_VERSION=1
+WINDOWS10_THEME_VERSION=2
 WINDOWS10_RELEASE="22H2"
+WINDOWS10_ICON_THEME="FLASH-Windows10-Light"
+WINDOWS10_CURSOR_THEME="FLASH-Windows10-Cursors"
+WINDOWS10_CURSOR_SIZE=24
+WINDOWS10_DEFAULT_WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-windows10-default-hero-4k.jpg"
+WINDOWS10_DEFAULT_WALLPAPER_URL="https://www.sunjw.us/blog/wp-content/uploads/2018/11/img0_3840x2160.jpg"
+WINDOWS10_DEFAULT_WALLPAPER_MIRROR="https://www.deskmodder.de/blog/wp-content/uploads/2017/03/win10.jpg"
+WINDOWS10_ACTIVE_WALLPAPER=""
 PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
 WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-windows10-light-oled-wallpaper.svg"
 BACKUP_DIR="$STATE_DIR/original"
@@ -158,6 +165,8 @@ target_files() {
     '.config/gtk-4.0/settings.ini' \
     '.config/xfce4/terminal/terminalrc' \
     '.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml' \
+    '.config/environment.d/90-flash-windows10-cursor.conf' \
+    '.Xresources' \
     '.local/share/applications/flash-windows10-file-manager.desktop' \
     '.local/share/applications/flash-windows10-task-manager.desktop' \
     '.local/share/applications/flash-windows10-terminal.desktop' \
@@ -166,6 +175,9 @@ target_files() {
     '.local/share/backgrounds/flash-windows11-canary-oled-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows10-dark-wallpaper.svg' \
     '.local/share/backgrounds/flash-windows10-light-oled-wallpaper.svg' \
+    '.local/share/backgrounds/flash-windows10-default-hero-4k.jpg' \
+    '.local/share/icons/FLASH-Windows10-Light' \
+    '.local/share/icons/FLASH-Windows10-Cursors' \
     '.local/share/color-schemes/FLASH-Elliot-OLED.colors' \
     '.local/share/color-schemes/FLASH-Fallen-Angelcore-Mono.colors' \
     '.local/share/color-schemes/FLASH-Windows11-Canary-OLED.colors' \
@@ -366,6 +378,7 @@ gsettings_appearance_targets() {
     'org.gnome.desktop.interface|gtk-theme' \
     'org.gnome.desktop.interface|icon-theme' \
     'org.gnome.desktop.interface|cursor-theme' \
+    'org.gnome.desktop.interface|cursor-size' \
     'org.gnome.desktop.interface|font-name' \
     'org.gnome.desktop.interface|monospace-font-name' \
     'org.gnome.desktop.interface|accent-color' \
@@ -373,6 +386,7 @@ gsettings_appearance_targets() {
     'org.cinnamon.desktop.interface|gtk-theme' \
     'org.cinnamon.desktop.interface|icon-theme' \
     'org.cinnamon.desktop.interface|cursor-theme' \
+    'org.cinnamon.desktop.interface|cursor-size' \
     'org.cinnamon.desktop.interface|font-name' \
     'org.cinnamon.desktop.interface|monospace-font-name' \
     'org.cinnamon.desktop.interface|enable-animations' \
@@ -388,6 +402,7 @@ gsettings_appearance_targets() {
     'org.mate.interface|gtk-theme' \
     'org.mate.interface|icon-theme' \
     'org.mate.interface|cursor-theme' \
+    'org.mate.interface|cursor-size' \
     'org.mate.interface|font-name' \
     'org.mate.interface|monospace-font-name' \
     'org.mate.background|picture-filename' \
@@ -446,6 +461,7 @@ xfconf_targets() {
     'xsettings|/Gtk/EnableAnimations' \
     'xsettings|/Gtk/CursorBlink' \
     'xsettings|/Gtk/CursorThemeName' \
+    'xsettings|/Gtk/CursorThemeSize' \
     'xsettings|/Net/ThemeName' \
     'xsettings|/Net/IconThemeName' \
     'xfwm4|/general/theme' \
@@ -519,6 +535,14 @@ xfconf_targets() {
     'xfce4-panel|/plugins/plugin-8/tooltip-format' \
     'xfce4-panel|/plugins/plugin-9' \
     'xfce4-keyboard-shortcuts|/commands/custom/<Primary><Shift>Escape' \
+    'xfce4-desktop|/desktop-icons/style' \
+    'xfce4-desktop|/desktop-icons/icon-size' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-home' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-filesystem' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-trash' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-device-fixed' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-device-removable' \
+    'xfce4-desktop|/desktop-icons/file-icons/show-network-removable' \
     'xfwm4|/general/double_click_action' \
     'xfwm4|/general/raise_on_click' \
     'xfwm4|/general/snap_to_border' \
@@ -668,7 +692,7 @@ choose_existing_theme() {
 
 choose_existing_icon_theme() {
   local candidate directory
-  for candidate in "Papirus" "Tela" "Adwaita" "Yaru" "Mint-Y" "Breeze" "hicolor"; do
+  for candidate in "FLASH-Windows10-Light" "Papirus" "Tela" "Adwaita" "Yaru" "Mint-Y" "Breeze" "hicolor"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
         printf '%s\n' "$candidate"; return 0
@@ -680,7 +704,7 @@ choose_existing_icon_theme() {
 
 choose_existing_cursor_theme() {
   local candidate directory
-  for candidate in "Bibata-Modern-Ice" "Bibata-Modern-Classic" "Adwaita" "DMZ-White"; do
+  for candidate in "FLASH-Windows10-Cursors" "DMZ-White" "Adwaita" "Bibata-Modern-Ice" "Bibata-Modern-Classic"; do
     for directory in "$HOME/.icons" "$HOME/.local/share/icons" /usr/share/icons; do
       if [[ -d "$directory/$candidate" ]]; then
         printf '%s\n' "$candidate"; return 0
@@ -711,6 +735,7 @@ apply_xfce_appearance() {
   xfconf_set xsettings /Gtk/MonospaceFontName "$MONO_FONT 10" || warn "Could not set the Xfce monospace font."
   xfconf_set xsettings /Gtk/EnableAnimations "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK animations through Xfconf."
   xfconf_set xsettings /Gtk/CursorBlink "$GTK_ANIMATIONS_BOOL" bool || warn "Could not set GTK cursor blink through Xfconf."
+  xfconf_set xsettings /Gtk/CursorThemeSize "$WINDOWS10_CURSOR_SIZE" int || warn "Could not set the Windows 10 pointer size."
   [[ -z "$gtk_theme" ]] || xfconf_set xsettings /Net/ThemeName "$gtk_theme" || warn "Could not set light GTK theme $gtk_theme."
   [[ -z "$icon_theme" ]] || xfconf_set xsettings /Net/IconThemeName "$icon_theme" || warn "Could not set light icon theme $icon_theme."
   [[ -z "$cursor_theme" ]] || xfconf_set xsettings /Gtk/CursorThemeName "$cursor_theme" || warn "Could not set cursor theme $cursor_theme."
@@ -2501,7 +2526,7 @@ restore_theme() {
       PRESENT)
         if [[ -e "$backup" || -L "$backup" ]]; then
           install -d -m 0700 "$(dirname "$target")"
-          rm -f -- "$target"
+          rm -rf -- "$target"
           cp -a -- "$backup" "$target"
         elif is_current_backup_target "$relative"; then
           # Never remove the live file when its original snapshot is missing.
@@ -2516,7 +2541,7 @@ restore_theme() {
         ;;
       ABSENT)
         if is_current_backup_target "$relative"; then
-          rm -f -- "$target"
+          rm -rf -- "$target"
         else
           warn "Ignoring stale ABSENT manifest entry for a path no longer managed: $relative"
         fi
