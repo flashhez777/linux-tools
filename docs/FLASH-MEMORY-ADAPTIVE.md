@@ -31,6 +31,25 @@ Two consecutive samples are required to move to a higher non-critical level; thr
 
 The controller saves the kernel values it first observes for the current boot. If an administrator or another tool changes a managed sysctl after FLASH has touched it, FLASH detects the difference and relinquishes control of that setting. On uninstall, only unchanged FLASH-owned values are restored.
 
+## Root privilege and zram control
+
+The adaptive systemd service runs as `User=root` and `Group=root`. It retains systemd's default capability set except module insertion, which remains blocked in this short-lived controller. The unit disables kernel-tunable write protection and grants writable paths only to `/proc/sys/vm`, `/sys/block`, and FLASH's state directory. It does not use a custom setuid helper or a separate privileged daemon.
+
+The installer snapshots active zram devices before and after starting the FLASH Memory Guardian service. Only a single device that becomes newly active in that operation is added to the adaptive ownership allowlist. Pre-existing zram devices are not registered or modified. If ownership is ambiguous, the installer skips zram writes.
+
+For a registered FLASH-owned zram device, the controller can adjust the runtime `mem_limit` sysfs setting:
+
+| Pressure | Target relative to its original FLASH limit |
+|---|---:|
+| Normal | 100% |
+| Moderate | 92% |
+| High | 82% |
+| Critical | 72% |
+
+A lower limit is applied only when disk swap is active. The target is never set below current zram physical usage plus the larger of 64 MiB or 2% of physical RAM, and never above the original limit. An original limit of zero (unlimited) is left unchanged. If an administrator or another tool changes `mem_limit` after FLASH has applied a value, FLASH relinquishes control of that device. On uninstall, the original limit is restored only when the current value still matches FLASH's last applied value.
+
+FLASH does not reset a zram device, resize its logical `disksize`, change its compression algorithm, or manipulate foreign zram devices. The Linux kernel documents `mem_limit` as runtime-changeable; these controls are intentionally narrower than reinitializing an active device.
+
 ## Disk-swap fallback
 
 During installation, the controller provisions a fallback swapfile only when it finds no active or configured disk swap. It supports ext4 and XFS only, uses `fallocate`, sets mode 0600, runs `mkswap`, and adds a FLASH-marked `nofail` fstab entry at priority 10. The size is one quarter of detected RAM, clamped to 1–8 GiB. It requires the complete file size plus a free-space reserve of at least 2 GiB or 10% of the filesystem, whichever is larger.
@@ -41,7 +60,7 @@ Existing swap partitions and swapfiles are left alone. Btrfs, ZFS, overlay and u
 
 - It does not clear page cache, dentries, or slab caches to manufacture a lower usage percentage.
 - It does not kill processes, change OOM scores, or rewrite application/cgroup limits.
-- It does not write arbitrary kernel memory, resize active zram devices, or change the zram compression algorithm while it is active.
+- It does not write arbitrary kernel memory, reset or resize active zram devices, change the zram compression algorithm while active, or tune unregistered zram devices.
 - It does not claim that a lower "used RAM" percentage necessarily means better performance.
 
 A reported 55% used is normally not a fault by itself. On Linux, `MemAvailable` and PSI are more useful than a single used-percentage number because reclaimable cache is counted differently by different monitors.
