@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from typing import Any, Sequence
 
 ROOT = Path(__file__).resolve().parent
@@ -408,6 +409,64 @@ def secondary_gpu_layout_status(
         "nvidia_devices": nvidia,
         "connected_nvidia_outputs": connected_nvidia,
         "display_controllers": controllers,
+    }
+
+
+def simulated_secondary_gpu_layout_status(
+    *,
+    device_id: str = "0x2684",
+    class_id: str = "0x030200",
+) -> dict[str, Any]:
+    """Exercise secondary-GPU topology checks against temporary synthetic PCI sysfs.
+
+    The generated data is deliberately isolated from /sys and is never accepted by
+    the real installer. It validates only FLASH's PCI-layout preflight logic.
+    """
+    normalized_device_id = device_id.lower()
+    normalized_class_id = class_id.lower()
+    if not re.fullmatch(r"0x[0-9a-f]{4}", normalized_device_id):
+        raise ValueError("NVIDIA device ID must be exactly four hexadecimal digits (for example 0x2684).")
+    if normalized_class_id not in {"0x030000", "0x030200"}:
+        raise ValueError("NVIDIA class ID must be 0x030000 (VGA) or 0x030200 (3D controller).")
+
+    with tempfile.TemporaryDirectory(prefix="flash-nvidia-pci-simulation-") as directory:
+        root = Path(directory)
+        pci_root = root / "pci"
+        drm_root = root / "drm"
+        pci_root.mkdir()
+        drm_root.mkdir()
+
+        synthetic_functions = (
+            ("0000:00:02.0", "0x8086", "0x46a6", "0x030000", "1"),
+            ("0000:01:00.0", NVIDIA_VENDOR_ID, normalized_device_id, normalized_class_id, "0"),
+        )
+        for bdf, vendor, device, pci_class, boot_vga in synthetic_functions:
+            function = pci_root / bdf
+            function.mkdir()
+            for filename, value in (
+                ("vendor", vendor),
+                ("device", device),
+                ("class", pci_class),
+                ("boot_vga", boot_vga),
+            ):
+                (function / filename).write_text(value + "\\n", encoding="ascii")
+
+        layout = secondary_gpu_layout_status(
+            pci_root, drm_root, allow_nvidia_connected_output=True
+        )
+        inventory = detect_nvidia_devices(pci_root)
+
+    return {
+        "simulation": True,
+        "hardware_present": False,
+        "installation_allowed": False,
+        "runtime_testable": False,
+        "secondary_gpu_layout": layout,
+        "synthetic_nvidia_inventory": inventory,
+        "warning": (
+            "Synthetic PCI data only. No device was added to the host, no real GPU was probed, "
+            "and this result cannot authorize driver installation or runtime testing."
+        ),
     }
 
 
@@ -1051,6 +1110,26 @@ def build_argument_parser() -> argparse.ArgumentParser:
     stage.add_argument("--stage-dir", type=Path, required=True)
     stage.add_argument("--timeout", type=int, default=7200)
 
+    simulate = subparsers.add_parser(
+        "simulate",
+        help="Exercise NVIDIA secondary-GPU PCI checks using temporary synthetic data only",
+        description=(
+            "Creates an isolated temporary Intel-primary/NVIDIA-secondary PCI topology. "
+            "This is a diagnostic simulation, not hardware spoofing, and can never install or load a driver."
+        ),
+    )
+    simulate.add_argument(
+        "--device-id",
+        default="0x2684",
+        help="Synthetic NVIDIA PCI device ID (four hexadecimal digits; default: 0x2684)",
+    )
+    simulate.add_argument(
+        "--class-id",
+        choices=("0x030000", "0x030200"),
+        default="0x030200",
+        help="Synthetic NVIDIA PCI class (default: 3D controller 0x030200)",
+    )
+
     install = subparsers.add_parser(
         "install",
         help="Install nvdriver as a boot-persistent secondary NVIDIA dGPU with PRIME DRM/KMS or compute-only mode on Kali/Debian",
@@ -1070,6 +1149,18 @@ def build_argument_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_argument_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "simulate":
+        try:
+            report = simulated_secondary_gpu_layout_status(
+                device_id=args.device_id,
+                class_id=args.class_id,
+            )
+        except ValueError as exc:
+            print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
+            return 2
+        _print_json(report)
+        return 0 if report["secondary_gpu_layout"]["eligible"] else 2
 
     if args.command == "install":
         return install_secondary_driver(args)
