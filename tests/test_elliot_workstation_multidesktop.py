@@ -50,21 +50,26 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         ):
             self.assertIn(value, source)
 
-    def test_windows_11_inspired_and_playbook_hierarchy_are_linux_gtk_css(self):
+    def test_fallen_angelcore_hierarchy_is_linux_monochrome_gtk_css(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
         for value in (
-            "Windows 11-inspired compact shell treatment",
+            "Fallen Angelcore Mono: gothic cathedral geometry",
             ".xfce4-panel.background",
             ".tasklist button",
             "navigation-sidebar row:selected",
             "popup-menu",
             "suggested-action",
-            "#000000",
-            "#00E5C0",
-            "#60A5FA",
+            "#07080B",
+            "#DDE1E8",
+            "#343A45",
+            "Angelcore hierarchy",
         ):
             self.assertIn(value, source)
-        self.assertIn("VΛIN-inspired", source)
+        gtk3_start = source.index("write_gtk3_css() {")
+        gtk4_start = source.index("write_gtk4_css() {", gtk3_start)
+        active_gtk_css = source[gtk3_start:gtk4_start]
+        self.assertNotIn("#00E5C0", active_gtk_css)
+        self.assertNotIn("#60A5FA", active_gtk_css)
         self.assertIn("apply_desktop_specific", source)
 
     def test_theme_files_are_in_first_run_backup_and_restore_manifest(self):
