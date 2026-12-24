@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Contract tests for the adaptive FLASH memory controller."""
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -140,7 +141,7 @@ class AdaptiveControllerIOTests(unittest.TestCase):
             "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\\n",
             encoding="utf-8",
         )
-        (self.proc / "vmstat").write_text("pswpin 0\\npswpout 0\\npgmajfault 0\\n", encoding="utf-8")
+        (self.proc / "vmstat").write_text("pswpin 0\\npswpout 500000\\npgmajfault 0\\n", encoding="utf-8")
         (self.proc / "swaps").write_text(
             "Filename\\tType\\tSize\\tUsed\\tPriority\\n/dev/zram0\\tpartition\\t8388608\\t0\\t100\\n",
             encoding="utf-8",
@@ -152,6 +153,19 @@ class AdaptiveControllerIOTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_first_sample_uses_cumulative_swap_out_counter_as_baseline(self):
+        result = run_once(self.proc, self.sys, self.state)
+        self.assertEqual(result["swap_out_bytes"], 0)
+
+    def test_later_sample_counts_only_new_swap_out_pages(self):
+        run_once(self.proc, self.sys, self.state)
+        (self.proc / "vmstat").write_text(
+            "pswpin 0\\npswpout 500100\\npgmajfault 0\\n",
+            encoding="utf-8",
+        )
+        result = run_once(self.proc, self.sys, self.state)
+        self.assertEqual(result["swap_out_bytes"], 100 * os.sysconf("SC_PAGE_SIZE"))
 
     def test_controller_applies_zram_policy_and_restore_returns_original_sysctls(self):
         result = run_once(self.proc, self.sys, self.state)
