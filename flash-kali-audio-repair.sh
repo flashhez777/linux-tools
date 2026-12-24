@@ -7,6 +7,8 @@ set -Eeuo pipefail
 readonly SCRIPT_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-audio-repair.sh"
 readonly SCRIPT_MARKER="FLASH_KALI_AUDIO_REPAIR_V1"
 readonly APT_DPKG_LOCK_TIMEOUT_SECONDS=600
+readonly APT_METADATA_LOCK_TIMEOUT_SECONDS=600
+readonly APT_LOCK_RETRY_INTERVAL_SECONDS=5
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -131,6 +133,13 @@ detect_audio_stack() {
         return
     fi
 
+    # Some desktop sessions launch PulseAudio directly instead of through a
+    # systemd user unit. Preserve that live daemon if pactl cannot reach it.
+    if ps -u "$(id -u)" -o comm= 2>/dev/null | grep -qx 'pulseaudio'; then
+        AUDIO_STACK="pulseaudio"
+        return
+    fi
+
     desktop_hint="${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}"
     if grep -Eqi 'KDE|Plasma' <<<"$desktop_hint"; then
         AUDIO_STACK="pulseaudio"
@@ -216,9 +225,35 @@ else
     PACKAGES=(pulseaudio pulseaudio-utils alsa-utils alsa-ucm-conf pciutils pavucontrol)
 fi
 
+run_apt_update() {
+    local update_log started elapsed
+    update_log="$(mktemp "${TMPDIR:-/tmp}/flash-audio-apt-update.XXXXXX")"
+    started=$SECONDS
+    while true; do
+        if sudo apt-get \
+            -o "DPkg::Lock::Timeout=$APT_DPKG_LOCK_TIMEOUT_SECONDS" \
+            -o 'Acquire::Retries=3' update 2>&1 | tee "$update_log"; then
+            rm -f -- "$update_log"
+            return 0
+        fi
+        if grep -Eqi 'Could not get lock|Unable to acquire .*lock|lists/lock' "$update_log"; then
+            elapsed=$((SECONDS - started))
+            if (( elapsed >= APT_METADATA_LOCK_TIMEOUT_SECONDS )); then
+                rm -f -- "$update_log"
+                return 1
+            fi
+            warn "APT lists lock is busy; retrying in ${APT_LOCK_RETRY_INTERVAL_SECONDS}s (${elapsed}/${APT_METADATA_LOCK_TIMEOUT_SECONDS}s elapsed)."
+            sleep "$APT_LOCK_RETRY_INTERVAL_SECONDS"
+            continue
+        fi
+        rm -f -- "$update_log"
+        return 1
+    done
+}
+
 log "Refreshing APT metadata. No system upgrade will be run."
-if ! sudo apt-get -o "DPkg::Lock::Timeout=$APT_DPKG_LOCK_TIMEOUT_SECONDS" -o 'Acquire::Retries=3' update; then
-    fail "APT metadata refresh failed. Check network/repository configuration and rerun. Never delete dpkg or APT lock files."
+if ! run_apt_update; then
+    fail "APT metadata refresh failed or the APT lists lock wait expired. Check network/repository configuration and rerun. Never delete dpkg or APT lock files."
 fi
 
 package_available() {
