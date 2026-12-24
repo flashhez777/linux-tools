@@ -9,6 +9,8 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
+OLED_PITCH_BLACK_VERSION=2
+PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
 WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg"
 WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/elliot-mr-robot-oled-wallpaper.svg"
 BACKUP_DIR="$STATE_DIR/original"
@@ -30,44 +32,51 @@ die() { error "$*"; exit 1; }
 
 usage() {
   cat <<'HELP'
-FLASH Elliot OLED Pitch-Black — Kali Linux
+FLASH OLED PITCH-BLACK V2 — Kali Linux
 
 Usage:
-  flash-oled-dark-mode-kali.sh [install|apply|status|restore|uninstall|help]
+  flash-oled-dark-mode-kali.sh [install|apply] [--performance]
+  flash-oled-dark-mode-kali.sh status
+  flash-oled-dark-mode-kali.sh restore|uninstall
+  flash-oled-dark-mode-kali.sh performance [enable|status|restore]
+
+Theme profile:
+  Pure-black (#000000) application surfaces, graphite micro-surfaces,
+  high-contrast text, electric-teal focus/selection, cool-blue secondary
+  syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
+  GTK2/3/4, supported Xfce, GNOME/MATE, Mousepad and PowerShell settings
+  are managed per user. Toolkit animations and cursor blinking are disabled.
+
+Responsive performance profile (opt-in):
+  --performance installs the existing FLASH Adaptive Performance Tuner
+  after validating its downloaded installer. It selects supported CPU
+  performance governors/EPP when thermally safe, respects active power
+  managers, sizes parallel build jobs from available RAM/GPU memory, adapts
+  swap only when active, and can raise DWM/Picom thread priority to nice -5.
+  This is adaptive low-latency tuning, not literal zero latency.
 
 Commands:
-  install    Apply the theme now, install the CLI, and enable automatic login apply
-  apply      Apply now and ensure automatic login apply is enabled
-  status     Show supported desktop/session and installation state
-  restore    Restore the exact configuration files backed up on the first apply
-  uninstall  Restore settings and remove the installed FLASH command
-  help       Show this help
+  install                 Apply theme, install CLI, and enable login apply.
+  apply                   Apply the theme now.
+  install --performance   Also install/enable the adaptive performance service.
+  apply --performance     Apply theme and enable the adaptive performance service.
+  performance enable      Install or update the adaptive performance service.
+  performance status      Show service and hardware-tuner status.
+  performance restore     Stop the service and restore its managed system settings.
+  restore                 Restore the original user theme/settings backup.
+  uninstall               Restore the theme and remove its CLI/autostart entry.
+  status                  Show theme and performance service status.
 
-What it changes (current user only):
-  GTK 2       ~/.gtkrc-2.0
-  GTK 3       ~/.config/gtk-3.0/gtk.css and settings.ini
-  GTK 4       ~/.config/gtk-4.0/gtk.css and settings.ini
-  Xfce        Panel/taskbar CSS, wallpaper, existing dark themes/icons/cursor, fonts, and terminal palette
-  Mousepad    Pitch-black editor canvas, white text, teal selection and syntax colors
-  PowerShell  User profile colors and prompt, when pwsh exists
-  Motion      Disables GTK/Xfce toolkit animation and cursor blinking
-  GNOME/MATE Sets dark mode, compatible installed themes, wallpaper, and reduced motion when supported
+The performance service is optional and separately reversible. Its thermal
+safeguards remain enabled. FLASH does not overclock, raise voltage, force CPU
+frequency limits, disable thermal controls, set real-time scheduling, force
+GPU clocks, or change kernel/boot settings. It respects TLP and other active
+power managers rather than competing with them.
 
-The Xfce panel layout, panel position, plugins, and window-manager behavior
-are deliberately preserved. GTK-based Task Manager applications inherit the
-dark surfaces, accent, and selection styling.
-
-The theme uses #000000 application surfaces with readable light text and
-subtle borders, a restrained Elliot-inspired teal accent, and a bundled OLED
-wallpaper. It does not theme every application's private UI, websites,
-boot/login screens, TTY consoles, or applications that ignore GTK styling.
-Qt applications need a Qt-specific theme backend; this script does not force
-QT_QPA_PLATFORMTHEME or overwrite qt5ct/qt6ct settings.
-
-Run as your normal desktop user, never with sudo. No packages are installed.
+Run as your normal desktop user, never with sudo. Theme changes stay in your
+home directory; only the explicitly requested performance service uses sudo.
 HELP
 }
-
 check_user() {
   (( EUID != 0 )) || die "Run as your normal desktop user, not root or sudo. No system-wide files are changed."
   [[ -n "${HOME:-}" && "$HOME" != "/" ]] || die "HOME is missing or unsafe."
