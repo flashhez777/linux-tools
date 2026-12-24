@@ -222,6 +222,8 @@ def nvidia_drm_inventory(
             driver = driver_link.resolve(strict=True).name if driver_link.is_symlink() else "unbound"
         except OSError:
             driver = "unbound"
+        if driver != "nvidia_rs":
+            continue
         connectors = []
         if entry.name.startswith("card"):
             for status_file in sorted(drm.glob(f"{entry.name}-*/status")):
