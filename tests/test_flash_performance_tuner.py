@@ -283,6 +283,10 @@ class DesktopThreadSchedulingTests(unittest.TestCase):
             self.make_proc_process(root, 200, "picom", [200], 2000)
             self.make_proc_process(root, 300, "firefox", [300], 3000)
             state_file = Path(temporary) / "original-state.json"
+            state_file.write_text(
+                '{"policies": {}, "manager": "none", "swappiness": "", "thread_nice": []}',
+                encoding="utf-8",
+            )
             levels = {100: 0, 101: 4, 200: 0, 300: 0}
 
             with (
@@ -343,6 +347,10 @@ class DesktopThreadSchedulingTests(unittest.TestCase):
             root.mkdir()
             self.make_proc_process(root, 100, "dwm", [100], 1000)
             state_file = Path(temporary) / "original-state.json"
+            state_file.write_text(
+                '{"policies": {}, "manager": "none", "swappiness": "", "thread_nice": []}',
+                encoding="utf-8",
+            )
             levels = {100: 0}
 
             with (
