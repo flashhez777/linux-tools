@@ -267,6 +267,8 @@ main() {
     printf 'Threshold: 15% free space or 10 GiB free space (whichever is reached first)\n'
     printf 'Escalate : Additional non-browser caches only at 5% or 3 GiB free space\n'
     printf 'OS       : Root background monitor; 1-second checks; cleanup cooldown 300 seconds when space is low\n'
+    printf 'Recovery : systemd watchdog 45-second heartbeat; automatic restart on failure\n'
+    printf 'Resources: low CPU/I/O scheduling weights; 64 MiB soft memory.high threshold\n'
     printf 'OS data  : Age-expired tmpfiles, idle-only APT archives, journal capped at 14 days / 200 MiB\n'
     printf 'Packages : Installed packages and APT indexes are preserved\n'
     printf '\nSystem maintenance status:\n'

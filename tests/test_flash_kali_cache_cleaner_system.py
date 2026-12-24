@@ -2,6 +2,7 @@
 """Tests for the privileged, allowlisted FLASH OS maintenance helper."""
 
 from pathlib import Path
+import socket
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -170,16 +171,94 @@ class SystemCacheCleanerTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(calls, ["cleanup", "cleanup"])
 
-    def test_system_cleanup_unit_is_a_persistent_root_service(self):
+    def test_systemd_notify_sends_ready_datagram(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = str(Path(temp) / "notify.sock")
+            receiver = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            receiver.bind(path)
+            receiver.settimeout(1.0)
+            try:
+                self.assertTrue(system.systemd_notify("READY=1\nSTATUS=healthy", notify_socket=path))
+                message = receiver.recv(1024).decode("utf-8")
+            finally:
+                receiver.close()
+        self.assertEqual(message, "READY=1\nSTATUS=healthy")
+
+    def test_systemd_notify_supports_abstract_socket_address(self):
+        name = f"flash-cache-watchdog-test-{id(self)}"
+        receiver = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        receiver.bind("\0" + name)
+        receiver.settimeout(1.0)
+        try:
+            self.assertTrue(system.systemd_notify("WATCHDOG=1", notify_socket="@" + name))
+            message = receiver.recv(1024).decode("utf-8")
+        finally:
+            receiver.close()
+        self.assertEqual(message, "WATCHDOG=1")
+
+    def test_watchdog_heartbeat_interval_is_bounded_by_watchdog_timeout(self):
+        self.assertEqual(system.watchdog_interval_seconds(45_000_000), 10.0)
+        self.assertEqual(system.watchdog_interval_seconds(15_000_000), 5.0)
+        self.assertEqual(system.watchdog_interval_seconds(3_000_000), 1.0)
+        with self.assertRaises(ValueError):
+            system.watchdog_interval_seconds(0)
+
+    def test_watchdog_pid_mismatch_disables_foreign_process_heartbeat(self):
+        with patch.dict(system.os.environ, {
+            "WATCHDOG_USEC": "45000000",
+            "WATCHDOG_PID": "12345",
+        }):
+            with patch.object(system.os, "getpid", return_value=67890):
+                self.assertIsNone(system.watchdog_interval_seconds())
+
+    def test_watchdog_heartbeat_loop_sends_periodic_keepalive(self):
+        class OneHeartbeat:
+            def __init__(self):
+                self.calls = 0
+
+            def wait(self, _interval):
+                self.calls += 1
+                return self.calls > 1
+
+        event = OneHeartbeat()
+        messages = []
+        system.watchdog_heartbeat_loop(event, 5.0, notify=messages.append)
+        self.assertEqual(messages, ["WATCHDOG=1"])
+
+    def test_watcher_notifies_systemd_when_ready(self):
+        event = type("StopAfterOneWait", (), {
+            "is_set": lambda self: getattr(self, "stopped", False),
+            "wait": lambda self, _interval: setattr(self, "stopped", True) or True,
+        })()
+        notifications = []
+        with patch.object(system, "run_system_cleanup", return_value=0):
+            result = system.watch_system_cleanup(
+                stop_event=event,
+                disk_usage=lambda _path: SimpleNamespace(
+                    total=100 * 1024**3, free=25 * 1024**3, used=75 * 1024**3
+                ),
+                clock=lambda: 100.0,
+                notify=notifications.append,
+                watchdog_usec=45_000_000,
+            )
+        self.assertEqual(result, 0)
+        self.assertTrue(any(message.startswith("READY=1") for message in notifications))
+
+    def test_system_cleanup_unit_is_a_persistent_root_service_with_watchdog(self):
         unit = Path(__file__).resolve().parents[1] / "systemd/flash-kali-cache-cleaner-system.service"
         content = unit.read_text(encoding="utf-8")
-        self.assertIn("Type=simple", content)
+        self.assertIn("Type=notify", content)
         self.assertIn("User=root", content)
         self.assertIn("NoNewPrivileges=yes", content)
         self.assertIn("ProtectSystem=full", content)
         self.assertIn("ProtectHome=yes", content)
         self.assertIn("--watch --watch-interval 1 --watch-cooldown 300", content)
+        self.assertIn("WatchdogSec=45s", content)
+        self.assertIn("NotifyAccess=main", content)
         self.assertIn("Restart=always", content)
+        self.assertIn("CPUWeight=10", content)
+        self.assertIn("IOWeight=10", content)
+        self.assertIn("MemoryHigh=64M", content)
         self.assertIn("multi-user.target", content)
 
 
