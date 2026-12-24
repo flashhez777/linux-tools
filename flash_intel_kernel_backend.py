@@ -12,7 +12,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pwd
 import re
+import stat
+import time
 import shutil
 import subprocess
 import sys
@@ -575,6 +578,344 @@ def apply_backlight(device: str, value: int,
             "The kernel did not accept the requested panel brightness; previous value was restored."
         )
     return {"brightness": actual, "maximum": maximum}
+
+
+
+RESTORE_PROFILE_NAME = "hardware-settings.json"
+RESTORE_USERNAME_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+PCI_ADDRESS_RE = re.compile(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]")
+BACKLIGHT_DEVICE_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
+XE_GT_ID_RE = re.compile(r"tile[0-9]{1,2}/gt[0-9]{1,2}")
+MAX_RESTORE_PROFILE_BYTES = 65536
+
+
+def _read_user_restore_profile(username: str) -> tuple[int, dict[str, Any]]:
+    """Read a strictly user-owned restore document without following symlinks.
+
+    The system service runs as root, so every path and owner check is explicit.
+    The profile can request only fixed, bounded sysfs controls implemented below.
+    """
+    if not isinstance(username, str) or not RESTORE_USERNAME_RE.fullmatch(username):
+        raise ValueError("Invalid desktop account name for hardware restore.")
+    try:
+        account = pwd.getpwnam(username)
+    except KeyError as exc:
+        raise ValueError(f"Desktop account {username!r} no longer exists.") from exc
+
+    home = Path(account.pw_dir)
+    if not home.is_absolute() or home == Path("/"):
+        raise ValueError("The desktop account has an unsafe home directory.")
+    config_dir = home / ".config" / "flash-intel-color"
+    profile_path = config_dir / RESTORE_PROFILE_NAME
+    try:
+        home_info = home.lstat()
+        config_parent = (home / ".config").lstat()
+        config_info = config_dir.lstat()
+        profile_info = profile_path.lstat()
+    except OSError as exc:
+        raise FileNotFoundError("No saved FLASH hardware restore profile was found.") from exc
+    if (
+        stat.S_ISLNK(home_info.st_mode)
+        or stat.S_ISLNK(config_parent.st_mode)
+        or stat.S_ISLNK(config_info.st_mode)
+        or stat.S_ISLNK(profile_info.st_mode)
+    ):
+        raise PermissionError("The FLASH restore path contains a symbolic link; refusing privileged access.")
+    if not stat.S_ISDIR(config_parent.st_mode) or not stat.S_ISDIR(config_info.st_mode):
+        raise PermissionError("The FLASH restore configuration path is not a directory.")
+    if home_info.st_uid != account.pw_uid or config_parent.st_uid != account.pw_uid or config_info.st_uid != account.pw_uid:
+        raise PermissionError("The FLASH restore directories are not owned by the selected desktop account.")
+    if (
+        home_info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        or config_parent.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        or config_info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+    ):
+        raise PermissionError("The FLASH restore directories are group/world writable.")
+    if not stat.S_ISREG(profile_info.st_mode) or profile_info.st_uid != account.pw_uid:
+        raise PermissionError("The FLASH hardware restore profile is not a regular file owned by the desktop account.")
+    if profile_info.st_mode & 0o077 or profile_info.st_size > MAX_RESTORE_PROFILE_BYTES:
+        raise PermissionError("The FLASH hardware restore profile must be private and at most 64 KiB.")
+    descriptor = os.open(profile_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(descriptor, "r", encoding="utf-8") as stream:
+        opened = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or opened.st_uid != account.pw_uid
+            or opened.st_ino != profile_info.st_ino
+            or opened.st_size > MAX_RESTORE_PROFILE_BYTES
+        ):
+            raise PermissionError("The FLASH hardware restore profile changed during secure open.")
+        raw_text = stream.read(MAX_RESTORE_PROFILE_BYTES + 1)
+    if len(raw_text.encode("utf-8")) > MAX_RESTORE_PROFILE_BYTES:
+        raise ValueError("The FLASH hardware restore profile is too large.")
+    raw = json.loads(raw_text)
+    if not isinstance(raw, dict) or raw.get("version") != 1:
+        raise ValueError("The FLASH hardware restore profile has an unsupported format version.")
+    if set(raw) - {"version", "intel_frequencies", "backlights", "updated_at"}:
+        raise ValueError("The FLASH hardware restore profile contains unknown top-level fields.")
+
+    frequencies = raw.get("intel_frequencies", [])
+    backlights = raw.get("backlights", {})
+    if not isinstance(frequencies, list) or len(frequencies) > 16:
+        raise ValueError("The saved Intel frequency profile list is invalid.")
+    if not isinstance(backlights, dict) or len(backlights) > 16:
+        raise ValueError("The saved panel backlight profile is invalid.")
+
+    validated_frequencies: list[dict[str, Any]] = []
+    seen_pci: set[str] = set()
+    for item in frequencies:
+        if not isinstance(item, dict):
+            raise ValueError("A saved Intel frequency entry is not an object.")
+        pci_address = item.get("pci_address")
+        driver = item.get("driver")
+        if not isinstance(pci_address, str) or not PCI_ADDRESS_RE.fullmatch(pci_address):
+            raise ValueError("A saved Intel frequency entry has an invalid PCI address.")
+        if pci_address in seen_pci:
+            raise ValueError("The saved Intel frequency profile contains duplicate PCI devices.")
+        seen_pci.add(pci_address)
+        if driver not in {"i915", "xe"}:
+            raise ValueError("A saved Intel frequency entry has an unsupported driver.")
+        if driver == "i915":
+            if set(item) - {"pci_address", "driver", "minimum_mhz", "maximum_mhz", "boost_mhz"}:
+                raise ValueError("The saved i915 frequency entry contains unsupported fields.")
+            minimum = item.get("minimum_mhz")
+            maximum = item.get("maximum_mhz")
+            boost = item.get("boost_mhz")
+            if (
+                isinstance(minimum, bool) or not isinstance(minimum, int)
+                or isinstance(maximum, bool) or not isinstance(maximum, int)
+                or minimum < 0 or maximum <= minimum or maximum > 10000
+            ):
+                raise ValueError("The saved i915 frequency limits are invalid.")
+            if boost is not None and (
+                isinstance(boost, bool) or not isinstance(boost, int)
+                or boost < minimum or boost > maximum
+            ):
+                raise ValueError("The saved i915 boost frequency is invalid.")
+            validated_frequencies.append({
+                "pci_address": pci_address, "driver": driver,
+                "minimum_mhz": minimum, "maximum_mhz": maximum,
+                "boost_mhz": boost,
+            })
+        else:
+            if set(item) - {"pci_address", "driver", "groups"}:
+                raise ValueError("The saved Xe frequency entry contains unsupported fields.")
+            groups = item.get("groups")
+            if not isinstance(groups, dict) or not groups or len(groups) > 32:
+                raise ValueError("The saved Xe frequency groups are invalid.")
+            validated_groups: dict[str, dict[str, int]] = {}
+            for group_id, limits in groups.items():
+                if not isinstance(group_id, str) or not XE_GT_ID_RE.fullmatch(group_id):
+                    raise ValueError("A saved Xe GT identifier is invalid.")
+                if not isinstance(limits, dict) or set(limits) != {"minimum_mhz", "maximum_mhz"}:
+                    raise ValueError("A saved Xe GT frequency limit entry is invalid.")
+                minimum, maximum = limits["minimum_mhz"], limits["maximum_mhz"]
+                if (
+                    isinstance(minimum, bool) or not isinstance(minimum, int)
+                    or isinstance(maximum, bool) or not isinstance(maximum, int)
+                    or minimum < 0 or maximum <= minimum or maximum > 10000
+                ):
+                    raise ValueError("A saved Xe GT frequency range is invalid.")
+                validated_groups[group_id] = {
+                    "minimum_mhz": minimum, "maximum_mhz": maximum,
+                }
+            validated_frequencies.append({
+                "pci_address": pci_address, "driver": driver,
+                "groups": validated_groups,
+            })
+
+    validated_backlights: dict[str, int] = {}
+    for device, value in backlights.items():
+        if not isinstance(device, str) or not BACKLIGHT_DEVICE_RE.fullmatch(device):
+            raise ValueError("A saved backlight device name is invalid.")
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 100000:
+            raise ValueError("A saved backlight value is invalid.")
+        validated_backlights[device] = value
+
+    return account.pw_uid, {
+        "version": 1,
+        "intel_frequencies": validated_frequencies,
+        "backlights": validated_backlights,
+    }
+
+
+def restore_user_hardware_profiles(
+    username: str,
+    *,
+    drm_root: Path = DRM_ROOT,
+    backlight_root: Path = Path("/sys/class/backlight"),
+    sleeper: Any = time.sleep,
+    attempts: int = 20,
+    retry_interval: float = 1.0,
+) -> dict[str, Any]:
+    """Restore explicitly saved Intel GT frequency requests and panel brightness.
+
+    This is designed for a root-owned systemd oneshot that runs after modules and
+    udev. Devices are matched by PCI BDF, never by a remembered card0/card1 index.
+    Every write goes through the same bounded, documented sysfs APIs as the UI.
+    """
+    if isinstance(attempts, bool) or not isinstance(attempts, int) or not 1 <= attempts <= 60:
+        raise ValueError("Hardware restore attempts must be between 1 and 60.")
+    if not isinstance(retry_interval, (int, float)) or not 0 <= retry_interval <= 10:
+        raise ValueError("Hardware restore retry interval is outside the safe range.")
+    try:
+        _uid, profile = _read_user_restore_profile(username)
+    except FileNotFoundError:
+        return {"user": username, "status": "no-saved-hardware-settings", "results": []}
+    frequency_profiles = profile["intel_frequencies"]
+    backlight_profiles = profile["backlights"]
+    if not frequency_profiles and not backlight_profiles:
+        return {"user": username, "status": "no-saved-hardware-settings", "results": []}
+
+    devices: list[dict[str, Any]] = []
+    backlight_names: set[str] = set()
+    for attempt in range(attempts):
+        devices = discover_devices(Path(drm_root))
+        try:
+            backlight_names = {
+                entry.name for entry in Path(backlight_root).iterdir()
+                if BACKLIGHT_DEVICE_RE.fullmatch(entry.name)
+            }
+        except OSError:
+            backlight_names = set()
+        by_pci_now = {str(item.get("pci_address", "")).lower(): item for item in devices}
+        all_gpus_ready = True
+        for saved in frequency_profiles:
+            current_device = by_pci_now.get(str(saved["pci_address"]).lower())
+            if current_device is None:
+                all_gpus_ready = False
+                break
+            active_driver = str(current_device.get("driver", "unbound"))
+            if active_driver == "unbound":
+                all_gpus_ready = False
+                break
+            if active_driver != saved["driver"]:
+                # A different bound driver is a final mismatch, not a reason to
+                # wait indefinitely for a driver that is not configured.
+                continue
+            if saved["driver"] == "i915":
+                frequency = current_device.get("legacy_frequency") or {}
+                if not frequency.get("write_supported"):
+                    all_gpus_ready = False
+                    break
+            else:
+                available_groups = {
+                    str(group.get("id")): group
+                    for group in current_device.get("frequency_groups", [])
+                    if isinstance(group, dict)
+                }
+                if any(
+                    group_id not in available_groups
+                    or not available_groups[group_id].get("write_supported")
+                    for group_id in saved["groups"]
+                ):
+                    all_gpus_ready = False
+                    break
+        all_backlights_ready = all(
+            device in backlight_names
+            and read_int(Path(backlight_root) / device / "brightness") is not None
+            and read_int(Path(backlight_root) / device / "max_brightness") is not None
+            for device in backlight_profiles
+        )
+        if all_gpus_ready and all_backlights_ready:
+            break
+        if attempt + 1 < attempts:
+            sleeper(float(retry_interval))
+
+    by_pci = {str(item.get("pci_address", "")).lower(): item for item in devices}
+    results: list[dict[str, Any]] = []
+    for saved in frequency_profiles:
+        pci_address = str(saved["pci_address"])
+        device = by_pci.get(pci_address.lower())
+        if device is None:
+            results.append({
+                "pci_address": pci_address, "status": "device-not-present",
+                "detail": "The saved Intel GPU was not detected before the bounded startup retry expired.",
+            })
+            continue
+        if device.get("driver") != saved["driver"]:
+            results.append({
+                "pci_address": pci_address, "status": "driver-mismatch",
+                "detail": f"Saved driver {saved['driver']} but active driver is {device.get('driver')}.",
+            })
+            continue
+        try:
+            if saved["driver"] == "i915":
+                frequency = device.get("legacy_frequency") or {}
+                if not frequency.get("write_supported"):
+                    raise ValueError("The active i915 driver does not currently expose writable min/max controls.")
+                saved_boost = saved.get("boost_mhz")
+                apply_boost = saved_boost if frequency.get("boost_write_supported") else None
+                result = apply_i915_frequency_limits(
+                    Path(drm_root) / str(device["card"]),
+                    saved["minimum_mhz"], saved["maximum_mhz"],
+                    boost=apply_boost,
+                )
+                restored_entry: dict[str, Any] = {
+                    "pci_address": pci_address, "driver": "i915",
+                    "status": "restored", "frequency": result,
+                }
+                if saved_boost is not None and apply_boost is None:
+                    restored_entry["warnings"] = [
+                        "The saved optional boost value was not applied because the current i915 kernel does not expose a writable boost attribute."
+                    ]
+                results.append(restored_entry)
+            else:
+                available_groups = {
+                    str(group.get("id")): group
+                    for group in device.get("frequency_groups", [])
+                    if isinstance(group, dict)
+                }
+                for group_id, limits in saved["groups"].items():
+                    group = available_groups.get(group_id)
+                    if group is None:
+                        results.append({
+                            "pci_address": pci_address, "driver": "xe",
+                            "group": group_id, "status": "gt-not-present",
+                        })
+                        continue
+                    if not group.get("write_supported"):
+                        results.append({
+                            "pci_address": pci_address, "driver": "xe",
+                            "group": group_id, "status": "interface-read-only",
+                        })
+                        continue
+                    result = apply_frequency_limits(
+                        Path(str(group["path"])),
+                        limits["minimum_mhz"], limits["maximum_mhz"],
+                    )
+                    results.append({
+                        "pci_address": pci_address, "driver": "xe",
+                        "group": group_id, "status": "restored",
+                        "frequency": result,
+                    })
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            results.append({
+                "pci_address": pci_address, "driver": saved["driver"],
+                "status": "restore-failed", "detail": str(exc)[:1000],
+            })
+
+    for device, value in backlight_profiles.items():
+        try:
+            result = apply_backlight(device, value, Path(backlight_root))
+            results.append({
+                "backlight": device, "status": "restored", "brightness": result,
+            })
+        except (OSError, ValueError) as exc:
+            results.append({
+                "backlight": device, "status": "restore-failed",
+                "detail": str(exc)[:1000],
+            })
+
+    failures = [
+        item for item in results
+        if item["status"] not in {"restored"}
+    ]
+    return {
+        "user": username,
+        "status": "restored" if not failures else "partial",
+        "results": results,
+    }
 
 
 def read_module_parameters(driver: str) -> dict[str, str]:
@@ -1416,6 +1757,11 @@ def main(argv: list[str] | None = None) -> int:
     backlight = sub.add_parser("write-backlight", help="Set physical panel backlight brightness")
     backlight.add_argument("--device", required=True)
     backlight.add_argument("--value", required=True, type=int)
+    restore_profile = sub.add_parser(
+        "restore-user-profiles",
+        help="Restore validated per-user Intel frequency and panel-brightness profiles at boot",
+    )
+    restore_profile.add_argument("--user", required=True)
     args = parser.parse_args(argv)
 
     try:
@@ -1465,11 +1811,17 @@ def main(argv: list[str] | None = None) -> int:
             if os.geteuid() != 0 and not os.access(entry / "brightness", os.W_OK):
                 raise PermissionError("Writing panel brightness requires authorization.")
             result = apply_backlight(args.device, args.value)
+        elif args.command == "restore-user-profiles":
+            if os.geteuid() != 0:
+                raise PermissionError("Automatic hardware profile restoration must run through the root-owned system service.")
+            result = restore_user_hardware_profiles(args.user)
         else:
             raise ValueError(f"Unsupported kernel helper command: {args.command}")
         print(json.dumps(result))
+        if args.command == "restore-user-profiles" and result.get("status") == "partial":
+            return 1
         return 0
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"FLASH kernel backend: {exc}", file=sys.stderr)
         return 2
 

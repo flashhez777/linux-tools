@@ -76,7 +76,7 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_vain_viewer_governor.py</code> | Process/thread inspection, per-user rules validation, atomic config writes and permission checks | Available |
 | <code>flash-intel-control-center.py</code> | Cross-vendor GPU Control, driver-advertised GPU scaling, live color preview, timed custom-resolution tests, per-monitor profiles, HDR sink diagnostics, EVDI virtual displays, MPV HDR hints, GPU Memory and Performance pages | Available |
 | <code>flash_gpu_control_backend.py</code> | NVIDIA/AMD/Intel PCI detection, vendor telemetry, and capability-gated PowerMizer, NVIDIA power-limit, AMD DPM and hwmon power-cap interfaces | Available |
-| <code>flash_intel_kernel_backend.py</code> | Intel DRM telemetry, guarded Xe frequency/backlight writes, bounded AMD DPM/power-cap writes, restricted EVDI virtual-output creation/boot configuration, and sanitized read-only OS inventory | Available |
+| <code>flash_intel_kernel_backend.py</code> | Intel DRM telemetry, guarded Xe/i915 frequency writes, validated per-user boot-time iGPU/backlight restoration, bounded AMD DPM/power-cap writes, restricted EVDI virtual-output boot configuration, and sanitized read-only OS inventory | Available |
 | <code>flash_fan_control_backend.py</code> | Read-only inventory of laptop/desktop hwmon fan RPM, alarms, and exposed PWM channels; reports standard fancontrol tooling without overriding OEM curves | Available |
 | <code>flash_intel_display_backend.py</code> | EDID/CTA HDR10, HLG and HDR10+ capability parsing, DRM connector inventory, allowlisted connector properties, ICC validation and colord mapping | Available |
 | <code>flash_intel_memory_backend.py</code> | Read-only GPU VRAM/GTT accounting, explicit Graphics Stolen Memory ranges and DedicatedSegmentSize explanation | Available |
@@ -290,6 +290,18 @@ This is a physics SDK for programs and engines, not a graphics driver or system-
 
 The FLASH Intel Color Tuner changes the display pipeline's per-CRTC RGB gamma lookup table. It offers brightness offset, contrast, gamma, and independent red/green/blue gain controls. Settings are saved in the user's configuration directory and automatically reapplied at login in X11 sessions. Run it as your normal desktop user; do not start the installer with `sudo`.
 
+**Automatic reboot restoration:** accepted per-output resolution/refresh/custom timing, rotation, X/Y transform and allowlisted connector settings are stored under `~/.config/flash-intel-color/`. At X11 desktop login, FLASH waits for XRandR to become available, restores display modes and connector signalling first, then the global and per-output gamma/color profiles, then saved hue/saturation/white-point CTM adjustments. A restore log is written to `~/.local/state/flash-intel-color/restore-last.log` (or `$XDG_STATE_HOME/flash-intel-color/restore-last.log`).
+
+Intel i915/Xe frequency limits and physical panel backlight values are saved in a private `hardware-settings.json` profile. The installer enables the root-owned `flash-intel-hardware-restore@USER.service`; it starts after kernel module loading, udev settle and the display manager, matches the GPU by PCI address (not unstable `card0` numbering), retries hardware discovery for a bounded period, validates the user-owned profile and writes only the documented bounded driver/backlight sysfs controls. Inspect boot restoration with:
+
+```bash
+systemctl status "flash-intel-hardware-restore@$(id -un).service"
+journalctl -u "flash-intel-hardware-restore@$(id -un).service" -b --no-pager
+cat "${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color/restore-last.log"
+```
+
+Use `~/.local/bin/flash-intel-color.sh autostart enable` to enable both restore paths, or `autostart disable` to disable them while keeping saved profiles. ICC profile assignments are retained by colord; MPV and gaming profiles remain in their respective application configuration files; compatible monitors retain DDC/CI values in monitor firmware. Wayland display modes and system-wide color management remain compositor-owned; FLASH does not force XRandR or direct KMS changes over a Wayland compositor.
+
 Download to a temporary file, validate its Bash syntax, then install:
 
 ```bash
@@ -344,7 +356,7 @@ For compatible **external** monitors, DDC/CI now exposes brightness (0x10), cont
 
 For Xe devices whose GT exposes <code>freq0/min_freq</code>, <code>max_freq</code>, <code>rpn_freq</code> and <code>rp0_freq</code>, FLASH enables minimum/maximum frequency requests within driver-reported bounds. Changes are validated and verified after writing; rejected changes trigger a rollback. When direct access is not permitted, the UI requests authorization through <code>pkexec</code> for the fixed root-owned helper. The GUI never runs its user-writable Python backend as root. The same helper offers a separate read-only inventory operation; it executes only fixed diagnostic commands and does not accept paths, commands or write requests from the GUI. Firmware, thermal and power policy still determine the actual running frequency, and may throttle below the requested maximum. These limits are runtime requests, not a persistent overclock or a guarantee of higher performance.
 
-**i915 policy:** The app reads available legacy and newer GT frequency/RC6 telemetry, but deliberately keeps i915 frequency controls read-only. It does not write undocumented legacy frequency files or module parameters. The exact attributes exposed vary by kernel and driver version.
+**i915 policy:** The Performance page reports legacy i915 frequency/RC6 telemetry. The separate GPU Control page can apply bounded min/max requests and an optional boost value only when the running kernel exports writable `gt_min_freq_mhz`, `gt_max_freq_mhz` and (optionally) `gt_boost_freq_mhz` attributes with valid RPn/RP0 bounds. FLASH does not write undocumented legacy frequency files, module parameters, MMIO or debugfs. Accepted i915/Xe frequency settings are saved for the root-owned boot restore service; requests remain subject to driver, firmware, power and thermal policy.
 
 **Video:** The Video page saves a named MPV profile with brightness, contrast, hue, saturation and gamma, plus optional hardware decoding (<code>hwdec=auto-safe</code>), display-resample interpolation, sharpness, HQDN3D noise reduction, deinterlacing, debanding, scaling filters, HDR tone mapping and optional Wayland target-colorspace hints. Quick presets include Standard, Cinema, Vivid, Low-light and Natural. These settings apply to MPV playback only and depend on MPV/FFmpeg filter support, installed VA-API/Vulkan drivers and the active video output. Wayland color-space hints are not a system-wide HDR switch and do not guarantee HDR10+ dynamic-metadata passthrough. FLASH does not represent them as system-wide Intel video post-processing. Vendor/OEM skin-tone processing, DPST and panel self-refresh are not made into fake Linux controls.
 

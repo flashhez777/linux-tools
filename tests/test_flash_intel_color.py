@@ -33,7 +33,7 @@ class IntelColorTunerTests(unittest.TestCase):
 
     def test_persists_settings_and_x11_login_restore(self):
         for value in ("save_config", "settings.conf", "write_autostart",
-                      "XDG_CONFIG_HOME", "X11 sessions only"):
+                      "XDG_CONFIG_HOME", "XDG_SESSION_TYPE", "wayland"):
             self.assertIn(value, self.source)
 
     def test_does_not_change_kernel_or_device_permissions(self):
@@ -200,12 +200,37 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertNotIn("save_config", preview)
         self.assertNotIn("save_output_config", preview)
 
+
+    def test_apply_restores_modes_before_gamma_luts_and_output_color_profiles(self):
+        apply = self.source.split("    apply)", 1)[1].split("    preview)", 1)[0]
+        self.assertLess(apply.index("apply_saved_display"), apply.index("apply_current"))
+        self.assertLess(apply.index("apply_current"), apply.index("apply_saved_output_colors"))
+
+    def test_root_boot_service_installs_per_user_i915_xe_and_backlight_restore(self):
+        for token in (
+            "install_kernel_restore_service", "flash-intel-hardware-restore@",
+            "restore-user-profiles --user %i", "systemctl enable --now",
+            "/etc/systemd/system/flash-intel-hardware-restore@.service",
+            "remove_kernel_restore_service",
+        ):
+            self.assertIn(token.lower(), self.source.lower())
+        unit = (ROOT / "systemd/flash-intel-hardware-restore@.service").read_text(encoding="utf-8")
+        for token in ("After=systemd-modules-load.service", "systemd-udev-settle.service", "display-manager.service",
+                      "ProtectHome=read-only", "ProtectKernelTunables=no",
+                      "restore-user-profiles --user %i", "WantedBy=graphical.target"):
+            self.assertIn(token, unit)
+
+    def test_login_restore_keeps_a_log_and_runs_ctm_after_mode_and_gamma_restore(self):
+        wrapper = self.source.split('cat > "$AUTOSTART_WRAPPER" <<EOF', 1)[1].split("\\nEOF", 1)[0]
+        self.assertIn("restore-last.log", wrapper)
+        self.assertLess(wrapper.index("apply --backend auto --quiet"), wrapper.index("flash_intel_ctm_restore.py") if "flash_intel_ctm_restore.py" in wrapper else wrapper.index("--state-file"))
+        self.assertIn("CTM restore failed", wrapper)
     def test_graphical_login_restore_waits_for_xrandr_session_and_retries_with_a_bound(self):
         wrapper = self.source.split('cat > "$AUTOSTART_WRAPPER" <<EOF', 1)[1].split("\nEOF", 1)[0]
         self.assertIn("xrandr --query", wrapper)
         self.assertIn("apply --backend auto --quiet", wrapper)
         self.assertIn("attempt", wrapper)
-        self.assertIn("20", wrapper)
+        self.assertIn("30", wrapper)
         self.assertIn("XDG_SESSION_TYPE", wrapper)
         self.assertIn("write_autostart", self.source)
 
@@ -219,7 +244,7 @@ class IntelColorTunerTests(unittest.TestCase):
     def test_x11_login_restore_waits_for_each_saved_output_before_applying_profiles(self):
         wrapper = self.source.split('cat > "$AUTOSTART_WRAPPER" <<EOF', 1)[1].split("\nEOF", 1)[0]
         for token in ("xrandr --query", "display-modes/*.conf", "connector-properties/*.conf", "OUTPUT=",
-                      '"$attempt" -lt 20', "sleep 1", "apply --backend auto --quiet"):
+                      '"\\$attempt" -lt 30', "sleep 1", "apply --backend auto --quiet"):
             self.assertIn(token.lower(), wrapper.lower())
 
     def test_connector_property_profiles_are_saved_per_output_and_reapplied_after_mode_restore(self):

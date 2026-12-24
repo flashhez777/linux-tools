@@ -144,6 +144,8 @@ class ControlCenter(tk.Tk):
         self.profiles_file = self.config_dir / "profiles.json"
         self.gaming_profiles_file = self.config_dir / "gaming-profiles.json"
         self.ctm_state_file = self.config_dir / "ctm-state.json"
+        # The root-owned boot service uses this canonical per-user location independent of XDG_CONFIG_HOME.
+        self.hardware_settings_file = Path.home() / ".config" / "flash-intel-color" / "hardware-settings.json"
         self.state_dir = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-intel-color"
         self.video_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "mpv"
         self.color = dict(NEUTRAL_COLOR)
@@ -3418,7 +3420,13 @@ class ControlCenter(tk.Tk):
             Path(str(panel["path"])) / "brightness",
         )
         if result.returncode == 0:
-            messagebox.showinfo("Panel brightness", f"Applied {value} / {panel['maximum']} to {device}.")
+            saved = self.persist_backlight_profile(device, value)
+            messagebox.showinfo(
+                "Panel brightness",
+                f"Applied {value} / {panel['maximum']} to {device}. "
+                + ("The value is saved for automatic restoration at boot." if saved
+                   else "The value was applied, but could not be saved for automatic restoration."),
+            )
             if self.page == "Display":
                 self.show_page("Display")
         else:
@@ -3647,9 +3655,10 @@ class ControlCenter(tk.Tk):
                 ).pack(fill="x", padx=16, pady=(0, 12))
                 self.label(
                     legacy_card,
-                    "These are read-only observations. FLASH does not write legacy i915 frequency files or "
-                    "module parameters because their availability and write semantics are not a portable "
-                    "control contract.",
+                    "This Performance-page telemetry is read-only. The separate GPU Control page exposes "
+                    "bounded i915 min/max and optional boost requests only when this running kernel marks the "
+                    "documented gt_*_freq_mhz controls writable and reports valid RPn/RP0 bounds. FLASH never "
+                    "writes undocumented legacy files, module parameters, MMIO or debugfs.",
                     color=WARN, wraplength=850,
                 ).pack(fill="x", padx=16, pady=(0, 14))
 
@@ -3911,6 +3920,139 @@ class ControlCenter(tk.Tk):
             lambda d=device, g=group: self.revert_kernel_frequency_limits(d, g),
         ).pack(side="left")
 
+
+    def load_hardware_restore_profile(self) -> dict[str, object]:
+        """Load the user-owned boot-restore document, returning an empty schema on absence."""
+        empty: dict[str, object] = {
+            "version": 1, "intel_frequencies": [], "backlights": {},
+        }
+        try:
+            if self.hardware_settings_file.is_symlink():
+                raise OSError("The hardware restore profile must not be a symbolic link.")
+            raw = json.loads(self.hardware_settings_file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return empty
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            messagebox.showwarning("Automatic hardware restore", f"Saved hardware settings could not be read: {exc}")
+            return empty
+        if not isinstance(raw, dict) or raw.get("version") != 1:
+            messagebox.showwarning("Automatic hardware restore", "The saved hardware profile has an unsupported format.")
+            return empty
+        frequencies = raw.get("intel_frequencies", [])
+        backlights = raw.get("backlights", {})
+        if not isinstance(frequencies, list) or not isinstance(backlights, dict):
+            messagebox.showwarning("Automatic hardware restore", "The saved hardware profile has invalid sections.")
+            return empty
+        return {
+            "version": 1,
+            "intel_frequencies": frequencies,
+            "backlights": backlights,
+        }
+
+    def save_hardware_restore_profile(self, profile: dict[str, object]) -> bool:
+        """Atomically save only the FLASH-owned user settings used by the root boot service."""
+        try:
+            profile_dir = self.hardware_settings_file.parent
+            profile_dir.mkdir(parents=True, exist_ok=True)
+            if profile_dir.is_symlink() or self.hardware_settings_file.is_symlink():
+                raise OSError("The hardware restore profile path contains a symbolic link.")
+            payload = {
+                "version": 1,
+                "updated_at": int(time.time()),
+                "intel_frequencies": profile.get("intel_frequencies", []),
+                "backlights": profile.get("backlights", {}),
+            }
+            descriptor, temporary_name = tempfile.mkstemp(
+                prefix=".hardware-settings.", dir=str(profile_dir)
+            )
+            try:
+                with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                    json.dump(payload, stream, indent=2, allow_nan=False)
+                    stream.write("\\n")
+                os.chmod(temporary_name, 0o600)
+                os.replace(temporary_name, self.hardware_settings_file)
+            except Exception:
+                try:
+                    os.unlink(temporary_name)
+                except OSError:
+                    pass
+                raise
+            return True
+        except (OSError, TypeError, ValueError) as exc:
+            messagebox.showerror("Automatic hardware restore", f"Could not save hardware settings: {exc}")
+            return False
+
+    def persist_intel_frequency_profile(
+        self, device: dict[str, object], driver: str, minimum: int, maximum: int,
+        *, group_id: str | None = None, boost: int | None = None,
+    ) -> bool:
+        pci_address = str(device.get("pci_address", "")).lower()
+        if not re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", pci_address):
+            messagebox.showwarning(
+                "Automatic hardware restore",
+                "The PCI device identity is unavailable. The live setting was applied but could not be matched safely across reboot.",
+            )
+            return False
+        profile = self.load_hardware_restore_profile()
+        entries = [
+            item for item in profile.get("intel_frequencies", [])
+            if isinstance(item, dict) and str(item.get("pci_address", "")).lower() != pci_address
+        ]
+        if driver == "i915":
+            previous = next(
+                (
+                    item for item in profile.get("intel_frequencies", [])
+                    if isinstance(item, dict)
+                    and str(item.get("pci_address", "")).lower() == pci_address
+                    and item.get("driver") == "i915"
+                ),
+                {},
+            )
+            entry: dict[str, object] = {
+                "pci_address": pci_address,
+                "driver": "i915",
+                "minimum_mhz": int(minimum),
+                "maximum_mhz": int(maximum),
+                "boost_mhz": (
+                    int(boost) if boost is not None
+                    else previous.get("boost_mhz")
+                ),
+            }
+            entries.append(entry)
+        elif driver == "xe" and group_id and re.fullmatch(r"tile[0-9]{1,2}/gt[0-9]{1,2}", group_id):
+            previous = next(
+                (
+                    item for item in profile.get("intel_frequencies", [])
+                    if isinstance(item, dict)
+                    and str(item.get("pci_address", "")).lower() == pci_address
+                    and item.get("driver") == "xe"
+                ),
+                {},
+            )
+            groups = dict(previous.get("groups", {})) if isinstance(previous.get("groups"), dict) else {}
+            groups[group_id] = {
+                "minimum_mhz": int(minimum),
+                "maximum_mhz": int(maximum),
+            }
+            entries.append({
+                "pci_address": pci_address,
+                "driver": "xe",
+                "groups": groups,
+            })
+        else:
+            return False
+        profile["intel_frequencies"] = entries
+        return self.save_hardware_restore_profile(profile)
+
+    def persist_backlight_profile(self, device: str, value: int) -> bool:
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", device):
+            return False
+        profile = self.load_hardware_restore_profile()
+        backlights = dict(profile.get("backlights", {})) if isinstance(profile.get("backlights"), dict) else {}
+        backlights[device] = int(value)
+        profile["backlights"] = backlights
+        return self.save_hardware_restore_profile(profile)
+
     def apply_kernel_frequency_limits(
         self, device: dict[str, object], group: dict[str, object], minimum: str, maximum: str,
         *, record_undo: bool = True,
@@ -3939,6 +4081,10 @@ class ControlCenter(tk.Tk):
                     "minimum_mhz": group.get("minimum_mhz"),
                     "maximum_mhz": group.get("maximum_mhz"),
                 }
+            self.persist_intel_frequency_profile(
+                device, "xe", min_value, max_value,
+                group_id=str(group.get("id", "")),
+            )
             messagebox.showinfo(
                 "GPU frequency limits",
                 "The Xe driver accepted the requested min/max limits. Firmware, power and thermal "
@@ -4074,6 +4220,13 @@ class ControlCenter(tk.Tk):
                     "maximum_mhz": frequency.get("maximum_mhz"),
                     "boost_mhz": frequency.get("boost_mhz"),
                 }
+            self.persist_intel_frequency_profile(
+                device, "i915", min_value, max_value,
+                boost=(
+                    int(boost) if boost is not None and frequency.get("boost_write_supported")
+                    else None
+                ),
+            )
             messagebox.showinfo(
                 "Intel iGPU frequency limits",
                 "The i915 kernel driver accepted the bounded frequency request. Actual clocks remain controlled by firmware, workload, power and thermal policy.",
@@ -5734,19 +5887,28 @@ class ControlCenter(tk.Tk):
         card = self.card(self.content, "Startup and persistence")
         card.pack(fill="x", pady=12)
         autostart = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "autostart/flash-intel-color.desktop"
-        self.label(card, "Saved gamma LUT settings can be restored automatically when an X11 desktop session starts.",
-                   color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(0, 12))
-        self.action_button(card, "ENABLE LOGIN RESTORE",
+        self.label(
+            card,
+            "ENABLE ALL RESTORE installs the X11 login restore and a root-owned boot service. Display modes/custom timings, rotation/transform and saved connector signals are restored first; global/per-output gamma and color profiles follow; X11 CTM hue/saturation/white-point adjustments are restored last. Intel i915/Xe frequency limits and physical panel backlight are restored at boot using PCI identity and bounded driver interfaces.",
+            color=MUTED, wraplength=850,
+        ).pack(fill="x", padx=16, pady=(0, 12))
+        self.action_button(card, "ENABLE ALL RESTORE",
                            lambda: self.set_autostart(True), primary=True).pack(anchor="w", padx=16, pady=5)
-        self.action_button(card, "DISABLE LOGIN RESTORE",
+        self.action_button(card, "DISABLE ALL RESTORE",
                            lambda: self.set_autostart(False)).pack(anchor="w", padx=16, pady=5)
         state = "enabled" if autostart.exists() else "disabled"
-        self.label(card, f"Current status: {state}", color=GOOD if autostart.exists() else MUTED).pack(
-            anchor="w", padx=16, pady=(8, 14))
-        note = self.card(self.content, "Profiles and scope")
+        hardware_state = "saved" if self.hardware_settings_file.is_file() else "no extra hardware profile yet"
+        self.label(
+            card, f"Login restore: {state}  •  boot hardware profile: {hardware_state}",
+            color=GOOD if autostart.exists() else MUTED,
+        ).pack(anchor="w", padx=16, pady=(8, 14))
+        note = self.card(self.content, "Profiles and platform ownership")
         note.pack(fill="x", pady=10)
-        self.label(note, "Global display profiles are stored in ~/.config/flash-intel-color. Video profiles are stored separately in ~/.config/mpv/mpv.conf and apply only when MPV is launched with the named profile.",
-                   color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(0, 14))
+        self.label(
+            note,
+            "Global and per-monitor display/color profiles are stored in ~/.config/flash-intel-color. ICC defaults are retained by colord; MPV video profiles are stored in ~/.config/mpv/mpv.conf and apply when MPV is launched; gaming profiles remain in FLASH's gaming-profiles.json. External DDC/CI controls are retained by monitor firmware when the monitor supports persistent storage. Physical display modes and color management on Wayland remain owned by the active compositor; FLASH never forces XRandR or direct KMS changes over it.",
+            color=MUTED, wraplength=850,
+        ).pack(fill="x", padx=16, pady=(0, 14))
 
     def set_autostart(self, enabled: bool) -> None:
         result = self.cli_run(["autostart", "enable" if enabled else "disable"])

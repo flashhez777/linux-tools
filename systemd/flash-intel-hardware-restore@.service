@@ -1,0 +1,26 @@
+# Managed by FLASH Intel Graphics Control Center. Do not edit in place.
+[Unit]
+Description=FLASH hardware profile restore for desktop account %i
+Documentation=https://github.com/flashhez777/linux-tools
+After=systemd-modules-load.service systemd-udev-settle.service display-manager.service
+Wants=systemd-udev-settle.service
+ConditionPathExists=/usr/libexec/flash-intel-kernel-control
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/libexec/flash-intel-kernel-control restore-user-profiles --user %i
+TimeoutStartSec=90
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectKernelTunables=no
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical.target
