@@ -373,7 +373,7 @@ class FlashAudioControlCenterTests(unittest.TestCase):
             root = Path(directory)
             tuner = root / "flash-audio-latency-tuner.py"
             tuner.write_text("#!/usr/bin/env python3\\n", encoding="utf-8")
-            with patch.object(MODULE, "LATENCY_TUNER_SCRIPT", tuner), \\
+            with patch.object(MODULE, "LATENCY_TUNER_SCRIPT", tuner), \
                  patch.object(MODULE, "start_latency_tuner_service", return_value=True) as start:
                 service = MODULE.install_latency_tuner_service(config_home=root / "config", enable=True)
             unit = service.read_text(encoding="utf-8")
