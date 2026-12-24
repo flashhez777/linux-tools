@@ -747,7 +747,7 @@ case "$COMMAND" in
     printf 'Running panels: %s/8\n' "$local_running"
     printf 'Telemetry cache service: %s\n' "$(systemctl --user is-active "$CACHE_SERVICE_NAME" 2>/dev/null || printf 'inactive')"
     printf 'Packet capture service: %s\n' "$(systemctl --user is-active "$CAPTURE_SERVICE_NAME" 2>/dev/null || printf 'inactive')"
-    printf 'Mini-chat: %s\n' "$(if [[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/flash-elliot-mini-chat.sock" ]]; then printf 'running'; else printf 'stopped'; fi)
+    printf 'Mini-chat: %s\n' "$(if [[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/flash-elliot-mini-chat.sock" ]]; then printf 'running'; else printf 'stopped'; fi)"
     ;;
   uninstall) uninstall_widgets "$@" ;;
   help|-h|--help) [[ $# -eq 0 ]] || fail 'Usage: help'; usage ;;
