@@ -44,7 +44,7 @@ Theme profile:
   Pure-black (#000000) application surfaces, graphite micro-surfaces,
   high-contrast text, electric-teal focus/selection, cool-blue secondary
   syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
-  GTK2/3/4, supported Xfce, GNOME/MATE, Mousepad and PowerShell settings
+  GTK 2, GTK 3 and GTK 4, supported Xfce, GNOME/MATE, Mousepad and PowerShell settings
   are managed per user. Toolkit animations and cursor blinking are disabled.
 
 Responsive performance profile (opt-in):
@@ -1075,6 +1075,70 @@ restore_performance_tuner() {
     return 1
   }
   info "FLASH Adaptive Performance Tuner removed; its managed CPU, power-profile, thread-priority and swappiness values were restored where still owned by FLASH."
+}
+
+
+apply_theme() {
+  create_backup
+  choose_fonts
+  write_gtk3_css
+  write_gtk4_css
+  write_gtk2_theme
+  write_xfce_terminal
+  write_mousepad_colorscheme
+  write_powershell_profile
+  apply_xfce_appearance
+  download_elliot_wallpaper || true
+  apply_xfce_wallpaper
+  apply_gsettings_appearance
+  apply_gnome_dark_preference
+  apply_reduced_motion
+
+  info "FLASH OLED Pitch Black V2 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
+  info "GTK 2/3/4 apps, supported Xfce wallpaper/panel/window/icon/cursor settings, GTK Task Manager, Mousepad, terminal and optional PowerShell profile are configured."
+  info "UI font: $UI_FONT; monospace font: $MONO_FONT."
+  info "Restart affected applications or log out and back in to reload every theme setting."
+}
+
+restore_theme() {
+  [[ -f "$MANIFEST" ]] || die "No FLASH backup was found. Nothing was restored."
+  while IFS='|' read -r state relative; do
+    [[ -n "$relative" ]] || continue
+    local target="$HOME/$relative"
+    case "$state" in
+      PRESENT)
+        local backup="$BACKUP_DIR/$relative"
+        [[ -e "$backup" || -L "$backup" ]] || die "Backup file is missing: $backup"
+        install -d -m 0700 "$(dirname "$target")"
+        rm -f -- "$target"
+        cp -a -- "$backup" "$target"
+        ;;
+      ABSENT)
+        rm -f -- "$target"
+        ;;
+      *) die "Invalid backup manifest entry: $state|$relative" ;;
+    esac
+  done < "$MANIFEST"
+
+  restore_xfconf
+
+  if [[ -f "$GNOME_BACKUP" ]] && command -v gsettings >/dev/null 2>&1; then
+    local old_value
+    old_value="$(cat "$GNOME_BACKUP")"
+    if [[ -n "$old_value" ]]; then
+      gsettings set org.gnome.desktop.interface color-scheme "$old_value" ||
+        warn "Could not restore the saved GNOME color preference."
+    fi
+  fi
+  restore_gsettings_key org.gnome.desktop.interface enable-animations "$GNOME_ANIM_BACKUP"
+  restore_gsettings_key org.mate.interface gtk-enable-animations "$MATE_ANIM_BACKUP"
+  restore_gsettings_key org.xfce.mousepad.preferences.view color-scheme "$MOUSEPAD_SCHEME_BACKUP"
+  restore_gsettings_key org.xfce.mousepad.preferences.view show-line-numbers "$MOUSEPAD_LINES_BACKUP"
+  restore_gsettings_key org.xfce.mousepad.preferences.view highlight-current-line "$MOUSEPAD_CURRENT_LINE_BACKUP"
+  restore_gsettings_appearance_backup
+  remove_autostart
+  rm -rf -- "$STATE_DIR"
+  info "Original user settings restored and automatic login apply disabled. Restart affected applications or log out and back in."
 }
 
 performance_status() {
