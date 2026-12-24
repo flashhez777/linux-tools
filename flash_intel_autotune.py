@@ -265,18 +265,32 @@ def build_plan(
                         if not group.get("write_supported"):
                             continue
                         usable = True
-                        action = _make_frequency_action(
-                            kind="xe-frequency",
-                            device=device,
-                            group_id=group.get("id"),
-                            path=group.get("path"),
-                            current_minimum=group.get("minimum_mhz"),
-                            current_maximum=group.get("maximum_mhz"),
-                            low=group.get("minimum_cap_mhz"),
-                            efficient=group.get("efficient_mhz"),
-                            high=group.get("maximum_cap_mhz"),
-                            profile=effective,
-                        )
+                        category = f"Intel Xe frequency • {card}/{group.get('id', 'GT')}"
+                        if effective == "battery" and _integer(group.get("efficient_mhz")) is None:
+                            skipped.append({
+                                "category": category,
+                                "reason": "Battery Saver requires the driver's efficient RPe frequency, which this GT does not expose.",
+                            })
+                            continue
+                        try:
+                            action = _make_frequency_action(
+                                kind="xe-frequency",
+                                device=device,
+                                group_id=group.get("id"),
+                                path=group.get("path"),
+                                current_minimum=group.get("minimum_mhz"),
+                                current_maximum=group.get("maximum_mhz"),
+                                low=group.get("minimum_cap_mhz"),
+                                efficient=group.get("efficient_mhz"),
+                                high=group.get("maximum_cap_mhz"),
+                                profile=effective,
+                            )
+                        except ValueError as exc:
+                            skipped.append({
+                                "category": category,
+                                "reason": f"The kernel reported invalid frequency data; this GT was skipped: {exc}",
+                            })
+                            continue
                         if action is None:
                             skipped.append({
                                 "category": f"Intel Xe frequency • {card}/{group.get('id', 'GT')}",
@@ -297,20 +311,33 @@ def build_plan(
                         "reason": "This i915 kernel does not expose a writable min/max pair with valid RPn/RP0 bounds.",
                     })
                     continue
-                action = _make_frequency_action(
-                    kind="i915-frequency",
-                    device=device,
-                    group_id=None,
-                    path=frequency.get("path"),
-                    current_minimum=frequency.get("minimum_mhz"),
-                    current_maximum=frequency.get("maximum_mhz"),
-                    low=frequency.get("minimum_cap_mhz"),
-                    efficient=frequency.get("efficient_mhz"),
-                    high=frequency.get("maximum_cap_mhz"),
-                    default_minimum=frequency.get("default_minimum_mhz"),
-                    default_maximum=frequency.get("default_maximum_mhz"),
-                    profile=effective,
-                )
+                if effective == "battery" and _integer(frequency.get("efficient_mhz")) is None:
+                    skipped.append({
+                        "category": f"Intel i915 frequency • {card}",
+                        "reason": "Battery Saver requires the driver's efficient RPe frequency, which this i915 kernel does not expose.",
+                    })
+                    continue
+                try:
+                    action = _make_frequency_action(
+                        kind="i915-frequency",
+                        device=device,
+                        group_id=None,
+                        path=frequency.get("path"),
+                        current_minimum=frequency.get("minimum_mhz"),
+                        current_maximum=frequency.get("maximum_mhz"),
+                        low=frequency.get("minimum_cap_mhz"),
+                        efficient=frequency.get("efficient_mhz"),
+                        high=frequency.get("maximum_cap_mhz"),
+                        default_minimum=frequency.get("default_minimum_mhz"),
+                        default_maximum=frequency.get("default_maximum_mhz"),
+                        profile=effective,
+                    )
+                except ValueError as exc:
+                    skipped.append({
+                        "category": f"Intel i915 frequency • {card}",
+                        "reason": f"The kernel reported invalid frequency data; this device was skipped: {exc}",
+                    })
+                    continue
                 if action is None:
                     skipped.append({
                         "category": f"Intel i915 frequency • {card}",
