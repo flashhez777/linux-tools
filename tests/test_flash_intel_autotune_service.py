@@ -160,6 +160,7 @@ class PowerPolicyTests(unittest.TestCase):
                 power_source_provider=lambda: "ac",
                 runner=runner_with_performance_start,
                 conflict_provider=lambda: False,
+                gpu_snapshot_provider=lambda: [],
             )
         self.assertEqual(result["effective_profile"], "balanced")
         self.assertEqual([item["type"] for item in result["applied"]], [
@@ -193,6 +194,7 @@ class PowerPolicyTests(unittest.TestCase):
                 power_source_provider=lambda: "ac",
                 runner=self.runner,
                 conflict_provider=lambda: True,
+                gpu_snapshot_provider=lambda: [],
             )
         self.assertTrue(any(item["type"] == "xe-frequency" for item in result["applied"]))
         self.assertFalse(any(item["type"] == "power-profile" for item in result["applied"]))
@@ -206,6 +208,7 @@ class PowerPolicyTests(unittest.TestCase):
             power_source_provider=lambda: "ac",
             runner=self.runner,
             conflict_provider=lambda: False,
+            gpu_snapshot_provider=lambda: [],
         )
         self.assertEqual(result["applied"], [])
         self.assertTrue(any(
