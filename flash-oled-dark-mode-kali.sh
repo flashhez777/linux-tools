@@ -481,56 +481,80 @@ ini_set() {
 write_gtk3_css() {
   install -d -m 0700 "$HOME/.config/gtk-3.0"
   cat > "$HOME/.config/gtk-3.0/gtk.css" <<'GTK3'
-/* FLASH Elliot OLED Pitch-Black — generated; restore with flash-oled-dark-mode-kali.sh restore */
+/* FLASH OLED Pitch Black — V2 / cyber-noir graphite + electric teal */
 @define-color theme_bg_color #000000;
 @define-color theme_base_color #000000;
-@define-color theme_fg_color #eeeeee;
-@define-color theme_text_color #eeeeee;
-@define-color theme_selected_bg_color #00A6A6;
-@define-color theme_selected_fg_color #ffffff;
-@define-color accent_color #00A6A6;
+@define-color theme_fg_color #F2F5FA;
+@define-color theme_text_color #F2F5FA;
+@define-color theme_selected_bg_color #003A42;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color accent_color #00E5C0;
+@define-color flash_surface_1 #05080D;
+@define-color flash_surface_2 #081119;
+@define-color flash_border #14232D;
+@define-color flash_blue #60A5FA;
 @define-color insensitive_bg_color #000000;
-@define-color insensitive_fg_color #777777;
+@define-color insensitive_fg_color #758391;
 
 * {
-  color: #eeeeee;
+  color: #F2F5FA;
   transition-property: none;
   transition-duration: 0s;
   animation-name: none;
   animation-duration: 0s;
 }
 window, dialog, popover, menu, .background, .view, textview,
-treeview, iconview, notebook, headerbar, toolbar, menubar,
-infobar, statusbar, list, row, frame {
+treeview, iconview, notebook, menubar, infobar, statusbar,
+list, row, frame {
   background-color: #000000;
-  color: #eeeeee;
+  color: #F2F5FA;
 }
-entry, spinbutton, combobox, button, switch, scale trough,
-scrollbar trough, .frame, .sidebar {
-  background-color: #000000;
-  color: #eeeeee;
-  border-color: #151B24;
+headerbar, titlebar, toolbar {
+  background-color: #05080D;
+  background-image: linear-gradient(90deg, #000000, #05080D);
+  color: #FFFFFF;
+  border-color: #14232D;
+}
+entry, spinbutton, combobox, button, switch, .frame, .sidebar {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border-color: #14232D;
 }
 button:hover, menuitem:hover, row:hover, treeview.view:hover {
-  background-color: #070B12;
+  background-color: #081119;
+  border-color: #17434A;
 }
-*:focus {
-  outline-color: #00A6A6;
+button:active, button:checked, row:selected, treeview.view:selected, *:selected {
+  background-color: #003A42;
+  color: #FFFFFF;
 }
-button:checked, button:active, row:selected, treeview.view:selected,
-*:selected {
-  background-color: #003E46;
-  color: #ffffff;
+*:focus, entry:focus {
+  outline-color: #00E5C0;
+  border-color: #00E5C0;
 }
-headerbar, titlebar { background-color: #000000; color: #ffffff; }
-separator { background-color: #242424; }
-tooltip { background-color: #000000; color: #eeeeee; border: 1px solid #151B24; }
+entry selection, textview text selection {
+  background-color: #003A42;
+  color: #FFFFFF;
+}
+separator { background-color: #14232D; }
+scrollbar trough { background-color: #05080D; }
+scrollbar slider {
+  background-color: #1A343C;
+  border: 1px solid #234752;
+  border-radius: 6px;
+}
+progressbar trough { background-color: #081119; border: 1px solid #14232D; }
+progressbar progress { background-color: #00E5C0; }
+tooltip {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border: 1px solid #14232D;
+}
 
-/* Elliot-inspired Xfce taskbar: black surface, teal hover/active indicator.
-   Existing panel position, size, and plugins are intentionally untouched. */
+/* Xfce panel: true-black base, fine graphite edges, restrained teal state line. */
 .xfce4-panel.background, #XfcePanelWindow {
   background-color: #000000;
-  color: #eeeeee;
+  color: #F2F5FA;
 }
 .xfce4-panel.background button,
 .xfce4-panel.background button.flat,
@@ -539,34 +563,32 @@ tooltip { background-color: #000000; color: #eeeeee; border: 1px solid #151B24; 
   background-color: transparent;
   background-image: none;
   border-color: transparent;
-  color: #eeeeee;
+  color: #F2F5FA;
   box-shadow: none;
 }
 .xfce4-panel.background button:hover,
 .xfce4-panel.background .tasklist button:hover {
-  background-color: #070B12;
+  background-color: #081119;
   border-color: transparent;
 }
 .xfce4-panel.background .tasklist button:checked,
 .xfce4-panel.background .tasklist button:active {
   background-color: #000000;
-  border-bottom: 2px solid #00A6A6;
-  color: #ffffff;
+  border-bottom: 2px solid #00E5C0;
+  color: #FFFFFF;
 }
-/* GTK Task Manager/System Monitor inherit these GTK3 list and selection rules. */
-/* Xfce desktop icon labels remain readable over the OLED wallpaper. */
 XfdesktopIconView.view, .xfdesktop-icon-view {
   background-color: transparent;
-  color: #D8E5E8;
+  color: #DCE7EF;
   text-shadow: 1px 1px 2px #000000;
 }
 XfdesktopIconView.view:selected {
-  background-color: #003E46;
-  color: #ffffff;
+  background-color: #003A42;
+  color: #FFFFFF;
 }
 treeview.view:selected, .view:selected, row:selected {
-  background-color: #003E46;
-  color: #ffffff;
+  background-color: #003A42;
+  color: #FFFFFF;
 }
 GTK3
   chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
@@ -574,9 +596,7 @@ GTK3
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-enable-animations 0
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-cursor-blink 0
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-font-name "$UI_FONT 10"
-}
-
-write_gtk4_css() {
+}write_gtk4_css() {
   install -d -m 0700 "$HOME/.config/gtk-4.0"
   cat > "$HOME/.config/gtk-4.0/gtk.css" <<'GTK4'
 /* FLASH Elliot OLED Pitch-Black — generated; restore with flash-oled-dark-mode-kali.sh restore */
