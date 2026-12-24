@@ -64,8 +64,8 @@ Backup:
 
 Wallpaper limitation:
   Android does not expose a supported ADB operation to export and restore every
-  OEM wallpaper. The generated wallpaper is kept in Pictures; restore the prior
-  wallpaper manually in Wallpapers & style. System settings are restored exactly.
+  OEM wallpaper. The generated wallpaper is kept in Pictures; select the prior
+  wallpaper again using the phone's wallpaper settings. Android settings are restored from the saved snapshot.
 HELP
 }
 
@@ -266,7 +266,7 @@ stage_wallpaper() {
   image="$temp_dir/flash-elliot-android-oled.png"
   if ! curl -fsSL --retry 3 --connect-timeout 8 --max-time 45 \
        "$WALLPAPER_GENERATOR_URL" -o "$generator"; then
-    warn "Could not retrieve the wallpaper generator; desktop settings were applied without a wallpaper."
+    warn "Could not retrieve the wallpaper generator; Android settings were applied without a wallpaper."
     rm -rf -- "$temp_dir"
     return 0
   fi
@@ -357,7 +357,7 @@ main() {
     restore)
       restore_snapshot
       info "Original Android dark-mode and animation settings restored."
-      info "The generated image remains in Pictures. Re-select your previous wallpaper manually in Wallpapers & style."
+      info "The generated image remains in Pictures. Re-select your previous wallpaper manually in the phone's wallpaper settings."
       ;;
     *)
       usage
