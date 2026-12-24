@@ -83,105 +83,21 @@ def resolve_target_ids(profile: str, targets=None) -> list[str]:
 
 
 def apt_archive_size(path: Path = APT_ARCHIVE_DIR) -> int:
-    """Count regular .deb/.udeb archives without following links or scanning elsewhere."""
-    try:
-        if path.is_symlink() or not path.is_dir():
-            return 0
-        total = 0
-        with os.scandir(path) as entries:
-            for entry in entries:
-                if not entry.name.endswith((".deb", ".udeb")):
-                    continue
-                try:
-                    if entry.is_file(follow_symlinks=False):
-                        info = entry.stat(follow_symlinks=False)
-                        if stat.S_ISREG(info.st_mode):
-                            total += info.st_size
-                except OSError:
-                    continue
-        return total
-    except OSError:
-        return 0
-
-
-def _package_manager_activity(
-    runner: Callable = subprocess.run,
-    which: Callable = shutil.which,
-) -> tuple[bool, list[str]]:
-    pgrep = which("pgrep")
-    if not pgrep:
-        return True, ["process-check-unavailable"]
-
-    active = []
-    for process_name in PACKAGE_MANAGER_PROCESSES:
-        try:
-            result = runner(
-                [pgrep, "-x", process_name],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=5,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            return True, ["process-check-unavailable"]
-        if result.returncode == 0:
-            active.append(process_name)
-        elif result.returncode not in (1,):
-            return True, ["process-check-unavailable"]
-    return bool(active), active
+    """Compatibility alias for the shared APT archive scanner."""
+    return core.apt_archive_size(path)
 
 
 def clean_apt_archives(
     *,
-    # The only permitted package operations are apt-get clean and apt-get autoclean.
-    runner: Callable = subprocess.run,
-    which: Callable = shutil.which,
+    runner: Callable | None = None,
+    which: Callable | None = None,
 ) -> tuple[bool, str]:
-    """Run only apt-get clean/autoclean, after a conservative process check."""
-    apt_get = which("apt-get")
-    sudo = which("sudo")
-    if not apt_get:
-        return False, "apt-get is unavailable; APT archive cleanup was skipped."
-    if not sudo:
-        return False, "sudo is unavailable; APT archive cleanup was skipped."
-
-    busy, processes = _package_manager_activity(runner=runner, which=which)
-    if busy:
-        if processes == ["process-check-unavailable"]:
-            return False, "APT cleanup skipped because package-manager activity could not be checked."
-        return False, "APT cleanup skipped because package management is active: " + ", ".join(processes)
-
-    try:
-        authorization = runner(
-            [sudo, "-v"],
-            stdin=None,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=120,
-            check=False,
-        )
-        if authorization.returncode != 0:
-            return False, "Administrator authorization failed; APT archive cleanup was skipped."
-
-        for operation in ("clean", "autoclean"):
-            result = runner(
-                [sudo, apt_get, operation],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=300,
-                check=False,
-            )
-            if result.returncode != 0:
-                details = (result.stderr or result.stdout or "APT returned an error.").strip()
-                return False, f"apt-get {operation} failed: {details[-500:]}"
-    except subprocess.TimeoutExpired:
-        return False, "APT archive cleanup timed out; installed packages were not changed."
-    except OSError as exc:
-        return False, f"Could not run APT archive cleanup: {exc}"
-
-    return True, "APT downloaded package archives cleaned; installed packages were not changed."
+    """Use the shared APT policy with sudo for terminal sessions."""
+    return core.clean_apt_archives(
+        "sudo",
+        runner=runner or subprocess.run,
+        which=which or shutil.which,
+    )
 
 
 def _confirm_cleanup(message: str, stdin_path: str = "/dev/tty") -> bool | None:
