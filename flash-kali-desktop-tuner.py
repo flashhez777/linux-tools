@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FLASH Kali Desktop Tuner: reversible Linux-native Explorer/DWM/animation tuning."""
+"""FLASH Fallen Angelcore Mono Desktop Tuner: reversible Linux-native appearance and recovery."""
 from __future__ import annotations
 
 import argparse
@@ -540,12 +540,12 @@ def build_dwm_oled_fragment() -> str:
  * DWM using your distribution/fork's normal build process. FLASH never patches
  * or rebuilds an arbitrary DWM source tree.
  */
-#define FLASH_OLED_GRAPHITE_SURFACE "#05080D"
-#define FLASH_OLED_URGENT_ACCENT "#60A5FA"
+#define FLASH_OLED_GRAPHITE_SURFACE "#0D1016"
+#define FLASH_OLED_URGENT_ACCENT "#DDE1E8"
 static const unsigned int borderpx = 2;
 static const char *colors[][3] = {
-    [SchemeNorm] = { "#F2F5FA", "#000000", "#14232D" },
-    [SchemeSel]  = { "#F2F5FA", "#003A42", "#00E5C0" },
+    [SchemeNorm] = { "#E9EBF0", "#000000", "#2A303A" },
+    [SchemeSel]  = { "#E9EBF0", "#343A45", "#DDE1E8" },
 };
 """
 
@@ -793,13 +793,33 @@ def restore(args: argparse.Namespace) -> int:
 
 
 def repair_desktop(args: argparse.Namespace) -> int:
+    """Restore the saved pre-FLASH UI, then safely re-apply the current theme."""
     if os.geteuid() == 0:
         print("Run as your logged-in Kali desktop user, not with sudo.", file=sys.stderr)
         return 2
+    if (
+        not OLED_THEME_COMMAND.is_symlink()
+        and OLED_THEME_COMMAND.is_file()
+        and "# FLASH_OLED_DARK_MODE_KALI_V1" in read_text(OLED_THEME_COMMAND)
+    ):
+        result = run(["bash", str(OLED_THEME_COMMAND), "repair"], timeout=240)
+        if result is None:
+            print("Could not start the OLED theme recovery command.", file=sys.stderr)
+            return 1
+        for line in (result.stdout + "\n" + result.stderr).splitlines():
+            if line.strip():
+                print(line)
+        if result.returncode != 0:
+            print(f"Desktop repair failed with exit code {result.returncode}.", file=sys.stderr)
+            return result.returncode
+        print("Fallen Angelcore Mono UI recovery and re-apply completed.")
+        return 0
+
     messages = restore_animated_wallpaper()
     messages.append(restart_xfce_desktop_clean())
     for message in messages:
         print(message)
+    print("The OLED appearance engine is unavailable; only wallpaper and Xfce shell recovery was performed.")
     return 0
 
 
