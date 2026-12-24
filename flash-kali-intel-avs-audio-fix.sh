@@ -14,6 +14,8 @@ readonly MODPROBE_CONF="/etc/modprobe.d/flash-intel-avs-audio-fix.conf"
 readonly GRUB_FILE="/etc/default/grub"
 readonly KERNEL_PARAM="snd_intel_dspcfg.dsp_driver=1"
 readonly AVS_BLACKLIST_PARAM="module_blacklist=snd_soc_avs"
+readonly CONTROL_CENTER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_audio_control_center.py"
+readonly CONTROL_CENTER_MARKER="FLASH_AUDIO_CONTROL_CENTER_V1"
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
 warn() { printf '[FLASH][WARN] %s\n' "$*" >&2; }
@@ -31,9 +33,12 @@ This utility installs Intel sound firmware and ALSA profiles, then applies
 a reversible fallback for systems where the AVS driver fails during probe:
   - blacklist snd_soc_avs so it cannot claim the PCI audio controller
   - select legacy HDA with snd_intel_dspcfg.dsp_driver=1
+  - install a Linux audio control panel and PipeWire-only EasyEffects/HRTF
+    options when the desktop session supports them
+  - report Dolby bitstream formats advertised by connected endpoints
 
 The original GRUB and modprobe configuration is backed up and can be
-restored with --rollback.
+restored with --rollback. Launch the panel with flash-audio-control-center.
 
 The setting is applied at boot. Reboot after installation, then check:
   aplay -l
@@ -146,12 +151,19 @@ if [[ "$MODE" == "--apply" || "$MODE" == "--rollback" ]]; then
     sudo -v
     ROOT_MODE="--root-apply"
     [[ "$MODE" == "--rollback" ]] && ROOT_MODE="--root-rollback"
-    sudo env FLASH_AVS_AUDIO_USER="${USER:-}" bash "$DOWNLOADED_SCRIPT" "$ROOT_MODE"
+    AUDIO_PIPEWIRE=0
+    if command -v pactl >/dev/null 2>&1 && pactl info 2>/dev/null | grep -qi PipeWire; then
+        AUDIO_PIPEWIRE=1
+    elif systemctl --user is-active --quiet pipewire.service 2>/dev/null; then
+        AUDIO_PIPEWIRE=1
+    fi
+    sudo env FLASH_AVS_AUDIO_USER="${USER:-}" FLASH_AVS_AUDIO_PIPEWIRE="$AUDIO_PIPEWIRE" bash "$DOWNLOADED_SCRIPT" "$ROOT_MODE"
     exit $?
 fi
 
 [[ "$EUID" -eq 0 ]] || fail "Internal error: root mode must run under sudo."
 [[ "$MODE" == "--root-apply" || "$MODE" == "--root-rollback" ]] || fail "Invalid internal mode."
+[[ "${FLASH_AVS_AUDIO_PIPEWIRE:-0}" =~ ^[01]$ ]] || fail "Invalid PipeWire session-detection state."
 [[ -r /etc/os-release ]] || fail "Cannot identify the operating system."
 # shellcheck disable=SC1091
 . /etc/os-release
