@@ -1,0 +1,872 @@
+#!/usr/bin/env python3
+# FLASH_CACHYOS_SCHEDULER_MANAGER_V1
+"""FLASH integration for CachyOS kernel scheduler and sched_ext tooling.
+
+This manager detects kernel capabilities, inventories installed sched_ext
+schedulers, uses scx_loader/scxctl when available, and safely manages BORE
+sysctls exposed by the running kernel. It never pretends to install kernel
+patches and never starts a scheduler binary without the supported loader.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import gzip
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+VERSION = "1.0.0"
+INSTALL_ID = "FLASH_CACHYOS_SCHEDULER_MANAGER_V1"
+STATE_DIR = Path("/var/lib/flash-cachyos-scheduler")
+BORE_STATE_FILE = STATE_DIR / "bore-state.json"
+LOADER_STATE_FILE = STATE_DIR / "loader-config-state.json"
+SCHED_EXT_SYSFS = Path("/sys/kernel/sched_ext")
+BORE_SYSCTL_ROOT = Path("/proc/sys/kernel")
+LOADER_CONFIG_CANDIDATES = (
+    Path("/etc/scx_loader/config.toml"),
+    Path("/etc/scx_loader.toml"),
+)
+SCXCTL = "scxctl"
+SYSTEMCTL = "systemctl"
+
+# Mirrors the CachyOS sched-ext guide and its documented service examples.
+# Availability is discovered at runtime; this catalog is not a claim that all
+# schedulers ship in one package or are compatible with every kernel release.
+SCHEDULER_CATALOG: dict[str, dict[str, Any]] = {
+    "beerland": {"purpose": "Cache locality and scalability for large CPU systems.", "experimental": False},
+    "bpfland": {"purpose": "Interactive workloads with cache-aware CPU selection.", "experimental": False},
+    "cake": {"purpose": "Experimental four-tier DRR++-inspired gaming scheduler.", "experimental": True},
+    "central": {"purpose": "Centralized dispatch scheduler; workload-specific.", "experimental": False},
+    "flash": {"purpose": "EDF-like fairness and predictable latency.", "experimental": False},
+    "flow": {"purpose": "Budget-based O(1) dispatch tiers for interactive and bulk work.", "experimental": False},
+    "forge": {"purpose": "AI-assisted, workload-specific scheduler tuning.", "experimental": True},
+    "lavd": {"purpose": "Latency-critical scheduling, gaming and desktop responsiveness.", "experimental": False},
+    "layered": {"purpose": "Layered scheduling policy; consult the installed binary help.", "experimental": False},
+    "nest": {"purpose": "Hierarchical scheduling policy; consult the installed binary help.", "experimental": False},
+    "p2dq": {"purpose": "LLC-aware pick-two load balancing for desktop, gaming and server.", "experimental": False},
+    "pandemonium": {"purpose": "Topology-aware behavioral classification and adaptive dispatch.", "experimental": True},
+    "qmap": {"purpose": "Queue-mapped scheduling policy; consult the installed binary help.", "experimental": False},
+    "rlfifo": {"purpose": "FIFO real-time-oriented scheduling policy; use only for known workloads.", "experimental": False},
+    "rustland": {"purpose": "Userspace scheduling policy; has additional userspace overhead.", "experimental": True},
+    "rusty": {"purpose": "Multi-domain BPF/userspace load-balancing scheduler.", "experimental": False},
+    "simple": {"purpose": "Simple sched-ext reference scheduler.", "experimental": True},
+    "tickless": {"purpose": "Server/HPC scheduler; requires carefully planned nohz_full topology.", "experimental": True},
+    "userland": {"purpose": "Userspace scheduling policy; inspect installed documentation.", "experimental": True},
+    "cosmos": {"purpose": "Detected in some scx tooling builds; scheduler-specific documentation required.", "experimental": True},
+}
+
+# Fallback flags are taken from the CachyOS scheduler guide. scx_loader's own
+# configured modes always take precedence; these are only used when a mode is
+# not configured and the scheduler/mode pair has a documented argument set.
+DOCUMENTED_ARGS: dict[str, dict[str, list[str]]] = {
+    "bpfland": {
+        "lowlatency": ["-m", "performance", "-w"],
+        "powersave": ["-s", "20000", "-m", "powersave", "-I", "100", "-t", "100"],
+        "server": ["-s", "20000", "-S"],
+    },
+    "lavd": {
+        "gaming": ["--performance"],
+        "lowlatency": ["--performance"],
+        "powersave": ["--powersave"],
+    },
+    "p2dq": {
+        "gaming": ["--task-slice", "true", "-f", "--sched-mode", "performance"],
+        "lowlatency": ["-y", "-f", "--task-slice", "true"],
+        "powersave": ["--sched-mode", "efficiency"],
+        "server": ["--keep-running"],
+    },
+    "tickless": {
+        "gaming": ["-f", "5000", "-s", "5000"],
+        "lowlatency": ["-f", "5000", "-s", "1000"],
+        "powersave": ["-f", "50"],
+        "server": ["-f", "100"],
+    },
+}
+
+BORE_DEFAULTS = {
+    "sched_bore": 1,
+    "sched_burst_inherit_type": 2,
+    "sched_burst_smoothness": 1,
+    "sched_burst_penalty_offset": 24,
+    "sched_burst_penalty_scale": 1536,
+    "sched_burst_cache_lifetime": 75000000,
+    "sched_burst_protect_slice_lv": 1,
+    "sched_credit_cap_us": 16000,
+}
+BORE_RANGES = {
+    "sched_bore": (0, 1),
+    "sched_burst_inherit_type": (0, 2),
+    "sched_burst_smoothness": (0, 3),
+    "sched_burst_penalty_offset": (0, 63),
+    "sched_burst_penalty_scale": (0, 4095),
+    "sched_burst_cache_lifetime": (0, 4294967295),
+    "sched_burst_protect_slice_lv": (0, 3),
+    "sched_credit_cap_us": (0, 1000000),
+}
+SCX_MODES = {"auto", "gaming", "lowlatency", "powersave", "server"}
+
+
+def _read_kernel_config(config_path: Path | str | None = None) -> dict[str, bool]:
+    candidates: list[Path] = []
+    if config_path is not None:
+        candidates.append(Path(config_path))
+    else:
+        release = os.uname().release
+        candidates.extend((Path(f"/boot/config-{release}"), Path("/proc/config.gz")))
+    for path in candidates:
+        try:
+            if path.name.endswith(".gz"):
+                with gzip.open(path, "rt", encoding="utf-8", errors="replace") as stream:
+                    content = stream.read()
+            else:
+                content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        config: dict[str, bool] = {}
+        for line in content.splitlines():
+            match = re.match(r"^(CONFIG_[A-Z0-9_]+)=(y|m|n)$", line.strip())
+            if match:
+                config[match.group(1)] = match.group(2) in {"y", "m"}
+                continue
+            match = re.match(r"^# (CONFIG_[A-Z0-9_]+) is not set$", line.strip())
+            if match:
+                config[match.group(1)] = False
+        return config
+    return {}
+
+
+def detect_kernel_capabilities(
+    config_path: Path | str | None = None,
+    sysfs_root: Path | str = SCHED_EXT_SYSFS,
+    bore_root: Path | str = BORE_SYSCTL_ROOT,
+) -> dict[str, Any]:
+    config = _read_kernel_config(config_path)
+    sysfs_root = Path(sysfs_root)
+    bore_root = Path(bore_root)
+    state_path = sysfs_root / "state"
+    try:
+        state = state_path.read_text(encoding="utf-8").strip().lower()
+    except OSError:
+        state = "unknown"
+    ext_sysfs_present = sysfs_root.exists()
+    ext_config = config.get("CONFIG_SCHED_CLASS_EXT")
+    bore_config = config.get("CONFIG_SCHED_BORE")
+    bore_present = (bore_root / "sched_bore").is_file()
+    return {
+        "kernel_release": os.uname().release,
+        "sched_ext": {
+            "compiled": bool(ext_config) if ext_config is not None else ext_sysfs_present,
+            "config": ext_config,
+            "sysfs_present": ext_sysfs_present,
+            "state": state,
+            "active": state in {"enabled", "active", "started"},
+            "sysfs_state_path": str(state_path),
+        },
+        "bore": {
+            "compiled": bool(bore_config) if bore_config is not None else bore_present,
+            "config": bore_config,
+            "available": bore_present,
+            "sysctl_root": str(bore_root),
+        },
+    }
+
+
+def read_bore_status(sysctl_root: Path | str = BORE_SYSCTL_ROOT) -> dict[str, Any]:
+    root = Path(sysctl_root)
+    values: dict[str, int] = {}
+    unavailable: list[str] = []
+    for key in BORE_RANGES:
+        path = root / key
+        try:
+            raw = path.read_text(encoding="utf-8").strip()
+            values[key] = int(raw, 10)
+        except (OSError, ValueError):
+            unavailable.append(key)
+    return {
+        "available": (root / "sched_bore").is_file(),
+        "root": str(root),
+        "values": values,
+        "unavailable": unavailable,
+        "upstream_defaults_reference": dict(BORE_DEFAULTS),
+    }
+
+
+def validate_bore_value(key: str, value: int) -> None:
+    if key not in BORE_RANGES:
+        raise ValueError(f"Unknown BORE sysctl: {key}")
+    minimum, maximum = BORE_RANGES[key]
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{key} must be between {minimum} and {maximum}; received {value}")
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _atomic_write(path: Path, data: bytes, mode: int = 0o600) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def _load_state(path: Path) -> dict[str, Any]:
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+        return result if isinstance(result, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _save_state(path: Path, value: dict[str, Any]) -> None:
+    payload = (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    _atomic_write(path, payload, 0o600)
+
+
+def apply_bore_values(
+    values: dict[str, int],
+    sysctl_root: Path | str = BORE_SYSCTL_ROOT,
+    state_file: Path | str = BORE_STATE_FILE,
+) -> dict[str, Any]:
+    root = Path(sysctl_root)
+    state_path = Path(state_file)
+    if not (root / "sched_bore").is_file():
+        raise RuntimeError("The running kernel does not expose /proc/sys/kernel/sched_bore. BORE is not available through this kernel's sysctl interface.")
+    if not values:
+        raise ValueError("No BORE settings were supplied.")
+
+    state = _load_state(state_path)
+    records = state.setdefault("values", {})
+    applied: list[str] = []
+    for key, value in values.items():
+        validate_bore_value(key, int(value))
+        path = root / key
+        if not path.is_file():
+            raise ValueError(f"{key} is not exposed by the running kernel; no value was written.")
+        current = int(path.read_text(encoding="utf-8").strip(), 10)
+        existing = records.get(key)
+        if existing:
+            if current != int(existing.get("applied", -1)):
+                raise RuntimeError(f"{key} no longer contains FLASH's last value; refusing to overwrite an external change.")
+            original = int(existing["original"])
+        else:
+            original = current
+
+        path.write_text(f"{int(value)}\n", encoding="ascii")
+        readback = int(path.read_text(encoding="utf-8").strip(), 10)
+        if readback != int(value):
+            raise RuntimeError(f"Kernel rejected {key}={value}; read-back returned {readback}.")
+        records[key] = {"original": original, "applied": int(value)}
+        state["version"] = 1
+        _save_state(state_path, state)
+        applied.append(key)
+    return {"applied": applied, "values": values, "state_file": str(state_path)}
+
+
+def apply_bore_defaults(
+    sysctl_root: Path | str = BORE_SYSCTL_ROOT,
+    state_file: Path | str = BORE_STATE_FILE,
+) -> dict[str, Any]:
+    root = Path(sysctl_root)
+    if not (root / "sched_bore").is_file():
+        raise RuntimeError("BORE is not available in the running kernel. Installing this manager cannot add BORE kernel code.")
+    values = {key: value for key, value in BORE_DEFAULTS.items() if (root / key).is_file()}
+    return apply_bore_values(values, root, state_file)
+
+
+def restore_bore_values(
+    sysctl_root: Path | str = BORE_SYSCTL_ROOT,
+    state_file: Path | str = BORE_STATE_FILE,
+) -> dict[str, int]:
+    root = Path(sysctl_root)
+    state_path = Path(state_file)
+    state = _load_state(state_path)
+    records = state.get("values", {})
+    restored = conflicts = missing = 0
+    for key, record in list(records.items()):
+        path = root / key
+        if not path.is_file():
+            missing += 1
+            conflicts += 1
+            continue
+        try:
+            current = int(path.read_text(encoding="utf-8").strip(), 10)
+            applied = int(record["applied"])
+            original = int(record["original"])
+            if current != applied:
+                conflicts += 1
+                continue
+            path.write_text(f"{original}\n", encoding="ascii")
+            if int(path.read_text(encoding="utf-8").strip(), 10) != original:
+                conflicts += 1
+                continue
+            records.pop(key, None)
+            restored += 1
+            _save_state(state_path, state)
+        except (OSError, ValueError, KeyError):
+            conflicts += 1
+    if not records:
+        try:
+            state_path.unlink()
+        except FileNotFoundError:
+            pass
+    return {"restored": restored, "conflicts": conflicts, "missing": missing}
+
+
+def normalize_scheduler_name(name: str) -> str:
+    value = name.strip().lower()
+    if value.startswith("scx_"):
+        value = value[4:]
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", value):
+        raise ValueError(f"Invalid scheduler name: {name}")
+    return value
+
+
+def parse_scx_scheduler_list(output: str) -> set[str]:
+    found: set[str] = set()
+    for match in re.finditer(r"\b(?:scx_)?([a-z][a-z0-9_]*)\b", output.lower()):
+        name = match.group(1)
+        if name in SCHEDULER_CATALOG:
+            found.add(name)
+    return found
+
+
+def parse_scx_modes(output: str) -> set[str]:
+    text = output.lower().replace("-", "").replace("_", "")
+    found: set[str] = set()
+    aliases = {
+        "auto": "auto",
+        "gaming": "gaming",
+        "lowlatency": "lowlatency",
+        "powersave": "powersave",
+        "power save": "powersave",
+        "server": "server",
+    }
+    for raw, normalized in aliases.items():
+        if raw in text:
+            found.add(normalized)
+    return found
+
+
+def scxctl_args_value(arguments: list[str]) -> str:
+    if not arguments or any("," in item or "\n" in item or "\r" in item for item in arguments):
+        raise ValueError("Invalid scxctl argument list.")
+    return ",".join(arguments)
+
+
+def build_scxctl_switch_command(
+    scxctl_bin: str,
+    scheduler: str,
+    profile: str,
+    configured_modes: set[str],
+) -> list[str]:
+    alias = normalize_scheduler_name(scheduler)
+    if alias not in SCHEDULER_CATALOG:
+        raise ValueError(f"Scheduler {alias} is not in the FLASH CachyOS scheduler catalog.")
+    if profile not in SCX_MODES:
+        raise ValueError(f"Unknown scheduler profile: {profile}")
+    command = [scxctl_bin, "switch", "--sched", alias]
+    if profile in configured_modes:
+        command.extend(["--mode", profile])
+        return command
+    args = DOCUMENTED_ARGS.get(alias, {}).get(profile)
+    if args:
+        command.append("--args=" + scxctl_args_value(args))
+        return command
+    if profile == "auto":
+        return command
+    raise ValueError(
+        f"{alias} has no configured '{profile}' mode and FLASH has no verified CachyOS flag set for that combination. "
+        f"Use '{shutil.which('scx_' + alias) or 'scx_' + alias} --help' and configure the mode through scx_loader."
+    )
+
+
+def systemd_unit_active(unit: str, systemctl: str = SYSTEMCTL) -> bool:
+    try:
+        result = subprocess.run(
+            [systemctl, "is-active", "--quiet", unit],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def systemd_unit_enabled(unit: str, systemctl: str = SYSTEMCTL) -> bool:
+    try:
+        result = subprocess.run(
+            [systemctl, "is-enabled", "--quiet", unit],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def systemd_unit_exists(unit: str, systemctl: str = SYSTEMCTL) -> bool:
+    try:
+        result = subprocess.run(
+            [systemctl, "cat", unit],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def ensure_loader_exclusive() -> None:
+    if systemd_unit_active("scx.service") or systemd_unit_enabled("scx.service"):
+        raise RuntimeError(
+            "The legacy scx.service is active or enabled. CachyOS documents that scx.service and scx_loader.service "
+            "must not manage schedulers concurrently. Disable the legacy unit explicitly before using scx_loader."
+        )
+
+
+def require_sched_ext_support(capabilities: dict[str, Any] | None = None) -> None:
+    data = capabilities or detect_kernel_capabilities()
+    if not data["sched_ext"]["compiled"]:
+        raise RuntimeError(
+            "The running kernel does not advertise CONFIG_SCHED_CLASS_EXT or /sys/kernel/sched_ext. "
+            "A userspace package cannot add sched_ext support; boot a kernel built with sched-ext support first."
+        )
+
+
+def _run(args: list[str], timeout: int = 20) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(args, check=False, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"Command could not run ({' '.join(args)}): {exc}") from exc
+
+
+def _scxctl_path() -> str:
+    path = shutil.which(SCXCTL)
+    if not path:
+        raise RuntimeError("scxctl is not installed. Install a compatible sched-ext/scx-loader package before switching schedulers.")
+    return path
+
+
+def _loader_service_ready(start_if_needed: bool = True) -> None:
+    if not systemd_unit_exists("scx_loader.service"):
+        raise RuntimeError("scx_loader.service is not installed. Install the upstream scx-loader tooling first.")
+    if systemd_unit_active("scx_loader.service"):
+        return
+    if not start_if_needed:
+        raise RuntimeError("scx_loader.service is not active.")
+    result = _run([SYSTEMCTL, "start", "scx_loader.service"], timeout=30)
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout or "Could not start scx_loader.service").strip())
+    if not systemd_unit_active("scx_loader.service"):
+        raise RuntimeError("scx_loader.service did not become active.")
+
+
+def discover_available_schedulers(scxctl_bin: str | None = None) -> set[str]:
+    available: set[str] = set()
+    binary = scxctl_bin or shutil.which(SCXCTL)
+    if binary:
+        result = _run([binary, "list"])
+        if result.returncode == 0:
+            available.update(parse_scx_scheduler_list(result.stdout + "\n" + result.stderr))
+    for alias in SCHEDULER_CATALOG:
+        if shutil.which("scx_" + alias):
+            available.add(alias)
+    return available
+
+
+def query_scheduler_modes(scheduler: str, scxctl_bin: str | None = None) -> set[str]:
+    binary = scxctl_bin or _scxctl_path()
+    alias = normalize_scheduler_name(scheduler)
+    result = _run([binary, "modes", "--sched", alias, "--show-args"])
+    if result.returncode != 0:
+        result = _run([binary, "modes", "--sched", alias])
+    if result.returncode != 0:
+        return set()
+    return parse_scx_modes(result.stdout + "\n" + result.stderr)
+
+
+def get_current_scheduler(scxctl_bin: str | None = None) -> dict[str, Any]:
+    binary = scxctl_bin or shutil.which(SCXCTL)
+    if not binary:
+        return {"available": False, "output": "scxctl is not installed."}
+    result = _run([binary, "get"])
+    return {
+        "available": result.returncode == 0,
+        "returncode": result.returncode,
+        "output": (result.stdout + result.stderr).strip(),
+    }
+
+
+def switch_scheduler(scheduler: str, profile: str = "auto") -> dict[str, Any]:
+    require_sched_ext_support()
+    alias = normalize_scheduler_name(scheduler)
+    if alias not in SCHEDULER_CATALOG:
+        raise ValueError(f"Unsupported CachyOS catalog scheduler: {alias}")
+    ensure_loader_exclusive()
+    _loader_service_ready(start_if_needed=True)
+    binary = _scxctl_path()
+    available = discover_available_schedulers(binary)
+    if alias not in available:
+        raise RuntimeError(
+            f"scx_{alias} is not installed or not listed by scxctl. FLASH does not download unverified BPF scheduler binaries."
+        )
+    modes = query_scheduler_modes(alias, binary)
+    command = build_scxctl_switch_command(binary, alias, profile, modes)
+    result = _run(command, timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout or f"scxctl exited {result.returncode}").strip())
+    return {
+        "scheduler": "scx_" + alias,
+        "profile": profile,
+        "configured_modes": sorted(modes),
+        "command": command,
+        "output": (result.stdout + result.stderr).strip(),
+    }
+
+
+def stop_scheduler() -> dict[str, Any]:
+    require_sched_ext_support()
+    ensure_loader_exclusive()
+    _loader_service_ready(start_if_needed=False)
+    binary = _scxctl_path()
+    result = _run([binary, "stop"], timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout or f"scxctl exited {result.returncode}").strip())
+    return {"stopped": True, "fallback": "kernel's default scheduler (EEVDF or kernel-patched scheduler)", "output": (result.stdout + result.stderr).strip()}
+
+
+def restore_default_scheduler() -> dict[str, Any]:
+    require_sched_ext_support()
+    ensure_loader_exclusive()
+    _loader_service_ready(start_if_needed=False)
+    binary = _scxctl_path()
+    result = _run([binary, "restore"], timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout or f"scxctl exited {result.returncode}").strip())
+    return {"restored": True, "output": (result.stdout + result.stderr).strip()}
+
+
+def update_loader_config(contents: str, scheduler: str, mode: str) -> str:
+    alias = normalize_scheduler_name(scheduler)
+    if alias not in SCHEDULER_CATALOG:
+        raise ValueError(f"Unsupported CachyOS catalog scheduler: {alias}")
+    if mode not in SCX_MODES:
+        raise ValueError(f"Unknown scheduler profile: {mode}")
+    defaults = {
+        "default_sched": f'"scx_{alias}"',
+        "default_mode": f'"{mode.title() if mode != "lowlatency" else "LowLatency"}"',
+    }
+    lines = contents.splitlines()
+    found: set[str] = set()
+    in_table = False
+    output: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_table = True
+        if not in_table:
+            match = re.match(r"^(\s*)(default_sched|default_mode)\s*=.*$", line)
+            if match:
+                key = match.group(2)
+                output.append(f"{match.group(1)}{key} = {defaults[key]}")
+                found.add(key)
+                continue
+        output.append(line)
+    missing = [key for key in ("default_sched", "default_mode") if key not in found]
+    if missing:
+        insert_at = next((i for i, line in enumerate(output) if line.strip().startswith("[")), len(output))
+        additions = [f"{key} = {defaults[key]}" for key in missing]
+        output[insert_at:insert_at] = additions
+    return "\n".join(output).rstrip() + "\n"
+
+
+def _loader_config_path() -> Path:
+    for candidate in LOADER_CONFIG_CANDIDATES:
+        if candidate.is_file():
+            return candidate
+    return LOADER_CONFIG_CANDIDATES[0]
+
+
+def save_loader_default(
+    scheduler: str,
+    profile: str,
+    config_path: Path | str | None = None,
+    state_file: Path | str = LOADER_STATE_FILE,
+) -> dict[str, Any]:
+    if os.geteuid() != 0:
+        raise PermissionError("Saving a system-wide scx_loader default requires root.")
+    path = Path(config_path) if config_path else _loader_config_path()
+    state_path = Path(state_file)
+    exists = path.exists()
+    original = path.read_bytes() if exists else b""
+    state = _load_state(state_path)
+    record = state.get("config")
+    if record:
+        try:
+            current = path.read_bytes()
+        except OSError:
+            current = b""
+        if _sha256(current) != record.get("applied_sha256"):
+            raise RuntimeError("scx_loader configuration was changed outside FLASH; restore or inspect it before changing the default.")
+        baseline_exists = bool(record.get("original_exists"))
+        baseline_b64 = record.get("original_b64")
+        baseline_mode = int(record.get("original_mode", 0o644))
+    else:
+        baseline_exists = exists
+        baseline_b64 = base64.b64encode(original).decode("ascii") if exists else None
+        baseline_mode = stat.S_IMODE(path.stat().st_mode) if exists else 0o644
+
+    old_text = original.decode("utf-8", errors="strict") if exists else ""
+    updated = update_loader_config(old_text, scheduler, profile).encode("utf-8")
+    _atomic_write(path, updated, baseline_mode)
+    state["config"] = {
+        "path": str(path),
+        "original_exists": baseline_exists,
+        "original_b64": baseline_b64,
+        "original_mode": baseline_mode,
+        "applied_sha256": _sha256(updated),
+    }
+    state["version"] = 1
+    _save_state(state_path, state)
+    return {"path": str(path), "scheduler": "scx_" + normalize_scheduler_name(scheduler), "profile": profile}
+
+
+def restore_loader_config(
+    state_file: Path | str = LOADER_STATE_FILE,
+) -> dict[str, int]:
+    state_path = Path(state_file)
+    state = _load_state(state_path)
+    record = state.get("config")
+    if not record:
+        return {"restored": 0, "conflicts": 0}
+    path = Path(record["path"])
+    try:
+        current = path.read_bytes()
+    except OSError:
+        return {"restored": 0, "conflicts": 1}
+    if _sha256(current) != record.get("applied_sha256"):
+        return {"restored": 0, "conflicts": 1}
+    try:
+        if record.get("original_exists"):
+            original = base64.b64decode(record.get("original_b64") or "", validate=True)
+            _atomic_write(path, original, int(record.get("original_mode", 0o644)))
+        else:
+            path.unlink()
+        state.pop("config", None)
+        if state:
+            _save_state(state_path, state)
+        else:
+            try:
+                state_path.unlink()
+            except FileNotFoundError:
+                pass
+        return {"restored": 1, "conflicts": 0}
+    except (OSError, ValueError):
+        return {"restored": 0, "conflicts": 1}
+
+
+def enable_loader(
+    scheduler: str,
+    profile: str,
+    config_path: Path | str | None = None,
+    state_file: Path | str = LOADER_STATE_FILE,
+) -> dict[str, Any]:
+    if os.geteuid() != 0:
+        raise PermissionError("Enabling the system-wide sched-ext loader requires root.")
+    require_sched_ext_support()
+    ensure_loader_exclusive()
+    result = save_loader_default(scheduler, profile, config_path, state_file)
+    if not systemd_unit_exists("scx_loader.service"):
+        raise RuntimeError("scx_loader.service is not installed; configuration was saved but the loader was not enabled.")
+    command = _run([SYSTEMCTL, "enable", "--now", "scx_loader.service"], timeout=60)
+    if command.returncode != 0:
+        raise RuntimeError((command.stderr or command.stdout or "Could not enable scx_loader.service").strip())
+    result["enabled"] = True
+    return result
+
+
+def detect_installed_tools() -> dict[str, Any]:
+    tools = {}
+    for name in ("scxctl", "scx_loader", "scxtop", "scxtui", "bpftool", "perf", "schbench", "cachyos-benchmarker"):
+        tools[name] = shutil.which(name)
+    tools["scx_service_active"] = systemd_unit_active("scx.service")
+    tools["scx_loader_service_active"] = systemd_unit_active("scx_loader.service")
+    tools["scx_loader_service_enabled"] = systemd_unit_enabled("scx_loader.service")
+    tools["scx_service_enabled"] = systemd_unit_enabled("scx.service")
+    return tools
+
+
+def build_status() -> dict[str, Any]:
+    capabilities = detect_kernel_capabilities()
+    installed = discover_available_schedulers()
+    return {
+        "version": VERSION,
+        "kernel": capabilities,
+        "tools": detect_installed_tools(),
+        "current_scheduler": get_current_scheduler(),
+        "installed_schedulers": sorted(installed),
+        "catalog_count": len(SCHEDULER_CATALOG),
+        "bore": read_bore_status(),
+        "safety": {
+            "kernel_patches_installed_by_flash": False,
+            "sched_ext_is_mutually_exclusive_with_default_scheduler": True,
+            "uses_scx_loader_and_scxctl": True,
+            "unknown_scheduler_flags_guessed": False,
+        },
+    }
+
+
+def _emit(value: Any, as_json: bool = False) -> None:
+    if as_json:
+        print(json.dumps(value, indent=2, sort_keys=True))
+    else:
+        print(json.dumps(value, indent=2, sort_keys=True))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="FLASH CachyOS scheduler integration: BORE, sched-ext, scx_loader and scheduler profiles."
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    for name, help_text in (
+        ("status", "Show kernel scheduler capabilities and active sched-ext status."),
+        ("list", "List CachyOS schedulers and detect installed binaries."),
+        ("profiles", "List known scheduler profiles and documented flags."),
+    ):
+        item = subparsers.add_parser(name, help=help_text)
+        item.add_argument("--json", action="store_true")
+
+    switch = subparsers.add_parser("switch", help="Switch to an installed sched-ext scheduler.")
+    switch.add_argument("--sched", required=True, help="Scheduler alias, e.g. lavd or scx_lavd.")
+    switch.add_argument("--profile", choices=sorted(SCX_MODES), default="auto")
+
+    subparsers.add_parser("stop", help="Stop sched-ext and return to the kernel scheduler.")
+    subparsers.add_parser("restore", help="Restore the scx_loader configured default scheduler.")
+
+    default = subparsers.add_parser("set-default", help="Save the default scx_loader scheduler/profile for next loader start.")
+    default.add_argument("--sched", required=True)
+    default.add_argument("--profile", choices=sorted(SCX_MODES), default="auto")
+
+    enable = subparsers.add_parser("enable-loader", help="Save a default scheduler and enable scx_loader.service.")
+    enable.add_argument("--sched", required=True)
+    enable.add_argument("--profile", choices=sorted(SCX_MODES), default="auto")
+
+    subparsers.add_parser("restore-loader-config", help="Restore the previous scx_loader TOML configuration.")
+
+    bore = subparsers.add_parser("bore", help="Inspect or tune BORE sysctls exposed by the running kernel.")
+    bore_sub = bore.add_subparsers(dest="bore_command", required=True)
+    bore_sub.add_parser("status", help="Show the BORE controls exposed by the current kernel.")
+    bore_sub.add_parser("defaults", help="Show BORE defaults from the referenced CachyOS 6.18 patch.")
+    bore_sub.add_parser("apply-defaults", help="Explicitly apply upstream CachyOS BORE default values.")
+    bore_set = bore_sub.add_parser("set", help="Set exposed BORE sysctls using KEY=VALUE pairs.")
+    bore_set.add_argument("settings", nargs="+")
+    bore_sub.add_parser("restore", help="Restore BORE values previously changed by FLASH.")
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "status":
+            _emit(build_status(), args.json)
+            return 0
+        if args.command == "list":
+            installed = discover_available_schedulers()
+            _emit({
+                "installed": sorted(installed),
+                "catalog": {
+                    name: {**metadata, "binary": "scx_" + name, "installed": name in installed}
+                    for name, metadata in SCHEDULER_CATALOG.items()
+                },
+            }, args.json)
+            return 0
+        if args.command == "profiles":
+            _emit({
+                "standard_modes": sorted(SCX_MODES),
+                "documented_fallback_flags": DOCUMENTED_ARGS,
+                "mode_precedence": "Configured scx_loader mode -> documented CachyOS fallback flags -> default scheduler args (Auto only).",
+            }, args.json)
+            return 0
+        if args.command == "switch":
+            _emit(switch_scheduler(args.sched, args.profile))
+            return 0
+        if args.command == "stop":
+            _emit(stop_scheduler())
+            return 0
+        if args.command == "restore":
+            _emit(restore_default_scheduler())
+            return 0
+        if args.command == "set-default":
+            _emit(save_loader_default(args.sched, args.profile))
+            return 0
+        if args.command == "enable-loader":
+            _emit(enable_loader(args.sched, args.profile))
+            return 0
+        if args.command == "restore-loader-config":
+            result = restore_loader_config()
+            _emit(result)
+            return 3 if result["conflicts"] else 0
+        if args.command == "bore":
+            if args.bore_command == "status":
+                _emit(read_bore_status())
+                return 0
+            if args.bore_command == "defaults":
+                _emit(BORE_DEFAULTS)
+                return 0
+            if args.bore_command == "apply-defaults":
+                if os.geteuid() != 0:
+                    raise PermissionError("Run BORE sysctl changes with sudo.")
+                _emit(apply_bore_defaults())
+                return 0
+            if args.bore_command == "set":
+                if os.geteuid() != 0:
+                    raise PermissionError("Run BORE sysctl changes with sudo.")
+                settings: dict[str, int] = {}
+                for item in args.settings:
+                    if "=" not in item:
+                        raise ValueError(f"Expected KEY=VALUE, received {item}")
+                    key, raw = item.split("=", 1)
+                    if key in settings:
+                        raise ValueError(f"Duplicate BORE key: {key}")
+                    settings[key] = int(raw, 10)
+                _emit(apply_bore_values(settings))
+                return 0
+            if args.bore_command == "restore":
+                if os.geteuid() != 0:
+                    raise PermissionError("Run BORE restore with sudo.")
+                result = restore_bore_values()
+                _emit(result)
+                return 3 if result["conflicts"] else 0
+    except (OSError, ValueError, RuntimeError, PermissionError, KeyError) as exc:
+        print(f"[FLASH][CACHYOS-SCHEDULER][ERROR] {exc}", file=sys.stderr)
+        return 1
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
