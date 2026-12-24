@@ -41,7 +41,7 @@ The `auto` placement defaults are intentionally workload-aware:
 | compute / AI | All allowed CPUs | All online siblings |
 | idle | All allowed CPUs | All online siblings |
 
-Override these choices per process. `--smt-mode off` selects one allowed logical CPU from each physical core; `--smt-mode on` includes all allowed siblings. This is process/thread affinity only. It does not turn hardware SMT on or off globally, offline CPUs, or modify the kernel's SMT controls.
+Override these choices per process. `--threads N` limits the logical CPU set and sets matching OpenMP/BLAS worker-count hints; an explicit value overrides inherited worker-count variables for the launched workload. `--smt-mode off` selects one allowed logical CPU from each physical core; `--smt-mode on` includes all allowed siblings. This is process/thread affinity only. It does not turn hardware SMT on or off globally, offline CPUs, or modify the kernel's SMT controls.
 
 The integrated AIO commands are:
 
