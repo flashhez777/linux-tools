@@ -340,7 +340,7 @@ install_ui() {
   if ! cc -O2 -Wall -Wextra -Wpedantic \
       $(pkg-config --cflags xrandr x11) "$ctm_source_tmp" -o "$ctm_binary_tmp" \
       $(pkg-config --libs xrandr x11) -lm; then
-    rm -f -- "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
+    rm -f -- "$tmp" "$backend_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_source_tmp" "$ctm_binary_tmp"
     rm -rf -- "$DATA_DIR/__pycache__"
     die "The XRandR CTM helper did not compile. Hue and saturation controls cannot be installed."
   fi
@@ -348,9 +348,10 @@ install_ui() {
   install -m 0755 "$tmp" "$UI_FILE"
   install -m 0644 "$backend_tmp" "$KERNEL_BACKEND_FILE"
   install -m 0644 "$gpu_control_tmp" "$GPU_CONTROL_BACKEND_FILE"
-  if ! PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c '"import flash_gpu_control_backend"'; then
+  if ! PYTHONPATH="$DATA_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import flash_gpu_control_backend'; then
     die "GPU inventory backend failed its post-install import check: $GPU_CONTROL_BACKEND_FILE"
   fi
+  rm -rf -- "$DATA_DIR/__pycache__"
   install -m 0644 "$pipeline_tmp" "$COLOR_PIPELINE_FILE"
   install -m 0644 "$ddc_tmp" "$DDC_MODULE_FILE"
   install -m 0644 "$display_tmp" "$DISPLAY_BACKEND_FILE"
