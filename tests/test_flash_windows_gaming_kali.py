@@ -50,10 +50,10 @@ class InstallerContractTests(unittest.TestCase):
 
 
     def test_installer_adds_proton_and_multilib_graphics_audio_dependencies(self):
-        for package in ("steam-installer", "protontricks", "wine32:i386", "libvulkan1:i386",
+        for package in ("steam-installer", "protontricks", "umu-launcher", "wine32:i386", "libvulkan1:i386",
                         "mesa-vulkan-drivers:i386", "libgl1:i386", "libpulse0:i386",
                         "libfaudio0:i386", "libopenal1:i386", "libsdl2-2.0-0:i386",
-                        "libx11-6:i386", "libwayland-client0:i386"):
+                        "libx11-6:i386", "libwayland-client0:i386", "libudev1:i386", "libdbus-1-3:i386", "libdrm2:i386", "libgbm1:i386"):
             self.assertIn(package, self.source)
 
     def test_installer_registers_proton_default_windows_exe_handler(self):
