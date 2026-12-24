@@ -20,6 +20,7 @@ ACTION="install"
 GPU_DEVICE="-1"
 GPU_REASON=""
 GPU_READY=0
+CUDA_COMPILER=""
 BUILD_JOBS=""
 
 log()  { printf '[FLASH][INFO] %s\n' "$*"; }
@@ -112,14 +113,18 @@ detect_gpu_support() {
         GPU_REASON="nvidia-smi is unavailable; an NVIDIA driver/GPU was not detected."
         return 1
     fi
-    if ! command -v nvcc >/dev/null 2>&1; then
-        GPU_REASON="CUDA Toolkit nvcc is not installed."
+    CUDA_COMPILER="${CUDACXX:-nvcc}"
+    if [[ "$CUDA_COMPILER" != */* ]]; then
+        CUDA_COMPILER="$(command -v "$CUDA_COMPILER" 2>/dev/null || true)"
+    fi
+    if [[ -z "$CUDA_COMPILER" || ! -x "$CUDA_COMPILER" ]]; then
+        GPU_REASON="CUDA Toolkit nvcc is not installed or CUDACXX does not point to an executable compiler."
         return 1
     fi
 
     local driver_cuda nvcc_version
     driver_cuda="$(nvidia-smi 2>/dev/null | sed -nE 's/.*CUDA Version: ([0-9]+\.[0-9]+).*/\1/p' | head -n 1)"
-    nvcc_version="$(nvcc --version 2>/dev/null | sed -nE 's/.*release ([0-9]+\.[0-9]+).*/\1/p' | tail -n 1)"
+    nvcc_version="$("$CUDA_COMPILER" --version 2>/dev/null | sed -nE 's/.*release ([0-9]+\.[0-9]+).*/\1/p' | tail -n 1)"
 
     if [[ -z "$driver_cuda" ]] || ! version_ge "$driver_cuda" "12.8"; then
         GPU_REASON="The NVIDIA driver does not report CUDA 12.8 compatibility (reported: ${driver_cuda:-unknown})."
@@ -487,6 +492,7 @@ install_sdk() {
     make_custom_preset "$physx_dir" "$preset_name" "$base_preset" "$GPU_READY"
 
     calculate_jobs
+    if (( GPU_READY == 1 )); then export CUDACXX="$CUDA_COMPILER"; fi
     log "Generating the PhysX $preset_name build..."
     (
         cd "$physx_dir"
