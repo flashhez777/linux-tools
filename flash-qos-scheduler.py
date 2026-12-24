@@ -158,8 +158,7 @@ class QoSConfig:
         if enabled_raw not in {"0", "1", "false", "true", "no", "yes"}:
             raise ValueError("FLASH_QOS_ENABLE_DOWNLOAD must be 0 or 1.")
         enabled = enabled_raw in {"1", "true", "yes"}
-        if enabled and download is None:
-            raise ValueError("Download shaping requires FLASH_QOS_DOWNLOAD_KBIT to be explicitly configured.")
+        # A missing download rate selects CAKE's native autorate-ingress mode.
         host = values.get("FLASH_QOS_PROBE_HOST", "1.1.1.1").strip()
         if not host or len(host) > 253 or not re.fullmatch(r"[A-Za-z0-9_.:-]+", host):
             raise ValueError("FLASH_QOS_PROBE_HOST is not a valid host/IP token.")
@@ -216,14 +215,18 @@ def build_egress_cake_command(interface: str, mode: str, upload_kbit: int | None
     return command
 
 
-def build_ifb_cake_command(ifb: str, download_kbit: int, mode: str) -> list[str]:
+def build_ifb_cake_command(ifb: str, download_kbit: int | None, mode: str) -> list[str]:
     ifb = validate_interface_name(ifb)
-    if isinstance(download_kbit, bool) or not 1 <= download_kbit <= 10_000_000:
+    if download_kbit is not None and (
+        isinstance(download_kbit, bool) or not 1 <= download_kbit <= 10_000_000
+    ):
         raise ValueError("Download shaping rate must be 1..10000000 kbit/s.")
+    shaper = ["autorate-ingress"] if download_kbit is None else ["bandwidth", f"{download_kbit}kbit"]
     return [
         "tc", "qdisc", "replace", "dev", ifb, "root", "handle", QDISC_HANDLE, "cake",
-        "bandwidth", f"{download_kbit}kbit",
+        *shaper,
         *_mode_args(mode, download=True),
+        "ingress",
     ]
 
 
@@ -448,7 +451,7 @@ class QoSService:
         return True
 
     def _setup_download(self, interface: str) -> None:
-        if not self.config.enable_download or not self.config.download_kbit:
+        if not self.config.enable_download:
             return
         if self.state.get("interface") == interface and self.state.get("download_owned"):
             filter_result = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
@@ -495,7 +498,7 @@ class QoSService:
         print(f"[FLASH][QOS] Managing download queue on {interface} via {IFB_NAME}.", flush=True)
 
     def _apply_download(self, mode: str) -> None:
-        if not self.download_owned or not self.config.download_kbit:
+        if not self.download_owned or not self.config.enable_download:
             return
         if not self.interface:
             return
