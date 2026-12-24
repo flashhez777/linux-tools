@@ -380,6 +380,12 @@ def _module_alias_matches_device(
 
 def _rollback_upstream_install(source: Path, kernel: str, *, restore_nouveau: bool) -> None:
     print("[FLASH][NVDRIVER][ROLLBACK] Reverting nvdriver module files and managed boot configuration.", file=sys.stderr)
+    helper = Path("/usr/local/bin/flash-nvidia-offload")
+    if "FLASH_NVIDIA_PRIME_OFFLOAD_HELPER" in _read(helper):
+        try:
+            helper.unlink()
+        except OSError as exc:
+            print(f"[FLASH][WARN] Could not remove {helper}: {exc}", file=sys.stderr)
     env = os.environ.copy()
     env.update({"UNLOAD": "1", "REMOVE_FIRMWARE": "1"})
     try:
@@ -511,7 +517,8 @@ def install_secondary_driver(
             return 2
     if existing or module_dir.exists():
         print("[FLASH][ERROR] A previous nvdriver installation or managed policy already exists; refusing to overwrite it.", file=sys.stderr)
-        print("[FLASH][ERROR] Review drivers/README.md for the upstream uninstall and recovery procedure.", file=sys.stderr)
+        print("[FLASH][ERROR] To switch between compute and PRIME profiles, run the upstream uninstaller, rebuild initramfs, then rerun this installer.", file=sys.stderr)
+        print("[FLASH][ERROR] Review drivers/README.md for the recovery procedure.", file=sys.stderr)
         return 2
 
     fuser = shutil.which("fuser")
@@ -632,7 +639,6 @@ def install_secondary_driver(
     policy_ok = (
         boot_policy.is_file()
         and "nvidia_rs" in boot_lines
-        and "nvidia_rs_drm" not in boot_lines
         and "blacklist nouveau" in modprobe_text
         and "blacklist nvidia" in modprobe_text
     )
