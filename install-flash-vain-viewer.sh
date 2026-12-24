@@ -101,6 +101,7 @@ download "flash_vain_viewer_core.py"
 download "flash_vain_viewer_kernel.py"
 download "flash_vain_viewer_profiles.py"
 download "flash_vain_viewer_advanced.py"
+download "flash_vain_hardware_access.py"
 download "flash_vain_viewer_root.py"
 download "drivers/flash-vain-ro/flash_vain_ro.c"
 download "drivers/flash-vain-ro/Makefile"
@@ -111,6 +112,7 @@ install -m 0644 "$TMP_DIR/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer
 install -m 0644 "$TMP_DIR/flash_vain_viewer_kernel.py" "$APP_DIR/flash_vain_viewer_kernel.py"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_profiles.py" "$APP_DIR/flash_vain_viewer_profiles.py"
 install -m 0644 "$TMP_DIR/flash_vain_viewer_advanced.py" "$APP_DIR/flash_vain_viewer_advanced.py"
+install -m 0644 "$TMP_DIR/flash_vain_hardware_access.py" "$APP_DIR/flash_vain_hardware_access.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer.py" "$APP_DIR/flash_vain_viewer.py"
 install -m 0755 "$TMP_DIR/flash_vain_viewer_root.py" "$HELPER_DIR/root-helper.py"
 
@@ -142,7 +144,7 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
         depmod -a "$KERNEL_RELEASE" || true
         if modprobe flash_vain_ro && [[ -c /dev/flash-vain-ro ]]; then
           install -d -m 0755 /etc/modules-load.d
-          printf '%s\\n' flash_vain_ro > /etc/modules-load.d/flash-vain-ro.conf
+          printf '%s\n' flash_vain_ro > /etc/modules-load.d/flash-vain-ro.conf
           chmod 0644 /etc/modules-load.d/flash-vain-ro.conf
           log "FLASH read-only kernel telemetry driver built, loaded and configured for boot auto-load."
         else
