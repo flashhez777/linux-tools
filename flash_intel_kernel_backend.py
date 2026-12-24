@@ -1030,14 +1030,12 @@ def configure_evdi_virtual_displays(
     """
     if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= EVDI_MAX_VIRTUAL_DISPLAYS:
         raise ValueError(f"Virtual display count must be an integer from 1 to {EVDI_MAX_VIRTUAL_DISPLAYS}.")
-    if os.geteuid() != 0:
-        raise PermissionError("Creating EVDI virtual displays requires administrator authorization.")
-
     if persist:
+        intel_driver = "xe" if Path("/sys/module/xe").exists() else "i915"
         modprobe_text = (
             f"{EVDI_CONFIG_MARKER}\n"
             f"options evdi initial_device_count={count}\n"
-            "softdep evdi pre: drm_kms_helper i915\n"
+            f"softdep evdi pre: drm_kms_helper {intel_driver}\n"
         )
         modules_text = f"{EVDI_CONFIG_MARKER}\nevdi\n"
         _write_managed_config(modprobe_config, modprobe_text)
@@ -1210,6 +1208,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(collect_virtual_display_snapshot(), indent=2))
             return 0
         if args.command == "configure-evdi":
+            if os.geteuid() != 0:
+                raise PermissionError("Creating EVDI virtual displays requires administrator authorization.")
             result = configure_evdi_virtual_displays(args.count, persist=not args.no_persist)
         elif args.command == "disable-evdi-persistence":
             if os.geteuid() != 0:
