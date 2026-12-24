@@ -45,7 +45,8 @@ than 30 days; and skips browser cache cleanup while supported browsers are runni
 or when process/file-handle checks cannot be verified. Service accounts, symlinked
 homes, application settings, browser profiles, game installs, projects, downloads
 and personal files are not cleanup targets. Low-space passes are throttled to at
-least five minutes. The previous per-user automatic cleaner units are disabled to
+least five minutes. The root service checks system and managed home
+filesystems every second. The previous per-user automatic cleaner units are disabled to
 avoid duplicate concurrent sweeps; the normal-user CLI remains available. System
 maintenance also applies age-based tmpfiles cleanup, idle-only APT archive cleanup
 and bounded system-journal retention. Installed packages and APT indexes are never removed.
