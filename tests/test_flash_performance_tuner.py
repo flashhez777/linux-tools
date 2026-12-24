@@ -27,7 +27,7 @@ class CgroupMemoryBudgetTests(unittest.TestCase):
             (parent / "memory.current").write_text(str(3 * 1024 * 1024 * 1024), encoding="utf-8")
             (child / "memory.max").write_text(str(8 * 1024 * 1024 * 1024), encoding="utf-8")
             (child / "memory.current").write_text(str(2 * 1024 * 1024 * 1024), encoding="utf-8")
-            proc_cgroup = Path(temporary) / "cgroup"
+            proc_cgroup = Path(temporary) / "proc-cgroup"
             proc_cgroup.write_text("0::/user.slice/app.scope\n", encoding="utf-8")
             with patch.object(MODULE, "CGROUP_ROOT", root), \
                  patch.object(MODULE, "PROC_CGROUP_FILE", proc_cgroup):
@@ -721,10 +721,11 @@ class InterruptAffinityTests(unittest.TestCase):
                  patch.object(MODULE.os, "geteuid", return_value=0), \
                  patch.object(MODULE, "irqbalance_active", return_value=False):
                 result = MODULE.apply_irq_affinity(topology, "latency", inventory)
+                applied_value = (irq_root / "42" / "smp_affinity_list").read_text().strip()
                 saved = __import__("json").loads(state_file.read_text())
                 restored = MODULE.restore_irq_affinity(saved)
             self.assertTrue(result["applied"])
-            self.assertEqual((irq_root / "42" / "smp_affinity_list").read_text().strip(), "0")
+            self.assertEqual(applied_value, "0")
             self.assertEqual(saved["irq_affinity"][0]["original"], "0-3")
             self.assertEqual(restored["restored"], 1)
             self.assertEqual((irq_root / "42" / "smp_affinity_list").read_text().strip(), "0-3")
@@ -732,7 +733,7 @@ class InterruptAffinityTests(unittest.TestCase):
     def test_irq_affinity_restore_only_reverts_unchanged_flash_values(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            self.make_irq_tree(root, 42, "1")
+            self.make_irq_tree(root, 42, "0")
             state = {
                 "irq_affinity": [{
                     "irq": "42", "path": str(root / "42" / "smp_affinity_list"),
