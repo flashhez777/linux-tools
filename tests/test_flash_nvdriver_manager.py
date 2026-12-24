@@ -175,7 +175,7 @@ class SafeStagingTests(unittest.TestCase):
         parser = manager.build_argument_parser()
         choices = parser._subparsers._group_actions[0].choices
         self.assertEqual(set(choices), {"status", "init", "check", "build", "stage", "install"})
-        self.assertIn("--dry-run", parser.format_help())
+        self.assertIn("--dry-run", choices["install"].format_help())
         self.assertIn("--source-dir", choices["install"].format_help())
 
 
