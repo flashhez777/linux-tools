@@ -159,7 +159,7 @@ class IntelControlCenterTests(unittest.TestCase):
         for token in (
             "ENABLE ALL RESTORE", "root-owned boot service",
             "connector signals", "per-output gamma", "CTM hue/saturation",
-            "i915/Xe frequency limits", "Wayland display modes remain compositor-managed",
+            "i915/Xe frequency limits", "Wayland remain owned by the active compositor",
             "colord", "gaming-profiles.json", "mpv.conf",
         ):
             self.assertIn(token.lower(), self.ui.lower())
