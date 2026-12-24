@@ -1212,7 +1212,7 @@ if tk is not None:
             self.status_bar.grid(row=1, column=0, sticky="ew", padx=26, pady=(0, 0))
             tk.Label(self.status_bar, textvariable=self.status_var, bg=PANEL, fg=GREEN,
                      font=("DejaVu Sans", 8, "bold")).pack(side="left", padx=12, pady=8)
-            tk.Label(self.status_bar, text="HARDWARE: READ-ONLY   ·   GOVERNOR RULES: USER-SCOPED",
+            tk.Label(self.status_bar, text="PRIVILEGE: ON-DEMAND   ·   HARDWARE: READ-ONLY   ·   GOVERNOR: USER-SCOPED",
                      bg=PANEL, fg=MUTED, font=("DejaVu Sans", 8)).pack(side="right", padx=12, pady=8)
 
             self.output = ScrolledText(
