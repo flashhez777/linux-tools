@@ -271,6 +271,7 @@ class CacheCleanerInstallerTests(unittest.TestCase):
             "GUI_MODULE": "FLASH_KALI_CACHE_CLEANER_GUI_V1",
             "CORE_MODULE": "FLASH_KALI_CACHE_CLEANER_CORE_V1",
             "MAINTENANCE_MODULE": "FLASH_KALI_MAINTENANCE_V1",
+            "CLI_MODULE": "FLASH_KALI_CACHE_CLEANER_CLI_V1",
         }
         for variable, marker in expected.items():
             with self.subTest(module=variable):
@@ -283,6 +284,7 @@ class CacheCleanerInstallerTests(unittest.TestCase):
             "GUI_MODULE": "flash-kali-cache-cleaner-ui.py",
             "CORE_MODULE": "flash_kali_cache_cleaner_core.py",
             "MAINTENANCE_MODULE": "flash_kali_maintenance.py",
+            "CLI_MODULE": "flash_kali_cache_cleaner_cli.py",
         }
         for variable, filename in modules.items():
             with self.subTest(module=variable):
@@ -321,6 +323,10 @@ class CacheCleanerInstallerTests(unittest.TestCase):
         self.assertIn('fetch "$MAINTENANCE_MODULE" "$temp_dir/$MAINTENANCE_MODULE"', installer)
         self.assertIn('verify_identity "$temp_dir/$MAINTENANCE_MODULE"', installer)
         self.assertIn('install -m 0644 "$temp_dir/$MAINTENANCE_MODULE" "$APP_DIR/$MAINTENANCE_MODULE"', installer)
+        self.assertIn('fetch "$CLI_MODULE" "$temp_dir/$CLI_MODULE"', installer)
+        self.assertIn('verify_identity "$temp_dir/$CLI_MODULE"', installer)
+        self.assertIn('install -m 0644 "$temp_dir/$CLI_MODULE" "$APP_DIR/$CLI_MODULE"', installer)
+        self.assertIn("write_cli_launcher", installer)
 
     def test_gui_keeps_apt_optional_and_uses_polkit_not_sudo(self):
         gui = (ROOT / "flash-kali-cache-cleaner-ui.py").read_text(encoding="utf-8")
@@ -352,7 +358,7 @@ class CacheCleanerInstallerTests(unittest.TestCase):
     def test_readme_documents_ui_install_and_cache_categories(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(
-            "curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-4' | bash",
+            "curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-5' | bash",
             readme,
         )
         self.assertIn("FLASH Cache Cleaner Desktop", readme)
