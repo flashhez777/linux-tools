@@ -72,6 +72,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>flash_intel_ddc.py</code> | DDC/CI external monitor discovery, VCP parsing and bounded brightness/contrast/RGB gain/black-level controls | Available |
 | <code>flash-oled-dark-mode-kali.sh</code> | Reversible OLED-black GTK 2/3/4 and Xfce Terminal theme with backup and restore | Available |
 | <code>flash-performance-tuner.py</code> | Adaptive CPUFreq governor/EPP tuning, thermal safeguards, RAM-aware thread limits, and GPU VRAM telemetry | Available |
+| <code>flash-kali-system-tuner.py</code> | Kali system diagnostics and safe orchestration of the adaptive CPU/swap tuner, optional SSD trim, and isolated DWM/Picom profile | Available |
+| <code>tests/test_flash_kali_system_tuner.py</code> | DWM detection, Picom profile preservation, compositor conflict protection, and backend selection tests | Available |
 | <code>flash-performance-tuner-install.sh</code> | Installs, enables, and removes the adaptive performance systemd service | Available |
 | <code>flash-performance-suite-install.sh</code> | Hardware-aware unified installer for FLASH CPU/swap tuning, Intel Control Center and supported ThinkPad/TLP power features | Available |
 | <code>systemd/flash-performance-tuner.service</code> | Boot-enabled system service for adaptive CPU and resource tuning | Available |
@@ -687,3 +689,50 @@ tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashh
 ```
 
 For systems with temperature or VRAM telemetry unavailable, those fields are reported as unavailable; the service will not invent readings or attempt unsupported hardware controls.
+
+---
+
+## FLASH Kali System & DWM Tuner
+
+<code>flash-kali-system-tuner.py</code> is the conservative top-level entry point for Kali Linux performance maintenance. It reuses the repository's existing **FLASH Adaptive Performance Tuner** rather than introducing a competing CPU or swap controller.
+
+Run all commands from your logged-in desktop session as your normal user. Do **not** run this tool itself with <code>sudo</code>:
+
+~~~~bash
+python3 flash-kali-system-tuner.py status
+python3 flash-kali-system-tuner.py apply
+~~~~
+
+**What it handles:**
+- CPU governor and EPP selection, thermal safeguards, RAM/VRAM-aware job limits, and live swap policy are delegated to <code>flash-performance-tuner.py</code>. If the systemd performance service is already active, the system tuner does not start a second controller.
+- Hardware, kernel, memory, CPUFreq, active power managers, storage discard capability, current window manager, compositor and <code>fstrim.timer</code> state are reported without changing them.
+- Optional <code>--enable-trim</code> enables systemd's weekly <code>fstrim.timer</code> only after a discard-capable non-rotational block device is detected. The previous timer state is saved for restoration. It does not run <code>fstrim</code> directly or erase filesystem data.
+- When suckless **DWM** is the active window manager, the tool can create a dedicated Picom profile that disables shadows/fading, retains VSync and uses damage tracking. GLX is selected only when <code>glxinfo</code> confirms direct rendering; otherwise the profile uses XRender. The user's existing Picom configuration is not overwritten.
+- <code>--start-picom</code> or <code>dwm --start</code> starts the FLASH Picom profile only when no known compositor is already running. The tool records the exact process/config pair and will only stop that process during restore.
+
+Examples:
+
+~~~~bash
+# Read-only report
+python3 flash-kali-system-tuner.py status
+
+# Apply the existing adaptive CPU/swap policy and prepare DWM's low-effects profile
+python3 flash-kali-system-tuner.py apply
+
+# Opt in to the weekly SSD trim timer
+python3 flash-kali-system-tuner.py apply --enable-trim
+
+# DWM-specific profile; optionally start Picom when no compositor is active
+python3 flash-kali-system-tuner.py dwm --backend auto
+python3 flash-kali-system-tuner.py dwm --backend auto --start
+
+# Restore FLASH-owned desktop/trim changes; --cpu also restores saved CPU policy
+python3 flash-kali-system-tuner.py restore
+python3 flash-kali-system-tuner.py restore --cpu
+~~~~
+
+**DWM scope:** suckless DWM's layout, border, bar and keybinding settings are compiled from its C configuration. This utility does not overwrite <code>config.h</code>, patch arbitrary DWM forks, rebuild the window manager, or change the login-session command. Its safe DWM tuning is limited to the separate Picom compositor profile. DWM's official documentation describes its compile-time configuration model: [suckless DWM](https://dwm.suckless.org/).
+
+**Safety boundaries:** the tool does not alter kernel parameters, bootloader settings, <code>/etc/fstab</code>, permanent <code>sysctl.d</code> files, CPU voltage/frequency limits, GPU clocks or VRAM allocation. It does not disable thermal controls, stop another compositor, disable a power manager, update/remove packages, or rewrite DWM source. Existing CPU policy remains owned by TLP, Power Profiles Daemon, auto-cpufreq, tuned and other recognized managers. <code>--enable-trim</code> is explicitly opt-in. The DWM profile is written under <code>~/.config/flash-kali-system-tuner/</code> and only an unchanged FLASH-generated file is removed by <code>restore</code>.
+
+The script uses Python 3's standard library. <code>picom</code>, <code>glxinfo</code>, <code>wmctrl</code>, <code>systemctl</code> and <code>sudo</code> are optional; missing utilities cause the related feature to be skipped rather than installed automatically.
