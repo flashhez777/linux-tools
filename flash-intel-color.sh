@@ -369,7 +369,6 @@ install_dependencies() {
      command -v glxinfo >/dev/null 2>&1 &&
      command -v mangohud >/dev/null 2>&1 &&
      command -v pkexec >/dev/null 2>&1 &&
-     command -v xdg-user-dir >/dev/null 2>&1 &&
      command -v cvt >/dev/null 2>&1 &&
      command -v xdpyinfo >/dev/null 2>&1 &&
      command -v dmidecode >/dev/null 2>&1 &&
@@ -379,7 +378,6 @@ install_dependencies() {
      command -v free >/dev/null 2>&1 &&
      command -v lsmod >/dev/null 2>&1 &&
      command -v modinfo >/dev/null 2>&1 &&
-     command -v systemctl >/dev/null 2>&1 &&
      command -v systemctl >/dev/null 2>&1; then
     info "Required package and command checks passed."
     info "Checking optional vendor firmware, Gamescope and EVDI support..."
@@ -796,6 +794,130 @@ remove_kernel_restore_service() {
   fi
 }
 
+enabled_autotune_instances() {
+  local listing=""
+  listing="$(run_privileged_command /usr/bin/systemctl list-unit-files --type=service --no-legend 'flash-intel-autotune@*.service' 2>/dev/null)" || listing=""
+  awk '$2 == "enabled" { print $1 }' <<<"$listing"
+}
+
+install_autotune_service() {
+  [[ -f "$KERNEL_BACKEND_FILE" && -f "$AUTOTUNE_BACKEND_FILE" && -f "$AUTOTUNE_SERVICE_FILE" ]] || die "Headless Auto-Tune modules are missing; run repair before enabling the service."
+  local desktop_user instance tmpdir unit_tmp owner_mode desktop_home
+  desktop_user="$(restore_service_user)"
+  desktop_home="$(getent passwd "$desktop_user" | cut -d: -f6)"
+  instance="${SYSTEMD_AUTOTUNE_UNIT_NAME}${desktop_user}.service"
+
+  if [[ ! -f "$desktop_home/.config/flash-intel-color/autotune-policy.json" ]]; then
+    PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile auto --interval 30 || die "Could not create the default persistent Auto-Tune policy."
+  else
+    PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-policy --user "$desktop_user" >/dev/null || die "The existing Auto-Tune policy is invalid or has unsafe ownership/permissions; refusing to overwrite it."
+  fi
+
+  run_privileged_command /usr/bin/install -d -o root -g root -m 0755 "$SYSTEM_AUTOTUNE_MODULE_DIR"
+  run_privileged_command /usr/bin/install -D -o root -g root -m 0644 "$KERNEL_BACKEND_FILE" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py"
+  run_privileged_command /usr/bin/install -D -o root -g root -m 0644 "$AUTOTUNE_BACKEND_FILE" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py"
+  run_privileged_command /usr/bin/install -D -o root -g root -m 0755 "$AUTOTUNE_SERVICE_FILE" "$SYSTEM_AUTOTUNE_SERVICE"
+
+  tmpdir="$(mktemp -d /tmp/flash-intel-autotune.XXXXXX)"
+  unit_tmp="$tmpdir/flash-intel-autotune@.service"
+  cat > "$unit_tmp" <<'EOF'
+# Managed by FLASH headless Intel Graphics Auto-Tune. Do not edit in place.
+[Unit]
+Description=FLASH persistent graphics Auto-Tune policy for %i
+Documentation=https://github.com/flashhez777/linux-tools
+After=local-fs.target systemd-modules-load.service systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+ConditionPathExists=/usr/libexec/flash-intel-autotune-service.py
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /usr/libexec/flash-intel-autotune-service.py run --user %i
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=180
+UMask=0077
+Nice=5
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectKernelTunables=no
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/sys/class/drm /sys/devices /sys/class/backlight
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  if ! systemd-analyze verify "$unit_tmp" >/dev/null 2>&1; then
+    rm -rf -- "$tmpdir"
+    die "The headless Auto-Tune systemd unit failed verification."
+  fi
+  if [[ -e "$SYSTEMD_AUTOTUNE_UNIT" || -L "$SYSTEMD_AUTOTUNE_UNIT" ]]; then
+    [[ -f "$SYSTEMD_AUTOTUNE_UNIT" && ! -L "$SYSTEMD_AUTOTUNE_UNIT" ]] || { rm -rf -- "$tmpdir"; die "Refusing to overwrite an unexpected Auto-Tune systemd unit path."; }
+    grep -Fq "# Managed by FLASH headless Intel Graphics Auto-Tune." "$SYSTEMD_AUTOTUNE_UNIT" || { rm -rf -- "$tmpdir"; die "Refusing to overwrite an unmanaged Auto-Tune systemd unit."; }
+  fi
+  owner_mode="$(stat -c '%u:%g:%a' "$SYSTEMD_AUTOTUNE_UNIT" 2>/dev/null || true)"
+  if [[ "$owner_mode" != "0:0:644" ]] || ! cmp -s -- "$unit_tmp" "$SYSTEMD_AUTOTUNE_UNIT"; then
+    run_privileged_command /usr/bin/install -D -o root -g root -m 0644 "$unit_tmp" "$SYSTEMD_AUTOTUNE_UNIT"
+  fi
+  rm -rf -- "$tmpdir"
+
+  # The persistent service performs the legacy saved brightness/frequency
+  # restore once on startup, then follows the selected dynamic policy.
+  remove_kernel_restore_service
+  run_privileged_command /usr/bin/systemctl daemon-reload
+  run_privileged_command /usr/bin/systemctl enable "$instance"
+  if ! run_privileged_command /usr/bin/systemctl restart "$instance"; then
+    if ! run_privileged_command /usr/bin/systemctl start "$instance"; then
+      warn "Auto-Tune service is enabled, but it did not start. Inspect: sudo journalctl -u $instance -n 80 --no-pager"
+    fi
+  fi
+  owner_mode="$(stat -c '%u:%g:%a' "$SYSTEM_AUTOTUNE_SERVICE" 2>/dev/null || true)"
+  [[ "$owner_mode" == "0:0:755" ]] || die "The root Auto-Tune service executable has unsafe ownership or mode."
+  info "Enabled persistent headless Auto-Tune service: $instance"
+}
+
+remove_autotune_service() {
+  local desktop_user instance owner_mode remaining managed
+  desktop_user="$(restore_service_user)"
+  instance="${SYSTEMD_AUTOTUNE_UNIT_NAME}${desktop_user}.service"
+  run_privileged_command /usr/bin/systemctl disable --now "$instance" >/dev/null 2>&1 || true
+  remaining="$(enabled_autotune_instances | grep -Fxv "$instance" || true)"
+  if [[ -n "$remaining" ]]; then
+    info "Other users still have FLASH Auto-Tune enabled; retaining shared system service files."
+    return 0
+  fi
+  if [[ -e "$SYSTEMD_AUTOTUNE_UNIT" || -L "$SYSTEMD_AUTOTUNE_UNIT" ]]; then
+    [[ -f "$SYSTEMD_AUTOTUNE_UNIT" && ! -L "$SYSTEMD_AUTOTUNE_UNIT" ]] || die "Refusing to remove an unexpected Auto-Tune systemd unit."
+    grep -Fq "# Managed by FLASH headless Intel Graphics Auto-Tune." "$SYSTEMD_AUTOTUNE_UNIT" || die "Refusing to remove an unmanaged Auto-Tune systemd unit."
+    owner_mode="$(stat -c '%u:%g:%a' "$SYSTEMD_AUTOTUNE_UNIT" 2>/dev/null || true)"
+    [[ "$owner_mode" == "0:0:644" ]] || die "Auto-Tune unit has unexpected ownership or mode."
+    run_privileged_command /usr/bin/rm -f -- "$SYSTEMD_AUTOTUNE_UNIT"
+  fi
+  if [[ -e "$SYSTEM_AUTOTUNE_SERVICE" || -L "$SYSTEM_AUTOTUNE_SERVICE" ]]; then
+    [[ -f "$SYSTEM_AUTOTUNE_SERVICE" && ! -L "$SYSTEM_AUTOTUNE_SERVICE" ]] || die "Refusing to remove an unexpected Auto-Tune service executable."
+    owner_mode="$(stat -c '%u:%g:%a' "$SYSTEM_AUTOTUNE_SERVICE" 2>/dev/null || true)"
+    [[ "$owner_mode" == "0:0:755" ]] || die "Auto-Tune service executable has unexpected ownership or mode."
+    run_privileged_command /usr/bin/rm -f -- "$SYSTEM_AUTOTUNE_SERVICE"
+  fi
+  for managed in "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py"; do
+    if [[ -e "$managed" || -L "$managed" ]]; then
+      [[ -f "$managed" && ! -L "$managed" ]] || die "Refusing to remove an unexpected Auto-Tune module path: $managed"
+      owner_mode="$(stat -c '%u:%g:%a' "$managed" 2>/dev/null || true)"
+      [[ "$owner_mode" == "0:0:644" ]] || die "Auto-Tune module has unexpected ownership or mode: $managed"
+      run_privileged_command /usr/bin/rm -f -- "$managed"
+    fi
+  done
+  run_privileged_command /usr/bin/rmdir --ignore-fail-on-non-empty "$SYSTEM_AUTOTUNE_MODULE_DIR" 2>/dev/null || true
+  run_privileged_command /usr/bin/systemctl daemon-reload
+  info "Removed the persistent FLASH Auto-Tune service for $desktop_user."
+}
+
 remove_kernel_privileged_helper() {
   remove_kernel_restore_service
   [[ -e "$SYSTEM_KERNEL_HELPER" || -L "$SYSTEM_KERNEL_HELPER" ]] || return 0
@@ -823,72 +945,16 @@ remove_kernel_privileged_helper() {
 }
 
 
-write_desktop_shortcuts() {
-  [[ -x "$INSTALLED_SCRIPT" ]] || die "Cannot create desktop shortcuts: installed launcher is missing at $INSTALLED_SCRIPT."
-
-  local desktop_dir="" desktop_exec="" tmp=""
+remove_legacy_gui_artifacts() {
+  local desktop_dir="$HOME/Desktop"
   if command -v xdg-user-dir >/dev/null 2>&1; then
-    desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+    desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || printf '%s' "$HOME/Desktop")"
   fi
-  [[ -n "$desktop_dir" ]] || desktop_dir="$HOME/Desktop"
   [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
-
-  # Escape the executable path for the Desktop Entry Exec key.
-  desktop_exec="${INSTALLED_SCRIPT//\\/\\\\}"
-  desktop_exec="${desktop_exec//\"/\\\"}"
-
-  mkdir -p "$desktop_dir" "$APP_MENU_DIR"
-  DESKTOP_SHORTCUT="$desktop_dir/FLASH Graphics Control Center.desktop"
-
-  for target in "$DESKTOP_SHORTCUT" "$MENU_SHORTCUT"; do
-    tmp="$(mktemp "${target}.XXXXXX")"
-    cat > "$tmp" <<EOF
-[Desktop Entry]
-Type=Application
-Version=1.0
-Name=FLASH Graphics Control Center
-Comment=Intel and AMD graphics display, color and video settings
-Exec="$desktop_exec" ui
-Icon=video-display
-Terminal=false
-Categories=Settings;HardwareSettings;
-StartupNotify=true
-EOF
-    chmod 0755 "$tmp"
-    mv -f -- "$tmp" "$target"
-    if command -v gio >/dev/null 2>&1; then
-      gio set "$target" metadata::trusted true >/dev/null 2>&1 || true
-    fi
-  done
-
-  # Compatibility alias requested by users familiar with NVIDIA Control Panel.
-  # The comment and in-app notice identify this as FLASH software, not NVIDIA software.
-  NVIDIA_DESKTOP_SHORTCUT="$desktop_dir/NVIDIA Control Panel.desktop"
-  NVIDIA_MENU_SHORTCUT="$APP_MENU_DIR/nvidia-control-panel-flash.desktop"
-  for target in "$NVIDIA_DESKTOP_SHORTCUT" "$NVIDIA_MENU_SHORTCUT"; do
-    tmp="$(mktemp "${target}.XXXXXX")"
-    cat > "$tmp" <<EOF
-[Desktop Entry]
-Type=Application
-Version=1.0
-Name=NVIDIA Control Panel
-Comment=FLASH iGPU controls for Intel and AMD integrated graphics; not NVIDIA software
-Exec="$desktop_exec" ui
-Icon=preferences-desktop-display
-Terminal=false
-Categories=Settings;HardwareSettings;
-StartupNotify=true
-EOF
-    chmod 0755 "$tmp"
-    mv -f -- "$tmp" "$target"
-    if command -v gio >/dev/null 2>&1; then
-      gio set "$target" metadata::trusted true >/dev/null 2>&1 || true
-    fi
-  done
-
-  info "Desktop shortcut created: $DESKTOP_SHORTCUT"
-  info "NVIDIA Control Panel compatibility shortcut created: $NVIDIA_DESKTOP_SHORTCUT"
-  info "Application menu entries created: $MENU_SHORTCUT and $NVIDIA_MENU_SHORTCUT"
+  rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$desktop_dir/NVIDIA Control Panel.desktop"
+  rm -f -- "$HOME/.local/share/applications/flash-intel-control-center.desktop" "$HOME/.local/share/applications/nvidia-control-panel-flash.desktop"
+  rm -f -- "$DATA_DIR/flash-intel-control-center.py"
+  info "Removed legacy FLASH GUI launchers and desktop shortcuts; no GUI is installed or started."
 }
 
 install_launcher_copy() {
