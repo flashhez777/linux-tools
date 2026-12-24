@@ -116,5 +116,27 @@ class FlashKaliAudioRepairTests(unittest.TestCase):
         self.assertIn("--repair", result.stdout)
 
 
+    def test_installs_audio_control_center_and_dolby_status_panel(self):
+        self.assertIn("flash_audio_control_center.py", self.source)
+        self.assertIn("FLASH_AUDIO_CONTROL_CENTER_V1", self.source)
+        self.assertIn("flash-audio-control-center.desktop", self.source)
+        self.assertIn("Dolby", self.source)
+        self.assertIn("flash-audio-control-center", self.source)
+
+    def test_installs_pipewire_only_enhancement_dependencies_without_switching_audio_stack(self):
+        self.assertIn("OPTIONAL_AUDIO_PACKAGES", self.source)
+        self.assertIn("easyeffects", self.source)
+        self.assertIn("lsp-plugins-lv2", self.source)
+        self.assertIn("libmysofa1", self.source)
+        self.assertIn("does not switch", self.source.lower())
+        self.assertNotIn("apt-get remove pipewire", self.source)
+        self.assertNotIn("apt-get purge pulseaudio", self.source)
+
+    def test_optional_control_panel_failure_does_not_abort_audio_repair(self):
+        self.assertIn("continuing with the audio repair", self.source)
+        self.assertIn("Tkinter is unavailable", self.source)
+        self.assertIn("python3 -m py_compile", self.source)
+
+
 if __name__ == "__main__":
     unittest.main()
