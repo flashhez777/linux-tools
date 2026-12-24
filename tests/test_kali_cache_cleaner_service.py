@@ -55,7 +55,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn('systemctl --user disable --now "$TIMER_NAME"', self.installer)
 
     def test_systemd_service_runs_python_cli_without_privilege_escalation_or_apt(self):
-        self.assertIn("/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick --watch --watch-interval 1 --watch-cooldown 300", self.service)
+        self.assertIn("/usr/bin/python3 %h/.local/lib/flash-kali-cache-cleaner/flash_kali_cache_cleaner_cli.py --storage-sense --disk-cleanup-on-critical --user-only --yes --quick --watch --watch-interval 1 --watch-cooldown 300 --scheduled-cleanup-interval 86400", self.service)
         self.assertIn("NoNewPrivileges=yes", self.service)
         self.assertNotIn("sudo", self.service)
         self.assertNotIn("apt-get", self.service)
@@ -197,6 +197,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         )
         self.assertIn("systemctl --user status flash-kali-cache-cleaner.service", readme)
         self.assertIn("every second", readme.lower())
+        self.assertIn("30 days", readme.lower())
+        self.assertIn("hidden", readme.lower())
         self.assertNotIn("daily at 04:15", readme.lower())
         self.assertIn("--storage-sense", readme)
         self.assertIn("service-only", readme.lower())
@@ -210,6 +212,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("--user-only", self.service)
         self.assertIn("--yes", self.service)
         self.assertIn("--quick", self.service)
+        self.assertIn("--scheduled-cleanup-interval 86400", self.service)
         self.assertNotIn("sudo", self.service)
         self.assertNotIn("apt-get", self.service)
 
@@ -217,6 +220,8 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("every second", self.installer.lower())
         self.assertIn("Storage Sense", self.installer)
         self.assertIn("low-space", self.installer)
+        self.assertIn("daily", self.installer.lower())
+        self.assertIn("24 hours", self.installer.lower())
 
 
 
