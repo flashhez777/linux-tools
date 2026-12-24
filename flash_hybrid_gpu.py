@@ -26,7 +26,7 @@ DEFAULT_VM_ROOT = Path.home() / ".local" / "share" / "flash-hybrid-gpu"
 KALI_QEMU_VERSION = "2026.3"
 KALI_QEMU_ARCHIVE_NAME = f"kali-linux-{KALI_QEMU_VERSION}-qemu-amd64.7z"
 KALI_QEMU_ARCHIVE_URL = (
-    f"https://kali.download/kali-images/kali-{KALI_QEMU_VERSION}/{KALI_QEMU_ARCHIVE_NAME}"
+    f"https://archive.kali.org/kali-images/kali-{KALI_QEMU_VERSION}/{KALI_QEMU_ARCHIVE_NAME}"
 )
 # Published by the official Kali 2026.3 SHA256SUMS file.
 KALI_QEMU_ARCHIVE_SHA256 = "6a73c8496064cc5e6b26a82084b7a7e6d0aea92047e555af34a9208fd430bae8"
@@ -433,6 +433,30 @@ def command_create(args: argparse.Namespace) -> int:
         print("[FLASH][INFO] This creates storage only; it does not create host PCI hardware or install NVIDIA drivers.")
         return 0
     except (RuntimeError, ValueError) as exc:
+        print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
+        return 2
+
+
+
+def command_bootstrap(args: argparse.Namespace) -> int:
+    if os.geteuid() == 0:
+        print("[FLASH][ERROR] Download guest images as your normal desktop user, not root.", file=sys.stderr)
+        return 2
+    try:
+        name = validate_vm_name(args.name)
+        qemu_img = shutil.which("qemu-img")
+        if not qemu_img:
+            raise RuntimeError("qemu-img not found. Run the FLASH hybrid GPU installer first.")
+        root = args.vm_root.expanduser().resolve()
+        disk = root / name / "disk.qcow2"
+        result = download_kali_qemu_image(
+            disk, cache_dir=root / ".downloads", qemu_img=qemu_img,
+        )
+        print(json.dumps(result, indent=2, sort_keys=True))
+        print("[FLASH][OK] Prebuilt Kali guest is ready; no installer ISO was needed.")
+        print("[FLASH][INFO] Default guest login is kali / kali. Change the password after first login.")
+        return 0
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
         return 2
 
