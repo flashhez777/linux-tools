@@ -95,7 +95,7 @@ class SystemCacheCleanerTests(unittest.TestCase):
     def test_main_refuses_non_root_execution(self):
         with patch.object(system.os, "geteuid", return_value=1000):
             with patch.object(system, "run_system_cleanup", side_effect=AssertionError("must not run")):
-                self.assertEqual(system.main(), 2)
+                self.assertEqual(system.main([]), 2)
 
     def test_package_manager_process_check_recognizes_known_managers(self):
         with tempfile.TemporaryDirectory() as temp:
