@@ -181,12 +181,30 @@ class XfceRecoveryTests(unittest.TestCase):
         launch_env = popen_mock.call_args.kwargs["env"]
         self.assertNotIn("LD_PRELOAD", launch_env)
 
+class DesktopRepairTests(unittest.TestCase):
+    def test_repair_restores_saved_theme_then_reapplies_the_new_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / "flash-oled-dark-mode-kali.sh"
+            script.write_text("#!/usr/bin/env bash\\n# FLASH_OLED_DARK_MODE_KALI_V1\\n", encoding="utf-8")
+            completed = MODULE.subprocess.CompletedProcess(
+                args=["bash", str(script), "repair"], returncode=0,
+                stdout="ANGELCORE_REPAIRED\\n", stderr=""
+            )
+            with patch.object(MODULE, "OLED_THEME_COMMAND", script), \\
+                 patch.object(MODULE.os, "geteuid", return_value=1000), \\
+                 patch.object(MODULE, "run", return_value=completed) as run_mock:
+                self.assertEqual(MODULE.repair_desktop(MODULE.argparse.Namespace()), 0)
+            self.assertEqual(
+                run_mock.call_args.args[0],
+                ["bash", str(script), "repair"],
+            )
+
 class DwmAppearanceTests(unittest.TestCase):
-    def test_dwm_fragment_uses_flash_oled_palette_and_standard_suckless_symbols(self):
+    def test_dwm_fragment_uses_fallen_angelcore_monochrome_palette(self):
         fragment = MODULE.build_dwm_oled_fragment()
         for value in (
-            "#000000", "#05080D", "#14232D", "#00E5C0",
-            "#003A42", "#60A5FA", "#F2F5FA",
+            "#07080B", "#0D1016", "#2A303A", "#DDE1E8",
+            "#343A45", "#E9EBF0",
             "SchemeNorm", "SchemeSel", "borderpx",
         ):
             self.assertIn(value, fragment)
