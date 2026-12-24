@@ -22,7 +22,7 @@ import flash_kali_cache_cleaner_core as core
 
 APP_NAME = "FLASH Kali Cache Cleaner"
 APP_MARKER = "FLASH_KALI_CACHE_CLEANER_CLI_V1"
-VERSION = "2026.12.23.1"
+VERSION = "2026.12.24.1"
 APT_ARCHIVE_DIR = core.APT_ARCHIVE_DIR
 
 
@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         epilog=(
             "The CLI and desktop application use the same Python cache engine. "
-            "APT archive cleaning is separate and is never enabled in user-only mode."
+            "Use --quick to skip recursive size measurement; APT archive cleaning is separate."
         ),
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
@@ -52,7 +52,11 @@ def build_parser() -> argparse.ArgumentParser:
         choices=tuple(item["id"] for item in core.CACHE_TARGETS),
         help="select one allowlisted category; may be repeated and overrides --profile",
     )
-    parser.add_argument("--dry-run", action="store_true", help="analyse and print the plan without changing files")
+    parser.add_argument(
+        "--quick", "--fast", dest="quick", action="store_true",
+        help="detect allowlisted cache directories without recursively measuring their contents",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="detect/measure the plan without changing files")
     parser.add_argument("--yes", action="store_true", help="approve cleanup without an interactive prompt")
     parser.add_argument("--user-only", action="store_true", help="never inspect or clean the system APT archive")
     parser.add_argument("--no-apt", action="store_true", help="skip the optional system APT archive")
@@ -130,18 +134,28 @@ def _disk_summary(paths: tuple[tuple[str, Path], ...]) -> list[dict]:
 
 def _human_scan_report(report: dict, apt_size: int, stream: TextIO) -> None:
     print(f"\n{APP_NAME}", file=stream)
-    print("=" * 62, file=stream)
+    print("=" * 76, file=stream)
     for target in report["targets"]:
         status = "present" if target["found_paths"] else "not found"
         print(
-            f"{target['label']:<38} {target['size_display']:>10}  {status}",
+            f"{target['label']:<38} {target['size_display']:>24}  {status}",
             file=stream,
         )
     if report["apt"]["selected"]:
         print(f"{'APT package archives':<38} {core.format_bytes(apt_size):>10}", file=stream)
-    total = sum(item["size_bytes"] for item in report["targets"]) + apt_size
-    print("-" * 62, file=stream)
-    print(f"Estimated reclaimable: {core.format_bytes(total)}", file=stream)
+    size_incomplete = any(not item.get("size_measured", True) for item in report["targets"])
+    measured_total = sum(
+        item["size_bytes"] for item in report["targets"]
+        if item.get("size_measured", True)
+    ) + apt_size
+    print("-" * 76, file=stream)
+    if size_incomplete:
+        print(
+            f"Quick mode: recursive size measurement skipped. Measured APT only: {core.format_bytes(apt_size)}",
+            file=stream,
+        )
+    else:
+        print(f"Estimated reclaimable: {core.format_bytes(measured_total)}", file=stream)
 
 
 def _write_report(path: str, payload: dict) -> None:
@@ -186,15 +200,17 @@ def _run(
     apt_size = apt_sizer() if apt_selected else 0
 
     if not args.quiet and not args.json:
-        print(f"[FLASH][INFO] Analysing {len(selected_ids)} selected cache categories...", file=stderr)
+        mode = "Quick-checking" if args.quick else "Analysing"
+        print(f"[FLASH][INFO] {mode} {len(selected_ids)} selected cache categories...", file=stderr)
 
     progress_callback = None
-    if not args.quiet and not args.json:
+    if not args.quick and not args.quiet and not args.json:
         progress_callback = lambda current, total, label: print(
             f"[FLASH][SCAN] {label} ({current}/{total})",
             file=stderr,
         )
-    scan_results = scanner(
+    detector = core.detect_targets if args.quick else scanner
+    scan_results = detector(
         home=home,
         target_ids=selected_ids,
         progress_callback=progress_callback,
@@ -243,10 +259,14 @@ def _run(
 
     total_bytes = sum(max(0, int(item.get("size", 0))) for item in scan_results) + apt_size
     if not args.yes:
+        estimate_text = (
+            "Cache size not measured (quick mode)"
+            if args.quick else f"Estimated space: {core.format_bytes(total_bytes)}"
+        )
         message = (
             f"Clean {len(selected_existing)} selected user-cache categories"
             + (" and the APT package archive" if apt_present else "")
-            + f"? Estimated space: {core.format_bytes(total_bytes)}."
+            + f"? {estimate_text}."
         )
         approved = confirmer(message)
         if approved is None:
