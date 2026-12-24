@@ -4398,6 +4398,12 @@ class ControlCenter(tk.Tk):
                     state = str(power_status or "unknown")
                     if power_policy:
                         state += f" • policy {power_policy}"
+                    active_ms = runtime_power.get("active_time_ms")
+                    suspended_ms = runtime_power.get("suspended_time_ms")
+                    if isinstance(active_ms, (int, float)):
+                        state += f" • active {active_ms:g} ms"
+                    if isinstance(suspended_ms, (int, float)):
+                        state += f" • suspended {suspended_ms:g} ms"
                     pci_details.append(f"Runtime PM {state}")
                 if pci_details:
                     self.label(
