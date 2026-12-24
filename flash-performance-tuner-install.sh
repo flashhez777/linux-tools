@@ -264,6 +264,9 @@ if ! systemctl restart flash-linux-csrss.service; then
   journalctl -u flash-linux-csrss.service -n 80 --no-pager >&2 || true
   fail "FLASH Linux session runtime failed. Inspect with: journalctl -xeu flash-linux-csrss.service"
 fi
+if ! systemctl start flash-cachyos-scheduler.service; then
+  warn "Automatic CachyOS scheduler setup did not complete; the existing kernel scheduler remains in control. Inspect: journalctl -u flash-cachyos-scheduler.service"
+fi
 
 cat > "$PROFILE" <<'EOF'
 # FLASH Adaptive Performance Tuner: thread hints for newly started login shells.
