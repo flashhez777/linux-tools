@@ -498,6 +498,7 @@ class AudioCenter:
                  "Bitstream passthrough bypasses software EQ, compression and HRTF effects.",
             style="Sub.TLabel", wraplength=680,
         ).pack(anchor="w", pady=(8, 0))
+        ttk.Button(dolby, text="Dolby passthrough setup", command=self.show_dolby_help).pack(anchor="w", pady=(8, 0))
 
         footer = ttk.Frame(outer)
         footer.pack(fill="x", pady=(10, 0))
@@ -595,6 +596,20 @@ class AudioCenter:
         except AudioCenterError as exc:
             self.messagebox.showerror("Effects bypass", str(exc))
 
+
+    def show_dolby_help(self) -> None:
+        self.messagebox.showinfo(
+            "Dolby digital passthrough",
+            "1. Connect the receiver, soundbar or TV by HDMI / S/PDIF.\n"
+            "2. Open Mixer and use the Configuration tab to select an IEC958/HDMI profile "
+            "that the receiver supports.\n"
+            "3. In a player that supports bitstream output, enable AC-3 / E-AC-3 passthrough "
+            "only when the endpoint advertises that format.\n\n"
+            "Encoded passthrough bypasses EasyEffects, EQ, loudness compression and HRTF. "
+            "Disable passthrough and use decoded PCM when you want those software effects.\n\n"
+            "Atmos cannot be inferred from AC-3/E-AC-3 alone. Dolby Access is not available "
+            "as a native Linux app; this panel does not provide licensed Dolby decoding.",
+        )
     def open_easyeffects(self) -> None:
         self._open_application("easyeffects")
 
