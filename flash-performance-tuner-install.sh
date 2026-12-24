@@ -25,6 +25,12 @@ esac
 command -v python3 >/dev/null 2>&1 || fail "python3 is required."
 command -v systemctl >/dev/null 2>&1 || fail "systemd is required."
 
+if [[ -f "$SERVICE" ]] &&
+   { ! grep -Fqx 'Description=FLASH Adaptive CPU and Memory Performance Tuner' "$SERVICE" ||
+     ! grep -Fq '/usr/local/lib/flash-performance-tuner/flash-performance-tuner.py daemon' "$SERVICE"; }; then
+  fail "Existing CPU service unit is not recognized as FLASH-owned; refusing to replace it."
+fi
+
 if [[ "${1:-}" == "--uninstall" ]]; then
   info "Stopping and restoring FLASH performance settings..."
   systemctl disable --now flash-performance-tuner.service >/dev/null 2>&1 || true
