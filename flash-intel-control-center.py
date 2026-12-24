@@ -691,7 +691,7 @@ class ControlCenter(tk.Tk):
                     self.custom_refresh_var.set(f"{current_rate:g}")
         self.label(
             card,
-            "Generate a temporary X11 mode using the VESA CVT timing generator. FLASH checks the monitor's EDID range limits when provided, adds the mode to the selected output and uses a 15-second confirmation with automatic rollback.",
+            "Generate a temporary X11 mode using the VESA CVT timing generator. FLASH checks the monitor's EDID range limits when provided, adds the mode to the selected output and uses a 15-second confirmation with automatic rollback. Custom modelines are temporary for this X11 session and are not saved to login restoration.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=14, pady=(0, 8))
         row = tk.Frame(card, bg=PANEL)
@@ -3079,7 +3079,7 @@ class ControlCenter(tk.Tk):
             upscaling,
             "Gamescope FSR/NIS wrapper profiles apply these scaling modes to the game window. "
             "Integer uses nearest whole-number multiples; Fit preserves aspect ratio; Fill crops to the target; Stretch fills the target even when aspect ratios differ. "
-            "DLSS, native FSR and XeSS remain enabled by compatible games themselves.",
+            "Gamescope FSR requires gamescope. DLSS is enabled by supported games; XeSS is enabled by supported games. Native FSR and newer temporal upscalers are enabled by compatible games themselves.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=16, pady=(0, 14))
 
