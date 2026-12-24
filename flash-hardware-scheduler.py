@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 CPU_ROOT = Path("/sys/devices/system/cpu")
 CPU_TYPES_ROOT = CPU_ROOT / "types"
 CPU_SMT_ROOT = CPU_ROOT / "smt"
