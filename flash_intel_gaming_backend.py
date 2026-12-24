@@ -341,8 +341,8 @@ def build_launch_spec(
         if not (320 <= output_width <= 16384 and 240 <= output_height <= 8640):
             raise ValueError("The detected output resolution is outside the supported Gamescope range.")
         scale = clean["render_scale"]
-        render_width = max(320, (output_width * scale // 100) // 2 * 2)
-        render_height = max(240, (output_height * scale // 100) // 2 * 2)
+        render_width = max(320, int(round(output_width * scale / 100 / 2)) * 2)
+        render_height = max(240, int(round(output_height * scale / 100 / 2)) * 2)
         filter_name = "fsr" if clean["upscaler"] == "gamescope-fsr" else "nis"
         command = [
             gamescope_path, "-f", "-b",
