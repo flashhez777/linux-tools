@@ -12,7 +12,7 @@ Launch it from the desktop application menu, the **FLASH VAIN Viewer.desktop** s
 
     flash-vain-viewer
 
-The installer installs the Python/Tk GUI, SMBIOS/PCI/sensor/SPD utilities, and a narrow privileged helper. It installs the current split PolicyKit packages `polkitd` and `pkexec` and verifies that the `pkexec` executable is present. It does not request the obsolete transitional PolicyKit package. It does not configure a service, autostart entry, boot parameter, or persistent kernel setting.
+The installer installs the Python/Tk GUI, SMBIOS/PCI/sensor/SPD utilities, and a narrow privileged helper. It installs the current split PolicyKit packages `polkitd` and `pkexec` and verifies that the `pkexec` executable is present. It does not request the obsolete transitional PolicyKit package. It does not configure an application service, desktop autostart entry or boot parameter. It does configure the standard MSR module to load at boot where available.
 
 ## Hardware coverage
 
@@ -30,6 +30,7 @@ The application does not gate inventory by CPU generation. It uses Linux-provide
 | Firmware and platform | SMBIOS and ACPI table names | BIOS, board, processor inventory and available ACPI table names |
 | CPU/kernel security state | Linux CPU vulnerability sysfs | Kernel-provided mitigation status |
 | Optional MSR telemetry | msr-tools and the Linux msr module | A small vendor-gated allow-list of read-only status/counter registers on Intel and AMD Family 17h–1Ah where implemented |
+| Full hardware tree | `lshw -json -sanitize -notime -quiet`, run by the root helper | Sanitized CPU, board, bus, storage, display, network, USB and other device inventory where lshw and the kernel expose it; the sanitizer removes IP addresses and serial numbers |
 
 ## Memory timing accuracy
 
@@ -53,11 +54,11 @@ This project does not embed an unrestricted generic Ring-0 interface or copy the
 
 The main GUI runs as the desktop user. The standard MSR module is configured for boot-time loading on supported x86 systems; the GUI requests polkit authentication only for the selected privileged probes:
 
-- **Deep Probe (Root):** reads SMBIOS and a limited vendor-gated MSR list.
+- **Deep Probe (Root):** reads SMBIOS, a sanitized `lshw` hardware tree and a limited vendor-gated MSR list.
 - **Read SPD:** runs decode-dimms to read SPD information exposed through Linux I2C/EEPROM drivers.
 - **Load MSR:** retries loading the standard in-tree msr kernel module in the current session. The installer configures automatic boot loading on supported x86 systems.
 
-The privileged helper accepts only three fixed actions: inventory, spd and enable-msr. It does not accept an arbitrary executable, file path, register address, PCI offset or memory address.
+The privileged helper accepts only three fixed actions: inventory, spd and enable-msr. The inventory action runs `lshw` with its JSON and sanitization options; it does not accept a user-supplied command or hardware address. It does not accept an arbitrary executable, file path, register address, PCI offset or memory address.
 
 The viewer does **not** implement arbitrary MSR writes, PCI configuration writes, raw port I/O, /dev/mem, kernel-memory patching, ACPI modification, firmware flashing, voltage changes, overclocking or automatic sensors-detect probing. It does not disable Secure Boot, driver signing, kernel lockdown, IOMMU or other platform security controls.
 
