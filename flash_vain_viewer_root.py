@@ -2,7 +2,7 @@
 """Narrow privileged helper for FLASH VAIN Viewer.
 
 Only fixed, read-only inventory operations are exposed. The sole state-changing
-action loads the standard Linux msr driver on explicit user request.
+the installer configures the standard Linux msr driver for boot-time loading where supported.
 """
 
 from __future__ import annotations
@@ -91,7 +91,7 @@ def read_allowlisted_msrs() -> dict[str, Any]:
     if not Path("/dev/cpu/0/msr").exists():
         return {
             "available": False,
-            "reason": "The Linux msr driver is not loaded or /dev/cpu/0/msr is unavailable.",
+            "reason": "The Linux msr driver is not loaded or /dev/cpu/0/msr is unavailable. The installer configures boot-time loading on supported x86 systems; use LOAD MSR to retry in this session.",
             "registers": {},
         }
 
@@ -178,7 +178,7 @@ def spd() -> dict[str, Any]:
 
 
 def enable_msr() -> dict[str, Any]:
-    """Load the standard MSR driver only after an explicit GUI request."""
+    """Retry loading the standard MSR driver after an explicit GUI request."""
     modprobe = shutil.which("modprobe")
     if not modprobe:
         return {"success": False, "message": "modprobe was not found."}
