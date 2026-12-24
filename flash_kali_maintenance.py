@@ -838,3 +838,253 @@ def apply_software_updates(
         "executed": True, "results": results,
         "success": all(item["success"] for item in results) if results else False,
     }
+
+
+
+def _read_json_metadata(path: Path, *, max_bytes: int = 8 * 1024 * 1024):
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > max_bytes:
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return None
+
+
+def _safe_profile_directories(root: Path) -> list[Path]:
+    try:
+        info = root.lstat()
+        if not stat.S_ISDIR(info.st_mode):
+            return []
+        entries = list(root.iterdir())
+    except OSError:
+        return []
+    return sorted(
+        (
+            item for item in entries
+            if not item.is_symlink() and item.is_dir()
+            and (item.name == "Default" or item.name.startswith("Profile "))
+        ),
+        key=lambda item: item.name.casefold(),
+    )
+
+
+def list_browser_extensions(home: Path | None = None) -> list[dict]:
+    """Inventory Chromium and Firefox extension metadata; never enable or remove add-ons."""
+    home_path = Path(home or Path.home()).expanduser()
+    try:
+        home_path = home_path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return []
+
+    found = []
+    for browser, relative_root in CHROMIUM_BROWSER_ROOTS:
+        root = home_path / relative_root
+        for profile in _safe_profile_directories(root):
+            data = _read_json_metadata(profile / "Preferences")
+            if not isinstance(data, dict):
+                continue
+            settings = data.get("extensions", {}).get("settings", {})
+            if not isinstance(settings, dict):
+                continue
+            for extension_id, value in settings.items():
+                if not isinstance(value, dict):
+                    continue
+                manifest = value.get("manifest", {})
+                if not isinstance(manifest, dict):
+                    continue
+                name = str(manifest.get("name") or "").strip()
+                if not name or name.startswith("__MSG_"):
+                    continue
+                found.append({
+                    "browser": browser, "profile": profile.name, "id": str(extension_id),
+                    "name": name, "version": str(manifest.get("version") or ""),
+                    "enabled": value.get("state", 1) == 1, "read_only": True,
+                })
+
+    firefox_root = home_path / ".mozilla" / "firefox"
+    profiles_ini = firefox_root / "profiles.ini"
+    _reject_symlink_components(profiles_ini)
+    try:
+        parser = configparser.RawConfigParser(interpolation=None)
+        parser.read(profiles_ini, encoding="utf-8")
+    except (OSError, configparser.Error):
+        parser = configparser.RawConfigParser(interpolation=None)
+    for section in parser.sections():
+        if not section.startswith("Profile"):
+            continue
+        raw_path = parser.get(section, "Path", fallback="")
+        if not raw_path:
+            continue
+        relative = parser.getboolean(section, "IsRelative", fallback=True)
+        candidate = firefox_root / raw_path if relative else Path(raw_path)
+        try:
+            _reject_symlink_components(candidate)
+            resolved = candidate.resolve(strict=True)
+            firefox_base = firefox_root.resolve(strict=True)
+            if os.path.commonpath((str(firefox_base), str(resolved))) != str(firefox_base):
+                continue
+        except (OSError, RuntimeError, ValueError):
+            continue
+        data = _read_json_metadata(resolved / "extensions.json")
+        if not isinstance(data, dict):
+            continue
+        for addon in data.get("addons", []):
+            if not isinstance(addon, dict) or addon.get("type") != "extension":
+                continue
+            locale = addon.get("defaultLocale") or {}
+            name = str(locale.get("name") or addon.get("id") or "").strip()
+            if not name:
+                continue
+            found.append({
+                "browser": "Firefox", "profile": resolved.name, "id": str(addon.get("id") or ""),
+                "name": name, "version": str(addon.get("version") or ""),
+                "enabled": bool(addon.get("active")) and not bool(addon.get("userDisabled")),
+                "read_only": True,
+            })
+    found.sort(key=lambda item: (item["browser"].casefold(), item["profile"].casefold(), item["name"].casefold()))
+    return found
+
+
+def scan_cloud_sync_folders(
+    home: Path | None = None, *, max_files: int = DEFAULT_MAX_FILES,
+    min_large_bytes: int = 100 * 1024 * 1024,
+) -> dict:
+    """Inspect common local sync folders using filesystem metadata only; never hash or download content."""
+    home_path, _ = _scan_root(home or Path.home())
+    folders = []
+    for name in CLOUD_SYNC_FOLDER_NAMES:
+        candidate = home_path / name
+        try:
+            info = candidate.lstat()
+        except (FileNotFoundError, OSError):
+            continue
+        if not stat.S_ISDIR(info.st_mode):
+            continue
+        files, scan_limited = _collect_files(candidate, max_files)
+        total_bytes = sum(item.st_size for _path, item in files)
+        by_signature = {}
+        large_files = []
+        for path, file_info in files:
+            signature = (path.name.casefold(), file_info.st_size)
+            by_signature.setdefault(signature, []).append(str(path))
+            if file_info.st_size >= min_large_bytes:
+                large_files.append({
+                    "name": path.name, "path": str(path), "size_bytes": file_info.st_size,
+                    "modified": file_info.st_mtime,
+                })
+        duplicate_candidates = [
+            {"name": signature[0], "size_bytes": signature[1], "paths": paths}
+            for signature, paths in by_signature.items() if len(paths) > 1
+        ]
+        folders.append({
+            "name": name, "path": str(candidate), "file_count": len(files),
+            "total_bytes": total_bytes,
+            "large_files": sorted(large_files, key=lambda item: (-item["size_bytes"], item["path"]))[:50],
+            "duplicate_candidates": duplicate_candidates[:100],
+            "scan_limited": scan_limited, "metadata_only": True,
+        })
+    return {
+        "folders": folders, "total_bytes": sum(item["total_bytes"] for item in folders),
+        "read_only": True, "metadata_only": True,
+    }
+
+
+def trash_duplicate_files(
+    scan: dict, *, root: Path, keep: str = "newest", confirmed: bool = False,
+    runner=None, which=None,
+) -> dict:
+    """Move revalidated duplicate files to desktop Trash; never unlink them permanently."""
+    if keep not in {"newest", "oldest"}:
+        raise ValueError("Duplicate keeper policy must be newest or oldest.")
+    root_path, _ = _scan_root(root)
+    trash_binary = _manager_binary("gio", which) or _manager_binary("trash-put", which)
+    if not trash_binary:
+        raise ValueError("Install gio or trash-cli to move duplicates into desktop Trash.")
+    command_name = Path(trash_binary).name
+    planned = []
+    kept = []
+    for group in scan.get("groups", []):
+        candidates = []
+        expected_hash = str(group.get("sha256") or "")
+        for raw_path in group.get("files", []):
+            path = Path(str(raw_path))
+            try:
+                _reject_symlink_components(path)
+                info = path.lstat()
+                resolved_path = path.resolve(strict=True)
+                if not stat.S_ISREG(info.st_mode) or os.path.commonpath((str(root_path), str(resolved_path))) != str(root_path):
+                    continue
+                if _sha256_file(path) != expected_hash:
+                    continue
+            except (OSError, RuntimeError, ValueError):
+                continue
+            candidates.append((path, info))
+        if len(candidates) < 2:
+            continue
+        keeper = (max if keep == "newest" else min)(
+            candidates, key=lambda item: (item[1].st_mtime_ns, str(item[0])),
+        )
+        kept.append(str(keeper[0]))
+        planned.extend(str(path) for path, _info in candidates if path != keeper[0])
+
+    if not confirmed:
+        return {
+            "executed": False, "kept": kept, "planned_for_trash": planned, "trashed": [], "failed": [],
+            "message": "Preview only. Re-run with explicit confirmation to move duplicates to Trash.",
+        }
+
+    run = runner or subprocess.run
+    trashed = []
+    failed = []
+    for path in planned:
+        command = [trash_binary, "trash", "--", path] if command_name == "gio" else [trash_binary, path]
+        try:
+            result = run(command, capture_output=True, text=True, timeout=60, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            failed.append({"path": path, "error": str(exc)})
+            continue
+        if result.returncode == 0:
+            trashed.append(path)
+        else:
+            failed.append({
+                "path": path,
+                "error": (result.stderr or result.stdout or "Trash operation failed.").strip()[-1000:],
+            })
+    return {
+        "executed": True, "kept": kept, "planned_for_trash": planned,
+        "trashed": trashed, "failed": failed,
+        "message": f"Moved {len(trashed)} duplicate file(s) to Trash; kept originals remain recoverable.",
+    }
+
+
+def performance_report(home: Path | None = None, *, runner=None, which=None) -> dict:
+    """Summarize startup entries and top resource consumers without changing processes."""
+    ps = _manager_binary("ps", which)
+    processes = []
+    message = "Process inventory is unavailable."
+    if ps:
+        result = _run_read_only(
+            [ps, "-eo", "pid,comm,pcpu,pmem,rss", "--sort=-%mem"],
+            runner=runner, timeout=20,
+        )
+        if result is not None and result.returncode == 0:
+            for line in (result.stdout or "").splitlines()[1:21]:
+                fields = line.split(None, 4)
+                if len(fields) != 5:
+                    continue
+                try:
+                    processes.append({
+                        "pid": int(fields[0]), "name": fields[1],
+                        "cpu_percent": float(fields[2]), "memory_percent": float(fields[3]),
+                        "rss_kib": int(fields[4]),
+                    })
+                except ValueError:
+                    continue
+            message = f"Read-only process inventory contains {len(processes)} top process(es)."
+    startup = list_user_startup_entries(home)
+    return {
+        "processes": processes, "startup_entries": startup, "message": message,
+        "read_only": True,
+        "note": "Processes are reported only. FLASH does not suspend, kill, or reprioritize applications automatically.",
+    }
