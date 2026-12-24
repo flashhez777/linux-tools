@@ -302,5 +302,78 @@ class GamingBackendTests(unittest.TestCase):
         self.assertEqual(profiles[0]["gamescope_scaler"], "auto")
 
 
+
+    def test_intel_profile_supports_gamemode_vulkan_present_mode_and_vkbasalt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\n", encoding="utf-8")
+            executable.chmod(0o755)
+            gamemoderun = Path(tmp) / "gamemoderun"
+            gamemoderun.write_text("#!/bin/sh\n", encoding="utf-8")
+            gamemoderun.chmod(0o755)
+            config = Path(tmp) / "vkBasalt.conf"
+            profile = gaming.validate_profile(
+                "Intel Game", str(executable), gamemode=True,
+                vulkan_present_mode="mailbox", vkbasalt=True,
+                vkbasalt_effects=["cas", "fxaa"],
+                vkbasalt_cas_sharpness=0.65,
+            )
+            gaming.write_vkbasalt_config(profile, config)
+            restored = gaming.parse_profile_document(
+                gaming.serialize_profile_document([profile])
+            )[0]
+            argv, env = gaming.build_launch_spec(
+                restored, {"PATH": "/usr/bin", "MESA_VK_WSI_PRESENT_MODE": "fifo"},
+                gamemoderun_path=str(gamemoderun),
+                vkbasalt_config_path=str(config),
+            )
+        self.assertEqual(argv, [str(gamemoderun), str(executable)])
+        self.assertEqual(env["MESA_VK_WSI_PRESENT_MODE"], "mailbox")
+        self.assertEqual(env["ENABLE_VKBASALT"], "1")
+        self.assertEqual(env["VKBASALT_CONFIG_FILE"], str(config))
+        self.assertIn("effects = cas:fxaa", config.read_text(encoding="utf-8"))
+        self.assertIn("casSharpness = 0.65", config.read_text(encoding="utf-8"))
+
+    def test_intel_graphics_options_reject_unsupported_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\n", encoding="utf-8")
+            executable.chmod(0o755)
+            invalid = (
+                {"vulkan_present_mode": "ultra"},
+                {"vkbasalt": True, "vkbasalt_effects": []},
+                {"vkbasalt_cas_sharpness": 1.5},
+            )
+            for kwargs in invalid:
+                with self.subTest(kwargs=kwargs):
+                    with self.assertRaises(ValueError):
+                        gaming.validate_profile("Game", str(executable), **kwargs)
+
+    def test_gamemode_and_vkbasalt_fail_closed_when_selected_dependencies_are_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "game"
+            executable.write_text("#!/bin/sh\n", encoding="utf-8")
+            executable.chmod(0o755)
+            gamemode_profile = gaming.validate_profile(
+                "Game", str(executable), gamemode=True,
+            )
+            with self.assertRaises(FileNotFoundError):
+                gaming.build_launch_spec(gamemode_profile, {})
+            vk_profile = gaming.validate_profile(
+                "Game", str(executable), vkbasalt=True, vkbasalt_effects=["cas"],
+            )
+            with self.assertRaises(FileNotFoundError):
+                gaming.build_launch_spec(vk_profile, {})
+
+    def test_legacy_intel_profiles_default_new_controls_to_driver_defaults(self):
+        profile = gaming.parse_profile_document(
+            '{"version":1,"applications":[{"name":"Old","executable":"/tmp/old"}]}'
+        )[0]
+        self.assertFalse(profile["gamemode"])
+        self.assertEqual(profile["vulkan_present_mode"], "driver")
+        self.assertFalse(profile["vkbasalt"])
+        self.assertEqual(profile["vkbasalt_effects"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
