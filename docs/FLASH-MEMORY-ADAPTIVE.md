@@ -54,7 +54,7 @@ FLASH does not reset a zram device, resize its logical `disksize`, change its co
 
 During installation, the controller provisions a fallback swapfile only when it finds no active or configured disk swap. It supports ext4 and XFS only, uses `fallocate`, sets mode 0600, runs `mkswap`, and adds a FLASH-marked `nofail` fstab entry at priority 10. The size is one quarter of detected RAM, clamped to 1–8 GiB. It requires the complete file size plus a free-space reserve of at least 2 GiB or 10% of the filesystem, whichever is larger.
 
-Existing swap partitions and swapfiles are left alone. Btrfs, ZFS, overlay and unknown filesystems are not modified. The controller never shrinks, resets, or hot-reconfigures an active zram device: doing so can force swapped pages back into RAM and worsen memory pressure. Zram's physical allocation continues to grow and shrink under normal kernel swap management; FLASH observes its usage and adapts swap policy around it.
+Existing swap partitions and swapfiles are left alone. Btrfs, ZFS, overlay and unknown filesystems are not modified. FLASH never changes a zram device's logical disk size, resets it, or changes its compression algorithm while active. It can change only the runtime memory ceiling (`mem_limit`) for a device explicitly registered as FLASH-owned, and only when disk swap is active; current compressed allocation plus headroom is always preserved. Zram's physical allocation otherwise continues to grow and shrink under normal kernel swap management.
 
 ## What it deliberately does not do
 
