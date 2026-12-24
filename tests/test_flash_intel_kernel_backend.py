@@ -77,6 +77,81 @@ class IntelKernelBackendTests(unittest.TestCase):
         self.assertEqual(result["rc6_residency_ms"], 12345)
         self.assertFalse(result["write_supported"])
 
+    def test_i915_legacy_frequency_detects_writable_bounded_controls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / "card0"
+            card.mkdir()
+            for key, value in {
+                "gt_min_freq_mhz": 300,
+                "gt_max_freq_mhz": 1000,
+                "gt_RPn_freq_mhz": 200,
+                "gt_RP0_freq_mhz": 1200,
+                "gt_boost_freq_mhz": 900,
+            }.items():
+                path = card / key
+                path.write_text(f"{value}\\n", encoding="utf-8")
+                path.chmod(0o644)
+            result = backend.read_i915_legacy_frequency(card)
+        self.assertTrue(result["write_supported"])
+        self.assertEqual(result["minimum_cap_mhz"], 200)
+        self.assertEqual(result["maximum_cap_mhz"], 1200)
+        self.assertEqual(result["boost_mhz"], 900)
+
+    def test_i915_frequency_request_is_bounded_and_readback_verified(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci" / "0000:00:02.0"
+            pci.mkdir(parents=True)
+            (pci / "vendor").write_text("0x8086\\n", encoding="ascii")
+            (pci / "driver").symlink_to("/sys/bus/pci/drivers/i915")
+            card = root / "drm" / "card0"
+            card.mkdir(parents=True)
+            (card / "device").symlink_to(pci)
+            for key, value in {
+                "gt_min_freq_mhz": 300,
+                "gt_max_freq_mhz": 900,
+                "gt_RPn_freq_mhz": 200,
+                "gt_RP0_freq_mhz": 1200,
+                "gt_boost_freq_mhz": 800,
+            }.items():
+                path = card / key
+                path.write_text(f"{value}\\n", encoding="ascii")
+                path.chmod(0o644)
+            result = backend.apply_i915_frequency_limits(
+                card, 600, 1100, boost=1100,
+            )
+            self.assertEqual(result["minimum_mhz"], 600)
+            self.assertEqual(result["maximum_mhz"], 1100)
+            self.assertEqual(result["boost_mhz"], 1100)
+            self.assertEqual((card / "gt_min_freq_mhz").read_text().strip(), "600")
+            with self.assertRaises(ValueError):
+                backend.apply_i915_frequency_limits(card, 100, 1100)
+            with self.assertRaises(ValueError):
+                backend.apply_i915_frequency_limits(card, 800, 700)
+
+    def test_i915_frequency_write_is_restricted_to_bound_intel_i915_cards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci" / "0000:00:02.0"
+            pci.mkdir(parents=True)
+            (pci / "vendor").write_text("0x10de\\n", encoding="ascii")
+            (pci / "driver").symlink_to("/sys/bus/pci/drivers/nvidia")
+            card = root / "drm" / "card0"
+            card.mkdir(parents=True)
+            (card / "device").symlink_to(pci)
+            for key, value in {
+                "gt_min_freq_mhz": 300,
+                "gt_max_freq_mhz": 900,
+                "gt_RPn_freq_mhz": 200,
+                "gt_RP0_freq_mhz": 1200,
+            }.items():
+                path = card / key
+                path.write_text(f"{value}\\n", encoding="ascii")
+                path.chmod(0o644)
+            with self.assertRaises(ValueError):
+                backend.resolve_i915_card_path("card0", root / "drm")
+
+
     def test_parse_fdinfo_extracts_engine_and_memory_metrics(self):
         parsed = backend.parse_fdinfo(
             "drm-driver: i915\n"
