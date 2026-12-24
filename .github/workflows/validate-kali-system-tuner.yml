@@ -21,6 +21,7 @@ on:
       - 'tests/test_flash_audio_latency_tuner.py'
       - 'tests/test_flash_process_director.py'
       - 'tests/test_flash_vain_viewer_core.py'
+      - 'tests/test_flash_vain_viewer.py'
       - '.github/workflows/validate-kali-system-tuner.yml'
   pull_request:
     branches: [main]
@@ -47,7 +48,9 @@ jobs:
       - name: Run per-user process and thread director tests
         run: python3 -m unittest discover -s tests -p test_flash_process_director.py -v
       - name: Run portable VAIN hardware telemetry parser tests
-        run: python3 -m unittest discover -s tests -p test_flash_vain_viewer_core.py -v
+        run: |
+          python3 -m unittest discover -s tests -p test_flash_vain_viewer_core.py -v
+          python3 -m unittest discover -s tests -p test_flash_vain_viewer.py -v
       - name: Run CPU and audio installer tests
         run: python3 -m unittest discover -s tests -p test_flash_performance_tuner_install.py -v
       - name: Run system and DWM tuning tests
