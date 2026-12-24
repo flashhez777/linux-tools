@@ -19,6 +19,7 @@ from flash_memory_adaptive import (
     run_once,
     restore_settings,
     provision_swapfile,
+    register_owned_zram,
 )
 
 MIB = 1024 ** 2
@@ -149,7 +150,13 @@ class AdaptiveControllerIOTests(unittest.TestCase):
         (self.proc / "sys" / "kernel" / "random" / "boot_id").write_text("test-boot-id\n", encoding="ascii")
         (self.proc / "sys" / "vm" / "swappiness").write_text("60\n", encoding="ascii")
         (self.proc / "sys" / "vm" / "page-cluster").write_text("3\n", encoding="ascii")
-        (self.sys / "block" / "zram0" / "mm_stat").write_text("0 0 0 0\n", encoding="ascii")
+        (self.sys / "block" / "zram0" / "mm_stat").write_text(
+            f"{2 * GIB} {GIB} {GIB} 0\n", encoding="ascii"
+        )
+        (self.sys / "block" / "zram0" / "mem_limit").write_text(
+            f"{4 * GIB}\n", encoding="ascii"
+        )
+        (self.sys / "block" / "zram0" / "initstate").write_text("1\n", encoding="ascii")
 
     def tearDown(self):
         self.temp.cleanup()
@@ -166,6 +173,91 @@ class AdaptiveControllerIOTests(unittest.TestCase):
         )
         result = run_once(self.proc, self.sys, self.state)
         self.assertEqual(result["swap_out_bytes"], 100 * os.sysconf("SC_PAGE_SIZE"))
+
+    def test_register_owned_zram_requires_active_device_and_captures_original_limit(self):
+        registered = register_owned_zram(["zram0"], self.proc, self.sys, self.state)
+        self.assertEqual(registered, ["zram0"])
+        saved = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertEqual(saved["zram_devices"]["zram0"]["original_mem_limit"], 4 * GIB)
+
+    def test_register_owned_zram_rejects_foreign_or_invalid_device(self):
+        with self.assertRaises(ValueError):
+            register_owned_zram(["zram9"], self.proc, self.sys, self.state)
+        with self.assertRaises(ValueError):
+            register_owned_zram(["sda"], self.proc, self.sys, self.state)
+        self.assertFalse(self.state.exists())
+
+    def test_root_controller_reduces_only_owned_zram_limit_under_pressure_with_disk_fallback(self):
+        register_owned_zram(["zram0"], self.proc, self.sys, self.state)
+        (self.proc / "meminfo").write_text(
+            "MemTotal: 16384000 kB\nMemAvailable: 1146880 kB\n"
+            "SwapTotal: 10485760 kB\nSwapFree: 10485760 kB\n",
+            encoding="utf-8",
+        )
+        (self.proc / "pressure" / "memory").write_text(
+            "some avg10=6.00 avg60=4.00 avg300=2.00 total=0\n"
+            "full avg10=0.80 avg60=0.50 avg300=0.20 total=0\n",
+            encoding="utf-8",
+        )
+        (self.proc / "swaps").write_text(
+            "Filename\tType\tSize\tUsed\tPriority\n"
+            "/dev/zram0\tpartition\t8388608\t0\t100\n"
+            "/dev/sda2\tpartition\t2097152\t0\t-2\n",
+            encoding="utf-8",
+        )
+        run_once(self.proc, self.sys, self.state)
+        result = run_once(self.proc, self.sys, self.state)
+        self.assertEqual(result["pressure_level"], "high")
+        self.assertEqual(
+            int((self.sys / "block" / "zram0" / "mem_limit").read_text().strip()),
+            int(4 * GIB * 0.8),
+        )
+
+    def test_controller_never_reduces_zram_limit_without_disk_swap_fallback(self):
+        register_owned_zram(["zram0"], self.proc, self.sys, self.state)
+        (self.proc / "meminfo").write_text(
+            "MemTotal: 16384000 kB\nMemAvailable: 1146880 kB\n"
+            "SwapTotal: 8388608 kB\nSwapFree: 8388608 kB\n",
+            encoding="utf-8",
+        )
+        (self.proc / "pressure" / "memory").write_text(
+            "some avg10=6.00 avg60=4.00 avg300=2.00 total=0\n"
+            "full avg10=0.80 avg60=0.50 avg300=0.20 total=0\n",
+            encoding="utf-8",
+        )
+        run_once(self.proc, self.sys, self.state)
+        run_once(self.proc, self.sys, self.state)
+        self.assertEqual(
+            int((self.sys / "block" / "zram0" / "mem_limit").read_text().strip()),
+            4 * GIB,
+        )
+
+    def test_controller_relinquishes_zram_limit_after_external_admin_change(self):
+        register_owned_zram(["zram0"], self.proc, self.sys, self.state)
+        (self.proc / "meminfo").write_text(
+            "MemTotal: 16384000 kB\nMemAvailable: 1146880 kB\n"
+            "SwapTotal: 10485760 kB\nSwapFree: 10485760 kB\n",
+            encoding="utf-8",
+        )
+        (self.proc / "pressure" / "memory").write_text(
+            "some avg10=6.00 avg60=4.00 avg300=2.00 total=0\n"
+            "full avg10=0.80 avg60=0.50 avg300=0.20 total=0\n",
+            encoding="utf-8",
+        )
+        (self.proc / "swaps").write_text(
+            "Filename\tType\tSize\tUsed\tPriority\n"
+            "/dev/zram0\tpartition\t8388608\t0\t100\n"
+            "/dev/sda2\tpartition\t2097152\t0\t-2\n",
+            encoding="utf-8",
+        )
+        run_once(self.proc, self.sys, self.state)
+        run_once(self.proc, self.sys, self.state)
+        limit = self.sys / "block" / "zram0" / "mem_limit"
+        limit.write_text(f"{3 * GIB}\n", encoding="ascii")
+        run_once(self.proc, self.sys, self.state)
+        self.assertEqual(int(limit.read_text().strip()), 3 * GIB)
+        saved = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertTrue(saved["zram_devices"]["zram0"]["user_override"])
 
     def test_controller_applies_zram_policy_and_restore_returns_original_sysctls(self):
         result = run_once(self.proc, self.sys, self.state)
