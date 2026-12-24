@@ -278,6 +278,97 @@ def add_edid_detailed_timing(raw: bytes, modeline: dict[str, Any]) -> bytes:
     return bytes(patched)
 
 
+
+def select_optimal_mode(
+    modes: list[tuple[str, float, bool, bool]] | list[dict[str, Any]],
+    preferred_timing: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Choose a safe server-advertised monitor mode without inventing timings.
+
+    Priority: EDID preferred detailed timing, then XRandR's preferred mode,
+    then the largest advertised pixel area. Within the selected resolution,
+    choose the highest refresh rate advertised by the active display server.
+    """
+    candidates: list[dict[str, Any]] = []
+    for item in modes:
+        try:
+            if isinstance(item, dict):
+                mode = str(item.get("mode", item.get("resolution", "")))
+                refresh = float(item.get("refresh_hz", item.get("rate")))
+                is_preferred = bool(item.get("preferred", False))
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                mode = str(item[0])
+                refresh = float(item[1])
+                is_preferred = bool(item[3]) if len(item) >= 4 else False
+            else:
+                continue
+            match = re.fullmatch(r"(\d{3,5})x(\d{3,5})", mode)
+            if not match or not math.isfinite(refresh) or not 24.0 <= refresh <= 1000.0:
+                continue
+            width, height = int(match.group(1)), int(match.group(2))
+            if width < 320 or height < 240 or width > 16384 or height > 8640:
+                continue
+            candidates.append({
+                "mode": mode,
+                "width": width,
+                "height": height,
+                "pixels": width * height,
+                "refresh_hz": refresh,
+                "preferred": is_preferred,
+            })
+        except (TypeError, ValueError, OverflowError):
+            continue
+    if not candidates:
+        raise ValueError("The connected display has no usable XRandR modes to select automatically.")
+
+    preferred_dimensions = None
+    if isinstance(preferred_timing, dict):
+        try:
+            width = int(preferred_timing["width"])
+            height = int(preferred_timing["height"])
+            if 320 <= width <= 16384 and 240 <= height <= 8640:
+                preferred_dimensions = (width, height)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            preferred_dimensions = None
+
+    native = [
+        item for item in candidates
+        if preferred_dimensions == (item["width"], item["height"])
+    ] if preferred_dimensions else []
+    if native:
+        selected_resolution = preferred_dimensions
+        source = "edid-preferred"
+    else:
+        marked = [item for item in candidates if item["preferred"]]
+        if marked:
+            selected_resolution = max(
+                ((item["width"], item["height"]) for item in marked),
+                key=lambda size: (size[0] * size[1], size[0], size[1]),
+            )
+            source = "xrandr-preferred"
+        else:
+            selected = max(
+                candidates,
+                key=lambda item: (item["pixels"], item["refresh_hz"], item["width"], item["height"]),
+            )
+            selected_resolution = (selected["width"], selected["height"])
+            source = "largest-advertised"
+
+    at_resolution = [
+        item for item in candidates
+        if (item["width"], item["height"]) == selected_resolution
+    ]
+    chosen = max(at_resolution, key=lambda item: item["refresh_hz"])
+    return {
+        "mode": chosen["mode"],
+        "width": chosen["width"],
+        "height": chosen["height"],
+        "refresh_hz": chosen["refresh_hz"],
+        "source": source,
+        "advertised_rates_hz": sorted({item["refresh_hz"] for item in at_resolution}),
+    }
+
+
 def parse_cvt_modeline(output: str) -> dict[str, Any]:
     """Parse and validate one VESA CVT Modeline, rejecting arbitrary/unsafe flags."""
     if not isinstance(output, str):
