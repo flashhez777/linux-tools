@@ -15,6 +15,11 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+      - name: Validate Mr. Robot application suite
+        run: |
+          bash -n install-flash-mrrobot-app-suite.sh
+          python3 -m py_compile flash_mrrobot_apps.py
+          python3 -m unittest discover -s tests -p test_flash_mrrobot_apps.py -v
       - name: Unpack FLASH Memory Guardian sources
         run: tar -xJf assets/flash-memory-guardian.tar.xz -C .
       - name: Unpack FLASH Network Adapter Tuner bundle
