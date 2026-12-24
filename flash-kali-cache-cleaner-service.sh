@@ -33,7 +33,7 @@ Remove the service unit and installed Python cleaner:
 This is a service-only installation: it removes the legacy FLASH GUI menu entry,
 Desktop shortcut and managed GUI files, and installs no desktop application or
 Tk dependency. The CLI remains available in ~/.local/bin.
-At user-manager startup, a one-shot service clears all allowlisted non-browser user caches. The continuous service then checks home-filesystem free space every second and cleans recommended user caches only when free
+At user-manager startup, a one-shot service clears all allowlisted user caches, including temporary browser cache directories. The continuous service then checks home-filesystem free space every second and cleans recommended user caches only when free
 space is at or below 15% or 10 GiB. If still critically low after that pass, it clears the remaining non-browser cache categories at 5% or 3 GiB. Cleanup passes are limited to one every five minutes while storage remains low. The background service never touches APT.
 USAGE
 }
@@ -233,6 +233,7 @@ main() {
     printf ' FLASH // AUTOMATIC CACHE CLEANUP ENABLED\n'
     printf '============================================================\n'
     printf 'Engine   : Shared Python CLI and cache core (service-only)\n'
+    printf 'Startup  : Clears all allowlisted user caches, including browser caches once per boot\n'
     printf 'Monitor  : Continuous; checks free space every 1 second\n'
     printf 'Cooldown : At least 300 seconds between cleanup passes while space remains low\n'
     printf 'Mode     : Storage Sense — clean recommended caches only when space is low\n'
