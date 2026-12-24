@@ -436,58 +436,66 @@ Open the graphical interface after installation:
 
 <code>~/.local/bin/flash-intel-color.sh ui</code>
 
-## // Elliot Workstation Playbook — OLED Pitch-Black V3 (Kali/Linux only)
+## // Fallen Angelcore Mono Workstation — Kali/Linux only
 
-FLASH Elliot Workstation V3 is a **Kali/Linux-only, Linux-native desktop design profile** for Kali Linux and compatible Debian-family systems. It combines the Elliott Alderson / Mr. Robot cyber-noir direction with a compact Windows 11-inspired shell aesthetic and the grouped, technical information hierarchy of the public VAIN Playbook. It is an original implementation: it does not copy VAIN logos, assets, source code, or exact page artwork, and it does not install or run a Windows/PowerShell companion.
+**FLASH Fallen Angelcore Mono** is a reversible, Linux-native monochrome desktop profile for Kali Linux and compatible Debian-family systems. Its direction is gothic angelcore / darkcode: obsidian backgrounds, layered charcoal surfaces, ash-grey borders, pearl typography, silver focus states, gothic cathedral geometry, broken halos and feathered wings. It deliberately avoids neon colours and does not imitate a Windows shell.
 
-**Palette:** OLED black `#000000`, graphite surfaces `#05080D` and `#081119`, subdued borders `#14232D`, electric teal `#00E5C0`, selection teal `#003A42`, cool-blue links/secondary accents `#60A5FA`, and high-contrast text `#F2F5FA`.
+**Palette:** obsidian #07080B, deep surface #090B10, raised graphite #0D1016 / #141821, borders #2A303A, selection #343A45, silver #DDE1E8, pearl text #E9EBF0, and muted ash #9299A5.
 
 ### Desktop coverage
 
-| Linux desktop | Native configuration |
+| Desktop / application | Native configuration |
 |---|---|
-| Kali / Xfce | GTK 2/3/4 CSS, terminal palette, Xfce panel/tasklist, window font, wallpaper, Mousepad palette, reduced motion |
-| KDE Plasma 5/6 | Native KDE color-scheme file, teal accent, supported animation-duration preference and wallpaper |
-| GNOME | GTK 3/4 theme, dark preference, teal accent where exposed, wallpaper; GNOME Shell CSS is available when the User Themes extension is already installed |
-| Linux Mint / Cinnamon | A user-installed GTK/Cinnamon theme with black panel, compact menus, teal active states, dark backgrounds and wallpaper |
-| MATE | GTK theme/font preferences, dark surfaces and wallpaper where supported |
+| Kali / Xfce | GTK 2/3/4 monochrome styling, Xfce Terminal palette, Mousepad / GtkSourceView grayscale syntax scheme, panel tasklist CSS, Xfwm's existing native dark theme and the static Angelcore wallpaper |
+| KDE Plasma 5/6 | Generated FLASH monochrome KDE colour scheme, silver accent and supported animation-duration preference; KWin retains compositor ownership |
+| Cinnamon | A user-level Cinnamon shell theme for panels, menus and applets, GTK application styling, fonts and wallpaper |
+| GNOME / MATE | GTK application styling, dark preference, supported typography and monochrome wallpaper; GNOME Shell's private theme system is not forcibly replaced |
+| Other GTK desktops | Scoped GTK CSS overlay with the user's installed GTK, icon and cursor themes preserved |
 
-The installer detects the running session and accepts an explicit override: `auto`, `xfce`, `plasma`, `gnome`, `cinnamon`, or `mate`. Theme files, KDE colour-scheme state, selected GSettings and supported Xfconf values are included in the first-run backup manifest. Reapplying extends an older FLASH backup without replacing its original snapshot.
+GTK 3/4 styles are inserted as identifiable FLASH-managed blocks in the user's existing stylesheet. Existing custom CSS is retained. The profile does not select an incomplete GTK theme, globally recolour every widget, change panel geometry, replace panel plugins, restart the Xfce panel, or take ownership of an existing compositor. The original configuration files and native desktop preferences are recorded in a first-run snapshot.
 
-### Design language
+### Design and interaction
 
-The design uses a VAIN-inspired *information architecture*, not a copied VAIN interface:
-
-- **Toolbox-like navigation:** compact grouped navigation, clear section hierarchy, subtle separators, concise rows and consistent state colours.
-- **Governor-like process surfaces:** technical typography, compact status/priority presentation and restrained active-state indicators. This is visual styling; it does not add a new process manager or set process priorities.
-- **Tools / shell:** coordinated terminal palette, readable monospace typography, low-noise black surfaces and a shared teal focus state.
-- **Windows 11-inspired shell treatment:** compact rounded GTK controls, dark popovers/menus, clean tasklist buttons and a restrained teal active marker. It does not replace the Linux panel, launcher, file manager or shell.
-- **Elliot desktop atmosphere:** new 4K black/teal/blue circuit wallpaper, high-contrast editor, minimal chrome and reduced UI motion.
-
-Reference structure: [VAIN Playbook](https://vain.zone/playbook.html), [VAIN Tools](https://vain.zone/tools.html), and [VAIN first steps](https://vain.zone/guide-first-steps.html). Hardware-tuning features described by VAIN are not implicitly applied by this appearance profile.
+- **Gothic atmosphere:** a new 3840×2160 Fallen Angelcore wallpaper with a dark cathedral nave, rose-window geometry, fractured silver halo, layered wings, bowed angelic silhouette and restrained silver detail.
+- **Darkcode applications:** GTK views, dialogs, sidebars, menus, popovers, buttons, entries, selection states and tooltips use a coordinated obsidian / ash / pearl palette.
+- **Technical typography:** available Inter/Noto Sans and JetBrains Mono/Hack/Fira Code fonts are detected; no font packages are installed as part of the theme.
+- **Terminal and editor:** Xfce Terminal receives a sixteen-step grayscale palette. Mousepad and GtkSourceView 3/4/5 receive a monochrome syntax scheme with readable keyword, string, comment, type and line-number contrast.
+- **Motion profiles:** full, balanced and reduced modes control native animation preferences, short hover/focus transitions, spinners and a one-shot active-task pulse. Reduced mode disables non-essential motion and cursor blinking.
+- **Wallpaper motion:** supported non-Xfce X11/Wayland sessions can render an eight-second, 960×540, 12 FPS H.264 loop locally from the Angelcore SVG. Its movement is grayscale: slow silver light shafts, a subtle ash grid and a restrained luminance pulse. Fullscreen/maximized pause is handled by the pinned lowpaper renderer.
+- **Xfce safety:** Xfce uses its native static wallpaper and keeps xfdesktop responsible for desktop icons. The previous transparent video overlay and its LD_PRELOAD shim are not used; recovery restarts xfdesktop only when the old preload is actually detected.
 
 ### Install on Kali Linux
 
-Run this as your normal desktop user, **not with `sudo`**:
+Run this as your normal desktop user, **not with sudo**. The following installs the current development branch, keeps the optional CPU service disabled and lets Xfce use its native static wallpaper:
 
-```bash
-tmp="$(mktemp)" || exit 1
-trap 'rm -f -- "$tmp"' EXIT
-curl -fsSL --retry 3 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-oled-dark-mode-kali.sh \
-  -o "$tmp" &&
-bash -n "$tmp" &&
-bash "$tmp" install --desktop auto
-```
+<pre><code>curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/kali-modern-animated-oled-design/install-flash-kali-system-tuner.sh \
+  | env FLASH_RAW_BASE=https://raw.githubusercontent.com/flashhez777/linux-tools/kali-modern-animated-oled-design \
+    bash -s -- --no-cpu-service</code></pre>
 
-Choose a desktop explicitly when auto-detection is ambiguous:
+Check the state and apply the theme:
 
-```bash
-bash "$tmp" install --desktop plasma
-# Other valid values: xfce, gnome, cinnamon, mate
-```
+<pre><code>flash-kali-desktop-tuner status
+flash-oled-dark-mode-kali.sh status
+flash-kali-animated-wallpaper.sh status</code></pre>
 
-The installer stages only user-level theme assets and preferences, installs its CLI at `~/.local/bin/flash-oled-dark-mode-kali.sh`, and creates the managed desktop-login apply entry. It does not install desktop environments, packages, shell extensions, icons or third-party themes.
+### Repair and rollback
+
+Use the repair command to restore the saved pre-FLASH configuration and then apply Fallen Angelcore Mono again:
+
+<pre><code>flash-kali-desktop-tuner repair
+# Or use the appearance engine directly:
+flash-oled-dark-mode-kali.sh repair</code></pre>
+
+Use restore to return to the original saved desktop appearance rather than reapplying the theme:
+
+<pre><code>flash-kali-desktop-tuner restore
+# Or restore only the appearance engine:
+flash-oled-dark-mode-kali.sh restore</code></pre>
+
+Xfce's video overlay is intentionally disabled. Other supported desktops retain the animated wallpaper path. The CPU performance service is optional and separate from appearance. The profile does not alter kernel parameters, boot settings, GPU clocks, firmware, voltage, or hardware state.
+
+---
 
 ### Optional adaptive Linux performance profile
 
