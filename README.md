@@ -42,7 +42,17 @@ A Kali Linux–focused toolkit with a terminal-first aesthetic inspired by *Mr. 
 
 <code>linux-tools</code> is the Linux home for FLASH utilities: small, focused tools that automate setup and maintenance tasks without hiding what they do.
 
-The project currently includes an automated **Discord Phoenix + Sunbird installer**, an **Elliot Alderson / Mr. Robot desktop setup script and live desktop widgets**, a **ThinkPad battery manager**, a **Linux-native audio enhancement installer**, and a separate **Kali Dummy Output audio repair tool**. The audio tools detect hardware, install appropriate Linux audio packages/firmware, and recover the active PipeWire or PulseAudio user session without forcing a sound-server migration.
+The project currently includes an automated **Discord Phoenix + Sunbird installer**, an **Elliot Alderson / Mr. Robot desktop setup script and live desktop widgets**, a **ThinkPad battery manager**, a **Linux-native audio enhancement installer**, and a separate **Kali Dummy Output audio repair tool**. It now also includes a **Mr. Robot application suite** that inventories existing Kali tools, installs only missing packages, and builds an **Applications → Mr. Robot** menu. The audio tools detect hardware, install appropriate Linux audio packages/firmware, and recover the active PipeWire or PulseAudio user session without forcing a sound-server migration.
+
+### Mr. Robot application menu
+
+After merging the application-suite change, install it on Kali as your normal user:
+
+```bash
+curl -fsSL --retry 3 https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-mrrobot-app-suite.sh -o /tmp/install-flash-mrrobot-app-suite.sh && bash /tmp/install-flash-mrrobot-app-suite.sh install
+```
+
+The installer checks existing package state first and skips APT entirely when the selected tools are already installed. See [the full guide](docs/FLASH-MRROBOT-APPLICATION-SUITE.md).
 
 The repository is actively evolving. This README describes functionality that is present in the repository today.
 
@@ -61,6 +71,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_geforcenow_kali.py</code> / <code>tests/test_flash_geforcenow_kali_install.py</code> | Unit and installer-contract regression tests for the FLASH GeForce NOW Kali integration | Available |
 | <code>install-discord-phoenix-sunbird-kali.sh</code> | Automated Discord Phoenix + Sunbird installation, loader recovery, and desktop shortcut creation | Available |
 | <code>flash-mrrobot-kali.sh</code> | Mr. Robot desktop setup for MATE/XFCE, bundled wallpaper, and Kali Undercover compatibility | Available |
+| <code>install-flash-mrrobot-app-suite.sh</code> / <code>flash_mrrobot_apps.py</code> | Inventory-first Kali application installer and dedicated Mr. Robot menu with launchers for recon, web, network, wireless, forensics, reverse engineering, Android, and defensive tools | Available |
+| <code>docs/FLASH-MRROBOT-APPLICATION-SUITE.md</code> / <code>tests/test_flash_mrrobot_apps.py</code> | Installation guide, package behavior, XDG menu lifecycle, and regression tests | Available |
 | <code>flash-elliot-desktop-widgets.sh</code>, <code>flash-elliot-widget-data.py</code>, <code>flash-elliot-packet-monitor.py</code> | Eight-panel security/developer HUD, shared telemetry cache, bounded local packet-metadata capture, process/network visibility and hardware/kernel telemetry | Available |
 | <code>flash-elliot-mini-chat.py</code> / <code>flash-elliot-chatgpt-bridge.mjs</code> | Compact desktop chat window with ChatGPT OAuth, Gemini Google account/API authentication, and DeepSeek account/API-key connection | Available |
 | <code>flash-elliot-widgets.conkyrc</code> / <code>docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md</code> | Eight OLED-black / electric-teal panels, packet capture privacy boundary, AI provider setup, shared-cache performance and uninstall guide | Available |
