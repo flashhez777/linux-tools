@@ -116,7 +116,7 @@ The hardware scheduler installs flash-hardware-scheduler-noise.service as a user
 | Foreground application | 5000 ns |
 | Background application | 1000000 ns |
 
-The manager protects audio, networking, desktop/session, input, accessibility, keyring, browser, communication, media and FLASH service processes. It only adjusts processes owned by the logged-in user. On Wayland, a missing display connection, or an unidentified active window it performs no automatic changes.
+The manager protects audio, networking, desktop/session, input, accessibility, keyring, browser, communication, media and FLASH service processes. It only adjusts processes owned by the logged-in user. On Wayland, a missing display connection, an unidentified active window, or an active-window PID that is not a live process owned by the desktop user, it restores its prior values and skips that cycle.
 
 Each changed thread is recorded with its process/thread start-time identity, UID, original timer slack, applied value and command name. Restore only writes back when the current value still matches FLASH's applied value; unrelated administrator/user changes are left untouched.
 
