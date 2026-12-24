@@ -259,15 +259,19 @@ def run_command(command: Sequence[str], timeout: float = 5.0) -> subprocess.Comp
     )
 
 
-def detect_root_qdisc_details(interface: str) -> tuple[str, str] | None:
-    result = run_command(["tc", "qdisc", "show", "dev", validate_interface_name(interface)])
-    if result.returncode:
-        return None
-    for line in result.stdout.splitlines():
+def parse_root_qdisc_details(output: str) -> tuple[str, str] | None:
+    for line in output.splitlines():
         match = re.match(r"^qdisc\s+([A-Za-z0-9_-]+)\s+(\S+):\s+root(?:\s|$)", line.strip())
         if match:
             return match.group(1), match.group(2) + ":"
     return None
+
+
+def detect_root_qdisc_details(interface: str) -> tuple[str, str] | None:
+    result = run_command(["tc", "qdisc", "show", "dev", validate_interface_name(interface)])
+    if result.returncode:
+        return None
+    return parse_root_qdisc_details(result.stdout)
 
 
 def detect_root_qdisc(interface: str) -> str | None:
@@ -331,6 +335,7 @@ class QoSService:
         self.download_owned = False
         self.last_probe = 0.0
         self.last_latency: float | None = None
+        self.last_ownership_retry = 0.0
         self.last_counters: tuple[int, int] | None = None
         self.running = True
         self.state = _safe_state_read(STATE_FILE)
@@ -420,10 +425,6 @@ class QoSService:
         self.interface = interface
         self.baseline_qdisc = current
         try:
-            self._run(["modprobe", "sch_cake"], timeout=10.0)
-        except RuntimeError:
-            pass
-        try:
             self._run(build_egress_cake_command(interface, self.mode, self.config.upload_kbit))
             self.egress_kind = "cake"
         except RuntimeError as exc:
@@ -471,7 +472,6 @@ class QoSService:
         created_ifb = False
         ingress_added = False
         try:
-            self._run(["modprobe", "ifb"], timeout=10.0)
             self._run(["ip", "link", "add", "name", IFB_NAME, "type", "ifb"])
             created_ifb = True
             self._run(["ip", "link", "set", "dev", IFB_NAME, "up"])
@@ -595,6 +595,16 @@ class QoSService:
                         self._setup_download(interface)
                 else:
                     print("[FLASH][QOS][INFO] No default-route interface is available.", flush=True)
+
+            # Retry ownership only when an unmanaged interface later returns
+            # to a known safe default qdisc; never take over a custom qdisc.
+            if (interface and interface == self.observed_interface and not self.egress_owned
+                    and time.monotonic() - self.last_ownership_retry >= 30):
+                self.last_ownership_retry = time.monotonic()
+                if self._current_root(interface) in SAFE_DEFAULT_QDISCS:
+                    self.interface = None
+                    if self._setup_egress(interface):
+                        self._setup_download(interface)
 
             if self.interface and self.egress_owned:
                 tx_bps, rx_bps = self._sample(self.interface)
