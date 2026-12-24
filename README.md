@@ -600,7 +600,9 @@ bash -n flash-intel-color.sh
 python3 -m py_compile flash-intel-control-center.py flash_intel_kernel_backend.py flash_gpu_control_backend.py flash_intel_ctm_restore.py
 bash -n flash-oled-dark-mode-kali.sh
 bash -n flash-performance-tuner-install.sh
-python3 -m py_compile flash-performance-tuner.py
+bash -n install-flash-grub-performance-tuner.sh
+python3 -m py_compile flash-performance-tuner.py flash-grub-performance-tuner.py
+python3 -m unittest discover -s tests -p test_flash_grub_performance_tuner.py -v
 systemd-analyze verify systemd/flash-performance-tuner.service
 bash -n flash-kali-cache-cleaner.sh
 bash -n flash-kali-cache-cleaner-service.sh
@@ -637,7 +639,8 @@ linux-tools/
 │   ├── test_flash_intel_ddc.py
 │   └── test_oled_dark_mode.py
 │   └── test_flash_performance_tuner.py
-│   └── test_flash_performance_suite_installer.py
+│   ├── test_flash_performance_suite_installer.py
+│   └── test_flash_grub_performance_tuner.py
 ├── install-discord-phoenix-sunbird-kali.sh
 ├── flash-mrrobot-kali.sh
 ├── thinkpad-battery-manager.sh
@@ -666,6 +669,8 @@ linux-tools/
 ├── flash-oled-dark-mode-kali.sh
 ├── flash-performance-tuner.py
 ├── flash-performance-tuner-install.sh
+├── flash-grub-performance-tuner.py
+├── install-flash-grub-performance-tuner.sh
 ├── flash-performance-suite-install.sh
 ├── flash-laptop-speaker-clarity.json
 └── README.md
