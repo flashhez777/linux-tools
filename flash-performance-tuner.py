@@ -111,7 +111,7 @@ def parse_cpu_capabilities(cpuinfo: str) -> dict[str, Any]:
         return match.group(1).strip() if match else ""
 
     feature_match = re.search(
-        r"(?mi)^\\s*(?:flags|features)\\s*:\\s*(.+?)\\s*$", cpuinfo
+        r"(?mi)^\s*(?:flags|features)\s*:\s*(.+?)\s*$", cpuinfo
     )
     flags = set(feature_match.group(1).lower().split()) if feature_match else set()
     known_features = {
