@@ -282,7 +282,7 @@ class SystemCacheCleanerTests(unittest.TestCase):
         self.assertIn("User=root", content)
         self.assertIn("NoNewPrivileges=yes", content)
         self.assertIn("ProtectSystem=full", content)
-        self.assertIn("ProtectHome=yes", content)
+        self.assertIn("ProtectHome=no", content)
         self.assertIn("--watch --watch-interval 1 --watch-cooldown 300 --maintenance-interval 86400", content)
         self.assertIn("WatchdogSec=45s", content)
         self.assertIn("NotifyAccess=main", content)
@@ -291,6 +291,135 @@ class SystemCacheCleanerTests(unittest.TestCase):
         self.assertIn("IOWeight=10", content)
         self.assertIn("MemoryHigh=64M", content)
         self.assertIn("multi-user.target", content)
+
+
+    def test_managed_home_discovery_includes_root_and_interactive_users_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            root_home = base / "root-home"
+            alice_home = base / "alice-home"
+            service_home = base / "service-home"
+            disabled_home = base / "disabled-home"
+            external_home = base / "external-home"
+            for home in (root_home, alice_home, service_home, disabled_home, external_home):
+                home.mkdir()
+            linked_home = base / "linked-home"
+            linked_home.symlink_to(external_home, target_is_directory=True)
+
+            records = [
+                SimpleNamespace(pw_uid=0, pw_name="root", pw_dir=str(root_home), pw_shell="/bin/bash"),
+                SimpleNamespace(pw_uid=1000, pw_name="alice", pw_dir=str(alice_home), pw_shell="/bin/bash"),
+                SimpleNamespace(pw_uid=999, pw_name="service", pw_dir=str(service_home), pw_shell="/bin/bash"),
+                SimpleNamespace(pw_uid=1001, pw_name="disabled", pw_dir=str(disabled_home), pw_shell="/usr/sbin/nologin"),
+                SimpleNamespace(pw_uid=1002, pw_name="linked", pw_dir=str(linked_home), pw_shell="/bin/bash"),
+            ]
+
+            result = system.managed_user_homes(user_records=records)
+
+        self.assertEqual([(uid, str(home)) for uid, home in result], [
+            (0, str(root_home)),
+            (1000, str(alice_home)),
+        ])
+
+    def test_root_sweep_uses_shared_allowlisted_engine_for_every_managed_home(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            root_home = base / "root"
+            alice_home = base / "alice"
+            root_home.mkdir()
+            alice_home.mkdir()
+            records = [
+                SimpleNamespace(pw_uid=0, pw_name="root", pw_dir=str(root_home), pw_shell="/bin/bash"),
+                SimpleNamespace(pw_uid=1000, pw_name="alice", pw_dir=str(alice_home), pw_shell="/bin/bash"),
+                SimpleNamespace(pw_uid=999, pw_name="daemon", pw_dir=str(base / "daemon"), pw_shell="/usr/sbin/nologin"),
+            ]
+
+            class FakeEngine:
+                def __init__(self):
+                    self.calls = []
+
+                def find_running_browsers(self):
+                    return []
+
+                def clean_target(self, target_id, **kwargs):
+                    self.calls.append((target_id, kwargs["process_uid"], str(kwargs["home"])))
+                    return {"id": target_id, "status": "cleaned", "removed": 1}
+
+            engine = FakeEngine()
+            result = system.clean_all_user_cache_data(
+                cache_engine=engine,
+                user_records=records,
+                proc_root=base / "proc",
+            )
+
+        self.assertEqual(result, 0)
+        expected = {
+            (target, uid, str(home))
+            for uid, home in ((0, root_home), (1000, alice_home))
+            for target in ("app-caches", "app-logs", "browser")
+        }
+        self.assertEqual(set(engine.calls), expected)
+
+    def test_root_sweep_preserves_browser_caches_when_browser_check_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp) / "alice"
+            home.mkdir()
+            records = [
+                SimpleNamespace(pw_uid=1000, pw_name="alice", pw_dir=str(home), pw_shell="/bin/bash"),
+            ]
+
+            class FakeEngine:
+                def __init__(self):
+                    self.browser_state = []
+
+                def find_running_browsers(self):
+                    return ["process-check-unavailable"]
+
+                def clean_target(self, target_id, **kwargs):
+                    if target_id == "browser":
+                        self.browser_state.append(kwargs["running_browsers"])
+                    return {"id": target_id, "status": "cleaned", "removed": 0}
+
+            engine = FakeEngine()
+            result = system.clean_all_user_cache_data(
+                cache_engine=engine,
+                user_records=records,
+                proc_root=Path(temp) / "proc",
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(engine.browser_state, [["process-check-unavailable"]])
+
+    def test_root_sweep_reports_failure_when_shared_engine_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp) / "alice"
+            home.mkdir()
+            records = [
+                SimpleNamespace(pw_uid=1000, pw_name="alice", pw_dir=str(home), pw_shell="/bin/bash"),
+            ]
+
+            class FakeEngine:
+                def find_running_browsers(self):
+                    return []
+
+                def clean_target(self, target_id, **kwargs):
+                    return {"id": target_id, "status": "error", "removed": 0}
+
+            result = system.clean_all_user_cache_data(
+                cache_engine=FakeEngine(),
+                user_records=records,
+                proc_root=Path(temp) / "proc",
+            )
+
+        self.assertEqual(result, 1)
+
+    def test_system_cleanup_unit_exposes_home_trees_but_keeps_kernel_boundaries(self):
+        unit = Path(__file__).resolve().parents[1] / "systemd/flash-kali-cache-cleaner-system.service"
+        content = unit.read_text(encoding="utf-8")
+        self.assertIn("ProtectHome=no", content)
+        self.assertIn("ProtectKernelModules=yes", content)
+        self.assertIn("ProtectKernelTunables=yes", content)
+        self.assertIn("NoNewPrivileges=yes", content)
 
 
 if __name__ == "__main__":
