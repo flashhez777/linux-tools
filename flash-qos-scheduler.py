@@ -359,6 +359,8 @@ def probe_latency(host: str) -> float | None:
 
 
 def _safe_state_read(path: Path) -> dict[str, Any]:
+    if path.parent.is_symlink():
+        raise RuntimeError(f"Refusing to read state through symbolic-link directory: {path.parent}")
     if path.is_symlink():
         raise RuntimeError(f"Refusing to read symbolic-link state file: {path}")
     if not path.exists():
@@ -570,50 +572,83 @@ class QoSService:
         self._run(build_ifb_cake_command(IFB_NAME, self.config.download_kbit, mode))
 
     def _restore_download(self, interface: str | None) -> None:
-        if not self.download_owned or not interface:
+        if not self.download_owned:
             return
+        if not interface:
+            raise RuntimeError("FLASH owns download shaping but the saved interface is missing; preserving recovery state.")
+        validate_interface_name(interface)
         result = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
-        if (result.returncode == 0 and IFB_NAME in result.stdout and "mirred" in result.stdout
-                and "49152" in result.stdout and is_flash_qdisc(IFB_NAME, "cake")):
-            run_command(["tc", "filter", "del", "dev", interface, "parent", "ffff:", "protocol", "all", "pref", "49152", "u32"])
-            remaining = run_command(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
-            if remaining.returncode == 0 and not remaining.stdout.strip():
-                run_command(["tc", "qdisc", "del", "dev", interface, "ingress"])
-            elif remaining.returncode == 0 and IFB_NAME in remaining.stdout:
-                print("[FLASH][QOS][WARN] Another ingress filter references flashqos0; preserving the IFB.", flush=True)
-                self.download_owned = False
-                return
-            run_command(["ip", "link", "del", "dev", IFB_NAME])
+        if result.returncode:
+            detail = (result.stderr or result.stdout or "tc filter show failed").strip()
+            raise RuntimeError(f"Cannot verify the FLASH ingress filter on {interface}: {detail}")
+        if not (
+            IFB_NAME in result.stdout and "mirred" in result.stdout
+            and "49152" in result.stdout and is_flash_qdisc(IFB_NAME, "cake")
+        ):
+            print("[FLASH][QOS][WARN] Download redirect ownership changed; preserving the live network configuration.", flush=True)
+            self.download_owned = False
+            self._save_state()
+            return
+
+        self._run(["tc", "filter", "del", "dev", interface, "parent", "ffff:", "protocol", "all", "pref", "49152", "u32"])
+        remaining = self._run(["tc", "filter", "show", "dev", interface, "parent", "ffff:"])
+        if remaining.stdout.strip():
+            print("[FLASH][QOS][WARN] Other ingress filters remain; preserving the ingress qdisc and IFB for safety.", flush=True)
+            self.download_owned = False
+            self._save_state()
+            return
+        self._run(["tc", "qdisc", "del", "dev", interface, "ingress"])
+        self._run(["ip", "link", "del", "dev", IFB_NAME])
         self.download_owned = False
+        self._save_state()
 
     def _restore_egress(self, interface: str | None) -> None:
-        if not self.egress_owned or not interface:
+        if not self.egress_owned:
             return
-        current = self._current_root(interface)
-        if not is_flash_qdisc(interface, self.egress_kind or "cake"):
+        if not interface:
+            raise RuntimeError("FLASH owns upload queue management but the saved interface is missing; preserving recovery state.")
+        validate_interface_name(interface)
+        if self.egress_kind not in {"cake", "fq_codel"}:
+            raise RuntimeError("Saved FLASH egress qdisc identity is invalid; preserving recovery state.")
+        if not is_flash_qdisc(interface, self.egress_kind):
             print(f"[FLASH][QOS][WARN] Egress qdisc on {interface} changed externally; leaving it untouched.", flush=True)
             self.egress_owned = False
+            self.egress_kind = None
+            self._save_state()
             return
-        run_command(["tc", "qdisc", "del", "dev", interface, "root"])
-        if self.baseline_qdisc in {"fq_codel", "noqueue"}:
+        if self.baseline_qdisc not in {"fq_codel", "noqueue"}:
+            raise RuntimeError("Saved baseline qdisc is invalid; preserving recovery state.")
+        self._run(["tc", "qdisc", "del", "dev", interface, "root"])
+        restored = self._current_root(interface)
+        if restored != self.baseline_qdisc:
+            self._run(["tc", "qdisc", "replace", "dev", interface, "root", self.baseline_qdisc])
             restored = self._current_root(interface)
             if restored != self.baseline_qdisc:
-                run_command(["tc", "qdisc", "replace", "dev", interface, "root", self.baseline_qdisc])
+                raise RuntimeError(f"Failed to verify restoration of {self.baseline_qdisc} on {interface}.")
         self.egress_owned = False
         self.egress_kind = None
+        self._save_state()
 
     def restore(self) -> None:
         interface = self.state.get("interface") or self.interface
+        egress_owned = bool(self.state.get("egress_owned"))
+        download_owned = bool(self.state.get("download_owned"))
+        if (egress_owned or download_owned) and not interface:
+            raise RuntimeError("FLASH recovery state owns network queues but has no saved interface; preserving recovery state.")
         if interface and not IFNAME_RE.fullmatch(str(interface)):
-            raise RuntimeError("Saved interface identity is invalid.")
+            raise RuntimeError("Saved interface identity is invalid; preserving recovery state.")
         self.interface = str(interface) if interface else None
-        self.egress_owned = bool(self.state.get("egress_owned"))
+        self.egress_owned = egress_owned
         self.egress_kind = self.state.get("egress_kind")
         self.baseline_qdisc = self.state.get("baseline_qdisc")
-        self.download_owned = bool(self.state.get("download_owned"))
+        self.download_owned = download_owned
         self._restore_download(self.interface)
         self._restore_egress(self.interface)
-        if STATE_FILE.exists() and not STATE_FILE.is_symlink():
+        if self.download_owned or self.egress_owned:
+            raise RuntimeError("FLASH network ownership remains active; recovery state has been preserved.")
+        if STATE_DIR.is_symlink() or STATE_FILE.is_symlink():
+            raise RuntimeError("Refusing to delete recovery state through a symbolic link.")
+        if STATE_FILE.exists():
             STATE_FILE.unlink()
         print("[FLASH][QOS] FLASH-managed queue disciplines have been restored/removed.", flush=True)
 
