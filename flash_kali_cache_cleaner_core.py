@@ -58,8 +58,8 @@ CACHE_TARGETS = (
         "id": "npm",
         "group": "Package-manager caches",
         "label": "npm content cache",
-        "description": "npm's content-addressed download cache, not project node_modules.",
-        "paths": (".npm/_cacache",),
+        "description": "npm's content-addressed download caches; project node_modules are never targeted.",
+        "paths": (".npm/_cacache", ".cache/npm"),
         "default": True,
     },
     {
@@ -100,7 +100,7 @@ CACHE_TARGETS = (
         "label": "Go build cache",
         "description": "Compiled Go build results; next builds may take longer.",
         "paths": (".cache/go-build",),
-        "default": False,
+        "default": True,
     },
     {
         "id": "ccache",
