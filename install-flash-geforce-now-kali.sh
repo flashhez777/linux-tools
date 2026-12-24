@@ -13,6 +13,7 @@ DATA_HOME="$HOME/.local/share"
 if printenv XDG_DATA_HOME >/dev/null 2>&1; then DATA_HOME="$(printenv XDG_DATA_HOME)"; fi
 APP_DIR="$DATA_HOME/flash-geforce-now-kali"
 APP_FILE="$APP_DIR/flash-geforcenow-kali.py"
+BRIDGE_INSTALLER_FILE="$APP_DIR/install-flash-geforce-now-controller-bridge.sh"
 BIN_DIR="$HOME/.local/bin"
 BIN_FILE="$BIN_DIR/flash-geforce-now-kali"
 APPS_DIR="$DATA_HOME/applications"
@@ -113,12 +114,18 @@ fi
 
 TEMP_DIR="$(mktemp -d)"
 DOWNLOADED="$TEMP_DIR/flash-geforcenow-kali.py"
+BRIDGE_INSTALLER_DOWNLOADED="$TEMP_DIR/install-flash-geforce-now-controller-bridge.sh"
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 "$RAW_BASE/flash-geforcenow-kali.py" -o "$DOWNLOADED"
+curl --fail --location --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 --proto '=https' --tlsv1.2 "$RAW_BASE/install-flash-geforce-now-controller-bridge.sh" -o "$BRIDGE_INSTALLER_DOWNLOADED"
 [ -s "$DOWNLOADED" ] || fail "Downloaded Python app is empty."
+[ -s "$BRIDGE_INSTALLER_DOWNLOADED" ] || fail "Downloaded optional controller bridge installer is empty."
 grep -Fq '# FLASH_GEFORCE_NOW_KALI_V1' "$DOWNLOADED" || fail "Application identity marker missing."
+grep -Fq '# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1' "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Controller bridge installer identity marker missing."
 python3 -m py_compile "$DOWNLOADED" || fail "Python syntax validation failed."
+bash -n "$BRIDGE_INSTALLER_DOWNLOADED" || fail "Controller bridge installer syntax validation failed."
 install -d -m 0755 "$APP_DIR" "$BIN_DIR" "$APPS_DIR"
 install -m 0755 "$DOWNLOADED" "$APP_FILE"
+install -m 0755 "$BRIDGE_INSTALLER_DOWNLOADED" "$BRIDGE_INSTALLER_FILE"
 printf '#!/usr/bin/env bash\nexec /usr/bin/python3 "%s" "$@"\n' "$APP_FILE" > "$BIN_FILE"
 chmod 0755 "$BIN_FILE"
 
@@ -146,6 +153,7 @@ if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-datab
 log "Created application menu entry: $MENU_FILE"
 log "Created desktop shortcut: $DESKTOP_FILE"
 log "Desktop shortcut launches the dedicated FLASH Chromium app profile, not the system default browser."
+log "Optional controller compatibility bridge is bundled but not enabled; use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
 
 if [ "$NO_NATIVE" -eq 0 ]; then
     # NVIDIA's app depends on Freedesktop Platform 24.08. Provision the
