@@ -2,7 +2,8 @@
 # FLASH_KALI_SYSTEM_TUNER_INSTALLER_V1
 set -Eeuo pipefail
 
-RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
+RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"
+RAW_BASE="${RAW_BASE%/}"
 APP_BASE="$HOME/.local/share"
 BIN_DIR="$HOME/.local/bin"
 STATE_BASE="$HOME/.local/state"
@@ -10,6 +11,8 @@ if [[ -v XDG_DATA_HOME && -n "$XDG_DATA_HOME" ]]; then APP_BASE="$XDG_DATA_HOME"
 if [[ -v XDG_STATE_HOME && -n "$XDG_STATE_HOME" ]]; then STATE_BASE="$XDG_STATE_HOME"; fi
 APP_DIR="$APP_BASE/flash-kali-system-tuner"
 COMMAND_PATH="$BIN_DIR/flash-kali-system-tuner"
+DESKTOP_COMMAND_PATH="$BIN_DIR/flash-kali-desktop-tuner"
+OLED_THEME_COMMAND_PATH="$BIN_DIR/flash-oled-dark-mode-kali.sh"
 STATE_DIR="$STATE_BASE/flash-kali-system-tuner"
 CPU_SERVICE_MARKER="$STATE_DIR/cpu-service-installed-by-flash"
 SYSTEM_SERVICE="flash-performance-tuner.service"
@@ -39,6 +42,9 @@ Options:
   --uninstall       Remove the FLASH CLI and only a CPU service installed by this installer.
   --help            Show this help.
 
+For an unpublished branch, set FLASH_RAW_BASE to that branch's URL under
+https://raw.githubusercontent.com/flashhez777/linux-tools/ before piping this
+installer into bash. Only the official repository host/path is accepted.
 The installer validates downloaded Python/Bash files before installation.
 It uses sudo only for the optional system CPU service and missing DWM APT
 dependencies. Existing CPU power managers and existing Picom/compositor
@@ -52,6 +58,13 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+
+validate_raw_base() {
+    case "$RAW_BASE" in
+        https://raw.githubusercontent.com/flashhez777/linux-tools/*) ;;
+        *) fail "FLASH_RAW_BASE must use the official raw.githubusercontent.com/flashhez777/linux-tools repository path." ;;
+    esac
+}
 
 parse_args() {
     while (($#)); do
@@ -95,7 +108,7 @@ fetch_file() {
         --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 \
         --proto '=https' --tlsv1.2 \
         -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
-        "$RAW_BASE/$relative_path?flash-installer=20261224-1" \
+        "$RAW_BASE/$relative_path?flash-installer=20261224-2" \
         --output "$destination"
     [[ -s "$destination" ]] || fail "Downloaded file is empty: $relative_path"
 }
@@ -241,17 +254,26 @@ disable_dwm_user_service() {
 }
 install_app() {
     TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flash-kali-system-tuner.XXXXXX")"
-    log "Downloading FLASH Kali System Tuner and its CPU tuning dependency..."
+    log "Downloading FLASH Kali System Tuner, OLED appearance engine and CPU tuning dependency..."
     fetch_file "flash-kali-system-tuner.py" "$TMP_DIR/flash-kali-system-tuner.py"
+    fetch_file "flash-kali-desktop-tuner.py" "$TMP_DIR/flash-kali-desktop-tuner.py"
+    fetch_file "flash-oled-dark-mode-kali.sh" "$TMP_DIR/flash-oled-dark-mode-kali.sh"
     fetch_file "flash-performance-tuner.py" "$TMP_DIR/flash-performance-tuner.py"
 
     grep -Fq 'INSTALL_ID = "FLASH_KALI_SYSTEM_TUNER_V1"' "$TMP_DIR/flash-kali-system-tuner.py" ||
         fail "System tuner identity check failed."
-    grep -Fq 'FLASH adaptive performance tuner for Kali Linux / Debian.' "$TMP_DIR/flash-performance-tuner.py" ||
+    grep -Fq 'INSTALL_ID = "FLASH_KALI_DESKTOP_TUNER_V1"' "$TMP_DIR/flash-kali-desktop-tuner.py" ||
+        fail "Desktop tuner identity check failed."
+    grep -Fq 'INSTALL_ID = "FLASH_PERFORMANCE_TUNER_V1"' "$TMP_DIR/flash-performance-tuner.py" ||
         fail "CPU tuner identity check failed."
+    grep -Fq '# FLASH_OLED_DARK_MODE_KALI_V1' "$TMP_DIR/flash-oled-dark-mode-kali.sh" ||
+        fail "OLED appearance engine identity check failed."
+    bash -n "$TMP_DIR/flash-oled-dark-mode-kali.sh" ||
+        fail "OLED appearance engine Bash syntax check failed."
 
     python3 -m py_compile \
         "$TMP_DIR/flash-kali-system-tuner.py" \
+        "$TMP_DIR/flash-kali-desktop-tuner.py" \
         "$TMP_DIR/flash-performance-tuner.py" ||
         fail "Downloaded Python validation failed."
     python3 "$TMP_DIR/flash-kali-system-tuner.py" --help >/dev/null ||
@@ -277,11 +299,14 @@ install_app() {
 
     install -d -m 0755 "$APP_DIR" "$BIN_DIR"
     local file
-    for file in flash-kali-system-tuner.py flash-performance-tuner.py; do
+    for file in flash-kali-system-tuner.py flash-kali-desktop-tuner.py flash-performance-tuner.py; do
         install -m 0644 "$TMP_DIR/$file" "$APP_DIR/$file.new"
         chmod 0755 "$APP_DIR/$file.new"
         mv -f -- "$APP_DIR/$file.new" "$APP_DIR/$file"
     done
+    install -m 0755 "$TMP_DIR/flash-oled-dark-mode-kali.sh" "$APP_DIR/flash-oled-dark-mode-kali.sh.new"
+    mv -f -- "$APP_DIR/flash-oled-dark-mode-kali.sh.new" "$APP_DIR/flash-oled-dark-mode-kali.sh"
+
     if [[ -f "$TMP_DIR/flash-performance-tuner-install.sh" ]]; then
         install -m 0644 "$TMP_DIR/flash-performance-tuner-install.sh" "$APP_DIR/flash-performance-tuner-install.sh.new"
         mv -f -- "$APP_DIR/flash-performance-tuner-install.sh.new" "$APP_DIR/flash-performance-tuner-install.sh"
@@ -292,7 +317,13 @@ install_app() {
     install -m 0755 "$TMP_DIR/flash-kali-system-tuner" "$COMMAND_PATH.new"
     mv -f -- "$COMMAND_PATH.new" "$COMMAND_PATH"
 
+    printf '#!/usr/bin/env bash\nset -Eeuo pipefail\nexec python3 %q "$@"\n' \
+        "$APP_DIR/flash-kali-desktop-tuner.py" > "$TMP_DIR/flash-kali-desktop-tuner"
+    install -m 0755 "$TMP_DIR/flash-kali-desktop-tuner" "$DESKTOP_COMMAND_PATH.new"
+    mv -f -- "$DESKTOP_COMMAND_PATH.new" "$DESKTOP_COMMAND_PATH"
+
     log "Installed CLI: $COMMAND_PATH"
+    log "Installed desktop CLI: $DESKTOP_COMMAND_PATH"
     if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
         warn "$BIN_DIR is not currently in PATH. Run: export PATH=\"$BIN_DIR:\$PATH\""
     fi
@@ -336,9 +367,27 @@ install_app() {
 
     log "The DWM user service monitors future/current DWM sessions and applies the FLASH Picom profile automatically."
 
+    log "Applying the full OLED application appearance profile..."
+    if bash "$APP_DIR/flash-oled-dark-mode-kali.sh" install --desktop auto; then
+        log "OLED appearance profile is installed and applied; user-login auto-apply is enabled."
+    else
+        warn "The OLED appearance engine could not fully apply. Its CLI remains available when installed."
+    fi
+
+    log "Applying the detected Kali desktop profile automatically..."
+    if "$DESKTOP_COMMAND_PATH" apply --desktop auto --motion balanced --vblank auto; then
+        log "Automatic desktop tuning completed for the detected session."
+    else
+        warn "Installation completed, but automatic desktop tuning could not be fully applied. Run: flash-kali-desktop-tuner apply"
+    fi
+
     log "Installation completed."
     printf '\nCommands:\n'
     printf '  flash-kali-system-tuner status\n'
+    printf '  flash-kali-desktop-tuner status\n'
+    printf '  flash-oled-dark-mode-kali.sh status\n'
+    printf '  flash-kali-desktop-tuner apply\n'
+    printf '  flash-kali-desktop-tuner restore\n'
     printf '  flash-kali-system-tuner apply\n'
     printf '  flash-kali-system-tuner dwm --backend auto --start\n'
     printf '  flash-kali-system-tuner restore\n'
@@ -353,6 +402,11 @@ uninstall_app() {
         return 0
     }
     disable_dwm_user_service
+    if [[ -x "$DESKTOP_COMMAND_PATH" ]]; then
+        "$DESKTOP_COMMAND_PATH" restore || warn "Some FLASH desktop settings could not be restored."
+    elif [[ -x "$OLED_THEME_COMMAND_PATH" ]]; then
+        "$OLED_THEME_COMMAND_PATH" restore || warn "Some FLASH OLED appearance settings could not be restored."
+    fi
     if [[ -x "$COMMAND_PATH" ]]; then
         "$COMMAND_PATH" restore || warn "Some user-level FLASH settings could not be restored."
     fi
@@ -372,7 +426,13 @@ uninstall_app() {
 
     rm -f -- \
         "$APP_DIR/flash-kali-system-tuner.py" \
+        "$APP_DIR/flash-kali-desktop-tuner.py" \
+        "$APP_DIR/flash-oled-dark-mode-kali.sh" \
         "$APP_DIR/flash-performance-tuner.py" \
+        "$DESKTOP_COMMAND_PATH" \
+        "$DESKTOP_COMMAND_PATH.new" \
+        "$OLED_THEME_COMMAND_PATH" \
+        "$OLED_THEME_COMMAND_PATH.new" \
         "$APP_DIR/flash-performance-tuner-install.sh" \
         "$COMMAND_PATH" \
         "$COMMAND_PATH.new"
@@ -385,6 +445,7 @@ uninstall_app() {
 main() {
     parse_args "$@"
     require_user
+    validate_raw_base
     if (( UNINSTALL )); then
         uninstall_app
         return 0

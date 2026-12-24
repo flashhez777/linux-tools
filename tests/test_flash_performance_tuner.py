@@ -17,6 +17,11 @@ SPEC.loader.exec_module(MODULE)
 
 
 
+class CpuInstallerIdentityTests(unittest.TestCase):
+    def test_cpu_engine_exposes_a_stable_installer_identity(self):
+        self.assertEqual(MODULE.INSTALL_ID, "FLASH_PERFORMANCE_TUNER_V1")
+
+
 class CpuArchitectureEngineTests(unittest.TestCase):
     def test_cpu_field_parser_extracts_vendor_model_and_microcode(self):
         capabilities = MODULE.parse_cpu_capabilities(

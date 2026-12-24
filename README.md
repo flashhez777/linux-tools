@@ -1251,7 +1251,7 @@ python3 flash-kali-system-tuner.py apply
 - The CPU tuner prefers the <code>performance</code> governor and <code>performance</code> EPP whenever the hardware exposes them, including on battery; a confirmed temperature of 85 C or higher invokes a conservative governor/EPP or power-profile fallback. It also retains RAM/VRAM-aware worker limits and live swap policy. If the systemd performance service is already active, the system tuner does not start a second controller.
 - Hardware, kernel, memory, CPUFreq, active power managers, storage discard capability, current window manager, compositor and <code>fstrim.timer</code> state are reported without changing them.
 - Optional <code>--enable-trim</code> enables systemd's weekly <code>fstrim.timer</code> only after a discard-capable non-rotational block device is detected. The previous timer state is saved for restoration. It does not run <code>fstrim</code> directly or erase filesystem data.
-- When suckless **DWM** is active, the managed Picom profile disables VSync, shadows and fading; enables damage tracking and full-screen unredirection. GLX is selected only when <code>glxinfo</code> confirms direct rendering and OpenGL 3.3 or newer; otherwise the profile uses XRender. Full-screen unredirection can cause flicker on some drivers; disable that Picom option if it occurs. The user's existing Picom configuration is never overwritten.
+- When suckless **DWM** is active, the managed Picom profile enables VSync, subtle low-opacity shadows, damage tracking and disables fading/full-screen unredirection. GLX is selected only when <code>glxinfo</code> confirms direct rendering and OpenGL 3.3 or newer; otherwise the profile uses XRender. VSync favours tear-free presentation over the absolute lowest possible input latency. The user's existing Picom configuration is never overwritten.
 - The persistent <code>flash-kali-dwm-tuner.service</code> user service checks the session every 10 seconds, obtains X11 display variables from the current user's DWM process when needed, prepares the low-latency profile, and starts Picom only when no known compositor is active. The root CPU service applies a reversible <code>nice -5</code> boost to DWM and Picom threads only, retaining the normal Linux fair scheduler and restoring original priorities when it stops. When DWM exits, it stops only the Picom PID recorded by FLASH. If another compositor is already active, it leaves it alone.
 - The DWM service waits when DWM is not active and automatically applies the profile in a later DWM session. It does not edit DWM's C source, keybindings, layouts, status bar or login command.
 
@@ -1286,6 +1286,52 @@ python3 flash-kali-system-tuner.py restore --cpu
 
 The script uses Python 3's standard library. <code>picom</code>, <code>glxinfo</code>, <code>wmctrl</code>, <code>systemctl</code> and <code>sudo</code> are optional; missing utilities cause the related feature to be skipped rather than installed automatically.
 ---
+
+## FLASH Kali Desktop & OLED Profile Tuner
+
+The separate <code>flash-kali-desktop-tuner</code> adds reversible, Linux-native equivalents for the Windows Explorer, DWM and visual-effects topics documented by [Noverse animations](https://github.com/nohuto/win-config/blob/main/visibility/docs/animations.md), [Noverse Explorer options](https://github.com/nohuto/win-config/blob/main/visibility/docs/explorer-options.md), and [Noverse DWM values](https://github.com/nohuto/win-config/blob/main/system/docs/dwm-values.md). It does not import Windows registry values or use PowerShell.
+
+Install or refresh the combined tuner from Kali Linux as your normal desktop user:
+
+```bash
+curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash
+```
+
+The installer downloads and validates the dedicated **FLASH Elliot OLED Dark Mode V3** engine, installs it alongside the desktop tuner, applies it immediately, and enables a per-user desktop-login re-apply. The application appearance layer is therefore part of the combined installation, not an optional or disconnected script. The desktop tuner also invokes that engine whenever you run `flash-kali-desktop-tuner apply`, and restores its saved appearance state through `flash-kali-desktop-tuner restore`.
+
+Check the detected state and reapply the full profile manually:
+
+```bash
+flash-kali-desktop-tuner status
+flash-kali-desktop-tuner apply --motion reduced --vblank auto
+flash-oled-dark-mode-kali.sh status
+```
+
+**Full application appearance:**
+- **GTK 2, GTK 3 and GTK 4:** pitch-black (#000000) application canvases, graphite controls, high-contrast text, teal focus/selection, blue links and syntax accents, dark menus, dialogs, popovers, tooltips and scrollbars.
+- **KDE Plasma/Qt:** a generated FLASH KDE color scheme with black surfaces, graphite borders and teal/blue active states; KWin retains compositor control.
+- **GNOME, Cinnamon, MATE and Xfce:** native dark preferences and supported theme, panel, menu and background settings. Unsupported desktop-specific keys are skipped rather than forced.
+- **Terminal and editor:** Xfce Terminal black/teal palette and Mousepad/gtksourceview styles for versions 3, 4 and 5, with readable code colors, line numbers and current-line highlighting.
+- **Wallpaper and typography:** a 4K OLED/cyber-noir wallpaper; existing installed fonts are detected and selected without installing font packages. The profile does not replace icon or cursor themes unless a compatible theme is already installed.
+- **Motion:** reduced GTK transitions/animations and cursor blinking for the low-distraction profile. Some application-private UI themes and custom-rendered surfaces cannot be overridden by GTK/KDE settings.
+
+**Linux-native desktop controls:**
+- **Thunar (Xfce):** details view, folders-first, hidden items kept off by default, full path/status information, and local-only thumbnails via Thunar's Xfconf preferences.
+- **Nautilus (GNOME) and Nemo (Cinnamon):** list view, local-only thumbnails where supported, clear path navigation, and hidden files off by default.
+- **Dolphin (KDE):** global details view, folders-first sorting, hidden items off, full paths/title bar, persistent tabs and compact non-preview file rows through KDE's documented KConfig groups. Per-folder overrides remain user-owned.
+- **Animations:** GNOME, Cinnamon and MATE native GSettings; Xfce GTK animation/cursor preferences; Plasma's documented <code>AnimationDurationFactor</code> (balanced = 0.5, reduced = 0).
+- **Xfwm:** native <code>/general/vblank_mode</code> selection (<code>auto</code>, <code>glx</code>, <code>xpresent</code>, <code>off</code>) and compositing preference. Xfwm may need a session restart for VBlank changes to take effect.
+- **DWM/Picom:** one existing FLASH-owned user-session compositor, VSync enabled, restrained shadows, no fading and no automatic fullscreen unredirect. DWM's C <code>config.h</code> remains compile-time; the tool writes a reviewable OLED color fragment for manual integration and never rebuilds an arbitrary user fork.
+- **Other desktops:** KWin/Mutter keep ownership of their compositor and presentation scheduling. The tool does not launch Picom over an existing compositor.
+
+The first appearance apply records a per-user snapshot under `~/.local/state/flash-oled-dark-mode`. The desktop tuner keeps its own preference snapshot separately. Use the combined restore command to restore the saved appearance and desktop preferences:
+
+```bash
+flash-kali-desktop-tuner restore
+```
+
+The standalone `flash-oled-dark-mode-kali.sh restore` command restores the appearance layer only. The DWM Picom process/configuration remains managed by `flash-kali-system-tuner`; its existing `restore` and service own that separate component. VSync is a visual-stability tradeoff, not a guarantee of minimum input latency. Application-private themes and custom-rendered surfaces not exposed by GTK/KDE settings remain outside this profile.
 
 ## // Android Elliot OLED pitch-black profile — CUBOT NOTE 9
 
