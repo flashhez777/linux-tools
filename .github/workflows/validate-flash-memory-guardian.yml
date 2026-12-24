@@ -1,0 +1,31 @@
+name: Validate FLASH Memory Guardian
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Unpack FLASH Memory Guardian sources
+        run: tar -xJf assets/flash-memory-guardian.tar.xz -C .
+      - name: Check installer and Python syntax
+        run: |
+          bash -n install-flash-memory-guardian.sh
+          python3 -m py_compile flash_memory_guardian.py flash_memory_adaptive.py
+      - name: Verify systemd units
+        run: systemd-analyze verify systemd/flash-memory-guardian.service systemd/flash-memory-adaptive.service systemd/flash-memory-adaptive.timer
+      - name: Run FLASH Memory Guardian contract tests
+        run: python3 -m unittest discover -s tests -p test_flash_memory_guardian.py -v
+      - name: Run adaptive memory policy, root-zram and rollback tests
+        run: python3 -m unittest discover -s tests -p test_flash_memory_adaptive.py -v
+      - name: Run installer and root access contract tests
+        run: python3 -m unittest discover -s tests -p test_flash_memory_guardian_install.py -v

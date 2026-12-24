@@ -104,8 +104,8 @@ class MemoryGuardianBundleResolverTests(unittest.TestCase):
         self.assertIn("Usage: sudo bash", result.stdout)
 
     def test_installer_downloads_and_pins_adaptive_controller_components(self):
-        self.assertIn('ADAPTIVE_SHA256="6d19fa495c1b03f440c3a8c07aeaf545affa2a296c5b02c29b21cef4b103bd89"', self.source)
-        self.assertIn('ADAPTIVE_SERVICE_SHA256="d8528b9886c04d32292e4a48567aeca458c513214cde45caa41ec8c51f60e9fc"', self.source)
+        self.assertIn('ADAPTIVE_SHA256="03c524b5f0375e2a599c081d8e1777a95c42f3af7d359d3fd9d34dbe18086ab2"', self.source)
+        self.assertIn('ADAPTIVE_SERVICE_SHA256="eb59db93fb050077b5ff0d8eaee6ead7192cffbc07b35ce92833d0c899fb763f"', self.source)
         self.assertIn('ADAPTIVE_TIMER_SHA256="ef0f7f79d4c8a5338d41ed4a6536f65855b1def4955b3075cfdb0f80e44e2ee4"', self.source)
         self.assertIn('fetch_verified_component "flash_memory_adaptive.py"', self.source)
         self.assertIn('fetch_verified_component "systemd/flash-memory-adaptive.service"', self.source)
@@ -121,6 +121,30 @@ class MemoryGuardianBundleResolverTests(unittest.TestCase):
         self.assertIn('systemctl disable --now "$ADAPTIVE_TIMER_NAME"', self.source)
         self.assertIn('python3 "$ADAPTIVE_APP" --restore', self.source)
         self.assertIn('rm -f -- "$UNIT" "$ADAPTIVE_UNIT" "$ADAPTIVE_TIMER"', self.source)
+
+    def test_adaptive_service_runs_as_root_with_scoped_vm_and_zram_sysfs_write_access(self):
+        unit = (ROOT / "systemd" / "flash-memory-adaptive.service").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("User=root", unit)
+        self.assertIn("Group=root", unit)
+        self.assertIn("ProtectKernelTunables=false", unit)
+        self.assertIn("ReadWritePaths=/proc/sys/vm /sys/block /var/lib/flash-memory-guardian", unit)
+        self.assertNotIn("CapabilityBoundingSet=", unit)
+
+    def test_installer_registers_only_new_zram_devices_for_root_autotuning(self):
+        self.assertIn("list_active_zram()", self.source)
+        self.assertIn("comm -13", self.source)
+        self.assertIn('--register-zram "${newly_created_zram[0]}"', self.source)
+        self.assertIn("No newly created FLASH zram device", self.source)
+
+    def test_installer_can_adopt_one_existing_zram_only_on_upgrade_from_flash_guardian(self):
+        self.assertIn("prior_guardian_installed=false", self.source)
+        self.assertIn('systemctl is-enabled --quiet "$UNIT_NAME"', self.source)
+        self.assertIn('mapfile -t preexisting_zram < "$before_zram"', self.source)
+        self.assertIn('if [[ "$prior_guardian_installed" == true ]] && (("${#preexisting_zram[@]}" == 1)); then', self.source)
+        self.assertIn('--register-zram "${preexisting_zram[0]}"', self.source)
+        self.assertIn("Multiple existing zram devices detected during upgrade", self.source)
 
     def test_installer_can_be_sourced_without_running_main(self):
         result = subprocess.run(

@@ -20,10 +20,11 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=false
+# Runs as root with default capabilities except module insertion; writable kernel paths are allow-listed.
 ProtectKernelTunables=false
 ProtectKernelModules=true
 ProtectControlGroups=true
-ReadWritePaths=/proc/sys/vm /var/lib/flash-memory-guardian
+ReadWritePaths=/proc/sys/vm /sys/block /var/lib/flash-memory-guardian
 RestrictAddressFamilies=AF_UNIX
 LockPersonality=true
 RestrictSUIDSGID=true
