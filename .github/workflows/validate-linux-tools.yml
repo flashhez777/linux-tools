@@ -111,6 +111,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_flash_intel_autotune_service.py -v
           python3 -m unittest discover -s tests -p test_flash_gpu_control_backend.py -v
           python3 -m unittest discover -s tests -p test_flash_gpu_color_backend.py -v
+          python3 -m unittest discover -s tests -p test_flash_mesa_profile.py -v
           python3 -m unittest discover -s tests -p test_flash_intel_kms_ctm.py -v
           python3 -m unittest discover -s tests -p test_flash_intel_color_ui_startup.py -v
           python3 -m unittest discover -s tests -p test_flash_igpu_control_panel.py -v
