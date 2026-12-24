@@ -19,13 +19,16 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 BASE = Path("/var/lib/flash-performance-tuner")
 STATE_FILE = BASE / "original-state.json"
 RUN_DIR = Path("/run/flash-performance-tuner")
 LIMITS_FILE = RUN_DIR / "limits.env"
 SYS_CPUFREQ_ROOT = Path("/sys/devices/system/cpu/cpufreq")
 SYSCTL_SWAPPINESS = Path("/proc/sys/vm/swappiness")
+PROC_ROOT = Path("/proc")
+DESKTOP_PROCESSES = {"dwm", "picom"}
+DESKTOP_THREAD_NICE = -5
 STOP = False
 
 
@@ -311,14 +314,11 @@ def choose_cpu_policy(
     governors: list[str], on_ac: bool, busy: bool,
     temperature: float | None, memory_low: bool,
 ) -> str | None:
+    """Prefer maximum CPU performance; thermal protection takes precedence."""
     supported = set(governors)
     if not supported:
         return None
     if temperature is not None and temperature >= 85:
-        order = ("powersave", "schedutil", "ondemand", "conservative", "performance")
-    elif not on_ac:
-        order = ("powersave", "schedutil", "ondemand", "conservative", "performance")
-    elif memory_low or not busy or temperature is None or temperature >= 80:
         order = ("schedutil", "ondemand", "conservative", "powersave", "performance")
     else:
         order = ("performance", "schedutil", "ondemand", "conservative", "powersave")
@@ -328,15 +328,14 @@ def choose_cpu_policy(
 def choose_epp(
     available: list[str], on_ac: bool, busy: bool, temperature: float | None,
 ) -> str | None:
+    """Prefer the most performance-oriented EPP while thermally safe."""
     supported = set(available)
     if not supported:
         return None
-    if (not on_ac) or (temperature is not None and temperature >= 85):
+    if temperature is not None and temperature >= 85:
         order = ("balance_power", "power", "balance_performance", "performance")
-    elif busy and temperature is not None and temperature < 80:
-        order = ("performance", "balance_performance", "balance_power", "power")
     else:
-        order = ("balance_performance", "balance_power", "performance", "power")
+        order = ("performance", "balance_performance", "balance_power", "power")
     return next((item for item in order if item in supported), None)
 
 
@@ -481,6 +480,7 @@ def snapshot_settings(force: bool = False) -> dict[str, Any]:
         "policies": {},
         "manager": manager,
         "swappiness": read_text(SYSCTL_SWAPPINESS),
+        "thread_nice": [],
     }
     # Snapshot CPUFreq only when FLASH owns that interface. TLP and
     # power-profiles-daemon remain authoritative when either is active.
@@ -508,6 +508,213 @@ def snapshot_settings(force: bool = False) -> dict[str, Any]:
     return state
 
 
+
+
+
+def proc_start_time(stat_path: Path) -> str:
+    """Read field 22 from procfs stat, safely handling spaces in comm."""
+    raw = read_text(stat_path)
+    match = re.match(r"^\d+\s+\(.*\)\s+(.*)$", raw)
+    if not match:
+        return ""
+    fields = match.group(1).split()
+    return fields[19] if len(fields) > 19 else ""
+
+
+def discover_desktop_threads(proc_root: Path | None = None) -> list[dict[str, Any]]:
+    """Find all live threads belonging to this machine's DWM and Picom processes."""
+    root = proc_root or PROC_ROOT
+    found: list[dict[str, Any]] = []
+    try:
+        process_dirs = list(root.iterdir())
+    except OSError:
+        return found
+    for process_dir in process_dirs:
+        if not process_dir.name.isdigit():
+            continue
+        process_name = read_text(process_dir / "comm")
+        if process_name not in DESKTOP_PROCESSES:
+            continue
+        process_start = proc_start_time(process_dir / "stat")
+        if not process_start:
+            continue
+        tasks_dir = process_dir / "task"
+        try:
+            task_dirs = list(tasks_dir.iterdir())
+        except OSError:
+            continue
+        for task_dir in task_dirs:
+            if not task_dir.name.isdigit():
+                continue
+            thread_start = proc_start_time(task_dir / "stat")
+            if not thread_start:
+                continue
+            tid = int(task_dir.name)
+            try:
+                current_nice = os.getpriority(os.PRIO_PROCESS, tid)
+            except (OSError, ProcessLookupError):
+                continue
+            found.append({
+                "pid": int(process_dir.name),
+                "tid": tid,
+                "process": process_name,
+                "process_start": process_start,
+                "thread_start": thread_start,
+                "current_nice": current_nice,
+            })
+    return found
+
+
+def thread_identity_is_live(record: dict[str, Any], proc_root: Path | None = None) -> bool:
+    root = proc_root or PROC_ROOT
+    pid, tid = str(record.get("pid", "")), str(record.get("tid", ""))
+    if not pid.isdigit() or not tid.isdigit():
+        return False
+    process_dir = root / pid
+    thread_dir = process_dir / "task" / tid
+    return (
+        proc_start_time(process_dir / "stat") == str(record.get("process_start", ""))
+        and proc_start_time(thread_dir / "stat") == str(record.get("thread_start", ""))
+        and read_text(process_dir / "comm") == str(record.get("process", ""))
+    )
+
+
+def save_tuner_state(state: dict[str, Any]) -> bool:
+    """Atomically persist the original settings and per-thread restoration data."""
+    temporary = STATE_FILE.with_name(STATE_FILE.name + ".tmp")
+    try:
+        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        os.chmod(temporary, 0o600)
+        temporary.replace(STATE_FILE)
+        return True
+    except (OSError, TypeError, ValueError):
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
+def tune_desktop_thread_scheduling(
+    proc_root: Path | None = None, target_nice: int = DESKTOP_THREAD_NICE,
+) -> dict[str, Any]:
+    """Apply a reversible, non-real-time priority boost only to DWM/Picom threads."""
+    if os.geteuid() != 0:
+        return {
+            "adjusted_threads": 0, "tracked_threads": 0,
+            "message": "Desktop thread priority tuning requires the root CPU service.",
+        }
+    if target_nice < -10 or target_nice > 0:
+        raise ValueError("target_nice must be between -10 and 0")
+    try:
+        if STATE_FILE.exists():
+            state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            if not isinstance(state, dict):
+                raise ValueError("saved tuner state is not an object")
+        else:
+            state = snapshot_settings()
+    except (OSError, json.JSONDecodeError, ValueError):
+        return {
+            "adjusted_threads": 0, "tracked_threads": 0,
+            "message": "Saved tuner state is unreadable; desktop priorities were not changed.",
+        }
+    state.setdefault("thread_nice", [])
+    existing = state.get("thread_nice", [])
+    if not isinstance(existing, list):
+        existing = []
+    live = discover_desktop_threads(proc_root)
+    live_keys = {
+        (item["pid"], item["tid"], item["process_start"], item["thread_start"])
+        for item in live
+    }
+    retained = [
+        item for item in existing
+        if isinstance(item, dict) and
+        (item.get("pid"), item.get("tid"), item.get("process_start"), item.get("thread_start")) in live_keys
+    ]
+    tracked_keys = {
+        (item.get("pid"), item.get("tid"), item.get("process_start"), item.get("thread_start"))
+        for item in retained
+    }
+    adjusted = 0
+    added = 0
+    for thread in live:
+        key = (
+            thread["pid"], thread["tid"],
+            thread["process_start"], thread["thread_start"],
+        )
+        if key in tracked_keys:
+            continue
+        current = int(thread["current_nice"])
+        record = {
+            "pid": thread["pid"],
+            "tid": thread["tid"],
+            "process": thread["process"],
+            "process_start": thread["process_start"],
+            "thread_start": thread["thread_start"],
+            "original_nice": current,
+            "applied_nice": None,
+        }
+        added += 1
+        if current > target_nice:
+            try:
+                os.setpriority(os.PRIO_PROCESS, thread["tid"], target_nice)
+                record["applied_nice"] = target_nice
+                adjusted += 1
+            except (OSError, ProcessLookupError):
+                pass
+        retained.append(record)
+    state["thread_nice"] = retained
+    if added and not save_tuner_state(state):
+        return {
+            "adjusted_threads": 0, "tracked_threads": len(retained),
+            "message": "Could not safely save priority rollback state; no priority changes were retained.",
+        }
+    if adjusted:
+        message = f"Raised {adjusted} DWM/Picom thread(s) to nice {target_nice}; normal scheduler policy retained."
+    elif live:
+        message = "DWM/Picom threads inspected; no priority changes were needed or permitted."
+    else:
+        message = "No DWM/Picom threads detected; scheduler will inspect new sessions automatically."
+    return {
+        "adjusted_threads": adjusted,
+        "tracked_threads": len(retained),
+        "message": message,
+    }
+
+
+def restore_desktop_thread_scheduling(
+    state: dict[str, Any] | None = None, proc_root: Path | None = None,
+) -> dict[str, int]:
+    """Restore only priorities still equal to FLASH's value on the same live threads."""
+    if state is None:
+        try:
+            state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"restored_threads": 0, "skipped_threads": 0}
+    records = state.get("thread_nice", []) if isinstance(state, dict) else []
+    restored = skipped = 0
+    for record in records:
+        if not isinstance(record, dict) or record.get("applied_nice") is None:
+            continue
+        if not thread_identity_is_live(record, proc_root):
+            skipped += 1
+            continue
+        try:
+            current = os.getpriority(os.PRIO_PROCESS, int(record["tid"]))
+            if current != int(record["applied_nice"]):
+                skipped += 1
+                continue
+            os.setpriority(
+                os.PRIO_PROCESS, int(record["tid"]), int(record["original_nice"])
+            )
+            restored += 1
+        except (OSError, KeyError, TypeError, ValueError, ProcessLookupError):
+            skipped += 1
+    return {"restored_threads": restored, "skipped_threads": skipped}
+
+
 def restore_settings() -> list[str]:
     if not STATE_FILE.exists():
         return ["No saved original settings were found."]
@@ -516,6 +723,11 @@ def restore_settings() -> list[str]:
     except (OSError, json.JSONDecodeError):
         return ["Saved state is unreadable; no settings were changed."]
     messages: list[str] = []
+    thread_restore = restore_desktop_thread_scheduling(state)
+    if thread_restore["restored_threads"]:
+        messages.append(
+            f"Restored original nice values for {thread_restore['restored_threads']} DWM/Picom thread(s)."
+        )
     if state.get("manager") == "power-profiles":
         original = state.get("power_profile", "")
         if original and run_power_profile(original):
@@ -649,18 +861,13 @@ def apply_tuning() -> dict[str, Any]:
         status["cpu_threads_online"], memory["available_kib"],
         status["gpu_memory"], status["swap"], target_swappiness,
     )
+    scheduling = tune_desktop_thread_scheduling()
+    messages.append(scheduling["message"])
 
     if manager == "tlp":
         messages.append("TLP is active; CPU policy writes skipped to avoid conflicting power managers.")
     elif manager == "power-profiles":
-        if not on_ac or (temp is not None and temp >= 85):
-            target = "power-saver"
-        elif temp is not None and temp >= 80:
-            target = "balanced"
-        elif busy and not low_memory and temp is not None and temp < 80:
-            target = "performance"
-        else:
-            target = "balanced"
+        target = "power-saver" if temp is not None and temp >= 85 else "performance"
         if run_power_profile(target):
             messages.append(f"Power profile set to {target}.")
         else:
@@ -716,6 +923,7 @@ def apply_tuning() -> dict[str, Any]:
     if status["gpu_memory"]["pressure"]:
         messages.append("GPU VRAM usage is high; one parallel-job slot was reserved. GPU clocks and allocations remain driver-managed.")
     status["recommended_parallel_jobs"] = jobs
+    status["thread_scheduling"] = scheduling
     status["actions"] = messages
     return status
 
