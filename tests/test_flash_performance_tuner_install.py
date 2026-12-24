@@ -74,6 +74,14 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn("-/proc/irq", self.unit)
 
 
+    def test_respect_power_managers_option_skips_takeover(self):
+        self.assertIn("--respect-power-managers", self.source)
+        self.assertIn("RESPECT_POWER_MANAGERS=1", self.source)
+        self.assertIn("Skipping takeover; external CPU power managers remain untouched", self.source)
+
+    def test_unknown_installer_options_are_rejected(self):
+        self.assertIn("Unknown option", self.source)
+
     def test_installer_takes_exclusive_power_policy_ownership(self):
         takeover = 'python3 "$APP_DIR/flash-performance-tuner.py" takeover'
         self.assertIn(takeover, self.source)
