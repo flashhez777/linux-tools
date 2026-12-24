@@ -34,7 +34,7 @@ KERNEL="$(uname -r)"
 HEADER_DIR="/lib/modules/$KERNEL/build"
 PACKAGES=(
   build-essential git curl ca-certificates python3 binutils kmod zstd mokutil
-  clang lld llvm libelf-dev libssl-dev dwarves psmisc initramfs-tools sudo
+  clang lld llvm libelf-dev libssl-dev dwarves psmisc initramfs-tools sudo x11-xserver-utils
 )
 
 log "Installing Kali/Debian build and kernel-management prerequisites."
