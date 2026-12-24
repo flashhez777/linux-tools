@@ -212,6 +212,86 @@ Filename: /home/user/.local/share/icc/srgb.icc
 
 
 
+    def test_automatic_cvt_prefers_reduced_blanking_when_edid_accepts_it(self):
+        class Runner:
+            def __init__(self):
+                self.calls = []
+
+            def __call__(self, args, **kwargs):
+                self.calls.append(args)
+                return __import__("subprocess").CompletedProcess(
+                    args, 0,
+                    'Modeline "1920x1080R" 138.50 1920 1968 2000 2080 '
+                    '1080 1083 1088 1111 -HSync +Vsync\\n',
+                    "",
+                )
+
+        runner = Runner()
+        result = display.generate_automatic_cvt_modeline(
+            "cvt", 1920, 1080, 60,
+            {
+                "minimum_vertical_hz": 50,
+                "maximum_vertical_hz": 75,
+                "minimum_horizontal_khz": 30,
+                "maximum_horizontal_khz": 80,
+                "maximum_pixel_clock_mhz": 160,
+            },
+            runner=runner,
+        )
+        self.assertIn("-r", runner.calls[0])
+        self.assertEqual(result["timing_standard"], "reduced-blanking")
+        self.assertTrue(result["edid_check"]["valid"])
+
+    def test_automatic_cvt_falls_back_to_standard_when_reduced_blanking_exceeds_edid(self):
+        class Runner:
+            def __init__(self):
+                self.calls = []
+
+            def __call__(self, args, **kwargs):
+                self.calls.append(args)
+                if "-r" in args:
+                    line = 'Modeline "1920x1080R" 170.00 1920 1968 2000 2100 1080 1083 1088 1111 -HSync +Vsync\\n'
+                else:
+                    line = 'Modeline "1920x1080" 150.00 1920 2000 2050 2200 1080 1083 1088 1125 -HSync +Vsync\\n'
+                return __import__("subprocess").CompletedProcess(args, 0, line, "")
+
+        runner = Runner()
+        result = display.generate_automatic_cvt_modeline(
+            "cvt", 1920, 1080, 60,
+            {
+                "minimum_vertical_hz": 50,
+                "maximum_vertical_hz": 75,
+                "minimum_horizontal_khz": 30,
+                "maximum_horizontal_khz": 80,
+                "maximum_pixel_clock_mhz": 160,
+            },
+            runner=runner,
+        )
+        self.assertEqual(len(runner.calls), 2)
+        self.assertNotIn("-r", runner.calls[1])
+        self.assertEqual(result["timing_standard"], "standard")
+        self.assertTrue(result["edid_check"]["valid"])
+
+    def test_automatic_cvt_rejects_all_candidates_outside_edid_limits(self):
+        class Runner:
+            def __call__(self, args, **kwargs):
+                line = 'Modeline "1920x1080" 150.00 1920 2000 2050 2200 1080 1083 1088 1125 -HSync +Vsync\\n'
+                return __import__("subprocess").CompletedProcess(args, 0, line, "")
+
+        with self.assertRaises(ValueError):
+            display.generate_automatic_cvt_modeline(
+                "cvt", 1920, 1080, 60,
+                {
+                    "minimum_vertical_hz": 50,
+                    "maximum_vertical_hz": 75,
+                    "minimum_horizontal_khz": 30,
+                    "maximum_horizontal_khz": 80,
+                    "maximum_pixel_clock_mhz": 100,
+                },
+                runner=Runner(),
+            )
+
+
     def test_xrandr_transform_scale_validation_bounds_both_axes(self):
         self.assertEqual(display.validate_xrandr_scale("1.25x0.75"), "1.25x0.75")
         self.assertEqual(display.validate_xrandr_scale("1x1"), "1x1")
