@@ -226,6 +226,28 @@ class NativeHardwareDiscoveryTests(unittest.TestCase):
         target.write_text(value, encoding="utf-8")
         return target
 
+    def test_network_eee_parser_accepts_active_status_suffix(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            interface = root / "class/net/eth0"
+            interface.mkdir(parents=True)
+            (interface / "type").write_text("1", encoding="utf-8")
+            (interface / "operstate").write_text("up", encoding="utf-8")
+            result = type("Result", (), {
+                "returncode": 0,
+                "stdout": "EEE settings for eth0:\n\tEEE status: enabled - active\n",
+                "stderr": "",
+            })()
+            with patch.object(MODULE.shutil, "which", return_value="/usr/sbin/ethtool"), \
+                 patch.object(MODULE, "run", return_value=result):
+                found = MODULE.discover_network_eee(root)
+        self.assertEqual(found, [{
+            "interface": "eth0",
+            "supported": True,
+            "enabled": True,
+            "reason": "kernel ethtool EEE interface",
+        }])
+
     def test_parse_bracketed_sysfs_policy(self):
         current, available = MODULE.parse_bracketed_choice(
             "[default] performance powersave powersupersave"
@@ -354,6 +376,11 @@ class GameThreadAnalysisTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(value, encoding="utf-8")
         return path
+
+    def test_thread_classifier_avoids_partial_word_role_matches(self):
+        unknown = MODULE.classify_game_thread(201, 200, "DomainManager")
+        self.assertEqual(unknown["role"], "unknown")
+        self.assertEqual(unknown["recommendation"], "no automatic affinity change")
 
     def test_classifies_thread_roles_with_confidence_and_no_mutation(self):
         self.assertEqual(MODULE.classify_game_thread(200, 200, "RenderThread")["role"], "render")
