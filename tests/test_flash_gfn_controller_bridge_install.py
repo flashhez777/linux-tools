@@ -22,7 +22,7 @@ class ControllerBridgeInstallerTests(unittest.TestCase):
         source = INSTALLER.read_text(encoding="utf-8")
         self.assertIn("# FLASH_GFN_CONTROLLER_BRIDGE_INSTALLER_V1", source)
         self.assertIn("FLASH_GFN_CONTROLLER_BRIDGE_V1", source)
-        self.assertIn("python3 -m py_compile", source)
+        self.assertIn('"$SYSTEM_PYTHON3" -m py_compile', source)
         self.assertIn("python3-evdev", source)
         self.assertIn("kmod", source)
         self.assertIn("modprobe uinput", source)
@@ -35,7 +35,8 @@ class ControllerBridgeInstallerTests(unittest.TestCase):
         self.assertIn('if [ ! -x "$SYSTEM_PYTHON3" ]', source)
         self.assertIn("add_missing python3", source)
         self.assertIn("add_missing python3-evdev", source)
-        self.assertIn('"$SYSTEM_PYTHON3" -c \'import evdev\'', source)
+        self.assertIn('elif ! "$SYSTEM_PYTHON3" -c \'import evdev\'', source)
+        self.assertIn('"$SYSTEM_PYTHON3" -c \'import evdev\' >/dev/null 2>&1 || fail', source)
         self.assertIn("add_missing kmod", source)
         self.assertIn("python3 -c 'import evdev'", source)
 
