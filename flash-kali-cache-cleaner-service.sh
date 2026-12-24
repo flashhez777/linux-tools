@@ -184,7 +184,7 @@ main() {
 
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CLI_V1" "$temp_dir/$CLI_MODULE" || fail "Python CLI identity check failed."
     grep -Fq "FLASH_KALI_CACHE_CLEANER_CORE_V1" "$temp_dir/$CORE_MODULE" || fail "Python core identity check failed."
-    grep -Fq "FLASH Kali Cache Cleaner" "$temp_dir/$SERVICE_NAME" || fail "Service unit identity check failed."
+    grep -Fq "FLASH Cache Cleaner (Storage Sense low-space mode)" "$temp_dir/$SERVICE_NAME" || fail "Service unit identity check failed."
     grep -Fq "Run FLASH Storage Sense daily low-space check" "$temp_dir/$TIMER_NAME" || fail "Timer unit identity check failed."
     python3 -m py_compile "$temp_dir/$CLI_MODULE" "$temp_dir/$CORE_MODULE" || fail "Python cleaner modules failed compilation."
 
