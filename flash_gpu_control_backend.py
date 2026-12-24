@@ -236,8 +236,8 @@ def detect_gpu_devices(
                 "amd_power_profile": vendor == "AMD" and driver == "amdgpu" and performance_file.is_file(),
                 "amd_power_cap": vendor == "AMD" and driver == "amdgpu" and any(
                     "power1_cap" in item.get("values", {})
-                    and "power_cap_min" in item.get("values", {})
-                    and "power_cap_max" in item.get("values", {})
+                    and "power1_cap_min" in item.get("values", {})
+                    and "power1_cap_max" in item.get("values", {})
                     for item in hwmon
                 ),
                 "intel_xe_frequency": vendor == "Intel" and driver == "xe" and bool(intel_freq),
