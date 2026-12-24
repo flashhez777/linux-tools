@@ -7,6 +7,7 @@ connector controls. This module never writes sysfs, DRM registers, or firmware.
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,128 @@ READ_ONLY_CONNECTOR_PROPERTIES = {
     "link-status", "vrr_capable", "vrr_enabled", "hdr_output_metadata",
     "content protection", "hdcp_content_type",
 }
+
+
+
+CUSTOM_MODE_MIN_WIDTH = 320
+CUSTOM_MODE_MAX_WIDTH = 16384
+CUSTOM_MODE_MIN_HEIGHT = 240
+CUSTOM_MODE_MAX_HEIGHT = 8640
+CUSTOM_MODE_MIN_REFRESH_HZ = 24.0
+CUSTOM_MODE_MAX_REFRESH_HZ = 360.0
+CUSTOM_MODE_MAX_PIXEL_CLOCK_MHZ = 2000.0
+CVT_MODELINE_FLAGS = {"-hsync", "+hsync", "-vsync", "+vsync", "interlace", "doublescan"}
+
+
+def validate_custom_mode_request(width: int, height: int, refresh_hz: float) -> dict[str, int | float]:
+    """Validate bounded CVT dimensions/rate before calling the external generator."""
+    if isinstance(width, bool) or not isinstance(width, int):
+        raise ValueError("Custom resolution width must be an integer.")
+    if isinstance(height, bool) or not isinstance(height, int):
+        raise ValueError("Custom resolution height must be an integer.")
+    if not CUSTOM_MODE_MIN_WIDTH <= width <= CUSTOM_MODE_MAX_WIDTH:
+        raise ValueError(
+            f"Width must be between {CUSTOM_MODE_MIN_WIDTH} and {CUSTOM_MODE_MAX_WIDTH} pixels."
+        )
+    if not CUSTOM_MODE_MIN_HEIGHT <= height <= CUSTOM_MODE_MAX_HEIGHT:
+        raise ValueError(
+            f"Height must be between {CUSTOM_MODE_MIN_HEIGHT} and {CUSTOM_MODE_MAX_HEIGHT} pixels."
+        )
+    if width * height > 80_000_000:
+        raise ValueError("Custom resolution exceeds the 80-megapixel safety limit.")
+    if isinstance(refresh_hz, bool):
+        raise ValueError("Refresh rate must be a number.")
+    try:
+        refresh = float(refresh_hz)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Refresh rate must be a number.") from exc
+    if not 0 < refresh or not CUSTOM_MODE_MIN_REFRESH_HZ <= refresh <= CUSTOM_MODE_MAX_REFRESH_HZ:
+        raise ValueError(
+            f"Refresh rate must be between {CUSTOM_MODE_MIN_REFRESH_HZ:g} and {CUSTOM_MODE_MAX_REFRESH_HZ:g} Hz."
+        )
+    return {"width": width, "height": height, "refresh_hz": round(refresh, 3)}
+
+
+def parse_cvt_modeline(output: str) -> dict[str, Any]:
+    """Parse and validate one VESA CVT Modeline, rejecting arbitrary/unsafe flags."""
+    if not isinstance(output, str):
+        raise ValueError("CVT modeline output must be text.")
+    tokens: list[str] | None = None
+    for line in output.splitlines():
+        if line.strip().startswith("Modeline "):
+            try:
+                tokens = shlex.split(line.strip())
+            except ValueError as exc:
+                raise ValueError("CVT returned malformed modeline quoting.") from exc
+            break
+    if not tokens or len(tokens) < 11 or tokens[0] != "Modeline":
+        raise ValueError("CVT did not return a usable Modeline.")
+    mode_name = tokens[1]
+    if not re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", mode_name):
+        raise ValueError("CVT returned an invalid mode name.")
+    try:
+        pixel_clock = float(tokens[2])
+        timing = [int(value, 10) for value in tokens[3:11]]
+    except (ValueError, OverflowError) as exc:
+        raise ValueError("CVT returned invalid pixel clock or timing values.") from exc
+    if not 1.0 <= pixel_clock <= CUSTOM_MODE_MAX_PIXEL_CLOCK_MHZ:
+        raise ValueError("CVT pixel clock is outside FLASH's supported safety bounds.")
+    if len(timing) != 8 or any(value <= 0 for value in timing):
+        raise ValueError("CVT returned incomplete or non-positive display timings.")
+    hdisplay, hsync_start, hsync_end, htotal, vdisplay, vsync_start, vsync_end, vtotal = timing
+    if not (hdisplay < hsync_start < hsync_end < htotal):
+        raise ValueError("CVT horizontal timing sequence is invalid.")
+    if not (vdisplay < vsync_start < vsync_end < vtotal):
+        raise ValueError("CVT vertical timing sequence is invalid.")
+    flags = tokens[11:]
+    if any(flag.casefold() not in CVT_MODELINE_FLAGS for flag in flags):
+        raise ValueError("CVT returned an unsupported modeline flag.")
+    horizontal_khz = pixel_clock * 1000.0 / htotal
+    refresh_hz = pixel_clock * 1_000_000.0 / (htotal * vtotal)
+    arguments = [f"{pixel_clock:.2f}", *(str(value) for value in timing), *flags]
+    return {
+        "mode_name": mode_name,
+        "pixel_clock_mhz": pixel_clock,
+        "timings": timing,
+        "horizontal_total": htotal,
+        "vertical_total": vtotal,
+        "horizontal_khz": horizontal_khz,
+        "refresh_hz": refresh_hz,
+        "flags": flags,
+        "arguments": arguments,
+    }
+
+
+def validate_modeline_against_edid(
+    modeline: dict[str, Any], range_limits: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Reject modelines outside monitor EDID range limits when the EDID supplies them."""
+    if not isinstance(modeline, dict) or not isinstance(modeline.get("pixel_clock_mhz"), (int, float)):
+        raise ValueError("A parsed CVT modeline is required.")
+    if not range_limits:
+        return {
+            "checked": False,
+            "valid": True,
+            "reason": "The monitor does not publish usable EDID range limits; hardware acceptance cannot be predicted.",
+        }
+    checks = (
+        ("minimum_vertical_hz", "maximum_vertical_hz", float(modeline["refresh_hz"]), "vertical refresh", 0.5),
+        ("minimum_horizontal_khz", "maximum_horizontal_khz", float(modeline["horizontal_khz"]), "horizontal scan rate", 0.5),
+    )
+    for low_key, high_key, value, label, tolerance in checks:
+        low, high = range_limits.get(low_key), range_limits.get(high_key)
+        if isinstance(low, (int, float)) and isinstance(high, (int, float)) and low > 0 and high >= low:
+            if value < float(low) - tolerance or value > float(high) + tolerance:
+                raise ValueError(
+                    f"The generated {label} {value:.2f} is outside the monitor's EDID range {low}–{high}."
+                )
+    maximum_clock = range_limits.get("maximum_pixel_clock_mhz")
+    if isinstance(maximum_clock, (int, float)) and maximum_clock > 0:
+        if float(modeline["pixel_clock_mhz"]) > float(maximum_clock):
+            raise ValueError(
+                f"The generated pixel clock {modeline['pixel_clock_mhz']:.2f} MHz exceeds the monitor's EDID limit of {maximum_clock} MHz."
+            )
+    return {"checked": True, "valid": True, "reason": "Generated mode is within the EDID range limits."}
 
 
 def _read_text(path: Path, default: str = "not exposed") -> str:
