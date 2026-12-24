@@ -783,7 +783,7 @@ class IntelKernelBackendTests(unittest.TestCase):
                     backlight_root=backlights.parent,
                     attempts=1, retry_interval=0,
                 )
-            self.assertEqual(result["status"], "restored")
+            self.assertEqual(result["status"], "restored", result)
             self.assertEqual(backend.read_int(card / "gt_min_freq_mhz"), 500)
             self.assertEqual(backend.read_int(card / "gt_max_freq_mhz"), 1100)
             self.assertEqual(backend.read_int(card / "gt_boost_freq_mhz"), 1000)
