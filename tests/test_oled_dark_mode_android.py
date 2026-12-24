@@ -144,9 +144,9 @@ from pathlib import Path
 args = sys.argv[1:]
 with Path(os.environ["FLASH_FAKE_PACKAGE_LOG"]).open("a", encoding="utf-8") as log:
     log.write(" ".join(args) + "\\n")
-if args == ["update"]:
+if "update" in args:
     raise SystemExit(0)
-if args and args[0] == "install":
+if "install" in args:
     source = Path(os.environ["FLASH_FAKE_ADB_SOURCE"])
     destination = Path(os.environ["FLASH_FAKE_ADB_DEST"])
     shutil.copyfile(source, destination)
@@ -228,7 +228,9 @@ shutil.copyfile(os.environ["FLASH_FAKE_WALLPAPER_GENERATOR"], target)
         )
         self.assertEqual(parsed.returncode, 0, parsed.stderr)
         source = SCRIPT.read_text(encoding="utf-8")
-        self.assertNotIn("sudo ", source)
+        self.assertIn("sudo -v", source)
+        self.assertIn("sudo apt-get", source)
+        self.assertIn("android-sdk-platform-tools-common", source)
         self.assertIn("cmd uimode night yes", source)
         self.assertIn("window_animation_scale", source)
         self.assertIn("transition_animation_scale", source)
