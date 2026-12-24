@@ -32,6 +32,7 @@ jobs:
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
           bash -n flash-oled-dark-mode-kali.sh
           bash -n flash-oled-dark-mode-android.sh
+          bash -n flash-oled-dark-mode-termux.sh
           python3 -m py_compile assets/generate_elliot_android_wallpaper.py
           bash -n flash-performance-tuner-install.sh
           bash -n install-flash-kali-system-tuner.sh
@@ -50,6 +51,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode.py -v
       - name: Run Android OLED regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode_android.py -v
+      - name: Run Termux Android OLED regression tests
+        run: python3 -m unittest discover -s tests -p test_oled_dark_mode_termux.py -v
       - name: Run PhysX installer regression tests
         run: python3 -m unittest discover -s tests -p test_physx_installer.py -v
       - name: Run repository regression tests
