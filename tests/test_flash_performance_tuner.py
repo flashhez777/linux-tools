@@ -80,13 +80,40 @@ class AdaptivePolicyTests(unittest.TestCase):
             "performance",
         )
 
-    def test_battery_prefers_powersave(self):
+    def test_maximum_performance_is_selected_even_on_battery_when_thermally_safe(self):
         self.assertEqual(
             MODULE.choose_cpu_policy(
                 ["powersave", "schedutil", "performance"],
-                False, True, 55.0, False
+                False, False, None, False
             ),
-            "powersave",
+            "performance",
+        )
+
+    def test_thermal_limit_overrides_maximum_performance(self):
+        self.assertEqual(
+            MODULE.choose_cpu_policy(
+                ["powersave", "schedutil", "performance"],
+                True, True, 90.0, False
+            ),
+            "schedutil",
+        )
+
+    def test_performance_epp_is_selected_when_supported(self):
+        self.assertEqual(
+            MODULE.choose_epp(
+                ["power", "balance_performance", "performance"],
+                False, False, None
+            ),
+            "performance",
+        )
+
+    def test_thermal_limit_uses_a_less_aggressive_epp(self):
+        self.assertEqual(
+            MODULE.choose_epp(
+                ["power", "balance_power", "balance_performance", "performance"],
+                True, True, 90.0
+            ),
+            "balance_power",
         )
 
     def test_thermal_limit_overrides_performance(self):
@@ -225,6 +252,86 @@ class AdaptiveSwapPolicyTests(unittest.TestCase):
             80,
         )
 
+
+
+
+
+class DesktopThreadSchedulingTests(unittest.TestCase):
+    @staticmethod
+    def make_proc_process(root, pid, name, tids, start):
+        process = root / str(pid)
+        task_root = process / "task"
+        task_root.mkdir(parents=True)
+        (process / "comm").write_text(name + "\n", encoding="utf-8")
+        stat_tail = ["S"] + ["0"] * 18 + [str(start)]
+        (process / "stat").write_text(
+            f"{pid} ({name}) " + " ".join(stat_tail) + "\n", encoding="utf-8"
+        )
+        for offset, tid in enumerate(tids):
+            thread = task_root / str(tid)
+            thread.mkdir()
+            thread_tail = ["S"] + ["0"] * 18 + [str(start + offset + 1)]
+            (thread / "stat").write_text(
+                f"{tid} ({name}) " + " ".join(thread_tail) + "\n", encoding="utf-8"
+            )
+
+    def test_only_dwm_and_picom_threads_receive_a_bounded_nice_boost_and_restore(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "proc"
+            root.mkdir()
+            self.make_proc_process(root, 100, "dwm", [100, 101], 1000)
+            self.make_proc_process(root, 200, "picom", [200], 2000)
+            self.make_proc_process(root, 300, "firefox", [300], 3000)
+            state_file = Path(temporary) / "original-state.json"
+            levels = {100: 0, 101: 4, 200: 0, 300: 0}
+
+            with (
+                patch.object(MODULE, "PROC_ROOT", root),
+                patch.object(MODULE, "STATE_FILE", state_file),
+                patch.object(MODULE.os, "geteuid", return_value=0),
+                patch.object(
+                    MODULE.os, "getpriority",
+                    side_effect=lambda _which, who: levels[who],
+                ),
+                patch.object(
+                    MODULE.os, "setpriority",
+                    side_effect=lambda _which, who, value: levels.__setitem__(who, value),
+                ),
+            ):
+                result = MODULE.tune_desktop_thread_scheduling()
+                self.assertEqual(result["adjusted_threads"], 3)
+                self.assertEqual([levels[tid] for tid in (100, 101, 200)], [-5, -5, -5])
+                self.assertEqual(levels[300], 0)
+                restored = MODULE.restore_desktop_thread_scheduling()
+                self.assertEqual(restored["restored_threads"], 3)
+                self.assertEqual([levels[tid] for tid in (100, 101, 200)], [0, 4, 0])
+                self.assertEqual(levels[300], 0)
+
+    def test_restore_does_not_overwrite_a_later_user_priority_change(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "proc"
+            root.mkdir()
+            self.make_proc_process(root, 100, "dwm", [100], 1000)
+            state_file = Path(temporary) / "original-state.json"
+            levels = {100: 0}
+
+            with (
+                patch.object(MODULE, "PROC_ROOT", root),
+                patch.object(MODULE, "STATE_FILE", state_file),
+                patch.object(MODULE.os, "geteuid", return_value=0),
+                patch.object(
+                    MODULE.os, "getpriority",
+                    side_effect=lambda _which, who: levels[who],
+                ),
+                patch.object(
+                    MODULE.os, "setpriority",
+                    side_effect=lambda _which, who, value: levels.__setitem__(who, value),
+                ),
+            ):
+                MODULE.tune_desktop_thread_scheduling()
+                levels[100] = -8
+                MODULE.restore_desktop_thread_scheduling()
+                self.assertEqual(levels[100], -8)
 
 if __name__ == "__main__":
     unittest.main()
