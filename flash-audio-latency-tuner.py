@@ -123,7 +123,7 @@ def read_xrun_count() -> int | None:
     command = shutil.which("pw-top")
     if not command:
         return None
-    result = run([command, "-b", "-n", "2"], timeout=8)
+    result = run([command, "-b", "-n", "1"], timeout=8)
     if result is None or result.returncode != 0:
         return None
     return parse_pw_top_errors(result.stdout + "\n" + result.stderr)
@@ -276,13 +276,24 @@ def apply_cycle() -> dict[str, Any]:
 
     xruns = read_xrun_count()
     stable = int(state.get("stable_cycles", 0))
+    previous_xruns = state.get("last_xruns")
     if created:
-        target = current if (current <= START_QUANTUM or (xruns is not None and xruns > 0)) else START_QUANTUM
+        # Without a readable XRUN counter, do not lower latency blindly.
+        target = (
+            current if xruns is None or xruns > 0 or current <= START_QUANTUM
+            else START_QUANTUM
+        )
         stable = 0
-    elif xruns is None:
+    elif xruns is None or previous_xruns is None:
         target = current
-    elif xruns > 0:
+        stable = 0
+    elif xruns > int(previous_xruns):
         target = choose_next_quantum(current, True, 0, minimum, maximum)
+        stable = 0
+    elif xruns < int(previous_xruns):
+        # pw-top counters can reset when graph nodes are recreated. Treat a
+        # lower aggregate as a new baseline, not as evidence of stable audio.
+        target = current
         stable = 0
     else:
         stable += 1
