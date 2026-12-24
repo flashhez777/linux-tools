@@ -96,17 +96,15 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         self.assertNotIn(".ps1", source)
         self.assertIn("kali/linux-only", source)
 
-    def test_repository_playbook_documents_vain_inspired_original_linux_design(self):
+    def test_repository_documents_fallen_angelcore_mono_linux_design(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         for value in (
-            "Elliot Workstation Playbook",
+            "Fallen Angelcore Mono Workstation",
             "KDE Plasma",
             "Cinnamon",
-            "Windows 11-inspired",
-            "VAIN-inspired",
-            "Toolbox",
-            "Governor",
-            "Kali/Linux-only",
+            "Angelcore",
+            "monochrome",
+            "Kali/Linux only",
         ):
             self.assertIn(value, readme)
 
