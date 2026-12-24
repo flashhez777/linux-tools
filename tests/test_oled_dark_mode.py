@@ -62,6 +62,12 @@ class OledDarkModeTests(unittest.TestCase):
         self.assertNotIn('transition-property: none', self.source)
         self.assertNotIn('animation-name: none', self.source)
 
+    def test_generated_partial_theme_is_never_selected_as_a_native_gtk_theme(self):
+        self.assertNotIn('candidates=("FLASH-Elliot-OLED"', self.source)
+        self.assertNotIn('gtk-theme-name "FLASH-Elliot-OLED"', self.source)
+        self.assertNotIn('gsettings_set_if_available org.cinnamon.desktop.interface gtk-theme "\'FLASH-Elliot-OLED\'"', self.source)
+        self.assertNotIn('gsettings_set_if_available org.cinnamon.theme name "\'FLASH-Elliot-OLED\'"', self.source)
+
     def test_autostart_preserves_the_selected_motion_profile(self):
         self.assertIn('FLASH_MOTION="$MOTION_PROFILE"', self.source)
         self.assertIn('--motion "$FLASH_MOTION"', self.source)
