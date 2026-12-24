@@ -208,6 +208,21 @@ flash-hybrid-gpu run --name kali-guest --iso "$HOME/Downloads/kali-linux-install
 
 The host Intel iGPU remains the real host adapter; the guest sees a VirtIO GPU rendered through the host Mesa/OpenGL stack. This is not an NVIDIA emulator and does not provide NVIDIA CUDA, NVENC, VRAM, PCI identity, or host PRIME. See [docs/FLASH-HYBRID-GPU.md](docs/FLASH-HYBRID-GPU.md) for requirements, 2D fallback, operation and removal.
 
+Enable automatic startup after desktop login (run as your normal user, after the guest OS is installed):
+
+```bash
+flash-hybrid-gpu autostart install --name kali-guest --memory-mib 4096 --cpus 4
+flash-hybrid-gpu autostart status --name kali-guest
+```
+
+Remove autostart:
+
+```bash
+flash-hybrid-gpu autostart remove --name kali-guest
+```
+
+This is a user-level graphical-session service, not a pre-login kernel display driver. It does not create or emulate NVIDIA hardware.
+
 ### FLASH Autonomous Network QoS Scheduler
 
 Install the autonomous, offline network service on Kali Linux or Debian/Ubuntu:
