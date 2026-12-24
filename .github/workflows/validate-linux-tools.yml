@@ -32,6 +32,8 @@ jobs:
           bash -n flash-oled-dark-mode-kali.sh
           bash -n flash-oled-dark-mode-android.sh
           python3 -m py_compile assets/generate_elliot_android_wallpaper.py
+          bash -n flash-oled-dark-mode-android.sh
+          python3 -m py_compile assets/generate_elliot_android_wallpaper.py
           bash -n flash-performance-tuner-install.sh
           bash -n flash-performance-suite-install.sh
           python3 -m py_compile flash-performance-tuner.py
@@ -46,6 +48,8 @@ jobs:
           bash -n flash-nethunter-adb-direct.sh
       - name: Run OLED desktop regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode.py -v
+      - name: Run Android OLED regression tests
+        run: python3 -m unittest discover -s tests -p test_oled_dark_mode_android.py -v
       - name: Run Android OLED regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode_android.py -v
       - name: Run repository regression tests
