@@ -319,14 +319,14 @@ class IntelKernelBackendTests(unittest.TestCase):
             root = Path(tmp)
             device = root / "pci" / "0000:03:00.0"
             device.mkdir(parents=True)
-            (device / "vendor").write_text("0x1002\\n", encoding="ascii")
+            (device / "vendor").write_text("0x1002\n", encoding="ascii")
             (device / "power_dpm_force_performance_level").write_text("auto\n", encoding="ascii")
             driver = root / "drivers" / "amdgpu"
             driver.mkdir(parents=True)
             (device / "driver").symlink_to(driver)
             path = backend.resolve_amd_performance_path("0000:03:00.0", root / "pci")
             self.assertEqual(path, device / "power_dpm_force_performance_level")
-            (device / "vendor").write_text("0x8086\\n", encoding="ascii")
+            (device / "vendor").write_text("0x8086\n", encoding="ascii")
             with self.assertRaises(ValueError):
                 backend.resolve_amd_performance_path("0000:03:00.0", root / "pci")
 
