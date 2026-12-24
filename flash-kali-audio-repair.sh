@@ -241,16 +241,6 @@ print_diagnostics() {
     dpkg-query -W easyeffects lsp-plugins-lv2 libmysofa1 python3-tk pavucontrol 2>/dev/null || true
     [[ -x /usr/local/bin/flash-audio-control-center ]] && printf 'Control panel: /usr/local/bin/flash-audio-control-center\\n' || true
 
-    printf '\nDolby / HDMI output formats reported by the audio server:\n'
-    if command -v pactl >/dev/null 2>&1; then
-        pactl list sinks 2>/dev/null | grep -Ei -C2 "formats:|ac-?3|e-?ac-?3|truehd|dolby atmos" | head -100 || true
-    else
-        printf 'pactl is unavailable.\\n'
-    fi
-    printf '\nFLASH Audio Control Center and enhancement packages:\n'
-    dpkg-query -W easyeffects lsp-plugins-lv2 libmysofa1 python3-tk pavucontrol 2>/dev/null || true
-    [[ -x /usr/local/bin/flash-audio-control-center ]] && printf 'Control panel: /usr/local/bin/flash-audio-control-center\\n' || true
-
     printf '\nLoaded sound modules:\n'
     if command -v lsmod >/dev/null 2>&1; then
         lsmod 2>/dev/null | grep -E '^(snd|soundwire)' || true
