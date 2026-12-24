@@ -73,7 +73,7 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
     def test_service_installer_keeps_cli_launcher_but_points_it_at_service_engine(self):
         self.assertIn('readonly BIN_DIR="$HOME/.local/bin"', self.installer)
         self.assertIn("write_cli_launcher()", self.installer)
-        self.assertIn('exec /usr/bin/python3 "$LIB_DIR/$CLI_MODULE" "$@"', self.installer)
+        self.assertIn(r'exec /usr/bin/python3 "$LIB_DIR/$CLI_MODULE" "\$@"', self.installer)
         self.assertIn("write_cli_launcher", self.installer)
         self.assertIn('"$BIN_DIR/flash-kali-cache-cleaner"', self.installer)
 
