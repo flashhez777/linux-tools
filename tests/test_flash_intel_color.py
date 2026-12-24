@@ -113,6 +113,22 @@ class IntelColorTunerTests(unittest.TestCase):
         self.assertIn("Do not delete lock files", self.source)
         self.assertNotIn("rm -f /var/lib/dpkg/lock", self.source)
 
+    def test_gpu_inventory_backend_is_installed_beside_the_ui_and_removed(self):
+        ui_source = (ROOT / "flash-intel-control-center.py").read_text(encoding="utf-8")
+        self.assertIn("import flash_gpu_control_backend as gpu_control_backend", ui_source)
+        for value in (
+            'GPU_CONTROL_BACKEND_FILE="$DATA_DIR/flash_gpu_control_backend.py"',
+            'GPU_CONTROL_BACKEND_REPO_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash_gpu_control_backend.py"',
+            'gpu_control_tmp="$(mktemp "$DATA_DIR/.gpu-control-backend.XXXXXX.py")"',
+            '"$GPU_CONTROL_BACKEND_REPO_URL" "$gpu_control_tmp"',
+            '"$gpu_control_tmp"',
+            'install -m 0644 "$gpu_control_tmp" "$GPU_CONTROL_BACKEND_FILE"',
+            "GPU inventory backend installed",
+        ):
+            self.assertIn(value, self.source)
+        uninstall = self.source.split("    uninstall)", 1)[1]
+        self.assertIn("$GPU_CONTROL_BACKEND_FILE", uninstall)
+
     def test_installs_and_removes_kernel_backend_with_ui(self):
         for value in (
             "FAN_BACKEND_FILE",
@@ -121,7 +137,7 @@ class IntelColorTunerTests(unittest.TestCase):
             "KERNEL_BACKEND_FILE",
             "KERNEL_BACKEND_REPO_URL",
             "flash_intel_kernel_backend.py",
-            'python3 -m py_compile "$tmp" "$backend_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"',
+            'python3 -m py_compile "$tmp" "$backend_tmp" "$gpu_control_tmp" "$pipeline_tmp" "$ddc_tmp" "$display_tmp" "$memory_tmp" "$gaming_tmp" "$fan_tmp" "$ctm_restore_tmp"',
             "COLOR_PIPELINE_FILE",
             "COLOR_PIPELINE_REPO_URL",
             "CTM_HELPER",
