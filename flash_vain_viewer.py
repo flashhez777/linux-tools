@@ -1127,8 +1127,20 @@ def render_report(snapshot: dict[str, Any], page: str) -> str:
             "",
             *[f"{name}: {value}" for name, value in msr.get("registers", {}).items()],
         ])
+        per_cpu_lines: list[str] = []
+        for register_name, cpu_values in msr.get("per_cpu", {}).items():
+            per_cpu_lines.append(f"[{register_name}]")
+            if isinstance(cpu_values, dict):
+                per_cpu_lines.extend(
+                    f"  CPU {cpu_id}: {value}" for cpu_id, value in sorted(
+                        cpu_values.items(), key=lambda item: int(item[0]) if item[0].isdigit() else 10**9
+                    )
+                )
+        section("PER-LOGICAL-CPU MSR TELEMETRY",
+                per_cpu_lines or "No per-logical-CPU MSR readings were returned.")
         section("BOUNDARY", [
             "The helper issues reads only for a fixed vendor-gated register allow-list.",
+            "Package/status readings are shown for CPU 0; approved per-core counters are sampled on online logical CPUs.",
             "No arbitrary MSR address input, wrmsr, PCI writes, port I/O or /dev/mem access is provided.",
             "If a register is unsupported or blocked, it is reported as unavailable.",
         ])
