@@ -17,6 +17,7 @@
 #include <linux/string.h>
 #include <linux/types.h>
 
+#include <asm/cpufeature.h>
 #include <asm/msr.h>
 
 #define FLASH_DRIVER_VERSION "1.0.0"
