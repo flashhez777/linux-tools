@@ -111,6 +111,30 @@ wait_for_package_manager() {
   done
 }
 
+
+install_optional_gamescope() {
+  command -v gamescope >/dev/null 2>&1 && return 0
+  local candidate
+  candidate="$(apt-cache policy gamescope 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }')"
+  if [[ -z "$candidate" || "$candidate" == "(none)" ]]; then
+    warn "Gamescope is not available from the currently configured APT repositories. FSR/NIS wrapper controls will remain unavailable; native in-game DLSS/FSR/XeSS profiles still work."
+    return 0
+  fi
+  local -a optional_apt=(apt-get)
+  if (( EUID != 0 )); then
+    if ! command -v sudo >/dev/null 2>&1; then
+      warn "Gamescope is available but sudo is unavailable; install it with: sudo apt install gamescope"
+      return 0
+    fi
+    optional_apt=(sudo apt-get)
+  fi
+  wait_for_package_manager
+  info "Installing optional Gamescope spatial upscaling support..."
+  if ! "${optional_apt[@]}" install -y --no-install-recommends gamescope; then
+    warn "Gamescope installation failed or was unavailable. Other FLASH graphics features remain installed."
+  fi
+}
+
 install_dependencies() {
   # Complete package set for FLASH display, colour, gaming, telemetry and video features.
   # dpkg-query avoids unnecessary updates when every dependency is already present.
@@ -124,7 +148,7 @@ install_dependencies() {
     mpv intel-gpu-tools vainfo libva2 libva-drm2 libva-x11-2
     mesa-va-drivers intel-media-va-driver i965-va-driver
     libvulkan1 mesa-vulkan-drivers vulkan-tools mesa-utils mangohud
-    pciutils lshw acpi lm-sensors
+    pciutils lshw acpi lm-sensors dmidecode usbutils util-linux procps kmod
   )
   local missing=0 package state
   for package in "${required_packages[@]}"; do
@@ -150,7 +174,15 @@ install_dependencies() {
      command -v mangohud >/dev/null 2>&1 &&
      command -v pkexec >/dev/null 2>&1 &&
      command -v xdg-user-dir >/dev/null 2>&1 &&
+     command -v dmidecode >/dev/null 2>&1 &&
+     command -v lsusb >/dev/null 2>&1 &&
+     command -v lsblk >/dev/null 2>&1 &&
+     command -v lscpu >/dev/null 2>&1 &&
+     command -v free >/dev/null 2>&1 &&
+     command -v lsmod >/dev/null 2>&1 &&
+     command -v systemctl >/dev/null 2>&1 &&
      python3 -c 'import tkinter' >/dev/null 2>&1; then
+    install_optional_gamescope
     info "All FLASH required and feature dependencies are already installed."
     return 0
   fi
@@ -181,6 +213,14 @@ install_dependencies() {
   command -v mangohud >/dev/null 2>&1 || die "MangoHud is still unavailable after installing mangohud."
   command -v pkexec >/dev/null 2>&1 || die "pkexec is still unavailable after installing the pkexec package."
   command -v xdg-user-dir >/dev/null 2>&1 || die "xdg-user-dir is still unavailable after installing xdg-user-dirs."
+  command -v dmidecode >/dev/null 2>&1 || die "dmidecode is unavailable after installing hardware inventory dependencies."
+  command -v lsusb >/dev/null 2>&1 || die "lsusb is unavailable after installing usbutils."
+  command -v lsblk >/dev/null 2>&1 || die "lsblk is unavailable after installing util-linux."
+  command -v lscpu >/dev/null 2>&1 || die "lscpu is unavailable after installing util-linux."
+  command -v free >/dev/null 2>&1 || die "free is unavailable after installing procps."
+  command -v lsmod >/dev/null 2>&1 || die "lsmod is unavailable after installing kmod."
+  command -v systemctl >/dev/null 2>&1 || die "systemctl is unavailable; FLASH root inventory requires systemd tools."
+  install_optional_gamescope
   python3 -c 'import tkinter' >/dev/null 2>&1 || die "Tkinter is unavailable after installing python3-tk."
 }
 
