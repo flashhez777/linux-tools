@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'flash-kali-system-tuner.py'
+      - 'assets/flash-network-adapter-tuner.tar.xz'
+      - 'install-flash-network-tuner.sh'
       - 'flash-performance-tuner.py'
       - 'flash-audio-latency-tuner.py'
       - 'flash-process-director.py'
@@ -41,10 +43,16 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+      - name: Unpack FLASH Network Adapter Tuner bundle
+        run: tar -xJf assets/flash-network-adapter-tuner.tar.xz -C .
       - name: Validate installer and Python syntax
         run: |
-          bash -n install-flash-kali-system-tuner.sh flash-performance-tuner-install.sh install-flash-vain-viewer.sh
+          bash -n install-flash-kali-system-tuner.sh flash-performance-tuner-install.sh install-flash-vain-viewer.sh install-flash-network-tuner.sh setup-flash-network-tuner.sh
+          python3 -m py_compile flash-network-tuner.py
           python3 -m py_compile flash-kali-system-tuner.py flash-performance-tuner.py flash-audio-latency-tuner.py flash-process-director.py flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py
+          sudo install -m 0755 /dev/null /usr/local/sbin/flash-network-tuner
+          systemd-analyze verify systemd/flash-network-tuner.service systemd/flash-network-tuner.timer
+          sudo rm -f /usr/local/sbin/flash-network-tuner
           systemd-analyze verify systemd/user/flash-kali-dwm-tuner.service systemd/flash-performance-tuner.service systemd/user/flash-audio-latency-tuner.service systemd/user/flash-process-director.service
       - name: Run CPU, memory, process and IRQ director tests
         run: python3 -m unittest discover -s tests -p test_flash_performance_tuner.py -v
@@ -60,6 +68,10 @@ jobs:
           python3 -m unittest discover -s tests -p test_flash_vain_viewer_governor.py -v
       - name: Run CPU and audio installer tests
         run: python3 -m unittest discover -s tests -p test_flash_performance_tuner_install.py -v
+      - name: Run network adapter tuner regression tests
+        run: |
+          python3 -m unittest discover -s tests -p test_flash_network_tuner.py -v
+          python3 -m unittest discover -s tests -p test_flash_network_tuner_install.py -v
       - name: Run system and DWM tuning tests
         run: python3 -m unittest discover -s tests -p test_flash_kali_system_tuner.py -v
       - name: Run automatic installer tests

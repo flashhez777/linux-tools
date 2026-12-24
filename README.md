@@ -130,6 +130,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>systemd/flash-qos-scheduler.service</code> | Hardened CAP_NET_ADMIN/CAP_NET_RAW service with automatic startup and restart | Available |
 | <code>docs/FLASH-QOS-SCHEDULER.md</code> | Network shaping configuration, offline policy-engine scope, safety boundaries and recovery guide | Available |
 | <code>tests/test_flash_qos_scheduler.py</code> | Route detection, congestion policy, hysteresis, command validation, config and service contract tests | Available |
+| <code>assets/flash-network-adapter-tuner.tar.xz</code> | SHA-256-pinned source bundle for the FLASH Kali Ethernet/Wi-Fi adapter tuner, setup installer, service, timer and tests | Available |
+| <code>install-flash-network-tuner.sh</code> | One-command bootstrap installer that downloads the verified bundle, installs dependencies, applies the selected profile and enables boot-time reconciliation | Available |
 | <code>install-flash-grub-performance-tuner.sh</code> | Validated one-command installer for the hardware-aware GRUB CPU profile and adaptive runtime CPU/RAM/GPU suite | Available |
 | <code>tests/test_flash_grub_performance_tuner.py</code> | GRUB config preservation, idempotency, backup/rollback, syntax-failure recovery and installer contract tests | Available |
 | <code>flash-kali-system-tuner.py</code> | Kali-native hardware power/latency profiles for USB/PCIe/SATA/Ethernet, GPU/clock/thermal telemetry, DARKSTAR-inspired read-only game-thread classification, SSD trim and DWM/Picom orchestration | Available |
