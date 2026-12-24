@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import gzip
 import json
 import os
 from pathlib import Path
@@ -130,6 +131,71 @@ def kernel_drm_config_status(
         "missing": ["CONFIG_DRM", "CONFIG_DRM_KMS_HELPER"],
         "invalid": [],
     }
+
+
+def parse_kernel_config_option(data: str, option: str) -> str | None:
+    """Return one Kconfig tristate (y/m/n), or None when absent/ambiguous."""
+    if not re.fullmatch(r"CONFIG_[A-Z0-9_]+", option):
+        raise ValueError(f"Invalid kernel configuration key: {option}")
+    values: set[str] = set()
+    for line in data.splitlines():
+        if line == f"# {option} is not set":
+            values.add("n")
+        elif line.startswith(option + "="):
+            values.add(line.split("=", 1)[1].strip())
+    if len(values) != 1:
+        return None
+    value = next(iter(values))
+    return value if value in {"y", "m", "n"} else None
+
+
+def kernel_config_option_status(
+    option: str,
+    kernel_release: str | None = None,
+    *,
+    config_paths: Sequence[Path] | None = None,
+    proc_config: Path | None = Path("/proc/config.gz"),
+) -> dict[str, str | None]:
+    """Read one kernel config option from boot config, headers, or CONFIG_IKCONFIG_PROC."""
+    release = kernel_release or platform.uname().release
+    candidates = list(config_paths) if config_paths is not None else [
+        Path(f"/boot/config-{release}"),
+        Path(f"/lib/modules/{release}/build/.config"),
+    ]
+    for candidate in candidates:
+        try:
+            data = candidate.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        value = parse_kernel_config_option(data, option)
+        if value is not None:
+            return {"value": value, "source": str(candidate)}
+    if proc_config is not None:
+        try:
+            with gzip.open(proc_config, "rt", encoding="utf-8") as stream:
+                value = parse_kernel_config_option(stream.read(), option)
+        except (OSError, EOFError, gzip.BadGzipFile, UnicodeError):
+            value = None
+        if value is not None:
+            return {"value": value, "source": str(proc_config)}
+    return {"value": None, "source": None}
+
+
+def find_vkms_module_files(
+    kernel_release: str | None = None,
+    *,
+    modules_root: Path | str = Path("/lib/modules"),
+) -> list[str]:
+    """Find installed VKMS module files for the running kernel, including compression."""
+    release = kernel_release or platform.uname().release
+    root = Path(modules_root) / release
+    if not root.is_dir():
+        return []
+    try:
+        paths = sorted(path for path in root.glob("**/vkms.ko*") if path.is_file())
+    except OSError:
+        return []
+    return [str(path) for path in paths]
 
 
 def _resolved_library_version(path: Path) -> str | None:
@@ -452,11 +518,36 @@ def vkms_drm_inventory(
 def virtual_kms_status(
     module_root: Path | str = Path("/sys/module"),
     drm_root: Path | str = Path("/sys/class/drm"),
+    *,
+    kernel_release: str | None = None,
+    config_paths: Sequence[Path] | None = None,
+    proc_config: Path | None = Path("/proc/config.gz"),
+    modules_root: Path | str = Path("/lib/modules"),
 ) -> dict[str, Any]:
-    """Report VKMS only; never represent it as an NVIDIA GPU or PRIME device."""
-    module_loaded = (Path(module_root) / "vkms").is_dir()
+    """Report VKMS module/built-in availability without confusing it with NVIDIA."""
+    release = kernel_release or platform.uname().release
+    config = kernel_config_option_status(
+        "CONFIG_DRM_VKMS",
+        release,
+        config_paths=config_paths,
+        proc_config=proc_config,
+    )
+    module_in_sysfs = (Path(module_root) / "vkms").is_dir()
     devices = vkms_drm_inventory(drm_root)
+    module_files = find_vkms_module_files(release, modules_root=modules_root)
+    module_builtin = config["value"] == "y"
+    module_configured = config["value"] in {"y", "m"}
+    module_available = module_builtin or module_in_sysfs or bool(module_files)
+    # A built-in driver is not guaranteed to have a /sys/module entry.
+    # A VKMS-bound DRM card is definitive evidence that the driver registered.
+    module_loaded = module_in_sysfs or bool(devices)
     return {
+        "kernel_release": release,
+        "kernel_config": config,
+        "module_builtin": module_builtin,
+        "module_configured": module_configured,
+        "module_available": module_available,
+        "module_files": module_files,
         "module_loaded": module_loaded,
         "gpu_backend": "vkms (software-only virtual KMS)",
         "devices": devices,
@@ -469,12 +560,31 @@ def virtual_kms_status(
     }
 
 
-def virtual_kms_command(args: argparse.Namespace) -> int:
-    """Control the kernel's existing VKMS driver without touching NVIDIA devices."""
+def virtual_kms_command(
+    args: argparse.Namespace,
+    *,
+    module_root: Path | str = Path("/sys/module"),
+    drm_root: Path | str = Path("/sys/class/drm"),
+    kernel_release: str | None = None,
+    config_paths: Sequence[Path] | None = None,
+    proc_config: Path | None = Path("/proc/config.gz"),
+    modules_root: Path | str = Path("/lib/modules"),
+) -> int:
+    """Control Linux VKMS, supporting both built-in and loadable kernel configurations."""
     action = args.action
+
+    def status() -> dict[str, Any]:
+        return virtual_kms_status(
+            module_root,
+            drm_root,
+            kernel_release=kernel_release,
+            config_paths=config_paths,
+            proc_config=proc_config,
+            modules_root=modules_root,
+        )
+
     if action == "status":
-        report = virtual_kms_status()
-        _print_json(report)
+        _print_json(status())
         return 0
 
     if action in {"start", "stop"} and os.geteuid() != 0:
@@ -482,41 +592,107 @@ def virtual_kms_command(args: argparse.Namespace) -> int:
         return 2
 
     if action == "start":
-        if Path("/sys/module/vkms").is_dir():
-            report = virtual_kms_status()
+        report = status()
+        if report["devices"]:
             _print_json(report)
-            if report["devices"]:
-                print("[FLASH][INFO] VKMS is already loaded; no changes were needed.")
-                return 0
-            print("[FLASH][ERROR] vkms is loaded but no VKMS DRM card is visible.", file=sys.stderr)
-            return 2
-        if not shutil.which("modinfo") or not shutil.which("modprobe"):
-            print("[FLASH][ERROR] modinfo and modprobe are required to load the in-kernel VKMS module.", file=sys.stderr)
-            return 2
-        metadata = subprocess.run(
-            ["modinfo", "vkms"], capture_output=True, text=True, check=False, timeout=20
-        )
-        if metadata.returncode != 0:
+            print("[FLASH][INFO] VKMS is already active; no changes were needed.")
+            return 0
+
+        config_value = report.get("kernel_config", {}).get("value")
+        release = report.get("kernel_release") or kernel_release or platform.uname().release
+        if config_value == "n":
+            _print_json(report)
             print(
-                "[FLASH][ERROR] This kernel does not expose a loadable vkms module. "
-                "Use a kernel built with CONFIG_DRM_VKMS=m; FLASH will not download or compile an unreviewed kernel module.",
+                "[FLASH][ERROR] The running kernel has CONFIG_DRM_VKMS disabled (n). "
+                "VKMS cannot be loaded into this kernel. Boot a kernel built with "
+                "CONFIG_DRM_VKMS=m or CONFIG_DRM_VKMS=y; installing headers alone cannot enable it.",
                 file=sys.stderr,
             )
             return 2
-        result = subprocess.run(["modprobe", "vkms"], check=False, timeout=30)
+
+        if config_value == "y":
+            _print_json(report)
+            print(
+                "[FLASH][ERROR] VKMS is compiled into this kernel (CONFIG_DRM_VKMS=y), "
+                "so it is not a loadable module. No VKMS DRM card registered; inspect "
+                "'dmesg -T | grep -i vkms' and verify the booted kernel/configuration.",
+                file=sys.stderr,
+            )
+            return 2
+
+        if report["module_loaded"]:
+            _print_json(report)
+            print(
+                "[FLASH][ERROR] vkms is present in /sys/module but no VKMS DRM card is registered. "
+                "Inspect 'dmesg -T | grep -i vkms' before retrying.",
+                file=sys.stderr,
+            )
+            return 2
+
+        modprobe = shutil.which("modprobe")
+        if not modprobe:
+            print("[FLASH][ERROR] kmod's modprobe command is required to load VKMS.", file=sys.stderr)
+            return 2
+
+        result = subprocess.run(
+            [modprobe, "vkms"], capture_output=True, text=True, check=False, timeout=30
+        )
         if result.returncode != 0:
-            print("[FLASH][ERROR] modprobe could not load vkms.", file=sys.stderr)
-            return result.returncode or 1
-        report = virtual_kms_status()
+            # If the module file exists but depmod metadata is stale, rebuild only
+            # the running kernel's module index and make one bounded retry.
+            module_files = report["module_files"]
+            depmod = shutil.which("depmod")
+            if module_files and depmod:
+                index = subprocess.run(
+                    [depmod, "-a", release], capture_output=True, text=True,
+                    check=False, timeout=60,
+                )
+                if index.returncode == 0:
+                    result = subprocess.run(
+                        [modprobe, "vkms"], capture_output=True, text=True,
+                        check=False, timeout=30,
+                    )
+            if result.returncode != 0:
+                _print_json(report)
+                detail = (result.stderr or result.stdout).strip()
+                if config_value == "m" and not module_files:
+                    print(
+                        f"[FLASH][ERROR] CONFIG_DRM_VKMS=m, but vkms.ko is missing from "
+                        f"/lib/modules/{release}. The running kernel's module package is incomplete "
+                        "or mismatched. Reinstall the package that supplied this exact running kernel "
+                        "and boot it again; headers alone do not contain the VKMS binary.",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(
+                        "[FLASH][ERROR] modprobe could not load VKMS. "
+                        + (detail or "No additional error text was provided."),
+                        file=sys.stderr,
+                    )
+                return result.returncode or 1
+
+        report = status()
         _print_json(report)
-        if not report["module_loaded"] or not report["devices"]:
-            print("[FLASH][ERROR] VKMS loaded but its DRM card did not appear in sysfs.", file=sys.stderr)
+        if not report["devices"]:
+            print(
+                "[FLASH][ERROR] modprobe completed, but no DRM card bound to vkms appeared. "
+                "Inspect 'dmesg -T | grep -i vkms' and the running kernel configuration.",
+                file=sys.stderr,
+            )
             return 2
         print("[FLASH][INFO] Kernel virtual KMS is active. No NVIDIA driver or PCI device was created.")
         return 0
 
     if action == "stop":
-        report = virtual_kms_status()
+        report = status()
+        if report["module_builtin"]:
+            _print_json(report)
+            print(
+                "[FLASH][ERROR] VKMS is built into the running kernel and cannot be unloaded. "
+                "Use a different kernel configuration to disable it.",
+                file=sys.stderr,
+            )
+            return 2
         if not report["module_loaded"]:
             _print_json(report)
             print("[FLASH][INFO] VKMS is not loaded.")
@@ -538,16 +714,20 @@ def virtual_kms_command(args: argparse.Namespace) -> int:
         if usage.returncode != 1:
             print("[FLASH][ERROR] Could not verify VKMS DRM node usage; refusing to unload.", file=sys.stderr)
             return 2
-        result = subprocess.run(["modprobe", "-r", "vkms"], check=False, timeout=30)
+        modprobe = shutil.which("modprobe")
+        if not modprobe:
+            print("[FLASH][ERROR] kmod's modprobe command is required to unload VKMS.", file=sys.stderr)
+            return 2
+        result = subprocess.run([modprobe, "-r", "vkms"], check=False, timeout=30)
         if result.returncode != 0:
             print("[FLASH][ERROR] Could not unload VKMS.", file=sys.stderr)
             return result.returncode or 1
-        _print_json(virtual_kms_status())
+        _print_json(status())
         return 0
 
     if action == "test":
-        report = virtual_kms_status()
-        if not report["module_loaded"] or not report["devices"]:
+        report = status()
+        if not report["devices"]:
             print("[FLASH][ERROR] Start VKMS first: sudo ./flash-nvidia-driver.sh virtual-kms start", file=sys.stderr)
             _print_json(report)
             return 2
