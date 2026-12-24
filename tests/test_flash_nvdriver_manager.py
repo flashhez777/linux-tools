@@ -54,7 +54,65 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             self.make_device(pci_root, "0000:00:02.0", "0x8086", "0x46a6", "0x030000", "i915")
             self.assertEqual(manager.detect_nvidia_devices(pci_root), [])
 
+    def test_virtual_kms_status_reports_only_vkms_device_and_not_nvidia(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            modules = root / "modules"
+            drm = root / "drm"
+            modules.mkdir()
+            drm.mkdir()
+            (modules / "vkms").mkdir()
+
+            platform_device = root / "platform" / "vkms" / "drm"
+            driver = root / "platform" / "vkms"
+            platform_device.mkdir(parents=True)
+            (platform_device / "driver").symlink_to(driver)
+            (drm / "card7").mkdir()
+            (drm / "card7" / "device").symlink_to(platform_device)
+
+            report = manager.virtual_kms_status(modules, drm)
+
+        self.assertTrue(report["module_loaded"])
+        self.assertTrue(report["gpu_backend"].startswith("vkms"))
+        self.assertFalse(report["creates_nvidia_pci_device"])
+        self.assertFalse(report["nvidia_prime_offload"])
+        self.assertEqual(report["devices"][0]["node"], "card7")
+
+    def test_virtual_kms_inventory_ignores_non_vkms_drm_devices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            drm = root / "drm"
+            drm.mkdir()
+            for card, driver_name in (("card0", "i915"), ("card1", "vkms")):
+                device = root / "devices" / card
+                driver = root / "drivers" / driver_name
+                device.mkdir(parents=True)
+                driver.mkdir(parents=True)
+                (device / "driver").symlink_to(driver)
+                (drm / card).mkdir()
+                (drm / card / "device").symlink_to(device)
+
+            inventory = manager.vkms_drm_inventory(drm)
+
+        self.assertEqual([item["node"] for item in inventory], ["card1"])
+
+    def test_virtual_kms_status_does_not_claim_hardware_when_module_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            modules = root / "modules"
+            drm = root / "drm"
+            modules.mkdir()
+            drm.mkdir()
+
+            report = manager.virtual_kms_status(modules, drm)
+
+        self.assertFalse(report["module_loaded"])
+        self.assertEqual(report["devices"], [])
+        self.assertFalse(report["creates_nvidia_pci_device"])
+        self.assertFalse(report["nvidia_prime_offload"])
+
     def test_simulation_uses_synthetic_pci_data_and_never_authorizes_installation(self):
+
         report = manager.simulated_secondary_gpu_layout_status()
 
         self.assertTrue(report["simulation"])
@@ -435,10 +493,12 @@ class SafeStagingTests(unittest.TestCase):
     def test_install_is_explicitly_a_secondary_gpu_operation(self):
         parser = manager.build_argument_parser()
         choices = parser._subparsers._group_actions[0].choices
-        self.assertEqual(set(choices), {"status", "init", "check", "build", "stage", "install", "simulate"})
+        self.assertEqual(set(choices), {"status", "init", "check", "build", "stage", "install", "simulate", "virtual-kms"})
         self.assertIn("--dry-run", choices["install"].format_help())
         self.assertNotIn("--simulate", choices["install"].format_help())
         self.assertIn("temporary", choices["simulate"].format_help().lower())
+        self.assertIn("start", choices["virtual-kms"].format_help().lower())
+        self.assertIn("status", choices["virtual-kms"].format_help().lower())
         self.assertIn("--source-dir", choices["install"].format_help())
         self.assertIn("--display-mode", choices["install"].format_help())
         self.assertEqual(choices["install"].get_default("display_mode"), "prime")
