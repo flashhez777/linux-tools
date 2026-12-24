@@ -15,6 +15,9 @@ AUDIO_BIN="/usr/local/bin/flash-audio-latency-tuner"
 AUDIO_SERVICE_DIR="/etc/systemd/user"
 AUDIO_SERVICE="$AUDIO_SERVICE_DIR/flash-audio-latency-tuner.service"
 PROCESS_BIN="/usr/local/bin/flash-process-director"
+MMCSS_BIN="/usr/local/bin/flash-mmcssd"
+CPU_ENGINE_APP_DIR="/usr/local/lib/flash-cpu-engine"
+CPU_ENGINE_BIN="/usr/local/bin/flash-cpu-engine"
 PROCESS_SERVICE="flash-process-director.service"
 PROCESS_SERVICE_DIR="/etc/systemd/user"
 PROCESS_SERVICE_FILE="$PROCESS_SERVICE_DIR/$PROCESS_SERVICE"
@@ -61,6 +64,22 @@ if [[ -e "$CSRSS_SERVICE" ]] && ! grep -Fqx "# FLASH_LINUX_CSRSS_SERVICE_V1" "$C
 fi
 if [[ -e "$SCHEDULER_BIN" ]] && ! grep -Fqx "# FLASH_HARDWARE_SCHEDULER_V1" "$SCHEDULER_BIN"; then
   fail "Existing hardware scheduler binary is not FLASH-owned; refusing to replace it."
+fi
+if [[ -e "$CPU_ENGINE_BIN" || -L "$CPU_ENGINE_BIN" ]]; then
+  if [[ -L "$CPU_ENGINE_BIN" ]]; then
+    [[ "$(readlink "$CPU_ENGINE_BIN")" == "$CPU_ENGINE_APP_DIR/flash_cpu_engine.py" ]] ||
+      fail "Existing CPU Engine command points to a different target; refusing to replace it."
+  elif ! grep -Fqx "# FLASH_CPU_ENGINE_V1" "$CPU_ENGINE_BIN"; then
+    fail "Existing CPU Engine command is not FLASH-owned; refusing to replace it."
+  fi
+fi
+if [[ -e "$MMCSS_BIN" || -L "$MMCSS_BIN" ]]; then
+  if [[ -L "$MMCSS_BIN" ]]; then
+    [[ "$(readlink "$MMCSS_BIN")" == "$APP_DIR/flash-process-director.py" ]] ||
+      warn "Custom MMCSS command preserved: $MMCSS_BIN"
+  elif ! grep -Fqx "# FLASH_PROCESS_DIRECTOR_V1" "$MMCSS_BIN"; then
+    warn "Custom MMCSS command preserved: $MMCSS_BIN"
+  fi
 fi
 if [[ -e "$STARTUP_MANAGER_BIN" ]] && ! grep -Fqx "# FLASH_STARTUP_MANAGER_V1" "$STARTUP_MANAGER_BIN"; then
   fail "Existing startup manager is not FLASH-owned; refusing to replace it."
@@ -138,6 +157,7 @@ info "Downloading and validating the performance engine..."
 "${FETCH[@]}" "$REPO/flash-audio-latency-tuner.py" > "$TMP/flash-audio-latency-tuner.py"
 "${FETCH[@]}" "$REPO/systemd/user/flash-audio-latency-tuner.service" > "$TMP/flash-audio-latency-tuner.service"
 "${FETCH[@]}" "$REPO/flash-process-director.py" > "$TMP/flash-process-director.py"
+"${FETCH[@]}" "$REPO/flash-kali-cpu-engine/flash_cpu_engine.py?flash_cache=cpu-engine-v1" > "$TMP/flash_cpu_engine.py"
 "${FETCH[@]}" "$REPO/systemd/user/flash-process-director.service" > "$TMP/flash-process-director.service"
 "${FETCH[@]}" "$REPO/flash_vain_viewer_core.py" > "$TMP/flash_vain_viewer_core.py"
 "${FETCH[@]}" "$REPO/flash-hardware-scheduler.py" > "$TMP/flash-hardware-scheduler.py"
@@ -156,13 +176,14 @@ info "Downloading and validating the performance engine..."
 [[ -s "$TMP/flash-audio-latency-tuner.service" ]] || fail "Audio latency user service download is empty."
 [[ -s "$TMP/flash-process-director.py" ]] || fail "Process director engine download is empty."
 [[ -s "$TMP/flash-process-director.service" ]] || fail "Process director user service download is empty."
+[[ -s "$TMP/flash_cpu_engine.py" ]] || fail "FLASH CPU Engine download is empty."
 [[ -s "$TMP/flash_vain_viewer_core.py" ]] || fail "VAIN hardware viewer core download is empty."
 [[ -s "$TMP/flash-hardware-scheduler.py" ]] || fail "Hardware scheduler download is empty."
 [[ -s "$TMP/flash-hardware-scheduler-dwm.service" ]] || fail "Hardware scheduler DWM unit download is empty."
 [[ -s "$TMP/flash-linux-runtime.py" ]] || fail "FLASH Linux runtime download is empty."
 [[ -s "$TMP/flash-linux-wininit.service" ]] || fail "FLASH wininit compatibility unit download is empty."
 [[ -s "$TMP/flash-linux-csrss.service" ]] || fail "FLASH csrss compatibility unit download is empty."
-python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-startup-manager.py" "$TMP/flash-cachyos-scheduler.py" "$TMP/flash-audio-latency-tuner.py" "$TMP/flash-process-director.py" "$TMP/flash_vain_viewer_core.py" "$TMP/flash-hardware-scheduler.py" "$TMP/flash-linux-runtime.py" || fail "Python syntax validation failed."
+python3 -m py_compile "$TMP/flash-performance-tuner.py" "$TMP/flash-startup-manager.py" "$TMP/flash-cachyos-scheduler.py" "$TMP/flash-audio-latency-tuner.py" "$TMP/flash-process-director.py" "$TMP/flash_cpu_engine.py" "$TMP/flash_vain_viewer_core.py" "$TMP/flash-hardware-scheduler.py" "$TMP/flash-linux-runtime.py" || fail "Python syntax validation failed."
 grep -Fq '# FLASH_PERFORMANCE_TUNER_ENGINE_V1' "$TMP/flash-performance-tuner.py" || fail "Adaptive CPU engine identity check failed; the cache-busted download did not contain the expected FLASH engine marker."
 grep -Fqx '# FLASH_STARTUP_MANAGER_V1' "$TMP/flash-startup-manager.py" || fail "Startup manager identity check failed."
 grep -Fqx '# FLASH_CACHYOS_SCHEDULER_MANAGER_V1' "$TMP/flash-cachyos-scheduler.py" || fail "CachyOS scheduler manager identity check failed."
@@ -173,6 +194,7 @@ grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_V1' "$TMP/flash-audio-latency-tuner.py" ||
 grep -Fq '# FLASH_AUDIO_LATENCY_TUNER_SERVICE_V1' "$TMP/flash-audio-latency-tuner.service" || fail "Audio user service identity check failed."
 grep -Fq '# FLASH_PROCESS_DIRECTOR_V1' "$TMP/flash-process-director.py" || fail "Process director identity check failed."
 grep -Fq '# FLASH_PROCESS_DIRECTOR_SERVICE_V1' "$TMP/flash-process-director.service" || fail "Process director user service identity check failed."
+grep -Fqx '# FLASH_CPU_ENGINE_V1' "$TMP/flash_cpu_engine.py" || fail "CPU Engine identity check failed."
 grep -Fq 'def identify_cpu_platform' "$TMP/flash_vain_viewer_core.py" || fail "VAIN hardware viewer core validation failed."
 grep -Fqx "# FLASH_HARDWARE_SCHEDULER_V1" "$TMP/flash-hardware-scheduler.py" || fail "Hardware scheduler identity validation failed."
 grep -Fqx "# FLASH_HARDWARE_SCHEDULER_DWM_V1" "$TMP/flash-hardware-scheduler-dwm.service" || fail "Hardware scheduler DWM unit identity validation failed."
@@ -188,6 +210,10 @@ ln -sfn "$APP_DIR/flash-startup-manager.py" "$STARTUP_MANAGER_BIN"
 install -m 0755 "$TMP/flash-cachyos-scheduler.py" "$APP_DIR/flash-cachyos-scheduler.py"
 ln -sfn "$APP_DIR/flash-cachyos-scheduler.py" "$CACHYOS_SCHEDULER_BIN"
 install -m 0644 "$TMP/flash_vain_viewer_core.py" "$APP_DIR/flash_vain_viewer_core.py"
+info "Installing unified Intel/AMD CPU Engine..."
+install -d -m 0755 "$CPU_ENGINE_APP_DIR"
+install -m 0755 "$TMP/flash_cpu_engine.py" "$CPU_ENGINE_APP_DIR/flash_cpu_engine.py"
+ln -sfn "$CPU_ENGINE_APP_DIR/flash_cpu_engine.py" "$CPU_ENGINE_BIN"
 install -m 0644 "$TMP/flash-performance-tuner.service" "$SERVICE"
 ln -sfn "$APP_DIR/flash-performance-tuner.py" "$BIN"
 
@@ -232,6 +258,10 @@ if [[ ! -e "$PROCESS_SERVICE_FILE" ]] || grep -Fqx '# FLASH_PROCESS_DIRECTOR_SER
   install -m 0755 "$TMP/flash-process-director.py" "$APP_DIR/flash-process-director.py"
   install -m 0644 "$TMP/flash-process-director.service" "$PROCESS_SERVICE_FILE"
   ln -sfn "$APP_DIR/flash-process-director.py" "$PROCESS_BIN"
+  if [[ ! -e "$MMCSS_BIN" && ! -L "$MMCSS_BIN" ]] ||
+     { [[ -L "$MMCSS_BIN" ]] && [[ "$(readlink "$MMCSS_BIN")" == "$APP_DIR/flash-process-director.py" ]]; }; then
+    ln -sfn "$APP_DIR/flash-process-director.py" "$MMCSS_BIN"
+  fi
   systemctl --global enable "$PROCESS_SERVICE"
 else
   warn "Custom process director unit preserved; FLASH process service was not installed."
@@ -393,6 +423,10 @@ info "Installation complete."
 printf '\n'
 printf 'Hardware: sudo flash-performance-tuner hardware\n'
 printf 'Integrated hardware scheduler: flash-performance-tuner scheduler hardware\n'
+printf 'Unified CPU Engine: flash-performance-tuner cpu-engine detect\n'
+printf 'CPU Turbo: sudo flash-performance-tuner cpu-engine turbo enable|disable\n'
+printf 'MMCSS-inspired process tuning: flash-performance-tuner mmcss status|enable|apply|restore\n'
+printf 'MMCSS service alias: systemctl --user status flash-mmcssd.service\n'
 printf 'CachyOS scheduler status/auto: sudo flash-performance-tuner cachyos status / auto\n'
 printf 'CachyOS scheduler switch: sudo flash-performance-tuner cachyos switch --sched lavd --profile gaming\n'
 printf 'CachyOS BORE status: sudo flash-performance-tuner cachyos bore status\n'
