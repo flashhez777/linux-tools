@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -190,6 +191,61 @@ MIN_CLEANUP_COOLDOWN_SECONDS = 300.0
 SYSTEM_MONITOR_PATHS = ("/", "/var")
 
 
+def systemd_notify(message: str, *, notify_socket: str | None = None) -> bool:
+    """Send a systemd sd_notify datagram, supporting filesystem and abstract sockets."""
+    address = notify_socket if notify_socket is not None else os.environ.get("NOTIFY_SOCKET")
+    if not address:
+        return False
+    if address.startswith("@"):
+        address = "\\0" + address[1:]
+    payload = message.encode("utf-8")
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+            client.settimeout(2.0)
+            client.connect(address)
+            client.sendall(payload)
+        return True
+    except OSError as exc:
+        print(f"[FLASH][WARN] systemd notification failed: {exc}", file=sys.stderr, flush=True)
+        return False
+
+
+def watchdog_interval_seconds(watchdog_usec: int | None = None) -> float | None:
+    """Return a safe heartbeat period for the current systemd watchdog."""
+    if watchdog_usec is None:
+        raw = os.environ.get("WATCHDOG_USEC")
+        if not raw:
+            return None
+        try:
+            watchdog_usec = int(raw)
+        except (TypeError, ValueError):
+            return None
+        watchdog_pid = os.environ.get("WATCHDOG_PID")
+        if watchdog_pid:
+            try:
+                if int(watchdog_pid) != os.getpid():
+                    return None
+            except ValueError:
+                return None
+
+    if watchdog_usec <= 0:
+        raise ValueError("WATCHDOG_USEC must be greater than zero.")
+    return max(0.1, min(10.0, (watchdog_usec / 1_000_000.0) / 3.0))
+
+
+def watchdog_heartbeat_loop(
+    stop_event,
+    interval: float,
+    *,
+    notify: Callable | None = None,
+) -> None:
+    """Keep systemd's watchdog alive while the monitor performs bounded work."""
+    send_notification = notify or systemd_notify
+    while not stop_event.wait(interval):
+        if send_notification("WATCHDOG=1") is False:
+            print("[FLASH][WARN] Could not send systemd watchdog heartbeat.", file=sys.stderr, flush=True)
+
+
 def system_storage_is_low(
     *,
     disk_usage: Callable | None = None,
@@ -238,6 +294,8 @@ def watch_system_cleanup(
     stop_event=None,
     disk_usage: Callable | None = None,
     clock: Callable | None = None,
+    notify: Callable | None = None,
+    watchdog_usec: int | None = None,
 ) -> int:
     """Run one boot cleanup, then monitor storage continuously with safe throttling.
 
@@ -255,27 +313,48 @@ def watch_system_cleanup(
     stop_event = stop_event or threading.Event()
     disk_usage = disk_usage or shutil.disk_usage
     clock = clock or time.monotonic
+    send_notification = notify or systemd_notify
+    heartbeat_interval = watchdog_interval_seconds(watchdog_usec)
+    heartbeat_stop = threading.Event()
+    heartbeat_thread = None
+
+    send_notification("READY=1\\nSTATUS=Root Storage Sense monitor is ready")
+    if heartbeat_interval is not None:
+        heartbeat_thread = threading.Thread(
+            target=watchdog_heartbeat_loop,
+            args=(heartbeat_stop, heartbeat_interval),
+            kwargs={"notify": send_notification},
+            name="flash-systemd-watchdog",
+            daemon=True,
+        )
+        heartbeat_thread.start()
 
     print(
         "[FLASH][INFO] Root Storage Sense active: 1-second checks; "
         "system cleanup is limited to one pass per 300 seconds while storage is low.",
         flush=True,
     )
-    run_system_cleanup(runner=runner, which=which, proc_root=proc_root)
-    last_cleanup = clock()
+    try:
+        run_system_cleanup(runner=runner, which=which, proc_root=proc_root)
+        last_cleanup = clock()
 
-    while not stop_event.is_set():
-        if system_storage_is_low(
-            disk_usage=disk_usage,
-            min_free_percent=min_free_percent,
-            min_free_gb=min_free_gb,
-        ):
-            now = clock()
-            if now - last_cleanup >= cooldown:
-                print("[FLASH][INFO] System storage threshold reached; starting a throttled maintenance pass.", flush=True)
-                run_system_cleanup(runner=runner, which=which, proc_root=proc_root)
-                last_cleanup = clock()
-        stop_event.wait(interval)
+        while not stop_event.is_set():
+            if system_storage_is_low(
+                disk_usage=disk_usage,
+                min_free_percent=min_free_percent,
+                min_free_gb=min_free_gb,
+            ):
+                now = clock()
+                if now - last_cleanup >= cooldown:
+                    print("[FLASH][INFO] System storage threshold reached; starting a throttled maintenance pass.", flush=True)
+                    run_system_cleanup(runner=runner, which=which, proc_root=proc_root)
+                    last_cleanup = clock()
+            stop_event.wait(interval)
+    finally:
+        heartbeat_stop.set()
+        if heartbeat_thread is not None:
+            heartbeat_thread.join(timeout=max(1.0, heartbeat_interval or 1.0) + 1.0)
+        send_notification("STOPPING=1\\nSTATUS=Root Storage Sense monitor is stopping")
 
     print("[FLASH][INFO] Root Storage Sense monitor stopped.", flush=True)
     return 0
