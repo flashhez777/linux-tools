@@ -46,7 +46,7 @@ class PhysXInstallerTests(unittest.TestCase):
         self.assertIn('preset_name="linux-clang.flash"', self.source)
         self.assertIn('preset_name="linux-clang-cpu-only.flash"', self.source)
         self.assertIn('preset_name="linux-gcc-cpu-only.flash"', self.source)
-        self.assertIn("generate_projects.sh\\n", self.source)
+        self.assertIn("strips the suffix before asking Packman", self.source)
         self.assertIn("PX_GENERATE_GPU_PROJECTS", self.source)
         self.assertIn("PX_SCALAR_MATH", self.source)
         self.assertIn("Keep PhysX SIMD math enabled", self.source)
