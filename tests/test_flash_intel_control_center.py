@@ -619,5 +619,34 @@ class IntelControlCenterTests(unittest.TestCase):
             self.assertIn(token.lower(), parity)
 
 
+    def test_startup_smoke_test_pumps_the_real_tk_event_loop(self):
+        smoke = self.ui.split("def run_startup_smoke_test(", 1)[1].split(
+            "\ndef main(", 1
+        )[0]
+        self.assertIn("app.update()", smoke)
+        self.assertIn("app.winfo_viewable()", smoke)
+
+    def test_failed_page_builder_does_not_destroy_the_main_window(self):
+        page = self.ui.split("    def show_page(", 1)[1].split(
+            "    def detect_gpu(", 1
+        )[0]
+        self.assertIn("except Exception as exc:", page)
+        self.assertIn("STARTUP RECOVERY", page)
+        self.assertIn("_log_startup_failure", page)
+
+    def test_startup_log_contains_readable_lines_and_stage_markers(self):
+        self.assertIn('stream.write(f"\n[', self.ui)
+        self.assertIn("_log_startup_event", self.ui)
+        self.assertIn("Tk window mapped", self.ui)
+
+    def test_home_window_is_explicitly_deiconified(self):
+        init = self.ui.split("    def __init__(", 1)[1].split(
+            "    def _close_control_center(", 1
+        )[0]
+        self.assertIn("self.deiconify()", init)
+        self.assertIn("self.update_idletasks()", init)
+
+
+
 if __name__ == "__main__":
     unittest.main()
