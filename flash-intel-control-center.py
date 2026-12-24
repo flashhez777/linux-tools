@@ -5884,19 +5884,28 @@ class ControlCenter(tk.Tk):
         card = self.card(self.content, "Startup and persistence")
         card.pack(fill="x", pady=12)
         autostart = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "autostart/flash-intel-color.desktop"
-        self.label(card, "Saved gamma LUT settings can be restored automatically when an X11 desktop session starts.",
-                   color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(0, 12))
-        self.action_button(card, "ENABLE LOGIN RESTORE",
+        self.label(
+            card,
+            "ENABLE ALL RESTORE installs the X11 login restore and a root-owned boot service. Display modes/custom timings, rotation/transform and saved connector signals are restored first; global/per-output gamma and color profiles follow; X11 CTM hue/saturation/white-point adjustments are restored last. Intel i915/Xe frequency limits and physical panel backlight are restored at boot using PCI identity and bounded driver interfaces.",
+            color=MUTED, wraplength=850,
+        ).pack(fill="x", padx=16, pady=(0, 12))
+        self.action_button(card, "ENABLE ALL RESTORE",
                            lambda: self.set_autostart(True), primary=True).pack(anchor="w", padx=16, pady=5)
-        self.action_button(card, "DISABLE LOGIN RESTORE",
+        self.action_button(card, "DISABLE ALL RESTORE",
                            lambda: self.set_autostart(False)).pack(anchor="w", padx=16, pady=5)
         state = "enabled" if autostart.exists() else "disabled"
-        self.label(card, f"Current status: {state}", color=GOOD if autostart.exists() else MUTED).pack(
-            anchor="w", padx=16, pady=(8, 14))
-        note = self.card(self.content, "Profiles and scope")
+        hardware_state = "saved" if self.hardware_settings_file.is_file() else "no extra hardware profile yet"
+        self.label(
+            card, f"Login restore: {state}  •  boot hardware profile: {hardware_state}",
+            color=GOOD if autostart.exists() else MUTED,
+        ).pack(anchor="w", padx=16, pady=(8, 14))
+        note = self.card(self.content, "Profiles and platform ownership")
         note.pack(fill="x", pady=10)
-        self.label(note, "Global display profiles are stored in ~/.config/flash-intel-color. Video profiles are stored separately in ~/.config/mpv/mpv.conf and apply only when MPV is launched with the named profile.",
-                   color=MUTED, wraplength=850).pack(fill="x", padx=16, pady=(0, 14))
+        self.label(
+            note,
+            "Global and per-monitor display/color profiles are stored in ~/.config/flash-intel-color. ICC defaults are retained by colord; MPV video profiles are stored in ~/.config/mpv/mpv.conf and apply when MPV is launched; gaming profiles remain in FLASH's gaming-profiles.json. External DDC/CI controls are retained by monitor firmware when the monitor supports persistent storage. Physical display modes and color management on Wayland remain owned by the active compositor; FLASH never forces XRandR or direct KMS changes over it.",
+            color=MUTED, wraplength=850,
+        ).pack(fill="x", padx=16, pady=(0, 14))
 
     def set_autostart(self, enabled: bool) -> None:
         result = self.cli_run(["autostart", "enable" if enabled else "disable"])
