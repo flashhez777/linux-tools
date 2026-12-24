@@ -1379,18 +1379,22 @@ Launch it from the application menu or run `flash-vain-viewer`. Version 0.6.0 ad
 
 **Adaptive PipeWire audio latency:**
 
-The general <code>flash-kali-audio-repair.sh</code> installer now downloads and installs the adaptive tuner and its CLI. When it detects PipeWire, it creates and enables <code>flash-audio-latency-tuner.service</code> alongside <code>flash-audio-recovery.service</code>. Both run as the logged-in user. The tuner begins at a moderate graph quantum, increases it when the aggregate PipeWire <code>pw-top</code> ERR counter rises, and reduces it only after six stable samples. The supported range is 128–1024 frames, further constrained by PipeWire's current min/max settings. It yields if an application forces the quantum or another component changes it. On clean service stop it restores the original value only when the live value still matches the last FLASH write. It does not change ALSA mixer levels, write WirePlumber/PipeWire files, request real-time scheduling, or switch an active PulseAudio session.
+The general <code>flash-kali-audio-repair.sh</code> installer downloads and installs <code>pipewire-bin</code>, the adaptive tuner and its CLI when their APT candidates are available. <code>pipewire-bin</code> supplies <code>pw-metadata</code> and <code>pw-top</code>, which the tuner uses for live quantum metadata and XRUN observations ([Debian package file list](https://packages.debian.org/trixie/amd64/pipewire-bin/filelist)). When it detects PipeWire, the repair creates and enables <code>flash-audio-latency-tuner.service</code> alongside <code>flash-audio-recovery.service</code>. Both run as the logged-in user. The tuner begins at a moderate graph quantum, increases it when the aggregate PipeWire <code>pw-top</code> ERR counter rises, and reduces it only after six stable samples. The supported range is 128–1024 frames, further constrained by PipeWire's current min/max settings. It yields if an application forces the quantum or another component changes it. On clean service stop it restores the original value only when the live value still matches the last FLASH write. It does not change ALSA mixer levels, write WirePlumber/PipeWire files, request real-time scheduling, or switch an active PulseAudio session.
 
 ```bash
 flash-audio-latency-tuner status
 systemctl --user status flash-audio-latency-tuner.service
 journalctl --user -u flash-audio-latency-tuner.service -f
-systemctl --user disable --now flash-audio-latency-tuner.service
-systemctl --user enable --now flash-audio-latency-tuner.service
-flash-audio-latency-tuner restore
 ```
 
-The graph-quantum estimate is not the same as end-to-end device round-trip latency; driver buffers, USB/Bluetooth transport, DAC/ADC and application buffering also contribute. The automatic repair uses the adaptive tuner on PipeWire; on native PulseAudio it preserves the server and only enables the separate recovery watchdog.
+Disable the service to stop adaptive changes and trigger its guarded quantum restore; enable it again to resume automatic adaptation:
+
+```bash
+systemctl --user disable --now flash-audio-latency-tuner.service
+systemctl --user enable --now flash-audio-latency-tuner.service
+```
+
+The manual <code>flash-audio-latency-tuner restore</code> command is for recovery after an unexpected daemon exit; stop the service before invoking it so the running tuner does not immediately apply another cycle. The graph-quantum estimate is not the same as end-to-end device round-trip latency; driver buffers, USB/Bluetooth transport, DAC/ADC and application buffering also contribute. The automatic repair uses the adaptive tuner on PipeWire; on native PulseAudio it preserves the server and only enables the separate recovery watchdog.
 
 **VAIN playbook mapping and limits:** This is a Linux-native implementation of the playbook's OS-level ideas (workload profiles, saved per-process/thread rules, device IRQ planning, hardware telemetry, a CLI hardware viewer and recovery), not a copy of VAIN's Windows internals or a claim of feature parity. Windows-only registry controls such as HAGS/MPO and Windows shell replacement have no direct Linux equivalent. The Linux tools intentionally do not disable security updates, firewall protections or kernel mitigations. Firmware setup pages, BIOS unlocks, voltage changes, RAM timings and undocumented MSRs are not altered.
 
