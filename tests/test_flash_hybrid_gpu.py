@@ -494,5 +494,13 @@ class HybridGpuTests(unittest.TestCase):
 
 
 
+    def test_bootstrap_subcommand_is_wired_to_bootstrap_handler(self):
+        args = hybrid.build_parser().parse_args(["bootstrap", "--name", "kali-guest"])
+        self.assertEqual(args.action, "bootstrap")
+        self.assertEqual(args.name, "kali-guest")
+        self.assertIs(args.func, hybrid.command_bootstrap)
+
+
+
 if __name__ == "__main__":
     unittest.main()
