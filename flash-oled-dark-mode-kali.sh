@@ -756,7 +756,6 @@ XfdesktopIconView.view:selected {
   color: #FFFFFF;
 }
 GTK3
-  chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
   ini_set "$HOME/.config/gtk-3.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
   cat >> "$style_tmp" <<EOF
 /* Restrained motion: short surface transitions and one-shot focus feedback. */
@@ -885,7 +884,6 @@ scrollbar slider { background-color: #555D68; border-radius: 6px; }
 progressbar trough { background-color: #171B23; border: 1px solid #303641; }
 progressbar progress { background-color: #C4CAD3; }
 GTK4
-  chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
   cat >> "$style_tmp" <<EOF
 /* Restrained motion layer, disabled automatically by the reduced profile. */
