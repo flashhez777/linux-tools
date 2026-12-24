@@ -58,6 +58,34 @@ flash-hybrid-gpu run --name kali-guest --no-3d
 
 If `/dev/kvm` is available to the user, QEMU uses KVM acceleration. Otherwise it falls back to multi-threaded TCG CPU emulation, which is substantially slower. Guest memory is limited to 75% of detected host RAM to reduce the risk of exhausting the desktop session.
 
+## Start the guest automatically at desktop login
+
+First install an operating system into the guest disk and shut the guest down cleanly. Then, as your normal desktop user (not with `sudo`), enable graphical-session autostart:
+
+```bash
+flash-hybrid-gpu autostart install \
+  --name kali-guest \
+  --memory-mib 4096 \
+  --cpus 4
+```
+
+FLASH writes a user-owned unit under `~/.config/systemd/user/`, enables it for `graphical-session.target`, imports the current display-session environment when available, and starts the guest immediately when run from an active graphical session. On subsequent desktop logins, systemd starts the guest after the graphical session is available. The service runs as your desktop user, not root, and stops with the graphical session. It deliberately does not enable boot-time display takeover before login and does not change the host's Intel display driver.
+
+Check the autostart configuration:
+
+```bash
+flash-hybrid-gpu autostart status --name kali-guest
+systemctl --user status flash-hybrid-gpu-kali-guest.service
+```
+
+Disable and remove the FLASH-owned unit:
+
+```bash
+flash-hybrid-gpu autostart remove --name kali-guest
+```
+
+Autostart requires an existing guest disk. FLASH refuses to overwrite an unrelated systemd unit. Closing the VM window stops the guest; the unit does not automatically relaunch a manually closed guest during the same login session.
+
 ## Guest driver requirements and limitations
 
 A Linux guest needs `CONFIG_DRM_VIRTIO_GPU` in its kernel for the VirtIO GPU. VirGL 3D requires compatible QEMU GUI/OpenGL support and host OpenGL drivers. The OpenGL path is host rendering; it is not PCI passthrough. Host GPU/driver performance determines the result. QEMU's current documentation lists separate host and guest kernel/Mesa requirements for advanced Vulkan/blob and DRM-native-context features; FLASH does not enable those advanced modes by default.
