@@ -73,12 +73,12 @@ jobs:
           bash -n flash-nethunter-rootless-ssh-legacy.sh
           bash -n flash-nethunter-phone-ssh.sh
           bash -n flash-nethunter-adb-direct.sh
+      - name: Run FLASH hybrid GPU virtualization tests
+        run: python3 -m unittest discover -s tests -p test_flash_hybrid_gpu.py -v
       - name: Run FLASH Windows gaming compatibility and HID tests
         run: python3 -m unittest discover -s tests -p test_flash_windows_gaming_kali.py -v
       - name: Run NVIDIA secondary dGPU installer contract tests
         run: python3 -m unittest discover -s tests -p test_flash_nvdriver_manager.py -v
-      - name: Run FLASH hybrid GPU virtualization tests
-        run: python3 -m unittest discover -s tests -p test_flash_hybrid_gpu.py -v
       - name: Run OLED desktop regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode.py -v
       - name: Run OLED performance profile regression tests
