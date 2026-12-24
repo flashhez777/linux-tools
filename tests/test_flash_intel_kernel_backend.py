@@ -170,7 +170,7 @@ class IntelKernelBackendTests(unittest.TestCase):
             root = Path(tmp)
             pci = root / "pci" / "0000:00:02.0"
             pci.mkdir(parents=True)
-            (pci / "vendor").write_text("0x8086\\n", encoding="ascii")
+            (pci / "vendor").write_text("0x8086\n", encoding="ascii")
             (pci / "driver").symlink_to("/sys/bus/pci/drivers/i915")
             card = root / "drm" / "card0"
             card.mkdir(parents=True)
@@ -184,7 +184,7 @@ class IntelKernelBackendTests(unittest.TestCase):
             }
             for key, value in original_values.items():
                 path = card / key
-                path.write_text(f"{value}\\n", encoding="ascii")
+                path.write_text(f"{value}\n", encoding="ascii")
                 path.chmod(0o644)
 
             original_write = backend._write_int
