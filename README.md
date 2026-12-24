@@ -648,8 +648,8 @@ GTK 3/4 styles are inserted as identifiable FLASH-managed blocks in the user's e
 Run this as your normal desktop user, **not with sudo**. The following installs the current development branch, keeps the optional CPU service disabled and lets Xfce use its native static wallpaper:
 
 <pre><code>curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/flashhez777/linux-tools/kali-modern-animated-oled-design/install-flash-kali-system-tuner.sh \
-  | env FLASH_RAW_BASE=https://raw.githubusercontent.com/flashhez777/linux-tools/kali-modern-animated-oled-design \
+  https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh \
+  | env FLASH_RAW_BASE=https://raw.githubusercontent.com/flashhez777/linux-tools/main \
     bash -s -- --no-cpu-service</code></pre>
 
 Check the state and apply the theme:
