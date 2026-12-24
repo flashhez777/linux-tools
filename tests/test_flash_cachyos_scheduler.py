@@ -273,6 +273,62 @@ class BoreBootIdempotencyTests(unittest.TestCase):
 
 
 
+class LoaderConfigSearchTests(unittest.TestCase):
+    def test_scx_loader_search_order_includes_vendor_templates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            user_preferred = root / "etc/scx_loader/config.toml"
+            user_legacy = root / "etc/scx_loader.toml"
+            vendor_preferred = root / "usr/share/scx_loader/config.toml"
+            vendor_legacy = root / "usr/share/scx_loader.toml"
+            vendor_preferred.parent.mkdir(parents=True)
+            vendor_legacy.parent.mkdir(parents=True)
+            vendor_preferred.write_text("default_sched = \\"scx_cosmos\\"\\ndefault_mode = \\"Auto\\"\\n", encoding="utf-8")
+            vendor_legacy.write_text("default_sched = \\"scx_lavd\\"\\n", encoding="utf-8")
+            paths = (user_preferred, user_legacy, vendor_preferred, vendor_legacy)
+            with patch.object(MODULE, "LOADER_USER_CONFIG_CANDIDATES", (user_preferred, user_legacy)), \
+                 patch.object(MODULE, "LOADER_VENDOR_CONFIG_CANDIDATES", (vendor_preferred, vendor_legacy)), \
+                 patch.object(MODULE, "LOADER_CONFIG_CANDIDATES", paths):
+                self.assertEqual(MODULE._loader_config_path(), vendor_preferred)
+                self.assertEqual(MODULE._loader_write_config_path(), user_preferred)
+                user_legacy.write_text("default_sched = \\"scx_p2dq\\"\\n", encoding="utf-8")
+                self.assertEqual(MODULE._loader_config_path(), user_legacy)
+                self.assertEqual(MODULE._loader_write_config_path(), user_legacy)
+
+    def test_save_default_seeds_user_override_from_vendor_template_and_restore_reveals_vendor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            user_config = root / "etc/scx_loader/config.toml"
+            vendor_config = root / "usr/share/scx_loader/config.toml"
+            vendor_config.parent.mkdir(parents=True)
+            vendor_text = (
+                'default_sched = "scx_cosmos"\\n'
+                'default_mode = "Auto"\\n\\n'
+                '[scheds.scx_lavd]\\n'
+                'gaming_mode = ["--performance", "--pinned-slice-us", "500"]\\n'
+                '[scheds.scx_bpfland]\\n'
+                'lowlatency_mode = ["-m", "performance", "-w"]\\n'
+            )
+            vendor_config.write_text(vendor_text, encoding="utf-8")
+            state_file = root / "state.json"
+            paths = (user_config, root / "etc/scx_loader.toml", vendor_config, root / "usr/share/scx_loader.toml")
+            with patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE.shutil, "which", return_value="/usr/bin/scxctl"), \
+                 patch.object(MODULE, "discover_available_schedulers", return_value={"lavd"}), \
+                 patch.object(MODULE, "LOADER_USER_CONFIG_CANDIDATES", paths[:2]), \
+                 patch.object(MODULE, "LOADER_VENDOR_CONFIG_CANDIDATES", paths[2:]), \
+                 patch.object(MODULE, "LOADER_CONFIG_CANDIDATES", paths):
+                result = MODULE.save_loader_default("lavd", "gaming", state_file=state_file)
+                saved = user_config.read_text(encoding="utf-8")
+                restored = MODULE.restore_loader_config(state_file)
+            self.assertEqual(result["path"], str(user_config))
+            self.assertIn('gaming_mode = ["--performance", "--pinned-slice-us", "500"]', saved)
+            self.assertIn('lowlatency_mode = ["-m", "performance", "-w"]', saved)
+            self.assertEqual(restored, {"restored": 1, "conflicts": 0})
+            self.assertFalse(user_config.exists())
+            self.assertEqual(vendor_config.read_text(encoding="utf-8"), vendor_text)
+
+
 class LoaderRollbackTests(unittest.TestCase):
     def test_restore_loader_service_restores_enabled_and_active_independently(self):
         with tempfile.TemporaryDirectory() as temporary:
