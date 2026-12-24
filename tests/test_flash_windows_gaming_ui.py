@@ -53,6 +53,7 @@ class DesktopUiContractTests(unittest.TestCase):
         self.assertIn("FLASH Windows Gaming", source)
         self.assertIn("X-FLASH-WindowsGaming-Managed=true", source)
         self.assertIn("python3-tk", source)
+        self.assertIn("ui-startup.log", source)
 
     def test_ui_does_not_claim_windows_kernel_or_universal_game_support(self):
         source = UI_PATH.read_text(encoding="utf-8").lower()
@@ -105,7 +106,8 @@ class DesktopUiContractTests(unittest.TestCase):
 
     def test_home_page_defers_full_system_scan_until_after_window_render(self):
         source = UI_PATH.read_text(encoding="utf-8")
-        self.assertNotIn("status = self.core.build_status()", source)
+        home_body = source.split("def page_home", 1)[1].split("def refresh_home_status", 1)[0]
+        self.assertNotIn("self.core.build_status()", home_body)
         self.assertIn("def refresh_home_status", source)
         self.assertIn("self.root.after", source)
 
