@@ -82,6 +82,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--disk-cleanup", action="store_true",
         help="manually clean all allowlisted non-browser user caches; APT remains separate",
     )
+    parser.add_argument(
+        "--disk-cleanup-on-critical", action="store_true",
+        help="during Storage Sense, escalate to remaining non-browser caches only if space is still critically low",
+    )
+    parser.add_argument(
+        "--critical-free-percent", type=float, default=5.0,
+        help="critical Storage Sense escalation threshold (default: 5%% free)",
+    )
+    parser.add_argument(
+        "--critical-free-gb", type=float, default=3.0,
+        help="critical Storage Sense escalation threshold (default: 3 GiB free)",
+    )
     parser.add_argument("--json", action="store_true", help="write the final report as JSON to stdout")
     parser.add_argument("--report", metavar="PATH", help="save a privacy-conscious JSON report to PATH")
     parser.add_argument("--quiet", action="store_true", help="suppress progress and informational messages")
@@ -219,6 +231,8 @@ def _run(
 ) -> int:
     if args.storage_sense and (args.disk_cleanup or args.targets or args.profile != "Recommended"):
         raise ValueError("--storage-sense always uses the Recommended profile; remove custom profile/target options.")
+    if args.disk_cleanup_on_critical and not args.storage_sense:
+        raise ValueError("--disk-cleanup-on-critical requires --storage-sense.")
     if args.disk_cleanup and (args.targets or args.profile != "Recommended"):
         raise ValueError("--disk-cleanup cannot be combined with --profile or --target.")
 
@@ -318,7 +332,7 @@ def _run(
             stdout.write("\n")
         return 0
 
-    if not selected_existing and not apt_present:
+    if not selected_existing and not apt_present and not (args.storage_sense and args.disk_cleanup_on_critical):
         if not args.quiet and not args.json:
             print("\nNothing to clean: no selected cache contents or APT archives were found.", file=stdout)
         if args.report:
@@ -388,6 +402,67 @@ def _run(
             failed += 1
         if not args.quiet and not args.json:
             print(f"[FLASH][{'INFO' if ok else 'WARN'}] {message}", file=stdout)
+
+    # Storage Sense can perform a second, broader cache-only pass, but only
+    # after the recommended pass and only when free space remains critical.
+    if args.storage_sense and args.disk_cleanup_on_critical:
+        critical_usage = shutil.disk_usage(home_path)
+        critical_check = core.storage_sense_decision(
+            critical_usage,
+            min_free_percent=args.critical_free_percent,
+            min_free_gb=args.critical_free_gb,
+        )
+        report["storage_sense"]["critical_check"] = critical_check
+        critical_results = {
+            "triggered": bool(critical_check["low_space"]),
+            "profile": "Disk Cleanup",
+            "categories_processed": 0,
+            "reason": critical_check["trigger_reasons"],
+        }
+
+        if critical_check["low_space"]:
+            recommended_ids = set(selected_ids)
+            extra_ids = [
+                target_id
+                for target_id in core.target_ids_for_profile("Disk Cleanup")
+                if target_id not in recommended_ids
+            ]
+            extra_scan = detector(
+                home=home,
+                target_ids=extra_ids,
+                progress_callback=progress_callback,
+            )
+            extra_present = [
+                item["id"] for item in extra_scan
+                if item.get("found_paths") and item["id"] in extra_ids
+            ]
+            if not args.quiet and not args.json:
+                print(
+                    "[FLASH][WARN] Storage remains critical; escalating to non-browser Disk Cleanup caches.",
+                    file=stdout,
+                )
+            for target_id in extra_present:
+                target = next(item for item in core.CACHE_TARGETS if item["id"] == target_id)
+                try:
+                    result = cleaner(target_id, home=home)
+                except Exception as exc:
+                    result = {"status": "error", "message": str(exc)}
+                status = str(result.get("status", "error"))
+                message = str(result.get("message", ""))
+                report["cleanup_results"].append({
+                    "id": target_id,
+                    "label": target["label"],
+                    "status": status,
+                    "message": message,
+                    "removed_entries": int(result.get("removed", 0)),
+                    "phase": "critical-disk-cleanup",
+                })
+                if status == "error":
+                    failed += 1
+                critical_results["categories_processed"] += 1
+                if not args.quiet and not args.json:
+                    print(f"[FLASH][{status.upper()}] {target['label']}: {message}", file=stdout)
+        report["storage_sense"]["critical_cleanup"] = critical_results
 
     report["disk_after"] = _disk_summary((("root", Path("/")), ("home", Path(home or Path.home()))))
     if args.report:
