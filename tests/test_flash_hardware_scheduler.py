@@ -95,6 +95,8 @@ class HardwareSchedulerTests(unittest.TestCase):
         self.assertEqual(data["cpus"][0]["idle_percent"], 80.0)
         self.assertEqual(data["cpus"][0]["irq_percent"], 2.0)
         self.assertEqual(data["cpus"][0]["softirq_percent"], 3.0)
+        self.assertEqual(data["cpus"][0]["system_percent"], 5.0)
+        self.assertEqual(data["aggregate"]["system_percent"], 5.0)
 
     def test_irqbalance_blocks_affinity_planning(self):
         data = MODULE.build_irq_affinity_plan(

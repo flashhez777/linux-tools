@@ -767,7 +767,8 @@ def calculate_cpu_time_percentages(
 ) -> dict[str, Any]:
     """Calculate per-logical-CPU idle, iowait and IRQ percentages from counter deltas."""
     rows: list[dict[str, Any]] = []
-    aggregate_total = aggregate_idle = aggregate_iowait = aggregate_irq = aggregate_softirq = 0
+    aggregate_total = aggregate_user = aggregate_nice = aggregate_system = 0
+    aggregate_idle = aggregate_iowait = aggregate_irq = aggregate_softirq = aggregate_steal = 0
     global_row: dict[str, Any] | None = None
     for cpu in sorted((set(before) & set(after)), key=lambda name: (name != "cpu", name)):
         old, new_values = before[cpu], after[cpu]
@@ -779,10 +780,14 @@ def calculate_cpu_time_percentages(
         row = {
             "cpu": cpu,
             "total_ticks": total,
+            "user_percent": round(delta["user"] * 100.0 / total, 2),
+            "nice_percent": round(delta["nice"] * 100.0 / total, 2),
+            "system_percent": round(delta["system"] * 100.0 / total, 2),
             "idle_percent": round(delta["idle"] * 100.0 / total, 2),
             "iowait_percent": round(delta["iowait"] * 100.0 / total, 2),
             "irq_percent": round(delta["irq"] * 100.0 / total, 2),
             "softirq_percent": round(delta["softirq"] * 100.0 / total, 2),
+            "steal_percent": round(delta["steal"] * 100.0 / total, 2),
             "busy_percent": round((total - delta["idle"] - delta["iowait"]) * 100.0 / total, 2),
         }
         if cpu == "cpu":
@@ -792,21 +797,29 @@ def calculate_cpu_time_percentages(
             # Use per-CPU sums only when procfs does not provide the aggregate row.
             # Do not combine the aggregate row with individual CPU rows.
             aggregate_total += total
+            aggregate_user += delta["user"]
+            aggregate_nice += delta["nice"]
+            aggregate_system += delta["system"]
             aggregate_idle += delta["idle"]
             aggregate_iowait += delta["iowait"]
             aggregate_irq += delta["irq"]
             aggregate_softirq += delta["softirq"]
+            aggregate_steal += delta["steal"]
     if global_row is not None:
         aggregate = {
             key: global_row[key]
-            for key in ("idle_percent", "iowait_percent", "irq_percent", "softirq_percent", "busy_percent")
+            for key in ("user_percent", "nice_percent", "system_percent", "idle_percent", "iowait_percent", "irq_percent", "softirq_percent", "steal_percent", "busy_percent")
         }
     else:
         aggregate = {
+            "user_percent": round(aggregate_user * 100.0 / aggregate_total, 2) if aggregate_total else None,
+            "nice_percent": round(aggregate_nice * 100.0 / aggregate_total, 2) if aggregate_total else None,
+            "system_percent": round(aggregate_system * 100.0 / aggregate_total, 2) if aggregate_total else None,
             "idle_percent": round(aggregate_idle * 100.0 / aggregate_total, 2) if aggregate_total else None,
             "iowait_percent": round(aggregate_iowait * 100.0 / aggregate_total, 2) if aggregate_total else None,
             "irq_percent": round(aggregate_irq * 100.0 / aggregate_total, 2) if aggregate_total else None,
             "softirq_percent": round(aggregate_softirq * 100.0 / aggregate_total, 2) if aggregate_total else None,
+            "steal_percent": round(aggregate_steal * 100.0 / aggregate_total, 2) if aggregate_total else None,
             "busy_percent": round((aggregate_total - aggregate_idle - aggregate_iowait) * 100.0 / aggregate_total, 2) if aggregate_total else None,
         }
     aggregate["kernel_total_row"] = global_row

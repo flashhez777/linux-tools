@@ -31,7 +31,7 @@ Optional uclamp values use the per-task Linux sched_setattr() interface (range 0
 
 ## System, idle and the Windows comparison
 
-The read-only `system status` view groups Linux kernel/system CPU time, per-CPU idle and C-state data, hardware IRQ/softirq counters, and recognized kernel-thread groups such as `ksoftirqd`, threaded IRQ handlers, `kworker`, RCU, migration and watchdog threads. It is a diagnostic inventory: FLASH does not change the scheduling class or affinity of these kernel-managed threads.
+The read-only `system status` view separates user, nice, kernel/system, idle, iowait, hard-IRQ and softirq CPU-time percentages; it also groups per-CPU idle and C-state data, hardware IRQ/softirq counters, and recognized kernel-thread groups such as `ksoftirqd`, threaded IRQ handlers, `kworker`, RCU, migration and watchdog threads. It is a diagnostic inventory: FLASH does not change the scheduling class or affinity of these kernel-managed threads.
 
 Windows' System Idle Process is a task-manager accounting representation of unused CPU capacity. Linux does not expose a normal user process with that role. Its per-CPU idle task enters the kernel idle loop when no runnable task is available. The System / System Interrupts / System Idle Process names in the report are analogies, not real Linux process identities.
 
