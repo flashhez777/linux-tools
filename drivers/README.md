@@ -46,6 +46,17 @@ Read-only and build commands run as a normal user from the repository:
 ./flash-nvidia-driver.sh stage --stage-dir "$HOME/nvdriver-stage"
 ```
 
+### Synthetic PCI detection test (simulation only)
+
+To exercise FLASH's secondary-GPU topology checks on a machine that has no NVIDIA card:
+
+```bash
+./flash-nvidia-driver.sh simulate
+./flash-nvidia-driver.sh simulate --device-id 0x2684 --class-id 0x030200
+```
+
+The simulator creates a temporary fixture containing an Intel boot-VGA adapter and a synthetic NVIDIA PCI function, runs the topology checks against that fixture, prints an explicitly marked report, and deletes the fixture when it exits. It does **not** create or spoof a PCI device in the running kernel, write to `/sys`, load a driver, install packages, change boot policy, or enable GPU runtime testing. Its output always sets `installation_allowed=false` and `runtime_testable=false`. The real installer continues to inspect the host's actual `/sys/bus/pci/devices` and refuses to proceed without a physical NVIDIA PCI function. A simulator result is not evidence that an NVIDIA GPU exists.
+
 ### One-command Kali secondary-dGPU installation
 
 The default profile is **PRIME + native NVIDIA DRM/KMS**, with Intel/AMD kept as the primary display adapter:
