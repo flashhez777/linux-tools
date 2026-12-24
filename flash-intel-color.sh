@@ -172,8 +172,9 @@ install_optional_evdi() {
 
   local -a apt_cmd=(apt-get)
   if (( EUID != 0 )); then
-    if [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
-      apt_cmd=(sudo apt-get)
+    if has_interactive_terminal && command -v sudo >/dev/null 2>&1; then
+      authorize_sudo
+      apt_cmd=(sudo -n apt-get)
     elif command -v pkexec >/dev/null 2>&1; then
       apt_cmd=(pkexec /usr/bin/apt-get)
     else
@@ -209,7 +210,12 @@ install_optional_gamescope() {
       warn "Gamescope is available but sudo is unavailable; install it with: sudo apt install gamescope"
       return 0
     fi
-    optional_apt=(sudo apt-get)
+    if ! has_interactive_terminal; then
+      warn "Gamescope is available, but its optional package installation needs an interactive terminal for sudo."
+      return 0
+    fi
+    authorize_sudo
+    optional_apt=(sudo -n apt-get)
   fi
   wait_for_package_manager
   info "Installing optional Gamescope spatial upscaling support..."
@@ -251,7 +257,12 @@ install_optional_intel_graphics() {
       warn "Optional Intel graphics packages are available but sudo is unavailable; install them manually if needed: ${candidates[*]}"
       return 0
     }
-    apt_cmd=(sudo apt-get)
+    if ! has_interactive_terminal; then
+      warn "Optional Intel graphics packages were detected, but installation needs an interactive terminal for sudo."
+      return 0
+    fi
+    authorize_sudo
+    apt_cmd=(sudo -n apt-get)
   fi
   wait_for_package_manager
   info "Installing optional Intel graphics firmware, telemetry and media packages for the detected Intel display controller..."
@@ -295,7 +306,12 @@ install_optional_amd_firmware() {
       warn "AMD firmware is available but sudo is unavailable; install it with: sudo apt install firmware-amd-graphics"
       return 0
     }
-    apt_cmd=(sudo apt-get)
+    if ! has_interactive_terminal; then
+      warn "AMD firmware is available, but installation needs an interactive terminal for sudo."
+      return 0
+    fi
+    authorize_sudo
+    apt_cmd=(sudo -n apt-get)
   fi
   wait_for_package_manager
   info "Installing AMD graphics firmware for the detected AMD display controller..."
@@ -505,8 +521,9 @@ install_kernel_privileged_helper() {
   info "Installing the root-owned, restricted kernel control helper. Authorization is required once."
   if (( EUID == 0 )); then
     install -D -o root -g root -m 0755 "$KERNEL_BACKEND_FILE" "$SYSTEM_KERNEL_HELPER"
-  elif [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
-    sudo install -D -o root -g root -m 0755 "$KERNEL_BACKEND_FILE" "$SYSTEM_KERNEL_HELPER"
+  elif has_interactive_terminal && command -v sudo >/dev/null 2>&1; then
+    authorize_sudo
+    sudo -n install -D -o root -g root -m 0755 "$KERNEL_BACKEND_FILE" "$SYSTEM_KERNEL_HELPER"
   elif command -v pkexec >/dev/null 2>&1; then
     pkexec /usr/bin/install -D -o root -g root -m 0755 "$KERNEL_BACKEND_FILE" "$SYSTEM_KERNEL_HELPER"
   else
@@ -529,8 +546,9 @@ restore_service_user() {
 run_privileged_command() {
   if (( EUID == 0 )); then
     "$@"
-  elif [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
-    sudo "$@"
+  elif has_interactive_terminal && command -v sudo >/dev/null 2>&1; then
+    authorize_sudo
+    sudo -n "$@"
   elif command -v pkexec >/dev/null 2>&1; then
     pkexec "$@"
   else
@@ -597,8 +615,9 @@ EOF
   fi
   if (( EUID == 0 )); then
     install -D -o root -g root -m 0644 "$tmp" "$SYSTEMD_RESTORE_UNIT"
-  elif [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
-    sudo install -D -o root -g root -m 0644 "$tmp" "$SYSTEMD_RESTORE_UNIT"
+  elif has_interactive_terminal && command -v sudo >/dev/null 2>&1; then
+    authorize_sudo
+    sudo -n install -D -o root -g root -m 0644 "$tmp" "$SYSTEMD_RESTORE_UNIT"
   elif command -v pkexec >/dev/null 2>&1; then
     pkexec /usr/bin/install -D -o root -g root -m 0644 "$tmp" "$SYSTEMD_RESTORE_UNIT"
   else
@@ -657,8 +676,9 @@ remove_kernel_privileged_helper() {
   fi
   if (( EUID == 0 )); then
     rm -f -- "$SYSTEM_KERNEL_HELPER"
-  elif [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
-    sudo rm -f -- "$SYSTEM_KERNEL_HELPER"
+  elif has_interactive_terminal && command -v sudo >/dev/null 2>&1; then
+    authorize_sudo
+    sudo -n rm -f -- "$SYSTEM_KERNEL_HELPER"
   elif command -v pkexec >/dev/null 2>&1; then
     pkexec /usr/bin/rm -f -- "$SYSTEM_KERNEL_HELPER"
   else
