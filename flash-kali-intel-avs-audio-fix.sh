@@ -236,7 +236,7 @@ run_apt_update() {
 
 log "Refreshing APT metadata. No full system upgrade will be run."
 if ! run_apt_update; then
-    fail "APT metadata refresh failed or the APT lists lock wait expired. Check Kali repositories; never delete package-manager lock files."
+    fail "APT metadata refresh failed or the APT lists lock wait expired. Check Kali repositories; Never delete package-manager lock files."
 fi
 
 package_available() {
