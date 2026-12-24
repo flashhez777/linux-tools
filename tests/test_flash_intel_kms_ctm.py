@@ -61,7 +61,10 @@ class IntelKmsCtmTests(unittest.TestCase):
         ui_block = self.installer.split("    ui)", 1)[1].split("    save-connector-property)", 1)[0]
         uninstall = self.installer.split("    uninstall)", 1)[1].split("    *)", 1)[0]
         self.assertIn("install_kms_ctm_helper", install_block)
-        self.assertIn("install_kms_ctm_helper", ui_block)
+        # Normal GUI launch is deliberately side-effect-free; helper setup is
+        # performed by the explicit install command, not on every app launch.
+        self.assertNotIn("install_kms_ctm_helper", ui_block)
+        self.assertNotIn("install_kernel_restore_service", ui_block)
         self.assertIn("remove_kernel_restore_service", uninstall)
         self.assertIn("remove_kms_ctm_helper", uninstall)
         self.assertLess(uninstall.index("remove_kernel_restore_service"), uninstall.index("remove_kms_ctm_helper"))
