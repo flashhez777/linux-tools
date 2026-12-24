@@ -1303,6 +1303,598 @@ apply_saved_display_profile() {
 }
 
 
+restore_saved_display_layout() {
+  local layout_file="$CONFIG_DIR/display-layout.json"
+  [[ -f "$layout_file" ]] || return 0
+  command -v python3 >/dev/null 2>&1 || { warn "Python is unavailable; saved multi-display layout was not restored."; return 0; }
+
+  # Treat this file as data only: require a private, user-owned regular file,
+  # validate all connector names/coordinates, and emit a tab-delimited allowlist.
+  local rows=""
+  rows="$(python3 - "$layout_file" 2>/dev/null <<'PY'
+import json
+import os
+import re
+import stat
+import sys
+
+path = sys.argv[1]
+try:
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
+        raise ValueError("unsafe display layout file ownership or permissions")
+    with open(path, "r", encoding="utf-8") as stream:
+        data = json.load(stream)
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise ValueError("unsupported display layout profile")
+    outputs = data.get("outputs")
+    if not isinstance(outputs, dict) or not 1 <= len(outputs) <= 16:
+        raise ValueError("invalid display output list")
+    primary_count = 0
+    for name, value in outputs.items():
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", name):
+            raise ValueError("invalid output identity")
+        if not isinstance(value, dict):
+            raise ValueError("invalid output record")
+        x, y = value.get("x"), value.get("y")
+        primary = value.get("primary", False)
+        if any(isinstance(v, bool) or not isinstance(v, int) or not -32768 <= v <= 32768 for v in (x, y)):
+            raise ValueError("invalid output coordinates")
+        if not isinstance(primary, bool):
+            raise ValueError("invalid primary marker")
+        primary_count += int(primary)
+        print(f"{name}\t{x}\t{y}\t{1 if primary else 0}")
+    if primary_count > 1:
+        raise ValueError("multiple primary outputs were specified")
+except (OSError, ValueError, TypeError, json.JSONDecodeError):
+    raise SystemExit(1)
+PY
+)" || { warn "Saved multi-display layout is invalid or has unsafe permissions; no layout changes were made."; return 0; }
+  [[ -n "$rows" ]] || return 0
+
+  local output x y primary primary_output="" query
+  local connected=0
+  local -a args=(xrandr)
+  query="$(xrandr --query 2>/dev/null)" || { warn "XRandR query failed; saved multi-display layout was not restored."; return 0; }
+  while IFS=  if [[ "${XDG_SESSION_TYPE:-}" == "wayland" || -z "${DISPLAY:-}" ]]; then
+    warn "Skipping saved XRandR display modes: no usable X11 desktop session is active."
+    return 0
+  fi
+  command -v xrandr >/dev/null 2>&1 || { warn "xrandr is unavailable; saved display modes were not restored."; return 0; }
+
+  local profile found=0 legacy_output=""
+  for profile in "$DISPLAY_MODE_CONFIG_DIR"/*.conf; do
+    [[ -f "$profile" ]] || continue
+    found=1
+    apply_saved_display_profile "$profile"
+  done
+
+  # Compatibility with the former single-monitor display.conf format.
+  if [[ -f "$DISPLAY_CONFIG" ]]; then
+    legacy_output="$(sed -n 's/^OUTPUT=//p' "$DISPLAY_CONFIG" | head -n 1)"
+    if [[ "$legacy_output" =~ ^[A-Za-z0-9._:-]{1,64}$ && ! -f "$DISPLAY_MODE_CONFIG_DIR/$legacy_output.conf" ]]; then
+      apply_saved_display_profile "$DISPLAY_CONFIG"
+    elif (( ! found )); then
+      apply_saved_display_profile "$DISPLAY_CONFIG"
+    fi
+  fi
+  restore_saved_display_layout
+  apply_saved_connector_properties
+}
+
+connector_property_slug() {
+  case "$1" in
+    "scaling mode") printf '%s' "scaling-mode" ;;
+    "max bpc") printf '%s' "max-bpc" ;;
+    "Broadcast RGB") printf '%s' "broadcast-rgb" ;;
+    "Colorspace") printf '%s' "colorspace" ;;
+    *) return 1 ;;
+  esac
+}
+
+save_connector_property_config() {
+  local output="$1" property="$2" value="$3" slug tmp
+  [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "Invalid connector output name."
+  slug="$(connector_property_slug "$property")" || die "Connector property is not supported for persistent restore."
+  [[ "$value" =~ ^[A-Za-z0-9._:+\ -]{1,64}$ ]] || die "Invalid connector property value."
+  case "$property" in
+    "scaling mode")
+      [[ "$value" == "Full" || "$value" == "Full aspect" || "$value" == "Center" || "$value" == "None" ]] ||
+        die "Unsupported saved GPU scaling mode."
+      ;;
+    "max bpc")
+      [[ "$value" =~ ^[0-9]{1,2}$ ]] || die "Saved max bpc must be an integer."
+      awk -v v="$value" 'BEGIN { exit !(v >= 6 && v <= 32) }' || die "Saved max bpc is outside the safe range 6–32."
+      ;;
+    "Broadcast RGB")
+      [[ "$value" == "Automatic" || "$value" == "Full" || "$value" == "Limited 16:235" ]] ||
+        die "Unsupported saved Broadcast RGB mode."
+      ;;
+    "Colorspace")
+      [[ "$value" != *" "* ]] || die "Saved Colorspace identifiers cannot contain spaces."
+      ;;
+  esac
+  mkdir -p "$CONNECTOR_PROPERTY_CONFIG_DIR"
+  umask 077
+  tmp="$(mktemp "$CONNECTOR_PROPERTY_CONFIG_DIR/.$output-$slug.XXXXXX")"
+  cat > "$tmp" <<EOF
+OUTPUT=$output
+PROPERTY=$property
+VALUE=$value
+EOF
+  chmod 0600 "$tmp"
+  mv -f -- "$tmp" "$CONNECTOR_PROPERTY_CONFIG_DIR/$output-$slug.conf"
+  info "Saved $property=$value for $output; it will be restored after the X11 display mode at login."
+}
+
+read_xrandr_connector_property() {
+  local output="$1" property="$2"
+  xrandr --prop 2>/dev/null | awk -v output="$output" -v property="$property" '
+    index($0, output " connected") == 1 { in_output=1; next }
+    in_output && $0 !~ /^[[:space:]]/ { in_output=0 }
+    in_output {
+      line=$0
+      sub(/^[[:space:]]+/, "", line)
+      prefix=property ":"
+      if (substr(line, 1, length(prefix)) == prefix) {
+        sub(/^[^:]*:[[:space:]]*/, "", line)
+        print line
+        exit
+      }
+    }
+  '
+}
+
+apply_saved_connector_property_profile() {
+  local profile_file="$1" output="" property="" value="" key current
+  [[ -f "$profile_file" && ! -L "$profile_file" ]] || return 0
+  while IFS='=' read -r key value; do
+    case "$key" in
+      OUTPUT) output="$value" ;;
+      PROPERTY) property="$value" ;;
+      VALUE) value="$value" ;;
+    esac
+  done < "$profile_file"
+  [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || { warn "Saved connector property has an invalid output name."; return 0; }
+  connector_property_slug "$property" >/dev/null 2>&1 || { warn "Unknown saved connector property; skipping."; return 0; }
+  [[ "$value" =~ ^[A-Za-z0-9._:+\ -]{1,64}$ ]] || { warn "Invalid saved connector value; skipping."; return 0; }
+
+  if ! xrandr --query 2>/dev/null | grep -Eq "^$output connected([[:space:]]|$)"; then
+    warn "Saved connector '$output' is not currently connected; property restoration skipped."
+    return 0
+  fi
+  local previous
+  current="$(read_xrandr_connector_property "$output" "$property")"
+  [[ -n "$current" ]] || { warn "Saved connector property $property is not exposed on $output; skipping."; return 0; }
+  [[ "$current" == "$value" ]] && return 0
+  previous="$current"
+  if ! xrandr --output "$output" --set "$property" "$value" >/dev/null 2>&1; then
+    xrandr --output "$output" --set "$property" "$previous" >/dev/null 2>&1 || true
+    warn "Driver rejected saved $property=$value on $output; previous value restoration was attempted."
+    return 0
+  fi
+  current="$(read_xrandr_connector_property "$output" "$property")"
+  if [[ "$current" != "$value" ]]; then
+    xrandr --output "$output" --set "$property" "$previous" >/dev/null 2>&1 || true
+    warn "Saved $property on $output failed read-back verification; previous value restoration was attempted."
+    return 0
+  fi
+  (( QUIET )) || info "Restored $property=$value for $output."
+}
+
+apply_saved_connector_properties() {
+  local profile
+  for profile in "$CONNECTOR_PROPERTY_CONFIG_DIR"/*.conf; do
+    [[ -f "$profile" ]] || continue
+    apply_saved_connector_property_profile "$profile"
+  done
+}
+
+save_display_config() {
+  local output="$1" mode="$2" rate="$3" rotation="$4" scale="$5" colorspace="$6"
+  local custom_name="${7:-}" custom_clock="${8:-}" custom_timings="${9:-}" custom_flags="${10:-}"
+  [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "Invalid display output name."
+  [[ "$mode" =~ ^[0-9]{2,5}x[0-9]{2,5}$ ]] || die "Invalid display resolution."
+  [[ -z "$rate" || "$rate" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "Invalid refresh rate."
+  [[ "$rotation" == normal || "$rotation" == left || "$rotation" == right || "$rotation" == inverted ]] || die "Invalid display rotation."
+  [[ "$scale" =~ ^[0-9]+([.][0-9]+)?x[0-9]+([.][0-9]+)?$ ]] || die "Invalid display scale."
+  [[ "$colorspace" =~ ^[A-Za-z0-9_-]+$ ]] || die "Invalid display colorspace."
+
+  if [[ -n "$custom_name" ]]; then
+    [[ "$custom_name" =~ ^FLASH_[A-Za-z0-9._+-]{1,64}$ ]] || die "Invalid custom mode identity."
+    [[ "$custom_clock" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "Invalid custom modeline clock."
+    awk -v v="$custom_clock" 'BEGIN { exit !(v >= 1 && v <= 2000) }' || die "Custom modeline clock is outside the supported range."
+    valid_custom_timing_vector "$custom_timings" || die "Custom modeline timings are invalid, unordered or outside safe field limits."
+    local -a check_timings=() check_flags=()
+    IFS=',' read -r -a check_timings <<< "$custom_timings"
+    [[ "${check_timings[0]}x${check_timings[4]}" == "$mode" ]] || die "Custom modeline dimensions do not match the saved resolution."
+    if [[ -n "$custom_flags" ]]; then
+      [[ "$custom_flags" =~ ^[A-Za-z+-]+(,[A-Za-z+-]+)*$ ]] || die "Invalid custom modeline flags."
+      IFS=',' read -r -a check_flags <<< "$custom_flags"
+      local flag
+      for flag in "${check_flags[@]}"; do
+        case "${flag,,}" in
+          -hsync|+hsync|-vsync|+vsync|interlace|doublescan) ;;
+          *) die "Unsupported custom modeline flag: $flag" ;;
+        esac
+      done
+    fi
+  else
+    custom_clock=""; custom_timings=""; custom_flags=""
+  fi
+
+  mkdir -p "$DISPLAY_MODE_CONFIG_DIR"
+  local tmp
+  tmp="$(mktemp "$DISPLAY_MODE_CONFIG_DIR/.${output}.XXXXXX")"
+  umask 077
+  cat > "$tmp" <<EOF
+OUTPUT=$output
+MODE=$mode
+RATE=$rate
+ROTATION=$rotation
+SCALE=$scale
+COLORSPACE=$colorspace
+CUSTOM_NAME=$custom_name
+CUSTOM_CLOCK=$custom_clock
+CUSTOM_TIMINGS=$custom_timings
+CUSTOM_FLAGS=$custom_flags
+EOF
+  chmod 0600 "$tmp"
+  mv -f -- "$tmp" "$DISPLAY_MODE_CONFIG_DIR/$output.conf"
+  info "Saved display mode profile for $output to $DISPLAY_MODE_CONFIG_DIR/$output.conf"
+}
+
+apply_current() {
+  ensure_helper
+  local -a output_args=()
+  [[ -z "$TARGET_OUTPUT" ]] || output_args+=("$TARGET_OUTPUT")
+  if (( QUIET )); then
+    "$HELPER" apply "$BACKEND" "$BRIGHTNESS" "$CONTRAST" "$GAMMA" "$RED" "$GREEN" "$BLUE" "${output_args[@]}" >/dev/null 2>&1
+  else
+    "$HELPER" apply "$BACKEND" "$BRIGHTNESS" "$CONTRAST" "$GAMMA" "$RED" "$GREEN" "$BLUE" "${output_args[@]}"
+  fi
+}
+
+apply_saved_output_colors() {
+  [[ -d "$OUTPUT_CONFIG_DIR" ]] || return 0
+  local saved_brightness="$BRIGHTNESS" saved_contrast="$CONTRAST" saved_gamma="$GAMMA"
+  local saved_red="$RED" saved_green="$GREEN" saved_blue="$BLUE"
+  local config key value
+  for config in "$OUTPUT_CONFIG_DIR"/*.conf; do
+    [[ -f "$config" ]] || continue
+    TARGET_OUTPUT="${config##*/}"
+    TARGET_OUTPUT="${TARGET_OUTPUT%.conf}"
+    [[ "$TARGET_OUTPUT" =~ ^[A-Za-z0-9._:-]+$ ]] || { warn "Skipping an invalid per-output color profile filename."; continue; }
+    BRIGHTNESS=0; CONTRAST=100; GAMMA=1.00; RED=100; GREEN=100; BLUE=100
+    while IFS='=' read -r key value; do
+      case "$key" in
+        BRIGHTNESS) BRIGHTNESS="$value" ;;
+        CONTRAST) CONTRAST="$value" ;;
+        GAMMA) GAMMA="$value" ;;
+        RED) RED="$value" ;;
+        GREEN) GREEN="$value" ;;
+        BLUE) BLUE="$value" ;;
+      esac
+    done < "$config"
+    if ! apply_current; then
+      warn "Could not restore per-display color settings for $TARGET_OUTPUT."
+    fi
+  done
+  TARGET_OUTPUT=""
+  BRIGHTNESS="$saved_brightness"; CONTRAST="$saved_contrast"; GAMMA="$saved_gamma"
+  RED="$saved_red"; GREEN="$saved_green"; BLUE="$saved_blue"
+}
+
+write_autostart() {
+  mkdir -p "$AUTOSTART_DIR" "$BIN_DIR"
+  cat > "$AUTOSTART_WRAPPER" <<EOF
+#!/usr/bin/env sh
+umask 077
+STATE_DIR="\${XDG_STATE_HOME:-$HOME/.local/state}/flash-intel-color"
+mkdir -p "\$STATE_DIR"
+RESTORE_LOG="\$STATE_DIR/restore-last.log"
+exec >>"\$RESTORE_LOG" 2>&1
+printf '[FLASH][RESTORE] ===== login restore started: %s =====\\n' "\$(date -Is 2>/dev/null || date)"
+if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ]; then
+  # Wait for the X server and saved display connectors; the retry is bounded so
+  # unplugged external monitors cannot block login indefinitely.
+  attempt=0
+  while [ "\$attempt" -lt 30 ]; do
+    query="\$(xrandr --query 2>/dev/null || true)"
+    ready=1
+    [ -n "\$query" ] || ready=0
+    if [ "\$ready" -eq 1 ]; then
+      for profile in "\$CONFIG_DIR"/display-modes/*.conf "\$CONFIG_DIR"/connector-properties/*.conf; do
+        [ -f "\$profile" ] || continue
+        output="\$(sed -n 's/^OUTPUT=//p' "\$profile" | head -n 1)"
+        case "\$output" in
+          ''|*[!A-Za-z0-9._:-]*) continue ;;
+        esac
+        printf '%s\\n' "\$query" | grep -Fq "\$output connected" || ready=0
+      done
+    fi
+    [ "\$ready" -eq 1 ] && break
+    attempt=\$((attempt + 1))
+    sleep 1
+  done
+fi
+printf '[FLASH][RESTORE] applying display modes, connector properties and gamma profiles\\n'
+if "$INSTALLED_SCRIPT" apply --backend auto --quiet; then
+  printf '[FLASH][RESTORE] display modes, connector properties and gamma restore completed\\n'
+else
+  result=\$?
+  printf '[FLASH][ERROR] display and gamma restore failed with exit code %s\\n' "\$result"
+fi
+if [ -n "\${DISPLAY:-}" ] && [ "\${XDG_SESSION_TYPE:-x11}" != "wayland" ] && [ -f "$CTM_RESTORE_FILE" ] && [ -x "$CTM_HELPER" ]; then
+  printf '[FLASH][RESTORE] applying saved X11 CTM adjustments\\n'
+  if python3 "$CTM_RESTORE_FILE" --state-file "$CONFIG_DIR/ctm-state.json" --helper "$CTM_HELPER"; then
+    printf '[FLASH][RESTORE] CTM restore completed\\n'
+  else
+    printf '[FLASH][ERROR] CTM restore failed; inspect the preceding per-output status\\n'
+  fi
+fi
+printf '[FLASH][RESTORE] ===== login restore finished: %s =====\\n' "\$(date -Is 2>/dev/null || date)"
+EOF
+  chmod 0755 "$AUTOSTART_WRAPPER"
+  cat > "$AUTOSTART_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=FLASH Intel Color Restore
+Comment=Restore saved display modes, gamma and color adjustments at desktop login
+Exec="$AUTOSTART_WRAPPER"
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
+EOF
+  chmod 0644 "$AUTOSTART_FILE"
+  info "Login restore enabled. X11 display/color/CTM settings restore after saved outputs appear; Intel frequency and panel brightness restore through the root systemd service. Wayland display modes remain compositor-managed."
+}
+parse_common_backend() {
+  while (($#)); do
+    case "$1" in
+      --backend)
+        (($# >= 2)) || die "--backend requires auto, x11, or kms."
+        BACKEND="$2"; shift 2 ;;
+      --quiet) QUIET=1; shift ;;
+      *) die "Unknown option: $1" ;;
+    esac
+  done
+  [[ "$BACKEND" == auto || "$BACKEND" == x11 || "$BACKEND" == kms ]] || die "Backend must be auto, x11, or kms."
+}
+
+main() {
+  local command="${1:-help}"
+  [[ $# -eq 0 ]] || shift
+  case "$command" in
+    help|-h|--help)
+      usage ;;
+
+    install)
+      build_helper
+      install_ui
+      install_kernel_privileged_helper
+      install_kernel_restore_service
+      if [[ ! -f "$CONFIG_FILE" ]]; then save_config; fi
+      install_launcher_copy
+      write_desktop_shortcuts
+      if [[ -f "$INSTALLED_SCRIPT" ]]; then write_autostart; fi
+      info "Installation complete. Launch FLASH Graphics Control Center from your Desktop shortcut or application menu."
+      ;;
+
+    install-evdi)
+      install_optional_evdi
+      ;;
+
+    ui)
+      install_dependencies
+      ensure_helper
+      install_ui
+      install_kernel_privileged_helper
+      install_kernel_restore_service
+      install_launcher_copy
+      [[ -x "$INSTALLED_SCRIPT" ]] || die "Installed launcher is missing. Run this script from a saved .sh file, then retry."
+      write_desktop_shortcuts
+      exec python3 "$UI_FILE" --cli "$INSTALLED_SCRIPT"
+      ;;
+
+    save-connector-property)
+      local connector_output="" connector_property="" connector_value=""
+      while (($#)); do
+        case "$1" in
+          --output) (($# >= 2)) || die "--output requires a connector name."; connector_output="$2"; shift 2 ;;
+          --property) (($# >= 2)) || die "--property requires a property name."; connector_property="$2"; shift 2 ;;
+          --value) (($# >= 2)) || die "--value requires a property value."; connector_value="$2"; shift 2 ;;
+          *) die "Unknown save-connector-property option: $1" ;;
+        esac
+      done
+      [[ -n "$connector_output" && -n "$connector_property" && -n "$connector_value" ]] ||
+        die "Usage: $0 save-connector-property --output NAME --property 'scaling mode|max bpc|Broadcast RGB|Colorspace' --value VALUE"
+      save_connector_property_config "$connector_output" "$connector_property" "$connector_value"
+      ;;
+
+    save-display)
+      local display_output="" display_mode="" display_rate="" display_rotation="normal" display_scale="1.0x1.0" display_colorspace="Default"
+      local display_custom_name="" display_custom_clock="" display_custom_timings="" display_custom_flags=""
+      while (($#)); do
+        case "$1" in
+          --output) (($# >= 2)) || die "--output requires a value."; display_output="$2"; shift 2 ;;
+          --mode) (($# >= 2)) || die "--mode requires a value."; display_mode="$2"; shift 2 ;;
+          --rate) (($# >= 2)) || die "--rate requires a value."; display_rate="$2"; shift 2 ;;
+          --rotation) (($# >= 2)) || die "--rotation requires a value."; display_rotation="$2"; shift 2 ;;
+          --scale) (($# >= 2)) || die "--scale requires a value."; display_scale="$2"; shift 2 ;;
+          --colorspace) (($# >= 2)) || die "--colorspace requires a value."; display_colorspace="$2"; shift 2 ;;
+          --custom-name) (($# >= 2)) || die "--custom-name requires a value."; display_custom_name="$2"; shift 2 ;;
+          --custom-clock) (($# >= 2)) || die "--custom-clock requires a value."; display_custom_clock="$2"; shift 2 ;;
+          --custom-timings) (($# >= 2)) || die "--custom-timings requires a value."; display_custom_timings="$2"; shift 2 ;;
+          --custom-flags) (($# >= 2)) || die "--custom-flags requires a value."; display_custom_flags="$2"; shift 2 ;;
+          *) die "Unknown save-display option: $1" ;;
+        esac
+      done
+      [[ -n "$display_output" && -n "$display_mode" ]] || die "Usage: $0 save-display --output NAME --mode WIDTHxHEIGHT [--rate HZ] [--rotation normal|left|right|inverted] [--scale XxY] [--colorspace VALUE] [--custom-name NAME --custom-clock MHZ --custom-timings H,H,H,H,V,V,V,V --custom-flags FLAGS]"
+      save_display_config "$display_output" "$display_mode" "$display_rate" "$display_rotation" "$display_scale" "$display_colorspace" "$display_custom_name" "$display_custom_clock" "$display_custom_timings" "$display_custom_flags"
+      ;;
+
+    reset-display)
+      local reset_output=""
+      if (($#)); then
+        [[ "$1" == "--output" && $# -ge 2 ]] || die "Usage: $0 reset-display [--output NAME]"
+        reset_output="$2"
+        shift 2
+        (($# == 0)) || die "Unexpected reset-display arguments."
+        [[ "$reset_output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "Invalid display output name."
+        rm -f -- "$DISPLAY_MODE_CONFIG_DIR/$reset_output.conf"
+        rm -f -- "$CONNECTOR_PROPERTY_CONFIG_DIR/$reset_output-"*.conf
+        local legacy_output
+        legacy_output="$(sed -n 's/^OUTPUT=//p' "$DISPLAY_CONFIG" 2>/dev/null | head -n 1)"
+        [[ "$legacy_output" != "$reset_output" ]] || rm -f -- "$DISPLAY_CONFIG"
+        info "Saved display-mode restoration removed for $reset_output."
+      else
+        rm -f -- "$DISPLAY_MODE_CONFIG_DIR"/*.conf "$DISPLAY_CONFIG"
+        rm -f -- "$CONNECTOR_PROPERTY_CONFIG_DIR"/*.conf
+        info "All saved display-mode restoration profiles removed."
+      fi
+      ;;
+
+    status)
+      parse_common_backend "$@"
+      ensure_helper
+      "$HELPER" status "$BACKEND" ;;
+
+    apply)
+      parse_common_backend "$@"
+      load_config
+      # Restore physical output modes and connector signalling before gamma LUTs:
+      # xrandr mode changes can reset the CRTC gamma state.
+      apply_saved_display
+      apply_current
+      apply_saved_output_colors
+      (( QUIET )) || info "Saved display modes, connector properties, global color and per-display gamma profiles applied."
+      ;;
+
+    preview)
+      load_config
+      while (($#)); do
+        case "$1" in
+          --brightness) (($# >= 2)) || die "--brightness requires a value."; BRIGHTNESS="$2"; shift 2 ;;
+          --contrast) (($# >= 2)) || die "--contrast requires a value."; CONTRAST="$2"; shift 2 ;;
+          --gamma) (($# >= 2)) || die "--gamma requires a value."; GAMMA="$2"; shift 2 ;;
+          --red) (($# >= 2)) || die "--red requires a value."; RED="$2"; shift 2 ;;
+          --green) (($# >= 2)) || die "--green requires a value."; GREEN="$2"; shift 2 ;;
+          --blue) (($# >= 2)) || die "--blue requires a value."; BLUE="$2"; shift 2 ;;
+          --backend) (($# >= 2)) || die "--backend requires a value."; BACKEND="$2"; shift 2 ;;
+          --output) (($# >= 2)) || die "--output requires a value."; TARGET_OUTPUT="$2"; shift 2 ;;
+          *) die "Unknown preview option: $1" ;;
+        esac
+      done
+      [[ "$BACKEND" == auto || "$BACKEND" == x11 ]] || die "Per-output color previews require the X11 backend."
+      [[ "$TARGET_OUTPUT" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || die "preview requires a valid --output NAME."
+      apply_current
+      info "Temporary per-output color preview applied; no settings file was changed."
+      ;;
+
+    set)
+      load_config
+      while (($#)); do
+        case "$1" in
+          --brightness) (($# >= 2)) || die "--brightness requires a value."; BRIGHTNESS="$2"; shift 2 ;;
+          --contrast) (($# >= 2)) || die "--contrast requires a value."; CONTRAST="$2"; shift 2 ;;
+          --gamma) (($# >= 2)) || die "--gamma requires a value."; GAMMA="$2"; shift 2 ;;
+          --red) (($# >= 2)) || die "--red requires a value."; RED="$2"; shift 2 ;;
+          --green) (($# >= 2)) || die "--green requires a value."; GREEN="$2"; shift 2 ;;
+          --blue) (($# >= 2)) || die "--blue requires a value."; BLUE="$2"; shift 2 ;;
+          --backend) (($# >= 2)) || die "--backend requires a value."; BACKEND="$2"; shift 2 ;;
+          --output) (($# >= 2)) || die "--output requires a value."; TARGET_OUTPUT="$2"; shift 2 ;;
+          *) die "Unknown set option: $1" ;;
+        esac
+      done
+      [[ "$BACKEND" == auto || "$BACKEND" == x11 || "$BACKEND" == kms ]] || die "Backend must be auto, x11, or kms."
+      if [[ -n "$TARGET_OUTPUT" ]]; then
+        [[ "$TARGET_OUTPUT" =~ ^[A-Za-z0-9._:-]+$ ]] || die "Invalid XRandR output name."
+        [[ "$BACKEND" == auto || "$BACKEND" == x11 ]] || die "Per-output profiles require the X11 backend."
+        apply_current
+        save_output_config
+        info "Per-display color settings applied and saved for $TARGET_OUTPUT."
+      else
+        apply_current
+        save_config
+        info "Global color settings applied and saved to $CONFIG_FILE"
+      fi
+      ;;
+
+    reset)
+      parse_common_backend "$@"
+      BRIGHTNESS=0; CONTRAST=100; GAMMA=1.00; RED=100; GREEN=100; BLUE=100
+      apply_current
+      save_config
+      info "Neutral gamma settings applied and saved."
+      ;;
+
+    autostart)
+      local action="${1:-}"
+      case "$action" in
+        enable)
+          [[ -x "$INSTALLED_SCRIPT" ]] || die "Run '$0 install' first so the script is installed in $BIN_DIR."
+          install_kernel_privileged_helper
+          install_kernel_restore_service
+          write_autostart ;;
+        disable)
+          rm -f "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER"
+          remove_kernel_restore_service
+          info "FLASH login and boot-time hardware restoration disabled; saved profiles were kept." ;;
+        *) die "Usage: $0 autostart enable|disable" ;;
+      esac
+      ;;
+
+    uninstall)
+      local desktop_dir=""
+      if command -v xdg-user-dir >/dev/null 2>&1; then
+        desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+      fi
+      [[ -n "$desktop_dir" ]] || desktop_dir="$HOME/Desktop"
+      [[ "$desktop_dir" = /* ]] || desktop_dir="$HOME/$desktop_dir"
+      rm -f -- "$desktop_dir/FLASH Graphics Control Center.desktop" "$MENU_SHORTCUT"
+      remove_kernel_privileged_helper
+      rm -f -- "$AUTOSTART_FILE" "$AUTOSTART_WRAPPER" "$HELPER" "$INSTALLED_SCRIPT" "$UI_FILE" "$KERNEL_BACKEND_FILE" "$GPU_CONTROL_BACKEND_FILE" "$COLOR_PIPELINE_FILE" "$CTM_HELPER" "$DDC_MODULE_FILE" "$DISPLAY_BACKEND_FILE" "$MEMORY_BACKEND_FILE" "$GAMING_BACKEND_FILE" "$FAN_BACKEND_FILE" "$CTM_RESTORE_FILE"
+      info "Removed FLASH desktop shortcut, application menu entry, helper, UI and autostart. Saved color settings and per-monitor display profiles remain under $CONFIG_DIR."
+      ;;
+
+    *)
+      usage
+      die "Unknown command: $command" ;;
+  esac
+}
+
+main "$@"\t' read -r output x y primary; do
+    [[ "$output" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || continue
+    [[ "$x" =~ ^-?[0-9]+$ && "$y" =~ ^-?[0-9]+$ ]] || continue
+    if ! grep -Eq "^${output} connected([[:space:]]|$)" <<<"$query"; then
+      warn "Saved layout output $output is not connected; skipping its position."
+      continue
+    fi
+    args+=(--output "$output" --pos "${x}x${y}")
+    ((connected += 1))
+    [[ "$primary" == 1 ]] && primary_output="$output"
+  done <<<"$rows"
+  (( connected > 0 )) || return 0
+
+  local -a dryrun=(xrandr --dryrun "${args[@]:1}")
+  if ! "${dryrun[@]}" >/dev/null 2>&1; then
+    warn "XRandR rejected the saved multi-display layout preflight; saved display modes remain applied."
+    return 0
+  fi
+  if ! "${args[@]}"; then
+    warn "XRandR could not apply the saved multi-display positions; saved display modes remain applied."
+    return 0
+  fi
+
+  if [[ -n "$primary_output" ]]; then
+    if ! xrandr --output "$primary_output" --primary; then
+      warn "XRandR could not restore $primary_output as the primary output."
+    fi
+  fi
+  (( QUIET )) || info "Restored saved multi-display positions and primary output."
+}
+
+
 apply_saved_display() {
   if [[ "${XDG_SESSION_TYPE:-}" == "wayland" || -z "${DISPLAY:-}" ]]; then
     warn "Skipping saved XRandR display modes: no usable X11 desktop session is active."
