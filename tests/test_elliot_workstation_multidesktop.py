@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""Regression tests for the FLASH Elliot Workstation multi-desktop design profile."""
+"""Regression tests for the FLASH Elliot Workstation Linux-only design profile."""
 
-import os
 from pathlib import Path
-import shutil
 import subprocess
 import unittest
 
@@ -26,10 +24,11 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
         help_text = help_result.stdout.lower()
         for value in ("--desktop", "plasma", "gnome", "cinnamon", "mint",
-                      "xfce", "mate", "performance", "restore"):
+                      "xfce", "mate", "performance", "restore",
+                      "windows-11-inspired", "vain-inspired"):
             self.assertIn(value, help_text)
 
-    def test_linux_installer_detects_and_styles_kde_plasma_and_cinnamon(self):
+    def test_all_supported_desktops_have_native_linux_appearance_handlers(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
         for value in (
             "detect_desktop",
@@ -43,19 +42,30 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
             ".themes/FLASH-Elliot-OLED/cinnamon/cinnamon.css",
             "org.cinnamon.theme",
             "org.cinnamon.desktop.background",
+            "apply_gnome_dark_preference",
+            "org.gnome.desktop.interface accent-color",
+            "apply_xfce_appearance",
+            "DESKTOP_OVERRIDE",
+            "--desktop",
         ):
             self.assertIn(value, source)
 
-    def test_linux_installer_has_gnome_accent_and_desktop_override(self):
+    def test_windows_11_inspired_and_playbook_hierarchy_are_linux_gtk_css(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
         for value in (
-            "org.gnome.desktop.interface accent-color",
-            "FLASH_DESKTOP",
-            "--desktop",
-            "apply_gnome_dark_preference",
-            "org.gnome.shell.extensions.user-theme",
+            "Windows 11-inspired compact shell treatment",
+            ".xfce4-panel.background",
+            ".tasklist button",
+            "navigation-sidebar row:selected",
+            "popup-menu",
+            "suggested-action",
+            "#000000",
+            "#00E5C0",
+            "#60A5FA",
         ):
             self.assertIn(value, source)
+        self.assertIn("VΛIN-inspired", source)
+        self.assertIn("apply_desktop_specific", source)
 
     def test_theme_files_are_in_first_run_backup_and_restore_manifest(self):
         source = LINUX_SCRIPT.read_text(encoding="utf-8")
@@ -63,67 +73,33 @@ class ElliotWorkstationMultiDesktopTests(unittest.TestCase):
             ".local/share/color-schemes/FLASH-Elliot-OLED.colors",
             ".themes/FLASH-Elliot-OLED/index.theme",
             ".themes/FLASH-Elliot-OLED/gtk-3.0/gtk.css",
+            ".themes/FLASH-Elliot-OLED/gtk-4.0/gtk.css",
             ".themes/FLASH-Elliot-OLED/cinnamon/cinnamon.css",
+            ".themes/FLASH-Elliot-OLED/cinnamon/metadata.json",
             ".themes/FLASH-Elliot-OLED/gnome-shell/gnome-shell.css",
             "extend_file_backup_manifest",
             "restore_theme",
         ):
             self.assertIn(value, source)
 
-    def test_windows_11_profile_is_reversible_and_uses_a_native_custom_wallpaper(self):
-        self.assertTrue(WINDOWS_SCRIPT.is_file(), "Windows 11 companion script is missing")
-        source = WINDOWS_SCRIPT.read_text(encoding="utf-8")
-        for value in (
-            "[CmdletBinding(SupportsShouldProcess",
-            "AppsUseLightTheme",
-            "SystemUsesLightTheme",
-            "EnableTransparency",
-            "AccentColorMenu",
-            "AccentPalette",
-            "SystemParametersInfo",
-            "SPI_SETDESKWALLPAPER",
-            "FLASH-Elliot-OLED",
-            "function Save-OriginalState",
-            "function Restore-OriginalState",
-            "param(",
-        ):
-            self.assertIn(value, source)
-        lowered = source.lower()
-        for unsafe in (
-            "disable defender",
-            "disable windows update",
-            "disable automatic updates",
-            "tamperprotection",
-            "set-mppreference -disablerealtimemonitoring",
-        ):
-            self.assertNotIn(unsafe, lowered)
+    def test_package_is_kali_linux_only_and_contains_no_windows_or_powershell_script(self):
+        source = LINUX_SCRIPT.read_text(encoding="utf-8").lower()
+        self.assertFalse(WINDOWS_SCRIPT.exists(), "A Windows companion script must not be included")
+        self.assertNotIn("powershell", source)
+        self.assertNotIn(".ps1", source)
+        self.assertIn("kali/linux-only", source)
 
-    def test_windows_script_can_be_parsed_when_powershell_is_available(self):
-        executable = shutil.which("pwsh") or shutil.which("powershell")
-        if not executable:
-            self.skipTest("PowerShell is not installed on this Linux test runner")
-        command = (
-            "$tokens=$null; $errors=$null; "
-            "[System.Management.Automation.Language.Parser]::ParseFile("
-            f"'{WINDOWS_SCRIPT.as_posix()}',[ref]$tokens,[ref]$errors) | Out-Null; "
-            "if ($errors.Count) { $errors | Out-String | Write-Error; exit 1 }"
-        )
-        result = subprocess.run(
-            [executable, "-NoProfile", "-Command", command],
-            capture_output=True, text=True, check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_repository_playbook_documents_vain_inspired_original_design_and_safe_scope(self):
+    def test_repository_playbook_documents_vain_inspired_original_linux_design(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         for value in (
             "Elliot Workstation Playbook",
             "KDE Plasma",
             "Cinnamon",
-            "Windows 11",
+            "Windows 11-inspired",
             "VAIN-inspired",
-            "Defender",
-            "Windows Update",
+            "Toolbox",
+            "Governor",
+            "Kali/Linux only",
         ):
             self.assertIn(value, readme)
 
