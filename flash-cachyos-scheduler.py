@@ -70,9 +70,9 @@ SCHEDULER_CATALOG: dict[str, dict[str, Any]] = {
     "rvtime": {"purpose": "Virtual-time Rust scheduler; experimental.", "experimental": True},
 }
 
-# Fallback flags are taken from the CachyOS scheduler guide. scx_loader's own
-# configured modes always take precedence; these are only used when a mode is
-# not configured and the scheduler/mode pair has a documented argument set.
+# Reference argument sets shown by CachyOS documentation. scx_loader itself
+# expands named profiles when FLASH invokes scxctl --mode; these lists are
+# displayed for review and are not passed as guessed runtime overrides.
 DOCUMENTED_ARGS: dict[str, dict[str, list[str]]] = {
     "bpfland": {
         "auto": ["-m", "auto"],
@@ -486,10 +486,23 @@ def ensure_loader_exclusive() -> None:
 
 def require_sched_ext_support(capabilities: dict[str, Any] | None = None) -> None:
     data = capabilities or detect_kernel_capabilities()
-    if not data["sched_ext"]["compiled"]:
+    ext = data["sched_ext"]
+    if not ext["compiled"] or not ext.get("sysfs_present", False):
         raise RuntimeError(
-            "The running kernel does not advertise CONFIG_SCHED_CLASS_EXT or /sys/kernel/sched_ext. "
-            "A userspace package cannot add sched_ext support; boot a kernel built with sched-ext support first."
+            "The running kernel does not expose a usable CONFIG_SCHED_CLASS_EXT /sys/kernel/sched_ext interface. "
+            "A userspace package cannot add sched-ext support; boot a kernel built with sched-ext support first."
+        )
+
+
+def require_tickless_prerequisites(cmdline_path: Path | str = Path("/proc/cmdline")) -> None:
+    try:
+        command_line = Path(cmdline_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        command_line = ""
+    if not re.search(r"(?:^|\\s)nohz_full=[^\\s]+", command_line):
+        raise RuntimeError(
+            "scx_tickless is experimental and requires an explicitly planned nohz_full= CPU set. "
+            "FLASH will not edit the boot command line or isolate CPUs automatically."
         )
 
 
@@ -567,6 +580,8 @@ def switch_scheduler(scheduler: str, profile: str = "auto") -> dict[str, Any]:
     alias = normalize_scheduler_name(scheduler)
     if alias not in SCHEDULER_CATALOG:
         raise ValueError(f"Unsupported CachyOS catalog scheduler: {alias}")
+    if alias == "tickless":
+        require_tickless_prerequisites()
     ensure_loader_exclusive()
     _loader_service_ready(start_if_needed=True)
     binary = _scxctl_path()
@@ -645,7 +660,7 @@ def choose_auto_scheduler(
     requested = defaults.get("default_sched")
     if requested:
         alias = normalize_scheduler_name(requested)
-        if alias not in installed:
+        if alias not in SCHEDULER_CATALOG or alias not in installed:
             return None
         return alias, normalize_scx_profile(defaults.get("default_mode"))
     preference = ("lavd", "bpfland", "p2dq", "rusty", "flash", "cosmos", "beerland")
@@ -891,7 +906,15 @@ def auto_configure() -> dict[str, Any]:
     except OSError:
         contents = ""
     defaults = parse_loader_defaults(contents)
-    selected = choose_auto_scheduler(defaults, installed)
+    try:
+        selected = choose_auto_scheduler(defaults, installed)
+    except ValueError as exc:
+        report["sched_ext"] = {
+            "status": "skipped",
+            "reason": f"Existing scx_loader choice was not changed: {exc}",
+            "installed": sorted(installed),
+        }
+        return report
     if selected is None:
         if defaults.get("default_sched"):
             report["sched_ext"] = {
@@ -1015,7 +1038,7 @@ def main(argv: list[str] | None = None) -> int:
             _emit({
                 "standard_modes": sorted(SCX_MODES),
                 "documented_fallback_flags": DOCUMENTED_ARGS,
-                "mode_precedence": "Configured scx_loader mode -> documented CachyOS fallback flags -> default scheduler args (Auto only).",
+                "mode_precedence": "scx_loader configured mode arrays or its built-in mode defaults; reference flags are displayed but not guessed or injected.",
             }, args.json)
             return 0
         if args.command == "switch":
