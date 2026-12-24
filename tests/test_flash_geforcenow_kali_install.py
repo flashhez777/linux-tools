@@ -25,6 +25,11 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn("flash-geforce-now-kali.desktop", self.source)
         self.assertIn("X-FLASH-GFN-Managed=true", self.source)
 
+    def test_installer_installs_chromium_and_desktop_launches_flash_profile(self):
+        self.assertIn("add_missing chromium", self.source)
+        self.assertIn('Exec="$BIN_FILE" --browser', self.source)
+        self.assertIn("dedicated FLASH Chromium app profile", self.source)
+
     def test_installer_provisions_runtime_and_nvidia_app_in_user_scope(self):
         self.assertIn('FLATHUB_URL="https://dl.flathub.org/repo/flathub.flatpakrepo"', self.source)
         self.assertIn('FREEDESKTOP_RUNTIME="org.freedesktop.Platform//24.08"', self.source)
