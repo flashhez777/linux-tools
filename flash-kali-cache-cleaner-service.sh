@@ -68,29 +68,52 @@ remove_legacy_gui() {
         "$desktop_shortcut" \
         "$HOME/Desktop/flash-kali-cache-cleaner.desktop"
 
-    # Remove only known modules from the old GUI app directory.
-    rm -f -- \
-        "$APP_DIR/flash-kali-cache-cleaner-ui.py" \
-        "$APP_DIR/flash_kali_cache_cleaner_core.py" \
-        "$APP_DIR/flash_kali_cache_cleaner_cli.py" \
-        "$APP_DIR/flash_kali_maintenance.py"
-    rm -f -- \
-        "$APP_DIR/__pycache__/flash-kali-cache-cleaner-ui."*.pyc \
-        "$APP_DIR/__pycache__/flash_kali_cache_cleaner_core."*.pyc \
-        "$APP_DIR/__pycache__/flash_kali_cache_cleaner_cli."*.pyc \
-        "$APP_DIR/__pycache__/flash_kali_maintenance."*.pyc
-    rmdir -- "$APP_DIR/__pycache__" 2>/dev/null || true
-    rmdir -- "$APP_DIR" 2>/dev/null || true
+    # Never traverse an app-directory symlink; remove only known GUI-managed paths.
+    if [[ -L "$APP_DIR" ]]; then
+        warn "Legacy GUI app path is a symbolic link; preserving it."
+    elif [[ -d "$APP_DIR" ]]; then
+        rm -f -- \
+            "$APP_DIR/flash-kali-cache-cleaner-ui.py" \
+            "$APP_DIR/flash_kali_cache_cleaner_core.py" \
+            "$APP_DIR/flash_kali_cache_cleaner_cli.py" \
+            "$APP_DIR/flash_kali_maintenance.py"
+
+        if [[ -L "$APP_DIR/__pycache__" ]]; then
+            warn "Legacy GUI bytecode path is a symbolic link; preserving it."
+        elif [[ -d "$APP_DIR/__pycache__" ]]; then
+            rm -f -- \
+                "$APP_DIR/__pycache__/flash-kali-cache-cleaner-ui."*.pyc \
+                "$APP_DIR/__pycache__/flash_kali_cache_cleaner_core."*.pyc \
+                "$APP_DIR/__pycache__/flash_kali_cache_cleaner_cli."*.pyc \
+                "$APP_DIR/__pycache__/flash_kali_maintenance."*.pyc
+            rmdir -- "$APP_DIR/__pycache__" 2>/dev/null || true
+        fi
+        rmdir -- "$APP_DIR" 2>/dev/null || true
+    fi
+
     log "Removed legacy FLASH GUI launchers and managed GUI modules (where present)."
 }
 
 write_cli_launcher() {
+    local destination temporary
     install -d -m 0755 "$BIN_DIR"
-    cat > "$BIN_DIR/flash-kali-cache-cleaner" <<LAUNCHER
+    destination="$BIN_DIR/flash-kali-cache-cleaner"
+    [[ ! -d "$destination" ]] || fail "CLI launcher path is a directory; refusing to replace it."
+
+    temporary="$(mktemp "$BIN_DIR/.flash-kali-cache-cleaner.XXXXXX")"
+    if ! cat > "$temporary" <<LAUNCHER
 #!/bin/sh
 exec /usr/bin/python3 "$LIB_DIR/$CLI_MODULE" "\$@"
 LAUNCHER
-    chmod 0755 "$BIN_DIR/flash-kali-cache-cleaner"
+    then
+        rm -f -- "$temporary"
+        fail "Could not write the CLI launcher."
+    fi
+    chmod 0755 "$temporary"
+    if ! mv -fT -- "$temporary" "$destination"; then
+        rm -f -- "$temporary"
+        fail "Could not install the CLI launcher."
+    fi
 }
 
 uninstall_service() {
