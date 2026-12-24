@@ -345,5 +345,63 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         self.assertIn("apply_latency_profile", source)
         self.assertIn("restore_latency_profile", source)
 
+
+    def test_responsive_pipewire_is_healthy_even_without_a_hardware_sink(self):
+        def fake_run(args, **kwargs):
+            if args == ["pactl", "info"]:
+                return subprocess.CompletedProcess(args, 0, "Server Name: PulseAudio (on PipeWire 1.4.0)\\n", "")
+            if args[:3] == ["systemctl", "--user", "show"]:
+                return subprocess.CompletedProcess(args, 0, "loaded\\n", "")
+            if args[:3] == ["systemctl", "--user", "is-active"]:
+                return subprocess.CompletedProcess(args, 1, "", "")
+            if args == ["pactl", "list", "short", "sinks"]:
+                return subprocess.CompletedProcess(args, 0, "", "")
+            raise AssertionError("Unexpected command: " + repr(args))
+
+        with patch.object(MODULE.subprocess, "run", side_effect=fake_run):
+            status = MODULE.probe_audio_stack("pipewire")
+        self.assertTrue(status["healthy"])
+        self.assertEqual(status["real_sinks"], [])
+        self.assertTrue(status["failed_units"])
+
+    def test_pipewire_recovery_watchdog_does_not_restart_live_server_without_sinks(self):
+        class StopLoop(Exception):
+            pass
+
+        healthy_without_sink = {
+            "healthy": True, "real_sinks": [], "server_name": "PipeWire",
+            "failed_units": ["pipewire-pulse.service"],
+        }
+        with patch.object(MODULE, "probe_audio_stack", return_value=healthy_without_sink), \\
+             patch.object(MODULE, "recover_audio_stack") as recover, \\
+             patch.object(MODULE.time, "sleep", side_effect=StopLoop):
+            with self.assertRaises(StopLoop):
+                MODULE.watch_audio_recovery("pipewire", interval=20)
+        recover.assert_not_called()
+
+    def test_watchdog_recovers_only_after_three_consecutive_failures(self):
+        class StopLoop(Exception):
+            pass
+
+        unhealthy = {
+            "healthy": False, "real_sinks": [], "server_name": "unavailable",
+            "failed_units": ["pipewire.service"],
+        }
+        with patch.object(MODULE, "probe_audio_stack", side_effect=[unhealthy, unhealthy, unhealthy]), \\
+             patch.object(MODULE, "recover_audio_stack", return_value=["pipewire.service"]) as recover, \\
+             patch.object(MODULE.time, "sleep", side_effect=StopLoop):
+            with self.assertRaises(StopLoop):
+                MODULE.watch_audio_recovery("pipewire", interval=20)
+        recover.assert_called_once_with("pipewire")
+
+    def test_pulseaudio_autospawn_is_used_when_no_systemd_service_is_managed(self):
+        completed = subprocess.CompletedProcess(["systemctl"], 0, "not-found", "")
+        started = subprocess.CompletedProcess(["pulseaudio", "--start"], 0, "", "")
+        with patch.object(MODULE.shutil, "which", return_value="/usr/bin/pulseaudio"), \\
+             patch.object(MODULE.subprocess, "run", side_effect=[completed, completed, started]) as mocked:
+            restarted = MODULE.recover_audio_stack("pulseaudio")
+        self.assertEqual(restarted, ["pulseaudio --start"])
+        self.assertEqual(mocked.call_args.args[0], ["/usr/bin/pulseaudio", "--start"])
+
 if __name__ == "__main__":
     unittest.main()
