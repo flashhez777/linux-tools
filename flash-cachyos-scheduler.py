@@ -1018,12 +1018,40 @@ def auto_configure() -> dict[str, Any]:
         except RuntimeError as exc:
             report["sched_ext"] = {"status": "skipped", "reason": str(exc)}
             return report
-    report["sched_ext"]["configured"] = enable_loader(
-        scheduler, profile
-    )
-    report["sched_ext"]["switch"] = switch_scheduler(scheduler, profile)
-    report["sched_ext"]["status"] = "active"
-    return report
+    try:
+        report["sched_ext"]["configured"] = enable_loader(scheduler, profile)
+        report["sched_ext"]["switch"] = switch_scheduler(scheduler, profile)
+        report["sched_ext"]["status"] = "active"
+        return report
+    except (OSError, RuntimeError, ValueError, PermissionError) as exc:
+        # Keep a failed automatic selection from leaving a new default or a
+        # newly started loader behind. Respect whatever service state existed
+        # before FLASH touched it, and keep recovery records on conflicts.
+        saved_state = _load_state(LOADER_STATE_FILE)
+        service_record = saved_state.get("service", {})
+        was_active = bool(service_record.get("was_active")) if isinstance(service_record, dict) else False
+        service_rollback = restore_loader_service()
+        config_rollback = restore_loader_config()
+        scheduler_restore: dict[str, Any] = {"attempted": False, "restored": False}
+        if was_active and service_rollback["restored"]:
+            binary = shutil.which(SCXCTL)
+            if binary:
+                restore_result = _run([binary, "restore"], timeout=60)
+                scheduler_restore = {
+                    "attempted": True,
+                    "restored": restore_result.returncode == 0,
+                    "output": (restore_result.stdout + restore_result.stderr).strip(),
+                }
+        report["sched_ext"] = {
+            "status": "error",
+            "reason": str(exc),
+            "rollback": {
+                "service": service_rollback,
+                "configuration": config_rollback,
+                "scheduler": scheduler_restore,
+            },
+        }
+        return report
 
 
 def detect_installed_tools() -> dict[str, Any]:
@@ -1152,8 +1180,9 @@ def main(argv: list[str] | None = None) -> int:
             _emit(result)
             return 3 if result["conflicts"] else 0
         if args.command == "auto":
-            _emit(auto_configure())
-            return 0
+            result = auto_configure()
+            _emit(result)
+            return 1 if result.get("sched_ext", {}).get("status") == "error" else 0
         if args.command == "bore":
             if args.bore_command == "status":
                 _emit(read_bore_status())
