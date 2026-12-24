@@ -55,6 +55,12 @@ class AnimatedWallpaperTests(unittest.TestCase):
         self.assertIn("native Xfce static wallpaper", self.source)
         self.assertIn("Xfce animation overlay has been disabled by FLASH", self.backend)
 
+    def test_lowpaper_detects_xfce_without_xdg_current_desktop(self):
+        self.assertIn("XDG_SESSION_DESKTOP", self.backend)
+        self.assertIn("DESKTOP_SESSION", self.backend)
+        self.assertIn("pgrep -x xfdesktop", self.backend)
+        self.assertIn("pgrep -x xfce4-panel", self.backend)
+
     def test_vendored_lowpaper_is_pinned_and_mit_licensed(self):
         self.assertTrue(BACKEND.is_file())
         self.assertTrue(LICENSE.is_file())
