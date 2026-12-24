@@ -17,7 +17,30 @@ TMP_DIR=""
 log() { printf '[FLASH][INFO] %s\n' "$*"; }
 fail() { printf '[FLASH][ERROR] %s\n' "$*" >&2; exit 1; }
 cleanup() { [[ -z "$TMP_DIR" || ! -d "$TMP_DIR" ]] || rm -rf -- "$TMP_DIR"; }
-trap cleanup EXIT
+resolve_bundle_component() {
+    local relative_path="$1"
+    local filename="${relative_path##*/}"
+    local expected="$TMP_DIR/$relative_path"
+
+    if [[ -f "$expected" && ! -L "$expected" && -s "$expected" ]]; then
+        printf '%s\n' "$expected"
+        return 0
+    fi
+
+    local -a candidates=()
+    mapfile -d '' -t candidates < <(
+        find "$TMP_DIR" -type f -name "$filename" -size +0c -print0
+    )
+
+    if (("${#candidates[@]}" == 1)); then
+        printf '%s\n' "${candidates[0]}"
+        return 0
+    fi
+    if (("${#candidates[@]}" == 0)); then
+        fail "Bundle is missing required file '$relative_path' after extraction."
+    fi
+    fail "Bundle contains ambiguous '$filename' files (${#candidates[@]} matches); refusing to choose one."
+}
 
 usage() {
     echo "Usage: sudo bash $0 [--uninstall]"
@@ -63,8 +86,9 @@ install_service() {
         "${RAW_BASE}/assets/flash-memory-guardian.tar.xz?build=${nonce}" -o "$bundle" || fail "Bundle download failed."
     printf '%s  %s\n' "$BUNDLE_SHA256" "$bundle" | sha256sum --check --status || fail "Bundle SHA-256 mismatch."
     tar -xJf "$bundle" -C "$TMP_DIR" || fail "Bundle extraction failed."
-    local engine="$TMP_DIR/flash_memory_guardian.py" service="$TMP_DIR/systemd/$UNIT_NAME"
-    [[ -s "$engine" && -s "$service" ]] || fail "Bundle is missing required files."
+    local engine service
+    engine="$(resolve_bundle_component "flash_memory_guardian.py")"
+    service="$(resolve_bundle_component "systemd/$UNIT_NAME")"
     printf '%s  %s\n' "$ENGINE_SHA256" "$engine" | sha256sum --check --status || fail "Engine SHA-256 mismatch."
     printf '%s  %s\n' "$SERVICE_SHA256" "$service" | sha256sum --check --status || fail "Service SHA-256 mismatch."
     grep -Fqx '# FLASH_MEMORY_GUARDIAN_V1' "$engine" || fail "Engine identity check failed."
@@ -94,4 +118,7 @@ main() {
     require_system
     install_service
 }
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    trap cleanup EXIT
+    main "$@"
+fi
