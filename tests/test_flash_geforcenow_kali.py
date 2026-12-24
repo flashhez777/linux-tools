@@ -120,6 +120,7 @@ class SafeTuningTests(unittest.TestCase):
     def test_nvidia_network_and_server_location_guides_use_real_support_articles(self):
         self.assertEqual(app.NETWORK_TEST_URL, "https://nvidia.custhelp.com/app/answers/detail/a_id/5224")
         self.assertEqual(app.SERVER_LOCATION_URL, "https://nvidia.custhelp.com/app/answers/detail/a_id/5283")
+        self.assertIn("flash-qos-scheduler", app.QOS_SCHEDULER_DOCS_URL)
 
     def test_app_does_not_attempt_country_or_ip_spoofing(self):
         source = APP_PATH.read_text(encoding="utf-8").lower()
