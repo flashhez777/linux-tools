@@ -3989,6 +3989,10 @@ class ControlCenter(tk.Tk):
             return
         minimum_cap = int(frequency["minimum_cap_mhz"])
         maximum_cap = int(frequency["maximum_cap_mhz"])
+        automatic_minimum = int(frequency.get("default_minimum_mhz") or minimum_cap)
+        automatic_maximum = int(frequency.get("default_maximum_mhz") or maximum_cap)
+        if not minimum_cap <= automatic_minimum < automatic_maximum <= maximum_cap:
+            automatic_minimum, automatic_maximum = minimum_cap, maximum_cap
         minimum = tk.StringVar(value=str(frequency["minimum_mhz"]))
         maximum = tk.StringVar(value=str(frequency["maximum_mhz"]))
         row = tk.Frame(card, bg=PANEL)
@@ -4015,9 +4019,8 @@ class ControlCenter(tk.Tk):
         ).pack(side="left", padx=(0, 8))
         self.action_button(
             buttons, "AUTOMATIC",
-            lambda d=device, f=frequency: self.apply_i915_frequency_limits_from_ui(
-                d, f, str(minimum_cap), str(maximum_cap),
-            ),
+            lambda d=device, f=frequency, mn=automatic_minimum, mx=automatic_maximum:
+                self.apply_i915_frequency_limits_from_ui(d, f, str(mn), str(mx)),
         ).pack(side="left", padx=(0, 8))
         performance_minimum = max(minimum_cap, min(
             int(frequency.get("efficient_mhz") or minimum_cap), maximum_cap - 1
@@ -4033,7 +4036,7 @@ class ControlCenter(tk.Tk):
         ).pack(side="left")
         self.label(
             card,
-            "Performance requests an RPe-or-RPn floor up to the RP0 ceiling while preserving driver frequency scaling. Automatic restores the RPn–RP0 dynamic range. Firmware, power limits and thermal protection remain authoritative.",
+            "Performance requests an RPe-or-RPn floor up to the RP0 ceiling while preserving driver frequency scaling. Automatic restores the kernel-reported default min/max range when exposed; otherwise it uses the full RPn–RP0 dynamic range. Firmware, power limits and thermal protection remain authoritative.",
             color=MUTED, wraplength=850,
         ).pack(anchor="w", padx=16, pady=(0, 10))
 
