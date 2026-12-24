@@ -9,9 +9,17 @@ readonly BIN="/usr/local/bin/flash-memory-guardian"
 readonly UNIT="/etc/systemd/system/flash-memory-guardian.service"
 readonly STATE_DIR="/var/lib/flash-memory-guardian"
 readonly UNIT_NAME="flash-memory-guardian.service"
+readonly ADAPTIVE_APP="${APP_DIR}/flash_memory_adaptive.py"
+readonly ADAPTIVE_UNIT="/etc/systemd/system/flash-memory-adaptive.service"
+readonly ADAPTIVE_TIMER="/etc/systemd/system/flash-memory-adaptive.timer"
+readonly ADAPTIVE_UNIT_NAME="flash-memory-adaptive.service"
+readonly ADAPTIVE_TIMER_NAME="flash-memory-adaptive.timer"
 readonly ENGINE_SHA256="54140b7f350d5319636154f9b3b22bbe37177e46eaff6c656f5796dba4a70814"
 readonly SERVICE_SHA256="07d5eec0d225411a445d204c7f70b0a15d17682473a4687709aadf2655fe3899"
-readonly BUNDLE_SHA256="646913864f33eb8d6fcbd47589ac189c539eabdf576d05aa4acbaf27b2c661b1"
+readonly ADAPTIVE_SHA256="dbba9b99c266de066de92290f2e7722c68a6dbab5431f9f2b10dd4d570b93738"
+readonly ADAPTIVE_SERVICE_SHA256="d8528b9886c04d32292e4a48567aeca458c513214cde45caa41ec8c51f60e9fc"
+readonly ADAPTIVE_TIMER_SHA256="ef0f7f79d4c8a5338d41ed4a6536f65855b1def4955b3075cfdb0f80e44e2ee4"
+readonly BUNDLE_SHA256="646913864f33eb8d6fcbd47589ac189c539eabdf576d05a4acbaf27b2c661b1"
 TMP_DIR=""
 
 log() { printf '[FLASH][INFO] %s\n' "$*"; }
@@ -51,6 +59,9 @@ usage() {
 check_owned() {
     [[ ! -e "$APP" ]] || grep -Fqx '# FLASH_MEMORY_GUARDIAN_V1' "$APP" || fail "Refusing to replace non-FLASH file: $APP"
     [[ ! -e "$UNIT" ]] || grep -Fqx '# FLASH_MEMORY_GUARDIAN_SERVICE_V1' "$UNIT" || fail "Refusing to replace non-FLASH unit: $UNIT"
+    [[ ! -e "$ADAPTIVE_APP" ]] || grep -Fqx '# FLASH_MEMORY_ADAPTIVE_V1' "$ADAPTIVE_APP" || fail "Refusing to replace non-FLASH file: $ADAPTIVE_APP"
+    [[ ! -e "$ADAPTIVE_UNIT" ]] || grep -Fqx '# FLASH_MEMORY_ADAPTIVE_SERVICE_V1' "$ADAPTIVE_UNIT" || fail "Refusing to replace non-FLASH unit: $ADAPTIVE_UNIT"
+    [[ ! -e "$ADAPTIVE_TIMER" ]] || grep -Fqx '# FLASH_MEMORY_ADAPTIVE_TIMER_V1' "$ADAPTIVE_TIMER" || fail "Refusing to replace non-FLASH timer: $ADAPTIVE_TIMER"
 }
 
 require_system() {
@@ -66,24 +77,42 @@ require_system() {
 
 uninstall() {
     check_owned
+    systemctl disable --now "$ADAPTIVE_TIMER_NAME" >/dev/null 2>&1 || true
+    systemctl stop "$ADAPTIVE_UNIT_NAME" >/dev/null 2>&1 || true
+    if [[ -f "$ADAPTIVE_APP" ]]; then
+        python3 "$ADAPTIVE_APP" --restore || fail "Adaptive memory rollback failed; preserving state."
+    fi
     systemctl disable --now "$UNIT_NAME" >/dev/null 2>&1 || true
     if [[ -f "$APP" ]]; then python3 "$APP" restore || fail "Rollback failed; preserving service and recovery state."; fi
     [[ ! -L "$BIN" || "$(readlink -f "$BIN" 2>/dev/null || true)" != "$APP" ]] || rm -f -- "$BIN"
-    rm -f -- "$UNIT"
+    rm -f -- "$UNIT" "$ADAPTIVE_UNIT" "$ADAPTIVE_TIMER"
     rm -rf -- "$APP_DIR"
     rmdir "$STATE_DIR" 2>/dev/null || true
     systemctl daemon-reload
-    log "Removed FLASH Memory Guardian; foreign swap devices were not touched."
+    log "Removed FLASH Memory Guardian and adaptive controller; foreign swap devices were not touched."
 }
 
 install_service() {
     check_owned
     TMP_DIR="$(mktemp -d)"
     local bundle="$TMP_DIR/flash-memory-guardian.tar.xz"
-    local nonce="$(date +%s)-$$-${RANDOM}"
+    local adaptive="$TMP_DIR/flash_memory_adaptive.py"
+    local adaptive_unit="$TMP_DIR/flash-memory-adaptive.service"
+    local adaptive_timer="$TMP_DIR/flash-memory-adaptive.timer"
+    local nonce="$(date +%s)-$-${RANDOM}"
     curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
         --proto '=https' --tlsv1.2 -H 'Cache-Control: no-cache' \
         "${RAW_BASE}/assets/flash-memory-guardian.tar.xz?build=${nonce}" -o "$bundle" || fail "Bundle download failed."
+    fetch_verified_component() {
+        local relative_path="$1" destination="$2" expected_sha="$3"
+        curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 120 \
+            --proto '=https' --tlsv1.2 -H 'Cache-Control: no-cache' \
+            "${RAW_BASE}/${relative_path}?build=${nonce}" -o "$destination" || fail "Download failed: $relative_path"
+        printf '%s  %s\\n' "$expected_sha" "$destination" | sha256sum --check --status || fail "SHA-256 mismatch: $relative_path"
+    }
+    fetch_verified_component "flash_memory_adaptive.py" "$adaptive" "$ADAPTIVE_SHA256"
+    fetch_verified_component "systemd/flash-memory-adaptive.service" "$adaptive_unit" "$ADAPTIVE_SERVICE_SHA256"
+    fetch_verified_component "systemd/flash-memory-adaptive.timer" "$adaptive_timer" "$ADAPTIVE_TIMER_SHA256"
     printf '%s  %s\n' "$BUNDLE_SHA256" "$bundle" | sha256sum --check --status || fail "Bundle SHA-256 mismatch."
     tar -xJf "$bundle" -C "$TMP_DIR" || fail "Bundle extraction failed."
     local engine service
@@ -93,19 +122,30 @@ install_service() {
     printf '%s  %s\n' "$SERVICE_SHA256" "$service" | sha256sum --check --status || fail "Service SHA-256 mismatch."
     grep -Fqx '# FLASH_MEMORY_GUARDIAN_V1' "$engine" || fail "Engine identity check failed."
     grep -Fqx '# FLASH_MEMORY_GUARDIAN_SERVICE_V1' "$service" || fail "Service identity check failed."
-    python3 -m py_compile "$engine" || fail "Python syntax check failed."
-    systemd-analyze verify "$service" >/dev/null || fail "systemd unit validation failed."
+    grep -Fqx '# FLASH_MEMORY_ADAPTIVE_V1' "$adaptive" || fail "Adaptive engine identity check failed."
+    grep -Fqx '# FLASH_MEMORY_ADAPTIVE_SERVICE_V1' "$adaptive_unit" || fail "Adaptive service identity check failed."
+    grep -Fqx '# FLASH_MEMORY_ADAPTIVE_TIMER_V1' "$adaptive_timer" || fail "Adaptive timer identity check failed."
+    python3 -m py_compile "$engine" "$adaptive" || fail "Python syntax check failed."
+    systemd-analyze verify "$service" "$adaptive_unit" "$adaptive_timer" >/dev/null || fail "systemd unit validation failed."
     install -d -m 0755 "$APP_DIR" /usr/local/bin
     install -o root -g root -m 0755 "$engine" "$APP"
+    install -o root -g root -m 0755 "$adaptive" "$ADAPTIVE_APP"
     install -o root -g root -m 0644 "$service" "$UNIT"
+    install -o root -g root -m 0644 "$adaptive_unit" "$ADAPTIVE_UNIT"
+    install -o root -g root -m 0644 "$adaptive_timer" "$ADAPTIVE_TIMER"
     ln -sfn "$APP" "$BIN"
     install -d -o root -g root -m 0700 "$STATE_DIR"
     systemctl daemon-reload
     systemctl enable "$UNIT_NAME" || fail "Could not enable boot service."
     systemctl restart "$UNIT_NAME" || { journalctl -u "$UNIT_NAME" -n 40 --no-pager >&2 || true; fail "Service activation failed; files preserved for diagnosis."; }
     systemctl is-active --quiet "$UNIT_NAME" || fail "One-shot service did not reach active state."
+    python3 "$ADAPTIVE_APP" --provision-swapfile
+    systemctl enable --now "$ADAPTIVE_TIMER_NAME" || fail "Could not enable adaptive memory timer."
+    systemctl start "$ADAPTIVE_UNIT_NAME" || { journalctl -u "$ADAPTIVE_UNIT_NAME" -n 40 --no-pager >&2 || true; fail "Adaptive memory controller failed; files preserved for diagnosis."; }
+    systemctl is-active --quiet "$ADAPTIVE_TIMER_NAME" || fail "Adaptive memory timer is not active."
     python3 "$APP" status
-    log "Installed and enabled. No resident monitoring daemon was added."
+    python3 "$ADAPTIVE_APP" --status
+    log "Installed and enabled. Adaptive memory sampling runs every 30 seconds; no resident polling daemon was added."
 }
 
 main() {
