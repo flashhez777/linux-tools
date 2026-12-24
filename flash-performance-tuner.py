@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 BASE = Path("/var/lib/flash-performance-tuner")
 STATE_FILE = BASE / "original-state.json"
 MANAGER_TAKEOVER_FILE = BASE / "manager-takeover.json"
@@ -394,6 +394,65 @@ def discover_cpu_topology(
     }
 
 
+def discover_numa_topology(
+    numa_root: Path | None = None,
+    cpu_root: Path | None = None,
+) -> dict[str, Any]:
+    """Read NUMA node CPU, memory and distance topology from kernel sysfs."""
+    root = numa_root or Path("/sys/devices/system/node")
+    cpus_root = cpu_root or CPU_ROOT
+    online_text = read_text(cpus_root / "online")
+    try:
+        online = set(parse_cpu_set(online_text)) if online_text else set()
+    except ValueError:
+        online = set()
+    nodes: list[dict[str, Any]] = []
+    node_paths = sorted(
+        (path for path in root.glob("node[0-9]*") if path.is_dir()),
+        key=lambda path: int(path.name[4:]) if path.name[4:].isdigit() else -1,
+    )
+    for node_path in node_paths:
+        suffix = node_path.name[4:]
+        if not suffix.isdigit():
+            continue
+        node_id = int(suffix)
+        raw_cpus = read_text(node_path / "cpulist")
+        try:
+            node_cpus = parse_cpu_set(raw_cpus) if raw_cpus else []
+        except ValueError:
+            node_cpus = []
+        if online:
+            node_cpus = sorted(set(node_cpus) & online)
+        if not node_cpus:
+            continue
+        memory_total_kib = 0
+        match = re.search(
+            rf"(?mi)^\s*Node\s+{node_id}\s+MemTotal:\s*(\d+)\s+kB\s*$",
+            read_text(node_path / "meminfo"),
+        )
+        if match:
+            memory_total_kib = int(match.group(1))
+        raw_distances = read_text(node_path / "distance")
+        try:
+            distances = [int(value) for value in raw_distances.split()] if raw_distances else []
+        except ValueError:
+            distances = []
+        nodes.append({
+            "id": node_id,
+            "cpus": node_cpus,
+            "cpu_list": format_cpu_set(node_cpus),
+            "cpu_count": len(node_cpus),
+            "memory_total_kib": memory_total_kib,
+            "distances": distances,
+        })
+    return {
+        "available": bool(nodes),
+        "node_count": len(nodes),
+        "nodes": nodes,
+        "source": "sysfs" if nodes else "not-exposed",
+    }
+
+
 def select_cpu_profile_cpu_set(topology: dict[str, Any], profile: str) -> set[int]:
     """Select a process-local CPU mask without changing system-wide scheduler policy."""
     online = set(topology.get("online_cpus", []))
@@ -428,10 +487,13 @@ def build_thread_director_environment(
     topology: dict[str, Any], jobs: int,
     cpu_capabilities: dict[str, Any] | None = None,
     cache_topology: dict[str, Any] | None = None,
+    numa_topology: dict[str, Any] | None = None,
 ) -> dict[str, str]:
-    """Build hybrid-core, cache, ISA and maximum-concurrency workload hints."""
+    """Build hybrid-core, cache, ISA, NUMA and concurrency workload hints."""
     capabilities = cpu_capabilities or detect_cpu_capabilities()
     caches = cache_topology or discover_cpu_cache_topology()
+    numa = numa_topology or discover_numa_topology()
+    numa_nodes = numa.get("nodes", [])
     return {
         "FLASH_CPU_ARCHITECTURE": str(topology.get("architecture", "unknown")),
         "FLASH_CPU_TOPOLOGY_SOURCE": str(topology.get("source", "unknown")),
@@ -452,6 +514,16 @@ def build_thread_director_environment(
         "FLASH_CPU_ISA_FEATURES": ",".join(capabilities.get("instruction_features", [])),
         "FLASH_CPU_L3_CACHE_KIB": str(int(caches.get("last_level_cache_kib", 0))),
         "FLASH_CPU_EXECUTION_POLICY": "hybrid-aware-spread",
+        "FLASH_NUMA_AWARE": "1" if numa.get("available") else "0",
+        "FLASH_NUMA_NODE_COUNT": str(int(numa.get("node_count", 0))),
+        "FLASH_NUMA_NODE_CPUS": ";".join(
+            f"node{int(node.get('id', 0))}:{node.get('cpu_list', '')}"
+            for node in numa_nodes
+        ),
+        "FLASH_NUMA_NODE_MEMORY_KIB": ";".join(
+            f"node{int(node.get('id', 0))}:{int(node.get('memory_total_kib', 0))}"
+            for node in numa_nodes
+        ),
         "OMP_NUM_THREADS": str(max(1, int(jobs))),
         "OMP_PLACES": "cores",
         "OMP_PROC_BIND": "spread",
@@ -1276,6 +1348,118 @@ def turbo_status() -> dict[str, Any]:
     }
 
 
+def collect_cpu_driver_status(
+    intel_pstate_root: Path | None = None,
+    cpufreq_root: Path | None = None,
+) -> dict[str, Any]:
+    """Expose optional Intel and AMD CPU driver attributes without changing them."""
+    intel_root = intel_pstate_root or INTEL_PSTATE_ROOT
+    cpufreq = cpufreq_root or SYS_CPUFREQ_ROOT
+    intel_fields = ("status", "hwp_dynamic_boost", "min_perf_pct", "max_perf_pct", "no_turbo")
+    intel_values = {
+        name: read_text(intel_root / name) or "unavailable"
+        for name in intel_fields
+    }
+    amd_fields = (
+        "amd_pstate_highest_perf", "amd_pstate_hw_prefcore",
+        "amd_pstate_prefcore_ranking", "amd_pstate_max_freq",
+        "amd_pstate_lowest_nonlinear_freq", "amd_pstate_floor_freq",
+        "amd_pstate_floor_count",
+    )
+    policies: list[dict[str, Any]] = []
+    for policy in sorted(cpufreq.glob("policy*")):
+        if not policy.is_dir():
+            continue
+        values = {
+            name: read_text(policy / name)
+            for name in amd_fields if (policy / name).is_file()
+        }
+        if values:
+            policies.append({
+                "policy": policy.name,
+                "driver": read_text(policy / "scaling_driver") or "unavailable",
+                "amd_pstate": values,
+            })
+    return {"intel_pstate": intel_values, "policy_controls": policies}
+
+
+def hwp_dynamic_boost_info(
+    intel_pstate_root: Path | None = None,
+) -> dict[str, str] | None:
+    """Locate Intel HWP's documented I/O-wakeup responsiveness boost control."""
+    root = intel_pstate_root or INTEL_PSTATE_ROOT
+    path = root / "hwp_dynamic_boost"
+    if not path.is_file():
+        return None
+    return {"path": str(path), "enabled_value": "1", "disabled_value": "0"}
+
+
+def hwp_dynamic_boost_status() -> dict[str, Any]:
+    info = hwp_dynamic_boost_info()
+    if not info:
+        return {"supported": False, "enabled": None, "current": "unavailable", "source": "not-exposed"}
+    current = read_text(Path(info["path"]))
+    return {
+        "supported": True,
+        "enabled": current == info["enabled_value"],
+        "current": current or "unavailable",
+        "source": "intel_pstate_hwp",
+        "path": info["path"],
+        "note": "Kernel-managed short P-state floor boost for tasks waking from I/O wait; HWP and driver support required.",
+    }
+
+
+def apply_hwp_dynamic_boost(state: dict[str, Any], manager: str) -> dict[str, Any]:
+    """Enable Intel HWP dynamic boost only when exposed and FLASH owns CPU policy."""
+    if manager != "none":
+        return {"enabled": False, "message": f"{manager} owns power policy; Intel HWP dynamic boost left untouched."}
+    info = hwp_dynamic_boost_info()
+    if not info:
+        return {"enabled": False, "message": "Intel HWP dynamic boost is not exposed by this CPU/driver; no substitute was guessed."}
+    path = Path(info["path"])
+    current = read_text(path)
+    if current not in (info["enabled_value"], info["disabled_value"]):
+        return {"enabled": False, "message": "Intel HWP dynamic boost state is unreadable or unexpected; no change made."}
+    record = state.get("hwp_dynamic_boost")
+    if not isinstance(record, dict) or record.get("path") != info["path"]:
+        record = {"path": info["path"], "original": current, "applied": None}
+        state["hwp_dynamic_boost"] = record
+    desired = info["enabled_value"]
+    if current == desired:
+        if not save_tuner_state(state):
+            return {"enabled": False, "message": "Could not save Intel HWP dynamic-boost state; no change made."}
+        return {"enabled": True, "message": "Intel HWP dynamic boost was already enabled."}
+    record["applied"] = desired
+    if not save_tuner_state(state):
+        record["applied"] = None
+        return {"enabled": False, "message": "Could not persist Intel HWP dynamic-boost rollback state; no change made."}
+    if write_text(path, desired) and read_text(path) == desired:
+        return {"enabled": True, "message": "Enabled the kernel-exposed Intel HWP dynamic boost for I/O-wakeup responsiveness."}
+    record["applied"] = None
+    save_tuner_state(state)
+    return {"enabled": False, "message": "Kernel rejected the Intel HWP dynamic-boost request; no unsupported control was attempted."}
+
+
+def restore_hwp_dynamic_boost(state: dict[str, Any]) -> bool:
+    """Restore HWP dynamic boost only if the live value still equals FLASH's write."""
+    saved = state.get("hwp_dynamic_boost") if isinstance(state, dict) else None
+    if not isinstance(saved, dict) or saved.get("applied") is None:
+        return False
+    info = hwp_dynamic_boost_info()
+    if not info or info["path"] != saved.get("path"):
+        return False
+    original = str(saved.get("original", ""))
+    applied = str(saved.get("applied", ""))
+    if original not in (info["enabled_value"], info["disabled_value"]):
+        return False
+    if applied not in (info["enabled_value"], info["disabled_value"]):
+        return False
+    path = Path(info["path"])
+    if read_text(path) != applied:
+        return False
+    return write_text(path, original) and read_text(path) == original
+
+
 def apply_turbo_boost(
     state: dict[str, Any], temperature: float | None, manager: str,
 ) -> dict[str, Any]:
@@ -1378,6 +1562,7 @@ def snapshot_settings(force: bool = False) -> dict[str, Any]:
         "turbo": None,
         "irq_affinity": [],
         "performance_limits": {},
+        "hwp_dynamic_boost": None,
     }
     # Snapshot CPUFreq only when FLASH owns that interface. TLP and
     # power-profiles-daemon remain authoritative when either is active.
@@ -1388,6 +1573,13 @@ def snapshot_settings(force: bool = False) -> dict[str, Any]:
                 "epp": read_text(policy / "energy_performance_preference"),
             }
     if manager == "none":
+        hwp_info = hwp_dynamic_boost_info()
+        if hwp_info:
+            original_hwp = read_text(Path(hwp_info["path"]))
+            if original_hwp in (hwp_info["enabled_value"], hwp_info["disabled_value"]):
+                state["hwp_dynamic_boost"] = {
+                    "path": hwp_info["path"], "original": original_hwp, "applied": None,
+                }
         turbo_info = turbo_control_info()
         if turbo_info:
             original_turbo = read_text(Path(turbo_info["path"]))
@@ -2052,6 +2244,9 @@ def restore_settings() -> list[str]:
     except (OSError, json.JSONDecodeError):
         return ["Saved state is unreadable; no settings were changed."]
     messages: list[str] = []
+    restored_hwp = restore_hwp_dynamic_boost(state)
+    if restored_hwp:
+        messages.append("Restored the original Intel HWP dynamic-boost state.")
     restored_limits = restore_maximum_performance_limits(state)
     if restored_limits:
         messages.append(f"Restored {len(restored_limits)} original CPU maximum-performance limit(s).")
@@ -2110,6 +2305,7 @@ def write_limits(
     topology: dict[str, Any] | None = None,
     cpu_capabilities: dict[str, Any] | None = None,
     cache_topology: dict[str, Any] | None = None,
+    numa_topology: dict[str, Any] | None = None,
 ) -> int:
     # Under high dedicated-VRAM pressure, leave one additional slot free for
     # GPU-heavy applications. This is a conservative scheduling hint only.
@@ -2120,7 +2316,9 @@ def write_limits(
     total_gib = available_kib / 1024 / 1024
     swap = swap or {}
     topology = topology or discover_cpu_topology()
-    director_env = build_thread_director_environment(topology, jobs, cpu_capabilities, cache_topology)
+    director_env = build_thread_director_environment(
+        topology, jobs, cpu_capabilities, cache_topology, numa_topology
+    )
     lines = [
         f"FLASH_CPU_THREADS={max(1, cpu_threads)}",
         f"FLASH_PARALLEL_JOBS={jobs}",
@@ -2155,6 +2353,8 @@ def collect_status() -> dict[str, Any]:
         swap["kind"], available_percent, temperature_celsius(),
         bool(swap.get("zram_preferred")), bool(swap.get("zswap_enabled")),
     )
+    numa_topology = discover_numa_topology()
+    cpu_topology = discover_cpu_topology()
     policies = []
     for policy in policy_dirs():
         policies.append({
@@ -2184,9 +2384,12 @@ def collect_status() -> dict[str, Any]:
         },
         "policies": policies,
         "turbo": turbo_status(),
-        "cpu_topology": discover_cpu_topology(),
+        "hwp_dynamic_boost": hwp_dynamic_boost_status(),
+        "cpu_topology": cpu_topology,
+        "numa_topology": numa_topology,
         "cpu_capabilities": detect_cpu_capabilities(),
         "cpu_cache": discover_cpu_cache_topology(),
+        "cpu_driver_controls": collect_cpu_driver_status(),
         "intel_pstate_max_perf_pct": read_text(INTEL_PSTATE_ROOT / "max_perf_pct") or "unavailable",
         "memory_speed": detect_memory_speed(),
         "interrupts": read_irq_inventory(),
@@ -2208,6 +2411,14 @@ def rebase_policy_snapshot_after_takeover(state: dict[str, Any]) -> bool:
             "epp": read_text(policy / "energy_performance_preference"),
         }
     state["performance_limits"] = {}
+    hwp_info = hwp_dynamic_boost_info()
+    if hwp_info:
+        current_hwp = read_text(Path(hwp_info["path"]))
+        state["hwp_dynamic_boost"] = {
+            "path": hwp_info["path"], "original": current_hwp, "applied": None,
+        } if current_hwp in (hwp_info["enabled_value"], hwp_info["disabled_value"]) else None
+    else:
+        state["hwp_dynamic_boost"] = None
     turbo_info = turbo_control_info()
     if turbo_info:
         current = read_text(Path(turbo_info["path"]))
@@ -2242,6 +2453,7 @@ def apply_tuning() -> dict[str, Any]:
         status["cpu_threads_online"], memory["available_kib"],
         status["gpu_memory"], status["swap"], target_swappiness,
         status["cpu_topology"], status["cpu_capabilities"], status["cpu_cache"],
+        status["numa_topology"],
     )
     scheduling = tune_desktop_thread_scheduling()
     messages.append(scheduling["message"])
@@ -2258,6 +2470,8 @@ def apply_tuning() -> dict[str, Any]:
             messages.append(maximum_limits["message"])
         turbo = apply_turbo_boost(state, temp, manager)
         messages.append(turbo["message"])
+        hwp_dynamic = apply_hwp_dynamic_boost(state, manager)
+        messages.append(hwp_dynamic["message"])
     except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
         turbo = {"enabled": False, "message": f"Turbo policy skipped safely: {type(exc).__name__}: {exc}"}
         messages.append(turbo["message"])
@@ -2425,6 +2639,9 @@ def collect_hardware_report() -> dict[str, Any]:
             for policy in policy_dirs()
         ],
         "turbo": turbo_status(),
+        "hwp_dynamic_boost": hwp_dynamic_boost_status(),
+        "cpu_driver_controls": collect_cpu_driver_status(),
+        "numa_topology": discover_numa_topology(),
         "memory": {
             **memory,
             "generation": core.infer_memory_generation(dimms),
