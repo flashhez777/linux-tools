@@ -1171,7 +1171,7 @@ The installer enables a root oneshot service to perform capability-gated setup a
 
 ### Adaptive scheduler noise
 
-The per-user hardware-scheduler-noise service identifies the foreground X11/EWMH window and coalesces timer wakeups for eligible background processes. It uses per-thread timerslack_ns values (5,000 ns foreground / 1,000,000 ns background), protects audio/network/session/input/browser/communication/media processes, and records original values for conflict-safe rollback. It does not change the global kernel tick rate or set nohz_full. Wayland or an unknown foreground window causes the manager to make no automatic changes.
+The per-user hardware-scheduler-noise service identifies the foreground X11/EWMH window and coalesces timer wakeups for eligible background processes. It uses per-thread timerslack_ns values (5,000 ns foreground / 1,000,000 ns background), protects audio/network/session/input/browser/communication/media processes, and records original values for conflict-safe rollback. It does not change the global kernel tick rate or set nohz_full. Wayland, an unknown foreground window, or an active-window PID that is not a live process owned by the desktop user causes the manager to restore its prior values and skip that cycle.
 
 ~~~bash
 flash-performance-tuner scheduler noise status
