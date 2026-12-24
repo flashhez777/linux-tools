@@ -152,7 +152,13 @@ class NvidiaPciDiscoveryTests(unittest.TestCase):
             result = manager.virtual_kms_command(argparse.Namespace(action="start"))
 
         self.assertEqual(result, 0)
-        run.assert_called_once_with(["modprobe", "vkms"], check=False, timeout=30)
+        run.assert_called_once_with(
+            ["/sbin/modprobe", "vkms"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
 
     def test_virtual_kms_start_does_not_try_to_load_disabled_kernel_config(self):
         disabled = {
