@@ -343,7 +343,7 @@ It does **not** uninstall packages, run `autoremove`, upgrade the system, delete
 For a graphical interface inspired by CCleaner, install the FLASH desktop application:
 
 ```bash
-curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-4' | bash
+curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-5' | bash
 ```
 
 Open **FLASH Cache Cleaner** from the Kali application menu or double-click `flash-kali-cache-cleaner.desktop` on your Desktop. The installer uses the configured XDG Desktop folder (`xdg-user-dir DESKTOP`) and falls back to `~/Desktop`; it marks the shortcut executable and sets desktop trust metadata when `gio` is available. The installer uses the system Python Tk interface; when `python3-tk` is missing, it asks for administrator authentication and installs that GUI dependency only.
@@ -351,6 +351,18 @@ Open **FLASH Cache Cleaner** from the Kali application menu or double-click `fla
 #### Cleaner
 
 The cleaner provides category profiles, category search, a read-only cleanup preview, and JSON scan reports. It requires a separate confirmation before cleaning.
+The terminal CLI and desktop GUI now share the same Python cache engine and fixed target allowlist. The legacy \`flash-kali-cache-cleaner.sh\` command is only an HTTPS-validated Python bootstrap; all analysis and deletion logic runs in \`flash_kali_cache_cleaner_cli.py\` and \`flash_kali_cache_cleaner_core.py\`. The desktop installer also creates \`~/.local/bin/flash-kali-cache-cleaner\`.
+
+Use the terminal command to preview or clean selected profiles:
+
+\`\`\`bash
+flash-kali-cache-cleaner --dry-run --user-only
+flash-kali-cache-cleaner --profile "Developer caches" --dry-run --user-only
+flash-kali-cache-cleaner --profile "All user caches" --dry-run --user-only
+flash-kali-cache-cleaner --yes --user-only
+\`\`\`
+
+\`--target ID\` can be repeated to choose individual allowlisted categories. \`--json\` writes a machine-readable report to stdout, and \`--report PATH\` saves a local JSON report. \`--user-only\` excludes APT; without it, APT archives are a separate operation protected by a package-manager activity check and sudo authentication.
 Analyze now scans only the categories you selected, uses GNU `du` for native directory-size measurement, and shows category-by-category progress while scanning in the background. If GNU `du` is unavailable or cannot report a path, the scanner falls back to the Python walker.
 
 | Category | Cache targets |
@@ -384,14 +396,14 @@ Disk, large-file, and duplicate scans operate on a folder you explicitly select.
 
 Startup management is restricted to entries in your user autostart directory. Disabling an entry saves an exact recovery copy under `~/.local/state/flash-kali-cache-cleaner/startup-backups`; restoring it writes the saved original back. System-wide autostart entries are not listed or changed. Uninstalling the GUI deliberately preserves these startup backups.
 
-The scheduled-cleaning screen manages only `flash-kali-cache-cleaner.timer` in your systemd **user** manager. The separate service installer creates the weekly Sunday 04:15 local schedule with up to 30 minutes of randomized delay. Its background cleanup remains user-cache-only and does not run APT.
+The scheduled-cleaning screen manages only `flash-kali-cache-cleaner.timer` in your systemd **user** manager. The separate service installer creates the weekly Sunday 04:15 local schedule with up to 30 minutes of randomized delay. Its background cleanup runs `/usr/bin/python3` against the same CLI and core modules used by the desktop app; it remains user-cache-only and does not run APT.
 
 **Protected data and unsupported Windows-only functions:** the GUI does not target browser profiles, cookies, saved passwords, browsing history, bookmarks, application settings, project folders, source code, installed packages, system configuration, system logs, `/tmp`, or `/var/tmp`. APT cleanup only runs `apt-get clean` and `apt-get autoclean`; it does not uninstall or upgrade packages. Linux has no Windows Registry, so registry repair is not applicable. Secure drive wiping, automatic driver replacement, cloud-account cleaning, and automatic package removal are not included.
 
 Remove the desktop interface, its Desktop shortcut, and its application-menu entry without changing the weekly timer or deleting cache contents:
 
 ```bash
-curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-4' | bash -s -- --uninstall
+curl -fsSL -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-ui.sh?v=20261223-5' | bash -s -- --uninstall
 ```
 
 ### Automatic weekly cleanup service
