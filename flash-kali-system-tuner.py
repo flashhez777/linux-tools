@@ -1175,11 +1175,11 @@ def classify_game_thread(
     """Conservative name/wchan heuristic inspired by DARKSTAR's thread taxonomy."""
     text_value = f"{name} {wait_channel}".casefold()
     rules = (
-        ("render", r"\b(render|renderer|rhi|gfx|graphics|gpu|draw|present|swapchain|frame)\b", 0.88, "performance"),
-        ("audio", r"\b(audio|alsa|pipewire|pulse|sound|mixer|mix|voice)\b", 0.86, "performance"),
-        ("network", r"\b(network|net|socket|recv|receive|send|poll|epoll|http|tcp|udp)\b", 0.78, "efficiency-candidate"),
-        ("main", r"\b(main|logic|simulation|game-loop|gameloop|update|tick)\b", 0.80, "performance"),
-        ("worker", r"\b(worker|pool|job|task|async|executor|background)\b", 0.72, "efficiency-candidate"),
+        ("render", r"(render|renderer|rhi|gfx|graphics|gpu|draw|present|swapchain|frame)", 0.88, "performance"),
+        ("audio", r"(audio|alsa|pipewire|pulse|sound|mixer|mix|voice)", 0.86, "performance"),
+        ("network", r"(network|socket|recv|receive|send|poll|epoll|http|tcp|udp)", 0.78, "efficiency-candidate"),
+        ("main", r"(main|logic|simulation|game-loop|gameloop|update|tick)", 0.80, "performance"),
+        ("worker", r"(worker|pool|job|task|async|executor|background)", 0.72, "efficiency-candidate"),
     )
     for role, pattern, confidence, recommendation in rules:
         if re.search(pattern, text_value):
