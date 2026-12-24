@@ -1,0 +1,539 @@
+#!/usr/bin/env python3
+# FLASH_GEFORCE_NOW_KALI_V1
+"""FLASH GeForce NOW for Kali: official client launcher and diagnostics."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import queue
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+APP_ID = "com.nvidia.geforcenow"
+FLATPAK_REMOTE = "GeForceNOW"
+FLATPAK_REMOTE_URL = "https://international.download.nvidia.com/GFNLinux/flatpak/geforcenow.flatpakrepo"
+WEB_CLIENT_URL = "https://play.geforcenow.com/"
+EU_MEMBERSHIPS_URL = "https://www.nvidia.com/en-eu/geforce-now/premium-memberships/"
+US_MEMBERSHIPS_URL = "https://www.nvidia.com/en-us/geforce-now/premium-memberships/"
+SYSTEM_REQUIREMENTS_URL = "https://www.nvidia.com/en-eu/geforce-now/system-reqs/"
+NETWORK_TEST_URL = "https://nvidia.custhelp.com/app/answers/detail/a_id/5224"
+SERVER_LOCATION_URL = "https://nvidia.custhelp.com/app/answers/detail/a_id/5283"
+CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "flash-geforce-now-kali"
+WIFI_STATE_FILE = STATE_DIR / "wifi-power-save.json"
+
+
+def run_command(args: list[str], timeout: int = 12) -> subprocess.CompletedProcess[str]:
+    """Run a fixed local command without a shell; return text output."""
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+
+
+def parse_default_route(output: str) -> dict[str, str | None]:
+    """Parse the active route returned by the ip route lookup."""
+    dev = re.search(r"\bdev\s+([^\s]+)", output)
+    src = re.search(r"\bsrc\s+([^\s]+)", output)
+    via = re.search(r"\bvia\s+([^\s]+)", output)
+    return {
+        "interface": dev.group(1) if dev else None,
+        "source_ip": src.group(1) if src else None,
+        "gateway": via.group(1) if via else None,
+    }
+
+
+def parse_ping_summary(output: str) -> dict[str, float | None]:
+    """Parse Linux ping packet-loss and RTT summary, tolerating locale variants."""
+    loss = re.search(r"([0-9]+(?:\.[0-9]+)?)%\s*packet loss", output, re.IGNORECASE)
+    rtt = re.search(
+        r"(?:rtt|round-trip)\s+min/avg/max/(?:mdev|stddev)\s*=\s*([0-9.]+)/([0-9.]+)/([0-9.]+)/([0-9.]+)",
+        output,
+        re.IGNORECASE,
+    )
+    return {
+        "packet_loss_percent": float(loss.group(1)) if loss else None,
+        "rtt_min_ms": float(rtt.group(1)) if rtt else None,
+        "rtt_avg_ms": float(rtt.group(2)) if rtt else None,
+        "rtt_max_ms": float(rtt.group(3)) if rtt else None,
+        "rtt_deviation_ms": float(rtt.group(4)) if rtt else None,
+    }
+
+
+def parse_linux_gamepads(contents: str) -> list[dict[str, str]]:
+    """Extract controller-like entries from /proc/bus/input/devices."""
+    known = re.compile(r"gamepad|joystick|controller|xbox|dual.?sense|dual.?shock|playstation|nintendo|switch|8bitdo|steam deck|steam controller", re.I)
+    found: list[dict[str, str]] = []
+    for block in re.split(r"\n\s*\n", contents):
+        name_match = re.search(r'^N:\s*Name="(.*)"\s*$', block, re.MULTILINE)
+        handlers_match = re.search(r"^H:\s*Handlers=(.*)$", block, re.MULTILINE)
+        if not name_match:
+            continue
+        name = name_match.group(1)
+        handlers = handlers_match.group(1).strip() if handlers_match else ""
+        if known.search(name) or re.search(r"\bjs\d+\b", handlers):
+            nodes = re.findall(r"\b(?:event|js)\d+\b", handlers)
+            found.append({"name": name, "handlers": handlers, "nodes": ", ".join(nodes)})
+    return found
+
+
+def bandwidth_recommendation(mbps: float | None) -> str:
+    if mbps is None:
+        return "Bandwidth not measured. Run the optional 8 MB throughput test."
+    if mbps < 15:
+        return f"{mbps:.1f} Mbps: below NVIDIA's 15 Mbps HD baseline."
+    if mbps < 25:
+        return f"{mbps:.1f} Mbps: meets the listed HD baseline; below the 25 Mbps FHD baseline."
+    if mbps < 35:
+        return f"{mbps:.1f} Mbps: meets the listed FHD baseline; below the 35 Mbps QHD/120 FPS baseline."
+    if mbps < 45:
+        return f"{mbps:.1f} Mbps: meets the QHD/120 FPS baseline; below the 45 Mbps 4K/120 FPS baseline."
+    if mbps < 65:
+        return f"{mbps:.1f} Mbps: meets the 4K/120 FPS baseline; below the 65 Mbps 5K/120 FPS baseline."
+    return f"{mbps:.1f} Mbps: meets the published 5K/120 FPS bandwidth baseline."
+
+
+def detect_os() -> dict[str, str]:
+    values: dict[str, str] = {}
+    try:
+        for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key] = value.strip().strip('"')
+    except OSError:
+        pass
+    return {"id": values.get("ID", "unknown"), "pretty_name": values.get("PRETTY_NAME", "Unknown Linux")}
+
+
+def detect_default_interface() -> dict[str, str | None]:
+    if not shutil.which("ip"):
+        return {"interface": None, "source_ip": None, "gateway": None}
+    result = run_command(["ip", "-4", "route", "get", "1.1.1.1"])
+    return parse_default_route(result.stdout) if result.returncode == 0 else {
+        "interface": None, "source_ip": None, "gateway": None
+    }
+
+
+def is_wireless(interface: str | None) -> bool:
+    return bool(interface and (Path("/sys/class/net") / interface / "wireless").exists())
+
+
+def current_wifi_power_save(interface: str) -> str | None:
+    if not shutil.which("iw"):
+        return None
+    result = run_command(["iw", "dev", interface, "get", "power_save"])
+    match = re.search(r"Power save:\s*(on|off)", result.stdout, re.IGNORECASE)
+    return match.group(1).lower() if result.returncode == 0 and match else None
+
+
+def _privileged_iw(args: list[str]) -> subprocess.CompletedProcess[str]:
+    if shutil.which("pkexec"):
+        return subprocess.run(["pkexec", "iw", *args], capture_output=True, text=True, check=False)
+    if sys.stdin.isatty() and shutil.which("sudo"):
+        return subprocess.run(["sudo", "iw", *args], capture_output=True, text=True, check=False)
+    raise RuntimeError("No graphical PolicyKit prompt or interactive terminal is available. Run the matching sudo iw command from a terminal.")
+
+
+def _write_private_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    temporary.replace(path)
+
+
+def apply_wifi_low_latency() -> str:
+    """Temporarily disable Wi-Fi power save and record the original state for restore."""
+    route = detect_default_interface()
+    interface = route.get("interface")
+    if not is_wireless(interface):
+        raise RuntimeError("The active default-route interface is not Wi-Fi. No setting was changed.")
+    if WIFI_STATE_FILE.exists():
+        raise RuntimeError(f"A saved Wi-Fi state already exists at {WIFI_STATE_FILE}. Restore it before applying again.")
+    original = current_wifi_power_save(str(interface))
+    if original not in {"on", "off"}:
+        raise RuntimeError("Could not read the current Wi-Fi power-save state. No setting was changed.")
+    if original == "off":
+        return f"Wi-Fi power save is already off on {interface}; no change was needed."
+    _write_private_json(WIFI_STATE_FILE, {
+        "interface": interface,
+        "original_power_save": original,
+        "changed_at": datetime.now(timezone.utc).isoformat(),
+        "note": "Temporary low-latency adjustment; restore with --restore-wifi.",
+    })
+    result = _privileged_iw(["dev", str(interface), "set", "power_save", "off"])
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise RuntimeError(f"Could not disable Wi-Fi power save: {detail or 'privileged command failed'}. Backup was retained for review.")
+    return f"Disabled Wi-Fi power save on {interface}. This may reduce some Wi-Fi latency spikes but increases power use and is not guaranteed to improve every connection. Restore with --restore-wifi."
+
+
+def restore_wifi_power_save() -> str:
+    if not WIFI_STATE_FILE.is_file():
+        return "No FLASH Wi-Fi power-save backup exists; nothing was changed."
+    try:
+        payload = json.loads(WIFI_STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Cannot read the Wi-Fi backup: {exc}") from exc
+    interface = payload.get("interface")
+    original = payload.get("original_power_save")
+    if not isinstance(interface, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,32}", interface):
+        raise RuntimeError("The saved interface name is invalid; refusing to run a privileged command.")
+    if original not in {"on", "off"}:
+        raise RuntimeError("The saved Wi-Fi power state is invalid; refusing to run a privileged command.")
+    if not is_wireless(interface):
+        raise RuntimeError(f"Saved Wi-Fi interface {interface} is not present. Backup retained at {WIFI_STATE_FILE}.")
+    result = _privileged_iw(["dev", interface, "set", "power_save", original])
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise RuntimeError(f"Could not restore Wi-Fi power save: {detail or 'privileged command failed'}. Backup retained.")
+    WIFI_STATE_FILE.unlink()
+    return f"Restored Wi-Fi power save to {original} on {interface}."
+
+
+def network_diagnostics(include_speed: bool = False) -> dict[str, Any]:
+    route = detect_default_interface()
+    interface = route.get("interface")
+    report: dict[str, Any] = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "os": detect_os()["pretty_name"],
+        "interface": interface,
+        "source_ip": route.get("source_ip"),
+        "gateway": route.get("gateway"),
+        "connection_type": "Wi-Fi" if is_wireless(interface) else ("Ethernet/other" if interface else "unknown"),
+        "local_reference_ping": {},
+        "nvidia_web_dns": "not tested",
+        "nvidia_web_https_ms": None,
+        "cloudflare_download_mbps": None,
+        "important_limit": "Cloudflare/gateway measurements are local reference diagnostics, not latency measurements to an NVIDIA GeForce NOW data center.",
+    }
+    if is_wireless(interface) and interface:
+        report["wifi_power_save"] = current_wifi_power_save(interface) or "unknown"
+        iw_link = run_command(["iw", "dev", interface, "link"]) if shutil.which("iw") else None
+        if iw_link and iw_link.returncode == 0:
+            freq = re.search(r"freq:\s*(\d+)", iw_link.stdout)
+            report["wifi_frequency_mhz"] = int(freq.group(1)) if freq else None
+    if shutil.which("ping"):
+        ping = run_command(["ping", "-n", "-c", "8", "-W", "2", "1.1.1.1"], timeout=22)
+        report["local_reference_ping"] = parse_ping_summary(ping.stdout + "\n" + ping.stderr)
+    try:
+        socket.getaddrinfo("play.geforcenow.com", 443, type=socket.SOCK_STREAM)
+        report["nvidia_web_dns"] = "resolved"
+    except OSError as exc:
+        report["nvidia_web_dns"] = f"failed: {exc}"
+    start = time.perf_counter()
+    try:
+        request = urllib.request.Request(WEB_CLIENT_URL, method="HEAD", headers={"User-Agent": "FLASH-GeForceNOW-Kali/1.0"})
+        with urllib.request.urlopen(request, timeout=8) as response:
+            report["nvidia_web_https_ms"] = round((time.perf_counter() - start) * 1000, 1)
+            report["nvidia_web_http_status"] = response.status
+    except (OSError, urllib.error.URLError, TimeoutError) as exc:
+        report["nvidia_web_https_error"] = str(exc)
+    if include_speed:
+        report["cloudflare_download_mbps"] = run_bandwidth_test()
+    return report
+
+
+def run_bandwidth_test() -> float:
+    """Download a bounded 8 MB test object from Cloudflare; does not save it to disk."""
+    request = urllib.request.Request(CLOUDFLARE_DOWNLOAD_URL, headers={"User-Agent": "FLASH-GeForceNOW-Kali/1.0"})
+    start = time.perf_counter()
+    total = 0
+    with urllib.request.urlopen(request, timeout=35) as response:
+        while total < 8_000_000:
+            chunk = response.read(min(64 * 1024, 8_000_000 - total))
+            if not chunk:
+                break
+            total += len(chunk)
+    elapsed = max(time.perf_counter() - start, 0.001)
+    if total < 1_000_000:
+        raise RuntimeError(f"Bandwidth test downloaded only {total} bytes; result is not reliable.")
+    return round((total * 8 / 1_000_000) / elapsed, 1)
+
+
+def hardware_summary() -> list[str]:
+    lines = [f"OS: {detect_os()['pretty_name']}", f"Session: {os.environ.get('XDG_SESSION_TYPE', 'unknown')}"]
+    if shutil.which("lspci"):
+        pci = run_command(["lspci", "-nn"])
+        gpus = [line.strip() for line in pci.stdout.splitlines() if re.search(r"VGA compatible controller|3D controller|Display controller", line, re.I)]
+        lines.extend(["Graphics: " + item for item in gpus] or ["Graphics: no PCI display adapter detected"])
+    if shutil.which("nvidia-smi"):
+        nv = run_command(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"], timeout=8)
+        if nv.returncode == 0 and nv.stdout.strip():
+            lines.append("NVIDIA driver: " + nv.stdout.strip().replace("\n", "; "))
+    if Path("/proc/meminfo").exists():
+        match = re.search(r"MemTotal:\s+(\d+)\s+kB", Path("/proc/meminfo").read_text(encoding="utf-8", errors="replace"))
+        if match:
+            lines.append(f"Memory: {int(match.group(1)) / 1024:.0f} MiB")
+    return lines
+
+
+def flatpak_installed() -> bool:
+    return bool(shutil.which("flatpak") and run_command(["flatpak", "info", APP_ID], timeout=15).returncode == 0)
+
+
+def install_official_client() -> str:
+    if not shutil.which("flatpak"):
+        raise RuntimeError("Flatpak is missing. Run the FLASH installer to install Flatpak dependencies first.")
+    commands = [
+        ["flatpak", "remote-add", "--user", "--if-not-exists", FLATPAK_REMOTE, FLATPAK_REMOTE_URL],
+        ["flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--or-update", FLATPAK_REMOTE, APP_ID],
+    ]
+    for command in commands:
+        result = run_command(command, timeout=900)
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise RuntimeError(f"Command failed ({' '.join(command)}): {detail or 'unknown Flatpak error'}")
+    return "Installed/updated NVIDIA's unmodified official GeForce NOW Flatpak for this user."
+
+
+def launch_native() -> str:
+    if not flatpak_installed():
+        webbrowser.open(WEB_CLIENT_URL)
+        return "The native app is not installed; opened NVIDIA's official web client instead."
+    subprocess.Popen(["flatpak", "run", APP_ID], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return "Started NVIDIA's official GeForce NOW Flatpak."
+
+
+def gamepad_tester_html() -> str:
+    return r'''<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FLASH Gamepad Test</title>
+<style>body{background:#090d12;color:#e8eef5;font:16px system-ui;margin:2rem auto;max-width:900px;padding:0 1rem}h1{color:#76b900}section{border:1px solid #293744;border-radius:12px;padding:1rem;margin:1rem 0;background:#111923}.muted{color:#9baaba}.pad{font-family:monospace;white-space:pre-wrap;overflow-wrap:anywhere}.bar{height:8px;background:#263444;border-radius:10px;overflow:hidden}.fill{height:100%;background:#76b900;width:0}</style></head>
+<body><h1>FLASH // GAMEPAD DIAGNOSTICS</h1><p class="muted">Connect or wake your controller, then press any button. This page reads the browser Gamepad API only; it does not transmit controller data.</p><div id="status">Waiting for a controller…</div><div id="pads"></div>
+<script>
+const statusNode=document.getElementById('status'), padsNode=document.getElementById('pads');
+function render(){const pads=Array.from(navigator.getGamepads?navigator.getGamepads():[]).filter(Boolean);padsNode.replaceChildren();if(!pads.length){statusNode.textContent='No browser-visible gamepad yet. Press a button or reconnect the controller.';return;}statusNode.textContent=pads.length+' controller(s) visible to this browser.';for(const p of pads){const box=document.createElement('section');const title=document.createElement('h2');title.textContent=p.id||('Gamepad '+p.index);box.append(title);const meta=document.createElement('p');meta.className='muted';meta.textContent='Index '+p.index+' · '+p.buttons.length+' buttons · '+p.axes.length+' axes · '+(p.mapping||'standard mapping unavailable');box.append(meta);const detail=document.createElement('div');detail.className='pad';detail.textContent='Buttons: '+p.buttons.map((b,i)=>i+':'+(b.pressed?'DOWN':b.value.toFixed(2))).join(' | ')+'\\nAxes: '+p.axes.map((a,i)=>i+':'+a.toFixed(2)).join(' | ');box.append(detail);padsNode.append(box);}}
+window.addEventListener('gamepadconnected',e=>{statusNode.textContent='Connected: '+e.gamepad.id;render();});window.addEventListener('gamepaddisconnected',()=>render());setInterval(render,100);
+</script></body></html>'''
+
+
+class GamepadHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def open_gamepad_tester() -> tuple[ThreadingHTTPServer, str]:
+    html = gamepad_tester_html().encode("utf-8")
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
+            if self.path not in {"/", "/gamepad-test"}:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(html)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(html)
+
+        def log_message(self, _format: str, *_args: Any) -> None:
+            return
+
+    server = GamepadHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True, name="flash-gamepad-test").start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/gamepad-test"
+    webbrowser.open(url)
+    return server, url
+
+
+def format_network_report(report: dict[str, Any]) -> str:
+    lines = ["FLASH // NETWORK DIAGNOSTICS", "=" * 32]
+    for key in ("timestamp", "os", "connection_type", "interface", "source_ip", "gateway", "wifi_power_save", "wifi_frequency_mhz"):
+        if report.get(key) is not None:
+            lines.append(f"{key.replace('_', ' ').title()}: {report[key]}")
+    ping = report.get("local_reference_ping", {})
+    if ping:
+        lines.append("\nLocal reference ping to 1.1.1.1:")
+        for key in ("rtt_avg_ms", "rtt_min_ms", "rtt_max_ms", "rtt_deviation_ms", "packet_loss_percent"):
+            value = ping.get(key)
+            if value is not None:
+                lines.append(f"  {key.replace('_', ' ')}: {value}")
+    lines.append(f"\nGeForce NOW host DNS: {report.get('nvidia_web_dns')}")
+    lines.append(f"GeForce NOW HTTPS handshake/request: {report.get('nvidia_web_https_ms', 'unavailable')} ms")
+    if report.get("cloudflare_download_mbps") is not None:
+        lines.append(bandwidth_recommendation(float(report["cloudflare_download_mbps"])))
+        lines.append("Throughput endpoint: Cloudflare; this is not an NVIDIA data-center speed test.")
+    lines.extend(["", "IMPORTANT: " + report["important_limit"], "NVIDIA's published target is <80 ms to an NVIDIA data center. Use NVIDIA's in-client network test for the actual service path."])
+    return "\n".join(lines)
+
+
+class FlashApp:
+    def __init__(self) -> None:
+        import tkinter as tk
+        from tkinter import ttk
+
+        self.tk = tk
+        self.ttk = ttk
+        self.root = tk.Tk()
+        self.root.title("FLASH GeForce NOW · Kali Linux")
+        self.root.geometry("900x690")
+        self.root.minsize(760, 600)
+        self.root.configure(bg="#0b1016")
+        self.events: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self.gamepad_server: ThreadingHTTPServer | None = None
+        self._build_ui()
+        self.root.after(120, self._drain_events)
+        self._write("FLASH GeForce NOW for Kali Linux loaded.")
+        self._write("Native client: " + ("installed" if flatpak_installed() else "not installed"))
+        for line in hardware_summary():
+            self._write(line)
+        if detect_os()["id"] not in {"ubuntu", "kali", "debian"}:
+            self._write("Warning: this installer targets Kali/Debian-family hosts.")
+        self._write("NVIDIA's published Linux OS requirement is Ubuntu 24.04 LTS. Kali is not listed as an officially supported OS.")
+
+    def _build_ui(self) -> None:
+        tk, ttk = self.tk, self.ttk
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure("TFrame", background="#0b1016")
+        style.configure("TLabel", background="#0b1016", foreground="#e5edf5")
+        style.configure("Title.TLabel", font=("DejaVu Sans", 20, "bold"), foreground="#76b900")
+        style.configure("Sub.TLabel", foreground="#9eacba")
+        style.configure("TButton", padding=9)
+        header = ttk.Frame(self.root, padding=18)
+        header.pack(fill="x")
+        ttk.Label(header, text="FLASH // GEFORCE NOW", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(header, text="Kali Linux launcher · official NVIDIA client · controller and network diagnostics", style="Sub.TLabel").pack(anchor="w", pady=(4, 0))
+        buttons = ttk.Frame(self.root, padding=(18, 0, 18, 12))
+        buttons.pack(fill="x")
+        actions = [
+            ("Launch native client", self._launch_native),
+            ("Open web client", lambda: webbrowser.open(WEB_CLIENT_URL)),
+            ("Install / repair official app", lambda: self._background(install_official_client, "Install")),
+            ("Network diagnostics", lambda: self._background(lambda: format_network_report(network_diagnostics()), "Network test")),
+            ("8 MB bandwidth test", lambda: self._background(lambda: format_network_report(network_diagnostics(include_speed=True)), "Bandwidth test")),
+            ("Gamepad tester", self._launch_gamepad_test),
+            ("Wi-Fi low-latency mode", lambda: self._background(apply_wifi_low_latency, "Wi-Fi tuning")),
+            ("Restore Wi-Fi setting", lambda: self._background(restore_wifi_power_save, "Wi-Fi restore")),
+            ("Ultimate / memberships", lambda: webbrowser.open(EU_MEMBERSHIPS_URL)),
+            ("US membership page", lambda: webbrowser.open(US_MEMBERSHIPS_URL)),
+            ("NVIDIA network test guide", lambda: webbrowser.open(NETWORK_TEST_URL)),
+            ("Server location guide", lambda: webbrowser.open(SERVER_LOCATION_URL)),
+            ("System requirements", lambda: webbrowser.open(SYSTEM_REQUIREMENTS_URL)),
+        ]
+        for index, (label, callback) in enumerate(actions):
+            ttk.Button(buttons, text=label, command=callback).grid(row=index // 3, column=index % 3, sticky="ew", padx=4, pady=4)
+        for column in range(3):
+            buttons.columnconfigure(column, weight=1)
+        panel = ttk.Frame(self.root, padding=(18, 2, 18, 18))
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text="STATUS / DIAGNOSTICS", style="Sub.TLabel").pack(anchor="w", pady=(0, 6))
+        self.output = tk.Text(panel, bg="#101923", fg="#dce6ef", insertbackground="#dce6ef", relief="flat", wrap="word", padx=12, pady=10, font=("DejaVu Sans Mono", 9))
+        self.output.pack(fill="both", expand=True)
+        self.output.configure(state="disabled")
+        footer = ttk.Label(self.root, text="FLASH is an independent launcher; NVIDIA's streaming service, games, accounts and memberships remain NVIDIA services.", style="Sub.TLabel", padding=(18, 0, 18, 12))
+        footer.pack(anchor="w")
+
+    def _write(self, message: str) -> None:
+        self.output.configure(state="normal")
+        self.output.insert("end", message.rstrip() + "\n")
+        self.output.see("end")
+        self.output.configure(state="disabled")
+
+    def _background(self, callback, label: str) -> None:
+        self._write(f"[RUNNING] {label}…")
+        def worker() -> None:
+            try:
+                result = callback()
+                self.events.put(("ok", result))
+            except Exception as exc:
+                self.events.put(("error", f"{label}: {exc}"))
+        threading.Thread(target=worker, daemon=True, name="flash-action").start()
+
+    def _drain_events(self) -> None:
+        while True:
+            try:
+                kind, value = self.events.get_nowait()
+            except queue.Empty:
+                break
+            self._write(f"[{kind.upper()}] {value}")
+        self.root.after(120, self._drain_events)
+
+    def _launch_native(self) -> None:
+        try:
+            message = launch_native()
+            self._write(f"[OK] {message}")
+        except Exception as exc:
+            self._write(f"[ERROR] {exc}")
+
+    def _launch_gamepad_test(self) -> None:
+        try:
+            self.gamepad_server, url = open_gamepad_tester()
+            self._write(f"[OK] Gamepad tester opened at {url}")
+            self._write("Connect/wake the controller, then press a button. Close this app to stop its local test server.")
+        except Exception as exc:
+            self._write(f"[ERROR] Gamepad tester: {exc}")
+
+    def run(self) -> None:
+        try:
+            self.root.mainloop()
+        finally:
+            if self.gamepad_server:
+                self.gamepad_server.shutdown()
+                self.gamepad_server.server_close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="FLASH GeForce NOW helper for Kali Linux")
+    parser.add_argument("--launch", action="store_true", help="launch the official NVIDIA Flatpak client")
+    parser.add_argument("--web", action="store_true", help="open the official GeForce NOW web client")
+    parser.add_argument("--install-native", action="store_true", help="install/update the official NVIDIA Flatpak for this user")
+    parser.add_argument("--network-test", action="store_true", help="run network diagnostics")
+    parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
+    parser.add_argument("--gamepad-test", action="store_true", help="open the browser Gamepad API tester")
+    parser.add_argument("--wifi-low-latency", action="store_true", help="temporarily disable active Wi-Fi power save (reversible)")
+    parser.add_argument("--restore-wifi", action="store_true", help="restore the saved Wi-Fi power-save state")
+    parser.add_argument("--gui", action="store_true", help="open the graphical launcher (default when no action is selected)")
+    args = parser.parse_args(argv)
+    selected = any(vars(args).values())
+    if not selected or args.gui:
+        try:
+            FlashApp().run()
+            return 0
+        except Exception as exc:
+            print(f"[FLASH][ERROR] GUI could not start: {exc}", file=sys.stderr)
+            return 1
+    try:
+        if args.install_native:
+            print(install_official_client())
+        if args.launch:
+            print(launch_native())
+        if args.web:
+            webbrowser.open(WEB_CLIENT_URL)
+        if args.network_test or args.speed_test:
+            print(format_network_report(network_diagnostics(include_speed=args.speed_test)))
+        if args.gamepad_test:
+            server, url = open_gamepad_tester()
+            print(f"Gamepad tester: {url} (Ctrl+C to stop)")
+            try:
+                while True:
+                    time.sleep(1)
+            except KeyboardInterrupt:
+                server.shutdown()
+                server.server_close()
+        if args.wifi_low_latency:
+            print(apply_wifi_low_latency())
+        if args.restore_wifi:
+            print(restore_wifi_power_save())
+    except Exception as exc:
+        print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
