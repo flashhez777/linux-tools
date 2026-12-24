@@ -609,15 +609,15 @@ def build_pipewire_tuning_config(
     if profile == "balanced" and (cpu_count or os.cpu_count() or 1) <= 2:
         values = {"quantum": 1024, "minimum": 512, "maximum": 2048}
     return (
-        PIPEWIRE_TUNING_MARKER + "\\n"
-        "# FLASH balanced latency / stability tuning. Values are audio frames.\\n"
-        "# The sample rate is left under PipeWire/device control.\\n"
-        "context.properties = {\\n"
-        "    clock.power-of-two-quantum = true\\n"
-        "    default.clock.quantum = " + str(values["quantum"]) + "\\n"
-        "    default.clock.min-quantum = " + str(values["minimum"]) + "\\n"
-        "    default.clock.max-quantum = " + str(values["maximum"]) + "\\n"
-        "}\\n"
+        PIPEWIRE_TUNING_MARKER + "\n"
+        "# FLASH latency / stability tuning. Values are audio frames.\n"
+        "# The sample rate remains under PipeWire and device control.\n"
+        "context.properties = {\n"
+        "    clock.power-of-two-quantum = true\n"
+        "    default.clock.quantum = " + str(values["quantum"]) + "\n"
+        "    default.clock.min-quantum = " + str(values["minimum"]) + "\n"
+        "    default.clock.max-quantum = " + str(values["maximum"]) + "\n"
+        "}\n"
     )
 
 
@@ -629,7 +629,7 @@ def detect_latency_profile(config_home: Optional[Path] = None) -> str:
         return "balanced"
     if PIPEWIRE_TUNING_MARKER not in text:
         return "balanced"
-    match = re.search(r"(?m)^\\s*default\\.clock\\.quantum\\s*=\\s*(\\d+)\\s*$", text)
+    match = re.search(r"(?m)^\s*default\.clock\.quantum\s*=\s*(\d+)\s*$", text)
     if not match:
         return "balanced"
     quantum = int(match.group(1))
@@ -697,21 +697,21 @@ def build_recovery_service(stack: str) -> str:
         raise ValueError("Audio stack must be pipewire or pulseaudio.")
     helper = "/usr/local/lib/flash-audio-control-center/flash_audio_control_center.py"
     return (
-        RECOVERY_SERVICE_MARKER + "\\n"
-        "[Unit]\\n"
-        "Description=FLASH automatic user-session audio recovery\\n"
-        "After=default.target\\n"
-        "StartLimitIntervalSec=0\\n\\n"
-        "[Service]\\n"
-        "Type=simple\\n"
-        "ExecStart=/usr/bin/python3 " + helper + " --watch-recovery --stack " + stack + "\\n"
-        "Restart=on-failure\\n"
-        "RestartSec=5\\n"
-        "NoNewPrivileges=yes\\n"
-        "PrivateTmp=yes\\n"
-        "ProtectSystem=strict\\n\\n"
-        "[Install]\\n"
-        "WantedBy=default.target\\n"
+        RECOVERY_SERVICE_MARKER + "\n"
+        "[Unit]\n"
+        "Description=FLASH automatic user-session audio recovery\n"
+        "After=default.target\n"
+        "StartLimitIntervalSec=0\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        "ExecStart=/usr/bin/python3 " + helper + " --watch-recovery --stack " + stack + "\n"
+        "Restart=on-failure\n"
+        "RestartSec=5\n"
+        "NoNewPrivileges=yes\n"
+        "PrivateTmp=yes\n"
+        "ProtectSystem=strict\n\n"
+        "[Install]\n"
+        "WantedBy=default.target\n"
     )
 
 
@@ -750,7 +750,7 @@ def probe_audio_stack(stack: str) -> dict:
         stderr=subprocess.PIPE, timeout=6, check=False,
     )
     server_text = server.stdout if server.returncode == 0 else ""
-    server_name_match = re.search(r"(?m)^Server Name:\\s*(.+)$", server_text)
+    server_name_match = re.search(r"(?m)^Server Name:\s*(.+)$", server_text)
     server_name = server_name_match.group(1).strip() if server_name_match else ""
     expected_server = bool(server_name) and (
         ("pipewire" in server_name.lower()) if stack == "pipewire"
