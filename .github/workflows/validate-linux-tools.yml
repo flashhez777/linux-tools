@@ -26,6 +26,7 @@ jobs:
           bash -n thinkpad-battery-manager.sh
           bash -n flash-audio-enhancement-kali.sh
           bash -n flash-intel-graphics-kali.sh
+          bash -n flash-physx-kali.sh
           bash -n flash-intel-color.sh
           python3 -m py_compile flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
@@ -49,5 +50,7 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode.py -v
       - name: Run Android OLED regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode_android.py -v
+      - name: Run PhysX installer regression tests
+        run: python3 -m unittest discover -s tests -p test_physx_installer.py -v
       - name: Run repository regression tests
         run: python3 -m unittest discover -s tests -v
