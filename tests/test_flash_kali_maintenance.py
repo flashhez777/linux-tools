@@ -398,6 +398,19 @@ class SystemInspectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 maintenance.uninstall_application("apt", "missing-editor", confirmed=True, runner=run, which=which)
 
+            class ArchitectureQualifiedResult:
+                returncode = 0
+                stdout = "bash:amd64\\t5.0\\tii \\n"
+                stderr = ""
+            with self.assertRaises(ValueError):
+                maintenance.uninstall_application(
+                    "apt",
+                    "bash:amd64",
+                    confirmed=True,
+                    runner=lambda *_args, **_kwargs: ArchitectureQualifiedResult(),
+                    which=which,
+                )
+
     def test_cloud_sync_scan_is_metadata_only_and_rejects_symlinked_roots(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
