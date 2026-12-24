@@ -673,7 +673,7 @@ The script uses Python 3's standard library. <code>picom</code>, <code>glxinfo</
 
 `flash-oled-dark-mode-android.sh` is the separate FLASH Android OLED appearance profile for the **CUBOT NOTE 9 running stock Android 11 (API 30)**. It runs on your Linux PC and controls the phone over authorized ADB. It is not a OnePlus/OxygenOS script and does not need Termux, Shizuku, root, or an app installation.
 
-CUBOT lists the Note 9 with Android 11, a 5.99-inch 18:9 display, and the Unisoc SC9863A platform. The generated wallpaper is rendered at 720 × 1600 portrait resolution to match the panel's 18:9 aspect ratio. [CUBOT Note 9 specifications](https://cubot.net/phones/smartphones/Note9-specs/68?l=en-us) · [Display resolution reference](https://www.notebookcheck.net/Cubot-Note-9.586404.0.html).
+CUBOT lists the Note 9 with Android 11, a 5.99-inch 18:9 display, and the Unisoc SC9863A platform. The generated wallpaper is rendered at 720 × 1600 portrait resolution to match the panel's 18:9 aspect ratio. [CUBOT Note 9 specifications](https://cubot.net/phones/smartphones/Note9-specs/68?l=en-us) · [Display resolution reference](https://www.notebookcheck.net/Cubot-Note-9.586404.0.html). The Note 9 uses an IPS LCD, so the pitch-black styling is aesthetic and should not be expected to provide the OLED pixel-level power savings associated with emissive displays.
 
 **Appearance and controls:**
 
