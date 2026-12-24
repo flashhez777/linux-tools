@@ -84,9 +84,6 @@ fi
 if [[ -n "$TARGET_USER" ]] && id "$TARGET_USER" >/dev/null 2>&1; then
   TARGET_PASSWD="$(getent passwd "$TARGET_USER")"
   IFS=: read -r _ _ TARGET_UID TARGET_GID _ TARGET_HOME _ <<< "$TARGET_PASSWD"
-  TARGET_GROUP="$(getent group "$TARGET_GID" | cut -d: -f1)"
-  [[ -n "$TARGET_GROUP" ]] || TARGET_GROUP="$TARGET_GID"
-
   TARGET_DESKTOP=""
   if command -v xdg-user-dir >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1; then
     TARGET_DESKTOP="$(runuser -u "$TARGET_USER" -- env \
