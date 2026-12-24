@@ -155,6 +155,32 @@ def classify_desktop_entry(filename: str, contents: str) -> dict[str, Any]:
     }
 
 
+def _user_config_home(home: Path) -> Path:
+    # sudo may expose root's XDG_CONFIG_HOME; never use it for the target user.
+    xdg_value = "" if (os.geteuid() == 0 and os.environ.get("SUDO_USER")) else os.environ.get("XDG_CONFIG_HOME", "")
+    if xdg_value:
+        candidate = Path(xdg_value).expanduser()
+        return candidate if candidate.is_absolute() else home / candidate
+    return home / ".config"
+
+
+def _set_owner_for_home(path: Path, home: Path) -> None:
+    if os.geteuid() != 0:
+        return
+    try:
+        owner = home.stat()
+    except OSError:
+        return
+    current = path
+    while current != home and home in current.parents:
+        try:
+            if current.exists():
+                os.chown(current, owner.st_uid, owner.st_gid)
+        except OSError:
+            pass
+        current = current.parent
+
+
 def _default_system_autostart_dirs() -> list[Path]:
     dirs: list[Path] = []
     config_dirs = os.environ.get("XDG_CONFIG_DIRS", "/etc/xdg").split(":")
@@ -182,9 +208,7 @@ def discover_desktop_entries(
     system_dirs: list[Path] | None = None,
 ) -> list[dict[str, Any]]:
     home = Path(home).expanduser()
-    config_home = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-    if not config_home.is_absolute():
-        config_home = home / config_home
+    config_home = _user_config_home(home)
     user_dir = config_home / "autostart"
     dirs = [user_dir, *(system_dirs if system_dirs is not None else _default_system_autostart_dirs())]
     discovered: dict[str, dict[str, Any]] = {}
@@ -359,8 +383,9 @@ def apply_autostart_changes(
     disabled = 0
     skipped = 0
 
+    user_autostart = _user_config_home(home) / "autostart"
     for item in plan["disable"]:
-        target = home / ".config/autostart" / item["filename"]
+        target = user_autostart / item["filename"]
         try:
             current = target.read_bytes() if target.exists() else None
         except OSError:
@@ -401,6 +426,7 @@ def apply_autostart_changes(
         except OSError:
             skipped += 1
             continue
+        _set_owner_for_home(target, home)
         actions[key]["applied_sha256"] = _sha256(output)
         disabled += 1
 
@@ -408,6 +434,7 @@ def apply_autostart_changes(
         state["version"] = 1
         state["updated_at"] = int(time.time())
         _save_json(state_path, state)
+        _set_owner_for_home(state_path, home)
     return {"disabled": disabled, "skipped": skipped, "planned": len(plan["disable"])}
 
 
@@ -441,8 +468,10 @@ def restore_autostart_changes(
             if record.get("original_exists"):
                 original = base64.b64decode(record.get("original_b64") or "", validate=True)
                 _atomic_write(target, original, int(record.get("original_mode", 0o644)))
+                _set_owner_for_home(target, home)
             else:
                 target.unlink()
+                _set_owner_for_home(target.parent, home)
             restored += 1
             actions.pop(key, None)
         except (OSError, ValueError):
@@ -556,7 +585,9 @@ def restore_optional_services(
             continue
         now_enabled = _systemctl_value("is-enabled", unit, systemctl)
         now_active = _systemctl_value("is-active", unit, systemctl)
-        if now_enabled not in {"disabled", "enabled"}:
+        if now_enabled != "disabled" or now_active == "active":
+            # Someone changed/restarted the service after FLASH disabled it.
+            # Preserve that external decision and retain the recovery record.
             conflicts += 1
             continue
         try:
@@ -734,7 +765,7 @@ def main(argv: list[str] | None = None) -> int:
             home = _home_for_user(args.home)
             result = restore_autostart_changes(home)
             _print_payload({"home": str(home), **result}, args.json)
-            return 0
+            return 3 if result["conflicts"] else 0
         if args.command == "services":
             _print_payload({"services": optional_service_inventory()}, args.json)
             return 0
@@ -753,10 +784,18 @@ def main(argv: list[str] | None = None) -> int:
             _print_payload(disable_optional_service(args.unit))
             return 0
         if args.command == "service-restore":
-            _print_payload(restore_optional_services(), args.json)
-            return 0
+            result = restore_optional_services()
+            _print_payload(result, args.json)
+            return 3 if result["conflicts"] else 0
         if args.command == "processes":
-            _print_payload({"processes": list_user_processes(limit=args.top)}, args.json)
+            process_uid = os.getuid()
+            sudo_user = os.environ.get("SUDO_USER")
+            if os.geteuid() == 0 and sudo_user and sudo_user != "root":
+                try:
+                    process_uid = pwd.getpwnam(sudo_user).pw_uid
+                except KeyError:
+                    pass
+            _print_payload({"processes": list_user_processes(uid=process_uid, limit=args.top)}, args.json)
             return 0
     except (OSError, ValueError, RuntimeError, PermissionError) as exc:
         print(f"[FLASH][ERROR] {exc}", file=sys.stderr)
