@@ -53,15 +53,15 @@ generate_wallpaper() {
         fail "Could not rasterize the OLED SVG wallpaper."
     fi
 
-    # Eight-second seamless motion cycle: moving scan beams and a subtle HUD grid.
-    # This is generated locally from FLASH's static OLED art; no remote video is fetched.
+    # Eight-second monochrome motion cycle: slow silver shafts, floating-ash grid,
+    # and a restrained luminance pulse. No neon colors or remote video are used.
     if ! ffmpeg -hide_banner -loglevel error -y \
         -loop 1 -framerate 12 -i "$base_tmp" \
-        -vf "scale=960:540:flags=lanczos,drawgrid=width=160:height=90:thickness=1:color=0x00E5C0@0.035,drawbox=x='mod(t*120,iw)':y=0:w=2:h=ih:color=0x00E5C0@0.16:t=fill,drawbox=x=0:y='mod(t*67.5,ih)':w=iw:h=2:color=0x60A5FA@0.15:t=fill,eq=brightness='0.012*sin(2*PI*t/8)':contrast=1.025,format=yuv420p" \
+        -vf "scale=960:540:flags=lanczos,drawgrid=width=160:height=90:thickness=1:color=0xC4CAD3@0.025,drawbox=x='mod(t*120,iw)':y=0:w=2:h=ih:color=0xE9EBF0@0.10:t=fill,drawbox=x=0:y='mod(t*67.5,ih)':w=iw:h=2:color=0xAEB4BF@0.07:t=fill,eq=brightness='0.008*sin(2*PI*t/8)':contrast=1.02,format=yuv420p" \
         -t 8 -r 12 -an -c:v libx264 -preset veryfast -crf 29 \
         -movflags +faststart "$video_tmp"; then
         rm -f -- "$base_tmp" "$video_tmp"
-        fail "ffmpeg could not generate the animated OLED wallpaper."
+        fail "ffmpeg could not generate the animated Fallen Angelcore wallpaper."
     fi
 
     [[ -s "$video_tmp" ]] || {
@@ -71,7 +71,7 @@ generate_wallpaper() {
     mv -f -- "$base_tmp" "$BASE_PNG"
     mv -f -- "$video_tmp" "$VIDEO_FILE"
     chmod 0600 "$BASE_PNG" "$VIDEO_FILE"
-    log "Generated animated OLED wallpaper: 960x540, 12 FPS, 8-second loop."
+    log "Generated animated Fallen Angelcore wallpaper: 960x540, 12 FPS, 8-second loop."
 }
 
 backend_ready() {
