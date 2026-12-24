@@ -391,23 +391,37 @@ class ControlCenter(tk.Tk):
                     "name": match.group(1),
                     "current": f"{match.group(2)}x{match.group(3)}" if match.group(2) else "unknown",
                     "modes": [],
+                    "mode_names": {},
                     "raw": line,
                 }
                 continue
             if current is None:
                 continue
-            mode_match = re.match(r"^\s+(\d+x\d+)\s+(.+)$", line)
-            if mode_match:
+            mode_match = re.match(r"^\s+(\d{3,5}x\d{3,5})\s+(.+)$", line)
+            custom_match = re.match(
+                r"^\s+(FLASH_(\d{3,5}x\d{3,5})_[A-Za-z0-9._+-]+)\s+(.+)$",
+                line,
+            )
+            if mode_match or custom_match:
+                mode_size = mode_match.group(1) if mode_match else custom_match.group(2)
+                mode_name = None if mode_match else custom_match.group(1)
+                rate_text = mode_match.group(2) if mode_match else custom_match.group(3)
                 rates = []
-                for item in mode_match.group(2).split():
+                for item in rate_text.split():
                     cleaned = item.rstrip("*+")
                     try:
                         rate = float(cleaned)
                     except ValueError:
                         continue
+                    if not math.isfinite(rate) or rate <= 0:
+                        continue
                     rates.append((rate, "*" in item, "+" in item))
-                current["modes"].extend((mode_match.group(1), rate, is_current, is_preferred)
+                current["modes"].extend((mode_size, rate, is_current, is_preferred)
                                         for rate, is_current, is_preferred in rates)
+                if mode_name:
+                    names = current["mode_names"]
+                    for rate, _is_current, _is_preferred in rates:
+                        names[(mode_size, round(rate, 3))] = mode_name
         if current:
             outputs.append(current)
         return outputs
@@ -2388,7 +2402,7 @@ class ControlCenter(tk.Tk):
         ]
         if custom_modeline is not None:
             timings = custom_modeline["timings"]
-            flags = [str(flag).casefold() for flag in custom_modeline.get("flags", [])]
+            flags = [str(flag) for flag in custom_modeline.get("flags", [])]
             args.extend([
                 "--custom-name", str(custom_modeline.get("profile_name", "")),
                 "--custom-clock", f"{float(custom_modeline.get('pixel_clock_mhz', 0.0)):.2f}",
