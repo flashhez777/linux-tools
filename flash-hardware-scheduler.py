@@ -28,6 +28,7 @@ from typing import Any, Callable, Mapping, Sequence
 VERSION = "1.0.0"
 CPU_ROOT = Path("/sys/devices/system/cpu")
 CPU_TYPES_ROOT = CPU_ROOT / "types"
+CPU_SMT_ROOT = CPU_ROOT / "smt"
 CPUFREQ_ROOT = CPU_ROOT / "cpufreq"
 PROC_CPUINFO = Path("/proc/cpuinfo")
 SYS_CLASS_ACCEL = Path("/sys/class/accel")
@@ -205,7 +206,9 @@ def parse_cpu_info(contents: str, machine: str | None = None) -> dict[str, Any]:
 def discover_cpu_topology(
     cpu_root: Path = CPU_ROOT,
     cpu_types_root: Path = CPU_TYPES_ROOT,
+    smt_root: Path = CPU_SMT_ROOT,
 ) -> dict[str, Any]:
+    """Discover online logical CPUs, physical-core sibling groups, SMT and P/E classes."""
     online_text = read_text(cpu_root / "online")
     try:
         online = parse_cpu_set(online_text) if online_text else []
@@ -293,6 +296,57 @@ def discover_cpu_topology(
 
     unique_siblings = sorted(set(sibling_groups.values()))
     primary = sorted(group[0] for group in unique_siblings if group)
+    performance &= online_set
+    efficiency &= online_set
+    low_power &= online_set
+
+    core_groups: list[dict[str, Any]] = []
+    for core_index, group in enumerate(unique_siblings):
+        group_set = set(group)
+        if group_set & performance:
+            core_class = "performance"
+        elif group_set & efficiency:
+            core_class = "efficiency"
+        elif group_set & low_power:
+            core_class = "low-power-efficiency"
+        else:
+            core_class = "general"
+        group_capacities = [capacities[cpu] for cpu in group if cpu in capacities]
+        core_groups.append({
+            "core_index": core_index,
+            "logical_cpus": list(group),
+            "primary_cpu": group[0] if group else None,
+            "smt_siblings": list(group[1:]),
+            "logical_thread_count": len(group),
+            "smt_active_for_core": len(group) > 1,
+            "core_class": core_class,
+            "capacity": max(group_capacities) if group_capacities else None,
+        })
+
+    active_text = read_text(smt_root / "active")
+    control_text = read_text(smt_root / "control") or "unknown"
+    observed_smt = any(len(group) > 1 for group in unique_siblings)
+    if active_text in {"0", "1"}:
+        smt_active: bool | None = active_text == "1"
+        smt_source = "kernel-smt-sysfs"
+        smt_supported = control_text != "notsupported"
+    elif observed_smt:
+        smt_active = True
+        smt_source = "thread-sibling-topology"
+        smt_supported = True
+    else:
+        smt_active = False if control_text == "notsupported" else None
+        smt_source = "kernel-smt-sysfs" if control_text != "unknown" else "not-exposed"
+        smt_supported = control_text not in {"unknown", "notsupported"}
+
+    smt = {
+        "supported": smt_supported,
+        "active": smt_active,
+        "control": control_text,
+        "source": smt_source,
+        "maximum_threads_per_core": max((len(group) for group in unique_siblings), default=1),
+        "note": "FLASH never changes global SMT state. Process-local SMT modes select logical CPUs from each physical core's kernel-reported sibling group.",
+    }
     return {
         "architecture": architecture,
         "source": source,
@@ -300,14 +354,15 @@ def discover_cpu_topology(
         "logical_cpu_count": len(online),
         "physical_core_count": len(unique_siblings),
         "primary_cpus": primary,
-        "performance_cpus": sorted(performance & online_set),
-        "efficiency_cpus": sorted(efficiency & online_set),
-        "low_power_efficiency_cpus": sorted(low_power & online_set),
+        "performance_cpus": sorted(performance),
+        "efficiency_cpus": sorted(efficiency),
+        "low_power_efficiency_cpus": sorted(low_power),
         "capacity": {str(cpu): capacities[cpu] for cpu in sorted(capacities)},
         "type_groups": type_groups,
         "sibling_groups": {str(cpu): list(group) for cpu, group in sibling_groups.items()},
+        "core_groups": core_groups,
+        "smt": smt,
     }
-
 
 def cpu_not_low_power(type_name: str) -> bool:
     return not any(tag in type_name for tag in ("lpe", "low_power", "low-power", "lowpower"))
@@ -530,32 +585,120 @@ def _ranked_core_cpu_set(topology: Mapping[str, Any], rankings: Mapping[int, int
     return selected & online
 
 
-def select_cpus(
-    topology: Mapping[str, Any], profile: str, rankings: Mapping[int, int] | None = None,
-) -> set[int]:
-    if profile not in PROFILES:
-        raise ValueError(f"Unsupported scheduler profile: {profile}")
+def _unique_core_groups(
+    topology: Mapping[str, Any],
+    candidate_cpus: set[int] | None = None,
+) -> list[tuple[int, ...]]:
     online = set(int(cpu) for cpu in topology.get("online_cpus", []))
-    if not online:
-        return set()
+    allowed = online if candidate_cpus is None else online & set(candidate_cpus)
+    raw_groups = topology.get("sibling_groups", {})
+    groups: set[tuple[int, ...]] = set()
+    if isinstance(raw_groups, Mapping):
+        for raw in raw_groups.values():
+            try:
+                group = tuple(sorted(set(int(cpu) for cpu in raw) & allowed))
+            except (TypeError, ValueError):
+                continue
+            if group:
+                groups.add(group)
+    if not groups:
+        groups = {(cpu,) for cpu in allowed}
+    return sorted(groups, key=lambda group: (group[0], len(group), group))
+
+
+def _resolve_cluster_cpus(
+    topology: Mapping[str, Any],
+    profile: str,
+    rankings: Mapping[int, int] | None,
+    cluster: str,
+) -> tuple[set[int], str]:
+    online = set(int(cpu) for cpu in topology.get("online_cpus", []))
+    if cluster not in {"auto", "all", "performance", "efficiency"}:
+        raise ValueError("cluster must be auto, all, performance, or efficiency")
     performance = set(int(cpu) for cpu in topology.get("performance_cpus", [])) & online
     efficiency = (
         set(int(cpu) for cpu in topology.get("efficiency_cpus", []))
         | set(int(cpu) for cpu in topology.get("low_power_efficiency_cpus", []))
     ) & online
+    architecture = str(topology.get("architecture", "homogeneous-or-unclassified"))
 
-    if profile == "interactive" and topology.get("architecture") in {"hybrid", "three-tier-hybrid"} and performance:
-        return performance
-    if profile == "background" and efficiency:
-        return efficiency
-    if profile == "interactive" and rankings:
-        ranked = _ranked_core_cpu_set(topology, rankings)
-        if ranked:
-            return ranked
-    # Compute/AI/balanced jobs deliberately retain the full allowed CPU pool.
-    # The kernel can then use AMD preferred-core and Intel hybrid priorities.
-    return online
+    effective = cluster
+    if cluster == "auto":
+        if profile == "interactive" and architecture in {"hybrid", "three-tier-hybrid"} and performance:
+            effective = "performance"
+        elif profile == "background" and efficiency:
+            effective = "efficiency"
+        elif profile == "interactive" and rankings:
+            ranked = _ranked_core_cpu_set(topology, rankings)
+            if ranked:
+                return ranked & online, "preferred"
+            effective = "all"
+        else:
+            effective = "all"
 
+    if effective == "performance":
+        if not performance:
+            raise ValueError("The kernel did not expose a performance-core CPU set.")
+        return performance, effective
+    if effective == "efficiency":
+        if not efficiency:
+            raise ValueError("The kernel did not expose an efficiency-core CPU set.")
+        return efficiency, effective
+    return online, "all"
+
+
+def _ordered_cpu_selection(
+    topology: Mapping[str, Any],
+    candidates: set[int],
+    smt_mode: str,
+) -> list[int]:
+    """Return one logical CPU per physical core first, then optional SMT siblings."""
+    groups = _unique_core_groups(topology, candidates)
+    primary: list[int] = []
+    siblings: list[int] = []
+    for group in groups:
+        selected = sorted(set(group) & candidates)
+        if not selected:
+            continue
+        primary.append(selected[0])
+        if smt_mode == "on":
+            siblings.extend(selected[1:])
+    return primary + siblings
+
+
+def _effective_smt_mode(profile: str, requested: str) -> str:
+    if requested not in {"auto", "on", "off"}:
+        raise ValueError("smt_mode must be auto, on, or off")
+    if requested != "auto":
+        return requested
+    return "off" if profile in {"interactive", "background"} else "on"
+
+
+def select_cpus(
+    topology: Mapping[str, Any],
+    profile: str,
+    rankings: Mapping[int, int] | None = None,
+    cluster: str = "auto",
+    smt_mode: str = "auto",
+    threads: int | None = None,
+    allowed_cpus: Sequence[int] | set[int] | None = None,
+) -> set[int]:
+    if profile not in PROFILES:
+        raise ValueError(f"Unsupported scheduler profile: {profile}")
+    if threads is not None and (isinstance(threads, bool) or not isinstance(threads, int) or threads < 1):
+        raise ValueError("threads must be a positive integer when specified")
+    candidates, _effective_cluster = _resolve_cluster_cpus(topology, profile, rankings, cluster)
+    if allowed_cpus is not None:
+        candidates &= set(int(cpu) for cpu in allowed_cpus)
+    if not candidates:
+        raise ValueError("The requested CPU cluster does not intersect the task's allowed CPU set.")
+    effective_smt = _effective_smt_mode(profile, smt_mode)
+    ordered = _ordered_cpu_selection(topology, candidates, effective_smt)
+    if threads is not None:
+        ordered = ordered[:threads]
+    if not ordered:
+        raise ValueError("No online logical CPUs remain after applying the topology selection.")
+    return set(ordered)
 
 def profile_policy(profile: str) -> dict[str, Any]:
     if profile not in PROFILES:
@@ -581,8 +724,13 @@ def profile_policy(profile: str) -> dict[str, Any]:
 
 
 def build_workload_environment(
-    hardware: Mapping[str, Any], profile: str, cpu_count: int,
+    hardware: Mapping[str, Any],
+    profile: str,
+    cpu_count: int,
     environ: Mapping[str, str] | None = None,
+    cluster: str = "auto",
+    smt_mode: str = "auto",
+    force_thread_hints: bool = False,
 ) -> dict[str, str]:
     if profile not in PROFILES:
         raise ValueError(f"Unsupported scheduler profile: {profile}")
@@ -604,6 +752,10 @@ def build_workload_environment(
         "FLASH_CPU_KERNEL_FLAGS": ",".join(raw_flags),
         "FLASH_ACCELERATOR_KINDS": ",".join(sorted(set(kinds))) or "none-detected",
         "FLASH_ACCELERATOR_COUNT": str(len(accelerators)),
+        "FLASH_CPU_CLUSTER": cluster,
+        "FLASH_SMT_MODE": _effective_smt_mode(profile, smt_mode),
+        "FLASH_TOPOLOGY_IDENTITY": "kernel-reported; not spoofed",
+        "FLASH_THREAD_COUNT": str(count),
     }
     for key, value in hints.items():
         current[key] = value
@@ -615,9 +767,11 @@ def build_workload_environment(
         "NUMEXPR_MAX_THREADS": str(count), "VECLIB_MAXIMUM_THREADS": str(count),
     }
     for key, value in thread_hints.items():
-        current.setdefault(key, value)
+        if force_thread_hints:
+            current[key] = value
+        else:
+            current.setdefault(key, value)
     return current
-
 
 def make_sched_attr(uclamp_min: int | None, uclamp_max: int | None) -> SchedAttr:
     if uclamp_min is None and uclamp_max is None:
@@ -668,7 +822,12 @@ def apply_uclamp(
 
 
 def build_plan(
-    hardware: Mapping[str, Any], profile: str, allowed_cpus: Sequence[int] | set[int] | None = None,
+    hardware: Mapping[str, Any],
+    profile: str,
+    allowed_cpus: Sequence[int] | set[int] | None = None,
+    cluster: str = "auto",
+    smt_mode: str = "auto",
+    threads: int | None = None,
 ) -> dict[str, Any]:
     topology = hardware.get("topology", {})
     rankings_raw = hardware.get("amd_preferred_core_rankings", {})
@@ -679,34 +838,45 @@ def build_plan(
                 rankings[int(cpu)] = int(rank)
             except (TypeError, ValueError):
                 pass
-    selected = select_cpus(topology, profile, rankings)
-    if allowed_cpus is not None:
-        selected &= set(int(cpu) for cpu in allowed_cpus)
-    if not selected:
-        raise RuntimeError("The scheduler profile resolves to no CPUs in the process's allowed CPU set.")
+    selected = select_cpus(
+        topology, profile, rankings, cluster=cluster, smt_mode=smt_mode,
+        threads=threads, allowed_cpus=allowed_cpus,
+    )
+    _candidates, effective_cluster = _resolve_cluster_cpus(topology, profile, rankings, cluster)
+    effective_smt = _effective_smt_mode(profile, smt_mode)
+    groups = _unique_core_groups(topology, selected)
+    ordered = _ordered_cpu_selection(topology, selected, effective_smt)
     return {
         "profile": profile,
+        "cluster": effective_cluster,
+        "smt_mode": effective_smt,
         "cpu_set": format_cpu_set(selected),
         "cpus": sorted(selected),
         "cpu_count": len(selected),
+        "physical_cores_selected": len(groups),
+        "threads_requested": threads,
+        "threads_effective": len(selected),
         "policy": profile_policy(profile),
         "accelerators": hardware.get("accelerators", []),
         "kernel_scheduler": hardware.get("kernel_scheduler", {}),
-        "note": "This is a process-local launch plan. Linux's kernel scheduler and accelerator runtimes retain control of actual execution queues.",
+        "thread_placement_order": ordered,
+        "note": "Process-local CPU placement only. Linux and accelerator runtimes retain control of actual execution queues. SMT modes select from real kernel-reported sibling CPUs; they do not enable or disable hardware SMT.",
     }
-
 
 def apply_process_plan(
     profile: str,
     hardware: Mapping[str, Any],
     uclamp_min: int | None = None,
     uclamp_max: int | None = None,
+    cluster: str = "auto",
+    smt_mode: str = "auto",
+    threads: int | None = None,
 ) -> dict[str, Any]:
     try:
         allowed = set(os.sched_getaffinity(0))
     except (AttributeError, OSError):
         allowed = set(hardware.get("topology", {}).get("online_cpus", []))
-    plan = build_plan(hardware, profile, allowed)
+    plan = build_plan(hardware, profile, allowed, cluster=cluster, smt_mode=smt_mode, threads=threads)
     selected = set(plan["cpus"])
     if hasattr(os, "sched_setaffinity"):
         os.sched_setaffinity(0, selected)
@@ -1262,6 +1432,248 @@ def read_process_uid(proc_status: Path) -> int | None:
     return None
 
 
+
+def inspect_process_threads(
+    pid: int,
+    proc_root: Path = Path("/proc"),
+    get_affinity: Callable[[int], set[int]] = os.sched_getaffinity,
+) -> dict[str, Any]:
+    """Read one process's task list and per-thread CPU masks without changing them."""
+    if isinstance(pid, bool) or int(pid) <= 1:
+        raise ValueError("pid must identify a user process greater than 1")
+    pid = int(pid)
+    process = proc_root / str(pid)
+    if not process.is_dir():
+        raise FileNotFoundError(f"Process {pid} does not exist in {proc_root}")
+    process_uid = read_process_uid(process / "status")
+    task_root = process / "task"
+    try:
+        task_paths = sorted(
+            (path for path in task_root.iterdir() if path.is_dir() and path.name.isdigit()),
+            key=lambda path: int(path.name),
+        )
+    except OSError as exc:
+        raise RuntimeError(f"Cannot inspect thread list for PID {pid}: {exc}") from exc
+    threads: list[dict[str, Any]] = []
+    for task in task_paths:
+        tid = int(task.name)
+        try:
+            allowed = sorted(set(int(cpu) for cpu in get_affinity(tid)))
+        except (OSError, ProcessLookupError, PermissionError) as exc:
+            allowed = []
+            affinity_error = str(exc)
+        else:
+            affinity_error = None
+        threads.append({
+            "tid": tid,
+            "name": read_text(task / "comm", "unknown"),
+            "allowed_cpus": allowed,
+            "allowed_cpu_count": len(allowed),
+            "affinity_error": affinity_error,
+        })
+    return {
+        "pid": pid,
+        "uid": process_uid,
+        "thread_count": len(threads),
+        "threads": threads,
+        "source": str(task_root),
+        "read_only": True,
+    }
+
+
+def build_thread_affinity_assignments(
+    thread_ids: Sequence[int],
+    cpus: Sequence[int] | set[int],
+    strategy: str = "shared",
+) -> dict[int, list[int]]:
+    """Build deterministic shared-mask or one-CPU-per-thread affinity assignments."""
+    if strategy not in {"shared", "spread"}:
+        raise ValueError("strategy must be shared or spread")
+    ordered_cpus = sorted(set(int(cpu) for cpu in cpus))
+    if thread_ids and not ordered_cpus:
+        raise ValueError("At least one CPU is required for thread affinity assignments")
+    assignments: dict[int, list[int]] = {}
+    for index, raw_tid in enumerate(thread_ids):
+        tid = int(raw_tid)
+        if strategy == "shared":
+            assignments[tid] = list(ordered_cpus)
+        else:
+            assignments[tid] = [ordered_cpus[index % len(ordered_cpus)]]
+    return assignments
+
+
+def tune_process_threads(
+    pid: int,
+    profile: str = "balanced",
+    cluster: str = "auto",
+    smt_mode: str = "auto",
+    strategy: str = "shared",
+    threads: int | None = None,
+    hardware: Mapping[str, Any] | None = None,
+    proc_root: Path = Path("/proc"),
+    get_affinity: Callable[[int], set[int]] = os.sched_getaffinity,
+    set_affinity: Callable[[int, set[int]], None] = os.sched_setaffinity,
+    caller_uid: int | None = None,
+    effective_uid: int | None = None,
+) -> dict[str, Any]:
+    """Tune only one process's threads and never expand any thread's current cpuset."""
+    if strategy not in {"shared", "spread"}:
+        raise ValueError("strategy must be shared or spread")
+    pid = int(pid)
+    process = proc_root / str(pid)
+    if pid <= 1 or not process.is_dir():
+        raise ValueError("pid must identify an existing user process greater than 1")
+    process_uid = read_process_uid(process / "status")
+    owner_uid = os.getuid() if caller_uid is None else int(caller_uid)
+    euid = os.geteuid() if effective_uid is None else int(effective_uid)
+    if euid != 0 and process_uid != owner_uid:
+        raise PermissionError("Only root or the owning user may tune this process's threads")
+    if process_uid is None:
+        raise PermissionError("Cannot verify target process ownership; refusing thread tuning")
+    if not read_text(process / "cmdline") and not (process / "exe").exists():
+        raise PermissionError("Kernel threads and processes without a userspace executable cannot be tuned by FLASH")
+
+    inventory = dict(hardware or discover_hardware())
+    topology = inventory.get("topology", {})
+    rankings_raw = inventory.get("amd_preferred_core_rankings", {})
+    rankings = {
+        int(cpu): int(rank) for cpu, rank in rankings_raw.items()
+        if str(cpu).isdigit() and str(rank).lstrip("-").isdigit()
+    } if isinstance(rankings_raw, Mapping) else {}
+    selected = select_cpus(
+        topology, profile, rankings, cluster=cluster, smt_mode=smt_mode,
+        threads=threads,
+    )
+    effective_smt = _effective_smt_mode(profile, smt_mode)
+    ordered_selected = _ordered_cpu_selection(topology, selected, effective_smt)
+    snapshot = inspect_process_threads(pid, proc_root, get_affinity)
+    if not snapshot["threads"]:
+        return {"ok": False, "pid": pid, "changed_tids": [], "skipped": ["No live threads were found."]}
+
+    changed: list[int] = []
+    skipped: list[str] = []
+    spread_index = 0
+    for item in snapshot["threads"]:
+        tid = int(item["tid"])
+        current = set(item["allowed_cpus"])
+        candidates = [cpu for cpu in ordered_selected if cpu in current]
+        if not candidates:
+            skipped.append(f"TID {tid}: selected CPUs do not intersect its current allowed mask")
+            continue
+        target = set(candidates) if strategy == "shared" else {candidates[spread_index % len(candidates)]}
+        if strategy == "spread":
+            spread_index += 1
+        if target == current:
+            continue
+        try:
+            set_affinity(tid, target)
+            changed.append(tid)
+        except (OSError, ProcessLookupError, PermissionError) as exc:
+            skipped.append(f"TID {tid}: {exc}")
+    return {
+        "ok": not skipped,
+        "pid": pid,
+        "uid": process_uid,
+        "profile": profile,
+        "cluster": cluster,
+        "smt_mode": effective_smt,
+        "strategy": strategy,
+        "cpu_set": format_cpu_set(selected),
+        "changed_tids": changed,
+        "thread_count": len(snapshot["threads"]),
+        "skipped": skipped,
+        "note": "Thread masks are intersected with each thread's existing cpuset. Spread mode pins each selected thread to one allowed logical CPU; it does not alter hardware SMT state.",
+    }
+
+
+def simulate_hybrid_topology(
+    p_cores: int = 6,
+    e_cores: int = 8,
+    p_smt_threads: int = 2,
+) -> dict[str, Any]:
+    """Create a synthetic P/E/SMT topology for tests and demonstrations only."""
+    for name, value, minimum, maximum in (
+        ("p_cores", p_cores, 1, 256),
+        ("e_cores", e_cores, 0, 512),
+        ("p_smt_threads", p_smt_threads, 1, 4),
+    ):
+        if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+            raise ValueError(f"{name} must be an integer from {minimum} to {maximum}")
+    online: list[int] = []
+    performance: list[int] = []
+    efficiency: list[int] = []
+    capacity: dict[str, int] = {}
+    sibling_groups: dict[str, list[int]] = {}
+    core_groups: list[dict[str, Any]] = []
+    cpu = 0
+    core_index = 0
+    for _ in range(p_cores):
+        group = list(range(cpu, cpu + p_smt_threads))
+        online.extend(group)
+        performance.extend(group)
+        for logical in group:
+            capacity[str(logical)] = 1024
+            sibling_groups[str(logical)] = list(group)
+        core_groups.append({
+            "core_index": core_index,
+            "logical_cpus": list(group),
+            "primary_cpu": group[0],
+            "smt_siblings": list(group[1:]),
+            "logical_thread_count": len(group),
+            "smt_active_for_core": len(group) > 1,
+            "core_class": "performance",
+            "capacity": 1024,
+        })
+        cpu += p_smt_threads
+        core_index += 1
+    for _ in range(e_cores):
+        group = [cpu]
+        online.extend(group)
+        efficiency.extend(group)
+        capacity[str(cpu)] = 512
+        sibling_groups[str(cpu)] = list(group)
+        core_groups.append({
+            "core_index": core_index,
+            "logical_cpus": list(group),
+            "primary_cpu": cpu,
+            "smt_siblings": [],
+            "logical_thread_count": 1,
+            "smt_active_for_core": False,
+            "core_class": "efficiency",
+            "capacity": 512,
+        })
+        cpu += 1
+        core_index += 1
+    topology = {
+        "architecture": "hybrid" if e_cores else "homogeneous-or-unclassified",
+        "source": "FLASH-synthetic-topology-simulator",
+        "online_cpus": online,
+        "logical_cpu_count": len(online),
+        "physical_core_count": len(core_groups),
+        "primary_cpus": [item["primary_cpu"] for item in core_groups],
+        "performance_cpus": performance if performance else list(online),
+        "efficiency_cpus": efficiency,
+        "low_power_efficiency_cpus": [],
+        "capacity": capacity,
+        "type_groups": {"intel_core": performance, "intel_atom": efficiency},
+        "sibling_groups": sibling_groups,
+        "core_groups": core_groups,
+        "smt": {
+            "supported": p_smt_threads > 1,
+            "active": p_smt_threads > 1,
+            "control": "simulated",
+            "source": "synthetic",
+            "maximum_threads_per_core": p_smt_threads,
+        },
+        "simulation_only": True,
+    }
+    return {
+        "simulation_only": True,
+        "hardware_identity_modified": False,
+        "warning": "Synthetic topology only: this simulation does not alter kernel CPU topology, CPUID, /proc, sysfs, firmware identity or what other applications detect.",
+        "topology": topology,
+    }
+
 def tune_dwm_processes(
     hardware: Mapping[str, Any] | None = None,
     proc_root: Path = Path("/proc"),
@@ -1393,7 +1805,15 @@ def print_json(value: Any) -> None:
     print(json.dumps(value, indent=2, sort_keys=True))
 
 
-def run_profile(profile: str, command: Sequence[str], uclamp_min: int | None, uclamp_max: int | None) -> int:
+def run_profile(
+    profile: str,
+    command: Sequence[str],
+    uclamp_min: int | None,
+    uclamp_max: int | None,
+    cluster: str = "auto",
+    smt_mode: str = "auto",
+    threads: int | None = None,
+) -> int:
     if not command:
         print("A command is required after --.", file=sys.stderr)
         return 2
@@ -1402,14 +1822,23 @@ def run_profile(profile: str, command: Sequence[str], uclamp_min: int | None, uc
         return 2
     hardware = discover_hardware()
     try:
-        plan = apply_process_plan(profile, hardware, uclamp_min, uclamp_max)
+        plan = apply_process_plan(
+            profile, hardware, uclamp_min, uclamp_max,
+            cluster=cluster, smt_mode=smt_mode, threads=threads,
+        )
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"[FLASH][SCHEDULER][ERROR] {exc}", file=sys.stderr)
         return 2
-    environment = build_workload_environment(hardware, profile, plan["cpu_count"])
+    environment = build_workload_environment(
+        hardware, profile, plan["threads_effective"], cluster=plan["cluster"],
+        smt_mode=plan["smt_mode"],
+        force_thread_hints=threads is not None,
+    )
     print(
-        f"[FLASH][SCHEDULER] profile={profile} cpus={plan['cpu_set']} "
-        f"count={plan['cpu_count']} accelerators={len(plan['accelerators'])}",
+        f"[FLASH][SCHEDULER] profile={profile} cluster={plan['cluster']} "
+        f"smt={plan['smt_mode']} cpus={plan['cpu_set']} "
+        f"physical_cores={plan['physical_cores_selected']} "
+        f"threads={plan['threads_effective']} accelerators={len(plan['accelerators'])}",
         file=sys.stderr, flush=True,
     )
     try:
@@ -1423,18 +1852,67 @@ def run_profile(profile: str, command: Sequence[str], uclamp_min: int | None, uc
     return 0
 
 
+def _positive_int(value: str) -> int:
+    parsed = int(value)
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return parsed
+
+
+def _nonnegative_int(value: str) -> int:
+    parsed = int(value)
+    if parsed < 0:
+        raise argparse.ArgumentTypeError("must be zero or a positive integer")
+    return parsed
+
+
+def _add_topology_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--cluster", choices=("auto", "all", "performance", "efficiency"),
+        default="auto", help="select P cores, E cores, or the complete allowed CPU pool",
+    )
+    parser.add_argument(
+        "--smt-mode", choices=("auto", "on", "off"), default="auto",
+        help="auto selects one thread per core for interactive/background and all siblings for parallel work",
+    )
+    parser.add_argument(
+        "--threads", type=_positive_int, default=None,
+        help="cap the process-local logical CPU set and OpenMP/BLAS worker hint",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="FLASH hardware-aware process scheduler")
+    parser = argparse.ArgumentParser(description="FLASH hardware-aware process and thread scheduler")
     parser.add_argument("--version", action="version", version=f"FLASH Hardware Scheduler {VERSION}")
     subparsers = parser.add_subparsers(dest="action", required=True)
     subparsers.add_parser("hardware", help="show detected CPU, kernel scheduler and NPU/TPU metadata")
+    subparsers.add_parser("topology", help="show physical cores, SMT siblings and P/E topology")
+    simulate = subparsers.add_parser("simulate", help="simulate a synthetic P/E/SMT topology for testing only")
+    simulate.add_argument("--p-cores", type=_positive_int, default=6)
+    simulate.add_argument("--e-cores", type=_nonnegative_int, default=8)
+    simulate.add_argument("--p-smt-threads", type=_positive_int, default=2)
+
     plan = subparsers.add_parser("plan", help="show a process-local scheduling plan without applying it")
     plan.add_argument("--profile", choices=sorted(PROFILES), default="balanced")
-    run = subparsers.add_parser("run", help="launch a command with process-local scheduling hints")
+    _add_topology_options(plan)
+
+    run = subparsers.add_parser("run", help="launch a command with process-local CPU, SMT and thread hints")
     run.add_argument("--profile", choices=sorted(PROFILES), default="balanced")
     run.add_argument("--uclamp-min", type=int, default=None, metavar="0..1024")
     run.add_argument("--uclamp-max", type=int, default=None, metavar="0..1024")
+    _add_topology_options(run)
     run.add_argument("command", nargs=argparse.REMAINDER, help="command to exec after --")
+
+    threads = subparsers.add_parser("threads", help="inspect and tune one process's threads")
+    thread_actions = threads.add_subparsers(dest="thread_action", required=True)
+    thread_list = thread_actions.add_parser("list", help="read per-thread names and current CPU masks")
+    thread_list.add_argument("--pid", type=_positive_int, required=True)
+    thread_tune = thread_actions.add_parser("tune", help="apply process-local CPU masks to the target process's threads")
+    thread_tune.add_argument("--pid", type=_positive_int, required=True)
+    thread_tune.add_argument("--profile", choices=sorted(PROFILES), default="balanced")
+    thread_tune.add_argument("--strategy", choices=("shared", "spread"), default="shared")
+    _add_topology_options(thread_tune)
+
     idle = subparsers.add_parser("idle", help="report Linux System Idle Process analogue and per-CPU idle/C-state data")
     idle.add_argument("--interval", type=float, default=1.0, help="/proc/stat sampling interval in seconds")
     system = subparsers.add_parser("system", help="report kernel/system CPU time, kernel threads, idle and IRQ activity")
@@ -1450,6 +1928,84 @@ def build_parser() -> argparse.ArgumentParser:
     dwm = subparsers.add_parser("dwm-watch", help="watch and tune this user's Linux dwm threads")
     dwm.add_argument("--interval", type=float, default=5.0, help="poll interval in seconds")
     return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.action == "hardware":
+        print_json(discover_hardware())
+        return 0
+    if args.action == "topology":
+        print_json(discover_hardware()["topology"])
+        return 0
+    if args.action == "simulate":
+        try:
+            print_json(simulate_hybrid_topology(args.p_cores, args.e_cores, args.p_smt_threads))
+            return 0
+        except ValueError as exc:
+            print(f"[FLASH][SCHEDULER][ERROR] {exc}", file=sys.stderr)
+            return 2
+    if args.action == "plan":
+        hardware = discover_hardware()
+        try:
+            allowed = set(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+            print_json(build_plan(
+                hardware, args.profile, allowed, cluster=args.cluster,
+                smt_mode=args.smt_mode, threads=args.threads,
+            ))
+            return 0
+        except (RuntimeError, ValueError) as exc:
+            print(f"[FLASH][SCHEDULER][ERROR] {exc}", file=sys.stderr)
+            return 2
+    if args.action == "run":
+        command = list(args.command)
+        if command and command[0] == "--":
+            command = command[1:]
+        return run_profile(
+            args.profile, command, args.uclamp_min, args.uclamp_max,
+            cluster=args.cluster, smt_mode=args.smt_mode, threads=args.threads,
+        )
+    if args.action == "threads":
+        try:
+            if args.thread_action == "list":
+                print_json(inspect_process_threads(args.pid))
+                return 0
+            result = tune_process_threads(
+                args.pid, profile=args.profile, cluster=args.cluster,
+                smt_mode=args.smt_mode, strategy=args.strategy, threads=args.threads,
+            )
+            print_json(result)
+            return 0 if result.get("ok") else 2
+        except (OSError, RuntimeError, ValueError, PermissionError) as exc:
+            print(f"[FLASH][THREADS][ERROR] {exc}", file=sys.stderr)
+            return 2
+    if args.action == "idle":
+        print_json({"idle": discover_idle_report(), "utilization": sample_cpu_time_percentages(interval=args.interval)})
+        return 0
+    if args.action == "system":
+        print_json(discover_system_report(interval=args.interval))
+        return 0
+    if args.action == "interrupts":
+        if args.interrupt_action == "status":
+            print_json(discover_interrupt_report())
+            return 0
+        if args.interrupt_action in {"plan", "apply"}:
+            topology = discover_cpu_topology()
+            table = parse_interrupt_counter_table(read_text(PROC_INTERRUPTS))
+            plan = build_irq_affinity_plan(table, PROC_IRQ_ROOT, topology, irqbalance_active=read_irqbalance_active())
+            if args.interrupt_action == "plan":
+                print_json(plan)
+                return 0
+            result = apply_irq_affinity_plan(plan)
+            print_json(result)
+            return 0 if result.get("ok") else 2
+        if args.interrupt_action == "restore":
+            result = restore_irq_affinity()
+            print_json(result)
+            return 0 if result.get("ok") else 2
+    if args.action == "dwm-watch":
+        return dwm_watch(args.interval)
+    return 2
 
 
 if __name__ == "__main__":
