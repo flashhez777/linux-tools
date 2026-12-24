@@ -19,6 +19,13 @@ class KaliSystemTunerInstallerTests(unittest.TestCase):
     def test_documented_single_curl_install_command_is_available(self):
         self.assertIn("raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-kali-system-tuner.sh | bash", self.source)
 
+    def test_official_repository_branch_override_is_validated(self):
+        self.assertIn('RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"', self.source)
+        self.assertIn("validate_raw_base", self.source)
+        self.assertIn("https://raw.githubusercontent.com/flashhez777/linux-tools/*", self.source)
+        self.assertIn("Only the official repository host/path is accepted.", self.source)
+
+
     def test_refuses_root_execution_and_supports_kali_debian_family(self):
         self.assertIn('$EUID -ne 0', self.source)
         self.assertIn("/etc/os-release", self.source)

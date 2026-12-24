@@ -2,7 +2,8 @@
 # FLASH_KALI_SYSTEM_TUNER_INSTALLER_V1
 set -Eeuo pipefail
 
-RAW_BASE="https://raw.githubusercontent.com/flashhez777/linux-tools/main"
+RAW_BASE="${FLASH_RAW_BASE:-https://raw.githubusercontent.com/flashhez777/linux-tools/main}"
+RAW_BASE="${RAW_BASE%/}"
 APP_BASE="$HOME/.local/share"
 BIN_DIR="$HOME/.local/bin"
 STATE_BASE="$HOME/.local/state"
@@ -40,6 +41,9 @@ Options:
   --uninstall       Remove the FLASH CLI and only a CPU service installed by this installer.
   --help            Show this help.
 
+For an unpublished branch, set FLASH_RAW_BASE to that branch's URL under
+https://raw.githubusercontent.com/flashhez777/linux-tools/ before piping this
+installer into bash. Only the official repository host/path is accepted.
 The installer validates downloaded Python/Bash files before installation.
 It uses sudo only for the optional system CPU service and missing DWM APT
 dependencies. Existing CPU power managers and existing Picom/compositor
@@ -53,6 +57,13 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+
+validate_raw_base() {
+    case "$RAW_BASE" in
+        https://raw.githubusercontent.com/flashhez777/linux-tools/*) ;;
+        *) fail "FLASH_RAW_BASE must use the official raw.githubusercontent.com/flashhez777/linux-tools repository path." ;;
+    esac
+}
 
 parse_args() {
     while (($#)); do
@@ -405,6 +416,7 @@ uninstall_app() {
 main() {
     parse_args "$@"
     require_user
+    validate_raw_base
     if (( UNINSTALL )); then
         uninstall_app
         return 0
