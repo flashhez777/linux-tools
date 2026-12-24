@@ -413,6 +413,52 @@ def build_vendor_feature_matrix(
                     ),
                 ),
             ])
+            # NVIDIA Control Panel entries that remain owned by a game, API or
+            # compositor are listed explicitly rather than presented as global
+            # settings when Linux has no safe equivalent.
+            rows.extend([
+                _row(vendor, "DLSS / DLAA", supported=False, backend="game-integrated NVIDIA NGX",
+                     reason="DLSS/DLAA are game/API-integrated NVIDIA features; there is no generic Linux global toggle in the display driver."),
+                _row(vendor, "NVIDIA Reflex / Low Latency", supported=False, backend="game-integrated Reflex SDK",
+                     reason="Reflex must be integrated by the game. It cannot be injected as a universal control-panel switch."),
+                _row(vendor, "RTX HDR / RTX Video", supported=False, backend="Windows NVIDIA application stack",
+                     reason="These NVIDIA application features are not exposed as generic Linux DRM or NV-CONTROL controls."),
+                _row(vendor, "DSR / DLDSR / global scaling", supported=False, backend="game/display mode",
+                     reason="No general Linux NVCP DSR/DLDSR control is exposed. Use game resolution or a supported compositor/scaler; custom modes are a separate display operation."),
+                _row(vendor, "Global antialiasing / texture filtering overrides", supported=False, backend="game Vulkan/OpenGL settings",
+                     reason="There is no supported cross-API Linux driver override equivalent to the full Windows NVCP profile controls."),
+            ])
+        elif vendor == "AMD":
+            rows.extend([
+                _row(vendor, "Radeon Anti-Lag / Anti-Lag 2", supported=False, backend="game / Mesa / RADV",
+                     reason="Anti-Lag 2 is game-integrated; no generic amdgpu sysfs switch provides the Adrenalin feature."),
+                _row(vendor, "Radeon Chill", supported=False, backend="game frame pacing",
+                     reason="No standard Linux amdgpu Chill interface was detected; a per-game frame limiter is not the same control."),
+                _row(vendor, "Radeon Boost", supported=False, backend="game-integrated dynamic resolution",
+                     reason="No generic amdgpu Boost control is exposed; dynamic resolution is normally owned by the game."),
+                _row(vendor, "Radeon Super Resolution (RSR)", supported=bool(tools.get("gamescope")),
+                     backend="Gamescope scaling (partial, not RSR)",
+                     reason="Gamescope is installed and can provide userspace scaling, but this is not AMD's Adrenalin RSR implementation." if tools.get("gamescope") else "No supported userspace scaling layer was detected; RSR is not a generic amdgpu sysfs setting.",
+                     partial=True),
+                _row(vendor, "Enhanced Sync", supported=False, backend="amdgpu / compositor",
+                     reason="The Adrenalin Enhanced Sync policy is not exposed as a portable Linux amdgpu control."),
+                _row(vendor, "Fluid Motion Frames / HYPR-RX", supported=False, backend="game/API-specific",
+                     reason="These are vendor/game-stack features, not generic Linux display-driver switches."),
+                _row(vendor, "Radeon Image Sharpening", supported=bool(tools.get("vkbasalt")),
+                     backend="vkBasalt post-processing (partial, not RIS)",
+                     reason="vkBasalt can provide userspace sharpening but is not AMD RIS." if tools.get("vkbasalt") else "No compatible userspace sharpening layer was detected; AMD RIS is not a generic amdgpu setting.",
+                     partial=True),
+            ])
+        elif vendor == "Intel":
+            rows.extend([
+                _row(vendor, "XeSS / XeSS Frame Generation", supported=False, backend="game-integrated XeSS SDK",
+                     reason="XeSS is integrated by the game or application; no generic Linux driver-wide XeSS switch is exposed."),
+                _row(vendor, "Arc global low-latency / game overrides", supported=False, backend="game/API-specific",
+                     reason="There is no generic Linux Intel Graphics Command Center equivalent for global Windows game overrides."),
+                _row(vendor, "DPST / panel self-refresh policy", supported=False, backend="platform firmware / kernel driver",
+                     reason="These platform power/display policies are firmware- and driver-specific; FLASH does not write private module parameters or undocumented sysfs files."),
+            ])
+
 
         rows.extend([
             _row(
