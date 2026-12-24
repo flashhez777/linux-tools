@@ -209,7 +209,7 @@ def run_qos_installer(uninstall: bool = False) -> str:
         privilege_command = [shutil.which("sudo") or "sudo"]
     else:
         raise RuntimeError(
-            "No graphical PolicyKit agent or interactive sudo terminal is available. "
+            "No graphical PolicyKit authorization agent or interactive sudo terminal is available. "
             "Run the matching FLASH QoS installer/uninstaller command from a terminal."
         )
 
