@@ -187,7 +187,7 @@ class SystemCacheCleanerTests(unittest.TestCase):
     def test_systemd_notify_supports_abstract_socket_address(self):
         name = f"flash-cache-watchdog-test-{id(self)}"
         receiver = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        receiver.bind("\\0" + name)
+        receiver.bind("\0" + name)
         receiver.settimeout(1.0)
         try:
             self.assertTrue(system.systemd_notify("WATCHDOG=1", notify_socket="@" + name))
