@@ -113,7 +113,13 @@ def parse_dolby_capabilities(text: str) -> List[str]:
 def collect_dolby_metadata() -> str:
     sections: List[str] = []
     try:
-        sections.append(run_command(["pactl", "list", "sinks"]))
+        full = run_command(["pactl", "list", "sinks"])
+        default = run_command(["pactl", "get-default-sink"])
+        for block in re.split(r"(?=Sink #\\d+)", full):
+            name_match = re.search(r"(?m)^\\s*Name:\\s*(\\S+)", block)
+            if name_match and name_match.group(1) == default:
+                sections.append(block)
+                break
     except AudioCenterError:
         pass
     for eld_file in sorted(Path("/proc/asound").glob("card*/eld*")):
@@ -257,8 +263,8 @@ def build_hrtf_config(sofa_path: Path) -> str:
             'control = { "Azimuth" = ' + str(azimuth) + ' "Elevation" = 0 "Radius" = 1.0 } }'
         )
         inputs.append(name + ':In')
-        left_links.append('{ output = ' + name + ':Out L input = mix_l:In ' + str(index) + ' }')
-        right_links.append('{ output = ' + name + ':Out R input = mix_r:In ' + str(index) + ' }')
+        left_links.append('{ output = \"' + name + ':Out L\" input = \"mix_l:In ' + str(index) + '\" }')
+        right_links.append('{ output = \"' + name + ':Out R\" input = \"mix_r:In ' + str(index) + '\" }')
     nodes.extend([
         '{ type = builtin name = mix_l label = mixer control = { '
         '"Gain 1" = 0.16 "Gain 2" = 0.16 "Gain 3" = 0.16 '
@@ -330,7 +336,9 @@ def restart_pipewire() -> None:
 
 
 def enable_hrtf_sink() -> Tuple[Path, bool]:
-    path = write_hrtf_config()
+    path = hrtf_config_path()
+    previous = path.read_text(encoding="utf-8", errors="replace") if path.exists() else None
+    write_hrtf_config()
     try:
         restart_pipewire()
         sinks = list_sinks()
@@ -343,10 +351,14 @@ def enable_hrtf_sink() -> Tuple[Path, bool]:
         return path, True
     except Exception:
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-            if HRTF_MARKER in text:
-                path.unlink()
-                restart_pipewire()
+            if previous is None:
+                if path.exists() and HRTF_MARKER in path.read_text(encoding="utf-8", errors="replace"):
+                    path.unlink()
+            else:
+                temporary = path.with_name(path.name + ".restore.tmp")
+                temporary.write_text(previous, encoding="utf-8")
+                os.replace(temporary, path)
+            restart_pipewire()
         except Exception:
             pass
         raise
@@ -359,7 +371,11 @@ def disable_hrtf_sink() -> None:
     text = path.read_text(encoding="utf-8", errors="replace")
     if HRTF_MARKER not in text:
         raise AudioCenterError("The config file is not marked as FLASH-owned; refusing to remove it.")
-    path.unlink()
+    backups = sorted(path.parent.glob(path.name + ".pre-flash-*"))
+    if backups:
+        shutil.copy2(backups[-1], path)
+    else:
+        path.unlink()
     restart_pipewire()
 
 
@@ -428,12 +444,12 @@ class AudioCenter:
         volume_row = ttk.Frame(output)
         volume_row.pack(fill="x", pady=(10, 0))
         ttk.Label(volume_row, text="Output volume").pack(side="left")
+        self.volume_value = ttk.Label(volume_row, text="70%")
+        self.volume_value.pack(side="right")
         self.volume_scale = ttk.Scale(volume_row, from_=0, to=100, orient="horizontal",
                                       command=self._volume_preview)
-        self.volume_scale.set(70)
         self.volume_scale.pack(side="left", fill="x", expand=True, padx=10)
-        self.volume_value = ttk.Label(volume_row, text="70%")
-        self.volume_value.pack(side="left")
+        self.volume_scale.set(70)
         ttk.Button(volume_row, text="Apply volume", command=self.apply_volume).pack(side="left", padx=(8, 0))
         ttk.Button(volume_row, text="Mute / unmute", command=self.toggle_mute).pack(side="left", padx=(8, 0))
 
