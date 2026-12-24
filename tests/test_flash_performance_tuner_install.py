@@ -80,9 +80,9 @@ class PerformanceInstallerTests(unittest.TestCase):
         self.assertIn("systemctl mask --now", self.source) if "systemctl mask --now" in self.source else self.assertIn('takeover;', self.source)
 
     def test_uninstaller_releases_power_manager_takeover_before_removing_state(self):
-        self.assertIn('python3 "$APP_DIR/flash-performance-tuner.py" release-takeover', self.source)
-        release_index = self.source.index('release-takeover')
-        remove_index = self.source.index('rm -rf -- "$APP_DIR" /var/lib/flash-performance-tuner')
+        self.assertIn('python3 "$APP_DIR/flash-performance-tuner.py" release-takeover', self.uninstaller)
+        release_index = self.uninstaller.index('release-takeover')
+        remove_index = self.uninstaller.index('rm -rf -- "$APP_DIR" "$STATE_DIR"')
         self.assertLess(release_index, remove_index)
 
     def test_installer_starts_and_verifies_root_background_service_at_boot(self):
