@@ -102,6 +102,32 @@ class IntelControlCenterTests(unittest.TestCase):
                       "GPU scaling is unavailable", "active driver did not advertise a writable"):
             self.assertIn(token.lower(), self.ui.lower())
 
+    def test_display_mode_changes_use_staged_xrandr_transaction_and_rollback(self):
+        for token in (
+            "run_xrandr_mode_transaction",
+            "rollback_succeeded",
+            "mode/rotation",
+            "apply-scale",
+            "scale=scale",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+
+    def test_display_page_exposes_multi_monitor_layout_and_primary_output_controls(self):
+        for token in (
+            "MULTI-DISPLAY LAYOUT",
+            "APPLY RELATIVE POSITION",
+            "SET PRIMARY DISPLAY",
+            "apply_output_layout",
+            "set_primary_output",
+            "parse_xrandr_layout",
+            "run_xrandr_position_transaction",
+            "left-of",
+            "right-of",
+            "above",
+            "below",
+        ):
+            self.assertIn(token.lower(), self.ui.lower())
+
     def test_nvidia_change_resolution_signal_controls_are_hardware_capability_checked(self):
         for token in ("Desktop color depth", "Output color depth",
                       "Output color format", "Output dynamic range",
