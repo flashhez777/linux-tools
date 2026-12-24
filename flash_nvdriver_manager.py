@@ -81,6 +81,7 @@ def source_status(source_dir: Path | str = DEFAULT_SOURCE) -> dict[str, Any]:
     )
 
     commit = ""
+    clean = False
     if source.is_dir() and shutil.which("git"):
         try:
             result = subprocess.run(
@@ -92,8 +93,17 @@ def source_status(source_dir: Path | str = DEFAULT_SOURCE) -> dict[str, Any]:
             )
             if result.returncode == 0:
                 commit = result.stdout.strip().lower()
+                working_tree = subprocess.run(
+                    ["git", "-C", str(source), "status", "--porcelain", "--untracked-files=no"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+                clean = working_tree.returncode == 0 and not working_tree.stdout.strip()
         except (OSError, subprocess.SubprocessError):
             commit = ""
+            clean = False
 
     return {
         "path": str(source),
@@ -103,6 +113,7 @@ def source_status(source_dir: Path | str = DEFAULT_SOURCE) -> dict[str, Any]:
         "commit": commit or None,
         "pinned_commit": PINNED_UPSTREAM_COMMIT,
         "pinned_match": commit == PINNED_UPSTREAM_COMMIT if commit else False,
+        "working_tree_clean": clean,
     }
 
 
@@ -142,6 +153,8 @@ def _source_is_usable(source: Path) -> tuple[bool, str]:
             f"nvdriver source is not at the pinned upstream commit "
             f"{PINNED_UPSTREAM_COMMIT} (found {found}). Refusing an unreviewed source revision."
         )
+    if not status["working_tree_clean"]:
+        return False, "nvdriver source has tracked local modifications; refusing to build unreviewed source."
     return True, ""
 
 
