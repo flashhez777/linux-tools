@@ -1193,9 +1193,18 @@ if tk is not None:
             actions = tk.Frame(header, bg=BG)
             actions.grid(row=0, column=1, sticky="e")
             self._button(actions, "REFRESH", self.start_scan, ACCENT, BG).pack(side="left", padx=4)
-            self._button(actions, "DEEP PROBE  ROOT", self.deep_probe, PANEL_2, TEXT).pack(side="left", padx=4)
-            self._button(actions, "READ SPD", self.read_spd, PANEL_2, TEXT).pack(side="left", padx=4)
-            self._button(actions, "LOAD MSR", self.load_msr, PANEL_2, AMBER).pack(side="left", padx=4)
+            self.hardware_action_buttons = [
+                self._button(actions, "DEEP PROBE  ROOT", self.deep_probe, PANEL_2, TEXT),
+                self._button(actions, "READ SPD", self.read_spd, PANEL_2, TEXT),
+                self._button(actions, "LOAD MSR", self.load_msr, PANEL_2, AMBER),
+            ]
+            for button in self.hardware_action_buttons:
+                button.pack(side="left", padx=4)
+            self.governor_action_buttons = [
+                self._button(actions, "ADD RULE", self.add_process_rule, PANEL_2, TEXT),
+                self._button(actions, "REMOVE RULE", self.remove_process_rule, PANEL_2, TEXT),
+                self._button(actions, "APPLY RULES", self.apply_process_rules, AMBER, BG),
+            ]
             self._button(actions, "EXPORT", self.export_report, PANEL_2, TEXT).pack(side="left", padx=4)
 
             self.status_bar = tk.Frame(main, bg=PANEL, highlightthickness=1,
@@ -1203,7 +1212,7 @@ if tk is not None:
             self.status_bar.grid(row=1, column=0, sticky="ew", padx=26, pady=(0, 0))
             tk.Label(self.status_bar, textvariable=self.status_var, bg=PANEL, fg=GREEN,
                      font=("DejaVu Sans", 8, "bold")).pack(side="left", padx=12, pady=8)
-            tk.Label(self.status_bar, text="PRIVILEGE: ON-DEMAND   ·   HARDWARE ACCESS: READ-ONLY",
+            tk.Label(self.status_bar, text="HARDWARE: READ-ONLY   ·   GOVERNOR RULES: USER-SCOPED",
                      bg=PANEL, fg=MUTED, font=("DejaVu Sans", 8)).pack(side="right", padx=12, pady=8)
 
             self.output = ScrolledText(
@@ -1242,6 +1251,16 @@ if tk is not None:
                     bg=PANEL_2 if selected else SIDEBAR,
                     fg=ACCENT if selected else MUTED,
                 )
+            if page == "Governor":
+                for button in self.hardware_action_buttons:
+                    button.pack_forget()
+                for button in self.governor_action_buttons:
+                    button.pack(side="left", padx=4)
+            else:
+                for button in self.governor_action_buttons:
+                    button.pack_forget()
+                for button in self.hardware_action_buttons:
+                    button.pack(side="left", padx=4)
             self.render()
 
         def render(self) -> None:
@@ -1381,6 +1400,134 @@ if tk is not None:
                 return {"msr": inventory.get("msr", {})}
 
             self._start_worker("Loading optional read-only MSR interface…", work)
+
+        def refresh_governor_page(self) -> None:
+            if not self.snapshot:
+                return
+            self.snapshot["processes"] = collect_process_governor_snapshot()
+            self.render()
+
+        def add_process_rule(self) -> None:
+            if simpledialog is None:
+                return
+            executable = simpledialog.askstring(
+                APP_NAME,
+                "Exact executable name (for example: firefox, steam, blender):",
+                parent=self,
+            )
+            if not executable:
+                return
+            profile = simpledialog.askstring(
+                APP_NAME,
+                "CPU profile: responsive, performance, throughput, balanced, background, efficiency",
+                initialvalue="responsive",
+                parent=self,
+            )
+            if not profile:
+                return
+            rules, error = load_process_rules()
+            if error and not error.startswith("No saved rules file"):
+                messagebox.showerror(APP_NAME, error)
+                return
+            new_rule = {"match": executable, "profile": profile}
+            existing_index = next(
+                (index for index, item in enumerate(rules)
+                 if item.get("match") == executable),
+                None,
+            )
+            if existing_index is not None:
+                if not messagebox.askyesno(
+                    APP_NAME,
+                    f"A rule for {executable} already exists. Replace its profile?",
+                    parent=self,
+                ):
+                    return
+                rules[existing_index] = new_rule
+            else:
+                rules.append(new_rule)
+            try:
+                validated = validate_process_rules({"version": 1, "rules": rules})
+            except ValueError as exc:
+                messagebox.showerror(APP_NAME, str(exc), parent=self)
+                return
+            ok, result = save_process_rules(validated)
+            if not ok:
+                messagebox.showerror(APP_NAME, result, parent=self)
+                return
+            self.refresh_governor_page()
+            self.set_status(result + " Process Director checks rules every five seconds.", GREEN)
+
+        def remove_process_rule(self) -> None:
+            if simpledialog is None:
+                return
+            rules, error = load_process_rules()
+            if error and not error.startswith("No saved rules file"):
+                messagebox.showerror(APP_NAME, error, parent=self)
+                return
+            if not rules:
+                messagebox.showinfo(APP_NAME, "There are no saved process rules.", parent=self)
+                return
+            executable = simpledialog.askstring(
+                APP_NAME,
+                "Exact executable name to remove:\n" + ", ".join(item["match"] for item in rules),
+                parent=self,
+            )
+            if not executable:
+                return
+            updated = [item for item in rules if item["match"] != executable]
+            if len(updated) == len(rules):
+                messagebox.showinfo(APP_NAME, f"No rule matched {executable}.", parent=self)
+                return
+            if not messagebox.askyesno(
+                APP_NAME,
+                f"Remove the saved CPU profile rule for {executable}?",
+                parent=self,
+            ):
+                return
+            ok, result = save_process_rules(updated)
+            if not ok:
+                messagebox.showerror(APP_NAME, result, parent=self)
+                return
+            self.refresh_governor_page()
+            self.set_status(result + " Unchanged FLASH settings will be restored by Process Director.", GREEN)
+
+        def apply_process_rules(self) -> None:
+            if os.geteuid() == 0:
+                messagebox.showwarning(
+                    APP_NAME,
+                    "The Process Director must run as your normal desktop user, not as root.",
+                    parent=self,
+                )
+                return
+            command = shutil.which("flash-process-director")
+            if not command:
+                messagebox.showwarning(
+                    APP_NAME,
+                    "The Process Director CLI is not installed. Install the FLASH Adaptive Performance Tuner first.",
+                    parent=self,
+                )
+                return
+            try:
+                result = subprocess.run(
+                    [command, "apply"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                messagebox.showerror(APP_NAME, f"Could not apply process rules: {exc}", parent=self)
+                return
+            if result.returncode != 0:
+                messagebox.showerror(
+                    APP_NAME,
+                    result.stderr.strip() or result.stdout.strip() or "Process Director returned an error.",
+                    parent=self,
+                )
+                return
+            self.refresh_governor_page()
+            self.set_status("Process rules applied to matching current-user threads.", GREEN)
 
         def export_report(self) -> None:
             if not self.snapshot:
