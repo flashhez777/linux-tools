@@ -13,6 +13,7 @@ readonly CURRENT_LINK="$LINK_ROOT/current"
 readonly CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/flash-physx"
 readonly CONFIG_FILE="$CONFIG_DIR/env.sh"
 readonly APT_LOCK_TIMEOUT=600
+readonly PCI_DEVICES_PATH="${FLASH_PHYSX_PCI_DEVICES_PATH:-/sys/bus/pci/devices}"
 
 GPU_MODE="auto"
 ACTION="install"
@@ -155,7 +156,7 @@ detect_gpu_support() {
 detect_all_gpus() {
     local device vendor_id class bdf driver vendor_name model count=0
     printf '\nDetected display devices (PCI class 0x03; includes iGPU and dGPU):\n'
-    for device in /sys/bus/pci/devices/*; do
+    for device in "$PCI_DEVICES_PATH"/*; do
         [[ -r "$device/vendor" && -r "$device/class" ]] || continue
         class="$(<"$device/class")"
         [[ "$class" == 0x03* ]] || continue
