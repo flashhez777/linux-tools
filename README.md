@@ -74,9 +74,9 @@ The repository is actively evolving. This README describes functionality that is
 | <code>systemd/flash-kali-cache-cleaner-system.service</code> | Root-owned all-user cache/log/browser maintenance plus bounded OS temporary-file, APT-archive and journal maintenance | Available |
 | <code>flash_kali_maintenance.py</code> | Read-only disk/duplicate/large-file scans, health reporting, driver inventory, APT update listing, and reversible user autostart management | Available |
 | <code>flash-audio-enhancement-kali.sh</code> | Hardware-aware ALSA, Intel SOF/Realtek firmware, and optional EasyEffects speaker enhancement | Available |
-| <code>flash-kali-audio-repair.sh</code> | Cross-vendor PipeWire/PulseAudio/ALSA recovery, optional EasyEffects + SOFA HRTF dependencies, Dolby endpoint reporting and control-panel installation | Available |
+| <code>flash-kali-audio-repair.sh</code> | Cross-vendor PipeWire/PulseAudio/ALSA recovery, kernel module-index refresh across installed kernels, conditional Intel firmware/initramfs refresh, EasyEffects profiles, optional login persistence and SOFA HRTF | Available |
 | <code>flash-kali-intel-avs-audio-fix.sh</code> | Reversible Intel AVS-to-legacy-HDA fallback, Intel sound firmware, modprobe/GRUB configuration and integrated audio enhancements | Available |
-| <code>flash_audio_control_center.py</code> | User-session audio panel, device/volume controls, Dynamic/Cinema profiles, HRTF virtual surround and advertised Dolby bitstream status | Available |
+| <code>flash_audio_control_center.py</code> | User-session audio panel, six EasyEffects profiles with intensity control, opt-in per-user login profile, HRTF virtual surround and advertised Dolby bitstream status | Available |
 | <code>flash-intel-graphics-kali.sh</code> | Intel UHD/iGPU firmware, Mesa OpenGL/Vulkan, VA-API, hardware detection, and diagnostics | Available |
 | <code>flash-physx-kali.sh</code> | Pinned NVIDIA PhysX 5.13.0 source build, NVIDIA/AMD/Intel and iGPU inventory, CPU SDK installation, and NVIDIA CUDA-gated optional GPU PhysX | Available |
 | <code>flash-intel-color.sh</code> | Persistent RGB gamma LUT, brightness offset, contrast, and per-channel color tuning through X11 RandR or direct DRM/KMS; pipe-safe GUI installer with verified launcher installation and visible startup diagnostics | Available |
@@ -148,7 +148,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_kali_cache_cleaner.py</code> | Cache-cleaner safety and interface contract tests | Available |
 | <code>tests/test_kali_cache_cleaner_service.py</code> | systemd timer, installer, and user-only cleanup regression tests | Available |
 | <code>tests/test_flash_audio_enhancement.py</code> | Audio installer safety, package selection, preset integrity, and Bash syntax regression tests | Available |
-| <code>tests/test_flash_kali_audio_repair.py</code> | Dummy Output repair interface, active-stack preservation, service recovery, package and safety regression tests | Available |
+| <code>tests/test_flash_kali_audio_repair.py</code> | Dummy Output repair interface, active-stack preservation, module-index/initramfs persistence, service recovery and safety regression tests | Available |
+| <code>tests/test_flash_audio_control_center.py</code> | Dolby capability parsing, EasyEffects v7/v8 presets, six profiles, intensity bounds, HRTF configuration and safe login-persistence tests | Available |
 | <code>tests/test_flash_kali_intel_avs_audio_fix.py</code> | Intel PCI gating, DSP driver parameter, firmware, GRUB/initramfs persistence, rollback and safety regression tests | Available |
 | <code>tests/test_intel_graphics_installer.py</code> | Intel graphics installer safety, PCI detection, package selection, and Bash syntax regression tests | Available |
 | <code>tests/test_flash_intel_color.py</code> | Intel color-tuner CLI, display backend, persistence, and safety contract tests | Available |
@@ -374,11 +375,13 @@ flash-audio-control-center
 
 **Audio routing:** inspect available output sinks, select the default output, set volume, and mute/unmute. The Dolby section reports only formats exposed by the active endpoint/ALSA ELD metadata; it does not guess capabilities from a device brand or model.
 
-**FLASH Soft:** a restrained equalizer curve with gentle upward compression and peak limiting. It is intended as the lighter everyday/speech starting point and avoids the stronger loudness lift of Dynamic.
+**FLASH Soft:** conservative EQ, gentle upward compression and peak limiting for everyday playback.
 
-**FLASH Dynamic — loudness leveling:** an EasyEffects upward-compression profile with a fast 8 ms attack, 140 ms release, 2:1 ratio, a restrained EQ curve and a true-peak limiter. It raises quieter details while controlling peaks, which is the Linux-native dynamic-range/loudness-enhancement equivalent in this bundle. It is not Microsoft's Windows Audio Processing Object.
+**FLASH Dynamic — loudness leveling:** downward compression reduces loud peaks, restrained makeup gain raises average loudness, EQ output headroom reduces clipping risk, and a final true-peak limiter constrains peaks. The profile-intensity slider scales EQ and compression strength from 0–100; at zero, compressor ratios and makeup gain are neutral while the final peak ceiling remains. This is a Linux-native dynamics chain, not Microsoft's Windows Audio Processing Object and not a calibrated loudspeaker correction.
 
-**FLASH Cinema:** a more restrained tonal curve with mild downward compression and peak limiting. All EasyEffects profiles are user-session output presets. EasyEffects and the LSP plugin package are installed only when PipeWire is the detected audio stack and the packages are available.
+**FLASH Night:** stronger dynamic-range reduction with restrained high frequencies for lower-volume listening. **FLASH Voice:** low-frequency cleanup and midrange/presence emphasis for speech and dialogue. **FLASH Bass:** a modest low-frequency shelf with headroom and peak limiting. **FLASH Cinema:** a restrained movie-oriented tonal curve and mild downward compression.
+
+All six profiles are applied in the logged-in user session through EasyEffects on PipeWire. The panel creates a new FLASH preset without overwriting existing user presets. EasyEffects and the LSP plugin package are installed only when PipeWire is the detected audio stack and the packages are available. Native PulseAudio is preserved, but EasyEffects profile processing is unavailable until PipeWire is already the active audio server.
 
 **Virtual surround (HRTF):** the panel can optionally create a PipeWire 5.1-PCM-to-binaural-stereo virtual sink using the system SOFA HRTF data. It spatializes front/centre/rear channels and low-passes the LFE channel into the stereo mix. Enable it from the panel; this requires PipeWire's SOFA filter support and a suitable 5.1 PCM source, and restarts the current user's PipeWire service. Ordinary stereo content is not automatically converted into discrete 5.1.
 
@@ -386,7 +389,19 @@ flash-audio-control-center
 
 **Dolby Access limitation:** Dolby Access is a Windows 10/11 and Xbox application. This Linux implementation does not bundle Dolby binaries, provide licensed Dolby Atmos decoding, or claim Dolby certification. AC-3/E-AC-3 support does not by itself prove Atmos support; Atmos requires the content, app, transport and receiving device to support the corresponding Atmos path. See [Dolby Access platform information](https://www.dolby.com/experience/headphones/xbox-wireless-headset/) and the [PipeWire SOFA filter documentation](https://docs.pipewire.org/devel/page_module_filter_chain.html).
 
-**Rollback and scope:** the Intel AVS script's <code>--rollback</code> restores the original GRUB and modprobe configuration. It does not uninstall EasyEffects, the control panel or optional packages. The general audio repair preserves the detected audio server; its AVS fallback is conditional on Intel hardware, no ALSA card, and the AVS probe call trace.
+**Login persistence:** the GUI has an opt-in **Apply selected profile automatically at desktop login** setting. It writes one FLASH-owned XDG autostart entry under the current user's configuration directory; it does not install a root audio daemon, run PipeWire as root, or replace unrelated autostart entries. The currently saved profile and intensity are loaded back into the GUI. Disable the checkbox to remove only that FLASH-owned entry.
+
+Apply a profile from a terminal in the logged-in desktop session:
+
+~~~~bash
+flash-audio-control-center --apply-profile dynamic --intensity 70
+flash-audio-control-center --apply-profile night --intensity 75
+flash-audio-control-center --apply-profile voice --intensity 65
+~~~~
+
+**Persistent kernel/firmware recovery:** the general repair runs <code>depmod -a</code> for each installed <code>/lib/modules/*</code> tree, asks the kernel module alias database to probe the detected PCI/USB audio devices, and waits for udev. If it newly installs Intel SOF/Intel sound firmware, it updates existing initramfs images with <code>update-initramfs -u -k all</code> so the firmware is available during subsequent boots. The Intel AVS-to-HDA workaround remains a separate, reversible boot-time configuration change and is applied only when Intel PCI audio is present, ALSA has no hardware card, and the AVS probe trace plus kernel warning/call trace is observed. Reboot is required for this fallback. These are persistent supported driver/firmware configuration steps, not an arbitrary kernel patch or a guarantee that every hardware defect can be repaired in software.
+
+**Rollback and scope:** the Intel AVS script's <code>--rollback</code> restores the original GRUB and modprobe configuration. It does not uninstall EasyEffects, the control panel or optional packages. The general audio repair preserves the detected audio server; its AVS fallback is conditional on Intel hardware, no ALSA card, and the AVS probe call trace. Root access is confined to APT/firmware, module-index maintenance, initramfs regeneration, driver probing and the validated AVS boot workaround. PipeWire/EasyEffects processing remains in the normal desktop user's session.
 
 Repair the audio stack:
 

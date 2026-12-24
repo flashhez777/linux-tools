@@ -36,10 +36,11 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         found = MODULE.parse_dolby_capabilities("Formats: pcm, float32, s32le")
         self.assertTrue(any("No Dolby bitstream format" in item for item in found))
 
-    def test_dynamic_profile_has_fast_upward_compression_and_peak_limiter(self):
-        preset = MODULE.build_preset("dynamic", 8)["output"]
-        self.assertEqual(preset["compressor#0"]["mode"], "Upward")
-        self.assertEqual(preset["compressor#0"]["attack"], 8.0)
+    def test_dynamic_profile_uses_downward_loudness_compression_and_peak_limiter(self):
+        preset = MODULE.build_preset("dynamic", 8, 65)["output"]
+        self.assertEqual(preset["compressor#0"]["mode"], "Downward")
+        self.assertGreater(preset["compressor#0"]["ratio"], 1.0)
+        self.assertLessEqual(preset["equalizer#0"]["output-gain"], -1.5)
         self.assertIn("limiter#0", preset)
         self.assertEqual(preset["plugins_order"][-1], "limiter#0")
 
@@ -140,6 +141,102 @@ class FlashAudioControlCenterTests(unittest.TestCase):
         self.assertIn("HRTF_MARKER not in text", source)
         self.assertIn("refusing to remove it", source)
 
+
+    def test_profiles_include_night_voice_and_bass_presets_for_v7_and_v8(self):
+        for version in (7, 8):
+            for profile in ("night", "voice", "bass"):
+                with self.subTest(version=version, profile=profile):
+                    output = MODULE.build_preset(profile, version, 60)["output"]
+                    suffix = "#0" if version >= 8 else ""
+                    self.assertIn("equalizer" + suffix, output)
+                    self.assertIn("compressor" + suffix, output)
+                    self.assertIn("limiter" + suffix, output)
+
+    def test_zero_profile_intensity_neutralizes_compression_on_all_profiles(self):
+        for profile in ("soft", "dynamic", "cinema", "night", "voice", "bass"):
+            with self.subTest(profile=profile):
+                compressor = MODULE.build_preset(profile, 8, 0)["output"]["compressor#0"]
+                self.assertEqual(compressor["ratio"], 1.0)
+                self.assertEqual(compressor["makeup"], 0.0)
+
+    def test_dynamic_intensity_changes_compressor_and_rejects_non_finite_values(self):
+        zero = MODULE.build_preset("dynamic", 8, 0)["output"]["compressor#0"]
+        low = MODULE.build_preset("dynamic", 8, 10)["output"]["compressor#0"]
+        high = MODULE.build_preset("dynamic", 8, 95)["output"]["compressor#0"]
+        self.assertEqual(zero["ratio"], 1.0)
+        self.assertEqual(zero["makeup"], 0.0)
+        self.assertGreater(high["ratio"], low["ratio"])
+        self.assertLess(high["threshold"], low["threshold"])
+        with self.assertRaises(ValueError):
+            MODULE.build_preset("dynamic", 8, float("nan"))
+
+    def test_user_preset_generation_does_not_overwrite_existing_user_presets(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            target_dir = Path(directory)
+            user_file = target_dir / "FLASH Dynamic 65%.json"
+            user_file.write_text('{"user":"owned"}', encoding="utf-8")
+            with patch.object(MODULE, "easyeffects_version", return_value=8), \
+                 patch.object(MODULE, "easyeffects_preset_directory", return_value=target_dir):
+                name = MODULE.write_profile_preset("dynamic", 65)
+            self.assertNotEqual(name, "FLASH Dynamic 65%")
+            self.assertEqual(json.loads(user_file.read_text(encoding="utf-8")), {"user": "owned"})
+            self.assertTrue((target_dir / (name + ".json")).is_file())
+
+    def test_login_profile_entry_is_opt_in_user_autostart_not_root_service(self):
+        entry = MODULE.build_autostart_entry("dynamic", 75)
+        self.assertIn("FLASH-AUDIO-CONTROL-CENTER-AUTOSTART-V1", entry)
+        self.assertIn("--apply-profile dynamic --intensity 75", entry)
+        self.assertIn("[Desktop Entry]", entry)
+        self.assertNotIn("sudo ", entry)
+        self.assertNotIn("systemd --system", entry)
+
+    def test_login_profile_can_be_enabled_and_removed_without_touching_user_files(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "flash-audio-profile.desktop"
+            MODULE.write_login_profile("dynamic", 60, path=path)
+            self.assertIn("FLASH-AUDIO-CONTROL-CENTER-AUTOSTART-V1",
+                          path.read_text(encoding="utf-8"))
+            MODULE.write_login_profile(None, 60, path=path)
+            self.assertFalse(path.exists())
+
+    def test_login_profile_refuses_to_replace_unowned_autostart_entry(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "flash-audio-profile.desktop"
+            path.write_text("[Desktop Entry]\\nName=User application\\n", encoding="utf-8")
+            with self.assertRaises(MODULE.AudioCenterError):
+                MODULE.write_login_profile("dynamic", 65, path=path)
+            self.assertIn("User application", path.read_text(encoding="utf-8"))
+
+
+    def test_saved_login_profile_and_intensity_are_read_back(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "flash-audio-profile.desktop"
+            MODULE.write_login_profile("night", 82, path=path)
+            self.assertEqual(
+                MODULE.read_login_profile(path),
+                {"profile": "night", "intensity": 82},
+            )
+
+    def test_login_profile_reader_rejects_malformed_or_out_of_range_entries(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "flash-audio-profile.desktop"
+            path.write_text(
+                MODULE.AUTOSTART_MARKER + "\\n[Desktop Entry]\\n"
+                "Exec=/usr/local/bin/flash-audio-control-center --apply-profile dynamic --intensity 999\\n",
+                encoding="utf-8",
+            )
+            self.assertIsNone(MODULE.read_login_profile(path))
+            path.write_text(
+                "[Desktop Entry]\\nExec=/usr/local/bin/flash-audio-control-center --apply-profile dynamic --intensity 50\\n",
+                encoding="utf-8",
+            )
+            self.assertIsNone(MODULE.read_login_profile(path))
 
 if __name__ == "__main__":
     unittest.main()
