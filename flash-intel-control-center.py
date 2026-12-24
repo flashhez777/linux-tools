@@ -1896,7 +1896,7 @@ class ControlCenter(tk.Tk):
         *,
         old_mode: str,
         old_rate: str,
-        old_rotation: str,
+        old_rotation: str | None,
         old_transform: list[float] | None,
     ) -> dict[str, object]:
         if display_backend is None:
@@ -2005,7 +2005,7 @@ class ControlCenter(tk.Tk):
         )
 
     def confirm_display_mode(
-        self, output: str, old_mode: str, old_rate: str, old_rotation: str,
+        self, output: str, old_mode: str, old_rate: str, old_rotation: str | None,
         *, custom_mode: tuple[str, bool, bool] | None = None,
         old_transform: list[float] | None = None,
         custom_modeline: dict[str, object] | None = None,
