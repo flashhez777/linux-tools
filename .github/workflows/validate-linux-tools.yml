@@ -30,7 +30,7 @@ jobs:
           bash -n flash-intel-graphics-kali.sh
           bash -n flash-physx-kali.sh
           bash -n flash-intel-color.sh
-          python3 -m py_compile flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py
+          python3 -m py_compile flash_vain_viewer.py flash_vain_viewer_core.py flash_vain_viewer_root.py flash-intel-control-center.py flash_intel_kernel_backend.py flash_intel_color_pipeline.py flash_intel_ddc.py flash_intel_display_backend.py flash_intel_memory_backend.py flash_intel_gaming_backend.py flash_fan_control_backend.py
           cc -O2 -Wall -Wextra -Wpedantic $(pkg-config --cflags xrandr x11) flash-intel-ctm.c -o /tmp/flash-intel-color-ctm-helper $(pkg-config --libs xrandr x11) -lm
           bash -n flash-oled-dark-mode-kali.sh
           bash -n flash-oled-dark-mode-android.sh
@@ -38,6 +38,7 @@ jobs:
           python3 -m py_compile assets/generate_elliot_android_wallpaper.py
           bash -n flash-performance-tuner-install.sh
           bash -n install-flash-kali-system-tuner.sh
+          bash -n install-flash-vain-viewer.sh
           bash -n flash-performance-suite-install.sh
           python3 -m py_compile flash-performance-tuner.py
           python3 -m py_compile flash-kali-system-tuner.py
