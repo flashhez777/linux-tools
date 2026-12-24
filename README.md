@@ -365,7 +365,7 @@ tmp="$(mktemp)" && curl -fsSL --retry 3 https://raw.githubusercontent.com/flashh
 
 ### FLASH Audio Control Center and enhancement profiles
 
-Both audio repair entry points install the shared <code>flash-audio-control-center</code> desktop application when Python Tkinter is available. The general <code>flash-kali-audio-repair.sh</code> installer is the normal cross-vendor route for Intel, AMD, Realtek, USB and HDMI audio. When ALSA still has no hardware card, Intel PCI audio is present, and the kernel log contains the Intel AVS probe symbols together with a kernel call trace, the general installer downloads and validates the dedicated AVS repair and applies its reversible legacy-HDA boot fallback. It does not apply that Intel-specific workaround to other vendors, systems with a working ALSA card, or systems without the AVS failure evidence. The standalone <code>flash-kali-intel-avs-audio-fix.sh</code> remains available for targeted diagnosis, manual application and rollback. Neither route removes or migrates the active sound server.
+The audio repair installer installs the shared <code>flash-audio-control-center</code> launcher and Python CLI; the graphical window additionally requires Python Tkinter. On PipeWire systems, the general repair automatically installs the available EasyEffects package, generates the FLASH Dynamic preset, applies it immediately when the user session is available, and saves it for the next desktop login. The general <code>flash-kali-audio-repair.sh</code> installer is the normal cross-vendor route for Intel, AMD, Realtek, USB and HDMI audio. When ALSA still has no hardware card, Intel PCI audio is present, and the kernel log contains the Intel AVS probe symbols together with a kernel call trace, the general installer downloads and validates the dedicated AVS repair and applies its reversible legacy-HDA boot fallback. It does not apply that Intel-specific workaround to other vendors, systems with a working ALSA card, or systems without the AVS failure evidence. The standalone <code>flash-kali-intel-avs-audio-fix.sh</code> remains available for targeted diagnosis, manual application and rollback. Neither route removes or migrates the active sound server.
 
 Launch the panel from the application menu or run:
 
@@ -381,7 +381,29 @@ flash-audio-control-center
 
 **FLASH Night:** stronger dynamic-range reduction with restrained high frequencies for lower-volume listening. **FLASH Voice:** low-frequency cleanup and midrange/presence emphasis for speech and dialogue. **FLASH Bass:** a modest low-frequency shelf with headroom and peak limiting. **FLASH Cinema:** a restrained movie-oriented tonal curve and mild downward compression.
 
-All six profiles are applied in the logged-in user session through EasyEffects on PipeWire. The panel creates a new FLASH preset without overwriting existing user presets. EasyEffects and the LSP plugin package are installed only when PipeWire is the detected audio stack and the packages are available. Native PulseAudio is preserved, but EasyEffects profile processing is unavailable until PipeWire is already the active audio server.
+All six profiles are applied in the logged-in user session through EasyEffects on PipeWire. The repair installer automatically installs EasyEffects and available LSP plugins when PipeWire is detected, writes the default **FLASH Dynamic 65%** preset into the current user's EasyEffects preset directory, applies it immediately when PipeWire responds, and saves a per-user login entry. Generated presets use a collision-safe filename and do not overwrite existing user presets. Native PulseAudio is preserved; EasyEffects processing is not installed or forced onto that stack.
+
+**PipeWire latency tuning:** the repair installer writes a FLASH-owned user drop-in with a conservative **Balanced** quantum of 512 frames (approximately 10.7 ms at 48 kHz), with a larger 1024-frame default on systems with two or fewer logical CPUs. The selectable **Low-latency** tier uses 128 frames (approximately 2.7 ms at 48 kHz) and can increase CPU use or cause xruns on busy hardware; **Powersave** uses 1024 frames (approximately 21.3 ms at 48 kHz). PipeWire scales quantum values when the sample rate changes, and FLASH does not force the sample rate. The values follow PipeWire's documented <code>default.clock.quantum</code>, <code>default.clock.min-quantum</code> and <code>default.clock.max-quantum</code> properties. [PipeWire configuration reference](https://docs.pipewire.org/page_man_pipewire_conf_5.html).
+
+Apply a latency tier or restore the original user configuration:
+
+~~~~bash
+flash-audio-control-center --latency-profile balanced
+flash-audio-control-center --latency-profile low-latency
+flash-audio-control-center --latency-profile powersave
+flash-audio-control-center --restore-latency
+~~~~
+
+Applying a tier restarts the current user's PipeWire service so the drop-in takes effect. The restore action restores the first pre-FLASH configuration backup, or removes only the FLASH-owned drop-in if there was no previous file.
+
+**Automatic audio recovery:** installation enables <code>flash-audio-recovery.service</code> in the current user's systemd manager. It checks the detected sound server every 20 seconds and restarts only that stack's installed user units after three consecutive failed checks, with a cooldown between recovery attempts. A live audio server with no hardware sink is reported rather than repeatedly restarted; ALSA/driver/firmware failures need the kernel-level diagnostics above. Inspect it with:
+
+~~~~bash
+systemctl --user status flash-audio-recovery.service
+journalctl --user -u flash-audio-recovery.service -f
+~~~~
+
+This is a user-session watchdog, not a root daemon. It does not run PipeWire, PulseAudio or EasyEffects as root, and it does not switch between sound servers.
 
 **Virtual surround (HRTF):** the panel can optionally create a PipeWire 5.1-PCM-to-binaural-stereo virtual sink using the system SOFA HRTF data. It spatializes front/centre/rear channels and low-passes the LFE channel into the stereo mix. Enable it from the panel; this requires PipeWire's SOFA filter support and a suitable 5.1 PCM source, and restarts the current user's PipeWire service. Ordinary stereo content is not automatically converted into discrete 5.1.
 
