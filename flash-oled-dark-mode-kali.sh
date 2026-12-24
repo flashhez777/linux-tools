@@ -590,7 +590,7 @@ apply_xfce_appearance() {
   xfconf_set xfwm4 /general/show_frame_shadow true bool || warn "Could not enable window-frame shadows."
   xfconf_set xfwm4 /general/show_dock_shadow true bool || warn "Could not enable dock shadows."
   xfconf_set xfwm4 /general/show_popup_shadow true bool || warn "Could not enable popup shadows."
-  xfconf_set xfwm4 /general/title_alignment left || warn "Could not center Xfwm window titles."
+  xfconf_set xfwm4 /general/title_alignment left || warn "Could not left-align Xfwm window titles."
   xfconf_set xfwm4 /general/button_layout "O|HMC" || warn "Could not set titlebar button layout."
   xfconf_set xfwm4 /general/inactive_opacity 96 int || warn "Could not set inactive-window opacity."
   xfconf_set xfwm4 /general/frame_opacity 100 int || warn "Could not set frame opacity."
@@ -600,7 +600,7 @@ apply_xfce_appearance() {
   # continue to read terminalrc, which is also managed below.
   xfconf_set xfce4-terminal /color-background '#1E1E1E' || warn "Could not set Xfce Terminal background."
   xfconf_set xfce4-terminal /color-foreground '#F1F1F1' || warn "Could not set Xfce Terminal foreground."
-  xfconf_set xfce4-terminal /color-cursor '#FFFFFF' || warn "Could not set Xfce Terminal cursor color."
+  xfconf_set xfce4-terminal /color-cursor '#0078D7' || warn "Could not set Xfce Terminal cursor color."
   xfconf_set xfce4-terminal /color-selection '#094771' || warn "Could not set Xfce Terminal selection color."
   xfconf_set xfce4-terminal /color-palette '#1E1E1E;#C8C8C8;#FFFFFF;#C8C8C8;#FFFFFF;#B4BAC4;#C8C8C8;#F1F1F1;#707884;#C8C8C8;#FFFFFF;#FFFFFF;#E4E7ED;#D8B4FE;#22D3EE;#FFFFFF' || warn "Could not set Xfce Terminal palette."
   xfconf_set xfce4-terminal /color-selection-use-default false bool || warn "Could not set Xfce Terminal selection mode."
@@ -1626,103 +1626,6 @@ detect_desktop() {
   esac
 }
 
-write_kde_colorscheme() {
-  local file="$HOME/.local/share/color-schemes/FLASH-Windows10-Dark.colors"
-  install -d -m 0700 "$(dirname "$file")"
-  cat > "$file" <<'KDECOLORS'
-[General]
-Name=FLASH Windows 10 Dark
-ColorScheme=FLASH-Windows10-Dark
-
-[ColorEffects:Disabled]
-Color=70,76,86
-ColorAmount=0
-ColorEffect=0
-ContrastAmount=0
-ContrastEffect=0
-IntensityAmount=0
-IntensityEffect=0
-
-[Colors:Window]
-BackgroundAlternate=45,45,48
-BackgroundNormal=30,30,30
-DecorationFocus=0,120,215
-DecorationHover=0,84,153
-ForegroundActive=233,235,240
-ForegroundInactive=146,153,165
-ForegroundLink=0,120,215
-ForegroundNegative=196,202,211
-ForegroundNeutral=174,181,192
-ForegroundNormal=233,235,240
-ForegroundPositive=221,225,232
-ForegroundVisited=174,181,192
-
-[Colors:View]
-BackgroundAlternate=45,45,48
-BackgroundNormal=37,37,38
-DecorationFocus=221,225,232
-DecorationHover=174,181,192
-ForegroundActive=233,235,240
-ForegroundInactive=146,153,165
-ForegroundLink=221,225,232
-ForegroundNegative=196,202,211
-ForegroundNeutral=174,181,192
-ForegroundNormal=233,235,240
-ForegroundPositive=221,225,232
-ForegroundVisited=174,181,192
-
-[Colors:Button]
-BackgroundAlternate=62,62,66
-BackgroundNormal=51,51,55
-DecorationFocus=221,225,232
-DecorationHover=174,181,192
-ForegroundActive=233,235,240
-ForegroundInactive=146,153,165
-ForegroundLink=221,225,232
-ForegroundNegative=196,202,211
-ForegroundNeutral=174,181,192
-ForegroundNormal=233,235,240
-ForegroundPositive=221,225,232
-ForegroundVisited=174,181,192
-
-[Colors:Selection]
-BackgroundAlternate=9,71,113
-BackgroundNormal=9,71,113
-DecorationFocus=221,225,232
-DecorationHover=221,225,232
-ForegroundActive=255,255,255
-ForegroundInactive=233,235,240
-ForegroundLink=255,255,255
-ForegroundNegative=233,235,240
-ForegroundNeutral=233,235,240
-ForegroundNormal=255,255,255
-ForegroundPositive=255,255,255
-ForegroundVisited=233,235,240
-
-[Colors:Tooltip]
-BackgroundAlternate=15,18,24
-BackgroundNormal=13,16,22
-DecorationFocus=221,225,232
-DecorationHover=174,181,192
-ForegroundActive=233,235,240
-ForegroundInactive=146,153,165
-ForegroundLink=221,225,232
-ForegroundNegative=196,202,211
-ForegroundNeutral=174,181,192
-ForegroundNormal=233,235,240
-ForegroundPositive=221,225,232
-ForegroundVisited=174,181,192
-
-[WM]
-activeBackground=30,30,30
-activeBlend=233,235,240
-activeForeground=241,242,245
-inactiveBackground=45,45,48
-inactiveBlend=146,153,165
-inactiveForeground=174,181,192
-KDECOLORS
-  chmod 0600 "$file"
-}
 
 write_windows10_kde_colorscheme() {
   local file="$HOME/.local/share/color-schemes/FLASH-Windows10-Dark.colors"
