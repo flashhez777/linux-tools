@@ -19,12 +19,14 @@ import time
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 BASE = Path("/var/lib/flash-performance-tuner")
 STATE_FILE = BASE / "original-state.json"
 RUN_DIR = Path("/run/flash-performance-tuner")
 LIMITS_FILE = RUN_DIR / "limits.env"
-SYS_CPUFREQ_ROOT = Path("/sys/devices/system/cpu/cpufreq")
+CPU_ROOT = Path("/sys/devices/system/cpu")
+SYS_CPUFREQ_ROOT = CPU_ROOT / "cpufreq"
+INTEL_PSTATE_ROOT = CPU_ROOT / "intel_pstate"
 SYSCTL_SWAPPINESS = Path("/proc/sys/vm/swappiness")
 PROC_ROOT = Path("/proc")
 DESKTOP_PROCESSES = {"dwm", "picom"}
@@ -67,6 +69,255 @@ def parse_cpu_list(value: str) -> int:
             int(part)
             total += 1
     return total
+
+
+
+
+def parse_cpu_set(value: str) -> list[int]:
+    """Parse Linux CPU-list syntax into a sorted, unique list of logical CPUs."""
+    cpus: set[int] = set()
+    for part in value.strip().split(","):
+        if not part:
+            continue
+        if "-" in part:
+            fields = part.split("-", 1)
+            if len(fields) != 2 or not all(item.isdigit() for item in fields):
+                raise ValueError(f"Invalid CPU range: {part}")
+            start, end = map(int, fields)
+            if end < start:
+                raise ValueError("CPU range end is before start")
+            cpus.update(range(start, end + 1))
+        elif part.isdigit():
+            cpus.add(int(part))
+        else:
+            raise ValueError(f"Invalid CPU id: {part}")
+    return sorted(cpus)
+
+
+def format_cpu_set(cpus: list[int] | set[int]) -> str:
+    """Format CPU ids as the kernel's compact cpulist syntax."""
+    values = sorted(set(int(cpu) for cpu in cpus))
+    if not values:
+        return ""
+    ranges: list[str] = []
+    start = previous = values[0]
+    for cpu in values[1:]:
+        if cpu == previous + 1:
+            previous = cpu
+            continue
+        ranges.append(str(start) if start == previous else f"{start}-{previous}")
+        start = previous = cpu
+    ranges.append(str(start) if start == previous else f"{start}-{previous}")
+    return ",".join(ranges)
+
+
+def discover_cpu_topology(cpu_root: Path | None = None) -> dict[str, Any]:
+    """Discover hybrid tiers and SMT from kernel-exported sysfs topology/capacity."""
+    root = cpu_root or CPU_ROOT
+    online_text = read_text(root / "online")
+    try:
+        online = parse_cpu_set(online_text) if online_text else []
+    except ValueError:
+        online = []
+    if not online:
+        online = sorted(
+            int(path.name[3:]) for path in root.glob("cpu[0-9]*")
+            if path.name[3:].isdigit()
+        )
+    online_set = set(online)
+    capacities: dict[int, int] = {}
+    core_types: dict[int, str] = {}
+    sibling_groups: dict[int, tuple[int, ...]] = {}
+    for cpu in online:
+        cpu_path = root / f"cpu{cpu}"
+        raw_capacity = read_text(cpu_path / "cpu_capacity")
+        if raw_capacity.isdigit():
+            capacities[cpu] = int(raw_capacity)
+        raw_type = read_text(cpu_path / "topology/core_type").lower()
+        if raw_type in ("performance", "efficiency", "low-power-efficiency", "low_power_efficiency"):
+            core_types[cpu] = raw_type.replace("_", "-")
+        sibling_path = cpu_path / "topology/thread_siblings_list"
+        if not sibling_path.exists():
+            sibling_path = cpu_path / "topology/core_cpus_list"
+        try:
+            siblings = parse_cpu_set(read_text(sibling_path)) if sibling_path.exists() else [cpu]
+        except ValueError:
+            siblings = [cpu]
+        filtered = tuple(sorted(set(siblings) & online_set))
+        sibling_groups[cpu] = filtered or (cpu,)
+
+    performance: list[int] = []
+    efficiency: list[int] = []
+    low_power_efficiency: list[int] = []
+    source = "unknown"
+    if len(set(capacities.values())) >= 2:
+        levels = sorted(set(capacities.values()), reverse=True)
+        highest, lowest = levels[0], levels[-1]
+        performance = sorted(cpu for cpu, value in capacities.items() if value == highest)
+        if len(levels) == 2:
+            efficiency = sorted(cpu for cpu, value in capacities.items() if value == lowest)
+            architecture = "hybrid"
+        else:
+            middle_levels = set(levels[1:-1])
+            efficiency = sorted(cpu for cpu, value in capacities.items() if value in middle_levels)
+            low_power_efficiency = sorted(cpu for cpu, value in capacities.items() if value == lowest)
+            architecture = "three-tier-hybrid"
+        source = "kernel-cpu-capacity"
+    elif len(set(core_types.values())) >= 2:
+        performance = sorted(cpu for cpu, value in core_types.items() if value == "performance")
+        efficiency = sorted(cpu for cpu, value in core_types.items() if value == "efficiency")
+        low_power_efficiency = sorted(
+            cpu for cpu, value in core_types.items() if value == "low-power-efficiency"
+        )
+        architecture = "three-tier-hybrid" if low_power_efficiency else "hybrid"
+        source = "kernel-core-type"
+    else:
+        performance = list(online)
+        architecture = "homogeneous"
+
+    if not performance:
+        performance = list(online)
+        efficiency = []
+        low_power_efficiency = []
+        architecture = "homogeneous"
+    if not efficiency and not low_power_efficiency:
+        architecture = "homogeneous"
+
+    unique_siblings = sorted(set(sibling_groups.values()))
+    primary_cpus = sorted(group[0] for group in unique_siblings if group)
+    smt_enabled = any(len(group) > 1 for group in unique_siblings)
+    return {
+        "architecture": architecture,
+        "source": source,
+        "online_cpus": online,
+        "logical_cpu_count": len(online),
+        "physical_core_count": len(unique_siblings),
+        "smt_enabled": smt_enabled,
+        "primary_cpus": primary_cpus,
+        "performance_cpus": performance,
+        "efficiency_cpus": efficiency,
+        "low_power_efficiency_cpus": low_power_efficiency,
+        "capacity": {str(cpu): capacities[cpu] for cpu in sorted(capacities)},
+    }
+
+
+def select_cpu_profile_cpu_set(topology: dict[str, Any], profile: str) -> set[int]:
+    """Select a process-local CPU mask without changing system-wide scheduler policy."""
+    online = set(topology.get("online_cpus", []))
+    if not online:
+        return set()
+    performance = set(topology.get("performance_cpus", [])) & online
+    efficiency = set(topology.get("efficiency_cpus", [])) & online
+    low_power = set(topology.get("low_power_efficiency_cpus", [])) & online
+    primary = set(topology.get("primary_cpus", [])) & online
+    if profile in ("throughput", "balanced"):
+        selected = online
+    elif profile == "performance":
+        selected = performance or online
+    elif profile == "background":
+        selected = efficiency | low_power
+        if not selected:
+            selected = online
+    elif profile == "responsive":
+        selected = (performance or online) & (primary or online)
+        if not selected:
+            selected = performance or online
+    elif profile == "efficiency":
+        selected = efficiency | low_power
+        if not selected:
+            selected = online
+    else:
+        raise ValueError(f"Unknown CPU profile: {profile}")
+    return selected
+
+
+def build_thread_director_environment(
+    topology: dict[str, Any], jobs: int,
+) -> dict[str, str]:
+    """Build portable OpenMP/BLAS hints and FLASH topology telemetry."""
+    return {
+        "FLASH_CPU_ARCHITECTURE": str(topology.get("architecture", "unknown")),
+        "FLASH_CPU_TOPOLOGY_SOURCE": str(topology.get("source", "unknown")),
+        "FLASH_CPU_PERFORMANCE_CPUS": format_cpu_set(topology.get("performance_cpus", [])),
+        "FLASH_CPU_EFFICIENCY_CPUS": format_cpu_set(topology.get("efficiency_cpus", [])),
+        "FLASH_CPU_LPE_CPUS": format_cpu_set(topology.get("low_power_efficiency_cpus", [])),
+        "FLASH_CPU_PHYSICAL_CORES": str(int(topology.get("physical_core_count", 0))),
+        "FLASH_CPU_LOGICAL_THREADS": str(int(topology.get("logical_cpu_count", 0))),
+        "FLASH_CPU_SMT_ENABLED": "1" if topology.get("smt_enabled") else "0",
+        "OMP_NUM_THREADS": str(max(1, int(jobs))),
+        "OMP_PLACES": "cores",
+        "OMP_PROC_BIND": "spread",
+        "OMP_DYNAMIC": "TRUE",
+        "MKL_NUM_THREADS": str(max(1, int(jobs))),
+        "BLIS_NUM_THREADS": str(max(1, int(jobs))),
+        "VECLIB_MAXIMUM_THREADS": str(max(1, int(jobs))),
+    }
+
+
+def parse_memory_speed(dmi_output: str) -> int | None:
+    """Return configured DRAM transfer rate in MT/s; never infer or overclock it."""
+    values = re.findall(
+        r"(?mi)^\s*Configured (?:Memory )?Speed:\s*(\d+)\s*MT/s\s*$",
+        dmi_output,
+    )
+    parsed = [int(value) for value in values if int(value) > 0]
+    return min(parsed) if parsed else None
+
+
+def detect_memory_speed() -> dict[str, Any]:
+    """Read configured DRAM speed through optional dmidecode; do not change timings."""
+    command = shutil.which("dmidecode")
+    if not command:
+        return {"configured_mts": None, "source": "unavailable", "adjustable": False}
+    try:
+        result = subprocess.run(
+            [command, "-t", "memory"], capture_output=True, text=True,
+            timeout=5, check=False,
+        )
+        if result.returncode != 0:
+            return {"configured_mts": None, "source": "dmidecode-unavailable", "adjustable": False}
+        speed = parse_memory_speed(result.stdout)
+        return {
+            "configured_mts": speed,
+            "source": "SMBIOS/dmidecode" if speed else "SMBIOS-not-reported",
+            "adjustable": False,
+        }
+    except (OSError, subprocess.TimeoutExpired):
+        return {"configured_mts": None, "source": "dmidecode-error", "adjustable": False}
+
+
+def run_with_cpu_profile(profile: str, command: list[str]) -> int:
+    """Exec a child command with a process-local affinity mask; leave other tasks alone."""
+    if os.geteuid() == 0:
+        print("Run CPU-profiled applications as your normal user, not root.", file=sys.stderr)
+        return 2
+    if not command:
+        print("A program is required after --.", file=sys.stderr)
+        return 2
+    topology = discover_cpu_topology()
+    selected = select_cpu_profile_cpu_set(topology, profile)
+    if not selected:
+        print("No online CPUs were discovered; refusing to launch with an empty affinity mask.", file=sys.stderr)
+        return 2
+    try:
+        allowed = set(os.sched_getaffinity(0))
+        selected &= allowed
+    except (AttributeError, OSError):
+        pass
+    if not selected:
+        print("The selected CPU profile does not intersect the current allowed CPU set.", file=sys.stderr)
+        return 2
+    try:
+        os.sched_setaffinity(0, selected)
+        log(
+            f"Launching {command[0]} with profile={profile} "
+            f"cpus={format_cpu_set(selected)} ({topology['architecture']})."
+        )
+        os.execvp(command[0], command)
+    except OSError as exc:
+        print(f"Could not launch {command[0]}: {exc}", file=sys.stderr)
+        return 127 if isinstance(exc, FileNotFoundError) else 126
+    return 0
 
 
 def online_cpu_count() -> int:
