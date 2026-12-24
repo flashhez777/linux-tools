@@ -172,7 +172,7 @@ detect_all_gpus() {
         [[ -L "$device/driver" ]] && driver="$(basename -- "$(readlink -f -- "$device/driver")")"
         model=""
         if command -v lspci >/dev/null 2>&1; then
-            model="$(lspci -D -s "$bdf" 2>/dev/null | sed -E 's/^[^ ]+ //')"
+            model="$(lspci -D -s "$bdf" 2>/dev/null | sed -E 's/^[^ ]+ //' || true)"
         fi
         [[ -n "$model" ]] || model="PCI display controller"
         printf '  %s | %s | %s | driver: %s\n' "$bdf" "$vendor_name" "$model" "$driver"
