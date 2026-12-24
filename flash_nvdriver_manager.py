@@ -186,12 +186,25 @@ def _os_release_values(path: Path = Path("/etc/os-release")) -> dict[str, str]:
     return values
 
 
-def _module_alias_matches_device(alias_lines: Sequence[str], device_id: str) -> bool:
+def _module_alias_matches_device(
+    alias_lines: Sequence[str],
+    device_id: str,
+    class_id: str = "0x030000",
+) -> bool:
+    """Match the PCI alias using the device's actual class/subclass/programming interface."""
     try:
         numeric_id = int(device_id, 16)
+        numeric_class = int(class_id, 16)
     except (TypeError, ValueError):
         return False
-    candidate = f"pci:v000010DEd{numeric_id:08X}sv00000000sd00000000bc03sc00i00"
+    class_code = f"{numeric_class:06x}"
+    base_class, subclass, programming_interface = (
+        class_code[:2], class_code[2:4], class_code[4:6]
+    )
+    candidate = (
+        f"pci:v000010DEd{numeric_id:08X}sv00000000sd00000000"
+        f"bc{base_class}sc{subclass}i{programming_interface}"
+    )
     return any(fnmatch.fnmatchcase(candidate.lower(), line.strip().lower()) for line in alias_lines)
 
 
@@ -365,7 +378,7 @@ def install_secondary_driver(
         return 2
     unsupported = [
         item for item in layout["nvidia_devices"]
-        if not _module_alias_matches_device(aliases.stdout.splitlines(), item["device_id"])
+        if not _module_alias_matches_device(aliases.stdout.splitlines(), item["device_id"], item["class"])
     ]
     if unsupported:
         ids = ", ".join(f"{item['pci_address']}={item['device_id']}" for item in unsupported)
