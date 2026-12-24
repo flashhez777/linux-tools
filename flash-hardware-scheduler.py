@@ -1,0 +1,1456 @@
+#!/usr/bin/env python3
+# FLASH_HARDWARE_SCHEDULER_V1
+"""FLASH hardware-aware, process-scoped scheduler for Linux.
+
+The Linux kernel remains responsible for task scheduling, CPU frequency,
+thermal limits, and accelerator command queues. FLASH discovers exposed
+hardware metadata and applies opt-in process-local affinity/priority hints.
+It never changes global scheduler tunables, firmware, clocks, voltages, or
+vendor accelerator driver state.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import ctypes.util
+import json
+import math
+import os
+import platform
+import re
+import shutil
+import subprocess
+import time
+import sys
+from pathlib import Path
+from typing import Any, Callable, Mapping, Sequence
+
+VERSION = "1.0.0"
+CPU_ROOT = Path("/sys/devices/system/cpu")
+CPU_TYPES_ROOT = CPU_ROOT / "types"
+CPUFREQ_ROOT = CPU_ROOT / "cpufreq"
+PROC_CPUINFO = Path("/proc/cpuinfo")
+SYS_CLASS_ACCEL = Path("/sys/class/accel")
+PCI_DEVICES_ROOT = Path("/sys/bus/pci/devices")
+DEV_ROOT = Path("/dev")
+PROC_STAT = Path("/proc/stat")
+PROC_INTERRUPTS = Path("/proc/interrupts")
+PROC_SOFTIRQS = Path("/proc/softirqs")
+PROC_IRQ_ROOT = Path("/proc/irq")
+CPU_IDLE_ROOT = CPU_ROOT
+NUMA_NODE_ROOT = Path("/sys/devices/system/node")
+IRQ_STATE_DIR = Path("/var/lib/flash-hardware-scheduler")
+IRQ_STATE_FILE = IRQ_STATE_DIR / "irq-affinity.json"
+IRQ_STATE_MARKER = "FLASH_HARDWARE_SCHEDULER_IRQ_V1"
+ITMT_PATHS = (
+    Path("/sys/kernel/debug/x86/sched_itmt_enabled"),
+    Path("/proc/sys/kernel/sched_itmt_enabled"),
+)
+PROFILES = {"balanced", "interactive", "compute", "background", "idle", "ai"}
+# sched_attr UCLAMP flags are bits 5 and 6 in the Linux UAPI.
+SCHED_FLAG_UTIL_CLAMP_MIN = 1 << 5
+SCHED_FLAG_UTIL_CLAMP_MAX = 1 << 6
+SCHED_ATTR_SIZE = 56
+
+# Linux syscall numbers for sched_setattr on the common 64-bit targets used by
+# Debian/Kali. Unknown ABIs are deliberately unsupported rather than guessed.
+SCHED_SETATTR_SYSCALL = {
+    "x86_64": 314,
+    "amd64": 314,
+    "aarch64": 274,
+    "arm64": 274,
+    "riscv64": 274,
+}
+
+
+class SchedAttr(ctypes.Structure):
+    _fields_ = [
+        ("size", ctypes.c_uint32),
+        ("sched_policy", ctypes.c_uint32),
+        ("sched_flags", ctypes.c_uint64),
+        ("sched_nice", ctypes.c_int32),
+        ("sched_priority", ctypes.c_uint32),
+        ("sched_runtime", ctypes.c_uint64),
+        ("sched_deadline", ctypes.c_uint64),
+        ("sched_period", ctypes.c_uint64),
+        ("sched_util_min", ctypes.c_uint32),
+        ("sched_util_max", ctypes.c_uint32),
+    ]
+
+
+def read_text(path: Path, default: str = "") -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return default
+
+
+def parse_cpu_set(value: str) -> list[int]:
+    """Parse Linux cpulist notation such as 0-3,6,8-9."""
+    cpus: set[int] = set()
+    for part in value.strip().split(","):
+        if not part:
+            continue
+        if "-" in part:
+            fields = part.split("-", 1)
+            if len(fields) != 2 or not all(item.isdigit() for item in fields):
+                raise ValueError(f"Invalid CPU range: {part}")
+            start, end = map(int, fields)
+            if end < start:
+                raise ValueError("CPU range end is before start")
+            cpus.update(range(start, end + 1))
+        elif part.isdigit():
+            cpus.add(int(part))
+        else:
+            raise ValueError(f"Invalid CPU id: {part}")
+    return sorted(cpus)
+
+
+def format_cpu_set(cpus: Sequence[int] | set[int]) -> str:
+    values = sorted(set(int(cpu) for cpu in cpus))
+    if not values:
+        return ""
+    output: list[str] = []
+    start = previous = values[0]
+    for cpu in values[1:]:
+        if cpu == previous + 1:
+            previous = cpu
+            continue
+        output.append(str(start) if start == previous else f"{start}-{previous}")
+        start = previous = cpu
+    output.append(str(start) if start == previous else f"{start}-{previous}")
+    return ",".join(output)
+
+
+def parse_cpu_info(contents: str, machine: str | None = None) -> dict[str, Any]:
+    def field(name: str) -> str:
+        match = re.search(rf"(?mi)^\s*{re.escape(name)}\s*:\s*(.+?)\s*$", contents)
+        return match.group(1).strip() if match else ""
+
+    vendor = field("vendor_id") or field("CPU implementer") or "unknown"
+    model_name = field("model name") or field("Model") or field("Hardware") or "unknown"
+    machine_name = (machine or platform.machine() or "unknown").lower()
+    if vendor == "GenuineIntel":
+        family = "intel-x86"
+    elif vendor == "AuthenticAMD":
+        family = "amd-x86"
+    elif machine_name in {"aarch64", "arm64", "armv7l"}:
+        family = "arm"
+    elif machine_name in {"riscv64"}:
+        family = "riscv"
+    else:
+        family = machine_name
+
+    feature_match = re.search(r"(?mi)^\s*(?:flags|features)\s*:\s*(.+?)\s*$", contents)
+    flags = set(feature_match.group(1).lower().split()) if feature_match else set()
+    known = {
+        "aes", "sha_ni", "vaes", "gfni", "sse", "sse2", "sse3", "ssse3",
+        "sse4_1", "sse4_2", "xop", "fma", "fma4", "f16c", "bmi1", "bmi2",
+        "avx", "avx2", "avx_vnni", "avx_vnni_int8", "avx_vnni_int16",
+        "avx10_1", "avx10_2", "avx512f", "avx512bw", "avx512cd", "avx512dq",
+        "avx512vl", "avx512vbmi", "avx512_vbmi2", "avx512_vnni",
+        "avx512_bf16", "avx512_fp16", "avx512_ifma", "avx512_bitalg",
+        "avx512_vpopcntdq", "amx_tile", "amx_int8", "amx_bf16", "amx_fp16",
+        "amx_complex", "asimd", "neon", "asimddp", "asimdfhm", "sve", "sve2",
+        "sve2p1", "sveaes", "svebitperm", "sve2sha3", "sve2sm4", "sme",
+        "sme2", "sme_i16i64", "sme_f64f64",
+    }
+    features = sorted(flags & known)
+    if "amx_tile" in flags:
+        matrix_engine = "intel-amx"
+    elif "sme2" in flags:
+        matrix_engine = "arm-sme2"
+    elif "sme" in flags:
+        matrix_engine = "arm-sme"
+    else:
+        matrix_engine = "none-reported"
+    if "avx10_2" in flags:
+        vector_tier = "avx10.2"
+    elif "avx10_1" in flags:
+        vector_tier = "avx10.1"
+    elif "avx512f" in flags:
+        vector_tier = "avx512"
+    elif "avx2" in flags:
+        vector_tier = "avx2"
+    elif "avx" in flags:
+        vector_tier = "avx"
+    elif "sve2" in flags:
+        vector_tier = "sve2"
+    elif "sve" in flags:
+        vector_tier = "sve"
+    elif "asimd" in flags or "neon" in flags:
+        vector_tier = "neon"
+    elif "sse4_2" in flags:
+        vector_tier = "sse4.2"
+    else:
+        vector_tier = "scalar-or-unknown"
+
+    return {
+        "vendor": vendor,
+        "family": family,
+        "model": model_name,
+        "cpu_family": field("cpu family") or "unknown",
+        "model_id": field("model") or "unknown",
+        "stepping": field("stepping") or "unknown",
+        "microcode": field("microcode") or "unknown",
+        "machine": machine_name,
+        "vector_tier": vector_tier,
+        "matrix_engine": matrix_engine,
+        "instruction_features": features,
+        "kernel_reported_flags": sorted(flags),
+        "kernel_reported_features": bool(feature_match),
+    }
+
+
+def discover_cpu_topology(
+    cpu_root: Path = CPU_ROOT,
+    cpu_types_root: Path = CPU_TYPES_ROOT,
+) -> dict[str, Any]:
+    online_text = read_text(cpu_root / "online")
+    try:
+        online = parse_cpu_set(online_text) if online_text else []
+    except ValueError:
+        online = []
+    if not online:
+        try:
+            online = sorted(
+                int(path.name[3:]) for path in cpu_root.glob("cpu[0-9]*")
+                if path.name[3:].isdigit()
+            )
+        except OSError:
+            online = []
+
+    online_set = set(online)
+    capacities: dict[int, int] = {}
+    sibling_groups: dict[int, tuple[int, ...]] = {}
+    for cpu in online:
+        cpu_path = cpu_root / f"cpu{cpu}"
+        raw_capacity = read_text(cpu_path / "cpu_capacity")
+        if raw_capacity.isdigit() and int(raw_capacity) > 0:
+            capacities[cpu] = int(raw_capacity)
+        siblings_path = cpu_path / "topology/thread_siblings_list"
+        if not siblings_path.exists():
+            siblings_path = cpu_path / "topology/core_cpus_list"
+        try:
+            siblings = parse_cpu_set(read_text(siblings_path)) if siblings_path.exists() else [cpu]
+        except ValueError:
+            siblings = [cpu]
+        siblings = sorted(set(siblings) & online_set)
+        sibling_groups[cpu] = tuple(siblings or [cpu])
+
+    type_groups: dict[str, list[int]] = {}
+    try:
+        type_dirs = sorted(path for path in cpu_types_root.iterdir() if path.is_dir())
+    except OSError:
+        type_dirs = []
+    for type_dir in type_dirs:
+        cpulist = read_text(type_dir / "cpulist")
+        if not cpulist:
+            continue
+        try:
+            selected = sorted(set(parse_cpu_set(cpulist)) & online_set)
+        except ValueError:
+            continue
+        if selected:
+            type_groups[type_dir.name.lower()] = selected
+
+    performance: set[int] = set()
+    efficiency: set[int] = set()
+    low_power: set[int] = set()
+    source = "kernel-online-cpus"
+    architecture = "homogeneous-or-unclassified"
+    if len(set(capacities.values())) >= 2:
+        levels = sorted(set(capacities.values()), reverse=True)
+        performance = {cpu for cpu, value in capacities.items() if value == levels[0]}
+        if len(levels) == 2:
+            efficiency = {cpu for cpu, value in capacities.items() if value == levels[-1]}
+        else:
+            efficiency = {cpu for cpu, value in capacities.items() if value in set(levels[1:-1])}
+            low_power = {cpu for cpu, value in capacities.items() if value == levels[-1]}
+        architecture = "three-tier-hybrid" if low_power else "hybrid"
+        source = "kernel-cpu-capacity"
+    elif any(key.startswith("intel_core") for key in type_groups) and any(
+        key.startswith("intel_atom") for key in type_groups
+    ):
+        performance = {cpu for key, cpus in type_groups.items() if key.startswith("intel_core") for cpu in cpus}
+        low_power = {
+            cpu for key, cpus in type_groups.items()
+            if key.startswith("intel_atom") and any(tag in key for tag in ("lpe", "low_power", "low-power", "lowpower"))
+            for cpu in cpus
+        }
+        efficiency = {
+            cpu for key, cpus in type_groups.items()
+            if key.startswith("intel_atom") and cpu_not_low_power(key)
+            for cpu in cpus
+        }
+        architecture = "three-tier-hybrid" if low_power else "hybrid"
+        source = "kernel-intel-cpu-types"
+
+    if not performance:
+        performance = set(online)
+    if not efficiency and not low_power and architecture != "homogeneous-or-unclassified":
+        architecture = "homogeneous-or-unclassified"
+
+    unique_siblings = sorted(set(sibling_groups.values()))
+    primary = sorted(group[0] for group in unique_siblings if group)
+    return {
+        "architecture": architecture,
+        "source": source,
+        "online_cpus": online,
+        "logical_cpu_count": len(online),
+        "physical_core_count": len(unique_siblings),
+        "primary_cpus": primary,
+        "performance_cpus": sorted(performance & online_set),
+        "efficiency_cpus": sorted(efficiency & online_set),
+        "low_power_efficiency_cpus": sorted(low_power & online_set),
+        "capacity": {str(cpu): capacities[cpu] for cpu in sorted(capacities)},
+        "type_groups": type_groups,
+        "sibling_groups": {str(cpu): list(group) for cpu, group in sibling_groups.items()},
+    }
+
+
+def cpu_not_low_power(type_name: str) -> bool:
+    return not any(tag in type_name for tag in ("lpe", "low_power", "low-power", "lowpower"))
+
+
+def parse_amd_prefcore_ranking(contents: str) -> dict[int, int]:
+    """Parse kernel read-only AMD preferred-core output ('CPU:rank' pairs)."""
+    rankings: dict[int, int] = {}
+    for cpu_text, rank_text in re.findall(r"(?:cpu\s*)?(\d+)\s*[:=]\s*(\d+)", contents, re.IGNORECASE):
+        cpu, rank = int(cpu_text), int(rank_text)
+        if rank >= 0:
+            rankings[cpu] = rank
+    return rankings
+
+
+def discover_amd_prefcore_rankings(cpufreq_root: Path = CPUFREQ_ROOT) -> dict[int, int]:
+    rankings: dict[int, int] = {}
+    try:
+        policies = sorted(path for path in cpufreq_root.glob("policy*") if path.is_dir())
+    except OSError:
+        policies = []
+    for policy in policies:
+        rankings.update(parse_amd_prefcore_ranking(read_text(policy / "amd_pstate_prefcore_ranking")))
+    return rankings
+
+
+def discover_kernel_scheduler_features(
+    itmt_paths: Sequence[Path] = ITMT_PATHS,
+    cpufreq_root: Path = CPUFREQ_ROOT,
+) -> dict[str, Any]:
+    itmt_values = [read_text(path) for path in itmt_paths if path.is_file()]
+    amd_hw_prefcore = []
+    try:
+        policies = sorted(path for path in cpufreq_root.glob("policy*") if path.is_dir())
+    except OSError:
+        policies = []
+    for policy in policies:
+        value = read_text(policy / "amd_pstate_hw_prefcore")
+        if value:
+            amd_hw_prefcore.append(value)
+    amd_enabled = any(value in {"1", "Y", "y", "true"} for value in amd_hw_prefcore)
+    return {
+        "intel_itmt": itmt_values[-1] if itmt_values else "not-exposed",
+        "amd_pstate_preferred_core": "enabled" if amd_enabled else ("disabled-or-not-exposed"),
+        "amd_preferred_core_is_kernel_managed": amd_enabled,
+        "note": "Intel ITMT and AMD P-State preferred-core ranking are kernel scheduler inputs; FLASH reads them and does not replace or rewrite them.",
+    }
+
+
+def classify_accelerator(driver: str, vendor_id: str = "", device_id: str = "", name: str = "") -> str:
+    driver_name = driver.lower()
+    vendor = vendor_id.lower().removeprefix("0x")
+    label = name.lower()
+    if "intel_vpu" in driver_name or "intel-vpu" in driver_name:
+        return "intel-npu"
+    if driver_name in {"intel_gna", "gna"}:
+        return "intel-gna"
+    if "amdxdna" in driver_name or "xdna" in driver_name:
+        return "amd-npu"
+    if "apex" in driver_name or "gasket" in driver_name or "edgetpu" in label:
+        return "google-coral-edgetpu"
+    if driver_name in {"tpu", "google-tpu", "google_tpu", "libtpu"}:
+        return "google-cloud-tpu"
+    if vendor == "1ac1" and device_id.lower().removeprefix("0x") == "089a":
+        return "google-coral-edgetpu"
+    if driver_name in {"amdgpu", "radeon"}:
+        return "amd-gpu-compute"
+    if driver_name in {"i915", "xe"}:
+        return "intel-gpu-compute"
+    if driver_name in {"nvidia", "nouveau"}:
+        return "nvidia-gpu-compute"
+    return "unknown-accelerator"
+
+
+def discover_accelerators(
+    sys_class_accel: Path = SYS_CLASS_ACCEL,
+    dev_root: Path = DEV_ROOT,
+    find_library: Callable[[str], str | None] = ctypes.util.find_library,
+    pci_devices_root: Path = PCI_DEVICES_ROOT,
+) -> list[dict[str, Any]]:
+    found: dict[str, dict[str, Any]] = {}
+    try:
+        devices = sorted(path for path in sys_class_accel.glob("accel*") if path.is_dir())
+    except OSError:
+        devices = []
+    for device in devices:
+        device_path = device / "device"
+        driver_link = device_path / "driver"
+        try:
+            driver = driver_link.resolve(strict=False).name if driver_link.exists() or driver_link.is_symlink() else ""
+        except OSError:
+            driver = ""
+        vendor = read_text(device_path / "vendor")
+        device_id = read_text(device_path / "device")
+        name = read_text(device / "name") or read_text(device_path / "uevent")
+        kind = classify_accelerator(driver, vendor, device_id, name)
+        node = dev_root / "accel" / device.name
+        found[f"sysfs:{device.name}"] = {
+            "name": name or device.name,
+            "kind": kind,
+            "driver": driver or "unknown",
+            "vendor_id": vendor or "unknown",
+            "device_id": device_id or "unknown",
+            "device_node": str(node) if node.exists() else "not-exposed",
+            "scheduler_control": "vendor-runtime-or-driver-managed",
+        }
+
+    if (dev_root / "apex_0").exists() and not any(
+        item["kind"] == "google-coral-edgetpu" for item in found.values()
+    ):
+        found["device:apex_0"] = {
+            "name": "Coral Edge TPU device node", "kind": "google-coral-edgetpu",
+            "driver": "not-confirmed", "vendor_id": "unknown", "device_id": "unknown",
+            "device_node": str(dev_root / "apex_0"),
+            "scheduler_control": "libedgetpu-runtime-managed",
+        }
+
+    if (dev_root / "kfd").exists() and not any(item["kind"] == "amd-gpu-compute" for item in found.values()):
+        found["device:kfd"] = {
+            "name": "AMD ROCm KFD interface", "kind": "amd-gpu-compute",
+            "driver": "amdgpu-runtime-interface", "vendor_id": "0x1002", "device_id": "unknown",
+            "device_node": str(dev_root / "kfd"),
+            "scheduler_control": "ROCm-runtime-managed",
+        }
+
+    # Intel GNA predates the generic accel class on many systems. Some
+    # supported/out-of-tree driver builds expose it via a PCI-bound intel_gna
+    # driver and /dev/intel_gnaN (or legacy /dev/gnaN) device node.
+    try:
+        pci_devices = sorted(path for path in pci_devices_root.iterdir() if path.is_dir())
+    except OSError:
+        pci_devices = []
+    for pci_device in pci_devices:
+        driver_link = pci_device / "driver"
+        try:
+            driver = driver_link.resolve(strict=False).name if driver_link.exists() or driver_link.is_symlink() else ""
+        except OSError:
+            driver = ""
+        if driver not in {"intel_gna", "gna"}:
+            continue
+        vendor = read_text(pci_device / "vendor")
+        device_id = read_text(pci_device / "device")
+        nodes = sorted(dev_root.glob("intel_gna*")) + sorted(dev_root.glob("gna*"))
+        found[f"pci:{pci_device.name}"] = {
+            "name": f"Intel Gaussian & Neural Accelerator ({pci_device.name})",
+            "kind": "intel-gna",
+            "driver": driver,
+            "vendor_id": vendor or "unknown",
+            "device_id": device_id or "unknown",
+            "device_node": str(nodes[0]) if nodes else "not-exposed",
+            "scheduler_control": "OpenVINO-or-GNA-runtime-managed",
+        }
+
+    for library, kind, display in (
+        ("tpu", "google-cloud-tpu-runtime", "Google Cloud TPU runtime library"),
+        ("edgetpu", "google-coral-edgetpu-runtime", "Coral Edge TPU runtime library"),
+    ):
+        try:
+            path = find_library(library)
+        except (OSError, TypeError):
+            path = None
+        if path and not any(item["kind"] == kind for item in found.values()):
+            found[f"library:{library}"] = {
+                "name": display, "kind": kind, "driver": "runtime-library",
+                "vendor_id": "unknown", "device_id": "unknown", "device_node": "not-required-or-not-exposed",
+                "runtime_library": path, "scheduler_control": "vendor-runtime-managed",
+            }
+    return list(found.values())
+
+
+def discover_hardware(
+    cpuinfo_path: Path = PROC_CPUINFO,
+    cpu_root: Path = CPU_ROOT,
+    cpu_types_root: Path = CPU_TYPES_ROOT,
+    cpufreq_root: Path = CPUFREQ_ROOT,
+    sys_class_accel: Path = SYS_CLASS_ACCEL,
+    dev_root: Path = DEV_ROOT,
+    itmt_paths: Sequence[Path] = ITMT_PATHS,
+    find_library: Callable[[str], str | None] = ctypes.util.find_library,
+    pci_devices_root: Path = PCI_DEVICES_ROOT,
+) -> dict[str, Any]:
+    cpu = parse_cpu_info(read_text(cpuinfo_path))
+    topology = discover_cpu_topology(cpu_root, cpu_types_root)
+    rankings = discover_amd_prefcore_rankings(cpufreq_root)
+    accelerators = discover_accelerators(sys_class_accel, dev_root, find_library, pci_devices_root)
+    return {
+        "version": VERSION,
+        "cpu": cpu,
+        "topology": topology,
+        "amd_preferred_core_rankings": {str(k): v for k, v in sorted(rankings.items())},
+        "kernel_scheduler": discover_kernel_scheduler_features(itmt_paths, cpufreq_root),
+        "accelerators": accelerators,
+        "accelerator_count": len(accelerators),
+        "scheduler_model": "Linux-kernel-scheduler-with-FLASH-process-hints",
+    }
+
+
+def _ranked_core_cpu_set(topology: Mapping[str, Any], rankings: Mapping[int, int]) -> set[int]:
+    online = set(topology.get("online_cpus", []))
+    if not online or not rankings:
+        return set()
+    groups = topology.get("sibling_groups", {})
+    unique_groups: dict[tuple[int, ...], int] = {}
+    for cpu_text, group in groups.items():
+        try:
+            cpu = int(cpu_text)
+            cpus = tuple(sorted(set(int(value) for value in group) & online))
+        except (TypeError, ValueError):
+            continue
+        if cpus:
+            unique_groups[cpus] = max(unique_groups.get(cpus, -1), rankings.get(cpu, -1))
+    ranked = [(rank, cpus) for cpus, rank in unique_groups.items() if rank >= 0]
+    if not ranked:
+        return set()
+    ranked.sort(key=lambda item: (-item[0], min(item[1])))
+    group_limit = max(1, math.ceil(len(ranked) / 4))
+    selected: set[int] = set()
+    for _rank, cpus in ranked[:group_limit]:
+        selected.update(cpus)
+    return selected & online
+
+
+def select_cpus(
+    topology: Mapping[str, Any], profile: str, rankings: Mapping[int, int] | None = None,
+) -> set[int]:
+    if profile not in PROFILES:
+        raise ValueError(f"Unsupported scheduler profile: {profile}")
+    online = set(int(cpu) for cpu in topology.get("online_cpus", []))
+    if not online:
+        return set()
+    performance = set(int(cpu) for cpu in topology.get("performance_cpus", [])) & online
+    efficiency = (
+        set(int(cpu) for cpu in topology.get("efficiency_cpus", []))
+        | set(int(cpu) for cpu in topology.get("low_power_efficiency_cpus", []))
+    ) & online
+
+    if profile == "interactive" and topology.get("architecture") in {"hybrid", "three-tier-hybrid"} and performance:
+        return performance
+    if profile == "background" and efficiency:
+        return efficiency
+    if profile == "interactive" and rankings:
+        ranked = _ranked_core_cpu_set(topology, rankings)
+        if ranked:
+            return ranked
+    # Compute/AI/balanced jobs deliberately retain the full allowed CPU pool.
+    # The kernel can then use AMD preferred-core and Intel hybrid priorities.
+    return online
+
+
+def profile_policy(profile: str) -> dict[str, Any]:
+    if profile not in PROFILES:
+        raise ValueError(f"Unsupported scheduler profile: {profile}")
+    descriptions = {
+        "balanced": "Use all allowed CPUs and leave normal scheduler priority unchanged.",
+        "interactive": "Prefer exposed performance cores or AMD preferred-core ranks; keep normal scheduling class.",
+        "compute": "Use all allowed CPUs and spread worker pools for sustained parallel work.",
+        "background": "Prefer exposed efficiency cores, lower nice priority, and request idle I/O priority where available.",
+        "idle": "Run this launched workload in Linux SCHED_IDLE; it yields to every normal runnable task and is not the kernel's per-CPU idle task.",
+        "ai": "Use all host CPUs for preprocessing/postprocessing; accelerator command queues remain runtime-managed.",
+    }
+    return {
+        "profile": profile,
+        "description": descriptions[profile],
+        "nice": 10 if profile == "background" else 0,
+        "io_priority": "idle" if profile in {"background", "idle"} else "unchanged",
+        "scheduling_class": "SCHED_IDLE" if profile == "idle" else "SCHED_OTHER",
+        "omp_proc_bind": "close" if profile == "interactive" else "spread",
+        "uses_all_online_cpus": profile in {"balanced", "compute", "ai"},
+        "realtime_scheduler": False,
+    }
+
+
+def build_workload_environment(
+    hardware: Mapping[str, Any], profile: str, cpu_count: int,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    if profile not in PROFILES:
+        raise ValueError(f"Unsupported scheduler profile: {profile}")
+    current = dict(os.environ if environ is None else environ)
+    cpu = hardware.get("cpu", {})
+    features = cpu.get("instruction_features", []) if isinstance(cpu, Mapping) else []
+    raw_flags = cpu.get("kernel_reported_flags", []) if isinstance(cpu, Mapping) else []
+    accelerators = hardware.get("accelerators", [])
+    kinds = [str(item.get("kind", "unknown")) for item in accelerators if isinstance(item, Mapping)]
+    count = max(1, int(cpu_count))
+    proc_bind = "close" if profile == "interactive" else "spread"
+    hints = {
+        "FLASH_SCHEDULER_PROFILE": profile,
+        "FLASH_CPU_VENDOR": str(cpu.get("vendor", "unknown")),
+        "FLASH_CPU_FAMILY": str(cpu.get("family", "unknown")),
+        "FLASH_CPU_VECTOR_TIER": str(cpu.get("vector_tier", "unknown")),
+        "FLASH_CPU_MATRIX_ENGINE": str(cpu.get("matrix_engine", "unknown")),
+        "FLASH_CPU_ISA_FEATURES": ",".join(features),
+        "FLASH_CPU_KERNEL_FLAGS": ",".join(raw_flags),
+        "FLASH_ACCELERATOR_KINDS": ",".join(sorted(set(kinds))) or "none-detected",
+        "FLASH_ACCELERATOR_COUNT": str(len(accelerators)),
+    }
+    for key, value in hints.items():
+        current[key] = value
+    thread_hints = {
+        "OMP_NUM_THREADS": str(count), "OMP_DYNAMIC": "FALSE",
+        "OMP_PLACES": "cores", "OMP_PROC_BIND": proc_bind,
+        "MKL_NUM_THREADS": str(count), "MKL_DYNAMIC": "FALSE",
+        "OPENBLAS_NUM_THREADS": str(count), "BLIS_NUM_THREADS": str(count),
+        "NUMEXPR_MAX_THREADS": str(count), "VECLIB_MAXIMUM_THREADS": str(count),
+    }
+    for key, value in thread_hints.items():
+        current.setdefault(key, value)
+    return current
+
+
+def make_sched_attr(uclamp_min: int | None, uclamp_max: int | None) -> SchedAttr:
+    if uclamp_min is None and uclamp_max is None:
+        raise ValueError("At least one uclamp bound must be requested.")
+    for name, value in (("uclamp_min", uclamp_min), ("uclamp_max", uclamp_max)):
+        if value is not None and (isinstance(value, bool) or not 0 <= value <= 1024):
+            raise ValueError(f"{name} must be an integer from 0 to 1024.")
+    minimum = 0xFFFFFFFF if uclamp_min is None else int(uclamp_min)
+    maximum = 0xFFFFFFFF if uclamp_max is None else int(uclamp_max)
+    if uclamp_min is not None and uclamp_max is not None and uclamp_min > uclamp_max:
+        raise ValueError("uclamp-min cannot be greater than uclamp-max.")
+    flags = 0
+    if uclamp_min is not None:
+        flags |= SCHED_FLAG_UTIL_CLAMP_MIN
+    if uclamp_max is not None:
+        flags |= SCHED_FLAG_UTIL_CLAMP_MAX
+    return SchedAttr(
+        size=SCHED_ATTR_SIZE, sched_policy=0, sched_flags=flags, sched_nice=0,
+        sched_priority=0, sched_runtime=0, sched_deadline=0, sched_period=0,
+        sched_util_min=minimum, sched_util_max=maximum,
+    )
+
+
+def apply_uclamp(
+    uclamp_min: int | None,
+    uclamp_max: int | None,
+    machine: str | None = None,
+    pid: int = 0,
+) -> dict[str, Any]:
+    attr = make_sched_attr(uclamp_min, uclamp_max)
+    machine_name = (machine or platform.machine()).lower()
+    syscall_number = SCHED_SETATTR_SYSCALL.get(machine_name)
+    if syscall_number is None:
+        return {"applied": False, "supported": False, "reason": f"sched_setattr syscall number is not mapped for {machine_name}."}
+    libc = ctypes.CDLL(None, use_errno=True)
+    syscall = libc.syscall
+    syscall.restype = ctypes.c_long
+    result = syscall(ctypes.c_long(syscall_number), ctypes.c_int(pid), ctypes.byref(attr), ctypes.c_uint(0))
+    if result != 0:
+        error = ctypes.get_errno()
+        message = os.strerror(error) if error else "unknown kernel error"
+        return {"applied": False, "supported": error not in {22, 38}, "reason": message, "errno": error}
+    return {
+        "applied": True, "supported": True,
+        "uclamp_min": None if uclamp_min is None else int(uclamp_min),
+        "uclamp_max": None if uclamp_max is None else int(uclamp_max),
+    }
+
+
+def build_plan(
+    hardware: Mapping[str, Any], profile: str, allowed_cpus: Sequence[int] | set[int] | None = None,
+) -> dict[str, Any]:
+    topology = hardware.get("topology", {})
+    rankings_raw = hardware.get("amd_preferred_core_rankings", {})
+    rankings: dict[int, int] = {}
+    if isinstance(rankings_raw, Mapping):
+        for cpu, rank in rankings_raw.items():
+            try:
+                rankings[int(cpu)] = int(rank)
+            except (TypeError, ValueError):
+                pass
+    selected = select_cpus(topology, profile, rankings)
+    if allowed_cpus is not None:
+        selected &= set(int(cpu) for cpu in allowed_cpus)
+    if not selected:
+        raise RuntimeError("The scheduler profile resolves to no CPUs in the process's allowed CPU set.")
+    return {
+        "profile": profile,
+        "cpu_set": format_cpu_set(selected),
+        "cpus": sorted(selected),
+        "cpu_count": len(selected),
+        "policy": profile_policy(profile),
+        "accelerators": hardware.get("accelerators", []),
+        "kernel_scheduler": hardware.get("kernel_scheduler", {}),
+        "note": "This is a process-local launch plan. Linux's kernel scheduler and accelerator runtimes retain control of actual execution queues.",
+    }
+
+
+def apply_process_plan(
+    profile: str,
+    hardware: Mapping[str, Any],
+    uclamp_min: int | None = None,
+    uclamp_max: int | None = None,
+) -> dict[str, Any]:
+    try:
+        allowed = set(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        allowed = set(hardware.get("topology", {}).get("online_cpus", []))
+    plan = build_plan(hardware, profile, allowed)
+    selected = set(plan["cpus"])
+    if hasattr(os, "sched_setaffinity"):
+        os.sched_setaffinity(0, selected)
+    elif selected != allowed:
+        raise RuntimeError("This Python/platform does not expose process CPU affinity; refusing a partial scheduler request.")
+
+    priority_result = {"applied": False, "reason": "unchanged"}
+    if profile == "idle":
+        idle_policy = getattr(os, "SCHED_IDLE", None)
+        if idle_policy is None or not hasattr(os, "sched_setscheduler"):
+            raise RuntimeError("This Python/kernel does not expose SCHED_IDLE; no substitute was applied.")
+        try:
+            os.sched_setscheduler(0, idle_policy, os.sched_param(0))
+            priority_result = {"applied": True, "scheduling_class": "SCHED_IDLE"}
+        except OSError as exc:
+            raise RuntimeError(f"Kernel rejected SCHED_IDLE: {exc}") from exc
+    elif profile == "background":
+        try:
+            os.setpriority(os.PRIO_PROCESS, 0, 10)
+            priority_result = {"applied": True, "nice": 10}
+        except (AttributeError, OSError) as exc:
+            priority_result = {"applied": False, "reason": str(exc)}
+    if profile in {"background", "idle"}:
+        ionice = shutil.which("ionice")
+        if ionice:
+            try:
+                command = subprocess.run(
+                    [ionice, "-c", "3", "-p", str(os.getpid())],
+                    capture_output=True, text=True, timeout=3, check=False,
+                )
+                plan["io_priority_applied"] = command.returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                plan["io_priority_applied"] = False
+        else:
+            plan["io_priority_applied"] = False
+
+    clamp_result: dict[str, Any] = {"applied": False, "reason": "not-requested"}
+    if uclamp_min is not None or uclamp_max is not None:
+        clamp_result = apply_uclamp(uclamp_min, uclamp_max)
+        if not clamp_result.get("applied"):
+            plan["uclamp_warning"] = clamp_result.get("reason", "kernel rejected uclamp request")
+
+    plan["priority"] = priority_result
+    plan["uclamp"] = clamp_result
+    plan["applied"] = True
+    return plan
+
+
+def parse_proc_cpu_times(contents: str) -> dict[str, dict[str, int]]:
+    """Parse cumulative /proc/stat CPU counters; guest counters are already included in user/nice."""
+    result: dict[str, dict[str, int]] = {}
+    fields = ("user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal")
+    for line in contents.splitlines():
+        parts = line.split()
+        if not parts or not re.fullmatch(r"cpu\d*", parts[0]):
+            continue
+        values: list[int] = []
+        for raw in parts[1:9]:
+            try:
+                values.append(max(0, int(raw)))
+            except ValueError:
+                values.append(0)
+        values.extend([0] * (len(fields) - len(values)))
+        result[parts[0]] = dict(zip(fields, values))
+    return result
+
+
+def calculate_cpu_time_percentages(
+    before: Mapping[str, Mapping[str, int]],
+    after: Mapping[str, Mapping[str, int]],
+) -> dict[str, Any]:
+    """Calculate per-logical-CPU idle, iowait and IRQ percentages from counter deltas."""
+    rows: list[dict[str, Any]] = []
+    aggregate_total = aggregate_user = aggregate_nice = aggregate_system = 0
+    aggregate_idle = aggregate_iowait = aggregate_irq = aggregate_softirq = aggregate_steal = 0
+    global_row: dict[str, Any] | None = None
+    for cpu in sorted((set(before) & set(after)), key=lambda name: (name != "cpu", name)):
+        old, new_values = before[cpu], after[cpu]
+        delta = {key: max(0, int(new_values.get(key, 0)) - int(old.get(key, 0)))
+                 for key in ("user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal")}
+        total = sum(delta.values())
+        if total <= 0:
+            continue
+        row = {
+            "cpu": cpu,
+            "total_ticks": total,
+            "user_percent": round(delta["user"] * 100.0 / total, 2),
+            "nice_percent": round(delta["nice"] * 100.0 / total, 2),
+            "system_percent": round(delta["system"] * 100.0 / total, 2),
+            "idle_percent": round(delta["idle"] * 100.0 / total, 2),
+            "iowait_percent": round(delta["iowait"] * 100.0 / total, 2),
+            "irq_percent": round(delta["irq"] * 100.0 / total, 2),
+            "softirq_percent": round(delta["softirq"] * 100.0 / total, 2),
+            "steal_percent": round(delta["steal"] * 100.0 / total, 2),
+            "busy_percent": round((total - delta["idle"] - delta["iowait"]) * 100.0 / total, 2),
+        }
+        if cpu == "cpu":
+            global_row = row
+        else:
+            rows.append(row)
+            # Use per-CPU sums only when procfs does not provide the aggregate row.
+            # Do not combine the aggregate row with individual CPU rows.
+            aggregate_total += total
+            aggregate_user += delta["user"]
+            aggregate_nice += delta["nice"]
+            aggregate_system += delta["system"]
+            aggregate_idle += delta["idle"]
+            aggregate_iowait += delta["iowait"]
+            aggregate_irq += delta["irq"]
+            aggregate_softirq += delta["softirq"]
+            aggregate_steal += delta["steal"]
+    if global_row is not None:
+        aggregate = {
+            key: global_row[key]
+            for key in ("user_percent", "nice_percent", "system_percent", "idle_percent", "iowait_percent", "irq_percent", "softirq_percent", "steal_percent", "busy_percent")
+        }
+    else:
+        aggregate = {
+            "user_percent": round(aggregate_user * 100.0 / aggregate_total, 2) if aggregate_total else None,
+            "nice_percent": round(aggregate_nice * 100.0 / aggregate_total, 2) if aggregate_total else None,
+            "system_percent": round(aggregate_system * 100.0 / aggregate_total, 2) if aggregate_total else None,
+            "idle_percent": round(aggregate_idle * 100.0 / aggregate_total, 2) if aggregate_total else None,
+            "iowait_percent": round(aggregate_iowait * 100.0 / aggregate_total, 2) if aggregate_total else None,
+            "irq_percent": round(aggregate_irq * 100.0 / aggregate_total, 2) if aggregate_total else None,
+            "softirq_percent": round(aggregate_softirq * 100.0 / aggregate_total, 2) if aggregate_total else None,
+            "steal_percent": round(aggregate_steal * 100.0 / aggregate_total, 2) if aggregate_total else None,
+            "busy_percent": round((aggregate_total - aggregate_idle - aggregate_iowait) * 100.0 / aggregate_total, 2) if aggregate_total else None,
+        }
+    aggregate["kernel_total_row"] = global_row
+    return {"cpus": rows, "aggregate": aggregate, "source": "/proc/stat"}
+
+
+def sample_cpu_time_percentages(
+    proc_stat_path: Path = PROC_STAT, interval: float = 1.0,
+) -> dict[str, Any]:
+    """Sample /proc/stat twice; no scheduler state is changed."""
+    if not 0.05 <= float(interval) <= 10.0:
+        raise ValueError("CPU idle sample interval must be between 0.05 and 10 seconds.")
+    first = parse_proc_cpu_times(read_text(proc_stat_path))
+    time.sleep(float(interval))
+    second = parse_proc_cpu_times(read_text(proc_stat_path))
+    return calculate_cpu_time_percentages(first, second)
+
+
+def discover_cpuidle_states(cpu_root: Path = CPU_IDLE_ROOT) -> list[dict[str, Any]]:
+    """Read exposed per-CPU cpuidle states; never enable/disable or rewrite an idle state."""
+    output: list[dict[str, Any]] = []
+    try:
+        cpu_paths = sorted((p for p in cpu_root.glob("cpu[0-9]*") if p.is_dir()),
+                           key=lambda p: int(p.name[3:]) if p.name[3:].isdigit() else -1)
+    except OSError:
+        cpu_paths = []
+    for cpu_path in cpu_paths:
+        states: list[dict[str, Any]] = []
+        try:
+            state_paths = sorted((p for p in (cpu_path / "cpuidle").glob("state[0-9]*") if p.is_dir()),
+                                 key=lambda p: int(p.name[5:]) if p.name[5:].isdigit() else -1)
+        except OSError:
+            state_paths = []
+        for state_path in state_paths:
+            def integer(name: str) -> int | None:
+                raw = read_text(state_path / name)
+                return int(raw) if raw.isdigit() else None
+            states.append({
+                "index": state_path.name,
+                "name": read_text(state_path / "name") or "unknown",
+                "description": read_text(state_path / "desc") or "",
+                "exit_latency_us": integer("latency"),
+                "target_residency_us": integer("residency"),
+                "usage": integer("usage"),
+                "time_us": integer("time"),
+                "disabled": read_text(state_path / "disable") == "1",
+            })
+        if states:
+            output.append({"cpu": int(cpu_path.name[3:]), "states": states})
+    return output
+
+
+def discover_idle_report(cpu_root: Path = CPU_IDLE_ROOT) -> dict[str, Any]:
+    """Describe Linux's kernel-managed per-CPU idle task and available hardware C-states."""
+    return {
+        "model": "Linux per-CPU idle task / kernel idle loop",
+        "is_user_tunable_process": False,
+        "windows_analogue": "System Idle Process (telemetry concept only; not a Linux process)",
+        "cpuidle_states": discover_cpuidle_states(cpu_root),
+        "note": "Idle percentage is measured from /proc/stat. Kernel cpuidle policy selects hardware idle states; FLASH does not disable C-states or change latency/firmware limits.",
+    }
+
+
+def parse_interrupt_counter_table(contents: str) -> dict[str, Any]:
+    """Parse /proc/interrupts or /proc/softirqs into per-CPU counters."""
+    lines = contents.splitlines()
+    if not lines:
+        return {"cpu_columns": [], "entries": []}
+    cpu_columns = re.findall(r"CPU\d+", lines[0])
+    entries: list[dict[str, Any]] = []
+    for line in lines[1:]:
+        if ":" not in line:
+            continue
+        label, raw = line.split(":", 1)
+        label = label.strip()
+        tokens = raw.split()
+        counts: list[int] = []
+        for token in tokens[:len(cpu_columns)]:
+            if not token.isdigit():
+                break
+            counts.append(int(token))
+        if not counts:
+            continue
+        per_cpu = {cpu_columns[index]: count for index, count in enumerate(counts) if index < len(cpu_columns)}
+        entries.append({"irq": label, "per_cpu": per_cpu, "total": sum(counts), "description": " ".join(tokens[len(counts):])})
+    return {"cpu_columns": cpu_columns, "entries": entries}
+
+
+def discover_irq_affinity(proc_irq_root: Path = PROC_IRQ_ROOT) -> list[dict[str, Any]]:
+    """Read IRQ affinity and NUMA metadata from procfs."""
+    output: list[dict[str, Any]] = []
+    try:
+        irq_paths = sorted((p for p in proc_irq_root.iterdir() if p.is_dir() and p.name.isdigit()),
+                           key=lambda p: int(p.name))
+    except OSError:
+        irq_paths = []
+    for irq_path in irq_paths:
+        affinity_path = irq_path / "smp_affinity_list"
+        if not affinity_path.is_file():
+            continue
+        node_text = read_text(irq_path / "node", "-1")
+        output.append({
+            "irq": int(irq_path.name),
+            "affinity": read_text(affinity_path, "unavailable"),
+            "effective_affinity": read_text(irq_path / "effective_affinity_list", "not-exposed"),
+            "node": int(node_text) if re.fullmatch(r"-?\d+", node_text) else None,
+            "writable": os.access(affinity_path, os.W_OK),
+        })
+    return output
+
+
+def read_irqbalance_active() -> bool:
+    """Detect irqbalance to avoid racing its affinity decisions."""
+    systemctl = shutil.which("systemctl")
+    if systemctl:
+        try:
+            result = subprocess.run([systemctl, "is-active", "--quiet", "irqbalance.service"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    timeout=2, check=False)
+            if result.returncode == 0:
+                return True
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    pgrep = shutil.which("pgrep")
+    if pgrep:
+        try:
+            result = subprocess.run([pgrep, "-x", "irqbalance"], stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=2, check=False)
+            return result.returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return False
+
+
+def build_irq_affinity_plan(
+    interrupt_table: Mapping[str, Any],
+    irq_root: Path,
+    topology: Mapping[str, Any],
+    node_root: Path = NUMA_NODE_ROOT,
+    irqbalance_active: bool = False,
+) -> dict[str, Any]:
+    """Build a reversible, round-robin per-IRQ CPU plan without touching managed IRQs."""
+    online = set(int(cpu) for cpu in topology.get("online_cpus", []))
+    primary = set(int(cpu) for cpu in topology.get("primary_cpus", [])) & online
+    candidates = sorted(primary or online)
+    if not candidates:
+        return {"status": "no-online-cpus", "apply_allowed": False, "items": []}
+    if irqbalance_active:
+        return {"status": "managed-by-irqbalance", "apply_allowed": False, "items": [],
+                "note": "irqbalance is active; FLASH will not compete with it."}
+    entries = interrupt_table.get("entries", [])
+    items: list[dict[str, Any]] = []
+    per_cpu_assigned = {cpu: 0 for cpu in candidates}
+    for entry in entries:
+        irq_text = str(entry.get("irq", ""))
+        if not irq_text.isdigit():
+            continue
+        irq = int(irq_text)
+        irq_dir = irq_root / str(irq)
+        affinity_path = irq_dir / "smp_affinity_list"
+        if not affinity_path.is_file():
+            continue
+        original = read_text(affinity_path)
+        if not original:
+            continue
+        node_text = read_text(irq_dir / "node", "-1")
+        node = int(node_text) if re.fullmatch(r"-?\d+", node_text) else -1
+        node_cpus: set[int] = set()
+        if node >= 0:
+            raw_node = read_text(node_root / f"node{node}" / "cpulist")
+            try:
+                node_cpus = set(parse_cpu_set(raw_node)) & set(candidates)
+            except ValueError:
+                node_cpus = set()
+        pool = sorted(node_cpus or set(candidates))
+        cpu = min(pool, key=lambda value: (per_cpu_assigned.get(value, 0), value))
+        per_cpu_assigned[cpu] = per_cpu_assigned.get(cpu, 0) + 1
+        items.append({
+            "irq": irq, "description": str(entry.get("description", "")),
+            "node": node if node >= 0 else None, "original": original,
+            "desired": str(cpu), "cpu": cpu,
+            "writable": os.access(affinity_path, os.W_OK),
+            "path": str(affinity_path),
+        })
+    return {
+        "status": "planned", "apply_allowed": bool(items), "irqbalance_active": False,
+        "cpu_pool": format_cpu_set(candidates), "items": items,
+        "note": "One logical CPU per IRQ is a conservative starting map, not a universal optimum. Kernel-managed IRQs can reject affinity writes; unsupported entries are skipped.",
+    }
+
+
+def _save_irq_state(state: Mapping[str, Any], state_file: Path = IRQ_STATE_FILE) -> None:
+    if state_file.parent.is_symlink() or state_file.is_symlink():
+        raise RuntimeError("Refusing to write IRQ ownership through a symbolic link.")
+    state_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary = state_file.with_name(state_file.name + ".tmp")
+    if temporary.is_symlink():
+        raise RuntimeError("Refusing to write IRQ state through a symbolic link.")
+    temporary.write_text(json.dumps(state, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, state_file)
+
+
+def apply_irq_affinity_plan(
+    plan: Mapping[str, Any], irq_root: Path = PROC_IRQ_ROOT,
+    state_file: Path = IRQ_STATE_FILE, irqbalance_active: bool | None = None,
+) -> dict[str, Any]:
+    """Apply explicit IRQ affinity changes with pre-write state and ownership-checked restore."""
+    if os.geteuid() != 0:
+        return {"ok": False, "message": "IRQ affinity writes require root; run this command with sudo."}
+    active = read_irqbalance_active() if irqbalance_active is None else irqbalance_active
+    if active:
+        return {"ok": False, "message": "irqbalance is active; stop/configure it explicitly before using FLASH IRQ affinity."}
+    if not plan.get("apply_allowed") or plan.get("status") != "planned":
+        return {"ok": False, "message": "No applicable IRQ affinity plan was provided."}
+    state: dict[str, Any] = {"marker": IRQ_STATE_MARKER, "entries": []}
+    if state_file.exists():
+        if state_file.is_symlink():
+            return {"ok": False, "message": "IRQ state file is a symlink; refusing to overwrite it."}
+        try:
+            prior = json.loads(state_file.read_text(encoding="utf-8"))
+            if not isinstance(prior, dict) or prior.get("marker") != IRQ_STATE_MARKER:
+                return {"ok": False, "message": "Existing IRQ state ownership marker is invalid."}
+            state = prior
+        except (OSError, json.JSONDecodeError):
+            return {"ok": False, "message": "Existing IRQ state is unreadable; refusing further writes."}
+    records = {int(item["irq"]): item for item in state.get("entries", []) if isinstance(item, dict) and str(item.get("irq", "")).isdigit()}
+    applied: list[int] = []
+    skipped: list[str] = []
+    failed: list[str] = []
+    for item in plan.get("items", []):
+        try:
+            irq = int(item["irq"])
+            desired = str(int(item["desired"]))
+        except (KeyError, TypeError, ValueError):
+            skipped.append("invalid plan item")
+            continue
+        if not re.fullmatch(r"\d+", desired):
+            skipped.append(f"IRQ {irq}: invalid desired CPU")
+            continue
+        path = irq_root / str(irq) / "smp_affinity_list"
+        if path.is_symlink() or not path.is_file():
+            skipped.append(f"IRQ {irq}: affinity endpoint is absent or symlinked")
+            continue
+        current = read_text(path)
+        expected = str(item.get("original", ""))
+        if not current or current != expected:
+            skipped.append(f"IRQ {irq}: affinity changed since plan; left untouched")
+            continue
+        if current == desired:
+            continue
+        entry = records.get(irq)
+        if entry and (entry.get("path") != str(path) or entry.get("applied") != current):
+            skipped.append(f"IRQ {irq}: existing FLASH ownership no longer matches; left untouched")
+            continue
+        # Preserve the first pre-FLASH affinity when updating an already-owned IRQ.
+        original = str(entry.get("original", current)) if entry else current
+        record = {"irq": irq, "path": str(path), "original": original, "applied": desired}
+        records[irq] = record
+        state["entries"] = [records[key] for key in sorted(records)]
+        try:
+            _save_irq_state(state, state_file)
+            path.write_text(desired + "\n", encoding="utf-8")
+            if read_text(path) != desired:
+                raise OSError("kernel read-back did not match requested affinity")
+            applied.append(irq)
+        except (OSError, RuntimeError) as exc:
+            # Keep the intent record so restore can inspect the live state after a partial failure.
+            failed.append(f"IRQ {irq}: {exc}")
+    return {"ok": not failed, "applied": applied, "skipped": skipped, "failed": failed,
+            "message": f"Applied {len(applied)} IRQ affinity change(s); no unsupported or managed IRQ was forced."}
+
+
+def restore_irq_affinity(
+    irq_root: Path = PROC_IRQ_ROOT, state_file: Path = IRQ_STATE_FILE,
+) -> dict[str, Any]:
+    """Restore only IRQ affinities that still equal FLASH's recorded applied values."""
+    if os.geteuid() != 0:
+        return {"ok": False, "message": "IRQ affinity restoration requires root."}
+    if not state_file.exists():
+        return {"ok": True, "restored": [], "skipped": [], "failed": [], "message": "No FLASH IRQ state exists."}
+    if state_file.is_symlink() or state_file.parent.is_symlink():
+        return {"ok": False, "message": "IRQ state path is symlinked; no restoration attempted."}
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"ok": False, "message": "IRQ state is unreadable; preserved for manual recovery."}
+    if not isinstance(state, dict) or state.get("marker") != IRQ_STATE_MARKER or not isinstance(state.get("entries"), list):
+        return {"ok": False, "message": "IRQ state identity check failed; preserved for manual recovery."}
+    restored: list[int] = []
+    skipped: list[str] = []
+    failed: list[str] = []
+    remaining: list[dict[str, Any]] = []
+    for record in state["entries"]:
+        try:
+            irq = int(record["irq"])
+            original = str(record["original"])
+            applied = str(record["applied"])
+            path = irq_root / str(irq) / "smp_affinity_list"
+            if record.get("path") != str(path) or path.is_symlink() or not path.is_file():
+                skipped.append(f"IRQ {irq}: endpoint changed or disappeared")
+                remaining.append(record)
+                continue
+            if read_text(path) != applied:
+                skipped.append(f"IRQ {irq}: changed by another actor; not overwritten")
+                continue
+            path.write_text(original + "\n", encoding="utf-8")
+            if read_text(path) != original:
+                raise OSError("restore read-back mismatch")
+            restored.append(irq)
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            failed.append(f"invalid IRQ state entry: {exc}")
+            remaining.append(record)
+    if remaining:
+        state["entries"] = remaining
+        try:
+            _save_irq_state(state, state_file)
+        except OSError as exc:
+            failed.append(f"could not update retained IRQ state: {exc}")
+    else:
+        try:
+            state_file.unlink()
+        except OSError as exc:
+            failed.append(f"could not remove completed IRQ state: {exc}")
+    return {"ok": not failed, "restored": restored, "skipped": skipped, "failed": failed,
+            "message": f"Restored {len(restored)} IRQ affinity setting(s); external changes were preserved."}
+
+
+def discover_interrupt_report(
+    interrupts_path: Path = PROC_INTERRUPTS,
+    softirqs_path: Path = PROC_SOFTIRQS,
+    irq_root: Path = PROC_IRQ_ROOT,
+) -> dict[str, Any]:
+    """Return hard IRQ, softirq, and affinity telemetry without making changes."""
+    interrupts = parse_interrupt_counter_table(read_text(interrupts_path))
+    softirqs = parse_interrupt_counter_table(read_text(softirqs_path))
+    return {
+        "hardware_interrupts": interrupts,
+        "softirqs": softirqs,
+        "cpu_time_counters": parse_proc_cpu_times(read_text(PROC_STAT)),
+        "affinity": discover_irq_affinity(irq_root),
+        "irqbalance_active": read_irqbalance_active(),
+        "source": [str(interrupts_path), str(softirqs_path), str(irq_root)],
+        "note": "Interrupt counts are cumulative counters. IRQ affinity changes may be rejected for kernel-managed/device-managed vectors; irqbalance should remain the owner unless deliberately disabled.",
+    }
+
+
+def classify_kernel_thread(comm: str) -> str | None:
+    """Classify common Linux kernel worker threads for read-only system telemetry."""
+    name = comm.strip().lower()
+    if re.fullmatch(r"ksoftirqd/\d+", name):
+        return "softirq"
+    if name.startswith("irq/"):
+        return "threaded-irq"
+    if name.startswith("kworker/"):
+        return "workqueue"
+    if re.fullmatch(r"migration/\d+", name):
+        return "cpu-migration"
+    if name.startswith("rcu"):
+        return "rcu"
+    if name.startswith("watchdog"):
+        return "watchdog"
+    if name.startswith("kswapd"):
+        return "memory-reclaim"
+    if name in {"kthreadd", "ksoftirqd", "kworker", "migration"}:
+        return "kernel-core"
+    return None
+
+
+def discover_kernel_threads(proc_root: Path = Path("/proc"), limit: int = 128) -> dict[str, Any]:
+    """Inventory selected Linux kernel threads without changing their scheduler state."""
+    groups: dict[str, int] = {}
+    entries: list[dict[str, Any]] = []
+    try:
+        processes = sorted((p for p in proc_root.iterdir() if p.is_dir() and p.name.isdigit()),
+                           key=lambda p: int(p.name))
+    except OSError:
+        processes = []
+    for process in processes:
+        comm = read_text(process / "comm")
+        category = classify_kernel_thread(comm)
+        if category is None:
+            continue
+        # Kernel threads have no userspace executable and an empty cmdline.
+        # This avoids classifying a user process that merely chose a similar name.
+        if (process / "exe").exists() or read_text(process / "cmdline"):
+            continue
+        try:
+            thread_count = sum(1 for path in (process / "task").iterdir() if path.name.isdigit())
+        except OSError:
+            thread_count = 1
+        groups[category] = groups.get(category, 0) + 1
+        if len(entries) < max(0, int(limit)):
+            entries.append({"pid": int(process.name), "comm": comm, "category": category,
+                            "thread_count": max(1, thread_count)})
+    return {
+        "available": bool(entries),
+        "process_count": sum(groups.values()),
+        "groups": groups,
+        "threads": entries,
+        "source": str(proc_root),
+        "note": "Kernel threads are enumerated for telemetry only. Their affinity and scheduling policy remain kernel-managed.",
+    }
+
+
+def discover_system_report(interval: float = 1.0) -> dict[str, Any]:
+    """Combine Windows Task Manager System, System Interrupts and System Idle Process analogues."""
+    return {
+        "model": "Linux kernel/system activity view",
+        "windows_analogue": ["System", "System Interrupts", "System Idle Process"],
+        "utilization": sample_cpu_time_percentages(interval=interval),
+        "idle": discover_idle_report(),
+        "interrupts": discover_interrupt_report(),
+        "kernel_threads": discover_kernel_threads(),
+        "note": "Linux does not provide one tunable System or System Idle Process. This view combines kernel CPU time, per-CPU idle accounting, IRQ/softirq counters and kernel-thread inventory; kernel scheduling remains authoritative.",
+    }
+
+
+def read_process_uid(proc_status: Path) -> int | None:
+    for line in read_text(proc_status).splitlines():
+        if line.startswith("Uid:"):
+            fields = line.split()
+            try:
+                return int(fields[1])
+            except (IndexError, ValueError):
+                return None
+    return None
+
+
+def tune_dwm_processes(
+    hardware: Mapping[str, Any] | None = None,
+    proc_root: Path = Path("/proc"),
+    uid: int | None = None,
+    set_affinity: Callable[[int, set[int]], None] = os.sched_setaffinity,
+    get_affinity: Callable[[int], set[int]] = os.sched_getaffinity,
+) -> dict[str, Any]:
+    """Apply the interactive CPU mask only to this user's Linux dwm process threads."""
+    owner_uid = os.getuid() if uid is None else int(uid)
+    inventory = dict(hardware or discover_hardware())
+    topology = inventory.get("topology", {})
+    rankings_raw = inventory.get("amd_preferred_core_rankings", {})
+    rankings = {int(cpu): int(rank) for cpu, rank in rankings_raw.items()
+                if str(cpu).isdigit() and str(rank).lstrip("-").isdigit()}
+    desired = select_cpus(topology, "interactive", rankings)
+    matched_pids: list[int] = []
+    changed_tids: list[int] = []
+    skipped: list[str] = []
+    if not desired:
+        return {"ok": False, "message": "No online CPU topology available; DWM affinity was not changed."}
+    try:
+        proc_entries = sorted((p for p in proc_root.iterdir() if p.name.isdigit()), key=lambda p: int(p.name))
+    except OSError as exc:
+        return {"ok": False, "message": f"Cannot inspect process table: {exc}"}
+    for process in proc_entries:
+        pid = int(process.name)
+        if read_text(process / "comm") != "dwm" or read_process_uid(process / "status") != owner_uid:
+            continue
+        matched_pids.append(pid)
+        task_root = process / "task"
+        try:
+            tasks = sorted((p for p in task_root.iterdir() if p.name.isdigit()), key=lambda p: int(p.name))
+        except OSError:
+            tasks = [process]
+        for task in tasks:
+            tid = int(task.name) if task.name.isdigit() else pid
+            try:
+                current = set(get_affinity(tid))
+                target = desired & current
+                if not target:
+                    skipped.append(f"TID {tid}: desired CPU mask does not intersect current allowed mask")
+                    continue
+                if target != current:
+                    set_affinity(tid, target)
+                    changed_tids.append(tid)
+            except (OSError, ProcessLookupError, PermissionError) as exc:
+                skipped.append(f"TID {tid}: {exc}")
+    return {
+        "ok": not skipped,
+        "uid": owner_uid,
+        "pids": matched_pids,
+        "threads_tuned": changed_tids,
+        "cpu_set": format_cpu_set(desired),
+        "skipped": skipped,
+        "message": (f"Applied interactive CPU placement to {len(changed_tids)} DWM thread(s)." if changed_tids
+                    else ("DWM is not running for this user; watcher will retry." if not matched_pids
+                          else "DWM already matches the selected affinity or was left unchanged.")),
+    }
+
+
+def dwm_watch(interval: float) -> int:
+    """Long-running user-session watcher for the native Linux dwm window manager."""
+    if os.geteuid() == 0:
+        print("Run the DWM watcher as the desktop user, not as root.", file=sys.stderr)
+        return 2
+    if not 1 <= interval <= 60:
+        print("DWM watcher interval must be between 1 and 60 seconds.", file=sys.stderr)
+        return 2
+    print("[FLASH][DWM] Watching this user's dwm process; Linux compositor services are not modified.", flush=True)
+    last_signature: tuple[Any, ...] | None = None
+    while True:
+        result = tune_dwm_processes()
+        signature = (tuple(result.get("pids", [])), tuple(result.get("threads_tuned", [])), tuple(result.get("skipped", [])))
+        if signature != last_signature:
+            print("[FLASH][DWM] " + str(result.get("message", "No status")), flush=True)
+            last_signature = signature
+        time.sleep(interval)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.action == "hardware":
+        print_json(discover_hardware())
+        return 0
+    if args.action == "plan":
+        hardware = discover_hardware()
+        try:
+            allowed = set(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+            print_json(build_plan(hardware, args.profile, allowed))
+            return 0
+        except (RuntimeError, ValueError) as exc:
+            print(f"[FLASH][SCHEDULER][ERROR] {exc}", file=sys.stderr)
+            return 2
+    if args.action == "run":
+        command = list(args.command)
+        if command and command[0] == "--":
+            command = command[1:]
+        return run_profile(args.profile, command, args.uclamp_min, args.uclamp_max)
+    if args.action == "idle":
+        print_json({"idle": discover_idle_report(), "utilization": sample_cpu_time_percentages(interval=args.interval)})
+        return 0
+    if args.action == "system":
+        print_json(discover_system_report(interval=args.interval))
+        return 0
+    if args.action == "interrupts":
+        if args.interrupt_action == "status":
+            print_json(discover_interrupt_report())
+            return 0
+        if args.interrupt_action in {"plan", "apply"}:
+            topology = discover_cpu_topology()
+            table = parse_interrupt_counter_table(read_text(PROC_INTERRUPTS))
+            plan = build_irq_affinity_plan(table, PROC_IRQ_ROOT, topology, irqbalance_active=read_irqbalance_active())
+            if args.interrupt_action == "plan":
+                print_json(plan)
+                return 0
+            result = apply_irq_affinity_plan(plan)
+            print_json(result)
+            return 0 if result.get("ok") else 2
+        if args.interrupt_action == "restore":
+            result = restore_irq_affinity()
+            print_json(result)
+            return 0 if result.get("ok") else 2
+    if args.action == "dwm-watch":
+        return dwm_watch(args.interval)
+    return 2
+
+
+def print_json(value: Any) -> None:
+    print(json.dumps(value, indent=2, sort_keys=True))
+
+
+def run_profile(profile: str, command: Sequence[str], uclamp_min: int | None, uclamp_max: int | None) -> int:
+    if not command:
+        print("A command is required after --.", file=sys.stderr)
+        return 2
+    if os.geteuid() == 0:
+        print("Run profiled applications as your normal user; do not run the workload as root.", file=sys.stderr)
+        return 2
+    hardware = discover_hardware()
+    try:
+        plan = apply_process_plan(profile, hardware, uclamp_min, uclamp_max)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"[FLASH][SCHEDULER][ERROR] {exc}", file=sys.stderr)
+        return 2
+    environment = build_workload_environment(hardware, profile, plan["cpu_count"])
+    print(
+        f"[FLASH][SCHEDULER] profile={profile} cpus={plan['cpu_set']} "
+        f"count={plan['cpu_count']} accelerators={len(plan['accelerators'])}",
+        file=sys.stderr, flush=True,
+    )
+    try:
+        os.execvpe(command[0], list(command), environment)
+    except FileNotFoundError:
+        print(f"[FLASH][SCHEDULER][ERROR] executable not found: {command[0]}", file=sys.stderr)
+        return 127
+    except OSError as exc:
+        print(f"[FLASH][SCHEDULER][ERROR] could not execute {command[0]}: {exc}", file=sys.stderr)
+        return 126
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="FLASH hardware-aware process scheduler")
+    parser.add_argument("--version", action="version", version=f"FLASH Hardware Scheduler {VERSION}")
+    subparsers = parser.add_subparsers(dest="action", required=True)
+    subparsers.add_parser("hardware", help="show detected CPU, kernel scheduler and NPU/TPU metadata")
+    plan = subparsers.add_parser("plan", help="show a process-local scheduling plan without applying it")
+    plan.add_argument("--profile", choices=sorted(PROFILES), default="balanced")
+    run = subparsers.add_parser("run", help="launch a command with process-local scheduling hints")
+    run.add_argument("--profile", choices=sorted(PROFILES), default="balanced")
+    run.add_argument("--uclamp-min", type=int, default=None, metavar="0..1024")
+    run.add_argument("--uclamp-max", type=int, default=None, metavar="0..1024")
+    run.add_argument("command", nargs=argparse.REMAINDER, help="command to exec after --")
+    idle = subparsers.add_parser("idle", help="report Linux System Idle Process analogue and per-CPU idle/C-state data")
+    idle.add_argument("--interval", type=float, default=1.0, help="/proc/stat sampling interval in seconds")
+    system = subparsers.add_parser("system", help="report kernel/system CPU time, kernel threads, idle and IRQ activity")
+    system_actions = system.add_subparsers(dest="system_action", required=True)
+    status = system_actions.add_parser("status", help="read-only system activity snapshot")
+    status.add_argument("--interval", type=float, default=1.0, help="/proc/stat sampling interval in seconds")
+    interrupts = subparsers.add_parser("interrupts", help="inspect and manage Linux hardware IRQ affinity")
+    irq_actions = interrupts.add_subparsers(dest="interrupt_action", required=True)
+    irq_actions.add_parser("status", help="read hard IRQ, softirq, and affinity telemetry")
+    irq_actions.add_parser("plan", help="preview a round-robin IRQ affinity plan")
+    irq_actions.add_parser("apply", help="apply a reversible IRQ affinity plan (requires root; refuses active irqbalance)")
+    irq_actions.add_parser("restore", help="restore IRQ affinity values still owned by FLASH")
+    dwm = subparsers.add_parser("dwm-watch", help="watch and tune this user's Linux dwm threads")
+    dwm.add_argument("--interval", type=float, default=5.0, help="poll interval in seconds")
+    return parser
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

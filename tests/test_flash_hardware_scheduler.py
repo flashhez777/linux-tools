@@ -1,0 +1,296 @@
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "flash-hardware-scheduler.py"
+SPEC = importlib.util.spec_from_file_location("flash_hardware_scheduler", MODULE_PATH)
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC.loader is not None
+SPEC.loader.exec_module(MODULE)
+
+
+class HardwareSchedulerTests(unittest.TestCase):
+    def test_intel_isa_amx_detection(self):
+        info = MODULE.parse_cpu_info(
+            "vendor_id : GenuineIntel\nmodel name : Intel test\nflags : avx2 avx512f amx_tile\n",
+            "x86_64",
+        )
+        self.assertEqual(info["family"], "intel-x86")
+        self.assertEqual(info["vector_tier"], "avx512")
+        self.assertEqual(info["matrix_engine"], "intel-amx")
+
+    def test_kernel_reported_isa_flags_are_preserved_losslessly(self):
+        info = MODULE.parse_cpu_info(
+            "vendor_id : GenuineIntel\nmodel name : Test\nflags : avx10_1 avx512bw amx_fp16 new_future_flag\n",
+            "x86_64",
+        )
+        self.assertIn("new_future_flag", info["kernel_reported_flags"])
+        self.assertIn("avx512bw", info["instruction_features"])
+        self.assertEqual(info["vector_tier"], "avx10.1")
+
+    def test_amd_cpu_is_classified_without_guessing_isa(self):
+        info = MODULE.parse_cpu_info("vendor_id : AuthenticAMD\nmodel name : AMD test\n", "x86_64")
+        self.assertEqual(info["family"], "amd-x86")
+        self.assertEqual(info["instruction_features"], [])
+
+    def test_kernel_capacity_discovers_hybrid_cores(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "online").write_text("0-3")
+            for cpu, capacity in enumerate((1024, 1024, 512, 512)):
+                path = root / f"cpu{cpu}"
+                (path / "topology").mkdir(parents=True)
+                (path / "cpu_capacity").write_text(str(capacity))
+                (path / "topology/thread_siblings_list").write_text(str(cpu))
+            data = MODULE.discover_cpu_topology(root, root / "types")
+        self.assertEqual(data["architecture"], "hybrid")
+        self.assertEqual(data["performance_cpus"], [0, 1])
+        self.assertEqual(data["efficiency_cpus"], [2, 3])
+
+    def test_amd_preferred_core_rank_parser_and_selector(self):
+        self.assertEqual(MODULE.parse_amd_prefcore_ranking("0:255 1:190 CPU 2=120"), {0: 255, 1: 190, 2: 120})
+        topology = {"online_cpus": [0, 1, 2, 3], "architecture": "homogeneous",
+                    "sibling_groups": {"0": [0], "1": [1], "2": [2], "3": [3]}}
+        self.assertEqual(MODULE.select_cpus(topology, "interactive", {0: 255, 1: 190, 2: 120, 3: 80}), {0})
+
+    def test_profile_selection_and_cpuset_boundary(self):
+        topology = {"online_cpus": [0, 1, 2, 3], "architecture": "hybrid",
+                    "performance_cpus": [0, 1], "efficiency_cpus": [2, 3]}
+        self.assertEqual(MODULE.select_cpus(topology, "interactive"), {0, 1})
+        self.assertEqual(MODULE.select_cpus(topology, "background"), {2, 3})
+        self.assertEqual(MODULE.build_plan({"topology": topology}, "compute", {1, 2})["cpus"], [1, 2])
+
+    def test_accelerator_classifier_detects_intel_amd_and_coral(self):
+        self.assertEqual(MODULE.classify_accelerator("intel_vpu"), "intel-npu")
+        self.assertEqual(MODULE.classify_accelerator("intel_gna"), "intel-gna")
+        self.assertEqual(MODULE.classify_accelerator("amdxdna"), "amd-npu")
+        self.assertEqual(MODULE.classify_accelerator("apex"), "google-coral-edgetpu")
+
+    def test_thread_hints_preserve_existing_environment(self):
+        env = MODULE.build_workload_environment(
+            {"cpu": {"vendor": "AuthenticAMD", "family": "amd-x86", "instruction_features": ["avx2"],
+                     "kernel_reported_flags": ["avx2", "future_flag"]},
+             "accelerators": [{"kind": "amd-npu"}]},
+            "ai", 16, {"OMP_NUM_THREADS": "4"},
+        )
+        self.assertEqual(env["OMP_NUM_THREADS"], "4")
+        self.assertEqual(env["FLASH_ACCELERATOR_KINDS"], "amd-npu")
+        self.assertEqual(env["FLASH_CPU_KERNEL_FLAGS"], "avx2,future_flag")
+
+    def test_idle_uses_sched_idle_not_realtime(self):
+        policy = MODULE.profile_policy("idle")
+        self.assertEqual(policy["scheduling_class"], "SCHED_IDLE")
+        self.assertFalse(policy["realtime_scheduler"])
+        self.assertFalse(MODULE.discover_idle_report(Path("/nonexistent"))["is_user_tunable_process"])
+
+    def test_uclamp_bounds_validation(self):
+        with self.assertRaises(ValueError):
+            MODULE.make_sched_attr(800, 200)
+        with self.assertRaises(ValueError):
+            MODULE.make_sched_attr(1025, None)
+        self.assertEqual(MODULE.make_sched_attr(300, 900).sched_util_min, 300)
+        self.assertEqual(MODULE.SCHED_FLAG_UTIL_CLAMP_MIN, 1 << 5)
+        self.assertEqual(MODULE.SCHED_FLAG_UTIL_CLAMP_MAX, 1 << 6)
+        both = MODULE.make_sched_attr(300, 900)
+        self.assertEqual(both.sched_flags, (1 << 5) | (1 << 6))
+
+    def test_proc_stat_idle_irq_and_softirq_percentages(self):
+        old = {"cpu": {"user": 10, "nice": 0, "system": 5, "idle": 80, "iowait": 0, "irq": 2, "softirq": 3, "steal": 0},
+               "cpu0": {"user": 10, "nice": 0, "system": 5, "idle": 80, "iowait": 0, "irq": 2, "softirq": 3, "steal": 0}}
+        new = {"cpu": {"user": 20, "nice": 0, "system": 10, "idle": 160, "iowait": 0, "irq": 4, "softirq": 6, "steal": 0},
+               "cpu0": {"user": 20, "nice": 0, "system": 10, "idle": 160, "iowait": 0, "irq": 4, "softirq": 6, "steal": 0}}
+        data = MODULE.calculate_cpu_time_percentages(old, new)
+        self.assertEqual(data["cpus"][0]["idle_percent"], 80.0)
+        self.assertEqual(data["cpus"][0]["irq_percent"], 2.0)
+        self.assertEqual(data["cpus"][0]["softirq_percent"], 3.0)
+        self.assertEqual(data["cpus"][0]["system_percent"], 5.0)
+        self.assertEqual(data["aggregate"]["system_percent"], 5.0)
+
+    def test_irqbalance_blocks_affinity_planning(self):
+        data = MODULE.build_irq_affinity_plan(
+            {"entries": []}, Path("/irq"), {"online_cpus": [0]}, irqbalance_active=True
+        )
+        self.assertEqual(data["status"], "managed-by-irqbalance")
+        self.assertFalse(data["apply_allowed"])
+
+    def test_irq_plan_prefers_device_local_numa_cpu(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            irq = root / "irq" / "40"
+            irq.mkdir(parents=True)
+            (irq / "smp_affinity_list").write_text("0-3")
+            (irq / "node").write_text("1")
+            node = root / "node" / "node1"
+            node.mkdir(parents=True)
+            (node / "cpulist").write_text("2-3")
+            data = MODULE.build_irq_affinity_plan(
+                {"entries": [{"irq": "40", "description": "test"}]}, root / "irq",
+                {"online_cpus": [0, 1, 2, 3], "primary_cpus": [0, 1, 2, 3]}, root / "node",
+            )
+        self.assertIn(data["items"][0]["desired"], {"2", "3"})
+
+    def test_irq_apply_and_restore_only_restore_flash_owned_values(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            endpoint = root / "irq" / "40" / "smp_affinity_list"
+            endpoint.parent.mkdir(parents=True)
+            endpoint.write_text("0-3")
+            state = root / "state.json"
+            plan = {"status": "planned", "apply_allowed": True,
+                    "items": [{"irq": 40, "original": "0-3", "desired": "1"}]}
+            with patch.object(MODULE.os, "geteuid", return_value=0):
+                result = MODULE.apply_irq_affinity_plan(plan, root / "irq", state, irqbalance_active=False)
+                self.assertEqual(endpoint.read_text().strip(), "1")
+                restored = MODULE.restore_irq_affinity(root / "irq", state)
+            self.assertTrue(result["ok"])
+            self.assertTrue(restored["ok"])
+            self.assertEqual(endpoint.read_text().strip(), "0-3")
+
+    def test_irq_restore_preserves_new_admin_value(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            endpoint = root / "irq" / "40" / "smp_affinity_list"
+            endpoint.parent.mkdir(parents=True)
+            endpoint.write_text("2")
+            state = root / "state.json"
+            state.write_text(json.dumps({"marker": MODULE.IRQ_STATE_MARKER,
+                "entries": [{"irq": 40, "path": str(endpoint), "original": "0-3", "applied": "1"}]}))
+            with patch.object(MODULE.os, "geteuid", return_value=0):
+                MODULE.restore_irq_affinity(root / "irq", state)
+            self.assertEqual(endpoint.read_text().strip(), "2")
+
+    def test_dwm_tuner_only_changes_current_uid_dwm_threads(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            proc = root / "123"
+            (proc / "task" / "123").mkdir(parents=True)
+            (proc / "comm").write_text("dwm")
+            (proc / "status").write_text("Name:\tdwm\nUid:\t1000\t1000\t1000\t1000\n")
+            hardware = {"topology": {"online_cpus": [0, 1, 2, 3], "architecture": "hybrid",
+                "performance_cpus": [0, 1], "efficiency_cpus": [2, 3]}}
+            changed = []
+            result = MODULE.tune_dwm_processes(hardware, root, uid=1000,
+                set_affinity=lambda tid, cpus: changed.append((tid, cpus)),
+                get_affinity=lambda tid: {0, 1, 2, 3})
+        self.assertEqual(result["pids"], [123])
+        self.assertEqual(changed, [(123, {0, 1})])
+
+    def test_dwm_tuner_ignores_other_uid(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            proc = root / "123"
+            (proc / "task" / "123").mkdir(parents=True)
+            (proc / "comm").write_text("dwm")
+            (proc / "status").write_text("Name:\tdwm\nUid:\t2000\t2000\t2000\t2000\n")
+            hardware = {"topology": {"online_cpus": [0, 1], "architecture": "hybrid",
+                "performance_cpus": [0], "efficiency_cpus": [1]}}
+            result = MODULE.tune_dwm_processes(hardware, root, uid=1000,
+                set_affinity=lambda *_: self.fail("other UID must not be changed"),
+                get_affinity=lambda tid: {0, 1})
+        self.assertEqual(result["pids"], [])
+
+
+class AdditionalSchedulerRegressionTests(unittest.TestCase):
+    def test_aggregate_idle_uses_kernel_total_row(self):
+        before = {
+            "cpu": {"user": 0, "nice": 0, "system": 0, "idle": 0, "iowait": 0, "irq": 0, "softirq": 0, "steal": 0},
+            "cpu0": {"user": 0, "nice": 0, "system": 0, "idle": 0, "iowait": 0, "irq": 0, "softirq": 0, "steal": 0},
+        }
+        after = {
+            "cpu": {"user": 80, "nice": 0, "system": 0, "idle": 20, "iowait": 0, "irq": 0, "softirq": 0, "steal": 0},
+            "cpu0": {"user": 90, "nice": 0, "system": 0, "idle": 10, "iowait": 0, "irq": 0, "softirq": 0, "steal": 0},
+        }
+        report = MODULE.calculate_cpu_time_percentages(before, after)
+        self.assertEqual(report["aggregate"]["idle_percent"], 20.0)
+        self.assertEqual(report["aggregate"]["kernel_total_row"]["idle_percent"], 20.0)
+
+    def test_reapplying_irq_affinity_preserves_original_pre_flash_mask(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            irq_root = root / "irq"
+            affinity = irq_root / "40" / "smp_affinity_list"
+            affinity.parent.mkdir(parents=True)
+            affinity.write_text("0-3")
+            state_file = root / "state.json"
+            first = {"status": "planned", "apply_allowed": True, "items": [
+                {"irq": 40, "original": "0-3", "desired": "1"}
+            ]}
+            second = {"status": "planned", "apply_allowed": True, "items": [
+                {"irq": 40, "original": "1", "desired": "2"}
+            ]}
+            with patch.object(MODULE.os, "geteuid", return_value=0):
+                MODULE.apply_irq_affinity_plan(first, irq_root, state_file, False)
+                MODULE.apply_irq_affinity_plan(second, irq_root, state_file, False)
+                restored = MODULE.restore_irq_affinity(irq_root, state_file)
+            self.assertTrue(restored["ok"])
+            self.assertEqual(affinity.read_text().strip(), "0-3")
+
+
+
+
+
+class IntelGnaDiscoveryTests(unittest.TestCase):
+    def test_detects_intel_gna_only_when_driver_is_bound(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            accel = root / "accel"
+            accel.mkdir()
+            pci = root / "pci"
+            pci.mkdir()
+            device = pci / "0000:00:08.0"
+            device.mkdir()
+            (device / "vendor").write_text("0x8086", encoding="utf-8")
+            (device / "device").write_text("0x1234", encoding="utf-8")
+            drivers = root / "drivers" / "intel_gna"
+            drivers.mkdir(parents=True)
+            (device / "driver").symlink_to(drivers)
+            dev = root / "dev"
+            dev.mkdir()
+            node = dev / "intel_gna0"
+            node.write_text("", encoding="utf-8")
+            found = MODULE.discover_accelerators(
+                accel, dev, lambda _name: None, pci,
+            )
+        gna = next(item for item in found if item["kind"] == "intel-gna")
+        self.assertEqual(gna["driver"], "intel_gna")
+        self.assertEqual(gna["vendor_id"], "0x8086")
+        self.assertEqual(gna["device_node"], str(node))
+        self.assertEqual(gna["scheduler_control"], "OpenVINO-or-GNA-runtime-managed")
+
+
+class SystemActivityTelemetryTests(unittest.TestCase):
+    def test_classifies_kernel_irq_softirq_and_worker_threads(self):
+        self.assertEqual(MODULE.classify_kernel_thread("ksoftirqd/3"), "softirq")
+        self.assertEqual(MODULE.classify_kernel_thread("irq/42-nvme0q1"), "threaded-irq")
+        self.assertEqual(MODULE.classify_kernel_thread("kworker/u16:2"), "workqueue")
+        self.assertEqual(MODULE.classify_kernel_thread("migration/1"), "cpu-migration")
+        self.assertIsNone(MODULE.classify_kernel_thread("firefox"))
+
+    def test_system_thread_inventory_requires_kernel_thread_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            kernel = root / "2"
+            (kernel / "task" / "2").mkdir(parents=True)
+            (kernel / "comm").write_text("ksoftirqd/0", encoding="utf-8")
+            (kernel / "cmdline").write_bytes(b"")
+            user = root / "100"
+            user.mkdir()
+            (user / "comm").write_text("kworker-lookalike", encoding="utf-8")
+            (user / "cmdline").write_text("/usr/bin/fake-worker", encoding="utf-8")
+            result = MODULE.discover_kernel_threads(root)
+        self.assertEqual(result["process_count"], 1)
+        self.assertEqual(result["groups"], {"softirq": 1})
+        self.assertEqual(result["threads"][0]["pid"], 2)
+
+    def test_system_report_is_documented_as_read_only_and_windows_analogue(self):
+        self.assertIn("System Interrupts", MODULE.discover_system_report.__doc__)
+        args = MODULE.build_parser().parse_args(["system", "status", "--interval", "0.1"])
+        self.assertEqual(args.action, "system")
+        self.assertEqual(args.system_action, "status")
+
+
+if __name__ == "__main__":
+    unittest.main()

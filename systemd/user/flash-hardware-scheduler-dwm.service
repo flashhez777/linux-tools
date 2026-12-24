@@ -1,0 +1,27 @@
+[Unit]
+# FLASH_HARDWARE_SCHEDULER_DWM_V1
+Description=FLASH DWM Interactive CPU Placement Watcher
+Documentation=https://github.com/flashhez777/linux-tools
+After=graphical-session-pre.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/flash-hardware-scheduler dwm-watch --interval 5
+Restart=on-failure
+RestartSec=3
+Nice=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
