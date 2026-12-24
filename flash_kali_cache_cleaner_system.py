@@ -43,7 +43,6 @@ def active_package_manager_processes(proc_root: Path = Path("/proc")) -> list[st
         try:
             first_arg = (entry / "cmdline").read_bytes().split(b"\0", 1)[0]
             if first_arg:
-                import os.path
                 process_name = os.path.basename(os.fsdecode(first_arg)) or comm
         except FileNotFoundError:
             continue
