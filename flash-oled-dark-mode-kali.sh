@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # FLASH Elliot OLED Pitch-Black Desktop Profile for Kali Linux
-# Reversible, per-user dark styling for GTK2/3/4, GNOME preference, and Xfce Terminal.
-# No sudo, package installation, system-file writes, or service are required.
+# Reversible, per-user V2 styling for GTK2/3/4, GNOME/MATE, Xfce and Mousepad.
+# No sudo for theme-only mode; adaptive performance is explicitly opt-in.
 set -Eeuo pipefail
 
 INSTALL_PATH="${HOME}/.local/bin/flash-oled-dark-mode-kali.sh"
@@ -9,6 +9,8 @@ AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/flash-oled-dark-mode.desktop"
 AUTOSTART_WRAPPER="${HOME}/.local/bin/flash-oled-dark-mode-autostart.sh"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/flash-oled-dark-mode"
+OLED_PITCH_BLACK_VERSION=2
+PERFORMANCE_INSTALLER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-performance-tuner-install.sh"
 WALLPAPER_FILE="$HOME/.local/share/backgrounds/flash-elliot-mr-robot-oled-wallpaper.svg"
 WALLPAPER_URL="https://raw.githubusercontent.com/flashhez777/linux-tools/main/assets/elliot-mr-robot-oled-wallpaper.svg"
 BACKUP_DIR="$STATE_DIR/original"
@@ -30,46 +32,53 @@ die() { error "$*"; exit 1; }
 
 usage() {
   cat <<'HELP'
-FLASH Elliot OLED Pitch-Black — Kali Linux
+FLASH OLED PITCH-BLACK V2 — Kali Linux
 
 Usage:
-  flash-oled-dark-mode-kali.sh [install|apply|status|restore|uninstall|help]
+  flash-oled-dark-mode-kali.sh [install|apply] [--performance]
+  flash-oled-dark-mode-kali.sh status
+  flash-oled-dark-mode-kali.sh restore|uninstall
+  flash-oled-dark-mode-kali.sh performance [enable|status|restore]
+
+Theme profile:
+  Pure-black (#000000) application surfaces, graphite micro-surfaces,
+  high-contrast text, electric-teal focus/selection, cool-blue secondary
+  syntax accents, refreshed 4K wallpaper, terminal and Mousepad palette.
+  GTK 2, GTK 3 and GTK 4, supported Xfce, GNOME/MATE, Mousepad and PowerShell settings
+  are managed per user. Toolkit animations and cursor blinking are disabled.
+
+Responsive performance profile (opt-in):
+  --performance installs the existing FLASH Adaptive Performance Tuner
+  after validating its downloaded installer. It selects supported CPU
+  performance governors/EPP when thermally safe, respects active power
+  managers, sizes parallel build jobs from available RAM/GPU memory, adapts
+  swap only when active, and can raise DWM/Picom thread priority to nice -5.
+  This is adaptive low-latency tuning, not literal zero latency.
 
 Commands:
-  install    Apply the theme now, install the CLI, and enable automatic login apply
-  apply      Apply now and ensure automatic login apply is enabled
-  status     Show supported desktop/session and installation state
-  restore    Restore the exact configuration files backed up on the first apply
-  uninstall  Restore settings and remove the installed FLASH command
-  help       Show this help
+  install                 Apply theme, install CLI, and enable login apply.
+  apply                   Apply the theme now.
+  install --performance   Also install/enable the adaptive performance service.
+  apply --performance     Apply theme and enable the adaptive performance service.
+  performance enable      Install or update the adaptive performance service.
+  performance status      Show service and hardware-tuner status.
+  performance restore     Stop the service and restore its managed system settings.
+  restore                 Restore the original user theme/settings backup.
+  uninstall               Restore the theme and remove its CLI/autostart entry.
+  status                  Show theme and performance service status.
 
-What it changes (current user only):
-  GTK 2       ~/.gtkrc-2.0
-  GTK 3       ~/.config/gtk-3.0/gtk.css and settings.ini
-  GTK 4       ~/.config/gtk-4.0/gtk.css and settings.ini
-  Xfce        Panel/taskbar CSS, wallpaper, existing dark themes/icons/cursor, fonts, and terminal palette
-  Mousepad    Pitch-black editor canvas, white text, teal selection and syntax colors
-  PowerShell  User profile colors and prompt, when pwsh exists
-  Motion      Disables GTK/Xfce toolkit animation and cursor blinking
-  GNOME/MATE Sets dark mode, compatible installed themes, wallpaper, and reduced motion when supported
+The performance service is optional and separately reversible. Its thermal
+safeguards remain enabled. FLASH does not overclock, raise voltage, force CPU
+frequency limits, disable thermal controls, set real-time scheduling, force
+GPU clocks, or change kernel/boot settings. It respects TLP and other active
+power managers rather than competing with them.
 
-The Xfce panel layout, panel position, plugins, and window-manager behavior
-are deliberately preserved. GTK-based Task Manager applications inherit the
-dark surfaces, accent, and selection styling.
-
-The theme uses #000000 application surfaces with readable light text and
-subtle borders, a restrained Elliot-inspired teal accent, and a bundled OLED
-wallpaper. It does not theme every application's private UI, websites,
-boot/login screens, TTY consoles, or applications that ignore GTK styling.
-Qt applications need a Qt-specific theme backend; this script does not force
-QT_QPA_PLATFORMTHEME or overwrite qt5ct/qt6ct settings.
-
-Run as your normal desktop user, never with sudo. No packages are installed.
+Run as your normal desktop user, never with sudo. Theme changes stay in your
+home directory; only the explicitly requested performance service uses sudo.
 HELP
 }
-
 check_user() {
-  (( EUID != 0 )) || die "Run as your normal desktop user, not root or sudo. No system-wide files are changed."
+  (( EUID != 0 )) || die "Run as your normal desktop user, not root or sudo; the optional performance installer requests administrator approval itself."
   [[ -n "${HOME:-}" && "$HOME" != "/" ]] || die "HOME is missing or unsafe."
 }
 
@@ -423,10 +432,10 @@ apply_xfce_appearance() {
   # Xfce Terminal 1.1+ stores settings in this Xfconf channel. Older versions
   # continue to read terminalrc, which is also managed below.
   xfconf_set xfce4-terminal /color-background '#000000' || warn "Could not set Xfce Terminal background."
-  xfconf_set xfce4-terminal /color-foreground '#eeeeee' || warn "Could not set Xfce Terminal foreground."
-  xfconf_set xfce4-terminal /color-cursor '#5EEAD4' || warn "Could not set Xfce Terminal cursor color."
-  xfconf_set xfce4-terminal /color-selection '#003E46' || warn "Could not set Xfce Terminal selection color."
-  xfconf_set xfce4-terminal /color-palette '#000000;#E06C75;#64D8CB;#D4C28A;#3B9B9B;#C678DD;#56B6C2;#D8E5E8;#4C5964;#F07178;#8EE6D4;#F0DFAF;#61AFEF;#D8A0DF;#75D7E3;#FFFFFF' || warn "Could not set Xfce Terminal palette."
+  xfconf_set xfce4-terminal /color-foreground '#F2F5FA' || warn "Could not set Xfce Terminal foreground."
+  xfconf_set xfce4-terminal /color-cursor '#00E5C0' || warn "Could not set Xfce Terminal cursor color."
+  xfconf_set xfce4-terminal /color-selection '#003A42' || warn "Could not set Xfce Terminal selection color."
+  xfconf_set xfce4-terminal /color-palette '#000000;#F07178;#00E5C0;#FDE68A;#60A5FA;#C4B5FD;#67E8F9;#F2F5FA;#526174;#FB7185;#6EE7B7;#FACC15;#93C5FD;#D8B4FE;#22D3EE;#FFFFFF' || warn "Could not set Xfce Terminal palette."
   xfconf_set xfce4-terminal /color-selection-use-default false bool || warn "Could not set Xfce Terminal selection mode."
   xfconf_set xfce4-terminal /color-cursor-use-default false bool || warn "Could not set Xfce Terminal cursor mode."
   xfconf_set xfce4-terminal /font-name "$MONO_FONT 10" || warn "Could not set Xfce Terminal font."
@@ -472,56 +481,80 @@ ini_set() {
 write_gtk3_css() {
   install -d -m 0700 "$HOME/.config/gtk-3.0"
   cat > "$HOME/.config/gtk-3.0/gtk.css" <<'GTK3'
-/* FLASH Elliot OLED Pitch-Black — generated; restore with flash-oled-dark-mode-kali.sh restore */
+/* FLASH OLED Pitch Black — V2 / cyber-noir graphite + electric teal */
 @define-color theme_bg_color #000000;
 @define-color theme_base_color #000000;
-@define-color theme_fg_color #eeeeee;
-@define-color theme_text_color #eeeeee;
-@define-color theme_selected_bg_color #00A6A6;
-@define-color theme_selected_fg_color #ffffff;
-@define-color accent_color #00A6A6;
+@define-color theme_fg_color #F2F5FA;
+@define-color theme_text_color #F2F5FA;
+@define-color theme_selected_bg_color #003A42;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color accent_color #00E5C0;
+@define-color flash_surface_1 #05080D;
+@define-color flash_surface_2 #081119;
+@define-color flash_border #14232D;
+@define-color flash_blue #60A5FA;
 @define-color insensitive_bg_color #000000;
-@define-color insensitive_fg_color #777777;
+@define-color insensitive_fg_color #758391;
 
 * {
-  color: #eeeeee;
+  color: #F2F5FA;
   transition-property: none;
   transition-duration: 0s;
   animation-name: none;
   animation-duration: 0s;
 }
 window, dialog, popover, menu, .background, .view, textview,
-treeview, iconview, notebook, headerbar, toolbar, menubar,
-infobar, statusbar, list, row, frame {
+treeview, iconview, notebook, menubar, infobar, statusbar,
+list, row, frame {
   background-color: #000000;
-  color: #eeeeee;
+  color: #F2F5FA;
 }
-entry, spinbutton, combobox, button, switch, scale trough,
-scrollbar trough, .frame, .sidebar {
-  background-color: #000000;
-  color: #eeeeee;
-  border-color: #151B24;
+headerbar, titlebar, toolbar {
+  background-color: #05080D;
+  background-image: linear-gradient(90deg, #000000, #05080D);
+  color: #FFFFFF;
+  border-color: #14232D;
+}
+entry, spinbutton, combobox, button, switch, .frame, .sidebar {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border-color: #14232D;
 }
 button:hover, menuitem:hover, row:hover, treeview.view:hover {
-  background-color: #070B12;
+  background-color: #081119;
+  border-color: #17434A;
 }
-*:focus {
-  outline-color: #00A6A6;
+button:active, button:checked, row:selected, treeview.view:selected, *:selected {
+  background-color: #003A42;
+  color: #FFFFFF;
 }
-button:checked, button:active, row:selected, treeview.view:selected,
-*:selected {
-  background-color: #003E46;
-  color: #ffffff;
+*:focus, entry:focus {
+  outline-color: #00E5C0;
+  border-color: #00E5C0;
 }
-headerbar, titlebar { background-color: #000000; color: #ffffff; }
-separator { background-color: #242424; }
-tooltip { background-color: #000000; color: #eeeeee; border: 1px solid #151B24; }
+entry selection, textview text selection {
+  background-color: #003A42;
+  color: #FFFFFF;
+}
+separator { background-color: #14232D; }
+scrollbar trough { background-color: #05080D; }
+scrollbar slider {
+  background-color: #1A343C;
+  border: 1px solid #234752;
+  border-radius: 6px;
+}
+progressbar trough { background-color: #081119; border: 1px solid #14232D; }
+progressbar progress { background-color: #00E5C0; }
+tooltip {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border: 1px solid #14232D;
+}
 
-/* Elliot-inspired Xfce taskbar: black surface, teal hover/active indicator.
-   Existing panel position, size, and plugins are intentionally untouched. */
+/* Xfce panel: true-black base, fine graphite edges, restrained teal state line. */
 .xfce4-panel.background, #XfcePanelWindow {
   background-color: #000000;
-  color: #eeeeee;
+  color: #F2F5FA;
 }
 .xfce4-panel.background button,
 .xfce4-panel.background button.flat,
@@ -530,34 +563,32 @@ tooltip { background-color: #000000; color: #eeeeee; border: 1px solid #151B24; 
   background-color: transparent;
   background-image: none;
   border-color: transparent;
-  color: #eeeeee;
+  color: #F2F5FA;
   box-shadow: none;
 }
 .xfce4-panel.background button:hover,
 .xfce4-panel.background .tasklist button:hover {
-  background-color: #070B12;
+  background-color: #081119;
   border-color: transparent;
 }
 .xfce4-panel.background .tasklist button:checked,
 .xfce4-panel.background .tasklist button:active {
   background-color: #000000;
-  border-bottom: 2px solid #00A6A6;
-  color: #ffffff;
+  border-bottom: 2px solid #00E5C0;
+  color: #FFFFFF;
 }
-/* GTK Task Manager/System Monitor inherit these GTK3 list and selection rules. */
-/* Xfce desktop icon labels remain readable over the OLED wallpaper. */
 XfdesktopIconView.view, .xfdesktop-icon-view {
   background-color: transparent;
-  color: #D8E5E8;
+  color: #DCE7EF;
   text-shadow: 1px 1px 2px #000000;
 }
 XfdesktopIconView.view:selected {
-  background-color: #003E46;
-  color: #ffffff;
+  background-color: #003A42;
+  color: #FFFFFF;
 }
 treeview.view:selected, .view:selected, row:selected {
-  background-color: #003E46;
-  color: #ffffff;
+  background-color: #003A42;
+  color: #FFFFFF;
 }
 GTK3
   chmod 0600 "$HOME/.config/gtk-3.0/gtk.css"
@@ -570,50 +601,74 @@ GTK3
 write_gtk4_css() {
   install -d -m 0700 "$HOME/.config/gtk-4.0"
   cat > "$HOME/.config/gtk-4.0/gtk.css" <<'GTK4'
-/* FLASH Elliot OLED Pitch-Black — generated; restore with flash-oled-dark-mode-kali.sh restore */
+/* FLASH OLED Pitch Black — V2 / GTK4 */
 @define-color window_bg_color #000000;
-@define-color window_fg_color #eeeeee;
+@define-color window_fg_color #F2F5FA;
 @define-color view_bg_color #000000;
-@define-color view_fg_color #eeeeee;
-@define-color headerbar_bg_color #000000;
-@define-color headerbar_fg_color #ffffff;
-@define-color card_bg_color #000000;
-@define-color card_fg_color #eeeeee;
-@define-color popover_bg_color #000000;
-@define-color popover_fg_color #eeeeee;
+@define-color view_fg_color #F2F5FA;
+@define-color headerbar_bg_color #05080D;
+@define-color headerbar_fg_color #FFFFFF;
+@define-color card_bg_color #05080D;
+@define-color card_fg_color #F2F5FA;
+@define-color popover_bg_color #05080D;
+@define-color popover_fg_color #F2F5FA;
 @define-color dialog_bg_color #000000;
-@define-color dialog_fg_color #eeeeee;
+@define-color dialog_fg_color #F2F5FA;
 @define-color sidebar_bg_color #000000;
-@define-color secondary_sidebar_bg_color #000000;
-@define-color accent_bg_color #00A6A6;
-@define-color accent_fg_color #ffffff;
-@define-color borders #151B24;
+@define-color secondary_sidebar_bg_color #05080D;
+@define-color accent_bg_color #00E5C0;
+@define-color accent_fg_color #00110F;
+@define-color borders #14232D;
+@define-color theme_base_color #000000;
+@define-color theme_text_color #F2F5FA;
+@define-color theme_selected_bg_color #003A42;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color flash_surface_1 #05080D;
+@define-color flash_surface_2 #081119;
+@define-color flash_blue #60A5FA;
 
 * {
-  color: #eeeeee;
+  color: #F2F5FA;
   transition-property: none;
   transition-duration: 0s;
   animation-name: none;
   animation-duration: 0s;
 }
 window, dialog, popover, menu, tooltip, .background, .view,
-textview, listview, gridview, columnview, headerbar, .sidebar,
-.navigation-sidebar, .card, .toolbar, .osd {
+textview, listview, gridview, columnview, .sidebar,
+.navigation-sidebar, .toolbar, .osd {
   background-color: #000000;
-  color: #eeeeee;
+  color: #F2F5FA;
 }
-entry, button, dropdown, combobox, spinbutton, .card {
-  background-color: #000000;
-  color: #eeeeee;
-  border-color: #151B24;
+headerbar, .titlebar, .card {
+  background-color: #05080D;
+  background-image: linear-gradient(90deg, #000000, #05080D);
+  color: #FFFFFF;
+  border-color: #14232D;
 }
-button:hover, row:hover { background-color: #070B12; }
-*:focus { outline-color: #00A6A6; }
+entry, button, dropdown, combobox, spinbutton, switch {
+  background-color: #05080D;
+  color: #F2F5FA;
+  border-color: #14232D;
+}
+button:hover, row:hover {
+  background-color: #081119;
+  border-color: #17434A;
+}
 button:checked, button:active, row:selected, *:selected {
-  background-color: #003E46;
-  color: #ffffff;
+  background-color: #003A42;
+  color: #FFFFFF;
 }
-separator { background-color: #151B24; }
+*:focus { outline-color: #00E5C0; }
+entry selection, textview text selection {
+  background-color: #003A42;
+  color: #FFFFFF;
+}
+separator { background-color: #14232D; }
+scrollbar trough { background-color: #05080D; }
+scrollbar slider { background-color: #1A343C; border-radius: 6px; }
+progressbar trough { background-color: #081119; border: 1px solid #14232D; }
+progressbar progress { background-color: #00E5C0; }
 GTK4
   chmod 0600 "$HOME/.config/gtk-4.0/gtk.css"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" Settings gtk-application-prefer-dark-theme 1
@@ -628,18 +683,18 @@ write_gtk2_theme() {
 style "flash-oled-dark" {
   bg[NORMAL] = "#000000"
   bg[ACTIVE] = "#000000"
-  bg[PRELIGHT] = "#070B12"
-  bg[SELECTED] = "#00A6A6"
+  bg[PRELIGHT] = "#081119"
+  bg[SELECTED] = "#00E5C0"
   bg[INSENSITIVE] = "#080808"
-  fg[NORMAL] = "#eeeeee"
+  fg[NORMAL] = "#F2F5FA"
   fg[ACTIVE] = "#ffffff"
   fg[PRELIGHT] = "#ffffff"
   fg[SELECTED] = "#ffffff"
-  fg[INSENSITIVE] = "#777777"
+  fg[INSENSITIVE] = "#758391"
   base[NORMAL] = "#000000"
   base[ACTIVE] = "#000000"
-  base[SELECTED] = "#003E46"
-  text[NORMAL] = "#eeeeee"
+  base[SELECTED] = "#003A42"
+  text[NORMAL] = "#F2F5FA"
   text[SELECTED] = "#ffffff"
 }
 gtk-font-name = "$UI_FONT 10"
@@ -651,12 +706,12 @@ GTK2
 write_xfce_terminal() {
   local file="$HOME/.config/xfce4/terminal/terminalrc"
   # Keep the user's existing terminal profile and alter only color-related keys.
-  ini_set "$file" Configuration ColorForeground '#eeeeee'
+  ini_set "$file" Configuration ColorForeground '#F2F5FA'
   ini_set "$file" Configuration ColorBackground '#000000'
-  ini_set "$file" Configuration ColorCursor '#5EEAD4'
-  ini_set "$file" Configuration ColorSelection '#003E46'
+  ini_set "$file" Configuration ColorCursor '#00E5C0'
+  ini_set "$file" Configuration ColorSelection '#003A42'
   ini_set "$file" Configuration ColorSelectionUseDefault 'FALSE'
-  ini_set "$file" Configuration ColorPalette '#000000;#E06C75;#64D8CB;#D4C28A;#3B9B9B;#C678DD;#56B6C2;#D8E5E8;#4C5964;#F07178;#8EE6D4;#F0DFAF;#61AFEF;#D8A0DF;#75D7E3;#FFFFFF'
+  ini_set "$file" Configuration ColorPalette '#000000;#F07178;#00E5C0;#FDE68A;#60A5FA;#C4B5FD;#67E8F9;#F2F5FA;#526174;#FB7185;#6EE7B7;#FACC15;#93C5FD;#D8B4FE;#22D3EE;#FFFFFF'
   ini_set "$file" Configuration FontName "$MONO_FONT 10"
   ini_set "$file" Configuration MiscUseSystemFont 'FALSE'
 }
@@ -674,25 +729,27 @@ write_mousepad_colorscheme() {
     xml="$directory/flash-oled-pitch-black.xml"
     cat > "$xml" <<'MOUSEPAD'
 <?xml version="1.0" encoding="UTF-8"?>
-<style-scheme id="flash-oled-pitch-black" name="FLASH OLED Pitch Black" version="1.0">
+<style-scheme id="flash-oled-pitch-black" name="FLASH OLED Pitch Black — V2" version="2.0">
   <author>FLASH Linux Tools</author>
   <_description>Pure-black editor canvas, clear white text, restrained blue accents, and readable syntax colors.</_description>
   <color name="black" value="#000000"/>
   <color name="white" value="#F2F5FA"/>
   <color name="blue" value="#60A5FA"/>
+  <color name="teal" value="#00E5C0"/>
   <color name="cyan" value="#67E8F9"/>
   <color name="green" value="#86EFAC"/>
   <color name="yellow" value="#FDE68A"/>
   <color name="purple" value="#C4B5FD"/>
   <color name="muted" value="#718096"/>
   <color name="line" value="#05080D"/>
-  <color name="selection" value="#003E46"/>
+  <color name="selection" value="#003A42"/>
   <style name="text" foreground="white" background="black"/>
   <style name="selection" foreground="#FFFFFF" background="selection"/>
-  <style name="cursor" foreground="#5EEAD4"/>
+  <style name="cursor" foreground="#00E5C0"/>
+  <style name="def:link" foreground="#60A5FA" underline="true"/>
   <style name="current-line" background="line"/>
   <style name="line-numbers" foreground="#526174" background="black"/>
-  <style name="current-line-number" foreground="#5EEAD4" background="black" bold="true"/>
+  <style name="current-line-number" foreground="#00E5C0" background="black" bold="true"/>
   <style name="right-margin" foreground="#1D2938" background="black"/>
   <style name="bracket-match" foreground="#FFFFFF" background="#123A5A" bold="true"/>
   <style name="bracket-mismatch" foreground="#FFFFFF" background="#8B1E2D" bold="true"/>
@@ -823,19 +880,20 @@ download_elliot_wallpaper() {
   local tmp
   install -d -m 0700 "$(dirname "$WALLPAPER_FILE")"
   if [[ -s "$WALLPAPER_FILE" ]] && grep -q '<svg' "$WALLPAPER_FILE" &&
-     grep -q 'viewBox="0 0 3840 2160"' "$WALLPAPER_FILE"; then
+     grep -q 'viewBox="0 0 3840 2160"' "$WALLPAPER_FILE" &&
+     grep -q 'data-flash-oled-version="2"' "$WALLPAPER_FILE"; then
     return 0
   fi
   command -v curl >/dev/null 2>&1 || {
     warn "curl is unavailable; the Elliot OLED wallpaper was not downloaded."
     return 1
   }
-  tmp="$(mktemp "\${WALLPAPER_FILE}.XXXXXX")" || return 1
+  tmp="$(mktemp "${WALLPAPER_FILE}.XXXXXX")" || return 1
   if curl -fsSL --retry 2 --connect-timeout 8 --max-time 45 "$WALLPAPER_URL" -o "$tmp" &&
-     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp"; then
+     grep -q '<svg' "$tmp" && grep -q 'viewBox="0 0 3840 2160"' "$tmp" && grep -q 'data-flash-oled-version="2"' "$tmp"; then
     mv -f -- "$tmp" "$WALLPAPER_FILE"
     chmod 0644 "$WALLPAPER_FILE"
-    info "Installed the pitch-black Elliot-inspired OLED wallpaper."
+    info "Installed the FLASH OLED Pitch Black V2 4K wallpaper."
     return 0
   fi
   rm -f -- "$tmp"
@@ -886,9 +944,9 @@ apply_gsettings_appearance() {
   done
 
   [[ -s "$WALLPAPER_FILE" ]] || return 0
-  escaped="\${WALLPAPER_FILE//%/%25}"
-  escaped="\${escaped// /%20}"
-  escaped="\${escaped//#/%23}"
+  escaped="${WALLPAPER_FILE//%/%25}"
+  escaped="${escaped// /%20}"
+  escaped="${escaped//#/%23}"
   uri="file://$escaped"
 
   gsettings_set_if_available org.gnome.desktop.background picture-uri "'$uri'"
@@ -931,20 +989,110 @@ apply_reduced_motion() {
   fi
 }
 
+
+download_performance_installer() {
+  local destination="$1"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 --connect-timeout 10 --max-time 180 --proto '=https' --tlsv1.2 "$PERFORMANCE_INSTALLER_URL" -o "$destination" || return 1
+  elif command -v wget >/dev/null 2>&1; then
+    wget --https-only --tries=3 --timeout=30 -O "$destination" "$PERFORMANCE_INSTALLER_URL" || return 1
+  else
+    error "Performance setup needs curl or wget; install one and rerun."
+    return 1
+  fi
+  [[ -s "$destination" ]] || return 1
+  grep -Fqx '# FLASH_PERFORMANCE_TUNER_INSTALLER_V1' "$destination" || {
+    error "Downloaded performance installer identity check failed."
+    return 1
+  }
+  bash -n "$destination" || {
+    error "Downloaded performance installer failed Bash syntax validation."
+    return 1
+  }
+  return 0
+}
+
+run_performance_installer() {
+  local action="${1:-install}" temporary result=0
+  command -v systemctl >/dev/null 2>&1 || {
+    error "systemd is required for the persistent adaptive performance service."
+    return 1
+  }
+  command -v sudo >/dev/null 2>&1 || {
+    error "sudo is required to install or restore system CPU policy."
+    return 1
+  }
+  temporary="$(mktemp "${TMPDIR:-/tmp}/flash-performance-installer.XXXXXX")" || {
+    error "Could not create temporary installer file."
+    return 1
+  }
+  if ! download_performance_installer "$temporary"; then
+    rm -f -- "$temporary"
+    error "Could not download and validate the FLASH performance installer. No system settings were changed."
+    return 1
+  fi
+  info "Performance installer identity and Bash syntax validated."
+  if ! sudo -v; then
+    rm -f -- "$temporary"
+    error "Administrator authorization was not granted. No system settings were changed."
+    return 1
+  fi
+  if sudo bash "$temporary" "$action"; then
+    result=0
+  else
+    result=$?
+  fi
+  rm -f -- "$temporary"
+  return "$result"
+}
+
+enable_performance_tuner() {
+  if systemctl is-active --quiet flash-performance-tuner.service 2>/dev/null; then
+    info "FLASH Adaptive Performance Tuner is already active; existing CPU policy ownership is preserved."
+    return 0
+  fi
+  run_performance_installer install || {
+    error "Could not enable the adaptive performance service. OLED theme remains applied."
+    return 1
+  }
+  if systemctl is-active --quiet flash-performance-tuner.service 2>/dev/null; then
+    info "Adaptive CPU/RAM/swap and supported DWM/Picom thread tuning is active."
+    info "Governor and EPP selection remains thermal-aware and respects other power managers."
+    return 0
+  fi
+  error "Performance installer returned, but flash-performance-tuner.service is not active."
+  return 1
+}
+
+restore_performance_tuner() {
+  if ! systemctl is-active --quiet flash-performance-tuner.service 2>/dev/null &&
+     ! systemctl is-enabled --quiet flash-performance-tuner.service 2>/dev/null; then
+    warn "FLASH Adaptive Performance Tuner is not active or enabled; nothing to restore."
+    return 0
+  fi
+  run_performance_installer --uninstall || {
+    error "Performance tuner uninstall/restore failed. Inspect its service and logs."
+    return 1
+  }
+  info "FLASH Adaptive Performance Tuner removed; its managed CPU, power-profile, thread-priority and swappiness values were restored where still owned by FLASH."
+}
+
+
+
 install_autostart() {
   [[ -x "$INSTALL_PATH" ]] || die "Cannot enable login apply: installed command is missing at $INSTALL_PATH."
   install -d -m 0755 "$AUTOSTART_DIR" "$(dirname "$AUTOSTART_WRAPPER")"
   cat > "$AUTOSTART_WRAPPER" <<EOF
 #!/usr/bin/env bash
-# FLASH OLED Dark Mode — apply after the graphical desktop session starts.
+# FLASH OLED Pitch Black V2 — apply after the graphical desktop session starts.
 FLASH_OLED_AUTOSTART=1 exec "$INSTALL_PATH" apply >/dev/null 2>&1
 EOF
   chmod 0755 "$AUTOSTART_WRAPPER"
   cat > "$AUTOSTART_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=FLASH OLED Dark Mode
-Comment=Re-apply FLASH OLED-black desktop styling at login
+Name=FLASH OLED Pitch Black V2
+Comment=Re-apply FLASH OLED-black V2 styling at login
 Exec="$AUTOSTART_WRAPPER"
 Terminal=false
 X-GNOME-Autostart-enabled=true
@@ -974,8 +1122,8 @@ apply_theme() {
   apply_gnome_dark_preference
   apply_reduced_motion
 
-  info "Elliot-inspired OLED pitch-black desktop profile and reduced-motion preferences applied."
-  info "GTK apps, supported Xfce wallpaper/panel/window/icon/cursor settings, GTK Task Manager, Mousepad, terminal and optional PowerShell profile are configured."
+  info "FLASH OLED Pitch Black V2 applied: pure-black surfaces, graphite controls, electric-teal focus, cool-blue syntax and reduced motion."
+  info "GTK 2/3/4 apps, supported Xfce wallpaper/panel/window/icon/cursor settings, GTK Task Manager, Mousepad, terminal and optional PowerShell profile are configured."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -1006,7 +1154,7 @@ restore_theme() {
     local old_value
     old_value="$(cat "$GNOME_BACKUP")"
     if [[ -n "$old_value" ]]; then
-      gsettings set org.gnome.desktop.interface color-scheme "$old_value" || \
+      gsettings set org.gnome.desktop.interface color-scheme "$old_value" ||
         warn "Could not restore the saved GNOME color preference."
     fi
   fi
@@ -1021,22 +1169,42 @@ restore_theme() {
   info "Original user settings restored and automatic login apply disabled. Restart affected applications or log out and back in."
 }
 
+performance_status() {
+  local active=unavailable enabled=unavailable
+  if command -v systemctl >/dev/null 2>&1; then
+    active="$(systemctl is-active flash-performance-tuner.service 2>/dev/null || printf unknown)"
+    enabled="$(systemctl is-enabled flash-performance-tuner.service 2>/dev/null || printf unknown)"
+  fi
+  printf 'FLASH Adaptive Performance Tuner\n'
+  printf '  Service active: %s\n' "$active"
+  printf '  Service enabled: %s\n' "$enabled"
+  if [[ "$active" == active ]] && command -v flash-performance-tuner >/dev/null 2>&1; then
+    printf '\n'
+    flash-performance-tuner status || warn "Could not read the adaptive tuner status."
+  elif [[ "$active" == active ]]; then
+    info "Service is active; run 'sudo flash-performance-tuner status' for detailed telemetry."
+  else
+    info "Performance tuning is not currently active. Use 'performance enable' or install --performance."
+  fi
+}
+
 status() {
-  printf 'FLASH Elliot OLED Pitch-Black Dark Mode\n'
+  printf 'FLASH OLED Pitch Black V2\n'
   printf '  User: %s\n' "${USER:-$(id -un)}"
   printf '  Desktop: %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
   printf '  Session: %s\n' "${XDG_SESSION_TYPE:-unknown}"
   if [[ -f "$MANIFEST" ]]; then
-    printf '  Backup: present (%s)\n' "$STATE_DIR"
+    printf '  Theme backup: present (%s)\n' "$STATE_DIR"
     printf '  GTK3 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-3.0/gtk.css" ]] && echo present || echo missing )"
     printf '  GTK4 stylesheet: %s\n' "$( [[ -f "$HOME/.config/gtk-4.0/gtk.css" ]] && echo present || echo missing )"
-    printf 'Elliot OLED wallpaper: %s\n' "$( [[ -s "$WALLPAPER_FILE" ]] && echo present || echo missing )"
+    printf '  OLED wallpaper: %s\n' "$( [[ -s "$WALLPAPER_FILE" ]] && echo present || echo missing )"
   else
-    printf '  Backup: not created\n'
+    printf '  Theme backup: not created\n'
   fi
   printf '  Installed command: %s\n' "$( [[ -x "$INSTALL_PATH" ]] && echo yes || echo no )"
+  printf '\n'
+  performance_status
 }
-
 install_self() {
   local source="${BASH_SOURCE[0]}"
   if [[ -f "$source" ]]; then
@@ -1049,25 +1217,49 @@ install_self() {
 }
 
 main() {
-  local command="${1:-install}"
+  local command="${1:-install}" performance_requested=0 action
   case "$command" in
     help|-h|--help)
       usage ;;
     status)
+      (($# <= 1)) || die "status does not accept additional arguments."
       status ;;
     install|apply)
+      if (($# > 0)); then shift; fi
+      while (($#)); do
+        case "$1" in
+          --performance) performance_requested=1 ;;
+          *) die "Unexpected argument: $1. Run '$0 help'." ;;
+        esac
+        shift
+      done
       check_user
       check_os
-      (($# <= 1)) || die "Unexpected arguments. Run '$0 help'."
       apply_theme
       if [[ "$command" == "install" ]]; then
         install_self
       fi
-      # An autostart invocation uses the installed copy and must not rewrite
-      # its own desktop entry on every login.
       if [[ -x "$INSTALL_PATH" && "${FLASH_OLED_AUTOSTART:-0}" != "1" ]]; then
         install_autostart
       fi
+      if (( performance_requested )); then
+        enable_performance_tuner
+      fi
+      ;;
+    performance)
+      action="${2:-status}"
+      (($# <= 2)) || die "performance accepts one action: enable, status, or restore."
+      case "$action" in
+        enable|restore|status) ;;
+        *) die "Unknown performance action: $action. Use enable, status, or restore." ;;
+      esac
+      check_user
+      check_os
+      case "$action" in
+        enable) enable_performance_tuner ;;
+        status) performance_status ;;
+        restore) restore_performance_tuner ;;
+      esac
       ;;
     restore)
       check_user
@@ -1083,7 +1275,7 @@ main() {
       fi
       remove_autostart
       rm -f -- "$INSTALL_PATH"
-      info "FLASH OLED Dark Mode uninstalled."
+      info "FLASH OLED Dark Mode uninstalled. The separate performance service was left unchanged; use 'performance restore' to remove it."
       ;;
     *)
       usage

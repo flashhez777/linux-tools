@@ -51,6 +51,8 @@ jobs:
           bash -n flash-nethunter-adb-direct.sh
       - name: Run OLED desktop regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode.py -v
+      - name: Run OLED performance profile regression tests
+        run: python3 -m unittest discover -s tests -p test_oled_pitch_black_performance.py -v
       - name: Run Android OLED regression tests
         run: python3 -m unittest discover -s tests -p test_oled_dark_mode_android.py -v
       - name: Run Termux Android OLED regression tests

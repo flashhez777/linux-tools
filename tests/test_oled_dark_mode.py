@@ -59,7 +59,7 @@ class OledDarkModeTests(unittest.TestCase):
             self.assertIn(value, self.source)
 
     def test_windows_like_desktop_appearance_features_are_present(self):
-        for value in ("#00A6A6", ".xfce4-panel.background", ".tasklist button",
+        for value in ("#00E5C0", ".xfce4-panel.background", ".tasklist button",
                       "xfconf-query", "/Gtk/FontName", "/Gtk/MonospaceFontName",
                       "ColorBackground", "FontName", "Set-PSReadLineOption",
                       "Microsoft.PowerShell_profile.ps1"):
@@ -69,7 +69,7 @@ class OledDarkModeTests(unittest.TestCase):
         for value in ("WALLPAPER_FILE=", "download_elliot_wallpaper",
                       "apply_xfce_wallpaper", "apply_gsettings_appearance",
                       "xfce4-desktop", "/last-image", "picture-uri-dark",
-                      "#00A6A6", "#003E46", "#5EEAD4"):
+                      "#00E5C0", "#003A42", "#00E5C0"):
             self.assertIn(value, self.source)
 
     def test_backup_manifest_extension_writes_real_newline_delimiters(self):
@@ -168,7 +168,7 @@ args = sys.argv[1:]
 if "-o" not in args:
     sys.exit(2)
 target = Path(args[args.index("-o") + 1])
-target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160"><title>FLASH Elliot OLED</title></svg>', encoding="utf-8")
+target.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" data-flash-oled-version="2"><title>FLASH Elliot OLED</title></svg>', encoding="utf-8")
 """, encoding="utf-8")
             fake_curl.chmod(0o755)
             fake_gsettings = fake_bin / "gsettings"
@@ -276,7 +276,7 @@ else:
             self.assertEqual(parsed_scheme.attrib.get("id"), "flash-oled-pitch-black")
             self.assertTrue((home / ".local/share/gtksourceview-3.0/styles/flash-oled-pitch-black.xml").is_file())
             self.assertTrue((home / ".local/share/gtksourceview-5/styles/flash-oled-pitch-black.xml").is_file())
-            self.assertIn("#00A6A6", gtk_css)
+            self.assertIn("#00E5C0", gtk_css)
             self.assertIn(".xfce4-panel.background", gtk_css)
             self.assertIn(".tasklist button", gtk_css)
             self.assertTrue((home / ".local/bin/flash-oled-dark-mode-kali.sh").is_file())
@@ -288,7 +288,7 @@ else:
             wrapper = home / ".local/bin/flash-oled-dark-mode-autostart.sh"
             self.assertTrue(autostart.is_file())
             self.assertTrue(wrapper.is_file())
-            self.assertIn("FLASH OLED Dark Mode", autostart.read_text(encoding="utf-8"))
+            self.assertIn("FLASH OLED Pitch Black V2", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
 
             restored = subprocess.run(["bash", str(SCRIPT), "restore"], env=env,
