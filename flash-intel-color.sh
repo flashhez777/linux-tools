@@ -89,7 +89,7 @@ Commands:
   autotune show                    Show the saved persistent Auto-Tune policy
   autotune set-profile PROFILE     Persist auto|balanced|performance|battery|gaming
   autotune enable|disable          Enable/disable the root systemd policy service
-  autotune video show|set-profile  Persist Standard/Cinema/Vivid/Low-light/Natural MPV settings
+  autotune video show|set-profile  Persist Standard/Cinema/Vivid/Low-light/Natural MPV settings\n  autotune mesa show|apply|reset Persist safe Mesa shader-cache preferences
   autotune video reset             Remove only FLASH-managed MPV settings
   autotune gpu-limit set BDF W     Save an explicit AMD/NVIDIA GPU power limit in watts
   autotune gpu-limit clear BDF     Remove one saved GPU power limit
@@ -2249,6 +2249,21 @@ autotune_optimize() {
   PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure --profile auto --interval 30 ||
     die "Could not save the adaptive graphics policy."
 
+  info "Applying conservative persistent Mesa shader-cache tuning..."
+  PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure-mesa ||
+    warn "Mesa environment profile could not be applied; the installed Mesa driver defaults remain unchanged."
+
+  local video_profile
+  video_profile="$(PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-video 2>/dev/null || true)"
+  if [[ "$video_profile" == "not-configured" ]]; then
+    PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure-video --profile Standard ||
+      warn "Could not install the neutral MPV video profile; existing video settings were left unchanged."
+  elif [[ "$video_profile" == "invalid-or-not-configured" ]]; then
+    warn "MPV contains malformed FLASH profile markers; leaving its configuration unchanged."
+  else
+    info "Preserving the existing MPV video profile: $video_profile"
+  fi
+
   info "Installing/verifying the root-owned persistent graphics service..."
   install_autotune_service
   run_privileged_command /usr/bin/systemctl restart "$instance" ||
@@ -2270,7 +2285,7 @@ autotune_optimize() {
     info "Display calibration and mode settings remain with the active Wayland/compositor session; no unsupported global override was forced."
   fi
 
-  info "Adaptive GPU policy is active and persistent across reboot."
+  info "Adaptive GPU, Mesa shader-cache, MPV video and saved display policies are configured."\n  info "Adaptive GPU policy is active and persistent across reboot."
   info "The service applies driver-exposed Intel i915/Xe frequency limits, AMD amdgpu DPM, and only explicitly saved AMD/NVIDIA power caps."
   info "Unsupported controls are skipped and recorded in: journalctl -u $instance -b --no-pager"
 }
@@ -2338,6 +2353,22 @@ autotune_command() {
         *) die "Usage: $INSTALLED_SCRIPT autotune gpu-limit set BDF WATTS | clear BDF" ;;
       esac
       ;;
+    mesa)
+      local mesa_action="${1:-show}"
+      [[ $# -eq 0 ]] || shift
+      case "$mesa_action" in
+        show)
+          (($# == 0)) || die "Usage: $INSTALLED_SCRIPT autotune mesa show|apply|reset"
+          PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-mesa ;;
+        apply)
+          (($# == 0)) || die "Usage: $INSTALLED_SCRIPT autotune mesa apply"
+          PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" configure-mesa ;;
+        reset)
+          (($# == 0)) || die "Usage: $INSTALLED_SCRIPT autotune mesa reset"
+          PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" reset-mesa ;;
+        *) die "Usage: $INSTALLED_SCRIPT autotune mesa show|apply|reset" ;;
+      esac
+      ;;
     video)
       local video_action="${1:-show}" video_profile
       [[ $# -eq 0 ]] || shift
@@ -2358,7 +2389,7 @@ autotune_command() {
     enable) install_autotune_service ;;
     disable) remove_autotune_service ;;
     *)
-      die "Usage: $INSTALLED_SCRIPT autotune optimize|show|set-profile PROFILE [--interval 15..300]|gpu-limit set BDF WATTS|gpu-limit clear BDF|video ...|enable|disable" ;;
+      die "Usage: $INSTALLED_SCRIPT autotune optimize|show|set-profile PROFILE [--interval 15..300]|mesa ...|gpu-limit set BDF WATTS|gpu-limit clear BDF|video ...|enable|disable" ;;
   esac
 }
 
