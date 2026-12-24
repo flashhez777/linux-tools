@@ -484,7 +484,7 @@ class TurboBoostTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "boost").write_text("0", encoding="utf-8")
-            with patch.object(MODULE, "INTEL_PSTATE_ROOT", root / "missing"), \\
+            with patch.object(MODULE, "INTEL_PSTATE_ROOT", root / "missing"), \
                  patch.object(MODULE, "SYS_CPUFREQ_ROOT", root):
                 info = MODULE.turbo_control_info()
         self.assertEqual(info["path"], str(root / "boost"))
