@@ -388,6 +388,30 @@ def login_profile_enabled() -> bool:
         return False
 
 
+def read_login_profile(path: Optional[Path] = None) -> Optional[dict]:
+    """Read only a FLASH-marked, bounded profile entry from the current user."""
+    target = path or autostart_file_path()
+    try:
+        text = target.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    if AUTOSTART_MARKER not in text:
+        return None
+    match = re.search(
+        r"(?m)^Exec=/usr/local/bin/flash-audio-control-center --apply-profile "
+        r"(soft|dynamic|cinema|night|voice|bass) --intensity (\\d+)\\s*$",
+        text,
+    )
+    if not match:
+        return None
+    intensity = int(match.group(2))
+    if not 0 <= intensity <= 100:
+        return None
+    return {"profile": match.group(1), "intensity": intensity}
+
+
+
+
 def apply_profile_to_session(profile: str, intensity: float = 65.0) -> str:
     """Load a FLASH preset into the active PipeWire/EasyEffects user session."""
     if os.geteuid() == 0:
@@ -577,8 +601,12 @@ class AudioCenter:
         self.mute_var = tk.StringVar(value="Toggle mute")
         self.dolby_var = tk.StringVar()
         self.surround_var = tk.StringVar()
-        self.profile_var = tk.StringVar(value="dynamic")
-        self.login_var = tk.BooleanVar(value=login_profile_enabled())
+        saved_login = read_login_profile()
+        self.profile_var = tk.StringVar(
+            value=(saved_login or {}).get("profile", "dynamic")
+        )
+        self.login_var = tk.BooleanVar(value=saved_login is not None)
+        self.initial_intensity = (saved_login or {}).get("intensity", 65)
         self._build()
         self.refresh()
 
@@ -653,7 +681,8 @@ class AudioCenter:
             command=self._intensity_preview,
         )
         self.intensity_scale.pack(side="left", fill="x", expand=True, padx=10)
-        self.intensity_scale.set(65)
+        self.intensity_scale.set(self.initial_intensity)
+        self._intensity_preview(str(self.initial_intensity))
         self.intensity_value = ttk.Label(intensity_row, text="65%")
         self.intensity_value.pack(side="right")
         login_row = ttk.Frame(effects)
