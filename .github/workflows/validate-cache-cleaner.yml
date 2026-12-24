@@ -1,0 +1,44 @@
+name: Validate FLASH Cache Cleaner service
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "flash-kali-cache-cleaner.sh"
+      - "flash-kali-cache-cleaner-service.sh"
+      - "flash_kali_cache_cleaner_cli.py"
+      - "flash_kali_cache_cleaner_core.py"
+      - "systemd/user/flash-kali-cache-cleaner.*"
+      - "tests/test_kali_cache_cleaner*.py"
+      - "tests/test_flash_kali_cache_cleaner_*.py"
+      - ".github/workflows/validate-cache-cleaner.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "flash-kali-cache-cleaner.sh"
+      - "flash-kali-cache-cleaner-service.sh"
+      - "flash_kali_cache_cleaner_cli.py"
+      - "flash_kali_cache_cleaner_core.py"
+      - "systemd/user/flash-kali-cache-cleaner.*"
+      - "tests/test_kali_cache_cleaner*.py"
+      - "tests/test_flash_kali_cache_cleaner_*.py"
+      - ".github/workflows/validate-cache-cleaner.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-cache-cleaner:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Check shell syntax and compile the Python engine
+        run: |
+          bash -n flash-kali-cache-cleaner.sh
+          bash -n flash-kali-cache-cleaner-service.sh
+          python3 -m py_compile flash_kali_cache_cleaner_cli.py flash_kali_cache_cleaner_core.py
+      - name: Run cache-cleaner service and compatibility tests
+        run: python3 -m unittest discover -s tests -p 'test_kali_cache_cleaner*.py' -v
+      - name: Run cache-cleaner core and CLI tests
+        run: python3 -m unittest discover -s tests -p 'test_flash_kali_cache_cleaner_*.py' -v
