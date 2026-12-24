@@ -433,5 +433,72 @@ class AutomaticKernelPreflightTests(unittest.TestCase):
 
 
 
+
+class AutomaticSwitchRollbackTests(unittest.TestCase):
+    def test_enable_loader_restores_config_when_systemd_activation_fails(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_file = Path(temporary) / "loader-state.json"
+            command_result = type(
+                "CommandResult",
+                (),
+                {"returncode": 1, "stdout": "", "stderr": "activation failed"},
+            )()
+            with patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE, "require_sched_ext_support"), \
+                 patch.object(MODULE, "ensure_loader_exclusive"), \
+                 patch.object(MODULE, "systemd_unit_exists", return_value=True), \
+                 patch.object(MODULE, "save_loader_default", return_value={"path": "/etc/scx_loader/config.toml"}), \
+                 patch.object(MODULE, "systemd_unit_enabled", return_value=False), \
+                 patch.object(MODULE, "systemd_unit_active", return_value=False), \
+                 patch.object(MODULE, "_run", return_value=command_result), \
+                 patch.object(MODULE, "restore_loader_service", return_value={"restored": 1, "conflicts": 0}) as restore_service, \
+                 patch.object(MODULE, "restore_loader_config", return_value={"restored": 1, "conflicts": 0}) as restore_config:
+                with self.assertRaises(RuntimeError):
+                    MODULE.enable_loader("lavd", "gaming", state_file=state_file)
+        restore_service.assert_called_once_with(state_file)
+        restore_config.assert_called_once_with(state_file)
+
+    def test_auto_switch_failure_restores_config_service_and_previous_scheduler(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            config = Path(temporary) / "vendor-config.toml"
+            config.write_text("", encoding="utf-8")
+            command_result = type(
+                "CommandResult",
+                (),
+                {"returncode": 0, "stdout": "restored default", "stderr": ""},
+            )()
+            with patch.object(MODULE.os, "geteuid", return_value=0), \
+                 patch.object(MODULE, "detect_kernel_capabilities", return_value={
+                     "sched_ext": {
+                         "compiled": True,
+                         "sysfs_present": True,
+                         "active": True,
+                         "state": "enabled",
+                     },
+                     "bore": {"available": False, "compiled": False},
+                 }), \
+                 patch.object(MODULE, "systemd_unit_exists", return_value=True), \
+                 patch.object(MODULE, "ensure_loader_exclusive"), \
+                 patch.object(MODULE.shutil, "which", return_value="/usr/bin/scxctl"), \
+                 patch.object(MODULE, "discover_available_schedulers", return_value={"lavd"}), \
+                 patch.object(MODULE, "_loader_config_path", return_value=config), \
+                 patch.object(MODULE, "enable_loader", return_value={"enabled": True}), \
+                 patch.object(MODULE, "switch_scheduler", side_effect=RuntimeError("scheduler switch failed")), \
+                 patch.object(MODULE, "_load_state", return_value={"service": {"was_active": True}}), \
+                 patch.object(MODULE, "restore_loader_service", return_value={"restored": 1, "conflicts": 0}) as restore_service, \
+                 patch.object(MODULE, "restore_loader_config", return_value={"restored": 1, "conflicts": 0}) as restore_config, \
+                 patch.object(MODULE, "_run", return_value=command_result) as run:
+                result = MODULE.auto_configure()
+        self.assertEqual(result["sched_ext"]["status"], "error")
+        self.assertEqual(result["sched_ext"]["rollback"]["service"]["restored"], 1)
+        self.assertEqual(result["sched_ext"]["rollback"]["configuration"]["restored"], 1)
+        self.assertTrue(result["sched_ext"]["rollback"]["scheduler"]["restored"])
+        restore_service.assert_called_once_with()
+        restore_config.assert_called_once_with()
+        run.assert_called_once_with(["/usr/bin/scxctl", "restore"], timeout=60)
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
