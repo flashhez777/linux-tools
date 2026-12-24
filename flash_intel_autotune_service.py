@@ -396,6 +396,178 @@ def run_service(
     return 0
 
 
+
+MPV_START_MARK = "# >>> FLASH IGCC VIDEO PROFILE >>>"
+MPV_END_MARK = "# <<< FLASH IGCC VIDEO PROFILE <<<"
+MPV_PROFILES: dict[str, dict[str, str]] = {
+    "Standard": {
+        "brightness": "0", "contrast": "0", "hue": "0", "saturation": "0", "gamma": "0",
+        "deinterlace": "no", "deband": "no", "deband-iterations": "2",
+        "deband-threshold": "48", "scale": "lanczos", "cscale": "lanczos",
+        "tone-mapping": "auto", "hwdec": "auto-safe",
+        "video-sync": "audio", "interpolation": "no",
+    },
+    "Cinema": {
+        "brightness": "2", "contrast": "5", "hue": "0", "saturation": "5", "gamma": "0",
+        "deinterlace": "no", "deband": "yes", "deband-iterations": "2",
+        "deband-threshold": "48", "scale": "lanczos", "cscale": "lanczos",
+        "tone-mapping": "auto", "hwdec": "auto-safe",
+        "video-sync": "audio", "interpolation": "no",
+    },
+    "Vivid": {
+        "brightness": "0", "contrast": "8", "hue": "0", "saturation": "12", "gamma": "0",
+        "deinterlace": "no", "deband": "yes", "deband-iterations": "2",
+        "deband-threshold": "48", "scale": "lanczos", "cscale": "lanczos",
+        "tone-mapping": "auto", "hwdec": "auto-safe",
+        "video-sync": "audio", "interpolation": "no",
+    },
+    "Low-light": {
+        "brightness": "12", "contrast": "-5", "hue": "0", "saturation": "-5", "gamma": "-5",
+        "deinterlace": "no", "deband": "no", "deband-iterations": "2",
+        "deband-threshold": "48", "scale": "lanczos", "cscale": "lanczos",
+        "tone-mapping": "auto", "hwdec": "auto-safe",
+        "video-sync": "audio", "interpolation": "no",
+    },
+    "Natural": {
+        "brightness": "0", "contrast": "0", "hue": "0", "saturation": "-8", "gamma": "0",
+        "deinterlace": "no", "deband": "no", "deband-iterations": "2",
+        "deband-threshold": "48", "scale": "lanczos", "cscale": "lanczos",
+        "tone-mapping": "auto", "hwdec": "auto-safe",
+        "video-sync": "audio", "interpolation": "no",
+    },
+}
+
+
+def _mpv_config_path() -> Path:
+    config_home = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
+    base = Path(config_home).expanduser()
+    if not base.is_absolute() or "\x00" in str(base):
+        raise ValueError("XDG_CONFIG_HOME must be an absolute path for persistent MPV configuration.")
+    return base / "mpv" / "mpv.conf"
+
+
+def _ensure_owned_directory(path: Path, uid: int) -> None:
+    if not path.exists():
+        path.mkdir(mode=0o700)
+    try:
+        meta = path.lstat()
+    except OSError as exc:
+        raise PermissionError(f"MPV configuration directory is unavailable: {path}") from exc
+    if not stat.S_ISDIR(meta.st_mode) or stat.S_ISLNK(meta.st_mode) or meta.st_uid != uid:
+        raise PermissionError(f"MPV configuration directory must be a real directory owned by uid {uid}: {path}")
+    if meta.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        raise PermissionError(f"MPV configuration directory is group/world writable: {path}")
+
+
+def _replace_mpv_block(existing: str, replacement: str | None) -> str:
+    starts = existing.count(MPV_START_MARK)
+    ends = existing.count(MPV_END_MARK)
+    if starts != ends or starts > 1:
+        raise ValueError("Existing MPV configuration has duplicate or mismatched FLASH markers; refusing to rewrite it.")
+    if starts == 1:
+        start = existing.index(MPV_START_MARK)
+        end = existing.index(MPV_END_MARK, start) + len(MPV_END_MARK)
+        if end < len(existing) and existing[end:end + 1] == "\n":
+            end += 1
+        existing = (existing[:start] + existing[end:]).rstrip()
+    if replacement is None:
+        return (existing.rstrip() + "\n") if existing.strip() else ""
+    return (existing.rstrip() + "\n\n" if existing.strip() else "") + replacement.rstrip() + "\n"
+
+
+def _write_mpv_text(config: Path, content: str, uid: int) -> None:
+    config_home = config.parent.parent
+    _ensure_owned_directory(config_home, uid)
+    _ensure_owned_directory(config.parent, uid)
+    if config.exists() or config.is_symlink():
+        meta = config.lstat()
+        if (
+            not stat.S_ISREG(meta.st_mode)
+            or stat.S_ISLNK(meta.st_mode)
+            or meta.st_uid != uid
+            or meta.st_size > 1_048_576
+        ):
+            raise PermissionError("Existing mpv.conf must be a user-owned regular file no larger than 1 MiB.")
+    descriptor, temporary = tempfile.mkstemp(prefix=".mpv.conf.flash-", dir=str(config.parent))
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, config)
+        os.chmod(config, 0o600)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def write_mpv_profile(profile: str) -> Path:
+    if os.geteuid() == 0:
+        raise PermissionError("Run video profile commands as the normal desktop user, without sudo.")
+    canonical = next((name for name in MPV_PROFILES if name.casefold() == str(profile).casefold()), None)
+    if canonical is None:
+        raise ValueError(f"Video profile must be one of: {', '.join(MPV_PROFILES)}.")
+    uid = os.getuid()
+    config = _mpv_config_path()
+    if config.exists() or config.is_symlink():
+        meta = config.lstat()
+        if (
+            not stat.S_ISREG(meta.st_mode)
+            or stat.S_ISLNK(meta.st_mode)
+            or meta.st_uid != uid
+            or meta.st_size > 1_048_576
+        ):
+            raise PermissionError("Existing mpv.conf is not a safe user-owned regular file.")
+        existing = config.read_text(encoding="utf-8")
+    else:
+        existing = ""
+    settings = MPV_PROFILES[canonical]
+    block = "\n".join([
+        MPV_START_MARK,
+        f"# FLASH profile: {canonical}",
+        *(f"{key}={value}" for key, value in settings.items()),
+        MPV_END_MARK,
+    ])
+    result = _replace_mpv_block(existing, block)
+    _write_mpv_text(config, result, uid)
+    verified = config.read_text(encoding="utf-8")
+    if MPV_START_MARK not in verified or MPV_END_MARK not in verified or f"# FLASH profile: {canonical}" not in verified:
+        raise OSError("MPV profile read-back verification failed.")
+    return config
+
+
+def read_mpv_profile() -> str:
+    config = _mpv_config_path()
+    if not config.exists() or config.is_symlink():
+        return "not-configured"
+    text = config.read_text(encoding="utf-8")
+    if text.count(MPV_START_MARK) != 1 or text.count(MPV_END_MARK) != 1:
+        return "invalid-or-not-configured"
+    match = re.search(r"(?m)^# FLASH profile: ([A-Za-z-]+)$", text)
+    return match.group(1) if match else "unknown"
+
+
+def reset_mpv_profile() -> bool:
+    if os.geteuid() == 0:
+        raise PermissionError("Run video profile commands as the normal desktop user, without sudo.")
+    config = _mpv_config_path()
+    if not config.exists():
+        return False
+    if config.is_symlink():
+        raise PermissionError("Refusing to edit mpv.conf through a symbolic link.")
+    meta = config.lstat()
+    if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid() or meta.st_size > 1_048_576:
+        raise PermissionError("Existing mpv.conf is not a safe user-owned regular file.")
+    existing = config.read_text(encoding="utf-8")
+    updated = _replace_mpv_block(existing, None)
+    _write_mpv_text(config, updated, os.getuid())
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH headless persistent graphics auto-tuning service")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -412,6 +584,12 @@ def main(argv: list[str] | None = None) -> int:
     service.add_argument("--once", action="store_true")
     service.add_argument("--interval", type=int, default=None)
 
+    video = commands.add_parser("configure-video", help="Persist an MPV video profile in the current user's mpv.conf")
+    video.add_argument("--profile", required=True, choices=list(MPV_PROFILES))
+
+    video_status = commands.add_parser("show-video", help="Show the user's saved FLASH MPV profile")
+    video_reset = commands.add_parser("reset-video", help="Remove only the FLASH-managed MPV settings block")
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
@@ -426,6 +604,17 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "run":
             return run_service(args.user, once=args.once, interval_override=args.interval)
+        if args.command == "configure-video":
+            path = write_mpv_profile(args.profile)
+            print(f"Saved MPV video profile {args.profile}: {path}")
+            print("The settings apply to MPV playback, not other video applications.")
+            return 0
+        if args.command == "show-video":
+            print(read_mpv_profile())
+            return 0
+        if args.command == "reset-video":
+            print("Removed FLASH MPV settings." if reset_mpv_profile() else "No FLASH MPV settings were present.")
+            return 0
     except (OSError, ValueError, PermissionError, json.JSONDecodeError) as exc:
         LOG.error("%s", exc)
         return 2
