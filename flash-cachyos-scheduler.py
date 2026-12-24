@@ -345,54 +345,49 @@ def parse_scx_scheduler_list(output: str) -> set[str]:
 
 
 def parse_scx_modes(output: str) -> set[str]:
-    text = output.lower().replace("-", "").replace("_", "")
-    found: set[str] = set()
-    aliases = {
-        "auto": "auto",
-        "gaming": "gaming",
-        "lowlatency": "lowlatency",
-        "powersave": "powersave",
-        "power save": "powersave",
-        "server": "server",
-    }
-    for raw, normalized in aliases.items():
-        if raw in text:
-            found.add(normalized)
-    return found
+    text = output.lower().replace("-", "").replace("_", "").replace(" ", "")
+    labels = {"auto": "auto", "gaming": "gaming", "lowlatency": "lowlatency", "powersave": "powersave", "server": "server"}
+    return {value for key, value in labels.items() if key in text}
+
+
+def parse_loader_config_modes(contents: str, scheduler: str) -> dict[str, list[str]]:
+    """Parse scx_loader mode arrays for one scheduler without executing the TOML."""
+    alias = normalize_scheduler_name(scheduler)
+    wanted = f"[scheds.scx_{alias}]"
+    keys = {"auto_mode": "auto", "gaming_mode": "gaming", "lowlatency_mode": "lowlatency", "powersave_mode": "powersave", "server_mode": "server"}
+    modes: dict[str, list[str]] = {}
+    in_section = False
+    for raw in contents.splitlines():
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            if in_section:
+                break
+            in_section = line == wanted
+            continue
+        if not in_section or "=" not in line or line.startswith("#"):
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key in keys:
+            modes[keys[key]] = re.findall(r'"([^"]*)"', value)
+    return modes
 
 
 def scxctl_args_value(arguments: list[str]) -> str:
-    if not arguments or any("," in item or "\n" in item or "\r" in item for item in arguments):
+    if not arguments or any("," in item or "\\n" in item or "\\r" in item for item in arguments):
         raise ValueError("Invalid scxctl argument list.")
     return ",".join(arguments)
 
 
-def build_scxctl_switch_command(
-    scxctl_bin: str,
-    scheduler: str,
-    profile: str,
-    configured_modes: set[str],
-) -> list[str]:
+def build_scxctl_switch_command(scxctl_bin: str, scheduler: str, profile: str, configured_modes: set[str] | None = None, action: str = "switch") -> list[str]:
+    """Build the documented scxctl command; scx_loader expands named profiles."""
     alias = normalize_scheduler_name(scheduler)
     if alias not in SCHEDULER_CATALOG:
         raise ValueError(f"Scheduler {alias} is not in the FLASH CachyOS scheduler catalog.")
     if profile not in SCX_MODES:
         raise ValueError(f"Unknown scheduler profile: {profile}")
-    command = [scxctl_bin, "switch", "--sched", alias]
-    if profile in configured_modes:
-        command.extend(["--mode", profile])
-        return command
-    args = DOCUMENTED_ARGS.get(alias, {}).get(profile)
-    if args:
-        command.append("--args=" + scxctl_args_value(args))
-        return command
-    if profile == "auto":
-        return command
-    raise ValueError(
-        f"{alias} has no configured '{profile}' mode and FLASH has no verified CachyOS flag set for that combination. "
-        f"Use '{shutil.which('scx_' + alias) or 'scx_' + alias} --help' and configure the mode through scx_loader."
-    )
-
+    if action not in {"start", "switch"}:
+        raise ValueError("scxctl action must be start or switch")
+    return [scxctl_bin, action, "--sched", "scx_" + alias, "--mode", profile]
 
 def systemd_unit_active(unit: str, systemctl: str = SYSTEMCTL) -> bool:
     try:
@@ -495,16 +490,15 @@ def discover_available_schedulers(scxctl_bin: str | None = None) -> set[str]:
     return available
 
 
-def query_scheduler_modes(scheduler: str, scxctl_bin: str | None = None) -> set[str]:
-    binary = scxctl_bin or _scxctl_path()
-    alias = normalize_scheduler_name(scheduler)
-    result = _run([binary, "modes", "--sched", alias, "--show-args"])
-    if result.returncode != 0:
-        result = _run([binary, "modes", "--sched", alias])
-    if result.returncode != 0:
-        return set()
-    return parse_scx_modes(result.stdout + "\n" + result.stderr)
-
+def query_scheduler_modes(scheduler: str, config_path: Path | str | None = None) -> set[str]:
+    path = Path(config_path) if config_path else _loader_config_path()
+    try:
+        contents = path.read_text(encoding="utf-8")
+    except OSError:
+        contents = ""
+    # The loader uses built-in mode defaults for missing/empty mode arrays.
+    parse_loader_config_modes(contents, scheduler)
+    return set(SCX_MODES)
 
 def get_current_scheduler(scxctl_bin: str | None = None) -> dict[str, Any]:
     binary = scxctl_bin or shutil.which(SCXCTL)
@@ -518,7 +512,13 @@ def get_current_scheduler(scxctl_bin: str | None = None) -> dict[str, Any]:
     }
 
 
+def require_root_for_kernel_action(action: str) -> None:
+    if os.geteuid() != 0:
+        raise PermissionError(f"Run {action} with sudo; sched-ext loads BPF scheduler code into the kernel.")
+
+
 def switch_scheduler(scheduler: str, profile: str = "auto") -> dict[str, Any]:
+    require_root_for_kernel_action("switch sched-ext scheduler")
     require_sched_ext_support()
     alias = normalize_scheduler_name(scheduler)
     if alias not in SCHEDULER_CATALOG:
@@ -528,44 +528,37 @@ def switch_scheduler(scheduler: str, profile: str = "auto") -> dict[str, Any]:
     binary = _scxctl_path()
     available = discover_available_schedulers(binary)
     if alias not in available:
-        raise RuntimeError(
-            f"scx_{alias} is not installed or not listed by scxctl. FLASH does not download unverified BPF scheduler binaries."
-        )
-    modes = query_scheduler_modes(alias, binary)
-    command = build_scxctl_switch_command(binary, alias, profile, modes)
+        raise RuntimeError(f"scx_{alias} is not installed or not listed by scxctl; FLASH will not download unverified BPF binaries.")
+    modes = query_scheduler_modes(alias)
+    active = detect_kernel_capabilities()["sched_ext"]["active"]
+    action = "switch" if active else "start"
+    command = build_scxctl_switch_command(binary, alias, profile, modes, action=action)
     result = _run(command, timeout=60)
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout or f"scxctl exited {result.returncode}").strip())
-    return {
-        "scheduler": "scx_" + alias,
-        "profile": profile,
-        "configured_modes": sorted(modes),
-        "command": command,
-        "output": (result.stdout + result.stderr).strip(),
-    }
+    return {"scheduler": "scx_" + alias, "profile": profile, "configured_modes": sorted(modes), "command": command, "output": (result.stdout + result.stderr).strip()}
 
 
 def stop_scheduler() -> dict[str, Any]:
+    require_root_for_kernel_action("stop sched-ext scheduler")
     require_sched_ext_support()
     ensure_loader_exclusive()
     _loader_service_ready(start_if_needed=False)
-    binary = _scxctl_path()
-    result = _run([binary, "stop"], timeout=60)
+    result = _run([_scxctl_path(), "stop"], timeout=60)
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout or f"scxctl exited {result.returncode}").strip())
-    return {"stopped": True, "fallback": "kernel's default scheduler (EEVDF or kernel-patched scheduler)", "output": (result.stdout + result.stderr).strip()}
+    return {"stopped": True, "fallback": "kernel default scheduler (EEVDF or kernel-patched scheduler)", "output": (result.stdout + result.stderr).strip()}
 
 
 def restore_default_scheduler() -> dict[str, Any]:
+    require_root_for_kernel_action("restore the default scheduler")
     require_sched_ext_support()
     ensure_loader_exclusive()
     _loader_service_ready(start_if_needed=False)
-    binary = _scxctl_path()
-    result = _run([binary, "restore"], timeout=60)
+    result = _run([_scxctl_path(), "restore"], timeout=60)
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout or f"scxctl exited {result.returncode}").strip())
     return {"restored": True, "output": (result.stdout + result.stderr).strip()}
-
 
 def update_loader_config(contents: str, scheduler: str, mode: str) -> str:
     alias = normalize_scheduler_name(scheduler)
