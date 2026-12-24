@@ -406,7 +406,7 @@ install_kernel_privileged_helper() {
 restore_service_user() {
   local candidate="${SUDO_USER:-${LOGNAME:-${USER:-}}}"
   if [[ -z "$candidate" ]]; then candidate="$(id -un 2>/dev/null || true)"; fi
-  [[ "$candidate" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "Cannot determine a safe desktop account name for automatic hardware restore."
+  [[ "$candidate" =~ ^[a-z0-9_][a-z0-9_-]{0,31}$ ]] || die "Cannot determine a safe desktop account name for automatic hardware restore."
   getent passwd "$candidate" >/dev/null 2>&1 || die "Desktop account '$candidate' was not found."
   printf '%s' "$candidate"
 }
@@ -498,8 +498,14 @@ EOF
   info "Enabled boot-time iGPU frequency and panel-brightness restore for $desktop_user."
 }
 
+enabled_restore_instances() {
+  local listing=""
+  listing="$(run_privileged_command /usr/bin/systemctl list-unit-files --type=service --no-legend 'flash-intel-hardware-restore@*.service' 2>/dev/null)" || listing=""
+  awk '$2 == "enabled" { print $1 }' <<<"$listing"
+}
+
 remove_kernel_restore_service() {
-  local desktop_user instance owner_mode
+  local desktop_user instance owner_mode remaining
   desktop_user="$(restore_service_user)"
   instance="${SYSTEMD_RESTORE_UNIT_NAME}${desktop_user}.service"
   if [[ -e "$SYSTEMD_RESTORE_UNIT" || -L "$SYSTEMD_RESTORE_UNIT" ]]; then
@@ -511,6 +517,11 @@ remove_kernel_restore_service() {
     [[ "$owner_mode" == "0:0:644" ]] ||
       die "Refusing to remove a restore unit with unexpected ownership or mode: $owner_mode."
     run_privileged_command /usr/bin/systemctl disable --now "$instance" >/dev/null 2>&1 || true
+    remaining="$(enabled_restore_instances | grep -Fxv "$instance" || true)"
+    if [[ -n "$remaining" ]]; then
+      info "Other desktop accounts still use the FLASH boot restore service; keeping the shared unit file."
+      return 0
+    fi
     run_privileged_command /usr/bin/rm -f -- "$SYSTEMD_RESTORE_UNIT"
     run_privileged_command /usr/bin/systemctl daemon-reload
   fi
@@ -523,6 +534,12 @@ remove_kernel_privileged_helper() {
   local owner_mode
   owner_mode="$(stat -c '%u:%g:%a' "$SYSTEM_KERNEL_HELPER" 2>/dev/null || true)"
   [[ "$owner_mode" == "0:0:755" ]] || die "Refusing to remove a kernel helper with unexpected ownership or mode: $owner_mode."
+  local remaining
+  remaining="$(enabled_restore_instances)"
+  if [[ -n "$remaining" ]]; then
+    warn "Other desktop accounts still have FLASH hardware restore enabled; keeping the shared root kernel helper."
+    return 0
+  fi
   if (( EUID == 0 )); then
     rm -f -- "$SYSTEM_KERNEL_HELPER"
   elif [[ -t 0 ]] && command -v sudo >/dev/null 2>&1; then
