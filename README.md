@@ -131,7 +131,8 @@ The repository is actively evolving. This README describes functionality that is
 | <code>tests/test_flash_qos_scheduler.py</code> | Route detection, congestion policy, hysteresis, command validation, config and service contract tests | Available |
 | <code>install-flash-grub-performance-tuner.sh</code> | Validated one-command installer for the hardware-aware GRUB CPU profile and adaptive runtime CPU/RAM/GPU suite | Available |
 | <code>tests/test_flash_grub_performance_tuner.py</code> | GRUB config preservation, idempotency, backup/rollback, syntax-failure recovery and installer contract tests | Available |
-| <code>flash-kali-system-tuner.py</code> | Kali system diagnostics and safe orchestration of the adaptive CPU/swap tuner, optional SSD trim, and isolated DWM/Picom profile | Available |
+| <code>flash-kali-system-tuner.py</code> | Kali-native hardware power/latency profiles for USB/PCIe/SATA/Ethernet, GPU/clock/thermal telemetry, DARKSTAR-inspired read-only game-thread classification, SSD trim and DWM/Picom orchestration | Available |
+| <code>docs/FLASH-KALI-HYYOTE-NATIVE-PORT.md</code> | Native Kali mapping of Hyyote/DARKSTAR ideas, supported controls, opt-in performance profile, recovery and excluded Windows-only operations | Available |
 | <code>install-flash-kali-system-tuner.sh</code> | One-command curl installer for the Kali system tuner, optional CPU service, and DWM/Picom dependencies | Available |
 | <code>tests/test_flash_kali_system_tuner_install.py</code> | Installer validation, ownership, DWM gating, and safe-uninstall contract tests | Available |
 | <code>systemd/user/flash-kali-dwm-tuner.service</code> | Persistent user service that monitors DWM sessions and manages only the FLASH Picom process | Available |
@@ -1366,7 +1367,9 @@ python3 flash-kali-system-tuner.py apply
 
 **What it handles:**
 - The CPU tuner prefers the <code>performance</code> governor and <code>performance</code> EPP whenever the hardware exposes them, including on battery; a confirmed temperature of 85 C or higher invokes a conservative governor/EPP or power-profile fallback. It also retains RAM/VRAM-aware worker limits and live swap policy. If the systemd performance service is already active, the system tuner does not start a second controller.
-- Hardware, kernel, memory, CPUFreq, active power managers, storage discard capability, current window manager, compositor and <code>fstrim.timer</code> state are reported without changing them.
+- Hardware, kernel, memory, CPUFreq, PCIe ASPM, USB low-latency peripherals, PCI runtime-PM controls, SATA link policy, Ethernet EEE, GPU driver, clocksource/clockevents, CPU idle states, thermal zones, active power managers, storage discard capability, current window manager and compositor are reported without changing them.
+- The explicit gaming/low-latency hardware profile uses only native sysfs/ethtool controls: selected HID/audio/network USB devices, active GPU/NIC/audio/USB-controller runtime PM, kernel-supported PCIe ASPM performance, advertised SATA max-performance link policy and supported active Ethernet EEE. It refuses to compete with TLP, power-profiles-daemon, auto-cpufreq, tuned or intel-lpmd. Original values are saved under <code>/var/lib/flash-kali-system-tuner/hardware-state.json</code> and restored only when the current value still matches FLASH's last write. The profile can increase idle power and heat; it is opt-in.
+- DARKSTAR-inspired <code>game inspect</code> reads Linux per-thread names, wait channels and schedstat counters to identify likely main/render/audio/network/worker roles. It is read-only and heuristic; it does not automatically pin or boost threads.
 - Optional <code>--enable-trim</code> enables systemd's weekly <code>fstrim.timer</code> only after a discard-capable non-rotational block device is detected. The previous timer state is saved for restoration. It does not run <code>fstrim</code> directly or erase filesystem data.
 - When suckless **DWM** is active, the managed Picom profile enables VSync, subtle low-opacity shadows, damage tracking and disables fading/full-screen unredirection. GLX is selected only when <code>glxinfo</code> confirms direct rendering and OpenGL 3.3 or newer; otherwise the profile uses XRender. VSync favours tear-free presentation over the absolute lowest possible input latency. The user's existing Picom configuration is never overwritten.
 - The persistent <code>flash-kali-dwm-tuner.service</code> user service checks the session every 10 seconds, obtains X11 display variables from the current user's DWM process when needed, prepares the low-latency profile, and starts Picom only when no known compositor is active. The root CPU service applies a reversible <code>nice -5</code> boost to DWM and Picom threads only, retaining the normal Linux fair scheduler and restoring original priorities when it stops. When DWM exits, it stops only the Picom PID recorded by FLASH. If another compositor is already active, it leaves it alone.
@@ -1384,6 +1387,21 @@ python3 flash-kali-system-tuner.py apply
 # Opt in to the weekly SSD trim timer
 python3 flash-kali-system-tuner.py apply --enable-trim
 
+# Inspect and preview native Linux hardware controls (read-only)
+python3 flash-kali-system-tuner.py hardware status
+python3 flash-kali-system-tuner.py hardware plan --profile gaming
+
+# Apply the reversible device-power/latency profile (requests sudo for writes)
+python3 flash-kali-system-tuner.py hardware apply --profile gaming
+# Or combine it with the CPU/desktop apply:
+python3 flash-kali-system-tuner.py apply --hardware-profile gaming
+
+# Analyze a running game process without changing its threads
+python3 flash-kali-system-tuner.py game inspect --pid 1234
+
+# Restore only hardware values that still match FLASH's applied values
+python3 flash-kali-system-tuner.py hardware restore
+
 # DWM-specific profile; optionally start Picom when no compositor is active
 python3 flash-kali-system-tuner.py dwm --backend auto
 python3 flash-kali-system-tuner.py dwm --backend auto --start
@@ -1399,7 +1417,7 @@ python3 flash-kali-system-tuner.py restore --cpu
 
 **DWM scope:** suckless DWM's layout, border, bar and keybinding settings are compiled from its C configuration. This utility does not overwrite <code>config.h</code>, patch arbitrary DWM forks, rebuild the window manager, or change the login-session command. The DWM user service automatically manages the separate Picom compositor profile; it does not pretend to make DWM's compile-time C options dynamically configurable. DWM's official documentation describes its compile-time configuration model: [suckless DWM](https://dwm.suckless.org/).
 
-**Safety boundaries:** the tool does not alter kernel parameters, bootloader settings, <code>/etc/fstab</code>, permanent <code>sysctl.d</code> files, CPU voltage/frequency limits, GPU clocks or VRAM allocation. It does not disable thermal controls, stop another compositor, disable a power manager, or rewrite DWM source. Existing CPU policy remains owned by TLP, Power Profiles Daemon, auto-cpufreq, tuned and other recognized managers. <code>--enable-trim</code> is explicitly opt-in. The DWM service runs without root privileges, preserves custom Picom files, and records the exact PID/config pair for the compositor it launches. Uninstall stops/removes only the FLASH-marked DWM user unit; a custom unit is left untouched. The DWM profile is written under <code>~/.config/flash-kali-system-tuner/</code> and only an unchanged FLASH-generated file is removed by <code>restore</code>.
+**Safety boundaries:** normal installation and plain <code>apply</code> do not alter device power policy. The explicit hardware profile writes only supported runtime sysfs/ethtool controls and keeps a root-owned rollback journal. It does not modify CPU voltage/frequency limits, GPU clocks or VRAM allocation, disable thermal controls, patch the bootloader, change HPET/NO_HZ/clocksource, disable C-states globally, perform raw MSR/PCI/MMIO writes, or remove security/update/audit services. It refuses to compete with recognized external power managers. Game-thread role analysis is read-only and heuristic. <code>--enable-trim</code> is explicitly opt-in. The DWM service runs without root privileges, preserves custom Picom files, and records the exact PID/config pair for the compositor it launches. Uninstall stops/removes only the FLASH-marked DWM user unit; a custom unit is left untouched. The DWM profile is written under <code>~/.config/flash-kali-system-tuner/</code> and only an unchanged FLASH-generated file is removed by <code>restore</code>. See [the Hyyote/DARKSTAR native port guide](docs/FLASH-KALI-HYYOTE-NATIVE-PORT.md).
 
 The script uses Python 3's standard library. <code>picom</code>, <code>glxinfo</code>, <code>wmctrl</code>, <code>systemctl</code> and <code>sudo</code> are optional; missing utilities cause the related feature to be skipped rather than installed automatically.
 ---
