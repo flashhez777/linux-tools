@@ -170,7 +170,7 @@ def limiter_settings(threshold: float = -1.5) -> dict:
         "mode": "Herm Thin", "oversampling": "True Peak/16 bit",
         "dithering": "None", "sidechain-type": "Internal", "bypass": False,
         "input-gain": 0.0, "output-gain": 0.0, "lookahead": 5.0,
-        "attack": 5.0, "release": 100.0, "threshold": threshold,
+        "attack": 5.0, "release": 8.0, "threshold": threshold,
         "sidechain-preamp": 0.0, "stereo-link": 100.0,
         "alr-attack": 5.0, "alr-release": 50.0, "alr-knee": 0.0,
         "alr-knee-smooth": -5.0, "alr": False, "gain-boost": False,
@@ -325,7 +325,7 @@ def write_hrtf_config() -> Path:
     desired = build_hrtf_config(hrtf)
     if path.exists():
         existing = path.read_text(encoding="utf-8", errors="replace")
-        if existing != desired:
+        if HRTF_MARKER not in existing:
             stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "." + str(time.time_ns())
             backup = path.with_name(path.name + ".pre-flash-" + stamp)
             shutil.copy2(path, backup)
@@ -378,7 +378,8 @@ def disable_hrtf_sink() -> None:
         raise AudioCenterError("The config file is not marked as FLASH-owned; refusing to remove it.")
     backups = sorted(path.parent.glob(path.name + ".pre-flash-*"))
     if backups:
-        shutil.copy2(backups[-1], path)
+        # The earliest backup is the user-owned config captured on first enable.
+        shutil.copy2(backups[0], path)
     else:
         path.unlink()
     restart_pipewire()
