@@ -352,7 +352,7 @@ class UnifiedCleanerCLITests(unittest.TestCase):
         stop = StopAfterOneTick()
 
         def run_one_shot(args, **_kwargs):
-            observed_modes.append((args.storage_sense, args.disk_cleanup_on_critical))
+            observed_modes.append((args.storage_sense, args.disk_cleanup_on_critical, args.profile))
             return 0
 
         with patch.object(cli.time, "monotonic", side_effect=(0.0, 86_400.0, 86_400.0)):
@@ -366,7 +366,7 @@ class UnifiedCleanerCLITests(unittest.TestCase):
                     )
 
         self.assertEqual(result, 0)
-        self.assertEqual(observed_modes, [(False, False)])
+        self.assertEqual(observed_modes, [(False, False, "All user caches")])
 
     def test_watch_mode_rejects_scheduled_cleanup_intervals_below_one_hour(self):
         result = cli.main(
