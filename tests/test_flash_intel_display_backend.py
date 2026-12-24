@@ -283,5 +283,46 @@ Filename: /home/user/.local/share/icc/srgb.icc
             display.add_edid_detailed_timing(make_edid(), too_fast)
 
 
+    def test_select_optimal_mode_prefers_edid_native_then_maximum_advertised_refresh(self):
+        modes = [
+            ("1920x1080", 60.0, False, True),
+            ("1920x1080", 120.0, False, False),
+            ("2560x1440", 60.0, False, False),
+            ("1280x720", 144.0, False, False),
+        ]
+        preferred = {"width": 1920, "height": 1080, "refresh_hz": 60.0}
+        selected = display.select_optimal_mode(modes, preferred)
+        self.assertEqual(selected["mode"], "1920x1080")
+        self.assertEqual(selected["refresh_hz"], 120.0)
+        self.assertEqual(selected["source"], "edid-preferred")
+
+    def test_select_optimal_mode_falls_back_to_xrandr_preferred_then_largest_supported(self):
+        modes = [
+            ("1920x1080", 60.0, False, False),
+            ("2560x1440", 60.0, False, True),
+            ("2560x1440", 75.0, False, False),
+            ("1280x720", 120.0, False, False),
+        ]
+        result = display.select_optimal_mode(modes, None)
+        self.assertEqual((result["mode"], result["refresh_hz"]), ("2560x1440", 75.0))
+        self.assertEqual(result["source"], "xrandr-preferred")
+
+        fallback = display.select_optimal_mode(
+            [("1280x720", 60.0, False, False), ("1920x1080", 60.0, False, False)],
+            None,
+        )
+        self.assertEqual(fallback["mode"], "1920x1080")
+        self.assertEqual(fallback["source"], "largest-advertised")
+
+    def test_select_optimal_mode_rejects_empty_or_unusable_advertisements(self):
+        with self.assertRaises(ValueError):
+            display.select_optimal_mode([], None)
+        with self.assertRaises(ValueError):
+            display.select_optimal_mode(
+                [("bad-mode", 60.0, False, True), ("1920x1080", float("nan"), False, False)],
+                None,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
