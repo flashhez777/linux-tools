@@ -38,7 +38,7 @@ EOF
 }
 
 require_termux() {
-    if [[ -z "${PREFIX:-}" || ! -x "$PREFIX/bin/pkg" ]]; then
+    if [[ -z "${PREFIX:-}" || ! -x "${PREFIX:-}/bin/pkg" ]]; then
         err 'Run this script inside Termux.'
         return 1
     fi
