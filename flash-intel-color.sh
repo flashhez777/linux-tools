@@ -813,6 +813,25 @@ install_autotune_service() {
     PYTHONPATH="$DATA_DIR" /usr/bin/python3 "$AUTOTUNE_SERVICE_FILE" show-policy --user "$desktop_user" >/dev/null || die "The existing Auto-Tune policy is invalid or has unsafe ownership/permissions; refusing to overwrite it."
   fi
 
+  local system_dir_mode managed_path managed_mode
+  if [[ -e "$SYSTEM_AUTOTUNE_MODULE_DIR" || -L "$SYSTEM_AUTOTUNE_MODULE_DIR" ]]; then
+    [[ -d "$SYSTEM_AUTOTUNE_MODULE_DIR" && ! -L "$SYSTEM_AUTOTUNE_MODULE_DIR" ]] || die "Refusing to use an unexpected Auto-Tune module directory."
+    system_dir_mode="$(stat -c '%u:%g:%a' "$SYSTEM_AUTOTUNE_MODULE_DIR" 2>/dev/null || true)"
+    [[ "$system_dir_mode" == "0:0:755" ]] || die "The Auto-Tune module directory must be root:root mode 0755."
+  fi
+  for managed_path in "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py"; do
+    if [[ -e "$managed_path" || -L "$managed_path" ]]; then
+      [[ -f "$managed_path" && ! -L "$managed_path" ]] || die "Refusing to overwrite an unexpected Auto-Tune module path: $managed_path"
+      managed_mode="$(stat -c '%u:%g:%a' "$managed_path" 2>/dev/null || true)"
+      [[ "$managed_mode" == "0:0:644" ]] || die "Auto-Tune module has unexpected ownership or mode: $managed_path"
+    fi
+  done
+  if [[ -e "$SYSTEM_AUTOTUNE_SERVICE" || -L "$SYSTEM_AUTOTUNE_SERVICE" ]]; then
+    [[ -f "$SYSTEM_AUTOTUNE_SERVICE" && ! -L "$SYSTEM_AUTOTUNE_SERVICE" ]] || die "Refusing to overwrite an unexpected Auto-Tune service executable."
+    managed_mode="$(stat -c '%u:%g:%a' "$SYSTEM_AUTOTUNE_SERVICE" 2>/dev/null || true)"
+    [[ "$managed_mode" == "0:0:755" ]] || die "The existing Auto-Tune service executable has unsafe ownership or mode."
+    grep -Fq "FLASH_AUTOTUNE_SERVICE_V1" "$SYSTEM_AUTOTUNE_SERVICE" || die "Refusing to overwrite an unmanaged Auto-Tune service executable."
+  fi
   run_privileged_command /usr/bin/install -d -o root -g root -m 0755 "$SYSTEM_AUTOTUNE_MODULE_DIR"
   run_privileged_command /usr/bin/install -D -o root -g root -m 0644 "$KERNEL_BACKEND_FILE" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_kernel_backend.py"
   run_privileged_command /usr/bin/install -D -o root -g root -m 0644 "$AUTOTUNE_BACKEND_FILE" "$SYSTEM_AUTOTUNE_MODULE_DIR/flash_intel_autotune.py"
