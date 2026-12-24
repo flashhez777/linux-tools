@@ -81,7 +81,15 @@ This is a provider/API client, not a proxy for an already-signed-in browser. It 
 
 ## Install / upgrade
 
-Run in a logged-in Kali desktop session as the normal user. Do not use sudo for the installer:
+Run in a logged-in Kali desktop session as the normal user. Do not use sudo for the installer.
+
+### APT dependency handling
+
+Version 3.0.1 separates required dashboard packages from optional integrations. Conky and Python are required; Tkinter, Secret Service/keyring tools and TShark packet capture are attempted independently. A resolver conflict for optional packages (for example a Kali rolling Wireshark transition) is reported but does not abort installation of the eight panels.
+
+The installer deliberately does **not** request the Kali `npm` package alongside NodeSource's `nodejs` package: those packages declare a conflict. It uses an already-available compatible `npm` for the pinned ChatGPT SDK build; when it is absent, that optional SDK build is skipped rather than replacing or downgrading the user's Node.js. Likewise, TShark/dumpcap is optional: if its dependencies cannot be resolved, network telemetry and the other panels still run without packet capture.
+
+The installer does not run a full distribution upgrade, remove packages, change APT sources, or force package downgrades to repair an unrelated mixed-repository state. If required Conky/Python packages themselves cannot be installed, it stops with an explicit error.
 
 \`\`\`bash
 tmp="$(mktemp)" || exit 1

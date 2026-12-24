@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 APP_NAME='FLASH Elliot Desktop Widgets'
-APP_VERSION='3.0.0'
+APP_VERSION='3.0.1'
 REPOSITORY='https://raw.githubusercontent.com/flashhez777/linux-tools/main'
 DATA_SHA256='0ab63fff9db9c4bc81aa96ece136fb152ece396de49d2f985f8d6172a3751eda'
 PACKET_SHA256='9c30fcbe141db49aeb50c44b13501ad855ce9df6dd4c2581fdf935911da45742'
@@ -161,43 +161,117 @@ is_supported_system() {
      "$identity" == *'ID_LIKE=debian'* || "$identity" == *'ID_LIKE=ubuntu'* ]] ||
     fail 'This installer supports Kali Linux and Debian/Ubuntu-family systems.'
 }
-install_dependencies() {
-  local missing=0 node_major
-  command -v conky >/dev/null 2>&1 || missing=1
-  command -v python3 >/dev/null 2>&1 || missing=1
-  command -v tshark >/dev/null 2>&1 || missing=1
-  command -v secret-tool >/dev/null 2>&1 || missing=1
-  command -v node >/dev/null 2>&1 || missing=1
-  command -v npm >/dev/null 2>&1 || missing=1
-  command -v sg >/dev/null 2>&1 || missing=1
-  if ! python3 -c 'import tkinter' >/dev/null 2>&1; then missing=1; fi
-  (( missing == 0 )) && return 0
-  command -v apt-get >/dev/null 2>&1 || fail 'APT is required to install the HUD dependencies.'
-  command -v sudo >/dev/null 2>&1 || fail 'sudo is required to install missing APT packages.'
-  if command -v debconf-set-selections >/dev/null 2>&1; then
-    printf '%s\n' 'wireshark-common wireshark-common/install-setuid boolean true' |
-      sudo debconf-set-selections
+apt_try_optional_install() {
+  local label="$1" output status
+  shift
+  (( $# > 0 )) || return 0
+  output="$(mktemp)"
+  if sudo env DEBIAN_FRONTEND=noninteractive apt-get -o 'DPkg::Lock::Timeout=300' \
+      install -y --no-install-recommends "$@" >"$output" 2>&1; then
+    cat "$output"
+    rm -f -- "$output"
+    return 0
+  else
+    status=$?
+    tail -n 18 "$output" >&2 || true
+    rm -f -- "$output"
+    warn "Optional $label dependencies were not installed (APT exit $status). The related feature will remain unavailable; the dashboard installation will continue."
+    return 0
   fi
-  log 'Installing Conky, TShark, Python GUI, keyring and Node dependencies...'
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get -o 'DPkg::Lock::Timeout=300' update
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get -o 'DPkg::Lock::Timeout=300' install -y --no-install-recommends \
-    conky-all python3 python3-tk tshark wireshark-common libsecret-tools gnome-keyring \
-    nodejs npm btop sysstat lsof strace
+}
+
+install_dependencies() {
+  local node_major=0
+  local -a required_packages=() gui_packages=() keyring_packages=() capture_packages=()
+  command -v conky >/dev/null 2>&1 || required_packages+=(conky-all)
+  command -v python3 >/dev/null 2>&1 || required_packages+=(python3)
+  if ! python3 -c 'import tkinter' >/dev/null 2>&1; then gui_packages+=(python3-tk); fi
+  command -v secret-tool >/dev/null 2>&1 || keyring_packages+=(libsecret-tools gnome-keyring)
+  if ! command -v tshark >/dev/null 2>&1 || ! command -v dumpcap >/dev/null 2>&1; then
+    capture_packages+=(tshark)
+  fi
+
+  if (( ${#required_packages[@]} + ${#gui_packages[@]} + ${#keyring_packages[@]} + ${#capture_packages[@]} == 0 )); then
+    log 'Required Conky/Python dependencies are already present.'
+  else
+    command -v apt-get >/dev/null 2>&1 || {
+      (( ${#required_packages[@]} == 0 )) || fail 'APT is required to install Conky/Python dependencies.'
+      warn 'APT is unavailable; optional GUI, keyring and packet-capture dependencies were skipped.'
+    }
+    if command -v apt-get >/dev/null 2>&1; then
+      command -v sudo >/dev/null 2>&1 || {
+        (( ${#required_packages[@]} == 0 )) || fail 'sudo is required to install Conky/Python dependencies.'
+        warn 'sudo is unavailable; optional dependencies were skipped.'
+        gui_packages=()
+        keyring_packages=()
+        capture_packages=()
+      }
+      if command -v sudo >/dev/null 2>&1; then
+        log 'Refreshing APT metadata before installing missing dependencies...'
+        if sudo env DEBIAN_FRONTEND=noninteractive apt-get -o 'DPkg::Lock::Timeout=300' update; then
+          :
+        elif (( ${#required_packages[@]} > 0 )); then
+          fail 'APT metadata refresh failed; required Conky/Python packages cannot be installed safely.'
+        else
+          warn 'APT metadata refresh failed; continuing with the already-installed dashboard dependencies.'
+          gui_packages=()
+          keyring_packages=()
+          capture_packages=()
+        fi
+      fi
+      if (( ${#required_packages[@]} > 0 )); then
+        log "Installing required dashboard packages: ${required_packages[*]}"
+        sudo env DEBIAN_FRONTEND=noninteractive apt-get -o 'DPkg::Lock::Timeout=300' \
+          install -y --no-install-recommends "${required_packages[@]}" ||
+          fail 'Required Conky/Python package installation failed.'
+      fi
+      if (( ${#gui_packages[@]} > 0 )); then
+        apt_try_optional_install 'Python GUI' "${gui_packages[@]}"
+      fi
+      if (( ${#keyring_packages[@]} > 0 )); then
+        apt_try_optional_install 'Secret Service keyring' "${keyring_packages[@]}"
+      fi
+      if (( ${#capture_packages[@]} > 0 )); then
+        apt_try_optional_install 'TShark packet capture' "${capture_packages[@]}"
+      fi
+    fi
+  fi
+
   command -v conky >/dev/null 2>&1 || fail 'Conky installation failed.'
   command -v python3 >/dev/null 2>&1 || fail 'Python 3 installation failed.'
-  command -v tshark >/dev/null 2>&1 || fail 'TShark installation failed.'
-  command -v secret-tool >/dev/null 2>&1 || warn 'Secret Service tools unavailable; API credentials cannot be stored securely.'
-  command -v node >/dev/null 2>&1 || warn 'Node.js unavailable; ChatGPT OAuth bridge will not be installed.'
-  node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || printf '0')"
-  [[ "$node_major" =~ ^[0-9]+$ ]] || node_major=0
-  (( node_major >= 22 )) || warn "Node.js $node_major detected. ChatGPT sign-in requires Node.js 22+."
+  python3 -c 'import tkinter' >/dev/null 2>&1 ||
+    warn 'Tkinter is unavailable; the Conky HUD will run, but the mini-chat GUI cannot start.'
+  command -v secret-tool >/dev/null 2>&1 ||
+    warn 'Secret Service tools unavailable; provider credentials cannot be stored in the system keyring.'
+  command -v tshark >/dev/null 2>&1 && command -v dumpcap >/dev/null 2>&1 ||
+    warn 'TShark/dumpcap unavailable; packet metadata capture will be skipped. The eight dashboard panels can still run.'
+
+  if command -v node >/dev/null 2>&1; then
+    node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || printf '0')"
+    [[ "$node_major" =~ ^[0-9]+$ ]] || node_major=0
+    (( node_major >= 22 )) || warn "Node.js $node_major detected. ChatGPT sign-in requires Node.js 22+."
+    command -v npm >/dev/null 2>&1 ||
+      warn 'npm is unavailable. The installer will not add Kali npm alongside NodeSource Node.js; the ChatGPT SDK build will be skipped.'
+  else
+    warn 'Node.js unavailable; ChatGPT OAuth SDK will not be installed. Other mini-chat providers remain available.'
+  fi
 }
+
 enable_packet_capture_access() {
   local capture_user
+  if ! command -v tshark >/dev/null 2>&1 || ! command -v dumpcap >/dev/null 2>&1; then
+    warn 'Packet capture setup skipped because TShark/dumpcap is unavailable; the dashboard remains installable.'
+    return 0
+  fi
+  if ! command -v sg >/dev/null 2>&1; then
+    warn 'Packet capture setup skipped because the sg utility is unavailable.'
+    return 0
+  fi
+  command -v sudo >/dev/null 2>&1 || {
+    warn 'Packet capture setup skipped because sudo is unavailable.'
+    return 0
+  }
   capture_user="$(id -un)"
-  command -v dumpcap >/dev/null 2>&1 || fail 'TShark installed without dumpcap.'
-  command -v sg >/dev/null 2>&1 || fail 'The sg utility is required for capture group isolation.'
-  command -v sudo >/dev/null 2>&1 || fail 'sudo is required to configure packet capture access.'
   if command -v debconf-set-selections >/dev/null 2>&1; then
     printf '%s\n' 'wireshark-common wireshark-common/install-setuid boolean true' |
       sudo debconf-set-selections
@@ -447,12 +521,17 @@ start_background_services() {
   else
     warn 'Could not start the shared telemetry cache; Conky will show cache-warming messages.'
   fi
-  if sg wireshark -c 'dumpcap -D' >/dev/null 2>&1 &&
-     systemctl --user enable --now "$CAPTURE_SERVICE_NAME" >/dev/null 2>&1; then
-    log 'Local packet-metadata capture service is active.'
+  if command -v sg >/dev/null 2>&1 && command -v tshark >/dev/null 2>&1 &&
+     command -v dumpcap >/dev/null 2>&1 &&
+     sg wireshark -c 'dumpcap -D' >/dev/null 2>&1; then
+    if systemctl --user enable --now "$CAPTURE_SERVICE_NAME" >/dev/null 2>&1; then
+      log 'Local packet-metadata capture service is active.'
+    else
+      systemctl --user enable "$CAPTURE_SERVICE_NAME" >/dev/null 2>&1 || true
+      warn 'Packet capture did not start. Check: journalctl --user -u flash-elliot-packet-monitor.service'
+    fi
   else
-    systemctl --user enable "$CAPTURE_SERVICE_NAME" >/dev/null 2>&1 || true
-    warn 'Packet capture did not start. Check dumpcap permissions and: journalctl --user -u flash-elliot-packet-monitor.service'
+    warn 'Packet metadata capture is inactive because TShark/dumpcap or capture-group access is unavailable; telemetry and all eight panels continue normally.'
   fi
 }
 stop_background_services() {
