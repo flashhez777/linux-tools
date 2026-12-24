@@ -23,7 +23,7 @@ usage() {
     cat <<'USAGE'
 FLASH // Kali Cache Cleaner — continuous systemd user service
 
-Install and enable continuous Storage Sense monitoring (one-second checks):
+Install and enable continuous low-space Storage Sense monitoring (one-second checks):
   curl -fsSL https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cache-cleaner-service.sh | bash
 
 Remove the service unit and installed Python cleaner:
