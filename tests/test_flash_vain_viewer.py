@@ -3,9 +3,13 @@
 
 import importlib.util
 from pathlib import Path
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import flash_vain_viewer as viewer
+
 MODULE = ROOT / "flash_vain_viewer_core.py"
 SPEC = importlib.util.spec_from_file_location("flash_vain_viewer_core", MODULE)
 core = importlib.util.module_from_spec(SPEC) if SPEC else None
@@ -146,3 +150,46 @@ class FlashVainViewerInstallPolicyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FlashVainViewerHardwareTreeTests(unittest.TestCase):
+    def test_lshw_formatter_shows_hardware_tree_without_unique_serials(self):
+        tree = {
+            "class": "system",
+            "description": "Computer",
+            "product": "Example Workstation",
+            "serial": "SYSTEM-SERIAL-SECRET",
+            "children": [
+                {
+                    "class": "storage",
+                    "description": "NVMe controller",
+                    "vendor": "Example Vendor",
+                    "product": "Example NVMe Controller",
+                    "businfo": "pci@0000:01:00.0",
+                    "serial": "DEVICE-SERIAL-SECRET",
+                    "configuration": {"driver": "nvme", "speed": "8GT/s"},
+                    "children": [
+                        {
+                            "class": "disk",
+                            "description": "NVMe SSD",
+                            "product": "Example 2TB SSD",
+                            "size": 2000000000000,
+                        }
+                    ],
+                }
+            ],
+        }
+        report = "\\n".join(viewer.format_lshw_summary(tree))
+        self.assertIn("Example Workstation", report)
+        self.assertIn("Example NVMe Controller", report)
+        self.assertIn("driver: nvme", report)
+        self.assertIn("NVMe SSD", report)
+        self.assertNotIn("SYSTEM-SERIAL-SECRET", report)
+        self.assertNotIn("DEVICE-SERIAL-SECRET", report)
+
+    def test_privileged_inventory_requests_sanitized_lshw_json(self):
+        source = (ROOT / "flash_vain_viewer_root.py").read_text(encoding="utf-8")
+        self.assertIn('["lshw", "-json", "-sanitize", "-notime", "-quiet"]', source)
+        self.assertIn('"lshw_tree"', source)
+        viewer_source = (ROOT / "flash_vain_viewer.py").read_text(encoding="utf-8")
+        self.assertIn("format_lshw_summary", viewer_source)
