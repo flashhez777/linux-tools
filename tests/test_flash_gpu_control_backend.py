@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Contract tests for cross-vendor Linux GPU discovery and telemetry."""
+import tempfile
+from pathlib import Path
+import subprocess
+import unittest
+
+import flash_gpu_control_backend as gpu
+
+
+class FakeRunner:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def __call__(self, args, **kwargs):
+        self.calls.append(args)
+        if not self.responses:
+            return subprocess.CompletedProcess(args, 127, "", "not found")
+        response = self.responses.pop(0)
+        return subprocess.CompletedProcess(args, response[0], response[1], response[2])
+
+
+class GpuControlBackendTests(unittest.TestCase):
+    def make_device(self, root, bdf, vendor, device, driver, card, hwmon=None):
+        pci = root / "pci" / bdf
+        pci.mkdir(parents=True)
+        (pci / "vendor").write_text(vendor, encoding="utf-8")
+        (pci / "device").write_text(device, encoding="utf-8")
+        (pci / "class").write_text("0x030000", encoding="utf-8")
+        driver_path = root / "drivers" / driver
+        driver_path.mkdir(parents=True)
+        (pci / "driver").symlink_to(driver_path)
+        drm_card = root / "drm" / card
+        drm_card.mkdir(parents=True)
+        (drm_card / "device").symlink_to(pci)
+        if hwmon is not None:
+            monitor = pci / "hwmon" / "hwmon0"
+            monitor.mkdir(parents=True)
+            (monitor / "name").write_text(driver, encoding="utf-8")
+            for name, value in hwmon.items():
+                (monitor / name).write_text(str(value), encoding="utf-8")
+        return pci
+
+    def test_detects_nvidia_amd_and_intel_from_pci_vendor_and_class(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_device(root, "0000:01:00.0", "0x10de", "0x2684", "nvidia", "card0")
+            self.make_device(root, "0000:02:00.0", "0x1002", "0x744c", "amdgpu", "card1",
+                             {"power1_cap": 250000000, "power1_cap_min": 150000000,
+                              "power1_cap_max": 300000000})
+            intel = self.make_device(root, "0000:00:02.0", "0x8086", "0x9a49", "i915", "card2",
+                                     {"temp1_input": 51000, "freq1_input": 800000000})
+            devices = gpu.detect_gpu_devices(pci_root=root / "pci", drm_root=root / "drm")
+        self.assertEqual([item["vendor"] for item in devices], ["Intel", "NVIDIA", "AMD"])
+        self.assertEqual([item["drm_card"] for item in devices], ["card2", "card0", "card1"])
+        self.assertEqual(devices[0]["telemetry"]["temperatures_c"], [51.0])
+        self.assertEqual(devices[0]["telemetry"]["frequencies_mhz"], [800.0])
+        self.assertTrue(devices[2]["controls"]["amd_power_cap"])
+
+    def test_ignores_non_display_pci_devices_and_unrecognized_vendor_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "pci" / "0000:01:00.0"
+            pci.mkdir(parents=True)
+            (pci / "vendor").write_text("0x10de", encoding="utf-8")
+            (pci / "device").write_text("0x1234", encoding="utf-8")
+            (pci / "class").write_text("0x030200", encoding="utf-8")
+            other = root / "pci" / "0000:02:00.0"
+            other.mkdir(parents=True)
+            (other / "vendor").write_text("0x1234", encoding="utf-8")
+            (other / "device").write_text("0x5678", encoding="utf-8")
+            (other / "class").write_text("0x030000", encoding="utf-8")
+            result = gpu.detect_gpu_devices(pci_root=root / "pci", drm_root=root / "drm")
+        self.assertEqual(result, [])
+
+    def test_parses_nvidia_smi_csv_and_retains_unsupported_values_as_none(self):
+        fields = ["index", "name", "temperature.gpu", "utilization.gpu", "memory.used"]
+        output = '0, "NVIDIA RTX, Mobile", 62, 91, N/A\n'
+        row = gpu.parse_nvidia_smi_csv(output, fields)[0]
+        self.assertEqual(row["name"], "NVIDIA RTX, Mobile")
+        self.assertIsNone(gpu._number(row["memory.used"]))
+        self.assertEqual(gpu._number(row["temperature.gpu"]), 62)
+
+    def test_parses_nvidia_powermizer_current_value_and_advertised_enum(self):
+        output = """Attribute 'GPUPowerMizerMode' (host:0[gpu:0]): 1.
+Valid values for 'GPUPowerMizerMode' are: 0, 1, and 2.
+"""
+        value = gpu.parse_nvidia_settings_attribute(output, "GPUPowerMizerMode")
+        self.assertEqual(value, {"current": 1, "supported": [0, 1, 2]})
+        self.assertIsNone(gpu.parse_nvidia_settings_attribute(output, "GPUUnknown"))
+
+    def test_nvidia_smi_query_parses_telemetry_and_power_bounds(self):
+        base_fields = gpu.NVIDIA_QUERY_FIELDS.split(",")
+        values = ["0", "NVIDIA RTX", "580.10", "00000000:01:00.0", "P2",
+                  "62", "91", "58", "4096", "8192", "2100", "8000", "95", "150", "45"]
+        full_row = ",".join(values) + "\n"
+        power_fields = gpu.NVIDIA_POWER_FIELDS.split(",")
+        power_row = "0, 00000000:01:00.0, 150, 100, 200\n"
+        runner = FakeRunner([(0, full_row, ""), (0, power_row, "")])
+        rows = gpu.collect_nvidia_telemetry(runner=runner)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["temperature_c"], 62)
+        self.assertEqual(rows[0]["memory_used_mib"], 4096)
+        self.assertEqual(rows[0]["power_min_w"], 100)
+        self.assertEqual(rows[0]["power_max_w"], 200)
+        self.assertEqual(len(runner.calls), 2)
+        self.assertTrue(all(call[0] == "nvidia-smi" for call in runner.calls))
+
+    def test_nvidia_query_falls_back_to_minimal_fields_when_driver_omits_optional_telemetry(self):
+        fallback = ["index", "name", "driver_version", "pci.bus_id", "pstate",
+                    "temperature.gpu", "utilization.gpu", "memory.used", "memory.total"]
+        row = "0, RTX legacy, 470.10, 00000000:01:00.0, P8, 41, 2, 128, 4096\n"
+        runner = FakeRunner([(1, "", "unsupported field"), (0, row, "")])
+        result = gpu.collect_nvidia_telemetry(runner=runner)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["memory_total_mib"], 4096)
+        self.assertIsNone(result[0]["graphics_clock_mhz"])
+
+    def test_validates_only_documented_amd_power_levels(self):
+        for value in ("auto", "low", "high"):
+            self.assertEqual(gpu.validate_amd_performance_level(value), value)
+        for value in ("manual", "profile_peak", "turbo", "", "AUTO!"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    gpu.validate_amd_performance_level(value)
+
+    def test_validates_gpu_power_caps_against_driver_bounds(self):
+        self.assertEqual(gpu.validate_power_cap_watts("175", 100, 200), 175)
+        for value, minimum, maximum in ((99, 100, 200), (201, 100, 200),
+                                        (float("nan"), 100, 200), (150, 0, 200),
+                                        (150, 100, 2500)):
+            with self.subTest(value=value, minimum=minimum, maximum=maximum):
+                with self.assertRaises(ValueError):
+                    gpu.validate_power_cap_watts(value, minimum, maximum)
+
+    def test_collect_snapshot_reports_all_vendors_even_without_nvidia_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_device(root, "0000:00:02.0", "0x8086", "0x9a49", "i915", "card0")
+            self.make_device(root, "0000:02:00.0", "0x1002", "0x744c", "amdgpu", "card1")
+            runner = FakeRunner([(127, "", "nvidia-smi not found")])
+            result = gpu.collect_snapshot(
+                pci_root=root / "pci", drm_root=root / "drm", runner=runner,
+            )
+        self.assertEqual(result["vendors"], ["AMD", "Intel"])
+        self.assertEqual(len(result["devices"]), 2)
+        self.assertFalse(result["detected"] is False)
+
+
+if __name__ == "__main__":
+    unittest.main()
