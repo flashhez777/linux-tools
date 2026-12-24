@@ -185,6 +185,28 @@ CACHE_TARGETS = (
         ),
         "default": False,
     },
+    {
+        "id": "ai-apps",
+        "group": "AI application caches",
+        "label": "AI assistant and editor cache files",
+        "description": "Only known disposable cache, code-cache and GPU-cache subdirectories for Claude, Cursor, Codex, ChatGPT and Gemini desktop clients. Conversations, sessions, prompts, local models, credentials and application settings are excluded.",
+        "paths": (
+            ".cache/claude/Cache", ".cache/Claude/Cache",
+            ".cache/claude/Code Cache", ".cache/Claude/Code Cache",
+            ".cache/cursor/Cache", ".cache/Cursor/Cache",
+            ".cache/cursor/Code Cache", ".cache/Cursor/Code Cache",
+            ".cache/codex/Cache", ".cache/Codex/Cache",
+            ".cache/chatgpt/Cache", ".cache/ChatGPT/Cache",
+            ".cache/gemini/Cache", ".cache/Gemini/Cache",
+            ".config/Claude/Cache", ".config/Claude/Code Cache", ".config/Claude/GPUCache",
+            ".config/Cursor/Cache", ".config/Cursor/Code Cache", ".config/Cursor/GPUCache",
+            ".config/Codex/Cache", ".config/Codex/Code Cache",
+            ".config/ChatGPT/Cache", ".config/ChatGPT/Code Cache",
+            ".config/Gemini/Cache", ".config/Gemini/Code Cache",
+            ".local/share/Cursor/Cache",
+        ),
+        "default": False,
+    },
 )
 
 PROFILE_OPTIONS = (
@@ -194,6 +216,7 @@ PROFILE_OPTIONS = (
     "Developer caches",
     "Browser caches",
     "Media & application caches",
+    "AI application caches",
     "Application caches",
     "Application logs",
     "All user caches",
@@ -1145,6 +1168,8 @@ def clean_target(
             process_uid=process_uid,
             proc_root=proc_root,
         )
+    if target_id == "ai-apps":
+        return clean_ai_application_caches(root, process_uid=process_uid, proc_root=proc_root)
 
     if target_id == "browser":
         active = find_running_browsers() if running_browsers is None else running_browsers
@@ -1231,4 +1256,49 @@ def clean_target(
         "errors": errors,
         "skipped": skipped,
         "message": message,
+    }
+
+
+
+def clean_ai_application_caches(
+    home: Optional[Path] = None,
+    *,
+    process_uid: int | None = None,
+    proc_root: Path = Path("/proc"),
+) -> dict:
+    """Clear only explicit AI-client cache directories after open-file checks."""
+    root = _home_root(home)
+    definition = _target_definition("ai-apps")
+    opened_paths = _open_user_fd_paths(proc_root, user_uid=process_uid)
+    if opened_paths is None:
+        return {
+            "id": "ai-apps", "status": "skipped", "removed": 0, "errors": [], "skipped": list(definition["paths"]),
+            "message": "AI application caches were preserved because open-file activity could not be verified.",
+        }
+
+    removed = 0
+    errors = []
+    skipped = []
+    for relative in definition["paths"]:
+        path = _safe_cache_directory(root, relative)
+        if path is None or not path.is_dir():
+            continue
+        if _has_open_descriptor(path, opened_paths, descendants=True):
+            skipped.append(relative)
+            continue
+        count, path_errors = _empty_directory(path)
+        removed += count
+        errors.extend(f"{relative}/{item}" for item in path_errors)
+
+    status = "error" if errors else ("cleaned" if removed else ("skipped" if skipped else "empty"))
+    return {
+        "id": "ai-apps",
+        "status": status,
+        "removed": removed,
+        "errors": errors,
+        "skipped": skipped,
+        "message": (
+            "Explicit AI application cache contents removed."
+            if removed else "No eligible AI application cache files were removed."
+        ),
     }
