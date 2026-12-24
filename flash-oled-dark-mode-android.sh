@@ -48,9 +48,9 @@ Options:
 
 Requirements:
   - Run this script on your Linux PC, not in an unprivileged Android app shell.
-  - adb, curl, and Python 3 on the PC.
+  - The installer automatically installs missing adb, curl, Python 3, and Android USB udev rules via APT (Ubuntu/Debian/Kali). Sudo authorization is required only when host tools are missing.
   - CUBOT NOTE 9 running Android 11/API 30, USB debugging enabled, and this PC authorized.
-  - No root, Shizuku, Termux, package installation, or bootloader changes.
+  - No Android root, Shizuku, Termux, phone-side package installation, or bootloader changes. Host APT packages may be installed with sudo.
 
 The wallpaper is staged in /sdcard/Pictures and Android's own image attachment
 flow is opened. Confirm Set wallpaper and choose Home screen, Lock screen, or both.
@@ -95,9 +95,56 @@ parse_args() {
   done
 }
 
+install_host_dependencies() {
+  local -a packages=()
+
+  if ! command -v "$ADB_BIN" >/dev/null 2>&1; then
+    [[ -z "${ADB:-}" ]] ||
+      die "ADB was explicitly set to '$ADB_BIN' but was not found. Unset ADB to allow automatic installation."
+    packages+=(adb android-sdk-platform-tools-common)
+  fi
+  command -v curl >/dev/null 2>&1 || packages+=(curl)
+  command -v python3 >/dev/null 2>&1 || packages+=(python3)
+
+  (("${#packages[@]}" > 0)) || return 0
+
+  command -v apt-get >/dev/null 2>&1 ||
+    die "Missing host tools: ${packages[*]}. Automatic installation currently supports APT-based Ubuntu, Debian, and Kali hosts."
+  command -v sudo >/dev/null 2>&1 ||
+    die "Missing host tools: ${packages[*]}. Install sudo or install these packages manually; no Android settings were changed."
+
+  info "Missing host dependencies detected: ${packages[*]}."
+  info "Installing Android Platform Tools and required wallpaper utilities from the configured APT repositories."
+  sudo -v ||
+    die "Administrator authorization failed. Approve the sudo prompt and rerun; no Android settings were changed."
+
+  sudo apt-get -o DPkg::Lock::Timeout=120 -o Acquire::Retries=3 update ||
+    die "APT index refresh failed. Fix the package-manager/network issue and rerun; no Android settings were changed."
+  sudo apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends "${packages[@]}" ||
+    die "Host dependency installation failed. Resolve the APT error and rerun; no Android settings were changed."
+
+  if command -v udevadm >/dev/null 2>&1 &&
+     printf '%s\n' "${packages[@]}" | grep -qx 'android-sdk-platform-tools-common'; then
+    sudo udevadm control --reload-rules ||
+      warn "Could not reload udev rules. Replug the phone after installation."
+    sudo udevadm trigger --subsystem-match=usb ||
+      warn "Could not trigger USB udev rules. Replug the phone after installation."
+    info "Android USB udev rules installed. Replug the phone if it was already connected."
+  fi
+
+  command -v "$ADB_BIN" >/dev/null 2>&1 ||
+    die "ADB is still unavailable after package installation. Check your APT repositories and PATH."
+  command -v curl >/dev/null 2>&1 ||
+    die "curl is still unavailable after package installation."
+  command -v python3 >/dev/null 2>&1 ||
+    die "Python 3 is still unavailable after package installation."
+  info "Host dependencies installed and verified."
+}
+
 check_host() {
   (( EUID != 0 )) || die "Run as your normal Linux user, not root or sudo."
-  command -v "$ADB_BIN" >/dev/null 2>&1 || die "ADB not found. Install Android platform-tools on the PC."
+  install_host_dependencies
+  command -v "$ADB_BIN" >/dev/null 2>&1 || die "ADB not found after host dependency setup."
 }
 
 select_device() {
