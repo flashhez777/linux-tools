@@ -116,13 +116,12 @@ class FlashVainViewerInstallPolicyTests(unittest.TestCase):
     HELPER = ROOT / "flash_vain_viewer_root.py"
     VIEWER = ROOT / "flash_vain_viewer.py"
 
-    def test_installer_autoloads_only_the_standard_msr_module_on_x86(self):
+    def test_installer_keeps_msr_module_loading_opt_in(self):
         source = self.INSTALLER.read_text(encoding="utf-8")
-        self.assertIn("/etc/modules-load.d/flash-vain-viewer.conf", source)
-        self.assertIn("modprobe msr", source)
-        self.assertRegex(source, r"uname -m")
-        self.assertIn("printf '%s\\n' 'msr' > \"$MODULES_LOAD_FILE\"", source)
-        self.assertIn('if [[ "$ARCH" == "x86_64" || "$ARCH" =~ ^i[3-6]86$ ]]; then', source)
+        self.assertIn("msr-tools", source)
+        self.assertNotIn("/etc/modules-load.d/flash-vain-viewer.conf", source)
+        self.assertNotIn("modprobe msr", source)
+        self.assertNotIn("MODULES_LOAD_FILE", source)
 
     def test_installer_does_not_enable_legacy_or_arbitrary_io_driver_names(self):
         source = self.INSTALLER.read_text(encoding="utf-8")
@@ -138,9 +137,10 @@ class FlashVainViewerInstallPolicyTests(unittest.TestCase):
         self.assertNotIn("/dev/mem", source)
         self.assertNotIn("ioperm", source.lower())
 
-    def test_viewer_documents_boot_autoload_without_claiming_full_root_gui(self):
+    def test_viewer_documents_on_demand_msr_loading_without_a_root_gui(self):
         source = self.VIEWER.read_text(encoding="utf-8")
-        self.assertIn("configured to load at boot", source)
+        self.assertIn("not configured to load automatically at startup", source)
+        self.assertIn("for this boot session", source)
         self.assertIn("PRIVILEGE: ON-DEMAND", source)
 
 
