@@ -283,15 +283,20 @@ class LoaderConfigSearchTests(unittest.TestCase):
             vendor_legacy = root / "usr/share/scx_loader.toml"
             vendor_preferred.parent.mkdir(parents=True)
             vendor_legacy.parent.mkdir(parents=True)
-            vendor_preferred.write_text("default_sched = \\"scx_cosmos\\"\\ndefault_mode = \\"Auto\\"\\n", encoding="utf-8")
-            vendor_legacy.write_text("default_sched = \\"scx_lavd\\"\\n", encoding="utf-8")
+            vendor_preferred.write_text(
+                """default_sched = "scx_cosmos"
+default_mode = "Auto"
+""",
+                encoding="utf-8",
+            )
+            vendor_legacy.write_text('default_sched = "scx_lavd"\n', encoding="utf-8")
             paths = (user_preferred, user_legacy, vendor_preferred, vendor_legacy)
             with patch.object(MODULE, "LOADER_USER_CONFIG_CANDIDATES", (user_preferred, user_legacy)), \
                  patch.object(MODULE, "LOADER_VENDOR_CONFIG_CANDIDATES", (vendor_preferred, vendor_legacy)), \
                  patch.object(MODULE, "LOADER_CONFIG_CANDIDATES", paths):
                 self.assertEqual(MODULE._loader_config_path(), vendor_preferred)
                 self.assertEqual(MODULE._loader_write_config_path(), user_preferred)
-                user_legacy.write_text("default_sched = \\"scx_p2dq\\"\\n", encoding="utf-8")
+                user_legacy.write_text('default_sched = "scx_p2dq"\n', encoding="utf-8")
                 self.assertEqual(MODULE._loader_config_path(), user_legacy)
                 self.assertEqual(MODULE._loader_write_config_path(), user_legacy)
 
@@ -301,17 +306,23 @@ class LoaderConfigSearchTests(unittest.TestCase):
             user_config = root / "etc/scx_loader/config.toml"
             vendor_config = root / "usr/share/scx_loader/config.toml"
             vendor_config.parent.mkdir(parents=True)
-            vendor_text = (
-                'default_sched = "scx_cosmos"\\n'
-                'default_mode = "Auto"\\n\\n'
-                '[scheds.scx_lavd]\\n'
-                'gaming_mode = ["--performance", "--pinned-slice-us", "500"]\\n'
-                '[scheds.scx_bpfland]\\n'
-                'lowlatency_mode = ["-m", "performance", "-w"]\\n'
-            )
+            vendor_text = """default_sched = "scx_cosmos"
+default_mode = "Auto"
+
+[scheds.scx_lavd]
+gaming_mode = ["--performance", "--pinned-slice-us", "500"]
+
+[scheds.scx_bpfland]
+lowlatency_mode = ["-m", "performance", "-w"]
+"""
             vendor_config.write_text(vendor_text, encoding="utf-8")
             state_file = root / "state.json"
-            paths = (user_config, root / "etc/scx_loader.toml", vendor_config, root / "usr/share/scx_loader.toml")
+            paths = (
+                user_config,
+                root / "etc/scx_loader.toml",
+                vendor_config,
+                root / "usr/share/scx_loader.toml",
+            )
             with patch.object(MODULE.os, "geteuid", return_value=0), \
                  patch.object(MODULE.shutil, "which", return_value="/usr/bin/scxctl"), \
                  patch.object(MODULE, "discover_available_schedulers", return_value={"lavd"}), \
