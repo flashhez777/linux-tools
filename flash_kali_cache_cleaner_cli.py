@@ -11,7 +11,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -24,14 +23,7 @@ import flash_kali_cache_cleaner_core as core
 APP_NAME = "FLASH Kali Cache Cleaner"
 APP_MARKER = "FLASH_KALI_CACHE_CLEANER_CLI_V1"
 VERSION = "2026.12.23.1"
-APT_ARCHIVE_DIR = Path("/var/cache/apt/archives")
-PACKAGE_MANAGER_PROCESSES = (
-    "apt",
-    "apt-get",
-    "dpkg",
-    "unattended-upgrade",
-    "packagekitd",
-)
+APT_ARCHIVE_DIR = core.APT_ARCHIVE_DIR
 
 
 def build_parser() -> argparse.ArgumentParser:
