@@ -6,14 +6,14 @@ TMP=""
 cleanup() { [[ -z "$TMP" ]] || rm -rf -- "$TMP"; }
 trap cleanup EXIT
 SOURCE=""
-SCRIPT_DIR="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P || true)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P || true)"
 if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/flash_cpu_engine.py" ]]; then
   SOURCE="$SCRIPT_DIR/flash_cpu_engine.py"
 else
   command -v curl >/dev/null 2>&1 || { echo "curl is required for streamed installation" >&2; exit 1; }
   TMP="$(mktemp -d)"
   SOURCE="$TMP/flash_cpu_engine.py"
-  URL="\${FLASH_CPU_ENGINE_SOURCE_URL:-https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cpu-engine/flash_cpu_engine.py}"
+  URL="${FLASH_CPU_ENGINE_SOURCE_URL:-https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-kali-cpu-engine/flash_cpu_engine.py}"
   curl -fL --retry 3 --connect-timeout 15 "$URL" -o "$SOURCE"
 fi
 python3 -m py_compile "$SOURCE"
