@@ -46,7 +46,8 @@ Options:
   --help            Show help.
 
 The installer creates a desktop shortcut, installs the controller bridge and
-its dependencies by default, and attempts NVIDIA's official user-scope Flatpak.
+its dependencies by default, and installs NVIDIA's native Flatpak only when its
+published Freedesktop runtime is still supported. EOL runtimes are skipped.
 The bridge runs as a narrowly scoped system service and exclusively grabs
 joystick-class controllers while active. Use --no-controller-bridge to skip it.
 The installer does not spoof location, rewrite DNS, or change routes.
