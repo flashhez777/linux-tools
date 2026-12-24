@@ -14,6 +14,10 @@ assert SPEC.loader is not None
 SPEC.loader.exec_module(MODULE)
 
 
+    def test_cpu_engine_path_is_resolved_from_real_script_not_cli_symlink(self):
+        self.assertEqual(MODULE.TUNER_PATH, MODULE_PATH.resolve().with_name("flash-performance-tuner.py"))
+        self.assertTrue(MODULE.TUNER_PATH.is_file())
+
 class ProcessRuleValidationTests(unittest.TestCase):
     def test_accepts_exact_name_and_known_profile(self):
         rules = MODULE.validate_rules({
