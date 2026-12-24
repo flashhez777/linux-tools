@@ -365,8 +365,9 @@ CACHE_DIRECTORY_NAMES = frozenset({
     "code cache", "gpu cache", "gpucache",
 })
 SCAN_SKIP_DIRECTORY_NAMES = frozenset({
-    ".git", ".svn", "node_modules", "compatdata", "downloads",
-    "documents", "pictures", "videos", "music", "trash",
+    ".git", ".svn", "node_modules", "compatdata", "steamapps",
+    "games", "game", "downloads", "documents", "pictures",
+    "videos", "music", "trash",
 })
 LOG_RETENTION_SECONDS = 30 * 24 * 60 * 60
 MAX_DISCOVERY_DIRECTORIES = 20_000
@@ -503,6 +504,13 @@ def _open_user_fd_paths(proc_root: Path = Path("/proc")) -> Optional[set[str]]:
     for process in entries:
         if not process.name.isdigit():
             continue
+        try:
+            if process.stat().st_uid != current_uid:
+                continue
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
         try:
             status = (process / "status").read_text(encoding="utf-8", errors="replace")
         except FileNotFoundError:
@@ -1048,7 +1056,7 @@ def clean_application_caches(
     status = "error" if errors else ("cleaned" if removed else ("skipped" if skipped else "empty"))
     message = "Discovered application cache contents removed." if removed else "No eligible application cache contents were removed."
     if skipped:
-        message += f" Preserved {len(skipped)} active, open, or unverified cache tree(s)."
+        message += f" Preserved {len(skipped)} browser, open, or unverified cache tree(s) for their dedicated safety checks."
     return {"id": "app-caches", "status": status, "removed": removed,
             "errors": errors, "skipped": skipped, "message": message}
 
