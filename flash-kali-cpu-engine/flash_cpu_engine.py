@@ -124,7 +124,7 @@ def detect():
      "cpufreq_policies":[{k:v for k,v in p.items() if k!="path"} for p in pol],
      "numa_nodes":[{"node":int(m.group(1)),"cpus":cpulist(read(n/"cpulist"))} for n in (SYSFS/"devices/system/node").glob("node[0-9]*") if (m:=re.fullmatch(r"node(\d+)",n.name))],
      "features":{"intel_hwp":intel and ("hwp" in flags or (root/"intel_pstate/status").exists()),
-      "intel_hwp_epp":intel and ("hwp_epp" in flags or any((p/"energy_performance_preference").exists() for p in (root/"cpufreq").glob("policy*")),
+      "intel_hwp_epp":intel and ("hwp_epp" in flags or any((p/"energy_performance_preference").exists() for p in (root/"cpufreq").glob("policy*"))),
       "intel_hfi_flag":intel and "hfi" in flags,"intel_turbo_boost_2":intel and bool(boost_controls()),
       "intel_turbo_boost_max_3":None,"amd_cppc":amd and ("cppc" in flags or any("amd_pstate_highest_perf" in p["attrs"] for p in pol)),
       "amd_precision_boost_2":amd and bool(boost_controls()),"amd_pbo_control":False,"amd_preferred_core":amd_pref,
