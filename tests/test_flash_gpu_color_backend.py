@@ -113,6 +113,16 @@ class VendorFeatureMatrixTests(unittest.TestCase):
         intel_hue = next(row for row in matrix if row["vendor"] == "Intel" and row["feature"] == "Hue / saturation / white point")
         self.assertEqual(intel_hue["status"], "supported")
         self.assertTrue(any(row["status"] == "unavailable" and "Dynamic contrast" in row["feature"] for row in matrix))
+        self.assertEqual(next(row for row in matrix if row["feature"] == "DLSS / DLAA")["status"], "unavailable")
+        self.assertEqual(next(row for row in matrix if row["feature"] == "Radeon Anti-Lag / Anti-Lag 2")["status"], "unavailable")
+        self.assertEqual(next(row for row in matrix if row["feature"] == "XeSS / XeSS Frame Generation")["status"], "unavailable")
+        self.assertEqual(next(row for row in matrix if row["feature"] == "Radeon Super Resolution (RSR)")["status"], "partial")
+        no_tools = color.build_vendor_feature_matrix(
+            [{"vendor": "AMD", "controls": {}}],
+            display={"ctm": False},
+            tools={},
+        )
+        self.assertEqual(next(row for row in no_tools if row["feature"] == "Radeon Super Resolution (RSR)")["status"], "unavailable")
 
     def test_matrix_does_not_claim_hardware_ctm_when_display_driver_does_not_expose_it(self):
         devices = [{"vendor": "AMD", "pci_address": "0000:03:00.0", "driver": "amdgpu", "controls": {}}]
