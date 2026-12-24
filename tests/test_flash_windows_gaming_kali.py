@@ -365,9 +365,9 @@ class ProtonDefaultAndExeAssociationTests(unittest.TestCase):
                        "path":"/steam/steamapps/common/Proton Experimental/proton",
                        "steam_root":"/steam"}
             which = lambda command: "/usr/bin/umu-run" if command == "umu-run" else None
-            with patch.object(app, "PREFIX_ROOT", root / "prefixes"), \\
-                 patch.object(app, "resolve_proton_runtime", return_value=runtime), \\
-                 patch.object(app.shutil, "which", side_effect=which), \\
+            with patch.object(app, "PREFIX_ROOT", root / "prefixes"), \
+                 patch.object(app, "resolve_proton_runtime", return_value=runtime), \
+                 patch.object(app.shutil, "which", side_effect=which), \
                  patch.object(app.subprocess, "call", return_value=0) as call:
                 result = app.launch_game(str(exe), [], name="test-exe", runner="proton")
         self.assertEqual(result, 0)
@@ -384,7 +384,7 @@ class ProtonDefaultAndExeAssociationTests(unittest.TestCase):
             exe.write_bytes(b"MZ")
             with patch.object(app, "discover_proton_runtimes", return_value=[
                 {"name":"Proton Experimental","path":"/steam/Proton Experimental/proton","steam_root":"/steam"}
-            ]), patch.object(app.shutil, "which", return_value=None), \\
+            ]), patch.object(app.shutil, "which", return_value=None), \
                  patch.object(app, "launch_game", return_value=0) as launch:
                 result = app.open_windows_executable(str(exe))
         self.assertEqual(result, 0)
@@ -402,15 +402,15 @@ class ProtonDefaultAndExeAssociationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             exe = Path(temp) / "Setup.exe"
             exe.write_bytes(b"MZ")
-            with patch.object(app, "discover_proton_runtimes", return_value=[]), \\
-                 patch.object(app.shutil, "which", return_value="/usr/bin/steam"), \\
+            with patch.object(app, "discover_proton_runtimes", return_value=[]), \
+                 patch.object(app.shutil, "which", return_value="/usr/bin/steam"), \
                  patch.object(app.subprocess, "Popen") as popen:
                 with self.assertRaisesRegex(RuntimeError, "Proton Experimental"):
                     app.open_windows_executable(str(exe))
         self.assertEqual(popen.call_args.args[0], ["/usr/bin/steam", "steam://install/1493710"])
 
     def test_run_defaults_to_proton_when_available_and_allows_explicit_wine(self):
-        with patch.object(app, "default_game_runner", return_value="proton"), \\
+        with patch.object(app, "default_game_runner", return_value="proton"), \
              patch.object(app, "launch_game", return_value=0) as launch:
             self.assertEqual(app.main(["run", "/tmp/Game.exe"]), 0)
             self.assertEqual(launch.call_args.kwargs["runner"], "proton")
