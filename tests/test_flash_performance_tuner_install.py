@@ -25,8 +25,8 @@ class PerformanceInstallerTests(unittest.TestCase):
         fail_definition = self.uninstaller.index('fail(){')
         first_guard = self.uninstaller.index('if [[ -e "$STARTUP_MANAGER_BIN" ]]')
         self.assertLess(fail_definition, first_guard)
-        self.assertIn('Existing startup manager is not FLASH-owned', self.uninstaller)
-        self.assertIn('Existing CachyOS scheduler manager is not FLASH-owned', self.uninstaller)
+        self.assertIn('Startup manager executable is not FLASH-owned', self.uninstaller)
+        self.assertIn('CachyOS scheduler manager is not FLASH-owned', self.uninstaller)
 
     def test_installer_has_identity_and_bash_shebang(self):
         self.assertTrue(self.source.startswith("#!/usr/bin/env bash"))
