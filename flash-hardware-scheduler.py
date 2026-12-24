@@ -28,6 +28,7 @@ from typing import Any, Callable, Mapping, Sequence
 VERSION = "1.0.0"
 CPU_ROOT = Path("/sys/devices/system/cpu")
 CPU_TYPES_ROOT = CPU_ROOT / "types"
+CPU_SMT_ROOT = CPU_ROOT / "smt"
 CPUFREQ_ROOT = CPU_ROOT / "cpufreq"
 PROC_CPUINFO = Path("/proc/cpuinfo")
 SYS_CLASS_ACCEL = Path("/sys/class/accel")
@@ -205,7 +206,9 @@ def parse_cpu_info(contents: str, machine: str | None = None) -> dict[str, Any]:
 def discover_cpu_topology(
     cpu_root: Path = CPU_ROOT,
     cpu_types_root: Path = CPU_TYPES_ROOT,
+    smt_root: Path = CPU_SMT_ROOT,
 ) -> dict[str, Any]:
+    """Discover online logical CPUs, physical-core sibling groups, SMT and P/E classes."""
     online_text = read_text(cpu_root / "online")
     try:
         online = parse_cpu_set(online_text) if online_text else []
@@ -293,6 +296,57 @@ def discover_cpu_topology(
 
     unique_siblings = sorted(set(sibling_groups.values()))
     primary = sorted(group[0] for group in unique_siblings if group)
+    performance &= online_set
+    efficiency &= online_set
+    low_power &= online_set
+
+    core_groups: list[dict[str, Any]] = []
+    for core_index, group in enumerate(unique_siblings):
+        group_set = set(group)
+        if group_set & performance:
+            core_class = "performance"
+        elif group_set & efficiency:
+            core_class = "efficiency"
+        elif group_set & low_power:
+            core_class = "low-power-efficiency"
+        else:
+            core_class = "general"
+        group_capacities = [capacities[cpu] for cpu in group if cpu in capacities]
+        core_groups.append({
+            "core_index": core_index,
+            "logical_cpus": list(group),
+            "primary_cpu": group[0] if group else None,
+            "smt_siblings": list(group[1:]),
+            "logical_thread_count": len(group),
+            "smt_active_for_core": len(group) > 1,
+            "core_class": core_class,
+            "capacity": max(group_capacities) if group_capacities else None,
+        })
+
+    active_text = read_text(smt_root / "active")
+    control_text = read_text(smt_root / "control") or "unknown"
+    observed_smt = any(len(group) > 1 for group in unique_siblings)
+    if active_text in {"0", "1"}:
+        smt_active: bool | None = active_text == "1"
+        smt_source = "kernel-smt-sysfs"
+        smt_supported = control_text != "notsupported"
+    elif observed_smt:
+        smt_active = True
+        smt_source = "thread-sibling-topology"
+        smt_supported = True
+    else:
+        smt_active = False if control_text == "notsupported" else None
+        smt_source = "kernel-smt-sysfs" if control_text != "unknown" else "not-exposed"
+        smt_supported = control_text not in {"unknown", "notsupported"}
+
+    smt = {
+        "supported": smt_supported,
+        "active": smt_active,
+        "control": control_text,
+        "source": smt_source,
+        "maximum_threads_per_core": max((len(group) for group in unique_siblings), default=1),
+        "note": "FLASH never changes global SMT state. Process-local SMT modes select logical CPUs from each physical core's kernel-reported sibling group.",
+    }
     return {
         "architecture": architecture,
         "source": source,
@@ -300,14 +354,15 @@ def discover_cpu_topology(
         "logical_cpu_count": len(online),
         "physical_core_count": len(unique_siblings),
         "primary_cpus": primary,
-        "performance_cpus": sorted(performance & online_set),
-        "efficiency_cpus": sorted(efficiency & online_set),
-        "low_power_efficiency_cpus": sorted(low_power & online_set),
+        "performance_cpus": sorted(performance),
+        "efficiency_cpus": sorted(efficiency),
+        "low_power_efficiency_cpus": sorted(low_power),
         "capacity": {str(cpu): capacities[cpu] for cpu in sorted(capacities)},
         "type_groups": type_groups,
         "sibling_groups": {str(cpu): list(group) for cpu, group in sibling_groups.items()},
+        "core_groups": core_groups,
+        "smt": smt,
     }
-
 
 def cpu_not_low_power(type_name: str) -> bool:
     return not any(tag in type_name for tag in ("lpe", "low_power", "low-power", "lowpower"))
@@ -530,32 +585,120 @@ def _ranked_core_cpu_set(topology: Mapping[str, Any], rankings: Mapping[int, int
     return selected & online
 
 
-def select_cpus(
-    topology: Mapping[str, Any], profile: str, rankings: Mapping[int, int] | None = None,
-) -> set[int]:
-    if profile not in PROFILES:
-        raise ValueError(f"Unsupported scheduler profile: {profile}")
+def _unique_core_groups(
+    topology: Mapping[str, Any],
+    candidate_cpus: set[int] | None = None,
+) -> list[tuple[int, ...]]:
     online = set(int(cpu) for cpu in topology.get("online_cpus", []))
-    if not online:
-        return set()
+    allowed = online if candidate_cpus is None else online & set(candidate_cpus)
+    raw_groups = topology.get("sibling_groups", {})
+    groups: set[tuple[int, ...]] = set()
+    if isinstance(raw_groups, Mapping):
+        for raw in raw_groups.values():
+            try:
+                group = tuple(sorted(set(int(cpu) for cpu in raw) & allowed))
+            except (TypeError, ValueError):
+                continue
+            if group:
+                groups.add(group)
+    if not groups:
+        groups = {(cpu,) for cpu in allowed}
+    return sorted(groups, key=lambda group: (group[0], len(group), group))
+
+
+def _resolve_cluster_cpus(
+    topology: Mapping[str, Any],
+    profile: str,
+    rankings: Mapping[int, int] | None,
+    cluster: str,
+) -> tuple[set[int], str]:
+    online = set(int(cpu) for cpu in topology.get("online_cpus", []))
+    if cluster not in {"auto", "all", "performance", "efficiency"}:
+        raise ValueError("cluster must be auto, all, performance, or efficiency")
     performance = set(int(cpu) for cpu in topology.get("performance_cpus", [])) & online
     efficiency = (
         set(int(cpu) for cpu in topology.get("efficiency_cpus", []))
         | set(int(cpu) for cpu in topology.get("low_power_efficiency_cpus", []))
     ) & online
+    architecture = str(topology.get("architecture", "homogeneous-or-unclassified"))
 
-    if profile == "interactive" and topology.get("architecture") in {"hybrid", "three-tier-hybrid"} and performance:
-        return performance
-    if profile == "background" and efficiency:
-        return efficiency
-    if profile == "interactive" and rankings:
-        ranked = _ranked_core_cpu_set(topology, rankings)
-        if ranked:
-            return ranked
-    # Compute/AI/balanced jobs deliberately retain the full allowed CPU pool.
-    # The kernel can then use AMD preferred-core and Intel hybrid priorities.
-    return online
+    effective = cluster
+    if cluster == "auto":
+        if profile == "interactive" and architecture in {"hybrid", "three-tier-hybrid"} and performance:
+            effective = "performance"
+        elif profile == "background" and efficiency:
+            effective = "efficiency"
+        elif profile == "interactive" and rankings:
+            ranked = _ranked_core_cpu_set(topology, rankings)
+            if ranked:
+                return ranked & online, "preferred"
+            effective = "all"
+        else:
+            effective = "all"
 
+    if effective == "performance":
+        if not performance:
+            raise ValueError("The kernel did not expose a performance-core CPU set.")
+        return performance, effective
+    if effective == "efficiency":
+        if not efficiency:
+            raise ValueError("The kernel did not expose an efficiency-core CPU set.")
+        return efficiency, effective
+    return online, "all"
+
+
+def _ordered_cpu_selection(
+    topology: Mapping[str, Any],
+    candidates: set[int],
+    smt_mode: str,
+) -> list[int]:
+    """Return one logical CPU per physical core first, then optional SMT siblings."""
+    groups = _unique_core_groups(topology, candidates)
+    primary: list[int] = []
+    siblings: list[int] = []
+    for group in groups:
+        selected = sorted(set(group) & candidates)
+        if not selected:
+            continue
+        primary.append(selected[0])
+        if smt_mode == "on":
+            siblings.extend(selected[1:])
+    return primary + siblings
+
+
+def _effective_smt_mode(profile: str, requested: str) -> str:
+    if requested not in {"auto", "on", "off"}:
+        raise ValueError("smt_mode must be auto, on, or off")
+    if requested != "auto":
+        return requested
+    return "off" if profile in {"interactive", "background"} else "on"
+
+
+def select_cpus(
+    topology: Mapping[str, Any],
+    profile: str,
+    rankings: Mapping[int, int] | None = None,
+    cluster: str = "auto",
+    smt_mode: str = "auto",
+    threads: int | None = None,
+    allowed_cpus: Sequence[int] | set[int] | None = None,
+) -> set[int]:
+    if profile not in PROFILES:
+        raise ValueError(f"Unsupported scheduler profile: {profile}")
+    if threads is not None and (isinstance(threads, bool) or not isinstance(threads, int) or threads < 1):
+        raise ValueError("threads must be a positive integer when specified")
+    candidates, _effective_cluster = _resolve_cluster_cpus(topology, profile, rankings, cluster)
+    if allowed_cpus is not None:
+        candidates &= set(int(cpu) for cpu in allowed_cpus)
+    if not candidates:
+        raise ValueError("The requested CPU cluster does not intersect the task's allowed CPU set.")
+    effective_smt = _effective_smt_mode(profile, smt_mode)
+    ordered = _ordered_cpu_selection(topology, candidates, effective_smt)
+    if threads is not None:
+        ordered = ordered[:threads]
+    if not ordered:
+        raise ValueError("No online logical CPUs remain after applying the topology selection.")
+    return set(ordered)
 
 def profile_policy(profile: str) -> dict[str, Any]:
     if profile not in PROFILES:
@@ -581,8 +724,12 @@ def profile_policy(profile: str) -> dict[str, Any]:
 
 
 def build_workload_environment(
-    hardware: Mapping[str, Any], profile: str, cpu_count: int,
+    hardware: Mapping[str, Any],
+    profile: str,
+    cpu_count: int,
     environ: Mapping[str, str] | None = None,
+    cluster: str = "auto",
+    smt_mode: str = "auto",
 ) -> dict[str, str]:
     if profile not in PROFILES:
         raise ValueError(f"Unsupported scheduler profile: {profile}")
@@ -604,6 +751,10 @@ def build_workload_environment(
         "FLASH_CPU_KERNEL_FLAGS": ",".join(raw_flags),
         "FLASH_ACCELERATOR_KINDS": ",".join(sorted(set(kinds))) or "none-detected",
         "FLASH_ACCELERATOR_COUNT": str(len(accelerators)),
+        "FLASH_CPU_CLUSTER": cluster,
+        "FLASH_SMT_MODE": _effective_smt_mode(profile, smt_mode),
+        "FLASH_TOPOLOGY_IDENTITY": "kernel-reported; not spoofed",
+        "FLASH_THREAD_COUNT": str(count),
     }
     for key, value in hints.items():
         current[key] = value
@@ -617,7 +768,6 @@ def build_workload_environment(
     for key, value in thread_hints.items():
         current.setdefault(key, value)
     return current
-
 
 def make_sched_attr(uclamp_min: int | None, uclamp_max: int | None) -> SchedAttr:
     if uclamp_min is None and uclamp_max is None:
@@ -668,7 +818,12 @@ def apply_uclamp(
 
 
 def build_plan(
-    hardware: Mapping[str, Any], profile: str, allowed_cpus: Sequence[int] | set[int] | None = None,
+    hardware: Mapping[str, Any],
+    profile: str,
+    allowed_cpus: Sequence[int] | set[int] | None = None,
+    cluster: str = "auto",
+    smt_mode: str = "auto",
+    threads: int | None = None,
 ) -> dict[str, Any]:
     topology = hardware.get("topology", {})
     rankings_raw = hardware.get("amd_preferred_core_rankings", {})
@@ -679,34 +834,45 @@ def build_plan(
                 rankings[int(cpu)] = int(rank)
             except (TypeError, ValueError):
                 pass
-    selected = select_cpus(topology, profile, rankings)
-    if allowed_cpus is not None:
-        selected &= set(int(cpu) for cpu in allowed_cpus)
-    if not selected:
-        raise RuntimeError("The scheduler profile resolves to no CPUs in the process's allowed CPU set.")
+    selected = select_cpus(
+        topology, profile, rankings, cluster=cluster, smt_mode=smt_mode,
+        threads=threads, allowed_cpus=allowed_cpus,
+    )
+    _candidates, effective_cluster = _resolve_cluster_cpus(topology, profile, rankings, cluster)
+    effective_smt = _effective_smt_mode(profile, smt_mode)
+    groups = _unique_core_groups(topology, selected)
+    ordered = _ordered_cpu_selection(topology, selected, effective_smt)
     return {
         "profile": profile,
+        "cluster": effective_cluster,
+        "smt_mode": effective_smt,
         "cpu_set": format_cpu_set(selected),
         "cpus": sorted(selected),
         "cpu_count": len(selected),
+        "physical_cores_selected": len(groups),
+        "threads_requested": threads,
+        "threads_effective": len(selected),
         "policy": profile_policy(profile),
         "accelerators": hardware.get("accelerators", []),
         "kernel_scheduler": hardware.get("kernel_scheduler", {}),
-        "note": "This is a process-local launch plan. Linux's kernel scheduler and accelerator runtimes retain control of actual execution queues.",
+        "thread_placement_order": ordered,
+        "note": "Process-local CPU placement only. Linux and accelerator runtimes retain control of actual execution queues. SMT modes select from real kernel-reported sibling CPUs; they do not enable or disable hardware SMT.",
     }
-
 
 def apply_process_plan(
     profile: str,
     hardware: Mapping[str, Any],
     uclamp_min: int | None = None,
     uclamp_max: int | None = None,
+    cluster: str = "auto",
+    smt_mode: str = "auto",
+    threads: int | None = None,
 ) -> dict[str, Any]:
     try:
         allowed = set(os.sched_getaffinity(0))
     except (AttributeError, OSError):
         allowed = set(hardware.get("topology", {}).get("online_cpus", []))
-    plan = build_plan(hardware, profile, allowed)
+    plan = build_plan(hardware, profile, allowed, cluster=cluster, smt_mode=smt_mode, threads=threads)
     selected = set(plan["cpus"])
     if hasattr(os, "sched_setaffinity"):
         os.sched_setaffinity(0, selected)
