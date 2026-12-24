@@ -42,7 +42,7 @@ maintenance across root and local interactive-user home directories. It uses the
 shared cache allowlist to clean rebuildable XDG, Flatpak, Snap, browser, desktop-app
 and developer/package caches; removes only closed .log and rotated .log files older
 than 30 days; and skips browser cache cleanup while supported browsers are running
-or when process/file-handle checks cannot be verified. Service accounts, symlinked
+or when process/file-handle checks cannot be verified. service accounts, symlinked
 homes, application settings, browser profiles, game installs, projects, downloads
 and personal files are not cleanup targets. Low-space passes are throttled to at
 least five minutes. The root service checks system and managed home
