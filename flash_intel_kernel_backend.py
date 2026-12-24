@@ -756,7 +756,7 @@ def resolve_amd_power_cap_paths(
     pci_root: Path = Path("/sys/bus/pci/devices"),
 ) -> tuple[Path, Path, Path]:
     """Resolve the amdgpu hwmon power cap trio for one validated PCI device."""
-    if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-7]", pci_address):
+    if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]", pci_address):
         raise ValueError("Invalid PCI address for AMD GPU.")
     device = Path(pci_root) / pci_address
     try:
