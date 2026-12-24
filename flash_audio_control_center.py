@@ -813,6 +813,14 @@ def install_latency_tuner_service(
 ) -> Path:
     if not LATENCY_TUNER_SCRIPT.is_file():
         raise AudioCenterError("The FLASH adaptive latency tuner script is missing.")
+    missing_tools = [
+        name for name in ("pw-metadata", "pw-top") if shutil.which(name) is None
+    ]
+    if missing_tools:
+        raise AudioCenterError(
+            "Adaptive PipeWire tuning requires " + ", ".join(missing_tools)
+            + "; install the pipewire-bin package and rerun audio repair."
+        )
     path = latency_tuner_service_path(config_home)
     desired = build_latency_tuner_service()
     if path.exists() and LATENCY_TUNER_SERVICE_MARKER not in path.read_text(
