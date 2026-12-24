@@ -123,6 +123,11 @@ class KaliCacheCleanerServiceTests(unittest.TestCase):
         self.assertIn("/usr/libexec/flash_kali_cache_cleaner_system.py", self.system_service)
         self.assertIn("User=root", self.system_service)
         self.assertIn("ProtectHome=yes", self.system_service)
+        self.assertIn("Type=simple", self.system_service)
+        self.assertIn("--watch --watch-interval 1 --watch-cooldown 300", self.system_service)
+        self.assertIn("Restart=always", self.system_service)
+        self.assertIn("Root background monitor", self.installer)
+        self.assertIn("cleanup cooldown 300 seconds", self.installer)
 
     def test_service_is_a_persistent_continuous_user_service_not_a_timer(self):
         self.assertFalse(TIMER.exists(), "daily timer must be removed from the repository")
