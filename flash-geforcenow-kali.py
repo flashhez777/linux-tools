@@ -25,7 +25,7 @@ from typing import Any
 APP_ID = "com.nvidia.geforcenow"
 FLATPAK_REMOTE = "GeForceNOW"
 FLATPAK_REMOTE_URL = "https://international.download.nvidia.com/GFNLinux/flatpak/geforcenow.flatpakrepo"
-WEB_CLIENT_URL = "https://play.geforcenow.com/"
+WEB_CLIENT_URL = "https://play.geforcenow.com/mall/"
 EU_MEMBERSHIPS_URL = "https://www.nvidia.com/en-eu/geforce-now/premium-memberships/"
 US_MEMBERSHIPS_URL = "https://www.nvidia.com/en-us/geforce-now/premium-memberships/"
 SYSTEM_REQUIREMENTS_URL = "https://www.nvidia.com/en-eu/geforce-now/system-reqs/"
