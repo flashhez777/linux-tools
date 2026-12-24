@@ -340,7 +340,7 @@ class HybridGpuTests(unittest.TestCase):
             disk = root / "kali-guest" / "disk.qcow2"
             archive = b"official-archive"
             digest = hashlib.sha256(archive).hexdigest()
-            with unittest.mock.patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
+            with patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
                 result = hybrid.download_kali_qemu_image(
                     disk,
                     cache_dir=root / "cache",
@@ -373,7 +373,7 @@ class HybridGpuTests(unittest.TestCase):
             root = Path(tmp)
             disk = root / "kali" / "disk.qcow2"
             archive = b"tampered-archive"
-            with unittest.mock.patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
+            with patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
                 with self.assertRaisesRegex(RuntimeError, "SHA-256 verification failed"):
                     hybrid.download_kali_qemu_image(
                         disk, cache_dir=root / "cache", qemu_img="/usr/bin/qemu-img",
@@ -388,7 +388,7 @@ class HybridGpuTests(unittest.TestCase):
             root = Path(tmp)
             archive = b"official-archive"
             digest = hashlib.sha256(archive).hexdigest()
-            with unittest.mock.patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
+            with patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
                 with self.assertRaisesRegex(RuntimeError, "exactly one QCOW2"):
                     hybrid.download_kali_qemu_image(
                         root / "kali" / "disk.qcow2", cache_dir=root / "cache",
@@ -402,7 +402,7 @@ class HybridGpuTests(unittest.TestCase):
             root = Path(tmp)
             archive = b"official-archive"
             digest = hashlib.sha256(archive).hexdigest()
-            with unittest.mock.patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
+            with patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
                 with self.assertRaisesRegex(RuntimeError, "exactly one QCOW2"):
                     hybrid.download_kali_qemu_image(
                         root / "kali" / "disk.qcow2", cache_dir=root / "cache",
@@ -419,7 +419,7 @@ class HybridGpuTests(unittest.TestCase):
             root = Path(tmp)
             archive = b"official-archive"
             digest = hashlib.sha256(archive).hexdigest()
-            with unittest.mock.patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
+            with patch.object(hybrid.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}" if name in {"curl", "7zz"} else None):
                 with self.assertRaisesRegex(RuntimeError, "not a valid QCOW2"):
                     hybrid.download_kali_qemu_image(
                         root / "kali" / "disk.qcow2", cache_dir=root / "cache",
@@ -434,6 +434,50 @@ class HybridGpuTests(unittest.TestCase):
         self.assertIn("kali-linux-2026.3-qemu-amd64.7z", hybrid.KALI_QEMU_ARCHIVE_URL)
         self.assertEqual(len(hybrid.KALI_QEMU_ARCHIVE_SHA256), 64)
         self.assertTrue(all(char in "0123456789abcdef" for char in hybrid.KALI_QEMU_ARCHIVE_SHA256))
+
+
+
+    def test_run_without_iso_bootstraps_prebuilt_kali_before_starting_qemu(self):
+        import argparse
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            disk_root = root / "vms"
+            def bootstrap(disk_path, **kwargs):
+                disk_path.parent.mkdir(parents=True, exist_ok=True)
+                disk_path.write_bytes(b"verified-kali-disk")
+                return {"path": str(disk_path), "verified_checksum": True, "downloaded_archive": True}
+            status = {
+                "qemu_binary": "/usr/bin/qemu-system-x86_64",
+                "kvm_available": True,
+                "host_gl_software_renderer": False,
+                "host_gl_renderer": "Mesa Intel UHD",
+            }
+            qemu = {
+                "devices": {"virtio-vga-gl"},
+                "display_backends": {"gtk"},
+            }
+            args = argparse.Namespace(
+                name="kali-guest", vm_root=disk_root, iso=None,
+                disk_gb=64, memory_mib=4096, cpus=4, no_3d=False,
+            )
+            completed = hybrid.subprocess.CompletedProcess(["qemu"], 0, "", "")
+            with patch.object(hybrid.os, "geteuid", return_value=1000), \
+                 patch.object(hybrid, "_require_graphical_session"), \
+                 patch.object(hybrid, "collect_status", return_value=status), \
+                 patch.object(hybrid, "qemu_runtime_inventory", return_value=qemu), \
+                 patch.object(hybrid, "_total_memory_mib", return_value=16384), \
+                 patch.object(hybrid.shutil, "which", return_value="/usr/bin/qemu-img"), \
+                 patch.object(hybrid, "download_kali_qemu_image", side_effect=bootstrap) as download, \
+                 patch.object(hybrid.subprocess, "run", return_value=completed) as qemu_run, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                result = hybrid.command_run(args)
+            download.assert_called_once()
+            self.assertEqual(result, 0)
+            command = qemu_run.call_args.args[0]
+            self.assertIn("virtio-vga-gl", command)
+            self.assertTrue((disk_root / "kali-guest" / "disk.qcow2").is_file())
 
 
 
