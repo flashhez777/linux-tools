@@ -52,7 +52,11 @@ Safety:
     call trace, the installer applies the bundled reversible legacy-HDA fallback.
   - The control panel includes Soft, Dynamic, Night, Voice, Bass and Cinema
     profiles, adjustable intensity, optional per-user login application,
-    HRTF virtual surround and Dolby endpoint/passthrough reporting.
+    HRTF virtual surround, PipeWire latency profiles and Dolby endpoint reporting.
+  - On PipeWire systems, the installer automatically installs EasyEffects when
+    available, creates and applies FLASH Dynamic at 65%, and saves it for login.
+  - It installs a throttled systemd user recovery service for the detected audio
+    server. The monitor restarts managed user units only after repeated failures.
   - Firmware installation refreshes module indexes for installed kernels and
     rebuilds existing initramfs images when Intel audio firmware changes.
   - Root actions are limited to package/firmware management, module probing,
