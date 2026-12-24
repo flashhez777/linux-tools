@@ -590,7 +590,7 @@ LATENCY_TUNER_SCRIPT = Path("/usr/local/lib/flash-audio-latency-tuner/flash-audi
 LATENCY_PROFILES = {
     "balanced": {"quantum": 512, "minimum": 256, "maximum": 1024},
     "low-latency": {"quantum": 128, "minimum": 64, "maximum": 512},
-    "powersave": {"quantum": 1024, "minimum": 512, "maximum": 2048},
+    "powersave": {"quantum": 1024, "minimum": 1024, "maximum": 2048},
 }
 
 
