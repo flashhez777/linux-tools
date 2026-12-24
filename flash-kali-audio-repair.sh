@@ -125,7 +125,7 @@ detect_audio_stack() {
         return
     fi
 
-    if unit_is_active pipewire-pulse.service || unit_is_active pipewire.service; then
+    if unit_is_active pipewire-pulse.service; then
         AUDIO_STACK="pipewire"
         return
     elif unit_is_active pulseaudio.service; then
@@ -137,6 +137,9 @@ detect_audio_stack() {
     # systemd user unit. Preserve that live daemon if pactl cannot reach it.
     if ps -u "$(id -u)" -o comm= 2>/dev/null | grep -qx 'pulseaudio'; then
         AUDIO_STACK="pulseaudio"
+        return
+    elif unit_is_active pipewire.service; then
+        AUDIO_STACK="pipewire"
         return
     fi
 
