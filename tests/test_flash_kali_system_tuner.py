@@ -446,8 +446,8 @@ class GameThreadAnalysisTests(unittest.TestCase):
             )
             with patch.object(MODULE.os, "geteuid", return_value=0):
                 result = MODULE.restore_kali_hardware_profile(root, state)
-        self.assertEqual(result["missing"], ["usb:1-2"])
-        self.assertTrue(state.exists())
+            self.assertEqual(result["missing"], ["usb:1-2"])
+            self.assertTrue(state.exists())
 
     def test_apply_refuses_to_replace_corrupt_hardware_recovery_journal(self):
         with tempfile.TemporaryDirectory() as temporary:
