@@ -720,6 +720,134 @@ def run_power_profile(profile: str) -> bool:
         return False
 
 
+
+
+def turbo_control_info(
+    intel_pstate_root: Path | None = None,
+    cpufreq_root: Path | None = None,
+) -> dict[str, str] | None:
+    """Locate a supported kernel turbo-permission control without guessing."""
+    intel_root = intel_pstate_root or INTEL_PSTATE_ROOT
+    cpufreq = cpufreq_root or SYS_CPUFREQ_ROOT
+    no_turbo = intel_root / "no_turbo"
+    if no_turbo.is_file():
+        return {
+            "path": str(no_turbo), "kind": "intel_pstate",
+            "enabled_value": "0", "disabled_value": "1",
+        }
+    boost = cpufreq / "boost"
+    if boost.is_file():
+        return {
+            "path": str(boost), "kind": "cpufreq-boost",
+            "enabled_value": "1", "disabled_value": "0",
+        }
+    return None
+
+
+def turbo_status() -> dict[str, Any]:
+    info = turbo_control_info()
+    if not info:
+        return {"supported": False, "enabled": None, "source": "not-exposed"}
+    current = read_text(Path(info["path"]))
+    return {
+        "supported": True,
+        "enabled": current == info["enabled_value"],
+        "source": info["kind"],
+        "current": current or "unavailable",
+        "path": info["path"],
+        "note": "Hardware-managed boost permission only; actual clocks remain constrained by firmware, power, current and temperature limits.",
+    }
+
+
+def apply_turbo_boost(
+    state: dict[str, Any], temperature: float | None, manager: str,
+) -> dict[str, Any]:
+    """Permit hardware-managed turbo only through an exposed kernel control."""
+    if manager != "none":
+        return {"enabled": False, "message": f"{manager} owns power policy; turbo interface left untouched."}
+    if temperature is None:
+        return {"enabled": False, "message": "CPU temperature telemetry is unavailable; FLASH will not change turbo permission."}
+    if temperature >= 85:
+        return {"enabled": False, "message": f"Thermal safeguard at {temperature:.1f} C; no turbo-policy change."}
+    info = turbo_control_info()
+    if not info:
+        return {"enabled": False, "message": "No supported CPU turbo-enable interface is exposed."}
+    path = Path(info["path"])
+    current = read_text(path)
+    if current not in (info["enabled_value"], info["disabled_value"]):
+        return {"enabled": False, "message": "Turbo state is unreadable or has an unexpected value; no change made."}
+    saved = state.get("turbo")
+    if not isinstance(saved, dict) or saved.get("path") != info["path"]:
+        saved = {
+            "path": info["path"], "kind": info["kind"],
+            "original": current, "applied": None,
+        }
+        state["turbo"] = saved
+    desired = info["enabled_value"]
+    if current == desired:
+        if not save_tuner_state(state):
+            return {"enabled": False, "message": "Could not save turbo rollback state; no change made."}
+        return {"enabled": True, "message": "Hardware turbo permission was already enabled."}
+    saved["applied"] = desired
+    if not save_tuner_state(state):
+        saved["applied"] = None
+        return {"enabled": False, "message": "Could not persist turbo rollback state; no change made."}
+    if not write_text(path, desired) or read_text(path) != desired:
+        saved["applied"] = None
+        save_tuner_state(state)
+        return {"enabled": False, "message": "Kernel did not accept the turbo-enable request; hardware limits were not bypassed."}
+    return {"enabled": True, "message": f"Enabled hardware-managed turbo permission via {info['kind']}."}
+
+
+def restore_turbo_boost(state: dict[str, Any]) -> bool:
+    """Restore turbo permission only if the current value still matches FLASH's write."""
+    saved = state.get("turbo") if isinstance(state, dict) else None
+    if not isinstance(saved, dict) or saved.get("applied") is None:
+        return False
+    info = turbo_control_info()
+    if not info or info["path"] != saved.get("path"):
+        return False
+    path = Path(info["path"])
+    if read_text(path) != str(saved.get("applied")):
+        return False
+    original = str(saved.get("original", ""))
+    if original not in (info["enabled_value"], info["disabled_value"]):
+        return False
+    return write_text(path, original) and read_text(path) == original
+
+
+def parse_memory_speed(dmi_output: str) -> int | None:
+    """Return configured DRAM transfer rate in MT/s; never infer or overclock it."""
+    values = re.findall(
+        r"(?mi)^\\s*Configured (?:Memory )?Speed:\\s*(\\d+)\\s*MT/s\\s*$",
+        dmi_output,
+    )
+    parsed = [int(value) for value in values if int(value) > 0]
+    return min(parsed) if parsed else None
+
+
+def detect_memory_speed() -> dict[str, Any]:
+    """Read configured DRAM speed through optional dmidecode; do not change timings."""
+    command = shutil.which("dmidecode")
+    if not command:
+        return {"configured_mts": None, "source": "unavailable", "adjustable": False}
+    try:
+        result = subprocess.run(
+            [command, "-t", "memory"], capture_output=True, text=True,
+            timeout=5, check=False,
+        )
+        if result.returncode != 0:
+            return {"configured_mts": None, "source": "dmidecode-unavailable", "adjustable": False}
+        speed = parse_memory_speed(result.stdout)
+        return {
+            "configured_mts": speed,
+            "source": "SMBIOS/dmidecode" if speed else "SMBIOS-not-reported",
+            "adjustable": False,
+        }
+    except (OSError, subprocess.TimeoutExpired):
+        return {"configured_mts": None, "source": "dmidecode-error", "adjustable": False}
+
+
 def snapshot_settings(force: bool = False) -> dict[str, Any]:
     if STATE_FILE.exists() and not force:
         try:
@@ -732,6 +860,7 @@ def snapshot_settings(force: bool = False) -> dict[str, Any]:
         "manager": manager,
         "swappiness": read_text(SYSCTL_SWAPPINESS),
         "thread_nice": [],
+        "turbo": None,
     }
     # Snapshot CPUFreq only when FLASH owns that interface. TLP and
     # power-profiles-daemon remain authoritative when either is active.
@@ -741,6 +870,17 @@ def snapshot_settings(force: bool = False) -> dict[str, Any]:
                 "governor": read_text(policy / "scaling_governor"),
                 "epp": read_text(policy / "energy_performance_preference"),
             }
+    if manager == "none":
+        turbo_info = turbo_control_info()
+        if turbo_info:
+            original_turbo = read_text(Path(turbo_info["path"]))
+            if original_turbo in (turbo_info["enabled_value"], turbo_info["disabled_value"]):
+                state["turbo"] = {
+                    "path": turbo_info["path"],
+                    "kind": turbo_info["kind"],
+                    "original": original_turbo,
+                    "applied": None,
+                }
     if state["manager"] == "power-profiles":
         command = shutil.which("powerprofilesctl")
         try:
@@ -989,6 +1129,8 @@ def restore_settings() -> list[str]:
     except (OSError, json.JSONDecodeError):
         return ["Saved state is unreadable; no settings were changed."]
     messages: list[str] = []
+    if restore_turbo_boost(state):
+        messages.append("Restored the original CPU turbo-permission state.")
     thread_restore = restore_desktop_thread_scheduling(state)
     if thread_restore["restored_threads"]:
         messages.append(
@@ -1036,6 +1178,7 @@ def write_limits(
     gpu: dict[str, Any],
     swap: dict[str, Any] | None = None,
     target_swappiness: int | None = None,
+    topology: dict[str, Any] | None = None,
 ) -> int:
     # Under high dedicated-VRAM pressure, leave one additional slot free for
     # GPU-heavy applications. This is a conservative scheduling hint only.
@@ -1045,6 +1188,8 @@ def write_limits(
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     total_gib = available_kib / 1024 / 1024
     swap = swap or {}
+    topology = topology or discover_cpu_topology()
+    director_env = build_thread_director_environment(topology, jobs)
     lines = [
         f"FLASH_CPU_THREADS={max(1, cpu_threads)}",
         f"FLASH_PARALLEL_JOBS={jobs}",
@@ -1057,6 +1202,7 @@ def write_limits(
         f"OMP_NUM_THREADS={jobs}",
         f"OPENBLAS_NUM_THREADS={jobs}",
         f"NUMEXPR_NUM_THREADS={jobs}",
+        *[f"{key}={value}" for key, value in director_env.items()],
     ]
     temporary = LIMITS_FILE.with_suffix(".tmp")
     temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -1085,6 +1231,8 @@ def collect_status() -> dict[str, Any]:
             "governor": read_text(policy / "scaling_governor") or "unavailable",
             "available_governors": available_values(policy / "scaling_available_governors"),
             "epp": read_text(policy / "energy_performance_preference") or "unavailable",
+            "max_frequency_khz": read_text(policy / "cpuinfo_max_freq") or "unavailable",
+            "current_frequency_khz": read_text(policy / "scaling_cur_freq") or "unavailable",
         })
     return {
         "version": VERSION,
@@ -1101,6 +1249,9 @@ def collect_status() -> dict[str, Any]:
             "kernel_interface": str(SYSCTL_SWAPPINESS),
         },
         "policies": policies,
+        "turbo": turbo_status(),
+        "cpu_topology": discover_cpu_topology(),
+        "memory_speed": detect_memory_speed(),
         "manager": manager_state(),
         "recommended_parallel_jobs": calculate_parallel_jobs(
             online_cpu_count(), memory["available_kib"], bool(gpu.get("pressure"))
@@ -1126,9 +1277,17 @@ def apply_tuning() -> dict[str, Any]:
     jobs = write_limits(
         status["cpu_threads_online"], memory["available_kib"],
         status["gpu_memory"], status["swap"], target_swappiness,
+        status["cpu_topology"],
     )
     scheduling = tune_desktop_thread_scheduling()
     messages.append(scheduling["message"])
+    try:
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8")) if STATE_FILE.is_file() else snapshot_settings()
+        turbo = apply_turbo_boost(state, temp, manager)
+        messages.append(turbo["message"])
+    except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        turbo = {"enabled": False, "message": f"Turbo policy skipped safely: {type(exc).__name__}: {exc}"}
+        messages.append(turbo["message"])
 
     if manager == "tlp":
         messages.append("TLP is active; CPU policy writes skipped to avoid conflicting power managers.")
@@ -1190,6 +1349,7 @@ def apply_tuning() -> dict[str, Any]:
         messages.append("GPU VRAM usage is high; one parallel-job slot was reserved. GPU clocks and allocations remain driver-managed.")
     status["recommended_parallel_jobs"] = jobs
     status["thread_scheduling"] = scheduling
+    status["turbo"] = turbo
     status["actions"] = messages
     return status
 
