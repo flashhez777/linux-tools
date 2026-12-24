@@ -14,16 +14,18 @@ curl -fsSL --retry 3 \
 
 The installer checks Kali/Debian-family dependencies, including a Chromium-family executable, requests administrator authorization for missing APT packages and for the controller bridge service, downloads and syntax-checks the launcher, creates a desktop shortcut and application-menu entry that start the dedicated FLASH Chromium window, installs/enables the controller bridge and its `python3-evdev`/`kmod` dependencies by default, then attempts the official NVIDIA user-scope Flatpak installation. Use `--no-controller-bridge` to skip controller service installation.
 
-For the NVIDIA Flatpak dependency, the installer also adds the official Flathub remote in the same **user** installation and explicitly installs `org.freedesktop.Platform//24.08` before installing GeForce NOW. This resolves the common `requires the runtime org.freedesktop.Platform/x86_64/24.08 which was not found` error. Both runtime and application are installed with `--user`; do not install one in system scope and the other in user scope. The 24.08 runtime is approximately 2 GB, so allow sufficient disk space and download time. NVIDIA's own Linux installation troubleshooting instructs users to configure Flathub, and its app troubleshooting guide recommends updating the 24.08 runtime when the Flatpak graphics runtime is missing or out of sync.
+For the NVIDIA Flatpak dependency, the installer adds Flathub and NVIDIA's official remote in the same **user** installation, then reads the NVIDIA app's published Flatpak metadata to discover its exact Freedesktop runtime branch. It calculates the branch's end-of-life date from the Freedesktop SDK's two-year support lifecycle and installs the declared runtime only while it is supported. Both runtime and application use `--user`; do not install one in system scope and the other in user scope.
 
-To repair an existing installation without reinstalling FLASH, run:
+**Current upstream limitation (24 December 2026):** NVIDIA's published GeForce NOW manifest still declares `org.freedesktop.Platform/x86_64/24.08`. Freedesktop 24.08 support ended on 30 September 2026 (EOL from 1 October 2026). The installer therefore skips the native Flatpak rather than downloading an unsupported runtime or pretending that 26.08 is ABI-compatible. It still completes the FLASH browser and controller setup. When NVIDIA republishes the app against a supported branch (for example 25.08 or 26.08), the installer discovers that branch automatically and proceeds without a code change. This is an upstream packaging issue; forcing a different runtime is not a safe workaround.
+
+To inspect the runtime declared by the published NVIDIA app:
 
 ~~~~bash
-flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --user flathub org.freedesktop.Platform//24.08
-flatpak update --user org.freedesktop.Platform//24.08
-flatpak install --user GeForceNOW com.nvidia.geforcenow
+flatpak remote-add --user --if-not-exists GeForceNOW https://international.download.nvidia.com/GFNLinux/flatpak/geforcenow.flatpakrepo
+flatpak remote-info --user --show-metadata GeForceNOW com.nvidia.geforcenow | grep -E '^runtime='
 ~~~~
+
+Do not force an EOL runtime or substitute 26.08 with `flatpak run --runtime-version`; Flatpak documents that using a runtime with a different ABI is undefined and unsupported. Re-run the FLASH installer after NVIDIA updates the manifest.
 
 Launch from the desktop shortcut, the application menu, or:
 
