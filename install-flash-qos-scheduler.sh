@@ -58,6 +58,12 @@ if ! command -v tc >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends iproute2
 fi
 
+if [[ -L "$APP_PATH" ]]; then
+  fail "Existing $APP_PATH is a symbolic link; refusing to replace it."
+fi
+if [[ -e "$APP_PATH" ]] && ! grep -Fq 'FLASH_QOS_SCHEDULER_V1' "$APP_PATH"; then
+  fail "Existing $APP_PATH is not FLASH-owned; refusing to replace it."
+fi
 if [[ -e "$UNIT_PATH" ]] &&
    ! grep -Fqx '# FLASH_QOS_SCHEDULER_SERVICE_V1' "$UNIT_PATH"; then
   fail "Existing $UNIT_PATH is not FLASH-owned; refusing to replace it."
