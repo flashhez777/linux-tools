@@ -882,10 +882,13 @@ def auto_configure() -> dict[str, Any]:
     else:
         report["bore"] = {"status": "not-available", "reason": "The running kernel does not expose BORE sysctls."}
 
-    if not capabilities["sched_ext"]["compiled"]:
+    if (
+        not capabilities["sched_ext"]["compiled"]
+        or not capabilities["sched_ext"].get("sysfs_present", False)
+    ):
         report["sched_ext"] = {
             "status": "skipped",
-            "reason": "The running kernel does not expose sched-ext support; the native kernel scheduler remains active.",
+            "reason": "The running kernel does not expose a usable CONFIG_SCHED_CLASS_EXT and /sys/kernel/sched_ext interface; the native kernel scheduler remains active.",
         }
         return report
     if not systemd_unit_exists("scx_loader.service"):
