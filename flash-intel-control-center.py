@@ -986,6 +986,14 @@ class ControlCenter(tk.Tk):
                                   state="readonly", width=28)
         output_box.pack(anchor="w", padx=16, pady=(4, 12))
         output_box.bind("<<ComboboxSelected>>", lambda _e: self.show_page("Display"))
+        selected_for_rotation = self.selected_output()
+        if selected_for_rotation:
+            try:
+                current_rotation, _current_transform = self.capture_output_transform(str(selected_for_rotation["name"]))
+                if current_rotation:
+                    self.rotation_var.set(current_rotation)
+            except RuntimeError:
+                pass
         line = tk.Frame(card, bg=PANEL)
         line.pack(fill="x", padx=16, pady=4)
         line.columnconfigure((0, 1, 2), weight=1)
@@ -1445,7 +1453,7 @@ class ControlCenter(tk.Tk):
         )
         self.show_page("Display")
 
-    def capture_output_transform(self, output_name: str) -> tuple[str, list[float] | None]:
+    def capture_output_transform(self, output_name: str) -> tuple[str | None, list[float] | None]:
         """Capture the active output's rotation and exact RandR 3x3 transform."""
         result = run(["xrandr", "--verbose", "--query"], timeout=12)
         if result.returncode != 0:
@@ -1461,13 +1469,10 @@ class ControlCenter(tk.Tk):
                 block.append(line)
         if not block:
             raise RuntimeError(f"Display {output_name} disappeared from the XRandR output list.")
-        rotation = "normal"
-        rotation_match = re.search(
-            r"\((normal|left|right|inverted)(?:\s|\))",
-            block[0],
+        rotation = (
+            display_backend.parse_xrandr_output_rotation("\n".join(block))
+            if display_backend else None
         )
-        if rotation_match:
-            rotation = rotation_match.group(1)
         transform = display_backend.parse_xrandr_transform("\n".join(block)) if display_backend else None
         return rotation, transform
 
@@ -2053,21 +2058,37 @@ class ControlCenter(tk.Tk):
                 )
                 close_dialog()
                 return
-            args = ["xrandr", "--output", output, "--mode", old_mode]
-            if old_rate:
-                args.extend(["--rate", old_rate])
-            args.extend(["--rotate", old_rotation])
             if display_backend is not None:
-                args.extend(display_backend.build_xrandr_transform_args(old_transform))
-            restored = run(args, timeout=20)
+                restore_args = display_backend.build_xrandr_mode_command(
+                    output, old_mode, old_rotation, None, rate=old_rate or None,
+                )
+            else:
+                restore_args = ["xrandr", "--output", output, "--mode", old_mode]
+                if old_rate:
+                    restore_args.extend(["--rate", old_rate])
+                if old_rotation in {"normal", "left", "right", "inverted"}:
+                    restore_args.extend(["--rotate", old_rotation])
+            restored = run(restore_args, timeout=20)
             if restored.returncode != 0:
                 messagebox.showerror(
                     "Display rollback failed",
                     (restored.stderr or restored.stdout).strip()
-                    or "XRandR could not restore the previous display configuration. The custom mode was left attached for manual recovery.",
+                    or "XRandR could not restore the previous display mode. The custom mode was left attached for manual recovery.",
                 )
                 close_dialog()
                 return
+            if display_backend is not None and old_transform is not None:
+                transform_args = display_backend.build_xrandr_transform_args(old_transform)
+                if transform_args:
+                    transformed = run(["xrandr", "--output", output, *transform_args], timeout=15)
+                    if transformed.returncode != 0:
+                        messagebox.showerror(
+                            "Display transform rollback failed",
+                            (transformed.stderr or transformed.stdout).strip()
+                            or "The previous mode was restored, but the prior output transform could not be restored.",
+                        )
+                        close_dialog()
+                        return
             if custom_mode is not None:
                 mode_name, created_mode, added_mode = custom_mode
                 self.cleanup_custom_mode(output, mode_name, created_mode, added_mode)
