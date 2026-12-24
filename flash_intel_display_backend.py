@@ -533,6 +533,8 @@ def build_xrandr_transform_args(matrix: list[float] | tuple[float, ...] | None) 
         if not math.isfinite(number) or abs(number) > 10000:
             raise ValueError("An XRandR transform contains an out-of-range value.")
         values.append(f"{number:.12g}")
+    if _is_identity_transform([float(item) for item in values]):
+        return ["--transform", "none"]
     return ["--transform", ",".join(values)]
 
 
