@@ -115,10 +115,12 @@ class OledDarkModeTests(unittest.TestCase):
             '#1F1F1F',
             'prefer-light',
             'gtk-application-prefer-dark-theme 0',
+            'background-color: #0078D7;',
+            'color: #FFFFFF;',
             'border-radius: 0;',
             'Segoe UI',
             'write_windows10_light_oled_kde_colorscheme',
-            'create_windows10_wallpaper',
+            'create_windows10_light_oled_wallpaper',
         ):
             self.assertIn(value, self.source)
 
