@@ -253,7 +253,7 @@ def build_egress_cake_command(interface: str, mode: str, upload_kbit: int | None
     interface = validate_interface_name(interface)
     if upload_kbit is not None and (isinstance(upload_kbit, bool) or not 1 <= upload_kbit <= 10_000_000):
         raise ValueError("Upload shaping rate must be 1..10000000 kbit/s.")
-    command = ["tc", "qdisc", "replace", "dev", interface, "root", "cake"]
+    command = ["tc", "qdisc", "replace", "dev", interface, "root", "handle", QDISC_HANDLE, "cake"]
     if upload_kbit is not None:
         command += ["bandwidth", f"{upload_kbit}kbit"]
     command += _mode_args(mode, download=False)
