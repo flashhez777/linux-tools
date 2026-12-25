@@ -329,7 +329,11 @@ def is_gamepad_device(device: Any) -> bool:
         str(getattr(device, "name", "") or ""),
         re.IGNORECASE,
     ))
-    excluded_name = bool(re.search(r"keyboard|mouse|touchpad|trackpad|touch screen", str(getattr(device, "name", "") or ""), re.I))
+    excluded_name = bool(re.search(
+        r"keyboard|mouse|touchpad|trackpad|touch screen|motion sensor|accelerometer|gyroscope|gyro",
+        str(getattr(device, "name", "") or ""),
+        re.I,
+    ))
     if excluded_name:
         return False
 
@@ -591,6 +595,17 @@ class CompositeInputDevice:
         self.devices = devices
         self.name = str(getattr(devices[0], "name", "") or "FLASH composite gamepad")
         self.phys = str(getattr(devices[0], "phys", "") or "")
+        self.info = getattr(devices[0], "info", None)
+        self.path = str(getattr(devices[0], "path", "") or "")
+        self.uniq = next(
+            (str(getattr(device, "uniq", "") or "") for device in devices
+             if str(getattr(device, "uniq", "") or "").strip()),
+            "",
+        )
+        self.driver_name = next(
+            (_kernel_driver_name(device) for device in devices if _kernel_driver_name(device)),
+            "",
+        )
 
     def capabilities(self, absinfo: bool = False) -> dict[int, list[Any]]:
         keys: set[int] = set()
