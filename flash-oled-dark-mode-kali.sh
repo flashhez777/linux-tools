@@ -1530,100 +1530,11 @@ EOF
 }
 
 apply_xfce_windows10_taskbar() {
-  command -v xfconf-query >/dev/null 2>&1 || {
-    warn "xfconf-query is unavailable; the Xfce taskbar layout was skipped."
-    return 0
-  }
-  command -v xfce4-panel >/dev/null 2>&1 || {
-    warn "xfce4-panel is unavailable; native Xfce taskbar configuration was skipped."
-    return 0
-  }
-
-  local menu_plugin="applicationsmenu"
-  if compgen -G "/usr/lib/xfce4/panel/plugins/libwhiskermenu.so" >/dev/null ||
-     compgen -G "/usr/lib/*/xfce4/panel/plugins/libwhiskermenu.so" >/dev/null; then
-    menu_plugin="whiskermenu"
-  fi
-
-  write_windows10_xfce_launchers
-
-  # One full-width bottom panel is the Windows 10 taskbar. Arrays and all
-  # scalar properties touched below have first-run snapshots for safe rollback.
-  xfconf_array_set xfce4-panel /panels int 1 ||
-    warn "Could not select the managed taskbar panel."
-  xfconf_set xfce4-panel /panels/panel-1/position 'p=6;x=0;y=0' string ||
-    warn "Could not position the taskbar at the bottom."
-  xfconf_set xfce4-panel /panels/panel-1/length 100 uint ||
-    warn "Could not set the taskbar to full width."
-  xfconf_set xfce4-panel /panels/panel-1/length-adjust false bool ||
-    warn "Could not lock taskbar length."
-  xfconf_set xfce4-panel /panels/panel-1/span-monitors false bool ||
-    warn "Could not configure taskbar monitor span."
-  xfconf_set xfce4-panel /panels/panel-1/position-locked true bool ||
-    warn "Could not lock taskbar position."
-  xfconf_set xfce4-panel /panels/panel-1/size 44 uint ||
-    warn "Could not set taskbar height."
-  xfconf_set xfce4-panel /panels/panel-1/icon-size 22 uint ||
-    warn "Could not set taskbar icon size."
-  xfconf_set xfce4-panel /panels/panel-1/background-style 0 uint ||
-    warn "Could not apply the light taskbar surface."
-  xfconf_set xfce4-panel /panels/panel-1/autohide-behavior 0 uint ||
-    warn "Could not disable taskbar autohide."
-  xfconf_set xfce4-panel /panels/panel-1/mode 0 uint ||
-    warn "Could not set horizontal taskbar mode."
-  xfconf_set xfce4-panel /panels/panel-1/enter-opacity 100 uint ||
-    warn "Could not set taskbar hover opacity."
-  xfconf_set xfce4-panel /panels/panel-1/leave-opacity 100 uint ||
-    warn "Could not set taskbar resting opacity."
-
-  xfconf_array_set xfce4-panel /panels/panel-1/plugin-ids int 1 2 3 4 5 6 7 8 9 ||
-    warn "Could not create the Windows 10 taskbar plugin order."
-  xfconf_set xfce4-panel /plugins/plugin-1 "$menu_plugin" string ||
-    warn "Could not create the Start menu button."
-  xfconf_set xfce4-panel /plugins/plugin-1/button-title Start string || true
-  # Icon=start-here resolves to the custom Windows logo in the FLASH icon theme.
-  xfconf_set xfce4-panel /plugins/plugin-1/button-icon start-here string || true
-  xfconf_set xfce4-panel /plugins/plugin-1/show-button-title false bool || true
-  xfconf_set xfce4-panel /plugins/plugin-1/show-menu-icons true bool || true
-
-  xfconf_set xfce4-panel /plugins/plugin-2 launcher string || true
-  xfconf_array_set xfce4-panel /plugins/plugin-2/items string "$HOME/.local/share/applications/flash-windows10-file-manager.desktop" ||
-    warn "Could not pin File Explorer."
-  xfconf_set xfce4-panel /plugins/plugin-3 launcher string || true
-  if [[ -f "$HOME/.local/share/applications/flash-windows10-task-manager.desktop" ]]; then
-    xfconf_array_set xfce4-panel /plugins/plugin-3/items string "$HOME/.local/share/applications/flash-windows10-task-manager.desktop" ||
-      warn "Could not pin Task Manager."
-  fi
-  xfconf_set xfce4-panel /plugins/plugin-4 launcher string || true
-  if [[ -f "$HOME/.local/share/applications/flash-windows10-terminal.desktop" ]]; then
-    xfconf_array_set xfce4-panel /plugins/plugin-4/items string "$HOME/.local/share/applications/flash-windows10-terminal.desktop" ||
-      warn "Could not pin Terminal."
-  fi
-
-  xfconf_set xfce4-panel /plugins/plugin-5 tasklist string || true
-  xfconf_set xfce4-panel /plugins/plugin-5/grouping 1 uint || true
-  xfconf_set xfce4-panel /plugins/plugin-5/expand true bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/include-all-monitors true bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/include-all-workspaces false bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/flat-buttons false bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/show-labels true bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/show-handle false bool || true
-  xfconf_set xfce4-panel /plugins/plugin-5/window-scrolling true bool || true
-
-  xfconf_set xfce4-panel /plugins/plugin-6 separator string || true
-  xfconf_set xfce4-panel /plugins/plugin-6/expand true bool || true
-  xfconf_set xfce4-panel /plugins/plugin-6/style 0 uint || true
-  xfconf_set xfce4-panel /plugins/plugin-7 systray string || true
-  xfconf_set xfce4-panel /plugins/plugin-7/square-icons true bool || true
-  xfconf_set xfce4-panel /plugins/plugin-7/icon-size 22 uint || true
-  xfconf_set xfce4-panel /plugins/plugin-8 clock string || true
-  xfconf_set xfce4-panel /plugins/plugin-8/mode 2 uint || true
-  xfconf_set xfce4-panel /plugins/plugin-8/digital-format '%H:%M' string || true
-  xfconf_set xfce4-panel /plugins/plugin-8/tooltip-format '%A %d %B %Y' string || true
-  xfconf_set xfce4-panel /plugins/plugin-9 showdesktop string || true
-
-  restart_xfce_panel
-  info "Windows 10 taskbar configured: Start menu, pinned launchers, grouped windows, tray, clock and show-desktop."
+  # The user explicitly wants their current panel and every panel item preserved.
+  # Do not create/reorder panels, rewrite plugin arrays, add launchers, or restart
+  # xfce4-panel. GTK styling may still give existing panel widgets the light theme.
+  info "Preserving the existing Xfce panel: position, size, launchers, plugins, ordering and settings are untouched."
+  return 0
 }
 
 write_windows10_light_oled_shell() {
