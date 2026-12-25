@@ -66,11 +66,11 @@ flash-geforce-now-kali --restore-wifi
 - Dedicated FLASH Chromium browser window for https://play.geforcenow.com/mall/, using a private per-app profile under ~/.local/share/flash-geforce-now-kali/chromium-profile. It does not open the system default browser or share the user's normal browser cookies, extensions, or profile.
 - Gamepad discovery from Linux input devices and a loopback-only browser Gamepad API tester. NVIDIA explicitly lists Xbox and DualSense/DualShock 4 controllers; additional controllers may work depending on Linux kernel and browser support.
 - Linux evdev-to-uinput compatibility bridge for the case where a controller works in Linux but Chromium does not expose it through the Gamepad API. The main installer enables it by default and installs its Python/system dependencies; use the main installer's `--no-controller-bridge` option to skip it.
-- Optional Gamescope FSR 1.0 / NVIDIA Image Scaling (NIS) output upscaling. The launcher detects the active monitor resolution, chooses a 2/3-size nested client mode and scales the output to the current monitor size. The normal direct launch is unchanged; use `--upscaled-native` or `--upscaled-browser` explicitly. The installer installs Gamescope when the configured APT repositories provide it.
+- Automatic host-side optimization on the built-in native-client launch: FLASH applies its reversible Wi-Fi low-latency / adaptive CAKE-or-fq_codel tuning first, then wraps NVIDIA's native client in Gamescope FSR 1.0. If network authorization or tuning fails, launch continues with a warning; if Gamescope/FSR is unavailable, the client falls back to a normal native launch. The installer installs Gamescope when the configured APT repositories provide it.
 - Network diagnostics for gateway and public-reference ping, packet loss/jitter, Wi-Fi average signal/retries/failures, interface RX/TX errors and drops, qdisc drop/overlimit/backlog counters, negotiated link rates, NVIDIA web reachability and an opt-in bounded 8 MB throughput sample.
-- Explicit `--network-optimize` workflow: reversible Wi-Fi power-save disable (with saved restore state) plus the existing ownership-checked adaptive CAKE/fq_codel scheduler. It does not guess a fixed WAN bitrate or replace a pre-existing custom qdisc.
+- Reversible `--network-optimize` workflow, also run automatically before the built-in native-client launch: Wi-Fi power-save tuning (with a saved restore state) plus the existing ownership-checked adaptive CAKE/fq_codel scheduler. Active QoS is detected and not redundantly reinstalled. It does not guess a fixed WAN bitrate or replace a pre-existing custom qdisc.
 - Optional integration with FLASH's separate adaptive CAKE/fq_codel scheduler. The GUI/CLI can install it, show its status, or remove it and restore only its still-owned queue disciplines.
-- Optional temporary Wi-Fi power-save disable. The original state is recorded in ~/.local/state/flash-geforce-now-kali/wifi-power-save.json; --restore-wifi replays that state. It is not enabled automatically and may increase battery use.
+- Temporary Wi-Fi power-save disable on the native auto-launch path. The original state is recorded in ~/.local/state/flash-geforce-now-kali/wifi-power-save.json; `--restore-wifi` replays that state. The saved original state is retained across launches and reused idempotently. Disabling power save may increase battery use.
 - Shortcuts to NVIDIA's regional membership pages, system requirements, official network-test guide, and server-location guide.
 
 
@@ -130,7 +130,7 @@ The bridge is a root-owned input-forwarding service with no network access. The 
 
 The FLASH Chromium instance uses a clean, isolated profile with browser sync and extensions disabled to avoid unrelated profile activity. Chromium retains its normal platform GPU, video-decoder, WebRTC and QUIC selection; the launcher does not force unverified codec or GPU flags. FLASH does not rewrite DNS, routes, MTU, TCP sysctls, congestion-control settings, firewall policy, or arbitrary queue disciplines.
 
-Run the explicit, reversible optimization workflow:
+From the built-in FLASH GeForce NOW window, choose **Launch NVIDIA native app · Auto network + FSR**. FLASH runs network tuning in its background worker before starting the native app, so the GUI remains responsive. The first QoS install or Wi-Fi change may request PolicyKit authorization. The standalone optimization command remains available for manual maintenance:
 
 ~~~~bash
 flash-geforce-now-kali --network-optimize
@@ -158,6 +158,16 @@ For GeForce NOW streaming quality, use the NVIDIA client's own controls:
 
 Local gateway ping, a Cloudflare throughput test, and HTTPS setup time for play.geforcenow.com are not substitutes for the NVIDIA streaming-path test. In the native client, open the top-left menu → Settings → TEST NETWORK. NVIDIA's test checks bandwidth, packet loss, jitter and round-trip ping to its data center. Use its result to choose the right service region and stream profile.
 
+
+
+### Automatic native-client integration
+
+The default **Launch NVIDIA native app · Auto network + FSR** action applies the existing FLASH network optimizer before starting the NVIDIA Flatpak. On Wi-Fi it saves and reuses the original power-save state; on wired links it does not touch Wi-Fi. It checks whether the FLASH QoS service is already active to avoid reinstalling it on every launch. The network operation runs in a worker thread and does not freeze the launcher UI.
+
+After tuning, FLASH starts the NVIDIA client under Gamescope FSR 1.0. If local tuning is unavailable or authorization is declined, the client still starts and the status pane records the reason. If Gamescope, the display mode, or FSR startup fails, FLASH retries the native client without Gamescope. Restore the host-side network changes using the restore controls or the maintenance commands above.
+
+This integration is implemented by FLASH around the official client. It does **not** inject code into NVIDIA's proprietary application, rewrite its private configuration, force an encoded bitrate, or alter NVIDIA account/server settings. Keep the NVIDIA client's **Max bit rate** on Auto and choose its own network-adaptation mode there. FSR is local spatial output upscaling; it does not improve the encoded stream bitrate or repair loss outside the local network.
+
 ### Dynamic upscaling and image-quality limits
 
 FLASH provides an optional local GPU upscaling path through Valve's **Gamescope** compositor. It does not intercept the protected stream or copy decoded frames through a second process.
@@ -176,7 +186,7 @@ flash-geforce-now-kali --upscaled-native --upscaler nis
 flash-geforce-now-kali --upscaled-browser --upscaler nis
 ~~~~
 
-The launcher reads the current output mode with `wlr-randr`, `kscreen-doctor`, or `xrandr`, chooses a nested render size at approximately two-thirds of the monitor dimensions, and asks Gamescope to upscale to the detected output resolution. The upscaled Chromium launch uses a separate profile so it cannot collide with an already-running direct Chromium session. The native NVIDIA Flatpak can also run inside Gamescope. The main installer adds Gamescope to the APT install set when it is available from the configured repositories. Direct launch remains the default and is the fallback when Gamescope is unavailable.
+The launcher reads the current output mode with `wlr-randr`, `kscreen-doctor`, or `xrandr`, chooses a nested render size at approximately two-thirds of the monitor dimensions, and asks Gamescope to upscale to the detected output resolution. The upscaled Chromium launch uses a separate profile so it cannot collide with an already-running direct Chromium session. The built-in native-client launch now selects FSR automatically; NIS remains available through the explicit `--upscaler nis` path. The main installer adds Gamescope to the APT install set when it is available from the configured repositories. If FSR cannot start, FLASH falls back to a normal native launch.
 
 FSR 1.0 and NIS are **spatial shader upscalers**, not neural super-resolution. They can improve edge definition and perceived sharpness when the stream is rendered below the monitor's native size; they cannot restore detail already destroyed by video compression, raise NVIDIA's encoded bitrate, or repair packet loss. They may also add GPU/compositor work and a small amount of display-path latency. Compare the direct and Gamescope paths on the actual GPU; keep the direct path when latency or GPU headroom is more important than sharpness. The Linux client feature matrix still lists NVIDIA AI Scaling as unavailable, and FLASH does not claim to implement DLSS/AI reconstruction without an exposed NVIDIA frame-processing API.
 

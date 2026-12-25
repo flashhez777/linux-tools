@@ -546,29 +546,56 @@ def _write_private_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def apply_wifi_low_latency() -> str:
-    """Temporarily disable Wi-Fi power save and record the original state for restore."""
+    """Disable Wi-Fi power save with an idempotent, persistent restore record."""
     route = detect_default_interface()
     interface = route.get("interface")
     if not is_wireless(interface):
         raise RuntimeError("The active default-route interface is not Wi-Fi. No setting was changed.")
+
     if WIFI_STATE_FILE.exists():
-        raise RuntimeError(f"A saved Wi-Fi state already exists at {WIFI_STATE_FILE}. Restore it before applying again.")
-    original = current_wifi_power_save(str(interface))
-    if original not in {"on", "off"}:
-        raise RuntimeError("Could not read the current Wi-Fi power-save state. No setting was changed.")
-    if original == "off":
-        return f"Wi-Fi power save is already off on {interface}; no change was needed."
-    _write_private_json(WIFI_STATE_FILE, {
-        "interface": interface,
-        "original_power_save": original,
-        "changed_at": datetime.now(timezone.utc).isoformat(),
-        "note": "Temporary low-latency adjustment; restore with --restore-wifi.",
-    })
+        try:
+            saved = json.loads(WIFI_STATE_FILE.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"Cannot read the existing Wi-Fi restore record: {exc}") from exc
+        if not isinstance(saved, dict) or saved.get("interface") != interface:
+            raise RuntimeError(
+                f"An existing Wi-Fi restore record belongs to another interface or is invalid at {WIFI_STATE_FILE}. "
+                "Restore or inspect it before changing another interface."
+            )
+        if saved.get("original_power_save") not in {"on", "off"}:
+            raise RuntimeError("The existing Wi-Fi restore record has an invalid original state.")
+        current = current_wifi_power_save(str(interface))
+        if current == "off":
+            return f"Wi-Fi power save is already disabled by FLASH on {interface}; the original restore record was retained."
+        if current != "on":
+            raise RuntimeError("Could not read the current Wi-Fi power-save state. No setting was changed.")
+    else:
+        original = current_wifi_power_save(str(interface))
+        if original not in {"on", "off"}:
+            raise RuntimeError("Could not read the current Wi-Fi power-save state. No setting was changed.")
+        if original == "off":
+            return f"Wi-Fi power save is already off on {interface}; no change was needed."
+        _write_private_json(WIFI_STATE_FILE, {
+            "interface": interface,
+            "original_power_save": original,
+            "changed_at": datetime.now(timezone.utc).isoformat(),
+            "note": "Temporary low-latency adjustment; restore with --restore-wifi.",
+        })
+
     result = _privileged_iw(["dev", str(interface), "set", "power_save", "off"])
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         raise RuntimeError(f"Could not disable Wi-Fi power save: {detail or 'privileged command failed'}. Backup was retained for review.")
     return f"Disabled Wi-Fi power save on {interface}. This may reduce some Wi-Fi latency spikes but increases power use and is not guaranteed to improve every connection. Restore with --restore-wifi."
+
+
+def qos_scheduler_is_active() -> bool:
+    """Return whether the FLASH QoS system service is already active."""
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        return False
+    result = run_command([systemctl, "is-active", "flash-qos-scheduler.service"], timeout=8)
+    return result.returncode == 0 and result.stdout.strip() == "active"
 
 
 def apply_network_optimizations() -> str:
@@ -591,12 +618,15 @@ def apply_network_optimizations() -> str:
     else:
         messages.append("Wired/other interface detected; no wireless power settings were changed.")
 
-    messages.append("Adaptive CAKE/fq_codel QoS: installing with the existing ownership and rollback checks.")
-    try:
-        messages.append(run_qos_installer())
-    except RuntimeError as exc:
-        messages.append(f"Adaptive QoS was not installed: {exc}")
-        messages.append("Existing qdisc and WAN rate settings were left as they were.")
+    if qos_scheduler_is_active():
+        messages.append("Adaptive CAKE/fq_codel QoS is already active; skipped a redundant reinstall.")
+    else:
+        messages.append("Adaptive CAKE/fq_codel QoS: installing with the existing ownership and rollback checks.")
+        try:
+            messages.append(run_qos_installer())
+        except RuntimeError as exc:
+            messages.append(f"Adaptive QoS was not installed: {exc}")
+            messages.append("Existing qdisc and WAN rate settings were left as they were.")
 
     messages.extend([
         "GeForce NOW client: keep Max bit rate on Auto (NVIDIA's recommendation).",
@@ -1027,6 +1057,29 @@ def launch_native(upscaler_filter: str | None = None) -> str:
     return "Started NVIDIA's official GeForce NOW Flatpak."
 
 
+def launch_native_optimized(upscaler_filter: str = "fsr") -> str:
+    """Apply best-effort host network tuning, then launch native GeForce NOW with FSR/NIS."""
+    if upscaler_filter not in {"fsr", "nis"}:
+        raise ValueError("Upscaler must be 'fsr' or 'nis'.")
+
+    messages = ["FLASH automatic GeForce NOW launch"]
+    try:
+        messages.append(apply_network_optimizations())
+    except Exception as exc:
+        messages.append(f"Network optimization could not be fully applied; continuing with launch: {exc}")
+
+    try:
+        launch_message = launch_native(upscaler_filter=upscaler_filter)
+    except Exception as exc:
+        messages.append(
+            f"Gamescope {upscaler_filter.upper()} was unavailable; retrying without output upscaling: {exc}"
+        )
+        launch_message = launch_native()
+
+    messages.append(launch_message)
+    return "\n".join(messages)
+
+
 def gamepad_tester_html() -> str:
     return r'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FLASH Gamepad Test</title>
@@ -1130,6 +1183,10 @@ class FlashApp:
         self.root.after(120, self._drain_events)
         self._write("FLASH GeForce NOW for Kali Linux loaded.")
         self._write(controller_bridge_startup_message())
+        self._write(
+            "Native launch automatically attempts reversible host network tuning, then Gamescope FSR. "
+            "PolicyKit authorization may be requested; unsupported FSR falls back to a normal native launch."
+        )
         self._write("Native client: " + ("installed" if flatpak_installed() else "not installed"))
         for line in hardware_summary():
             self._write(line)
@@ -1157,9 +1214,8 @@ class FlashApp:
         buttons.pack(fill="x")
         actions = [
             ("Launch FLASH Engine Browser", lambda: self._open_flash_browser()),
-            ("Launch NVIDIA native app", self._launch_native),
+            ("Launch NVIDIA native app · Auto network + FSR", self._launch_native),
             ("Launch browser + FSR upscaling", lambda: self._open_flash_browser(upscaler_filter="fsr")),
-            ("Launch native app + FSR upscaling", lambda: self._launch_native(upscaler_filter="fsr")),
             ("Install / repair official app", lambda: self._background(install_official_client, "Install")),
             ("Network diagnostics", lambda: self._background(lambda: format_network_report(network_diagnostics()), "Network test")),
             ("8 MB bandwidth test", lambda: self._background(lambda: format_network_report(network_diagnostics(include_speed=True)), "Bandwidth test")),
@@ -1224,12 +1280,11 @@ class FlashApp:
         except Exception as exc:
             self._write(f"[ERROR] FLASH browser: {exc}")
 
-    def _launch_native(self, upscaler_filter: str | None = None) -> None:
-        try:
-            message = launch_native(upscaler_filter=upscaler_filter)
-            self._write(f"[OK] {message}")
-        except Exception as exc:
-            self._write(f"[ERROR] {exc}")
+    def _launch_native(self) -> None:
+        self._background(
+            launch_native_optimized,
+            "GeForce NOW automatic network + FSR",
+        )
 
     def _show_ultimate_profiles(self) -> None:
         self._write("[INFO] Ultimate targets are preflight recommendations; FLASH does not alter account entitlements or NVIDIA-side stream settings.")
@@ -1271,11 +1326,11 @@ class FlashApp:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="FLASH GeForce NOW helper for Kali Linux")
-    parser.add_argument("--launch", action="store_true", help="launch the official NVIDIA Flatpak client, falling back to FLASH Chromium")
+    parser.add_argument("--launch", action="store_true", help="automatically optimize the host network, apply Gamescope FSR, and launch the official client")
     parser.add_argument("--web", action="store_true", help="open GeForce NOW in the dedicated FLASH Chromium browser")
     parser.add_argument("--browser", action="store_true", help="launch the dedicated FLASH Chromium browser")
     parser.add_argument("--upscaled-browser", action="store_true", help="launch FLASH Chromium inside Gamescope FSR/NIS upscaling")
-    parser.add_argument("--upscaled-native", action="store_true", help="launch the NVIDIA Flatpak inside Gamescope FSR/NIS upscaling")
+    parser.add_argument("--upscaled-native", action="store_true", help="optimize the host network, then launch native GeForce NOW inside Gamescope FSR/NIS")
     parser.add_argument("--upscaler", choices=("fsr", "nis"), default=None, help="Gamescope spatial upscaler for --upscaled-browser/--upscaled-native (default: fsr)")
     parser.add_argument("--install-native", action="store_true", help="install/update the official NVIDIA Flatpak for this user")
     parser.add_argument("--network-test", action="store_true", help="run network diagnostics")
@@ -1307,13 +1362,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.install_native:
             print(install_official_client())
         if args.launch:
-            print(launch_native())
+            print(launch_native_optimized())
         if args.web or args.browser:
             print(launch_flash_browser(WEB_CLIENT_URL))
         if args.upscaled_browser:
             print(launch_flash_browser(WEB_CLIENT_URL, args.upscaler or "fsr"))
         if args.upscaled_native:
-            print(launch_native(args.upscaler or "fsr"))
+            print(launch_native_optimized(args.upscaler or "fsr"))
         if args.install_qos_scheduler or args.remove_qos_scheduler:
             print(run_qos_installer(uninstall=args.remove_qos_scheduler))
         if args.qos_status:
