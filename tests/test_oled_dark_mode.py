@@ -589,6 +589,20 @@ else:
             self.assertIn("FLASH Windows 10 Light OLED", autostart.read_text(encoding="utf-8"))
             self.assertIn("apply", wrapper.read_text(encoding="utf-8"))
 
+            reinstalled = subprocess.run(
+                ["bash", str(SCRIPT), "install", "--motion", "full"],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(reinstalled.returncode, 0, reinstalled.stdout + reinstalled.stderr)
+            self.assertIn("Existing first-run backup preserved", reinstalled.stdout)
+            self.assertNotIn("Original user settings restored", reinstalled.stdout)
+            self.assertNotIn("restoring the saved first-run settings", reinstalled.stderr)
+            current_css = (home / ".config/gtk-3.0/gtk.css").read_text(encoding="utf-8")
+            self.assertIn("FLASH_WINDOWS10_LIGHT_OLED_GTK3_BEGIN", current_css)
+            current_xfconf = xfconf_store.read_text(encoding="utf-8")
+            self.assertIn("xfce4-panel|/panels|array:int|0", current_xfconf)
+            self.assertIn("xfce4-panel|/panels/panel-1/plugin-ids|array:int|10" + chr(31) + "11", current_xfconf)
+
             repaired = subprocess.run(["bash", str(SCRIPT), "repair"], env=env,
                                       capture_output=True, text=True)
             self.assertEqual(repaired.returncode, 0, repaired.stdout + repaired.stderr)
