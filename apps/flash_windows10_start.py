@@ -27,7 +27,7 @@ window.flash-start-menu { background: #f3f3f3; color: #1f1f1f; font-family: 'Seg
 .start-app-row:hover { background: #e6e6e6; }
 .start-app-row:selected { background: #cde8ff; }
 .start-tiles { background: #e9e9e9; padding: 12px; }
-.start-tile { background: #0078d7; color: #ffffff; border: 1px solid #006cc1; border-radius: 0; padding: 10px; }
+.start-tile { background: #0078D7; color: #ffffff; border: 1px solid #006cc1; border-radius: 0; padding: 10px; }
 .start-tile:hover { background: #006cc1; border-color: #005da8; }
 .start-tile-label { color: #ffffff; font-size: 11px; }
 .start-subtitle { color: #525c66; font-size: 11px; }
