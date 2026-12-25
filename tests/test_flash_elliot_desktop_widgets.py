@@ -268,7 +268,7 @@ lo 00000000 00000000 0001 0 0 1 00000000
 
     def test_installer_reports_windows_10_undercover_hud_version(self):
         source = INSTALLER.read_text(encoding="utf-8")
-        self.assertIn("APP_VERSION='3.3.0'", source)
+        self.assertIn("APP_VERSION='3.4.0'", source)
         self.assertRegex(source, r"does\s+not toggle or modify it")
 
     def test_installer_manages_one_panel_cache_and_on_demand_chat(self):
@@ -504,11 +504,36 @@ lo 00000000 00000000 0001 0 0 1 00000000
             self.assertIn(marker, source)
         self.assertIn("Do not remove the user's other Conky configs", source)
 
-    def test_all_user_uninstall_does_not_remove_shared_system_packages(self):
+    def test_all_user_uninstall_tracks_and_purges_only_flash_owned_apt_packages(self):
         source = INSTALLER.read_text(encoding="utf-8")
-        self.assertIn("APT dependencies are left installed", source)
-        self.assertNotIn("apt-get purge", source)
+        for marker in (
+            "APT_STATE_DIR='/var/lib/flash-elliot-desktop-widgets'",
+            "apt_installed_package_list",
+            "record_apt_package_delta",
+            "comm -13",
+            "purge_apt_dependencies",
+            "apt-get -s",
+            "--no-auto-remove",
+            "purge -y --no-auto-remove",
+            "python3-minimal",
+            "purge_apt_legacy",
+        ):
+            self.assertIn(marker, source)
         self.assertNotIn("apt-get autoremove", source)
+        self.assertNotIn("APT dependencies are left installed", source)
+
+    def test_legacy_apt_package_purge_requires_explicit_all_users_opt_in(self):
+        help_result = subprocess.run(
+            ["bash", str(INSTALLER), "help"], capture_output=True, text=True
+        )
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn("--purge-apt", help_result.stdout)
+        refused = subprocess.run(
+            ["bash", str(INSTALLER), "uninstall", "--purge-apt"],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("requires --all-users --purge", refused.stderr)
 
 if __name__ == "__main__":
     unittest.main()

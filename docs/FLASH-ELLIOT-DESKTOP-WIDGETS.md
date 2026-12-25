@@ -1,4 +1,4 @@
-# FLASH Elliot Desktop Widgets 3.3 — Windows 10 Undercover HUD
+# FLASH Elliot Desktop Widgets 3.4 — Windows 10 Undercover HUD
 
 FLASH Elliot is a **single-window, low-overhead Conky HUD** designed to blend into Kali Linux when Windows 10-style Kali Undercover Mode is already enabled. It keeps only the measurements useful during normal desktop and gaming use. The HUD uses a compact Windows 10 Performance/Task Manager-inspired surface; it does not activate, toggle or modify Kali Undercover, Xfce themes, panels, icons or wallpaper.
 
@@ -39,7 +39,7 @@ trap 'rm -f -- "$tmp"' EXIT
 curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
   "https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-elliot-desktop-widgets.sh?cache=$(date +%s)" \
   -o "$tmp" &&
-grep -Fq "APP_VERSION='3.3.0'" "$tmp" &&
+grep -Fq "APP_VERSION='3.4.0'" "$tmp" &&
 bash -n "$tmp" &&
 bash "$tmp" install
 ```
@@ -82,9 +82,9 @@ trap 'rm -f -- "$tmp"' EXIT
 curl -fsSL --retry 3 --proto '=https' --tlsv1.2 \
   "https://raw.githubusercontent.com/flashhez777/linux-tools/main/flash-elliot-desktop-widgets.sh?cache=$(date +%s)" \
   -o "$tmp" &&
-grep -Fq "APP_VERSION='3.3.0'" "$tmp" &&
+grep -Fq "APP_VERSION='3.4.0'" "$tmp" &&
 bash -n "$tmp" &&
-bash "$tmp" uninstall --all-users --purge
+bash "$tmp" uninstall --all-users --purge --purge-apt
 ```
 
 The all-user operation requires `--purge`. It enumerates local accounts from `/etc/passwd` and processes accounts with UID 1000 or higher, a login shell, and an existing non-symlink home directory owned by that UID. It excludes root, system/service accounts and remote directory accounts.
@@ -93,7 +93,15 @@ Per eligible account, it stops only Conky processes whose config points into tha
 
 **Unrelated desktop state is preserved.** The operation does not kill other Conky instances, remove other Conky configuration, change Kali Undercover/GTK/Xfce themes, touch other desktop panels or wallpaper, remove user accounts, or change group membership.
 
-APT packages are intentionally left installed. Older installer versions did not record whether Conky, Python/Tk or keyring packages were already present, so the uninstaller cannot safely infer ownership. Shared dependencies are not purged and `apt autoremove` is never run.
+### APT dependency ownership and removal
+
+New 3.4 installs record package provenance. Immediately before installing missing dependencies, the installer snapshots the installed dpkg package set. After APT completes, it writes only newly installed package names—including packages pulled in as dependencies—to the root-owned, mode-0600 manifest:
+
+`/var/lib/flash-elliot-desktop-widgets/apt-installed-by-flash.txt`
+
+During `uninstall --all-users --purge`, the uninstaller runs an APT simulation against only those recorded package names. It refuses the entire package purge if APT proposes removing any package outside the ledger. It then executes the verified purge with `--no-auto-remove`. It never runs `apt autoremove`, and it always preserves the system Python interpreter and its core runtime packages because Kali tools depend on them.
+
+Installations made by 3.3 or earlier have no ownership ledger. Their package history cannot reliably distinguish packages that predated FLASH from packages introduced by the widget installer. For those legacy installs, `--purge-apt` is an explicit opt-in that adds only the known direct package names from the old installer: Conky variants, `python3-tk`, `libsecret-tools` and `gnome-keyring`. The same APT simulation rejects plans that would remove any other package. Because those older installs did not record their transitive package delta, the legacy option does not run autoremove or claim to remove every transitive dependency. Use it only when you intend those direct packages to be removed, even if they were installed before FLASH.
 
 Keyring cleanup is attempted through each active user's Secret Service session. A logged-out user's locked keyring may not be accessible; the uninstaller never deletes the whole keyring database because it can contain credentials for unrelated applications.
 

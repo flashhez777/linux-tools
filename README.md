@@ -976,7 +976,7 @@ Manage:
 
 The installer SHA-256-verifies downloaded assets, installs required APT dependencies, enables two user-level systemd services (shared telemetry and packet metadata capture), and configures per-user autostart. ChatGPT sign-in requires Node.js 22+ and an unlocked Linux Secret Service keyring. Gemini OAuth requires Google Cloud CLI, a Cloud project with Vertex AI enabled and billing. DeepSeek uses its API key after account login.
 
-Packet metadata is sensitive even without payloads: IP/port pairs, protocols, timing and peer relationships can reveal usage patterns. It is not uploaded by FLASH. Use uninstall --purge to remove local telemetry, packet logs, provider settings and saved keyring secrets. System packages and the wireshark group remain installed.
+Packet metadata is sensitive even without payloads: IP/port pairs, protocols, timing and peer relationships can reveal usage patterns. It is not uploaded by FLASH. Use `uninstall --all-users --purge` to remove Elliot widgets from every eligible local login account and purge only APT packages recorded in FLASH's root-owned install ledger. Legacy installs can explicitly opt in to known direct dependency cleanup with `--purge-apt`; the system Python runtime is protected and `apt autoremove` is never run. The Wireshark group remains untouched.
 
 See [the full Elliot workstation guide](docs/FLASH-ELLIOT-DESKTOP-WIDGETS.md) for provider setup, local data boundaries, sample intervals, service diagnostics, limitations and uninstall instructions. Xfce/X11 is the primary target; Wayland placement depends on compositor support.
 
