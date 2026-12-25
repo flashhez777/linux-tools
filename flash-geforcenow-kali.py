@@ -48,8 +48,8 @@ QOS_UNINSTALLER_MARKER = "FLASH_QOS_SCHEDULER_UNINSTALLER_V1"
 CONTROLLER_BRIDGE_INSTALLER_NAME = "install-flash-geforce-now-controller-bridge.sh"
 CONTROLLER_BRIDGE_INSTALLER_URL = "https://raw.githubusercontent.com/flashhez777/linux-tools/main/install-flash-geforce-now-controller-bridge.sh"
 CONTROLLER_BRIDGE_INFO = (
-    "[FLASH][INFO] Optional controller compatibility bridge is bundled but not enabled; "
-    "use --install-controller-bridge from a terminal if Chromium cannot see a Linux-detected gamepad."
+    "[FLASH][INFO] Kernel controller mapper is not installed. "
+    "Use --install-controller-bridge to build the DKMS input driver for this kernel."
 )
 CLOUDFLARE_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=8000000"
 
@@ -375,18 +375,22 @@ def controller_bridge_install_command(uninstall: bool = False) -> str:
 
 
 def controller_bridge_startup_message() -> str:
-    """Report the actual bridge state; retain the requested install hint when inactive."""
+    """Report the kernel mapper and its profile service without launching anything."""
+    module = Path("/sys/module/flash_gfn_input")
     systemctl = shutil.which("systemctl")
+    service_active = False
     if systemctl:
         try:
             status = run_command(
-                [systemctl, "is-active", "flash-geforce-now-controller-bridge.service"],
+                [systemctl, "is-active", "flash-gfn-input-profiles.service"],
                 timeout=5,
             )
-            if status.returncode == 0 and status.stdout.strip() == "active":
-                return "[FLASH][INFO] Controller compatibility bridge is installed and active."
+            service_active = status.returncode == 0 and status.stdout.strip() == "active"
         except (OSError, subprocess.SubprocessError):
             pass
+    if module.is_dir():
+        suffix = " Profile manager active." if service_active else " Profile manager is not active."
+        return "[FLASH][OK] Kernel-resident controller mapper is loaded." + suffix
     return CONTROLLER_BRIDGE_INFO
 
 
@@ -1379,9 +1383,9 @@ class FlashApp:
             self._background(lambda: run_qos_installer(uninstall=True), "QoS restore/removal")
 
     def _show_controller_bridge_instructions(self) -> None:
-        self._write("Controller bridge is optional. Run this command from a terminal to install the root-scoped evdev/uinput service:")
+        self._write("FLASH uses a dedicated DKMS kernel input driver. It maps Xbox 360/xpad, DualShock 4 and DualSense controls to one standard Xbox-compatible virtual gamepad without Steam.")
         self._write(controller_bridge_install_command())
-        self._write("The service exclusively grabs joystick-class devices and forwards them as virtual Xbox-compatible controllers. Remove it with:")
+        self._write("Install or repair the kernel module, profile manager and virtual-device udev ACL with:")
         self._write(controller_bridge_install_command(uninstall=True))
 
     def _launch_gamepad_test(self) -> None:
@@ -1416,8 +1420,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--network-optimize", action="store_true", help="apply reversible Wi-Fi low-latency tuning and install FLASH adaptive CAKE/fq_codel QoS")
     parser.add_argument("--speed-test", action="store_true", help="run diagnostics plus an 8 MB Cloudflare throughput test")
     parser.add_argument("--gamepad-test", action="store_true", help="open the browser Gamepad API tester")
-    parser.add_argument("--install-controller-bridge", action="store_true", help="install the optional evdev/uinput bridge (run from a terminal)")
-    parser.add_argument("--remove-controller-bridge", action="store_true", help="disable and remove the optional evdev/uinput bridge")
+    parser.add_argument("--install-controller-bridge", action="store_true", help="build/install the FLASH kernel-native controller mapper with DKMS")
+    parser.add_argument("--remove-controller-bridge", action="store_true", help="uninstall the FLASH kernel-native controller mapper")
     parser.add_argument("--ultimate-profile", choices=tuple(ULTIMATE_STREAMING_PROFILES), help="print a bandwidth/eligibility preflight for an Ultimate streaming target")
     parser.add_argument("--ultimate-features", action="store_true", help="print the NVIDIA native Linux Ultimate feature and compatibility matrix")
     parser.add_argument("--install-qos-scheduler", action="store_true", help="install the optional FLASH adaptive CAKE/fq_codel system service")
