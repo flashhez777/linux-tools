@@ -70,6 +70,23 @@ def remove_shell_registration(lines: Sequence[str], marker: str, wrapper: str) -
     return result
 
 
+def remove_all_shell_registrations(lines: Sequence[str], wrapper: str) -> list[str]:
+    """Remove only FLASH-owned marker/path pairs for this shared wrapper."""
+    result: list[str] = []
+    index = 0
+    source = list(lines)
+    while index < len(source):
+        line = source[index]
+        if line.startswith("# FLASH_ROOT_TERMINAL_SHELL_UID_"):
+            if index + 1 >= len(source) or source[index + 1] != wrapper:
+                raise RuntimeError("A FLASH /etc/shells marker was edited; refusing to remove it.")
+            index += 2
+            continue
+        result.append(line)
+        index += 1
+    return result
+
+
 def _load_state(uid: int) -> dict | None:
     path = STATE_DIR / f"{uid}.json"
     try:
