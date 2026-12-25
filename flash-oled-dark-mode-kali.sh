@@ -141,10 +141,12 @@ Theme profile:
   graphical-login startup audio and a Thunar-only folder/navigation click module are configured.
   Original Microsoft WAV files are imported from a local Windows\\Media directory and are never
   bundled or downloaded by FLASH.
-  On Xfce, the installer preserves panel geometry, plugin IDs/order and unrelated items. It only
-  changes menu-owned settings on an existing Whisker/Applications Menu item to show the Windows 10
-  Start icon. It never creates, deletes, moves, reorders or restarts panel items. Xfwm4 remains the
-  Linux-native window manager/compositor; FLASH Explorer becomes the preferred user File Manager.
+  On Xfce, the panel containing the existing Whisker/Applications Menu becomes a bottom, full-width
+  40px Windows 10 taskbar; additional panels auto-hide. Existing panel IDs, plug-ins, launchers,
+  tray, clock and plug-in order are retained. The existing menu receives the Windows Start icon,
+  or the installed Whisker plug-in is added when no supported menu exists. FLASH creates This PC
+  and Recycle Bin desktop shortcuts and hides only the Kali Undercover theme toggle. Xfwm4 remains
+  the Linux-native window manager/compositor; FLASH Explorer becomes the preferred user File Manager.
   Thunar remains installed as a system package and fallback. Panel snapshots remain available only
   for rollback compatibility with earlier FLASH versions. Other desktops keep their native shell
   structure and receive the supported light styling; no Windows binaries are installed.
@@ -162,7 +164,7 @@ Desktop selection:
   --desktop plasma     KDE Plasma color scheme, fonts and wallpaper.
   --desktop cinnamon   Linux Mint/Cinnamon theme, panel and GTK styling.
   --desktop gnome      GNOME light preference and blue accent when supported.
-  --desktop xfce       Kali/Xfce styling; panel layout/order stay fixed; an existing menu button is styled.
+  --desktop xfce       Full Windows 10 Xfce desktop/taskbar; existing panel plug-ins remain in place.
   --desktop mate       MATE appearance profile.
   --motion full        Enable GTK/shell animations and cursor blink (default).
   --motion balanced    Keep native animations with shorter UI transitions.
@@ -175,7 +177,8 @@ Design language:
   Thunar: GTK activation/navigation sound hook is scoped to Thunar and requires a new Xfce login.
   Windows-style cursor: 24px.
   Wallpaper: Windows 10 1903+ Hero JPEG, validated at 3840x2160 before use.
-  Desktop icons: Home, This PC, Recycle Bin and attached drives on supported Xfce sessions.
+  Desktop icons: This PC, Recycle Bin and attached drives; the Linux Home/File System/Trash labels are hidden.
+  Kali Undercover's desktop appearance toggle is hidden through a reversible per-user menu override.
   Native shell apps: File Explorer, Task Manager, Settings, Run, Snipping Tool, winver,
   DWM controls, Windows Media Player and Photos.
   Windows-key shortcuts: Win+E Explorer, Win+R Run, Win+I Settings, Win+S Search,
@@ -207,9 +210,11 @@ frequency limits, disable thermal controls, set real-time scheduling, force
 GPU clocks, or change kernel/boot settings. It respects TLP and other active
 power managers rather than competing with them.
 
-Run as your normal desktop user, never with sudo. This is a Kali/Linux-only
-visual profile; all theme changes stay in your home directory. Only the
-explicitly requested Linux performance service uses sudo.
+Run as your normal desktop user, never with sudo. This is a per-user Windows 10
+visual takeover for the supported graphical desktop session. The underlying OS,
+kernel, package manager, login manager and boot chain remain Linux; no Windows
+kernel or proprietary Windows shell binaries are installed. Only the explicitly
+requested Linux performance service uses sudo.
 HELP
 }
 check_user() {
@@ -3375,8 +3380,11 @@ apply_xfce_windows10_taskbar() {
   # When a session has no supported Start menu, ask Xfce to append its installed
   # Whisker plug-in. Existing plug-in IDs/order are never rewritten by FLASH.
   if [[ -z "$(xfce_menu_plugins)" ]] && command -v xfce4-panel >/dev/null 2>&1; then
-    xfce4-panel --add=whiskermenu >/dev/null 2>&1 ||
+    if xfce4-panel --add=whiskermenu >/dev/null 2>&1; then
+      apply_windows10_start_menu
+    else
       warn "Could not add the Whisker Start-menu plug-in automatically."
+    fi
   fi
 
   # Put the panel containing the Start menu at the bottom. If no supported menu
@@ -4705,7 +4713,7 @@ apply_theme() {
   apply_motion_profile
 
   info "FLASH Windows 10 Light OLED applied: Windows 10 light surfaces, Metro icons, Windows-style 24px pointer, 4K Hero wallpaper, native Explorer/Task Manager/Settings/Run/Snipping Tool/Photos/Media Player/winver apps, square-corner controls and classic blue accents."
-  info "Kali/Linux desktop profile configured for $SELECTED_DESKTOP: Windows 10 GTK/Qt styling, native window manager, Explorer-equivalent file manager, icons, pointer, wallpaper and terminal/editor colors; Xfce panel layout/order are preserved and existing menu-owned settings are managed."
+  info "Windows 10 desktop identity configured for $SELECTED_DESKTOP: themed shell, taskbar, Start menu, desktop shortcuts, icons, pointer, wallpaper, sounds and Windows-style applications. The Linux kernel and system components remain unchanged."
   info "UI font: $UI_FONT; monospace font: $MONO_FONT."
   info "Restart affected applications or log out and back in to reload every theme setting."
 }
@@ -4880,7 +4888,9 @@ status() {
     printf '  Thunar navigation sound module: %s\n' "$( [[ -f "$THUNAR_SOUND_MODULE" ]] && echo installed || echo unavailable )"
     printf '  Windows 10 cursor theme: %s (%spx)\n' "$WINDOWS10_CURSOR_THEME" "$WINDOWS10_CURSOR_SIZE"
     if [[ "$(detect_desktop)" == "xfce" ]] && command -v xfconf-query >/dev/null 2>&1; then
-      printf '  Existing Xfce panel: geometry and item order preserved; existing menu button settings are managed\n'
+      printf '  Windows 10 taskbar: bottom / full width / 40px target; panel plug-in inventory and order retained\n'
+      printf '  Extra Xfce panels: auto-hide target\n'
+      printf '  Desktop identity: This PC / Recycle Bin shortcuts; Linux Home/File System/Trash desktop labels hidden\n'
     fi
   else
     printf '  Theme backup: not created\n'
