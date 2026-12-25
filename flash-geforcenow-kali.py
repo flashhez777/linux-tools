@@ -970,7 +970,13 @@ def launch_flash_browser(url: str = WEB_CLIENT_URL, upscaler_filter: str | None 
         "--disable-sync",
     ]
     if upscaler_filter:
-        command = [*gamescope_upscale_prefix(upscaler_filter), "--", *command]
+        output_width, output_height = detect_display_resolution()
+        render_width, render_height = choose_upscale_render_resolution(output_width, output_height)
+        command = [
+            *gamescope_upscale_prefix(upscaler_filter, (output_width, output_height)),
+            "--",
+            *command,
+        ]
     subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
