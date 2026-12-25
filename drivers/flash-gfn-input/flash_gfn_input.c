@@ -472,30 +472,47 @@ static void flash_report_axis(struct flash_gfn_state *state,
 	input_report_abs(state->virtual, target, result);
 }
 
-static void flash_prime_virtual_state(struct flash_gfn_state *state)
+static void __flash_resync_virtual_state_locked(struct flash_gfn_state *state)
 {
 	DECLARE_BITMAP(pressed, KEY_CNT);
 	int axis_values[ABS_CNT] = { 0 };
-	unsigned long flags;
 	unsigned int code;
 
-	spin_lock_irqsave(&state->source->event_lock, flags);
+	lockdep_assert_held(&state->source->event_lock);
 	bitmap_copy(pressed, state->source->key, KEY_CNT);
 	for_each_set_bit(code, state->source->absbit, ABS_CNT) {
 		if (state->source->absinfo)
 			axis_values[code] = state->source->absinfo[code].value;
 	}
-	/*
-	 * Keep the physical event lock until the snapshot is reported. This
-	 * closes the gap in which a fresh event could otherwise be delivered
-	 * and then overwritten by a stale snapshot value.
-	 */
+
+	/* Release every browser-facing control before publishing the new map. */
+	for_each_set_bit(code, state->virtual->keybit, KEY_CNT) {
+		if (flash_supported_button(code))
+			input_report_key(state->virtual, code, 0);
+	}
+	for_each_set_bit(code, state->virtual->absbit, ABS_CNT)
+		input_report_abs(state->virtual, code, 0);
+
+	/* Replay current physical state using the just-committed profile. */
 	for_each_set_bit(code, pressed, KEY_CNT)
 		flash_report_button(state, code, 1);
 	for_each_set_bit(code, state->source->absbit, ABS_CNT)
 		flash_report_axis(state, code, axis_values[code]);
 	input_sync(state->virtual);
+}
+
+static void flash_resync_virtual_state(struct flash_gfn_state *state)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&state->source->event_lock, flags);
+	__flash_resync_virtual_state_locked(state);
 	spin_unlock_irqrestore(&state->source->event_lock, flags);
+}
+
+static void flash_prime_virtual_state(struct flash_gfn_state *state)
+{
+	flash_resync_virtual_state(state);
 }
 
 static void flash_gfn_event(struct input_handle *handle,
@@ -571,6 +588,7 @@ static ssize_t flash_deadzone_store(struct device *dev,
 	spin_lock_irqsave(&state->config_lock, flags);
 	state->deadzone = value;
 	spin_unlock_irqrestore(&state->config_lock, flags);
+	flash_resync_virtual_state(state);
 	return count;
 }
 static DEVICE_ATTR_RW(flash_deadzone);
@@ -666,6 +684,7 @@ static ssize_t flash_button_map_store(struct device *dev,
 	memcpy(state->button_override, new_map,
 	       KEY_CNT * sizeof(*new_map));
 	spin_unlock_irqrestore(&state->config_lock, flags);
+	flash_resync_virtual_state(state);
 	error = 0;
 out:
 	kfree(copy);
@@ -764,6 +783,7 @@ static ssize_t flash_axis_map_store(struct device *dev,
 	memcpy(state->axis_override, new_map,
 	       ABS_CNT * sizeof(*new_map));
 	spin_unlock_irqrestore(&state->config_lock, flags);
+	flash_resync_virtual_state(state);
 	error = 0;
 out:
 	kfree(copy);
@@ -830,6 +850,7 @@ static ssize_t flash_invert_axes_store(struct device *dev,
 	spin_lock_irqsave(&state->config_lock, flags);
 	bitmap_copy(state->invert_axes, new_map, ABS_CNT);
 	spin_unlock_irqrestore(&state->config_lock, flags);
+	flash_resync_virtual_state(state);
 out:
 	kfree(copy);
 	return error ? error : count;
