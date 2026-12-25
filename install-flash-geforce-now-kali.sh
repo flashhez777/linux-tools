@@ -281,12 +281,30 @@ log "Created desktop shortcut: $DESKTOP_FILE"
 log "Desktop shortcut launches the dedicated FLASH Chromium app profile, not the system default browser."
 
 if [ "$INSTALL_CONTROLLER_BRIDGE" -eq 1 ]; then
-    log "Installing or refreshing the unified FLASH controller HID service (kernel UHID; no DKMS headers required)."
-    FLASH_GFN_INPUT_RAW_BASE="$RAW_BASE" bash "$BRIDGE_INSTALLER_FILE" || fail "Unified controller HID service installation failed. Inspect the reported UHID/kernel/device error and rerun this installer."
-    systemctl is-active --quiet flash-geforce-now-controller.service || fail "Unified controller HID service is not active."
-    log "FLASH unified controller HID service is active."
+    command -v sudo >/dev/null 2>&1 || fail "sudo is required to install the FLASH kernel gamepad driver."
+    sudo -v || fail "Administrator authorization was not granted for the kernel gamepad driver."
+
+    if systemctl is-active --quiet flash-geforce-now-controller.service 2>/dev/null \
+       || systemctl is-enabled --quiet flash-geforce-now-controller.service 2>/dev/null \
+       || systemctl is-active --quiet flash-geforce-now-controller-bridge.service 2>/dev/null \
+       || systemctl is-enabled --quiet flash-geforce-now-controller-bridge.service 2>/dev/null \
+       || [ -e "$HID_SERVICE_FILE" ] || [ -e "$BRIDGE_SERVICE_FILE" ] \
+       || [ -f "$HID_HELPER_SYSTEM_FILE" ] || [ -f "$BRIDGE_SYSTEM_INSTALL_DIR/flash_gfn_controller_bridge.py" ]; then
+        log "Removing the legacy UHID controller service before enabling the kernel input-core driver."
+        bash "$BRIDGE_INSTALLER_FILE" --uninstall || fail "Legacy UHID service cleanup failed; refusing to run two competing physical-input owners."
+    fi
+
+    log "Installing the FLASH Xbox-compatible kernel gamepad driver through DKMS."
+    sudo env FLASH_GFN_GAMEPAD_REF="$FLASH_GFN_GAMEPAD_REF" FLASH_GFN_RAW_BASE="$RAW_BASE" \
+        bash "$KERNEL_GAMEPAD_INSTALLER_FILE" \
+        || fail "Kernel gamepad DKMS installation failed. Check matching kernel headers, DKMS build logs and Secure Boot signing."
+    grep -q '^flash_gfn_gamepad ' /proc/modules || fail "DKMS installer returned but flash_gfn_gamepad is not loaded."
+    systemctl is-active --quiet flash-hid-kernel-manager.service || fail "USB/HID kernel manager is not active."
+    sudo /usr/bin/python3 /usr/local/lib/flash-geforce-now-kali/flash_hid_kernel_manager.py --status \
+        || fail "USB/HID kernel manager is not ready; inspect journalctl -u flash-hid-kernel-manager.service."
+    log "FLASH kernel gamepad driver and USB/HID manager are installed and active."
 else
-    log "Skipped the unified controller HID service because --no-controller-bridge was selected."
+    log "Skipped kernel gamepad DKMS installation because --no-controller-bridge was selected."
 fi
 if [ "$NO_NATIVE" -eq 0 ]; then
     log "Installing NVIDIA's official GeForce NOW Flatpak. Download progress will remain visible in this console."
